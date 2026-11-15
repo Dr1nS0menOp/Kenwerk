@@ -9,6 +9,10 @@
 //   search  people who mostly search
 //   step    the mix, raising the number of active people until it breaks
 //   samepage 50 people saving one page at the same time, as many open tabs would
+//   events  only the event writer below, for a background of events (stress test 3)
+// EVENTS_RATE adds a writer beside any scenario that publishes that many pages a second, each
+// one event, as B3 of spec 068 asks. ACKS=1 logs every publish the server acknowledged, for
+// the hard-reset check of spec 068 (G3): run k6 with --console-output and read it with acks.py.
 import http from "k6/http";
 import { check, sleep } from "k6";
 import { Counter } from "k6/metrics";
@@ -58,14 +62,35 @@ const plans = {
   level: { executor: "constant-vus", vus: Number(__ENV.VUS || 100), duration: __ENV.HOLD || minutes(4) },
 };
 
-// The whole summary goes to a file, for summarise.py.
+// The event writer: a fixed number of publishes a second, whatever the server's speed, so the
+// rate of events is the one asked for. Each iteration is one read and one publish.
+const eventsRate = Number(__ENV.EVENTS_RATE || 0);
+const eventsWriter = {
+  executor: "constant-arrival-rate", exec: "writeEvent", rate: eventsRate, timeUnit: "1s",
+  duration: __ENV.HOLD || minutes(4), preAllocatedVUs: Math.max(2, eventsRate * 2), maxVUs: Math.max(4, eventsRate * 6),
+};
+const logAcks = __ENV.ACKS === "1";
+
+function chosenScenarios() {
+  if (scenario === "events") {
+    return { events: eventsWriter };
+  }
+  const chosen = { [scenario]: plans[scenario].executor === "ramping-vus"
+    ? Object.assign({ gracefulRampDown: "30s" }, plans[scenario]) : plans[scenario] };
+  if (eventsRate > 0) {
+    chosen.events = eventsWriter;
+  }
+  return chosen;
+}
+
+// The whole summary goes to a file, for summarise.py. LABEL keeps runs of one scenario apart.
 export function handleSummary(data) {
-  return { [`summary-${scenario}${__ENV.VUS || ""}.json`]: JSON.stringify(data) };
+  const label = __ENV.LABEL || `${scenario}${__ENV.VUS || ""}${eventsRate ? `-ev${eventsRate}` : ""}`;
+  return { [`summary-${label}.json`]: JSON.stringify(data) };
 }
 
 export const options = {
-  scenarios: { [scenario]: plans[scenario].executor === "ramping-vus"
-    ? Object.assign({ gracefulRampDown: "30s" }, plans[scenario]) : plans[scenario] },
+  scenarios: chosenScenarios(),
   // Bodies are kept only where the script reads them (responseType below).
   discardResponseBodies: true,
   // A person logs in once and stays logged in, as in a browser.
@@ -85,6 +110,18 @@ export const options = {
     "http_req_duration{route:comment}": ["p(95)<1000"],
     "http_req_duration{route:upload}": ["p(95)<2000"],
     "http_req_duration{route:login}": ["p(95)<2000"],
+    // The event writer's own requests, apart from the people's.
+    "http_req_duration{route:evpage}": ["p(95)<1000"],
+    "http_req_duration{route:evpublish}": ["p(95)<1000"],
+    // Beta criterion L1 counts busy answers per route; k6 keeps a count per route only for
+    // the series a threshold names, so these limits only keep the counts.
+    "busy_503{route:page}": ["count>=0"],
+    "busy_503{route:draft}": ["count>=0"],
+    "busy_503{route:publish}": ["count>=0"],
+    "http_reqs{route:page}": ["count>=0"],
+    "http_reqs{route:draft}": ["count>=0"],
+    "http_reqs{route:publish}": ["count>=0"],
+    "http_reqs{route:evpublish}": ["count>=0"],
   },
 };
 
@@ -149,10 +186,34 @@ function writing(only) {
   const draft = http.put(`${base}/api/v1/pages/${page}/draft`, JSON.stringify({ title, document: doc, base_version: version }), Object.assign({ tags: { route: "draft", name: "draft" } }, json));
   if (draft.status === 503) busy.add(1, { route: "draft" });
   sleep(2 * pause);
-  const pub = http.post(`${base}/api/v1/pages/${page}/publish`, JSON.stringify({ title, document: doc, base_version: version }), Object.assign({ tags: { route: "publish", name: "publish" } }, json));
-  if (pub.status === 503) busy.add(1, { route: "publish" });
+  publish(page, { title, document: doc, base_version: version }, "publish");
+}
+
+// publish saves a new version. With ACKS=1 every acknowledged one is logged as
+// "ACK <page> <version> <ms since 1970>", the version being the one the answer names.
+function publish(page, body, route) {
+  const pub = http.post(`${base}/api/v1/pages/${page}/publish`, JSON.stringify(body),
+    Object.assign({ tags: { route, name: route }, responseType: logAcks ? "text" : "none" }, json));
+  if (pub.status === 503) busy.add(1, { route });
   // 409 is someone else saving first: a real answer, not a failure.
   check(pub, { "published or conflict": (x) => x.status === 200 || x.status === 409 || x.status === 503 });
+  if (logAcks && pub.status === 200) {
+    console.log(`ACK ${page} ${pub.json("current_version")} ${Date.now()}`);
+  }
+}
+
+// writeEvent is one iteration of the event writer: read a page that all staff may change, and
+// publish it with one paragraph more.
+export function writeEvent() {
+  if (exec.vu.iterationInScenario === 0) {
+    login();
+  }
+  const page = pick(seed.writable_pages);
+  const r = get(`/api/v1/pages/${page}`, "evpage", true);
+  if (r.status !== 200) return;
+  const doc = r.json("document");
+  doc.content.push({ type: "paragraph", content: [{ type: "text", text: `Event from ${exec.vu.idInTest} at ${Date.now()}.` }] });
+  publish(page, { title: r.json("title"), document: doc, base_version: r.json("current_version") }, "evpublish");
 }
 
 function commenting() {
