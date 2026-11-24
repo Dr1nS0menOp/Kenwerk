@@ -2,7 +2,8 @@
 // Your account at one of its addresses (spec 084): the section of the registry, in its column.
 import type { Me } from '../api';
 import { AccountBar, AccountMain, AccountSectionHead } from '../components/account-frame';
-import { PersonalDataView, TokensView } from './account';
+import { PersonalDataView } from './account';
+import { TokensView } from './account-tokens';
 import { EmailView } from './account-email';
 import { ProfileView } from './account-profile';
 import { SECURITY_SECTION, type AccountSection } from './account-sections';
@@ -32,12 +33,7 @@ function Section({ me, section }: { me: Me; section: AccountSection }) {
         </AccountSectionHead>
       );
     case 'tokens':
-      // The body of the Tokens screen is wave MC2's; this wave only gives it the frame.
-      return (
-        <AccountSectionHead id="tokens">
-          <TokensView />
-        </AccountSectionHead>
-      );
+      return <TokensView me={me} />;
     case 'sessions':
       return <SessionsView />;
   }

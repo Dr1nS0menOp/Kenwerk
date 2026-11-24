@@ -109,6 +109,7 @@ GET /api/v1/admin/summary                                      session-only perm
 GET /api/v1/admin/system                                       session-only permission:administrator scope:admin:system
 GET /api/v1/admin/template-review                              permission:administrator scope:admin:read
 GET /api/v1/admin/templates                                    permission:administrator scope:admin:read
+GET /api/v1/admin/tokens                                       permission:administrator scope:admin:read
 GET /api/v1/admin/trash/spaces                                 session-only permission:administrator scope:admin:read
 GET /api/v1/admin/upgrades                                     session-only permission:administrator scope:admin:system
 GET /api/v1/admin/users                                        session-only permission:administrator scope:admin:read
@@ -370,6 +371,7 @@ POST /api/v1/admin/spaces/{id}/recover                         sensitive permiss
 POST /api/v1/admin/storage/unused                              session-only permission:administrator scope:admin:write
 POST /api/v1/admin/templates                                   session-only permission:administrator scope:admin:write
 POST /api/v1/admin/templates/import                            session-only permission:administrator scope:admin:write
+POST /api/v1/admin/tokens/{id}/revoke                          sensitive permission:administrator scope:admin:write
 POST /api/v1/admin/users                                       session-only permission:administrator scope:admin:write
 POST /api/v1/admin/users/bulk                                  session-only permission:administrator scope:admin:write
 POST /api/v1/admin/users/import                                session-only permission:administrator scope:admin:write
@@ -425,6 +427,7 @@ POST /api/v1/me/removal-request                                session-only auth
 POST /api/v1/me/sessions/end-others                            session-only authenticated scope:none
 POST /api/v1/me/sign-in-prompt/later                           session-only authenticated scope:none
 POST /api/v1/me/tokens                                         session-only authenticated scope:none
+POST /api/v1/me/tokens/revoke-all                              sensitive authenticated scope:none
 POST /api/v1/me/totp/begin                                     session-only authenticated scope:none
 POST /api/v1/me/totp/confirm                                   session-only authenticated scope:none
 POST /api/v1/me/totp/disable                                   sensitive authenticated scope:none

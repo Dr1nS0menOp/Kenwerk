@@ -50,6 +50,10 @@ You may still send the words when making a token, but `write` then means `conten
 
 A scope only limits a token. A token is its owner, so every check on the owner still applies, and a route marked `session-only` never takes a token. Every route under `/api/v1/admin/` that changes something is `session-only`: Administration is changed in a signed-in session, never by a token (spec 085).
 
+**How many, and ending them** (spec 102). An account holds at most 25 tokens that still work; making another answers `409 token_limit` until one ends. `GET /api/v1/me/tokens` gives the number as `limit`. `POST /api/v1/me/tokens/revoke-all` ends every token of the signed-in person at once and answers `{"revoked": n}`; it needs a login at most ten minutes old (`reauth_required`), and no token can call it. Every token that ends this way is in the audit log as `token.revoked`, one event per token.
+
+**For administrators.** `GET /api/v1/admin/tokens` lists every personal token and every token of a service account: its name, scopes, spaces, the assistant mark, when it was made, last used and ends, whether it ended, and its owner; never the secret. It takes `q`, `state` (`live`, `ended`), `reach` (`administration`, `changes`, `reads`), `owner_id`, `owner_type` (`member`, `guest`, `service`), `assistant` (`true`, `false`), `unused_days`, `sort` (`last_used`, never used first, or `expires`, each with `-` for the reverse), `limit` (at most 500) and `offset`, and answers `{"tokens": [...], "total": n}`; a token that ended stays listed for 30 days. A token with `admin:read` of an administrator reaches it. `POST /api/v1/admin/tokens/{id}/revoke` with `{"reason": "...", "code": "..."}` ends one token: a signed-in session with a login at most ten minutes old, and a code from the authenticator app or a recovery code (or a passkey confirmed just before, with `code` empty). A system administrator's token needs a system administrator. The owner gets a mail; a service account gets none.
+
 ## Limits
 
 Counted on each node, per minute:

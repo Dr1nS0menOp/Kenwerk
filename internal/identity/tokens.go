@@ -5,6 +5,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ const (
 	maxTokenLength   = 128
 	// MaxTokenSpaces is how many spaces a credential may be limited to (spec 096).
 	MaxTokenSpaces = 50
+	// MaxLiveTokens is how many tokens that still work an account may hold (ACC-082, spec 102):
+	// it keeps the person's list to one screen and bounds revoking them all.
+	MaxLiveTokens = 25
 )
 
 // Token is a personal access token. The secret is shown once and never stored.
@@ -142,6 +146,9 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 		t.Spaces = []uuid.UUID{}
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := liveTokensBelowLimit(ctx, tx, userID); err != nil {
+			return err
+		}
 		if err := spacesSeenBy(ctx, tx, userID, in.Spaces); err != nil {
 			return err
 		}
@@ -162,6 +169,25 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 		return Token{}, "", err
 	}
 	return t, secret, nil
+}
+
+// liveTokensBelowLimit refuses a new token to an account that holds MaxLiveTokens tokens that
+// still work. The account's row is locked first, so two tokens made at the same moment count
+// each other; tokens over the limit from before it existed keep working.
+func liveTokensBelowLimit(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", userID); err != nil {
+		return err
+	}
+	var live int
+	err := tx.QueryRow(ctx, "SELECT count(*) FROM api_tokens WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()", userID).
+		Scan(&live)
+	if err != nil {
+		return err
+	}
+	if live >= MaxLiveTokens {
+		return apperr.Conflict("token_limit", fmt.Sprintf("This account holds %d tokens that still work, the most an account may hold. Revoke one first.", MaxLiveTokens))
+	}
+	return nil
 }
 
 // spacesSeenBy refuses a space the person cannot see, as if it did not exist: a limit names
@@ -213,6 +239,33 @@ func (s *Service) RevokeToken(ctx context.Context, c Caller, id uuid.UUID) error
 		}
 		return s.record(ctx, tx, c, "token.revoked", "user", c.UserID.String(), map[string]any{"token_id": id})
 	})
+}
+
+// RevokeAllTokens ends every token of the caller that still works, in one transaction, and
+// records each as a single revoke is (ACC-084). It returns how many it ended.
+func (s *Service) RevokeAllTokens(ctx context.Context, c Caller) (int, error) {
+	var ended []uuid.UUID
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE api_tokens SET revoked_at = now()
+			WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() RETURNING id`, c.UserID)
+		if err != nil {
+			return err
+		}
+		ended, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		for _, id := range ended {
+			if err := s.record(ctx, tx, c, "token.revoked", "user", c.UserID.String(), map[string]any{"token_id": id}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return len(ended), nil
 }
 
 // IsToken says whether a bearer value looks like one of our tokens.

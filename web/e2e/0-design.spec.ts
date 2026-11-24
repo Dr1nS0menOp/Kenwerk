@@ -985,9 +985,10 @@ test.describe('the look of every kind of screen', () => {
   test('TokensView: personal tokens', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await page.goto('/me/tokens');
-    await expect(page.getByRole('heading', { name: 'New token' })).toBeVisible();
-    await picture(page, 'tokens', [page.getByLabel('Expires')]);
-    // A token limited to chosen spaces, before one is chosen (spec 096).
+    await expect(page.getByRole('button', { name: 'Create token' })).toBeEnabled();
+    await picture(page, 'tokens');
+    // A token limited to chosen spaces, before one is chosen (spec 096), in the dialog (spec 102).
+    await page.getByRole('button', { name: 'Create token' }).click();
     await page.getByLabel('Only chosen spaces').check();
     await expect(page.getByText('Choose at least one space.')).toBeVisible();
     await picture(page, 'tokens-chosen-spaces', [page.getByLabel('Expires')]);
@@ -4401,6 +4402,225 @@ test.describe("the installation's header and footer", () => {
       .getByRole('region', { name: 'Note from this installation, below the page' })
       .scrollIntoViewIfNeeded();
     await picture(page, 'page-header-footer-narrow-rtl');
+    await page.context().close();
+  });
+});
+
+// Spec 102: tokens for the person and for the administrator. The answers are fixed and the clock
+// stands still, so a date or "2 days ago" never moves a picture.
+test.describe('the screens of tokens', () => {
+  const NOW = new Date('2026-11-24T12:00:00Z');
+  const DAY_MS = 86_400_000;
+  const TALL_SCREEN = { width: 1280, height: 1100 };
+  const at = (days: number) => new Date(NOW.getTime() + days * DAY_MS).toISOString();
+  const LONG_NAME = 'Nightly export of the engineering handbook to the archive server in the basement';
+  const MINE = [
+    {
+      id: '00000000-0000-0000-0000-000000000001',
+      name: 'Assistant on my laptop',
+      can_write: true,
+      scopes: ['content:read', 'content:write', 'people:read', 'account:read'],
+      spaces: ['00000000-0000-0000-0000-0000000000a1'],
+      assistant: true,
+      created_at: at(-3),
+      expires_at: at(87),
+      last_used_at: at(-2),
+    },
+    {
+      id: '00000000-0000-0000-0000-000000000002',
+      name: LONG_NAME,
+      can_write: false,
+      scopes: ['content:read', 'content:export', 'people:read', 'account:read'],
+      spaces: [],
+      assistant: false,
+      created_at: at(-40),
+      expires_at: at(325),
+      last_used_at: null,
+    },
+  ];
+  const owner = (name: string, type = 'member', active = true) => ({
+    id: '00000000-0000-0000-0000-0000000000b1',
+    display_name: name,
+    email: `${name.toLowerCase().replaceAll(' ', '.')}@example.com`,
+    type,
+    active,
+  });
+  const EVERY = [
+    {
+      ...MINE[1],
+      spaces: [],
+      revoked_at: null,
+      ended: false,
+      owner: owner('Anna Visser'),
+    },
+    {
+      ...MINE[0],
+      spaces: [{ id: '00000000-0000-0000-0000-0000000000a1', name: 'Engineering Handbook' }],
+      revoked_at: null,
+      ended: false,
+      owner: owner('Bram de Wit'),
+    },
+    {
+      id: '00000000-0000-0000-0000-000000000003',
+      name: 'nightly backup check',
+      scopes: ['content:read', 'admin:read'],
+      spaces: [],
+      assistant: false,
+      created_at: at(-300),
+      expires_at: at(12),
+      last_used_at: at(-1),
+      revoked_at: null,
+      ended: false,
+      owner: { ...owner('Backup script', 'service'), email: 'service-1@service.invalid' },
+    },
+    {
+      id: '00000000-0000-0000-0000-000000000004',
+      name: 'old deploy key',
+      scopes: ['content:read', 'content:write'],
+      spaces: [],
+      assistant: false,
+      created_at: at(-200),
+      expires_at: at(100),
+      last_used_at: at(-30),
+      revoked_at: at(-5),
+      ended: true,
+      owner: owner('Carla Smit', 'member', false),
+    },
+  ];
+
+  async function tokensPage(
+    browser: Browser,
+    perms: string[],
+    mine: unknown[],
+    colorScheme: 'light' | 'dark' = 'light',
+  ): Promise<Page> {
+    const email = `${unique('tokens')}@example.com`;
+    await createUser(browser, email, 'member', perms);
+    const page = await (
+      await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme })
+    ).newPage();
+    await page.clock.setFixedTime(NOW);
+    await page.route('**/api/v1/admin/health', (route) => route.fulfill({ json: { checks: [] } }));
+    await page.route('**/api/v1/me/tokens', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ json: { tokens: mine, limit: 25 } })
+        : route.fallback(),
+    );
+    await page.route('**/api/v1/admin/tokens?*', (route) =>
+      route.fulfill({ json: { tokens: EVERY, total: EVERY.length } }),
+    );
+    await login(page, email, PASSWORD);
+    return page;
+  }
+
+  async function mine(page: Page) {
+    await page.goto('/me/tokens');
+    await expect(page.getByRole('heading', { name: 'Tokens', level: 1 })).toBeVisible();
+    await page.mouse.move(0, 0);
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`TokensView: your tokens with a long name, an unused token and the two buttons, ${colorScheme}`, async ({
+      browser,
+    }) => {
+      const page = await tokensPage(browser, ['use_product'], MINE, colorScheme);
+      await mine(page);
+      await expect(page.getByText(LONG_NAME)).toBeVisible();
+      await picture(page, colorScheme === 'light' ? 'account-tokens' : 'account-tokens-dark');
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test('TokensView: your tokens narrow and right to left', async ({ browser }) => {
+    const page = await tokensPage(browser, ['use_product'], MINE);
+    await page.setViewportSize(NARROW_SCREEN);
+    await mine(page);
+    await picture(page, 'account-tokens-narrow');
+    await page.setViewportSize(TALL_SCREEN);
+    await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+    await picture(page, 'account-tokens-rtl');
+    await page.context().close();
+  });
+
+  test('TokensView: no tokens yet', async ({ browser }) => {
+    const page = await tokensPage(browser, ['use_product'], []);
+    await mine(page);
+    await expect(page.getByText('You have no tokens.')).toBeVisible();
+    await picture(page, 'account-tokens-none');
+    await page.context().close();
+  });
+
+  test('TokensView: the Create token dialog, as a member and as an administrator', async ({ browser }) => {
+    const member = await tokensPage(browser, ['use_product'], MINE);
+    await member.setViewportSize(TALL_SCREEN);
+    await mine(member);
+    await member.getByRole('button', { name: 'Create token' }).click();
+    await expect(member.getByRole('dialog', { name: 'Create token' })).toBeVisible();
+    await picture(member, 'account-token-create');
+    await checkAccessibility(member);
+    await member.context().close();
+    const admin = await tokensPage(browser, ['use_product', 'administrator'], MINE);
+    await admin.setViewportSize(TALL_SCREEN);
+    await mine(admin);
+    await admin.getByRole('button', { name: 'Create token' }).click();
+    await expect(admin.getByLabel('Administration, read only')).toBeVisible();
+    await picture(admin, 'account-token-create-admin');
+    await admin.context().close();
+  });
+
+  test('TokensView: the confirmation of Revoke all tokens', async ({ browser }) => {
+    const page = await tokensPage(browser, ['use_product'], MINE);
+    await mine(page);
+    await page.getByRole('button', { name: 'Revoke all tokens' }).click();
+    await expect(page.getByRole('dialog', { name: 'Revoke all tokens' })).toContainText('2 tokens');
+    await picture(page, 'account-tokens-revoke-all');
+    await page.context().close();
+  });
+
+  async function every(page: Page) {
+    await page.goto('/admin/tokens');
+    await expect(page.getByRole('heading', { name: 'Tokens', level: 1 })).toBeVisible();
+    await expect(page.getByText('nightly backup check')).toBeVisible();
+    await page.mouse.move(0, 0);
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`AdminView: every token, with an ended one, one that ends soon and a service account's, ${colorScheme}`, async ({
+      browser,
+    }) => {
+      const page = await tokensPage(browser, ['use_product', 'administrator'], MINE, colorScheme);
+      await page.setViewportSize(TALL_SCREEN);
+      await every(page);
+      await picture(page, colorScheme === 'light' ? 'admin-tokens' : 'admin-tokens-dark');
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test('AdminView: every token narrow and right to left', async ({ browser }) => {
+    const page = await tokensPage(browser, ['use_product', 'administrator'], MINE);
+    await page.setViewportSize(NARROW_SCREEN);
+    await every(page);
+    await page.getByRole('table').scrollIntoViewIfNeeded();
+    await picture(page, 'admin-tokens-narrow');
+    await page.setViewportSize(TALL_SCREEN);
+    await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+    await picture(page, 'admin-tokens-rtl');
+    await page.context().close();
+  });
+
+  test("AdminView: revoking someone else's token", async ({ browser }) => {
+    const page = await tokensPage(browser, ['use_product', 'administrator'], MINE);
+    await page.setViewportSize(TALL_SCREEN);
+    await every(page);
+    await page
+      .getByRole('row', { name: /Assistant on my laptop/ })
+      .getByRole('button', { name: 'Revoke' })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Revoke token' })).toContainText('Bram de Wit');
+    await picture(page, 'admin-token-revoke');
+    await checkAccessibility(page);
     await page.context().close();
   });
 });

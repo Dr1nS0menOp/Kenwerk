@@ -1,6 +1,6 @@
 # 084: Your account, as blueprint 03 arranges it
 
-Status: built in wave SC6 (2026-11-22) on top of SC1, SC4 and SC5, which have landed, except what "Built in wave SC6" names as moved: the route that revokes all tokens and the body of the Tokens screen go to wave MC2 or later (D22, D23)
+Status: built in wave SC6 (2026-11-22) on top of SC1, SC4 and SC5, which have landed, except what "Built in wave SC6" names as moved: the route that revokes all tokens and the body of the Tokens screen go to wave MC2 or later (D22, D23), and were built in wave TK1 (spec 102), where revoking all tokens needs a fresh login (spec 102, D1)
 Phase: the screens of blueprint 03, fourth item of the order in `docs/handoff/2026-11-15-screens-study.md`, third part (wave SC6), after the study of 2026-11-14 (ADR-045)
 
 ## Problem

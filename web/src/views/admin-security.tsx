@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../api';
 import { ErrorNote, Loading } from '../components/ui';
 import { GuideLink } from '../components/guide-link';
-import { IconFileText, IconHelp } from '../components/icons';
+import { IconFileText, IconHelp, IconKey } from '../components/icons';
 import { Notice } from '../components/notice';
 import { Link } from '../router';
 import { SecurityStep } from '../components/security-step';
@@ -24,7 +24,7 @@ const CARD_ICON = 20;
 /** What the operator's document of the overview is called below the documentation address. */
 const OVERVIEW_DOC = 'operations/security-overview.md';
 
-/** The cards under the steps (ADM-127): the audit log, and the documentation. */
+/** The cards under the steps (ADM-127): the audit log, the list of tokens, and the documentation. */
 function ShortcutCards() {
   const { t } = useTranslation();
   return (
@@ -37,6 +37,16 @@ function ShortcutCards() {
         <p>{t('securityOverview.cardAuditText')}</p>
         <Link href="/admin/audit" className="button">
           {t('securityOverview.cardAuditOpen')}
+        </Link>
+      </section>
+      <section className="security-card">
+        <span className="security-card-icon">
+          <IconKey size={CARD_ICON} />
+        </span>
+        <h3>{t('securityOverview.cardTokens')}</h3>
+        <p>{t('securityOverview.cardTokensText')}</p>
+        <Link href="/admin/tokens" className="button">
+          {t('securityOverview.cardTokensOpen')}
         </Link>
       </section>
       <section className="security-card">

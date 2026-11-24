@@ -81,6 +81,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'insights', group: 'overview', width: 'full', icon: IconChart },
   { id: 'analytics', group: 'overview', width: 'column', icon: IconEye },
   { id: 'audit', group: 'overview', width: 'full', icon: IconFileText, doc: REGULATED },
+  { id: 'tokens', group: 'overview', width: 'full', icon: IconKey, doc: 'api/README.md' },
   { id: 'system', group: 'overview', width: 'column', icon: IconPulse, doc: MONITORING },
   { id: 'events', group: 'overview', width: 'full', icon: IconList, doc: MONITORING },
   { id: 'upgrades', group: 'overview', width: 'column', icon: IconArrowUp, doc: 'operations/upgrade.md' },

@@ -62,6 +62,8 @@ const ADDED_IN_MC4 = ['assistants'];
 const ADDED_IN_HF1 = ['header-footer'];
 /** The sections of the new parts before 1.0, each behind its own experimental switch (ADR-043). */
 const ADDED_LATER = ['security-overview'];
+/** Spec 102: the list of every token (ADM-194). */
+const ADDED_IN_TK1 = ['tokens'];
 
 const ALL_ON: Capabilities = Object.fromEntries(
   Object.keys(NOTHING_ON).map((name) => [name, true]),
@@ -76,7 +78,7 @@ describe('the sections of the administration', () => {
   });
 
   it('still answers every address of before, and the new ones', () => {
-    const added = [...ADDED_IN_SC4, ...ADDED_IN_MC4, ...ADDED_IN_HF1, ...ADDED_LATER];
+    const added = [...ADDED_IN_SC4, ...ADDED_IN_MC4, ...ADDED_IN_HF1, ...ADDED_LATER, ...ADDED_IN_TK1];
     for (const id of [...ADDRESSES_BEFORE_SC4, ...added]) expect(adminSection(id)?.id).toBe(id);
     expect(ADMIN_SECTIONS).toHaveLength(ADDRESSES_BEFORE_SC4.length + added.length);
   });
@@ -105,6 +107,7 @@ describe('the sections of the administration', () => {
       'insights',
       'analytics',
       'audit',
+      'tokens',
       'system',
       'events',
       'upgrades',
@@ -164,7 +167,7 @@ describe('the sections of the administration', () => {
 
   it('lays out wide lists at full width and the rest in the centred column (ADM-078)', () => {
     const full = ADMIN_SECTIONS.filter((s) => s.width === 'full').map((s) => s.id);
-    expect(full.sort()).toEqual(['audit', 'automation', 'events', 'insights', 'spaces', 'users']);
+    expect(full.sort()).toEqual(['audit', 'automation', 'events', 'insights', 'spaces', 'tokens', 'users']);
   });
 
   it('points every entry of the settings search at a section that exists', () => {

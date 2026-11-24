@@ -67,6 +67,7 @@ func (s *Server) registerRoutes() {
 	s.registerSiteRoutes()
 	s.registerConsoleRoutes()
 	s.registerSecurityRoutes()
+	s.registerTokenRoutes()
 	s.registerRoleRoutes()
 	s.registerInsightRoutes()
 	s.registerRuleRoutes()

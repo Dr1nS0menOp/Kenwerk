@@ -57,15 +57,7 @@ describe('the security overview', () => {
   });
 
   it('leads only to sections the administration has', () => {
-    for (const section of [
-      'login',
-      'users',
-      'backups',
-      'audit',
-      'configuration',
-      'export',
-      'service-accounts',
-    ]) {
+    for (const section of ['login', 'users', 'backups', 'audit', 'configuration', 'export', 'tokens']) {
       expect(adminSection(section)?.id, section).toBe(section);
     }
     expect(adminSection('security-overview')?.experimental).toBe('security_overview');
