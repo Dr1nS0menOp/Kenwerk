@@ -72,9 +72,11 @@ A release comes about **once a month** (`1.x.0`), with a security fix as a patch
 
 - **A full public test report.** Decided by the product owner on 2026-11-23. Before 1.0 is published, every check of [How Kenwerk is tested](testing.md) runs once on the release candidate: CI with the nightly job, the end-to-end suite and the design pictures, the full mutation check and Stryker, fuzzing, the restore drill, the upgrade test, the security scanners, load and stress on the test server, and the permission matrix. Every check is listed in the report with its result, and the report is kept in `docs/reports/`, naming the commit. 1.0 is not published until it exists, so anyone can see that the release works and how it was tested.
 
+- **An Updates page in the administration.** Asked for by the product owner on 2026-11-28: under Administration, Instance, the administrator chooses a channel (stable, security only, or experimental with a clear warning), sees how far the installation is behind on each, and sees which known vulnerabilities affect it, with their score and how urgent the update is. Upgrades stay deliberate: nothing installs unless an administrator chose it, and every install is checked, backed up first and rolled back if Kenwerk does not come up. 1.0 is not published until this page is built. The plan is [spec 103](specs/103-updates-and-release-channels.md).
+
 ## Decisions
 
-Decisions 1 to 8 were made on the product owner's behalf on 2026-11-14 and may be overruled. Decision 9 is the product owner's own.
+Decisions 1 to 8 were made on the product owner's behalf on 2026-11-14 and may be overruled. Decisions 9 and 10 are the product owner's own.
 
 1. **Six months and two releases of deprecation**, not the one release RMP-002 suggested: one release would break an installation that jumps six months, which section 3 allows.
 2. **The API keeps its 12 months**, as `docs/api/README.md` already promised; the API is the interface outside programs depend on most.
@@ -85,6 +87,7 @@ Decisions 1 to 8 were made on the product owner's behalf on 2026-11-14 and may b
 7. **PostgreSQL follows the PostgreSQL project**: no major version is dropped while PostgreSQL still supports it.
 8. **A notice if the project stops**, because a reader who relies on these promises should learn the same day that they ended.
 9. **A full public test report before 1.0** (section 8), decided by the product owner on 2026-11-23: people must be able to see that the product works and is adequately tested.
+10. **An Updates page before 1.0** (section 8), asked for by the product owner on 2026-11-28; how it works is decided in spec 103.
 
 ## How others promise it
 
