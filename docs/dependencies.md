@@ -63,7 +63,7 @@ Separate programs in their own containers, reached over HTTP, never linked into 
 
 | Image | Licence | Why | Approved |
 |---|---|---|---|
-| `gotenberg/gotenberg` 9.9.3, pinned by digest, as the base of our image `kenwerk-pdf` (`deploy/pdf`) | MIT (Gotenberg; it carries Chromium, BSD-3-Clause, and LibreOffice, MPL-2.0, as separate programs) | PDF export and the PDF preview of office files (ADR-026). Our image adds Debian's security updates since upstream's build, and Kenwerk's settings: no outside fetches, no JavaScript, no macros, and none of the routes for changing PDF files, which Kenwerk never calls. CI builds and scans it on every change and every night; `.github/workflows/pdf-image.yml` publishes it, signed, at every release; Renovate moves the base | ADR-026; Gotenberg 9 decided on the product owner's behalf (wave GB1); a weekly published image waits for their decision |
+| `gotenberg/gotenberg` 9.9.3, pinned by digest, as the base of our image `kenwerk-pdf` (`deploy/pdf`) | MIT (Gotenberg; it carries Chromium, BSD-3-Clause, and LibreOffice, MPL-2.0, as separate programs) | PDF export and the PDF preview of office files (ADR-026). Our image adds Debian's security updates since upstream's build, and Kenwerk's settings: no outside fetches, no JavaScript, no macros, and none of the routes for changing PDF files, which Kenwerk never calls. CI builds and scans it on every change and every night; `.github/workflows/pdf-image.yml` publishes it, signed, at every release and every Monday, only when its scan is clean; Renovate moves the base | ADR-026; Gotenberg 9 decided on the product owner's behalf (wave GB1); the weekly published image approved by the product owner on 2026-11-28 |
 
 ## Release tools (CI only, never in the product)
 
@@ -149,6 +149,15 @@ Run as separate programs with `go run module@version`, so the Go checksum databa
 | govulncheck 1.10.0 | BSD-3 | Known vulnerabilities in the Go code and every module it requires (`make vuln`) | Blueprint 09 |
 | Semgrep 1.186.0, the `semgrep/semgrep` image pinned by digest | LGPL-2.1, read from its `LICENSE` | The scan with the Go, TypeScript, React and secrets rules in CI. Runs in its own container, never linked into Kenwerk | ADR-038 |
 
+## Image and web scanners (CI only, never in the product)
+
+They scan what CI builds, in the job `container` and in `pdf-image.yml`. A finding they report fails the build. Measured on 2026-11-28 for the product owner's rule for security tools (base rule of 2026-11-23); the counts of authors are from the dependency review of 2026-11-24.
+
+| Tool | Licence | Why | Scorecard and maintenance | Approved |
+|---|---|---|---|---|
+| `anchore/scan-action` 7.4.3, pinned by commit `11983a512817154c80a9db660c1a184be7513ed6`, running Grype 0.122.1 (pinned by `grype-version`) | MIT (action), Apache-2.0 (Grype) | Known vulnerabilities in every image: the operating system packages, the Go binary and the npm packages inside. It fails on a High or Critical finding that has a fix (`--fail-on high --only-fixed`). Replaced `aquasecurity/trivy-action` in wave DR1: that action had one author in its last 6 months, and the Trivy project's supply chain was compromised in March 2026 (GHSA-69fq-xp46-6x23). The commit was checked against the tag with `git ls-remote` on 2026-11-28 | Action 8.3 (2026-11-23; Maintained 10, Code-Review 10, Pinned-Dependencies 10), release 2026-11-23, 7/3 authors in 12/6 months. Grype 8.2 (2026-05-18; Maintained 10, Code-Review 8, Signed-Releases 8), release 2026-11-18, 47/34 authors. Both are Anchore's, an organisation, which also makes syft and the SBOM action used for releases | The product owner, 2026-11-24 |
+| ZAP 2.17.0, the image `ghcr.io/zaproxy/zaproxy:stable` pinned by digest, run with its own `zap-baseline.py` | Apache-2.0 | The baseline scan of the running app image (ADR-038), with the rules of `.zap/rules.tsv`. Replaced `zaproxy/action-baseline` in wave DR1, which had no release since 2025-10-24 (rule 1); the step runs the image the way the action did | 6.8 (2026-11-16; Maintained 10, Code-Review 10, Signed-Releases 0, so the pin is the digest). Release 2.17.0 on 2025-12-15, and the `stable` image rebuilt since (2026-11-03). The ZAP project, an organisation with many authors | The product owner, 2026-11-24 |
+
 ## Versions of the security-relevant dependencies
 
 The product owner's rule (2026-11-23): what matters for security is kept maintained and patched quickly. This table holds the version in use, the date that version was released, and the licence, for every security-relevant dependency that wave DU1 moved. Change it with every update. The base images are pinned by digest in the `Dockerfile`, `collab/Dockerfile`, `compose.yaml` and CI; the date is when the digest was refreshed.
@@ -197,8 +206,10 @@ The product owner's rule (2026-11-23): what matters for security is kept maintai
 | `golang:1.27` (build stage and development toolbox; Go 1.27.4, Debian 13) | digest `205c7636d74e` | 2026-11-24 | BSD-3 (Go) |
 | `gcr.io/distroless/static-debian13:nonroot` (runtime of `kenwerk`) | digest `8ce6dd87e982` | 2026-11-24 | Apache-2.0 (Debian packages: various) |
 | `postgres:16` (database, backup image; PostgreSQL 16.16) | digest `3950ad7c3148` | 2026-11-23 | PostgreSQL |
-| `node:26-trixie-slim` (web build stage; Node 26.13.1, the active LTS, Debian 13) | digest `615a27817f7b` | 2026-11-24 | MIT (Node.js) |
-| `node:22-slim` (`collab`, Debian 12; its move to a distroless Node image waits for the product owner) | digest `e9f565d32859` | 2026-11-23 | MIT (Node.js) |
+| `node:26-trixie-slim` (web build stage, the stage that installs the packages of `collab`, and the development toolbox; Node 26.13.1, the active LTS, Debian 13) | digest `615a27817f7b` | 2026-11-24 | MIT (Node.js) |
+| `gcr.io/distroless/nodejs26-debian13:nonroot` (runtime of `collab`; Node 26.13.1, Debian 13, no shell and no npm). Replaced `node:22-slim` on Debian 12 in wave DR1, approved by the product owner on 2026-11-24 | digest `a84242e747fb` | 2026-11-28 | MIT (Node.js; Debian packages: various) |
+| Grype, through `anchore/scan-action` 7.4.3 | 0.122.1 | 2026-11-18 | Apache-2.0 (Grype), MIT (action) |
+| ZAP (`ghcr.io/zaproxy/zaproxy:stable`) | 2.17.0, digest `9624669db72f` | 2025-12-15; image built 2026-11-03 | Apache-2.0 |
 | `actions/setup-go` | 7.1.0 | 2026-11-17 | MIT |
 | `github/codeql-action` | 4.39.4 | 2026-11-20 | MIT |
 | govulncheck | 1.10.0 | 2026-11-17 | BSD-3 |
@@ -216,6 +227,9 @@ A dependency that fails the base rule of 2026-11-23 stays only by the product ow
 | `google/uuid` 1.6.0 | 1: no release since 2024-01-23, no commit in 12 months | It is Google's and has never had an advisory. The standard `uuid` package of Go 1.27 has no name-based v5, which Kenwerk uses at five places and which must not be hand-written. Stays with no change | At every Go release: once the standard library has v5, or Kenwerk no longer needs it, move to the standard package | The product owner, 2026-11-24 |
 | `lowlight` 3.3.0 | 1 and 3: last release 2024-12-14, nobody active | It has never had an advisory, it turns code into a syntax tree rather than HTML, and the Tiptap code-block extension needs it; no drop-in replacement exists | Every quarter; drop highlighting or move if it becomes unsafe | The product owner, 2026-11-24 |
 | `creachadair/otp` 0.5.6 | 3 and 4: one maintainer, about 20 stars, no Scorecard at the OpenSSF API (6.1 at deps.dev) | Released 2026-11-08, BSD-3, and its root package needs only the standard library, where `pquerna/otp` had nobody active. On **watch** | Every quarter | The product owner, 2026-11-24 |
+| ProseMirror (the 12 `prosemirror-*` packages under `@tiptap/pm`) | 3 and 4: mainly one author, and Scorecards of 2.0 to 3.3; its GitHub mirror stops at 2026-04-01 | It is released often (`prosemirror-view` 1.43.1 on 2026-11-23) and fixed its one advisory of 2026 with the disclosure. Tiptap is built on it, so leaving ProseMirror means leaving Tiptap and rewriting the editor, for which Lexical (6.8) is no clear gain | Every quarter | The product owner, 2026-11-24 |
+| `y-protocols` 1.0.7 | 1 and 3: no commit in 6 months (last release 2025-12-16), one author; Scorecard 2.0 | Small and stable, and held by Yjs and Hocuspocus, which Kenwerk keeps; it cannot be swapped on its own | At every release of Yjs | The product owner, 2026-11-24 |
+| `pkg/errors` 0.9.1, not in Kenwerk yet: it comes with `authelia.com/provider/oauth2`, the OAuth server library of MC4b | 1: last release 2020; Scorecard 3.3 | The Authelia library holds it, and that library is the best candidate that covers the protocol (the review of 2026-11-24). It wraps errors and parses nothing from outside, so its risk is small. Asking upstream to move to the standard `errors` package removes it | At every release of the Authelia library; drop the exception once upstream moves to `errors` | The product owner, 2026-11-24 |
 
 ## Wanted, waiting for the product owner
 

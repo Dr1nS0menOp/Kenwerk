@@ -88,7 +88,8 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          # The Node that ships: the web build stage of the Dockerfile and the collab image.
+          node-version: 26
       - name: install
         run: npm ci --no-fund --no-audit
         working-directory: web
@@ -253,34 +254,45 @@ jobs:
       - name: build the image of the helper for PDF files and office previews
         run: docker build --pull -t kenwerk-pdf:ci deploy/pdf
       # Every image the reference installation runs is scanned, not only the app (spec 067).
+      # Grype, through anchore/scan-action (wave DR1): fails on a High or Critical finding that
+      # has a fix (--fail-on high --only-fixed), as Trivy did with ignore-unfixed. Grype is
+      # pinned beside the action, so a new release of either is a change of this file.
       - name: scan the app image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          image-ref: kenwerk:ci
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
+          image: kenwerk:ci
+          grype-version: v0.122.1
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
       - name: scan the backup image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          image-ref: kenwerk-backup:ci
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
+          image: kenwerk-backup:ci
+          grype-version: v0.122.1
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
       - name: scan the image of the service for editing together
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          image-ref: kenwerk-collab:ci
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
+          image: kenwerk-collab:ci
+          grype-version: v0.122.1
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
       - name: scan the image of the helper for PDF files and office previews
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          image-ref: kenwerk-pdf:ci
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
+          image: kenwerk-pdf:ci
+          grype-version: v0.122.1
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
       # The real helper, run as compose.yaml runs it, against Kenwerk's own requests: a PDF
       # export, the preview of a Word, an OpenDocument and an RTF file, and Kenwerk's
       # OpenDocument export of every block. Without its password it
@@ -288,6 +300,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Trivy also looked for secrets in the image layers; Grype does not, so gitleaks reads the
+      # files of every image, with the allowlists of .gitleaks-images.toml (wave DR1).
+      - name: no secret in the files of any image
+        run: make secrets-images IMAGES="kenwerk:ci kenwerk-backup:ci kenwerk-collab:ci kenwerk-pdf:ci"
       - name: the helper makes a PDF of an export and opens office files
         env:
           KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
@@ -312,14 +328,31 @@ jobs:
             -e KENWERK_PUBLIC_URL=http://localhost:8080 kenwerk:ci
           for _ in $(seq 1 60); do curl -sf http://localhost:8080/readyz >/dev/null && break; sleep 1; done
           curl -sf http://localhost:8080/readyz
+      # ZAP's own image and baseline script, run as zaproxy/action-baseline ran them (wave DR1):
+      # the rules of .zap/rules.tsv, -a for the alpha passive rules too, and any exit but 0 fails
+      # the step: 1 for a FAIL, 2 for a WARN, 3 when the scan itself broke.
       - name: ZAP baseline
-        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        env:
+          ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
+        run: |
+          zap="$RUNNER_TEMP/zap"
+          mkdir -p "$zap"
+          cp .zap/rules.tsv "$zap/rules.tsv"
+          # The image runs as the user zap, who writes the reports into this folder.
+          chmod a+w "$zap"
+          docker run --rm --network host -v "$zap:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-baseline.py -t http://localhost:8080 -c rules.tsv -a \
+            -J report_json.json -w report_md.md -r report_html.html
+      # The reports of the scan, as the action kept them. They hold only what ZAP saw of the
+      # CI instance, which has no real data and no secret, so a public artifact is fine.
+      - name: keep the ZAP report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          target: http://localhost:8080
-          rules_file_name: .zap/rules.tsv
-          cmd_options: -a
-          fail_action: true
-          allow_issue_writing: false
+          name: zap_scan
+          path: ${{ runner.temp }}/zap/report_*
+          if-no-files-found: ignore
+          retention-days: 7
       - name: server log, when something failed
         if: failure()
         run: docker logs kenwerk 2>&1 | tail -50
@@ -530,7 +563,7 @@ jobs:
           cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
       # The mutations of frontend rules (mutate_web) run tests that need the web dependencies.
       - name: web dependencies
         run: npm ci --no-fund --no-audit
@@ -567,7 +600,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
       - name: web dependencies
         run: npm ci --no-fund --no-audit
         working-directory: web

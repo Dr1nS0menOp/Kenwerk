@@ -49,8 +49,9 @@ Work comes in waves. Each wave:
 |---|---|---|---|---|
 | No finding of the Go, TypeScript, React and secrets rules. An exception is a `nosemgrep` comment with its reason | Semgrep 1.183.0 | Push | the `semgrep scan` command of the job, in the `semgrep/semgrep` image | job `semgrep` |
 | No unsuppressed result of the extended security queries, Go and TypeScript | CodeQL | Push | none; it runs on GitHub | job `codeql` |
-| No fixable High or Critical vulnerability in the app image, the backup image or the image of the service for editing together | Trivy (`trivy-action` 0.36.0) | Push | none scripted; build with `docker build` and scan by hand | job `container` |
-| The running image passes a passive web scan, with the rules in `.zap/rules.tsv` | OWASP ZAP baseline 0.15.0 | Push | none scripted | job `container` |
+| No fixable High or Critical vulnerability in the app image, the backup image, the image of the service for editing together or the PDF helper | Grype 0.122.1 (`anchore/scan-action` 7.4.3) | Push | none scripted; build with `docker build`, then `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/grype:v0.122.1 --fail-on high --only-fixed <image>` | job `container` |
+| No secret in the files of any image, with the allowlists of `.gitleaks-images.toml` | gitleaks 8.30.1 | Push | `make secrets-images IMAGES="kenwerk:ci ..."` after `docker build` | job `container` |
+| The running image passes a passive web scan, with the rules in `.zap/rules.tsv` | ZAP 2.17.0, its own image and `zap-baseline.py`; the reports are kept as the artifact `zap_scan` | Push | none scripted; the step `ZAP baseline` of the job `container` is the command | job `container` |
 
 ### Tests
 
@@ -250,7 +251,7 @@ Decided by the product owner on 2026-11-23: before 1.0 is published, there will 
 - fuzzing;
 - the restore drill;
 - the upgrade test;
-- the security scanners: govulncheck, npm audit, gitleaks, Semgrep, CodeQL, Trivy and the ZAP baseline;
+- the security scanners: govulncheck, npm audit, gitleaks, Semgrep, CodeQL, Grype and the ZAP baseline;
 - load and stress on the test server;
 - the permission matrix.
 

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Secret scan of the files inside the built images (scripts/secret-scan.sh image, wave DR1).
+# Trivy scanned image layers for secrets as well as for vulnerabilities; Grype does not, so
+# gitleaks does it here. gitleaks runs its own default rules, and these allowlists say what it
+# may pass: each names one file that the base images bring, with the reason, so a secret that
+# Kenwerk's own build puts into an image is still found. Paths are relative to the image root.
+title = "Kenwerk images"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The self-signed key that Debian's ssl-cert package makes inside the postgres base image. It is the same in every copy of that image, so it is public, and the backup service serves no TLS with it"
+paths = ['''^etc/ssl/private/ssl-cert-snakeoil\.key$''']
+
+[[allowlists]]
+description = "Debian's own Chromium API keys in the PDF helper, which Debian publishes in its source package; the helper fetches nothing from outside"
+paths = ['''^etc/chromium\.d/apikeys$''']
+
+[[allowlists]]
+description = "The package list of dpkg: descriptions of packages, which the generic rule takes for keys"
+paths = ['''^var/lib/dpkg/status(-old)?$''']
+
+[[allowlists]]
+description = "A header of Perl in the postgres base image, whose documentation markup the generic rule takes for a key"
+paths = ['''^usr/lib/[a-z0-9_]+-linux-gnu/perl/[0-9.]+/CORE/cop\.h$''']
