@@ -1169,8 +1169,9 @@ test.describe('the look of every kind of screen', () => {
         },
       });
       expect(asked.status(), await asked.text()).toBe(403);
+      const answer = (await asked.json()) as { error: { pending_action: { id: string } } };
       await assistant.close();
-      return ((await asked.json()) as { error: { pending_action: { id: string } } }).error.pending_action.id;
+      return answer.error.pending_action.id;
     };
     const tokenOf = async (name: string) => {
       const made = await page.request.post('/api/v1/me/tokens', {
@@ -1185,13 +1186,16 @@ test.describe('the look of every kind of screen', () => {
         page.locator('.facts dd code'),
         'PUT /api/v1/pages/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/public-link',
       );
-      await fixText(page.locator('time'), '1 minute ago');
+      await fixText(page.locator('.facts time').nth(0), '1 minute ago');
+      await fixText(page.locator('.facts time').nth(1), 'in 9 minutes');
     };
     const one = await ask(await tokenOf('Desk assistant'), 'PUT', `/api/v1/pages/${pageId}/public-link`);
     await page.goto(`/pending/${one}`);
     await expect(page.getByRole('heading', { name: 'Desk assistant asks for your approval' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
     await fixFacts();
+    // A tall window, so the decision under the facts shows too.
+    await page.setViewportSize({ width: 1280, height: 1400 });
     await picture(page, 'pending');
     await checkAccessibility(page);
 
@@ -1211,6 +1215,7 @@ test.describe('the look of every kind of screen', () => {
       'PUT /api/v1/pages/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/restrictions',
     );
     await picture(page, 'pending-batch');
+    await page.setViewportSize({ width: 1280, height: 720 });
     await checkAccessibility(page);
 
     await page.goto('/pending');

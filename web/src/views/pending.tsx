@@ -223,21 +223,23 @@ function OtherActions({
   const words = useRouteWords();
   if (others.length === 0) return null;
   return (
-    <fieldset className="matrix">
+    <fieldset>
       <legend>{t('pending.others')}</legend>
       {others.map((o) => (
-        <label key={o.id}>
+        <label key={o.id} className="check">
           <input
             type="checkbox"
             checked={chosen.includes(o.id)}
             onChange={(e) =>
               onChange(e.target.checked ? [...chosen, o.id] : chosen.filter((id) => id !== o.id))
             }
-          />{' '}
-          {words(o.route)}{' '}
-          <code>
-            {o.method} {o.path}
-          </code>
+          />
+          <span>
+            {words(o.route)}{' '}
+            <code className="muted">
+              {o.method} {o.path}
+            </code>
+          </span>
         </label>
       ))}
     </fieldset>
