@@ -11,7 +11,7 @@ import (
 )
 
 // Spec 104: the routes of Administration for the example space are for administrators, and a
-// token only reads them (ADR-052).
+// token only reads them (ADR-052): what it asks to change waits for the person (spec 096, MC5).
 
 func TestOnlyAnAdministratorReadsTheStateOfTheExampleSpace(t *testing.T) {
 	e := newEnv(t)
@@ -57,7 +57,7 @@ func TestATokenReadsTheStateOfTheExampleSpaceAndChangesNothing(t *testing.T) {
 		{"DELETE", "/api/v1/admin/example-space"},
 		{"PUT", "/api/v1/admin/example-space/settings"},
 	} {
-		if status, out := e.bearer(route.method, route.path, token, `{"automatic":true}`); status != http.StatusForbidden || !strings.Contains(out, "session_only") {
+		if status, out := e.bearer(route.method, route.path, token, `{"automatic":true}`); status != http.StatusForbidden || !strings.Contains(out, "approval_required") {
 			t.Fatalf("%s %s with a token: %d %s", route.method, route.path, status, out)
 		}
 	}
