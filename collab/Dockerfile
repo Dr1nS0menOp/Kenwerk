@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS deps
+# The Node of the web build stage in the Dockerfile at the root: one Node major for the whole
+# product (wave DR1).
+FROM node:26-trixie-slim@sha256:615a27817f7b9508f0de73eb1cc8fc8894ab122bee56c1a7a568b72cd1032067 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --no-fund --no-audit
 
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
-# The service runs on node alone. npm and corepack, with the packages they bring, stay in
-# the stage above, so the image ships only what runs (spec 067).
-RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+# Distroless: node and the libraries it links, with no shell, no package manager, no npm and
+# no corepack, so the image ships only what runs (spec 067, wave DR1). Its entrypoint is node,
+# and it runs as the user nonroot (65532).
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json server.mjs access.mjs document.mjs presence.mjs ./
-USER node
 EXPOSE 1234
-CMD ["node", "server.mjs"]
+CMD ["server.mjs"]

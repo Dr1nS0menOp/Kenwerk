@@ -23,7 +23,7 @@ A pushed tag `vX.Y.Z` on `main` runs `.github/workflows/release.yml` (spec 057),
 - the image on `ghcr.io` for both architectures, signed and attested;
 - the Helm chart as `oci://ghcr.io/<owner>/charts/kenwerk`, version `X.Y.Z` and appVersion `vX.Y.Z`, signed, and its `.tgz` on the release (spec 099).
 
-The same tag also runs `.github/workflows/pdf-image.yml`, which builds the image of the PDF helper (`deploy/pdf`), scans it, and publishes it as `ghcr.io/<owner>/kenwerk-pdf:vX.Y.Z`, signed and attested. It can also be run by hand, to publish a helper with newer security updates between releases; such a build is tagged with its date. A weekly build waits for the product owner's decision.
+The same tag also runs `.github/workflows/pdf-image.yml`, which builds the image of the PDF helper (`deploy/pdf`), scans it, and publishes it as `ghcr.io/<owner>/kenwerk-pdf:vX.Y.Z`, signed and attested. It also runs every Monday, and can be run by hand, to publish a helper with newer security updates between releases; such a build is tagged with its date. Each build is published only when its scan finds no fixable High or Critical problem, and `current` always points at the newest. The weekly build was approved by the product owner on 2026-11-28.
 
 **The first release only:** packages that a workflow pushes to ghcr.io start private. Make `kenwerk`, `kenwerk-backup`, `kenwerk-collab`, `kenwerk-pdf` and `charts/kenwerk` public under the repository's Packages, or no button, chart or template can pull them (spec 099).
 

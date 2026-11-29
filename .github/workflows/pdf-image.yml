@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
 # The image of the helper for PDF files and office previews (deploy/pdf). It carries Chromium
 # and LibreOffice, which read hostile files, so each build takes Debian's newest security
-# updates. It runs at every release, and by hand. Each build is scanned first and published
-# only when Trivy finds no fixable HIGH or CRITICAL problem, then signed keylessly with
-# Sigstore and attested, as the images of release.yml. Tags: the release (vX.Y.Z), or the
-# date of a build by hand (YYYY-MM-DD), and `current` for the newest. Every action is pinned
-# by commit SHA. A weekly build waits for the product owner's decision.
+# updates. It runs at every release, every week, and by hand. Each build is scanned first and
+# published only when Grype finds no fixable HIGH or CRITICAL problem, then signed keylessly
+# with Sigstore and attested, as the images of release.yml. Tags: the release (vX.Y.Z), or the
+# date of a weekly build or one by hand (YYYY-MM-DD), and `current` for the newest. Every
+# action is pinned by commit SHA. The weekly build was approved by the product owner on
+# 2026-11-28.
 name: pdf-image
 
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  # Weekly, on Mondays: the newest Debian security updates of Chromium and LibreOffice.
+  schedule:
+    - cron: "41 4 * * 1"
   workflow_dispatch:
 
 permissions: {}
@@ -66,12 +70,14 @@ jobs:
           load: true
           tags: kenwerk-pdf:scan
       - name: scan
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
-          image-ref: kenwerk-pdf:scan
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
+          image: kenwerk-pdf:scan
+          grype-version: v0.122.1
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

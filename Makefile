@@ -10,7 +10,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
 
-.PHONY: all build web run test test-race fmt fmt-check vet staticcheck vuln lint secrets secrets-history audit licenses web-check collab-check deploy-check mutation mutation-web reproducible fuzz check clean
+.PHONY: all build web run test test-race fmt fmt-check vet staticcheck vuln lint secrets secrets-history secrets-images audit licenses web-check collab-check deploy-check mutation mutation-web reproducible fuzz check clean
 
 all: web build
 
@@ -60,6 +60,10 @@ secrets:
 
 secrets-history:
 	GITLEAKS=$(GITLEAKS) bash scripts/secret-scan.sh history
+
+# No secret in the files of built images (CI job container): make secrets-images IMAGES="a:ci b:ci"
+secrets-images:
+	GITLEAKS=$(GITLEAKS) bash scripts/secret-scan.sh image $(IMAGES)
 
 # Known vulnerabilities of high or critical severity in any package, development ones too.
 audit:

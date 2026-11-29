@@ -191,7 +191,7 @@ Each optional helper runs in its own container on the `helpers` network, which h
 docker compose --profile pdf build --pull --no-cache pdf && docker compose --profile pdf up -d pdf
 ```
 
-Or use the image the project builds the same way at every release, scanned and signed: set `KENWERK_PDF_IMAGE` in `.env` to `ghcr.io/dr1ns0menop/kenwerk-pdf:<tag>@sha256:<digest>`, and check it first:
+Or use the image the project builds the same way at every release and every Monday, scanned and signed (a weekly build is tagged with its date, such as `2026-11-30`, and `current` is the newest): set `KENWERK_PDF_IMAGE` in `.env` to `ghcr.io/dr1ns0menop/kenwerk-pdf:<tag>@sha256:<digest>`, and check it first:
 
 ```sh
 cosign verify ghcr.io/dr1ns0menop/kenwerk-pdf:<tag> \

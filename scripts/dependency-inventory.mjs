@@ -94,6 +94,7 @@ function repoOverride(name) {
 // The licence of the software an image carries, not of each operating system package in it.
 const IMAGE_FACTS = {
   'gcr.io/distroless/static-debian13': { licence: 'Apache-2.0 (Debian packages: various)', repo: 'GoogleContainerTools/distroless' },
+  'gcr.io/distroless/nodejs26-debian13': { licence: 'MIT (Node.js; Debian packages: various)', repo: 'GoogleContainerTools/distroless' },
   node: { licence: 'MIT (Node.js; Debian packages: various)', repo: 'nodejs/docker-node', hub: 'library/node' },
   golang: { licence: 'BSD-3-Clause (Go; Debian packages: various)', repo: 'docker-library/golang', hub: 'library/golang' },
   postgres: { licence: 'PostgreSQL (Debian packages: various)', repo: 'docker-library/postgres', hub: 'library/postgres' },
@@ -102,9 +103,11 @@ const IMAGE_FACTS = {
   'mcr.microsoft.com/playwright': { licence: 'Apache-2.0 (Ubuntu packages: various)', repo: 'microsoft/playwright' },
   'axllent/mailpit': { licence: 'MIT', repo: 'axllent/mailpit', hub: 'axllent/mailpit' },
   'semgrep/semgrep': { licence: 'LGPL-2.1', repo: 'semgrep/semgrep', hub: 'semgrep/semgrep' },
+  'ghcr.io/zaproxy/zaproxy': { licence: 'Apache-2.0 (ZAP; Debian packages: various)', repo: 'zaproxy/zaproxy' },
 };
 const CRITICAL_IMAGES = {
   'gcr.io/distroless/static-debian13': 'security, architecture',
+  'gcr.io/distroless/nodejs26-debian13': 'security, architecture',
   node: 'security, architecture',
   postgres: 'security, architecture',
   'gotenberg/gotenberg': 'security',
@@ -120,6 +123,7 @@ const TOOLS = [
   { name: 'GoReleaser', file: '.github/workflows/release.yml', pattern: /GORELEASER_VERSION: (v[\d.]+)/, go: 'github.com/goreleaser/goreleaser/v2', repo: 'goreleaser/goreleaser', licence: 'MIT', critical: 'security, architecture' },
   { name: 'cosign', file: '.github/workflows/release.yml', pattern: /COSIGN_VERSION: (v[\d.]+)/, go: 'github.com/sigstore/cosign/v3', repo: 'sigstore/cosign', licence: 'Apache-2.0', critical: 'security' },
   { name: 'syft', file: '.github/workflows/release.yml', pattern: /SYFT_VERSION: (v[\d.]+)/, go: 'github.com/anchore/syft', repo: 'anchore/syft', licence: 'Apache-2.0', critical: 'security' },
+  { name: 'Grype', file: '.github/workflows/ci.yml', pattern: /grype-version: (v[\d.]+)/, go: 'github.com/anchore/grype', repo: 'anchore/grype', licence: 'Apache-2.0', critical: 'security' },
   { name: 'Helm', file: 'scripts/deploy-check.sh', pattern: /HELM_VERSION=(v[\d.]+)/, go: 'helm.sh/helm/v4', repo: 'helm/helm', licence: 'Apache-2.0', critical: 'security' },
   { name: 'kubeconform', file: 'scripts/deploy-check.sh', pattern: /KUBECONFORM_VERSION=(v[\d.]+)/, go: 'github.com/yannh/kubeconform', repo: 'yannh/kubeconform', licence: 'Apache-2.0' },
   { name: 'OpenTofu', file: 'scripts/deploy-check.sh', pattern: /TOFU_VERSION=([\d.]+)/, go: 'github.com/opentofu/opentofu', repo: 'opentofu/opentofu', licence: 'MPL-2.0', prefixV: true },
@@ -273,8 +277,10 @@ function collectImages() {
   const roles = { Dockerfile: 'image build', 'collab/Dockerfile': 'collab image', 'deploy/pdf/Dockerfile': 'pdf image', 'Dockerfile.dev': 'development', 'compose.yaml': 'reference installation', 'compose.dev.yaml': 'development', '.github/workflows/ci.yml': 'CI', 'scripts/deploy-check.sh': 'CI' };
   const found = new Map();
   for (const file of files) {
-    for (const m of readFileSync(file, 'utf8').matchAll(/(?:^FROM\s+|image:\s+|_IMAGE=)([a-z0-9./-]+):([\w.-]+)(@sha256:[0-9a-f]{12})?/gm)) {
+    for (const m of readFileSync(file, 'utf8').matchAll(/(?:^FROM\s+|image:\s+|_IMAGE(?:=|:\s+))([a-z0-9./-]+):([\w.-]+)(@sha256:[0-9a-f]{12})?/gm)) {
       const [, image, tag, digest] = m;
+      // Kenwerk's own images, which CI builds and then scans by name, are not dependencies.
+      if (/^kenwerk(-[a-z]+)?$/.test(image)) continue;
       const key = `${image}:${tag}`;
       if (!found.has(key)) found.set(key, { image, tag, digest: digest ? digest.slice(1) : 'no digest', files: new Set() });
       found.get(key).files.add(roles[file]);
@@ -439,7 +445,7 @@ function render(rows, measured) {
     '- **Scorecard**: the OpenSSF Scorecard of the source repository, from api.securityscorecards.dev, or from deps.dev when the first has none; `none` when neither has one. A score is of the repository, so packages from one repository share it.',
     '- Licences come from deps.dev and the npm lock files; `scripts/check-licenses.mjs` is the gate that holds them to the allow-list.',
     '',
-    'This file lists no advisories. Known vulnerabilities are checked on every change by govulncheck and `npm audit` (`make check` and CI), and the images by Trivy in CI.',
+    'This file lists no advisories. Known vulnerabilities are checked on every change by govulncheck and `npm audit` (`make check` and CI), and the images by Grype in CI.',
   ];
   for (const [title, test] of SECTIONS) {
     const section = rows.filter(test).sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
