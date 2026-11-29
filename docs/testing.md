@@ -165,6 +165,7 @@ One line per file in `web/e2e/`. Each file names its spec at the top.
 | `more-blocks.spec.ts` | Page trees, indexes, report tables and activity blocks |
 | `new-version.spec.ts` | An open tab notices a new version, and a reload loses no text being written |
 | `organising.spec.ts` | Statuses, labels, templates and handing over a page; a label on a hidden page shows nowhere |
+| `pending-approval.spec.ts` | An assistant's token asks for a public link, the person approves it in the browser, the link shows there only, and the token reads that it was done |
 | `people.spec.ts` | People and accounts: a guest finds only people they share a space with; a forgotten password answers the same for every address |
 | `platform.spec.ts` | Automation rules, webhooks (an address on a host nobody allowed is refused), insight and presence |
 | `publishing.spec.ts` | Draft and published spaces: releasing pages, approval, withdrawal |

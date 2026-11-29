@@ -3200,7 +3200,7 @@ mutate "approving needs no fresh login" internal/httpapi/handlers_pending.go \
 mutate "approving a change of Administration needs no second factor" internal/httpapi/handlers_pending.go \
   's.replace("\tif confirmed {\n\t\t// One confirmation", "\tif false {\n\t\t// One confirmation")' $app -run '^TestApprovingAChangeOfAdministrationNeedsASecondFactor$'
 mutate "an action of an ended credential is approved" internal/pending/pending.go \
-  's.replace("\t\tif !ok {\n\t\t\treturn ErrChanged()\n", "\t\tif _ = ok; false {\n\t\t\treturn ErrChanged()\n")' $app -run '^TestAnActionOfARevokedTokenIsNeverApproved$'
+  's.replace("\tif !ok {\n\t\treturn ErrChanged()\n", "\tif _ = ok; false {\n\t\treturn ErrChanged()\n")' $app -run '^TestAnActionOfARevokedTokenIsNeverApproved$'
 mutate "an approved action is not checked against the router" internal/httpapi/handlers_pending.go \
   's.replace("if !found || route.Pattern != a.Route || !route.Access.Asks() || route.Access.Scope() == identity.ScopeNone {", "if _ = route; !found {")' $app -run '^TestAPendingActionCannotBecomeANeverRoute$'
 mutate "approving ignores that administration through assistants was turned off" internal/httpapi/handlers_pending.go \
@@ -3210,7 +3210,7 @@ mutate "an action runs twice" internal/pending/pending.go \
 mutate "an action runs after its end" internal/pending/pending.go \
   's.replace("WHERE id = ANY($1) AND status = \x27pending\x27 AND ends_at > now()", "WHERE id = ANY($1) AND status = \x27pending\x27")' $app -run '^TestAPendingActionEndsAfterTenMinutes$'
 mutate "an action runs with a changed body" internal/pending/pending.go \
-  's.replace("\t\t\tif !bytes.Equal(a.Digest, Digest(a.Method, a.Path, a.Query, a.Body)) {\n", "\t\t\tif false {\n")' $app -run '^TestAChangedBodyNeverRuns$'
+  's.replace("\t\tif !bytes.Equal(a.Digest, Digest(a.Method, a.Path, a.Query, a.Body)) {\n", "\t\tif false {\n")' $app -run '^TestAChangedBodyNeverRuns$'
 mutate "a batch mixes two credentials" internal/pending/pending.go \
   's.replace(" || a.CredentialID != claimed[0].CredentialID {", " {")' $app -run '^TestABatchOfAnotherCredentialIsRefusedWhole$'
 mutate "another credential reads the result" internal/pending/pending.go \

@@ -360,29 +360,44 @@ func (s *Service) decide(ctx context.Context, c identity.Caller, d Decision, sta
 		if out, err = inAskedOrder(claimed, d.IDs); err != nil {
 			return err
 		}
-		// A batch is of one credential (inAskedOrder), so one check holds for all of it.
-		ok, err := live(ctx, tx, out[0].CredentialKind, out[0].CredentialID)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrChanged()
-		}
-		for _, a := range out {
-			if !bytes.Equal(a.Digest, Digest(a.Method, a.Path, a.Query, a.Body)) {
-				return ErrChanged()
-			}
-			details := map[string]any{"route": a.Route, "method": a.Method, "session_id": d.SessionID}
-			if _, err := audit.Record(ctx, tx, c.Event(event, objectType, a.ID.String(), "", details)); err != nil {
-				return err
-			}
-		}
-		return nil
+		return checkDecided(ctx, tx, c, decided{Decision: d, event: event, live: live, actions: out})
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// decided is a decision whose actions were claimed in its transaction, before it commits.
+type decided struct {
+	Decision
+	event   string
+	live    CredentialLive
+	actions []Action
+}
+
+// checkDecided checks, inside the decision's transaction, that the credential of the claimed
+// actions still works and that each still matches its digest, and audits each. Any refusal rolls
+// the claim back whole.
+func checkDecided(ctx context.Context, tx pgx.Tx, c identity.Caller, d decided) error {
+	// A batch is of one credential (inAskedOrder), so one check holds for all of it.
+	ok, err := d.live(ctx, tx, d.actions[0].CredentialKind, d.actions[0].CredentialID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrChanged()
+	}
+	for _, a := range d.actions {
+		if !bytes.Equal(a.Digest, Digest(a.Method, a.Path, a.Query, a.Body)) {
+			return ErrChanged()
+		}
+		details := map[string]any{"route": a.Route, "method": a.Method, "session_id": d.SessionID}
+		if _, err := audit.Record(ctx, tx, c.Event(d.event, objectType, a.ID.String(), "", details)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // inAskedOrder checks that every asked action was claimed, all of one credential, and orders

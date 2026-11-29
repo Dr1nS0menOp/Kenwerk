@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -27,7 +28,10 @@ import (
 func (e *env) approvingDuringChange(change string, arg any, times int, approve func() (int, string)) []int {
 	e.t.Helper()
 	ctx := context.Background()
-	tx, err := e.app.Pool().Begin(ctx)
+	// Connections of their own, for the change and for watching: the waiting approvals may hold
+	// every connection of the pool.
+	conn, watcher := e.ownConnection(), e.ownConnection()
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -48,7 +52,13 @@ func (e *env) approvingDuringChange(change string, arg any, times int, approve f
 		case <-answered:
 			waiting = true
 		default:
-			waiting = e.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0
+			var blocked int
+			if err := watcher.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").
+				Scan(&blocked); err != nil {
+				_ = tx.Rollback(ctx)
+				e.t.Fatal(err)
+			}
+			waiting = blocked > 0
 			if !waiting && time.Now().After(deadline) {
 				_ = tx.Rollback(ctx)
 				e.t.Fatal("the approvals neither answered nor waited for the change")
@@ -61,6 +71,18 @@ func (e *env) approvingDuringChange(change string, arg any, times int, approve f
 	}
 	wg.Wait()
 	return statuses
+}
+
+// ownConnection is a connection to the test's database outside the app's pool, closed when the
+// test ends.
+func (e *env) ownConnection() *pgx.Conn {
+	e.t.Helper()
+	conn, err := pgx.Connect(context.Background(), e.app.Pool().Config().ConnString())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
 }
 
 func (e *env) credentialOf(pendingID string) string {

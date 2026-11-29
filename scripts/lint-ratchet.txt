@@ -33,8 +33,8 @@ internal/events gocyclo 9
 internal/exchange funlen 12
 internal/exchange gocyclo 17
 internal/exchange gosec 2
-internal/httpapi funlen 12
-internal/httpapi gocyclo 8
+internal/httpapi funlen 11
+internal/httpapi gocyclo 7
 internal/httpapi gosec 6
 internal/identity funlen 13
 internal/identity gocyclo 22
