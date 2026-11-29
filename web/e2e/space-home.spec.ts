@@ -111,7 +111,8 @@ test('an administrator adds the example space, every page of it works, and remov
 
   // Write together: people answered each other, and its history has several authors (spec 104).
   await tree.getByRole('link', { name: 'Write together', exact: true }).click();
-  await expect(page.locator('.prose')).toContainText('Mira Holt (example person)');
+  // The page's own text is the first editor; comments render in editors of their own.
+  await expect(page.locator('.prose').first()).toContainText('Mira Holt (example person)');
   await expect(page.getByText('Where do I find the tasks someone gave me?')).toBeVisible();
   await expect(page.getByText('Found it, thank you.')).toBeVisible();
   const together = page.url().split('/pages/')[1];

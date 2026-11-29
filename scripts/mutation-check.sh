@@ -1008,6 +1008,8 @@ mutate "an upgrade gets the example space" internal/db/migrations/0083_example_p
   's.replace("WHERE EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM spaces)", "WHERE false")' $app -run TestAnUpgradedInstallationGetsNoExample
 mutate "the database lets an example person hold a credential" internal/db/migrations/0083_example_people.sql \
   's.replace("IF NEW.user_id IS NOT NULL AND is_example_person(NEW.user_id) THEN\n        RAISE", "IF false THEN\n        RAISE")' $app -run TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson
+mutate "an example person connects an assistant's app" internal/db/migrations/0083_example_people.sql \
+  's.replace("\x27assistant_grants\x27]", "\x27group_members\x27]")' $app -run TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson
 mutate "the database lets an example person be an administrator" internal/db/migrations/0083_example_people.sql \
   's.replace("NEW.permission <> \x27use_product\x27 AND is_example_person", "false AND is_example_person")' $app -run TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson
 mutate "mail is queued for an example person" internal/db/migrations/0083_example_people.sql \

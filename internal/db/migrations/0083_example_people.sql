@@ -34,7 +34,9 @@ DECLARE
     guarded text;
 BEGIN
     FOREACH guarded IN ARRAY ARRAY['sessions', 'api_tokens', 'local_credentials', 'webauthn_credentials',
-        'totp_credentials', 'recovery_codes', 'user_identities', 'auth_challenges', 'known_devices', 'group_members']
+        'totp_credentials', 'recovery_codes', 'user_identities', 'auth_challenges', 'known_devices', 'group_members',
+        -- The connection of an assistant's app (migration 0082): its tokens act as the person.
+        'assistant_grants']
     LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', guarded || '_no_example_person', guarded);
         EXECUTE format('CREATE TRIGGER %I BEFORE INSERT OR UPDATE OF user_id ON %I

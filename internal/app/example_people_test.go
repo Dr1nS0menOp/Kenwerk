@@ -136,6 +136,7 @@ func TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson(t *testing.T) {
 		{"challenge", `INSERT INTO auth_challenges (token_hash, kind, user_id, expires_at) VALUES (sha256(gen_random_uuid()::text::bytea), 'reset', $1, now() + interval '1 hour')`},
 		{"device", `INSERT INTO known_devices (user_id, device_hash) VALUES ($1, 'x')`},
 		{"group", `INSERT INTO group_members (group_id, user_id) SELECT id, $1 FROM groups LIMIT 1`},
+		{"connected app", `INSERT INTO assistant_grants (id, user_id, client_id, client_name, scopes, resource, ends_at) VALUES (gen_random_uuid(), $1, 'c', 'c', ARRAY['content:read'], 'r', now() + interval '1 hour')`},
 		{"administrator", `INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('user', $1, 'administrator')`},
 		{"another type", `UPDATE users SET type = 'member' WHERE id = $1`},
 		{"another instance", `SELECT rbac_add_permissions(NULL, 'user', $1, ARRAY['administrator'])`},

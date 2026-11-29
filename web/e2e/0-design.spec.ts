@@ -4686,6 +4686,10 @@ test.describe('the screens of tokens', () => {
     await expect(page.getByRole('dialog', { name: 'Revoke token' })).toContainText('Bram de Wit');
     await picture(page, 'admin-token-revoke');
     await checkAccessibility(page);
+    await page.context().close();
+  });
+});
+
 // Spec 104: the Welcome space and its example people. It is made, pictured and removed in one
 // go, so the pictures before and the suites after see an installation without it.
 test.describe('the Welcome space', () => {
