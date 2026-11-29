@@ -327,7 +327,7 @@ func refusedRevokes(t *testing.T, e *env, root *user, recovery []string) (tokenI
 
 	member.want(http.StatusForbidden, "POST", route, revokeBody("mine", ""))
 	answeredCode(t, "a token revoked a token", e.bearerAnswer("a token revoked a token", "POST", route, adminToken(root),
-		`{"reason":"x","code":"`+recovery[0]+`"}`, http.StatusForbidden), "session_only")
+		`{"reason":"x","code":"`+recovery[0]+`"}`, http.StatusForbidden), "token_scope") // without admin:write; with it the token could only ask (spec 096, MC5)
 	answeredCode(t, "without a second factor", root.want(http.StatusForbidden, "POST", route, revokeBody("leaked", "")), "second_factor_required")
 	answeredCode(t, "without a reason", root.want(http.StatusBadRequest, "POST", route, revokeBody("  ", recovery[0])), "invalid_input")
 	e.staleLogin(root)

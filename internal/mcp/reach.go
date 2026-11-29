@@ -13,11 +13,10 @@ import (
 type Class string
 
 const (
-	// ClassCallAPI routes run as an inner request of the API, under its rules.
+	// ClassCallAPI routes run as an inner request of the API, under its rules. A route of the
+	// approval class is one of them: the server answers it with a pending action the person
+	// approves in Kenwerk (spec 096, wave MC5), from the one list beside its scope table.
 	ClassCallAPI Class = "call_api"
-	// ClassApproval routes need the person's approval in Kenwerk, which arrives in a later
-	// release (wave MC5); until then call_api refuses them.
-	ClassApproval Class = "approval"
 	// ClassNever routes no assistant ever reaches, whoever approves.
 	ClassNever Class = "never"
 	// ClassOutside routes are not part of the API below /api/v1/.
@@ -32,14 +31,8 @@ type Reach struct {
 
 const apiPrefix = "/api/v1/"
 
-const adminPrefix = "/api/v1/admin/"
-
-// The reasons call_api gives. They are fixed text, so a refusal never carries content.
-const (
-	reasonApproval = "This needs the person's approval in Kenwerk. Approvals for assistants arrive in a later release; until then the person does this in the browser."
-	reasonAdmin    = "Changes to the Administration need the person's approval in Kenwerk, with a fresh login and a second factor. Approvals for assistants arrive in a later release; until then an administrator does this in the browser."
-	reasonOutside  = "call_api reaches only the API below /api/v1/."
-)
+// reasonOutside is the fixed reason call_api gives for a path outside the API.
+const reasonOutside = "call_api reaches only the API below /api/v1/."
 
 // neverGroup is a set of routes an assistant never reaches, with the one reason for all of them.
 type neverGroup struct {
@@ -89,23 +82,10 @@ var neverRoutes = []neverGroup{
 		"DELETE /api/v1/admin/assistants/clients/{id}", "GET /api/v1/admin/assistants/grants",
 		"DELETE /api/v1/admin/assistants/grants/{id}",
 	}},
-}
-
-// approvalRoutes reach outside a space or cannot be undone, so for an assistant they need the
-// person's approval (spec 096, the approval class, D7). Every change below /api/v1/admin/ needs
-// it too, by its path. A test holds the list against the route table.
-var approvalRoutes = []string{
-	"POST /api/v1/pages/{id}/share", "POST /api/v1/spaces/{id}/guests",
-	"PUT /api/v1/pages/{id}/public-link", "DELETE /api/v1/pages/{id}/public-link", "PUT /api/v1/pages/{id}/restrictions",
-	"POST /api/v1/access-requests/{id}/allow", "PUT /api/v1/spaces/{id}/grants", "PUT /api/v1/spaces/{id}/role-assignments",
-	"PUT /api/v1/spaces/{id}/owners", "POST /api/v1/spaces/{id}/sites", "PATCH /api/v1/sites/{id}", "DELETE /api/v1/sites/{id}",
-	"POST /api/v1/sites/{id}/publish", "POST /api/v1/sites/{id}/withdraw", "POST /api/v1/sites/{id}/rollback",
-	"PUT /api/v1/sites/{id}/pages", "POST /api/v1/spaces/{id}/webhooks", "PATCH /api/v1/webhooks/{id}",
-	"POST /api/v1/webhooks/{id}/rotate", "POST /api/v1/rules/{id}/hook", "DELETE /api/v1/spaces/{id}", "DELETE /api/v1/trash/{id}",
-	"POST /api/v1/spaces/{id}/trash/bulk", "DELETE /api/v1/attachments/{id}/versions/{number}",
-	"POST /api/v1/spaces/{id}/files/delete", "POST /api/v1/exports", "GET /api/v1/spaces/{id}/export.zip",
-	"GET /api/v1/spaces/{id}/auditor-export", "POST /api/v1/me/export",
-	"POST /api/v1/invitation-requests/{id}/approve", "POST /api/v1/invitation-requests/{id}/refuse",
+	{"Approving or refusing what an assistant asked is the person's own step, in the browser, with a fresh login.", []string{
+		"GET /api/v1/pending-actions", "GET /api/v1/pending-actions/{id}", "POST /api/v1/pending-actions/{id}/approve",
+		"POST /api/v1/pending-actions/{id}/refuse",
+	}},
 }
 
 // reachHandler carries the reach of a pattern in the matcher. It is never served.
@@ -115,17 +95,14 @@ func (reachHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNotFound)
 }
 
-// matcher finds the pattern of the never list or the approval class a request falls under,
-// with the same rules as the router. It is built once and only read: logically constant data.
+// matcher finds the pattern of the never list a request falls under, with the same rules as the
+// router. It is built once and only read: logically constant data.
 var matcher = sync.OnceValue(func() *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, group := range neverRoutes {
 		for _, pattern := range group.patterns {
 			mux.Handle(pattern, reachHandler{Reach{Class: ClassNever, Reason: group.reason}})
 		}
-	}
-	for _, pattern := range approvalRoutes {
-		mux.Handle(pattern, reachHandler{Reach{Class: ClassApproval, Reason: reasonApproval}})
 	}
 	return mux
 })
@@ -140,9 +117,6 @@ func Classify(method, path string) Reach {
 	if found, ok := h.(reachHandler); ok && pattern != "" {
 		return found.reach
 	}
-	if strings.HasPrefix(path, adminPrefix) && method != http.MethodGet && method != http.MethodHead {
-		return Reach{Class: ClassApproval, Reason: reasonAdmin}
-	}
 	return Reach{Class: ClassCallAPI}
 }
 
@@ -156,6 +130,3 @@ func NeverPatterns() map[string]string {
 	}
 	return out
 }
-
-// ApprovalPatterns lists the routes of the approval class that are not below /api/v1/admin/.
-func ApprovalPatterns() []string { return append([]string(nil), approvalRoutes...) }

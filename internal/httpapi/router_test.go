@@ -34,18 +34,18 @@ func TestAnAdministrationChangeIsSessionOnlyWhateverRuleItWasGiven(t *testing.T)
 		access  Access
 		want    string
 	}{
-		{"PUT /api/v1/admin/features", Permission("administrator"), "session-only permission:administrator scope:admin:write"},
-		{"DELETE /api/v1/admin/pages/{id}/versions/{number}", Permission("administrator"), "session-only permission:administrator scope:admin:write"},
-		{"/api/v1/admin/anything", Permission("administrator"), "session-only permission:administrator scope:admin:write"},
-		{"POST /api/v1/admin/users", SessionOnly(Permission("administrator")), "session-only permission:administrator scope:admin:write"},
-		{"POST /api/v1/admin/maintenance", Sensitive(Permission("administrator")), "sensitive permission:administrator scope:admin:write"},
+		{"PUT /api/v1/admin/features", Permission("administrator"), "session-only permission:administrator scope:admin:write ask"},
+		{"DELETE /api/v1/admin/pages/{id}/versions/{number}", Permission("administrator"), "session-only permission:administrator scope:admin:write ask"},
+		{"/api/v1/admin/anything", Permission("administrator"), "session-only permission:administrator scope:admin:write ask"},
+		{"POST /api/v1/admin/users", SessionOnly(Permission("administrator")), "session-only permission:administrator scope:admin:write ask"},
+		{"POST /api/v1/admin/maintenance", Sensitive(Permission("administrator")), "sensitive permission:administrator scope:admin:write ask"},
 		{"GET /api/v1/admin/features", Permission("administrator"), "permission:administrator scope:admin:read"},
 		{"HEAD /api/v1/admin/features", Permission("administrator"), "permission:administrator scope:admin:read"},
 		{"PUT /api/v1/pages/{id}", Authenticated(), "authenticated scope:content:write"},
 		{"POST /api/v1/administrators", Authenticated(), "authenticated scope:content:write"},
 	}
 	for _, c := range cases {
-		r := newRouter(passThrough, map[string]string{c.pattern: c.want[strings.Index(c.want, "scope:")+len("scope:"):]})
+		r := newRouter(passThrough, map[string]string{c.pattern: strings.Fields(c.want[strings.Index(c.want, "scope:")+len("scope:"):])[0]})
 		r.Handle(c.pattern, c.access, http.NotFoundHandler())
 		if got := r.Routes()[0].Access.String(); got != c.want {
 			t.Errorf("%s: rule %q, want %q", c.pattern, got, c.want)

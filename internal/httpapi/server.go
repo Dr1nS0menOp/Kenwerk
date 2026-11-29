@@ -43,6 +43,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/notify"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/pages"
+	"github.com/kenwerk/kenwerk/internal/pending"
 	"github.com/kenwerk/kenwerk/internal/people"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/presence"
@@ -116,6 +117,8 @@ type Deps struct {
 	HeaderFooter *headerfooter.Service
 	// Assistants is the authorization server for the apps of assistants (spec 096, MC4b).
 	Assistants *assistants.Service
+	// Pending keeps the requests of credentials that wait for a person's approval (spec 096, MC5).
+	Pending *pending.Service
 
 	// SystemStatus reports nodes, versions and queues for the admin console.
 	SystemStatus func(ctx context.Context) (any, error)
@@ -297,14 +300,21 @@ var secondFactorRoutes = []string{
 // of the route. It answers the request when it refuses.
 func (s *Server) allowedByCredential(w http.ResponseWriter, r *http.Request, a Access, p *identity.Principal) bool {
 	switch {
+	case mustAsk(a, p):
+		// The request does not run: it waits for the person's approval (spec 096, MC5).
+		s.askApproval(w, r, a, p)
 	case p.ViaToken && a.sessionOnly:
-		writeError(w, http.StatusForbidden, "session_only", "This needs a login in the browser, not a token.")
+		if s.noteDecideRefusal(w, r, "token") {
+			writeError(w, http.StatusForbidden, "session_only", "This needs a login in the browser, not a token.")
+		}
 	case p.ViaToken && !s.tokenMayGoOn(w, r, a, p):
 		return false
 	case p.NeedsSecondFactor && !slices.Contains(secondFactorRoutes, r.Pattern):
 		writeError(w, http.StatusForbidden, "second_factor_required", "Set up a second factor first.")
 	case a.sensitive && time.Since(p.ConfirmedAt) > identity.ReauthWindow:
-		writeError(w, http.StatusForbidden, "reauth_required", "Confirm who you are to do this.")
+		if s.noteDecideRefusal(w, r, "stale_login") {
+			writeError(w, http.StatusForbidden, "reauth_required", "Confirm who you are to do this.")
+		}
 	default:
 		return true
 	}
@@ -334,20 +344,9 @@ func (s *Server) enforceKind(a Access, h http.Handler) http.Handler {
 				writeError(w, http.StatusUnauthorized, "unauthenticated", "Please log in.")
 				return
 			}
-			ok, err := s.deps.Identity.HasGlobalPermission(r.Context(), p.User.ID, a.permission)
-			if err != nil {
-				s.internalError(w, r, err)
-				return
+			if s.holdsPermission(w, r, a, p) {
+				h.ServeHTTP(w, r)
 			}
-			if !ok {
-				if err := s.deps.Identity.RecordAccessDenied(r.Context(), *p, a.permission, r.Method, r.URL.Path, metaFrom(r)); err != nil {
-					s.internalError(w, r, err)
-					return
-				}
-				writeError(w, http.StatusForbidden, "forbidden", "You do not have permission to do this.")
-				return
-			}
-			h.ServeHTTP(w, r)
 		})
 	case accessSCIM:
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -82,18 +82,12 @@ func (s *Server) handleRestoreRequest(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, apperr.Invalid("Type the name of this installation, "+installation+", to confirm."))
 		return
 	}
+	// The same limit on wrong codes per account as every other second factor.
+	if !s.confirmSecondFactor(w, r, in.Code) {
+		return
+	}
 	p := PrincipalFrom(r.Context())
 	c := s.caller(r)
-	// A code is six digits: without a limit per account, a stolen session that passed
-	// the password could keep guessing.
-	if strings.TrimSpace(in.Code) != "" && !s.loginByAcc.allow("2fa:"+p.User.ID.String()) {
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again later.")
-		return
-	}
-	if err := s.deps.Identity.ConfirmSecondFactor(r.Context(), c, p.SessionID, strings.TrimSpace(in.Code)); err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	rs, err := restore.Request(r.Context(), s.deps.Pool, restore.Ask{BackupName: in.Name, Confirm: in.Confirm,
 		Installation: installation, Caller: c, CallerName: p.User.DisplayName})
 	if err != nil {

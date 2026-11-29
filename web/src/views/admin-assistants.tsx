@@ -18,6 +18,7 @@ interface AssistantsSettings {
   mode: AssistantsMode;
   clients?: AssistantClients;
   blocked_domains?: string[];
+  administration?: boolean;
 }
 
 interface AssistantClient {
@@ -68,6 +69,7 @@ function Settings({ settings }: { settings: AssistantsSettings }) {
     mode: settings.mode,
     clients: settings.clients ?? 'any',
     blocked_domains: settings.blocked_domains ?? [],
+    administration: settings.administration ?? false,
   };
   return (
     <>
@@ -89,6 +91,7 @@ function Settings({ settings }: { settings: AssistantsSettings }) {
           </label>
         ))}
       </fieldset>
+      <AdministrationSwitch current={current} />
       <fieldset>
         <legend>{t('assistantsAdmin.clients')}</legend>
         {CLIENTS.map(({ value, label, help }) => (
@@ -125,6 +128,85 @@ function Settings({ settings }: { settings: AssistantsSettings }) {
         {t('assistantsAdmin.address')} <code>{window.location.origin + '/mcp'}</code>
       </p>
     </>
+  );
+}
+
+/**
+ * Administration through assistants (spec 096, D10): off by default. Allowing it lets more
+ * through, so it is a confirmed change of a system administrator with a second factor; each
+ * change an assistant asks for still waits for its person's approval.
+ */
+function AdministrationSwitch({ current }: { current: AssistantsSettings }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const stop = useMutation({
+    mutationFn: () => api.put<AssistantsSettings>(SECTION, { ...current, administration: false }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['settings', 'assistants'] }),
+  });
+  return (
+    <fieldset>
+      <legend>{t('assistantsAdmin.administration')}</legend>
+      <p className="muted">{t('assistantsAdmin.administrationHelp')}</p>
+      <p>
+        {t(current.administration ? 'assistantsAdmin.administrationOn' : 'assistantsAdmin.administrationOff')}
+      </p>
+      <ErrorNote error={stop.error} />
+      {current.administration ? (
+        <button type="button" disabled={stop.isPending} onClick={() => stop.mutate()}>
+          {t('assistantsAdmin.administrationStop')}
+        </button>
+      ) : (
+        <button type="button" onClick={() => setAsking(true)}>
+          {t('assistantsAdmin.administrationAllow')}
+        </button>
+      )}
+      {asking && <AllowAdministration current={current} onClose={() => setAsking(false)} />}
+    </fieldset>
+  );
+}
+
+function AllowAdministration({ current, onClose }: { current: AssistantsSettings; onClose: () => void }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [code, setCode] = useState('');
+  const allow = useMutation({
+    mutationFn: () =>
+      api.put<AssistantsSettings>(`${SECTION}/confirmed`, {
+        settings: { ...current, administration: true },
+        code: code.trim(),
+      }),
+    onSuccess: async () => {
+      onClose();
+      await client.invalidateQueries({ queryKey: ['settings', 'assistants'] });
+    },
+  });
+  return (
+    <Dialog title={t('assistantsAdmin.administrationAllow')} onClose={onClose}>
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          allow.mutate();
+        }}
+      >
+        <p>{t('assistantsAdmin.administrationAllowText')}</p>
+        <ErrorNote error={allow.error} />
+        <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
+          <input
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            autoComplete="one-time-code"
+            inputMode="text"
+            autoFocus
+          />
+        </Field>
+        <div className="dialog-actions">
+          <button type="submit" className="primary" disabled={allow.isPending}>
+            {t('assistantsAdmin.administrationAllowButton')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

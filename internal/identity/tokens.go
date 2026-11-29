@@ -159,9 +159,13 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 		if len(in.Spaces) > 0 {
 			limit = in.Spaces
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, can_write, scopes, space_ids, assistant, expires_at, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, t.ID, userID, t.Name, hashToken(secret), t.CanWrite, t.Scopes,
-			limit, t.Assistant, t.ExpiresAt, t.CreatedAt)
+		var maker *uuid.UUID // NULL for a token the command line makes
+		if c.UserID != uuid.Nil {
+			maker = &c.UserID
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, can_write, scopes, space_ids, assistant, expires_at, created_at, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, t.ID, userID, t.Name, hashToken(secret), t.CanWrite, t.Scopes,
+			limit, t.Assistant, t.ExpiresAt, t.CreatedAt, maker)
 		if err != nil {
 			return err
 		}
@@ -335,6 +339,8 @@ func GrantPrincipal(user User, grant GrantRef, scopes []string, spaces []uuid.UU
 // Via names the credential of a principal for the audit log, or nil for a browser session.
 func (p Principal) Via() *audit.Via {
 	switch {
+	case p.Approved != nil:
+		return p.Approved
 	case !p.ViaToken:
 		return nil
 	case p.Grant != nil:

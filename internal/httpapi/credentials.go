@@ -7,11 +7,9 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
-	"github.com/kenwerk/kenwerk/internal/mcp"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
 
@@ -102,9 +100,7 @@ func (s *Server) tokenMayGoOn(w http.ResponseWriter, r *http.Request, a Access, 
 }
 
 // assistantMayGoOn applies what holds for every credential of an assistant, whatever its scopes:
-// the instance's switch, and the approval class, which the person approves in Kenwerk (spec 096).
-// Approvals arrive in wave MC5; until then such a route is refused here, so a client that skips
-// the checks of call_api gains nothing. It answers the request when it refuses.
+// the instance's switch (spec 096, D30). It answers the request when it refuses.
 func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request) bool {
 	mode, err := s.assistantsMode(r.Context())
 	if err != nil {
@@ -116,25 +112,11 @@ func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request) bool {
 		writeError(w, http.StatusForbidden, "assistants_off", "An administrator turned assistants off.")
 	case mode == settings.AssistantsReadOnly && !isRead(r):
 		writeError(w, http.StatusForbidden, "assistants_read_only", "An administrator set assistants to read only.")
-	case approvalClass()[r.Pattern]:
-		writeError(w, http.StatusForbidden, "approval_required",
-			"This needs the person's approval in Kenwerk, which arrives in a later release; until then the person does this in the browser.")
 	default:
 		return true
 	}
 	return false
 }
-
-// approvalClass holds the routes outside Administration that an assistant reaches only with the
-// person's approval. The list lives beside call_api, which refuses them before sending; it is
-// built once and only read: logically constant data.
-var approvalClass = sync.OnceValue(func() map[string]bool {
-	out := map[string]bool{}
-	for _, pattern := range mcp.ApprovalPatterns() {
-		out[pattern] = true
-	}
-	return out
-})
 
 // assistantsMode is the instance's switch for assistants.
 func (s *Server) assistantsMode(ctx context.Context) (string, error) {
@@ -143,6 +125,16 @@ func (s *Server) assistantsMode(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return a.InForce(), nil
+}
+
+// administrationThroughAssistants says whether assistants may ask for changes of Administration
+// on this instance (spec 096, D10).
+func (s *Server) administrationThroughAssistants(r *http.Request) (bool, error) {
+	a := settings.DefaultAssistants
+	if err := s.deps.Settings.ReadSection(r.Context(), settings.SectionAssistants, &a); err != nil {
+		return false, err
+	}
+	return a.AdministrationAllowed(), nil
 }
 
 // scopesInMode are the scopes of a credential that the instance's switch for assistants leaves:

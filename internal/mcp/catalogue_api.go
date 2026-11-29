@@ -27,10 +27,11 @@ var describeAPI = toolSpec{name: "describe_api",
 	routes:      []string{"GET /api/v1/openapi.json"}, scopes: []string{identity.ScopeContentRead}, run: runDescribe, plain: true,
 	args: []arg{{name: "tag", kind: argText, place: inTool, about: "The first part of the path after /api/v1/, such as pages or spaces."}}}
 
-// callAPI runs any route of the API as an inner request, under its rules (spec 096). The
-// approval class and the never list are refused before anything is sent.
+// callAPI runs any route of the API as an inner request, under its rules (spec 096). The never
+// list is refused before anything is sent; a route of the approval class is sent, and waits for
+// the person's approval in Kenwerk (wave MC5).
 var callAPI = toolSpec{name: "call_api",
-	description: "Call any route of the Kenwerk API that describe_api lists, as the person, under every rule the API has. Use a task tool where one exists. Sharing, access changes, deleting for good, exports and changes to the Administration need the person's approval and are refused for now; signing, read confirmations and the person's own sign-in and credentials are never done by an assistant.",
+	description: "Call any route of the Kenwerk API that describe_api lists, as the person, under every rule the API has. Use a task tool where one exists. Sharing, access changes, deleting for good, exports and changes to the Administration wait for the person's approval in Kenwerk: the person gets an address to open, checks the request there and approves it with a fresh login. Signing, read confirmations and the person's own sign-in and credentials are never done by an assistant.",
 	methods:     callMethods, run: runCallAPI, args: callArgs(callMethods)}
 
 // callAPIReadOnly is call_api for a connection that can only read: it sends GET alone.
@@ -49,6 +50,7 @@ func callArgs(methods []string) []arg {
 		{name: "path", kind: argText, place: inTool, required: true, about: "The path, such as /api/v1/pages/<id>, with the ids filled in and without a query."},
 		{name: "query", kind: argObject, place: inTool, about: "The query parameters, each a string."},
 		{name: "body", kind: argAny, place: inTool, about: "The JSON body, for POST, PUT and PATCH."},
+		{name: "reason", kind: argText, place: inTool, about: "Why you make this call, in one line of at most 500 characters. A request that waits for approval shows it to the person as your words."},
 	}
 }
 
@@ -75,7 +77,7 @@ func callRequest(a args, methods []string) (Request, error) {
 	if reach := Classify(method, p); reach.Class != ClassCallAPI {
 		return Request{}, errors.New(reach.Reason)
 	}
-	req := Request{Method: method, Path: p, Query: url.Values{}}
+	req := Request{Method: method, Path: p, Query: url.Values{}, Reason: a.text("reason")}
 	query, _ := a["query"].(map[string]any)
 	for key, value := range query {
 		req.Query.Set(key, queryValue(value))
@@ -113,12 +115,14 @@ func runCallAPIReadOnly(ctx context.Context, s *session, a args) (any, error) {
 	return runCall(ctx, s, a, readMethods)
 }
 
-// apiRoute is one route as describe_api lists it.
+// apiRoute is one route as describe_api lists it. Asks says that the route waits for the
+// person's approval in Kenwerk when this connection calls it.
 type apiRoute struct {
 	Method string `json:"method"`
 	Path   string `json:"path"`
 	Scope  string `json:"scope"`
 	Rule   string `json:"rule"`
+	Asks   bool   `json:"asks"`
 }
 
 // reachableRoutes reads the server's description and keeps the routes this connection may
@@ -128,6 +132,7 @@ func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute
 		Paths map[string]map[string]struct {
 			Scope  string `json:"x-scope"`
 			Access string `json:"x-access"`
+			Asks   bool   `json:"x-ask"`
 		} `json:"paths"`
 	}
 	if err := s.getInto(ctx, "/api/v1/openapi.json", &description); err != nil {
@@ -136,7 +141,7 @@ func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute
 	var out []apiRoute
 	for p, methods := range description.Paths {
 		for method, op := range methods {
-			r := apiRoute{Method: strings.ToUpper(method), Path: p, Scope: op.Scope, Rule: op.Access}
+			r := apiRoute{Method: strings.ToUpper(method), Path: p, Scope: op.Scope, Rule: op.Access, Asks: op.Asks}
 			if r.reachable(held) {
 				out = append(out, r)
 			}
@@ -146,8 +151,10 @@ func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute
 	return out, nil
 }
 
+// reachable says whether a connection holding these scopes may call the route: a token reaches
+// it, or it asks, which a session-only route does through the person's approval.
 func (r apiRoute) reachable(held []string) bool {
-	tokenMay := !strings.HasPrefix(r.Rule, "session-only") && !strings.HasPrefix(r.Rule, "sensitive")
+	tokenMay := r.Asks || (!strings.HasPrefix(r.Rule, "session-only") && !strings.HasPrefix(r.Rule, "sensitive"))
 	scopeHeld := r.Scope == identity.ScopeAny || slices.Contains(held, r.Scope)
 	return tokenMay && scopeHeld && Classify(r.Method, r.Path).Class == ClassCallAPI
 }

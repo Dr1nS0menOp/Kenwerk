@@ -121,6 +121,9 @@ func (c *innerCaller) Call(ctx context.Context, req mcp.Request) (mcp.Response, 
 	r.RemoteAddr, r.Host = c.outer.RemoteAddr, c.outer.Host
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("User-Agent", c.outer.Header.Get("User-Agent"))
+	if req.Reason != "" {
+		r.Header.Set(mcp.ReasonHeader, req.Reason)
+	}
 	if req.Body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}

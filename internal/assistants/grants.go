@@ -332,3 +332,13 @@ var purgeStatements = []string{
 	`DELETE FROM assistant_clients WHERE kind = 'metadata' AND document_ends_at < now() - interval '1 day'`,
 	`DELETE FROM assistant_clients WHERE removed_at < now() - interval '30 days'`,
 }
+
+// GrantLive says whether a connection still works: not ended, not past its end, and its person
+// active. A pending action of an ended connection is never approved (spec 096, D50).
+func (s *Service) GrantLive(ctx context.Context, id uuid.UUID) (bool, error) {
+	var live bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assistant_grants g JOIN users u ON u.id = g.user_id
+		WHERE g.id = $1 AND g.ended_at IS NULL AND g.ends_at > now()
+		  AND u.status = 'active' AND (u.expires_at IS NULL OR u.expires_at > now()))`, id).Scan(&live)
+	return live, err
+}

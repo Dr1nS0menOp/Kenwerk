@@ -125,7 +125,8 @@
         "tags": [
           "access-requests"
         ],
-        "x-access": "object:restriction.manage scope:content:share",
+        "x-access": "object:restriction.manage scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -189,7 +190,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -208,7 +210,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -227,7 +230,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "put": {
@@ -244,7 +248,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -263,7 +268,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "put": {
@@ -280,7 +286,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -299,7 +306,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -541,7 +549,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -579,7 +588,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -598,7 +608,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:system_administrator scope:admin:write",
+        "x-access": "session-only permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "post": {
@@ -615,7 +626,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -672,7 +684,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -710,7 +723,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -738,7 +752,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -795,7 +810,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -814,7 +830,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -833,7 +850,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -852,7 +870,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -871,7 +890,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -918,7 +938,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -990,7 +1011,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1045,7 +1067,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1081,7 +1104,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1117,7 +1141,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1172,7 +1197,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1200,7 +1226,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "patch": {
@@ -1226,7 +1253,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1318,7 +1346,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "put": {
@@ -1352,7 +1381,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1380,7 +1410,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1408,7 +1439,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1444,7 +1476,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1556,7 +1589,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1584,7 +1618,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1631,7 +1666,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1659,7 +1695,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1678,7 +1715,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "get": {
@@ -1712,7 +1750,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1731,7 +1770,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1786,7 +1826,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1805,7 +1846,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1824,7 +1866,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1907,7 +1950,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1943,7 +1987,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -1999,7 +2044,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2035,7 +2081,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2071,7 +2118,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2099,7 +2147,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2192,7 +2241,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2211,7 +2261,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2239,7 +2290,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "put": {
@@ -2265,7 +2317,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2357,7 +2410,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2412,7 +2466,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2440,7 +2495,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2468,7 +2524,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2506,7 +2563,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2534,7 +2592,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2572,7 +2631,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2608,7 +2668,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2627,7 +2688,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2681,7 +2743,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2709,7 +2772,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:system_administrator scope:admin:write",
+        "x-access": "sensitive permission:system_administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2728,7 +2792,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2775,7 +2840,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2803,7 +2869,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2831,7 +2898,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2867,7 +2935,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2941,7 +3010,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2977,7 +3047,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -2996,7 +3067,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3043,7 +3115,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3117,7 +3190,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3136,7 +3210,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3155,7 +3230,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3209,7 +3285,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3237,7 +3314,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3265,7 +3343,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3293,7 +3372,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3321,7 +3401,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3349,7 +3430,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3405,7 +3487,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3433,7 +3516,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3461,7 +3545,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "get": {
@@ -3513,7 +3598,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3569,7 +3655,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3605,7 +3692,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3641,7 +3729,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3669,7 +3758,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -3697,7 +3787,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
@@ -4238,7 +4329,8 @@
         "tags": [
           "attachments"
         ],
-        "x-access": "object:attachment.delete_any scope:content:delete",
+        "x-access": "object:attachment.delete_any scope:content:delete ask",
+        "x-ask": true,
         "x-scope": "content:delete"
       }
     },
@@ -5060,7 +5152,8 @@
         "tags": [
           "exports"
         ],
-        "x-access": "object:space.export scope:content:export",
+        "x-access": "object:space.export scope:content:export ask",
+        "x-ask": true,
         "x-scope": "content:export"
       }
     },
@@ -5411,7 +5504,8 @@
         "tags": [
           "invitation-requests"
         ],
-        "x-access": "session-only authenticated scope:content:share",
+        "x-access": "session-only authenticated scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -5439,7 +5533,8 @@
         "tags": [
           "invitation-requests"
         ],
-        "x-access": "session-only authenticated scope:content:share",
+        "x-access": "session-only authenticated scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -5717,7 +5812,8 @@
         "tags": [
           "me"
         ],
-        "x-access": "session-only authenticated scope:content:export",
+        "x-access": "session-only authenticated scope:content:export ask",
+        "x-ask": true,
         "x-scope": "content:export"
       }
     },
@@ -8113,7 +8209,8 @@
         "tags": [
           "pages"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       },
       "get": {
@@ -8165,7 +8262,8 @@
         "tags": [
           "pages"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -8539,7 +8637,8 @@
         "tags": [
           "pages"
         ],
-        "x-access": "object:restriction.manage scope:content:share",
+        "x-access": "object:restriction.manage scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -8907,7 +9006,8 @@
         "tags": [
           "pages"
         ],
-        "x-access": "object:page.view scope:content:share",
+        "x-access": "object:page.view scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -9669,6 +9769,137 @@
         "x-scope": "content:write"
       }
     },
+    "/api/v1/pending-actions": {
+      "get": {
+        "operationId": "get /api/v1/pending-actions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pending-actions"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/pending-actions/{id}": {
+      "get": {
+        "operationId": "get /api/v1/pending-actions/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pending-actions"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/pending-actions/{id}/approve": {
+      "post": {
+        "operationId": "post /api/v1/pending-actions/{id}/approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pending-actions"
+        ],
+        "x-access": "sensitive authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/pending-actions/{id}/refuse": {
+      "post": {
+        "operationId": "post /api/v1/pending-actions/{id}/refuse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pending-actions"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/pending-actions/{id}/result": {
+      "get": {
+        "operationId": "get /api/v1/pending-actions/{id}/result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pending-actions"
+        ],
+        "x-access": "authenticated scope:any",
+        "x-scope": "any"
+      }
+    },
     "/api/v1/people": {
       "get": {
         "operationId": "get /api/v1/people",
@@ -9970,7 +10201,8 @@
         "tags": [
           "rules"
         ],
-        "x-access": "session-only object:space.automation scope:spaces:manage",
+        "x-access": "session-only object:space.automation scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -10301,7 +10533,8 @@
         "tags": [
           "sites"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       },
       "get": {
@@ -10353,7 +10586,8 @@
         "tags": [
           "sites"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -10463,7 +10697,8 @@
         "tags": [
           "sites"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -10519,7 +10754,8 @@
         "tags": [
           "sites"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -10547,7 +10783,8 @@
         "tags": [
           "sites"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -10575,7 +10812,8 @@
         "tags": [
           "sites"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -10724,7 +10962,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.administer scope:spaces:manage",
+        "x-access": "object:space.administer scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       },
       "get": {
@@ -11104,7 +11343,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.audit scope:content:export",
+        "x-access": "object:space.audit scope:content:export ask",
+        "x-ask": true,
         "x-scope": "content:export"
       }
     },
@@ -11334,7 +11574,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.export scope:content:export",
+        "x-access": "object:space.export scope:content:export ask",
+        "x-ask": true,
         "x-scope": "content:export"
       }
     },
@@ -11472,7 +11713,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.administer scope:spaces:manage",
+        "x-access": "object:space.administer scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -11582,7 +11824,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.manage_access scope:spaces:manage",
+        "x-access": "object:space.manage_access scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -11638,7 +11881,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.invite_guests scope:content:share",
+        "x-access": "object:space.invite_guests scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -12170,7 +12414,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.administer scope:spaces:manage",
+        "x-access": "object:space.administer scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -13066,7 +13311,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.manage_access scope:spaces:manage",
+        "x-access": "object:space.manage_access scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -13338,7 +13584,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:site.publish scope:content:share",
+        "x-access": "object:site.publish scope:content:share ask",
+        "x-ask": true,
         "x-scope": "content:share"
       }
     },
@@ -13612,7 +13859,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.administer scope:spaces:manage",
+        "x-access": "object:space.administer scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -13858,7 +14106,8 @@
         "tags": [
           "spaces"
         ],
-        "x-access": "object:space.automation scope:spaces:manage",
+        "x-access": "object:space.automation scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -15105,7 +15354,8 @@
         "tags": [
           "trash"
         ],
-        "x-access": "object:space.administer scope:spaces:manage",
+        "x-access": "object:space.administer scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -15267,7 +15517,8 @@
         "tags": [
           "webhooks"
         ],
-        "x-access": "object:space.automation scope:spaces:manage",
+        "x-access": "object:space.automation scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },
@@ -15359,7 +15610,8 @@
         "tags": [
           "webhooks"
         ],
-        "x-access": "session-only object:space.automation scope:spaces:manage",
+        "x-access": "session-only object:space.automation scope:spaces:manage ask",
+        "x-ask": true,
         "x-scope": "spaces:manage"
       }
     },

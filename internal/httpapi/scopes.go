@@ -15,8 +15,9 @@ import (
 // module behind it still decide. It is data: the order is the order of routes.txt.
 //
 // Reads below /api/v1/admin/ need admin:read, admin:audit or admin:system; changes there
-// need admin:write, which no token holds yet (spec 096, D5). Sharing out, public links,
-// sites, guests, page restrictions, access requests and group members need content:share;
+// need admin:write, and run only when a person approves them (spec 096, D5, wave MC5).
+// Sharing out, public links, sites, guests, page restrictions, access requests and group
+// members need content:share;
 // a space's access and roles, automation, webhooks, templates, workflows, archiving and
 // deleting it, and its trash, need spaces:manage. scope:none marks a route no credential
 // ever reaches, such as one's own password or a signature (class N).
@@ -232,6 +233,9 @@ var routeScopes = map[string]string{
 	"GET /api/v1/pages/{id}/versions/{number}/signatures":       identity.ScopeContentRead,
 	"GET /api/v1/pages/{id}/watch":                              identity.ScopeContentRead,
 	"GET /api/v1/pages/{id}/watchers":                           identity.ScopeContentRead,
+	"GET /api/v1/pending-actions":                               identity.ScopeNone,
+	"GET /api/v1/pending-actions/{id}":                          identity.ScopeNone,
+	"GET /api/v1/pending-actions/{id}/result":                   identity.ScopeAny,
 	"GET /api/v1/people":                                        identity.ScopePeopleRead,
 	"GET /api/v1/people/{id}":                                   identity.ScopePeopleRead,
 	"GET /api/v1/people/{id}/follows":                           identity.ScopePeopleRead,
@@ -461,6 +465,8 @@ var routeScopes = map[string]string{
 	"POST /api/v1/pages/{id}/undo-delete":                       identity.ScopeContentDelete,
 	"POST /api/v1/pages/{id}/versions/{number}/restore":         identity.ScopeContentWrite,
 	"POST /api/v1/pages/{id}/views":                             identity.ScopeContentWrite,
+	"POST /api/v1/pending-actions/{id}/approve":                 identity.ScopeNone,
+	"POST /api/v1/pending-actions/{id}/refuse":                  identity.ScopeNone,
 	"POST /api/v1/rules/{id}/hook":                              identity.ScopeSpacesManage,
 	"POST /api/v1/rules/{id}/run":                               identity.ScopeContentWrite,
 	"POST /api/v1/rules/{id}/test":                              identity.ScopeSpacesManage,

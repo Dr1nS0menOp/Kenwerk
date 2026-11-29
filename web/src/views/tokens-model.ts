@@ -14,6 +14,7 @@ export const TOKEN_SCOPES = [
   'account:read',
   'account:write',
   'admin:read',
+  'admin:write',
 ] as const;
 
 /** The scopes that change something, as the server's list of every token counts them. */

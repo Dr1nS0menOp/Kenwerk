@@ -163,58 +163,6 @@ func TestAnAssistantOnAReadOnlyInstanceOnlyReads(t *testing.T) {
 	}
 }
 
-// TestAnAssistantIsRefusedTheApprovalClassByTheServer: until approvals exist (wave MC5), the
-// router refuses every route of the approval class to an assistant's credential, whatever its
-// scopes, so a client that skips call_api gains nothing. A script's token keeps what it had.
-func TestAnAssistantIsRefusedTheApprovalClassByTheServer(t *testing.T) {
-	e := newEnv(t)
-	routes := map[string]string{}
-	for _, r := range e.app.Routes() {
-		routes[r.Pattern] = r.Access.String()
-	}
-	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
-	script := e.tokenWith(e.user("script@example.com", identity.PermUseProduct, identity.PermCreateSpace), everyChoosableScope, "")
-	for _, pattern := range mcp.ApprovalPatterns() {
-		rule, found := routes[pattern]
-		if !found {
-			t.Errorf("the approval class names %s, which is no route", pattern)
-			continue
-		}
-		// A token of its own per route: the limit on deleting and sharing would refuse the rest.
-		approvalRoute{e: e, pattern: pattern, rule: rule}.check(assistantToken(owner, everyChoosableScope, ""), script)
-		// An account holds at most 25 tokens that still work (spec 102): end this one before the next.
-		e.sql("UPDATE api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", owner.id)
-	}
-}
-
-// approvalRoute is one route of the approval class with its rule.
-type approvalRoute struct {
-	e             *env
-	pattern, rule string
-}
-
-// check asks the route as an assistant's token, which must be refused, and as a script's,
-// which must not be refused for approval.
-func (r approvalRoute) check(assistant, script string) {
-	r.e.t.Helper()
-	method, path := samplePath(r.pattern)
-	body := ""
-	if method != "GET" {
-		body = "{}"
-	}
-	// A route only a browser session reaches keeps saying so; every other one asks for approval.
-	want := "approval_required"
-	if strings.HasPrefix(r.rule, "session-only") || strings.HasPrefix(r.rule, "sensitive") {
-		want = "session_only"
-	}
-	if status, out := r.e.bearer(method, path, assistant, body); status != http.StatusForbidden || !strings.Contains(out, want) {
-		r.e.t.Errorf("%s with an assistant's token: %d %s", r.pattern, status, out)
-	}
-	if _, out := r.e.bearer(method, path, script, body); strings.Contains(out, "approval_required") {
-		r.e.t.Errorf("%s with a script's token: %s", r.pattern, out)
-	}
-}
-
 // bearerTransport sends every request of the MCP client with the token.
 type bearerTransport struct{ token string }
 

@@ -36,6 +36,9 @@ var tableOwners = map[string]string{
 	"assistant_challenges": "internal/assistants",
 	"assistant_tokens":     "internal/assistants",
 
+	// pending: the requests of credentials that wait for a person's approval (spec 096, MC5).
+	"pending_actions": "internal/pending",
+
 	// permissions: the access rule and what it reads that no other module writes.
 	"space_grants":          "internal/permissions",
 	"page_restrictions":     "internal/permissions",

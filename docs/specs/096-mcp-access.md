@@ -1,6 +1,6 @@
 # 096: Assistants through the Model Context Protocol
 
-Status: MC2 built (scopes per route, spaces on tokens, assistant tokens, `via`, limits); MC3 built (the catalogue and `kenwerk mcp` over stdio); MC4 built (`POST /mcp` for tokens, the instance's switch, the approval class refused in the router); MC4b built (the authorization server: discovery, the consent screen, apps, connections and their tokens at `/mcp`, Connected apps); MC5 and MC6 planned
+Status: MC2 built (scopes per route, spaces on tokens, assistant tokens, `via`, limits); MC3 built (the catalogue and `kenwerk mcp` over stdio); MC4 built (`POST /mcp` for tokens, the instance's switch, the approval class refused in the router); MC4b built (the authorization server: discovery, the consent screen, apps, connections and their tokens at `/mcp`, Connected apps); MC5 built (pending actions: the approval class in the router, the approval page and batches, URL-mode elicitation, secrets in the browser only, service accounts, administration through assistants); MC6 planned
 Phase: before 1.0, all of MC2 to MC6 (decided by the product owner on 2026-11-22); the roadmap places the MCP server (PLT-047) in phase 6 and OAuth (PLT-037) in phase 7
 
 ## Problem
@@ -663,7 +663,7 @@ The approved request runs through the router in process, as a tool's request at 
 | `POST /api/v1/pending-actions/{id}/approve` | sensitive, signed in; body `{"also": [ids], "code"}`; at most 20 actions of one credential | `scope:none` |
 | `POST /api/v1/pending-actions/{id}/refuse` | session-only, signed in; body `{"also": [ids]}` | `scope:none` |
 | `GET /api/v1/pending-actions/{id}/result` | only the credential that asked: status, and the kept answer once it ran; anyone else `404` | `scope:any` (what a credential learns about its own request, added to `selfRoutes`, D57) |
-| `PUT /api/v1/admin/settings/assistants/confirmed` | the guarded change of spec 076, for turning `administration` on | `admin:write` |
+| `PUT /api/v1/admin/settings/assistants/confirmed` | the existing guarded route of spec 076, for turning `administration` on | `admin:write` |
 
 New refusals: `approval_body_not_json`, `approval_body_too_large`, `approval_secret_field`, `too_many_pending_actions`, `assistants_no_administration`, `pending_not_open`, `pending_changed`. A refusal at the decide routes (token, stale login, missing or wrong second factor, not open, changed) is audited as `pending_action.approval_refused` with its reason (D65).
 
@@ -732,6 +732,20 @@ Audit events: `pending_action.created` (the person, through the credential), `.a
 - **D66. Asking counts against the limits of changes as any change does;** `admin:write` is not counted as deleting or sharing, because at most 20 such actions can wait per person anyway.
 - **D67. The cleanup runs every five minutes:** it ends what is past its time, marks cut-off runs, removes kept answers after their hour and removes rows a week after they ended; the audit log keeps the history.
 - **D68. An answer larger than 64 kB, or a file, is kept as its status, type and size only.** An approved space export through an assistant starts nothing the assistant can download; the person downloads it in the browser. Keeping files would make the table a second store of exports.
+
+## Built in wave MC5
+
+What MC5 built, and how it differs in detail from the plan above.
+
+- **The approval class lives beside the scope table** (`internal/httpapi/approvals.go`): `approvalRoutes` (31 routes), the two exempt previews, and `secretRoutes` (7 routes). The router sets `ask` at registration; `routes.txt` prints it at the end of the rule and `openapi.json` as `x-ask: true`. 121 routes ask: 90 changes of Administration and the 31. `internal/mcp` keeps only the never list, which gains the four decide routes; `describe_api` lists a route that asks, also a session-only one, with `"asks": true`. A test walks the real table and the API description; another holds every route that asks to a line of Kenwerk's words in `en.json`.
+- **`internal/pending`** owns `pending_actions` (migration `0084_pending_actions`, with `api_tokens.created_by`). It stores the request, claims a batch in one conditional update under the digest, keeps the answer for an hour, and cleans up every five minutes on the worker (`purge-pending-actions`).
+- **The order of checks** is the plan's: `mustAsk` comes first in `allowedByCredential`, then `askApproval` runs the limits, scope, space limit and switch of `tokenMayGoOn`, administration through assistants, and the global permission of the rule, before it reads the body.
+- **Running it:** the approved request goes through the router in process (`s.inner`), with a copy of the approving session's principal whose `Approved` is the asking credential's `via` plus `approved_in_session` and `pending_action_id`, and with the credential's space limit. A guarded route's own check of the second factor passes through a value only the approval puts in the context (`withSecondFactorConfirmed`). The restore request now uses the shared second-factor helper, with the same limit on wrong codes.
+- **Administration through assistants** is `administration` in the section `assistants`, turned on only through the existing guarded route `PUT /api/v1/admin/settings/assistants/confirmed` (the section joins `confirmedSections`); no route of its own was needed.
+- **`admin:write`** can be chosen for a token and a service account's token; the consent screen offers it under the plan's conditions.
+- **MCP:** a tool's request answered with `approval_required` becomes an `InputRequiredResult` with one URL-mode elicitation (`kenwerk_approval`) and `requestState` `kenwerk_pending:<id>` for a client that declared URL mode on revision 2026-07-28, and a tool error with the address otherwise. A call that comes back with that state reads `GET /pending-actions/{id}/result` and never sends the request again. The new tool `get_pending_action` reads it any time. `call_api` takes `reason`, sent as `X-Kenwerk-Reason`.
+- **The web app:** the approval page at `/pending/{id}` and the list at `/pending`, on the frame of the login page (`views/pending.tsx`); Administration, Security, Assistants gains Administration through assistants with Allow (a dialog with the second factor) and Stop allowing; the token screen offers `admin:write`.
+- **Not built in this wave, and left for MC6:** the notification and mail of a new pending action (the outbox event `pending_action.created` is written for it, D61), the previews of the module on the approval page (D54 names the page or space only), and the switch "asks before sharing" (D62).
 
 ## Decided on the product owner's behalf on 2026-11-22, may be overruled (study)
 

@@ -120,7 +120,8 @@ The assistant is offered only the tools its token can use. Each tool says whethe
 
 ## What an assistant does not do
 
-- **Needs your approval, in a later release.** Sharing a page, guests, public links, page restrictions, a space's access, roles and owners, published sites, webhooks, deleting a space, emptying the trash, deleting a version of a file, exports, and every change in the Administration. Until approvals arrive (spec 096, wave MC5), the server refuses them to every token made For an assistant with `approval_required`, also when the token is used at the API directly, and `call_api` says so before it sends anything; you do them in the browser.
+- **Waits for your approval.** Sharing a page, guests, public links, page restrictions, a space's access, roles and owners, published sites, webhooks, deleting a space, emptying the trash, deleting a version of a file, exports, and every change in the Administration. The assistant asks; Kenwerk keeps the request and gives it an address, which your client shows you (or the assistant passes on). Open it in your browser, signed in: the page says in Kenwerk's words what is asked, shows what it sends and, as the assistant's words, why. Approve it within ten minutes, confirming who you are if you did not just now and, for the Administration, with your authenticator app or passkey; or Refuse. It runs once, as you, and the assistant learns the answer. A new secret (a webhook's, a SCIM token) shows on the page only. Several waiting requests of one app can be approved at once. Everything that waits for you is listed at `/pending`.
+- **Administration through assistants** is off until a system administrator allows it under Administration, Security, Assistants, with a second factor. Even then, each change waits for its person's approval, and an app needs to be trusted for Administration.
 - **Never.** Your password, second factor, passkeys, sessions and tokens; confirming who you are; signing; confirming that you read a page; the codes from the backup service; asking for your account to be removed; signing in; and SCIM. A token that could make a token or end your other sessions would outlive its own end, and a signature or a read confirmation says that *you* did it.
 - **Nothing the API refuses.** A tool is only requests of the API with the token, so whatever the token cannot do there, it cannot do through a tool.
 
@@ -153,7 +154,10 @@ Every change an assistant makes is in the audit log as the person, with `via` na
 | `ask the server about this token: Kenwerk answered 404` | The server runs an older release than `kenwerk`; use the binary of the server's release |
 | A tool answers `token_read_only` or `token_scope` | The token lacks the scope; make one with it |
 | A tool answers `429` | The assistant made too many calls; it may go on after a minute |
-| `approval_required` | Sharing, access changes and what cannot be undone wait for approvals in a later release; do it in the browser |
+| `approval_required`, or an address to open | The request waits for your approval: open the address in your browser within ten minutes; the assistant asks `get_pending_action` for the outcome |
+| `assistants_no_administration` | An administrator has not allowed administration through assistants |
+| `too_many_pending_actions` | Twenty requests already wait; approve or refuse them at `/pending` |
+| `approval_secret_field` | A request that waits for approval may not carry a password, code, secret or token; enter those in the browser |
 | `assistants_off` or `assistants_read_only` | An administrator set the switch under Administration, Security, Assistants |
 | `/mcp` answers `401` | No token was sent, or it is wrong, ended or deleted; check the header `Authorization: Bearer ...` |
 | `/mcp` answers `assistant_token_required` | Make a new token with **For an assistant** ticked |

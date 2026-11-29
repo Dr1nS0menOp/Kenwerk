@@ -35,6 +35,10 @@ func operation(method, path string, a Access) map[string]any {
 		// The scope a token needs (spec 096); docs/api/README.md lists them and the old words.
 		op["x-scope"] = a.Scope()
 	}
+	if a.Asks() {
+		// The route runs only when a person approves it (spec 096, wave MC5); describe_api reads it.
+		op["x-ask"] = true
+	}
 	return op
 }
 

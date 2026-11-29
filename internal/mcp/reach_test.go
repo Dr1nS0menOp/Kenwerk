@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestEachRouteHasTheReachOfItsList: the never list is refused before sending; the approval class
+// is sent, and the server answers it with a pending action (spec 096, wave MC5).
 func TestEachRouteHasTheReachOfItsList(t *testing.T) {
 	for _, c := range []struct {
 		method, path string
@@ -17,10 +19,10 @@ func TestEachRouteHasTheReachOfItsList(t *testing.T) {
 		{"POST", "/api/v1/pages/" + pageID1 + "/signing", ClassNever},
 		{"POST", "/api/v1/admin/backups/schedule/code", ClassNever},
 		{"POST", "/api/v1/auth/login", ClassNever},
-		{"POST", "/api/v1/pages/" + pageID1 + "/share", ClassApproval},
-		{"GET", "/api/v1/spaces/" + pageID1 + "/export.zip", ClassApproval},
-		{"PUT", "/api/v1/admin/features", ClassApproval},
-		{"DELETE", "/api/v1/admin/groups/" + pageID1, ClassApproval},
+		{"POST", "/api/v1/pages/" + pageID1 + "/share", ClassCallAPI},
+		{"GET", "/api/v1/spaces/" + pageID1 + "/export.zip", ClassCallAPI},
+		{"PUT", "/api/v1/admin/features", ClassCallAPI},
+		{"DELETE", "/api/v1/admin/groups/" + pageID1, ClassCallAPI},
 		{"GET", "/api/v1/admin/features", ClassCallAPI},
 		{"PATCH", "/api/v1/pages/" + pageID1, ClassCallAPI},
 		{"GET", "/api/v1/me/tasks", ClassCallAPI},

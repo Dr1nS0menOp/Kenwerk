@@ -5,6 +5,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -37,6 +38,9 @@ type Access struct {
 	// scope is what a credential needs for the route (spec 096). The router sets it from its
 	// table when the route is registered; public and SCIM routes have none.
 	scope string
+	// ask puts the route in the approval class: a credential that must ask gets a pending action
+	// the person approves, not the route (spec 096, wave MC5).
+	ask bool
 }
 
 // Public routes need no session. Every use must carry a comment explaining why.
@@ -92,11 +96,17 @@ func (a Access) String() string {
 	if a.scope != "" {
 		rule += " scope:" + a.scope
 	}
+	if a.ask {
+		rule += " ask"
+	}
 	return rule
 }
 
 // Scope is the scope a credential needs for the route, or "" for a public or SCIM route.
 func (a Access) Scope() string { return a.scope }
+
+// Asks says whether the route is in the approval class (spec 096, wave MC5).
+func (a Access) Asks() bool { return a.ask }
 
 func (a Access) base() string {
 	switch a.kind {
@@ -147,8 +157,21 @@ func (r *Router) Handle(pattern string, a Access, h http.Handler) {
 	}
 	a = withAdministrationRule(pattern, a)
 	a = r.withScope(pattern, a)
+	a.ask = asks(pattern, a.scope)
 	r.routes = append(r.routes, Route{Pattern: pattern, Access: a})
 	r.mux.Handle(pattern, namedSpan(pattern, r.enforce(a, h)))
+}
+
+// routeOf finds the route a request of method to path reaches now, as the router would, with
+// its rule; false when it reaches none. A pending action is checked against it before it runs.
+func (r *Router) routeOf(method, path string) (Route, bool) {
+	_, pattern := r.mux.Handler(&http.Request{Method: method, URL: &url.URL{Path: path}})
+	for _, route := range r.routes {
+		if route.Pattern == pattern {
+			return route, true
+		}
+	}
+	return Route{}, false
 }
 
 // withAdministrationRule makes every route of Administration that is not a read
@@ -169,7 +192,8 @@ func withAdministrationRule(pattern string, a Access) Access {
 // selfRoutes are the only routes that may have scope:any, which every credential reaches: a
 // read of what the credential itself holds (spec 096, wave MC3). A line in the scope table alone
 // cannot open a route to every token.
-var selfRoutes = []string{"GET /api/v1/me/credential"}
+// The result of a pending action is the outcome of the credential's own request (spec 096, D57).
+var selfRoutes = []string{"GET /api/v1/me/credential", "GET /api/v1/pending-actions/{id}/result"}
 
 // withScope gives a route the scope its table names. A route a credential can reach that is not
 // in the table does not start, so no route can be added without deciding its scope; scope:none

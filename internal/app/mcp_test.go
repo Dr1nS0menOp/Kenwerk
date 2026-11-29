@@ -4,7 +4,6 @@ package app_test
 
 import (
 	"context"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -161,9 +160,9 @@ func TestTheCatalogueFollowsTheRouteTable(t *testing.T) {
 			t.Errorf("%s: on the never list %v, reach %s", pattern, listed, reach.Class)
 		}
 	}
-	for _, pattern := range append(slices.Collect(maps.Keys(never)), mcp.ApprovalPatterns()...) {
+	for pattern := range never {
 		if _, ok := table[pattern]; !ok {
-			t.Errorf("the lists of call_api name %s, which is no route", pattern)
+			t.Errorf("the never list of call_api names %s, which is no route", pattern)
 		}
 	}
 }
@@ -191,7 +190,9 @@ func routesOf(t *testing.T, tool mcp.ToolInfo, table map[string]httpapi.Route) t
 		case strings.HasPrefix(rule, "session-only") || strings.HasPrefix(rule, "sensitive"):
 			t.Errorf("%s calls %s, which no token reaches", tool.Name, pattern)
 		case mcp.Classify(method, path).Class != mcp.ClassCallAPI:
-			t.Errorf("%s calls %s, which needs approval or is never done", tool.Name, pattern)
+			t.Errorf("%s calls %s, which is never done", tool.Name, pattern)
+		case r.Access.Asks():
+			t.Errorf("%s calls %s, which waits for approval: only call_api sends such a route", tool.Name, pattern)
 		}
 		out.scopes = append(out.scopes, r.Access.Scope())
 		out.readOnly = out.readOnly && method == http.MethodGet
@@ -303,9 +304,10 @@ func TestEveryRequestOfAToolIsOneOfItsRoutes(t *testing.T) {
 	}
 }
 
-// TestCallAPIReachesNoRouteOfTheNeverListOrTheApprovalClass (AC-4): with every scope, call_api
-// sends nothing for any route of either, so the server never sees the request.
-func TestCallAPIReachesNoRouteOfTheNeverListOrTheApprovalClass(t *testing.T) {
+// TestCallAPIReachesNoRouteOfTheNeverList (AC-4): with every scope, call_api sends nothing for
+// any route of the never list, so the server never sees the request. A route of the approval
+// class is sent, and waits for the person's approval (spec 096, wave MC5).
+func TestCallAPIReachesNoRouteOfTheNeverList(t *testing.T) {
 	e := newEnv(t)
 	owner := e.user("owner@example.com", identity.PermUseProduct)
 	c := e.mcpClient(assistantToken(owner, everyChoosableScope, ""), everyChoosableScope)
@@ -323,7 +325,7 @@ func TestCallAPIReachesNoRouteOfTheNeverListOrTheApprovalClass(t *testing.T) {
 	if sent := c.caller.take(); len(sent) != 0 {
 		t.Fatalf("call_api sent %d requests of refused routes, the first %+v", len(sent), sent[0])
 	}
-	if refused < 150 {
+	if refused < 40 {
 		t.Fatalf("only %d routes refused", refused)
 	}
 }
