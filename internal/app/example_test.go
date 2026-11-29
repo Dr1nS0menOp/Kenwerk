@@ -194,6 +194,21 @@ func TestAnInstanceWithSpacesGetsNoExampleByItself(t *testing.T) {
 	}
 }
 
+// A space counts on its own, even when none of its pages does (here its only page has become a
+// template, which the count of pages leaves out): the instance is in use.
+func TestAnInstanceWithSpacesButNoPagesGetsNoExampleByItself(t *testing.T) {
+	e := newEnvWith(t, withExample)
+	admin := e.user("admin@example.com", identity.AllGlobalPermissions...)
+	admin.space("ENG")
+	if _, err := e.app.Pool().Exec(context.Background(), "UPDATE pages SET kind = 'template'"); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if e.spaceCount() != 1 {
+		t.Fatalf("spaces: %d", e.spaceCount())
+	}
+}
+
 func TestTheSettingTurnsTheExampleOff(t *testing.T) {
 	e := newEnv(t)
 	e.user("admin@example.com", identity.AllGlobalPermissions...)
@@ -207,9 +222,13 @@ func TestAnAdministratorCanAddTheExampleLater(t *testing.T) {
 	e := newEnv(t)
 	admin := e.user("admin@example.com", identity.AllGlobalPermissions...)
 	member := e.user("member@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	// Asked before any space exists, so only the administrator rule of the route can refuse it.
+	member.want(403, "POST", "/api/v1/admin/example-space", nil)
+	if left := len(e.examplePeople()); left != 0 {
+		t.Fatalf("a refused member left %d example people behind", left)
+	}
 	admin.space("ENG")
 
-	member.want(403, "POST", "/api/v1/admin/example-space", nil)
 	got := admin.ok("POST", "/api/v1/admin/example-space", nil)
 	if got["key"] != exampleKey {
 		t.Fatalf("answer: %v", got)

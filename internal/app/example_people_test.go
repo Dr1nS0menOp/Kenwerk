@@ -225,6 +225,10 @@ func TestExamplePeopleAreLeftOutOfListsAndCounts(t *testing.T) {
 	if body := admin.want(200, "GET", "/api/v1/directory?q=Mira", nil); strings.Contains(body, "example person") {
 		t.Fatalf("directory: %s", body)
 	}
+	// The list a field for people offers before anything is typed reads another query.
+	if body := admin.want(200, "GET", "/api/v1/directory", nil); strings.Contains(body, "example person") {
+		t.Fatalf("directory before typing: %s", body)
+	}
 	if body := admin.want(200, "GET", "/api/v1/people?q=Holt", nil); strings.Contains(body, "example person") {
 		t.Fatalf("people: %s", body)
 	}

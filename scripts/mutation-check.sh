@@ -855,7 +855,7 @@ mutate "LoadUser: an expired account stays active" internal/permissions/service.
   's.replace("u.Active = activeAt(status, expires, time.Now())", "u.Active = status == \"active\"")' $perms -run TestMatrixSQL
 mutate "a guest sees everyone" internal/permissions/evaluate.go \
   's.replace("return target.ID == viewer.ID || slices.Contains(viewer.Global, globalViewProfiles) || target.SharedSpace", "return true")' $perms -run TestMatrixPeople
-mutate "SQL: a guest sees everyone" internal/db/migrations/0010_people.sql \
+mutate "SQL: a guest sees everyone" internal/db/migrations/0083_example_people.sql \
   's.replace("AND (t.id = u\n        OR perm_has_global(u, \x27view_profiles\x27)", "AND (true\n        OR perm_has_global(u, \x27view_profiles\x27)")' $perms -run TestMatrixPeople
 mutate "a reset link works twice" internal/identity/factors.go \
   's.replace("\"DELETE FROM auth_challenges WHERE token_hash = $1 AND kind = $2 RETURNING user_id, data, expires_at\"", "\"SELECT user_id, data, expires_at FROM auth_challenges WHERE token_hash = $1 AND kind = $2\"")' $app -run TestAResetLink
@@ -998,11 +998,11 @@ mutate_web "a comment draft stays for ever" src/personal.ts \
   's.replace("draft !== null && now - draft.saved < DRAFT_KEEP_MS", "draft !== null")' src/personal.test.ts
 
 mutate "the example space ignores its setting" internal/example/example.go \
-  's.replace("if err != nil || !on {", "if err != nil {")' $app -run TestTheSettingTurnsTheExampleOff
+  's.replace("if err != nil || !on {", "if err != nil || (!on \x26\x26 false) {")' $app -run TestTheSettingTurnsTheExampleOff
 mutate "a deleted example comes back" internal/example/example.go \
   's.replace("if err != nil || offered {", "if err != nil || (offered && len(offeredMark) < 0) {")' $app -run TestADeletedExampleStaysGone
 mutate "an instance with spaces gets an example" internal/example/example.go \
-  's.replace("if err != nil || !noSpace {", "if err != nil {")' $app -run TestAnInstanceWithSpaces
+  's.replace("if err != nil || !noSpace {", "if err != nil || (!noSpace \x26\x26 false) {")' $app -run TestAnInstanceWithSpaces
 # Spec 104: the Welcome space, its example people and its removal.
 mutate "an upgrade gets the example space" internal/db/migrations/0083_example_people.sql \
   's.replace("WHERE EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM spaces)", "WHERE false")' $app -run TestAnUpgradedInstallationGetsNoExample
@@ -1025,15 +1025,15 @@ mutate "an identity provider sees example people" internal/identity/users.go \
 mutate "removing the example keeps its people" internal/example/example.go \
   's.replace("people, err := s.d.Identity.RemoveExamplePeopleIn(ctx, tx, c)", "people, err := 0, error(nil)")' $app -run TestRemovingTheExampleLeavesNothingBehind
 mutate "removing the example keeps the space" internal/example/example.go \
-  's.replace("return true, s.d.Spaces.Purge(ctx, tx, c, trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id})", "return true, nil")' $app -run TestRemovingTheExampleLeavesNothingBehind
+  's.replace("return true, s.d.Spaces.Purge(ctx, tx, c, trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id})", "return true, func() error { _ = trash.Item{SpaceID: id}; return nil }()")' $app -run TestRemovingTheExampleLeavesNothingBehind
 mutate "first setup ignores the box" internal/example/example.go \
   's.replace("\tif err := settings.Store(ctx, tx, choiceKey, raw); err != nil {", "\tif err := settings.Store(ctx, tx, choiceKey+\"-\", raw); err != nil {")' $app -run TestFirstSetupCanLeaveTheWelcomeSpaceOut
 mutate "the environment does not lock the choice" internal/example/example.go \
   's.replace("\tif s.d.Lock != nil {\n\t\treturn errLocked(s.d.Lock)\n\t}\n\treturn s.d.Settings.Write", "\treturn s.d.Settings.Write")' $app -run TestTheEnvironmentLocksTheWelcomeSpaceSetting
 mutate "an example person writes nothing" internal/example/fill.go \
-  's.replace("return identity.Caller{UserID: id, System: systemActor, Meta: f.owner.Meta}, nil", "return f.owner, nil")' $app -run TestTheExampleIsWrittenByExamplePeople
+  's.replace("return identity.Caller{UserID: id, System: systemActor, Meta: f.owner.Meta}, nil", "_ = id\n\treturn f.owner, nil")' $app -run TestTheExampleIsWrittenByExamplePeople
 mutate "any member can add the example space" internal/httpapi/handlers_reading.go \
-  's.replace("Permission(identity.PermAdministrator), s.handleExampleSpace", "Permission(identity.PermUseProduct), s.handleExampleSpace")' $app -run TestAnAdministratorCanAddTheExampleLater
+  's.replace("Permission(identity.PermAdministrator), s.handleExampleSpace)", "Permission(identity.PermUseProduct), s.handleExampleSpace)")' $app -run TestAnAdministratorCanAddTheExampleLater
 
 mutate "changes in a mail are not escaped" internal/document/changes.go \
   's.replace("text := html.EscapeString(w.Text)", "text := w.Text")' ./internal/document/
