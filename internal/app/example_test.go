@@ -70,7 +70,7 @@ func TestANewInstanceGetsTheExampleSpaceOnceItHasAnAdministrator(t *testing.T) {
 		}
 		if row["restricted"] == true {
 			locked = row["id"].(string)
-		} else {
+		} else if row["title"] == "Find things" {
 			editable = row["id"].(string)
 		}
 	}
@@ -95,7 +95,7 @@ func TestANewInstanceGetsTheExampleSpaceOnceItHasAnAdministrator(t *testing.T) {
 
 	var together string
 	for _, p := range pages {
-		if row := p.(map[string]any); row["title"] == "Working together" {
+		if row := p.(map[string]any); row["title"] == "Write together" {
 			together = row["id"].(string)
 		}
 	}
@@ -106,8 +106,11 @@ func TestANewInstanceGetsTheExampleSpaceOnceItHasAnAdministrator(t *testing.T) {
 	if len(threads(list, "threads")) != 1 || len(threads(list, "inline")) != 1 {
 		t.Fatalf("the example shows a comment under the page and one on words: %v", list)
 	}
-	if len(member.ok("GET", "/api/v1/pages/"+together+"/reactions", nil)["reactions"].([]any)) != 1 {
-		t.Fatal("the example shows a reaction")
+	if len(member.ok("GET", "/api/v1/pages/"+together+"/reactions", nil)["reactions"].([]any)) < 2 {
+		t.Fatal("the example shows reactions of several people")
+	}
+	if got := len(member.ok("GET", "/api/v1/pages/"+together+"/versions", nil)["versions"].([]any)); got != 4 {
+		t.Fatalf("Write together has a history of four versions by several people: %d", got)
 	}
 	if len(admin.ok("GET", "/api/v1/me/tasks?tab=assigned&status=open", nil)["tasks"].([]any)) != 1 {
 		t.Fatal("the example gives its owner a task")
@@ -155,6 +158,9 @@ func TestTheExampleShowsHowASpaceIsKeptInOrder(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the example shows a template of its own")
+	}
+	if posts := member.ok("GET", "/api/v1/spaces/"+space+"/posts", nil)["posts"].([]any); len(posts) < 2 {
+		t.Fatalf("the example shows posts by several people: %d", len(posts))
 	}
 	if owners := member.ok("GET", "/api/v1/spaces/"+space+"/overview", nil)["owners"].([]any); len(owners) != 1 {
 		t.Fatalf("the example says who to ask: %v", owners)

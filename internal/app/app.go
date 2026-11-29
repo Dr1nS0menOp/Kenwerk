@@ -311,7 +311,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		r, err := a.publishing.RunPages(ctx, run)
 		return notify.ReleasedRun{Released: r.Released, TakenOff: r.TakenOff, PublishedHome: r.PublishedHome, DraftHome: r.DraftHome}, err
 	})
-	a.example = example.NewService(a.identity, a.settings, a.spaces, a.pages, a.attach, a.perms, a.comments, a.templates)
+	a.example = example.NewService(example.Deps{Pool: a.pool, Identity: a.identity, Settings: a.settings, Spaces: a.spaces,
+		Pages: a.pages, Attachments: a.attach, Permissions: a.perms, Comments: a.comments, Templates: a.templates,
+		Watches: a.watches, Configured: cfg.ExampleSpace, Lock: exampleSpaceLock(a.startedWith)})
 	a.scim = scim.NewService(a.pool, a.identity, cfg.PublicOrigin(), log)
 	a.sso = sso.NewSwitch(a.pool, a.identity)
 	a.useConnections(ctx)
@@ -807,10 +809,9 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		// was turned on again; asking every hour finds both (spec 073, PUB-343, PUB-1305).
 		{Name: "check-publishing", Every: time.Hour, Run: a.publishing.SelfCheck},
 	}
-	if a.cfg.ExampleSpace {
-		tasks = append(tasks, jobs.Task{Name: "example-space", Every: exampleSpaceCheck, Run: a.example.OnNewInstance})
-	}
-	return tasks
+	// Always there: the setting of the administration may turn it on (spec 104), and once decided
+	// a check reads one row.
+	return append(tasks, jobs.Task{Name: "example-space", Every: exampleSpaceCheck, Run: a.example.OnNewInstance})
 }
 
 // Close releases connections.

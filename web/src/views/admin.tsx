@@ -2,6 +2,7 @@
 import { pagePath } from '../addresses';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
@@ -18,7 +19,8 @@ import {
 import { Link, navigate } from '../router';
 import { PersonName } from '../components/person';
 import { SubjectPicker } from '../components/picker';
-import { Dialog, ErrorNote, Field, Loading } from '../components/ui';
+import { ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
+import { Switch } from '../components/switch';
 import { useDates } from '../dates';
 import { useCapabilities } from '../capabilities';
 import { AnalyticsTab, InsightsTab, OutgoingTab } from './admin-platform';
@@ -257,6 +259,14 @@ function UserDialog({ user, onClose }: { user: UserDetail; onClose: () => void }
   const reset = useMutation({
     mutationFn: () => api.post<ResetLink>(`/admin/users/${user.id}/reset-password`),
   });
+  // Nothing changes an example person: they go with the example space (spec 104).
+  if (user.type === 'example') {
+    return (
+      <Dialog title={user.display_name} onClose={onClose}>
+        <Notice kind="info">{t('admin.examplePersonNote')}</Notice>
+      </Dialog>
+    );
+  }
   return (
     <Dialog title={user.display_name} onClose={onClose}>
       <p className="muted">
@@ -1015,24 +1025,89 @@ interface Settings {
   blocked_file_types: string[];
 }
 
+/** What Administration shows of the example space (spec 104). */
+interface ExampleState {
+  automatic: boolean;
+  locked: { setting: string; source: string } | null;
+  decided: boolean;
+  space: { id: string; key: string; name: string } | null;
+  made_at: string | null;
+  by_itself: boolean;
+  removed_at: string | null;
+  people: number;
+}
+
+/** The one line that says what became of the example space on this installation. */
+function exampleStatus(t: TFunction, dates: ReturnType<typeof useDates>, s: ExampleState): string {
+  if (s.space && s.made_at) {
+    const date = dates.moment(s.made_at);
+    return s.by_itself ? t('admin.exampleMadeByItself', { date }) : t('admin.exampleAddedByHand', { date });
+  }
+  if (s.removed_at) return t('admin.exampleRemoved', { date: dates.moment(s.removed_at) });
+  if (!s.decided) return s.automatic ? t('admin.exampleWaiting') : t('admin.exampleOffWaiting');
+  return t('admin.exampleNone');
+}
+
 function ExampleSpaceSection() {
   const { t } = useTranslation();
+  const dates = useDates();
   const client = useQueryClient();
+  const q = useQuery({
+    queryKey: ['example-space'],
+    queryFn: () => api.get<ExampleState>('/admin/example-space'),
+  });
+  const refresh = async () => {
+    await client.invalidateQueries({ queryKey: ['example-space'] });
+    await client.invalidateQueries({ queryKey: ['spaces'] });
+  };
   const add = useMutation({
     mutationFn: () => api.post<{ key: string }>('/admin/example-space'),
     onSuccess: async ({ key }) => {
-      await client.invalidateQueries({ queryKey: ['spaces'] });
+      await refresh();
       navigate(`/spaces/${key}`);
     },
   });
+  const remove = useMutation({ mutationFn: () => api.del('/admin/example-space'), onSuccess: refresh });
+  const choose = useMutation({
+    mutationFn: (automatic: boolean) => api.put('/admin/example-space/settings', { automatic }),
+    onSuccess: refresh,
+  });
+  if (q.error) return <ErrorNote error={q.error} />;
+  if (!q.data) return <Loading />;
+  const s = q.data;
   return (
     <section className="settings-unit">
       <h2>{t('admin.exampleTitle')}</h2>
       <p className="muted">{t('admin.exampleHelp')}</p>
-      <ErrorNote error={add.error} />
-      <button type="button" disabled={add.isPending} onClick={() => add.mutate()}>
-        {t('admin.exampleAdd')}
-      </button>
+      <p>{exampleStatus(t, dates, s)}</p>
+      {s.locked && (
+        <Notice kind="warning" title={t('connections.lockedTitle')}>
+          {t('admin.exampleLocked', { setting: s.locked.setting, source: s.locked.source })}
+        </Notice>
+      )}
+      <ErrorNote error={add.error ?? remove.error ?? choose.error} />
+      {!s.decided && (
+        <Switch
+          checked={s.automatic}
+          disabled={!!s.locked || choose.isPending}
+          onChange={(on) => choose.mutate(on)}
+        >
+          {t('admin.exampleAutomatic')}
+        </Switch>
+      )}
+      <div className="row">
+        <button type="button" disabled={add.isPending} onClick={() => add.mutate()}>
+          {t('admin.exampleAdd')}
+        </button>
+        {(s.space || s.people > 0) && (
+          <ConfirmButton
+            label={t('admin.exampleRemove')}
+            message={t('admin.exampleRemoveConfirm', { count: s.people })}
+            className="danger"
+            onConfirm={() => remove.mutate()}
+          />
+        )}
+      </div>
     </section>
   );
 }

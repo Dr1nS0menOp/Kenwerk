@@ -146,6 +146,9 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 		t.Spaces = []uuid.UUID{}
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := refuseExamplePerson(ctx, tx, userID); err != nil {
+			return err
+		}
 		if err := liveTokensBelowLimit(ctx, tx, userID); err != nil {
 			return err
 		}

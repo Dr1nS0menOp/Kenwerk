@@ -273,7 +273,7 @@ func (s *Service) maySee(ctx context.Context, c identity.Caller, person uuid.UUI
 		return err
 	}
 	var known bool
-	err = s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND type <> 'service')", person).Scan(&known)
+	err = s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND type NOT IN ('service', 'example'))", person).Scan(&known)
 	if err != nil {
 		return err
 	}
@@ -314,12 +314,12 @@ func (s *Service) followList(ctx context.Context, query string, person uuid.UUID
 // directory shows: active accounts only. The caller decides who may ask.
 func (s *Service) FollowsOf(ctx context.Context, person uuid.UUID) (Follows, error) {
 	followers, err := s.followList(ctx, `SELECT u.id, u.display_name FROM follows f JOIN users u ON u.id = f.user_id
-		WHERE f.followed_id = $1 AND u.status = 'active' AND u.type <> 'service' ORDER BY lower(u.display_name), u.id LIMIT $2`, person)
+		WHERE f.followed_id = $1 AND u.status = 'active' AND u.type NOT IN ('service', 'example') ORDER BY lower(u.display_name), u.id LIMIT $2`, person)
 	if err != nil {
 		return Follows{}, err
 	}
 	following, err := s.followList(ctx, `SELECT u.id, u.display_name FROM follows f JOIN users u ON u.id = f.followed_id
-		WHERE f.user_id = $1 AND u.status = 'active' AND u.type <> 'service' ORDER BY lower(u.display_name), u.id LIMIT $2`, person)
+		WHERE f.user_id = $1 AND u.status = 'active' AND u.type NOT IN ('service', 'example') ORDER BY lower(u.display_name), u.id LIMIT $2`, person)
 	return Follows{Followers: followers, Following: following}, err
 }
 

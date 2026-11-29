@@ -6,7 +6,16 @@
    "content": [
     {
      "type": "text",
-     "text": "This space shows what a wiki page can do. Everything in it is an example, so change it, move it or delete it. Nothing can break, and every published change stays in the history of its page."
+     "text": "This space is a short tour of Kenwerk. Four example people, Mira, Jonas, Lena and Sam, have already worked in it: they wrote pages, answered each other, gave each other tasks and reacted. Their names say \"example person\", because they are invented and never sign in."
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Everything here may be changed, moved or deleted. Nothing can break, and every published change stays in the history of its page."
     }
    ]
   },
@@ -21,7 +30,16 @@
      "content": [
       {
        "type": "text",
-       "text": "New here? Begin with "
+       "text": "New here? ",
+       "marks": [
+        {
+         "type": "bold"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "text": "Begin with "
       },
       {
        "type": "text",
@@ -51,7 +69,7 @@
    "content": [
     {
      "type": "text",
-     "text": "What is in this space"
+     "text": "The tour"
     }
    ]
   },
@@ -92,6 +110,32 @@
        "content": [
         {
          "type": "text",
+         "text": "Write together",
+         "marks": [
+          {
+           "type": "link",
+           "attrs": {
+            "href": "/pages/@page:write-together"
+           }
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ": comments, replies, mentions, tasks, reactions and a history with several authors."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "listItem",
+     "content": [
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
          "text": "Writing a page",
          "marks": [
           {
@@ -104,7 +148,7 @@
         },
         {
          "type": "text",
-         "text": ": text, headings, lists and colours."
+         "text": ": text, blocks, tables, images, files and code."
         }
        ]
       }
@@ -118,19 +162,19 @@
        "content": [
         {
          "type": "text",
-         "text": "Blocks",
+         "text": "Find things",
          "marks": [
           {
            "type": "link",
            "attrs": {
-            "href": "/pages/@page:blocks"
+            "href": "/pages/@page:find-things"
            }
           }
          ]
         },
         {
          "type": "text",
-         "text": ": panels, sections that fold, columns, decisions and status marks."
+         "text": ": search, labels, favourites and links between pages."
         }
        ]
       }
@@ -144,19 +188,19 @@
        "content": [
         {
          "type": "text",
-         "text": "Tables",
+         "text": "Keeping things in order",
          "marks": [
           {
            "type": "link",
            "attrs": {
-            "href": "/pages/@page:tables"
+            "href": "/pages/@page:organising"
            }
           }
          ]
         },
         {
          "type": "text",
-         "text": ": merged cells, header rows and colours."
+         "text": ": owners, status, templates, the blog and folders."
         }
        ]
       }
@@ -170,19 +214,19 @@
        "content": [
         {
          "type": "text",
-         "text": "Images and files",
+         "text": "Keep it safe",
          "marks": [
           {
            "type": "link",
            "attrs": {
-            "href": "/pages/@page:images-and-files"
+            "href": "/pages/@page:keep-it-safe"
            }
           }
          ]
         },
         {
          "type": "text",
-         "text": ": pictures, captions and files to download."
+         "text": ": who may see and edit a page, history and the trash."
         }
        ]
       }
@@ -196,19 +240,19 @@
        "content": [
         {
          "type": "text",
-         "text": "Code",
+         "text": "Automate it",
          "marks": [
           {
            "type": "link",
            "attrs": {
-            "href": "/pages/@page:code"
+            "href": "/pages/@page:automate-it"
            }
           }
          ]
         },
         {
          "type": "text",
-         "text": ": code with a language, a title and line numbers."
+         "text": ": blocks that fill themselves, templates and the API."
         }
        ]
       }
@@ -222,71 +266,19 @@
        "content": [
         {
          "type": "text",
-         "text": "A wide page",
+         "text": "Parts that start switched off",
          "marks": [
           {
            "type": "link",
            "attrs": {
-            "href": "/pages/@page:wide-page"
+            "href": "/pages/@page:switched-off"
            }
           }
          ]
         },
         {
          "type": "text",
-         "text": ": a page that uses the whole width."
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "type": "listItem",
-     "content": [
-      {
-       "type": "paragraph",
-       "content": [
-        {
-         "type": "text",
-         "text": "A long read",
-         "marks": [
-          {
-           "type": "link",
-           "attrs": {
-            "href": "/pages/@page:long-read"
-           }
-          }
-         ]
-        },
-        {
-         "type": "text",
-         "text": ": how a long page helps its reader."
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "type": "listItem",
-     "content": [
-      {
-       "type": "paragraph",
-       "content": [
-        {
-         "type": "text",
-         "text": "Only the owner edits this",
-         "marks": [
-          {
-           "type": "link",
-           "attrs": {
-            "href": "/pages/@page:owner-only"
-           }
-          }
-         ]
-        },
-        {
-         "type": "text",
-         "text": ": what a lock on a page means."
+         "text": ": what an administrator can turn on."
         }
        ]
       }
@@ -320,7 +312,7 @@
     },
     {
      "type": "text",
-     "text": ": a collection of pages with its own permissions. This is one. The strip at the top of the sidebar moves you between spaces."
+     "text": ": a collection of pages with its own permissions. This is one. Spaces in the sidebar moves you between them."
     }
    ]
   },
@@ -356,7 +348,7 @@
     },
     {
      "type": "text",
-     "text": ": the page you are reading now. Every space has one, and it sits above the tree in the sidebar, so you can always find your way back."
+     "text": ": the page you are reading now. The name of the space at the top of the sidebar always leads back here."
     }
    ]
   },
@@ -377,7 +369,7 @@
    "content": [
     {
      "type": "text",
-     "text": "Keep this space as a reference, or delete it in Space settings. An administrator can add it again in Administration, Settings."
+     "text": "Keep this space as a reference. An administrator removes it, with its example people, in Administration, Settings, Example space, and can add it again there."
     }
    ]
   }

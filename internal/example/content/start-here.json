@@ -27,7 +27,7 @@
    "content": [
     {
      "type": "text",
-     "text": "The sidebar belongs to a space. From top to bottom you see your spaces, the name of this space, Home, Overview, the shortcuts of the space, and the tree of its pages."
+     "text": "The sidebar belongs to a space. From top to bottom you see Home, Spaces, Recent and Favourites, the name of this space, its shortcuts, and the tree of its pages."
     }
    ]
   },
@@ -36,20 +36,7 @@
    "content": [
     {
      "type": "text",
-     "text": "Type in "
-    },
-    {
-     "type": "text",
-     "text": "Filter pages",
-     "marks": [
-      {
-       "type": "bold"
-      }
-     ]
-    },
-    {
-     "type": "text",
-     "text": " to narrow the tree. Drag a row to move a page. Hover over a row and press the three dots for more."
+     "text": "Type in Filter pages to narrow the tree. Drag a row to move a page. Hover over a row and press the three dots for more."
     }
    ]
   },
@@ -70,20 +57,23 @@
    "content": [
     {
      "type": "text",
-     "text": "Press "
+     "text": "Press / anywhere to jump to the search box. Results appear while you type, and the arrow keys move through them. More about it on "
     },
     {
      "type": "text",
-     "text": "/",
+     "text": "Find things",
      "marks": [
       {
-       "type": "code"
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:find-things"
+       }
       }
      ]
     },
     {
      "type": "text",
-     "text": " anywhere to jump to the search box. Results appear while you type, and the arrow keys move through them. Inside a space, a chip keeps the search in that space. Backspace removes the chip."
+     "text": "."
     }
    ]
   },
@@ -104,41 +94,7 @@
    "content": [
     {
      "type": "text",
-     "text": "Press "
-    },
-    {
-     "type": "text",
-     "text": "?",
-     "marks": [
-      {
-       "type": "code"
-      }
-     ]
-    },
-    {
-     "type": "text",
-     "text": " to see every keyboard shortcut. You can turn them off in your preferences."
-    }
-   ]
-  },
-  {
-   "type": "heading",
-   "attrs": {
-    "level": 2
-   },
-   "content": [
-    {
-     "type": "text",
-     "text": "Your own lists"
-    }
-   ]
-  },
-  {
-   "type": "paragraph",
-   "content": [
-    {
-     "type": "text",
-     "text": "The star at the top of a page adds it to your favourites. Recent shows where you have been and what you worked on. Both are only yours."
+     "text": "Press ? to see every keyboard shortcut. You can turn them off in your preferences."
     }
    ]
   },
@@ -169,7 +125,7 @@
     {
      "type": "taskItem",
      "attrs": {
-      "checked": true
+      "checked": false
      },
      "content": [
       {
@@ -177,7 +133,23 @@
        "content": [
         {
          "type": "text",
-         "text": "Open the example space"
+         "text": "Open "
+        },
+        {
+         "type": "text",
+         "text": "Write together",
+         "marks": [
+          {
+           "type": "link",
+           "attrs": {
+            "href": "/pages/@page:write-together"
+           }
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " and reply to Sam"
         }
        ]
       }
@@ -211,7 +183,7 @@
        "content": [
         {
          "type": "text",
-         "text": "Add this page to your favourites"
+         "text": "Add this page to your favourites, under More"
         }
        ]
       }
@@ -267,6 +239,31 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Next: "
+    },
+    {
+     "type": "text",
+     "text": "Write together",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:write-together"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "."
     }
    ]
   }

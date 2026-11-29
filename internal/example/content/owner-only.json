@@ -21,7 +21,7 @@
      "content": [
       {
        "type": "text",
-       "text": "A restriction can only narrow access, never widen it. Open the lock at the top of a page to see who can do what."
+       "text": "A restriction can only narrow access, never widen it. Open Share at the top of a page to see who can do what."
       }
      ]
     }
@@ -32,7 +32,23 @@
    "content": [
     {
      "type": "text",
-     "text": "A page can also be hidden from everyone but a few people. Then it does not show in the tree, in search or in any list for anyone else."
+     "text": "A page can also be hidden from everyone but a few people, as "
+    },
+    {
+     "type": "text",
+     "text": "Plans for next year",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:plans-next-year"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": " is."
     }
    ]
   }

@@ -7,6 +7,7 @@ DELETE /api/v1/admin/assistants/clients/{id}                   session-only perm
 DELETE /api/v1/admin/assistants/grants/{id}                    session-only permission:administrator scope:none
 DELETE /api/v1/admin/backups/restore                           session-only permission:system_administrator scope:admin:write
 DELETE /api/v1/admin/categories/{id}                           session-only permission:administrator scope:admin:write
+DELETE /api/v1/admin/example-space                             session-only permission:administrator scope:admin:write
 DELETE /api/v1/admin/groups/{id}                               session-only permission:administrator scope:admin:write
 DELETE /api/v1/admin/groups/{id}/members/{user}                session-only permission:administrator scope:admin:write
 DELETE /api/v1/admin/invitations/{id}                          session-only permission:administrator scope:admin:write
@@ -78,6 +79,7 @@ GET /api/v1/admin/configuration                                session-only perm
 GET /api/v1/admin/connections                                  permission:administrator scope:admin:read
 GET /api/v1/admin/event-failures                               session-only permission:administrator scope:admin:system
 GET /api/v1/admin/events                                       session-only permission:administrator scope:admin:system
+GET /api/v1/admin/example-space                                permission:administrator scope:admin:read
 GET /api/v1/admin/experimental                                 permission:administrator scope:admin:read
 GET /api/v1/admin/export-policy                                permission:administrator scope:admin:read
 GET /api/v1/admin/features                                     permission:administrator scope:admin:read
@@ -562,6 +564,7 @@ PUT /api/v1/admin/connections/identity-provider                sensitive permiss
 PUT /api/v1/admin/connections/metrics                          sensitive permission:system_administrator scope:admin:write
 PUT /api/v1/admin/connections/office                           sensitive permission:system_administrator scope:admin:write
 PUT /api/v1/admin/connections/pdf                              sensitive permission:system_administrator scope:admin:write
+PUT /api/v1/admin/example-space/settings                       session-only permission:administrator scope:admin:write
 PUT /api/v1/admin/experimental                                 session-only permission:administrator scope:admin:write
 PUT /api/v1/admin/export-policy                                session-only permission:administrator scope:admin:write
 PUT /api/v1/admin/features                                     session-only permission:administrator scope:admin:write

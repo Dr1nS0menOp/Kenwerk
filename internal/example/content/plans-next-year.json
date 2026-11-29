@@ -1,0 +1,31 @@
+{
+ "type": "doc",
+ "content": [
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Only the owner of this space and Lena see this page. Everyone else does not find it in the tree, in search or in any list."
+    }
+   ]
+  },
+  {
+   "type": "panel",
+   "attrs": {
+    "kind": "info"
+   },
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "text": "Open Share to see who may read it, and More, Restrictions to change that."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

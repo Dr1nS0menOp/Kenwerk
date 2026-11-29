@@ -53,6 +53,8 @@ const (
 	TypeMember  = "member"
 	TypeGuest   = "guest"
 	TypeService = "service"
+	// TypeExample is an invented person of the Welcome space, who never signs in (spec 104).
+	TypeExample = "example"
 
 	StatusActive   = "active"
 	StatusDisabled = "disabled"
@@ -302,7 +304,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 	err := s.pool.QueryRow(ctx, `SELECT u.id, u.type,
 			CASE WHEN u.expires_at IS NOT NULL AND u.expires_at <= now() THEN 'disabled' ELSE u.status END,
 			u.email, u.display_name, u.created_at, c.password_hash, c.password_locked_at IS NOT NULL, c.failed_logins_in_row
-		FROM users u JOIN local_credentials c ON c.user_id = u.id WHERE lower(u.email) = $1 AND u.type <> 'service'`, email).
+		FROM users u JOIN local_credentials c ON c.user_id = u.id WHERE lower(u.email) = $1 AND u.type NOT IN ('service', 'example')`, email).
 		Scan(&u.ID, &u.Type, &u.Status, &u.Email, &u.DisplayName, &u.CreatedAt, &hash, &locked, &failedInRow)
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

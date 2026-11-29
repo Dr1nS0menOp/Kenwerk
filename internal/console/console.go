@@ -57,7 +57,7 @@ type Summary struct {
 func (s *Service) Summary(ctx context.Context) (Summary, error) {
 	var out Summary
 	err := s.pool.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM users WHERE status = 'active' AND type <> 'service'),
+			(SELECT count(*) FROM users WHERE status = 'active' AND type NOT IN ('service', 'example')),
 			(SELECT count(*) FROM spaces WHERE status <> 'trashed'),
 			(SELECT count(*) FROM pages WHERE status = 'published'),
 			(SELECT count(*) FROM attachments WHERE status = 'active'),

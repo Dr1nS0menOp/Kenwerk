@@ -27,6 +27,8 @@ export function SetupView() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [zone, setZone] = useState(browserZone);
+  // The Welcome space is made by itself unless this is unticked (spec 104).
+  const [welcome, setWelcome] = useState(true);
   const finish = useMutation({
     mutationFn: () =>
       api.post<{ signed_in: boolean }>('/setup', {
@@ -37,6 +39,7 @@ export function SetupView() {
         password,
         language: 'en',
         time_zone: zone,
+        welcome_space: welcome,
       }),
     onSuccess: async (answer) => {
       await client.invalidateQueries();
@@ -119,6 +122,11 @@ export function SetupView() {
             ))}
           </select>
         </Field>
+        <label className="check">
+          <input type="checkbox" checked={welcome} onChange={(e) => setWelcome(e.target.checked)} />
+          {t('setup.welcomeSpace')}
+        </label>
+        <p className="muted">{t('setup.welcomeSpaceHelp')}</p>
         <button type="submit" className="primary" disabled={finish.isPending}>
           {t('setup.submit')}
         </button>

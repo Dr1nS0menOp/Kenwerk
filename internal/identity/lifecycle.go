@@ -255,7 +255,7 @@ type SignIn struct {
 func (s *Service) SignInStatus(ctx context.Context, userID uuid.UUID) (SignIn, error) {
 	var out SignIn
 	var after *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT u.source = 'local' AND u.type <> 'service'
+	err := s.pool.QueryRow(ctx, `SELECT u.source = 'local' AND u.type NOT IN ('service', 'example')
 			AND NOT EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
 			AND NOT EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = u.id),
 			u.sign_in_prompt_after
@@ -315,7 +315,7 @@ func (s *Service) RequestReset(ctx context.Context, email string, meta RequestMe
 	email = normalizeEmail(email)
 	var id uuid.UUID
 	err := s.pool.QueryRow(ctx, `SELECT u.id FROM users u WHERE lower(u.email) = $1 AND u.status = 'active'
-		AND u.source = 'local' AND u.type <> 'service' AND (u.expires_at IS NULL OR u.expires_at > now())`, email).Scan(&id)
+		AND u.source = 'local' AND u.type NOT IN ('service', 'example') AND (u.expires_at IS NULL OR u.expires_at > now())`, email).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

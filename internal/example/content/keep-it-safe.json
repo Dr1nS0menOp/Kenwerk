@@ -1,0 +1,151 @@
+{
+ "type": "doc",
+ "content": [
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Kenwerk keeps two promises: nobody sees what they may not see, and nothing that was published is lost."
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "attrs": {
+    "level": 2
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Who may see and edit"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "A space says who may do what in it. A page can narrow that: "
+    },
+    {
+     "type": "text",
+     "text": "Only the owner edits this",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:owner-only"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": " may be read by everyone but edited by its owner, and "
+    },
+    {
+     "type": "text",
+     "text": "Plans for next year",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:plans-next-year"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": " is seen by its owner and Lena alone. A lock in the tree marks both."
+    }
+   ]
+  },
+  {
+   "type": "panel",
+   "attrs": {
+    "kind": "note"
+   },
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "text": "A restriction only narrows access, never widens it. Share, at the top of a page, shows who can see it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "attrs": {
+    "level": 2
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "History"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Every publish is a version. More, History lists them with who made them; Compare shows what changed, and Restore brings an old one back."
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "attrs": {
+    "level": 2
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "The trash"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "A deleted page goes to the trash of its space, with the pages below it, and comes back with one click. Only after the time an administrator chose is it gone for good."
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Next: "
+    },
+    {
+     "type": "text",
+     "text": "Automate it",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:automate-it"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "."
+    }
+   ]
+  }
+ ]
+}

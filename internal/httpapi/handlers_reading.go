@@ -41,7 +41,10 @@ func (s *Server) registerReadingRoutes() {
 	r.HandleFunc("GET /api/v1/pages/{id}/details", Object("page.view"), s.handlePageDetails)
 	r.HandleFunc("GET /api/v1/pages/{id}/summary", Object("page.view"), s.handlePageSummary)
 	r.HandleFunc("GET /api/v1/pages/{id}/impact", Object("page.delete"), s.handlePageImpact)
+	r.HandleFunc("GET /api/v1/admin/example-space", Permission(identity.PermAdministrator), s.handleExampleSpaceState)
 	r.HandleFunc("POST /api/v1/admin/example-space", Permission(identity.PermAdministrator), s.handleExampleSpace)
+	r.HandleFunc("DELETE /api/v1/admin/example-space", Permission(identity.PermAdministrator), s.handleExampleSpaceRemove)
+	r.HandleFunc("PUT /api/v1/admin/example-space/settings", Permission(identity.PermAdministrator), s.handleExampleSpaceSettings)
 	// Personal: only the person who deleted the page can use this, for a short time.
 	r.HandleFunc("POST /api/v1/pages/{id}/undo-delete", me, s.handleUndoDelete)
 }
@@ -53,6 +56,38 @@ func (s *Server) handleExampleSpace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"key": sp.Key})
+}
+
+func (s *Server) handleExampleSpaceState(w http.ResponseWriter, r *http.Request) {
+	st, err := s.deps.Example.State(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleExampleSpaceRemove(w http.ResponseWriter, r *http.Request) {
+	if err := s.deps.Example.Remove(r.Context(), s.caller(r)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.handleExampleSpaceState(w, r)
+}
+
+func (s *Server) handleExampleSpaceSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Automatic *bool `json:"automatic"`
+	}
+	if decodeJSON(w, r, maxSmallBody, &in) != nil || in.Automatic == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "Send JSON with automatic, true or false.")
+		return
+	}
+	if err := s.deps.Example.SetAutomatic(r.Context(), s.caller(r), *in.Automatic); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.handleExampleSpaceState(w, r)
 }
 
 func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request) {

@@ -997,12 +997,39 @@ mutate_web "logging out leaves personal data" src/personal.ts \
 mutate_web "a comment draft stays for ever" src/personal.ts \
   's.replace("draft !== null && now - draft.saved < DRAFT_KEEP_MS", "draft !== null")' src/personal.test.ts
 
-mutate "the example space ignores its setting" internal/app/app.go \
-  's.replace("if a.cfg.ExampleSpace {", "if a.example != nil {")' $app -run TestTheSettingTurnsTheExampleOff
+mutate "the example space ignores its setting" internal/example/example.go \
+  's.replace("if err != nil || !on {", "if err != nil {")' $app -run TestTheSettingTurnsTheExampleOff
 mutate "a deleted example comes back" internal/example/example.go \
   's.replace("if err != nil || offered {", "if err != nil || (offered && len(offeredMark) < 0) {")' $app -run TestADeletedExampleStaysGone
 mutate "an instance with spaces gets an example" internal/example/example.go \
-  's.replace("if empty {", "if empty || len(offeredMark) > 0 {")' $app -run TestAnInstanceWithSpaces
+  's.replace("if err != nil || !noSpace {", "if err != nil {")' $app -run TestAnInstanceWithSpaces
+# Spec 104: the Welcome space, its example people and its removal.
+mutate "an upgrade gets the example space" internal/db/migrations/0082_example_people.sql \
+  's.replace("WHERE EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM spaces)", "WHERE false")' $app -run TestAnUpgradedInstallationGetsNoExample
+mutate "the database lets an example person hold a credential" internal/db/migrations/0082_example_people.sql \
+  's.replace("IF NEW.user_id IS NOT NULL AND is_example_person(NEW.user_id) THEN\n        RAISE", "IF false THEN\n        RAISE")' $app -run TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson
+mutate "the database lets an example person be an administrator" internal/db/migrations/0082_example_people.sql \
+  's.replace("NEW.permission <> \x27use_product\x27 AND is_example_person", "false AND is_example_person")' $app -run TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson
+mutate "mail is queued for an example person" internal/db/migrations/0082_example_people.sql \
+  's.replace("        RETURN NULL;\n", "        RETURN NEW;\n")' $app -run TestNoMailIsQueuedForAnExamplePerson
+mutate "an administrator changes an example person" internal/identity/example_people.go \
+  's.replace("\tif example {\n\t\treturn apperr.Conflict", "\tif example \x26\x26 false {\n\t\treturn apperr.Conflict")' $app -run TestAnAdministratorCannotChangeAnExamplePerson
+mutate "example people show in the directory" internal/identity/users.go \
+  's.replace("WHERE status = \x27active\x27 AND type NOT IN (\x27service\x27, \x27example\x27) AND anonymised_at IS NULL\n\t\t\tORDER BY", "WHERE status = \x27active\x27 AND type <> \x27service\x27 AND anonymised_at IS NULL\n\t\t\tORDER BY")' $app -run TestExamplePeopleAreLeftOutOfListsAndCounts
+mutate "the console counts example people" internal/console/console.go \
+  's.replace("type NOT IN (\x27service\x27, \x27example\x27)),", "type <> \x27service\x27),")' $app -run TestExamplePeopleAreLeftOutOfListsAndCounts
+mutate "an identity provider sees example people" internal/identity/users.go \
+  's.replace("AND (NOT $12 OR u.type <> \x27example\x27)", "AND (NOT $12 OR true)")' $app -run TestExamplePeopleAreLeftOutOfListsAndCounts
+mutate "removing the example keeps its people" internal/example/example.go \
+  's.replace("people, err := s.d.Identity.RemoveExamplePeopleIn(ctx, tx, c)", "people, err := 0, error(nil)")' $app -run TestRemovingTheExampleLeavesNothingBehind
+mutate "removing the example keeps the space" internal/example/example.go \
+  's.replace("return true, s.d.Spaces.Purge(ctx, tx, c, trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id})", "return true, nil")' $app -run TestRemovingTheExampleLeavesNothingBehind
+mutate "first setup ignores the box" internal/example/example.go \
+  's.replace("\tif err := settings.Store(ctx, tx, choiceKey, raw); err != nil {", "\tif err := settings.Store(ctx, tx, choiceKey+\"-\", raw); err != nil {")' $app -run TestFirstSetupCanLeaveTheWelcomeSpaceOut
+mutate "the environment does not lock the choice" internal/example/example.go \
+  's.replace("\tif s.d.Lock != nil {\n\t\treturn errLocked(s.d.Lock)\n\t}\n\treturn s.d.Settings.Write", "\treturn s.d.Settings.Write")' $app -run TestTheEnvironmentLocksTheWelcomeSpaceSetting
+mutate "an example person writes nothing" internal/example/fill.go \
+  's.replace("return identity.Caller{UserID: id, System: systemActor, Meta: f.owner.Meta}, nil", "return f.owner, nil")' $app -run TestTheExampleIsWrittenByExamplePeople
 mutate "any member can add the example space" internal/httpapi/handlers_reading.go \
   's.replace("Permission(identity.PermAdministrator), s.handleExampleSpace", "Permission(identity.PermUseProduct), s.handleExampleSpace")' $app -run TestAnAdministratorCanAddTheExampleLater
 

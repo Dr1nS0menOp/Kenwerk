@@ -169,7 +169,7 @@ One line per file in `web/e2e/`. Each file names its spec at the top.
 | `publishing.spec.ts` | Draft and published spaces: releasing pages, approval, withdrawal |
 | `reading.spec.ts` | Reading and getting around by mouse and keyboard: theme, panels, quick search, search filters, shortcuts |
 | `roles.spec.ts` | A role is made, given in a space, and changed only after a preview |
-| `space-home.spec.ts` | The home of a space, and the example space with every page working |
+| `space-home.spec.ts` | The home of a space, and the example space with every page working, its example people, and its removal |
 | `space-settings.spec.ts` | The settings of a space: sidebar, jump field, every screen |
 | `templates-form.spec.ts` | Guided templates by keyboard: errors beside the field, answers kept on a refusal |
 | `together.spec.ts` | Comments, mentions and notifications between two people, keyboard first |

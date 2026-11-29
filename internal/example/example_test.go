@@ -5,11 +5,28 @@ package example
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/features"
 )
+
+// testReferences gives every person, file and page of the plan an id, as making the space would.
+func testReferences(t *testing.T, p plan) references {
+	t.Helper()
+	people := map[string]uuid.UUID{}
+	for _, person := range p.People {
+		people[person.Handle] = uuid.New()
+	}
+	refs := newReferences(uuid.New(), people, time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC))
+	for _, name := range p.assets() {
+		refs.files[name] = uuid.New()
+	}
+	p.walk(func(page planPage, _ *planPage) { refs.pages[page.Slug] = uuid.New() })
+	return refs
+}
 
 func documents(t *testing.T) map[string]document.Node {
 	t.Helper()
@@ -17,14 +34,9 @@ func documents(t *testing.T) map[string]document.Node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs := references{files: map[string]uuid.UUID{}, pages: map[string]uuid.UUID{}, owner: uuid.New()}
-	for _, name := range plan.assets() {
-		refs.files[name] = uuid.New()
-	}
-	plan.walk(func(p planPage, _ *planPage) { refs.pages[p.Slug] = uuid.New() })
-
+	refs := testReferences(t, plan)
 	out := map[string]document.Node{}
-	add := func(file string) {
+	for _, file := range plan.documents() {
 		raw, err := content.ReadFile("content/" + file)
 		if err != nil {
 			t.Fatalf("%s: %v", file, err)
@@ -38,14 +50,6 @@ func documents(t *testing.T) map[string]document.Node {
 			t.Fatalf("%s does not pass the gate: %v", file, err)
 		}
 		out[file] = doc
-	}
-	add(plan.Home)
-	plan.walk(func(p planPage, _ *planPage) { add(p.Document) })
-	for _, post := range plan.Posts {
-		add(post.Document)
-	}
-	for _, template := range plan.Templates {
-		add(template.Document)
 	}
 	return out
 }
@@ -158,11 +162,134 @@ func TestEveryQuoteOfACommentIsInItsPage(t *testing.T) {
 }
 
 func TestAPlaceholderWithoutATargetIsRefused(t *testing.T) {
-	refs := references{files: map[string]uuid.UUID{}, pages: map[string]uuid.UUID{}}
+	refs := newReferences(uuid.New(), nil, time.Now())
 	if _, err := refs.fill([]byte(`{"href":"/pages/@page:nowhere"}`)); err == nil {
 		t.Fatal("an unknown page must not pass silently")
 	}
 	if _, err := refs.fill([]byte(`{"attachment_id":"@file:missing.png"}`)); err == nil {
 		t.Fatal("an unknown file must not pass silently")
+	}
+	if _, err := refs.fill([]byte(`{"id":"@person:nobody"}`)); err == nil {
+		t.Fatal("an unknown person must not pass silently")
+	}
+}
+
+func TestADateIsCountedFromTheDayOfTheInstallation(t *testing.T) {
+	refs := newReferences(uuid.New(), nil, time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC))
+	out, err := refs.fill([]byte(`["@date:+7","@date:-1","@date:0"]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != `["2026-12-05","2026-11-27","2026-11-28"]` {
+		t.Fatalf("dates: %s", out)
+	}
+}
+
+func TestEveryPersonOfThePlanIsKnownAndInvented(t *testing.T) {
+	plan, err := loadPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := testReferences(t, plan)
+	if len(plan.People) < 3 {
+		t.Fatal("the example needs several people to show working together")
+	}
+	check := func(where, handle string) {
+		if _, err := refs.person(handle); err != nil {
+			t.Errorf("%s: %v", where, err)
+		}
+	}
+	plan.walk(func(p planPage, _ *planPage) {
+		check(p.Slug, p.By)
+		for _, v := range p.History {
+			check(p.Slug, v.By)
+		}
+		for _, h := range append(append([]string{}, p.Watchers...), p.ViewOnly...) {
+			check(p.Slug, h)
+		}
+		for _, c := range p.Comments {
+			check(p.Slug, c.By)
+		}
+	})
+	for _, post := range plan.Posts {
+		check(post.Title, post.By)
+	}
+}
+
+// The tour shows each optional and experimental part, or says why not (spec 104). When this
+// fails, a part was added: show it in internal/example/content, or list it under left_out with
+// a reason.
+func TestTheExampleShowsOrExplainsEveryFeature(t *testing.T) {
+	plan, err := loadPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slugs := map[string]bool{}
+	plan.walk(func(p planPage, _ *planPage) { slugs[p.Slug] = true })
+	for _, part := range append(append([]string{}, features.All...), features.ExperimentalParts...) {
+		if problem := plan.coverage(part, slugs); problem != "" {
+			t.Error(problem)
+		}
+	}
+}
+
+// coverage says what is wrong with how the plan shows a part, or nothing.
+func (p plan) coverage(part string, slugs map[string]bool) string {
+	where, shown := p.Shows[part]
+	reason := strings.TrimSpace(p.LeftOut[part])
+	switch {
+	case shown && reason != "":
+		return part + " is both shown and left out"
+	case !shown && reason == "":
+		return "the example neither shows " + part + " nor says why it is left out"
+	case shown:
+		return p.shownOn(part, where, slugs)
+	}
+	return ""
+}
+
+// shownOn says what is wrong with the place that shows a part, or nothing.
+func (p plan) shownOn(part, where string, slugs map[string]bool) string {
+	if where == "posts" && len(p.Posts) == 0 {
+		return part + " is shown by the posts, and there are none"
+	}
+	if where != "posts" && !slugs[where] {
+		return part + " is shown on " + where + ", which is no page of the example"
+	}
+	return ""
+}
+
+// work counts what the plan shows of people working together.
+type work struct {
+	authors, reactors                          map[string]bool
+	history, replies, watchers, viewOnly, uses int
+}
+
+func (w *work) add(p planPage) {
+	w.authors[p.By] = true
+	w.history = max(w.history, len(p.History))
+	w.watchers += len(p.Watchers)
+	w.viewOnly += len(p.ViewOnly)
+	for _, c := range p.Comments {
+		w.replies += len(c.Replies)
+	}
+	for _, r := range p.Reactions {
+		for _, by := range r.By {
+			w.reactors[by] = true
+		}
+	}
+}
+
+func TestTheExampleShowsWorkTogether(t *testing.T) {
+	plan, err := loadPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := work{authors: map[string]bool{}, reactors: map[string]bool{}, uses: len(plan.Uses)}
+	plan.walk(func(p planPage, _ *planPage) { w.add(p) })
+	enough := len(w.authors) >= 4 && w.history >= 2 && w.replies >= 2 && len(w.reactors) >= 3
+	if !enough || w.watchers == 0 || w.viewOnly == 0 || w.uses == 0 {
+		t.Fatalf("authors %d, history %d, replies %d, reactors %d, watchers %d, view restrictions %d, pages from a template %d",
+			len(w.authors), w.history, w.replies, len(w.reactors), w.watchers, w.viewOnly, w.uses)
 	}
 }

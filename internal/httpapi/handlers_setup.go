@@ -60,6 +60,8 @@ type setupInput struct {
 	Password     string `json:"password"`
 	Language     string `json:"language"`
 	TimeZone     string `json:"time_zone"`
+	// WelcomeSpace says whether the Welcome space is made by itself; true when left out (spec 104).
+	WelcomeSpace *bool `json:"welcome_space"`
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
@@ -83,19 +85,11 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		s.setupRefused(w, r, err)
 		return
 	}
-	if err := settings.CheckFirstSetup(in.Organisation, in.Language, in.TimeZone); err != nil {
+	if err := s.checkSetupInput(in); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	user := identity.NewUser{Email: in.Email, DisplayName: in.Name, Type: identity.TypeMember,
-		Password: in.Password, GlobalPermissions: identity.AllGlobalPermissions}
-	actor := identity.Actor{Type: audit.ActorAnonymous}
-	var created identity.User
-	err := s.deps.Setup.Complete(r.Context(), in.Code, from, func(tx pgx.Tx) error {
-		var err error
-		created, err = s.deps.Identity.CreateLocalUserIn(r.Context(), tx, user, actor, meta)
-		return err
-	})
+	created, err := s.completeSetup(r.Context(), in, from, meta)
 	if errors.Is(err, setup.ErrClosed) || errors.Is(err, setup.ErrRefused) {
 		s.setupRefused(w, r, err)
 		return
@@ -111,6 +105,34 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		s.deps.Log.Error("first setup: storing the organisation and defaults failed", "error", err)
 	}
 	s.signInAfterSetup(r.Context(), w, created, in.Password, meta)
+}
+
+// welcome says whether the Welcome space is made by itself: yes unless the box was unticked.
+func (in setupInput) welcome() bool { return in.WelcomeSpace == nil || *in.WelcomeSpace }
+
+// checkSetupInput refuses what first setup cannot store, before anything is stored.
+func (s *Server) checkSetupInput(in setupInput) error {
+	if err := settings.CheckFirstSetup(in.Organisation, in.Language, in.TimeZone); err != nil {
+		return err
+	}
+	return s.deps.Example.CheckSetupChoice(in.welcome())
+}
+
+// completeSetup makes the first administrator with the setup code, and stores the choice of the
+// Welcome space in the same step, so the worker never decides between the two (spec 104).
+func (s *Server) completeSetup(ctx context.Context, in setupInput, from setup.Attempt, meta identity.RequestMeta) (identity.User, error) {
+	user := identity.NewUser{Email: in.Email, DisplayName: in.Name, Type: identity.TypeMember,
+		Password: in.Password, GlobalPermissions: identity.AllGlobalPermissions}
+	actor := identity.Actor{Type: audit.ActorAnonymous}
+	var created identity.User
+	err := s.deps.Setup.Complete(ctx, in.Code, from, func(tx pgx.Tx) error {
+		var err error
+		if created, err = s.deps.Identity.CreateLocalUserIn(ctx, tx, user, actor, meta); err != nil {
+			return err
+		}
+		return s.deps.Example.ChooseAtSetupIn(ctx, tx, identity.SystemCaller("setup"), in.welcome())
+	})
+	return created, err
 }
 
 // signInAfterSetup opens a session for the new administrator, so the next screen can

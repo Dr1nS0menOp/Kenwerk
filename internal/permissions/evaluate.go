@@ -473,7 +473,7 @@ const globalViewProfiles = "view_profiles"
 // PersonFacts is what deciding about a person needs to know about them.
 type PersonFacts struct {
 	ID   uuid.UUID
-	Type string // member, guest, service
+	Type string // member, guest, service, example
 	// SharedSpace says the viewer and this person both view a space through a
 	// direct or group grant. "All members" does not count (spec 013, D5).
 	SharedSpace bool
@@ -482,7 +482,7 @@ type PersonFacts struct {
 // EvaluatePerson says whether a viewer may see a person. perm_visible_people is
 // the same rule for lists, and the matrix test compares the two.
 func EvaluatePerson(viewer UserFacts, target PersonFacts) bool {
-	if !viewer.Active || !slices.Contains(viewer.Global, globalUseProduct) || target.Type == "service" {
+	if !viewer.Active || !slices.Contains(viewer.Global, globalUseProduct) || target.Type == "service" || target.Type == "example" {
 		return false
 	}
 	return target.ID == viewer.ID || slices.Contains(viewer.Global, globalViewProfiles) || target.SharedSpace

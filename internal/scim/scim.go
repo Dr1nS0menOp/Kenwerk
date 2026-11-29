@@ -407,7 +407,8 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		s.listOneUser(w, r, id, start)
 		return
 	}
-	f := identity.UserFilter{ExternalID: filter["externalid"], Email: filter["emails.value"], Limit: max(count, 1), Offset: start - 1}
+	f := identity.UserFilter{ExternalID: filter["externalid"], Email: filter["emails.value"], Limit: max(count, 1), Offset: start - 1,
+		LeaveOutExamples: true}
 	userName, hasUserName := filter["username"]
 	users, total, err := s.identity.ListUsers(r.Context(), f)
 	if err != nil {
@@ -441,7 +442,7 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 func (s *Service) listOneUser(w http.ResponseWriter, r *http.Request, raw string, start int) {
 	out := []userResource{}
 	if id, err := uuid.Parse(raw); err == nil {
-		if u, err := s.identity.GetUser(r.Context(), s.pool, id); err == nil {
+		if u, err := s.providerUser(r.Context(), id); err == nil {
 			out = append(out, s.userOut(u))
 		} else if !apperr.IsNotFound(err) {
 			s.fail(w, err)
@@ -451,13 +452,23 @@ func (s *Service) listOneUser(w http.ResponseWriter, r *http.Request, raw string
 	writeJSON(w, http.StatusOK, listResponse(out, len(out), start, len(out)))
 }
 
+// providerUser is one user as the identity provider may see it: an example person does not
+// exist to it (spec 104).
+func (s *Service) providerUser(ctx context.Context, id uuid.UUID) (identity.UserDetail, error) {
+	u, err := s.identity.GetUser(ctx, s.pool, id)
+	if err == nil && u.Type == identity.TypeExample {
+		return identity.UserDetail{}, apperr.NotFound()
+	}
+	return u, err
+}
+
 // GetUser handles GET /Users/{id}.
 func (s *Service) GetUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	u, err := s.identity.GetUser(r.Context(), s.pool, id)
+	u, err := s.providerUser(r.Context(), id)
 	if err != nil {
 		s.fail(w, err)
 		return

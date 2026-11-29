@@ -28,6 +28,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/events"
+	"github.com/kenwerk/kenwerk/internal/example"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/instance"
 	"github.com/kenwerk/kenwerk/internal/keys"
@@ -455,6 +456,7 @@ func cmdCreateAdmin(ctx context.Context, args []string, stdin io.Reader, stdout 
 	email := fs.String("email", "", "email address (required)")
 	name := fs.String("name", "", "display name (required)")
 	organisation := fs.String("organisation", "", "name of the company or person this instance is for (optional)")
+	noWelcome := fs.Bool("no-welcome-space", false, "start empty: do not make the Welcome space by itself")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -496,6 +498,13 @@ func cmdCreateAdmin(ctx context.Context, args []string, stdin io.Reader, stdout 
 	instID, err := instance.Ensure(ctx, pool, cfg.InstanceName)
 	if err != nil {
 		return err
+	}
+	if *noWelcome {
+		// Before the administrator, so the worker never decides between the two (spec 104).
+		if err := example.ChooseBeforeSetup(ctx, settings.NewService(pool, nil), identity.SystemCaller("cli"), false); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "the Welcome space is not made by itself (KENWERK_EXAMPLE_SPACE, when set, decides instead)")
 	}
 	svc := identity.NewService(pool, instID, identity.Options{SessionIdleTimeout: cfg.SessionIdleTimeout, SessionMaxAge: cfg.SessionMaxAge})
 	u, err := svc.CreateLocalUser(ctx, identity.NewUser{

@@ -47,7 +47,7 @@ const securityCountsSQL = `WITH admins AS (
 			EXISTS (SELECT 1 FROM webauthn_credentials w WHERE w.user_id = u.id) AS passkey,
 			EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS code
 		FROM users u
-		WHERE u.status = 'active' AND (u.expires_at IS NULL OR u.expires_at > now()) AND u.type <> 'service'
+		WHERE u.status = 'active' AND (u.expires_at IS NULL OR u.expires_at > now()) AND u.type NOT IN ('service', 'example')
 	), tokens AS (
 		SELECT t.scopes && $2::text[] AS administration, t.scopes && $3::text[] AS writing, t.assistant,
 			t.space_ids IS NOT NULL AS limited, COALESCE(t.last_used_at, t.created_at) < $4 AS unused
