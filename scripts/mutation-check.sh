@@ -11,9 +11,12 @@
 # MUTATION_SHARD=k/n runs only the k-th of n shares: every n-th mutation of this file, from the
 # k-th on. The n shares together hold every mutation exactly once; CI runs them side by side,
 # each on a runner of its own, so each fits a runner's time and disk.
-# MUTATION_APPLY_ONLY=1 runs no test: it checks in about a minute that every mutation still
-# applies to the code as it is, which CI does on every change, so a mutation that a change of
-# the code left behind is found before the nightly run.
+# MUTATION_APPLY_ONLY=1 runs no test: it checks that every mutation still applies to the code
+# as it is, and that the package of each mutated Go file still builds with it, which CI does on
+# every change, so a mutation that a change of the code left behind is found before the nightly
+# run. Building every package takes over half an hour; MUTATION_BUILD_CHANGED (a file of
+# changed paths) builds only the packages that hold one, and MUTATION_BUILD_BEFORE (an earlier
+# copy of this script) also the mutations that are new or changed since. CI passes both.
 # MUTATION_MIN_FREE_MB (default 4096): when the disk of Go's build cache has less free room
 # than this, the run waits for the mutations under way and empties the cache. Each mutation
 # compiles its own variant of the code into the cache, and a full run filled a runner's disk.
@@ -37,6 +40,14 @@ if ! [[ "$shard" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] || [ "$shard_index" -gt "$shard
   echo "MUTATION_SHARD is $shard; it must be k/n with 1 <= k <= n" >&2
   exit 2
 fi
+build_changed=${MUTATION_BUILD_CHANGED:-}
+build_before=${MUTATION_BUILD_BEFORE:-}
+for list in "$build_changed" "$build_before"; do
+  if [ -n "$list" ] && [ ! -r "$list" ]; then
+    echo "MUTATION_BUILD_CHANGED or MUTATION_BUILD_BEFORE names $list, which cannot be read" >&2
+    exit 2
+  fi
+done
 min_free_mb=${MUTATION_MIN_FREE_MB:-4096}
 if ! [[ "$min_free_mb" =~ ^[0-9]+$ ]]; then
   echo "MUTATION_MIN_FREE_MB is $min_free_mb; it must be a number of megabytes" >&2
@@ -227,9 +238,11 @@ run_one() {
 }
 
 # check_applies: applies every picked mutation to a copy of its file, without a test, and
-# prints a BROKEN line for each that no longer applies. Sets ran and survived.
+# prints a BROKEN line for each that no longer applies, then one for each mutated Go file whose
+# package no longer builds. Sets ran and survived.
 check_applies() {
   local i path
+  local -a to_build=()
   ran=0
   for ((i = 0; i < count; i++)); do
     if ! in_shard "$i" || ! needed "$i"; then continue; fi
@@ -239,11 +252,83 @@ check_applies() {
       collab) path="$src/collab/${files[i]}" ;;
       *) path="$src/${files[i]}" ;;
     esac
-    if ! cp "$path" "$work/applies" 2>/dev/null || ! apply "$work/applies" "${exprs[i]}" 2>"$work/why"; then
+    if ! cp "$path" "$work/applies-$i" 2>/dev/null || ! apply "$work/applies-$i" "${exprs[i]}" 2>"$work/why"; then
       echo "BROKEN  ${names[i]} (the mutation no longer applies; update this script: $(head -c 160 "$work/why"))"
       survived=$((survived + 1))
+    elif must_build "$i"; then
+      to_build+=("$i")
     fi
   done
+  [ "${#to_build[@]}" -gt 0 ] || return 0
+  build_mutants "${to_build[@]}"
+  for i in "${to_build[@]}"; do
+    [ -e "$work/built-$i" ] && continue
+    # The compiler names the mutated copy by its overlay path, which does not end in .go.
+    echo "BROKEN  ${names[i]} (the mutated code does not compile: $(grep -a -m1 -E ':[0-9]+:[0-9]+: ' "$work/build-$i" | sed 's|^.*/applies-[0-9]*|'"${files[i]}"'|'))"
+    survived=$((survived + 1))
+  done
+}
+
+# must_build <index>: whether the apply-only check builds the package of a mutation. Only a Go
+# file that a build reads counts; a test file is left out of a build. A full run counts a
+# mutation that does not compile as broken, so the check finds it before the night. Building
+# every one takes over half an hour, so with MUTATION_BUILD_CHANGED only those whose package
+# holds a changed path are built, and with MUTATION_BUILD_BEFORE also those that are new or
+# changed since that copy of this script. A package that breaks a mutation from elsewhere, by
+# changing what it exports, is then found by the nightly run.
+must_build() {
+  local i=$1 dir path
+  [ "${kinds[i]}" = go ] && [[ "${files[i]}" == *.go ]] && [[ "${files[i]}" != *_test.go ]] || return 1
+  [ -z "$build_changed" ] && return 0
+  [ -n "${changed_mutations[${names[i]}]:-}" ] && return 0
+  dir=$(dirname "${files[i]}")
+  while IFS= read -r path; do
+    [ "$(dirname "$path")" = "$dir" ] && return 0
+  done <"$build_changed"
+  return 1
+}
+
+# build_mutants <index...>: builds the package of each mutated Go file with its mutated copy in
+# place, at most MUTATION_JOBS at once, through an overlay rather than a copy of the tree, and
+# marks each that builds with a file built-<index>.
+build_mutants() {
+  local i running=0
+  for i in "$@"; do
+    if [ "$running" -ge "$jobs_max" ]; then
+      wait -n
+      running=$((running - 1))
+    fi
+    (
+      printf '{"Replace":{"%s":"%s"}}' "$src/${files[i]}" "$work/applies-$i" >"$work/overlay-$i.json"
+      cd "$src" && go build -overlay="$work/overlay-$i.json" -o /dev/null "./$(dirname "${files[i]}")/" \
+        >"$work/build-$i" 2>&1 && touch "$work/built-$i"
+    ) &
+    running=$((running + 1))
+  done
+  wait
+}
+
+# read_changed_mutations: fills changed_mutations with the names of the mutations that are new
+# or changed since the copy of this script that MUTATION_BUILD_BEFORE names.
+declare -A changed_mutations=()
+read_changed_mutations() {
+  local name
+  [ -n "$build_before" ] || return 0
+  while IFS= read -r name; do
+    changed_mutations[$name]=1
+  done < <(comm -13 <(mutation_blocks <"$build_before" | sort) <(mutation_blocks <"$0" | sort) |
+    sed -E 's/^mutate(_web|_collab)? "([^"]*)".*/\2/')
+}
+
+# mutation_blocks: prints each mutation of a copy of this script on one line, joined with its
+# continuation lines.
+mutation_blocks() {
+  awk '
+    /^mutate(_web|_collab)? "/ { if (block != "") print block; block = $0; open = /\\$/; next }
+    open { block = block " " $0; open = /\\$/; next }
+    { if (block != "") print block; block = "" }
+    END { if (block != "") print block }
+  '
 }
 
 # in_shard <index>: whether a mutation belongs to the share MUTATION_SHARD names.
@@ -339,7 +424,7 @@ mutate "archived spaces stay writable" internal/permissions/evaluate.go \
   's.replace(`in.Space.Status != "archived", false)`, "true, false)")' $perms
 mutate "others can read unpublished pages" internal/permissions/evaluate.go \
   's.replace(`p.Status != "draft" || p.CreatedBy == in.User.ID, true)`, "true, true)")' $perms
-mutate "SQL: restrictions hide nothing" internal/db/migrations/0003_permission_functions.sql \
+mutate "SQL: restrictions hide nothing" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("HAVING NOT bool_or(", "HAVING false AND NOT bool_or(")' $perms
 mutate "SQL: guests count as all members" internal/db/migrations/0010_people.sql \
   's.replace(`(g.subject_type = '"'"'all_members'"'"' AND x.type = '"'"'member'"'"')`, `(g.subject_type = '"'"'all_members'"'"')`)' $perms
@@ -468,9 +553,9 @@ mutate "archived pages stay writable" internal/permissions/evaluate.go \
   's.replace("if p.Archived && !worksOnArchivedPage(in.Action) {", "if p.Archived && len(in.Action) < 0 {")' $perms
 mutate "templates open as pages" internal/permissions/evaluate.go \
   's.replace("p.Kind != KindTemplate, true)", "true, true)")' $perms
-mutate "SQL: lists show archived pages" internal/db/migrations/0008_organising.sql \
-  's.replace("WHERE p.archived_at IS NULL\n$$;", "WHERE true\n$$;")' $perms
-mutate "SQL: templates show in lists" internal/db/migrations/0051_document_control.sql \
+mutate "SQL: lists show archived pages" internal/db/migrations/0078_credential_limits.sql \
+  's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id", "      AND true\n      AND p.id NOT IN (SELECT h.page_id")' $perms
+mutate "SQL: templates show in lists" internal/db/migrations/0078_credential_limits.sql \
   's.replace("AND p.kind <> \x27template\x27\n", "\n")' $perms
 mutate "a label reveals hidden pages" internal/pages/labels.go \
   's.replace("JOIN perm_listed_pages($1, $6) v ON v.page_id = l.page_id", "JOIN (SELECT $1::uuid AS u, $6::uuid[] AS c) v ON true")' $app -run TestLabelsAreCleanedAndNeverRevealHiddenPages
@@ -935,13 +1020,13 @@ mutate "a move leaves comments behind" internal/pages/move.go \
   's.replace("var tablesWithSpace = []string{\"comments\", ", "var tablesWithSpace = []string{")' $app -run TestAMoveTakesEveryRowOfTheBranchAlong
 mutate "a move leaves the trash behind" internal/pages/move.go \
   's.replace("OR object_id IN (SELECT id FROM comments WHERE page_id = ANY($1))", "")' $app -run TestAMoveTakesEveryRowOfTheBranchAlong
-mutate "search shows a thread for editors" internal/db/migrations/0008_organising.sql \
-  's.replace("AND (NOT c.editors_only OR c.page_id IN (SELECT e.page_id FROM perm_editable_pages(u) e))", "")' $app -run TestCommentSearchFollowsTheRuleOfAComment
-mutate "search shows a comment in the trash" internal/db/migrations/0008_organising.sql \
+# perm_visible_comments, perm_editable_pages and perm_listed_pages live in migration 0078 since
+# spec 096, which gave each a credential's spaces; the bodies before it are replaced on migrating.
+mutate "search shows a thread for editors" internal/db/migrations/0078_credential_limits.sql \
+  's.replace("AND (NOT c.editors_only OR c.page_id IN (SELECT e.page_id FROM perm_editable_pages(u, allowed) e))", "")' $app -run TestCommentSearchFollowsTheRuleOfAComment
+mutate "search shows a comment in the trash" internal/db/migrations/0078_credential_limits.sql \
   's.replace("WHERE c.trash_item_id IS NULL AND NOT c.purged", "WHERE NOT c.purged")' $app -run TestCommentSearchFollowsTheRuleOfAComment
-# Migration 0044 holds the latest perm_editable_pages.
-# perm_editable_pages lives in migration 0061 since spec 073, which keeps published spaces out of it.
-mutate "an edit restriction does not count for a thread" internal/db/migrations/0061_publishing.sql \
+mutate "an edit restriction does not count for a thread" internal/db/migrations/0078_credential_limits.sql \
   's.replace("WHERE r.kind = \x27edit\x27\n        GROUP BY r.page_id", "WHERE r.kind = \x27none\x27\n        GROUP BY r.page_id")' $app -run TestCommentVisibilityAgreesWithTheCheckOnOneComment
 mutate "a reaction works on an archived page" internal/permissions/evaluate.go \
   's.replace("case ActionPageView, ActionApprovalRead, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:", "case ActionPageView, ActionApprovalRead, ActionReact, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:")' $app -run TestAReactionChangesNothingOnAnArchivedPageOrInAnArchivedSpace
@@ -1756,11 +1841,11 @@ mutate "a request from before a change uses kept facts" internal/permissions/fac
   's.replace("\treturn gen == c.gen\n", "\treturn gen <= c.gen\n")' $perms -run TestKeptFactsEndWithTheirGenerationAndTheirAge
 mutate "a purged page leaves its reactions" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW", "CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW WHEN (false)")' $app -run TestAPurgedPageLeavesNothingBehind
-mutate "a list shows a hidden page" internal/db/migrations/0051_document_control.sql \
+mutate "a list shows a hidden page" internal/db/migrations/0078_credential_limits.sql \
   's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "      AND p.archived_at IS NULL")' $app -run TestNoListShowsAHiddenPageOrWhatHangsOnIt
 mutate "a move out of a restricted branch needs no right to restrict" internal/pages/move.go \
   's.replace("\tif len(lost) \x3e 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {", "\tif len(lost) \x3c 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {")' $app -run TestNoPlaceChangeOpensAPage
-mutate "the faster list forgets the archive" internal/db/migrations/0051_document_control.sql \
+mutate "the faster list forgets the archive" internal/db/migrations/0078_credential_limits.sql \
   's.replace("      AND p.archived_at IS NULL\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "the faster hidden pages miss a group" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("OR (r.subject_type = '"'"'group'"'"' AND r.subject_id IN\n                   (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = u)))))", "OR false)))")' $perms -run TestMatrixSQLAgreesWithEvaluate
@@ -1998,7 +2083,7 @@ mutate "database.edit is not split off page.edit in Go" internal/permissions/eva
   's.replace("\tDatabaseEdit:      PageEdit,\n", "")' $perms -run TestTheSplitIsTheSameInGoAndSQL
 mutate "the built-in editor cannot edit databases" internal/permissions/manage.go \
   's.replace("PostCreate, DatabaseCreate,\n\t\tDatabaseEdit, TemplatePropose},", "PostCreate, DatabaseCreate, TemplatePropose},")' $perms -run TestBuiltInRolesMatchTheTemplates
-mutate "the editable list ignores the kind" internal/db/migrations/0061_publishing.sql \
+mutate "the editable list ignores the kind" internal/db/migrations/0078_credential_limits.sql \
   's.replace("AND CASE WHEN p.kind = '"'"'database'"'"'", "AND CASE WHEN false")' $perms -run TestDatabasesAndPagesAreEditedApart
 mutate "database.edit is not split off page.edit in SQL" internal/db/migrations/0070_template_rights.sql \
   's.replace("WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', '"'"'database.edit'"'"', ", "WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', ")' $perms -run TestTheSplitIsTheSameInGoAndSQL
@@ -2012,7 +2097,7 @@ mutate "one permission is called permissions" internal/permissions/roles.go \
   's.replace("if permissionCount == 1 {", "if permissionCount < 1 {")' $perms -run TestUnnamedRoleNamesAreShortAndTheSameInGoAndSQL
 mutate "the database names one permission permissions" internal/db/migrations/0044_database_edit_and_role_names.sql \
   's.replace("CASE WHEN perms = 1 THEN '"'"' permission)'"'"' ELSE '"'"' permissions)'"'"' END", "'"'"' permissions)'"'"'")' $perms -run TestUnnamedRoleNamesAreShortAndTheSameInGoAndSQL
-mutate "a combination is named after its cut list again" internal/db/migrations/0044_database_edit_and_role_names.sql \
+mutate "a combination is named after its cut list again" internal/db/migrations/0081_role_for_one_at_a_time.sql \
   's.replace("VALUES (found, sc, rbac_free_unnamed_name(sc, cardinality(wanted)),", "VALUES (found, sc, left('"'"'Custom: '"'"' || rbac_words(wanted), 90),")' $perms -run TestUnnamedRoleNamesAreShortAndTheSameInGoAndSQL
 mutate "every combination gets number zero" internal/db/migrations/0044_database_edit_and_role_names.sql \
   's.replace("0) + 1", "0) + 0")' $perms -run TestUnnamedRoleNamesAreShortAndTheSameInGoAndSQL
@@ -2539,7 +2624,7 @@ mutate "a never-approved page shows to readers" internal/permissions/evaluate.go
   's.replace("\tif p.ControlHidden {", "\tif false {")' $perms -run TestMatrixEvaluate
 mutate "an edit restriction does not stop an author seeing the head" internal/permissions/evaluate.go \
   's.replace("return len(in.Page.EditSubjects) == 0 || in.User.matchesAny(in.Page.EditSubjects)", "return true")' $perms -run TestMatrixEvaluate
-mutate "the visible list shows hidden controlled pages" internal/db/migrations/0051_document_control.sql \
+mutate "the visible list shows hidden controlled pages" internal/db/migrations/0078_credential_limits.sql \
   's.replace("      AND p.id NOT IN (SELECT c.page_id FROM perm_control_hidden_pages(u) c)\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "a withdrawn page shows to readers in SQL" internal/db/migrations/0051_document_control.sql \
   's.replace("WHERE pc.approved_version IS NULL OR pc.state_kind = \x27obsolete\x27))", "WHERE pc.approved_version IS NULL))")' $perms -run TestMatrixSQLAgreesWithEvaluate
@@ -3182,7 +3267,7 @@ mutate "sign-ins take the room of saving" internal/httpapi/admission.go \
 mutate "a wait for a hash outlives its request" internal/identity/password.go \
   's.replace("case <-ctx.Done():\n\t\treturn nil, fmt.Errorf(\"identity: wait for a password hash", "case <-make(chan struct{}):\n\t\treturn nil, fmt.Errorf(\"identity: wait for a password hash")' ./internal/identity/ -run TestAWaitForAHashEndsWithItsRequest
 mutate "a session that must set up a second factor reaches all of /me" internal/httpapi/server.go \
-  's.replace("p.NeedsSecondFactor \x26\x26 !slices.Contains(secondFactorRoutes, r.Pattern)", "p.NeedsSecondFactor \x26\x26 !strings.HasPrefix(r.URL.Path, \"/api/v1/me\") \x26\x26 !slices.Contains(secondFactorRoutes, r.Pattern)")' $app -run TestASessionThatMustSetUpASecondFactorReachesOnlyTheSetup
+  's.replace("p.NeedsSecondFactor \x26\x26 !slices.Contains(secondFactorRoutes, r.Pattern)", "p.NeedsSecondFactor \x26\x26 !(len(r.URL.Path) >= len(\"/api/v1/me\") \x26\x26 r.URL.Path[:len(\"/api/v1/me\")] == \"/api/v1/me\") \x26\x26 !slices.Contains(secondFactorRoutes, r.Pattern)")' $app -run TestASessionThatMustSetUpASecondFactorReachesOnlyTheSetup
 mutate "the sharing module trusts its caller with a guest" internal/sharing/invitations.go \
   's.replace("if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, spaceID, permissions.SpaceInviteGuests); err != nil {\n\t\treturn GuestInvitation{}, err", "if false {\n\t\treturn GuestInvitation{}, nil")' $app -run 'TestTheSharingModuleRefusesAGuestToSomeoneWhoDoesNotManageTheSpace|TestAGuestInvitationCarriesOneSpace'
 mutate "single sign-on makes an account from an unverified address" internal/sso/sso.go \
@@ -3237,7 +3322,7 @@ pub=./internal/publishing/
 docpkg=./internal/document/
 mutate "the managed rule lets an administrator edit" internal/permissions/evaluate.go \
   's.replace("check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished, false)", "check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished || holds(in, SpaceAdminister), false)")' $perms -run 'TestMatrixEvaluate$'
-mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0061_publishing.sql \
+mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0078_credential_limits.sql \
   's.replace("      AND s.pair_role IS DISTINCT FROM \x27published\x27\n", "")' $perms -run 'TestMatrixSQLAgreesWithEvaluate$'
 mutate "a refusal in a published space does not say why" internal/permissions/service.go \
   's.replace("} else if refusedOnlyAsManaged(d) {", "} else if false \x26\x26 refusedOnlyAsManaged(d) {")' $app -run '^TestNobodyWritesAPublishedSpaceByHand$'
@@ -3741,6 +3826,7 @@ mutate_web "the scope of Administration is offered to everyone" src/views/tokens
 mutate_web "Revoke all tokens shows with no token" src/views/tokens-model.ts \
   's.replace("(live: number) => live > 0;", "(live: number) => live >= 0;")' src/views/tokens-model.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+  read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then
     echo "$survived of $ran mutation(s) no longer apply"

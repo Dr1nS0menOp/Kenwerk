@@ -83,6 +83,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The mutation step below compares with the commit this change starts from.
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -95,10 +98,21 @@ jobs:
         working-directory: web
       - name: types, lint, translation strings, unit tests
         run: make web-check
-      # About a minute, no test run: a change that leaves a mutation of the nightly check behind
-      # fails here, not in the night (wave NG1 found 38 that had drifted).
+      # No test run: a change that leaves a mutation of the nightly check behind fails here, not
+      # in the night (wave NG1 found 38 that had drifted). Building every mutated package takes
+      # over half an hour, so only those of the packages this change touches are built, and
+      # the mutations it adds or changes (wave FX15).
       - name: every mutation still applies to the code
-        run: MUTATION_APPLY_ONLY=1 bash scripts/mutation-check.sh
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE=$(git merge-base origin/main HEAD)
+          fi
+          git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
+          git show "$BASE:scripts/mutation-check.sh" >"$RUNNER_TEMP/mutation-check-before.sh"
+          MUTATION_APPLY_ONLY=1 MUTATION_BUILD_CHANGED="$RUNNER_TEMP/changed" \
+            MUTATION_BUILD_BEFORE="$RUNNER_TEMP/mutation-check-before.sh" bash scripts/mutation-check.sh
       - run: make collab-check
       # Spec 097: every package, development ones too, of the frontend and of the service
       # for editing together. This covers what the shipped-only audit covered before.
