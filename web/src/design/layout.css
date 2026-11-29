@@ -2954,8 +2954,8 @@ a.byline-part:hover {
   overflow-wrap: break-word;
 }
 
-.token-name > .lozenge,
-.table-box td > .lozenge {
+/* Only the tables of tokens: other tables place their marks their own way. */
+.token-table td > .lozenge {
   margin-inline-start: var(--space-1-5);
   white-space: nowrap;
 }

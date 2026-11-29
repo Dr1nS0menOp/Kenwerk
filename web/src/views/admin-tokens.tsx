@@ -251,7 +251,7 @@ export function AdminTokensTab() {
       {q.isPending && <Loading />}
       {q.data && (
         <TableBox>
-          <table className="airy">
+          <table className="airy token-table">
             <caption className="visually-hidden">{t('tokens.every')}</caption>
             <thead>
               <tr>

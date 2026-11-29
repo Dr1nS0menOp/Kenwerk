@@ -27,7 +27,6 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
-
 // Tokens for the person and for the administrator (spec 102, wave TK1).
 
 const (
@@ -312,7 +311,9 @@ func TestRevokingAllTokensStaysWithinItsBudget(t *testing.T) {
 }
 
 // revokeBody is the body of an administrator's revoke.
-func revokeBody(reason, code string) map[string]any { return map[string]any{"reason": reason, "code": code} }
+func revokeBody(reason, code string) map[string]any {
+	return map[string]any{"reason": reason, "code": code}
+}
 
 // refusedRevokes tries every way an administrator's revoke must be refused; none ends a token.
 func refusedRevokes(t *testing.T, e *env, root *user, recovery []string) (tokenID, secret string) {

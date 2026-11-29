@@ -321,14 +321,16 @@ test('a token is shown once, and can be taken back', async ({ page, browser }) =
   await login(page, email);
   await page.goto('/me/tokens');
   await checkAccessibility(page);
-  await page.getByLabel('Name').fill('My script');
-  await page.getByRole('button', { name: 'New token' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New token' });
+  // Create token opens the form in a dialog, which then shows the secret once (spec 102).
+  await page.getByRole('button', { name: 'Create token' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create token' });
+  await dialog.getByLabel('Name').fill('My script');
+  await dialog.getByRole('button', { name: 'Create token' }).click();
   await expect(dialog.getByTestId('token-secret')).toContainText('kenwerk_');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('row', { name: /My script/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Revoke' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+  await page.getByRole('button', { name: 'Revoke', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke', exact: true }).click();
   await expect(page.getByRole('row', { name: /My script/ })).toHaveCount(0);
 });
 
@@ -337,6 +339,8 @@ test('a token for an assistant reaches every space unless spaces are chosen', as
   await createUser(browser, email);
   await login(page, email);
   await page.goto('/me/tokens');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create token' });
   await expect(page.getByLabel('Every space you can see')).toBeChecked();
   await expect(page.getByLabel('Read pages, spaces, comments and files')).toBeChecked();
   await expect(
@@ -344,23 +348,20 @@ test('a token for an assistant reaches every space unless spaces are chosen', as
   ).not.toBeChecked();
 
   await page.getByLabel('Only chosen spaces').check();
-  await expect(page.getByLabel('Administration, read only')).toBeDisabled();
+  // A member is not offered the scope of Administration at all (spec 084, D14).
+  await expect(page.getByLabel('Administration, read only')).toHaveCount(0);
   await expect(page.getByText('Choose at least one space.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'New token' })).toBeDisabled();
-  // The check scrolls the page, and a field can then sit under the sticky bar of Your account,
-  // where axe measures its box against the bar. Measure the screen as it rests.
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(dialog.getByRole('button', { name: 'Create token' })).toBeDisabled();
   await checkAccessibility(page);
 
   await page.getByLabel('Every space you can see').check();
-  await page.getByLabel('Name').fill('My assistant');
+  await dialog.getByLabel('Name').fill('My assistant');
   await page.getByLabel('For an assistant').check();
-  await page.getByRole('button', { name: 'New token' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New token' });
+  await dialog.getByRole('button', { name: 'Create token' }).click();
   await expect(dialog.getByTestId('token-secret')).toContainText('kenwerk_');
   await dialog.getByRole('button', { name: 'Close' }).click();
   const row = page.getByRole('row', { name: /My assistant/ });
-  await expect(row).toContainText('Assistant');
+  await expect(row).toContainText('For an assistant');
   await expect(row).toContainText('Every space');
 });
 

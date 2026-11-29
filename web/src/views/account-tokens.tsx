@@ -332,7 +332,7 @@ export function TokensView({ me }: { me: Me }) {
       )}
       <ErrorNote error={q.error ?? revoke.error ?? revokeAll.error} />
       <TableBox>
-        <table className="airy" aria-busy={busy}>
+        <table className="airy token-table" aria-busy={busy}>
           <caption className="visually-hidden">{t('tokens.yours')}</caption>
           <thead>
             <tr>

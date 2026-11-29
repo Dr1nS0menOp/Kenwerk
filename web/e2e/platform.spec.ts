@@ -162,9 +162,11 @@ test.describe('insight', () => {
     const space = await newSpace(page, 'Tokens');
     const target = await publishedPage(page, space.id, 'Plan', 'x');
     await page.goto('/me/tokens');
-    await page.getByLabel('Name').fill('script');
-    await page.getByRole('button', { name: 'New token' }).click();
-    const secret = (await page.locator('code').first().textContent()) ?? '';
+    await page.getByRole('button', { name: 'Create token' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create token' });
+    await dialog.getByLabel('Name').fill('script');
+    await dialog.getByRole('button', { name: 'Create token' }).click();
+    const secret = (await dialog.getByTestId('token-secret').textContent()) ?? '';
     expect(secret).toContain('kenwerk_');
     const headers = { Authorization: `Bearer ${secret}` };
     const anonymous = await page.context().browser()?.newContext({ baseURL: 'http://localhost:8080' });
