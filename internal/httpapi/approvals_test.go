@@ -58,6 +58,10 @@ func TestACredentialKeepsNoSecretAndNoFile(t *testing.T) {
 	if got, hidden := keptAnswer(secret, 201, "application/json", []byte(`{"secret":"kenwerk_scim_abc"}`), false); string(got) != string(secretShownInBrowser) || !hidden {
 		t.Fatalf("a secret route keeps %s", got)
 	}
+	// A route that makes a secret keeps nothing, also when its answer names the secret otherwise.
+	if got, hidden := keptAnswer(secret, 201, "application/json", []byte(`{"hook":"opaque-abc"}`), false); string(got) != string(secretShownInBrowser) || !hidden {
+		t.Fatalf("a secret route with a plain answer keeps %s", got)
+	}
 	for _, body := range []string{`{"link":"https://x/invite/abc"}`, `{"user":{"reset_link":"https://x"}}`, `{"note":"kenwerk_abcdefghijklmnopqrstuvwxyz"}`} {
 		if got, hidden := keptAnswer(pending.Action{}, 200, "application/json", []byte(body), false); !hidden || strings.Contains(string(got), "https") {
 			t.Errorf("%s keeps %s", body, got)

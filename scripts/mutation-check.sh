@@ -3148,15 +3148,15 @@ mutate "more than twenty actions of a person wait" internal/pending/pending.go \
 mutate "another person decides an action" internal/httpapi/handlers_pending.go \
   's.replace("\t\treturn a.UserID == p.User.ID, nil\n", "\t\treturn true, nil\n")' $app -run '^TestAnotherPersonCannotOpenOrDecideAPendingAction$'
 mutate "the maker of a service account's token approves its action" internal/httpapi/handlers_pending.go \
-  's.replace("\treturn !other, err\n", "\treturn true, err\n")' $app -run '^TestAServiceAccountsActionGoesToAnotherAdministrator$'
+  's.replace("\treturn !other, err\n", "\t_ = other\n\treturn true, err\n")' $app -run '^TestAServiceAccountsActionGoesToAnotherAdministrator$'
 mutate "approving needs no fresh login" internal/httpapi/handlers_pending.go \
   's.replace("approve\", Sensitive(Authenticated()),", "approve\", SessionOnly(Authenticated()),")' $app -run '^TestApprovingNeedsAFreshLogin$'
 mutate "approving a change of Administration needs no second factor" internal/httpapi/handlers_pending.go \
   's.replace("\tif confirmed {\n\t\t// One confirmation", "\tif false {\n\t\t// One confirmation")' $app -run '^TestApprovingAChangeOfAdministrationNeedsASecondFactor$'
 mutate "an action of an ended credential is approved" internal/httpapi/handlers_pending.go \
-  's.replace("\t\tif !live || !may {\n", "\t\tif !may {\n")' $app -run '^TestAnActionOfARevokedTokenIsNeverApproved$'
+  's.replace("\t\tif !live || !may {\n", "\t\tif _ = live; !may {\n")' $app -run '^TestAnActionOfARevokedTokenIsNeverApproved$'
 mutate "an approved action is not checked against the router" internal/httpapi/handlers_pending.go \
-  's.replace("if !found || route.Pattern != a.Route || !route.Access.Asks() || route.Access.Scope() == identity.ScopeNone {", "if false {")' $app -run '^TestAPendingActionCannotBecomeANeverRoute$'
+  's.replace("if !found || route.Pattern != a.Route || !route.Access.Asks() || route.Access.Scope() == identity.ScopeNone {", "if _ = route; !found {")' $app -run '^TestAPendingActionCannotBecomeANeverRoute$'
 mutate "approving ignores that administration through assistants was turned off" internal/httpapi/handlers_pending.go \
   's.replace("\t\treturn section.AdministrationAllowed(), nil\n", "\t\treturn true, nil\n")' $app -run '^TestAdministrationThroughAssistantsIsOffUntilAConfirmedChange$'
 mutate "an action runs twice" internal/pending/pending.go \
@@ -3170,11 +3170,11 @@ mutate "a batch mixes two credentials" internal/pending/pending.go \
 mutate "another credential reads the result" internal/pending/pending.go \
   's.replace("FROM pending_actions WHERE id = $1 AND credential_id = $2\",\n\t\tid, credentialID", "FROM pending_actions WHERE id = $1 OR credential_id = $2\",\n\t\tid, credentialID")' $app -run '^TestAResultIsForTheCredentialThatAskedAlone$'
 mutate "an approved run leaves the credential's space limit" internal/httpapi/pending_run.go \
-  's.replace("\tctx = permissions.WithCredentialSpaces(ctx, principal.User.ID, a.Spaces)\n", "")' $app -run '^TestAnApprovalStaysInsideTheSpacesOfTheCredential$'
+  's.replace("permissions.WithCredentialSpaces(ctx, principal.User.ID, a.Spaces)", "permissions.WithCredentialSpaces(ctx, principal.User.ID, nil)")' $app -run '^TestAnApprovalStaysInsideTheSpacesOfTheCredential$'
 mutate "an approved run does not name the credential" internal/httpapi/pending_run.go \
   's.replace("\tprincipal.Approved = \x26via\n", "")' $app -run '^TestAnApprovedActionNamesTheCredentialAndTheSession$'
 mutate "a secret is kept for the credential" internal/httpapi/pending_run.go \
-  's.replace("if a.SecretAnswer || (status", "if (status")' $app -run '^TestASecretShowsOnlyOnTheApprovalPage$'
+  's.replace("if a.SecretAnswer || (status", "if (status")' $httpapi -run '^TestACredentialKeepsNoSecretAndNoFile$'
 mutate "administration through assistants is turned on without a confirmed change" internal/settings/assistants.go \
   's.replace("if a.Administration \x26\x26 !stored.(*Assistants).Administration \x26\x26 !c.Confirmed {", "if false {")' $app -run '^TestAdministrationThroughAssistantsIsOffUntilAConfirmedChange$'
 mutate "an app is offered admin:write while administration through assistants is off" internal/assistants/consent.go \
@@ -3184,7 +3184,7 @@ mutate "an ended connection's action is approved" internal/assistants/grants.go 
 mutate "a request with a field ending in a secret's name waits for approval" internal/httpapi/pending_ask.go \
   's.replace("return key == name || strings.HasSuffix(key, \"_\"+name)", "return key == name")' $httpapi -run '^TestASecretFieldIsFoundAtAnyDepth$'
 mutate "an answer with a link is kept for the credential" internal/httpapi/pending_run.go \
-  's.replace("if a.SecretAnswer || (status \x3e= 200 \x26\x26 status \x3c 300 \x26\x26 answerHoldsSecret(body)) {", "if a.SecretAnswer {")' $httpapi -run '^TestACredentialKeepsNoSecretAndNoFile$'mutate "a call that comes back is sent again" internal/mcp/server.go \
+  's.replace("\x26\x26 answerHoldsSecret(body)) {", "\x26\x26 false) {")' $httpapi -run '^TestACredentialKeepsNoSecretAndNoFile$'mutate "a call that comes back is sent again" internal/mcp/server.go \
   's.replace("if state := req.Params.RequestState; state != \"\" {", "if state := req.Params.RequestState; false \x26\x26 state != \"\" {")' $app -run '^TestACallThatComesBackBeforeTheApprovalIsNotSentAgain$'
 # Spec 096, wave MC4b: the authorization server for the apps of assistants.
 assistants=./internal/assistants/
