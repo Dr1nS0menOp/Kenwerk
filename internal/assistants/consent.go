@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package assistants
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"authelia.com/provider/oauth2"
+	"github.com/google/uuid"
+
+	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/settings"
+)
+
+// The lengths a person may choose for a connection, in days (spec 096, D14).
+var grantDays = []int{7, 30, 90}
+
+const defaultGrantDays = 30
+
+// readingScopes are the scopes that change nothing; a read-only instance offers only these.
+var readingScopes = []string{identity.ScopeContentRead, identity.ScopePeopleRead, identity.ScopeAccountRead, identity.ScopeAdminRead}
+
+// proposedScopes are what the consent screen proposes to an app that asked for nothing the
+// instance offers: read only (spec 096, least privilege by default).
+var proposedScopes = []string{identity.ScopeContentRead, identity.ScopePeopleRead, identity.ScopeAccountRead}
+
+// Person is who sits at the consent screen: a signed-in session, never a token.
+type Person struct {
+	UserID    uuid.UUID
+	SessionID uuid.UUID
+	// ConfirmedAt is when the person last proved who they are in this session.
+	ConfirmedAt time.Time
+	// Administrator may give an app trusted for it the reading of Administration.
+	Administrator bool
+}
+
+// Consent is what the consent screen shows.
+type Consent struct {
+	Client ConsentClient `json:"client"`
+	// Requested are the scopes the app asked for, as far as the person may give them; the
+	// screen starts with these on.
+	Requested []string `json:"requested"`
+	// Offered are every scope the person may give this app.
+	Offered []string `json:"offered"`
+	// ReadOnly says the instance lets assistants only read.
+	ReadOnly    bool   `json:"read_only"`
+	Days        []int  `json:"days"`
+	DefaultDays int    `json:"default_days"`
+	Ticket      string `json:"ticket"`
+}
+
+// ConsentClient is the app as the consent screen names it: by its name and, in full, the hosts
+// of its client id and of the address it sends the person back to.
+type ConsentClient struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	Host         string `json:"host"`
+	RedirectHost string `json:"redirect_host"`
+	// LocalOnly warns that every redirect address is on the person's computer, which any
+	// program there can claim.
+	LocalOnly    bool `json:"local_only"`
+	TrustedAdmin bool `json:"trusted_admin"`
+}
+
+// Decision is the person's answer on the consent screen.
+type Decision struct {
+	// Query is the query of the app's authorization request, unchanged.
+	Query  string
+	Ticket string
+	// Approve is Connect; false is Cancel, which issues nothing.
+	Approve bool
+	Scopes  []string
+	// Spaces limits the connection to some spaces; empty is every space the person sees.
+	Spaces []uuid.UUID
+	Days   int
+}
+
+// Prepare checks an authorization request of an app and returns what its consent screen shows,
+// or the address the browser goes back to with an error the app understands. A request the app
+// cannot be told about, such as an unknown app or a redirect address it did not register, is an
+// error for the person instead: sending the browser to such an address could hand it to anyone.
+func (s *Service) Prepare(ctx context.Context, who Person, query string) (Consent, string, error) {
+	ar, redirect, err := s.authorizeRequest(ctx, query)
+	if err != nil || redirect != "" {
+		return Consent{}, redirect, err
+	}
+	a, err := s.assistantSettings(ctx)
+	if err != nil {
+		return Consent{}, "", err
+	}
+	if a.InForce() == settings.AssistantsOff {
+		return Consent{}, s.errorRedirect(ctx, ar, oauth2.ErrAccessDenied.WithHint("An administrator turned assistants off.")), nil
+	}
+	name, kind, trusted := clientFor(ar.GetClient())
+	offered := offeredScopes(who, trusted, a.InForce())
+	requested := slices.DeleteFunc(slices.Clone([]string(ar.GetRequestedScopes())), func(scope string) bool {
+		return !slices.Contains(offered, scope)
+	})
+	if len(requested) == 0 {
+		requested = slices.DeleteFunc(slices.Clone(proposedScopes), func(scope string) bool { return !slices.Contains(offered, scope) })
+	}
+	redirectHost := ""
+	if u := ar.GetRedirectURI(); u != nil {
+		redirectHost = u.Host
+	}
+	return Consent{
+		Client: ConsentClient{ID: ar.GetClient().GetID(), Name: name, Kind: kind, Host: clientHost(kind, ar.GetClient().GetID()),
+			RedirectHost: redirectHost, LocalOnly: isLocalOnly(ar.GetClient().GetRedirectURIs()), TrustedAdmin: trusted},
+		Requested: requested, Offered: offered, ReadOnly: a.InForce() == settings.AssistantsReadOnly,
+		Days: grantDays, DefaultDays: defaultGrantDays, Ticket: s.newTicket(who, query, time.Now()),
+	}, "", nil
+}
+
+// Decide carries out the person's answer and returns the address the browser goes to next: the
+// app's redirect address with a code, or with access_denied when the person refused, in which
+// case nothing was stored.
+func (s *Service) Decide(ctx context.Context, c identity.Caller, who Person, d Decision) (string, error) {
+	if !s.ticketHolds(d.Ticket, who, d.Query, time.Now()) {
+		return "", &apperr.Error{Kind: apperr.KindForbidden, Code: "consent_expired",
+			Message: "This consent screen is no longer valid. Start connecting again from the app."}
+	}
+	ar, redirect, err := s.authorizeRequest(ctx, d.Query)
+	if err != nil || redirect != "" {
+		return redirect, err
+	}
+	if !d.Approve {
+		return s.errorRedirect(ctx, ar, oauth2.ErrAccessDenied.WithHint("The person did not connect the app.")), nil
+	}
+	a, err := s.assistantSettings(ctx)
+	if err != nil {
+		return "", err
+	}
+	if a.InForce() == settings.AssistantsOff {
+		return s.errorRedirect(ctx, ar, oauth2.ErrAccessDenied.WithHint("An administrator turned assistants off.")), nil
+	}
+	_, _, trusted := clientFor(ar.GetClient())
+	scopes, err := validDecision(d, offeredScopes(who, trusted, a.InForce()), who)
+	if err != nil {
+		return "", err
+	}
+	return s.connect(ctx, c, who, ar, d, scopes)
+}
+
+// connect stores the connection the person approved and returns the app's redirect address
+// with its code.
+func (s *Service) connect(ctx context.Context, c identity.Caller, who Person, ar oauth2.AuthorizeRequester, d Decision, scopes []string) (string, error) {
+	name, _, _ := clientFor(ar.GetClient())
+	endsAt := time.Now().UTC().Add(time.Duration(d.Days) * 24 * time.Hour)
+	grant, err := s.createGrant(ctx, c, newGrant{userID: who.UserID, clientID: ar.GetClient().GetID(), clientName: name,
+		scopes: scopes, spaces: d.Spaces, endsAt: endsAt})
+	if err != nil {
+		return "", err
+	}
+	session := &oauth2.DefaultSession{Subject: who.UserID.String(), Extra: map[string]any{sessionGrant: grant.String()}}
+	session.SetExpiryDeadline(endsAt)
+	for _, scope := range scopes {
+		ar.GrantScope(scope)
+	}
+	if ar.GetRequestedScopes().Has(scopeOfflineAccess) {
+		ar.GrantScope(scopeOfflineAccess)
+	}
+	ar.GrantResource(s.resource)
+	response, err := s.provider.NewAuthorizeResponse(ctx, ar, session)
+	if err != nil {
+		// Nothing can use the connection without its code; it goes at once, not at the purge.
+		if endErr := s.EndGrant(ctx, c, grant); endErr != nil {
+			return "", endErr
+		}
+		return s.errorRedirect(ctx, ar, err), nil
+	}
+	rec := newLocationRecorder()
+	s.provider.WriteAuthorizeResponse(ctx, rec, ar, response)
+	return rec.location(), nil
+}
+
+// clientHost is the host of the address an app publishes its details at; an app an administrator
+// added has an id and no host.
+func clientHost(kind, id string) string {
+	if kind != KindMetadata {
+		return ""
+	}
+	return hostOf(id)
+}
+
+// offeredScopes are the scopes this person may give this app: reading Administration only to an
+// administrator, for an app an administrator trusted for it (D9); on a read-only instance only
+// the scopes that read.
+func offeredScopes(who Person, trustedAdmin bool, mode string) []string {
+	return slices.DeleteFunc(slices.Clone(OfferedScopes), func(scope string) bool {
+		if identity.IsAdminScope(scope) && (!trustedAdmin || !who.Administrator) {
+			return true
+		}
+		return mode == settings.AssistantsReadOnly && !slices.Contains(readingScopes, scope)
+	})
+}
+
+// validDecision checks the person's answer against what the screen offered, and returns the
+// scopes in their fixed order.
+func validDecision(d Decision, offered []string, who Person) ([]string, error) {
+	if len(d.Scopes) == 0 {
+		return nil, apperr.Invalid("Choose at least one thing the app may do.")
+	}
+	for _, scope := range d.Scopes {
+		if !slices.Contains(offered, scope) {
+			return nil, apperr.Invalid("The app may not be given " + scope + ".")
+		}
+	}
+	if !slices.Contains(grantDays, d.Days) {
+		return nil, apperr.Invalid("A connection lasts 7, 30 or 90 days.")
+	}
+	if err := validSpaces(d.Spaces); err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(d.Scopes, identity.IsAdminScope) {
+		if err := validAdminDecision(d, who); err != nil {
+			return nil, err
+		}
+	}
+	return identity.ExpandScopes(d.Scopes), nil
+}
+
+// validSpaces checks the spaces a connection is limited to: at most 50, each named once.
+func validSpaces(spaces []uuid.UUID) error {
+	if len(spaces) > identity.MaxTokenSpaces {
+		return apperr.Invalid("A connection can be limited to at most 50 spaces.")
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, id := range spaces {
+		if id == uuid.Nil || seen[id] {
+			return apperr.Invalid("Name each space once.")
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+// validAdminDecision holds a connection that reads Administration to every space, at most 30
+// days, and a login at most ten minutes old (spec 096, Consent).
+func validAdminDecision(d Decision, who Person) error {
+	switch {
+	case len(d.Spaces) > 0:
+		return apperr.Invalid("A connection limited to some spaces cannot reach Administration.")
+	case d.Days > maxAdminGrantDays:
+		return apperr.Invalid("A connection that reaches Administration lasts at most 30 days.")
+	case time.Since(who.ConfirmedAt) > identity.ReauthWindow:
+		return &apperr.Error{Kind: apperr.KindForbidden, Code: "reauth_required", Message: "Confirm who you are to do this."}
+	}
+	return nil
+}
+
+// authorizeRequest has the library check an authorization request. A request it refuses comes
+// back as the address of the app with the error, when the library trusts that address, or as an
+// error for the person when it does not.
+func (s *Service) authorizeRequest(ctx context.Context, query string) (oauth2.AuthorizeRequester, string, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, s.origin+AuthorizePath+"?"+query, http.NoBody)
+	if err != nil {
+		return nil, "", apperr.Invalid("The app sent a request Kenwerk cannot read.")
+	}
+	ar, err := s.provider.NewAuthorizeRequest(ctx, r)
+	if err != nil {
+		if ar != nil && ar.IsRedirectURIValid() {
+			return nil, s.errorRedirect(ctx, ar, err), nil
+		}
+		return nil, "", refusedRequest(err)
+	}
+	form := ar.GetRequestForm()
+	// The answer goes back in the query of the redirect address; the browser carries it.
+	if mode := form.Get("response_mode"); mode != "" && mode != "query" {
+		return nil, s.errorRedirect(ctx, ar, oauth2.ErrInvalidRequest.WithHint("Kenwerk answers in the query of the redirect address only.")), nil
+	}
+	// Only a person approves a connection: an app cannot ask to skip the screen.
+	if slices.Contains(strings.Fields(form.Get("prompt")), "none") {
+		return nil, s.errorRedirect(ctx, ar, oauth2.ErrConsentRequired.WithHint("A person must approve every connection.")), nil
+	}
+	return ar, "", nil
+}
+
+// refusedRequest is a refused request the person is told about, in the words of the protocol.
+func refusedRequest(err error) error {
+	rfc := oauth2.ErrorToRFC6749Error(err)
+	message := "The app sent a request Kenwerk cannot accept"
+	if rfc.HintField != "" {
+		message += ": " + rfc.HintField
+	}
+	return &apperr.Error{Kind: apperr.KindInvalid, Code: "oauth_" + rfc.ErrorField, Message: message}
+}
+
+// errorRedirect is the app's redirect address with the error of err, state and iss.
+func (s *Service) errorRedirect(ctx context.Context, ar oauth2.AuthorizeRequester, err error) string {
+	rec := newLocationRecorder()
+	s.provider.WriteAuthorizeError(ctx, rec, ar, err)
+	return rec.location()
+}
+
+// locationRecorder keeps the redirect the library writes, so the web app can follow it.
+type locationRecorder struct {
+	header http.Header
+}
+
+func newLocationRecorder() *locationRecorder { return &locationRecorder{header: http.Header{}} }
+
+func (l *locationRecorder) Header() http.Header         { return l.header }
+func (l *locationRecorder) Write(b []byte) (int, error) { return len(b), nil }
+func (l *locationRecorder) WriteHeader(int)             {}
+func (l *locationRecorder) location() string            { return l.header.Get("Location") }
+
+// A ticket binds a consent screen to the session that opened it and to the app's exact request,
+// for ten minutes: a page elsewhere cannot answer for the person, and an answer cannot be moved
+// to another request (CSRF).
+func (s *Service) newTicket(who Person, query string, now time.Time) string {
+	until := strconv.FormatInt(now.Add(consentTicketLife).Unix(), 10)
+	return base64.RawURLEncoding.EncodeToString(s.ticketMAC(who, query, until)) + "." + until
+}
+
+func (s *Service) ticketHolds(ticket string, who Person, query string, now time.Time) bool {
+	macPart, until, ok := strings.Cut(ticket, ".")
+	if !ok {
+		return false
+	}
+	mac, err := base64.RawURLEncoding.DecodeString(macPart)
+	if err != nil {
+		return false
+	}
+	end, err := strconv.ParseInt(until, 10, 64)
+	return err == nil && now.Unix() <= end && hmac.Equal(mac, s.ticketMAC(who, query, until))
+}
+
+func (s *Service) ticketMAC(who Person, query, until string) []byte {
+	mac := hmac.New(sha256.New, s.ticket)
+	sum := sha256.Sum256([]byte(query))
+	mac.Write(who.SessionID[:])
+	mac.Write(who.UserID[:])
+	mac.Write(sum[:])
+	mac.Write([]byte(until))
+	return mac.Sum(nil)
+}

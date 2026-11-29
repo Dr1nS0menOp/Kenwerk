@@ -76,7 +76,9 @@ A webhook follows the Standard Webhooks format: the headers `webhook-id`, `webho
 
 ## Assistants
 
-`kenwerk mcp` (over standard input and output) and `POST /mcp` (over Streamable HTTP, with the token as `Authorization: Bearer`) serve an assistant over the Model Context Protocol, with a token for an assistant; their tools are requests of this API with that token and nothing more. `/mcp` never reads a session cookie and takes no other token. See [`docs/operations/mcp.md`](../operations/mcp.md).
+`kenwerk mcp` (over standard input and output) and `POST /mcp` (over Streamable HTTP, with the token as `Authorization: Bearer`) serve an assistant over the Model Context Protocol, with a token for an assistant; their tools are requests of this API with that token and nothing more. `/mcp` never reads a session cookie. See [`docs/operations/mcp.md`](../operations/mcp.md).
+
+An app of an assistant can also connect through OAuth 2.1 (spec 096, wave MC4b): it finds the authorization server from `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`, sends the person to the consent screen at `/oauth/authorize`, and exchanges the code with its PKCE verifier at `POST /oauth/token`; `POST /oauth/revoke` ends a token. Its access tokens (`kenwerk_at_…`) work only at `/mcp`: this API answers them `401`. The scopes it may ask for are those of a token. Approving, listing and ending connections and adding apps (`/api/v1/oauth/consent`, `/api/v1/me/connected-apps`, `/api/v1/admin/assistants/…`) are for a signed-in browser only, with `scope:none`.
 
 ## The command line tool
 

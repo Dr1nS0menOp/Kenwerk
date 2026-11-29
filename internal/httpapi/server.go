@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/analytics"
+	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/automation"
@@ -113,6 +114,8 @@ type Deps struct {
 	Backups     *backups.Service
 	// HeaderFooter is the installation's header and footer (spec 089).
 	HeaderFooter *headerfooter.Service
+	// Assistants is the authorization server for the apps of assistants (spec 096, MC4b).
+	Assistants *assistants.Service
 
 	// SystemStatus reports nodes, versions and queues for the admin console.
 	SystemStatus func(ctx context.Context) (any, error)
@@ -174,6 +177,8 @@ type Server struct {
 	appearanceCalls *limiter
 	// mailTests limits the test mails of one person (spec 098, D6).
 	mailTests *limiter
+	// consentScreens limits the consent screens one person is shown (spec 096).
+	consentScreens *limiter
 	// inner runs a request a tool of /mcp makes: the router behind the parts of the chain that
 	// belong to each request, after the message itself was authenticated and admitted (spec 096).
 	inner http.Handler
@@ -204,6 +209,7 @@ func New(d Deps) (*Server, error) {
 		accountLinkWork: make(chan struct{}, accountLinkWorkers),
 		appearanceCalls: newLimiter(appearanceCallsPerWindow, appearanceWindow),
 		mailTests:       newLimiter(mailTestsPerPerson, mailTestWindow),
+		consentScreens:  newLimiter(consentScreensPerHour, time.Hour),
 	}
 	if d.Config.SecureCookies() {
 		// The __Host- prefix makes browsers refuse the cookie unless it is

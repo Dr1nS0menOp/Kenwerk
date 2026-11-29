@@ -83,6 +83,12 @@ var neverRoutes = []neverGroup{
 	{"Editing together runs in the browser; an assistant changes a page with update_page.", []string{
 		"GET /api/v1/pages/{id}/collab",
 	}},
+	{"Connecting an app and ending a connection are the person's own steps, in the browser: a connection that could make or end connections could outlive its own end.", []string{
+		"GET /api/v1/oauth/consent", "POST /api/v1/oauth/consent", "GET /api/v1/me/connected-apps",
+		"DELETE /api/v1/me/connected-apps/{id}", "GET /api/v1/admin/assistants/clients", "POST /api/v1/admin/assistants/clients",
+		"DELETE /api/v1/admin/assistants/clients/{id}", "GET /api/v1/admin/assistants/grants",
+		"DELETE /api/v1/admin/assistants/grants/{id}",
+	}},
 }
 
 // approvalRoutes reach outside a space or cannot be undone, so for an assistant they need the

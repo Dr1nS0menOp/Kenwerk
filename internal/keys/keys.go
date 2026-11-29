@@ -315,6 +315,13 @@ func (k *Keyring) Fingerprint(purpose string, value []byte) ([]byte, error) {
 	return mac.Sum(nil), nil
 }
 
+// AssistantTokenKey derives the key with which the authorization server for assistants signs
+// its codes and tokens (spec 096, MC4b). Every node holds the same root, so each checks what
+// another issued.
+func (k *Keyring) AssistantTokenKey() ([]byte, error) {
+	return hkdf.Key(sha256.New, k.root, nil, "kenwerk assistant tokens v1", sha256.Size)
+}
+
 // SigningKey derives the Ed25519 key that signs audit checkpoints.
 func (k *Keyring) SigningKey() (ed25519.PrivateKey, error) {
 	seed, err := hkdf.Key(sha256.New, k.root, nil, "kenwerk audit checkpoint signing v1", ed25519.SeedSize)

@@ -19,6 +19,60 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "operationId": "get /.well-known/oauth-authorization-server",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          ""
+        ],
+        "x-access": "public"
+      }
+    },
+    "/.well-known/oauth-protected-resource": {
+      "get": {
+        "operationId": "get /.well-known/oauth-protected-resource",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          ""
+        ],
+        "x-access": "public"
+      }
+    },
+    "/.well-known/oauth-protected-resource/mcp": {
+      "get": {
+        "operationId": "get /.well-known/oauth-protected-resource/mcp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          ""
+        ],
+        "x-access": "public"
+      }
+    },
     "/api/v1/access-requests/{id}": {
       "get": {
         "operationId": "get /api/v1/access-requests/{id}",
@@ -247,6 +301,117 @@
         ],
         "x-access": "session-only permission:administrator scope:admin:write",
         "x-scope": "admin:write"
+      }
+    },
+    "/api/v1/admin/assistants/clients": {
+      "get": {
+        "operationId": "get /api/v1/admin/assistants/clients",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:none",
+        "x-scope": "none"
+      },
+      "post": {
+        "operationId": "post /api/v1/admin/assistants/clients",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:administrator scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/admin/assistants/clients/{id}": {
+      "delete": {
+        "operationId": "delete /api/v1/admin/assistants/clients/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/admin/assistants/grants": {
+      "get": {
+        "operationId": "get /api/v1/admin/assistants/grants",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/admin/assistants/grants/{id}": {
+      "delete": {
+        "operationId": "delete /api/v1/admin/assistants/grants/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:none",
+        "x-scope": "none"
       }
     },
     "/api/v1/admin/attention": {
@@ -5418,6 +5583,53 @@
         "x-scope": "account:write"
       }
     },
+    "/api/v1/me/connected-apps": {
+      "get": {
+        "operationId": "get /api/v1/me/connected-apps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/me/connected-apps/{id}": {
+      "delete": {
+        "operationId": "delete /api/v1/me/connected-apps/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
     "/api/v1/me/credential": {
       "get": {
         "operationId": "get /api/v1/me/credential",
@@ -6251,6 +6463,42 @@
         ],
         "x-access": "authenticated scope:account:read",
         "x-scope": "account:read"
+      }
+    },
+    "/api/v1/oauth/consent": {
+      "get": {
+        "operationId": "get /api/v1/oauth/consent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "oauth"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      },
+      "post": {
+        "operationId": "post /api/v1/oauth/consent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "oauth"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
       }
     },
     "/api/v1/openapi.json": {
@@ -15452,6 +15700,42 @@
     "/metrics": {
       "get": {
         "operationId": "get /metrics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          ""
+        ],
+        "x-access": "public"
+      }
+    },
+    "/oauth/revoke": {
+      "post": {
+        "operationId": "post /oauth/revoke",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          ""
+        ],
+        "x-access": "public"
+      }
+    },
+    "/oauth/token": {
+      "post": {
+        "operationId": "post /oauth/token",
         "parameters": [],
         "responses": {
           "200": {

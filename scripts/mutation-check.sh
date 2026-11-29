@@ -3019,6 +3019,50 @@ mutate "the credential route tells an assistant on a read-only instance its chan
   's.replace("\tif mode != settings.AssistantsReadOnly {\n", "\tif true {\n")' $app -run '^TestAnAssistantOnAReadOnlyInstanceOnlyReads$'
 mutate "an assistant reaches the approval class" internal/httpapi/credentials.go \
   's.replace("\tcase approvalClass()[r.Pattern]:\n", "\tcase false:\n")' $app -run '^TestAnAssistantIsRefusedTheApprovalClassByTheServer$'
+# Spec 096, wave MC4b: the authorization server for the apps of assistants.
+assistants=./internal/assistants/
+mutate "the OAuth 2.1 profile is not applied" internal/assistants/assistants.go \
+  's.replace("\tcompose.ApplyOAuth21Profile(config)\n", "\t_ = compose.ApplyOAuth21Profile\n")' $app -run '^TestAnAppMustUsePKCEWithS256$'
+mutate "a used code reads as new" internal/assistants/store.go \
+  's.replace("\tif used != nil {\n\t\tnoteReuse(ctx, reuseOfCode)", "\tif false {\n\t\tnoteReuse(ctx, reuseOfCode)")' $app -run '^TestACodeWorksOnceAndItsSecondUseEndsWhatTheFirstGave$'
+mutate "a rotated refresh token reads as unused" internal/assistants/store.go \
+  's.replace("\tcase rotated != nil:\n", "\tcase false:\n")' $app -run '^TestARefreshTokenRotatesAndItsReuseEndsTheConnection$'
+mutate "a reused code or refresh token leaves its connection" internal/assistants/store.go \
+  's.replace("\t\treturn endGrant(ctx, tx, identity.SystemCaller(auditComponent), reason, grant)\n", "\t\t_ = reason\n\t\treturn nil\n")' $app -run '^TestACodeWorksOnceAndItsSecondUseEndsWhatTheFirstGave$'
+mutate "a redirect address on the same computer matches on any port" internal/assistants/clients.go \
+  's.replace("func (c *client) GetApplicationType() string { return \"web\" }", "func (c *client) GetApplicationType() string { return \"native\" }")' $app -run '^TestTheRedirectAddressMustMatchExactly$'
+mutate "/mcp takes a token issued for another resource" internal/assistants/grants.go \
+  's.replace("\tif !slices.Contains(stored.GrantedResource, s.resource) {\n", "\tif slices.Contains(stored.GrantedResource, \"\") {\n")' $app -run '^TestAWrongResourceIsRefused$'
+mutate "/mcp takes a token of a connection past its end" internal/assistants/grants.go \
+  's.replace("AND g.ended_at IS NULL AND g.ends_at > now()\n\t\t  AND u.status", "AND g.ended_at IS NULL\n\t\t  AND u.status")' $app -run '^TestAnEndedOrExpiredConnectionIsRefusedAtMCP$'
+mutate "/mcp takes a token of a disabled person" internal/assistants/grants.go \
+  's.replace("AND u.status = '"'"'active'"'"' AND (u.expires_at", "AND (u.expires_at")' $app -run '^TestAnEndedOrExpiredConnectionIsRefusedAtMCP$'
+mutate "a connection reaches every space" internal/assistants/grants.go \
+  's.replace("identity.ExpandScopes(g.Scopes), g.Spaces)", "identity.ExpandScopes(g.Scopes), nil)")' $app -run '^TestAConnectionReachesNoMoreThanItsScopesAndSpaces$'
+mutate "a connection holds more scopes than approved" internal/assistants/grants.go \
+  's.replace("identity.ExpandScopes(g.Scopes), g.Spaces)", "identity.ExpandScopes(append(g.Scopes, \"content:write\")), g.Spaces)")' $app -run '^TestAConnectionReachesNoMoreThanItsScopesAndSpaces$'
+mutate "consent gives a scope the screen did not offer" internal/assistants/consent.go \
+  's.replace("\t\tif !slices.Contains(offered, scope) {\n", "\t\tif false {\n")' $app -run '^TestReadingAdministrationIsOfferedOnlyToATrustedApp$'
+mutate "Cancel connects the app" internal/assistants/consent.go \
+  's.replace("\tif !d.Approve {\n", "\tif false {\n")' $app -run '^TestRefusingConsentIssuesNothing$'
+mutate "the consent screen takes an answer without its ticket" internal/assistants/consent.go \
+  's.replace("\tif !s.ticketHolds(d.Ticket, who, d.Query, time.Now()) {\n", "\tif false {\n")' $app -run '^TestTheConsentFormIsBoundToItsSessionAndRequest$'
+mutate "a consent ticket holds in another session" internal/assistants/consent.go \
+  's.replace("\tmac.Write(who.SessionID[:])\n", "")' $assistants -run '^TestAConsentTicketHoldsOnlyForItsSessionRequestAndTime$'
+mutate "an app skips consent with prompt=none" internal/assistants/consent.go \
+  's.replace("\tif slices.Contains(strings.Fields(form.Get(\"prompt\")), \"none\") {\n", "\tif false {\n")' $app -run '^TestAnAppCannotSkipConsent$'
+mutate "a published app connects where only added apps may" internal/assistants/clients.go \
+  's.replace("\tif a.ClientsInForce() == settings.AssistantClientsRegistered {\n", "\tif false {\n")' $assistants -run '^TestThePolicyOfTheAdministrationHoldsBeforeAnythingIsFetched$'
+mutate "a published app of a blocked domain connects" internal/assistants/clients.go \
+  's.replace("\tif a.Blocks(id.Hostname()) {\n", "\tif false {\n")' $assistants -run '^TestThePolicyOfTheAdministrationHoldsBeforeAnythingIsFetched$'
+mutate "a removed app keeps its connections" internal/assistants/clients.go \
+  's.replace("\t\treturn endClientGrants(ctx, tx, c, reasonClientRemoved, clientID)\n", "\t\treturn nil\n")' $app -run '^TestAppsAndConnectionsInTheAdministration$'
+mutate "a person ends the connection of someone else" internal/assistants/grants.go \
+  's.replace(" || (err == nil \x26\x26 owner != c.UserID)", "")' $app -run '^TestAppsAndConnectionsInTheAdministration$'
+mutate "an access token of a connection works at the API" internal/httpapi/handlers_oauth.go \
+  's.replace("s.deps.Assistants == nil || r.URL.Path != mcpPath", "s.deps.Assistants == nil")' $app -run '^TestAnAccessTokenWorksOnlyAtMCP$'
+mutate "ending the other sessions leaves the connections" internal/httpapi/handlers_identity.go \
+  's.replace("\tif err := s.endGrantsWithSessions(r); err != nil {\n", "\tif err := error(nil); err != nil {\n")' $app -run '^TestEndingTheOtherSessionsEndsTheConnections$'
 # Spec 092: only the holder of a rule changes it, a test runs as its caller, and conditions need a page.
 mutate "someone who does not hold a rule changes it" internal/automation/service.go \
   's.replace("\tcase held:\n\t\treturn s.change(", "\tcase held || true:\n\t\treturn s.change(")' $app -run '^TestSomeoneWhoDoesNotHoldARuleCannotChangeWhatItDoes$'

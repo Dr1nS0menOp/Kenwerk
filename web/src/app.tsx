@@ -37,6 +37,7 @@ import { GroupView } from './views/group';
 import { StartScreen } from './views/home';
 import { DraftsView, FavouritesView, RecentView } from './views/lists';
 import { LoginView } from './views/login';
+import { ConsentView } from './views/consent';
 import { SetupView } from './views/setup';
 import { ArchiveView, BlogView, LabelsView, LabelView, MissingPage } from './views/organise';
 import { NotificationsView, WatchingView } from './views/notifications';
@@ -66,6 +67,9 @@ import { HomeFrame } from './components/home-frame';
 type Creating = 'page' | 'template' | 'post' | 'database' | 'space' | null;
 
 /** These need no session: they are how a person gets one. */
+/** Where an app of an assistant sends a person to connect it (spec 096, MC4b): the consent screen. */
+const CONSENT_PATH = '/oauth/authorize';
+
 const PUBLIC_SCREENS: Record<string, () => ReactNode> = {
   '/login': () => <LoginView />,
   '/forgot': () => <ForgotView />,
@@ -445,6 +449,8 @@ export function App() {
       <ReauthProvider>
         {me.data.needs_second_factor ? (
           <SecondFactorAccount me={me.data} />
+        ) : pathname === CONSENT_PATH ? (
+          <ConsentView />
         ) : (
           <ShortcutsProvider enabled={me.data.preferences.shortcuts}>
             <PersonProvider value={me.data.user.id}>
