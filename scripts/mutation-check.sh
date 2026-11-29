@@ -3243,11 +3243,11 @@ mutate "an approval does not hold the connection it checks" internal/assistants/
 mutate "a service account's token without a known maker asks" internal/httpapi/pending_ask.go \
   's.replace("if ask.ServiceAccount \x26\x26 facts.Maker == nil {", "if false {")' $app -run '^TestAServiceAccountsTokenWithoutAKnownMakerCannotAsk$'
 mutate "a waiting action of a token without a known maker is approved" internal/httpapi/handlers_pending.go \
-  's.replace("\t\tif facts.Maker == nil {\n\t\t\treturn errMakerUnknown()\n", "\t\tif false {\n\t\t\treturn errMakerUnknown()\n")' $app -run '^TestAWaitingActionOfATokenWithoutAKnownMakerIsNotApproved$'
+  's.replace("\t\tif facts.Maker == nil {\n\t\t\treturn errMakerUnknown()\n", "\t\tif _ = facts; false {\n\t\t\treturn errMakerUnknown()\n")' $app -run '^TestAWaitingActionOfATokenWithoutAKnownMakerIsNotApproved$'
 mutate "a service account's approved request runs with its approver's rights" internal/httpapi/pending_run.go \
   's.replace("\tif a.ServiceAccount {\n\t\taccount, err", "\tif false {\n\t\taccount, err")' $app -run '^TestAServiceAccountsApprovedRequestRunsWithinTheAccountsOwnRights$'
 mutate "the approver of a service account's request needs no right of the route" internal/httpapi/handlers_pending.go \
-  's.replace("\tif !held {\n\t\treturn apperr.Forbidden()\n", "\tif false {\n\t\treturn apperr.Forbidden()\n")' $app -run '^TestAnApproverNeedsTheRightOfTheRouteForAServiceAccount$'
+  's.replace("\tif !held {\n\t\treturn apperr.Forbidden()\n", "\tif _ = held; false {\n\t\treturn apperr.Forbidden()\n")' $app -run '^TestAnApproverNeedsTheRightOfTheRouteForAServiceAccount$'
 mutate "an approved run does not name its approver" internal/httpapi/pending_run.go \
   's.replace("via.ApprovedInSession, via.PendingActionID, via.ApprovedBy = approver.SessionID.String(), a.ID.String(), approver.User.ID.String()", "via.ApprovedInSession, via.PendingActionID = approver.SessionID.String(), a.ID.String()")' $app -run '^TestAServiceAccountsActionGoesToAnotherAdministrator$'
 mutate "a token a service account makes in an approved request is the account's make" internal/identity/tokens.go \
