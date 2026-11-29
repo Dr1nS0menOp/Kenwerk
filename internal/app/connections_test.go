@@ -104,7 +104,8 @@ func TestNobodyButASystemAdministratorChangesAConnection(t *testing.T) {
 		member.want(http.StatusForbidden, "PUT", route, change)
 		clerk.want(http.StatusForbidden, "PUT", route, map[string]any{"code": clerkRecovery[0]})
 		body, _ := json.Marshal(change)
-		if status, out := e.bearer("PUT", route, token, string(body)); status != http.StatusForbidden || !strings.Contains(out, "session_only") {
+		// Without admin:write a token is refused at once; with it, it could only ask (spec 096, MC5).
+		if status, out := e.bearer("PUT", route, token, string(body)); status != http.StatusForbidden || !strings.Contains(out, "token_scope") {
 			t.Fatalf("a token changed %s: %d %s", route, status, out)
 		}
 	}
