@@ -16,7 +16,7 @@ Written for the operator of an instance. Do the steps in this order, and write d
 | Database passwords | `secrets/` | Change the role's password in PostgreSQL, update the file, restart |
 | OIDC client secret | `KENWERK_OIDC_CLIENT_SECRET` | Make a new one at the provider, set it, restart, then remove the old one there |
 | SCIM tokens | Administration, Security, Provisioning | Make a new token, set it at the provider, revoke the old one |
-| Personal API tokens | Each person's account | Revoke them in Administration, Users, or ask people to |
+| Personal API tokens | Each person's account | Revoke one in Administration, Overview, Tokens (a reason and a second factor; the owner is mailed), disable the account in Administration, Users to end all of a person's tokens, or ask people to use Revoke all tokens under Your account, Security, Tokens |
 | Mail password | `KENWERK_SMTP_PASSWORD` | Change it at the mail server, set it, restart |
 | Helper secrets | `KENWERK_PDF_PASSWORD`, `KENWERK_COLLAB_TOKEN` | Set a new value for both sides, restart both |
 | Webhook secrets | Administration, Data, Webhooks | Rotate per endpoint: both signatures go out for a day |

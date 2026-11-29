@@ -30,7 +30,7 @@ Steps marked as describing the node that answered read that node's configuration
 
 | Step | Done when | Where |
 |---|---|---|
-| Keep tokens few and in use | Every token that still works was used in the last 90 days. The step also counts tokens that reach Administration, may change content, belong to an assistant, or are limited to some spaces | Service accounts; a person revokes their own under Your account, Security, Tokens |
+| Keep tokens few and in use | Every token that still works was used in the last 90 days. The step also counts tokens that reach Administration, may change content, belong to an assistant, or are limited to some spaces | Overview, Tokens, which lists every token and revokes one with a reason and a second factor; a person revokes their own, one or all, under Your account, Security, Tokens |
 | Give guests an end date | Every active guest has an end date | Users, filtered on guests |
 | Look at what is public | Public sites and shared pages are both off, or the export rules were saved in the last 180 days | Export and publishing |
 

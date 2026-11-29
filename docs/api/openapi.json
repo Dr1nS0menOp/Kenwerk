@@ -2782,6 +2782,53 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/tokens": {
+      "get": {
+        "operationId": "get /api/v1/admin/tokens",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
+      }
+    },
+    "/api/v1/admin/tokens/{id}/revoke": {
+      "post": {
+        "operationId": "post /api/v1/admin/tokens/{id}/revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:administrator scope:admin:write",
+        "x-scope": "admin:write"
+      }
+    },
     "/api/v1/admin/trash/spaces": {
       "get": {
         "operationId": "get /api/v1/admin/trash/spaces",
@@ -6080,6 +6127,25 @@
           "me"
         ],
         "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/me/tokens/revoke-all": {
+      "post": {
+        "operationId": "post /api/v1/me/tokens/revoke-all",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "sensitive authenticated scope:none",
         "x-scope": "none"
       }
     },

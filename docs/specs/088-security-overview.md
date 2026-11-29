@@ -1,6 +1,6 @@
 # 088: The security overview
 
-Status: built (wave SO1, 2026-11-23), as an experimental part that starts off
+Status: built (wave SO1, 2026-11-23), as an experimental part that starts off; since wave TK1 (spec 102) the tokens step leads to Administration, Tokens, and the card Tokens joins the shortcut cards (D8 and D18 superseded there)
 Phase: a new part before 1.0, allowed by the product owner as an exception to the feature freeze of ADR-043, on the condition that it is experimental and off by default (wave SO1)
 
 ## Problem

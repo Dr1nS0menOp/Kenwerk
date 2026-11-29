@@ -321,10 +321,10 @@ func loginRules(f Facts) Step {
 }
 
 // tokens shows what the tokens that still work may reach; a token nobody uses is one to
-// revoke.
+// revoke, in the list of every token (spec 102).
 func tokens(f Facts) Step {
 	t := f.Tokens
-	s := step("tokens", to("service-accounts"),
+	s := step("tokens", to("tokens"),
 		sub("admin_tokens_in_use", t.UnusedAdministration == 0, advisory),
 		sub("tokens_in_use", t.Unused == 0, advisory)).
 		counted(known(t.Active), "tokens")

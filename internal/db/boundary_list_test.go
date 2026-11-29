@@ -373,7 +373,8 @@ var crossings = map[crossing]int{
 	{"internal/feed", "page_control"}: 1,
 
 	// identity: erasing a person removes their rows, and a deleted group its grants, in one
-	// transaction (spec 032); the list of a person's spaces shows names.
+	// transaction (spec 032); the list of a person's spaces shows names, and so does the list of
+	// every token for the spaces a token is limited to (spec 102).
 	{"internal/identity", "access_requests"}:     1,
 	{"internal/identity", "follows"}:             1,
 	{"internal/identity", "invitation_requests"}: 1,
@@ -381,7 +382,7 @@ var crossings = map[crossing]int{
 	{"internal/identity", "pages"}:               1,
 	{"internal/identity", "role_assignments"}:    1,
 	{"internal/identity", "space_grants"}:        1,
-	{"internal/identity", "spaces"}:              3,
+	{"internal/identity", "spaces"}:              4,
 
 	// labels: whether the fixed list of a space allows a label; labels sits below pages and
 	// spaces, which both import it.

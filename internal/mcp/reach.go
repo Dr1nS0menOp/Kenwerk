@@ -55,6 +55,7 @@ var neverRoutes = []neverGroup{
 		"GET /api/v1/me/logins", "GET /api/v1/me/passkeys", "GET /api/v1/me/security", "GET /api/v1/me/sessions", "GET /api/v1/me/tokens",
 		"POST /api/v1/me/passkeys/begin", "POST /api/v1/me/passkeys/finish", "POST /api/v1/me/password",
 		"POST /api/v1/me/sessions/end-others", "POST /api/v1/me/sign-in-prompt/later", "POST /api/v1/me/tokens",
+		"POST /api/v1/me/tokens/revoke-all",
 		"POST /api/v1/me/totp/begin", "POST /api/v1/me/totp/confirm", "POST /api/v1/me/totp/disable",
 	}},
 	{"Confirming who you are is something only you can do, in the browser.", []string{

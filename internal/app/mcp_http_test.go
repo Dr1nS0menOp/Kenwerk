@@ -182,6 +182,8 @@ func TestAnAssistantIsRefusedTheApprovalClassByTheServer(t *testing.T) {
 		}
 		// A token of its own per route: the limit on deleting and sharing would refuse the rest.
 		approvalRoute{e: e, pattern: pattern, rule: rule}.check(assistantToken(owner, everyChoosableScope, ""), script)
+		// An account holds at most 25 tokens that still work (spec 102): end this one before the next.
+		e.sql("UPDATE api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", owner.id)
 	}
 }
 

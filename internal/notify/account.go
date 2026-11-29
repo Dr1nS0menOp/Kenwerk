@@ -40,6 +40,8 @@ var accountWords = map[string]accountWord{
 		"The latest backup of %s failed, so the newest backup is older than planned. The backup page says which step failed:\n\n%s\n\nYou get this mail at most twice a day while backups keep failing."},
 	mailRestoreCheckFailed: {"A test restore of %s failed",
 		"The weekly test of %s restored its newest backup into a throw-away copy, and that failed. A backup that does not restore is no backup. The backup page has the result:\n\n%s"},
+	identity.MailTokenRevoked: {"An administrator revoked one of your tokens on %s",
+		"An administrator of %s revoked one of your personal API tokens just now. Scripts and assistants that used it stop working. Your tokens are here:\n\n%s"},
 	identity.MailPasswordLocked: {"Password login to %s stopped",
 		"Someone typed a wrong password for your account on %s 100 times in a row, so logging in with a password stopped. It may be someone guessing your password.\n\nA passkey and your organisation's login still work. To use your password again, choose a new one with \"Forgot your password?\" on the login page, or ask an administrator to lift the stop.%s"},
 }

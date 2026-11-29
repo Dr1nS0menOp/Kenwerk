@@ -3670,6 +3670,32 @@ mutate "a guest with an end date still counts as without one" internal/identity/
   's.replace("type = \x27guest\x27 AND expires_at IS NULL", "type = \x27guest\x27")' $app -run '^TestTheSecurityOverviewFollowsTheInstallation$'
 mutate_web "the overview shows the steps that are done while they should hide" src/views/security-overview-model.ts \
   's.replace("step.state !== \x27done\x27", "true")' src/views/security-overview-model.test.ts
+# Spec 102, wave TK1: revoking every token is the caller's own and audited per token; the list of
+# every token is an administrator's and never holds a secret or its hash; an administrator's revoke
+# needs a second factor, keeps a system administrator's token among system administrators, is
+# audited and tells the owner; an account holds at most 25 live tokens.
+mutate "revoking every token reaches other people's tokens" internal/identity/tokens.go \
+  's.replace("WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() RETURNING id", "WHERE $1::uuid IS NOT NULL AND revoked_at IS NULL AND expires_at > now() RETURNING id")' $app -run '^TestRevokingAllTokensNeedsAFreshLoginAndEndsOnlyTheCallersOwn$'
+mutate "revoking every token leaves no trace per token" internal/identity/tokens.go \
+  's.replace("if err := s.record(ctx, tx, c, \"token.revoked\", \"user\", c.UserID.String(), map[string]any{\"token_id\": id}); err != nil {", "if err := s.record(ctx, tx, c, \"token.listed\", \"user\", c.UserID.String(), map[string]any{\"token_id\": id}); err != nil {")' $app -run '^TestRevokingAllTokensNeedsAFreshLoginAndEndsOnlyTheCallersOwn$'
+mutate "the 26th live token is made" internal/identity/tokens.go \
+  's.replace("if live >= MaxLiveTokens {", "if live > MaxLiveTokens {")' $app -run '^TestAnAccountHoldsAtMostTwentyFiveLiveTokens$'
+mutate "the module lists every token for anyone" internal/identity/token_list.go \
+  's.replace("\tif err := s.requireAdministrator(ctx, c); err != nil {\n\t\treturn nil, 0, err", "\tif err := error(nil); err != nil {\n\t\treturn nil, 0, err")' $app -run '^TestNobodyButAnAdministratorSeesAnotherPersonsTokens$'
+mutate "the list of every token carries the hash" internal/identity/token_list.go \
+  's.replace("SELECT t.id, t.name, t.scopes,", "SELECT t.id, t.name || encode(t.token_hash, \x27hex\x27), t.scopes,")' $app -run '^TestATokensSecretAppearsInNoAnswerLogOrAuditEvent$'
+mutate "an administrator revokes a system administrator's token" internal/identity/token_list.go \
+  's.replace("if err := s.mayActOn(ctx, tx, c, owner); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestAnAdministratorRevokesATokenWithAFreshLoginASecondFactorAndAReason$'
+mutate "an administrator's revoke leaves no trace" internal/identity/token_list.go \
+  's.replace("\"token.revoked\", \"user\", owner.String()", "\"token.looked_at\", \"user\", owner.String()")' $app -run '^TestAnAdministratorRevokesATokenWithAFreshLoginASecondFactorAndAReason$'
+mutate "the owner of a revoked token is not told" internal/identity/token_list.go \
+  's.replace("return s.send(ctx, tx, AccountMail{To: email, Kind: MailTokenRevoked, Link: s.origin + \"/me/tokens\"})", "return nil")' ./internal/identity/ -run '^TestTheOwnerOfARevokedTokenIsMailed$'
+mutate "an administrator revokes without a second factor" internal/httpapi/handlers_tokens.go \
+  's.replace("\tif !s.confirmSecondFactor(w, r, in.Code) {\n\t\treturn\n\t}\n", "")' $app -run '^TestAnAdministratorRevokesATokenWithAFreshLoginASecondFactorAndAReason$'
+mutate_web "the scope of Administration is offered to everyone" src/views/tokens-model.ts \
+  's.replace("return TOKEN_SCOPES.filter((scope) => admin || !scope.startsWith(ADMIN_PREFIX));", "return [...TOKEN_SCOPES];")' src/views/tokens-model.test.ts
+mutate_web "Revoke all tokens shows with no token" src/views/tokens-model.ts \
+  's.replace("(live: number) => live > 0;", "(live: number) => live >= 0;")' src/views/tokens-model.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   check_applies
   if [ "$survived" -gt 0 ]; then

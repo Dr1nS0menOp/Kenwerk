@@ -59,6 +59,9 @@ func (s *Server) registerPeopleRoutes() {
 	r.HandleFunc("GET /api/v1/me/tokens", SessionOnly(me), s.handleTokens)
 	r.HandleFunc("POST /api/v1/me/tokens", SessionOnly(me), s.handleTokenCreate)
 	r.HandleFunc("DELETE /api/v1/me/tokens/{id}", SessionOnly(me), s.handleTokenRevoke)
+	// Ending every script and assistant at once cannot be undone, so a browser left open is not
+	// enough for it: it needs a fresh login (spec 102, D1).
+	r.HandleFunc("POST /api/v1/me/tokens/revoke-all", Sensitive(me), s.handleTokensRevokeAll)
 	r.HandleFunc("POST /api/v1/me/export", SessionOnly(me), s.handleMyData)
 	r.HandleFunc("POST /api/v1/me/removal-request", SessionOnly(me), s.handleRemovalRequest)
 	r.HandleFunc("POST /api/v1/me/personal-space", Permission(identity.PermPersonalSpace), s.handlePersonalSpace)
@@ -502,7 +505,16 @@ func (s *Server) handleTokens(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tokens": list})
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": list, "limit": identity.MaxLiveTokens})
+}
+
+func (s *Server) handleTokensRevokeAll(w http.ResponseWriter, r *http.Request) {
+	n, err := s.deps.Identity.RevokeAllTokens(r.Context(), s.caller(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"revoked": n})
 }
 
 type tokenBody struct {

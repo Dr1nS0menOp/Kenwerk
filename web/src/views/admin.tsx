@@ -40,6 +40,7 @@ import {
 } from './admin-people';
 import { InstancePermissionsTab, LoginTab, PermissionsTab, RulesTab } from './admin-rules';
 import { SpacesTab, SpacesTrashTab } from './admin-spaces';
+import { AdminTokensTab } from './admin-tokens';
 import { SettingsSearch, SummaryTab } from './admin-summary';
 import { HealthBand, HealthChecks } from './admin-health';
 import { BackupsTab, ConfigurationTab, SessionsTab } from './admin-running';
@@ -1438,6 +1439,8 @@ function SectionContent({ id, me }: { id: string; me: Me }) {
       return <AnalyticsTab />;
     case 'audit':
       return <AuditTab />;
+    case 'tokens':
+      return <AdminTokensTab />;
     case 'system':
       return <SystemTab me={me} />;
     case 'events':

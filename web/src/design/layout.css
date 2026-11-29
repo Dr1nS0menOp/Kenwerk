@@ -2939,6 +2939,27 @@ a.byline-part:hover {
   white-space: nowrap;
 }
 
+/* Create token and Revoke all tokens, a row of compact buttons under the introduction (ACC-083). */
+.token-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+/* A long token name wraps over several lines, at words; on a narrow screen the table scrolls in
+   its box rather than break a name into letters. Its marks follow it (ACC-080, ADM-194). */
+.token-name {
+  min-inline-size: var(--size-tile);
+  overflow-wrap: break-word;
+}
+
+/* Only the tables of tokens: other tables place their marks their own way. */
+.token-table td > .lozenge {
+  margin-inline-start: var(--space-1-5);
+  white-space: nowrap;
+}
+
 .switch-rows {
   margin-block-start: var(--space-4);
 }

@@ -49,6 +49,8 @@ const (
 	MailSignInChanged = "sign_in_changed"
 	// MailPasswordLocked says that password login stopped after too many wrong passwords.
 	MailPasswordLocked = "password_locked"
+	// MailTokenRevoked says that an administrator revoked one of the person's tokens.
+	MailTokenRevoked = "token_revoked"
 )
 
 // AccountMail is one message about an account. Link holds a secret, so it must
