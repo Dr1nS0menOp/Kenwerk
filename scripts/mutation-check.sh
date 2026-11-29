@@ -1023,9 +1023,9 @@ mutate "the console counts example people" internal/console/console.go \
 mutate "an identity provider sees example people" internal/identity/users.go \
   's.replace("AND (NOT $12 OR u.type <> \x27example\x27)", "AND (NOT $12 OR true)")' $app -run TestExamplePeopleAreLeftOutOfListsAndCounts
 mutate "removing the example keeps its people" internal/example/example.go \
-  's.replace("people, err := s.d.Identity.RemoveExamplePeopleIn(ctx, tx, c)", "people, err := 0, error(nil)")' $app -run TestRemovingTheExampleLeavesNothingBehind
+  's.replace("people, err = s.d.Identity.RemoveExamplePeopleIn(ctx, tx, c)", "people, err = 0, error(nil)")' $app -run TestRemovingTheExampleLeavesNothingBehind
 mutate "removing the example keeps the space" internal/example/example.go \
-  's.replace("return true, s.d.Spaces.Purge(ctx, tx, c, trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id})", "return true, func() error { _ = trash.Item{SpaceID: id}; return nil }()")' $app -run TestRemovingTheExampleLeavesNothingBehind
+  's.replace("return true, s.d.Spaces.Purge(ctx, tx, c, item)", "return true, func() error { _ = item; return nil }()")' $app -run TestRemovingTheExampleLeavesNothingBehind
 mutate "first setup ignores the box" internal/example/example.go \
   's.replace("\tif err := settings.Store(ctx, tx, choiceKey, raw); err != nil {", "\tif err := settings.Store(ctx, tx, choiceKey+\"-\", raw); err != nil {")' $app -run TestFirstSetupCanLeaveTheWelcomeSpaceOut
 mutate "the environment does not lock the choice" internal/example/example.go \
@@ -1034,6 +1034,42 @@ mutate "an example person writes nothing" internal/example/fill.go \
   's.replace("return identity.Caller{UserID: id, System: systemActor, Meta: f.owner.Meta}, nil", "_ = id\n\treturn f.owner, nil")' $app -run TestTheExampleIsWrittenByExamplePeople
 mutate "any member can add the example space" internal/httpapi/handlers_reading.go \
   's.replace("Permission(identity.PermAdministrator), s.handleExampleSpace)", "Permission(identity.PermUseProduct), s.handleExampleSpace)")' $app -run TestAnAdministratorCanAddTheExampleLater
+# Spec 104, wave EX2: the routes that read and set the example space, the making in one
+# transaction, the removal that keeps signed versions, and the table check.
+mutate "any member reads the state of the example space" internal/httpapi/handlers_reading.go \
+  's.replace("Permission(identity.PermAdministrator), s.handleExampleSpaceState)", "Permission(identity.PermUseProduct), s.handleExampleSpaceState)")' $app -run TestOnlyAnAdministratorReadsTheStateOfTheExampleSpace
+mutate "any member sets the example space" internal/httpapi/handlers_reading.go \
+  's.replace("Permission(identity.PermAdministrator), s.handleExampleSpaceSettings)", "Permission(identity.PermUseProduct), s.handleExampleSpaceSettings)")' $app -run TestTheSettingOfTheExampleSpaceAnswersWithTheStateItStored
+mutate "the setting of the example space ignores what is sent" internal/httpapi/handlers_reading.go \
+  's.replace("s.deps.Example.SetAutomatic(r.Context(), s.caller(r), *in.Automatic)", "s.deps.Example.SetAutomatic(r.Context(), s.caller(r), true)")' $app -run TestTheSettingOfTheExampleSpaceAnswersWithTheStateItStored
+mutate "the state of the example space needs only a content scope" internal/httpapi/scopes.go \
+  's.replace(/("GET \/api\/v1\/admin\/example-space":\s+)identity\.ScopeAdminRead/, "$1identity.ScopeContentRead")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside'
+mutate "setting the example space needs only the admin read scope" internal/httpapi/scopes.go \
+  's.replace(/("PUT \/api\/v1\/admin\/example-space\/settings":\s+)identity\.ScopeAdminWrite/, "$1identity.ScopeAdminRead")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside'
+mutate "the record of the example space is written after the space" internal/example/example.go \
+  's.replace("\t\treturn s.d.Settings.WriteIn(ctx, tx, c, madeKey, made{SpaceID: sp.ID, MadeAt: s.d.Now().UTC(), ByItself: byItself},\n\t\t\tsettings.SafeFields{\"space_id\", \"made_at\", \"by_itself\"})\n\t})\n\treturn sp, ids, err", "\t\treturn nil\n\t})\n\tif err != nil {\n\t\treturn sp, ids, err\n\t}\n\treturn sp, ids, s.d.Settings.Write(ctx, c, madeKey, made{SpaceID: sp.ID, MadeAt: s.d.Now().UTC(), ByItself: byItself},\n\t\tsettings.SafeFields{\"space_id\", \"made_at\", \"by_itself\"})")' $app -run TestTheRecordOfTheExampleSpaceIsWrittenWithTheSpaceOrNotAtAll
+mutate "a failed making keeps what it made" internal/example/example.go \
+  's.replace("return sp, s.undoMaking(ctx, c, sp.ID, before, err)", "return sp, err")' $app -run 'TestAFailureWhileTheExampleIsFilledTakesWhatWasMadeAway'
+mutate "a failed making keeps its record" internal/example/example.go \
+  's.replace("if err := restoreRecord(ctx, tx, before); err != nil {", "if err := error(nil); err != nil {")' $app -run 'TestAFailureWhileTheExampleIsFilledTakesWhatWasMadeAway|TestAFailedMakingKeepsTheRecordOfAnEarlierRemoval'
+mutate "a failed making forgets an earlier removal" internal/example/example.go \
+  's.replace("\tif before.SpaceID == uuid.Nil {\n\t\treturn settings.Forget(ctx, tx, madeKey)\n\t}\n", "\tif true {\n\t\treturn settings.Forget(ctx, tx, madeKey)\n\t}\n")' $app -run TestAFailedMakingKeepsTheRecordOfAnEarlierRemoval
+mutate "the worker repeats a making that failed halfway" internal/example/example.go \
+  's.replace("if !errors.Is(failure, errUndone) {", "if true {")' $app -run TestAFailureWhileTheExampleIsFilledIsNotTriedAgainByTheWorker
+mutate "the worker gives up after a failure before anything was made" internal/example/example.go \
+  's.replace("if !errors.Is(failure, errUndone) {", "if false {")' $app -run TestAFailureBeforeAnythingWasMadeIsTriedAgainByTheWorker
+mutate "removing the example removes a signed version" internal/example/example.go \
+  's.replace("\tif kept {\n", "\tif kept \x26\x26 false {\n")' $app -run 'TestRemovingTheExampleIsRefusedWhileASignedVersionIsKept|TestRemovingTheExampleFromTheTrashIsRefusedWhileASignedVersionIsKept'
+mutate "the database lets an example person have a signing step" internal/db/migrations/0085_example_person_signing_step.sql \
+  's.replace("CREATE TRIGGER signing_confirmations_no_example_person BEFORE INSERT OR UPDATE OF user_id ON signing_confirmations\n    FOR EACH ROW EXECUTE FUNCTION example_person_refused();", "SELECT 1;")' $app -run TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson
+mutate "a table with a way in has no example person trigger" internal/db/migrations/0083_example_people.sql \
+  's.replace("\x27known_devices\x27, ", "")' ./internal/db/ -run TestEveryTablePointingAtAPersonIsGuardedOrExplained
+mutate "a table with a credential stays off the list of the guard test" internal/db/migrations/0085_example_person_signing_step.sql \
+  's.replace("CREATE TRIGGER signing_confirmations_no_example_person BEFORE INSERT OR UPDATE OF user_id ON signing_confirmations\n    FOR EACH ROW EXECUTE FUNCTION example_person_refused();", "SELECT 1;")' ./internal/db/ -run TestEveryTablePointingAtAPersonIsGuardedOrExplained
+mutate_web "the example section offers Add while the space exists" src/example-space.ts \
+  's.replace("add: state.space === null", "add: true")' src/example-space.test.ts
+mutate_web "the example section leaves the example people behind" src/example-space.ts \
+  's.replace("remove: state.space !== null || state.people > 0", "remove: state.space !== null")' src/example-space.test.ts
 
 mutate "changes in a mail are not escaped" internal/document/changes.go \
   's.replace("text := html.EscapeString(w.Text)", "text := w.Text")' ./internal/document/

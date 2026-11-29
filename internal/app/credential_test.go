@@ -240,6 +240,11 @@ var scopesThatMustHold = map[string]string{
 	"GET /api/v1/admin/audit-events":           "admin:audit",
 	"GET /api/v1/admin/system":                 "admin:system",
 	"PUT /api/v1/admin/features":               "admin:write",
+	// The example space: a token reads its state and changes nothing (spec 104, ADR-052).
+	"GET /api/v1/admin/example-space":          "admin:read",
+	"POST /api/v1/admin/example-space":         "admin:write",
+	"DELETE /api/v1/admin/example-space":       "admin:write",
+	"PUT /api/v1/admin/example-space/settings": "admin:write",
 	"POST /api/v1/me/password":                 "none",
 	"POST /api/v1/pages/{id}/signing":          "none",
 }

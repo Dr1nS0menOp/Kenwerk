@@ -302,7 +302,7 @@ func (s *Service) Purge(ctx context.Context, c identity.Caller, id uuid.UUID) er
 		if hidden {
 			return apperr.Conflict("hidden_item", "This holds something you cannot see, so you cannot delete it for good. It goes by itself when its time in the trash ends.")
 		}
-		kept, err := holdsSignedRecords(ctx, tx, it)
+		kept, err := HoldsSignedRecords(ctx, tx, it)
 		if err != nil {
 			return err
 		}
@@ -313,9 +313,11 @@ func (s *Service) Purge(ctx context.Context, c identity.Caller, id uuid.UUID) er
 	})
 }
 
-// holdsSignedRecords says whether an item holds signed versions or the files they show. The
-// pages module owns signatures and answers through holds_signed_records.
-func holdsSignedRecords(ctx context.Context, q db.Querier, it Item) (bool, error) {
+// HoldsSignedRecords says whether an item holds signed versions or the files they show, which
+// stay until the retention of signed records ends (DOC-770). The pages module owns signatures
+// and answers through holds_signed_records. Whoever removes an item for good without going
+// through Purge asks it first.
+func HoldsSignedRecords(ctx context.Context, q db.Querier, it Item) (bool, error) {
 	var kept bool
 	err := q.QueryRow(ctx, "SELECT holds_signed_records($1, $2)", it.ObjectType, it.ObjectID).Scan(&kept)
 	return kept, err

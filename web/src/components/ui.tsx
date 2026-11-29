@@ -6,8 +6,7 @@ import { useDates } from '../dates';
 import { animalOf, animalPicture } from './animals';
 import { IconClose, IconUpload } from './icons';
 import { Notice } from './notice';
-
-const TINT_COUNT = 4;
+import { tintIndex } from '../tint';
 
 export function Loading() {
   const { t } = useTranslation();
@@ -241,11 +240,6 @@ export function FilePicker({
       />
     </label>
   );
-}
-
-/** The same text always gets the same colour. */
-export function tintIndex(text: string): number {
-  return Array.from(text).reduce((sum, c) => sum + (c.codePointAt(0) ?? 0), 0) % TINT_COUNT;
 }
 
 export function initials(name: string): string {

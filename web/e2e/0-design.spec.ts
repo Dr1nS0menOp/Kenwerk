@@ -1095,6 +1095,9 @@ test.describe('the look of every kind of screen', () => {
     // When the other session was last active depends on how long the run took, and its words set
     // the width of the column, so the words are fixed rather than masked.
     await fixText(page.getByRole('table').first().locator('tbody td:nth-child(4)'), 'Now');
+    // The program's version is the test browser's, which every update of Playwright changes, and
+    // so the picture with it; a machine on another browser version drew another picture.
+    await fixText(page.getByRole('table').first().locator('tbody td:nth-child(2) .muted'), '156');
     const times = [page.getByRole('table').last()];
     await picture(page, 'account-sessions', times);
     await page.getByRole('button', { name: 'End all other sessions' }).click();
@@ -3707,10 +3710,9 @@ test.describe('the administration as blueprint 03 arranges it', () => {
       const end = page.getByRole('banner').locator('.top-end');
       await expect(end.getByRole('link', { name: 'Administration' })).toBeVisible();
       await useFixedFont(page);
-      // Each run makes a new administrator, whose initials and colour differ.
-      await expect(end).toHaveScreenshot(`top-bar-buttons-${colorScheme}.png`, {
-        mask: [end.locator('.avatar-button')],
-      });
+      // Each run makes a new administrator; the name made by unique() gives the avatar the same
+      // initial and colour in every run, so the avatar stays in the picture.
+      await expect(end).toHaveScreenshot(`top-bar-buttons-${colorScheme}.png`);
       await page.context().close();
     });
   }
@@ -4835,8 +4837,16 @@ test.describe('the Welcome space', () => {
     await hideBell();
     await picture(page, 'welcome-admin-section');
 
+    // Once it is removed, only Add fits (spec 104).
     const removed = await page.request.delete('/api/v1/admin/example-space');
     expect(removed.status(), await removed.text()).toBe(200);
+    await page.goto('/admin/settings');
+    await expect(section.getByRole('button', { name: 'Add example space' })).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Remove the example space' })).toHaveCount(0);
+    await fixText(section.locator('p').nth(1), 'Removed on Nov 1, 2026, 12:00.');
+    await section.scrollIntoViewIfNeeded();
+    await hideBell();
+    await picture(page, 'welcome-admin-section-removed');
     await page.context().close();
   });
 });

@@ -53,22 +53,20 @@ func refuseExamplePerson(ctx context.Context, q db.Querier, id uuid.UUID) error 
 	return nil
 }
 
-// EnsureExamplePeople makes the example people that do not exist yet, and gives the id of each
-// by handle. An example person that exists is used again, so the example space can be made a
-// second time with the same people.
-func (s *Service) EnsureExamplePeople(ctx context.Context, c Caller, people []ExamplePerson) (map[string]uuid.UUID, error) {
+// EnsureExamplePeopleIn makes the example people that do not exist yet inside tx, and gives the id
+// of each by handle, so the people exist only when the rest of the caller's step does. An
+// example person that exists is used again, so the example space can be made a second time with
+// the same people.
+func (s *Service) EnsureExamplePeopleIn(ctx context.Context, tx pgx.Tx, c Caller, people []ExamplePerson) (map[string]uuid.UUID, error) {
 	out := map[string]uuid.UUID{}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		for _, p := range people {
-			id, err := s.ensureExamplePerson(ctx, tx, c, p)
-			if err != nil {
-				return err
-			}
-			out[p.Handle] = id
+	for _, p := range people {
+		id, err := s.ensureExamplePerson(ctx, tx, c, p)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	})
-	return out, err
+		out[p.Handle] = id
+	}
+	return out, nil
 }
 
 func (s *Service) ensureExamplePerson(ctx context.Context, tx pgx.Tx, c Caller, p ExamplePerson) (uuid.UUID, error) {

@@ -12,6 +12,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -234,10 +235,24 @@ func (s *Service) OnNewInstance(ctx context.Context) error {
 		// The system acts, and the administrator owns what it makes.
 		c := identity.Caller{UserID: admin, System: systemActor}
 		if _, err := s.create(ctx, c, true); err != nil {
-			return err
+			return s.decideAfterFailure(ctx, err)
 		}
 	}
 	return s.d.Settings.SetMark(ctx, offeredMark)
+}
+
+// decideAfterFailure returns the failure of a making. When the making failed halfway and was
+// taken away again, the decision is made all the same: trying again would repeat about 300
+// calls every ten seconds for as long as the cause stays. An administrator can still add the
+// example space by hand (spec 104, D9). A failure before anything was made is tried again.
+func (s *Service) decideAfterFailure(ctx context.Context, failure error) error {
+	if !errors.Is(failure, errUndone) {
+		return failure
+	}
+	if err := s.d.Settings.SetMark(ctx, offeredMark); err != nil {
+		return errors.Join(failure, err)
+	}
+	return failure
 }
 
 // madeByItself says whether the setting allows it and nothing exists yet.
@@ -258,33 +273,97 @@ func (s *Service) Create(ctx context.Context, c identity.Caller) (spaces.Space, 
 	return s.create(ctx, c, false)
 }
 
+// errUndone says that a making failed after the space existed, and that the space was taken
+// away again, so nothing of it is left.
+var errUndone = errors.New("example: the space was made halfway and taken away again")
+
+// create makes the example space in two steps. The first is one transaction: the example people,
+// the space with its home page, and the record of the space, so none exists without the others.
+// The second fills the space through the services, about 300 calls that each have a transaction
+// of their own; when one fails, the first step is taken away again, so a failure leaves nothing
+// behind (spec 104, D9).
 func (s *Service) create(ctx context.Context, c identity.Caller, byItself bool) (spaces.Space, error) {
 	p, err := s.planHere(ctx)
 	if err != nil {
 		return spaces.Space{}, err
 	}
-	people := make([]identity.ExamplePerson, len(p.People))
-	for i, person := range p.People {
-		people[i] = identity.ExamplePerson{Handle: person.Handle, Name: person.Name}
-	}
-	ids, err := s.d.Identity.EnsureExamplePeople(ctx, identity.Caller{UserID: c.UserID, System: systemActor, Meta: c.Meta}, people)
-	if err != nil {
+	var before made
+	if err := s.d.Settings.Read(ctx, madeKey, &before); err != nil {
 		return spaces.Space{}, err
 	}
-	sp, err := s.d.Spaces.Create(ctx, c, spaces.Input{Key: p.Key, Name: p.Name, Description: p.Description, Icon: p.Icon})
+	sp, ids, err := s.makeSpace(ctx, c, p, byItself)
 	if err != nil {
 		return sp, err
-	}
-	if sp.HomePageID == nil {
-		return sp, fmt.Errorf("example: the space has no home page")
 	}
 	f := filling{s: s, owner: c, plan: p, space: sp,
 		refs: newReferences(c.UserID, ids, s.d.Now().UTC())}
 	if err := f.fill(ctx); err != nil {
-		return sp, err
+		return sp, s.undoMaking(ctx, c, sp.ID, before, err)
 	}
-	return sp, s.d.Settings.Write(ctx, c, madeKey, made{SpaceID: sp.ID, MadeAt: s.d.Now().UTC(), ByItself: byItself},
-		settings.SafeFields{"space_id", "made_at", "by_itself"})
+	return sp, nil
+}
+
+// makeSpace makes the example people, the space and the record of the space in one transaction.
+func (s *Service) makeSpace(ctx context.Context, c identity.Caller, p plan, byItself bool) (spaces.Space, map[string]uuid.UUID, error) {
+	people := make([]identity.ExamplePerson, len(p.People))
+	for i, person := range p.People {
+		people[i] = identity.ExamplePerson{Handle: person.Handle, Name: person.Name}
+	}
+	var sp spaces.Space
+	var ids map[string]uuid.UUID
+	err := pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
+		var err error
+		ids, err = s.d.Identity.EnsureExamplePeopleIn(ctx, tx, identity.Caller{UserID: c.UserID, System: systemActor, Meta: c.Meta}, people)
+		if err != nil {
+			return err
+		}
+		sp, err = s.d.Spaces.CreateIn(ctx, tx, c, spaces.Input{Key: p.Key, Name: p.Name, Description: p.Description, Icon: p.Icon})
+		if err != nil {
+			return err
+		}
+		if sp.HomePageID == nil {
+			return fmt.Errorf("example: the space has no home page")
+		}
+		return s.d.Settings.WriteIn(ctx, tx, c, madeKey, made{SpaceID: sp.ID, MadeAt: s.d.Now().UTC(), ByItself: byItself},
+			settings.SafeFields{"space_id", "made_at", "by_itself"})
+	})
+	return sp, ids, err
+}
+
+// undoMaking takes away the space and the example people of a making that failed while the space
+// was filled, in one transaction, and puts the record of an earlier removal back, so the
+// installation is as it was before. The cleaning runs when the context of the making is already
+// cancelled, such as at shutdown, because a half made space is the worse state. It returns the
+// failure of the making, joined with errUndone, or with the failure of the cleaning.
+func (s *Service) undoMaking(ctx context.Context, c identity.Caller, id uuid.UUID, before made, cause error) error {
+	ctx = context.WithoutCancel(ctx)
+	err := pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
+		removedSpace, people, err := s.removeIn(ctx, tx, c, id)
+		if err != nil {
+			return err
+		}
+		if err := restoreRecord(ctx, tx, before); err != nil {
+			return err
+		}
+		return announceRemoval(ctx, tx, c, id, map[string]any{"space_id": id, "space_removed": removedSpace, "people": people, "undone": true})
+	})
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("example: taking away the space that was made halfway: %w", err))
+	}
+	return fmt.Errorf("%w: %w", errUndone, cause)
+}
+
+// restoreRecord puts the record of the example space back as it was before a making: the record
+// of an earlier removal, or none.
+func restoreRecord(ctx context.Context, tx pgx.Tx, before made) error {
+	if before.SpaceID == uuid.Nil {
+		return settings.Forget(ctx, tx, madeKey)
+	}
+	raw, err := json.Marshal(before)
+	if err != nil {
+		return err
+	}
+	return settings.Store(ctx, tx, madeKey, raw)
 }
 
 // planHere is the plan of the example as this installation can show it: without
@@ -320,11 +399,7 @@ func (s *Service) Remove(ctx context.Context, c identity.Caller) error {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.d.Pool, func(tx pgx.Tx) error {
-		removedSpace, err := s.purgeSpace(ctx, tx, c, m.SpaceID)
-		if err != nil {
-			return err
-		}
-		people, err := s.d.Identity.RemoveExamplePeopleIn(ctx, tx, c)
+		removedSpace, people, err := s.removeIn(ctx, tx, c, m.SpaceID)
 		if err != nil {
 			return err
 		}
@@ -333,6 +408,16 @@ func (s *Service) Remove(ctx context.Context, c identity.Caller) error {
 		}
 		return s.recordRemoval(ctx, tx, c, m, map[string]any{"space_id": m.SpaceID, "space_removed": removedSpace, "people": people})
 	})
+}
+
+// removeIn deletes the example space, when it still exists, and the example people inside tx, and
+// says what it removed.
+func (s *Service) removeIn(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) (removedSpace bool, people int, err error) {
+	if removedSpace, err = s.purgeSpace(ctx, tx, c, id); err != nil {
+		return false, 0, err
+	}
+	people, err = s.d.Identity.RemoveExamplePeopleIn(ctx, tx, c)
+	return removedSpace, people, err
 }
 
 // recordRemoval keeps when the example was removed, and audits it with details.
@@ -346,14 +431,21 @@ func (s *Service) recordRemoval(ctx context.Context, tx pgx.Tx, c identity.Calle
 	if err := settings.Store(ctx, tx, madeKey, raw); err != nil {
 		return err
 	}
-	if _, err := audit.Record(ctx, tx, c.Event("example_space.removed", "space", m.SpaceID.String(), "", details)); err != nil {
+	return announceRemoval(ctx, tx, c, m.SpaceID, details)
+}
+
+// announceRemoval writes the audit event and the outbox event of a removal.
+func announceRemoval(ctx context.Context, tx pgx.Tx, c identity.Caller, space uuid.UUID, details map[string]any) error {
+	if _, err := audit.Record(ctx, tx, c.Event("example_space.removed", "space", space.String(), "", details)); err != nil {
 		return err
 	}
-	_, err = outbox.Enqueue(ctx, tx, "example_space.removed", details)
+	_, err := outbox.Enqueue(ctx, tx, "example_space.removed", details)
 	return err
 }
 
-// purgeSpace deletes the example space for good, past the trash, when it still exists.
+// purgeSpace deletes the example space for good, past the trash, when it still exists. A space
+// that holds a signed version stays, as it does for any space: the signed record is kept until
+// its retention ends (DOC-770), so the removal is refused (spec 104, D10).
 func (s *Service) purgeSpace(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) (bool, error) {
 	if id == uuid.Nil {
 		return false, nil
@@ -362,5 +454,14 @@ func (s *Service) purgeSpace(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 	if err != nil || !found {
 		return false, err
 	}
-	return true, s.d.Spaces.Purge(ctx, tx, c, trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id})
+	item := trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id}
+	kept, err := trash.HoldsSignedRecords(ctx, tx, item)
+	if err != nil {
+		return false, err
+	}
+	if kept {
+		return false, apperr.Conflict("signed_records", "The example space holds signed versions, which are kept until the retention of "+
+			"signed records ends, so it cannot be removed. Delete the space instead: it then stays in the trash.")
+	}
+	return true, s.d.Spaces.Purge(ctx, tx, c, item)
 }
