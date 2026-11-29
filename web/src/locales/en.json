@@ -5482,6 +5482,8 @@
     "DELETE /api/v1/admin/appearance/logo": "Remove the logo",
     "DELETE /api/v1/admin/backups/restore": "Cancel the restore that waits",
     "DELETE /api/v1/admin/categories/{id}": "Delete a category of spaces",
+    "DELETE /api/v1/admin/example-space": "Remove the example space and its example people",
+    "PUT /api/v1/admin/example-space/settings": "Change the settings of the example space",
     "DELETE /api/v1/admin/groups/{id}": "Delete a group",
     "DELETE /api/v1/admin/groups/{id}/members/{user}": "Take a person out of a group",
     "DELETE /api/v1/admin/invitations/{id}": "Withdraw an invitation",

@@ -159,13 +159,9 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 		if len(in.Spaces) > 0 {
 			limit = in.Spaces
 		}
-		var maker *uuid.UUID // NULL for a token the command line makes
-		if c.UserID != uuid.Nil {
-			maker = &c.UserID
-		}
 		_, err := tx.Exec(ctx, `INSERT INTO api_tokens (id, user_id, name, token_hash, can_write, scopes, space_ids, assistant, expires_at, created_at, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, t.ID, userID, t.Name, hashToken(secret), t.CanWrite, t.Scopes,
-			limit, t.Assistant, t.ExpiresAt, t.CreatedAt, maker)
+			limit, t.Assistant, t.ExpiresAt, t.CreatedAt, makerOf(c))
 		if err != nil {
 			return err
 		}
@@ -176,6 +172,15 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 		return Token{}, "", err
 	}
 	return t, secret, nil
+}
+
+// makerOf is who makes a token, for the four eyes of a service account's pending actions (spec
+// 096, D60); nil for a token the command line makes.
+func makerOf(c Caller) *uuid.UUID {
+	if c.UserID == uuid.Nil {
+		return nil
+	}
+	return &c.UserID
 }
 
 // liveTokensBelowLimit refuses a new token to an account that holds MaxLiveTokens tokens that

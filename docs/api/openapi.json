@@ -977,7 +977,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       },
       "get": {
@@ -1031,7 +1032,8 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
         "x-scope": "admin:write"
       }
     },
