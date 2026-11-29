@@ -103,6 +103,9 @@ type Via struct {
 	// credential asked for, in that session (spec 096, wave MC5).
 	ApprovedInSession string `json:"approved_in_session,omitempty"`
 	PendingActionID   string `json:"pending_action_id,omitempty"`
+	// ApprovedBy names the person who approved it, which for a service account's action is not
+	// the actor of the event (spec 096, wave MC5b).
+	ApprovedBy string `json:"approved_by,omitempty"`
 }
 
 // CensoredTitle stands in for the title of a page the reader may not see (ADR-029).

@@ -26,7 +26,12 @@ var secretShownInBrowser = []byte(`{"secret_shown_in_browser":true}`)
 // space limit of the credential that asked, and keeps its answer for that credential (D50,
 // D52). The whole answer goes back to the approving browser; a secret never reaches the table.
 func (s *Server) runApproved(outer *http.Request, approver *identity.Principal, a pending.Action, confirmed bool) (approvedJSON, error) {
-	status, contentType, body, tooLarge := s.runInner(outer, approver, a, confirmed)
+	principal, err := s.principalOfRun(outer.Context(), approver, a)
+	if err != nil {
+		// Left running, the action is marked cut off by the cleanup and never runs (D51).
+		return approvedJSON{}, err
+	}
+	status, contentType, body, tooLarge := s.runInner(outer, principal, a, confirmed)
 	kept, hidden := keptAnswer(a, status, contentType, body, tooLarge)
 	if err := s.deps.Pending.Finish(outer.Context(), a.ID, pending.Answer{Status: status, Body: kept}); err != nil {
 		return approvedJSON{}, err
@@ -38,15 +43,29 @@ func (s *Server) runApproved(outer *http.Request, approver *identity.Principal, 
 	return out, nil
 }
 
-// runInner is the approved request as the router serves it. Its principal is the approving
-// session's, carrying the asking credential's via with the session and the action, so every
-// event it writes names both (AC-10).
-func (s *Server) runInner(outer *http.Request, approver *identity.Principal, a pending.Action, confirmed bool) (int, string, []byte, bool) {
+// principalOfRun is who an approved request runs as: the approving session, its fresh login
+// and its person's rights, carrying the asking credential's via with the session, the action and
+// the approver, so every event it writes names them (AC-10). A service account's request runs as
+// the account inside that session, so it never reaches more than the account itself may: the
+// approver's own right to the route was checked at approval (D71).
+func (s *Server) principalOfRun(ctx context.Context, approver *identity.Principal, a pending.Action) (*identity.Principal, error) {
 	principal := *approver
 	via := *a.Via
-	via.ApprovedInSession, via.PendingActionID = approver.SessionID.String(), a.ID.String()
+	via.ApprovedInSession, via.PendingActionID, via.ApprovedBy = approver.SessionID.String(), a.ID.String(), approver.User.ID.String()
 	principal.Approved = &via
-	ctx := context.WithValue(outer.Context(), ctxPrincipal, &principal)
+	if a.ServiceAccount {
+		account, err := s.deps.Identity.ActiveUser(ctx, a.UserID)
+		if err != nil {
+			return nil, err
+		}
+		principal.User = account
+	}
+	return &principal, nil
+}
+
+// runInner is the approved request as the router serves it, as principal.
+func (s *Server) runInner(outer *http.Request, principal *identity.Principal, a pending.Action, confirmed bool) (int, string, []byte, bool) {
+	ctx := context.WithValue(outer.Context(), ctxPrincipal, principal)
 	ctx = permissions.WithCredentialSpaces(ctx, principal.User.ID, a.Spaces)
 	if confirmed {
 		ctx = withSecondFactorConfirmed(ctx)

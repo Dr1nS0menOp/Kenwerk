@@ -168,7 +168,7 @@ The audit event gains a field `via` at its end, covered by the hash chain throug
 - a browser session: no `via`, as today;
 - a personal token: `{"kind": "token", "token_id": "…", "assistant": true|false}`;
 - a grant: `{"kind": "grant", "grant_id": "…", "client_id": "…", "client_name": "…"}`;
-- an approved action: the above, plus `"approved_in_session": "…", "pending_action_id": "…"`.
+- an approved action: the above, plus `"approved_in_session": "…", "pending_action_id": "…", "approved_by": "…"` (the last since wave MC5b).
 
 `identity.Caller` carries it from the principal, and `Caller.Event` writes it, so every module records it without change. The audit log screen shows "through *client name*" beside the person, and filters by it. `token.used` stays as the once-a-minute trace of use.
 
@@ -356,7 +356,7 @@ Routes a token reaches today that join the approval class for an assistant crede
 
 ## Permissions and audit
 
-- Who: a credential acts as its person, within its scopes and spaces; approval needs the same person in a signed-in session (or an administrator for a service account).
+- Who: a credential acts as its person, within its scopes and spaces; approval needs the same person in a signed-in session (or an administrator for a service account, whose approved request runs as the account, D71).
 - Audit events: `assistant.client_added`, `assistant.client_changed`, `assistant.client_removed`, `assistant.client_fetched`, `assistant.grant_created`, `assistant.grant_ended`, `assistant.refresh_reused`, `assistant.rate_limited`, `assistant.settings_updated`, `pending_action.created`, `pending_action.approved`, `pending_action.refused`, `pending_action.expired`, `pending_action.wrong_person`; and `via` on every event made through a credential.
 - Outbox events: `assistant.grant_created` (the mail and notification to the person), `assistant.grant_ended`, `pending_action.created` (a notification with the link, so a person whose client cannot show it still finds it).
 
@@ -604,7 +604,7 @@ Not built in this wave, and left for MC6: the mail and notification "An app was 
 
 ## Plan of wave MC5 (2026-11-29)
 
-Pending actions: what the study's "Dangerous actions stay safe" describes, made exact. Main is at MC4b; migration 0083 belongs to wave EX1, so this wave's is **0084**.
+Pending actions: what the study's "Dangerous actions stay safe" describes, made exact. Wave MC5b changed some details below; see "Built in wave MC5b". Main is at MC4b; migration 0083 belongs to wave EX1, so this wave's is **0084**.
 
 ### What is asked, and by whom
 
@@ -723,7 +723,7 @@ Audit events: `pending_action.created` (the person, through the credential), `.a
 - **D57. The result of an approved action is for the credential that asked, by a route every credential reaches (`scope:any`).** It tells the credential only the outcome of its own request; a read-only assistant learns that its change was refused or done.
 - **D58. Administration through assistants is checked when asking and when approving.** Turning it off stops waiting actions too.
 - **D59. `admin:write` can be held from this wave on;** for an app only under the four conditions above. A token of a person who is not an administrator holds it in vain, as with `admin:read`.
-- **D60. A service account's action is approved by an administrator other than the maker of its token, and runs with that administrator's rights.** The token's maker is who handed the script its power; tokens made before this release have no maker recorded, and then any administrator may approve. Running as the administrator keeps every handler's check of a session true; the route and its scope were the account's.
+- **D60. A service account's action is approved by an administrator other than the maker of its token, and runs with that administrator's rights.** The token's maker is who handed the script its power; tokens made before this release have no maker recorded, and then any administrator may approve. Running as the administrator keeps every handler's check of a session true; the route and its scope were the account's. *Wave MC5b replaced the last two points: D70 for tokens without a maker, D71 for whose rights the run has.*
 - **D61. The notification of a new pending action comes in MC6, with the other mails of spec 096;** MC5 writes the outbox event and lists every waiting action at `/pending`.
 - **D62. "Asks before sharing" stays on for every connection until MC6** builds the switch of the consent screen; asking more is the safe side.
 - **D63. The routes the study would open to tokens without approval (the session-only reads of Administration, `/me/export` for a script) stay as they are in MC5.** Opening them widens what old tokens reach (AC-15) and is a wave's decision of its own; `/me/export` asks for every credential meanwhile.
@@ -746,6 +746,24 @@ What MC5 built, and how it differs in detail from the plan above.
 - **MCP:** a tool's request answered with `approval_required` becomes an `InputRequiredResult` with one URL-mode elicitation (`kenwerk_approval`) and `requestState` `kenwerk_pending:<id>` for a client that declared URL mode on revision 2026-07-28, and a tool error with the address otherwise. A call that comes back with that state reads `GET /pending-actions/{id}/result` and never sends the request again. The new tool `get_pending_action` reads it any time. `call_api` takes `reason`, sent as `X-Kenwerk-Reason`.
 - **The web app:** the approval page at `/pending/{id}` and the list at `/pending`, on the frame of the login page (`views/pending.tsx`); Administration, Security, Assistants gains Administration through assistants with Allow (a dialog with the second factor) and Stop allowing; the token screen offers `admin:write`.
 - **Not built in this wave, and left for MC6:** the notification and mail of a new pending action (the outbox event `pending_action.created` is written for it, D61), the previews of the module on the approval page (D54 names the page or space only), and the switch "asks before sharing" (D62).
+
+## Built in wave MC5b
+
+What an approval guarantees at the moment it is given, made exact.
+
+- **The credential and the claim are one step.** The claim of an approval checks, in its own transaction, that the token or the connection that asked still works, and holds its row and its person's row (`identity.LockLiveToken`, `assistants.LockLiveGrant`, through the check `pending.Claim` takes). Revoking the token, ending the connection or disabling the person waits until the claim is decided.
+- **A service account's token without a recorded maker** neither asks nor has a waiting action approved: `403 token_maker_unknown`, with how to go on.
+- **A service account's approved request runs as the account,** inside the approving session; the approver must hold the global permission of the route's rule as well. `via` gains `approved_by`, the person who approved, at its end.
+- **A person whose only second factor is a passkey** is told to confirm with it on the approval page (`passkey_confirmation_required`), and the passkey of the sign-in does not count.
+- **End to end:** `web/e2e/pending-approval.spec.ts` asks with an assistant's token for a public link, approves it in the browser, sees the link there, and reads the result the token gets.
+
+### Decided on the product owner's behalf on 2026-11-29, may be overruled
+
+- **D69. Whether the asking credential still works is checked inside the claim, with a lock its revocation also needs.** The claim's transaction reads the token (or the connection) and its person `FOR SHARE`; a revocation, an end or a disabling updates those rows, so it waits for the claim, and the claim that waits on it sees it afterwards. An approval given before the revocation runs; one given after finds the credential ended (`409 pending_changed`). The run itself is not held under the lock: it may change the very token that asked (a service account's request can revoke tokens), and the moment of approval is what decides.
+- **D70. A service account's token whose maker is not recorded cannot ask, and its waiting actions cannot be approved** (`403 token_maker_unknown`: an administrator makes a new token for the account and the script uses that one). Four eyes need a known maker. Such tokens were made before migration 0084, or their maker was removed since (the column then becomes empty too). Before wave MC5 no token reached any route that asks for a service account (they were session-only, and `admin:write` could not be chosen), so nothing that worked stops working. The audit log's `token.created` names who made a token, but the maker may have been removed since, and four eyes should not rest on a search of the log when a new token is one step. This replaces the last sentence of D60, that any administrator may approve then.
+- **D71. A service account's approved request runs as the account, inside the approving session, and the approver must hold the route's global permission too.** Blueprint 05 says a credential acts as its person, within its scopes and spaces; for a service account the person is the account. Running as the account keeps every check of the route, the module and the handler on the account's own rights, also an object's, while the approving session stays the one whose fresh login and second factor were given. The approver's own right to the route's rule is checked at approval, so system administration still needs a system administrator (D60). Every event of the run has the account as its actor, and `via` names the approver as `approved_by`. A token the account makes in such a run is recorded as the approver's make, so four eyes hold for it as well. This replaces "runs with that administrator's rights" in D60.
+- **D72. A person whose only second factor is a passkey confirms an approval with a passkey on the approval page, and is told so (`passkey_confirmation_required`) instead of the general refusal.** A sign-in records no confirmation in the session, so the passkey of the sign-in never counts; a code cannot either. A passkey confirmed in the session counts for the ten minutes of spec 076, as on the guarded routes, whatever it was confirmed for.
+- **D73. The end-to-end test approves a public link, a route that answers with a secret outside Administration,** so it needs no second factor and no change of the instance's switches that other tests and pictures depend on. The flow of the spec's "End-to-end" through `/mcp` and Administration stays for MC6.
 
 ## Decided on the product owner's behalf on 2026-11-22, may be overruled (study)
 

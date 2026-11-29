@@ -175,8 +175,14 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 }
 
 // makerOf is who makes a token, for the four eyes of a service account's pending actions (spec
-// 096, D60); nil for a token the command line makes.
+// 096, D60); nil for a token the command line makes. A token a service account makes in an
+// approved request is the approving person's: they gave the account that power (D71).
 func makerOf(c Caller) *uuid.UUID {
+	if via := c.Meta.Via; via != nil && via.ApprovedBy != "" {
+		if approver, err := uuid.Parse(via.ApprovedBy); err == nil {
+			return &approver
+		}
+	}
 	if c.UserID == uuid.Nil {
 		return nil
 	}

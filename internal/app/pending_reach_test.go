@@ -163,31 +163,15 @@ func TestAScriptAsksForAdministrationButNotForSharing(t *testing.T) {
 	w.e.ask(w.token, "PUT", "/api/v1/pages/"+w.page+"/restrictions", body)
 }
 
-// TestAServiceAccountsActionGoesToAnotherAdministrator (D60): no session of its own, so an
-// administrator approves, and not the one who gave it its token while another exists.
+// TestAServiceAccountsActionGoesToAnotherAdministrator (D60, D71): no session of its own, so an
+// administrator approves, and not the one who gave it its token while another exists. The run
+// is the account's, and names the administrator who approved it.
 func TestAServiceAccountsActionGoesToAnotherAdministrator(t *testing.T) {
 	w := newPendingWorld(t)
 	other := w.e.user("other@example.com", identity.PermUseProduct, identity.PermAdministrator)
 	otherCodes := unusedCodes(other)
-	account := w.owner.ok("POST", "/api/v1/admin/service-accounts", map[string]any{"name": "Deploy"})["id"].(string)
-	made, out := w.owner.do("POST", "/api/v1/admin/service-accounts/"+account+"/tokens",
-		map[string]any{"name": "deploy", "scopes": []string{"admin:read", "admin:write"}})
-	if made != http.StatusCreated {
-		t.Fatalf("a token of the service account: %d %s", made, out)
-	}
-	// The account itself must hold the right it asks to use, as any person (AC-2).
-	w.e.sql("SELECT rbac_add_permissions(NULL, 'user', $1::uuid, ARRAY['administrator'])", account)
-	var token struct {
-		Secret string `json:"secret"`
-	}
-	if err := json.Unmarshal([]byte(out), &token); err != nil {
-		t.Fatal(err)
-	}
-	w.e.ask(token.Secret, "PUT", "/api/v1/admin/features", `{"off":["blog"],"new_off":[]}`)
-	var id string
-	if err := w.e.app.Pool().QueryRow(t.Context(), "SELECT id FROM pending_actions WHERE service_account").Scan(&id); err != nil {
-		t.Fatal(err)
-	}
+	account, secret := administrationAccount(w.owner)
+	id := w.e.ask(secret, "PUT", "/api/v1/admin/features", `{"off":["blog"],"new_off":[]}`).ID
 	if status, _ := w.owner.do("GET", "/api/v1/pending-actions/"+id, nil); status != http.StatusNotFound {
 		t.Fatalf("the maker of the token opened its action while another administrator exists: %d", status)
 	}
@@ -196,6 +180,10 @@ func TestAServiceAccountsActionGoesToAnotherAdministrator(t *testing.T) {
 	}
 	if status, out := other.approve(id, map[string]any{"code": nextCode(t, otherCodes)}); status != http.StatusOK || !w.blogOff() {
 		t.Fatalf("the other administrator's approval: %d %s", status, out)
+	}
+	if n := w.e.audited(`actor_id = $1 AND payload LIKE '%"approved_by":"`+other.id+`"%' AND payload LIKE '%"pending_action_id":"`+id+`"%'`,
+		account); n != 1 {
+		t.Fatalf("%d events of the run name the account as its actor and the approving administrator, want 1", n)
 	}
 }
 

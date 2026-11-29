@@ -75,6 +75,10 @@ func (s *Server) askOf(r *http.Request, p *identity.Principal, body []byte, reas
 	if err != nil {
 		return pending.Ask{}, err
 	}
+	if ask.ServiceAccount && facts.Maker == nil {
+		// Nobody could approve it as a second pair of eyes, so nobody is asked (D46, D70).
+		return pending.Ask{}, errMakerUnknown()
+	}
 	ask.CredentialKind, ask.AskerName = pending.CredentialToken, facts.Name
 	return ask, nil
 }

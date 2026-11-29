@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -297,13 +298,14 @@ func (s *Server) handlePendingApprove(w http.ResponseWriter, r *http.Request) {
 	confirmed := slices.ContainsFunc(actions, func(a pending.Action) bool { return a.NeedsSecondFactor })
 	if confirmed {
 		// One confirmation for the whole approval: a typed code works once (D49).
-		if err := s.checkSecondFactor(r, in.Code); err != nil {
+		if err := s.confirmApprovalFactor(r, in.Code); err != nil {
 			s.refuseDecision(w, r, first, err)
 			return
 		}
 	}
 	p := PrincipalFrom(r.Context())
-	claimed, err := s.deps.Pending.Claim(r.Context(), s.caller(r), pending.Decision{IDs: idsOf(actions), SessionID: p.SessionID})
+	claimed, err := s.deps.Pending.Claim(r.Context(), s.caller(r), pending.Decision{IDs: idsOf(actions), SessionID: p.SessionID},
+		s.lockCredentialLive)
 	if err != nil {
 		s.refuseDecision(w, r, first, err)
 		return
@@ -321,39 +323,95 @@ func (s *Server) handlePendingApprove(w http.ResponseWriter, r *http.Request) {
 }
 
 // stillApprovable checks, at the moment of approval, that each action's request still reaches
-// the route it asked for, which still asks, and that its credential and the switches still
-// allow it (D50, D58).
+// the route it asked for, which still asks, and that the switches still allow it (D50, D58). For
+// a service account it checks the four eyes can be shown and that the approver holds the
+// route's own permission (D70, D71). Whether the credential still works is checked when the
+// actions are claimed, in the same transaction (lockCredentialLive).
 func (s *Server) stillApprovable(r *http.Request, actions []pending.Action) error {
 	for _, a := range actions {
 		route, found := s.router.routeOf(a.Method, a.Path)
 		if !found || route.Pattern != a.Route || !route.Access.Asks() || route.Access.Scope() == identity.ScopeNone {
 			return pending.ErrChanged()
 		}
-		live, err := s.credentialLive(r.Context(), a)
-		if err != nil {
-			return err
-		}
 		may, err := s.assistantStillMay(r, a)
 		if err != nil {
 			return err
 		}
-		if !live || !may {
+		if !may {
 			return pending.ErrChanged()
+		}
+		if a.ServiceAccount {
+			if err := s.accountActionApprovable(r, a, route.Access); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// credentialLive says whether the credential that asked still works.
-func (s *Server) credentialLive(ctx context.Context, a pending.Action) (bool, error) {
-	if a.CredentialKind == pending.CredentialGrant {
-		return s.deps.Assistants.GrantLive(ctx, a.CredentialID)
+// accountActionApprovable checks a service account's action for its approver: the token's maker
+// must be known, or the four eyes cannot be shown (D70), and the approver must hold the global
+// permission of the route's rule, which the run itself checks of the account only (D71).
+func (s *Server) accountActionApprovable(r *http.Request, a pending.Action, rule Access) error {
+	if a.CredentialKind == pending.CredentialToken {
+		facts, err := s.deps.Identity.TokenFactsOf(r.Context(), a.CredentialID)
+		if errors.Is(err, identity.ErrNoSession) {
+			return pending.ErrChanged()
+		}
+		if err != nil {
+			return err
+		}
+		if facts.Maker == nil {
+			return errMakerUnknown()
+		}
 	}
-	facts, err := s.deps.Identity.TokenFactsOf(ctx, a.CredentialID)
-	if errors.Is(err, identity.ErrNoSession) {
-		return false, nil
+	if rule.kind != accessPermission {
+		return nil
 	}
-	return facts.Live, err
+	held, err := s.deps.Identity.HasGlobalPermission(r.Context(), PrincipalFrom(r.Context()).User.ID, rule.permission)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return apperr.Forbidden()
+	}
+	return nil
+}
+
+// errMakerUnknown refuses a service account's request whose token has no recorded maker: a token
+// made before Kenwerk recorded makers, or whose maker was removed. Who may approve it as a second
+// pair of eyes cannot be shown, so it waits for nobody (D70).
+func errMakerUnknown() error {
+	return &apperr.Error{Kind: apperr.KindForbidden, Code: "token_maker_unknown",
+		Message: "Kenwerk does not know who made this service account's token, so it cannot show that another administrator approves its requests. An administrator makes a new token for the account under Administration, Service accounts, and the script uses that one."}
+}
+
+// lockCredentialLive is the check of a claim that the credential that asked still works, inside
+// the claim's transaction, holding the credential so its revocation or end waits (D50, D69).
+func (s *Server) lockCredentialLive(ctx context.Context, tx pgx.Tx, kind string, id uuid.UUID) (bool, error) {
+	if kind == pending.CredentialGrant {
+		return s.deps.Assistants.LockLiveGrant(ctx, tx, id)
+	}
+	return s.deps.Identity.LockLiveToken(ctx, tx, id)
+}
+
+// confirmApprovalFactor confirms the second factor of an approval, once for all of it. A person
+// whose only second factor is a passkey is told to confirm with it on the page: the passkey of
+// the sign-in does not count, and no code can (D72).
+func (s *Server) confirmApprovalFactor(r *http.Request, code string) error {
+	err := s.checkSecondFactor(r, code)
+	if e, ok := apperr.As(err); !ok || e.Code != "second_factor_required" {
+		return err
+	}
+	onlyPasskeys, ferr := s.deps.Identity.OnlyPasskeys(r.Context(), PrincipalFrom(r.Context()).User.ID)
+	if ferr != nil {
+		return ferr
+	}
+	if onlyPasskeys {
+		return &apperr.Error{Kind: apperr.KindForbidden, Code: "passkey_confirmation_required",
+			Message: "Confirm with your passkey: press Approve with a passkey. The passkey you signed in with does not count for an approval."}
+	}
+	return err
 }
 
 // assistantStillMay applies the switches for assistants again to an assistant's action: off,

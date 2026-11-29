@@ -322,20 +322,29 @@ func ErrChanged() error {
 	return apperr.Conflict("pending_changed", "This request changed since it was asked, or can no longer be approved. Nothing was done.")
 }
 
+// CredentialLive says, inside the transaction of a claim, whether the credential that asked still
+// works, and holds it so that its revocation or end waits until the claim is decided.
+type CredentialLive func(ctx context.Context, tx pgx.Tx, kind string, credentialID uuid.UUID) (bool, error)
+
 // Claim marks the actions as running for the approving person, all or none, and audits each as
 // approved. Only the transaction whose update finds them still pending and inside their time
-// claims them, so approving twice at once runs once. It returns them in the order asked.
-func (s *Service) Claim(ctx context.Context, c identity.Caller, d Decision) ([]Action, error) {
-	return s.decide(ctx, c, d, StatusRunning, EventApproved)
+// claims them, so approving twice at once runs once. In the same transaction live must find
+// their credential still working, so an approval never crosses its revocation. It returns them in
+// the order asked.
+func (s *Service) Claim(ctx context.Context, c identity.Caller, d Decision, live CredentialLive) ([]Action, error) {
+	return s.decide(ctx, c, d, StatusRunning, EventApproved, live)
 }
+
+// stillAsked lets a refusal go on whatever became of the credential: refusing runs nothing.
+func stillAsked(context.Context, pgx.Tx, string, uuid.UUID) (bool, error) { return true, nil }
 
 // Refuse ends the actions without running them, all or none, and audits each.
 func (s *Service) Refuse(ctx context.Context, c identity.Caller, d Decision) error {
-	_, err := s.decide(ctx, c, d, StatusRefused, EventRefused)
+	_, err := s.decide(ctx, c, d, StatusRefused, EventRefused, stillAsked)
 	return err
 }
 
-func (s *Service) decide(ctx context.Context, c identity.Caller, d Decision, status, event string) ([]Action, error) {
+func (s *Service) decide(ctx context.Context, c identity.Caller, d Decision, status, event string, live CredentialLive) ([]Action, error) {
 	if len(d.IDs) == 0 || len(d.IDs) > MaxBatch {
 		return nil, apperr.Invalid(fmt.Sprintf("Decide 1 to %d requests at once.", MaxBatch))
 	}
@@ -350,6 +359,14 @@ func (s *Service) decide(ctx context.Context, c identity.Caller, d Decision, sta
 		}
 		if out, err = inAskedOrder(claimed, d.IDs); err != nil {
 			return err
+		}
+		// A batch is of one credential (inAskedOrder), so one check holds for all of it.
+		ok, err := live(ctx, tx, out[0].CredentialKind, out[0].CredentialID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrChanged()
 		}
 		for _, a := range out {
 			if !bytes.Equal(a.Digest, Digest(a.Method, a.Path, a.Query, a.Body)) {
