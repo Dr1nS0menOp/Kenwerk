@@ -205,3 +205,13 @@ A classification level says how sensitive a page is, in the organisation's own w
 - **PAG-162** · later · For each level, an administrator chooses what it switches off for content that carries it: export, public sites, single shared pages (EXC-044), access by guests, and excerpts in mail (COL-076). Exports that stay allowed print the level on every page.
 - **PAG-163** · later · A level never grants access (ACC-051). Apart from keeping guests out where its level says so, restrictions stay the way to limit who reads a page.
 - **PAG-165** · later · Setting or changing the level of a space, page or blog post needs access to it, so administrators still do not read content by default (deliberate difference 2), and every change of level is audited.
+
+## 3.14 Proposals and publishing
+
+Suggest mode is described in chapter 4 (EDT-224 to EDT-239) and planned in spec 105.
+
+- **PAG-166** · new · A page can be published while proposals are open. The version is the text without them: what they would add is left out, what they would remove is kept. The step that Publish opens says how many are open, and lets a person who may decide leave them open, accept all and publish, or reject all and publish. The open proposals stay for the next visit to the editor.
+- **PAG-167** · new · A version never holds a proposal. History, comparison, What changed, search, exports, public sites and mail about changes are untouched by suggest mode, and a reader sees no trace of a proposal. A version names the authors of the accepted proposals in it, beside the people who typed (COL-092).
+- **PAG-168** · new · A person who may edit a page sees one quiet line under its byline with the number of open proposals, which opens the editor with the Proposals panel. Nobody else gets the line or the number.
+- **PAG-169** · new · A move keeps the proposals of a page. A copy leaves them behind, as it leaves comments and versions (PAG-048). An archived page keeps them and takes no decisions. The trash keeps them, and a purge removes them with the page. A version that arrives another way, such as a restore or a change through the API, leaves the working text and its proposals as they are, and nobody publishes over that version without being told and choosing (PAG-023), with and without editing together.
+- **PAG-170** · new · From wave SG7 a new title can be proposed. It shows above the title with Accept and Reject. Until then the title cannot be changed while suggesting.

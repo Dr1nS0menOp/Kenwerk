@@ -49,6 +49,17 @@ Where a picture showed only the name of an entry or setting, the writers read th
 
 A few web searches limited to those help sites were used to find these pages. Where a page gave a number, ours stays our own choice (for example the run log keeps 30 days, spec 015).
 
+## Suggest mode (spec 105)
+
+Read on 2026-11-29 for behaviour only, through a tool that returns a summary, for the lines EDT-224 to EDT-239 and those the editor chapter lists with them. No product was used, no account was logged in to, and no text, picture or layout was copied.
+
+- `https://support.microsoft.com/en-us/office/track-changes-in-word-197ba630-0f5f-4a8e-9a77-3712475e806a`
+- `https://support.google.com/docs/answer/6033474`
+- `https://help.libreoffice.org/latest/en-US/text/shared/guide/redlining_enter.html`
+- `https://www.notion.com/help/suggested-edits`
+
+The names of the parts of tracked changes in Word and ODT files come from the published standards, ISO/IEC 29500-1 and OpenDocument 1.3. The facts about libraries, which are permissively licensed and may be read, are listed with their sources in spec 105.
+
 ## What came from elsewhere
 
 Names, numbers and defaults in chapters 1 to 13 are our own choices unless the behaviour itself required them. Standards are cited where used: WCAG 2.2, RFC 6238, OpenID Connect, SCIM 2.0, WebAuthn, CommonMark, iCalendar and WebDAV. The chapters on identity, permissions, audit and operations come from our own blueprint and specs.

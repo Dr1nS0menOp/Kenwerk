@@ -72,7 +72,7 @@ Every phase ends with an **exit check**: all its tests are green in CI, the prod
 
 ## Wanted, later
 
-- **Tracked changes in the editor** (2026-11-08). A writer can switch on tracking in the editor. Every insertion and deletion then shows inline, live for everyone editing, marked with who made it and when. Each change can get a comment, and can be accepted or rejected one by one or all at once. It is off by default, because few teams need it, and switching it on or off is a choice in the editor. Accepting and rejecting need the right to edit; the marks never show what a reader may not see, and a published page shows only accepted text.
+- **Tracked changes in the editor** (2026-11-08; moved before 1.0 on 2026-11-29, see "Suggest mode" below). A writer can switch on tracking in the editor. Every insertion and deletion then shows inline, live for everyone editing, marked with who made it and when. Each change can get a comment, and can be accepted or rejected one by one or all at once. It is off by default, because few teams need it, and switching it on or off is a choice in the editor. Accepting and rejecting need the right to edit; the marks never show what a reader may not see, and a published page shows only accepted text.
 - **Automation as flows** (2026-11-08). Automation grows from rules into flows that can build almost anything: a trigger, then steps in a visual editor, with conditions, branches, loops, waits, variables, and steps that use DQL to find pages, people and files. A flow can be saved, versioned, switched on and off, and locked so others cannot change it. The aim is the reach of a general workflow tool, in the behaviour people know from wiki automation, with our own look (02). Every flow acts with the rights of a named owner, never more, writes every step to the audit log, has a load budget (ARC-238) and limits on loops, time and calls, and can be stopped at once.
 - **Kenwerk Query Language (DQL)** (2026-11-08). The search box always searches all spaces. Clicking in it unfolds a panel with filters as buttons. Later that panel also takes a query language, DQL, that means the same as the buttons, so a person can type what the buttons do and more. It builds on the existing search syntax, such as `title:`, and every result stays within what the reader may see.
 
@@ -109,6 +109,23 @@ The product owner counts these as basic enterprise features (2026-11-06). Each i
 The public pages of Templating.app describe a Jira app, for issues and projects. Here it means the same behaviour for pages.
 
 Guided templates are studied in [09-enterprise/templates/01-guided-templates.md](09-enterprise/templates/01-guided-templates.md) and planned in spec 074, as an experimental part that starts off (ADR-043).
+
+## Suggest mode, before 1.0 (ADR-054)
+
+The product owner asked on 2026-11-29 for the way a word processor shows changes: every edit made in suggest mode is a proposal in the text with its author's name, and a person accepts or rejects each one, or all at once. It is built before 1.0, as an exception to the feature freeze, and enters as an experimental part that starts off. It is the wish "Tracked changes in the editor" under Wanted, later, and keeps every line of it. Studied and planned in [spec 105](../specs/105-suggest-mode.md), with these waves:
+
+| Wave | Size | Delivers |
+|---|---|---|
+| SG2 | M | The format, proven with two browsers and inert: a spike with a go or no-go, the gate, nothing to see |
+| SG3 | L | Suggesting and deciding in the editor, where the editing service runs. In a later release than SG2 |
+| SG4 | M | The Proposals panel in full, comments on a proposal, notifications, the space's setting |
+| SG5 | M | The same where the editing service is not installed |
+| SG6 | L | Listing and deciding through the API and MCP |
+| SG7 | L | Proposals made outside the editor, by scripts and assistants |
+| SG8 | M | People who may only suggest |
+| SG9 | M | Exports and import with proposals, the measurements, the decision to turn it on for everyone |
+
+The lines are EDT-224 to EDT-239, PAG-166 to PAG-170, COL-135 to COL-140, ACC-172 to ACC-176, SPC-162, EXC-090 to EXC-092 and PLT-162 to PLT-164.
 
 ## Kinds of item
 
