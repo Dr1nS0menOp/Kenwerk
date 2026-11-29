@@ -222,15 +222,11 @@ func TestAnAdministratorCannotChangeAnExamplePerson(t *testing.T) {
 
 func TestExamplePeopleAreLeftOutOfListsAndCounts(t *testing.T) {
 	e, admin := exampleSpace(t)
-	if body := admin.want(200, "GET", "/api/v1/directory?q=Mira", nil); strings.Contains(body, "example person") {
-		t.Fatalf("directory: %s", body)
-	}
-	// The list a field for people offers before anything is typed reads another query.
-	if body := admin.want(200, "GET", "/api/v1/directory", nil); strings.Contains(body, "example person") {
-		t.Fatalf("directory before typing: %s", body)
-	}
-	if body := admin.want(200, "GET", "/api/v1/people?q=Holt", nil); strings.Contains(body, "example person") {
-		t.Fatalf("people: %s", body)
+	// The directory before anything is typed reads another query than after a name.
+	for _, list := range []string{"/api/v1/directory", "/api/v1/directory?q=Mira", "/api/v1/people?q=Holt"} {
+		if body := admin.want(200, "GET", list, nil); strings.Contains(body, "example person") {
+			t.Fatalf("%s: %s", list, body)
+		}
 	}
 	if users := admin.ok("GET", "/api/v1/admin/summary", nil)["users"].(float64); users != 1 {
 		t.Fatalf("the console counts only real people: %v", users)
