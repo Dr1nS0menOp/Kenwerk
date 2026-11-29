@@ -184,3 +184,14 @@ A reader can tell the people who look after a space that something does not belo
 
 - **COL-132** · later · A reader can report a page or a comment as unsuitable, from More (PAG-148), with a short reason. A report always has a person, because the instance has no anonymous access.
 - **COL-133** · later · A report goes to the space administrators, not to the administrators of the instance, and they see who reported what. It never hides or changes the content by itself, and it is audited.
+
+## 7.16 Proposals in the text
+
+Suggest mode is described in chapter 4 (EDT-224 to EDT-239) and planned in spec 105.
+
+- **COL-135** · new · A person comments on a proposal from its card or from the Proposals panel. The thread belongs to the proposal and shows its words as the quote. It is for the people who may edit the page and for the author of the proposal, for good: it never opens to readers, also when the proposal was accepted and published. When the proposal is decided or withdrawn, the thread is resolved by itself and says what happened.
+- **COL-136** · new · When a person made proposals on a page, its owner and the watchers who may edit it get one notification per page and author, once the proposals have stood for five minutes. When proposals are accepted, rejected or closed, their author gets one per page and decider. Nobody is told of their own act, and a person who can no longer edit the page gets nothing (COL-072).
+- **COL-137** · new · The notification preferences (COL-082) gain two kinds: proposals on pages I own or watch, and decisions on my proposals. Both start in the digest. An excerpt shows only where the instance allows content in mail (COL-076).
+- **COL-138** · new · With editing together, everyone in the shared draft sees a proposal as it is typed and a decision as it is made.
+- **COL-139** · new · Where the editing service is not installed, a person shares the proposals of their draft with the people who may edit the page: Publish reads **Share proposals** when the draft holds nothing else, and the published page does not change. The next person to open the editor starts from the published text with the shared proposals in it. People take turns: someone who shared or published in between is told as today (PAG-023), and publishing anyway names the proposals of others it would leave out and tells their authors.
+- **COL-140** · new · The words of a proposal, its author and the number of proposals never reach a person who may not edit the page, through no screen, notification, mail, search or export. The one exception is the author, who sees their own.
