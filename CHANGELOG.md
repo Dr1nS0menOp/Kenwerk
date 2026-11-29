@@ -18,7 +18,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - **Remove the example space** is refused with `409 signed_records` while a page of the space holds a signed version, because signed records stay until their retention ends; nothing is removed then, and the space can still be deleted like any space. Before, such a removal ended in a server error
 - Administration, Settings, Example space shows only the button that fits: **Remove the example space** while the space exists, **Add example space** when it does not
 - The migration test now lists every table that points at a person and says for each whether it holds a credential or a way in (it needs the example person trigger) or why not, so a later table cannot miss the trigger. It found one: a signing step holds a token
-- The routes that read and set the example space have tests and mutation lines of their own. Two design pictures no longer depend on the name a test run gives its people: the colour of an avatar came from that name
+- The routes that read and set the example space have tests and mutation lines of their own. Two design pictures no longer depend on the run: the colour of an avatar came from the name a test run gave its person, and the Sessions picture was taken before the list of recent logins had arrived when that request was slow
 - Upgrade impact: **migration 0085** (expand, may run twice) adds the trigger that refuses an example person a signing step; nothing else changes. The previous release keeps working beside it. The design picture of Administration, Example space changed, and one was added
 
 ### Added: the Welcome space shows people working together, with invented example people (spec 104, wave EX1)

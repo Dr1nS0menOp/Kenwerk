@@ -244,7 +244,9 @@ func (s *Service) OnNewInstance(ctx context.Context) error {
 // decideAfterFailure returns the failure of a making. When the making failed halfway and was
 // taken away again, the decision is made all the same: trying again would repeat about 300
 // calls every ten seconds for as long as the cause stays. An administrator can still add the
-// example space by hand (spec 104, D9). A failure before anything was made is tried again.
+// example space by hand (spec 104, D9). A failure before anything was made is tried again, and so
+// is a making that the end of the worker cut off: its cancelled context fails the write of the
+// mark too, so nothing is decided and the next start makes the space.
 func (s *Service) decideAfterFailure(ctx context.Context, failure error) error {
 	if !errors.Is(failure, errUndone) {
 		return failure

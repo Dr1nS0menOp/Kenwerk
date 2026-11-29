@@ -2848,7 +2848,7 @@ mutate "a step signs without a signature" internal/pages/control.go \
 mutate "a signed approval changes" internal/pages/review.go \
   's.replace("\tif signed {\n\t\treturn nil, apperr.Conflict(\"signed_answer_final\"", "\tif false {\n\t\treturn nil, apperr.Conflict(\"signed_answer_final\"")' $app -run '^(TestEveryApprovingReviewerSignsAndARemovedOneCannot)$'
 mutate "the trash purges signed records" internal/trash/trash.go \
-  's.replace("\t\tkept, err := holdsSignedRecords(ctx, tx, it)\n", "\t\tkept, err := holdsSignedRecords(ctx, tx, it)\n\t\tkept = false\n")' $app -run '^(TestSignedVersionsSurviveDeletePurgeAndRemoval)$'
+  's.replace("\t\tkept, err := HoldsSignedRecords(ctx, tx, it)\n", "\t\tkept, err := HoldsSignedRecords(ctx, tx, it)\n\t\tkept = false\n")' $app -run '^(TestSignedVersionsSurviveDeletePurgeAndRemoval)$'
 mutate "a signed version is removed" internal/pages/signatures.go \
   's.replace("\tif signed {\n\t\treturn apperr.Conflict(\"signed_version\"", "\tif false {\n\t\treturn apperr.Conflict(\"signed_version\"")' $app -run '^(TestSignedVersionsSurviveDeletePurgeAndRemoval)$'
 # Spec 064, wave DC5: time, delegation, read and understood, moves, imports and migration. A

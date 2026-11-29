@@ -4,8 +4,10 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
@@ -105,6 +107,48 @@ func TestAFailureBeforeAnythingWasMadeIsTriedAgainByTheWorker(t *testing.T) {
 	e.tickAgain()
 	if e.spaceCount() != 1 {
 		t.Fatal("the worker makes the space at its next turn")
+	}
+}
+
+// slowInserts makes every insert into table wait, so a making that fills the example takes longer
+// than the time a test gives it.
+func (e *env) slowInserts(table string, seconds float64) {
+	e.t.Helper()
+	ctx := context.Background()
+	for _, statement := range []string{
+		fmt.Sprintf(`CREATE FUNCTION slow_on_purpose() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(%v); RETURN NEW; END $$`, seconds),
+		`CREATE TRIGGER slow_on_purpose BEFORE INSERT ON ` + table + ` FOR EACH ROW EXECUTE FUNCTION slow_on_purpose()`,
+	} {
+		if _, err := e.app.Pool().Exec(ctx, statement); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+// A worker that is stopped while it makes the example space cuts the making off. What was made is
+// taken away, and nothing is decided, so the next start makes the space (spec 104, D9).
+func TestAMakingThatTheWorkerStopsIsTriedAgainAtTheNextStart(t *testing.T) {
+	e := newEnvWith(t, withExample)
+	e.user("admin@example.com", identity.AllGlobalPermissions...)
+	e.slowInserts("comments", 0.5)
+	ctx, stop := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer stop()
+	for _, task := range e.app.PeriodicTasks() {
+		if task.Name == "example-space" {
+			if err := task.Run(ctx); err == nil {
+				t.Fatal("the making was cut off, so the task reports it")
+			}
+		}
+	}
+	if !e.exampleLeftNothing() || e.count("SELECT count(*) FROM settings WHERE key = 'example_space_offered'") != 0 {
+		t.Fatal("what was made is taken away, and nothing is decided")
+	}
+	if _, err := e.app.Pool().Exec(context.Background(), "DROP TRIGGER slow_on_purpose ON comments"); err != nil {
+		t.Fatal(err)
+	}
+	e.tickAgain()
+	if e.spaceCount() != 1 {
+		t.Fatal("the next start makes the space")
 	}
 }
 

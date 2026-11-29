@@ -23,6 +23,8 @@ describe('the colour of an avatar', () => {
   });
 
   it('stays the same when a fixed text is added after the chosen name', () => {
-    expect(tintIndex(withTint('settings1', 0) + ' Admin')).toBe(tintIndex(withTint('settings99999', 0) + ' Admin'));
+    expect(tintIndex(withTint('settings1', 0) + ' Admin')).toBe(
+      tintIndex(withTint('settings99999', 0) + ' Admin'),
+    );
   });
 });

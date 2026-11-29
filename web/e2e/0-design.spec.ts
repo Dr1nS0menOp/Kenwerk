@@ -1092,13 +1092,14 @@ test.describe('the look of every kind of screen', () => {
     const other = await newReaderPage(browser, 'light');
     await page.goto('/me/sessions');
     await expect(page.getByRole('button', { name: 'End session' })).toHaveCount(1);
+    // The recent logins come in a request of their own, and the mask takes the size of their table,
+    // which is a header only until they are there: a slow answer drew a picture with a short mask.
+    const logins = page.getByRole('table').last();
+    await expect(logins.locator('tbody tr').first()).toBeVisible();
     // When the other session was last active depends on how long the run took, and its words set
     // the width of the column, so the words are fixed rather than masked.
     await fixText(page.getByRole('table').first().locator('tbody td:nth-child(4)'), 'Now');
-    // The program's version is the test browser's, which every update of Playwright changes, and
-    // so the picture with it; a machine on another browser version drew another picture.
-    await fixText(page.getByRole('table').first().locator('tbody td:nth-child(2) .muted'), '156');
-    const times = [page.getByRole('table').last()];
+    const times = [logins];
     await picture(page, 'account-sessions', times);
     await page.getByRole('button', { name: 'End all other sessions' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
