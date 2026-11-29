@@ -37,8 +37,7 @@ func offeredByConsent(u *user, app *oauthApp) []any {
 // TestAConnectionOfAnAppAsksAndThePersonApproves ("After MC5", step 5): an app trusted for
 // Administration, connected with admin:write while administration through assistants is
 // allowed, asks over /mcp; the person approves; the run names the connection and its app. An
-// ended connection's waiting request is never approved, and while administration through
-// assistants is off no app is offered admin:write (D59).
+// ended connection's waiting request is never approved.
 func TestAConnectionOfAnAppAsksAndThePersonApproves(t *testing.T) {
 	w := newPendingWorld(t)
 	app := w.trustedApp()
@@ -67,6 +66,12 @@ func TestAConnectionOfAnAppAsksAndThePersonApproves(t *testing.T) {
 	if status, out := w.owner.approve(id, map[string]any{"code": w.code()}); status != http.StatusConflict || !strings.Contains(out, "pending_changed") {
 		t.Fatalf("approving a request of an ended connection: %d %s", status, out)
 	}
+}
+
+// TestAdminWriteIsOfferedOnlyWhileAdministrationThroughAssistantsIsAllowed (D59).
+func TestAdminWriteIsOfferedOnlyWhileAdministrationThroughAssistantsIsAllowed(t *testing.T) {
+	w := newPendingWorld(t)
+	app := w.trustedApp()
 	if offered := offeredByConsent(w.owner, app); !slices.Contains(offered, any("admin:write")) {
 		t.Fatalf("a trusted app is not offered admin:write while it is allowed: %v", offered)
 	}

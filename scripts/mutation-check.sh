@@ -3136,7 +3136,7 @@ mutate "a credential that must ask runs the route" internal/httpapi/server.go \
 mutate "a script's token asks for sharing too" internal/httpapi/approvals.go \
   's.replace("return p.ViaToken \x26\x26 a.ask \x26\x26 (a.sessionOnly || p.Assistant)", "return p.ViaToken \x26\x26 a.ask")' $app -run '^TestAScriptAsksForAdministrationButNotForSharing$'
 mutate "a change of Administration does not ask" internal/httpapi/approvals.go \
-  's.replace("return strings.HasPrefix(path, adminPathPrefix) \x26\x26 isChange", "return false \x26\x26 isChange")' $httpapi -run '^TestTheApprovalClassIsEveryChangeOfAdministrationAndItsList$'
+  's.replace("return strings.HasPrefix(path, adminPathPrefix) \x26\x26 isChange", "return strings.HasPrefix(path, \"/none/\") \x26\x26 isChange")' $httpapi -run '^TestTheApprovalClassIsEveryChangeOfAdministrationAndItsList$'
 mutate "a person without the right is asked to approve" internal/httpapi/pending_ask.go \
   's.replace(" || !s.holdsPermission(w, r, a, p) {", " {")' $app -run '^TestAPersonWithoutTheRightIsRefusedNotAsked$'
 mutate "an assistant asks for administration while it is not allowed" internal/httpapi/pending_ask.go \
@@ -3178,13 +3178,14 @@ mutate "a secret is kept for the credential" internal/httpapi/pending_run.go \
 mutate "administration through assistants is turned on without a confirmed change" internal/settings/assistants.go \
   's.replace("if a.Administration \x26\x26 !stored.(*Assistants).Administration \x26\x26 !c.Confirmed {", "if false {")' $app -run '^TestAdministrationThroughAssistantsIsOffUntilAConfirmedChange$'
 mutate "an app is offered admin:write while administration through assistants is off" internal/assistants/consent.go \
-  's.replace("if scope == identity.ScopeAdminWrite \x26\x26 !a.AdministrationAllowed() {", "if false {")' $app -run '^TestAConnectionOfAnAppAsksAndThePersonApproves$'
+  's.replace("if scope == identity.ScopeAdminWrite \x26\x26 !a.AdministrationAllowed() {", "if false {")' $app -run '^TestAdminWriteIsOfferedOnlyWhileAdministrationThroughAssistantsIsAllowed$'
 mutate "an ended connection's action is approved" internal/assistants/grants.go \
   's.replace("WHERE g.id = $1 AND g.ended_at IS NULL AND g.ends_at > now()", "WHERE g.id = $1")' $app -run '^TestAConnectionOfAnAppAsksAndThePersonApproves$'
 mutate "a request with a field ending in a secret's name waits for approval" internal/httpapi/pending_ask.go \
   's.replace("return key == name || strings.HasSuffix(key, \"_\"+name)", "return key == name")' $httpapi -run '^TestASecretFieldIsFoundAtAnyDepth$'
 mutate "an answer with a link is kept for the credential" internal/httpapi/pending_run.go \
-  's.replace("\x26\x26 answerHoldsSecret(body)) {", "\x26\x26 false) {")' $httpapi -run '^TestACredentialKeepsNoSecretAndNoFile$'mutate "a call that comes back is sent again" internal/mcp/server.go \
+  's.replace("\x26\x26 answerHoldsSecret(body)) {", "\x26\x26 false) {")' $httpapi -run '^TestACredentialKeepsNoSecretAndNoFile$'
+mutate "a call that comes back is sent again" internal/mcp/server.go \
   's.replace("if state := req.Params.RequestState; state != \"\" {", "if state := req.Params.RequestState; false \x26\x26 state != \"\" {")' $app -run '^TestACallThatComesBackBeforeTheApprovalIsNotSentAgain$'
 # Spec 096, wave MC4b: the authorization server for the apps of assistants.
 assistants=./internal/assistants/
