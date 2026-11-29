@@ -2,7 +2,7 @@
 
 Written for: the product owner, operators and auditors who want to see every dependency of Kenwerk in one place.
 
-Every dependency, direct and transitive: Go modules, the npm packages of the web frontend and of the service for editing together, container images, GitHub Actions and the CI tools. 555 rows, 129 of them critical. Measured on 2026-11-28.
+Every dependency, direct and transitive: Go modules, the npm packages of the web frontend and of the service for editing together, container images, GitHub Actions and the CI tools. 567 rows, 132 of them critical. Measured on 2026-11-29.
 
 This file is generated. Do not edit it by hand: run `scripts/dev node scripts/dependency-inventory.mjs` in the development toolbox, which needs the network, and commit the result. How each critical dependency is judged, and the verdict on each, is in [the dependency review of 2026-11-24](reports/2026-11-24-dependency-review.md); why each direct dependency exists is in [dependencies.md](dependencies.md).
 
@@ -19,30 +19,36 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 
 ## Go modules
 
-98 rows.
+110 rows.
 
 | Name | Version | Licence | Direct, or through | Critical | Used in | Last release | Scorecard |
 |---|---|---|---|---|---|---|---|
+| `authelia.com/provider/jose` | v0.2.1 | Apache-2.0, BSD-3-Clause | authelia.com/provider/oauth2 | security | binary | 2026-11-02 (v0.2.1) | none |
+| `authelia.com/provider/oauth2` | v0.4.5 | Apache-2.0 | direct | security, architecture | binary | 2026-11-21 (v0.4.5) | 6.5 |
 | `cel.dev/expr` | v0.25.3 | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2026-10-27 (v0.26.0) | none |
 | `cloud.google.com/go/compute/metadata` | v0.9.0 | Apache-2.0 | golang.org/x/oauth2 | no | module graph only | 2026-09-24 (v0.10.0) | 8.5 |
 | `github.com/antithesishq/antithesis-sdk-go` | v0.9.0-default-no-op | MIT, BSD-3-Clause | github.com/nats-io/nats-server/v2 | no | binary | 2026-11-10 (v0.9.0) | 3.3 |
 | `github.com/boombuler/barcode` | v1.1.1 | MIT | direct | security | binary | 2026-11-22 (v1.1.1) | 5.3 |
 | `github.com/BurntSushi/toml` | v1.4.1-0.20240526193622-a339e1f7089c | MIT | github.com/grpc-ecosystem/grpc-gateway/v2 | no | module graph only | 2025-12-18 (v1.6.0) | 5.6 |
 | `github.com/cenkalti/backoff/v5` | v5.0.3 | MIT | go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp | no | binary | 2025-07-23 (v5.0.3) | 5.5 |
-| `github.com/cespare/xxhash/v2` | v2.3.0 | MIT | go.opentelemetry.io/otel | no | binary | 2024-04-04 (v2.3.0) | 3 |
+| `github.com/cespare/xxhash/v2` | v2.3.0 | MIT | authelia.com/provider/oauth2 | no | binary | 2024-04-04 (v2.3.0) | 3 |
 | `github.com/cncf/xds/go` | v0.0.0-20260202195803-dba9d589def2 | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2026-02-02 (v0.0.0-20260202195803-dba9d589def2) | 4.1 |
 | `github.com/coreos/go-oidc/v3` | v3.21.0 | Apache-2.0 | direct | security | binary | 2026-09-01 (v3.21.0) | 4.1 |
 | `github.com/creachadair/mds` | v0.32.0 | BSD-3-Clause | github.com/creachadair/otp | no | module graph only | 2026-11-05 (v0.32.0) | 6 |
 | `github.com/creachadair/otp` | v0.5.6 | BSD-3-Clause | direct | security | binary | 2026-11-08 (v0.5.6) | 6.1 |
 | `github.com/creachadair/wirepb` | v0.0.0-20261012173936-dd7bf07921bf | BSD-3-Clause | github.com/creachadair/otp | no | module graph only | 2026-10-12 (v0.0.0-20261012173936-dd7bf07921bf) | none |
 | `github.com/davecgh/go-spew` | v1.1.1 | ISC | github.com/jackc/pgx/v5 | no | module graph only | 2018-02-21 (v1.1.1) | 2.9 |
+| `github.com/dgraph-io/ristretto/v2` | v2.4.2 | Apache-2.0, MIT | authelia.com/provider/oauth2 | no | binary | 2026-07-07 (v2.4.2) | 4.2 |
+| `github.com/dgryski/go-farm` | v0.0.0-20240924180020-3414d57e47da | MIT | github.com/dgraph-io/ristretto/v2 | no | module graph only | 2024-09-24 (v0.0.0-20240924180020-3414d57e47da) | 2.1 |
+| `github.com/dustin/go-humanize` | v1.0.1 | MIT | authelia.com/provider/oauth2 | no | binary | 2026-09-17 (v1.1.0) | 7.2 |
 | `github.com/envoyproxy/go-control-plane` | v0.14.0 | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2025-11-04 (v0.14.0) | 6.7 |
 | `github.com/envoyproxy/go-control-plane/envoy` | v1.39.1-0.20260819172001-e6e3fd93e4be | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2026-10-13 (v1.40.0) | 6.7 |
 | `github.com/envoyproxy/go-control-plane/ratelimit` | v0.1.0 | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2024-12-23 (v0.1.0) | 6.7 |
 | `github.com/envoyproxy/protoc-gen-validate` | v1.3.3 | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2026-02-18 (v1.3.3) | 5.2 |
+| `github.com/fatih/color` | v1.16.0 | MIT | github.com/hashicorp/go-retryablehttp | no | module graph only | 2026-03-20 (v1.19.0) | 5.4 |
 | `github.com/fxamacker/cbor/v2` | v2.10.0 | MIT | github.com/go-webauthn/webauthn | security | binary | 2026-10-28 (v2.10.0) | 8.8 |
 | `github.com/go-jose/go-jose/v4` | v4.1.9 | Apache-2.0, BSD-3-Clause | github.com/coreos/go-oidc/v3 | security | binary | 2026-11-05 (v4.1.9) | 6.6 |
-| `github.com/go-logr/logr` | v1.4.4 | Apache-2.0 | go.opentelemetry.io/otel | no | binary | 2026-07-20 (v1.4.4) | 8.1 |
+| `github.com/go-logr/logr` | v1.4.4 | Apache-2.0 | go.opentelemetry.io/otel | no | binary | 2026-07-20 (v1.4.4) | 8.3 |
 | `github.com/go-logr/stdr` | v1.2.2 | Apache-2.0 | go.opentelemetry.io/otel | no | binary | 2021-12-14 (v1.2.2) | 3.3 |
 | `github.com/go-quicktest/qt` | v1.101.0 | MIT | github.com/antithesishq/antithesis-sdk-go | no | module graph only | 2024-03-01 (v1.102.0) | 3.8 |
 | `github.com/go-viper/mapstructure/v2` | v2.5.0 | MIT | github.com/go-webauthn/webauthn | no | binary | 2026-01-12 (v2.5.0) | 6.6 |
@@ -58,6 +64,9 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `github.com/google/uuid` | v1.6.0 | BSD-3-Clause | direct | architecture | binary | 2024-01-23 (v1.6.0) | 6.9 |
 | `github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp` | v1.35.0 | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2026-11-17 (v1.39.0) | 7.9 |
 | `github.com/grpc-ecosystem/grpc-gateway/v2` | v2.34.0 | BSD-3-Clause | go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp | no | binary | 2026-11-16 (v2.34.0) | 7.1 |
+| `github.com/hashicorp/go-cleanhttp` | v0.5.2 | MPL-2.0 | authelia.com/provider/oauth2 | no | binary | 2021-02-03 (v0.5.2) | 6.1 |
+| `github.com/hashicorp/go-hclog` | v1.6.3 | MIT | github.com/hashicorp/go-retryablehttp | no | module graph only | 2024-04-01 (v1.6.3) | 6.8 |
+| `github.com/hashicorp/go-retryablehttp` | v0.7.8 | MPL-2.0 | direct | security | binary | 2025-06-18 (v0.7.8) | 5.7 |
 | `github.com/jackc/pgpassfile` | v1.0.0 | MIT | github.com/jackc/pgx/v5 | no | binary | 2019-03-30 (v1.0.0) | 2 |
 | `github.com/jackc/pgservicefile` | v0.0.0-20240606120523-5a60cdf6a761 | MIT | github.com/jackc/pgx/v5 | no | binary | 2024-06-06 (v0.0.0-20240606120523-5a60cdf6a761) | 3 |
 | `github.com/jackc/pgx/v5` | v5.13.0 | MIT | direct | security, architecture | binary | 2026-11-11 (v5.13.0) | 5.3 |
@@ -65,6 +74,8 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `github.com/klauspost/compress` | v1.20.5 | BSD-3-Clause, Apache-2.0, MIT | github.com/nats-io/nats-server/v2 | no | binary | 2026-11-19 (v1.20.5) | 7.5 |
 | `github.com/kr/pretty` | v0.3.1 | MIT | github.com/jackc/pgx/v5 | no | module graph only | 2022-08-29 (v0.3.1) | 3.8 |
 | `github.com/kr/text` | v0.2.0 | MIT | github.com/antithesishq/antithesis-sdk-go | no | module graph only | 2020-02-14 (v0.2.0) | 3.3 |
+| `github.com/mattn/go-colorable` | v0.1.13 | MIT | github.com/hashicorp/go-retryablehttp | no | module graph only | 2026-10-06 (v0.1.16) | 4.5 |
+| `github.com/mattn/go-isatty` | v0.0.20 | MIT | github.com/hashicorp/go-retryablehttp | no | module graph only | 2026-07-23 (v0.0.24) | 3.2 |
 | `github.com/minio/highwayhash` | v1.0.4 | Apache-2.0 | github.com/nats-io/nats-server/v2 | no | binary | 2025-10-30 (v1.0.4) | 3.7 |
 | `github.com/modelcontextprotocol/go-sdk` | v1.8.0 | Apache-2.0, MIT, CC-BY-4.0 | direct | security, architecture | binary | 2026-09-04 (v1.8.0) | 9.4 |
 | `github.com/nats-io/jwt/v2` | v2.8.3 | Apache-2.0 | github.com/nats-io/nats-server/v2 | security | binary | 2026-11-06 (v2.8.3) | 4.4 |
@@ -73,6 +84,7 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `github.com/nats-io/nkeys` | v0.4.17 | Apache-2.0 | github.com/nats-io/nats-server/v2 | security | binary | 2026-11-05 (v0.4.17) | 5.1 |
 | `github.com/nats-io/nuid` | v1.0.1 | Apache-2.0 | github.com/nats-io/nats-server/v2 | no | binary | 2019-04-10 (v1.0.1) | 3.6 |
 | `github.com/philhofer/fwd` | v1.2.1 | MIT | github.com/go-webauthn/webauthn | no | binary | 2026-10-16 (v1.2.1) | 3.4 |
+| `github.com/pkg/errors` | v0.9.1 | BSD-2-Clause | authelia.com/provider/oauth2 | no | binary | 2020-01-14 (v0.9.1) | 3.3 |
 | `github.com/planetscale/vtprotobuf` | v0.6.1-0.20240319094008-0393e58bdf10 | BSD-3-Clause, MIT | google.golang.org/grpc | no | module graph only | 2024-01-29 (v0.6.0) | 5.5 |
 | `github.com/pmezard/go-difflib` | v1.0.0 | BSD-3-Clause | github.com/jackc/pgx/v5 | no | module graph only | 2016-01-10 (v1.0.0) | 2.1 |
 | `github.com/rogpeppe/go-internal` | v1.11.0 | BSD-3-Clause | github.com/antithesishq/antithesis-sdk-go | no | module graph only | 2026-07-01 (v1.16.0) | 4.7 |
@@ -80,7 +92,7 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `github.com/segmentio/encoding` | v0.5.4 | MIT, Apache-2.0 | github.com/modelcontextprotocol/go-sdk | security | binary | 2026-03-10 (v0.5.4) | 4.2 |
 | `github.com/spiffe/go-spiffe/v2` | v2.8.1 | Apache-2.0 | google.golang.org/grpc | no | module graph only | 2026-11-27 (v2.10.0) | 5.7 |
 | `github.com/stretchr/objx` | v0.1.0 | MIT | github.com/stretchr/testify | no | module graph only | 2026-10-14 (v0.8.0) | 6.7 |
-| `github.com/stretchr/testify` | v1.12.1 | MIT, BSD-3-Clause, ISC | github.com/go-webauthn/webauthn | no | module graph only | 2026-08-17 (v1.12.1) | 6.2 |
+| `github.com/stretchr/testify` | v1.12.1 | MIT, BSD-3-Clause, ISC | authelia.com/provider/oauth2 | no | module graph only | 2026-08-17 (v1.12.1) | 6.2 |
 | `github.com/tinylib/msgp` | v1.6.5 | MIT | github.com/go-webauthn/webauthn | no | binary | 2026-09-30 (v1.6.5) | 6.1 |
 | `github.com/x448/float16` | v0.8.4 | MIT | github.com/go-webauthn/webauthn | no | binary | 2020-01-17 (v0.8.4) | 8.5 |
 | `github.com/yosida95/uritemplate/v3` | v3.0.2 | BSD-3-Clause | github.com/modelcontextprotocol/go-sdk | no | binary | 2022-04-19 (v3.0.2) | 2.6 |
@@ -98,17 +110,17 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `go.opentelemetry.io/otel/trace` | v1.47.0 | Apache-2.0, BSD-3-Clause | direct | architecture | binary | 2026-10-02 (v1.47.0) | 9.4 |
 | `go.opentelemetry.io/proto/otlp` | v1.11.1 | Apache-2.0 | go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp | no | binary | 2026-09-30 (v1.11.1) | 8.7 |
 | `go.uber.org/goleak` | v1.3.0 | MIT | go.opentelemetry.io/otel/sdk | no | module graph only | 2023-10-24 (v1.3.0) | 7.1 |
-| `go.uber.org/mock` | v0.6.0 | Apache-2.0 | github.com/go-webauthn/webauthn | no | module graph only | 2025-08-18 (v0.6.0) | none |
+| `go.uber.org/mock` | v0.6.0 | Apache-2.0 | authelia.com/provider/oauth2 | no | module graph only | 2025-08-18 (v0.6.0) | none |
 | `go.yaml.in/yaml/v3` | v3.0.6 | MIT, Apache-2.0 | direct | security | binary | 2026-10-13 (v3.0.6) | none |
 | `go.yaml.in/yaml/v4` | v4.0.0 | Apache-2.0 | github.com/grpc-ecosystem/grpc-gateway/v2 | no | module graph only | 2026-11-04 (v4.0.0) | none |
 | `golang.org/x/crypto` | v0.59.0 | BSD-3-Clause | direct | security | binary | 2026-11-11 (v0.59.0) | 5 |
-| `golang.org/x/exp` | v0.0.0-20261113113407-e3970619a1a4 | BSD-3-Clause | github.com/grpc-ecosystem/grpc-gateway/v2 | no | module graph only | 2026-11-27 (v0.0.0-20261127181632-b10a66b71b35) | 6 |
+| `golang.org/x/exp` | v0.0.0-20261113113407-e3970619a1a4 | BSD-3-Clause | github.com/grpc-ecosystem/grpc-gateway/v2 | no | module graph only | 2026-11-28 (v0.0.0-20261128033645-f63ec7c7eed0) | 6 |
 | `golang.org/x/exp/typeparams` | v0.0.0-20231108232855-2478ac86f678 | BSD-3-Clause | github.com/creachadair/otp | no | module graph only | 2026-11-28 (v0.0.0-20261128033645-f63ec7c7eed0) | no source repository known |
 | `golang.org/x/mod` | v0.42.0 | BSD-3-Clause | github.com/creachadair/otp | no | module graph only | 2026-11-09 (v0.43.0) | 5.2 |
 | `golang.org/x/net` | v0.63.0 | BSD-3-Clause | direct | security | binary | 2026-11-17 (v0.63.0) | 5.5 |
 | `golang.org/x/oauth2` | v0.38.0 | BSD-3-Clause | direct | security | binary | 2026-11-06 (v0.38.0) | 3.8 |
 | `golang.org/x/sync` | v0.25.0 | BSD-3-Clause | github.com/creachadair/otp | no | binary | 2026-10-15 (v0.25.0) | 3.8 |
-| `golang.org/x/sys` | v0.50.0 | BSD-3-Clause | github.com/go-webauthn/webauthn | no | binary | 2026-11-06 (v0.50.0) | 5.5 |
+| `golang.org/x/sys` | v0.50.0 | BSD-3-Clause | authelia.com/provider/oauth2 | no | binary | 2026-11-06 (v0.50.0) | 5.5 |
 | `golang.org/x/term` | v0.48.0 | BSD-3-Clause | golang.org/x/crypto | no | module graph only | 2026-11-09 (v0.48.0) | 4 |
 | `golang.org/x/text` | v0.44.0 | BSD-3-Clause | direct | security | binary | 2026-11-09 (v0.44.0) | 5 |
 | `golang.org/x/time` | v0.16.0 | BSD-3-Clause | github.com/modelcontextprotocol/go-sdk | no | binary | 2026-08-19 (v0.16.0) | 3.5 |
@@ -322,7 +334,7 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `cli-width` | 4.1.0 | ISC | @inquirer/core | no | web, development only | 2023-08-05 (4.1.0) | 3.5 |
 | `commander` | 14.0.3 | MIT | @stryker-mutator/core | no | web, development only | 2026-11-07 (15.1.0) | 7.7 |
 | `convert-source-map` | 2.0.0 | MIT | @babel/core | no | web, development only | 2022-10-17 (2.0.0) | 3.9 |
-| `cross-spawn` | 7.0.6 | MIT | eslint | no | web, development only | 2026-11-28 (7.1.1) | 3.6 |
+| `cross-spawn` | 7.0.6 | MIT | eslint | no | web, development only | 2026-11-29 (8.0.0) | 3.6 |
 | `csstype` | 3.2.3 | MIT | @types/react | no | web | 2026-11-17 (3.2.4) | 3.9 |
 | `debug` | 4.4.3 | MIT | eslint | no | web, development only | 2025-09-13 (4.4.3) | 2.8 |
 | `deep-is` | 0.1.4 | MIT | optionator | no | web, development only | 2021-09-04 (0.1.4) | 1.9 |
