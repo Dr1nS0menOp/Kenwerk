@@ -3127,12 +3127,26 @@ test.describe('the console that runs the installation', () => {
   /** The release, its build date and the PostgreSQL version differ between builds. */
   const releaseFacts = (page: Page) => [page.locator('.tiles dd'), page.getByText(/PostgreSQL/)];
 
+  /**
+   * The newest migration a node knows grows with every new migration. A table takes its widths
+   * from its text, so the number is fixed rather than masked.
+   */
+  async function fixKnownMigration(page: Page) {
+    const nodes = page.locator('main table', {
+      has: page.getByRole('columnheader', { name: 'Knows migration' }),
+    });
+    const known = nodes.locator('tbody td:nth-child(3)');
+    await expect(known).not.toHaveCount(0);
+    await fixText(known, '81');
+  }
+
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`UpgradesTab: the upgrade page, ${colorScheme}`, async ({ browser }) => {
       const page = await installationPage(browser, colorScheme);
       await page.goto('/admin/upgrades');
       await expect(page.getByText('No cleanup migration waits.')).toBeVisible();
       await fixText(page.locator('main time'), 'just now');
+      await fixKnownMigration(page);
       await picture(page, `installation-upgrades-${colorScheme}`, releaseFacts(page));
       await checkAccessibility(page);
       await page.context().close();
@@ -3146,6 +3160,7 @@ test.describe('the console that runs the installation', () => {
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
     await expect(page.getByRole('heading', { name: 'Nodes' })).toBeVisible();
     await fixText(page.locator('main time'), 'just now');
+    await fixKnownMigration(page);
     // On a phone the sections come first; the picture is of the page below them.
     await page.getByRole('heading', { name: 'Nodes' }).scrollIntoViewIfNeeded();
     await picture(page, 'installation-upgrades-phone-rtl', releaseFacts(page));
