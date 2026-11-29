@@ -39,14 +39,7 @@ var approvalRoutes = map[string]bool{
 	"POST /api/v1/spaces/{id}/webhooks":                 true,
 	"PATCH /api/v1/webhooks/{id}":                       true,
 	"POST /api/v1/webhooks/{id}/rotate":                 true,
-	"POST /api/v1/rules/{id}/hook":                  true,
-	// An invitation or a reset link signs a person up or in, and a public link opens a page to
-	// anyone who holds it.
-	"POST /api/v1/admin/invitations":                 true,
-	"POST /api/v1/spaces/{id}/guests":                true,
-	"POST /api/v1/admin/users/{id}/reset-password":   true,
-	"PUT /api/v1/pages/{id}/public-link":             true,
-}/hook":                      true,
+	"POST /api/v1/rules/{id}/hook":                      true,
 	"DELETE /api/v1/spaces/{id}":                        true,
 	"DELETE /api/v1/trash/{id}":                         true,
 	"POST /api/v1/spaces/{id}/trash/bulk":               true,
@@ -77,13 +70,13 @@ var secretRoutes = map[string]bool{
 	"POST /api/v1/admin/webhooks":                     true,
 	"POST /api/v1/spaces/{id}/webhooks":               true,
 	"POST /api/v1/webhooks/{id}/rotate":               true,
-	"POST /api/v1/rules/{id}/hook":                  true,
+	"POST /api/v1/rules/{id}/hook":                    true,
 	// An invitation or a reset link signs a person up or in, and a public link opens a page to
 	// anyone who holds it.
-	"POST /api/v1/admin/invitations":                 true,
-	"POST /api/v1/spaces/{id}/guests":                true,
-	"POST /api/v1/admin/users/{id}/reset-password":   true,
-	"PUT /api/v1/pages/{id}/public-link":             true,
+	"POST /api/v1/admin/invitations":               true,
+	"POST /api/v1/spaces/{id}/guests":              true,
+	"POST /api/v1/admin/users/{id}/reset-password": true,
+	"PUT /api/v1/pages/{id}/public-link":           true,
 }
 
 // asks says whether a route with this scope is in the approval class: one of approvalRoutes, or

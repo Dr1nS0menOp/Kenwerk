@@ -3174,7 +3174,7 @@ mutate "an approved run leaves the credential's space limit" internal/httpapi/pe
 mutate "an approved run does not name the credential" internal/httpapi/pending_run.go \
   's.replace("\tprincipal.Approved = \x26via\n", "")' $app -run '^TestAnApprovedActionNamesTheCredentialAndTheSession$'
 mutate "a secret is kept for the credential" internal/httpapi/pending_run.go \
-  's.replace("\tif a.SecretAnswer {\n\t\treturn secretShownInBrowser\n", "\tif false {\n\t\treturn secretShownInBrowser\n")' $app -run '^TestASecretShowsOnlyOnTheApprovalPage$'
+  's.replace("if a.SecretAnswer || (status", "if (status")' $app -run '^TestASecretShowsOnlyOnTheApprovalPage$'
 mutate "administration through assistants is turned on without a confirmed change" internal/settings/assistants.go \
   's.replace("if a.Administration \x26\x26 !stored.(*Assistants).Administration \x26\x26 !c.Confirmed {", "if false {")' $app -run '^TestAdministrationThroughAssistantsIsOffUntilAConfirmedChange$'
 mutate "an app is offered admin:write while administration through assistants is off" internal/assistants/consent.go \

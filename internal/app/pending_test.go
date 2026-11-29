@@ -390,3 +390,32 @@ func TestABatchOfAnotherCredentialIsRefusedWhole(t *testing.T) {
 		t.Fatal("part of a refused batch ran")
 	}
 }
+
+// TestTheCleanupEndsCutOffRunsAndForgetsAnswers (D51, D67): a run that never wrote its answer is
+// marked cut off and never runs again, a kept answer goes after its hour, and a row a week after
+// it ended.
+func TestTheCleanupEndsCutOffRunsAndForgetsAnswers(t *testing.T) {
+	w := newPendingWorld(t)
+	done := w.askFeaturesOff()
+	w.owner.approve(done.ID, map[string]any{"code": w.code()})
+	cut := w.askFeaturesOff()
+	w.e.sql("UPDATE pending_actions SET status = 'running', decided_at = now() - interval '11 minutes' WHERE id = $1", cut.ID)
+	w.e.sql("UPDATE pending_actions SET result_until = now() - interval '1 second' WHERE id = $1", done.ID)
+	old := w.askFeaturesOff()
+	w.e.sql("UPDATE pending_actions SET status = 'refused', decided_at = now() - interval '8 days' WHERE id = $1", old.ID)
+	if err := w.e.app.Pending().Purge(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if w.e.pendingStatus(cut.ID) != "interrupted" || w.e.auditActions("pending_action.interrupted") != 1 {
+		t.Fatal("a cut-off run was not marked and audited")
+	}
+	if status, _ := w.owner.approve(cut.ID, map[string]any{"code": w.code()}); status != http.StatusConflict {
+		t.Fatalf("a cut-off run was approved again: %d", status)
+	}
+	if n := w.e.count("SELECT count(*) FROM pending_actions WHERE id = $1 AND result_body IS NULL AND status = 'done'", done.ID); n != 1 {
+		t.Fatal("a kept answer outlived its hour")
+	}
+	if n := w.e.count("SELECT count(*) FROM pending_actions WHERE id = $1", old.ID); n != 0 {
+		t.Fatal("a row outlived its week")
+	}
+}

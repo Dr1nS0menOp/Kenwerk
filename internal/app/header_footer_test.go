@@ -104,7 +104,7 @@ func TestOnlyAnAdministratorChangesTheHeaderAndFooter(t *testing.T) {
 		u.want(http.StatusForbidden, "GET", bandAdminRoute, nil)
 	}
 	if status, out := e.bearer("PUT", bandAdminRoute, adminToken(root), `{"header": null, "footer": null}`); status != http.StatusForbidden ||
-		!strings.Contains(out, "session_only") {
+		!strings.Contains(out, "token_scope") { // without admin:write; with it, it could only ask (spec 096, MC5)
 		t.Fatalf("a token changed the header and footer: %d %s", status, out)
 	}
 	_, err := e.app.HeaderFooter().Set(context.Background(), identity.Caller{UserID: uuid.MustParse(member.id)},

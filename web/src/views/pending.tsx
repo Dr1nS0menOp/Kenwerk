@@ -252,7 +252,10 @@ function Decide({ page }: { page: PendingPage }) {
   const [passkeyError, setPasskeyError] = useState<unknown>(null);
   // A passkey confirmed just now is a second factor too (spec 076), so a person with only a
   // passkey approves with it.
-  const security = useQuery({ queryKey: ['security'], queryFn: () => api.get<{ passkeys: number }>('/me/security') });
+  const security = useQuery({
+    queryKey: ['security'],
+    queryFn: () => api.get<{ passkeys: number }>('/me/security'),
+  });
   const approve = useMutation({
     mutationFn: () =>
       api.post<{ approved: Approved[] }>(`/pending-actions/${action.id}/approve`, {

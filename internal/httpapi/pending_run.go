@@ -127,13 +127,12 @@ func keptAnswer(a pending.Action, status int, contentType string, body []byte, t
 // anything else as its type and size.
 func readableAnswer(contentType string, body []byte, tooLarge bool) []byte {
 	media, _, _ := mime.ParseMediaType(contentType)
-	readable := media == "application/json" || (media == "text/plain" && utf8.Valid(body))
-	if !tooLarge && len(body) <= pending.MaxBody && (readable || len(body) == 0) {
-		if media == "application/json" || len(body) == 0 {
-			return body
-		}
-		text, err := json.Marshal(map[string]string{"text": string(body)})
-		if err == nil && len(text) <= pending.MaxBody {
+	fits := !tooLarge && len(body) <= pending.MaxBody
+	switch {
+	case fits && (media == "application/json" || len(body) == 0):
+		return body
+	case fits && media == "text/plain" && utf8.Valid(body):
+		if text, err := json.Marshal(map[string]string{"text": string(body)}); err == nil && len(text) <= pending.MaxBody {
 			return text
 		}
 	}

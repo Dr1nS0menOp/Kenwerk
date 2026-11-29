@@ -66,6 +66,9 @@ func TestACredentialKeepsNoSecretAndNoFile(t *testing.T) {
 	if _, hidden := keptAnswer(pending.Action{}, 403, "application/json", []byte(`{"error":{"code":"forbidden","message":"no token"}}`), false); hidden {
 		t.Error("a refusal was taken for a secret")
 	}
+}
+
+func TestACredentialKeepsAReadableAnswerOrItsSize(t *testing.T) {
 	plain := pending.Action{}
 	if got, _ := keptAnswer(plain, 200, "application/json", []byte(`{"id":"1"}`), false); string(got) != `{"id":"1"}` {
 		t.Fatalf("a JSON answer keeps %s", got)

@@ -204,3 +204,11 @@ func (s *Server) noteDecideRefusal(w http.ResponseWriter, r *http.Request, reaso
 	}
 	return true
 }
+
+// refuse answers a refusal of the router with code and message, audited first at a decide route
+// with reason (D65).
+func (s *Server) refuse(w http.ResponseWriter, r *http.Request, reason, code, message string) {
+	if s.noteDecideRefusal(w, r, reason) {
+		writeError(w, http.StatusForbidden, code, message)
+	}
+}

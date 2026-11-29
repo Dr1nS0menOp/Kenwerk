@@ -94,15 +94,8 @@ func pendingOutcome(ctx context.Context, s *session, id uuid.UUID) (any, error) 
 	if err := s.getInto(ctx, "/api/v1/pending-actions/"+id.String()+"/result", &r); err != nil {
 		return nil, err
 	}
-	switch r.Status {
-	case "pending", "running":
-		return nil, &errWaiting{ref: r}
-	case "refused":
-		return nil, refusedByPerson
-	case "expired":
-		return nil, endedUnapproved
-	case "interrupted":
-		return nil, runInterrupted
+	if err := notRun(r); err != nil {
+		return nil, err
 	}
 	status := 0
 	if r.ResultStatus != nil {
@@ -118,6 +111,22 @@ func pendingOutcome(ctx context.Context, s *session, id uuid.UUID) (any, error) 
 		return nil, &apiError{status: status, code: codeOf(answer), message: "The person approved it, and Kenwerk answered with this refusal."}
 	}
 	return map[string]any{"approved": true, "status": status, "answer": answer}, nil
+}
+
+// notRun is what keeps a pending action from having an answer yet: it waits, or it ended
+// without running; nil once it ran.
+func notRun(r pendingResult) error {
+	switch r.Status {
+	case "pending", "running":
+		return &errWaiting{ref: r}
+	case "refused":
+		return refusedByPerson
+	case "expired":
+		return endedUnapproved
+	case "interrupted":
+		return runInterrupted
+	}
+	return nil
 }
 
 // codeOf is the error code of an answer of the API, if it has one.

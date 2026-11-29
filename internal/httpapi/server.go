@@ -304,17 +304,13 @@ func (s *Server) allowedByCredential(w http.ResponseWriter, r *http.Request, a A
 		// The request does not run: it waits for the person's approval (spec 096, MC5).
 		s.askApproval(w, r, a, p)
 	case p.ViaToken && a.sessionOnly:
-		if s.noteDecideRefusal(w, r, "token") {
-			writeError(w, http.StatusForbidden, "session_only", "This needs a login in the browser, not a token.")
-		}
+		s.refuse(w, r, "token", "session_only", "This needs a login in the browser, not a token.")
 	case p.ViaToken && !s.tokenMayGoOn(w, r, a, p):
 		return false
 	case p.NeedsSecondFactor && !slices.Contains(secondFactorRoutes, r.Pattern):
 		writeError(w, http.StatusForbidden, "second_factor_required", "Set up a second factor first.")
 	case a.sensitive && time.Since(p.ConfirmedAt) > identity.ReauthWindow:
-		if s.noteDecideRefusal(w, r, "stale_login") {
-			writeError(w, http.StatusForbidden, "reauth_required", "Confirm who you are to do this.")
-		}
+		s.refuse(w, r, "stale_login", "reauth_required", "Confirm who you are to do this.")
 	default:
 		return true
 	}
