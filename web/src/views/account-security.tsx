@@ -11,7 +11,7 @@ import { AccountSectionHead } from '../components/account-frame';
 import { GuideLink } from '../components/guide-link';
 import { Notice } from '../components/notice';
 import { Dialog, ErrorNote, Field, NewPasswordField } from '../components/ui';
-import { SIGN_IN_GUIDE, TOKENS_GUIDE } from './account-sections';
+import { APPS_GUIDE, SIGN_IN_GUIDE, TOKENS_GUIDE } from './account-sections';
 
 /** How the person signs in, as `GET /me/security` says. */
 export interface SecuritySummary {
@@ -346,6 +346,11 @@ export function SecurityView({ me }: { me: Me }) {
           <Part title={t('account.tokensPart')} intro={t('account.tokensPartIntro')} guide={TOKENS_GUIDE}>
             <p>
               <Link href="/me/tokens">{t('account.manageTokens')}</Link>
+            </p>
+          </Part>
+          <Part title={t('connectedApps.part')} intro={t('connectedApps.partIntro')} guide={APPS_GUIDE}>
+            <p>
+              <Link href="/me/apps">{t('connectedApps.manage')}</Link>
             </p>
           </Part>
           <Part title={t('account.devicesPart')} intro={t('account.devicesPartIntro')} guide={SIGN_IN_GUIDE}>

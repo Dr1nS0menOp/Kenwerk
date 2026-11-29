@@ -42,6 +42,10 @@ const CRITICAL = {
   'github.com/nats-io/jwt/v2': 'security',
   'github.com/nats-io/nkeys': 'security',
   'github.com/modelcontextprotocol/go-sdk': 'security, architecture',
+  // The authorization server for the apps of assistants (spec 096, wave MC4b), and its JOSE code.
+  'authelia.com/provider/oauth2': 'security, architecture',
+  'authelia.com/provider/jose': 'security',
+  'github.com/hashicorp/go-retryablehttp': 'security',
   'github.com/google/jsonschema-go': 'security',
   'github.com/segmentio/encoding': 'security',
   'github.com/google/uuid': 'architecture',

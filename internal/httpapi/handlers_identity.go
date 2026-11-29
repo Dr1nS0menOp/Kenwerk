@@ -745,6 +745,10 @@ func (s *Server) handleEndOtherSessions(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
+	if err := s.endGrantsWithSessions(r); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

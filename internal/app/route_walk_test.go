@@ -37,6 +37,7 @@ var idRoutes = map[string]idRoute{
 	"DELETE /api/v1/me/passkeys/{id}":                         {owner: "the caller's own passkey"},
 	"DELETE /api/v1/me/sessions/{id}":                         {owner: "the caller's own session"},
 	"DELETE /api/v1/me/tokens/{id}":                           {owner: "the caller's own token"},
+	"DELETE /api/v1/me/connected-apps/{id}":                   {owner: "the caller's own connection of an app"},
 	"PUT /api/v1/me/notifications/{id}/read":                  {owner: "the caller's own notification"},
 	"PUT /api/v1/me/notifications/{id}/unread":                {owner: "the caller's own notification"},
 	"DELETE /api/v1/saved-blocks/{id}":                        {owner: "the maker of the block"},

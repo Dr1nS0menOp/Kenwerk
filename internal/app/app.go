@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/analytics"
+	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/automation"
 	"github.com/kenwerk/kenwerk/internal/backups"
@@ -99,6 +100,7 @@ type App struct {
 	analytics  *analytics.Service
 	presence   *presence.Service
 	outward    *outward.Service
+	assistants *assistants.Service
 	automation *automation.Service
 	webhooks   *webhooks.Service
 	collab     *collab.Service
@@ -313,13 +315,17 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.scim = scim.NewService(a.pool, a.identity, cfg.PublicOrigin(), log)
 	a.sso = sso.NewSwitch(a.pool, a.identity)
 	a.useConnections(ctx)
+	if a.assistants, err = a.newAssistants(cfg, log); err != nil {
+		a.Close()
+		return nil, err
+	}
 
 	if cfg.Role.RunsAPI() {
 		a.api, err = httpapi.New(httpapi.Deps{Config: cfg, Pool: a.pool, Identity: a.identity,
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pool, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
-			Publishing: a.publishing,
-			SCIM:       a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
+			Publishing: a.publishing, Assistants: a.assistants,
+			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pool), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Failures: a.failures,
@@ -769,6 +775,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "refresh-search-text", Every: time.Minute, Run: a.refreshSearchText},
 		{Name: "fail-stale-jobs", Every: 10 * time.Minute, Run: a.jobs.FailStale},
 		{Name: "purge-identity", Every: 10 * time.Minute, Run: a.identity.PurgeExpired},
+		// Codes, tokens and connections of assistants' apps that no request can use any more (spec 096).
+		{Name: "purge-assistants", Every: 10 * time.Minute, Run: a.assistants.Purge},
 		{Name: "end-expired-accounts", Every: 10 * time.Minute, Run: a.identity.EndExpiredAccounts},
 		{Name: "purge-outbox", Every: time.Hour, Run: func(ctx context.Context) error {
 			return outbox.PurgePublished(ctx, a.pool, 7*24*time.Hour)

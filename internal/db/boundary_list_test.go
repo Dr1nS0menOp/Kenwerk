@@ -29,6 +29,13 @@ var tableOwners = map[string]string{
 	"user_profiles":         "internal/people",
 	"setup_codes":           "internal/setup",
 
+	// assistants: the authorization server for the apps of assistants (spec 096, MC4b).
+	"assistant_clients":    "internal/assistants",
+	"assistant_grants":     "internal/assistants",
+	"assistant_codes":      "internal/assistants",
+	"assistant_challenges": "internal/assistants",
+	"assistant_tokens":     "internal/assistants",
+
 	// permissions: the access rule and what it reads that no other module writes.
 	"space_grants":          "internal/permissions",
 	"page_restrictions":     "internal/permissions",
@@ -229,6 +236,12 @@ var crossings = map[crossing]int{
 	{"internal/analytics", "pages"}:         10,
 	{"internal/analytics", "spaces"}:        1,
 	{"internal/analytics", "users"}:         3,
+
+	// assistants (spec 096, MC4b): a request at /mcp reads its token, connection and person in one
+	// query, as AuthenticateToken does for a token (the load budget of the spec), so ending the
+	// person stops the connection at once; the administration's list of connections shows the
+	// person's name, a display column (ARC-027).
+	{"internal/assistants", "users"}: 2,
 
 	// app: the wiring runs the installation's upkeep (pruning, the queues, the waiting page,
 	// key rotation and the checks at start), which spans the tables of many modules.

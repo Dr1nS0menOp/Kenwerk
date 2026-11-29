@@ -91,6 +91,9 @@ type Principal struct {
 	Spaces []uuid.UUID
 	// Assistant marks a token made for an assistant.
 	Assistant bool
+	// Grant names the connection of an app, when the credential is one of its access tokens
+	// (spec 096, MC4b). TokenID is then the grant's id, so every limit counts per connection.
+	Grant *GrantRef
 	// UsesOldWrite says this request reaches its route only through the word write of a token
 	// made before spec 096. The router sets it, and the audit log notes it.
 	UsesOldWrite bool

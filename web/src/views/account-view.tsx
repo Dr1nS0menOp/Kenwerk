@@ -9,6 +9,7 @@ import { ProfileView } from './account-profile';
 import { SECURITY_SECTION, type AccountSection } from './account-sections';
 import { SecurityView } from './account-security';
 import { SessionsView } from './account-sessions';
+import { ConnectedAppsView } from './connected-apps';
 import { NotificationSettingsView, WatchList } from './notifications';
 import { PreferencesView } from './preferences';
 
@@ -36,6 +37,8 @@ function Section({ me, section }: { me: Me; section: AccountSection }) {
       return <TokensView me={me} />;
     case 'sessions':
       return <SessionsView />;
+    case 'apps':
+      return <ConnectedAppsView />;
   }
 }
 

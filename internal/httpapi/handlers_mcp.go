@@ -54,8 +54,11 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	p := PrincipalFrom(r.Context())
 	if p == nil || !p.ViaToken {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="kenwerk"`)
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "Send a token made For an assistant as a bearer token.")
+		// The challenge points to the document of RFC 9728, from which an app finds the
+		// authorization server and connects through it (spec 096, MC4b).
+		w.Header().Set("WWW-Authenticate", s.deps.Assistants.Challenge())
+		writeError(w, http.StatusUnauthorized, "unauthenticated",
+			"Connect through the authorization server of this instance, or send a token made For an assistant as a bearer token.")
 		return
 	}
 	if !p.Assistant {

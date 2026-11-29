@@ -76,6 +76,15 @@ for (const line of list.split('\n')) {
   const [path, dir] = line.split(' ');
   if (path && dir && !path.startsWith('github.com/kenwerk/')) modules.set(path, dir);
 }
+// Exceptions to the licence rule, each decided by the product owner and recorded with its reason
+// in docs/dependencies.md. A module named here must carry exactly this licence; any other module
+// under it still fails.
+const goExceptions = new Map([
+  // Decided on 2026-11-24 with the OAuth library authelia.com/provider/oauth2 (spec 096, question 5):
+  // used unchanged as libraries; MPL-2.0 is copyleft per file and asks nothing of code that links to it.
+  ['github.com/hashicorp/go-retryablehttp', 'MPL-2.0'],
+  ['github.com/hashicorp/go-cleanhttp', 'MPL-2.0'],
+]);
 for (const [path, dir] of modules) {
   const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)/i.test(f));
   if (!file || !existsSync(join(dir, file))) {
@@ -83,6 +92,10 @@ for (const [path, dir] of modules) {
     continue;
   }
   const text = readFileSync(join(dir, file), 'utf8');
+  if (goExceptions.get(path) === 'MPL-2.0' && /Mozilla Public License,? version 2\.0/i.test(text)) {
+    console.log(`  exception, decided by the product owner: ${path} (MPL-2.0)`);
+    continue;
+  }
   if (/GNU (AFFERO |LESSER )?GENERAL PUBLIC LICENSE/i.test(text)) fail(`Go module ${path} is under a GPL licence`);
   else if (!/Permission is hereby granted|Apache License|Redistribution and use|Permission to use, copy, modify/i.test(text)) {
     fail(`Go module ${path}: licence not recognised (${file})`);

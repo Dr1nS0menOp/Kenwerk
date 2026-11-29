@@ -77,6 +77,7 @@ func (s *Server) registerRoutes() {
 	s.registerPublishingRoutes()
 	s.registerReleaseRoutes()
 	s.registerMCPRoutes()
+	s.registerOAuthRoutes()
 }
 
 type userJSON struct {

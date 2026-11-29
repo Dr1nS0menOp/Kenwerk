@@ -314,10 +314,29 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (Princip
 	return p, nil
 }
 
+// GrantRef names the connection of an app that a request came through.
+type GrantRef struct {
+	ID         uuid.UUID
+	ClientID   string
+	ClientName string
+}
+
+// GrantPrincipal is the principal of an access token of a connection: the person, within the
+// scopes and spaces the person approved, always as an assistant (spec 096, MC4b). Every rule of
+// a token applies to it unchanged, the limits counting per connection.
+func GrantPrincipal(user User, grant GrantRef, scopes []string, spaces []uuid.UUID) Principal {
+	return Principal{User: user, ViaToken: true, TokenID: grant.ID, Scopes: scopes, storedScopes: scopes,
+		Spaces: spaces, Assistant: true, Grant: &grant}
+}
+
 // Via names the credential of a principal for the audit log, or nil for a browser session.
 func (p Principal) Via() *audit.Via {
-	if !p.ViaToken {
+	switch {
+	case !p.ViaToken:
 		return nil
+	case p.Grant != nil:
+		return &audit.Via{Kind: audit.ViaGrant, Assistant: true, GrantID: p.Grant.ID.String(),
+			ClientID: p.Grant.ClientID, ClientName: p.Grant.ClientName}
 	}
 	return &audit.Via{Kind: audit.ViaToken, TokenID: p.TokenID.String(), Assistant: p.Assistant, OldWrite: p.UsesOldWrite}
 }

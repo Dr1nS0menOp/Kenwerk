@@ -3,6 +3,8 @@
 DELETE /api/v1/admin/analytics/data                            session-only permission:administrator scope:admin:write
 DELETE /api/v1/admin/appearance/font                           session-only permission:administrator scope:admin:write
 DELETE /api/v1/admin/appearance/logo                           session-only permission:administrator scope:admin:write
+DELETE /api/v1/admin/assistants/clients/{id}                   session-only permission:administrator scope:none
+DELETE /api/v1/admin/assistants/grants/{id}                    session-only permission:administrator scope:none
 DELETE /api/v1/admin/backups/restore                           session-only permission:system_administrator scope:admin:write
 DELETE /api/v1/admin/categories/{id}                           session-only permission:administrator scope:admin:write
 DELETE /api/v1/admin/groups/{id}                               session-only permission:administrator scope:admin:write
@@ -23,6 +25,7 @@ DELETE /api/v1/comments/{id}                                   object:comment.de
 DELETE /api/v1/comments/{id}/reactions/{emoji}                 object:page.view scope:content:write
 DELETE /api/v1/groups/{id}/members/{user}                      object:group.manage_members scope:content:share
 DELETE /api/v1/me/absence                                      session-only authenticated scope:account:write
+DELETE /api/v1/me/connected-apps/{id}                          session-only authenticated scope:none
 DELETE /api/v1/me/passkeys/{id}                                sensitive authenticated scope:none
 DELETE /api/v1/me/picture                                      session-only authenticated scope:account:write
 DELETE /api/v1/me/sessions/{id}                                session-only authenticated scope:none
@@ -56,8 +59,13 @@ DELETE /api/v1/webhooks/{id}                                   object:space.auto
 DELETE /mcp                                                    public
 DELETE /scim/v2/Groups/{id}                                    scim-token
 DELETE /scim/v2/Users/{id}                                     scim-token
+GET /.well-known/oauth-authorization-server                    public
+GET /.well-known/oauth-protected-resource                      public
+GET /.well-known/oauth-protected-resource/mcp                  public
 GET /api/v1/access-requests/{id}                               object:restriction.manage scope:content:read
 GET /api/v1/admin/analytics                                    permission:administrator scope:admin:read
+GET /api/v1/admin/assistants/clients                           session-only permission:administrator scope:none
+GET /api/v1/admin/assistants/grants                            session-only permission:administrator scope:none
 GET /api/v1/admin/attention                                    session-only permission:administrator scope:admin:read
 GET /api/v1/admin/audit-events                                 session-only permission:administrator scope:admin:audit
 GET /api/v1/admin/audit-events/export                          session-only permission:administrator scope:admin:audit
@@ -151,6 +159,7 @@ GET /api/v1/labels                                             authenticated sco
 GET /api/v1/labels/{label}/pages                               authenticated scope:content:read
 GET /api/v1/me                                                 authenticated scope:account:read
 GET /api/v1/me/absence                                         session-only authenticated scope:account:read
+GET /api/v1/me/connected-apps                                  session-only authenticated scope:none
 GET /api/v1/me/credential                                      authenticated scope:any
 GET /api/v1/me/favourites                                      authenticated scope:account:read
 GET /api/v1/me/following                                       authenticated scope:people:read
@@ -168,6 +177,7 @@ GET /api/v1/me/spaces                                          authenticated sco
 GET /api/v1/me/tasks                                           authenticated scope:content:read
 GET /api/v1/me/tokens                                          session-only authenticated scope:none
 GET /api/v1/me/watches                                         authenticated scope:account:read
+GET /api/v1/oauth/consent                                      session-only authenticated scope:none
 GET /api/v1/openapi.json                                       authenticated scope:content:read
 GET /api/v1/pages/{id}                                         object:page.view scope:content:read
 GET /api/v1/pages/{id}/access                                  object:page.view scope:content:read
@@ -341,6 +351,7 @@ PATCH /scim/v2/Users/{id}                                      scim-token
 POST /api/v1/access-requests/{id}/allow                        object:restriction.manage scope:content:share
 POST /api/v1/access-requests/{id}/refuse                       object:restriction.manage scope:content:share
 POST /api/v1/admin/appearance/reset                            session-only permission:administrator scope:admin:write
+POST /api/v1/admin/assistants/clients                          sensitive permission:administrator scope:none
 POST /api/v1/admin/backups/request                             session-only permission:administrator scope:admin:write
 POST /api/v1/admin/backups/restore                             sensitive permission:system_administrator scope:admin:write
 POST /api/v1/admin/backups/restore/code                        session-only permission:system_administrator scope:none
@@ -431,6 +442,7 @@ POST /api/v1/me/tokens/revoke-all                              sensitive authent
 POST /api/v1/me/totp/begin                                     session-only authenticated scope:none
 POST /api/v1/me/totp/confirm                                   session-only authenticated scope:none
 POST /api/v1/me/totp/disable                                   sensitive authenticated scope:none
+POST /api/v1/oauth/consent                                     session-only authenticated scope:none
 POST /api/v1/pages                                             object:page.create scope:content:write
 POST /api/v1/pages/bulk-move                                   authenticated scope:content:write
 POST /api/v1/pages/link-facts                                  authenticated scope:content:write
@@ -537,6 +549,8 @@ POST /api/v1/workflows/{id}/take-template                      authenticated sco
 POST /collab/authorize                                         public
 POST /hooks/{token}                                            public
 POST /mcp                                                      public
+POST /oauth/revoke                                             public
+POST /oauth/token                                              public
 POST /scim/v2/Groups                                           scim-token
 POST /scim/v2/Users                                            scim-token
 PUT /api/v1/admin/analytics                                    session-only permission:administrator scope:admin:write

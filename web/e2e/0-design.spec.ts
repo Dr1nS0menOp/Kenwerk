@@ -1106,6 +1106,52 @@ test.describe('the look of every kind of screen', () => {
     await page.context().close();
   });
 
+  // An app of an assistant connects through the consent screen (spec 096, MC4b), and the
+  // connection is listed under Your account, Connected apps.
+  test('ConsentView: the consent screen of an app, and ConnectedAppsView: its connection', async ({
+    browser,
+  }) => {
+    const admin = await (await browser.newContext({ baseURL: 'http://localhost:8080' })).newPage();
+    await login(admin, ADMIN.email, ADMIN.password);
+    const confirmed = await admin.request.post('/api/v1/auth/reauth', { data: { password: ADMIN.password } });
+    expect(confirmed.ok(), await confirmed.text()).toBeTruthy();
+    const redirect = 'http://127.0.0.1:33418/callback';
+    const added = await admin.request.post('/api/v1/admin/assistants/clients', {
+      data: { name: 'Desk assistant', redirect_uris: [redirect] },
+    });
+    expect(added.status(), await added.text()).toBe(201);
+    const app = (await added.json()) as { client_id: string };
+    await admin.context().close();
+    const page = await newReaderPage(browser, 'light');
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: app.client_id,
+      redirect_uri: redirect,
+      code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      code_challenge_method: 'S256',
+      state: 'state-of-the-design-picture',
+      resource: 'http://localhost:8080/mcp',
+      scope: 'content:read content:write',
+    });
+    await page.goto(`/oauth/authorize?${query.toString()}`);
+    await expect(page.getByRole('heading', { name: 'Connect Desk assistant?' })).toBeVisible();
+    await picture(page, 'consent');
+    await checkAccessibility(page);
+    // Connect leaves for the app's own address, where no app listens in the test.
+    await page.route(`${redirect}**`, (route) => route.fulfill({ body: 'The app got its code.' }));
+    await page.getByRole('button', { name: 'Connect' }).click();
+    await expect(page.getByText('The app got its code.')).toBeVisible();
+    await page.goto('/me/apps');
+    await expect(page.getByRole('button', { name: 'End' })).toHaveCount(1);
+    // The end date follows the day of the run, and sets the width of its column.
+    await fixText(page.locator('tbody td:nth-child(4)'), 'Dec 28, 2026');
+    await picture(page, 'connected-apps');
+    await checkAccessibility(page);
+    await page.getByRole('button', { name: 'End' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'End' }).click();
+    await expect(page.getByText('You have not connected any app.')).toBeVisible();
+    await page.context().close();
+  });
   test('PeopleView: the directory', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await page.goto('/people');
@@ -2555,6 +2601,10 @@ test.describe('the look of every kind of screen', () => {
         await checkAccessibility(page);
         await page.goto('/admin/assistants');
         await expect(page.getByRole('radio', { name: /Everything their token allows/ })).toBeChecked();
+        // The app of the consent picture is listed with a client id and a day of its own in every run.
+        await expect(page.getByText('Desk assistant')).toBeVisible();
+        await fixText(page.locator('td code'), 'client-id-of-the-app');
+        await fixText(page.getByRole('table').first().locator('tbody td:nth-child(3)'), 'Nov 1, 2026');
         await picture(page, 'admin-assistants');
         await checkAccessibility(page);
         await page.goto('/admin/insights');

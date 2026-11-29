@@ -83,6 +83,8 @@ type Event struct {
 // Kinds of credential an event can come through.
 const (
 	ViaToken = "token"
+	// ViaGrant is a connection a person approved for an app through OAuth (spec 096, MC4b).
+	ViaGrant = "grant"
 )
 
 // Via is the credential behind an action. It names the credential, never its secret.
@@ -93,6 +95,10 @@ type Via struct {
 	// OldWrite says the token reached this only through the word write of a token made before
 	// spec 096, which held sharing and looking after spaces as well.
 	OldWrite bool `json:"old_write,omitempty"`
+	// GrantID, ClientID and ClientName name the connection and its app, for a grant.
+	GrantID    string `json:"grant_id,omitempty"`
+	ClientID   string `json:"client_id,omitempty"`
+	ClientName string `json:"client_name,omitempty"`
 }
 
 // CensoredTitle stands in for the title of a page the reader may not see (ADR-029).

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/metrics"
@@ -292,6 +293,12 @@ func (s *Server) principalFromToken(r *http.Request) (identity.Principal, error)
 	secret, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !found || !identity.IsToken(secret) {
 		return identity.Principal{}, identity.ErrNoSession
+	}
+	// An access token of an app's connection works at /mcp only (spec 096, D3).
+	if strings.HasPrefix(secret, assistants.AccessTokenPrefix) {
+		if p, err := s.grantPrincipal(r, secret); !errors.Is(err, identity.ErrNoSession) {
+			return p, err
+		}
 	}
 	features := settings.DefaultFeatures
 	if err := s.deps.Settings.ReadSection(r.Context(), settings.SectionFeatures, &features); err != nil {

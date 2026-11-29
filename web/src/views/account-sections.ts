@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The sections of Your account and their addresses (spec 084, ACC-103, ACC-105, ACC-108): seven
-// tabs in a fixed order, and two screens below Security that keep it selected. The bar, the
+// tabs in a fixed order, and three screens below Security that keep it selected; Connected apps
+// is the third (spec 096, MC4b). The bar, the
 // routes and the head of every section read this one list.
 
 export type AccountSectionId =
@@ -12,7 +13,8 @@ export type AccountSectionId =
   | 'notifications'
   | 'watches'
   | 'tokens'
-  | 'sessions';
+  | 'sessions'
+  | 'apps';
 
 export interface AccountSection {
   id: AccountSectionId;
@@ -28,6 +30,8 @@ export interface AccountSection {
 export const SIGN_IN_GUIDE = 'security/risks.md';
 /** How tokens and their scopes work. */
 export const TOKENS_GUIDE = 'api/README.md';
+/** How an app of an assistant connects, and what a connection may do. */
+export const APPS_GUIDE = 'operations/mcp.md';
 
 /** Security, the one section that opens while a second factor is required. */
 export const SECURITY_SECTION: AccountSection = {
@@ -46,6 +50,7 @@ export const ACCOUNT_SECTIONS: AccountSection[] = [
   { id: 'watches', address: '/me/watches' },
   { id: 'tokens', address: '/me/tokens', parent: 'security', doc: TOKENS_GUIDE },
   { id: 'sessions', address: '/me/sessions', parent: 'security', doc: SIGN_IN_GUIDE },
+  { id: 'apps', address: '/me/apps', parent: 'security', doc: APPS_GUIDE },
 ];
 
 /** The section at an address, or nothing for an address outside Your account. */

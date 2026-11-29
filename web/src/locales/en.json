@@ -4348,7 +4348,29 @@
     "off": "Nothing",
     "offHelp": "Every call of an assistant's token is refused, at the API and at /mcp. Tokens of scripts keep working.",
     "address": "Assistants connect over HTTP at",
-    "saved": "Saved."
+    "saved": "Saved.",
+    "clients": "Which apps may connect through OAuth",
+    "clientsAny": "Any app that publishes its details",
+    "clientsAnyHelp": "An app whose client id is the address of its published details connects once a person approves it. Apps added here connect too.",
+    "clientsRegistered": "Only apps added here",
+    "clientsRegisteredHelp": "An app connects only with a client id from the list below.",
+    "blocked": "Blocked domains",
+    "blockedHelp": "One domain per line, such as apps.example.com. Apps whose details are published there, or below it, never connect.",
+    "apps": "Apps",
+    "appsHelp": "Apps you added, with their exact redirect addresses, and apps that connected by their published details. Removing an app ends every connection it has.",
+    "appsNone": "No app was added or connected yet.",
+    "addApp": "Add an app",
+    "redirects": "Redirect addresses",
+    "redirectsHelp": "One per line, exactly as the app sends it: https, or http on localhost or 127.0.0.1.",
+    "trusted": "Trusted to read Administration",
+    "trustedHelp": "Only then may an administrator let this app read Administration, for at most 30 days.",
+    "trustedMark": "May read Administration",
+    "clientId": "Client id",
+    "added": "Added",
+    "published": "Known by its published details",
+    "removeConfirm": "Remove {{name}}? Every connection of this app ends now.",
+    "connections": "Connections",
+    "connectionsNone": "No app is connected to anyone on this instance."
   },
   "outgoing": {
     "help": "Rules and webhooks only call hosts on this list, over https, and never a private address.",
@@ -5343,7 +5365,45 @@
     "sessions": {
       "name": "Sessions",
       "intro": "Where you are signed in, and your recent logins. After losing a device, end its session here and change your password."
+    },
+    "apps": {
+      "name": "Connected apps",
+      "intro": "The apps of assistants you connected to your account. Each acts as you, within what you approved."
     }
+  },
+  "connectedApps": {
+    "part": "Connected apps",
+    "partIntro": "Apps of assistants you connected through the consent screen, and what each may do.",
+    "manage": "See connected apps",
+    "help": "An app acts as you, never with more than you may do yourself, and only with what you approved. Ending a connection stops the app on its next request. Ending your other sessions ends every connection too.",
+    "none": "You have not connected any app.",
+    "app": "App",
+    "person": "Person",
+    "may": "May",
+    "ends": "Ends",
+    "neverUsed": "Not yet",
+    "end": "End",
+    "endConfirm": "End the connection of {{name}}? The app stops on its next request, and has to be connected again."
+  },
+  "consent": {
+    "titlePlain": "Connect an app",
+    "title": "Connect {{name}}?",
+    "asks": "{{name}} asks to act as you in Kenwerk, through an assistant. It never gets your password, and you can end the connection under Your account, Connected apps.",
+    "clientHost": "The app is at",
+    "added": "An app an administrator of this instance added",
+    "redirectHost": "It sends you back to",
+    "localTitle": "Only on this computer",
+    "local": "This app sends you back only to an address on your own computer. Any program on this computer can claim this name, so connect only if you started this yourself.",
+    "instanceReadOnly": "An administrator lets assistants only read on this instance.",
+    "readOnly": "Read only",
+    "may": "What the app may do",
+    "howLong": "For how long",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "endsHelp": "Then the app has to be connected again.",
+    "adminAtMost": "Reading Administration lasts at most 30 days.",
+    "chooseSomething": "Choose at least one thing the app may do, and a space when you limit it to some.",
+    "connect": "Connect"
   },
   "connections": {
     "lockedTitle": "Set outside the administration",

@@ -24,7 +24,7 @@ const MAX_TOKEN_SPACES = 50;
 const TOKENS_KEY = ['tokens'];
 
 /** The translation key of a scope: a colon would split it into a namespace. */
-const scopeKey = (scope: string) => `account.scope_${scope.replace(':', '_')}`;
+export const scopeKey = (scope: string) => `account.scope_${scope.replace(':', '_')}`;
 
 /** The summary of a token's scopes in words, such as "Read and write, Export". */
 export function useScopeWords() {
@@ -35,7 +35,8 @@ export function useScopeWords() {
       .join(', ');
 }
 
-function TokenSpaces({
+/** The spaces a credential reaches: every space the person sees, or a chosen few. */
+export function TokenSpaces({
   chosen,
   onChange,
 }: {

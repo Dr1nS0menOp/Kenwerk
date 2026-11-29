@@ -1,11 +1,43 @@
 # Assistants through the Model Context Protocol
 
-Kenwerk serves AI assistants through the Model Context Protocol (MCP, spec 096), in two ways:
+Kenwerk serves AI assistants through the Model Context Protocol (MCP, spec 096), in three ways:
 
-- **Over HTTP, at `https://<your server>/mcp`.** An MCP client that lets you set a header connects straight to the server with a token. Each tool runs inside the server as requests of the API with that token.
+- **Over HTTP with OAuth, at `https://<your server>/mcp`.** The assistant's app opens Kenwerk in the browser, the person signs in and approves on a consent screen, and the app gets tokens of its own. No token is copied by hand. See section 0.
+- **Over HTTP with a token.** An MCP client that lets you set a header connects straight to the server with a token made For an assistant.
 - **Over standard input and output (stdio).** An MCP client such as Claude Desktop starts `kenwerk mcp` on the person's own computer, which calls the Kenwerk API of your server with the token.
 
-Both offer the same tools under the same rules: what the person may see and do, the token's scopes, its spaces, its limits and the audit log. Connecting a remote assistant without a token, through a consent screen in Kenwerk, follows in a later release.
+All offer the same tools under the same rules: what the person may see and do, the scopes, the spaces, the limits for assistants and the audit log. Each tool runs inside the server as requests of the API.
+
+## 0. Connect through OAuth (no token to copy)
+
+The MCP client finds everything itself from the address `https://kenwerk.example.org/mcp`: `/mcp` answers a request without a token with `401` and a pointer to `/.well-known/oauth-protected-resource/mcp`, which names Kenwerk as its authorization server (`/.well-known/oauth-authorization-server`). The client then runs the authorization code flow with PKCE: it opens `/oauth/authorize` in the browser, you sign in if needed (with your second factor as always) and see the **consent screen**:
+
+- the app's name, the host it is known by and the host it sends you back to, in full, with a warning when it sends you back only to your own computer;
+- what it may do, one switch per scope, and **Read only**, which turns every change off;
+- every space you can see, or only chosen spaces;
+- for how long: 7, 30 or 90 days;
+- **Connect** or **Cancel**.
+
+After Connect the app holds an access token that works for an hour, at `/mcp` only, and a refresh token that renews it and changes on every use; a refresh token unused for 14 days stops. The connection ends at the date you chose, when you end it under **Your account, Connected apps**, when you end your other sessions, when an administrator ends it, or when your account is disabled.
+
+**Which apps can connect.** Kenwerk offers no dynamic client registration. An app connects in one of two ways:
+
+- **It publishes its details** (a Client ID Metadata Document): its client id is an https address of a small JSON document, which Kenwerk fetches, checks and keeps for up to a day. Nothing needs setting up. An administrator can turn this off, or block domains, under Administration, Security, **Assistants**.
+- **An administrator adds it** under Administration, Security, **Assistants**, **Add an app**: a name and the exact redirect addresses the app uses (https, or http on `localhost` or `127.0.0.1`, port included). Kenwerk then shows the app's **client id**, which you give to the app. Only an app added here, and marked **Trusted to read Administration**, can be given the reading of Administration, and only by an administrator, for at most 30 days.
+
+**Claude Code**, in a terminal:
+
+```sh
+claude mcp add --transport http kenwerk https://kenwerk.example.org/mcp
+```
+
+Then run `/mcp` inside Claude Code and choose to authenticate the server `kenwerk`: the browser opens on Kenwerk's consent screen. If Claude Code asks for a client id because it does not publish its details, an administrator adds it as an app with the redirect address Claude Code names, and you pass that client id as Claude Code's documentation describes for pre-registered OAuth clients.
+
+**Claude Desktop and claude.ai** add a remote server as a custom connector: give it the address `https://kenwerk.example.org/mcp`. Such a connector calls Kenwerk from the internet, so the server must be reachable from there; the consent screen opens in your browser as above. If the connector asks for a client id, an administrator adds it as an app with the redirect address the connector shows.
+
+**Other MCP clients** that support OAuth for remote servers need only the address. One that supports only dynamic client registration cannot connect this way: give it a token as a header (section 2) or use stdio (section 3).
+
+**Behind a reverse proxy**, pass `/mcp`, `/oauth/` and `/.well-known/` to Kenwerk, like `/api/`.
 
 ## 1. Make a token for the assistant
 
@@ -109,7 +141,7 @@ An administrator chooses under Administration, Security, **Assistants** what ass
 
 ## Seeing what the assistant did
 
-Every change an assistant makes is in the audit log as the person, with `via` naming the token and that it is an assistant's. End the assistant's access by deleting its token in Your account, Tokens; the next call of the assistant is refused.
+Every change an assistant makes is in the audit log as the person, with `via` naming the token and that it is an assistant's, or the connection and its app. End the assistant's access by deleting its token in Your account, Tokens, or by ending its connection in Your account, Connected apps; the next call of the assistant is refused. Administration, Security, Assistants lists every connection on the instance and ends any.
 
 ## Troubleshooting
 
@@ -126,3 +158,7 @@ Every change an assistant makes is in the audit log as the person, with `via` na
 | `/mcp` answers `401` | No token was sent, or it is wrong, ended or deleted; check the header `Authorization: Bearer ...` |
 | `/mcp` answers `assistant_token_required` | Make a new token with **For an assistant** ticked |
 | `/mcp` answers `403` with `origin_refused` or `cross_origin_blocked` | A browser page called `/mcp`; connect from the assistant's program instead |
+| The consent screen says `consent_expired` | The screen was open for more than ten minutes, or in another session; start connecting again from the app |
+| The consent screen says the app sent a request Kenwerk cannot accept | The app is unknown, or its redirect address is not one it registered or published; an administrator adds the app, or the app fixes its address |
+| The app reports `invalid_target` | The app asked for another resource than `https://<your server>/mcp` |
+| The app reports `invalid_grant` when it refreshes | The connection ended, its refresh token was unused for 14 days, or the refresh token came back after it was used, which ends the connection; connect again |

@@ -1,6 +1,6 @@
 # 096: Assistants through the Model Context Protocol
 
-Status: MC2 built (scopes per route, spaces on tokens, assistant tokens, `via`, limits); MC3 built (the catalogue and `kenwerk mcp` over stdio); MC4 built (`POST /mcp` for tokens, the instance's switch, the approval class refused in the router); MC4b (the authorization server) waits for question 5; MC5 and MC6 planned
+Status: MC2 built (scopes per route, spaces on tokens, assistant tokens, `via`, limits); MC3 built (the catalogue and `kenwerk mcp` over stdio); MC4 built (`POST /mcp` for tokens, the instance's switch, the approval class refused in the router); MC4b built (the authorization server: discovery, the consent screen, apps, connections and their tokens at `/mcp`, Connected apps); MC5 and MC6 planned
 Phase: before 1.0, all of MC2 to MC6 (decided by the product owner on 2026-11-22); the roadmap places the MCP server (PLT-047) in phase 6 and OAuth (PLT-037) in phase 7
 
 ## Problem
@@ -524,6 +524,8 @@ Choosing another module for a security-critical part, or allowing a licence blue
 
 Recommendation: **A**, because the dependency rule asks that security-critical parts come from a widely used module and not from our code, and fosite carries more of them than B. B is the choice if keeping the module graph and the licence rule as they are weighs more.
 
+**Answered by the product owner on 2026-11-24:** `authelia.com/provider/oauth2`, the maintained fork of fosite, which the dependency review of that day found in place of `ory/fosite` (no commit since 2025-07), with exceptions for `pkg/errors` and the two HashiCorp MPL-2.0 modules it brings. Checked again when it was added (see "Built in wave MC4b").
+
 ## Through the API (wave MC4)
 
 | Route | Rule | Scope |
@@ -545,6 +547,61 @@ What MC4 built, and how it differs in detail from the plan above.
 - **The switch** is the settings section `assistants` (D30), shown under Administration, Security, **Assistants**, with the address of `/mcp`. It holds for every credential of an assistant at the API and at `/mcp`; tokens of scripts are untouched.
 - **The approval class in the router** (D29): `assistantMayGoOn` beside the scope check refuses it to every assistant's credential.
 - **No migration**: the tables of grants, clients, codes and tokens come with MC4b.
+## Through the API (wave MC4b)
+
+| Route | Rule | Scope |
+|---|---|---|
+| `GET /.well-known/oauth-authorization-server` | public: RFC 8414, read before an app holds anything | none |
+| `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource` | public: RFC 9728, the document of `/mcp` | none |
+| `GET /oauth/authorize` | a screen of the web app, the consent screen; a person who is not signed in signs in first, with the second factor as always | none |
+| `POST /oauth/token` | public: the app proves itself with its code and PKCE verifier, or its refresh token; no cookie is read | none |
+| `POST /oauth/revoke` | public: RFC 7009, an app ends its own token | none |
+| `GET /api/v1/oauth/consent?<the app's query>` | session-only, signed in; at most 10 an hour per person | `scope:none` |
+| `POST /api/v1/oauth/consent` | session-only, signed in; body `{"query", "ticket", "approve", "scopes", "spaces", "days"}` | `scope:none` |
+| `GET /api/v1/me/connected-apps` | session-only | `scope:none` |
+| `DELETE /api/v1/me/connected-apps/{id}` | session-only; only one's own connection | `scope:none` |
+| `GET /api/v1/admin/assistants/clients` | session-only, administrator | `scope:none` |
+| `POST /api/v1/admin/assistants/clients` | sensitive, administrator; body `{"name", "redirect_uris", "trusted_admin"}` | `scope:none` |
+| `DELETE /api/v1/admin/assistants/clients/{id}` | session-only, administrator; ends every connection of the app | `scope:none` |
+| `GET /api/v1/admin/assistants/grants` | session-only, administrator | `scope:none` |
+| `DELETE /api/v1/admin/assistants/grants/{id}` | session-only, administrator | `scope:none` |
+| `POST /mcp` | now also takes an access token of a connection (`kenwerk_at_…`), and only there | each tool's request needs its own route's scope |
+| `PUT /api/v1/admin/settings/assistants` | gains `clients` (`any`, the default, or `registered`) and `blocked_domains` | `admin:write` |
+
+**The scopes an app may ask for** are those a token may hold: `content:read`, `content:write`, `content:delete`, `content:share`, `content:export`, `spaces:manage`, `people:read`, `account:read`, `account:write`, and `admin:read` only for an app trusted for it, given by an administrator (D41). `offline_access` is accepted and adds nothing: every connection refreshes. An app that asks for none of them is proposed read only (`content:read people:read account:read`), the scopes the challenge of `/mcp` names.
+
+**New refusals and errors:** the consent routes answer `consent_expired` (the ticket of the screen does not hold), `reauth_required` (reading Administration without a fresh login) and `oauth_<error>` for a request the app cannot be told about (an unknown app, a redirect address it did not register). Everything the app may be told goes back to its redirect address in the words of OAuth: `invalid_request` (no PKCE challenge, `plain`, another response mode), `invalid_target` (another resource), `consent_required` (`prompt=none`), `access_denied` (Cancel, or assistants off). The token endpoint answers `invalid_grant` for a code used before, a wrong verifier, another redirect address or a refresh token that came back.
+
+## Built in wave MC4b
+
+What MC4b built, and how it differs in detail from the plan above.
+
+- **The library.** `authelia.com/provider/oauth2` 0.4.5 (D2, question 5), composed of its authorization code, refresh token, PKCE and revocation handlers under its OAuth 2.1 profile (`compose.ApplyOAuth21Profile`, then `ValidateOAuth21Profile`, which stops the start when the configuration falls short): PKCE `S256` only, codes of 60 seconds that work once, refresh tokens that rotate, RFC 8707 resources and RFC 9207 `iss`. Checked when it was added on 2026-11-28: release of 2026-11-21, no advisory at OSV for it or any module it brings, OpenSSF Scorecard 6.5. `docs/dependencies.md` names it and its exceptions; the licence gate accepts MPL-2.0 for the two HashiCorp modules alone.
+- **`internal/assistants`** keeps the state of the library in five tables of migration `0082_assistant_oauth`: `assistant_clients`, `assistant_grants`, `assistant_codes`, `assistant_challenges` and `assistant_tokens`. A code or token is stored only as a SHA-256 digest of the HMAC signature the library derives from it with a key of the key file (`keys.AssistantTokenKey`), and of a request only the form values later steps read; never a code, verifier or token. Tokens start `kenwerk_at_` and `kenwerk_rt_`, codes `kenwerk_ac_`, so secret scanners find them.
+- **A grant is a credential with limits.** An access token of a connection makes the principal of its person with the scopes and spaces the person approved, marked as an assistant (`identity.GrantPrincipal`), so every rule of MC2 and MC4 holds unchanged: scopes per route, the space limit in `Evaluate` and the `perm_*` functions, the limits per credential and per person, the instance's switch and the refusal of the approval class. `via` names `{"kind": "grant", "grant_id", "client_id", "client_name", "assistant": true}`. The request at `/mcp` reads the token, its connection and its person in one query; ending the connection, its end date, or disabling or anonymising the person stops the next request. The token works only at `/mcp`; `/api/v1` answers it `401`.
+- **Reuse ends the connection.** A code used twice, or a refresh token that comes back after rotating, ends every token of that approval and the connection, audited as `assistant.code_reused` or `assistant.refresh_reused` and `assistant.grant_ended`. A refresh token unused for 14 days stops working; the connection ends at the date the person chose, which is the deadline of every token the library issues for it.
+- **The consent screen** is a screen of the web app at `/oauth/authorize` on the frame of the login page (D34). It names the app, the host of its client id and of its redirect address, warns when every redirect address is on the person's computer, and offers Read only, one switch per scope, every space or chosen spaces, and 7, 30 or 90 days; then Connect or Cancel. Cancel issues nothing. The answer carries a ticket bound to the session, the person and the exact request for ten minutes (CSRF), and the server checks the request again; `prompt=none` is refused, so no app skips the screen.
+- **Apps.** An administrator adds an app under Administration, Security, Assistants with exact redirect addresses (https, or http on localhost), and may trust it to read Administration. An app whose client id is the address of its published details (CIMD) is fetched through the outward client of the instance (no private or local address unless the operator allows it, no redirect, at most 5 kB and 5 seconds, kept at most a day) and checked by the library: its `client_id` must be its address, the redirect address must be listed, and it must be a public client. Each fetch is audited as `assistant.client_fetched`. The administrator chooses whether such apps may connect, and blocks domains.
+- **Connected apps** under Your account, a screen below Security, lists each connection with what it may do, its spaces, its end and last use, and ends one. Administration, Security, Assistants lists every connection on the instance with its person, and ends any; removing an app ends its connections. Ending one's other sessions ends every connection too.
+- **The cleanup** (`purge-assistants`, every ten minutes on the worker) removes codes and used challenges past their time, tokens a day after they ended, connections that never exchanged their code an hour after consent, and connections and removed apps a month after they ended.
+- **Discovery.** The authorization server metadata names `S256` alone, `authorization_response_iss_parameter_supported` and `client_id_metadata_document_supported`, and no `registration_endpoint`. The `401` of `/mcp` now carries `WWW-Authenticate: Bearer resource_metadata="<public address>/.well-known/oauth-protected-resource/mcp", scope="content:read people:read account:read"`.
+
+Not built in this wave, and left for MC6: the mail and notification "An app was connected to your account" (the outbox events `assistant.grant_created` and `assistant.grant_ended` are written for it), the `403` with `insufficient_scope` naming every scope a call needs, and the switch "asks before sharing" of the consent screen, which comes with approvals in MC5.
+
+### Decided on the product owner's behalf on 2026-11-28, may be overruled
+
+- **D33. Every app is a public client.** No app holds a secret: an added app proves itself with PKCE, as one that publishes its details must. Secrets in desktop and command-line apps are not secret, and a secret Kenwerk would keep for them is one more thing to leak.
+- **D34. The consent screen is a screen of the web app, on the frame of the login page.** It stands between an app and Kenwerk as the login page does, so it has no top bar or sidebar to wander off through. It reads and answers through two session-only routes, so every check of a session holds.
+- **D35. A request without `resource` is for `/mcp`,** the one resource of the instance; a request naming another is refused. Every token is bound to `/mcp` either way, and `/mcp` checks it again.
+- **D36. An app that revokes a token ends its whole connection,** as a code or refresh token that comes back does. A connection has one app and one approval, so nothing of it is worth keeping.
+- **D37. Kenwerk writes the document of RFC 8414 itself, from the library's configuration.** The library builds it only for an https issuer, and an instance on one computer, as in the tests, runs on `http://localhost`.
+- **D38. Redirect addresses on the person's computer match exactly too,** port included: the loopback exemption of RFC 8252 would let any program on the computer take the code on another port. An app that changes its port registers each one, or publishes its details.
+- **D39. A connection whose code was never exchanged is removed an hour after consent, without an audit event of its own;** its consent is in the audit log, and nothing could use it.
+- **D40. The use of a connection is audited at most once a minute, as `assistant.grant_used`,** the trace a token leaves as `token.used`.
+- **D41. Reading Administration through an app needs an administrator, an app an administrator trusted for it, a login at most ten minutes old, every space and at most 30 days.** `admin:audit`, `admin:system` and `admin:write` are not offered, as for tokens, until the waves that open their routes.
+- **D42. The limit of fetches of published details per host is the library's:** at most 10 a second and 20 at once per domain, and 100 documents per domain, in place of 30 an hour. A fetch is rare, kept for up to a day, and audited.
+- **D43. The token endpoint sends no CORS headers,** so an app that runs in a page of another site cannot connect; desktop, command-line and server apps, which every MCP client of today is, can.
+
 ## Decided on the product owner's behalf on 2026-11-22, may be overruled (study)
 
 - **D1. Both OAuth and personal tokens.** OAuth for remote clients over HTTP, tokens for stdio and scripts, with one model of a credential with limits under both.
@@ -588,6 +645,12 @@ After MC4:
 1. Connect an assistant that takes a header (such as Claude Code) to `https://<instance>/mcp` with the same token, as `docs/operations/mcp.md` shows. Ask it about a page: it answers, as over stdio.
 2. Make a token For an assistant with sharing (`content:share`). Ask the assistant to share a page: it says this needs your approval, which comes later. The same token at the API directly gets `approval_required`.
 3. Administration, Security, Assistants: choose **Only read**. Ask the assistant to edit a page: refused. Choose **Nothing**: every question fails. Choose **Everything their token allows** again.
+
+After MC4b:
+1. Add Kenwerk to Claude Code with `claude mcp add --transport http kenwerk https://<instance>/mcp` and authenticate it with `/mcp` in Claude Code, as `docs/operations/mcp.md` shows. The browser opens Kenwerk's consent screen: check the app's name, the host it is known by and the host it sends you back to. Leave **Read only** on, choose one space, and press **Connect**. If Claude Code says it needs a client id, add it first under Administration, Security, Assistants, **Add an app**, with the redirect address it names.
+2. Ask it about a page in that space: it answers. About a page elsewhere: it finds nothing. Ask it to edit a page: it cannot.
+3. Your account, Security, **Connected apps**: the connection is there with its last use. Press **End**. The next question fails, and the app has to connect again.
+4. Administration, Security, Assistants: the connection is listed with your name; **End** ends it as well.
 
 After MC5:
 4. Add Kenwerk to a remote assistant by its `/mcp` address. Sign in on the consent screen; note the client's host and the redirect host. Connect with changes allowed.
