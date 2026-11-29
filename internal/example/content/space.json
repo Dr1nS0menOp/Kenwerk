@@ -1,36 +1,81 @@
 {
  "key": "WELCOME",
  "name": "Welcome to Kenwerk",
- "description": "An example of everything a page can do. Change it, or delete it when you are done.",
+ "description": "A short tour of Kenwerk, written by four example people. Change it, or remove it when you are done.",
  "icon": "owl",
  "home": "home.json",
+ "people": [
+  { "handle": "mira", "name": "Mira Holt" },
+  { "handle": "jonas", "name": "Jonas Arden" },
+  { "handle": "lena", "name": "Lena Okoro" },
+  { "handle": "sam", "name": "Sam Rivers" }
+ ],
  "pages": [
   {
    "slug": "start-here",
    "title": "Start here",
    "document": "start-here.json",
+   "by": "lena",
+   "summary": "Wrote the way around",
    "emoji": "🧭"
+  },
+  {
+   "slug": "write-together",
+   "title": "Write together",
+   "document": "write-together.json",
+   "history": [
+    { "by": "mira", "document": "write-together-1.json", "summary": "First draft" },
+    { "by": "jonas", "document": "write-together-2.json", "summary": "Added the part about tasks" }
+   ],
+   "by": "lena",
+   "summary": "Tidied up, and gave the tasks out",
+   "emoji": "🤝",
+   "watchers": ["mira", "lena"],
+   "comments": [
+    {
+     "by": "sam",
+     "text": "Where do I find the tasks someone gave me?",
+     "replies": [
+      { "by": "mira", "text": "In Your tasks, in the account menu. A task with your name and a date in it shows up there." },
+      { "by": "sam", "text": "Found it, thank you." }
+     ],
+     "reactions": [{ "emoji": "👍", "by": ["mira", "lena"] }]
+    },
+    {
+     "by": "jonas",
+     "text": "Could we say what happens when the selected words are deleted?",
+     "quote": "The words you select",
+     "replies": [
+      { "by": "lena", "text": "The comment stays, and says its words are gone. I will add a line." }
+     ]
+    }
+   ],
+   "reactions": [
+    { "emoji": "🎉", "by": ["mira", "jonas", "owner"] },
+    { "emoji": "👀", "by": ["sam"] }
+   ]
   },
   {
    "slug": "writing",
    "title": "Writing a page",
    "document": "writing.json",
+   "by": "mira",
    "emoji": "✍️",
    "children": [
     {
      "slug": "blocks",
      "title": "Blocks",
      "document": "blocks.json",
+     "by": "jonas",
      "emoji": "🧱"
     },
     {
      "slug": "dynamic-blocks",
      "title": "Blocks that fill themselves",
      "document": "dynamic-blocks.json",
+     "by": "jonas",
      "emoji": "🔁",
-     "files": [
-      "chime.wav"
-     ],
+     "files": ["chime.wav"],
      "children": [
       {
        "slug": "reused-text",
@@ -44,18 +89,16 @@
      "slug": "tables",
      "title": "Tables",
      "document": "tables.json",
+     "by": "sam",
      "emoji": "📊"
     },
     {
      "slug": "images-and-files",
      "title": "Images and files",
      "document": "images-and-files.json",
+     "by": "mira",
      "emoji": "🖼️",
-     "files": [
-      "river.png",
-      "stones.png",
-      "team-notes.txt"
-     ],
+     "files": ["river.png", "stones.png", "team-notes.txt"],
      "header": "banner.png",
      "header_position": 40
     },
@@ -63,41 +106,64 @@
      "slug": "code",
      "title": "Code",
      "document": "code.json",
+     "by": "jonas",
      "emoji": "💻"
     }
    ]
   },
   {
-   "slug": "working-together",
-   "title": "Working together",
-   "document": "working-together.json",
-   "emoji": "🤝",
-   "comments": [
-    {
-     "text": "A comment under the page. Reply to it, or write your own below."
-    },
-    {
-     "text": "A comment on these words. Select them to see the thread beside the page.",
-     "quote": "The words you select"
-    }
-   ],
-   "reactions": [
-    "🎉"
-   ]
+   "slug": "find-things",
+   "title": "Find things",
+   "document": "find-things.json",
+   "by": "sam",
+   "summary": "Wrote what I looked for in my first week",
+   "emoji": "🔎",
+   "labels": ["getting-started", "search"]
   },
   {
    "slug": "organising",
    "title": "Keeping things in order",
    "document": "organising.json",
+   "by": "lena",
    "emoji": "🗂️",
-   "labels": [
-    "getting-started",
-    "how-to"
-   ],
-   "stage": {
-    "text": "Being written",
-    "color": "blue"
-   }
+   "labels": ["getting-started", "how-to"],
+   "stage": { "text": "Being written", "color": "blue" }
+  },
+  {
+   "slug": "keep-it-safe",
+   "title": "Keep it safe",
+   "document": "keep-it-safe.json",
+   "by": "lena",
+   "emoji": "🛡️",
+   "children": [
+    {
+     "slug": "owner-only",
+     "title": "Only the owner edits this",
+     "document": "owner-only.json",
+     "emoji": "🔒",
+     "edit_only_owner": true
+    },
+    {
+     "slug": "plans-next-year",
+     "title": "Plans for next year",
+     "document": "plans-next-year.json",
+     "emoji": "🗝️",
+     "view_only": ["lena"]
+    }
+   ]
+  },
+  {
+   "slug": "automate-it",
+   "title": "Automate it",
+   "document": "automate-it.json",
+   "by": "jonas",
+   "emoji": "⚙️"
+  },
+  {
+   "slug": "switched-off",
+   "title": "Parts that start switched off",
+   "document": "switched-off.json",
+   "emoji": "🧪"
   },
   {
    "slug": "team-handbook",
@@ -115,10 +181,9 @@
      "slug": "team-holidays",
      "title": "Holidays",
      "document": "team-holidays.json",
+     "by": "lena",
      "emoji": "🏖️",
-     "labels": [
-      "how-to"
-     ]
+     "labels": ["how-to"]
     }
    ]
   },
@@ -134,32 +199,32 @@
    "slug": "long-read",
    "title": "A long read",
    "document": "long-read.json",
+   "by": "mira",
    "emoji": "📖"
-  },
-  {
-   "slug": "owner-only",
-   "title": "Only the owner edits this",
-   "document": "owner-only.json",
-   "emoji": "🔒",
-   "edit_only_owner": true
   }
  ],
  "shortcuts": [
-  {
-   "label": "Start here",
-   "target": "/pages/@page:start-here"
-  },
-  {
-   "label": "Source code",
-   "target": "https://github.com/Dr1nS0menOp/Kenwerk"
-  }
+  { "label": "Start here", "target": "/pages/@page:start-here" },
+  { "label": "Source code", "target": "https://github.com/Dr1nS0menOp/Kenwerk" }
  ],
  "posts": [
   {
    "title": "Welcome to the blog",
    "document": "post-welcome.json",
-   "labels": [
-    "getting-started"
+   "by": "lena",
+   "labels": ["getting-started"]
+  },
+  {
+   "title": "What we learned in our first month",
+   "document": "post-first-month.json",
+   "by": "mira",
+   "comments": [
+    {
+     "by": "jonas",
+     "text": "I can make the pictures for the tour.",
+     "replies": [{ "by": "mira", "text": "Great, I gave you the task on Write together." }],
+     "reactions": [{ "emoji": "🙌", "by": ["lena", "sam"] }]
+    }
    ]
   }
  ],
@@ -169,10 +234,38 @@
    "description": "What the team did this week",
    "category": "Teams",
    "document": "template-team-update.json",
-   "labels": [
-    "update"
-   ],
+   "labels": ["update"],
    "title_pattern": "Team update {date}"
   }
- ]
+ ],
+ "uses": [
+  {
+   "template": "Team update",
+   "title": "Team update, our first week",
+   "under": "organising",
+   "by": "sam",
+   "document": "team-update-week.json",
+   "answers": { "Focus": "finishing the tour of the Welcome space" }
+  }
+ ],
+ "shows": {
+  "blog": "posts",
+  "comments": "write-together",
+  "reactions": "write-together",
+  "stages": "organising",
+  "automation": "switched-off",
+  "databases": "switched-off",
+  "bundles": "switched-off",
+  "console_restore": "switched-off",
+  "publishing": "switched-off",
+  "guided_templates": "switched-off",
+  "security_overview": "switched-off",
+  "header_footer": "switched-off",
+  "rule_cards": "switched-off"
+ },
+ "left_out": {
+  "analytics": "Analytics count real reading; numbers made up at install would be false figures. Explained on Parts that start switched off.",
+  "access_requests": "Off by default, and a request needs a person without access; an example person cannot ask.",
+  "calendar": "An optional part with its own data, turned on per space; explained on Parts that start switched off."
+ }
 }

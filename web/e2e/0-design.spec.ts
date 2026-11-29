@@ -4689,3 +4689,67 @@ test.describe('the screens of tokens', () => {
     await page.context().close();
   });
 });
+
+// Spec 104: the Welcome space and its example people. It is made, pictured and removed in one
+// go, so the pictures before and the suites after see an installation without it.
+test.describe('the Welcome space', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test('WelcomeSpace: its home, a page people wrote together, its history and the section', async ({
+    browser,
+  }) => {
+    const page = await (await browser.newContext({ baseURL: 'http://localhost:8080' })).newPage();
+    await login(page, ADMIN.email, ADMIN.password);
+    const made = await page.request.post('/api/v1/admin/example-space');
+    expect(made.status(), await made.text()).toBe(201);
+    // The dates in the pages are counted from the day of the run; fixed text keeps the picture.
+    const fixDates = () => fixText(page.locator('.prose time.date-mark'), 'Dec 5, 2026');
+    // The example tells its owner of mentions and tasks while the pictures are taken, so the
+    // number on the bell depends on how far the worker got.
+    const hideBell = async () => {
+      const bell = page.locator('.bell-number');
+      await expect(bell).toBeAttached();
+      // Through the element itself: the policy of the app allows no style sheet of the test.
+      await bell.evaluateAll((all) =>
+        all.forEach((element) => ((element as HTMLElement).style.visibility = 'hidden')),
+      );
+    };
+
+    await page.goto('/spaces/WELCOME');
+    await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Kenwerk' })).toBeVisible();
+    await checkAccessibility(page);
+    await hideBell();
+    await picture(page, 'welcome-home');
+
+    const tree = page.getByRole('navigation', { name: 'Pages' });
+    await tree.getByRole('link', { name: 'Write together', exact: true }).click();
+    await expect(page.getByText('Found it, thank you.')).toBeVisible();
+    // Away from the tree, so no card of the row it clicked stays open.
+    await page.mouse.move(700, 300);
+    await fixDates();
+    await checkAccessibility(page);
+    await hideBell();
+    await picture(page, 'welcome-write-together', [page.locator('time:not(.date-mark)')]);
+
+    await page.goto(`${page.url()}/history`);
+    await expect(page.locator('main')).toContainText('Lena Okoro (example person)');
+    // The names of the authors stay in the picture; only the times of the run are fixed.
+    await fixText(page.locator('td .muted'), 'Nov 1, 2026, 12:00');
+    await hideBell();
+    await picture(page, 'welcome-history');
+
+    await page.goto('/admin/settings');
+    const section = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Example space' }) });
+    await expect(section.getByRole('button', { name: 'Remove the example space' })).toBeVisible();
+    await fixText(section.locator('p').nth(1), 'Added by an administrator on Nov 1, 2026, 12:00.');
+    await section.scrollIntoViewIfNeeded();
+    await hideBell();
+    await picture(page, 'welcome-admin-section');
+
+    const removed = await page.request.delete('/api/v1/admin/example-space');
+    expect(removed.status(), await removed.text()).toBe(200);
+    await page.context().close();
+  });
+});

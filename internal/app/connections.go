@@ -90,6 +90,21 @@ func instanceNameLock(started []config.Setting) *settings.Lock {
 	return nil
 }
 
+// exampleSpaceSetting is the setting that, when set on purpose, holds whether the example space is
+// made by itself (spec 104).
+const exampleSpaceSetting = "EXAMPLE_SPACE"
+
+// exampleSpaceLock is the lock of the choice: only when the environment or the configuration file
+// sets it, since the configuration always has a value, its default.
+func exampleSpaceLock(started []config.Setting) *settings.Lock {
+	for _, s := range started {
+		if s.Name == exampleSpaceSetting && s.Source != "default" {
+			return environmentLock(exampleSpaceSetting, started)
+		}
+	}
+	return nil
+}
+
 // environmentLock names a setting and where it is written: the environment, or the line of
 // the configuration file, as the process read it at its start.
 func environmentLock(setting string, started []config.Setting) *settings.Lock {

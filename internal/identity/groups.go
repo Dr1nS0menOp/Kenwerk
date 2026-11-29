@@ -329,6 +329,9 @@ func (s *Service) addMember(ctx context.Context, tx pgx.Tx, c Caller, groupID, u
 	if _, err := s.GetUser(ctx, tx, userID); err != nil {
 		return err
 	}
+	if err := refuseExamplePerson(ctx, tx, userID); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, "INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", groupID, userID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err

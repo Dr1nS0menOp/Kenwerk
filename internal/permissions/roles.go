@@ -474,7 +474,7 @@ func (s *Service) assignments(ctx context.Context, q db.Querier, spaceID *uuid.U
 		WHERE a.space_id IS NOT DISTINCT FROM $1
 		  AND ($2 = '' OR position(lower($2) IN lower(COALESCE(u.display_name, gr.name, ''))) > 0)
 		  AND ($3 = '' OR CASE $3
-		        WHEN 'person' THEN a.subject_type = 'user' AND u.type <> 'service'
+		        WHEN 'person' THEN a.subject_type = 'user' AND u.type NOT IN ('service', 'example')
 		        WHEN 'service' THEN a.subject_type = 'user' AND u.type = 'service'
 		        ELSE a.subject_type = $3 END)
 		GROUP BY a.subject_type, a.subject_id, u.display_name, gr.name, u.type

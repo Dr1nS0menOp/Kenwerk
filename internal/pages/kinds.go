@@ -134,6 +134,14 @@ func (s *Service) DatabasesOn(ctx context.Context) (bool, error) {
 	return s.features.ExperimentalOn(ctx, s.pool, features.ExperimentalDatabases)
 }
 
+// NoneExist reports whether the instance has no page of any kind, also not in the trash. The
+// hidden pages that hold templates do not count: a new installation has them from its start.
+func (s *Service) NoneExist(ctx context.Context) (bool, error) {
+	var found bool
+	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE kind <> $1)", permissions.KindTemplate).Scan(&found)
+	return !found, err
+}
+
 // Post is a blog post in a list.
 type Post struct {
 	ID          uuid.UUID `json:"id"`

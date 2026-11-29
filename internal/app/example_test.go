@@ -70,7 +70,7 @@ func TestANewInstanceGetsTheExampleSpaceOnceItHasAnAdministrator(t *testing.T) {
 		}
 		if row["restricted"] == true {
 			locked = row["id"].(string)
-		} else {
+		} else if row["title"] == "Find things" {
 			editable = row["id"].(string)
 		}
 	}
@@ -95,7 +95,7 @@ func TestANewInstanceGetsTheExampleSpaceOnceItHasAnAdministrator(t *testing.T) {
 
 	var together string
 	for _, p := range pages {
-		if row := p.(map[string]any); row["title"] == "Working together" {
+		if row := p.(map[string]any); row["title"] == "Write together" {
 			together = row["id"].(string)
 		}
 	}
@@ -106,8 +106,11 @@ func TestANewInstanceGetsTheExampleSpaceOnceItHasAnAdministrator(t *testing.T) {
 	if len(threads(list, "threads")) != 1 || len(threads(list, "inline")) != 1 {
 		t.Fatalf("the example shows a comment under the page and one on words: %v", list)
 	}
-	if len(member.ok("GET", "/api/v1/pages/"+together+"/reactions", nil)["reactions"].([]any)) != 1 {
-		t.Fatal("the example shows a reaction")
+	if len(member.ok("GET", "/api/v1/pages/"+together+"/reactions", nil)["reactions"].([]any)) < 2 {
+		t.Fatal("the example shows reactions of several people")
+	}
+	if got := len(member.ok("GET", "/api/v1/pages/"+together+"/versions", nil)["versions"].([]any)); got != 4 {
+		t.Fatalf("Write together has a history of four versions by several people: %d", got)
 	}
 	if len(admin.ok("GET", "/api/v1/me/tasks?tab=assigned&status=open", nil)["tasks"].([]any)) != 1 {
 		t.Fatal("the example gives its owner a task")
@@ -156,6 +159,9 @@ func TestTheExampleShowsHowASpaceIsKeptInOrder(t *testing.T) {
 	if !found {
 		t.Fatal("the example shows a template of its own")
 	}
+	if posts := member.ok("GET", "/api/v1/spaces/"+space+"/posts", nil)["posts"].([]any); len(posts) < 2 {
+		t.Fatalf("the example shows posts by several people: %d", len(posts))
+	}
 	if owners := member.ok("GET", "/api/v1/spaces/"+space+"/overview", nil)["owners"].([]any); len(owners) != 1 {
 		t.Fatalf("the example says who to ask: %v", owners)
 	}
@@ -188,6 +194,21 @@ func TestAnInstanceWithSpacesGetsNoExampleByItself(t *testing.T) {
 	}
 }
 
+// A space counts on its own, even when none of its pages does (here its only page has become a
+// template, which the count of pages leaves out): the instance is in use.
+func TestAnInstanceWithSpacesButNoPagesGetsNoExampleByItself(t *testing.T) {
+	e := newEnvWith(t, withExample)
+	admin := e.user("admin@example.com", identity.AllGlobalPermissions...)
+	admin.space("ENG")
+	if _, err := e.app.Pool().Exec(context.Background(), "UPDATE pages SET kind = 'template'"); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if e.spaceCount() != 1 {
+		t.Fatalf("spaces: %d", e.spaceCount())
+	}
+}
+
 func TestTheSettingTurnsTheExampleOff(t *testing.T) {
 	e := newEnv(t)
 	e.user("admin@example.com", identity.AllGlobalPermissions...)
@@ -201,9 +222,13 @@ func TestAnAdministratorCanAddTheExampleLater(t *testing.T) {
 	e := newEnv(t)
 	admin := e.user("admin@example.com", identity.AllGlobalPermissions...)
 	member := e.user("member@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	// Asked before any space exists, so only the administrator rule of the route can refuse it.
+	member.want(403, "POST", "/api/v1/admin/example-space", nil)
+	if left := len(e.examplePeople()); left != 0 {
+		t.Fatalf("a refused member left %d example people behind", left)
+	}
 	admin.space("ENG")
 
-	member.want(403, "POST", "/api/v1/admin/example-space", nil)
 	got := admin.ok("POST", "/api/v1/admin/example-space", nil)
 	if got["key"] != exampleKey {
 		t.Fatalf("answer: %v", got)

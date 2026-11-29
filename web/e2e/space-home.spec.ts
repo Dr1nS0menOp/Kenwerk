@@ -61,7 +61,7 @@ test('a row can be dropped between top rows that have different parents', async 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('an administrator adds the example space, and every page of it works', async ({ page }) => {
+test('an administrator adds the example space, every page of it works, and removes it', async ({ page }) => {
   await page.goto('/admin/settings');
   await page.getByRole('button', { name: 'Add example space' }).click();
   await expect(page.locator('h1')).toContainText('Welcome to Kenwerk');
@@ -70,17 +70,25 @@ test('an administrator adds the example space, and every page of it works', asyn
   const tree = page.getByRole('navigation', { name: 'Pages' });
   const titles = [
     'Start here',
+    'Write together',
     'Writing a page',
     'Blocks',
     'Tables',
     'Images and files',
     'Code',
+    'Find things',
+    'Keeping things in order',
+    'Keep it safe',
+    'Only the owner edits this',
+    'Plans for next year',
+    'Automate it',
+    'Parts that start switched off',
     'A wide page',
     'A long read',
-    'Only the owner edits this',
   ];
-  // The tree starts folded; Blocks to Code live under Writing a page.
+  // The tree starts folded; the pages below Writing a page and Keep it safe show once open.
   await tree.getByRole('button', { name: 'Writing a page', exact: true }).click();
+  await tree.getByRole('button', { name: 'Keep it safe', exact: true }).click();
   for (const title of titles) {
     await tree.getByRole('link', { name: title, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -101,8 +109,31 @@ test('an administrator adds the example space, and every page of it works', asyn
   await expect(page.locator('.byline')).toBeVisible();
   await expect(tree.locator('.node-mark').first()).toBeVisible();
 
+  // Write together: people answered each other, and its history has several authors (spec 104).
+  await tree.getByRole('link', { name: 'Write together', exact: true }).click();
+  // The page's own text is the first editor; comments render in editors of their own.
+  await expect(page.locator('.prose').first()).toContainText('Mira Holt (example person)');
+  await expect(page.getByText('Where do I find the tasks someone gave me?')).toBeVisible();
+  await expect(page.getByText('Found it, thank you.')).toBeVisible();
+  const together = page.url().split('/pages/')[1];
+  await page.goto(`/pages/${together}/history`);
+  await expect(page.locator('main')).toContainText('Lena Okoro (example person)');
+  await expect(page.locator('main')).toContainText('Jonas Arden (example person)');
+  await checkAccessibility(page);
+
   // A second one has no key left.
   await page.goto('/admin/settings');
   await page.getByRole('button', { name: 'Add example space' }).click();
   await expect(page.getByRole('alert')).toContainText('This key is already in use.');
+
+  // Removing asks first, and takes the example people along.
+  await page.getByRole('button', { name: 'Remove the example space' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove the example space' });
+  await expect(dialog).toContainText('4 example people');
+  await checkAccessibility(page);
+  await dialog.getByRole('button', { name: 'Remove the example space' }).click();
+  await expect(page.getByText(/^Removed on /)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove the example space' })).toHaveCount(0);
+  const gone = await page.request.get('/api/v1/space-keys/WELCOME');
+  expect(gone.status()).toBe(404);
 });

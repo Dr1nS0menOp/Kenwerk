@@ -942,8 +942,61 @@
       }
     },
     "/api/v1/admin/example-space": {
+      "delete": {
+        "operationId": "delete /api/v1/admin/example-space",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-scope": "admin:write"
+      },
+      "get": {
+        "operationId": "get /api/v1/admin/example-space",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
+      },
       "post": {
         "operationId": "post /api/v1/admin/example-space",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:write",
+        "x-scope": "admin:write"
+      }
+    },
+    "/api/v1/admin/example-space/settings": {
+      "put": {
+        "operationId": "put /api/v1/admin/example-space/settings",
         "parameters": [],
         "responses": {
           "200": {

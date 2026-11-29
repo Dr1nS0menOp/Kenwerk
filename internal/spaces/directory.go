@@ -257,6 +257,16 @@ func (s *Service) NoneExist(ctx context.Context) (bool, error) {
 	return !found, err
 }
 
+// ByID gives a space whatever its status, without asking who may see it, for a module that
+// keeps the id of a space it made; found is false when the space is gone for good.
+func (s *Service) ByID(ctx context.Context, id uuid.UUID) (sp Space, found bool, err error) {
+	sp, err = load(ctx, s.pool, id)
+	if apperr.IsNotFound(err) {
+		return Space{}, false, nil
+	}
+	return sp, err == nil, err
+}
+
 // KeyFree reports whether a key can still be used. A space in the trash keeps its key.
 func (s *Service) KeyFree(ctx context.Context, key string) (bool, error) {
 	var id uuid.UUID

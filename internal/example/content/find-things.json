@@ -1,0 +1,155 @@
+{
+ "type": "doc",
+ "content": [
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "A page nobody finds does not help anyone. Kenwerk gives you several ways to find one."
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "attrs": {
+    "level": 2
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Search"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Press / and type. Search looks in titles, text, comments, labels and the names of files. Filters narrow it to a space, a person, a label or a time."
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "attrs": {
+    "level": 2
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Labels"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "The labels at the bottom of this page group it with other pages, across spaces. Follow one to see all its pages."
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "attrs": {
+    "level": 2
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Favourites and Recent"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Favourites and Recent, at the top of the sidebar, are only yours. Add a page under More."
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "attrs": {
+    "level": 2
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Links between pages"
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "This page links to "
+    },
+    {
+     "type": "text",
+     "text": "Keeping things in order",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:organising"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": " and to "
+    },
+    {
+     "type": "text",
+     "text": "Keep it safe",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:keep-it-safe"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": ". Details, at the top of a page, shows which pages link to it."
+    }
+   ]
+  },
+  {
+   "type": "paragraph",
+   "content": [
+    {
+     "type": "text",
+     "text": "Next: "
+    },
+    {
+     "type": "text",
+     "text": "Keeping things in order",
+     "marks": [
+      {
+       "type": "link",
+       "attrs": {
+        "href": "/pages/@page:organising"
+       }
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "."
+    }
+   ]
+  }
+ ]
+}

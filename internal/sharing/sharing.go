@@ -151,7 +151,7 @@ func (s *Service) directory(ctx context.Context, c identity.Caller, spaceID uuid
 	// names are read whole.
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT 'user', u.id, u.display_name, ''
 		FROM space_grants g JOIN users u ON g.subject_type = 'user' AND u.id = g.subject_id
-		WHERE g.space_id = $1 AND u.status = 'active'
+		WHERE g.space_id = $1 AND u.status = 'active' AND u.type <> 'example'
 		  AND ($2 = '' OR to_tsvector('simple', u.display_name) @@ to_tsquery('simple', $3)) LIMIT $4`,
 		spaceID, text, identity.NameWords(text), maxCandidates)
 	if err != nil {

@@ -98,6 +98,8 @@ type UserFilter struct {
 	Reverse bool
 	Limit   int
 	Offset  int
+	// LeaveOutExamples leaves out the example people, for an identity provider (spec 104).
+	LeaveOutExamples bool
 }
 
 // FilterRoles are the global permissions the user list can filter on.
@@ -109,11 +111,11 @@ var UserSorts = []string{"name", "email", "last_login"}
 // userOrder is static: the column and the direction are parameters, never words built into
 // the query. Never logged in counts as the oldest login.
 const userOrder = ` ORDER BY
-	CASE WHEN $14 = 'email' AND NOT $15 THEN lower(u.email) END,
-	CASE WHEN $14 = 'email' AND $15 THEN lower(u.email) END DESC,
-	CASE WHEN $14 = 'last_login' AND NOT $15 THEN u.last_login_at END NULLS FIRST,
-	CASE WHEN $14 = 'last_login' AND $15 THEN u.last_login_at END DESC NULLS LAST,
-	CASE WHEN $14 = 'name' AND $15 THEN lower(u.display_name) END DESC,
+	CASE WHEN $15 = 'email' AND NOT $16 THEN lower(u.email) END,
+	CASE WHEN $15 = 'email' AND $16 THEN lower(u.email) END DESC,
+	CASE WHEN $15 = 'last_login' AND NOT $16 THEN u.last_login_at END NULLS FIRST,
+	CASE WHEN $15 = 'last_login' AND $16 THEN u.last_login_at END DESC NULLS LAST,
+	CASE WHEN $15 = 'name' AND $16 THEN lower(u.display_name) END DESC,
 	lower(u.display_name), u.id`
 
 // userWhere is the filter of ListUsers; an empty parameter does not filter.
@@ -127,7 +129,8 @@ const userWhere = ` WHERE ($1 = '' OR position(lower($1) IN lower(u.email)) > 0 
 	AND ($8::uuid IS NULL OR u.id IN (SELECT m.user_id FROM group_members m WHERE m.group_id = $8))
 	AND ($9 = 0 OR u.last_login_at IS NULL OR u.last_login_at < now() - make_interval(days => $9))
 	AND ($10 = '' OR perm_has_global(u.id, $10))
-	AND ($11::uuid IS NULL OR $11 IN (SELECT ps.space_id FROM perm_spaces(u.id, 'space.view', NULL) ps))`
+	AND ($11::uuid IS NULL OR $11 IN (SELECT ps.space_id FROM perm_spaces(u.id, 'space.view', NULL) ps))
+	AND (NOT $12 OR u.type <> 'example')`
 
 // userSortOf is the column a filter sorts by: one of UserSorts, name when none is given.
 func userSortOf(f UserFilter) (string, error) {
@@ -153,7 +156,7 @@ func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]UserDetail, in
 	if f.SpaceID != uuid.Nil {
 		space = &f.SpaceID
 	}
-	args := []any{f.Text, f.Email, f.Username, f.ExternalID, f.Type, f.Status, f.Source, group, f.IdleDays, f.Role, space}
+	args := []any{f.Text, f.Email, f.Username, f.ExternalID, f.Type, f.Status, f.Source, group, f.IdleDays, f.Role, space, f.LeaveOutExamples}
 	var total int
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM users u"+userWhere, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -162,7 +165,7 @@ func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]UserDetail, in
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.pool.Query(ctx, userDetailSQL+userWhere+userOrder+" LIMIT $12 OFFSET $13",
+	rows, err := s.pool.Query(ctx, userDetailSQL+userWhere+userOrder+" LIMIT $13 OFFSET $14",
 		append(args, f.Limit, max(f.Offset, 0), sortBy, f.Reverse)...)
 	if err != nil {
 		return nil, 0, err
@@ -243,6 +246,10 @@ func (s *Service) mayGrant(ctx context.Context, q db.Querier, c Caller, after, b
 // hold it too: resetting its sign-in, disabling it, ending it or changing its groups is
 // as strong as granting the permission itself, which mayGrant already guards.
 func (s *Service) mayActOn(ctx context.Context, q db.Querier, c Caller, target uuid.UUID) error {
+	// Nobody changes an example person, not even the system: they go with their space (spec 104).
+	if err := refuseExamplePerson(ctx, q, target); err != nil {
+		return err
+	}
 	if c.System != "" {
 		return nil
 	}
@@ -396,6 +403,11 @@ func (s *Service) SetGlobalPermissions(ctx context.Context, c Caller, subjectTyp
 		}
 		if !exists {
 			return apperr.NotFound()
+		}
+		if subjectType == "user" {
+			if err := refuseExamplePerson(ctx, tx, subjectID); err != nil {
+				return err
+			}
 		}
 		rows, err := tx.Query(ctx, "SELECT permission FROM global_grants WHERE subject_type = $1 AND subject_id = $2", subjectType, subjectID)
 		if err != nil {
@@ -616,20 +628,20 @@ const directorySize = 20
 // the old read of every name and address took 38 ms a search; names now take a few (spec 086).
 const (
 	directoryFirst = `(SELECT 'user', id, display_name, email FROM users
-			WHERE status = 'active' AND type <> 'service' AND anonymised_at IS NULL
+			WHERE status = 'active' AND type NOT IN ('service', 'example') AND anonymised_at IS NULL
 			ORDER BY lower(display_name) LIMIT $1)
 		UNION ALL
 		(SELECT 'group', id, name, '' FROM groups ORDER BY lower(name) LIMIT $1)`
 	directoryNames = `(SELECT 'user', u.id, u.display_name, u.email FROM users u
 			WHERE to_tsvector('simple', u.display_name) @@ to_tsquery('simple', $1)
-			  AND u.status = 'active' AND u.type <> 'service' AND u.anonymised_at IS NULL
+			  AND u.status = 'active' AND u.type NOT IN ('service', 'example') AND u.anonymised_at IS NULL
 			ORDER BY lower(u.display_name) LIMIT $2)
 		UNION ALL
 		(SELECT 'group', g.id, g.name, '' FROM groups g
 			WHERE to_tsvector('simple', g.name) @@ to_tsquery('simple', $1)
 			ORDER BY lower(g.name) LIMIT $2)`
 	directoryAddress = `SELECT 'user', id, display_name, email FROM users
-		WHERE lower(email) LIKE $1 AND status = 'active' AND type <> 'service' AND anonymised_at IS NULL
+		WHERE lower(email) LIKE $1 AND status = 'active' AND type NOT IN ('service', 'example') AND anonymised_at IS NULL
 		ORDER BY lower(display_name) LIMIT $2`
 )
 
@@ -672,7 +684,7 @@ func (s *Service) PeopleByName(ctx context.Context, text string, limit int) ([]D
 	}
 	return collectEntries(s.pool.Query(ctx, `SELECT 'user', id, display_name, email FROM users
 		WHERE to_tsvector('simple', display_name) @@ to_tsquery('simple', $1)
-		  AND status = 'active' AND type <> 'service' AND anonymised_at IS NULL
+		  AND status = 'active' AND type NOT IN ('service', 'example') AND anonymised_at IS NULL
 		ORDER BY lower(display_name) LIMIT $2`, words, limit))
 }
 
@@ -773,7 +785,8 @@ func (s *Service) UpdateExternalUser(ctx context.Context, c Caller, id uuid.UUID
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var before string
-		err := tx.QueryRow(ctx, "SELECT status FROM users WHERE id = $1 FOR UPDATE", id).Scan(&before)
+		// An identity provider never reaches an example person: to it, they do not exist (spec 104).
+		err := tx.QueryRow(ctx, "SELECT status FROM users WHERE id = $1 AND type <> 'example' FOR UPDATE", id).Scan(&before)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound()
 		}
