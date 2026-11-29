@@ -62,6 +62,8 @@ test('a row can be dropped between top rows that have different parents', async 
 });
 
 test('an administrator adds the example space, every page of it works, and removes it', async ({ page }) => {
+  // Sixteen pages with an accessibility check each took 59.7 s of the 60 s on a busy machine.
+  test.setTimeout(180_000);
   await page.goto('/admin/settings');
   await page.getByRole('button', { name: 'Add example space' }).click();
   await expect(page.locator('h1')).toContainText('Welcome to Kenwerk');
