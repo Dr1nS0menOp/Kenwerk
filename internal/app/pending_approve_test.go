@@ -5,6 +5,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -46,31 +47,40 @@ func (e *env) approvingDuringChange(change string, arg any, times int, approve f
 	}
 	answered := make(chan struct{})
 	go func() { wg.Wait(); close(answered) }()
-	deadline := time.Now().Add(30 * time.Second)
-	for waiting := false; !waiting; {
-		select {
-		case <-answered:
-			waiting = true
-		default:
-			var blocked int
-			if err := watcher.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").
-				Scan(&blocked); err != nil {
-				_ = tx.Rollback(ctx)
-				e.t.Fatal(err)
-			}
-			waiting = blocked > 0
-			if !waiting && time.Now().After(deadline) {
-				_ = tx.Rollback(ctx)
-				e.t.Fatal("the approvals neither answered nor waited for the change")
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
+	if err := untilAnsweredOrWaiting(watcher, answered); err != nil {
+		_ = tx.Rollback(ctx)
+		e.t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		e.t.Fatal(err)
 	}
 	wg.Wait()
 	return statuses
+}
+
+// untilAnsweredOrWaiting returns once answered is closed or a connection of the test's database
+// waits for a lock, watching through watcher; it gives up after 30 seconds.
+func untilAnsweredOrWaiting(watcher *pgx.Conn, answered <-chan struct{}) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		select {
+		case <-answered:
+			return nil
+		default:
+		}
+		var blocked int
+		if err := watcher.QueryRow(context.Background(),
+			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked > 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("the approvals neither answered nor waited for the change")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // ownConnection is a connection to the test's database outside the app's pool, closed when the
