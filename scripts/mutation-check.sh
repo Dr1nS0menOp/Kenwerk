@@ -3185,6 +3185,8 @@ mutate "a request with a field ending in a secret's name waits for approval" int
   's.replace("return key == name || strings.HasSuffix(key, \"_\"+name)", "return key == name")' $httpapi -run '^TestASecretFieldIsFoundAtAnyDepth$'
 mutate "an answer with a link is kept for the credential" internal/httpapi/pending_run.go \
   's.replace("\x26\x26 answerHoldsSecret(body)) {", "\x26\x26 false) {")' $httpapi -run '^TestACredentialKeepsNoSecretAndNoFile$'
+mutate "a pending action of an example person is stored" internal/db/migrations/0084_pending_actions.sql \
+  's.replace("BEFORE INSERT OR UPDATE OF user_id ON pending_actions", "BEFORE UPDATE OF asker_name ON pending_actions")' $app -run '^TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson$'
 mutate "a call that comes back is sent again" internal/mcp/server.go \
   's.replace("if state := req.Params.RequestState; state != \"\" {", "if state := req.Params.RequestState; false \x26\x26 state != \"\" {")' $app -run '^TestACallThatComesBackBeforeTheApprovalIsNotSentAgain$'
 # Spec 096, wave MC4b: the authorization server for the apps of assistants.

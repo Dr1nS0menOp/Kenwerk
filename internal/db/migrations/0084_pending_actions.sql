@@ -44,6 +44,12 @@ CREATE INDEX IF NOT EXISTS pending_actions_ends ON pending_actions (ends_at) WHE
 CREATE INDEX IF NOT EXISTS pending_actions_result_until ON pending_actions (result_until) WHERE result_body IS NOT NULL;
 CREATE INDEX IF NOT EXISTS pending_actions_decided ON pending_actions (decided_at);
 
+-- A pending action runs as its person once approved, so it is a way in: an example person (migration
+-- 0083, spec 104) never has one, whatever code tries.
+DROP TRIGGER IF EXISTS pending_actions_no_example_person ON pending_actions;
+CREATE TRIGGER pending_actions_no_example_person BEFORE INSERT OR UPDATE OF user_id ON pending_actions
+    FOR EACH ROW EXECUTE FUNCTION example_person_refused();
+
 -- Who made a token, for the four eyes of a service account's pending actions (D60). Tokens made
 -- before this release have none.
 ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES users(id) ON DELETE SET NULL;
