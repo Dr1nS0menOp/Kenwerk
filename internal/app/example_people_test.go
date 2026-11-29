@@ -294,13 +294,13 @@ func TestARemovedExampleComesBackOnlyByTheButton(t *testing.T) {
 func TestAnUpgradedInstallationGetsNoExample(t *testing.T) {
 	e := newEnvWith(t, withExample)
 	e.user("admin@example.com", identity.AllGlobalPermissions...)
-	// An installation in use runs migration 0082 with people in it. Every migration may run twice.
+	// An installation in use runs migration 0083 with people in it. Every migration may run twice.
 	migrations, err := db.Migrations()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range migrations {
-		if m.Version == 82 {
+		if m.Version == 83 {
 			if _, err := e.app.Pool().Exec(context.Background(), m.SQL); err != nil {
 				t.Fatal(err)
 			}

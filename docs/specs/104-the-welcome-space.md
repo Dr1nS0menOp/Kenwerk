@@ -85,7 +85,7 @@ A guard test (`TestTheExampleShowsOrExplainsEveryFeature`) fails when an optiona
 ### When it is made by itself
 
 1. The worker's task `example-space` makes the Welcome space when all hold: the mark `example_space_offered` is absent; an active administrator who may use the product exists; no space and no page exist, in the trash or not; and the setting allows it. It then sets the mark, also when it made nothing.
-2. Migration 0082 sets the mark on a database that has a person or a space when it runs, so an upgrade never makes it.
+2. Migration 0083 sets the mark on a database that has a person or a space when it runs, so an upgrade never makes it.
 3. A second start, a deleted Welcome space, and an installation with content: nothing.
 
 ### The setting
@@ -124,7 +124,7 @@ A guard test (`TestTheExampleShowsOrExplainsEveryFeature`) fails when an optiona
 
 ## Data
 
-Migration 0082 (expand):
+Migration 0083 (expand):
 - `users.type` accepts `example`.
 - `example_person_refused()` and triggers on `sessions`, `api_tokens`, `local_credentials`, `webauthn_credentials`, `totp_credentials`, `recovery_codes`, `user_identities`, `auth_challenges`, `known_devices`, `group_members`: refused for a user of type `example`.
 - On `global_grants`: an example person holds only `use_product`.

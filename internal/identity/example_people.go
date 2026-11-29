@@ -18,7 +18,7 @@ import (
 
 // Example people are invented people who write in the Welcome space (spec 104). They are users
 // of TypeExample: they never sign in, hold no credential, get no mail and hold nothing across
-// the instance but PermUseProduct. Migration 0082 refuses all of that in the database; the
+// the instance but PermUseProduct. Migration 0083 refuses all of that in the database; the
 // code here refuses it earlier, with a message an administrator can act on.
 
 // exampleMark ends the name of every example person, so every place that shows a name shows

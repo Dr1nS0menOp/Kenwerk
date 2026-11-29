@@ -38,7 +38,7 @@ import (
 var content embed.FS
 
 // offeredMark remembers that the decision was made, so a deleted example stays gone. Migration
-// 0082 sets it on every database that was in use, so an upgrade never makes the space.
+// 0083 sets it on every database that was in use, so an upgrade never makes the space.
 const offeredMark = "example_space_offered"
 
 // Settings rows of the example: the choice whether it is made by itself, and the record of the
