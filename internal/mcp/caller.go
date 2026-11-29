@@ -25,7 +25,13 @@ type Request struct {
 	Path   string
 	Query  url.Values
 	Body   []byte
+	// Reason is what the assistant says about why, sent as ReasonHeader; a request that waits
+	// for approval shows it to the person as the assistant's words (spec 096, D55).
+	Reason string
 }
+
+// ReasonHeader carries Request.Reason.
+const ReasonHeader = "X-Kenwerk-Reason"
 
 // Response is the answer of the API.
 type Response struct {
@@ -83,6 +89,9 @@ func (c *HTTPCaller) Call(ctx context.Context, req Request) (Response, error) {
 	r.Header.Set("Authorization", "Bearer "+c.token)
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("User-Agent", c.userAgent)
+	if req.Reason != "" {
+		r.Header.Set(ReasonHeader, req.Reason)
+	}
 	if req.Body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}

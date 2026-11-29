@@ -1152,6 +1152,93 @@ test.describe('the look of every kind of screen', () => {
     await expect(page.getByText('You have not connected any app.')).toBeVisible();
     await page.context().close();
   });
+
+  // A request of an assistant waits for its person on the approval page (spec 096, MC5): one
+  // request, a batch of the same app, one that is someone else's, and the list of what waits.
+  test('PendingView: the approval page, and PendingListView: what waits', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
+    const ask = async (secret: string, method: string, path: string, data?: unknown) => {
+      // A context without the person's session: the request comes from the assistant's token.
+      const assistant = await browser.newContext({ baseURL: 'http://localhost:8080' });
+      const asked = await assistant.request.fetch(path, {
+        method,
+        data,
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          'X-Kenwerk-Reason': 'Anna asked to share the handbook.',
+        },
+      });
+      expect(asked.status(), await asked.text()).toBe(403);
+      const answer = (await asked.json()) as { error: { pending_action: { id: string } } };
+      await assistant.close();
+      return answer.error.pending_action.id;
+    };
+    const tokenOf = async (name: string) => {
+      const made = await page.request.post('/api/v1/me/tokens', {
+        data: { name, scopes: ['content:read', 'content:share'], assistant: true },
+      });
+      expect(made.status(), await made.text()).toBe(201);
+      return ((await made.json()) as { secret: string }).secret;
+    };
+    const fixFacts = async () => {
+      // The ids in the address and the times change with every run.
+      await fixText(
+        page.locator('.facts dd code'),
+        'PUT /api/v1/pages/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/public-link',
+      );
+      await fixText(page.locator('.facts time').nth(0), '1 minute ago');
+      await fixText(page.locator('.facts time').nth(1), 'in 9 minutes');
+    };
+    const one = await ask(await tokenOf('Desk assistant'), 'PUT', `/api/v1/pages/${pageId}/public-link`);
+    await page.goto(`/pending/${one}`);
+    await expect(page.getByRole('heading', { name: 'Desk assistant asks for your approval' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
+    await fixFacts();
+    // A tall window, so the decision under the facts shows too.
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await picture(page, 'pending');
+    await checkAccessibility(page);
+
+    const batch = await tokenOf('Team assistant');
+    const first = await ask(batch, 'PUT', `/api/v1/pages/${pageId}/public-link`);
+    await ask(batch, 'DELETE', `/api/v1/pages/${pageId}/public-link`);
+    await ask(batch, 'PUT', `/api/v1/pages/${pageId}/restrictions`, { kind: 'edit', subjects: [] });
+    await page.goto(`/pending/${first}`);
+    await expect(page.getByRole('button', { name: 'Approve 3' })).toBeVisible();
+    await fixFacts();
+    await fixText(
+      page.locator('fieldset code').nth(0),
+      'DELETE /api/v1/pages/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/public-link',
+    );
+    await fixText(
+      page.locator('fieldset code').nth(1),
+      'PUT /api/v1/pages/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/restrictions',
+    );
+    await picture(page, 'pending-batch');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await checkAccessibility(page);
+
+    await page.goto('/pending');
+    await expect(
+      page.getByRole('link', { name: 'Make a page readable by everyone with the link' }),
+    ).toHaveCount(2);
+    await fixText(page.locator('time'), '1 minute ago');
+    await picture(page, 'pending-list');
+    await checkAccessibility(page);
+
+    const admin = await (await browser.newContext({ baseURL: 'http://localhost:8080' })).newPage();
+    await login(admin, ADMIN.email, ADMIN.password);
+    await admin.goto(`/pending/${one}`);
+    await expect(admin.getByRole('heading', { name: 'This request is not yours' })).toBeVisible();
+    await picture(admin, 'pending-not-yours');
+    await checkAccessibility(admin);
+    await admin.context().close();
+
+    await page.goto(`/pending/${one}`);
+    await page.getByRole('button', { name: 'Refuse' }).click();
+    await expect(page.getByText('Refused. Nothing was done')).toBeVisible();
+    await page.context().close();
+  });
   test('PeopleView: the directory', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await page.goto('/people');

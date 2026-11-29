@@ -41,7 +41,9 @@ func TestEveryAdministrationChangeNeedsASession(t *testing.T) {
 			method = http.MethodPost
 		}
 		path = pathParameter.ReplaceAllStringFunc(path, func(string) string { return uuid.NewString() })
-		if status, out := e.bearer(method, path, token, "{}"); status != http.StatusForbidden || !strings.Contains(out, "session_only") {
+		// Without admin:write a token is refused at once; with it, it could only ask (spec 096, MC5).
+		status, out := e.bearer(method, path, token, "{}")
+		if status != http.StatusForbidden || !(strings.Contains(out, "session_only") || strings.Contains(out, "token_scope")) {
 			t.Errorf("%s with an administrator's token: %d %s", r.Pattern, status, out)
 		}
 	}

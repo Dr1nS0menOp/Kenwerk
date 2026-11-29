@@ -38,6 +38,7 @@ import { StartScreen } from './views/home';
 import { DraftsView, FavouritesView, RecentView } from './views/lists';
 import { LoginView } from './views/login';
 import { ConsentView } from './views/consent';
+import { PendingListView, PendingView } from './views/pending';
 import { SetupView } from './views/setup';
 import { ArchiveView, BlogView, LabelsView, LabelView, MissingPage } from './views/organise';
 import { NotificationsView, WatchingView } from './views/notifications';
@@ -69,6 +70,8 @@ type Creating = 'page' | 'template' | 'post' | 'database' | 'space' | null;
 /** These need no session: they are how a person gets one. */
 /** Where an app of an assistant sends a person to connect it (spec 096, MC4b): the consent screen. */
 const CONSENT_PATH = '/oauth/authorize';
+/** Where a request of an assistant waits for the person's approval (spec 096, MC5): the approval page. */
+const PENDING_PATH = '/pending';
 
 const PUBLIC_SCREENS: Record<string, () => ReactNode> = {
   '/login': () => <LoginView />,
@@ -435,6 +438,7 @@ export function App() {
   // Mail links reach people who are not signed in, so this comes before the login check.
   const unsubscribe = match('/unsubscribe/:token', pathname);
   if (unsubscribe) return <UnsubscribeView token={unsubscribe.token ?? ''} />;
+  const pendingAction = match(`${PENDING_PATH}/:id`, pathname);
   if (me.isPending) return <Loading />;
   if (me.error) {
     if (me.error instanceof ApiError && me.error.status === 401) {
@@ -451,6 +455,10 @@ export function App() {
           <SecondFactorAccount me={me.data} />
         ) : pathname === CONSENT_PATH ? (
           <ConsentView />
+        ) : pathname === PENDING_PATH ? (
+          <PendingListView />
+        ) : pendingAction ? (
+          <PendingView id={pendingAction.id ?? ''} />
         ) : (
           <ShortcutsProvider enabled={me.data.preferences.shortcuts}>
             <PersonProvider value={me.data.user.id}>

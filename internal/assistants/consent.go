@@ -102,7 +102,7 @@ func (s *Service) Prepare(ctx context.Context, who Person, query string) (Consen
 		return Consent{}, s.errorRedirect(ctx, ar, oauth2.ErrAccessDenied.WithHint("An administrator turned assistants off.")), nil
 	}
 	name, kind, trusted := clientFor(ar.GetClient())
-	offered := offeredScopes(who, trusted, a.InForce())
+	offered := offeredScopes(who, trusted, a)
 	requested := slices.DeleteFunc(slices.Clone([]string(ar.GetRequestedScopes())), func(scope string) bool {
 		return !slices.Contains(offered, scope)
 	})
@@ -144,7 +144,7 @@ func (s *Service) Decide(ctx context.Context, c identity.Caller, who Person, d D
 		return s.errorRedirect(ctx, ar, oauth2.ErrAccessDenied.WithHint("An administrator turned assistants off.")), nil
 	}
 	_, _, trusted := clientFor(ar.GetClient())
-	scopes, err := validDecision(d, offeredScopes(who, trusted, a.InForce()), who)
+	scopes, err := validDecision(d, offeredScopes(who, trusted, a), who)
 	if err != nil {
 		return "", err
 	}
@@ -192,15 +192,19 @@ func clientHost(kind, id string) string {
 	return hostOf(id)
 }
 
-// offeredScopes are the scopes this person may give this app: reading Administration only to an
-// administrator, for an app an administrator trusted for it (D9); on a read-only instance only
+// offeredScopes are the scopes this person may give this app: Administration only to an
+// administrator, for an app an administrator trusted for it (D9), and asking for its changes
+// only while administration through assistants is on (D10, D59); on a read-only instance only
 // the scopes that read.
-func offeredScopes(who Person, trustedAdmin bool, mode string) []string {
+func offeredScopes(who Person, trustedAdmin bool, a settings.Assistants) []string {
 	return slices.DeleteFunc(slices.Clone(OfferedScopes), func(scope string) bool {
 		if identity.IsAdminScope(scope) && (!trustedAdmin || !who.Administrator) {
 			return true
 		}
-		return mode == settings.AssistantsReadOnly && !slices.Contains(readingScopes, scope)
+		if scope == identity.ScopeAdminWrite && !a.AdministrationAllowed() {
+			return true
+		}
+		return a.InForce() == settings.AssistantsReadOnly && !slices.Contains(readingScopes, scope)
 	})
 }
 

@@ -99,6 +99,10 @@ type Via struct {
 	GrantID    string `json:"grant_id,omitempty"`
 	ClientID   string `json:"client_id,omitempty"`
 	ClientName string `json:"client_name,omitempty"`
+	// ApprovedInSession and PendingActionID say that a person approved this action, which the
+	// credential asked for, in that session (spec 096, wave MC5).
+	ApprovedInSession string `json:"approved_in_session,omitempty"`
+	PendingActionID   string `json:"pending_action_id,omitempty"`
 }
 
 // CensoredTitle stands in for the title of a page the reader may not see (ADR-029).

@@ -40,10 +40,29 @@ type Assistants struct {
 	// BlockedDomains are domains whose apps may never connect by their published details; a
 	// domain blocks its subdomains too.
 	BlockedDomains []string `json:"blocked_domains,omitempty"`
+	// Administration lets an assistant ask for changes of Administration, which still run only
+	// when a person approves each (spec 096, D10, MC5). Off by default; turning it on is a
+	// guarded change.
+	Administration bool `json:"administration,omitempty"`
 }
 
 // DefaultAssistants is the switch of an instance where nobody set it.
 var DefaultAssistants = Assistants{Mode: AssistantsOn}
+
+// AdministrationAllowed says whether assistants may ask for changes of Administration: only
+// while they are on, so a read-only or switched-off instance allows none.
+func (a Assistants) AdministrationAllowed() bool {
+	return a.Administration && a.InForce() == AssistantsOn
+}
+
+// guard lets administration through assistants be turned on only by a confirmed change (spec
+// 076): it lets more through. Turning it off, and every other field, is an ordinary change.
+func (a Assistants) guard(c Change, stored section) (section, error) {
+	if a.Administration && !stored.(*Assistants).Administration && !c.Confirmed {
+		return nil, ConfirmationRequired("Letting assistants ask for changes of Administration needs a system administrator, a fresh login and a second factor.")
+	}
+	return &a, nil
+}
 
 // InForce is the mode that holds: a section stored without a mode is on, as the default.
 func (a Assistants) InForce() string {

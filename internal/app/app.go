@@ -52,6 +52,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/pages"
+	"github.com/kenwerk/kenwerk/internal/pending"
 	"github.com/kenwerk/kenwerk/internal/people"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/presence"
@@ -101,6 +102,7 @@ type App struct {
 	presence   *presence.Service
 	outward    *outward.Service
 	assistants *assistants.Service
+	pending    *pending.Service
 	automation *automation.Service
 	webhooks   *webhooks.Service
 	collab     *collab.Service
@@ -321,12 +323,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
+	a.pending = pending.NewService(a.pool)
 
 	if cfg.Role.RunsAPI() {
 		a.api, err = httpapi.New(httpapi.Deps{Config: cfg, Pool: a.pool, Identity: a.identity,
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pool, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
-			Publishing: a.publishing, Assistants: a.assistants,
+			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
 			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pool), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
@@ -463,6 +466,9 @@ func (a *App) Pool() *pgxpool.Pool { return a.pool }
 
 // Backups is the backups module, for "kenwerk backup" and tests.
 func (a *App) Backups() *backups.Service { return a.backups }
+
+// Pending keeps the requests of credentials that wait for a person's approval (spec 096).
+func (a *App) Pending() *pending.Service { return a.pending }
 
 // StoreGuard is the guard in front of the stored files, which refuses new files when the
 // disk is nearly full (spec 051).
@@ -779,6 +785,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-identity", Every: 10 * time.Minute, Run: a.identity.PurgeExpired},
 		// Codes, tokens and connections of assistants' apps that no request can use any more (spec 096).
 		{Name: "purge-assistants", Every: 10 * time.Minute, Run: a.assistants.Purge},
+		// Pending actions past their time, cut-off runs, and answers kept past their hour (spec 096).
+		{Name: "purge-pending-actions", Every: 5 * time.Minute, Run: a.pending.Purge},
 		{Name: "end-expired-accounts", Every: 10 * time.Minute, Run: a.identity.EndExpiredAccounts},
 		{Name: "purge-outbox", Every: time.Hour, Run: func(ctx context.Context) error {
 			return outbox.PurgePublished(ctx, a.pool, 7*24*time.Hour)

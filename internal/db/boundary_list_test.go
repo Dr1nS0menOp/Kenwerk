@@ -36,6 +36,9 @@ var tableOwners = map[string]string{
 	"assistant_challenges": "internal/assistants",
 	"assistant_tokens":     "internal/assistants",
 
+	// pending: the requests of credentials that wait for a person's approval (spec 096, MC5).
+	"pending_actions": "internal/pending",
+
 	// permissions: the access rule and what it reads that no other module writes.
 	"space_grants":          "internal/permissions",
 	"page_restrictions":     "internal/permissions",
@@ -240,8 +243,9 @@ var crossings = map[crossing]int{
 	// assistants (spec 096, MC4b): a request at /mcp reads its token, connection and person in one
 	// query, as AuthenticateToken does for a token (the load budget of the spec), so ending the
 	// person stops the connection at once; the administration's list of connections shows the
-	// person's name, a display column (ARC-027).
-	{"internal/assistants", "users"}: 2,
+	// person's name, a display column (ARC-027). Whether a connection still works at the moment a
+	// person approves one of its pending actions reads the same status (spec 096, MC5).
+	{"internal/assistants", "users"}: 3,
 
 	// app: the wiring runs the installation's upkeep (pruning, the queues, the waiting page,
 	// key rotation and the checks at start), which spans the tables of many modules.

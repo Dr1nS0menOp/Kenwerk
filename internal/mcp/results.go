@@ -110,6 +110,9 @@ type apiError struct {
 	status  int
 	code    string
 	message string
+	// pending is the pending action the server made of the request, which waits for the
+	// person's approval (spec 096, wave MC5).
+	pending *pendingRef
 }
 
 func (e *apiError) Error() string {
@@ -123,12 +126,17 @@ func (e *apiError) Error() string {
 func errorOf(resp Response) *apiError {
 	var body struct {
 		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
+			Code          string      `json:"code"`
+			Message       string      `json:"message"`
+			PendingAction *pendingRef `json:"pending_action"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(resp.Body, &body) // an answer without the error shape still has its status
-	return &apiError{status: resp.Status, code: body.Error.Code, message: body.Error.Message}
+	out := &apiError{status: resp.Status, code: body.Error.Code, message: body.Error.Message}
+	if out.code == "approval_required" && body.Error.PendingAction != nil && body.Error.PendingAction.ID != "" {
+		out.pending = body.Error.PendingAction
+	}
+	return out
 }
 
 // explained adds what an assistant should tell the person to a refusal the API gave.
@@ -142,6 +150,10 @@ func explained(e *apiError) string {
 		return e.Error() + " The person can make a token with more scopes or spaces in Your account, Tokens."
 	case "too_many_requests":
 		return e.Error() + " Wait a minute before the next call."
+	case "assistants_no_administration":
+		return e.Error() + " An administrator can allow it under Administration, Security, Assistants."
+	case "too_many_pending_actions":
+		return e.Error() + " The person approves or refuses the waiting ones in Kenwerk."
 	}
 	return e.Error()
 }

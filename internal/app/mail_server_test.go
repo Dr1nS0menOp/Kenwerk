@@ -180,7 +180,7 @@ func TestNobodyButASystemAdministratorChangesTheMailServer(t *testing.T) {
 	member.want(http.StatusForbidden, "PUT", mailServerRoute, mailServer("smtp.example.com", 587, "starttls", keepPassword(), recovery[0]))
 	clerk.want(http.StatusForbidden, "PUT", mailServerRoute, mailServer("smtp.example.com", 587, "starttls", keepPassword(), clerkRecovery[0]))
 	body, _ := json.Marshal(mailServer("smtp.example.com", 587, "starttls", newPassword(mailPassword), recovery[0]))
-	if status, out := e.bearer("PUT", mailServerRoute, adminToken(root), string(body)); status != http.StatusForbidden || !strings.Contains(out, "session_only") {
+	if status, out := e.bearer("PUT", mailServerRoute, adminToken(root), string(body)); status != http.StatusForbidden || !strings.Contains(out, "token_scope") { // could only ask with admin:write
 		t.Fatalf("a token changed the mail server: %d %s", status, out)
 	}
 	assertNoMailServerStored(t, e, clerk)

@@ -96,6 +96,9 @@ type Principal struct {
 	// Grant names the connection of an app, when the credential is one of its access tokens
 	// (spec 096, MC4b). TokenID is then the grant's id, so every limit counts per connection.
 	Grant *GrantRef
+	// Approved is the credential's via, with the session and the pending action, while a request a
+	// credential asked for runs from the session of the person who approved it (spec 096, MC5).
+	Approved *audit.Via
 	// UsesOldWrite says this request reaches its route only through the word write of a token
 	// made before spec 096. The router sets it, and the audit log notes it.
 	UsesOldWrite bool

@@ -167,18 +167,26 @@ func (s *Server) handleSessionCount(w http.ResponseWriter, r *http.Request) {
 // Wrong codes count against the same limit per account as a restore. It reports whether the
 // request may go on; when not, it has answered.
 func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request, code string) bool {
-	p := PrincipalFrom(r.Context())
-	code = strings.TrimSpace(code)
-	// A stolen session that passed the password must not keep guessing.
-	if code != "" && !s.loginByAcc.allow("2fa:"+p.User.ID.String()) {
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again later.")
-		return false
-	}
-	if err := s.deps.Identity.ConfirmSecondFactor(r.Context(), s.caller(r), p.SessionID, code); err != nil {
+	if err := s.checkSecondFactor(r, code); err != nil {
 		s.fail(w, r, err)
 		return false
 	}
 	return true
+}
+
+// checkSecondFactor is confirmSecondFactor without the answer.
+func (s *Server) checkSecondFactor(r *http.Request, code string) error {
+	if secondFactorConfirmedByApproval(r.Context()) {
+		// The person confirmed it on the approval page for this very request (spec 096, D49).
+		return nil
+	}
+	p := PrincipalFrom(r.Context())
+	code = strings.TrimSpace(code)
+	// A stolen session that passed the password must not keep guessing.
+	if code != "" && !s.loginByAcc.allow("2fa:"+p.User.ID.String()) {
+		return apperr.TooMany("rate_limited", "Too many attempts. Try again later.")
+	}
+	return s.deps.Identity.ConfirmSecondFactor(r.Context(), s.caller(r), p.SessionID, code)
 }
 
 // configurationRow is one setting of the Configuration page.

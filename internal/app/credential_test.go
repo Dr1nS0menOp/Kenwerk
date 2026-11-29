@@ -185,8 +185,10 @@ func TestATokenReachesOnlyWhatItsScopesAndSpacesAllow(t *testing.T) {
 		checked++
 		rule := r.Access.String()
 		gateRoute{e: e, pattern: r.Pattern, scope: r.Access.Scope(), method: method,
-			path:        pathParam.ReplaceAllString(path, ids.New().String()),
-			sessionOnly: strings.HasPrefix(rule, "session-only") || strings.HasPrefix(rule, "sensitive")}.check(g)
+			path: pathParam.ReplaceAllString(path, ids.New().String()),
+			// A route that asks is reached through the person's approval, so the token check decides
+			// it as for any other route (spec 096, MC5).
+			sessionOnly: (strings.HasPrefix(rule, "session-only") || strings.HasPrefix(rule, "sensitive")) && !r.Access.Asks()}.check(g)
 	}
 	if checked < 500 {
 		t.Fatalf("only %d routes checked", checked)
@@ -348,7 +350,7 @@ func TestATokenIsLimitedOnlyToSpacesItsPersonSeesAndNeverToAdministration(t *tes
 		"a limited token with admin":        {"scopes": []string{"read", "admin"}, "spaces": []string{mine}},
 		"a token limited to 51 spaces":      {"scopes": []string{"read"}, "spaces": many},
 		"a space named twice":               {"scopes": []string{"read"}, "spaces": []string{mine, mine}},
-		"a scope nobody may choose yet":     {"scopes": []string{"admin:write"}},
+		"a scope nobody may choose yet":     {"scopes": []string{"admin:audit"}},
 	} {
 		body["name"] = "x"
 		if status, out := owner.do("POST", "/api/v1/me/tokens", body); status != 400 {
