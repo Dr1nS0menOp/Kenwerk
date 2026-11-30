@@ -388,6 +388,30 @@ a.file-tile:hover {
   text-decoration: line-through;
 }
 
+/* Proposals in the working text look as the comparison does (spec 105, section 6.2). */
+.prose .proposal-format {
+  text-decoration: underline dashed var(--color-muted);
+}
+
+.prose [data-proposal='insert'],
+.prose [data-proposal='delete'],
+.prose [data-proposal='attrs'] {
+  padding-inline: var(--space-2);
+  border-inline-start: 3px solid var(--color-field);
+  border-radius: var(--radius);
+}
+
+.prose [data-proposal='insert'] {
+  border-inline-start-color: var(--color-text-green);
+  background: var(--color-added);
+}
+
+.prose [data-proposal='delete'] {
+  border-inline-start-color: var(--color-text-red);
+  background: var(--color-removed);
+  text-decoration: line-through;
+}
+
 /* The editor: a strip with the page's fate, the tools, then an open sheet. */
 .focus {
   min-inline-size: 0;

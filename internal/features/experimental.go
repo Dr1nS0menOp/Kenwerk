@@ -32,17 +32,21 @@ const (
 	// ExperimentalRuleCards shows rules as a chain of cards (spec 091). It does something only
 	// while automation is on too.
 	ExperimentalRuleCards = "rule_cards"
+	// ExperimentalSuggestMode is suggest mode: proposals in the working text (spec 105).
+	ExperimentalSuggestMode = "suggest_mode"
 )
 
 // ExperimentalParts lists every part that the experimental switch covers.
 var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, ExperimentalBundles, ExperimentalConsoleRestore,
 	ExperimentalPublishing, ExperimentalGuidedTemplates, ExperimentalSecurityOverview, ExperimentalHeaderFooter,
-	ExperimentalRuleCards}
+	ExperimentalRuleCards, ExperimentalSuggestMode}
 
 // partsHeldForOlderReleases are parts that a previous release, still running beside this
 // one during an upgrade, would damage: it drops what it does not know of a guided template
-// on save (spec 074, TPL-1103). They cannot be turned on while such a release runs.
-var partsHeldForOlderReleases = []string{ExperimentalGuidedTemplates}
+// on save (spec 074, TPL-1103), and its gate refuses a shared draft that holds a proposal, which
+// closes every connection to it (spec 105, section 4.8). They cannot be turned on while such a
+// release runs.
+var partsHeldForOlderReleases = []string{ExperimentalGuidedTemplates, ExperimentalSuggestMode}
 
 // experimentalKey holds the parts an administrator turned on. Migration 0054 writes it
 // on upgrade from what the installation already used; without it, every part is off.

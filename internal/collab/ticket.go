@@ -28,25 +28,38 @@ const ticketLifetime = 2 * time.Minute
 // the key file.
 const ticketPurpose = "collab ticket v1"
 
-// ticketVersion starts every payload, so a later layout cannot be read as this one.
-const ticketVersion = "v1"
+// ticketVersion starts every payload, so a later layout cannot be read as this one. A ticket of
+// a browser that states a format level is of ticketVersionLevel, with the level as its last
+// field (spec 105, section 4.8); one without stays of the first layout, which a node of the
+// previous release still reads.
+const (
+	ticketVersion      = "v1"
+	ticketVersionLevel = "v2"
+)
 
 // maxTicketBytes is far above a real ticket, and stops a large header before decoding.
 const maxTicketBytes = 512
 
 var errBadTicket = errors.New("collab: the ticket is not valid")
 
-// ticket names a session, its person, one page and when it ends.
+// ticket names a session, its person, one page, when it ends, and the format level its browser
+// stated.
 type ticket struct {
 	SessionID uuid.UUID
 	UserID    uuid.UUID
 	PageID    uuid.UUID
 	Expires   time.Time
+	Level     int
 }
 
 func (t ticket) payload() []byte {
-	return []byte(strings.Join([]string{ticketVersion, t.SessionID.String(), t.UserID.String(), t.PageID.String(),
-		strconv.FormatInt(t.Expires.Unix(), 10)}, "|"))
+	fields := []string{ticketVersion, t.SessionID.String(), t.UserID.String(), t.PageID.String(),
+		strconv.FormatInt(t.Expires.Unix(), 10)}
+	if t.Level > 0 {
+		fields[0] = ticketVersionLevel
+		fields = append(fields, strconv.Itoa(t.Level))
+	}
+	return []byte(strings.Join(fields, "|"))
 }
 
 // sealTicket signs a ticket with a key derived from the key file.
@@ -93,11 +106,17 @@ func openTicket(k *keys.Keyring, raw string, now time.Time) (ticket, error) {
 
 func parseTicket(payload string) (ticket, error) {
 	fields := strings.Split(payload, "|")
-	if len(fields) != 5 || fields[0] != ticketVersion {
-		return ticket{}, errBadTicket
-	}
 	var t ticket
 	var err error
+	switch {
+	case len(fields) == 5 && fields[0] == ticketVersion:
+	case len(fields) == 6 && fields[0] == ticketVersionLevel:
+		if t.Level, err = strconv.Atoi(fields[5]); err != nil || t.Level < 1 {
+			return ticket{}, errBadTicket
+		}
+	default:
+		return ticket{}, errBadTicket
+	}
 	if t.SessionID, err = uuid.Parse(fields[1]); err != nil {
 		return ticket{}, errBadTicket
 	}

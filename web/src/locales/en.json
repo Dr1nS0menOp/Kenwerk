@@ -1165,6 +1165,7 @@
     "languagesFailed": "The list of languages could not be loaded. Close this and try again.",
     "fullWidth": "Full width",
     "notSavedOnLeaving": "Your last changes could not be saved. They are kept in this browser.",
+    "cannotShowShared": "Part of the shared draft cannot be shown in this browser, so editing waits until it can. Nothing was removed. If this stays, reload the page.",
     "backToEditor": "Back to the editor",
     "plainText": "Plain text",
     "lineNumbers": "Line numbers",
@@ -4471,7 +4472,8 @@
     "part_guided_templates": "Guided templates: sets of pages from one template",
     "part_header_footer": "Header and footer: a note above and below every page and blog post",
     "part_security_overview": "Security overview: the steps that make the installation safer",
-    "part_rule_cards": "Rules as a chain of cards (needs Automation rules)"
+    "part_rule_cards": "Rules as a chain of cards (needs Automation rules)",
+    "part_suggest_mode": "Suggest mode: proposals in the text, accepted or rejected one by one. It cannot be turned on while a node of the previous release runs. Nothing to try yet"
   },
   "headerFooter": {
     "header": "Header",

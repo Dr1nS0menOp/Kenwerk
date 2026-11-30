@@ -157,6 +157,7 @@ var tableOwners = map[string]string{
 	"page_presence":          "internal/presence",
 	"page_version_authors":   "internal/collab",
 	"collab_documents":       "internal/collab",
+	"page_proposals":         "internal/proposals",
 	"saved_blocks":           "internal/savedblocks",
 
 	// templates, search, trash.
@@ -488,6 +489,9 @@ var crossings = map[crossing]int{
 	{"internal/presence", "page_labels"}: 1,
 	{"internal/presence", "pages"}:       1,
 	{"internal/presence", "users"}:       1,
+
+	// proposals: a proposal's row carries the space of its page, as every content row does.
+	{"internal/proposals", "pages"}: 1,
 
 	// savedblocks: a shared block is offered to members only.
 	{"internal/savedblocks", "users"}: 1,

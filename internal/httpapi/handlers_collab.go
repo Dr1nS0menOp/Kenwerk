@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -51,7 +52,7 @@ func (s *Server) handleCollabInfo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	info, err := s.deps.Collab.For(r.Context(), *PrincipalFrom(r.Context()), id)
+	info, err := s.deps.Collab.For(r.Context(), *PrincipalFrom(r.Context()), id, formatLevel(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -169,7 +170,7 @@ func (s *Server) collabProxy() http.Handler {
 			writeError(w, http.StatusNotFound, "not_found", "Not found.")
 			return
 		}
-		ticket, err := s.deps.Collab.Ticket(r.Context(), *p, pageID)
+		ticket, err := s.deps.Collab.Ticket(r.Context(), *p, pageID, formatLevel(r))
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -193,6 +194,16 @@ func (s *Server) collabProxy() http.Handler {
 		r.URL.RawQuery = ""
 		proxy.ServeHTTP(w, r)
 	})
+}
+
+// formatLevel is the format level a browser states in the query (spec 105, section 4.8). What is
+// missing or no number is level 0: a browser that knows nothing of proposals.
+func formatLevel(r *http.Request) int {
+	level, err := strconv.Atoi(r.URL.Query().Get("level"))
+	if err != nil || level < 0 {
+		return 0
+	}
+	return level
 }
 
 // publishedTogether names who took part in a version made from the shared draft (COL-092).

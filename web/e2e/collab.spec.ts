@@ -2,6 +2,7 @@
 // Editing together, in two real browsers (spec 015, part 5). These need the service:
 //   E2E_COLLAB=1 scripts/e2e collab.spec.ts
 import type { Browser, Page } from '@playwright/test';
+import type { Editor } from '@tiptap/core';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import * as Y from 'yjs';
 import {
@@ -83,7 +84,7 @@ async function joinThroughAnotherPage(page: Page, socketPage: string, documentNa
   let refused = false;
   let synced = false;
   const socket = new HocuspocusProviderWebsocket({
-    url: `ws://localhost:8080/collab?page=${socketPage}`,
+    url: `ws://localhost:8080/collab?page=${socketPage}&level=2`,
     WebSocketPolyfill: await sessionSocket(page),
   });
   const provider = new HocuspocusProvider({
@@ -112,7 +113,7 @@ async function joinThroughAnotherPage(page: Page, socketPage: string, documentNa
 async function hostileClient(page: Page, pageId: string) {
   const doc = new Y.Doc();
   const socket = new HocuspocusProviderWebsocket({
-    url: `ws://localhost:8080/collab?page=${pageId}`,
+    url: `ws://localhost:8080/collab?page=${pageId}&level=2`,
     WebSocketPolyfill: await sessionSocket(page),
   });
   const provider = new HocuspocusProvider({
@@ -135,6 +136,38 @@ async function hostileClient(page: Page, pageId: string) {
   };
 }
 
+/** The id of the person signed in on `page`. */
+async function myId(page: Page): Promise<string> {
+  const me = (await (await page.request.get('/api/v1/me')).json()) as { user: { id: string } };
+  return me.user.id;
+}
+
+/** An id of a proposal, as a browser makes one. */
+const proposalId = (n: number) => `01937a1e-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+/** The text of the editor of `page` as JSON, as its schema holds it. */
+const editorJSON = (page: Page) =>
+  page.evaluate(() =>
+    (document.querySelector('.prose.editing') as unknown as { editor: Editor }).editor.getJSON(),
+  );
+
+/** Puts a whole text into the shared draft from the editor of `page`. */
+async function replaceText(page: Page, doc: unknown) {
+  await page.evaluate((json) => {
+    (document.querySelector('.prose.editing') as unknown as { editor: Editor }).editor.commands.setContent(
+      json as never,
+    );
+  }, doc);
+}
+
+/** Leaves the editor of every person, so the service stores the shared draft and lets it go. */
+async function everyoneLeaves(pages: Page[]) {
+  // The service stores within two seconds of the last change, and before it lets a document go.
+  await pages[0]?.waitForTimeout(3000);
+  for (const p of pages) await p.goto('/');
+  await pages[0]?.waitForTimeout(2000);
+}
+
 test.describe('editing together', () => {
   let target = '';
   let spaceId = '';
@@ -149,7 +182,7 @@ test.describe('editing together', () => {
     colleagueId = await createUser(browser, colleagueEmail);
     await grant(page, space.id, { type: 'user', id: colleagueId }, EDITOR);
     target = await publishedPage(page, space.id, 'Shared', 'Start.');
-    const info = await page.request.get(`/api/v1/pages/${target}/collab`);
+    const info = await page.request.get(`/api/v1/pages/${target}/collab?level=2`);
     const { enabled } = (await info.json()) as { enabled: boolean };
     // Where the run asked for the service, a missing one is a failure: a skip there would pass in silence.
     if (process.env.E2E_COLLAB)
@@ -476,6 +509,233 @@ test.describe('editing together', () => {
     await expect
       .poll(() => publishedText(page, target), { timeout: 200_000, intervals: [5000] })
       .toContain('Start. Scheduled.');
+  });
+
+  // Spec 105, wave SG2: the spike of gate G1. Nothing in the editor makes a proposal yet, so each
+  // test puts one into the shared draft from a person's own editor, in one step as the rewriting
+  // of wave SG3 will, and proves that the format travels, is stored and is decided.
+
+  test('proposal marks on text survive typing by two people and a store (spec 105, spike a)', async ({
+    browser,
+    page,
+  }) => {
+    const me = await myId(page);
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    await page.evaluate(
+      ({ by, replaced, formatted }) => {
+        const { state, view } = (document.querySelector('.prose.editing') as unknown as { editor: Editor })
+          .editor;
+        const { marks } = state.schema;
+        const tr = state.tr;
+        // "Start." is 1 to 7: "Start" is proposed to become "Begin", and the full stop bold.
+        tr.addMark(1, 6, marks.proposedDeletion!.create({ id: replaced, by }));
+        tr.insert(6, state.schema.text('Begin', [marks.proposedInsertion!.create({ id: replaced, by })]));
+        tr.addMark(11, 12, marks.proposedFormat!.create({ id: formatted, by, was: [] }));
+        tr.addMark(11, 12, marks.bold!.create());
+        view.dispatch(tr);
+      },
+      { by: me, replaced: proposalId(1), formatted: proposalId(2) },
+    );
+    const seen = editorOf(colleague);
+    await expect(seen.locator('del.diff-del')).toHaveText('Start', SYNC);
+    await expect(seen.locator('ins.diff-ins')).toHaveText('Begin');
+    await expect(seen.locator('.proposal-format')).toHaveText('.');
+    // Both type, also right after a proposal: typing at its edge is never part of it.
+    await colleague.evaluate(() =>
+      (document.querySelector('.prose.editing') as unknown as { editor: Editor }).editor
+        .chain()
+        .focus()
+        .setTextSelection(11)
+        .run(),
+    );
+    await colleague.keyboard.type('X');
+    await typeAtEnd(colleague, ' Theirs.');
+    await typeAtEnd(page, ' Mine.');
+    await expect(editorOf(page)).toContainText('BeginX.', SYNC);
+    await expect(editorOf(page)).toContainText('Mine.', SYNC);
+    await expect(editorOf(page)).toContainText('Theirs.', SYNC);
+    await expect(editorOf(page).locator('ins.diff-ins')).toHaveText('Begin');
+    await expect(editorOf(page).locator('del.diff-del')).toHaveText('Start');
+    // The store passed the working gate, so the shared draft comes back from the API with them.
+    await everyoneLeaves([page, colleague]);
+    await openEditor(page, target);
+    await expect(editorOf(page).locator('del.diff-del')).toHaveText('Start', SYNC);
+    await expect(editorOf(page).locator('ins.diff-ins')).toHaveText('Begin');
+    await expect(editorOf(page).locator('.proposal-format')).toHaveText('.');
+    // Readers get none of it.
+    expect(await publishedText(page, target)).not.toMatch(/proposed|Begin/);
+    await colleague.context().close();
+  });
+
+  test('the attribute of a proposal survives on every kind of node, through a store (spec 105, spike b)', async ({
+    browser,
+    page,
+  }) => {
+    const me = await myId(page);
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    const on = (change: string, n: number, extra: Record<string, unknown> = {}) => ({
+      proposal: { change, id: proposalId(n), by: me, ...extra },
+    });
+    const text = (t: string) => ({ type: 'text', text: t });
+    const marked = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', attrs: on('insert', 1), content: [text('A new paragraph.')] },
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              attrs: on('delete', 2),
+              content: [{ type: 'paragraph', content: [text('An item.')] }],
+            },
+          ],
+        },
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              attrs: on('insert', 3),
+              content: [
+                {
+                  type: 'tableCell',
+                  attrs: on('attrs', 4, { was: { attrs: {} } }),
+                  content: [{ type: 'paragraph', content: [text('A cell.')] }],
+                },
+              ],
+            },
+          ],
+        },
+        { type: 'image', attrs: { attachment_id: proposalId(90), alt: 'A picture', ...on('delete', 5) } },
+        {
+          type: 'paragraph',
+          content: [text('Ask '), { type: 'mention', attrs: { id: colleagueId, ...on('insert', 6) } }],
+        },
+      ],
+    };
+    await replaceText(page, marked);
+    const proposalsIn = (json: unknown) => JSON.stringify(json).match(/"change":"\w+"/g) ?? [];
+    await expect.poll(async () => proposalsIn(await editorJSON(colleague)).length, SYNC).toBe(6);
+    expect(await editorJSON(colleague)).toEqual(await editorJSON(page));
+    await expect(editorOf(colleague).locator('[data-proposal="insert"]').first()).toBeVisible();
+    await everyoneLeaves([page, colleague]);
+    await openEditor(colleague, target);
+    await expect.poll(async () => proposalsIn(await editorJSON(colleague)).length, SYNC).toBe(6);
+    await colleague.context().close();
+  });
+
+  test("one person's Undo takes back their own proposal and nothing else (spec 105, spike c)", async ({
+    browser,
+    page,
+  }) => {
+    const me = await myId(page);
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    await page.evaluate(
+      ({ by, id }) => {
+        const { state, view } = (document.querySelector('.prose.editing') as unknown as { editor: Editor })
+          .editor;
+        const tr = state.tr.insert(
+          7,
+          state.schema.text(' Proposed.', [state.schema.marks.proposedInsertion!.create({ id, by })]),
+        );
+        view.dispatch(tr);
+      },
+      { by: me, id: proposalId(1) },
+    );
+    await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveText(' Proposed.', SYNC);
+    await typeAtEnd(colleague, ' Theirs.');
+    await expect(editorOf(page)).toContainText('Theirs.', SYNC);
+    await editorOf(page).click();
+    await page.keyboard.press('Control+z');
+    await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveCount(0, SYNC);
+    await expect(editorOf(colleague)).toContainText('Start. Theirs.');
+    await expect(editorOf(page)).toContainText('Start. Theirs.');
+    await colleague.context().close();
+  });
+
+  test('a paragraph break proposed and one proposed to go are accepted and rejected (spec 105, spike d)', async ({
+    browser,
+    page,
+  }) => {
+    const me = await myId(page);
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    const breaks = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'One' }] },
+        {
+          type: 'paragraph',
+          attrs: { proposal: { change: 'split', id: proposalId(1), by: me } },
+          content: [{ type: 'text', text: 'two' }],
+        },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Three' }] },
+        {
+          type: 'paragraph',
+          attrs: { proposal: { change: 'join', id: proposalId(2), by: me } },
+          content: [{ type: 'text', text: 'four' }],
+        },
+      ],
+    };
+    const decide = (who: Page, accept: string[], reject: string[]) =>
+      who.evaluate(
+        (decided) => {
+          (
+            document.querySelector('.prose.editing') as unknown as { editor: Editor }
+          ).editor.commands.decideProposals(decided.accept, decided.reject);
+        },
+        { accept, reject },
+      );
+    const paragraphs = editorOf(page).locator('p');
+    // The colleague accepts the break that was proposed and rejects the one proposed to go.
+    await replaceText(page, breaks);
+    await expect(editorOf(colleague).locator('[data-proposal]')).toHaveCount(2, SYNC);
+    await decide(colleague, [proposalId(1)], [proposalId(2)]);
+    await expect(editorOf(page).locator('[data-proposal]')).toHaveCount(0, SYNC);
+    await expect(paragraphs).toHaveText(['One', 'two', 'Three', 'four']);
+    // And the other way round: both breaks go.
+    await replaceText(page, breaks);
+    await expect(editorOf(colleague).locator('[data-proposal]')).toHaveCount(2, SYNC);
+    await decide(colleague, [proposalId(2)], [proposalId(1)]);
+    await expect(paragraphs).toHaveText(['Onetwo', 'Threefour'], SYNC);
+    await colleague.context().close();
+  });
+
+  test('the binding reports what it cannot build and keeps it, instead of deleting it for everyone (spec 105, spike f)', async ({
+    browser,
+    page,
+  }) => {
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(colleague, target);
+    // A list item must start with a paragraph in the editor; the gate takes it either way.
+    const hostile = await hostileClient(page, target);
+    const inner = new Y.XmlElement('bulletList');
+    const innerItem = new Y.XmlElement('listItem');
+    const innerParagraph = new Y.XmlElement('paragraph');
+    innerParagraph.insert(0, [new Y.XmlText('Nested first.')]);
+    innerItem.insert(0, [innerParagraph]);
+    inner.insert(0, [innerItem]);
+    const item = new Y.XmlElement('listItem');
+    item.insert(0, [inner]);
+    const list = new Y.XmlElement('bulletList');
+    list.insert(0, [item]);
+    hostile.doc.transact(() => hostile.doc.getXmlFragment('default').insert(0, [list]));
+    await expect(colleague.getByText('Part of the shared draft cannot be shown in this browser')).toBeVisible(
+      SYNC,
+    );
+    // Without the report the colleague's browser would have deleted it from the shared document.
+    await colleague.waitForTimeout(1500);
+    expect(JSON.stringify(hostile.json())).toContain('Nested first.');
+    hostile.close();
+    await colleague.context().close();
   });
 
   test('editing a page leaves no copy of it in the browser, and a copy an older version kept goes', async ({

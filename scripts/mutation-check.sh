@@ -2961,7 +2961,7 @@ mutate "the proxy passes the cookie on" internal/httpapi/handlers_collab.go \
 mutate "the proxy passes the browser's Authorization on" internal/httpapi/handlers_collab.go \
   's.replace("\t\tr.Header.Del(\"Authorization\")\n", "")' $app -run TestTheServiceGetsATicketAndNeverTheCookie
 mutate "the proxy lets in a socket it refused a ticket" internal/httpapi/handlers_collab.go \
-  's.replace("ticket, err := s.deps.Collab.Ticket(r.Context(), *p, pageID)\n\t\tif err != nil {", "ticket, err := s.deps.Collab.Ticket(r.Context(), *p, pageID)\n\t\tif err != nil \x26\x26 false {")' $app -run TestOnlySomeoneWhoMayEditCanConnect
+  's.replace("ticket, err := s.deps.Collab.Ticket(r.Context(), *p, pageID, formatLevel(r))\n\t\tif err != nil {", "ticket, err := s.deps.Collab.Ticket(r.Context(), *p, pageID, formatLevel(r))\n\t\tif err != nil \x26\x26 false {")' $app -run TestOnlySomeoneWhoMayEditCanConnect
 mutate "a token opens the socket" internal/collab/collab.go \
   's.replace("if p.ViaToken || p.SessionID == uuid.Nil || p.NeedsSecondFactor {", "if p.NeedsSecondFactor {")' $app -run TestATokenDoesNotOpenASocket
 mutate "a ticket opens another page" internal/collab/collab.go \

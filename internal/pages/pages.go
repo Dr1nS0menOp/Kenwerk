@@ -454,6 +454,11 @@ func syncMentions(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, doc document
 // returned is then what its authors see, marked working.
 func (s *Service) appendVersion(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, in newVersion) (Page, error) {
 	title, doc, author := in.Title, in.Doc, in.Author
+	if document.HasProposals(doc) {
+		// Every caller takes proposals out first (document.ForPublish); one that forgot is stopped
+		// here, so unapproved words never reach a reader (spec 105, principle 1).
+		return Page{}, errVersionWithProposal
+	}
 	if err := checkDocumentKind(p.Kind, doc); err != nil {
 		return Page{}, err
 	}

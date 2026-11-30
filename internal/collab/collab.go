@@ -22,10 +22,12 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 )
 
 const recheckTimeout = 5 * time.Second
@@ -37,6 +39,10 @@ type Options struct {
 	Token string
 	// Keyring signs the tickets that let a browser into the service.
 	Keyring *keys.Keyring
+	// InstanceID is written on the rows of the proposals index, as on every content row.
+	InstanceID uuid.UUID
+	// Parts says whether suggest mode is on (spec 105).
+	Parts *features.Service
 }
 
 // Service answers the collab service.
@@ -74,8 +80,9 @@ type Person struct {
 
 // Ticket lets a session onto the socket of one page, for a short while. Only a session of
 // a person who may edit the page gets one; a token or a session still waiting for its
-// second factor does not (spec 067).
-func (s *Service) Ticket(ctx context.Context, p identity.Principal, pageID uuid.UUID) (string, error) {
+// second factor does not (spec 067). A browser that does not state the format level of
+// proposals gets none where it could destroy one (spec 105, section 4.8).
+func (s *Service) Ticket(ctx context.Context, p identity.Principal, pageID uuid.UUID, level int) (string, error) {
 	if p.ViaToken || p.SessionID == uuid.Nil || p.NeedsSecondFactor {
 		return "", apperr.NotFound()
 	}
@@ -86,8 +93,47 @@ func (s *Service) Ticket(ctx context.Context, p identity.Principal, pageID uuid.
 	if !person.Allowed {
 		return "", apperr.NotFound()
 	}
+	if err := s.requireFormat(ctx, pageID, level); err != nil {
+		return "", err
+	}
 	return sealTicket(s.options.Keyring, ticket{SessionID: p.SessionID, UserID: p.User.ID, PageID: pageID,
-		Expires: time.Now().Add(ticketLifetime)})
+		Expires: time.Now().Add(ticketLifetime), Level: level})
+}
+
+// requireFormat refuses a browser below the format level of proposals where it could destroy one.
+func (s *Service) requireFormat(ctx context.Context, pageID uuid.UUID, level int) error {
+	allowed, err := s.formatAllows(ctx, pageID, level)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return document.ReloadNeeded()
+	}
+	return nil
+}
+
+// formatAllows says no to a browser below the format level of proposals for a page whose
+// working text holds one, whatever the switch says, and for every page while suggest mode is on:
+// an older browser would turn every proposal into plain text, or take its words away, for
+// everyone (spec 105, section 4.8, D37).
+func (s *Service) formatAllows(ctx context.Context, pageID uuid.UUID, level int) (bool, error) {
+	if level >= document.FormatLevelProposals {
+		return true, nil
+	}
+	on, err := s.suggestModeOn(ctx)
+	if err != nil || on {
+		return false, err
+	}
+	open, err := proposals.HasOpen(ctx, s.pool, pageID)
+	return !open, err
+}
+
+// suggestModeOn reads the switch of suggest mode. Without the features service it is off.
+func (s *Service) suggestModeOn(ctx context.Context) (bool, error) {
+	if s.options.Parts == nil {
+		return false, nil
+	}
+	return s.options.Parts.ExperimentalOn(ctx, s.pool, features.ExperimentalSuggestMode)
 }
 
 // Recheck decides again for the holder of a ticket, and renews the ticket on a yes. It
@@ -96,6 +142,10 @@ func (s *Service) Ticket(ctx context.Context, p identity.Principal, pageID uuid.
 func (s *Service) Recheck(ctx context.Context, raw string, pageID uuid.UUID) (Person, error) {
 	t, p, ok, err := s.holderOf(ctx, raw, pageID)
 	if err != nil || !ok {
+		return Person{}, err
+	}
+	// A socket opened before suggest mode was turned on ends here, before a proposal can exist.
+	if allowed, err := s.formatAllows(ctx, pageID, t.Level); err != nil || !allowed {
 		return Person{}, err
 	}
 	person, err := s.Authorize(ctx, p, pageID)
@@ -149,8 +199,9 @@ type Info struct {
 	Name    string    `json:"name"`
 }
 
-// For says whether this person edits this page together with others.
-func (s *Service) For(ctx context.Context, p identity.Principal, pageID uuid.UUID) (Info, error) {
+// For says whether this person edits this page together with others. Loading the editor of a
+// shared draft needs the format level of proposals where a proposal could be (spec 105, 4.8).
+func (s *Service) For(ctx context.Context, p identity.Principal, pageID uuid.UUID, level int) (Info, error) {
 	if err := s.perms.RequirePage(ctx, s.pool, p.User.ID, pageID, permissions.ActionPageView, uuid.Nil); err != nil {
 		return Info{}, err
 	}
@@ -158,7 +209,15 @@ func (s *Service) For(ctx context.Context, p identity.Principal, pageID uuid.UUI
 		return Info{}, nil
 	}
 	person, err := s.Authorize(ctx, p, pageID)
-	return Info{Enabled: person.Allowed, UserID: person.UserID, Name: person.Name}, err
+	if err != nil {
+		return Info{}, err
+	}
+	if person.Allowed {
+		if err := s.requireFormat(ctx, pageID, level); err != nil {
+			return Info{}, err
+		}
+	}
+	return Info{Enabled: person.Allowed, UserID: person.UserID, Name: person.Name}, nil
 }
 
 // State reads the shared document. Nil means none exists yet.
@@ -200,8 +259,12 @@ var ErrRefused = errors.New("collab: the document did not pass the gate")
 // does not write versions, so this changes no page, and a keystroke is not audited.
 // The text and the noted version are kept too, so a scheduled publish can publish the shared
 // draft of its moment without the service (spec 106, D8).
+//
+// The shared draft is working text, so it passes the working gate, and the index of its proposals
+// follows it in the same transaction (spec 105, section 4.6): a proposal the index cannot accept
+// refuses the store as the gate does.
 func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error {
-	doc, err := document.Normalize(in.Document)
+	doc, err := document.NormalizeWorking(in.Document)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}
@@ -212,19 +275,38 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 	if in.Authors == nil {
 		in.Authors = []uuid.UUID{}
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
-		SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
-		ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
-			document = EXCLUDED.document, base_version = EXCLUDED.base_version,
-			authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')`,
-		pageID, in.State, in.Title, in.Authors, text, notedVersion(in.Base))
+	on, err := s.suggestModeOn(ctx)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return apperr.NotFound()
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
+			SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
+			ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
+				document = EXCLUDED.document, base_version = EXCLUDED.base_version,
+				authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')`,
+			pageID, in.State, in.Title, in.Authors, text, notedVersion(in.Base))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return apperr.NotFound()
+		}
+		return proposals.Follow(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
+			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(pageID)})
+	})
+	if errors.Is(err, proposals.ErrRefused) {
+		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}
-	return nil
+	return err
+}
+
+// mayEdit says whether a person may edit a page now, for binding the author of a proposal.
+func (s *Service) mayEdit(pageID uuid.UUID) func(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return func(ctx context.Context, userID uuid.UUID) (bool, error) {
+		d, err := s.perms.CheckPage(ctx, s.pool, userID, pageID, permissions.PageEdit, uuid.Nil)
+		return d.Allowed, err
+	}
 }
 
 // Published names everyone who took part in a version, and starts counting anew
@@ -302,6 +384,19 @@ func changesAccess(eventType string) bool {
 	return accessEvents[eventType] || strings.HasPrefix(eventType, "permission.") || strings.HasPrefix(eventType, "restriction.")
 }
 
+// changesParts says whether an event changed the experimental parts. Turning suggest mode on
+// ends every socket of a browser that does not know proposals, before a proposal can exist
+// (spec 105, section 4.8).
+func changesParts(m outbox.Message) bool {
+	if m.Type != "settings.updated" {
+		return false
+	}
+	var payload struct {
+		Key string `json:"key"`
+	}
+	return json.Unmarshal(m.Payload, &payload) == nil && payload.Key == features.ExperimentalKey
+}
+
 // Handle is the consumer of the event stream. A failed call is returned, so the
 // stream delivers again: an access that ended must not wait for the next minute.
 func (s *Service) Handle(ctx context.Context, data []byte) error {
@@ -310,7 +405,7 @@ func (s *Service) Handle(ctx context.Context, data []byte) error {
 		// A message that cannot be read never will be: redelivery would only repeat it.
 		return nil
 	}
-	if !s.Installed() || !changesAccess(m.Type) {
+	if !s.Installed() || !(changesAccess(m.Type) || changesParts(m)) {
 		return nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.options.URL+"/recheck", nil)
