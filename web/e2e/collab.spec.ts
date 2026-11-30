@@ -459,6 +459,21 @@ test.describe('editing together', () => {
     expect(draft.status()).toBe(404);
   });
 
+  test('a scheduled publish publishes what was typed together, with the version the draft noted (spec 106, D8)', async ({
+    page,
+  }) => {
+    // The task that publishes what is due runs once a minute.
+    test.setTimeout(240_000);
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Scheduled.');
+    // The service stores after a moment, with the text and the version the draft noted.
+    await page.waitForTimeout(3000);
+    const at = new Date(Date.now() + 2000).toISOString();
+    const scheduled = await page.request.put(`/api/v1/pages/${target}/schedule`, { data: { at, silent: true } });
+    expect(scheduled.ok(), await scheduled.text()).toBeTruthy();
+    await expect.poll(() => publishedText(page, target), { timeout: 200_000, intervals: [5000] }).toContain('Start. Scheduled.');
+  });
+
   test('editing a page leaves no copy of it in the browser, and a copy an older version kept goes', async ({
     page,
   }) => {

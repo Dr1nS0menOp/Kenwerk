@@ -43,9 +43,10 @@ psql -q -h db -U kenwerk -d kenwerk_e2e -c "INSERT INTO settings (key, value) VA
 nohup /tmp/kenwerk serve >/tmp/e2e.log 2>&1 &
 echo $! >/tmp/e2e.pid
 if [ -n "$E2E_COLLAB" ]; then
+  # exec makes the service the process behind the pid, so the next run can stop it and free its port.
   (cd /work/collab && { [ -d node_modules ] || npm ci --no-audit --no-fund; } \
-    && KENWERK_API_URL=http://localhost:8080 nohup node server.mjs >/tmp/collab.log 2>&1 &
-   echo $! >/tmp/collab.pid)
+    && KENWERK_API_URL=http://localhost:8080 exec nohup node server.mjs >/tmp/collab.log 2>&1) &
+  echo $! >/tmp/collab.pid
 fi
 for i in $(seq 1 50); do
   curl -sf http://localhost:8080/readyz >/dev/null && break

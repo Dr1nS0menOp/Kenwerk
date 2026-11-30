@@ -33,7 +33,7 @@ Everything here is wave C (spec 010), unless a line says otherwise. Owners: `int
 
 Wave H, part 5. Owner: `internal/collab`. This is the sheet GAP-027 asked for.
 
-- **DAT-190** · built · `collab_documents`: `page_id`, `state`, `title`, `authors`, `updated_at`. One row per page in shared mode, and only when the service is installed.
+- **DAT-190** · built · `collab_documents`: `page_id`, `state`, `title`, `authors`, `updated_at`, and since spec 106 `document` (the text as it passed the gate) and `base_version` (the version the shared draft noted), which a scheduled publish reads. One row per page in shared mode, and only when the service is installed.
   - **What it holds:** the Yjs state of the page, with its editing history, and the ids of who typed since the last version.
   - **Who writes it:** the service, through `PUT /collab/documents/{id}`, after the same gate as a published page. A refused state is not stored.
   - **Retention:** as long as the page. It is not a version, and it is not in the history of the page.
