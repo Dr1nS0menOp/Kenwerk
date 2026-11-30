@@ -5549,6 +5549,7 @@
     "PUT /api/v1/admin/connections/metrics": "Change the token of the metrics",
     "PUT /api/v1/admin/connections/office": "Change the office helper",
     "PUT /api/v1/admin/connections/pdf": "Change the PDF helper",
+    "PUT /api/v1/admin/contact": "Change the administrators' message and the contact form",
     "PUT /api/v1/admin/experimental": "Turn experimental parts on or off",
     "PUT /api/v1/admin/export-policy": "Change who may export",
     "PUT /api/v1/admin/features": "Turn features on or off for the whole instance",
