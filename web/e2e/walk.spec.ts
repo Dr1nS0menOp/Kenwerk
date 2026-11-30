@@ -73,7 +73,10 @@ test('a button on its own in a settings screen keeps the size of its words', asy
   const mail = await page.getByRole('button', { name: 'Send a test mail' }).boundingBox();
   expect(mail?.width ?? 0).toBeLessThan(400);
   await page.goto('/admin/settings');
-  const example = await page.getByRole('button', { name: 'Add example space' }).boundingBox();
+  // The section offers Add while no example space exists and Remove while one does (spec 104).
+  const example = await page
+    .getByRole('button', { name: /^(Add example space|Remove the example space)$/ })
+    .boundingBox();
   expect(example?.width ?? 0).toBeLessThan(400);
 });
 

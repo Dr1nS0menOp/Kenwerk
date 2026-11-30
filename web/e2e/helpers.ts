@@ -10,6 +10,7 @@ import {
   type Page,
 } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { withTint } from '../src/tint';
 
 export const ADMIN = { email: 'admin@example.com', password: 'correct horse battery staple' };
 export const PASSWORD = 'correct horse battery staple';
@@ -182,7 +183,12 @@ export async function publishFromEditor(page: Page, choices: PublishStepChoices 
 }
 
 let counter = 0;
-export const unique = (prefix: string) => `${prefix}${Date.now().toString(36)}${counter++}`;
+/**
+ * A name no earlier test used. Its last letter gives the first colour to the avatar of a person
+ * named by it (the name of a person made from an address is the part before the @): a name that
+ * differs in every run otherwise gave every picture a different avatar colour.
+ */
+export const unique = (prefix: string) => withTint(`${prefix}${Date.now().toString(36)}${counter++}`, 0);
 
 export async function adminRequest(
   browser: Browser,

@@ -74,6 +74,7 @@ Work comes in waves. Each wave:
 | A route cannot be registered without an access rule: the router panics | `TestRouteWithoutAccessRulePanics` | Push | `go test ./internal/httpapi` | `internal/httpapi/router_test.go` |
 | `docs/api/openapi.json` matches the routes, and every entry carries its rule (`x-access`) | `TestTheAPIDescriptionMatchesTheRoutes` | Push | `go test ./internal/app -run APIDescription` | `internal/app/app_test.go` |
 | A module names only its own tables in SQL, apart from listed and counted exceptions (spec 072) | Go tests | Push | `go test ./internal/db` | `internal/db/boundary_test.go`, `internal/db/boundary_list_test.go` |
+| Every table that points at a person either has the trigger that keeps example people out (it holds a credential or a way in) or a written reason why not, so a new table cannot miss it (spec 104) | Go test | Push | `go test ./internal/db -run PointingAtAPerson` | `internal/db/example_person_tables_test.go` |
 
 ### Upgrades, releases and deployment
 

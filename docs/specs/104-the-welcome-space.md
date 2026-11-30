@@ -103,8 +103,14 @@ A guard test (`TestTheExampleShowsOrExplainsEveryFeature`) fails when an optiona
 
 ### Removing it
 
-11. Administration, Settings, section **Example space** shows the state (made by itself on a date, added by hand, removed, or never made and why), **Add example space** (as before) and **Remove the example space**, which asks for confirmation. It deletes the Welcome space for good (the trash is skipped, as Purge does), then the example people with everything that hangs on them, in one transaction, and records `example_space.removed` with the counts. The mark stays, so it does not come back. **Add example space** makes it again, with the same people.
-12. A Welcome space that was already deleted by hand is not needed: the removal then removes the people.
+11. Administration, Settings, section **Example space** shows the state (made by itself on a date, added by hand, removed, or never made and why) and the one action that fits it (D12). While the space exists, that is **Remove the example space**, which asks for confirmation. It deletes the Welcome space for good (the trash is skipped, as Purge does), then the example people with everything that hangs on them, in one transaction, and records `example_space.removed` with the counts. The mark stays, so it does not come back. Without the space, it is **Add example space**, which makes it again, with the same people.
+12. A Welcome space that was already deleted by hand is not needed: the removal then removes the people. While such people are left, the section offers Remove beside Add.
+13. A Welcome space that holds a signed version is not removed: `409 signed_records`, and nothing changes, neither the space nor the people (D10). It can still be deleted like any space, and then waits in the trash.
+
+### How it is made
+
+14. The example people, the space with its home page and the record of the space (the settings row `example_space_made`, with its audit and outbox events) are written in one transaction, so none of the three exists without the others. The pages, comments and the rest are made after that through the services, about 300 calls that each have a transaction of their own. When one of them fails, the first step is taken away again in one transaction: the space, the example people and the record, which goes back to what it was (the record of an earlier removal, or none). A failure leaves nothing behind (D9).
+15. The worker repeats a making that failed before anything was made: nothing was decided. It does not repeat one that failed halfway and was taken away: that sets the mark, so the worker does not make about 300 calls every ten seconds for as long as the cause stays. The failure is logged, and an administrator can still press Add example space (D9).
 
 ## Through the API
 
@@ -112,7 +118,7 @@ A guard test (`TestTheExampleShowsOrExplainsEveryFeature`) fails when an optiona
 |---|---|---|---|
 | `GET /api/v1/admin/example-space` | `permission:administrator` | `admin:read` | `automatic`, `locked` (`{"setting","source"}` or null), `decided` (bool), `space` (`{id, key, name}` or null), `people` (count) |
 | `POST /api/v1/admin/example-space` | `permission:administrator` | `admin:write` | Make it (spec 016), session only (ADR-052) |
-| `DELETE /api/v1/admin/example-space` | `permission:administrator` | `admin:write` | Remove it and the example people, session only, audited |
+| `DELETE /api/v1/admin/example-space` | `permission:administrator` | `admin:write` | Remove it and the example people, session only, audited; `409 signed_records` while a signed version is kept |
 | `PUT /api/v1/admin/example-space/settings` | `permission:administrator` | `admin:write` | `{"automatic": bool}`, session only, audited as `settings.updated`; `409 example_space_locked` |
 | `POST /api/v1/setup` | public, with the setup code (spec 038) | none | Gains `welcome_space` (bool, default true) |
 
@@ -133,6 +139,8 @@ Migration 0083 (expand):
 - `perm_visible_people` leaves out example people, as `EvaluatePerson` does.
 - The mark `example_space_offered` for a database that has people or spaces.
 
+Migration 0085 (expand, wave EX2): the trigger `example_person_refused` on `signing_confirmations`, a table with a token that 0083 left out. `TestEveryTablePointingAtAPersonIsGuardedOrExplained` (D11) found it.
+
 The previous release reads `users` and `type` without a check of its values, so it keeps working on this schema; it lists example people as ordinary rows, without letting them in, because the database refuses their credentials. The setting is a row in `settings` (`example_space`).
 
 ## Load budget
@@ -152,6 +160,11 @@ The previous release reads `users` and `type` without a check of its values, so 
 - [x] Removing it leaves nothing behind, and it does not come back (`TestRemovingTheExampleLeavesNothingBehind`).
 - [x] The content passes the gate, shows every block, and shows or explains every optional and experimental part (`internal/example` tests).
 - [x] The section, its confirmation and the pages, with axe (`web/e2e/space-home.spec.ts`), and design pictures of the welcome pages.
+- [x] The space, its people and its record are made together, and a failure halfway leaves nothing behind (`TestTheRecordOfTheExampleSpaceIsWrittenWithTheSpaceOrNotAtAll`, `TestAFailureWhileTheExampleIsFilledTakesWhatWasMadeAway`, `TestAFailedMakingKeepsTheRecordOfAnEarlierRemoval`, `TestAFailureBeforeAnythingWasMadeIsTriedAgainByTheWorker`, `TestAFailureWhileTheExampleIsFilledIsNotTriedAgainByTheWorker`).
+- [x] A signed version keeps the space from being removed, and nothing changes (`TestRemovingTheExampleIsRefusedWhileASignedVersionIsKept`, `TestRemovingTheExampleFromTheTrashIsRefusedWhileASignedVersionIsKept`).
+- [x] Every table that points at a person holds a trigger against example people or a reason why not, so a later table cannot miss it (`TestEveryTablePointingAtAPersonIsGuardedOrExplained`).
+- [x] The section offers the action that fits (`web/src/example-space.test.ts`, `space-home.spec.ts`, the pictures `welcome-admin-section` and `welcome-admin-section-removed`).
+- [x] The routes that read and set the example space refuse who is no administrator, and a token only reads (`example_routes_test.go`, `credential_test.go`).
 
 ## How the product owner tests it
 
@@ -177,10 +190,18 @@ The previous release reads `users` and `type` without a check of its values, so 
 - **D7. The setting lives in first setup and Administration**, because after the first administrator the decision is made within seconds; the API and the command line offer it too.
 - **D8. The name stays "example space"** in code and Administration (one word per concept since spec 016); the space itself is called Welcome to Kenwerk.
 
+## Decided in wave EX2 on 2026-11-29 on the product owner's behalf, may be overruled
+
+- **D9. The space, its people and its record are one transaction, and a failure while the rest is made undoes the first step.** The rest is about 300 service calls with a transaction each, which cannot become one. So the step that creates the identity of the example is atomic, and the later steps are taken back by one cleaning transaction (as removal does, past a cancelled context) that also restores the record of an earlier removal. A making by the worker that failed halfway sets the mark, so it is not repeated every ten seconds; a failure before anything was made is tried again, and so is a making that the end of the worker cut off (`TestAMakingThatTheWorkerStopsIsTriedAgainAtTheNextStart`).
+- **D10. A signed version keeps the space.** Signed records stay until retention ends (DOC-770) and nobody deletes a signature, administrators included, so removal asks `holds_signed_records` first, as a purge from the trash does, and refuses with `409 signed_records` before anything changes. The example people stay with the space, since they wrote its versions. The administrator can delete the space like any space; it then waits in the trash, and is purged when retention allows it. The alternative, removing the signed record with the space, would weaken `signatures_immutable`, which no wave may do. Before this decision removal failed on the foreign key from the signature to its version and answered with a server error.
+- **D11. A test lists the tables that point at a person.** Every table with a foreign key to `users` or a `user_id` column is either guarded (it holds a credential or a way in, and has a trigger of migration 0083's family, listed with its function) or exempt with a reason, in `internal/db/example_person_tables_test.go`. A table on neither list fails, so the author of a new table decides, as MC4b did not for `assistant_grants`. The test found `signing_confirmations` (a token); migration 0085 guards it.
+- **D12. The section shows only the action that fits.** Add while no space exists, Remove while a space exists or example people are left; both only when people are left without a space.
+
 ## Supersedes
 
 - Spec 016, D10 (`KENWERK_EXAMPLE_SPACE` as the only switch) and the row of "Out" that left a guided tour to wave F: the guided pages of this spec are the tour.
 - Spec 101, the appendix row `EXAMPLE_SPACE`: it is now a setting the environment locks.
+- Spec 016, the Settings section as written there (an **Add example space** button that answers "key taken" when the space exists): the section offers Add only while no space exists (D12). The route still answers `409 key_taken`.
 
 ## Provenance
 

@@ -138,6 +138,7 @@ func TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson(t *testing.T) {
 		{"group", `INSERT INTO group_members (group_id, user_id) SELECT id, $1 FROM groups LIMIT 1`},
 		{"connected app", `INSERT INTO assistant_grants (id, user_id, client_id, client_name, scopes, resource, ends_at) VALUES (gen_random_uuid(), $1, 'c', 'c', ARRAY['content:read'], 'r', now() + interval '1 hour')`},
 		{"pending action", `INSERT INTO pending_actions (id, user_id, credential_kind, credential_id, via, asker_name, method, path, route, digest, needs_second_factor, secret_answer, ends_at) VALUES (gen_random_uuid(), $1, 'token', gen_random_uuid(), '{}', 't', 'PUT', '/api/v1/admin/features', 'PUT /api/v1/admin/features', '\x00'::bytea, true, false, now() + interval '10 minutes')`},
+		{"signing step", `INSERT INTO signing_confirmations (token_hash, user_id, session_id, purpose, expires_at) VALUES (sha256(gen_random_uuid()::text::bytea), $1, (SELECT id FROM sessions LIMIT 1), 'sign', now() + interval '1 hour')`},
 		{"administrator", `INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('user', $1, 'administrator')`},
 		{"another type", `UPDATE users SET type = 'member' WHERE id = $1`},
 		{"another instance", `SELECT rbac_add_permissions(NULL, 'user', $1, ARRAY['administrator'])`},

@@ -22,6 +22,7 @@ import { SubjectPicker } from '../components/picker';
 import { ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
 import { Switch } from '../components/switch';
 import { useDates } from '../dates';
+import { exampleActions, type ExampleState } from '../example-space';
 import { useCapabilities } from '../capabilities';
 import { AnalyticsTab, InsightsTab, OutgoingTab } from './admin-platform';
 import { RuleList } from './rules';
@@ -1025,18 +1026,6 @@ interface Settings {
   blocked_file_types: string[];
 }
 
-/** What Administration shows of the example space (spec 104). */
-interface ExampleState {
-  automatic: boolean;
-  locked: { setting: string; source: string } | null;
-  decided: boolean;
-  space: { id: string; key: string; name: string } | null;
-  made_at: string | null;
-  by_itself: boolean;
-  removed_at: string | null;
-  people: number;
-}
-
 /** The one line that says what became of the example space on this installation. */
 function exampleStatus(t: TFunction, dates: ReturnType<typeof useDates>, s: ExampleState): string {
   if (s.space && s.made_at) {
@@ -1075,6 +1064,7 @@ function ExampleSpaceSection() {
   if (q.error) return <ErrorNote error={q.error} />;
   if (!q.data) return <Loading />;
   const s = q.data;
+  const actions = exampleActions(s);
   return (
     <section className="settings-unit">
       <h2>{t('admin.exampleTitle')}</h2>
@@ -1096,10 +1086,12 @@ function ExampleSpaceSection() {
         </Switch>
       )}
       <div className="row">
-        <button type="button" disabled={add.isPending} onClick={() => add.mutate()}>
-          {t('admin.exampleAdd')}
-        </button>
-        {(s.space || s.people > 0) && (
+        {actions.add && (
+          <button type="button" disabled={add.isPending} onClick={() => add.mutate()}>
+            {t('admin.exampleAdd')}
+          </button>
+        )}
+        {actions.remove && (
           <ConfirmButton
             label={t('admin.exampleRemove')}
             message={t('admin.exampleRemoveConfirm', { count: s.people })}

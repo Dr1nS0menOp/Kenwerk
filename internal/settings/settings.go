@@ -182,33 +182,44 @@ func Store(ctx context.Context, tx pgx.Tx, key string, raw []byte) error {
 // after of the fields safe names, and every other changed field without its values (spec 090).
 // The route decides who may.
 func (s *Service) Write(ctx context.Context, c identity.Caller, key string, v any, safe SafeFields) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.WriteIn(ctx, tx, c, key, v, safe) })
+	if err == nil {
+		s.forgetAppearance()
+	}
+	return err
+}
+
+// WriteIn does what Write does inside tx, for a module that stores the value together with the
+// change it belongs to: the value, its audit event and its outbox event stand or fall with tx.
+func (s *Service) WriteIn(ctx context.Context, tx pgx.Tx, c identity.Caller, key string, v any, safe SafeFields) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var before []byte
-		err := tx.QueryRow(ctx, "SELECT value FROM settings WHERE key = $1 FOR UPDATE", key).Scan(&before)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if err := Store(ctx, tx, key, raw); err != nil {
-			return err
-		}
-		changes, err := Changes(before, raw, safe)
-		if err != nil {
-			return err
-		}
-		if _, err := audit.Record(ctx, tx, c.Event("settings.updated", "settings", key, "",
-			map[string]any{"key": key, "changes": changes})); err != nil {
-			return err
-		}
-		_, err = outbox.Enqueue(ctx, tx, "settings.updated", map[string]any{"key": key})
+	var before []byte
+	err = tx.QueryRow(ctx, "SELECT value FROM settings WHERE key = $1 FOR UPDATE", key).Scan(&before)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
-	})
-	if err == nil {
-		s.forgetAppearance()
 	}
+	if err := Store(ctx, tx, key, raw); err != nil {
+		return err
+	}
+	changes, err := Changes(before, raw, safe)
+	if err != nil {
+		return err
+	}
+	if _, err := audit.Record(ctx, tx, c.Event("settings.updated", "settings", key, "",
+		map[string]any{"key": key, "changes": changes})); err != nil {
+		return err
+	}
+	_, err = outbox.Enqueue(ctx, tx, "settings.updated", map[string]any{"key": key})
+	return err
+}
+
+// Forget deletes one stored value inside the caller's transaction, so a module can take back
+// what it stored together with a change it then undoes. The caller audits it.
+func Forget(ctx context.Context, tx pgx.Tx, key string) error {
+	_, err := tx.Exec(ctx, "DELETE FROM settings WHERE key = $1", key)
 	return err
 }
 

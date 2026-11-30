@@ -62,6 +62,8 @@ test('a row can be dropped between top rows that have different parents', async 
 });
 
 test('an administrator adds the example space, every page of it works, and removes it', async ({ page }) => {
+  // Sixteen pages with an accessibility check each took 59.7 s of the 60 s on a busy machine.
+  test.setTimeout(180_000);
   await page.goto('/admin/settings');
   await page.getByRole('button', { name: 'Add example space' }).click();
   await expect(page.locator('h1')).toContainText('Welcome to Kenwerk');
@@ -121,10 +123,10 @@ test('an administrator adds the example space, every page of it works, and remov
   await expect(page.locator('main')).toContainText('Jonas Arden (example person)');
   await checkAccessibility(page);
 
-  // A second one has no key left.
+  // While it exists, only Remove fits: a second one would have no key left (spec 104).
   await page.goto('/admin/settings');
-  await page.getByRole('button', { name: 'Add example space' }).click();
-  await expect(page.getByRole('alert')).toContainText('This key is already in use.');
+  await expect(page.getByRole('button', { name: 'Remove the example space' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add example space' })).toHaveCount(0);
 
   // Removing asks first, and takes the example people along.
   await page.getByRole('button', { name: 'Remove the example space' }).click();
@@ -134,6 +136,7 @@ test('an administrator adds the example space, every page of it works, and remov
   await dialog.getByRole('button', { name: 'Remove the example space' }).click();
   await expect(page.getByText(/^Removed on /)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove the example space' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add example space' })).toBeVisible();
   const gone = await page.request.get('/api/v1/space-keys/WELCOME');
   expect(gone.status()).toBe(404);
 });
