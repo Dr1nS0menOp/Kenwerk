@@ -43,18 +43,28 @@ psql -q -h db -U kenwerk -d kenwerk_e2e -c "INSERT INTO settings (key, value) VA
 nohup /tmp/kenwerk serve >/tmp/e2e.log 2>&1 &
 echo $! >/tmp/e2e.pid
 if [ -n "$E2E_COLLAB" ]; then
+  # exec makes the service the process behind the pid, so the next run can stop it and free its port.
   (cd /work/collab && { [ -d node_modules ] || npm ci --no-audit --no-fund; } \
-    && KENWERK_API_URL=http://localhost:8080 nohup node server.mjs >/tmp/collab.log 2>&1 &
-   echo $! >/tmp/collab.pid)
+    && KENWERK_API_URL=http://localhost:8080 exec nohup node server.mjs >/tmp/collab.log 2>&1) &
+  echo $! >/tmp/collab.pid
 fi
 for i in $(seq 1 50); do
   curl -sf http://localhost:8080/readyz >/dev/null && break
   sleep 0.2
 done
 curl -sf http://localhost:8080/readyz
+if [ -n "$E2E_COLLAB" ]; then
+  # On a first start the service installs its packages first, which takes a while.
+  for i in $(seq 1 600); do
+    curl -sf http://localhost:1234/livez >/dev/null && break
+    sleep 0.2
+  done
+  curl -sf http://localhost:1234/livez >/dev/null || { tail -20 /tmp/collab.log; exit 1; }
+fi
 EOF
 
 status=0
-"${compose[@]}" --profile e2e run --rm -T e2e npx playwright test "$@" || status=$?
+# The tests of editing together fail rather than skip when the run asked for the service.
+"${compose[@]}" --profile e2e run --rm -T -e E2E_COLLAB="${E2E_COLLAB:-}" e2e npx playwright test "$@" || status=$?
 "${compose[@]}" exec -T dev sh -c 'kill "$(cat /tmp/e2e.pid)" 2>/dev/null; [ -f /tmp/collab.pid ] && kill "$(cat /tmp/collab.pid)" 2>/dev/null; rm -f /tmp/collab.pid; grep -iE "panic|\"level\":\"ERROR\"" /tmp/e2e.log | head -20; true' || true
 exit "$status"

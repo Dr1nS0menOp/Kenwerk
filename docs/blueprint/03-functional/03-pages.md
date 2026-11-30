@@ -34,7 +34,7 @@ A page goes through a simple life: a private draft, a published page, new versio
 - **PAG-023** · built · If someone else published in between, the person is told. They can compare, keep editing, or publish anyway.
 - **PAG-024** · partly · The step that Publish opens holds the publish options: location, who can see it, notify watchers or not, and a schedule (EDT-166, spec 082; before that, a small arrow beside Publish opened them). Still open: who can see it.
 - **PAG-025** · built · **Silent update:** the person can choose not to notify watchers, for small fixes.
-- **PAG-026** · built · **Scheduled publishing:** a page or a change can be published at a chosen date and time. Until then a clear mark says so, the person can change or cancel it, and no notification is sent. Later edits are included.
+- **PAG-026** · built · **Scheduled publishing:** a page or a change can be published at a chosen date and time. Until then a clear mark says so, the person can change or cancel it, and no notification is sent. Later edits are included. Editing together, the shared draft of that moment goes out. A version made in between is never replaced: nothing is published and the person is told why (spec 106).
 - **PAG-027** · built · **Publish location:** a person can pick another parent or space at publishing time, with the same rules as a move.
 - **PAG-028** · built · A page can be previewed before publishing, in the reading layout, without leaving the editor.
 - **PAG-029** · built · Space settings can require approval before publishing (PAG-062).

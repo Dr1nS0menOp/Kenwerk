@@ -24,8 +24,7 @@ import { NewThread } from '../components/comments/selection-bar';
 import { DocumentEditor } from '../components/editor/editor';
 import { StageControl } from '../components/page-marks';
 import {
-  noteSharedBase,
-  publishBasis,
+  publishDraft,
   seed,
   useSharedTitle,
   useTogether,
@@ -262,6 +261,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   }, [backupKey]);
 
   const save = useCallback(async () => {
+    // Editing together, the service keeps the shared draft: a private one beside it would be
+    // offered at the next visit as if it were newer (spec 106, D6, D13).
+    if (together) return true;
     if (!dirty.current) return true;
     dirty.current = false;
     setState('saving');
@@ -281,7 +283,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       setState('failed');
       return false;
     }
-  }, [page.id, data.base, backupKey, keepInBrowser]);
+  }, [together, page.id, data.base, backupKey, keepInBrowser]);
 
   const schedule = useCallback(() => {
     // The service keeps a shared document: there is no draft of this person to save.
@@ -331,7 +333,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const saveOnLeaving = useRef(() => undefined as void);
   saveOnLeaving.current = () => {
     clearTimeout(timer.current);
-    if (!dirty.current) return;
+    if (together || !dirty.current) return;
     dirty.current = false;
     keepInBrowser();
     const draft = { title: titleRef.current, document: doc.current, base_version: data.base };
@@ -357,11 +359,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   useEffect(() => {
     const keep = () => {
-      if (dirty.current) keepInBrowser();
+      if (!together && dirty.current) keepInBrowser();
     };
     window.addEventListener('pagehide', keep);
     return () => window.removeEventListener('pagehide', keep);
-  }, [keepInBrowser]);
+  }, [together, keepInBrowser]);
 
   const finish = async () => {
     await client.invalidateQueries({ queryKey: ['page', page.id] });
@@ -382,17 +384,18 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     dirty.current = false;
     setError(null);
     try {
-      const made = await api.post<PageDetail>(`/pages/${page.id}/publish`, {
-        title,
-        document: doc.current,
-        // Editing together, a version made another way is not in the shared draft either, so
-        // it is compared like any other (spec 106).
-        ...publishBasis(together, data.base, over),
-        summary: choices.summary,
-        silent: choices.silent,
-        ...(choices.stage ? { stage: choices.stage } : {}),
-      });
-      if (together) noteSharedBase(together.doc, made.current_version);
+      // Editing together, a version made another way is not in the shared draft either, so it
+      // is compared like any other (spec 106).
+      await publishDraft(together, data.base, over, (basis) =>
+        api.post<PageDetail>(`/pages/${page.id}/publish`, {
+          title,
+          document: doc.current,
+          ...basis,
+          summary: choices.summary,
+          silent: choices.silent,
+          ...(choices.stage ? { stage: choices.stage } : {}),
+        }),
+      );
       localStorage.removeItem(backupKey);
       await finish();
       if (page.status !== 'published') {

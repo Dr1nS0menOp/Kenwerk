@@ -138,6 +138,8 @@ type Service struct {
 	instanceID  uuid.UUID
 	// confirmations is the identity module's part in signing (spec 064, DC4).
 	confirmations Confirmations
+	// sharedDrafts is editing together, for a scheduled publish (spec 106, D8).
+	sharedDrafts SharedDrafts
 }
 
 // NewService creates the service.

@@ -1,7 +1,7 @@
 # 106: The shared draft knows which version it agrees with
 
 Status: built
-Phase: before 1.0 (wave DV1), a check asked for on 2026-11-30
+Phase: before 1.0 (waves DV1 and DV2), a check asked for on 2026-11-30
 
 ## Problem
 
@@ -20,7 +20,8 @@ Spec 105 (suggest mode, planned) already decided how it must be (section 2.8, D2
 | The conflict check | `internal/pages/versions.go`, `Publish` | Refuses with `409 version_conflict` when the head is not `base_version`, unless `overwrite` |
 | The shared draft | `collab/server.mjs`, `internal/collab`, table `collab_documents` | Yjs state kept through the API; one browser fills it once with the published page; never reset |
 | Publishing it | `web/src/views/edit.tsx` | `base_version` the version the editor was opened at, and `overwrite` always on |
-| After a publish | `internal/httpapi/handlers_collab.go`, `publishedTogether` | Names the people who took part; called for every publish through the route, also from a script |
+| After a publish | `internal/httpapi/handlers_collab.go`, `publishedTogether` | Names the people who took part; called for every publish through the route, also from a script (until wave DV2, D12) |
+| A scheduled publish | `internal/pages/schedule.go` | Published the person's private draft, else the current text, with `overwrite` on (until wave DV2, D7, D8) |
 
 ### Every way a version arrives without the editor
 
@@ -41,22 +42,60 @@ All of them go through `appendVersion` and raise the head that `Publish` compare
 2. **Publishing.** Publish from a shared draft sends the noted version as `base_version`, and asks to overwrite only when the person chose **Publish anyway**. When the server answers `version_conflict`, the editor shows the choice of PAG-023: compare, keep editing, publish anyway. When the publish succeeds, the browser notes the new version in the shared draft, and every browser in it gets the number.
 3. **Nothing else changes.** People typing together still publish without a dialog when nobody published in between, as spec 015 says. The shared draft is not touched by a version that arrives another way (spec 105, D25): the person who keeps editing can restore that version into the draft from History (PAG-089), or publish anyway.
 4. **A shared draft from before this spec** noted no version. Its first Publish on a published page asks once; after that the number is noted.
+5. **A scheduled publish (wave DV2).** At the due time Kenwerk publishes the text of that moment (PAG-026): the shared draft when the page is edited together, else the person's draft, else the head. It builds on the version that text agrees with and never overwrites: when a version arrived since, nothing is published, the schedule ends, the draft stays, and the person is told why. Someone else's publish before the due time ends the schedule, as spec 011 says, and the person who scheduled is told.
+6. **Who a version names (wave DV2).** Only a publish of the shared draft names the people who typed there (COL-092), and starts their list anew. A publish through the API, by a token or an assistant, names nobody from the shared draft and leaves the list for the next publish of it.
+7. **A failed publish from a shared draft (wave DV2)** saves no private draft, whatever the reason, also when the editor is left.
+
+## Scheduled publishing and the shared draft (wave DV2)
+
+### What was found
+
+| Gap | Before wave DV2 |
+|---|---|
+| A version made between scheduling and the due time | Replaced in silence: `publishDue` published with `overwrite` and the current version as its base, with or without the service. A rename, a restore, a ticked task or a rule in between was lost |
+| The text of a page edited together | Not the shared draft: the API kept only its Yjs state, so the schedule published a private draft of the person (one from before the service, or a stray one) or the current text again |
+| Telling the person | `page.schedule_failed` went to the outbox, and nothing turned it into a notification, so the person of spec 011 D16 was never told |
+| A colleague's publish before the due time | Ended the schedule (spec 011), and the person who scheduled heard nothing |
+| Who a version names | Every publish through the route named the people of the shared draft and cleared their list, also a script's or an assistant's |
+| A publish refused for another reason than a conflict | Marked the draft as changed, so leaving the editor saved a private draft beside the shared one |
+
+### What a due schedule publishes
+
+| Option | For | Against |
+|---|---|---|
+| **A. The API keeps the text and the noted version the service sends at every store** (chosen) | The service already sends the text, which passes the gate; the schedule works while the service is down; testable in Go | One more column written per store |
+| B. Ask the service at the due time | Nothing more stored | The schedule then depends on the service running, and the service gains a route that turns state into text |
+| C. Publish the private draft or the current text, as before | No change | Publishes the wrong words or nothing new, while spec 105 section 2.8 says the working text of that moment |
+
+### When the head moved since it was scheduled
+
+| Option | For | Against |
+|---|---|---|
+| **A. Publish nothing, end the schedule, keep the draft, tell the person why** (chosen) | The choice of PAG-023, made when the person comes back to Publish; no screen changes | The person schedules again |
+| B. Keep the schedule as failed | The mark stays | A new state and a mark on the page, so a screen and pictures, and a schedule that fails every minute |
+| C. Publish anyway | Publishes on time | The silent loss this spec forbids |
 
 ## Through the API
 
-No route changes. `POST /api/v1/pages/{id}/publish` keeps `base_version` and `overwrite` as ARC-131 describes; the editor now sends them for shared drafts as it does for private ones.
+`POST /api/v1/pages/{id}/publish` keeps `base_version` and `overwrite` as ARC-131 describes; the editor now sends them for shared drafts as it does for private ones. Since wave DV2 it also takes `shared_draft` (default false): the editor sets it when it publishes the shared draft, and only then does the version name the people who typed there (D12). It is ignored for a token, which can never join a shared draft (spec 067).
+
+The service's `PUT /collab/documents/{id}` takes `base`, what the shared draft noted, passed on as it is; the API reads it as a version only when it is a whole number of zero or more (D4).
+
+A notification of the kind `schedule_failed` carries `failure`: `version_conflict` (a version was made since), `published` (someone else published first, who is its actor) or `refused` (any other refusal, such as lost rights or a shared draft whose text is unknown).
 
 ## Permissions and audit
 
-None change. Nothing new is stored on the server: the number is part of the Yjs state the service already stores through the gate (SEC-546). A publish that is refused writes nothing, as before.
+None change. The number is part of the Yjs state the service already stores through the gate (SEC-546), and since wave DV2 the API also keeps it with the text that passed the same gate. A publish that is refused writes nothing, as before. A scheduled publish still runs under the rights of its moment, as the person who scheduled it (spec 011 D16). A failed one is told only to that person, and only while they may see the page.
 
 ## Data
 
-The `meta` map of the shared document gains the entry `base`, a whole number. `collab_documents` and every migration stay as they are.
+The `meta` map of the shared document gains the entry `base`, a whole number. Migration 0086 (wave DV2) gives `collab_documents` the columns `document` (jsonb, the text as it passed the gate) and `base_version` (integer), both empty for a shared draft stored before it. No table points at a person anew.
 
 ## Load budget
 
-None. One entry in the shared document, written once per fill and once per publish; no statement more on any path.
+Wave DV1: none. One entry in the shared document, written once per fill and once per publish; no statement more on any path.
+
+Wave DV2: a store writes the text it already received into the same row, in the same statement, so a store of a page of 5 MiB writes up to 5 MiB more; stores come at most once per 2 to 10 seconds per open page. A due schedule reads one row more. A publish ends a schedule with the same one statement, which now returns who scheduled it. No statement is added to reading or typing.
 
 ## Acceptance criteria
 
@@ -66,6 +105,12 @@ None. One entry in the shared document, written once per fill and once per publi
 - [x] AC-4 A colleague who publishes the shared draft is not a conflict for the other person in it, and a person who publishes, leaves and publishes again is not asked (`collab.spec.ts`)
 - [x] AC-5 Every way a version arrives without the editor (API, restore, task, rename) makes a publish that builds on the version before answer `version_conflict`, and Publish anyway still works (`TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked`)
 - [x] AC-6 The number is noted at the fill and at a publish, reaches other browsers, and is unknown (0) when it was not noted or is not a version number (`shared-base.test.ts`)
+- [x] AC-7 A scheduled publish never replaces a version made since (a rename, a restore); the draft and the head stay, the schedule ends, and the person is told why (`TestAScheduledPublishNeverReplacesAVersionMadeSince`)
+- [x] AC-8 Editing together, a scheduled publish publishes the shared draft, not a private one, and names who typed it (`TestAScheduledPublishWithTheServicePublishesTheSharedDraft`); a shared draft behind the head is not published (`TestAScheduledSharedDraftBehindTheHeadIsNotPublished`), nor one whose text the API never kept (`TestAScheduledSharedDraftWhoseTextIsUnknownIsNotPublished`)
+- [x] AC-9 A schedule ended by someone else's publish is told to the person who scheduled it, and not after their own publish (`TestAScheduleEndedBySomeoneElsesPublishIsTold`)
+- [x] AC-10 The API keeps a noted value only when it is a version number (`TestASharedDraftNotesOnlyAVersionNumber`)
+- [x] AC-11 A publish through the API or by a token names nobody of the shared draft and keeps their list; the publish of the shared draft names them (`TestOnlyAPublishOfTheSharedDraftNamesItsAuthors`, `shared-base.test.ts`)
+- [x] AC-12 A publish from a shared draft that fails for another reason leaves no private draft when the editor is left (`collab.spec.ts`)
 
 ## How the product owner tests it
 
@@ -74,6 +119,8 @@ With the editing service on: open a page in the editor and type a word. In a sec
 ## Upgrade notes
 
 Nothing to do. A page whose shared draft was made before this release asks once at its next Publish, because that draft never noted a version (D4).
+
+Wave DV2: migration 0086 adds two empty columns. A page scheduled before the update whose shared draft is not stored again before the due time is not published, and the person is told (D9); a version made since a schedule is no longer replaced (D7). Update the service and the application together: an older service sends no `base`, which counts as 0 (D4), and a newer service is refused at every store by an older application.
 
 ## Decided in wave DV1 on 2026-11-30 on the product owner's behalf, may be overruled
 
@@ -84,10 +131,23 @@ Nothing to do. A page whose shared draft was made before this release asks once 
 - **D5. Every race ends in a question, never in a silent replace.** A colleague who presses Publish while the number of another publish is on its way is asked, which is true: someone did publish. A number that never reached the service, because the tab closed at once, makes the next Publish ask once.
 - **D6. A conflict in a shared draft saves no private draft.** Before, the editor saved the person's own draft on a conflict, which with the service on would start a second draft beside the shared one, offered at the next visit.
 
+## Decided in wave DV2 on 2026-11-30 on the product owner's behalf, may be overruled
+
+- **D7. A due schedule builds on the version its text agrees with, and never overwrites.** A private draft brings the version it was made on, the shared draft the version it noted, and with no draft the head is published again. When the head moved, nothing is published, the schedule ends, the draft stays, and the person is told. This is PAG-023 at the due time: the choice is made when the person comes back to Publish. A schedule kept as failed would need a new mark on the page, so a screen, and nothing in the specs asks for one.
+- **D8. Editing together, a schedule publishes the shared draft as last stored.** Spec 105 section 2.8 says scheduled publishing publishes the working text of that moment, and PAG-026 that later edits are included. The API keeps the text and the noted version the service sends with each store, so the schedule does not depend on the service running; typing of the last seconds before the due time may not be in it, as with a private draft that saves after a pause. The version names the people who typed it (COL-092). A private draft of the person is never published while the page has a shared draft.
+- **D9. A shared draft whose text the API never kept is not published by a schedule.** That is one stored before this release and not since. Falling back to a private draft or the head would publish words nobody chose; the person is told and schedules again.
+- **D10. The person is told by a notification of its own kind,** `schedule_failed`, in the app, with no choice to turn it off, like the answer to an export: it answers something the person asked for. The words say why. It is not mailed: a kind without a choice is not reached by the link that stops all mail, and a mail that link cannot stop would break its promise. Offering it in the notification settings would change that screen. The type is not offered there, so no screen changes.
+- **D11. Someone else's publish ends a schedule and tells the person who scheduled it.** Spec 011 makes a publish end the schedule, and the person who scheduled must not find out only when nothing happens. A person's own publish ends their own schedule in silence. A version made another way (a rename, a restore, a task) leaves the schedule, which then fails as D7 says.
+- **D12. Only a publish of the shared draft names its people.** The editor says it publishes the shared draft (`shared_draft`), and a token is never taken for one, because a token cannot join a shared draft (spec 067). A session that sets the field without being in the shared draft can only name the people who typed there; it gains no right. A scheduled publish of the shared draft names them too (D8). This replaces the reason D2 gives: the server still cannot note the number in the Yjs state, but it no longer names people for every publish.
+- **D13. No private draft beside a shared one.** While editing together, nothing saves a private draft: not a publish that fails for any reason, not leaving the editor, not saving by hand. The service keeps the text. This widens D6 from a conflict to every failure.
+- **D14. After a scheduled publish of the shared draft, the next Publish from the editor asks once.** The API cannot write the new number into the Yjs state (ARC-113), so the shared draft still notes the version before. Asking is true, the version was made without the editor, and D5 already accepts it. Until someone publishes from the editor, a second schedule of the same shared draft fails as D7 says, and tells the person.
+
 ## Supersedes
 
 - Spec 015, part 5, the row "The conflict dialog: goes away for pages in shared mode", for versions that arrive another way (D3).
+- Spec 011, D16 and AC-13: a scheduled publish now also stops when the page was changed since (D7), and telling the person is now built (D10).
+- The reason D2 gives for the server not noting the number, as far as who a version names (D12).
 
 ## Provenance
 
-Own design, on specs 010, 015, 082 and 105 and on ARC-113 to ARC-131. No other product was read.
+Own design, on specs 010, 011, 015, 067, 082 and 105 and on ARC-113 to ARC-131. No other product was read.

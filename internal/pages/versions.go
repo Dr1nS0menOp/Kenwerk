@@ -180,7 +180,7 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 		if err := endRoundsOnPublish(ctx, tx, id, out.CurrentVersion, title, doc); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM scheduled_publications WHERE page_id = $1", id); err != nil {
+		if err := endSchedule(ctx, tx, c, id); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "DELETE FROM drafts WHERE page_id = $1 AND user_id = $2", id, c.UserID)

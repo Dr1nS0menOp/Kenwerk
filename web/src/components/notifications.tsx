@@ -110,6 +110,12 @@ export function useNotificationSentence() {
         ? t('notifications.template_set_ready', { page, count })
         : t('notifications.type_template_set', { name, page, count: count - 1 });
     }
+    if (
+      n.type === 'schedule_failed' &&
+      (n.data.failure === 'version_conflict' || n.data.failure === 'published')
+    ) {
+      return t(`notifications.schedule_failed_${n.data.failure}`, { name, page });
+    }
     const words = t(`notifications.type_${n.type}`, { name, page, file: n.data.filename });
     // One mention for a whole set of pages says how many more of them mention the person (TPL-721).
     if (n.type === 'mention' && Array.isArray(n.data.pages) && n.data.pages.length > 1) {

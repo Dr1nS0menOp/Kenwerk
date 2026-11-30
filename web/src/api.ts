@@ -1536,6 +1536,8 @@ export interface Notification {
     pages?: number | string[];
     /** A set made in the background is ready (TPL-1433). */
     ready?: boolean;
+    /** Why a scheduled publish did not go out (spec 106, D10). */
+    failure?: 'version_conflict' | 'published' | 'refused';
   };
 }
 

@@ -568,7 +568,26 @@ mutate "a restore drops a restriction" internal/pages/archive.go \
 mutate "publishing ignores required approval" internal/pages/control.go \
   's.replace("\treturn s.requireApproved(ctx, tx, p, title, doc)\n", "\treturn nil\n")' $app -run TestASpaceCanRequireApprovalOfTheExactText
 mutate "a scheduled publish ignores lost rights" internal/pages/schedule.go \
-  's.replace("_, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page,", "var author uuid.UUID\n\t\t_ = s.pool.QueryRow(ctx, \"SELECT created_by FROM pages WHERE id = $1\", due.page).Scan(&author)\n\t\t_, err = s.Publish(ctx, identity.Caller{UserID: author}, due.page,")' $app -run TestScheduledPublishingStopsWhenTheRightsAreGone
+  's.replace("made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page,", "var author uuid.UUID\n\t\t_ = s.pool.QueryRow(ctx, \"SELECT created_by FROM pages WHERE id = $1\", due.page).Scan(&author)\n\t\tmade, err = s.Publish(ctx, identity.Caller{UserID: author}, due.page,")' $app -run TestScheduledPublishingStopsWhenTheRightsAreGone
+# Wave DV2 (spec 106, D7 to D12): a scheduled publish, and who a version names.
+mutate "a publish replaces a newer version unasked" internal/pages/versions.go \
+  's.replace("if head != in.BaseVersion \x26\x26 !in.Overwrite {", "if false \x26\x26 head != in.BaseVersion \x26\x26 !in.Overwrite {")' $app -run '^(TestVersionsConflictRestoreCompare|TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked|TestAScheduledPublishNeverReplacesAVersionMadeSince)$'
+mutate "a scheduled publish replaces a version made since" internal/pages/schedule.go \
+  's.replace("BaseVersion: text.base, Silent: due.silent})", "BaseVersion: text.base, Overwrite: true, Silent: due.silent})")' $app -run '^(TestAScheduledPublishNeverReplacesAVersionMadeSince|TestAScheduledSharedDraftBehindTheHeadIsNotPublished)$'
+mutate "a scheduled publish ignores the shared draft" internal/pages/schedule.go \
+  's.replace("\t\tif ok {\n\t\t\treturn sharedText(p, shared)", "\t\tif ok \x26\x26 false {\n\t\t\treturn sharedText(p, shared)")' $app -run '^(TestAScheduledPublishWithTheServicePublishesTheSharedDraft|TestAScheduledSharedDraftWhoseTextIsUnknownIsNotPublished)$'
+mutate "a scheduled publish of the shared draft names nobody who typed it" internal/pages/schedule.go \
+  's.replace("\t\tif text.shared {\n", "\t\tif text.shared \x26\x26 false {\n")' $app -run '^TestAScheduledPublishWithTheServicePublishesTheSharedDraft$'
+mutate "a failed scheduled publish tells nobody" internal/notify/fanout.go \
+  's.replace("\t\t\"page.schedule_failed\":  s.onScheduleFailed,\n", "")' $app -run '^TestAScheduledPublishNeverReplacesAVersionMadeSince$'
+mutate "a schedule ended by someone else's publish is not told" internal/pages/schedule.go \
+  's.replace("|| (err == nil \x26\x26 scheduledBy == c.UserID)", "|| err == nil")' $app -run '^TestAScheduleEndedBySomeoneElsesPublishIsTold$'
+mutate "a shared draft keeps a noted value that is not a version" internal/collab/collab.go \
+  's.replace(" || v < 0 || v > math.MaxInt32 || v != math.Trunc(v) {", " || math.IsNaN(v) {")' $app -run '^TestASharedDraftNotesOnlyAVersionNumber$'
+mutate "every publish names the people of the shared draft" internal/httpapi/handlers_content.go \
+  's.replace("if in.SharedDraft \x26\x26 !PrincipalFrom(r.Context()).ViaToken {", "if true {")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
+mutate "a token's publish names the people of the shared draft" internal/httpapi/handlers_content.go \
+  's.replace("if in.SharedDraft \x26\x26 !PrincipalFrom(r.Context()).ViaToken {", "if in.SharedDraft {")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
 mutate "handing over gives delete own" internal/permissions/service.go \
   's.replace("SELECT p.space_id, p.status, p.created_by, p.kind,", "SELECT p.space_id, p.status, COALESCE(p.owner_id, p.created_by), p.kind,")' $app -run TestHandingOverAPageGivesNoRightToDeleteIt
 mutate "a bulk job skips the check" internal/pages/content.go \
@@ -1234,7 +1253,7 @@ mutate "an event about a lost page is sent" internal/webhooks/webhooks.go \
 mutate "a reader joins the shared document" internal/collab/collab.go \
   's.replace("pageID, permissions.PageEdit, uuid.Nil)", "pageID, permissions.ActionPageView, uuid.Nil)")' $app -run TestOnlySomeoneWhoMayEditCanConnect
 mutate "a stored document skips the gate" internal/collab/collab.go \
-  's.replace("if _, err := document.Normalize(in.Document); err != nil {", "if _, err := document.Normalize(in.Document); err != nil && len(in.State) < 0 {")' $app -run TestAHostileDocumentIsNotStored
+  's.replace("if err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrRefused, err)", "if err != nil \x26\x26 len(in.State) < 0 {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrRefused, err)")' $app -run TestAHostileDocumentIsNotStored
 mutate "the service token is not checked" internal/httpapi/handlers_collab.go \
   's.replace("if !found || !s.deps.Collab.TrustsToken(token) {", "if !found && !s.deps.Collab.TrustsToken(token) {")' $app -run TestTheServiceRoutesNeedTheToken
 mutate "a socket comes from another site" internal/httpapi/handlers_collab.go \
@@ -2137,6 +2156,10 @@ mutate_web "a publish of a shared draft replaces a newer version unasked" src/co
   's.replace("overwrite: over === '"'"'replace'"'"',", "overwrite: over === '"'"'replace'"'"' || together !== null,")' src/components/editor/shared-base.test.ts
 mutate_web "a publish of a shared draft notes no version" src/components/editor/together.tsx \
   's.replace("doc.getMap(META_KEY).set(BASE_KEY, version);", "")' src/components/editor/shared-base.test.ts
+mutate_web "the editor notes no version after a publish of the shared draft" src/components/editor/together.tsx \
+  's.replace("if (together) noteSharedBase(together.doc, made.current_version);", "")' src/components/editor/shared-base.test.ts
+mutate_web "a publish of the shared draft does not say it is one" src/components/editor/together.tsx \
+  's.replace("shared_draft: together !== null,", "shared_draft: false,")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \
   's.replace("if (facts.empty || facts.inCode) return null;", "if (facts.inCode) return null;")' src/components/editor/floating-bars.test.ts
 mutate_web "a touch screen gets the bar over its own menu" src/components/editor/floating-bars.tsx \
