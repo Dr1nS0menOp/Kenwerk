@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type Space } from '../api';
 import { Chart, type ChartData } from '../components/chart';
 import { spaceByKeyQuery } from '../components/frame';
-import { SpaceToolFrame } from './space-settings-frame';
+import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
 import { SortTable, type SortColumn } from '../components/sort-table';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { Link } from '../router';
@@ -313,6 +313,7 @@ function SpaceReport({ space }: { space: Space }) {
   return (
     <>
       <h1>{t('insights.spaceTitle')}</h1>
+      <EntryIntro id="insights" />
       <ErrorNote error={q.error} />
       {q.data && !q.data.enabled && <p className="note">{t('insights.off')}</p>}
       <PeriodChoice value={period} onChange={setPeriod} />

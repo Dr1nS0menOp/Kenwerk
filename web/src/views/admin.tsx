@@ -31,6 +31,7 @@ import { OrganisingTab, SpaceDefaultsTab, TemplatesTab } from './admin-organisin
 import { CareTab } from './admin-care';
 import { ExportTab, ImportSpaceTab } from './exchange';
 import { AnnouncementsTab, LookTab } from './admin-look';
+import { ContactUnit } from './admin-contact';
 import { HeaderFooterTab } from './admin-header-footer';
 import {
   AnonymiseButton,
@@ -1173,6 +1174,7 @@ function SettingsTab({ me }: { me: Me }) {
         </Field>
         <SaveReset changed={differs(stored, form)} busy={save.isPending} onReset={() => setForm(stored)} />
       </form>
+      <ContactUnit />
       <DiskThresholds isSystem={me.global_permissions.includes('system_administrator')} />
       <ExampleSpaceSection />
       <HelperServicesParts isSystem={me.global_permissions.includes('system_administrator')} />

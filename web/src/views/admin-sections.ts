@@ -57,8 +57,8 @@ export interface AdminSection {
   /** Tool sections only: the icon before the name. */
   icon?: AdminIcon;
   experimental?: ExperimentalPart;
-  /** A document of our documentation, relative to its root (D10). */
-  doc?: string;
+  /** A document of our documentation, relative to its root (D10); every section has one (spec 107, D16). */
+  doc: string;
 }
 
 export const ADMIN_GROUPS: { id: AdminGroupId; tier: AdminTier }[] = [
@@ -75,11 +75,13 @@ export const ADMIN_GROUPS: { id: AdminGroupId; tier: AdminTier }[] = [
 const MONITORING = 'operations/monitoring.md';
 const IDENTITY = 'operations/identity-providers.md';
 const REGULATED = 'operations/regulated-use.md';
+/** The guide of the administration, for a section without a document of its own (spec 107, D16). */
+const ADMIN_GUIDE = 'guide/administration.md';
 
 export const ADMIN_SECTIONS: AdminSection[] = [
-  { id: 'summary', group: 'overview', width: 'column', icon: IconApps },
-  { id: 'insights', group: 'overview', width: 'full', icon: IconChart },
-  { id: 'analytics', group: 'overview', width: 'column', icon: IconEye },
+  { id: 'summary', group: 'overview', width: 'column', icon: IconApps, doc: ADMIN_GUIDE },
+  { id: 'insights', group: 'overview', width: 'full', icon: IconChart, doc: ADMIN_GUIDE },
+  { id: 'analytics', group: 'overview', width: 'column', icon: IconEye, doc: ADMIN_GUIDE },
   { id: 'audit', group: 'overview', width: 'full', icon: IconFileText, doc: REGULATED },
   { id: 'tokens', group: 'overview', width: 'full', icon: IconKey, doc: 'api/README.md' },
   { id: 'system', group: 'overview', width: 'column', icon: IconPulse, doc: MONITORING },
@@ -92,17 +94,24 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     icon: IconSliders,
     doc: 'operations/install.md',
   },
-  { id: 'automation', group: 'tools', width: 'full', icon: IconAutomation, experimental: 'automation' },
-  { id: 'spaces', group: 'tools', width: 'full', icon: IconFolder },
-  { id: 'announcements', group: 'tools', width: 'column', icon: IconMegaphone },
-  { id: 'users', group: 'people', width: 'full', icon: IconPerson },
-  { id: 'groups', group: 'people', width: 'column', icon: IconPeople },
-  { id: 'invitations', group: 'people', width: 'column', icon: IconMail },
-  { id: 'service-accounts', group: 'people', width: 'column', icon: IconKey },
-  { id: 'settings', group: 'admin-instance', width: 'column' },
+  {
+    id: 'automation',
+    group: 'tools',
+    width: 'full',
+    icon: IconAutomation,
+    experimental: 'automation',
+    doc: ADMIN_GUIDE,
+  },
+  { id: 'spaces', group: 'tools', width: 'full', icon: IconFolder, doc: ADMIN_GUIDE },
+  { id: 'announcements', group: 'tools', width: 'column', icon: IconMegaphone, doc: ADMIN_GUIDE },
+  { id: 'users', group: 'people', width: 'full', icon: IconPerson, doc: ADMIN_GUIDE },
+  { id: 'groups', group: 'people', width: 'column', icon: IconPeople, doc: ADMIN_GUIDE },
+  { id: 'invitations', group: 'people', width: 'column', icon: IconMail, doc: ADMIN_GUIDE },
+  { id: 'service-accounts', group: 'people', width: 'column', icon: IconKey, doc: ADMIN_GUIDE },
+  { id: 'settings', group: 'admin-instance', width: 'column', doc: ADMIN_GUIDE },
   { id: 'rules', group: 'admin-instance', width: 'column', doc: REGULATED },
-  { id: 'organising', group: 'admin-instance', width: 'column' },
-  { id: 'mail', group: 'admin-instance', width: 'column' },
+  { id: 'organising', group: 'admin-instance', width: 'column', doc: ADMIN_GUIDE },
+  { id: 'mail', group: 'admin-instance', width: 'column', doc: ADMIN_GUIDE },
   { id: 'templates', group: 'admin-instance', width: 'column', doc: 'operations/templates.md' },
   { id: 'control', group: 'admin-instance', width: 'column', doc: REGULATED },
   {
@@ -116,12 +125,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'sessions', group: 'admin-security', width: 'column', doc: 'operations/incidents.md' },
   { id: 'scim', group: 'admin-security', width: 'column', doc: IDENTITY },
   { id: 'export', group: 'admin-security', width: 'column', doc: 'operations/public-sites.md' },
-  { id: 'outgoing', group: 'admin-security', width: 'column' },
+  { id: 'outgoing', group: 'admin-security', width: 'column', doc: ADMIN_GUIDE },
   { id: 'assistants', group: 'admin-security', width: 'column', doc: 'operations/mcp.md' },
-  { id: 'instance-permissions', group: 'admin-permissions', width: 'column' },
-  { id: 'permissions', group: 'admin-permissions', width: 'column' },
-  { id: 'space-defaults', group: 'admin-permissions', width: 'column' },
-  { id: 'look', group: 'admin-look', width: 'column' },
+  { id: 'instance-permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
+  { id: 'permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
+  { id: 'space-defaults', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
+  { id: 'look', group: 'admin-look', width: 'column', doc: ADMIN_GUIDE },
   {
     id: 'header-footer',
     group: 'admin-look',
@@ -129,11 +138,11 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     experimental: 'header_footer',
     doc: 'operations/header-and-footer.md',
   },
-  { id: 'care', group: 'admin-data', width: 'column' },
+  { id: 'care', group: 'admin-data', width: 'column', doc: ADMIN_GUIDE },
   { id: 'backups', group: 'admin-data', width: 'column', doc: 'operations/backup-restore.md' },
-  { id: 'import-space', group: 'admin-data', width: 'column', experimental: 'bundles' },
-  { id: 'spaces-trash', group: 'admin-data', width: 'column' },
-  { id: 'webhooks', group: 'admin-data', width: 'column' },
+  { id: 'import-space', group: 'admin-data', width: 'column', experimental: 'bundles', doc: ADMIN_GUIDE },
+  { id: 'spaces-trash', group: 'admin-data', width: 'column', doc: ADMIN_GUIDE },
+  { id: 'webhooks', group: 'admin-data', width: 'column', doc: ADMIN_GUIDE },
 ];
 
 /** The section at an address, or nothing for an id that is no section. */

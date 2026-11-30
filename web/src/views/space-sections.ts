@@ -43,14 +43,16 @@ export interface SpaceEntry {
   aliases?: string[];
   /** Translation keys of the names of sections this entry took over, which the jump field finds (D11). */
   formerly?: string[];
-  /** A document of our documentation, relative to its root (D17). */
-  doc?: string;
+  /** A document of our documentation, relative to its root (D17); every entry has one (spec 107, D16). */
+  doc: string;
 }
 
 const ADMINISTER = ['space.administer'];
 const LOOK = ['space.look'];
 const ACCESS = ['space.manage_access'];
 const AUTOMATION = ['space.automation'];
+/** The guide of the settings of a space, for an entry without a document of its own (spec 107, D16). */
+const SPACE_GUIDE = 'guide/space-settings.md';
 
 export const SPACE_ENTRIES: SpaceEntry[] = [
   {
@@ -61,6 +63,7 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     path: '/settings/automation',
     icon: IconAutomation,
     experimental: 'automation',
+    doc: SPACE_GUIDE,
   },
   {
     id: 'people',
@@ -70,8 +73,17 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     icon: IconPeople,
     aliases: ['roles'],
     formerly: ['roles.spaceSection'],
+    doc: SPACE_GUIDE,
   },
-  { id: 'content', place: 'pinned', width: 'full', needs: ADMINISTER, path: '/content', icon: IconFileText },
+  {
+    id: 'content',
+    place: 'pinned',
+    width: 'full',
+    needs: ADMINISTER,
+    path: '/content',
+    icon: IconFileText,
+    doc: SPACE_GUIDE,
+  },
   {
     id: 'details',
     place: 'pinned',
@@ -80,8 +92,9 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     icon: IconInfo,
     aliases: ['key', 'categories'],
     formerly: ['spaceSettings.key', 'spaceSettings.owners', 'admin.categories', 'spaceSettings.home'],
+    doc: SPACE_GUIDE,
   },
-  { id: 'features', place: 'space-general', width: 'column', needs: ADMINISTER },
+  { id: 'features', place: 'space-general', width: 'column', needs: ADMINISTER, doc: SPACE_GUIDE },
   {
     id: 'archive',
     place: 'space-general',
@@ -89,11 +102,24 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     needs: ADMINISTER,
     aliases: ['danger'],
     formerly: ['spaceSettings.archiveOrDelete'],
+    doc: SPACE_GUIDE,
   },
-  { id: 'delete', place: 'space-general', width: 'column', needs: ADMINISTER },
-  { id: 'export', place: 'space-general', width: 'column', needs: ['space.administer', 'space.bundle'] },
-  { id: 'import', place: 'space-general', width: 'column', needs: ADMINISTER },
-  { id: 'picture', place: 'space-general', width: 'column', needs: ['space.administer', 'space.look'] },
+  { id: 'delete', place: 'space-general', width: 'column', needs: ADMINISTER, doc: SPACE_GUIDE },
+  {
+    id: 'export',
+    place: 'space-general',
+    width: 'column',
+    needs: ['space.administer', 'space.bundle'],
+    doc: SPACE_GUIDE,
+  },
+  { id: 'import', place: 'space-general', width: 'column', needs: ADMINISTER, doc: SPACE_GUIDE },
+  {
+    id: 'picture',
+    place: 'space-general',
+    width: 'column',
+    needs: ['space.administer', 'space.look'],
+    doc: SPACE_GUIDE,
+  },
   {
     id: 'statuses',
     place: 'space-general',
@@ -101,9 +127,17 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     needs: ['space.statuses', 'space.approvals'],
     aliases: ['rules'],
     formerly: ['spaceSettings.statuses', 'spaceSettings.rules'],
+    doc: SPACE_GUIDE,
   },
-  { id: 'workflows', place: 'space-general', width: 'column', needs: ['space.workflows'] },
-  { id: 'insights', place: 'space-general', width: 'full', needs: ADMINISTER, path: '/insights' },
+  { id: 'workflows', place: 'space-general', width: 'column', needs: ['space.workflows'], doc: SPACE_GUIDE },
+  {
+    id: 'insights',
+    place: 'space-general',
+    width: 'full',
+    needs: ADMINISTER,
+    path: '/insights',
+    doc: SPACE_GUIDE,
+  },
   {
     id: 'permissions',
     place: 'space-access',
@@ -111,6 +145,7 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     needs: ACCESS,
     path: '/access',
     formerly: ['access.open'],
+    doc: SPACE_GUIDE,
   },
   {
     id: 'no-access',
@@ -118,6 +153,7 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     width: 'column',
     needs: ADMINISTER,
     formerly: ['spaceSettings.feature_access_requests'],
+    doc: SPACE_GUIDE,
   },
   {
     id: 'sites',
@@ -127,13 +163,20 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     path: '/sites',
     doc: 'operations/public-sites.md',
   },
-  { id: 'audit', place: 'space-access', width: 'full', needs: ['space.audit'], path: '/audit' },
-  { id: 'placeholders', place: 'space-pages', width: 'full', needs: ADMINISTER },
-  { id: 'files', place: 'space-pages', width: 'full', needs: ADMINISTER },
-  { id: 'trash', place: 'space-pages', width: 'full', needs: ADMINISTER, path: '/trash' },
-  { id: 'archived', place: 'space-pages', width: 'full', needs: ADMINISTER },
-  { id: 'labels', place: 'space-pages', width: 'column', needs: ['space.labels'] },
-  { id: 'shortcuts', place: 'space-pages', width: 'column', needs: LOOK },
+  {
+    id: 'audit',
+    place: 'space-access',
+    width: 'full',
+    needs: ['space.audit'],
+    path: '/audit',
+    doc: SPACE_GUIDE,
+  },
+  { id: 'placeholders', place: 'space-pages', width: 'full', needs: ADMINISTER, doc: SPACE_GUIDE },
+  { id: 'files', place: 'space-pages', width: 'full', needs: ADMINISTER, doc: SPACE_GUIDE },
+  { id: 'trash', place: 'space-pages', width: 'full', needs: ADMINISTER, path: '/trash', doc: SPACE_GUIDE },
+  { id: 'archived', place: 'space-pages', width: 'full', needs: ADMINISTER, doc: SPACE_GUIDE },
+  { id: 'labels', place: 'space-pages', width: 'column', needs: ['space.labels'], doc: SPACE_GUIDE },
+  { id: 'shortcuts', place: 'space-pages', width: 'column', needs: LOOK, doc: SPACE_GUIDE },
   {
     id: 'published',
     place: 'space-pages',
@@ -150,14 +193,15 @@ export const SPACE_ENTRIES: SpaceEntry[] = [
     path: '/templates',
     doc: 'operations/templates.md',
   },
-  { id: 'layout', place: 'space-look', width: 'column', needs: LOOK },
-  { id: 'pdf', place: 'space-look', width: 'column', needs: ADMINISTER },
+  { id: 'layout', place: 'space-look', width: 'column', needs: LOOK, doc: SPACE_GUIDE },
+  { id: 'pdf', place: 'space-look', width: 'column', needs: ADMINISTER, doc: SPACE_GUIDE },
   {
     id: 'webhooks',
     place: 'space-connections',
     width: 'full',
     needs: AUTOMATION,
     path: '/settings/webhooks',
+    doc: SPACE_GUIDE,
   },
 ];
 

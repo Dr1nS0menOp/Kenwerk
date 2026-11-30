@@ -1,0 +1,12 @@
+# Guide
+
+Short guides for the people who use Kenwerk and for its administrators. The help panel of the instance ships the short form of some of them (spec 107); the settings sections link here from their introduction (NAV-113).
+
+| Guide | For |
+|---|---|
+| [Finding things with search](searching.md) | Everyone |
+| [Getting help from the administrators](getting-help.md) | Everyone |
+| [The administration](administration.md) | Administrators of the instance |
+| [The settings of a space](space-settings.md) | Administrators of a space |
+
+The operations guides, for whoever installs and runs Kenwerk, are in [`docs/operations`](../operations/).

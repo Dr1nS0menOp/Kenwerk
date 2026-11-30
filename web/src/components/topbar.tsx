@@ -19,6 +19,7 @@ import {
   IconTick,
 } from './icons';
 import { DOCUMENTATION_ADDRESS } from './guide-link';
+import { useHelpPanel } from './help-panel';
 import { Menu, MenuDownload, MenuItem, MenuLink, MenuSeparator, MenuSub } from './menu';
 import { personQuery, PersonPicture } from './person';
 import { ShortcutsDialog } from './shortcuts';
@@ -63,13 +64,18 @@ export function HelpMenu() {
   const [dialog, setDialog] = useState<'shortcuts' | 'about' | null>(null);
   const close = () => setDialog(null);
   const helpAddress = useQuery(appearanceQuery).data?.help_url || DOCUMENTATION_ADDRESS;
+  // Outside the frame, such as on the second-factor screen, there is no panel to open and no contact
+  // page to reach (spec 107, D17).
+  const panel = useHelpPanel();
   return (
     <>
       <Menu label={t('help.menu')} className="icon top-icon" trigger={<IconHelp size={TOP_ICON_SIZE} />}>
+        {panel && <MenuItem onClick={() => panel.open()}>{t('help.articles')}</MenuItem>}
         <MenuItem onClick={() => setDialog('shortcuts')}>{t('shortcuts.title')}</MenuItem>
         <MenuDownload href={helpAddress} target="_blank" rel="noopener noreferrer">
           {t('help.documentation')}
         </MenuDownload>
+        {panel && <MenuLink href="/contact">{t('help.contact')}</MenuLink>}
         <MenuItem onClick={() => setDialog('about')}>{t('help.about')}</MenuItem>
       </Menu>
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}

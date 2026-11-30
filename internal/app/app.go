@@ -32,6 +32,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/connections"
 	"github.com/kenwerk/kenwerk/internal/console"
+	"github.com/kenwerk/kenwerk/internal/contact"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/events"
 	"github.com/kenwerk/kenwerk/internal/example"
@@ -148,6 +149,8 @@ type App struct {
 	runtime runtimeState
 	// headerFooter is the installation's header and footer (spec 089).
 	headerFooter *headerfooter.Service
+	// contact is the way to reach the administrators (spec 107).
+	contact *contact.Service
 	// startedWith is the configuration as this process read it at its start, so the console
 	// can mark what changes at the next restart (spec 075, CSL-601).
 	startedWith []config.Setting
@@ -261,6 +264,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	mailer := accountMailer{keyring: a.keyring, ready: a.mail.Configured}
 	a.identity.SetMailer(mailer, cfg.PublicOrigin())
 	a.backups = backups.NewService(a.pool, a.settings, mailer, cfg.PublicOrigin()+"/admin/backups")
+	// A message for the administrators goes only while account mail can (spec 107, D6).
+	a.contact = contact.NewService(a.pool, a.identity, contactMailer{keyring: a.keyring, ready: a.identity.MailReady})
 	a.sharing = sharing.NewService(a.pool, a.perms, a.identity, a.settings, a.notify, a.spaces)
 	a.search = search.NewService(a.pool)
 	a.analytics = analytics.NewService(a.pool, a.perms, a.features)
@@ -331,7 +336,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pool, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
 			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
-			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
+			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pool), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Failures: a.failures,
@@ -668,6 +673,9 @@ func (a *App) Connections() *connections.Service { return a.connections }
 
 // HeaderFooter is the installation's header and footer, for tests that call the service itself.
 func (a *App) HeaderFooter() *headerfooter.Service { return a.headerFooter }
+
+// Contact is the way to reach the administrators, for tests that call the service itself.
+func (a *App) Contact() *contact.Service { return a.contact }
 
 // Logger exposes the logger (used by tests).
 func (a *App) Logger() *slog.Logger { return a.log }

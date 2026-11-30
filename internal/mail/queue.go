@@ -24,6 +24,9 @@ const (
 	// KindAccount is a reset, invitation or sign-up: its row holds a sealed message,
 	// and it can go to someone without an account.
 	KindAccount = "account"
+	// KindContact is a message for the administrators (spec 107): its row holds the message
+	// sealed, and the administrator it goes to.
+	KindContact = "contact"
 )
 
 const (
@@ -119,6 +122,13 @@ func EnqueueDigest(ctx context.Context, q db.Querier, user uuid.UUID, notificati
 // EnqueueAccount queues a sealed account mail.
 func EnqueueAccount(ctx context.Context, q db.Querier, sealed []byte) error {
 	_, err := q.Exec(ctx, "INSERT INTO mail_queue (id, kind, sealed) VALUES ($1, $2, $3)", ids.New(), KindAccount, sealed)
+	return err
+}
+
+// EnqueueContact queues a sealed message for the administrators, to one of them.
+func EnqueueContact(ctx context.Context, q db.Querier, recipient uuid.UUID, sealed []byte) error {
+	_, err := q.Exec(ctx, "INSERT INTO mail_queue (id, user_id, kind, sealed) VALUES ($1, $2, $3, $4)",
+		ids.New(), recipient, KindContact, sealed)
 	return err
 }
 

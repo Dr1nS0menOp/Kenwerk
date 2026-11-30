@@ -8,11 +8,13 @@ import type { Space } from '../api';
 import { useCapabilities } from '../capabilities';
 import { Frame } from '../components/frame';
 import { SettingsFrame, type SettingsGroup, type SettingsItem } from '../components/settings-frame';
+import { SectionDocProvider, SectionIntro } from '../components/settings-section';
 import { SpaceBadge } from '../components/ui';
 import {
   SPACE_PLACES,
   entriesOpen,
   entryHref,
+  entryIntroKey,
   entryNameKey,
   spaceEntryAt,
   type SpaceEntry,
@@ -84,10 +86,21 @@ export function SpaceToolFrame({
   children: ReactNode;
 }) {
   const capabilities = useCapabilities();
-  if (entriesOpen(space, capabilities).length === 0) return <Frame space={space}>{children}</Frame>;
+  // Its introduction links to its document, so an empty block on it need not (NAV-113).
+  const shown = <SectionDocProvider doc={spaceEntryAt(entry)?.doc}>{children}</SectionDocProvider>;
+  if (entriesOpen(space, capabilities).length === 0) return <Frame space={space}>{shown}</Frame>;
   return (
     <SpaceSettingsFrame space={space} current={entry}>
-      {children}
+      {shown}
     </SpaceSettingsFrame>
   );
+}
+
+/**
+ * The introduction of an entry that is a screen of its own, under the heading it keeps: one or two
+ * sentences that end in a link to its document (NAV-113, spec 107 D16).
+ */
+export function EntryIntro({ id }: { id: string }) {
+  const { t } = useTranslation();
+  return <SectionIntro intro={t(entryIntroKey(id))} doc={spaceEntryAt(id)?.doc} />;
 }

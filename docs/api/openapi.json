@@ -895,6 +895,43 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/contact": {
+      "get": {
+        "operationId": "get /api/v1/admin/contact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
+      },
+      "put": {
+        "operationId": "put /api/v1/admin/contact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
     "/api/v1/admin/event-failures": {
       "get": {
         "operationId": "get /api/v1/admin/event-failures",
@@ -5052,6 +5089,42 @@
         ],
         "x-access": "authenticated scope:content:delete",
         "x-scope": "content:delete"
+      }
+    },
+    "/api/v1/contact": {
+      "get": {
+        "operationId": "get /api/v1/contact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "contact"
+        ],
+        "x-access": "permission:use_product scope:content:read",
+        "x-scope": "content:read"
+      },
+      "post": {
+        "operationId": "post /api/v1/contact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "contact"
+        ],
+        "x-access": "permission:use_product scope:account:write",
+        "x-scope": "account:write"
       }
     },
     "/api/v1/control-reports/{kind}": {

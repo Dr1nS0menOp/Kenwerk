@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type PublicSite, type SiteBuild, type SiteChoice, type SiteReport, type Space } from '../api';
 import { spaceByKeyQuery } from '../components/frame';
 import { SpaceToolFrame } from './space-settings-frame';
+import { spaceEntryAt } from './space-sections';
+import { SectionIntro } from '../components/settings-section';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { TableBox } from '../components/table-box';
 import { pageTitle } from '../page-name';
@@ -331,7 +333,7 @@ export function SitesView({ spaceKey }: { spaceKey: string }) {
   return (
     <SpaceToolFrame space={space} entry="sites">
       <h1>{t('sites.title')}</h1>
-      <p className="muted">{t('sites.intro')}</p>
+      <SectionIntro intro={t('sites.intro')} doc={spaceEntryAt('sites')?.doc} />
       <ErrorNote error={sites.error} />
       {sites.data?.sites.map((site) => (
         <SiteCard key={site.id} site={site} space={space} />

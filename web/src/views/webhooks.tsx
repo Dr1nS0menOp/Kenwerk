@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { spaceByKeyQuery } from '../components/frame';
-import { SpaceToolFrame } from './space-settings-frame';
+import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
 import { ConfirmButton, Dialog, ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
 import { EmptyState } from '../components/empty-state';
 
@@ -236,6 +236,7 @@ export function WebhooksView({ spaceKey }: { spaceKey: string }) {
   return (
     <SpaceToolFrame space={q.data} entry="webhooks">
       <h1>{t('webhooks.title')}</h1>
+      <EntryIntro id="webhooks" />
       <WebhookList path={`/spaces/${q.data.id}/webhooks`} />
     </SpaceToolFrame>
   );

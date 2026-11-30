@@ -6,7 +6,7 @@ import { api, type Space } from '../api';
 import { useCapabilities } from '../capabilities';
 import { ExperimentalOff } from '../components/experimental-off';
 import { Frame, spaceByKeyQuery } from '../components/frame';
-import { SpaceToolFrame } from './space-settings-frame';
+import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
 import { ConfirmButton, Dialog, ErrorNote, Field, FilePicker, Loading, RelativeTime } from '../components/ui';
 import { Link, navigate } from '../router';
 import { TableBox } from '../components/table-box';
@@ -305,6 +305,7 @@ export function RulesView({ spaceKey }: { spaceKey: string }) {
   return (
     <SpaceToolFrame space={q.data} entry="automation">
       <h1>{t('rules2.title')}</h1>
+      <EntryIntro id="automation" />
       <RuleList spaceId={q.data.id} newAddress={`/spaces/${q.data.key}/settings/automation/new`} />
     </SpaceToolFrame>
   );

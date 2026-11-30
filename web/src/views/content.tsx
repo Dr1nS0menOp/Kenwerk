@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type BulkFailure, type ContentRow, type DirectoryEntry, type Job, type TreeNode } from '../api';
 import { Link } from '../router';
 import { spaceByKeyQuery } from '../components/frame';
-import { SpaceToolFrame } from './space-settings-frame';
+import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
 import { SubjectPicker } from '../components/picker';
 import { StageMark } from '../components/page-marks';
 import { Dialog, ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
@@ -326,6 +326,7 @@ export function ContentView({ spaceKey }: { spaceKey: string }) {
     <SpaceToolFrame space={space} entry="content">
       <div className="wide-area">
         <h1>{t('content.title')}</h1>
+        <EntryIntro id="content" />
         <ToolRow
           label={t('content.filters')}
           search={{ label: t('content.search'), placeholder: t('content.search') }}

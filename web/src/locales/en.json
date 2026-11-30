@@ -122,7 +122,9 @@
     "about": "About Kenwerk",
     "version": "Version {{version}}",
     "licence": "Free software under the Apache License 2.0.",
-    "thirdParty": "Licences of what it is built on"
+    "thirdParty": "Licences of what it is built on",
+    "articles": "Help articles",
+    "contact": "Contact the administrators"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -5547,6 +5549,7 @@
     "PUT /api/v1/admin/connections/metrics": "Change the token of the metrics",
     "PUT /api/v1/admin/connections/office": "Change the office helper",
     "PUT /api/v1/admin/connections/pdf": "Change the PDF helper",
+    "PUT /api/v1/admin/contact": "Change the administrators' message and the contact form",
     "PUT /api/v1/admin/experimental": "Turn experimental parts on or off",
     "PUT /api/v1/admin/export-policy": "Change who may export",
     "PUT /api/v1/admin/features": "Turn features on or off for the whole instance",
@@ -5726,7 +5729,7 @@
     },
     "settings": {
       "name": "General",
-      "intro": "How long the trash keeps things, which files are allowed, when the disk counts as full, and an example space to start from."
+      "intro": "How long the trash keeps things, which files are allowed, how people reach the administrators, when the disk counts as full, and an example space to start from."
     },
     "rules": {
       "name": "Rules",
@@ -6415,5 +6418,91 @@
     "reason": "Reason",
     "reasonHelp": "Kept in the audit log with the revoke, such as \"Left the project\" or \"Found in a public repository\".",
     "revokeConfirmNote": "Ending someone else’s token needs a second factor."
+  },
+  "helpPanel": {
+    "title": "Help",
+    "back": "Back to the help articles",
+    "listTitle": "Help articles",
+    "listIntro": "Short articles that come with this installation. Each one links to its full article in the documentation.",
+    "fullArticle": "The full article \"{{title}}\", in a new tab"
+  },
+  "helpArticles": {
+    "searching": {
+      "title": "Finding things with search",
+      "summary": "Words, exact phrases, and filters such as space: and label:.",
+      "intro": "Search looks through the titles and the text of every page and blog post you may see, in every space.",
+      "wordsTitle": "Words",
+      "words": "Every word you type must appear, in any order. A title that holds a word counts for more than the text.",
+      "filtersTitle": "Filters",
+      "filters": "A filter narrows the results without being a word to find. The buttons above the results turn into the same words.",
+      "access": "Search shows only what you may open. A page you may not see never appears, not even in a count.",
+      "examples": {
+        "phrase": {
+          "code": "\"release plan\"",
+          "means": "The words in this order, next to each other."
+        },
+        "either": {
+          "code": "budget OR costs",
+          "means": "Pages with either word."
+        },
+        "without": {
+          "code": "plan NOT draft",
+          "means": "Pages with plan but without draft."
+        },
+        "wildcard": {
+          "code": "deploy*",
+          "means": "Words that start with deploy. At most three of these in one search."
+        },
+        "space": {
+          "code": "space:DOC",
+          "means": "Only pages in the space with the key DOC."
+        },
+        "label": {
+          "code": "label:howto",
+          "means": "Only pages with the label howto."
+        },
+        "author": {
+          "code": "author:anna",
+          "means": "Only pages that someone whose name holds anna made or last changed."
+        },
+        "title": {
+          "code": "title:onboarding",
+          "means": "The word in the title."
+        }
+      }
+    },
+    "gettingHelp": {
+      "title": "Getting help from the administrators",
+      "summary": "Where to turn when something is missing or does not work.",
+      "intro": "The administrators look after this installation: who may sign in, its settings and its spaces. They can help when something does not work, or when you cannot find what you need.",
+      "contactTitle": "The contact page",
+      "contact": "Choose Contact the administrators in the help menu, or follow the link on a screen that says a page is not there. The page says how your administrators want to be reached, and often holds a form.",
+      "what": "Say what you need. After an error, say what you were doing, on which page, and when. The administrators receive your name and address with it, so they can answer you.",
+      "missingTitle": "A page you cannot open",
+      "missing": "Each space chooses what someone without access sees. The contact page never tells whether a page exists. Ask the people who work with the page to share it, or ask the administrators."
+    }
+  },
+  "contact": {
+    "title": "Contact the administrators",
+    "standard": "Tell the administrators of this installation what you need. If something went wrong, say what you were doing, on which page or screen, and when it happened.",
+    "messageLabel": "Your message",
+    "messageHint": "The administrators of this installation receive it by mail, with your name and address, so they can answer you.",
+    "send": "Send",
+    "missing": "Write a message first.",
+    "sent": "Your message was sent to the administrators.",
+    "unavailable": "Sending a message is not possible right now, because this installation cannot send mail yet.",
+    "lead": "Need help with this?",
+    "link": "Contact the administrators"
+  },
+  "contactAdmin": {
+    "title": "Contact page",
+    "messageLabel": "Message from the administrators",
+    "messageHint": "People see it on the contact page, which they reach from the help menu and from screens that say a page is not there. Say how to get help, such as a help desk or office hours.",
+    "emptyHint": "While it is empty, people see a standard message that asks what they need and, after an error, what they were doing and when.",
+    "formLabel": "Show a contact form",
+    "formHint": "The administrators of this installation receive what is sent, by mail.",
+    "formLocked": "The form can only be switched off while the message above says how to get help.",
+    "mailTitle": "Mail is not set up",
+    "mailBody": "The contact form shows once this installation can send mail. Until then, people see only the message."
   }
 }

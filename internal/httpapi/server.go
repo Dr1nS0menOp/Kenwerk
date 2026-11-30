@@ -27,6 +27,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/connections"
 	"github.com/kenwerk/kenwerk/internal/console"
+	"github.com/kenwerk/kenwerk/internal/contact"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/example"
 	"github.com/kenwerk/kenwerk/internal/exchange"
@@ -115,6 +116,8 @@ type Deps struct {
 	Backups     *backups.Service
 	// HeaderFooter is the installation's header and footer (spec 089).
 	HeaderFooter *headerfooter.Service
+	// Contact is the way to reach the administrators (spec 107).
+	Contact *contact.Service
 	// Assistants is the authorization server for the apps of assistants (spec 096, MC4b).
 	Assistants *assistants.Service
 	// Pending keeps the requests of credentials that wait for a person's approval (spec 096, MC5).
@@ -182,6 +185,10 @@ type Server struct {
 	mailTests *limiter
 	// consentScreens limits the consent screens one person is shown (spec 096).
 	consentScreens *limiter
+	// contactByPerson and contactAll are the flood limit of messages to the administrators: per
+	// person, and for the instance as one key (spec 107, D7).
+	contactByPerson *limiter
+	contactAll      *limiter
 	// inner runs a request a tool of /mcp makes: the router behind the parts of the chain that
 	// belong to each request, after the message itself was authenticated and admitted (spec 096).
 	inner http.Handler
@@ -213,6 +220,8 @@ func New(d Deps) (*Server, error) {
 		appearanceCalls: newLimiter(appearanceCallsPerWindow, appearanceWindow),
 		mailTests:       newLimiter(mailTestsPerPerson, mailTestWindow),
 		consentScreens:  newLimiter(consentScreensPerHour, time.Hour),
+		contactByPerson: newLimiter(contactPerPerson, contactWindow),
+		contactAll:      newLimiter(contactPerInstance, contactWindow),
 	}
 	if d.Config.SecureCookies() {
 		// The __Host- prefix makes browsers refuse the cookie unless it is

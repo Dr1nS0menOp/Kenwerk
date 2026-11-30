@@ -12,7 +12,9 @@ import { SpacePeople } from './space-people';
 import { TEMPLATES } from './space-grants';
 import { TableBox } from '../components/table-box';
 import { Link } from '../router';
-import { SpaceToolFrame } from './space-settings-frame';
+import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
+import { spaceEntryAt } from './space-sections';
+import { GuideLink } from '../components/guide-link';
 import { ToolRow } from '../components/tool-row';
 import { SortHeading } from '../components/sort-heading';
 import { queryOf, useListAddress } from '../components/list-address';
@@ -204,7 +206,7 @@ export function SpaceAccessView({ spaceKey }: { spaceKey: string }) {
             <Link href={`/spaces/${space.key}/settings?section=people`}>
               {t('spaceSections.people.name')}
             </Link>
-            .
+            . <GuideLink path={spaceEntryAt('permissions')?.doc}>{t('settingsSection.guide')}</GuideLink>
           </p>
           <h2>{t('spacePermissions.who')}</h2>
           <PeoplePanel space={space} />
@@ -283,6 +285,7 @@ export function SpaceAuditView({ spaceKey }: { spaceKey: string }) {
       {(space) => (
         <>
           <h1>{t('spaceSections.audit.name')}</h1>
+          <EntryIntro id="audit" />
           <SpaceAuditTable space={space} />
         </>
       )}

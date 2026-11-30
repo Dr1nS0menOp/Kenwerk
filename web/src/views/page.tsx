@@ -22,6 +22,7 @@ import { ReleaseBand, ReleaseDialogs, useReleaseStatus } from '../components/rel
 import { ApprovalBanner, ApprovalsDialog, PageNotes, VerifyDialog } from '../components/page-marks';
 import { MIN_HEADINGS_FOR_CONTENTS, PageContents } from '../components/page-contents';
 import { ChildPages, DetailsPanel } from '../components/page-details';
+import { useCloseWhenHelpOpens, useHelpPanel } from '../components/help-panel';
 import { SheetReader } from '../components/sheet/editor';
 import { ShareDialog } from '../components/share-dialog';
 import { useShortcut } from '../components/shortcuts';
@@ -226,25 +227,37 @@ export function PageView({ pageId }: { pageId: string }) {
   const { openThread, closeThreads, inline, ...threads } = useThreads(pageId, page?.status === 'published');
   const closeDetails = useCallback(() => setDetails(false), []);
   const closeReview = useCallback(() => setReviewOpen(false), []);
-  // One panel at a time: they all sit in the same place beside the page.
+  // One panel at a time: they all sit in the same place beside the page, the help panel of the
+  // frame included (spec 107, D14).
+  const help = useHelpPanel();
+  const closeHelp = help?.close;
   const openDetails = () => {
+    closeHelp?.();
     closeThreads();
     setReviewOpen(false);
     setDetails(true);
   };
   const openReview = () => {
+    closeHelp?.();
     closeThreads();
     setDetails(false);
     setReviewOpen(true);
   };
   const openComments = useCallback(
     (id: string | null) => {
+      closeHelp?.();
       setDetails(false);
       setReviewOpen(false);
       openThread(id);
     },
-    [openThread],
+    [openThread, closeHelp],
   );
+  const closePagePanels = useCallback(() => {
+    closeThreads();
+    setDetails(false);
+    setReviewOpen(false);
+  }, [closeThreads]);
+  useCloseWhenHelpOpens(closePagePanels);
   const inlineIds = useMemo(() => inline?.map((c) => c.id) ?? [], [inline]);
   useThreadInAddress(inlineIds, openComments);
   const headings = useMemo(() => (page ? contentsOf(page.document) : []), [page]);
