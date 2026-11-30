@@ -3856,7 +3856,7 @@ mutate_web "a section whose experimental part is off stays in the sidebar" src/v
 mutate_web "the jump field finds settings of a section that is not shown" src/views/admin-search.ts \
   's.replace("...SETTINGS_INDEX.filter((entry) => ids.has(entry.tab)),", "...SETTINGS_INDEX,")' src/views/admin-search.test.ts
 mutate_web "a section sits in two groups" src/views/admin-sections.ts \
-  's.replace("{ id: \x27webhooks\x27, group: \x27admin-data\x27, width: \x27column\x27 },", "{ id: \x27webhooks\x27, group: \x27admin-data\x27, width: \x27column\x27 },\n  { id: \x27webhooks\x27, group: \x27tools\x27, width: \x27column\x27, icon: IconList },")' src/views/admin-sections.test.ts
+  's.replace("{ id: \x27webhooks\x27, group: \x27admin-data\x27, width: \x27column\x27, doc: ADMIN_GUIDE },", "{ id: \x27webhooks\x27, group: \x27admin-data\x27, width: \x27column\x27, doc: ADMIN_GUIDE },\n  { id: \x27webhooks\x27, group: \x27tools\x27, width: \x27column\x27, icon: IconList, doc: ADMIN_GUIDE },")' src/views/admin-sections.test.ts
 # Spec 094: the key of a space in addresses, and what a person without access sees.
 mutate "a space set to stay hidden answers no access" internal/spaces/access.go \
   's.replace("\tswitch answer {\n\tcase AnswerNoAccess:", "\tswitch AnswerNoAccess {\n\tcase AnswerNoAccess:")' $app -run '^(TestASpaceThatStaysHiddenAnswersEveryRefusalAlike|TestASpaceSetToStayHiddenStillAnswersNotFound)$'
@@ -4031,71 +4031,7 @@ mutate "typed words reach the subject of the mail" internal/contact/mail.go \
 mutate "a line break in the sender's name starts a line of its own" internal/contact/mail.go \
   's.replace("\tname := oneLine(m.SenderName)", "\tname := m.SenderName")' $contact
 mutate "the HTML part of the mail is not escaped" internal/contact/mail.go \
-  's.replace("\"<pre>\" + html.EscapeString(text) + \"</pre>\"", "\"<pre>\" + text + \"</pre>\"")' $contact
-mutate "a disabled administrator receives the message" internal/identity/administrators.go \
-  's.replace("const activeAdministrator = `u.status = '"'"'active'"'"' AND ", "const activeAdministrator = `")' $app -run "$contact_tests"
-mutate "a message waits in the queue unsealed" internal/app/account_mail.go \
-  's.replace("return mail.EnqueueContact(ctx, q, recipient, sealed)", "_ = sealed\n\treturn mail.EnqueueContact(ctx, q, recipient, body)")' $app -run "$contact_tests"
-mutate "the contact page changes without a fresh login" internal/httpapi/handlers_contact.go \
-  's.replace("Sensitive(admin), s.handleContactSet", "admin, s.handleContactSet")' $app -run "$contact_tests"
-mutate "one person's messages have no limit" internal/httpapi/handlers_contact.go \
-  's.replace("\tif !s.contactByPerson.allow(person) {", "\tif false \x26\x26 !s.contactByPerson.allow(person) {")' $app -run "$contact_tests"
-mutate "the instance takes messages without a limit" internal/httpapi/handlers_contact.go \
-  's.replace("\tif !s.contactAll.allow(contactInstanceKey) {", "\tif false \x26\x26 !s.contactAll.allow(contactInstanceKey) {")' $app -run "$contact_tests"
-mutate "a refusal by the instance uses up the person's own count" internal/httpapi/handlers_contact.go \
-  's.replace("\t\ts.contactByPerson.giveBack(person)\n", "")' $httpapi -run '^TestAPersonRefusedByTheInstanceKeepsTheirOwnCount$'
-mutate "a message that did not go counts against the person" internal/httpapi/handlers_contact.go \
-  's.replace("\t\ts.contactByPerson.giveBack(c.UserID.String())\n", "")' $app -run "$contact_tests"
-if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
-  read_changed_mutations
-  check_applies
-  if [ "$survived" -gt 0 ]; then
-    echo "$survived of $ran mutation(s) no longer apply"
-    exit 1
-  fi
-  if [ "$ran" -eq 0 ]; then
-    echo "no mutation was checked for the changed paths or the share"
-    exit 2
-  fi
-  echo "all $ran mutations still apply"
-  exit 0
-fi
-finish_mutations
-if [ "$survived" -gt 0 ]; then
-  echo "$survived mutation(s) were not caught"
-  exit 1
-fi
-# Nothing run is not a pass: say so, so a builder never reads it as one.
-if [ "$ran" -eq 0 ]; then
-  echo "no mutation ran for the changed paths or the share"
-  exit 2
-fi
-echo "all mutations were caught ($ran run)"
-
-mutate "a message goes while the contact form is off" internal/contact/contact.go \
-  's.replace("\tif !v.formOn() {", "\tif false \x26\x26 !v.formOn() {")' $app -run "$contact_tests"
-mutate "a message is accepted while mail is not set up" internal/contact/contact.go \
-  's.replace("\tif !s.mailer.Ready() {", "\tif false \x26\x26 !s.mailer.Ready() {")' $app -run "$contact_tests"
-mutate "the contact form is off without a message of the administrators" internal/contact/contact.go \
-  's.replace("\tif !*in.FormEnabled \x26\x26 message == nil {", "\tif false \x26\x26 !*in.FormEnabled \x26\x26 message == nil {")' $app -run "$contact_tests"
-mutate "the contact page is changed by anyone" internal/contact/contact.go \
-  's.replace("\tif !allowed {\n\t\treturn AdminView{}, apperr.Forbidden()", "\tif false \x26\x26 !allowed {\n\t\treturn AdminView{}, apperr.Forbidden()")' $app -run "$contact_tests"
-mutate "the service sends for someone who may not use the product" internal/contact/contact.go \
-  's.replace("\tif !allowed {\n\t\treturn Sent{}, apperr.Forbidden()", "\tif false \x26\x26 !allowed {\n\t\treturn Sent{}, apperr.Forbidden()")' $app -run "$contact_tests"
-mutate "the text of a message may hold a control character" internal/contact/contact.go \
-  's.replace("\tif strings.ContainsFunc(text, isRefusedCharacter) {", "\tif false \x26\x26 strings.ContainsFunc(text, isRefusedCharacter) {")' $contact
-mutate "a message may be one character too long" internal/contact/contact.go \
-  's.replace("\tcase n > MaxTextCharacters:", "\tcase n > MaxTextCharacters+1:")' $contact
-mutate "the audit of a message holds its words" internal/contact/contact.go \
-  's.replace("map[string]any{\"recipients\": len(recipients)}", "map[string]any{\"recipients\": len(recipients), \"text\": text}")' $app -run "$contact_tests"
-mutate "a message reaches someone who is no longer an administrator" internal/contact/mail.go \
-  's.replace("\tif !still {", "\tif false \x26\x26 !still {")' $app -run "$contact_tests"
-mutate "typed words reach the subject of the mail" internal/contact/mail.go \
-  's.replace("Subject: fmt.Sprintf(mailSubject, instance),", "Subject: fmt.Sprintf(mailSubject, instance) + m.Text,")' $contact
-mutate "a line break in the sender's name starts a line of its own" internal/contact/mail.go \
-  's.replace("\tname := oneLine(m.SenderName)", "\tname := m.SenderName")' $contact
-mutate "the HTML part of the mail is not escaped" internal/contact/mail.go \
-  's.replace("\"<pre>\" + html.EscapeString(text) + \"</pre>\"", "\"<pre>\" + text + \"</pre>\"")' $contact
+  's.replace("\"<pre>\" + html.EscapeString(text) + \"</pre>\"", "\"<pre>\" + html.UnescapeString(text) + \"</pre>\"")' $contact
 mutate "a disabled administrator receives the message" internal/identity/administrators.go \
   's.replace("const activeAdministrator = `u.status = '"'"'active'"'"' AND ", "const activeAdministrator = `")' $app -run "$contact_tests"
 mutate "a message waits in the queue unsealed" internal/app/account_mail.go \
