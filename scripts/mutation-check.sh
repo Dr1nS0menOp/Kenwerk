@@ -3909,11 +3909,11 @@ mutate "a header or footer may turn its text around" internal/document/header_fo
 mutate "a header or footer refuses what reaches its limit" internal/document/header_footer.go \
   's.replace("\t\tif l.got > l.max {", "\t\tif l.got >= l.max {")' $docpkg
 mutate "a header or footer holds one link too many" internal/document/header_footer.go \
-  's.replace("{count.links, headerFooterMaxLinks, \"links\"}", "{count.links, headerFooterMaxLinks + 1, \"links\"}")' $docpkg
+  's.replace("{count.links, kind.links, \"links\"}", "{count.links, kind.links + 1, \"links\"}")' $docpkg
 mutate "a header or footer drops what it may not hold as empty" internal/document/header_footer.go \
   's.replace("\t\tdefault:\n\t\t\tempty = false\n", "")' $docpkg
 mutate "a header or footer is stored without the check of the band" internal/document/header_footer.go \
-  's.replace("\tif err := checkHeaderFooter(n); err != nil {", "\tif err := checkHeaderFooter(n); false \x26\x26 err != nil {")' $app -run '^(TestARefusedHeaderAndFooterStoreNothing|TestTheHeaderAndFooterNeverCarryContentOfASpace)$'
+  's.replace("\tif err := checkNote(n, kind); err != nil {", "\tif err := checkNote(n, kind); false \x26\x26 err != nil {")' $app -run '^(TestARefusedHeaderAndFooterStoreNothing|TestTheHeaderAndFooterNeverCarryContentOfASpace)$'
 mutate "a header or footer saves without a fresh login" internal/httpapi/handlers_header_footer.go \
   's.replace("Sensitive(admin), s.handleHeaderFooterSet", "admin, s.handleHeaderFooterSet")' $app -run '^TestChangingTheHeaderAndFooterNeedsAFreshLogin$'
 mutate "the header and footer service stores for anyone" internal/headerfooter/headerfooter.go \
@@ -4000,7 +4000,52 @@ mutate_web "the scope of Administration is offered to everyone" src/views/tokens
   's.replace("return TOKEN_SCOPES.filter((scope) => admin || !scope.startsWith(ADMIN_PREFIX));", "return [...TOKEN_SCOPES];")' src/views/tokens-model.test.ts
 mutate_web "Revoke all tokens shows with no token" src/views/tokens-model.ts \
   's.replace("(live: number) => live > 0;", "(live: number) => live >= 0;")' src/views/tokens-model.test.ts
-if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+# Spec 107, wave HP1: the way to the administrators. No message goes while the form is off or mail
+# is not set up; the form is never off without the administrators' own message; only an
+# administrator changes it; a flood is stopped per person and for the instance, and a message that
+# did not go counts for nothing; the text is checked; the message waits sealed, reaches only who is
+# still an administrator, keeps typed words out of the subject and the audit log, and is escaped.
+contact=./internal/contact/
+# Every test of the contact page, so a mutation of it runs each test that may catch it.
+contact_tests='^(TestASignedOutPersonCannotReachTheContactPage|TestASendWhileTheFormIsOffIsRefused|TestASendWhileMailIsNotSetUpIsRefused|TestTheFourthMessageOfAPersonInAnHourIsRefused|TestTheInstanceTakesAtMostThirtyMessagesAnHour|TestAMessageThatDidNotGoDoesNotCountAgainstThePerson|TestTheTextOfAMessageIsChecked|TestAMessageGoesSealedToEveryActiveAdministrator|TestSomeoneNoLongerAnAdministratorWhenTheMailLeavesGetsNothing|TestATokenSendsAMessageOnlyWithItsScope|TestTheServiceSendsOnlyForSomeoneWhoMayUseTheProduct|TestTheFormCannotBeOffWithoutTheAdministratorsOwnMessage|TestOnlyAnAdministratorChangesTheContactPage|TestTheAdministratorsMessageIsNeverMarkup|TestAChangeOfTheContactPageIsAuditedWithWhatChanged)$'
+mutate "a message goes while the contact form is off" internal/contact/contact.go \
+  's.replace("\tif !v.formOn() {", "\tif false \x26\x26 !v.formOn() {")' $app -run "$contact_tests"
+mutate "a message is accepted while mail is not set up" internal/contact/contact.go \
+  's.replace("\tif !s.mailer.Ready() {", "\tif false \x26\x26 !s.mailer.Ready() {")' $app -run "$contact_tests"
+mutate "the contact form is off without a message of the administrators" internal/contact/contact.go \
+  's.replace("\tif !*in.FormEnabled \x26\x26 message == nil {", "\tif false \x26\x26 !*in.FormEnabled \x26\x26 message == nil {")' $app -run "$contact_tests"
+mutate "the contact page is changed by anyone" internal/contact/contact.go \
+  's.replace("\tif !allowed {\n\t\treturn AdminView{}, apperr.Forbidden()", "\tif false \x26\x26 !allowed {\n\t\treturn AdminView{}, apperr.Forbidden()")' $app -run "$contact_tests"
+mutate "the service sends for someone who may not use the product" internal/contact/contact.go \
+  's.replace("\tif !allowed {\n\t\treturn Sent{}, apperr.Forbidden()", "\tif false \x26\x26 !allowed {\n\t\treturn Sent{}, apperr.Forbidden()")' $app -run "$contact_tests"
+mutate "the text of a message may hold a control character" internal/contact/contact.go \
+  's.replace("\tif strings.ContainsFunc(text, isRefusedCharacter) {", "\tif false \x26\x26 strings.ContainsFunc(text, isRefusedCharacter) {")' $contact
+mutate "a message may be one character too long" internal/contact/contact.go \
+  's.replace("\tcase n > MaxTextCharacters:", "\tcase n > MaxTextCharacters+1:")' $contact
+mutate "the audit of a message holds its words" internal/contact/contact.go \
+  's.replace("map[string]any{\"recipients\": len(recipients)}", "map[string]any{\"recipients\": len(recipients), \"text\": text}")' $app -run "$contact_tests"
+mutate "a message reaches someone who is no longer an administrator" internal/contact/mail.go \
+  's.replace("\tif !still {", "\tif false \x26\x26 !still {")' $app -run "$contact_tests"
+mutate "typed words reach the subject of the mail" internal/contact/mail.go \
+  's.replace("Subject: fmt.Sprintf(mailSubject, instance),", "Subject: fmt.Sprintf(mailSubject, instance) + m.Text,")' $contact
+mutate "a line break in the sender's name starts a line of its own" internal/contact/mail.go \
+  's.replace("\tname := oneLine(m.SenderName)", "\tname := m.SenderName")' $contact
+mutate "the HTML part of the mail is not escaped" internal/contact/mail.go \
+  's.replace("\"<pre>\" + html.EscapeString(text) + \"</pre>\"", "\"<pre>\" + text + \"</pre>\"")' $contact
+mutate "a disabled administrator receives the message" internal/identity/administrators.go \
+  's.replace("const activeAdministrator = `u.status = '"'"'active'"'"' AND ", "const activeAdministrator = `")' $app -run "$contact_tests"
+mutate "a message waits in the queue unsealed" internal/app/account_mail.go \
+  's.replace("return mail.EnqueueContact(ctx, q, recipient, sealed)", "_ = sealed\n\treturn mail.EnqueueContact(ctx, q, recipient, body)")' $app -run "$contact_tests"
+mutate "one person's messages have no limit" internal/httpapi/handlers_contact.go \
+  's.replace("\tif !s.contactByPerson.allow(person) {", "\tif false \x26\x26 !s.contactByPerson.allow(person) {")' $app -run "$contact_tests"
+mutate "the instance takes messages without a limit" internal/httpapi/handlers_contact.go \
+  's.replace("\tif !s.contactAll.allow(contactInstanceKey) {", "\tif false \x26\x26 !s.contactAll.allow(contactInstanceKey) {")' $app -run "$contact_tests"
+mutate "a refusal by the instance uses up the person's own count" internal/httpapi/handlers_contact.go \
+  's.replace("\t\ts.contactByPerson.giveBack(person)\n", "")' $httpapi -run '^TestAPersonRefusedByTheInstanceKeepsTheirOwnCount$'
+mutate "a message that did not go counts against the person" internal/httpapi/handlers_contact.go \
+  's.replace("\t\ts.contactByPerson.giveBack(c.UserID.String())\n", "")' $app -run "$contact_tests"
+mutate "a message is sent signed out" internal/httpapi/handlers_contact.go \
+  's.replace("\tr.HandleFunc(\"POST /api/v1/contact\", people, s.handleContactSend)", "\t// Public: a mutation.\n\tr.HandleFunc(\"POST /api/v1/contact\", Public, s.handleContactSend)")' $app -run "$contact_tests"if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then

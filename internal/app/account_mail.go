@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/google/uuid"
+
+	"github.com/kenwerk/kenwerk/internal/contact"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/keys"
@@ -42,12 +45,45 @@ func (m accountMailer) Send(ctx context.Context, q db.Querier, a identity.Accoun
 	return mail.EnqueueAccount(ctx, q, sealed)
 }
 
-// renderMail writes what the queue sends. Account mail is written here, because only
-// this package holds the key. The rest is up to notify.
-func (a *App) renderMail(ctx context.Context, j mail.Job) (mail.Rendered, error) {
-	if j.Kind != mail.KindAccount {
-		return a.notify.Render(ctx, j)
+// contactMailer puts a message for the administrators in the mail queue. The words are a person's
+// own, so the queue holds them sealed too, under the same context as account mail, which the
+// rotation of keys reseals (spec 107, D5).
+type contactMailer struct {
+	keyring *keys.Keyring
+	// ready says whether mail can go now.
+	ready func() bool
+}
+
+// Ready says whether a message can go now.
+func (m contactMailer) Ready() bool { return m.ready() }
+
+// Queue queues the message for one administrator.
+func (m contactMailer) Queue(ctx context.Context, q db.Querier, recipient uuid.UUID, c contact.Mail) error {
+	body, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("contact mail: %w", err)
 	}
+	sealed, err := m.keyring.Seal(body, accountMailContext)
+	if err != nil {
+		return fmt.Errorf("contact mail: %w", err)
+	}
+	return mail.EnqueueContact(ctx, q, recipient, sealed)
+}
+
+// renderMail writes what the queue sends. Account mail and messages for the administrators are
+// written here, because only this package holds the key. The rest is up to notify.
+func (a *App) renderMail(ctx context.Context, j mail.Job) (mail.Rendered, error) {
+	switch j.Kind {
+	case mail.KindAccount:
+		return a.renderAccountMail(ctx, j)
+	case mail.KindContact:
+		return a.renderContactMail(ctx, j)
+	}
+	return a.notify.Render(ctx, j)
+}
+
+// renderAccountMail opens a mail about an account and writes it.
+func (a *App) renderAccountMail(ctx context.Context, j mail.Job) (mail.Rendered, error) {
 	plain, err := a.keyring.Open(j.Sealed, accountMailContext)
 	if err != nil {
 		return mail.Rendered{}, fmt.Errorf("account mail: %w", err)
@@ -61,4 +97,22 @@ func (a *App) renderMail(ctx context.Context, j mail.Job) (mail.Rendered, error)
 		return mail.Rendered{}, err
 	}
 	return mail.Rendered{Message: notify.AccountMessage(m, name)}, nil
+}
+
+// renderContactMail opens a message for the administrators and lets contact write it, for the
+// administrator the row names.
+func (a *App) renderContactMail(ctx context.Context, j mail.Job) (mail.Rendered, error) {
+	plain, err := a.keyring.Open(j.Sealed, accountMailContext)
+	if err != nil {
+		return mail.Rendered{}, fmt.Errorf("contact mail: %w", err)
+	}
+	var m contact.Mail
+	if err := json.Unmarshal(plain, &m); err != nil {
+		return mail.Rendered{}, fmt.Errorf("contact mail: %w", err)
+	}
+	name, err := a.settings.InstanceName(ctx)
+	if err != nil {
+		return mail.Rendered{}, err
+	}
+	return a.contact.Render(ctx, j.UserID, m, name)
 }

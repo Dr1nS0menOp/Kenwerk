@@ -17,14 +17,21 @@ import (
 // The installation's header and footer (spec 089) are documents that every reader sees on every
 // page, written by an administrator. They pass the gate of every document and then this stricter
 // check: text and links only, links that cannot hide where they go, and small limits (D2, D3, D11).
+// The administrators' message on the contact page (spec 107, D2) is a note of the same kind, with
+// limits of its own.
 
-// The limits of one field, after normalising (D11).
-const (
-	headerFooterMaxCharacters = 600
-	headerFooterMaxParagraphs = 5
-	headerFooterMaxLinks      = 5
-	headerFooterMaxStatuses   = 3
-	headerFooterMaxBytes      = 8 << 10
+// noteKind is one kind of note: what a refusal calls it, and its limits after normalising.
+type noteKind struct {
+	name                                           string
+	characters, paragraphs, links, statuses, bytes int
+}
+
+// The two kinds of note (spec 089 D11, spec 107 D2).
+var (
+	headerFooterNote = noteKind{name: "a header or footer",
+		characters: 600, paragraphs: 5, links: 5, statuses: 3, bytes: 8 << 10}
+	contactMessageNote = noteKind{name: "the message",
+		characters: 1500, paragraphs: 10, links: 10, statuses: 3, bytes: 16 << 10}
 )
 
 // What a refusal names: a node or mark outside the subset, a link, the text, or a limit.
@@ -35,7 +42,7 @@ const (
 	ProblemTooLong        = "too_long"
 )
 
-// HeaderFooterLimits are the limits of one field, as the administration shows them.
+// HeaderFooterLimits are the limits of one note, as the administration shows them.
 type HeaderFooterLimits struct {
 	Characters int `json:"characters"`
 	Paragraphs int `json:"paragraphs"`
@@ -44,13 +51,19 @@ type HeaderFooterLimits struct {
 	Bytes      int `json:"bytes"`
 }
 
-// HeaderFooterLimitsInForce gives the limits of one field.
-func HeaderFooterLimitsInForce() HeaderFooterLimits {
-	return HeaderFooterLimits{Characters: headerFooterMaxCharacters, Paragraphs: headerFooterMaxParagraphs,
-		Links: headerFooterMaxLinks, Statuses: headerFooterMaxStatuses, Bytes: headerFooterMaxBytes}
+func (k noteKind) limits() HeaderFooterLimits {
+	return HeaderFooterLimits{Characters: k.characters, Paragraphs: k.paragraphs, Links: k.links,
+		Statuses: k.statuses, Bytes: k.bytes}
 }
 
-// HeaderFooterRefusal says why a header or footer cannot be stored.
+// HeaderFooterLimitsInForce gives the limits of one field of the header and footer.
+func HeaderFooterLimitsInForce() HeaderFooterLimits { return headerFooterNote.limits() }
+
+// ContactMessageLimitsInForce gives the limits of the administrators' message (spec 107, D2).
+func ContactMessageLimitsInForce() HeaderFooterLimits { return contactMessageNote.limits() }
+
+// HeaderFooterRefusal says why a note, a header, a footer or the administrators' message, cannot
+// be stored.
 type HeaderFooterRefusal struct {
 	// Problem is one of the Problem names.
 	Problem string
@@ -80,12 +93,19 @@ var mailAddress = regexp.MustCompile(`^[^@\s,;?&/]+@[A-Za-z0-9](?:[A-Za-z0-9.-]{
 // HeaderFooterContent checks raw as the content of the installation's header or footer, and
 // gives what to store: nil when the field is empty. Anything outside the subset is refused, never
 // quietly dropped, so an administrator never stores something other than what they saw.
-func HeaderFooterContent(raw []byte) (*Node, error) {
+func HeaderFooterContent(raw []byte) (*Node, error) { return noteContent(raw, headerFooterNote) }
+
+// ContactMessageContent checks raw as the administrators' message on the contact page: the subset
+// of the header and footer with limits of its own. It gives what to store, nil when the message
+// is empty (spec 107, D2).
+func ContactMessageContent(raw []byte) (*Node, error) { return noteContent(raw, contactMessageNote) }
+
+func noteContent(raw []byte, kind noteKind) (*Node, error) {
 	n, err := Normalize(raw)
 	if err != nil {
 		var gate *apperr.Error
 		if errors.As(err, &gate) && gate.Kind == apperr.KindTooLarge {
-			return nil, refuse(ProblemTooLong, "It is larger than a header or footer may be.")
+			return nil, refuse(ProblemTooLong, fmt.Sprintf("It is larger than %s may be.", kind.name))
 		}
 		return nil, refuse(ProblemNotAllowed, "It holds something a document may not hold.")
 	}
@@ -93,15 +113,15 @@ func HeaderFooterContent(raw []byte) (*Node, error) {
 	if isEmptyNote(n) {
 		return nil, nil
 	}
-	if err := checkHeaderFooter(n); err != nil {
+	if err := checkNote(n, kind); err != nil {
 		return nil, err
 	}
 	stored, err := Marshal(n)
 	if err != nil {
 		return nil, err
 	}
-	if len(stored) > headerFooterMaxBytes {
-		return nil, refuse(ProblemTooLong, fmt.Sprintf("It is larger than %d bytes.", headerFooterMaxBytes))
+	if len(stored) > kind.bytes {
+		return nil, refuse(ProblemTooLong, fmt.Sprintf("It is larger than %d bytes.", kind.bytes))
 	}
 	return &n, nil
 }
@@ -138,8 +158,9 @@ type noteCount struct {
 	characters, paragraphs, links, statuses int
 }
 
-// checkHeaderFooter walks a normalised document and refuses what the subset does not hold.
-func checkHeaderFooter(n Node) error {
+// checkNote walks a normalised document and refuses what the subset does not hold, or what goes
+// past the limits of its kind.
+func checkNote(n Node, kind noteKind) error {
 	var count noteCount
 	var refused error
 	Walk(n, func(c Node) {
@@ -154,10 +175,10 @@ func checkHeaderFooter(n Node) error {
 		got, max int
 		what     string
 	}{
-		{count.characters, headerFooterMaxCharacters, "characters"},
-		{count.paragraphs, headerFooterMaxParagraphs, "paragraphs"},
-		{count.links, headerFooterMaxLinks, "links"},
-		{count.statuses, headerFooterMaxStatuses, "status marks"},
+		{count.characters, kind.characters, "characters"},
+		{count.paragraphs, kind.paragraphs, "paragraphs"},
+		{count.links, kind.links, "links"},
+		{count.statuses, kind.statuses, "status marks"},
 	}
 	for _, l := range limits {
 		if l.got > l.max {
