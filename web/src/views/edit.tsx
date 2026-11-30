@@ -24,6 +24,8 @@ import { NewThread } from '../components/comments/selection-bar';
 import { DocumentEditor } from '../components/editor/editor';
 import { StageControl } from '../components/page-marks';
 import {
+  baseToPublishOn,
+  noteSharedBase,
   seed,
   useSharedTitle,
   useTogether,
@@ -379,16 +381,18 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     dirty.current = false;
     setError(null);
     try {
-      await api.post(`/pages/${page.id}/publish`, {
+      const made = await api.post<PageDetail>(`/pages/${page.id}/publish`, {
         title,
         document: doc.current,
-        base_version: data.base,
+        // Editing together, a version made another way is not in the shared draft either, so
+        // it is compared like any other (spec 106).
+        base_version: baseToPublishOn(together, data.base),
         summary: choices.summary,
-        // Everyone typed in the same document, so there is nothing to compare.
-        overwrite: overwrite || !!together,
+        overwrite,
         silent: choices.silent,
         ...(choices.stage ? { stage: choices.stage } : {}),
       });
+      if (together) noteSharedBase(together.doc, made.current_version);
       localStorage.removeItem(backupKey);
       await finish();
       if (page.status !== 'published') {
@@ -399,8 +403,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       }
     } catch (e) {
       if (e instanceof ApiError && e.code === 'version_conflict') {
-        dirty.current = true;
-        await save();
+        // The service keeps a shared draft: saving would start a private draft beside it.
+        if (!together) {
+          dirty.current = true;
+          await save();
+        }
         setConflict(true);
       } else {
         dirty.current = true;
@@ -465,10 +472,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const editorReady = useCallback(
     (editor: Editor) => {
-      if (together) seed(together, editor, data.document, data.title);
+      if (together)
+        seed(together, editor, { document: data.document, title: data.title, version: data.base });
       sharedEditor.current = editor;
     },
-    [together, data.document, data.title],
+    [together, data.document, data.title, data.base],
   );
   const usePrivateDraft = () => {
     if (data.privateDraft) sharedEditor.current?.commands.setContent(data.privateDraft);

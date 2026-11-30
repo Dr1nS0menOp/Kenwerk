@@ -12,6 +12,9 @@ import { Avatar } from '../ui';
 const ACCESS_ENDED = 'access-ended';
 const TITLE_KEY = 'title';
 const META_KEY = 'meta';
+const BASE_KEY = 'base';
+// No version is 0: a publish that builds on it is refused once any version exists.
+const UNKNOWN_BASE = 0;
 
 /** What the API says about editing this page together. */
 export interface CollabInfo {
@@ -85,14 +88,46 @@ export function shouldSeed(together: Together): boolean {
   return meta.get('seeder') === together.userId && !meta.get('seeded');
 }
 
-/** Fills a new shared document with the published page, once. */
-export function seed(together: Together, editor: Editor, document: Json, title: string) {
+/** The published page a new shared document starts from, and the number of its version. */
+export interface SeedText {
+  document: Json;
+  title: string;
+  version: number;
+}
+
+/** Fills a new shared document with the published page, once, and notes its version (spec 106, D1). */
+export function seed(together: Together, editor: Editor, from: SeedText) {
   if (!shouldSeed(together)) return;
   together.doc.transact(() => {
-    together.doc.getMap(META_KEY).set('seeded', true);
-    together.doc.getText(TITLE_KEY).insert(0, title);
+    const meta = together.doc.getMap(META_KEY);
+    meta.set('seeded', true);
+    meta.set(BASE_KEY, from.version);
+    together.doc.getText(TITLE_KEY).insert(0, from.title);
   });
-  editor.commands.setContent(document);
+  editor.commands.setContent(from.document);
+}
+
+/**
+ * The version the shared draft last agreed with: the one it was filled from, or the one its last
+ * publish made (spec 106). A shared draft from before spec 106 noted none, and then it is 0, so
+ * Publish asks before it replaces any published version (D4).
+ */
+export function sharedBase(doc: Y.Doc): number {
+  const noted: unknown = doc.getMap(META_KEY).get(BASE_KEY);
+  return typeof noted === 'number' && Number.isInteger(noted) && noted >= 0 ? noted : UNKNOWN_BASE;
+}
+
+/** Notes, for everyone in the shared draft, the version its publish just made (spec 106, D2). */
+export function noteSharedBase(doc: Y.Doc, version: number) {
+  doc.getMap(META_KEY).set(BASE_KEY, version);
+}
+
+/**
+ * The version a publish builds on, so the server can refuse to replace a newer one unasked
+ * (PAG-023): the shared draft's own when editing together, else the private draft's.
+ */
+export function baseToPublishOn(together: Together | null, draftBase: number): number {
+  return together ? sharedBase(together.doc) : draftBase;
 }
 
 /** The title lives in the shared document, so everyone sees it change. */

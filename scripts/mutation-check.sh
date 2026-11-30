@@ -2127,6 +2127,14 @@ mutate "the box finds no near file names" internal/attachments/attachments.go \
   's.replace("len(found) >= limit || !search.NearLength(text)", "len(found) >= 0")' $app -run TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen
 mutate_web "a floating bar shows in a code block" src/components/editor/floating-bars.tsx \
   's.replace("if (facts.empty || facts.inCode) return null;", "if (facts.empty) return null;")' src/components/editor/floating-bars.test.ts
+mutate_web "a new shared draft notes no version, so it agrees with any" src/components/editor/together.tsx \
+  's.replace("meta.set(BASE_KEY, from.version);", "")' src/components/editor/shared-base.test.ts
+mutate_web "a shared draft trusts a noted value that is not a version" src/components/editor/together.tsx \
+  's.replace("typeof noted === '"'"'number'"'"' && Number.isInteger(noted) && noted >= 0", "typeof noted === '"'"'number'"'"'")' src/components/editor/shared-base.test.ts
+mutate_web "a publish of a shared draft builds on the version the editor was opened at" src/components/editor/together.tsx \
+  's.replace("return together ? sharedBase(together.doc) : draftBase;", "return draftBase;")' src/components/editor/shared-base.test.ts
+mutate_web "a publish of a shared draft notes no version" src/components/editor/together.tsx \
+  's.replace("doc.getMap(META_KEY).set(BASE_KEY, version);", "")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \
   's.replace("if (facts.empty || facts.inCode) return null;", "if (facts.inCode) return null;")' src/components/editor/floating-bars.test.ts
 mutate_web "a touch screen gets the bar over its own menu" src/components/editor/floating-bars.tsx \
