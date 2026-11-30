@@ -25,7 +25,12 @@ test('an assistant asks, the person approves in the browser, and the secret stay
   const on = await api.put('/api/v1/admin/export-policy', {
     data: {
       rules: [],
-      limits: { max_export_mib: 100, max_import_mib: 100, public_sites_enabled: true, public_links_enabled: true },
+      limits: {
+        max_export_mib: 100,
+        max_import_mib: 100,
+        public_sites_enabled: true,
+        public_links_enabled: true,
+      },
     },
   });
   expect(on.status()).toBe(204);
