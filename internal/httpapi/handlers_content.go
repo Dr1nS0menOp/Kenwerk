@@ -630,7 +630,7 @@ func (s *Server) handleDraftGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, err := s.deps.Pages.GetDraft(r.Context(), s.caller(r), id)
+	d, err := s.deps.Pages.GetDraft(r.Context(), s.caller(r), id, formatLevel(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -647,12 +647,15 @@ func (s *Server) handleDraftSave(w http.ResponseWriter, r *http.Request) {
 		Title       string          `json:"title"`
 		Document    json.RawMessage `json:"document"`
 		BaseVersion int             `json:"base_version"`
+		// Level is the format level the browser states (spec 105, section 4.8).
+		Level int `json:"level"`
 	}
 	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
 		badBody(w)
 		return
 	}
-	d, err := s.deps.Pages.SaveDraft(r.Context(), s.caller(r), id, pages.DraftInput{Title: in.Title, Document: in.Document, BaseVersion: in.BaseVersion})
+	d, err := s.deps.Pages.SaveDraft(r.Context(), s.caller(r), id, pages.DraftInput{Title: in.Title, Document: in.Document,
+		BaseVersion: in.BaseVersion, Level: in.Level})
 	if err != nil {
 		s.fail(w, r, err)
 		return

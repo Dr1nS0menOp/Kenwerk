@@ -54,6 +54,7 @@ import { MoveDialog } from './move-dialogs';
 import { pageTitle } from '../page-name';
 import { EditStrip, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
+import { FORMAT_LEVEL } from '../components/editor/proposals';
 
 const AUTOSAVE_MS = 1500;
 const EDITORS_CHECK_MS = 60_000;
@@ -90,11 +91,11 @@ export function readBackup(stored: string | null): Backup | null {
 
 async function load(id: string): Promise<Loaded> {
   const page = await api.get<PageDetail>(`/pages/${id}`);
-  const info = await api.get<CollabInfo>(`/pages/${id}/collab`);
+  const info = await api.get<CollabInfo>(`/pages/${id}/collab?level=${FORMAT_LEVEL}`);
   // A sheet has no shared draft: editing together works on the text of a document.
   const collab = info.enabled && page.kind !== 'database' ? info : null;
   if (page.has_draft) {
-    const d = await api.get<Draft>(`/pages/${id}/draft`);
+    const d = await api.get<Draft>(`/pages/${id}/draft?level=${FORMAT_LEVEL}`);
     if (collab) {
       return {
         page,
@@ -273,6 +274,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         title: titleRef.current,
         document: doc.current,
         base_version: data.base,
+        level: FORMAT_LEVEL,
       });
       localStorage.removeItem(backupKey);
       setState('saved');
@@ -336,7 +338,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     if (together || !dirty.current) return;
     dirty.current = false;
     keepInBrowser();
-    const draft = { title: titleRef.current, document: doc.current, base_version: data.base };
+    const draft = {
+      title: titleRef.current,
+      document: doc.current,
+      base_version: data.base,
+      level: FORMAT_LEVEL,
+    };
     api.put(`/pages/${page.id}/draft`, draft).then(
       () => localStorage.removeItem(backupKey),
       () =>

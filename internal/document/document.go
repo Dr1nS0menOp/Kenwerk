@@ -179,8 +179,21 @@ func Empty() Node {
 }
 
 // Normalize parses and checks a document. Unknown nodes and marks are refused,
-// unknown attributes are dropped, and the result is safe to store.
+// unknown attributes are dropped, and the result is safe to store. A proposal is refused, as an
+// unknown mark is: only the working gate lets one through (spec 105, section 4.4).
 func Normalize(raw []byte) (Node, error) {
+	return (&gate{}).normalize(raw)
+}
+
+// gate is one pass of a check over a document.
+type gate struct {
+	// working lets proposals through, for the text people are still working on (spec 105).
+	working bool
+	// proposals holds the ids of the proposals seen, to bound how many a text holds.
+	proposals map[string]bool
+}
+
+func (g *gate) normalize(raw []byte) (Node, error) {
 	if len(raw) > MaxBytes {
 		return Node{}, apperr.TooLarge("The document is larger than the limit of 5 MiB.")
 	}
@@ -192,8 +205,11 @@ func Normalize(raw []byte) (Node, error) {
 	if n.Type != TypeDoc {
 		return Node{}, apperr.Invalid("A document must have type doc at the top.")
 	}
-	if err := clean(&n, 0); err != nil {
+	if err := g.clean(&n, 0); err != nil {
 		return Node{}, apperr.Invalid(err.Error())
+	}
+	if len(g.proposals) > MaxProposalsAtGate {
+		return Node{}, apperr.Invalid(fmt.Sprintf("A text can hold at most %d proposals.", MaxProposalsAtGate))
 	}
 	liftNestedTables(&n, false)
 	if err := checkConditionalDepth(n, 0); err != nil {
@@ -205,7 +221,7 @@ func Normalize(raw []byte) (Node, error) {
 	return n, nil
 }
 
-func clean(n *Node, depth int) error {
+func (g *gate) clean(n *Node, depth int) error {
 	if depth > MaxDepth {
 		return fmt.Errorf("the document is nested more than %d levels deep", MaxDepth)
 	}
@@ -220,7 +236,7 @@ func clean(n *Node, depth int) error {
 		n.Text = ""
 		n.Marks = nil
 	}
-	if err := cleanAttrs(n); err != nil {
+	if err := g.cleanNodeAttrs(n); err != nil {
 		return err
 	}
 	if n.Type == TypeConditional && len(n.Content) == 0 {
@@ -231,7 +247,7 @@ func clean(n *Node, depth int) error {
 	}
 	if n.Type == TypeText {
 		n.Content = nil
-		marks, err := cleanMarks(n.Marks)
+		marks, err := g.cleanTextMarks(n.Marks)
 		if err != nil {
 			return err
 		}
@@ -247,16 +263,46 @@ func clean(n *Node, depth int) error {
 		if child.Type == TypeText && child.Text == "" {
 			continue // ProseMirror refuses empty text nodes
 		}
-		if err := clean(child, depth+1); err != nil {
+		if err := g.cleanChild(n.Type, child, depth, len(kept)); err != nil {
 			return err
-		}
-		if n.Type == TypeCodeBlock {
-			child.Marks = nil
 		}
 		kept = append(kept, *child)
 	}
 	n.Content = kept
 	return nil
+}
+
+// cleanNodeAttrs rebuilds the attributes of a node, with its proposal where the gate takes one.
+func (g *gate) cleanNodeAttrs(n *Node) error {
+	proposal, err := g.takeNodeProposal(n)
+	if err != nil {
+		return err
+	}
+	if err := cleanAttrs(n); err != nil {
+		return err
+	}
+	if proposal != nil {
+		if n.Attrs == nil {
+			n.Attrs = map[string]any{}
+		}
+		n.Attrs[AttrProposal] = proposal
+	}
+	return nil
+}
+
+// cleanChild checks the child at index of a node of parentType, as it will be kept.
+func (g *gate) cleanChild(parentType string, child *Node, depth, index int) error {
+	if err := g.clean(child, depth+1); err != nil {
+		return err
+	}
+	if parentType == TypeCodeBlock {
+		// Code takes no marks, and a proposal dropped here would be decided in silence.
+		if hasProposalMark(child.Marks) {
+			return errors.New("a proposal cannot sit inside code")
+		}
+		child.Marks = nil
+	}
+	return checkBreakProposal(*child, index)
 }
 
 func contains(list []string, s string) bool {

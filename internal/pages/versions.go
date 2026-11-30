@@ -18,6 +18,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/tasks"
@@ -38,12 +39,14 @@ type DraftInput struct {
 	Title       string
 	Document    json.RawMessage
 	BaseVersion int
+	// Level is the format level the browser states (spec 105, section 4.8).
+	Level int
 }
 
 // SaveDraft overwrites the user's draft. Drafts are private and autosaved, so
-// they are not audited.
+// they are not audited. A draft is working text: it may hold its writer's proposals.
 func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID, in DraftInput) (Draft, error) {
-	doc, err := document.Normalize(in.Document)
+	doc, err := document.NormalizeWorking(in.Document)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -65,6 +68,9 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err := checkDocumentKind(p.Kind, doc); err != nil {
 		return Draft{}, err
 	}
+	if err := s.checkDraftProposals(ctx, c, id, in.Level, doc); err != nil {
+		return Draft{}, err
+	}
 	d := Draft{PageID: id, Title: title, Document: raw, SchemaVersion: document.SchemaVersion, BaseVersion: in.BaseVersion}
 	err = s.pool.QueryRow(ctx, `INSERT INTO drafts (page_id, user_id, title, document, schema_version, base_version)
 		VALUES ($1, $2, $3, $4, $5, $6)
@@ -74,8 +80,64 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 	return d, err
 }
 
-// GetDraft returns the user's own draft, if any.
-func (s *Service) GetDraft(ctx context.Context, c identity.Caller, id uuid.UUID) (Draft, error) {
+// storedDraftDocument reads the text of a person's draft of a page; ok is false when there is none.
+func (s *Service) storedDraftDocument(ctx context.Context, userID, pageID uuid.UUID) (document.Node, bool, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx, "SELECT document FROM drafts WHERE page_id = $1 AND user_id = $2", pageID, userID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return document.Node{}, false, nil
+	}
+	if err != nil {
+		return document.Node{}, false, err
+	}
+	doc, err := document.Parse(raw)
+	return doc, err == nil, err
+}
+
+// checkDraftProposals holds a draft's proposals to their rules (spec 105, sections 4.6 and 4.8).
+// A browser below the format level neither reads nor writes a draft that holds a proposal, nor
+// brings one. A proposal new to the draft names its writer, and is taken only while suggest mode
+// is on. Drafts are guarded draft by draft: the server reads the stored draft at every save, so
+// it needs no rule for every page while the part is on (D53).
+func (s *Service) checkDraftProposals(ctx context.Context, c identity.Caller, pageID uuid.UUID, level int, doc document.Node) error {
+	stored, _, err := s.storedDraftDocument(ctx, c.UserID, pageID)
+	if err != nil {
+		return err
+	}
+	if level < document.FormatLevelProposals && (document.HasProposals(doc) || document.HasProposals(stored)) {
+		return document.ReloadNeeded()
+	}
+	return s.checkNewDraftProposals(ctx, c, stored, doc)
+}
+
+// checkNewDraftProposals holds each proposal new to a draft to its writer, and takes one only while
+// suggest mode is on.
+func (s *Service) checkNewDraftProposals(ctx context.Context, c identity.Caller, stored, doc document.Node) error {
+	known := map[uuid.UUID]bool{}
+	for _, p := range document.Proposals(stored) {
+		known[p.ID] = true
+	}
+	for _, p := range document.Proposals(doc) {
+		if known[p.ID] {
+			continue
+		}
+		if p.By != c.UserID {
+			return apperr.Invalid("A new proposal in your draft must be your own.")
+		}
+		on, err := s.features.ExperimentalOn(ctx, s.pool, features.ExperimentalSuggestMode)
+		if err != nil {
+			return err
+		}
+		if !on {
+			return apperr.Invalid("Suggest mode is off on this installation, so a new proposal is not kept.")
+		}
+	}
+	return nil
+}
+
+// GetDraft returns the user's own draft, if any. A browser below the format level does not get
+// a draft that holds a proposal (spec 105, section 4.8).
+func (s *Service) GetDraft(ctx context.Context, c identity.Caller, id uuid.UUID, level int) (Draft, error) {
 	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
 		return Draft{}, err
 	}
@@ -88,6 +150,15 @@ func (s *Service) GetDraft(ctx context.Context, c identity.Caller, id uuid.UUID)
 	}
 	if err != nil {
 		return d, err
+	}
+	if level < document.FormatLevelProposals {
+		doc, err := document.Parse(d.Document)
+		if err != nil {
+			return Draft{}, err
+		}
+		if document.HasProposals(doc) {
+			return Draft{}, document.ReloadNeeded()
+		}
 	}
 	d.Document, err = s.withNames(ctx, d.Document)
 	return d, err
@@ -133,9 +204,13 @@ func lockPage(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Page, error) {
 	return p, err
 }
 
-// Publish creates a new version from the given content.
+// errVersionWithProposal stops a caller that forgot to take the proposals out of a text.
+var errVersionWithProposal = errors.New("pages: a version cannot hold a proposal")
+
+// Publish creates a new version from the given content. The content is working text, so it may
+// hold proposals; ForPublish leaves them out, and they never reach the version (spec 105, D52).
 func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, in PublishInput) (Page, error) {
-	doc, err := document.Normalize(in.Document)
+	doc, err := document.NormalizeWorking(in.Document)
 	if err != nil {
 		return Page{}, err
 	}

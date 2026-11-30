@@ -69,7 +69,7 @@ func (c collabTeam) connect(client *http.Client, page string, headers ...string)
 	c.e.t.Helper()
 	c.reached.Store(nil)
 	headers = append([]string{"Origin", "http://localhost"}, headers...)
-	resp, _ := c.e.do(client, "GET", "/collab?page="+page, "", headers...)
+	resp, _ := c.e.do(client, "GET", "/collab?level=2&page="+page, "", headers...)
 	got := c.reached.Load()
 	if got == nil {
 		return resp.StatusCode, nil
@@ -257,7 +257,7 @@ func TestWithoutTheServiceEveryPageKeepsPrivateDrafts(t *testing.T) {
 	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
 	space, _ := owner.space("PRV")
 	page := owner.page(space, nil, "Mine", "x")
-	if got := owner.ok("GET", "/api/v1/pages/"+page+"/collab", nil); got["enabled"] != false {
+	if got := owner.ok("GET", "/api/v1/pages/"+page+"/collab?level=2", nil); got["enabled"] != false {
 		t.Fatalf("got %v", got)
 	}
 	resp, _ := e.do(e.client(), "POST", "/collab/authorize", `{}`, "Authorization", "Bearer ")
@@ -268,10 +268,10 @@ func TestWithoutTheServiceEveryPageKeepsPrivateDrafts(t *testing.T) {
 
 func TestAReaderIsToldNotToJoin(t *testing.T) {
 	c := newCollabTeam(t)
-	if got := c.reader.ok("GET", "/api/v1/pages/"+c.page+"/collab", nil); got["enabled"] != false {
+	if got := c.reader.ok("GET", "/api/v1/pages/"+c.page+"/collab?level=2", nil); got["enabled"] != false {
 		t.Fatalf("got %v", got)
 	}
-	if got := c.editor.ok("GET", "/api/v1/pages/"+c.page+"/collab", nil); got["enabled"] != true {
+	if got := c.editor.ok("GET", "/api/v1/pages/"+c.page+"/collab?level=2", nil); got["enabled"] != true {
 		t.Fatalf("got %v", got)
 	}
 }

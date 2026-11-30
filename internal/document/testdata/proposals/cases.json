@@ -1,0 +1,1285 @@
+{
+  "replace-accepted": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The meeting is on "
+            },
+            {
+              "type": "text",
+              "text": "Monday",
+              "marks": [
+                {
+                  "type": "proposedDeletion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000001",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "Tuesday",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000001",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "."
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [
+      "01937a1e-0000-7000-8000-000000000001"
+    ],
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The meeting is on Tuesday."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "replace-rejected": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The meeting is on "
+            },
+            {
+              "type": "text",
+              "text": "Monday",
+              "marks": [
+                {
+                  "type": "proposedDeletion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000001",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "Tuesday",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000001",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "."
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": [
+      "01937a1e-0000-7000-8000-000000000001"
+    ],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The meeting is on Monday."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "format-rejected-restores-the-marks-it-had": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "word",
+              "marks": [
+                {
+                  "type": "italic"
+                },
+                {
+                  "type": "proposedFormat",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000002",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c",
+                    "was": [
+                      {
+                        "type": "bold"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "word",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "format-accepted-keeps-the-new-marks": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "word",
+              "marks": [
+                {
+                  "type": "italic"
+                },
+                {
+                  "type": "proposedFormat",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000002",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c",
+                    "was": [
+                      {
+                        "type": "bold"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "word",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "format-rejected-joins-the-words-around-it": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a "
+            },
+            {
+              "type": "text",
+              "text": "b",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "proposedFormat",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000003",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c",
+                    "was": []
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " c"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a b c"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "break-added-rejected-joins": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "One "
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "split",
+              "id": "01937a1e-0000-7000-8000-000000000004",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "two"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "One two"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "break-added-accepted-stays": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "One "
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "split",
+              "id": "01937a1e-0000-7000-8000-000000000004",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "two"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "One "
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "two"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "break-removed-accepted-joins-into-the-heading": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "join",
+              "id": "01937a1e-0000-7000-8000-000000000005",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": " more"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title more"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "break-removed-rejected-stays": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "join",
+              "id": "01937a1e-0000-7000-8000-000000000005",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": " more"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": " more"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "added-list-item-rejected-takes-the-list-along": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a"
+                    }
+                  ]
+                }
+              ],
+              "attrs": {
+                "proposal": {
+                  "change": "insert",
+                  "id": "01937a1e-0000-7000-8000-000000000006",
+                  "by": "01937a1e-0000-7000-8000-00000000a11c"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "b"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "b"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "removed-paragraph-of-a-cell-accepted-leaves-an-empty-one": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "attrs": {
+                        "proposal": {
+                          "change": "delete",
+                          "id": "01937a1e-0000-7000-8000-000000000007",
+                          "by": "01937a1e-0000-7000-8000-00000000a11c"
+                        }
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "x"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "removed-column-accepted-unwraps-the-columns": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "columns",
+          "content": [
+            {
+              "type": "column",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "attrs": {
+                "proposal": {
+                  "change": "delete",
+                  "id": "01937a1e-0000-7000-8000-000000000008",
+                  "by": "01937a1e-0000-7000-8000-00000000a11c"
+                }
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "b"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "removed-first-paragraph-of-an-item-leaves-an-empty-one": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": {
+                    "proposal": {
+                      "change": "delete",
+                      "id": "01937a1e-0000-7000-8000-000000000009",
+                      "by": "01937a1e-0000-7000-8000-00000000a11c"
+                    }
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a"
+                    }
+                  ]
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "b"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "b"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "the-only-block-rejected-leaves-an-empty-page": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "insert",
+              "id": "01937a1e-0000-7000-8000-00000000000a",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "x"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  "heading-rejected-is-the-paragraph-it-was": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2,
+            "proposal": {
+              "change": "attrs",
+              "id": "01937a1e-0000-7000-8000-00000000000b",
+              "by": "01937a1e-0000-7000-8000-00000000a11c",
+              "was": {
+                "type": "paragraph",
+                "attrs": {
+                  "align": "center"
+                }
+              }
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "attrs": {
+            "align": "center"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "heading-accepted-stays-a-heading": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2,
+            "proposal": {
+              "change": "attrs",
+              "id": "01937a1e-0000-7000-8000-00000000000b",
+              "by": "01937a1e-0000-7000-8000-00000000a11c",
+              "was": {
+                "type": "paragraph",
+                "attrs": {
+                  "align": "center"
+                }
+              }
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Title"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "added-mention-rejected-joins-the-words-around-it": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Ask "
+            },
+            {
+              "type": "mention",
+              "attrs": {
+                "id": "01937a1e-0000-7000-8000-0000000b2c0e",
+                "kind": "user",
+                "proposal": {
+                  "change": "insert",
+                  "id": "01937a1e-0000-7000-8000-00000000000c",
+                  "by": "01937a1e-0000-7000-8000-00000000a11c"
+                }
+              }
+            },
+            {
+              "type": "text",
+              "text": "!"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Ask !"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "a-proposal-nobody-named-stays-open": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-00000000000d",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "b",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-00000000000e",
+                    "by": "01937a1e-0000-7000-8000-0000000b2c0e"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [
+      "01937a1e-0000-7000-8000-00000000000d"
+    ],
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a"
+            },
+            {
+              "type": "text",
+              "text": "b",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-00000000000e",
+                    "by": "01937a1e-0000-7000-8000-0000000b2c0e"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "removal-on-top-of-an-addition-rejected-leaves-the-addition": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "x",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-00000000000f",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                },
+                {
+                  "type": "proposedDeletion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000010",
+                    "by": "01937a1e-0000-7000-8000-0000000b2c0e"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": [
+      "01937a1e-0000-7000-8000-000000000010"
+    ],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "x",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-00000000000f",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "addition-under-a-removal-rejected-takes-the-words": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "x",
+              "marks": [
+                {
+                  "type": "proposedInsertion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-00000000000f",
+                    "by": "01937a1e-0000-7000-8000-00000000a11c"
+                  }
+                },
+                {
+                  "type": "proposedDeletion",
+                  "attrs": {
+                    "id": "01937a1e-0000-7000-8000-000000000010",
+                    "by": "01937a1e-0000-7000-8000-0000000b2c0e"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": [
+      "01937a1e-0000-7000-8000-00000000000f"
+    ],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  },
+  "move-accepted": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "delete",
+              "id": "01937a1e-0000-7000-8000-000000000011",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Moved"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Other"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "insert",
+              "id": "01937a1e-0000-7000-8000-000000000011",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Moved"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": "all",
+    "reject": [],
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Other"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Moved"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "move-rejected": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "delete",
+              "id": "01937a1e-0000-7000-8000-000000000011",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Moved"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Other"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "proposal": {
+              "change": "insert",
+              "id": "01937a1e-0000-7000-8000-000000000011",
+              "by": "01937a1e-0000-7000-8000-00000000a11c"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Moved"
+            }
+          ]
+        }
+      ]
+    },
+    "accept": [],
+    "reject": "all",
+    "result": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Moved"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Other"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -8,6 +8,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import * as Y from 'yjs';
 import type { Json } from '../../api';
 import { Avatar } from '../ui';
+import { FORMAT_LEVEL } from './proposals';
 
 const ACCESS_ENDED = 'access-ended';
 const TITLE_KEY = 'title';
@@ -35,7 +36,7 @@ export type LinkState = 'connecting' | 'online' | 'offline' | 'ended';
 /** The socket of one page. The API checks the right to edit it before the socket opens. */
 function socketAddress(pageId: string): string {
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${scheme}://${window.location.host}/collab?page=${encodeURIComponent(pageId)}`;
+  return `${scheme}://${window.location.host}/collab?page=${encodeURIComponent(pageId)}&level=${FORMAT_LEVEL}`;
 }
 
 /**

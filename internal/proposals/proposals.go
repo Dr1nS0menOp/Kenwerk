@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package proposals keeps the index of the proposals in a page's working text, and their record
+// once decided (spec 105, section 4.6). The text is the truth: at every store the server can see,
+// the index is corrected from it, and the server binds each new proposal to a person it saw
+// editing, so nobody can name another person as the author of words they wrote.
+package proposals
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/document"
+)
+
+// maxClosers is how many of the people editing a closed proposal names.
+const maxClosers = 5
+
+// The states of a proposal.
+const (
+	stateOpen    = "open"
+	stateWaiting = "waiting"
+	stateClosed  = "closed"
+)
+
+// ErrRefused says a store of working text named proposals the server cannot accept: an author who
+// was not editing, an author that changed, an id of another page, a closed proposal brought back
+// by nobody who closed it, or a new proposal while the part is off. The caller refuses the whole
+// store, as it refuses a document that fails the gate.
+var ErrRefused = errors.New("proposals: the text names proposals that cannot be accepted")
+
+// Store is one store of a page's working text that the server can see.
+type Store struct {
+	PageID     uuid.UUID
+	InstanceID uuid.UUID
+	// Found is what the text holds, from document.Proposals.
+	Found []document.Proposal
+	// Editors are the people who changed the text since the last store, as the service saw them.
+	Editors []uuid.UUID
+	// PartOn says whether suggest mode is on. While it is off, nothing new is accepted (rule 7).
+	PartOn bool
+	// MayEdit says whether a person may edit the page now.
+	MayEdit func(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
+// row is a proposal the index holds.
+type row struct {
+	id, page, author uuid.UUID
+	state            string
+	kind             string
+	before, after    string
+	closers          []uuid.UUID
+}
+
+// HasOpen says whether the working text of a page holds a proposal, as the index last saw it.
+func HasOpen(ctx context.Context, q db.Querier, pageID uuid.UUID) (bool, error) {
+	var found bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM page_proposals WHERE page_id = $1 AND state = 'open')`, pageID).Scan(&found)
+	return found, err
+}
+
+// Follow corrects the index of a page from its text, in the transaction of the store, with the
+// rules of spec 105, section 4.6. A store the rules refuse is refused as a whole with ErrRefused.
+func Follow(ctx context.Context, tx pgx.Tx, s Store) error {
+	if len(s.Found) == 0 {
+		// A text without proposals on a page with none open costs one indexed read and no more.
+		open, err := HasOpen(ctx, tx, s.PageID)
+		if err != nil || !open {
+			return err
+		}
+	}
+	known, err := loadRows(ctx, tx, s)
+	if err != nil {
+		return err
+	}
+	f := follower{Store: s, known: known, made: map[uuid.UUID][]uuid.UUID{}}
+	for _, p := range s.Found {
+		if err := f.take(ctx, tx, p); err != nil {
+			return err
+		}
+	}
+	if err := f.closeVanished(ctx, tx); err != nil {
+		return err
+	}
+	return f.record(ctx, tx)
+}
+
+// loadRows reads, and locks for the store, the rows of every id the text holds and every proposal
+// of the page that is open. The people who closed a proposal are those named as closing it, and
+// whoever decided it.
+func loadRows(ctx context.Context, tx pgx.Tx, s Store) (map[uuid.UUID]*row, error) {
+	ids := make([]uuid.UUID, 0, len(s.Found))
+	for _, p := range s.Found {
+		ids = append(ids, p.ID)
+	}
+	rows, err := tx.Query(ctx, `SELECT id, page_id, author_id, state, kind, before, after,
+			array_remove(closed_by || ARRAY[decided_by], NULL)
+		FROM page_proposals WHERE id = ANY($1) OR (page_id = $2 AND state = 'open') FOR UPDATE`, ids, s.PageID)
+	if err != nil {
+		return nil, err
+	}
+	known := map[uuid.UUID]*row{}
+	var r row
+	_, err = pgx.ForEachRow(rows, []any{&r.id, &r.page, &r.author, &r.state, &r.kind, &r.before, &r.after, &r.closers}, func() error {
+		copied := r
+		known[r.id] = &copied
+		return nil
+	})
+	return known, err
+}
+
+// follower applies the rules to one store.
+type follower struct {
+	Store
+	known map[uuid.UUID]*row
+	// seen holds the ids the text holds.
+	seen []uuid.UUID
+	// made, reopened and closed collect what the audit log records, per person for made.
+	made     map[uuid.UUID][]uuid.UUID
+	reopened []uuid.UUID
+	closed   []uuid.UUID
+	spaceID  uuid.UUID
+}
+
+func (f *follower) editing(person uuid.UUID) bool { return slices.Contains(f.Editors, person) }
+
+// take applies rules 1 to 6 to one proposal of the text.
+func (f *follower) take(ctx context.Context, tx pgx.Tx, p document.Proposal) error {
+	f.seen = append(f.seen, p.ID)
+	r, ok := f.known[p.ID]
+	if !ok {
+		return f.add(ctx, tx, p)
+	}
+	if r.page != f.PageID || r.author != p.By {
+		return ErrRefused // rule 2
+	}
+	switch r.state {
+	case stateOpen:
+		return f.refresh(ctx, tx, r, p)
+	case stateWaiting:
+		_, err := tx.Exec(ctx, "UPDATE page_proposals SET state = 'open' WHERE id = $1", p.ID) // rule 5
+		return err
+	}
+	// Rule 4: a closed proposal comes back only through an Undo of the person who closed it, or
+	// with its author editing.
+	if !f.editing(r.author) && !slices.ContainsFunc(r.closers, f.editing) {
+		return ErrRefused
+	}
+	f.reopened = append(f.reopened, p.ID)
+	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = 'open', decision = NULL, decided_by = NULL,
+		decided_at = NULL, closed_by = '{}', kind = $2, before = $3, after = $4 WHERE id = $1`, p.ID, p.Kind, p.Before, p.After)
+	return err
+}
+
+// add binds a new proposal to its author: a person the service saw editing, who may edit the page
+// (rule 1). While the part is off nothing new is accepted (rule 7).
+func (f *follower) add(ctx context.Context, tx pgx.Tx, p document.Proposal) error {
+	if !f.PartOn || !f.editing(p.By) {
+		return ErrRefused
+	}
+	may, err := f.MayEdit(ctx, p.By)
+	if err != nil {
+		return err
+	}
+	if !may {
+		return ErrRefused
+	}
+	if err := f.readSpace(ctx, tx); err != nil {
+		return err
+	}
+	f.made[p.By] = append(f.made[p.By], p.ID)
+	_, err = tx.Exec(ctx, `INSERT INTO page_proposals (id, origin_instance_id, page_id, space_id, author_id, kind, before, after)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, p.ID, f.InstanceID, f.PageID, f.spaceID, p.By, p.Kind, p.Before, p.After)
+	return err
+}
+
+// readSpace reads the space of the page once, for the rows and the audit log.
+func (f *follower) readSpace(ctx context.Context, tx pgx.Tx) error {
+	if f.spaceID != uuid.Nil {
+		return nil
+	}
+	return tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", f.PageID).Scan(&f.spaceID)
+}
+
+// refresh rewrites what an open proposal says, only when it changed (rule 6).
+func (f *follower) refresh(ctx context.Context, tx pgx.Tx, r *row, p document.Proposal) error {
+	if r.kind == p.Kind && r.before == p.Before && r.after == p.After {
+		return nil
+	}
+	_, err := tx.Exec(ctx, "UPDATE page_proposals SET kind = $2, before = $3, after = $4 WHERE id = $1", p.ID, p.Kind, p.Before, p.After)
+	return err
+}
+
+// closeVanished closes every open proposal of the page that left the text without a decision,
+// naming up to five of the people who were editing (rule 3).
+func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
+	for id, r := range f.known {
+		if r.page != f.PageID || r.state != stateOpen || slices.Contains(f.seen, id) {
+			continue
+		}
+		f.closed = append(f.closed, id)
+	}
+	if len(f.closed) == 0 {
+		return nil
+	}
+	closers := f.Editors
+	if len(closers) > maxClosers {
+		closers = closers[:maxClosers]
+	}
+	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = $2, closed_by = $3, decided_at = $4 WHERE id = ANY($1)`,
+		f.closed, stateClosed, closers, time.Now().UTC())
+	return err
+}
+
+// record writes the audit events of the store: one per author for what they made, one for what
+// came back and one for what closed. They hold ids and counts, never words (spec 105, section 8).
+func (f *follower) record(ctx context.Context, tx pgx.Tx) error {
+	events := []audit.Event{}
+	for author, ids := range f.made {
+		events = append(events, f.event(author.String(), "proposal.made", ids, map[string]any{"source": "editor"}))
+	}
+	if len(f.reopened) > 0 {
+		events = append(events, f.event("", "proposal.reopened", f.reopened, nil))
+	}
+	if len(f.closed) > 0 {
+		events = append(events, f.event("", "proposal.closed", f.closed, map[string]any{"editing": f.Editors}))
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	if err := f.readSpace(ctx, tx); err != nil {
+		return err
+	}
+	for _, e := range events {
+		e.SpaceID = f.spaceID.String()
+		if _, err := audit.Record(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// maxAuditIDs is how many ids one event names.
+const maxAuditIDs = 50
+
+func (f *follower) event(actor, action string, ids []uuid.UUID, details map[string]any) audit.Event {
+	if details == nil {
+		details = map[string]any{}
+	}
+	details["count"] = len(ids)
+	details["ids"] = ids[:min(len(ids), maxAuditIDs)]
+	e := audit.Event{ActorType: audit.ActorSystem, Action: action, ObjectType: "page", ObjectID: f.PageID.String(),
+		Result: audit.ResultSuccess, Details: details}
+	if actor != "" {
+		e.ActorType, e.ActorID = audit.ActorUser, actor
+	}
+	return e
+}

@@ -21,6 +21,7 @@ import { DateMark, Instruction, Status, TemplateField, TemplateValue } from './i
 import { BlockFormat, Highlight, Subscript, Superscript, TextColor } from './marks';
 import { Mention } from './people';
 import { PageCard, PageLink, PlaceholderLink } from './page-links';
+import { ProposalAttribute, ProposedDeletion, ProposedFormat, ProposedInsertion } from './proposals';
 import { DocumentCell, DocumentHeaderCell, DocumentTable } from './table';
 
 /** A task has an id, so a tick in a list can find it in the document. */
@@ -135,5 +136,9 @@ export function documentExtensions({
     Subscript,
     Superscript,
     BlockFormat,
+    ProposedInsertion,
+    ProposedDeletion,
+    ProposedFormat,
+    ProposalAttribute,
   ];
 }
