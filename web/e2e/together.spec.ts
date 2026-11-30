@@ -171,7 +171,9 @@ test('a mention in the editor reaches the person when the page is published', as
   await page.locator('.prose.editing').click();
   await editorSettled(page);
   await page.keyboard.press('End');
-  await page.keyboard.type(` @${name.slice(0, 12)}`);
+  // All but the last character: the start of the name, yet only this person's. Twelve characters
+  // were shared by every colleague the run made in the same hours, and the list shows the first 20.
+  await page.keyboard.type(` @${name.slice(0, -1)}`);
   await expect(
     page.getByRole('listbox', { name: 'People' }).getByRole('option', { name: new RegExp(name) }),
   ).toBeVisible();
