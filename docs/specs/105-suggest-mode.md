@@ -3,7 +3,7 @@
 Status: study and plan, 2026-11-29 (wave SG1). Nothing is built. Build waves SG2 to SG9 below.
 Phase: before 1.0, asked for by the product owner on 2026-11-29 as an exception to the feature freeze (ADR-043, recorded in ADR-054).
 
-For the product owner: section 16 holds twelve questions, each with a recommendation. Section 15 holds the 51 decisions made on the product owner's behalf, each of which may be overruled. Section 14 says how to try it.
+For the product owner: section 16 holds twelve questions, each with a recommendation, and the answers given on 2026-11-29. Section 15 holds the 51 decisions made on the product owner's behalf, each of which may be overruled. Section 14 says how to try it.
 
 ## Problem
 
@@ -941,6 +941,23 @@ Twelve questions. Each has a recommendation, which is what the plan assumes unti
 | 10 | **If the spike of SG2 shows that this cannot be made reliable,** is the small form the fallback: accepting single changes in a comparison of two versions? | **Yes**, and the product owner hears it at gate G1, before more is built | Stop instead, or wait for suggestions inside Yjs 14 (D36) | SG2 |
 | 11 | **A Word file with tracked changes:** keep "accept every change" as the start of the import, with the two other choices beside it? | **Yes** | Another start, such as keeping them as proposals | SG9 |
 | 12 | **Must SG7 to SG9 come before 1.0?** SG2 to SG6 give what was asked and the API. SG7 (scripts and assistants suggest), SG8 (people who may only suggest) and SG9 (exports, import) widen it | **SG7 before 1.0**, because suggesting is the safest way for an assistant to write. **SG8 and SG9 before 1.0 if time allows**, otherwise right after | All before 1.0: three more waves before the release. None: 1.0 has suggest mode for people who may edit only | After SG6 |
+
+### The product owner's answers (decided 2026-11-29)
+
+| # | Answer |
+|---|---|
+| 1 | **Experimental first.** The part `suggest_mode` is off by default and an administrator turns it on. Whether it goes further is decided at gate G5, after SG5 |
+| 2 | **Yes**, also without the editing service: wave SG5 is built |
+| 3 | **A permission of its own,** `page.suggest`, that an owner of a space puts in a role (wave SG8). Viewer stays as it is |
+| 4 | The recommendation stands: yes, with Suggest changes, and a page can be closed for it |
+| 5 | **Yes,** a person may accept their own proposal |
+| 6 | The recommendation stands: an assistant suggests without asking, its decisions wait for its person's approval, and Assistants only propose is built in SG7, off by default |
+| 7 | The recommendation stands: as section 6.1, with the pictures at gate G3 |
+| 8 | The recommendation stands: the colours of the comparison, the author as a bar and by name |
+| 9 | The recommendation stands: ninety days |
+| 10 | The recommendation stands: **the small form is the fallback** if the spike of SG2 fails (accepting single changes in a comparison of two versions) |
+| 11 | The recommendation stands: "accept every change" stays the start of a Word import |
+| 12 | The recommendation stands: **SG7 comes before 1.0**; SG8 and SG9 before 1.0 if time allows |
 
 ## 17. Not verified in this study
 
