@@ -18,10 +18,11 @@ type Recipient struct {
 	Email string
 }
 
-// activeAdministrator is who mail for the administrators reaches: an active person, not a service
-// account or an example person, not anonymised, holding administrator directly or through a group.
-const activeAdministrator = `u.status = 'active' AND u.type NOT IN ('service', 'example')
-	AND u.anonymised_at IS NULL AND u.email <> '' AND perm_has_global(u.id, 'administrator')`
+// activeAdministrator is who mail for the administrators reaches: a person, not a service account or
+// an example person, not anonymised, holding administrator directly or through a group. The
+// permission holds only for an account that is active and has not ended, so that is checked there.
+const activeAdministrator = `u.type NOT IN ('service', 'example') AND u.anonymised_at IS NULL
+	AND u.email <> '' AND perm_has_global(u.id, 'administrator')`
 
 // AdministratorRecipients lists the administrators of the instance that mail for the
 // administrators goes to (spec 107, D4), in the order of their addresses.

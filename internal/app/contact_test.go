@@ -256,6 +256,8 @@ func TestAMessageGoesSealedToEveryActiveAdministrator(t *testing.T) {
 	second := e.user("second@example.com", identity.PermUseProduct, identity.PermAdministrator)
 	gone := e.user("gone@example.com", identity.PermUseProduct, identity.PermAdministrator)
 	e.sql("UPDATE users SET status = $1 WHERE id = $2", identity.StatusDisabled, gone.id)
+	robot := e.user("robot@example.com", identity.PermUseProduct, identity.PermAdministrator)
+	e.sql("UPDATE users SET type = 'service' WHERE id = $1", robot.id)
 	guest := e.userOfType("guest@example.com", identity.TypeGuest, identity.PermUseProduct)
 	sender, queue := withQueuedMail(e)
 

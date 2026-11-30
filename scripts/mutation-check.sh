@@ -4032,8 +4032,8 @@ mutate "a line break in the sender's name starts a line of its own" internal/con
   's.replace("\tname := oneLine(m.SenderName)", "\tname := m.SenderName")' $contact
 mutate "the HTML part of the mail is not escaped" internal/contact/mail.go \
   's.replace("\"<pre>\" + html.EscapeString(text) + \"</pre>\"", "\"<pre>\" + html.UnescapeString(text) + \"</pre>\"")' $contact
-mutate "a disabled administrator receives the message" internal/identity/administrators.go \
-  's.replace("const activeAdministrator = `u.status = '"'"'active'"'"' AND ", "const activeAdministrator = `")' $app -run "$contact_tests"
+mutate "a service account receives the message for the administrators" internal/identity/administrators.go \
+  's.replace("u.type NOT IN ('"'"'service'"'"', '"'"'example'"'"')", "u.type NOT IN ('"'"'example'"'"')")' $app -run "$contact_tests"
 mutate "a message waits in the queue unsealed" internal/app/account_mail.go \
   's.replace("return mail.EnqueueContact(ctx, q, recipient, sealed)", "_ = sealed\n\treturn mail.EnqueueContact(ctx, q, recipient, body)")' $app -run "$contact_tests"
 mutate "the contact page changes without a fresh login" internal/httpapi/handlers_contact.go \
