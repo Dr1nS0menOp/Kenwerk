@@ -14,6 +14,7 @@ import { applyTheme } from './preferences';
 import { NewDatabaseDialog, NewPageDialog, NewPostDialog, NewSpaceDialog } from './components/create';
 import { useCanonicalSpaceAddress, useCreateTarget } from './components/current-space';
 import { AccountBar, BrandMark } from './components/account-frame';
+import { HelpPanelProvider, HelpRoom } from './components/help-panel';
 import { SpaceShell } from './components/frame';
 import { IconChevronDown, IconPlus } from './components/icons';
 import { Menu, MenuItem } from './components/menu';
@@ -27,10 +28,12 @@ import { ToastProvider } from './components/toast';
 import { SidebarProvider, SidebarSlot } from './components/sidebar-state';
 import { AccountMenu, HelpMenu, SettingsButton } from './components/topbar';
 import { ErrorNote, Loading } from './components/ui';
+import { ContactLine } from './components/contact-line';
 import { ForgotView, InvitationView, ResetView, SignupView } from './views/account-links';
 import { accountSectionAt } from './views/account-sections';
 import { AccountView, SecondFactorAccount } from './views/account-view';
 import { AdminView } from './views/admin';
+import { ContactView } from './views/contact';
 import { ContentView } from './views/content';
 import { DirectoryView } from './views/directory';
 import { GroupView } from './views/group';
@@ -189,30 +192,32 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   };
   return (
     <SidebarProvider>
-      <a className="skip" href="#main">
-        {t('app.skip')}
-      </a>
-      {account ? (
-        <AccountBar me={me} current={account} onLogout={() => void logout()} />
-      ) : (
-        <TopBar me={me} onCreate={setCreating} onLogout={() => void logout()} />
-      )}
-      <SiteNotes me={me} />
-      {children}
-      <IdleWarning minutes={me.idle_minutes} />
-      {creating === 'page' && target && (
-        <NewPageDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
-      )}
-      {creating === 'template' && target && (
-        <TemplateGallery space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
-      )}
-      {creating === 'database' && target && (
-        <NewDatabaseDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
-      )}
-      {creating === 'post' && target && (
-        <NewPostDialog space={target.space} onClose={() => setCreating(null)} />
-      )}
-      {creating === 'space' && <NewSpaceDialog onClose={() => setCreating(null)} />}
+      <HelpPanelProvider>
+        <a className="skip" href="#main">
+          {t('app.skip')}
+        </a>
+        {account ? (
+          <AccountBar me={me} current={account} onLogout={() => void logout()} />
+        ) : (
+          <TopBar me={me} onCreate={setCreating} onLogout={() => void logout()} />
+        )}
+        <SiteNotes me={me} />
+        <HelpRoom>{children}</HelpRoom>
+        <IdleWarning minutes={me.idle_minutes} />
+        {creating === 'page' && target && (
+          <NewPageDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'template' && target && (
+          <TemplateGallery space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'database' && target && (
+          <NewDatabaseDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'post' && target && (
+          <NewPostDialog space={target.space} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'space' && <NewSpaceDialog onClose={() => setCreating(null)} />}
+      </HelpPanelProvider>
     </SidebarProvider>
   );
 }
@@ -305,6 +310,13 @@ function Routes({ me }: { me: Me }) {
     );
   }
 
+  if ((m = match('/contact', pathname))) {
+    return (
+      <Plain width="reading">
+        <ContactView />
+      </Plain>
+    );
+  }
   if ((m = match('/notifications', pathname))) {
     return (
       <Plain width="reading">
@@ -419,6 +431,7 @@ function Routes({ me }: { me: Me }) {
   return (
     <Plain width="reading">
       <p role="alert">{t('app.notFound')}</p>
+      <ContactLine />
     </Plain>
   );
 }

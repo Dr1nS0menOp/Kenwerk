@@ -13,6 +13,8 @@ export interface SettingEntry {
 export const SETTINGS_INDEX: SettingEntry[] = [
   { label: 'admin.retention', tab: 'settings' },
   { label: 'admin.maxUpload', tab: 'settings' },
+  { label: 'contactAdmin.messageLabel', tab: 'settings' },
+  { label: 'contactAdmin.formLabel', tab: 'settings' },
   { label: 'rules.defaultTimeZone', tab: 'rules' },
   { label: 'rules.defaultLanguage', tab: 'rules' },
   { label: 'rules.helpUrl', tab: 'rules' },

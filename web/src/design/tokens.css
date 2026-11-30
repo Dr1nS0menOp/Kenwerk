@@ -76,6 +76,8 @@
   --size-suggestions: 22rem;
   --size-contents: 13rem;
   --size-panel: 24rem;
+  /* The help panel is about a fifth of the window, never too narrow to read (NAV-115). */
+  --size-help-panel: clamp(18rem, 20vw, 28rem);
   --size-header-image: 16rem;
   --size-quick-search: 30rem;
   /* The panel of the bell keeps one height and scrolls inside (COL-113). */

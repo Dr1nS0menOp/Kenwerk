@@ -4857,3 +4857,125 @@ test.describe('the Welcome space', () => {
     await page.context().close();
   });
 });
+
+// Help beside the screen and the way to the administrators (spec 107). One reader with a fixed
+// name, so the top bar looks the same in every run. The contact page is one value for the whole
+// installation, so it is left as a new installation has it.
+test.describe('help and the contact page', () => {
+  test.describe.configure({ mode: 'serial' });
+  const HELPED = { email: `${unique('helped')}@example.com`, name: 'Kim Bakker' };
+  const owned = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'Call the service desk on 1234, or write to ' },
+          {
+            type: 'text',
+            text: 'the help desk',
+            marks: [{ type: 'link', attrs: { href: 'mailto:help@example.org' } }],
+          },
+          { type: 'text', text: '.' },
+        ],
+      },
+    ],
+  };
+
+  async function setContact(browser: Browser, message: unknown) {
+    const { api, close } = await adminRequest(browser);
+    const res = await api.put('/api/v1/admin/contact', { data: { message, form_enabled: true } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    await close();
+  }
+
+  async function helpedPage(browser: Browser, viewport = { width: 1280, height: 720 }) {
+    const context = await browser.newContext({ baseURL: 'http://localhost:8080', viewport });
+    const page = await context.newPage();
+    await login(page, HELPED.email, PASSWORD);
+    return page;
+  }
+
+  /** The contact page as if mail were set up, which the test server never has. */
+  async function withMail(page: Page) {
+    await page.route('**/api/v1/contact', async (route) => {
+      const real = await route.fetch();
+      await route.fulfill({ response: real, json: { ...(await real.json()), mail_ready: true } });
+    });
+  }
+
+  test.beforeAll(async ({ browser }) => {
+    await createNamedUser(browser, HELPED.email, HELPED.name);
+  });
+  test.afterAll(async ({ browser }) => setContact(browser, null));
+
+  test('ContactView: the standard message, and the form that waits for mail', async ({ browser }) => {
+    await setContact(browser, null);
+    const page = await helpedPage(browser);
+    await page.goto('/contact');
+    await expect(page.getByText(/cannot send mail yet/)).toBeVisible();
+    await picture(page, 'contact-standard');
+    await page.context().close();
+  });
+
+  test("ContactView: the administrators' message and the form, wide and narrow", async ({ browser }) => {
+    await setContact(browser, owned);
+    for (const [viewport, suffix] of [
+      [{ width: 1280, height: 720 }, ''],
+      [NARROW_SCREEN, '-narrow'],
+    ] as const) {
+      const page = await helpedPage(browser, viewport);
+      await withMail(page);
+      await page.goto('/contact');
+      await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled();
+      await picture(page, `contact-form${suffix}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    }
+  });
+
+  test('HelpPanel: the list of articles, and an article, beside a screen that narrows', async ({
+    browser,
+  }) => {
+    await setContact(browser, null);
+    const page = await helpedPage(browser);
+    await page.goto('/contact');
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Help articles' }).click();
+    await expect(page.getByRole('complementary', { name: 'Help articles' })).toBeVisible();
+    await picture(page, 'help-panel-list');
+    await page.getByRole('button', { name: 'Finding things with search' }).click();
+    await expect(page.getByRole('heading', { name: 'Filters', level: 3 })).toBeVisible();
+    await picture(page, 'help-panel-article');
+    await checkAccessibility(page);
+    await page.context().close();
+    const narrow = await helpedPage(browser, NARROW_SCREEN);
+    await narrow.goto('/contact');
+    await narrow.getByRole('button', { name: 'Help', exact: true }).click();
+    await narrow.getByRole('menuitem', { name: 'Help articles' }).click();
+    await narrow.getByRole('button', { name: 'Getting help from the administrators' }).click();
+    await expect(narrow.getByRole('heading', { name: 'The contact page', level: 3 })).toBeVisible();
+    await picture(narrow, 'help-panel-narrow');
+    await narrow.context().close();
+  });
+
+  test('ContactUnit: the contact page in General, empty and with a message', async ({ browser }) => {
+    const page = await (await browser.newContext({ baseURL: 'http://localhost:8080' })).newPage();
+    await login(page, ADMIN.email, ADMIN.password);
+    for (const [message, name] of [
+      [null, 'admin-contact-empty'],
+      [owned, 'admin-contact'],
+    ] as const) {
+      await setContact(browser, message);
+      await page.goto('/admin/settings');
+      const unit = page
+        .locator('form.settings-unit')
+        .filter({ has: page.getByRole('heading', { name: 'Contact page', level: 2 }) });
+      await expect(unit.getByRole('checkbox', { name: 'Show a contact form' })).toBeChecked();
+      await useFixedFont(page);
+      await page.evaluate(() => document.fonts.ready);
+      await expect(unit).toHaveScreenshot(`${name}.png`);
+    }
+    await page.context().close();
+  });
+});

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation } from '@tanstack/react-query';
 import { api, ApiError } from '../api';
 import { Link } from '../router';
+import { ContactLine } from './contact-line';
 import { ErrorNote } from './ui';
 
 /** The refusal codes of spec 094, as the server sends them. */
@@ -24,6 +25,7 @@ export function PageRefused({ pageId, error }: { pageId: string; error: unknown 
     return (
       <main id="main" className="plain reading">
         <ErrorNote error={error} />
+        <ContactLine />
       </main>
     );
   }
@@ -36,6 +38,7 @@ export function SpaceRefused({ error }: { error: unknown }) {
     return (
       <main id="main" className="plain reading">
         <ErrorNote error={error} />
+        <ContactLine />
       </main>
     );
   }
@@ -69,6 +72,7 @@ function NoAccess({ what, pageId }: { what: 'page' | 'space'; pageId: string | n
             {t('noAccess.toStart')}
           </Link>
         </div>
+        <ContactLine />
       </section>
     </main>
   );
