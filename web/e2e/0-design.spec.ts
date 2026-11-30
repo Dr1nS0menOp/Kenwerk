@@ -2274,18 +2274,24 @@ test.describe('the look of every kind of screen', () => {
         data: { title: 'Team agreements', base_version: 1, document: documentWithTask(readerId) },
       });
       expect(published.ok(), await published.text()).toBeTruthy();
-      // Notifications arrive on their own time. The task comes first, so that the
-      // order of the list is the same in every run.
+      // The task reaches the reader through the outbox, on its own time, while a share is made
+      // inside its own request. The task must be there before anything is shared, so that the
+      // list has the same order in every run: the share, then the task. Waiting for a number on
+      // the bell is not enough, because the proposal of a template in an earlier test has put
+      // that number at 1 already.
       const reader = await newReaderPage(browser, 'light');
       await expect
         .poll(
           async () => {
-            const res = await reader.request.get('/api/v1/me/notifications/count');
-            return ((await res.json()) as { unread: number }).unread;
+            const res = await reader.request.get('/api/v1/me/notifications?limit=50');
+            const { notifications } = (await res.json()) as {
+              notifications: { type: string; page_id: string }[];
+            };
+            return notifications.some((n) => n.type === 'task_assigned' && n.page_id === agreementsId);
           },
           { timeout: 20_000 },
         )
-        .toBeGreaterThan(0);
+        .toBe(true);
       await reader.context().close();
       const text = `We keep ${QUOTE} up to date.`;
       await addComment(setup, agreementsId, {

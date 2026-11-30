@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/permissions"
@@ -627,317 +628,436 @@ func sqlShape(u userCase, g grantCase, r restrictionCase) ([]string, []pageState
 	return nil, nil, false
 }
 
+// maxPeopleAtOnce is how many people of the SQL half are built and compared at the same time.
+// Each has a database of its own and a few connections, and the PostgreSQL of CI allows 100.
+const maxPeopleAtOnce = 4
+
+// checkWorkersPerPerson is how many pages of one person are compared at once. With
+// maxPeopleAtOnce it keeps the pages compared at once at eight, as when one person at a time
+// was compared by eight.
+const checkWorkersPerPerson = 2
+
 // TestMatrixSQLAgreesWithEvaluate builds the matrix as real rows and compares
 // what lists see (SQL) with what direct access decides (Go), for every
-// user × space × page combination that sqlShape keeps.
+// user × space × page combination that sqlShape keeps. Each person gets a database of their
+// own, a copy of the migrated one, so people are built at the same time and the lists of one
+// person never read through the rows of another.
 func TestMatrixSQLAgreesWithEvaluate(t *testing.T) {
-	tdb := testutil.Database(t)
-	ctx := context.Background()
-	pool := tdb.Pool
-	svc := permissions.NewService(pool)
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, sql, args...); err != nil {
-			t.Fatalf("%s: %v", sql, err)
+	var compared atomic.Int64
+	turns := make(chan struct{}, maxPeopleAtOnce)
+	t.Run("people", func(t *testing.T) {
+		for _, u := range userCases {
+			t.Run(u.name, func(t *testing.T) {
+				t.Parallel()
+				turns <- struct{}{}
+				defer func() { <-turns }()
+				compared.Add(int64(compareSQLForPerson(t, u)))
+			})
 		}
-	}
-
-	inst := ids.New()
-	grp, grp2, other, disabled, gone := ids.New(), ids.New(), ids.New(), ids.New(), ids.New()
-	exec("INSERT INTO groups (id, origin_instance_id, name, source) VALUES ($1, $2, 'g', 'local'), ($3, $2, 'g2', 'local')", grp, inst, grp2)
-	mkUser := func(name, typ, status string) uuid.UUID {
-		id := ids.New()
-		exec(`INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
-			VALUES ($1, $2, $3, $4, $5, $5)`, id, inst, typ, status, name+"@example.com")
-		return id
-	}
-	exec(`INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
-		VALUES ($1, $2, 'member', 'active', 'other@example.com', 'o'), ($3, $2, 'member', 'disabled', 'disabled@example.com', 'd')`,
-		other, inst, disabled)
-	// One workflow serves every controlled page: the rule reads the state of a page, not
-	// its workflow.
-	workflowSpace, workflow := ids.New(), ids.New()
-	exec(`INSERT INTO spaces (id, origin_instance_id, key, name, status, created_by) VALUES ($1, $2, $3, 'w', 'active', $4)`,
-		workflowSpace, inst, workflowSpace.String(), other)
-	exec(`INSERT INTO workflows (id, space_id, name, created_by) VALUES ($1, $2, 'w', $3)`, workflow, workflowSpace, other)
-
-	type realUser struct {
-		id uuid.UUID
-		userCase
-	}
-	var users []realUser
-	for _, u := range userCases {
-		status := "active"
-		if !u.active {
-			status = "disabled"
-		}
-		id := mkUser(u.name, u.typ, status)
-		switch u.expires {
-		case "past":
-			exec("UPDATE users SET expires_at = now() - interval '1 hour' WHERE id = $1", id)
-		case "future":
-			exec("UPDATE users SET expires_at = now() + interval '1 day' WHERE id = $1", id)
-		}
-		switch {
-		case u.productViaGroup:
-			// A group of its own, so nobody else in the shared groups gains the product.
-			productGroup := ids.New()
-			exec("INSERT INTO groups (id, origin_instance_id, name, source) VALUES ($1, $2, $3, 'local')", productGroup, inst, "p-"+u.name)
-			exec("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", productGroup, id)
-			exec("INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('group', $1, 'use_product')", productGroup)
-		case u.product:
-			exec("INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('user', $1, 'use_product')", id)
-		}
-		if u.viewProfiles {
-			exec("INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('user', $1, 'view_profiles')", id)
-		}
-		if u.inGroup {
-			exec("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", grp, id)
-		}
-		if u.inGroup2 {
-			exec("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", grp2, id)
-		}
-		users = append(users, realUser{id, u})
-	}
-
-	// The rows of one person go to the database in one batch, in order: one round trip
-	// for thousands of rows keeps the test quick.
-	var batch pgx.Batch
-	queue := func(sql string, args ...any) { batch.Queue(sql, args...) }
-	flush := func() {
-		t.Helper()
-		// Pages of a published space are written as a release writes them (spec 073, PUB-224).
-		var marked pgx.Batch
-		marked.Queue("SELECT set_config('kenwerk.release', 'on', false)")
-		for _, q := range batch.QueuedQueries {
-			marked.Queue(q.SQL, q.Arguments...)
-		}
-		if err := pool.SendBatch(ctx, &marked).Close(); err != nil {
-			t.Fatal(err)
-		}
-		batch = pgx.Batch{}
-	}
-	addPage := func(space uuid.UUID, parent *uuid.UUID, ps pageState, by uuid.UUID) uuid.UUID {
-		id := ids.New()
-		queue(`INSERT INTO pages (id, origin_instance_id, space_id, parent_id, title, status, created_by, updated_by, kind, archived_at)
-			VALUES ($1, $2, $3, $4, 't', $5, $6, $6, $7, CASE WHEN $8::boolean THEN now() END)`, id, inst, space, parent, ps.status, by, ps.kind, ps.archived)
-		queue("INSERT INTO page_tree (ancestor_id, descendant_id, depth) VALUES ($1, $1, 0)", id)
-		if parent != nil {
-			queue(`INSERT INTO page_tree (ancestor_id, descendant_id, depth)
-				SELECT ancestor_id, $2, depth + 1 FROM page_tree WHERE descendant_id = $1`, *parent, id)
-		}
-		if ps.control != "" {
-			kind := map[string]string{controlNever: "draft", controlApproved: "approved", controlWithdrawn: "obsolete"}[ps.control]
-			queue(`INSERT INTO page_control (page_id, workflow_id, workflow_version, state_id, state_kind, approved_version, governed_by)
-				VALUES ($1, $2, 1, $3, $3, CASE WHEN $4::boolean THEN NULL ELSE 1 END, 'page')`,
-				id, workflow, kind, ps.control == controlNever)
-		}
-		return id
-	}
-
-	type built struct {
-		space, leaf uuid.UUID
-		g           grantCase
-		r           restrictionCase
-		spaceStatus string
-		page        pageState
-	}
-	var all []built
-	compared := 0
-
-	// The "user" subject in a grant or restriction has to name someone, so each
-	// user gets their own copy of the user-specific cases.
-	for _, ru := range users {
-		grantTo := func(space uuid.UUID, who string, perms []string) {
-			typ, sub := who, uuid.Nil
-			switch who {
-			case "user":
-				sub = ru.id
-			case "group":
-				sub = grp
-			case "group2":
-				typ, sub = "group", grp2
-			case "none", "":
-				return
-			}
-			for _, p := range perms {
-				queue("INSERT INTO space_grants (space_id, subject_type, subject_id, permission) VALUES ($1, $2, $3, $4)",
-					space, typ, sub, p)
-			}
-		}
-		restrict := func(page uuid.UUID, kind, list string) {
-			if list == "" {
-				return
-			}
-			for _, who := range strings.Split(list, "+") {
-				typ, id := "user", other
-				switch who {
-				case "user":
-					id = ru.id
-				case "group":
-					typ, id = "group", grp
-				case "group2":
-					typ, id = "group", grp2
-				case "disabled":
-					id = disabled
-				case "gone":
-					typ, id = "group", gone
-				}
-				queue("INSERT INTO page_restrictions (page_id, kind, subject_type, subject_id) VALUES ($1, $2, $3, $4)",
-					page, kind, typ, id)
-			}
-		}
-		for _, g := range grantCases {
-			for _, r := range restrictionCases {
-				states, pages, ok := sqlShape(ru.userCase, g, r)
-				if !ok {
-					continue
-				}
-				for _, ss := range states {
-					space := ids.New()
-					facts := spaceFactsOf(space, ss, nil)
-					queue(`INSERT INTO spaces (id, origin_instance_id, key, name, status, created_by, pair_role)
-						VALUES ($1, $2, $3, 's', $4, $5, NULLIF($6, ''))`, space, inst, space.String(), facts.Status, other, facts.PairRole)
-					grantTo(space, g.subject, g.perms)
-					grantTo(space, g.also, g.alsoP)
-					for _, ps := range pages {
-						creator := other
-						if ps.ownDraft {
-							creator = ru.id
-						}
-						root := addPage(space, nil, pageStates[0], other)
-						mid := addPage(space, &root, pageStates[0], other)
-						leaf := addPage(space, &mid, ps, creator)
-						restrict(root, "view", r.viewRoot)
-						restrict(mid, "view", r.viewMid)
-						restrict(leaf, "view", r.viewLeaf)
-						restrict(leaf, "edit", r.editLeaf)
-						restrict(mid, "edit", r.editOnMid)
-						all = append(all, built{space, leaf, g, r, ss, ps})
-					}
-				}
-			}
-		}
-		flush()
-		// Compare this user's copy right away; it keeps the working set small.
-		// A credential limited to every other space of this person's copy: the lists must keep
-		// to it, and Evaluate with it, as the rule does (spec 096).
-		var allowed []uuid.UUID
-		inLimit := map[uuid.UUID]bool{}
-		for _, b := range all {
-			if _, seen := inLimit[b.space]; !seen {
-				inLimit[b.space] = len(inLimit)%2 == 0
-				if inLimit[b.space] {
-					allowed = append(allowed, b.space)
-				}
-			}
-		}
-		pagesIn := func(function string, spaces []uuid.UUID) map[uuid.UUID]bool {
-			t.Helper()
-			found := map[uuid.UUID]bool{}
-			rows, err := pool.Query(ctx, "SELECT page_id FROM "+function+"($1, $2)", ru.id, spaces)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				if err := rows.Scan(&id); err != nil {
-					t.Fatal(err)
-				}
-				found[id] = true
-			}
-			return found
-		}
-		visible, listed, editable := pagesIn("perm_visible_pages", nil), pagesIn("perm_listed_pages", nil), pagesIn("perm_editable_pages", nil)
-		visibleIn, listedIn, editableIn := pagesIn("perm_visible_pages", allowed), pagesIn("perm_listed_pages", allowed),
-			pagesIn("perm_editable_pages", allowed)
-		// perm_page_readers asks the same rule per page, of a list of people.
-		leaves := make([]uuid.UUID, 0, len(all))
-		for _, b := range all {
-			leaves = append(leaves, b.leaf)
-		}
-		readable := map[uuid.UUID]bool{}
-		rows, err := pool.Query(ctx, `SELECT l FROM unnest($1::uuid[]) AS l
-			WHERE $2 IN (SELECT r.user_id FROM perm_page_readers(l, ARRAY[$2::uuid]) r)`, leaves, ru.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			readable[id] = true
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-
-		facts, err := svc.LoadUser(ctx, pool, ru.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Loading the facts of each page is one round trip after another, so several run
-		// at once. The first difference found ends the test.
-		check := func(b built) error {
-			name := fmt.Sprintf("user=%s grant=%s restriction=%s page=%s space=%s", ru.name, b.g.name, b.r.name, b.page.name, b.spaceStatus)
-			space, page, err := svc.LoadPage(ctx, pool, b.leaf)
-			if err != nil {
-				return fmt.Errorf("%s: %w", name, err)
-			}
-			own := b.page.ownDraft
-			want := literalRule(ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.ActionPageView, own, credNone)
-			if visible[b.leaf] != want {
-				return fmt.Errorf("%s: SQL said %v, rule says %v", name, visible[b.leaf], want)
-			}
-			if readable[b.leaf] != want {
-				return fmt.Errorf("%s: perm_page_readers said %v, rule says %v", name, readable[b.leaf], want)
-			}
-			if listed[b.leaf] != (want && !b.page.archived) {
-				return fmt.Errorf("%s: lists said %v, rule says %v", name, listed[b.leaf], want && !b.page.archived)
-			}
-			if rule := literalRule(ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.PageEdit, own, credNone); editable[b.leaf] != rule {
-				return fmt.Errorf("%s: editable list said %v, rule says %v", name, editable[b.leaf], rule)
-			}
-			cred := credOutside
-			if inLimit[b.space] {
-				cred = credInside
-			}
-			if rule := literalRule(ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.ActionPageView, own, cred); visibleIn[b.leaf] != rule {
-				return fmt.Errorf("%s credential=%s: SQL said %v, rule says %v", name, cred, visibleIn[b.leaf], rule)
-			} else if listedIn[b.leaf] != (rule && !b.page.archived) {
-				return fmt.Errorf("%s credential=%s: lists said %v, rule says %v", name, cred, listedIn[b.leaf], rule && !b.page.archived)
-			}
-			if rule := literalRule(ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.PageEdit, own, cred); editableIn[b.leaf] != rule {
-				return fmt.Errorf("%s credential=%s: editable list said %v, rule says %v", name, cred, editableIn[b.leaf], rule)
-			}
-			limited := facts
-			limited.Spaces = allowed
-			for _, action := range actions {
-				d := permissions.Evaluate(permissions.Input{User: facts, Space: space, Page: &page, Action: action, Owner: page.CreatedBy})
-				if rule := literalRule(ru.userCase, b.g, b.r, b.page, b.spaceStatus, action, own, credNone); d.Allowed != rule {
-					return fmt.Errorf("%s action=%s: loaded facts gave %v, rule says %v\nchecks: %+v", name, action, d.Allowed, rule, d.Checks)
-				}
-				d = permissions.Evaluate(permissions.Input{User: limited, Space: space, Page: &page, Action: action, Owner: page.CreatedBy})
-				if rule := literalRule(ru.userCase, b.g, b.r, b.page, b.spaceStatus, action, own, cred); d.Allowed != rule {
-					return fmt.Errorf("%s credential=%s action=%s: loaded facts gave %v, rule says %v", name, cred, action, d.Allowed, rule)
-				}
-			}
-			return nil
-		}
-		if err := checkAll(all, check); err != nil {
-			t.Fatal(err)
-		}
-		compared += len(all)
-		all = all[:0]
-	}
-	t.Logf("%d pages compared", compared)
+	})
+	t.Logf("%d pages compared", compared.Load())
 }
 
-// checkAll runs check on every item, eight at a time, and returns the first error.
-func checkAll[T any](items []T, check func(T) error) error {
-	const workers = 8
+// compareSQLForPerson builds every combination sqlShape keeps for one person, compares the
+// answers of SQL with the rule, and says how many pages it compared.
+func compareSQLForPerson(t *testing.T, u userCase) int {
+	m := newSQLMatrix(t)
+	ru := m.addPerson(u)
+	pages := m.buildPages(ru)
+	m.compare(ru, pages)
+	return len(pages)
+}
+
+// sqlMatrix is the database of one person's share of the SQL half, and the rows every share
+// stands on: two groups, someone else, someone disabled, and one workflow.
+type sqlMatrix struct {
+	t    *testing.T
+	pool *pgxpool.Pool
+	svc  *permissions.Service
+
+	inst, grp, grp2, other, disabled, gone, workflow uuid.UUID
+}
+
+// realUser is a person of the matrix as a row in the database.
+type realUser struct {
+	id uuid.UUID
+	userCase
+}
+
+// builtPage is the page under test of one combination, as rows in the database.
+type builtPage struct {
+	space, leaf uuid.UUID
+	g           grantCase
+	r           restrictionCase
+	spaceStatus string
+	page        pageState
+}
+
+func newSQLMatrix(t *testing.T) *sqlMatrix {
+	tdb := testutil.Database(t)
+	m := &sqlMatrix{t: t, pool: tdb.Pool, svc: permissions.NewService(tdb.Pool), inst: ids.New(),
+		grp: ids.New(), grp2: ids.New(), other: ids.New(), disabled: ids.New(), gone: ids.New()}
+	m.exec("INSERT INTO groups (id, origin_instance_id, name, source) VALUES ($1, $2, 'g', 'local'), ($3, $2, 'g2', 'local')", m.grp, m.inst, m.grp2)
+	m.exec(`INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
+		VALUES ($1, $2, 'member', 'active', 'other@example.com', 'o'), ($3, $2, 'member', 'disabled', 'disabled@example.com', 'd')`,
+		m.other, m.inst, m.disabled)
+	// One workflow serves every controlled page: the rule reads the state of a page, not
+	// its workflow.
+	workflowSpace := ids.New()
+	m.workflow = ids.New()
+	m.exec(`INSERT INTO spaces (id, origin_instance_id, key, name, status, created_by) VALUES ($1, $2, $3, 'w', 'active', $4)`,
+		workflowSpace, m.inst, workflowSpace.String(), m.other)
+	m.exec(`INSERT INTO workflows (id, space_id, name, created_by) VALUES ($1, $2, 'w', $3)`, m.workflow, workflowSpace, m.other)
+	return m
+}
+
+func (m *sqlMatrix) exec(sql string, args ...any) {
+	m.t.Helper()
+	if _, err := m.pool.Exec(context.Background(), sql, args...); err != nil {
+		m.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+// addPerson writes the person of a case, with the end date, grants and groups it names.
+func (m *sqlMatrix) addPerson(u userCase) realUser {
+	status := "active"
+	if !u.active {
+		status = "disabled"
+	}
+	id := ids.New()
+	m.exec(`INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
+		VALUES ($1, $2, $3, $4, $5, $5)`, id, m.inst, u.typ, status, u.name+"@example.com")
+	switch u.expires {
+	case "past":
+		m.exec("UPDATE users SET expires_at = now() - interval '1 hour' WHERE id = $1", id)
+	case "future":
+		m.exec("UPDATE users SET expires_at = now() + interval '1 day' WHERE id = $1", id)
+	}
+	switch {
+	case u.productViaGroup:
+		// A group of its own, so nobody else in the shared groups gains the product.
+		productGroup := ids.New()
+		m.exec("INSERT INTO groups (id, origin_instance_id, name, source) VALUES ($1, $2, $3, 'local')", productGroup, m.inst, "p-"+u.name)
+		m.exec("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", productGroup, id)
+		m.exec("INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('group', $1, 'use_product')", productGroup)
+	case u.product:
+		m.exec("INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('user', $1, 'use_product')", id)
+	}
+	if u.viewProfiles {
+		m.exec("INSERT INTO global_grants (subject_type, subject_id, permission) VALUES ('user', $1, 'view_profiles')", id)
+	}
+	if u.inGroup {
+		m.exec("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", m.grp, id)
+	}
+	if u.inGroup2 {
+		m.exec("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", m.grp2, id)
+	}
+	return realUser{id, u}
+}
+
+// shareBuilder queues the rows of one person's share: the rows go to the database in one
+// batch, in order, and one round trip for thousands of rows keeps the test quick.
+type shareBuilder struct {
+	m     *sqlMatrix
+	ru    realUser
+	batch pgx.Batch
+	built []builtPage
+}
+
+// buildPages writes the spaces and pages of every combination of grants and restrictions
+// that sqlShape keeps for the person, and returns the page under test of each.
+func (m *sqlMatrix) buildPages(ru realUser) []builtPage {
+	b := &shareBuilder{m: m, ru: ru}
+	for _, g := range grantCases {
+		for _, r := range restrictionCases {
+			states, pages, ok := sqlShape(ru.userCase, g, r)
+			if !ok {
+				continue
+			}
+			for _, ss := range states {
+				b.addSpace(g, r, ss, pages)
+			}
+		}
+	}
+	b.flush()
+	// Tables just filled have no statistics, and the planner takes them for a few rows: without
+	// this the lists of a person took minutes each, with it seconds.
+	m.exec("ANALYZE")
+	return b.built
+}
+
+func (b *shareBuilder) queue(sql string, args ...any) { b.batch.Queue(sql, args...) }
+
+func (b *shareBuilder) flush() {
+	b.m.t.Helper()
+	// Pages of a published space are written as a release writes them (spec 073, PUB-224).
+	var marked pgx.Batch
+	marked.Queue("SELECT set_config('kenwerk.release', 'on', false)")
+	for _, q := range b.batch.QueuedQueries {
+		marked.Queue(q.SQL, q.Arguments...)
+	}
+	if err := b.m.pool.SendBatch(context.Background(), &marked).Close(); err != nil {
+		b.m.t.Fatal(err)
+	}
+	b.batch = pgx.Batch{}
+}
+
+// addSpace writes one space in state ss, with the grants of g, and under it the chain of pages
+// of every page state in pages, restricted as r says.
+func (b *shareBuilder) addSpace(g grantCase, r restrictionCase, ss string, pages []pageState) {
+	space := ids.New()
+	facts := spaceFactsOf(space, ss, nil)
+	b.queue(`INSERT INTO spaces (id, origin_instance_id, key, name, status, created_by, pair_role)
+		VALUES ($1, $2, $3, 's', $4, $5, NULLIF($6, ''))`, space, b.m.inst, space.String(), facts.Status, b.m.other, facts.PairRole)
+	b.grantTo(space, g.subject, g.perms)
+	b.grantTo(space, g.also, g.alsoP)
+	for _, ps := range pages {
+		creator := b.m.other
+		if ps.ownDraft {
+			creator = b.ru.id
+		}
+		root := b.addPage(space, nil, pageStates[0], b.m.other)
+		mid := b.addPage(space, &root, pageStates[0], b.m.other)
+		leaf := b.addPage(space, &mid, ps, creator)
+		b.restrict(root, "view", r.viewRoot)
+		b.restrict(mid, "view", r.viewMid)
+		b.restrict(leaf, "view", r.viewLeaf)
+		b.restrict(leaf, "edit", r.editLeaf)
+		b.restrict(mid, "edit", r.editOnMid)
+		b.built = append(b.built, builtPage{space, leaf, g, r, ss, ps})
+	}
+}
+
+func (b *shareBuilder) addPage(space uuid.UUID, parent *uuid.UUID, ps pageState, by uuid.UUID) uuid.UUID {
+	id := ids.New()
+	b.queue(`INSERT INTO pages (id, origin_instance_id, space_id, parent_id, title, status, created_by, updated_by, kind, archived_at)
+		VALUES ($1, $2, $3, $4, 't', $5, $6, $6, $7, CASE WHEN $8::boolean THEN now() END)`, id, b.m.inst, space, parent, ps.status, by, ps.kind, ps.archived)
+	b.queue("INSERT INTO page_tree (ancestor_id, descendant_id, depth) VALUES ($1, $1, 0)", id)
+	if parent != nil {
+		b.queue(`INSERT INTO page_tree (ancestor_id, descendant_id, depth)
+			SELECT ancestor_id, $2, depth + 1 FROM page_tree WHERE descendant_id = $1`, *parent, id)
+	}
+	if ps.control != "" {
+		kind := map[string]string{controlNever: "draft", controlApproved: "approved", controlWithdrawn: "obsolete"}[ps.control]
+		b.queue(`INSERT INTO page_control (page_id, workflow_id, workflow_version, state_id, state_kind, approved_version, governed_by)
+			VALUES ($1, $2, 1, $3, $3, CASE WHEN $4::boolean THEN NULL ELSE 1 END, 'page')`,
+			id, b.m.workflow, kind, ps.control == controlNever)
+	}
+	return id
+}
+
+// grantTo gives a space the grants of a case. The "user" subject has to name someone, so it
+// names the person of this share.
+func (b *shareBuilder) grantTo(space uuid.UUID, who string, perms []string) {
+	typ, sub := who, uuid.Nil
+	switch who {
+	case "user":
+		sub = b.ru.id
+	case "group":
+		sub = b.m.grp
+	case "group2":
+		typ, sub = "group", b.m.grp2
+	case "none", "":
+		return
+	}
+	for _, p := range perms {
+		b.queue("INSERT INTO space_grants (space_id, subject_type, subject_id, permission) VALUES ($1, $2, $3, $4)",
+			space, typ, sub, p)
+	}
+}
+
+// restrict puts the people of list, names joined by "+", on a restriction of the page.
+func (b *shareBuilder) restrict(page uuid.UUID, kind, list string) {
+	if list == "" {
+		return
+	}
+	for _, who := range strings.Split(list, "+") {
+		typ, id := "user", b.m.other
+		switch who {
+		case "user":
+			id = b.ru.id
+		case "group":
+			typ, id = "group", b.m.grp
+		case "group2":
+			typ, id = "group", b.m.grp2
+		case "disabled":
+			id = b.m.disabled
+		case "gone":
+			typ, id = "group", b.m.gone
+		}
+		b.queue("INSERT INTO page_restrictions (page_id, kind, subject_type, subject_id) VALUES ($1, $2, $3, $4)",
+			page, kind, typ, id)
+	}
+}
+
+// sqlAnswers are what the SQL lists say of one person, as the leaf pages they list. The "In"
+// ones are for a credential limited to every other space of the share: the lists must keep to
+// it, and Evaluate with it, as the rule does (spec 096).
+type sqlAnswers struct {
+	visible, listed, editable       map[uuid.UUID]bool
+	visibleIn, listedIn, editableIn map[uuid.UUID]bool
+	readable                        map[uuid.UUID]bool
+	// allowed are the spaces of that credential, and inLimit says for each space whether it is one.
+	allowed []uuid.UUID
+	inLimit map[uuid.UUID]bool
+}
+
+// compare checks every page of the share against the rule, in the lists and in Evaluate with
+// facts loaded from the database. The first difference ends the test.
+func (m *sqlMatrix) compare(ru realUser, all []builtPage) {
+	answers := m.askLists(ru, all)
+	facts, err := m.svc.LoadUser(context.Background(), m.pool, ru.id)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	c := sqlComparison{m: m, ru: ru, facts: facts, answers: answers}
+	// Loading the facts of each page is one round trip after another, so several run at once.
+	if err := checkAll(all, checkWorkersPerPerson, c.check); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// askLists asks every list of the person, with no limit and with a limit to every other space.
+func (m *sqlMatrix) askLists(ru realUser, all []builtPage) sqlAnswers {
+	a := sqlAnswers{inLimit: map[uuid.UUID]bool{}}
+	for _, b := range all {
+		if _, seen := a.inLimit[b.space]; !seen {
+			a.inLimit[b.space] = len(a.inLimit)%2 == 0
+			if a.inLimit[b.space] {
+				a.allowed = append(a.allowed, b.space)
+			}
+		}
+	}
+	a.visible, a.listed, a.editable = m.pagesIn(ru, "perm_visible_pages", nil), m.pagesIn(ru, "perm_listed_pages", nil),
+		m.pagesIn(ru, "perm_editable_pages", nil)
+	a.visibleIn, a.listedIn, a.editableIn = m.pagesIn(ru, "perm_visible_pages", a.allowed), m.pagesIn(ru, "perm_listed_pages", a.allowed),
+		m.pagesIn(ru, "perm_editable_pages", a.allowed)
+	a.readable = m.readableAmong(ru, all)
+	return a
+}
+
+// pagesIn reads the pages a list function gives the person, for a credential limited to spaces.
+func (m *sqlMatrix) pagesIn(ru realUser, function string, spaces []uuid.UUID) map[uuid.UUID]bool {
+	m.t.Helper()
+	rows, err := m.pool.Query(context.Background(), "SELECT page_id FROM "+function+"($1, $2)", ru.id, spaces)
+	if err != nil {
+		m.t.Fatalf("%s: %v", function, err)
+	}
+	pages, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		m.t.Fatalf("%s: %v", function, err)
+	}
+	return pageSet(pages)
+}
+
+// readableAmong asks perm_page_readers, which asks the same rule per page, of a list of people,
+// and gives the pages of the share that the person reads.
+func (m *sqlMatrix) readableAmong(ru realUser, all []builtPage) map[uuid.UUID]bool {
+	m.t.Helper()
+	leaves := make([]uuid.UUID, 0, len(all))
+	for _, b := range all {
+		leaves = append(leaves, b.leaf)
+	}
+	rows, err := m.pool.Query(context.Background(), `SELECT l FROM unnest($1::uuid[]) AS l
+		WHERE $2 IN (SELECT r.user_id FROM perm_page_readers(l, ARRAY[$2::uuid]) r)`, leaves, ru.id)
+	if err != nil {
+		m.t.Fatalf("perm_page_readers: %v", err)
+	}
+	pages, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		m.t.Fatalf("perm_page_readers: %v", err)
+	}
+	return pageSet(pages)
+}
+func pageSet(pages []uuid.UUID) map[uuid.UUID]bool {
+	set := make(map[uuid.UUID]bool, len(pages))
+	for _, id := range pages {
+		set[id] = true
+	}
+	return set
+}
+
+// sqlComparison compares one page of a share at a time, and may run on several goroutines.
+type sqlComparison struct {
+	m       *sqlMatrix
+	ru      realUser
+	facts   permissions.UserFacts
+	answers sqlAnswers
+}
+
+func (c *sqlComparison) name(b builtPage) string {
+	return fmt.Sprintf("user=%s grant=%s restriction=%s page=%s space=%s", c.ru.name, b.g.name, b.r.name, b.page.name, b.spaceStatus)
+}
+
+// credentialOf is the credential case of a page: a token limited to spaces that hold it, or to
+// others only.
+func (c *sqlComparison) credentialOf(b builtPage) string {
+	if c.answers.inLimit[b.space] {
+		return credInside
+	}
+	return credOutside
+}
+
+func (c *sqlComparison) check(b builtPage) error {
+	space, page, err := c.m.svc.LoadPage(context.Background(), c.m.pool, b.leaf)
+	if err != nil {
+		return fmt.Errorf("%s: %w", c.name(b), err)
+	}
+	if err := c.checkLists(b); err != nil {
+		return err
+	}
+	return c.checkActions(b, space, page)
+}
+
+// checkLists compares what every list says of the page with the rule.
+func (c *sqlComparison) checkLists(b builtPage) error {
+	name, a, own := c.name(b), c.answers, b.page.ownDraft
+	want := literalRule(c.ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.ActionPageView, own, credNone)
+	if a.visible[b.leaf] != want {
+		return fmt.Errorf("%s: SQL said %v, rule says %v", name, a.visible[b.leaf], want)
+	}
+	if a.readable[b.leaf] != want {
+		return fmt.Errorf("%s: perm_page_readers said %v, rule says %v", name, a.readable[b.leaf], want)
+	}
+	if a.listed[b.leaf] != (want && !b.page.archived) {
+		return fmt.Errorf("%s: lists said %v, rule says %v", name, a.listed[b.leaf], want && !b.page.archived)
+	}
+	if rule := literalRule(c.ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.PageEdit, own, credNone); a.editable[b.leaf] != rule {
+		return fmt.Errorf("%s: editable list said %v, rule says %v", name, a.editable[b.leaf], rule)
+	}
+	cred := c.credentialOf(b)
+	if rule := literalRule(c.ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.ActionPageView, own, cred); a.visibleIn[b.leaf] != rule {
+		return fmt.Errorf("%s credential=%s: SQL said %v, rule says %v", name, cred, a.visibleIn[b.leaf], rule)
+	} else if a.listedIn[b.leaf] != (rule && !b.page.archived) {
+		return fmt.Errorf("%s credential=%s: lists said %v, rule says %v", name, cred, a.listedIn[b.leaf], rule && !b.page.archived)
+	}
+	if rule := literalRule(c.ru.userCase, b.g, b.r, b.page, b.spaceStatus, permissions.PageEdit, own, cred); a.editableIn[b.leaf] != rule {
+		return fmt.Errorf("%s credential=%s: editable list said %v, rule says %v", name, cred, a.editableIn[b.leaf], rule)
+	}
+	return nil
+}
+
+// checkActions compares Evaluate, on facts loaded from the database, with the rule for every
+// action, with no limit and with the limit of the credential.
+func (c *sqlComparison) checkActions(b builtPage, space permissions.SpaceFacts, page permissions.PageFacts) error {
+	name, own, cred := c.name(b), b.page.ownDraft, c.credentialOf(b)
+	limited := c.facts
+	limited.Spaces = c.answers.allowed
+	for _, action := range actions {
+		d := permissions.Evaluate(permissions.Input{User: c.facts, Space: space, Page: &page, Action: action, Owner: page.CreatedBy})
+		if rule := literalRule(c.ru.userCase, b.g, b.r, b.page, b.spaceStatus, action, own, credNone); d.Allowed != rule {
+			return fmt.Errorf("%s action=%s: loaded facts gave %v, rule says %v\nchecks: %+v", name, action, d.Allowed, rule, d.Checks)
+		}
+		d = permissions.Evaluate(permissions.Input{User: limited, Space: space, Page: &page, Action: action, Owner: page.CreatedBy})
+		if rule := literalRule(c.ru.userCase, b.g, b.r, b.page, b.spaceStatus, action, own, cred); d.Allowed != rule {
+			return fmt.Errorf("%s credential=%s action=%s: loaded facts gave %v, rule says %v", name, cred, action, d.Allowed, rule)
+		}
+	}
+	return nil
+}
+
+// checkAll runs check on every item, workers at a time, and returns the first error.
+func checkAll[T any](items []T, workers int, check func(T) error) error {
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
