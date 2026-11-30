@@ -1,0 +1,32 @@
+# Finding things with search
+
+Search looks through the titles and the text of every page and blog post you may see, in every space. Type in the search box at the top of every screen and press Enter for the full list, or pick one of the first results as they appear.
+
+## Words
+
+Every word you type must appear, in any order. A title that holds a word counts for more than the text.
+
+| Type | Finds |
+|---|---|
+| `"release plan"` | the words in this order, next to each other |
+| `budget OR costs` | pages with either word |
+| `plan NOT draft` | pages with plan but without draft |
+| `deploy*` | words that start with deploy; `?` stands for one letter. At most three of these in one search |
+| `(budget OR costs) 2026` | brackets group words |
+
+`AND`, `OR` and `NOT` are written in capitals. Signs between letters split a word, so `foo:bar` looks for foo and bar.
+
+## Filters
+
+A filter narrows the results without being a word to find. The buttons above the results do the same, and turn into these words, so a typed search and the buttons mean the same thing.
+
+| Type | Finds |
+|---|---|
+| `space:DOC` | only pages in the space with the key DOC |
+| `label:howto` | only pages with the label howto |
+| `author:anna` | only pages that a person whose name holds anna created or last changed |
+| `title:onboarding` | the words in the title |
+
+## What you see
+
+Search shows only what you may open. A page you may not see never appears, not as a result, not in a count and not as a suggestion.
