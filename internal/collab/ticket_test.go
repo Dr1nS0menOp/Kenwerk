@@ -133,3 +133,30 @@ func TestTheFieldsOfASignedTicketAreChecked(t *testing.T) {
 		}
 	}
 }
+
+// Spec 105, section 4.8: a ticket carries the format level its browser stated, and one without a
+// level keeps the layout the previous release reads.
+func TestATicketCarriesTheFormatLevelOfItsBrowser(t *testing.T) {
+	k := testKeyring(t, 1)
+	for _, level := range []int{0, 2} {
+		want := sampleTicket()
+		want.Level = level
+		sealed, err := sealTicket(k, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := openTicket(k, sealed, issued)
+		if err != nil || got.Level != level {
+			t.Fatalf("level %d came back as %d: %v", level, got.Level, err)
+		}
+		if layout := string(want.payload())[:2]; (level == 0) != (layout == ticketVersion) {
+			t.Fatalf("level %d has the layout %s", level, layout)
+		}
+	}
+	base := strings.Join([]string{ticketVersionLevel, uuid.NewString(), uuid.NewString(), uuid.NewString(), "1999999999"}, "|")
+	for _, bad := range []string{base, base + "|0", base + "|two", base + "|2|3"} {
+		if _, err := parseTicket(bad); !errors.Is(err, errBadTicket) {
+			t.Errorf("%q was read: %v", bad, err)
+		}
+	}
+}

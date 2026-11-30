@@ -107,6 +107,12 @@ func (s *Service) checkDraftProposals(ctx context.Context, c identity.Caller, pa
 	if level < document.FormatLevelProposals && (document.HasProposals(doc) || document.HasProposals(stored)) {
 		return document.ReloadNeeded()
 	}
+	return s.checkNewDraftProposals(ctx, c, stored, doc)
+}
+
+// checkNewDraftProposals holds each proposal new to a draft to its writer, and takes one only while
+// suggest mode is on.
+func (s *Service) checkNewDraftProposals(ctx context.Context, c identity.Caller, stored, doc document.Node) error {
 	known := map[uuid.UUID]bool{}
 	for _, p := range document.Proposals(stored) {
 		known[p.ID] = true

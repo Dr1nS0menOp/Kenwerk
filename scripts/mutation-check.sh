@@ -4033,7 +4033,7 @@ mutate "an older browser reads a draft that holds a proposal" internal/pages/ver
 mutate "a draft takes a proposal in another person's name" internal/pages/versions.go \
   's.replace("if p.By != c.UserID {", "if false {")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
 mutate "a draft takes a new proposal while the part is off" internal/pages/versions.go \
-  's.replace("\t\tif !on {\n", "\t\tif false {\n")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
+  's.replace("\t\tif !on {\n", "\t\tif !on \x26\x26 false {\n")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
 mutate "an approver sees the proposals of a draft" internal/pages/approvals.go \
   's.replace("\t\tdoc, err = withoutProposals(doc)\n", "")' $app -run '^TestAnApprovalRoundAsksAboutADraftWithoutItsProposals$'
 mutate "suggest mode is turned on while an older release runs" internal/features/experimental.go \

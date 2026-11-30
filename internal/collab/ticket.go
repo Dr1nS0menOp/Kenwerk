@@ -104,18 +104,28 @@ func openTicket(k *keys.Keyring, raw string, now time.Time) (ticket, error) {
 	return t, nil
 }
 
+// ticketLevel reads the layout of a ticket's fields and the format level it carries: none in the
+// first layout, a whole number of one or more in the second.
+func ticketLevel(fields []string) (int, error) {
+	if len(fields) == 5 && fields[0] == ticketVersion {
+		return 0, nil
+	}
+	if len(fields) != 6 || fields[0] != ticketVersionLevel {
+		return 0, errBadTicket
+	}
+	level, err := strconv.Atoi(fields[5])
+	if err != nil || level < 1 {
+		return 0, errBadTicket
+	}
+	return level, nil
+}
+
 func parseTicket(payload string) (ticket, error) {
 	fields := strings.Split(payload, "|")
 	var t ticket
 	var err error
-	switch {
-	case len(fields) == 5 && fields[0] == ticketVersion:
-	case len(fields) == 6 && fields[0] == ticketVersionLevel:
-		if t.Level, err = strconv.Atoi(fields[5]); err != nil || t.Level < 1 {
-			return ticket{}, errBadTicket
-		}
-	default:
-		return ticket{}, errBadTicket
+	if t.Level, err = ticketLevel(fields); err != nil {
+		return ticket{}, err
 	}
 	if t.SessionID, err = uuid.Parse(fields[1]); err != nil {
 		return ticket{}, errBadTicket

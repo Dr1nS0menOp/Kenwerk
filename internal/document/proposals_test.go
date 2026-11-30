@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/document"
 )
@@ -208,7 +209,7 @@ func sameDocument(t *testing.T, got document.Node, want json.RawMessage) bool {
 }
 
 // sharedCasesFile holds the cases both resolvers are held to; the editor's tests read it too.
-var sharedCasesFile = filepath.Join("testdata", "proposals", "cases.json")
+const sharedCasesFile = "testdata/proposals/cases.json"
 
 func readSharedCases(tb testing.TB) map[string]sharedCase {
 	tb.Helper()
@@ -283,6 +284,34 @@ func TestPublishingLeavesEveryProposalOut(t *testing.T) {
 	}
 }
 
+// Every reader of a version gets the published text: none of a proposal's words is in what search,
+// Markdown, HTML, the comparison or the mail of changes make from it (spec 105, AC-2).
+func TestNoReaderOfAPublishedTextGetsTheWordsOfAProposal(t *testing.T) {
+	working, err := document.NormalizeWorking([]byte(everyKind()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, err := document.ForPublish(working)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := document.Compare(document.Empty(), published)
+	readers := map[string]string{
+		"search":       document.Text(published),
+		"markdown":     document.ToMarkdown(published, func(uuid.UUID) string { return "file" }),
+		"html":         document.ToHTML(published, document.HTMLOptions{}),
+		"changes":      document.ChangesText(blocks, document.ChangeLabels{}),
+		"changes html": document.ChangesHTML(blocks, document.ChangeLabels{}),
+	}
+	for reader, out := range readers {
+		for _, unapproved := range []string{"Tuesday", "An item", "proposed", "proposal"} {
+			if strings.Contains(out, unapproved) {
+				t.Errorf("%s holds %q: %s", reader, unapproved, out)
+			}
+		}
+	}
+}
+
 // Whatever the working gate takes, both outcomes of deciding everything pass the refusing gate,
 // so a version made from them never holds a proposal or anything the gate would refuse.
 func FuzzWhatTheWorkingGateTakesDecidesIntoWhatTheRefusingGateTakes(f *testing.F) {
@@ -313,18 +342,17 @@ func FuzzWhatTheWorkingGateTakesDecidesIntoWhatTheRefusingGateTakes(f *testing.F
 func TestOnlyTheStoresOfWorkingTextCallTheWorkingGate(t *testing.T) {
 	want := map[string]int{"collab/collab.go": 1, "pages/versions.go": 2}
 	got := map[string]int{}
-	root := filepath.Join("..")
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	internal := os.DirFS("..")
+	err := fs.WalkDir(internal, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
-		raw, err := os.ReadFile(path)
+		raw, err := fs.ReadFile(internal, path)
 		if err != nil {
 			return err
 		}
 		if count := strings.Count(string(raw), "document.NormalizeWorking("); count > 0 {
-			rel, _ := filepath.Rel(root, path)
-			got[filepath.ToSlash(rel)] = count
+			got[path] = count
 		}
 		return nil
 	})

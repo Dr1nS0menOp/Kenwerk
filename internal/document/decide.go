@@ -267,19 +267,39 @@ func removeDecided(n *Node, decide Decider) removal {
 
 // repair keeps a container that lost children within what it needs (spec 105, section 4.4).
 func repair(n *Node) removal {
-	switch {
-	case len(n.Content) == 0 && (slices.Contains(cells, n.Type) || n.Type == TypeDoc):
-		n.Content = []Node{{Type: TypeParagraph}}
-	case len(n.Content) == 0 && slices.Contains(needsAChild, n.Type):
-		return removeMe
-	case n.Type == TypeColumns && len(n.Content) == 1:
+	if len(n.Content) == 0 {
+		return repairEmpty(n)
+	}
+	if n.Type == TypeColumns && len(n.Content) == 1 {
 		return unwrapMe
-	case n.Type == TypeColumns && len(n.Content) == 0:
-		return removeMe
-	case slices.Contains(startsWithParagraph, n.Type) && n.Content[0].Type != TypeParagraph:
+	}
+	if slices.Contains(startsWithParagraph, n.Type) && n.Content[0].Type != TypeParagraph {
 		n.Content = append([]Node{{Type: TypeParagraph}}, n.Content...)
 	}
 	return stays
+}
+
+// repairEmpty keeps an empty cell or page with an empty paragraph, and takes away any other
+// container that cannot stand empty.
+func repairEmpty(n *Node) removal {
+	if slices.Contains(cells, n.Type) || n.Type == TypeDoc {
+		n.Content = []Node{{Type: TypeParagraph}}
+		return stays
+	}
+	if slices.Contains(needsAChild, n.Type) || n.Type == TypeColumns {
+		return removeMe
+	}
+	return stays
+}
+
+// breakGoes says whether a decision takes away the paragraph break before a block.
+func breakGoes(c Node, decide Decider) bool {
+	change, id, ok := nodeProposal(c)
+	if !ok {
+		return false
+	}
+	outcome := decide(id)
+	return (change == ChangeSplit && outcome == Reject) || (change == ChangeJoin && outcome == Accept)
 }
 
 // joinDecided takes away the paragraph breaks a decision takes: a block joins the one before it
@@ -291,10 +311,7 @@ func joinDecided(n *Node, decide Decider) {
 	kept := make([]Node, 0, len(n.Content))
 	for _, c := range n.Content {
 		joinDecided(&c, decide)
-		change, id, ok := nodeProposal(c)
-		outcome := decide(id)
-		joins := ok && ((change == ChangeSplit && outcome == Reject) || (change == ChangeJoin && outcome == Accept))
-		if !joins {
+		if !breakGoes(c, decide) {
 			kept = append(kept, c)
 			continue
 		}

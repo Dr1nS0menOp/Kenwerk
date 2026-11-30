@@ -117,12 +117,9 @@ func (g *gate) cleanTextMarks(in []Mark) ([]Mark, error) {
 	return out, nil
 }
 
+// cleanProposalMark rebuilds a proposal mark from its id, its author and, for formatting, what it remembers.
 func (g *gate) cleanProposalMark(m Mark) (Mark, error) {
-	id, err := canonicalID(m.Attrs["id"], "id")
-	if err != nil {
-		return Mark{}, err
-	}
-	by, err := canonicalID(m.Attrs["by"], "author")
+	id, by, err := idAndAuthor(m.Attrs)
 	if err != nil {
 		return Mark{}, err
 	}
@@ -190,28 +187,43 @@ func (g *gate) takeNodeProposal(n *Node) (map[string]any, error) {
 	if !ok {
 		return nil, errors.New("a proposal on a block must be an object")
 	}
-	change, _ := in["change"].(string)
-	if !slices.Contains(nodeChanges, change) {
-		return nil, errors.New("a proposal on a block says insert, delete, attrs, split or join")
-	}
-	id, err := canonicalID(in["id"], "id")
-	if err != nil {
-		return nil, err
-	}
-	by, err := canonicalID(in["by"], "author")
+	out, id, err := cleanNodeProposal(n.Type, in)
 	if err != nil {
 		return nil, err
 	}
 	g.seen(id)
-	out := map[string]any{"change": change, "id": id, "by": by}
-	if change == ChangeAttrs {
-		was, err := cleanWasAttrs(n.Type, in["was"])
-		if err != nil {
-			return nil, err
-		}
-		out["was"] = was
-	}
 	return out, nil
+}
+
+// cleanNodeProposal rebuilds the proposal on a node of nodeType from what was sent, and gives its id.
+func cleanNodeProposal(nodeType string, in map[string]any) (map[string]any, string, error) {
+	change, _ := in["change"].(string)
+	if !slices.Contains(nodeChanges, change) {
+		return nil, "", errors.New("a proposal on a block says insert, delete, attrs, split or join")
+	}
+	id, by, err := idAndAuthor(in)
+	if err != nil {
+		return nil, "", err
+	}
+	out := map[string]any{"change": change, "id": id, "by": by}
+	if change != ChangeAttrs {
+		return out, id, nil
+	}
+	was, err := cleanWasAttrs(nodeType, in["was"])
+	if err != nil {
+		return nil, "", err
+	}
+	out["was"] = was
+	return out, id, nil
+}
+
+// idAndAuthor reads the id of a proposal and the id of the person who made it.
+func idAndAuthor(attrs map[string]any) (id, by string, err error) {
+	if id, err = canonicalID(attrs["id"], "id"); err != nil {
+		return "", "", err
+	}
+	by, err = canonicalID(attrs["by"], "author")
+	return id, by, err
 }
 
 // cleanWasAttrs checks the settings a node had before a change of settings: they pass the
@@ -304,16 +316,19 @@ type proposalParts struct {
 	before, after                    strings.Builder
 }
 
+// adds and removes say whether a proposal brings content in or takes it away.
+func (p *proposalParts) adds() bool    { return p.textIn || p.nodeIn }
+func (p *proposalParts) removes() bool { return p.textOut || p.nodeOut }
+
 func (p *proposalParts) kind() string {
-	in, out := p.textIn || p.nodeIn, p.textOut || p.nodeOut
 	switch {
 	case p.nodeIn && p.nodeOut:
 		return KindMove
-	case in && out:
+	case p.adds() && p.removes():
 		return KindReplace
-	case in:
+	case p.adds():
 		return KindInsert
-	case out:
+	case p.removes():
 		return KindDelete
 	case p.format:
 		return KindFormat
@@ -331,60 +346,78 @@ func excerpt(b *strings.Builder) string {
 	return string([]rune(s)[:maxExcerptRunes])
 }
 
+// proposalCollector gathers the proposals of a text, in the order of the text.
+type proposalCollector struct {
+	parts map[string]*proposalParts
+	order []string
+}
+
+func (c *proposalCollector) part(id, by string) *proposalParts {
+	p, ok := c.parts[id]
+	if !ok {
+		p = &proposalParts{by: by}
+		c.parts[id] = p
+		c.order = append(c.order, id)
+	}
+	return p
+}
+
+// node notes the proposal on a node that is not text.
+func (c *proposalCollector) node(n Node) {
+	change, id, ok := nodeProposal(n)
+	if !ok {
+		return
+	}
+	by, _ := n.Attrs[AttrProposal].(map[string]any)["by"].(string)
+	p := c.part(id, by)
+	switch change {
+	case ChangeInsert:
+		p.nodeIn = true
+		p.after.WriteString(BlockText(n) + " ")
+	case ChangeDelete:
+		p.nodeOut = true
+		p.before.WriteString(BlockText(n) + " ")
+	case ChangeAttrs:
+		p.attrs = true
+	default:
+		p.structure = true
+	}
+}
+
+// text notes the proposal marks of a text.
+func (c *proposalCollector) text(n Node) {
+	for _, m := range n.Marks {
+		if !slices.Contains(proposalMarks, m.Type) {
+			continue
+		}
+		id, _ := m.Attrs["id"].(string)
+		by, _ := m.Attrs["by"].(string)
+		p := c.part(id, by)
+		switch m.Type {
+		case MarkProposedInsertion:
+			p.textIn = true
+			p.after.WriteString(n.Text)
+		case MarkProposedDeletion:
+			p.textOut = true
+			p.before.WriteString(n.Text)
+		default:
+			p.format = true
+			p.after.WriteString(n.Text)
+		}
+	}
+}
+
 // Proposals lists the proposals a document holds, in the order of the text, each once. A
 // document that passed the working gate has only well-formed ones.
 func Proposals(n Node) []Proposal {
-	parts := map[string]*proposalParts{}
-	var order []string
-	part := func(id, by string) *proposalParts {
-		p, ok := parts[id]
-		if !ok {
-			p = &proposalParts{by: by}
-			parts[id] = p
-			order = append(order, id)
-		}
-		return p
-	}
-	Walk(n, func(c Node) {
-		if change, id, ok := nodeProposal(c); ok {
-			by, _ := c.Attrs[AttrProposal].(map[string]any)["by"].(string)
-			p := part(id, by)
-			switch change {
-			case ChangeInsert:
-				p.nodeIn = true
-				p.after.WriteString(BlockText(c) + " ")
-			case ChangeDelete:
-				p.nodeOut = true
-				p.before.WriteString(BlockText(c) + " ")
-			case ChangeAttrs:
-				p.attrs = true
-			default:
-				p.structure = true
-			}
-		}
-		for _, m := range c.Marks {
-			if !slices.Contains(proposalMarks, m.Type) {
-				continue
-			}
-			id, _ := m.Attrs["id"].(string)
-			by, _ := m.Attrs["by"].(string)
-			p := part(id, by)
-			switch m.Type {
-			case MarkProposedInsertion:
-				p.textIn = true
-				p.after.WriteString(c.Text)
-			case MarkProposedDeletion:
-				p.textOut = true
-				p.before.WriteString(c.Text)
-			default:
-				p.format = true
-				p.after.WriteString(c.Text)
-			}
-		}
+	c := proposalCollector{parts: map[string]*proposalParts{}}
+	Walk(n, func(child Node) {
+		c.node(child)
+		c.text(child)
 	})
-	out := make([]Proposal, 0, len(order))
-	for _, id := range order {
-		p := parts[id]
+	out := make([]Proposal, 0, len(c.order))
+	for _, id := range c.order {
+		p := c.parts[id]
 		proposalID, errID := uuid.Parse(id)
 		by, errBy := uuid.Parse(p.by)
 		if errID != nil || errBy != nil {
