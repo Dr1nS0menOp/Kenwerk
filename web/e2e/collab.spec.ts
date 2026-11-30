@@ -151,6 +151,9 @@ test.describe('editing together', () => {
     target = await publishedPage(page, space.id, 'Shared', 'Start.');
     const info = await page.request.get(`/api/v1/pages/${target}/collab`);
     const { enabled } = (await info.json()) as { enabled: boolean };
+    // Where the run asked for the service, a missing one is a failure: a skip there would pass in silence.
+    if (process.env.E2E_COLLAB)
+      expect(enabled, 'E2E_COLLAB is set, but the API knows no editing service').toBe(true);
     test.skip(!enabled, 'the service is not running');
   });
 
@@ -433,6 +436,27 @@ test.describe('editing together', () => {
     await expect(conflictOf(colleague)).toHaveCount(0);
     await expect(colleague.getByText('Start. Theirs. More.')).toBeVisible();
     await colleague.context().close();
+  });
+
+  test('a publish that fails for another reason leaves no private draft beside the shared one (spec 106)', async ({
+    page,
+  }) => {
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Typed.');
+    const drafts: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().endsWith(`/pages/${target}/draft`)) drafts.push(r.url());
+    });
+    await page.route(`**/api/v1/pages/${target}/publish`, (route) =>
+      route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Something went wrong.' } } }),
+    );
+    await publishFromEditor(page);
+    await expect(page.getByRole('alert')).toBeVisible(SYNC);
+    await page.locator('.edit-close').click();
+    await expect(page.getByRole('heading', { name: 'Shared' })).toBeVisible(SYNC);
+    expect(drafts).toEqual([]);
+    const draft = await page.request.get(`/api/v1/pages/${target}/draft`);
+    expect(draft.status()).toBe(404);
   });
 
   test('editing a page leaves no copy of it in the browser, and a copy an older version kept goes', async ({

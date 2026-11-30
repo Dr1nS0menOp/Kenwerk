@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import * as Y from 'yjs';
-import { noteSharedBase, publishBasis, seed, sharedBase, type Together } from './together';
+import { noteSharedBase, publishBasis, publishDraft, seed, sharedBase, type Together } from './together';
 
 const SEEDER = 'seeder-id';
 
@@ -78,7 +78,38 @@ describe('the version a publish builds on', () => {
   });
 
   it('is the private draft’s own without the editing service', () => {
-    expect(publishBasis(null, 5, 'ask')).toEqual({ base_version: 5, overwrite: false });
+    expect(publishBasis(null, 5, 'ask')).toEqual({ base_version: 5, overwrite: false, shared_draft: false });
+  });
+});
+
+describe('a publish of the shared draft', () => {
+  it('says that it is one, so only it names the people who typed there (spec 106, D12)', () => {
+    expect(publishBasis(togetherOn(newSharedDocument()), 1, 'ask').shared_draft).toBe(true);
+  });
+
+  it('notes the version it made, for everyone in the shared draft', async () => {
+    const doc = newSharedDocument();
+    noteSharedBase(doc, 3);
+    const send = vi.fn(() => Promise.resolve({ current_version: 4 }));
+    await publishDraft(togetherOn(doc), 1, 'ask', send);
+    expect(send).toHaveBeenCalledWith({ base_version: 3, overwrite: false, shared_draft: true });
+    expect(sharedBase(doc)).toBe(4);
+  });
+
+  it('notes nothing when the publish is refused', async () => {
+    const doc = newSharedDocument();
+    noteSharedBase(doc, 3);
+    const refused = new Error('version_conflict');
+    await expect(publishDraft(togetherOn(doc), 1, 'ask', () => Promise.reject(refused))).rejects.toBe(
+      refused,
+    );
+    expect(sharedBase(doc)).toBe(3);
+  });
+
+  it('is not a publish of a shared draft without the editing service', async () => {
+    const send = vi.fn(() => Promise.resolve({ current_version: 2 }));
+    await publishDraft(null, 1, 'ask', send);
+    expect(send).toHaveBeenCalledWith({ base_version: 1, overwrite: false, shared_draft: false });
   });
 });
 

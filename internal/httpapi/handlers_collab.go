@@ -195,7 +195,7 @@ func (s *Server) collabProxy() http.Handler {
 	})
 }
 
-// publishedTogether names who took part in a version.
+// publishedTogether names who took part in a version made from the shared draft (COL-092).
 func (s *Server) publishedTogether(w http.ResponseWriter, r *http.Request, id uuid.UUID, version int) bool {
 	if !s.deps.Collab.Installed() {
 		return true

@@ -308,7 +308,8 @@ func TestAVersionNamesEveryoneWhoTookPart(t *testing.T) {
 	if status, out := c.service("PUT", "/collab/documents/"+c.page, body); status != 204 {
 		t.Fatalf("status %d: %s", status, out)
 	}
-	c.editor.publish(c.page, "Shared", 1, map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph"}}})
+	c.editor.ok("POST", "/api/v1/pages/"+c.page+"/publish", map[string]any{"title": "Shared", "base_version": 1, "shared_draft": true,
+		"document": map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph"}}}})
 	authors := c.editor.ok("GET", "/api/v1/pages/"+c.page+"/version-authors", nil)["authors"].(map[string]any)
 	if got := authors["2"].([]any); len(got) != 2 {
 		t.Fatalf("authors %v", got)

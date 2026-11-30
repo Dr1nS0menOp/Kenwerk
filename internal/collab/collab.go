@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -176,6 +177,19 @@ type Stored struct {
 	Title    string          `json:"title"`
 	Document json.RawMessage `json:"document"`
 	Authors  []uuid.UUID     `json:"authors"`
+	// Base is what the shared draft noted as the version it agrees with (spec 106). Any client in
+	// the draft can write it, so it is read as a version only when it is one (D4).
+	Base json.RawMessage `json:"base"`
+}
+
+// notedVersion reads a noted version: a whole number of zero or more, else 0, which no
+// published page has, so nothing builds on it by mistake (spec 106, D4).
+func notedVersion(raw json.RawMessage) int {
+	var v float64
+	if json.Unmarshal(raw, &v) != nil || v < 0 || v > math.MaxInt32 || v != math.Trunc(v) {
+		return 0
+	}
+	return int(v)
 }
 
 // ErrRefused says a shared document did not pass the gate.
@@ -184,18 +198,26 @@ var ErrRefused = errors.New("collab: the document did not pass the gate")
 // Store keeps a shared document, if it passes the same gate as a published page: a
 // hostile client must not be able to leave something behind (SEC-546). The service
 // does not write versions, so this changes no page, and a keystroke is not audited.
+// The text and the noted version are kept too, so a scheduled publish can publish the shared
+// draft of its moment without the service (spec 106, D8).
 func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error {
-	if _, err := document.Normalize(in.Document); err != nil {
+	doc, err := document.Normalize(in.Document)
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
+	}
+	text, err := document.Marshal(doc)
+	if err != nil {
+		return err
 	}
 	if in.Authors == nil {
 		in.Authors = []uuid.UUID{}
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors)
-		SELECT id, $2, $3, $4 FROM pages WHERE id = $1
+	tag, err := s.pool.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
+		SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
 		ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
-			authors = (SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a)`,
-		pageID, in.State, in.Title, in.Authors)
+			document = EXCLUDED.document, base_version = EXCLUDED.base_version,
+			authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')`,
+		pageID, in.State, in.Title, in.Authors, text, notedVersion(in.Base))
 	if err != nil {
 		return err
 	}
@@ -218,6 +240,37 @@ func (s *Service) Published(ctx context.Context, c identity.Caller, pageID uuid.
 		_, err := tx.Exec(ctx, "UPDATE collab_documents SET authors = '{}' WHERE page_id = $1", pageID)
 		return err
 	})
+}
+
+// SharedDraft is the text people type together on a page, as the service last stored it.
+type SharedDraft struct {
+	Title string
+	// Document is nil for a shared draft stored before spec 106 kept its text (D9).
+	Document json.RawMessage
+	// Base is the version the shared draft noted, 0 when it noted none (D4).
+	Base int
+}
+
+// SharedDraft reads the shared draft of a page. ok is false when the page has none, or when the
+// service is not installed, so every page keeps its private drafts (ARC-120).
+func (s *Service) SharedDraft(ctx context.Context, pageID uuid.UUID) (SharedDraft, bool, error) {
+	if !s.Installed() {
+		return SharedDraft{}, false, nil
+	}
+	var d SharedDraft
+	var base *int
+	err := s.pool.QueryRow(ctx, "SELECT title, document, base_version FROM collab_documents WHERE page_id = $1", pageID).
+		Scan(&d.Title, &d.Document, &base)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SharedDraft{}, false, nil
+	}
+	if err != nil {
+		return SharedDraft{}, false, err
+	}
+	if base != nil {
+		d.Base = *base
+	}
+	return d, true, nil
 }
 
 // Authors lists who took part in the versions of a page, for someone who can see it.

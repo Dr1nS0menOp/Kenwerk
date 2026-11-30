@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/collab"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -91,52 +92,133 @@ type duePublication struct {
 	silent bool
 }
 
-// textToPublish is the person's draft of this moment, or else the current text.
-func (s *Service) textToPublish(ctx context.Context, due duePublication) (string, json.RawMessage, int, error) {
+// SharedDrafts is the side of editing together that a scheduled publish needs (spec 106, D8):
+// the shared draft of the due moment, and naming the people who typed it in the version.
+type SharedDrafts interface {
+	SharedDraft(ctx context.Context, pageID uuid.UUID) (collab.SharedDraft, bool, error)
+	Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error
+}
+
+// SetSharedDrafts connects editing together. It is set once while the application is put
+// together; without it every page publishes its private drafts.
+func (s *Service) SetSharedDrafts(sd SharedDrafts) { s.sharedDrafts = sd }
+
+// Why a scheduled publish did not go out, as page.schedule_failed tells it (spec 106, D10).
+const (
+	scheduleChangedSince = "version_conflict"
+	scheduleRefused      = "refused"
+	schedulePublished    = "published"
+)
+
+// scheduledText is what a due schedule publishes, and the version that text agrees with.
+type scheduledText struct {
+	title  string
+	doc    json.RawMessage
+	base   int
+	shared bool
+}
+
+// textToPublish is the text of the due moment (PAG-026): the shared draft when people edit the
+// page together (spec 105, 2.8), else the person's draft, else the head. Each comes with the
+// version it agrees with, so a version made since is never replaced (spec 106, D7).
+func (s *Service) textToPublish(ctx context.Context, due duePublication) (scheduledText, error) {
 	p, err := load(ctx, s.pool, due.page)
 	if err != nil {
-		return "", nil, 0, err
+		return scheduledText{}, err
+	}
+	if s.sharedDrafts != nil {
+		shared, ok, err := s.sharedDrafts.SharedDraft(ctx, due.page)
+		if err != nil {
+			return scheduledText{}, err
+		}
+		if ok {
+			return sharedText(p, shared)
+		}
 	}
 	var title string
 	var doc json.RawMessage
-	err = s.pool.QueryRow(ctx, "SELECT title, document FROM drafts WHERE page_id = $1 AND user_id = $2", due.page, due.user).Scan(&title, &doc)
+	var base int
+	err = s.pool.QueryRow(ctx, "SELECT title, document, base_version FROM drafts WHERE page_id = $1 AND user_id = $2",
+		due.page, due.user).Scan(&title, &doc, &base)
 	if err == nil {
 		if title == "" {
 			title = p.Title
 		}
-		return title, doc, p.CurrentVersion, nil
+		return scheduledText{title: title, doc: doc, base: base}, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, 0, err
+		return scheduledText{}, err
 	}
-	if p.CurrentVersion == 0 {
-		return p.Title, json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`), 0, nil
+	head, err := headVersion(ctx, s.pool, p)
+	if err != nil || head == 0 {
+		return scheduledText{title: p.Title, doc: json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`)}, err
 	}
-	err = s.pool.QueryRow(ctx, "SELECT title, document FROM page_versions WHERE page_id = $1 AND number = $2", due.page, p.CurrentVersion).Scan(&title, &doc)
-	return title, doc, p.CurrentVersion, err
+	err = s.pool.QueryRow(ctx, "SELECT title, document FROM page_versions WHERE page_id = $1 AND number = $2", due.page, head).Scan(&title, &doc)
+	return scheduledText{title: title, doc: doc, base: head}, err
+}
+
+// sharedText is the shared draft as a scheduled publish takes it. A shared draft whose text the
+// API never kept is not published: falling back to another text would publish the wrong words
+// (spec 106, D9).
+func sharedText(p Page, shared collab.SharedDraft) (scheduledText, error) {
+	if shared.Document == nil {
+		return scheduledText{}, apperr.Conflict("shared_draft_unknown", "The shared draft of this page has not been stored since the update.")
+	}
+	title := shared.Title
+	if title == "" {
+		title = p.Title
+	}
+	return scheduledText{title: title, doc: shared.Document, base: shared.Base, shared: true}, nil
 }
 
 func (s *Service) publishDue(ctx context.Context, due duePublication) error {
-	title, doc, base, err := s.textToPublish(ctx, due)
+	text, err := s.textToPublish(ctx, due)
+	var made Page
 	if err == nil {
-		// Under the rights of this moment, as the person who asked for it.
-		_, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page, PublishInput{Title: title, Document: doc,
-			BaseVersion: base, Overwrite: true, Silent: due.silent})
+		// Under the rights of this moment, as the person who asked for it, and never over a
+		// version made since (spec 106, D7).
+		made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page, PublishInput{Title: text.title, Document: text.doc,
+			BaseVersion: text.base, Silent: due.silent})
 	}
 	if err == nil {
+		if text.shared {
+			return s.sharedDrafts.Published(ctx, identity.Caller{UserID: due.user}, due.page, made.CurrentVersion)
+		}
 		return nil
 	}
-	if _, ok := apperr.As(err); !ok {
+	refusal, ok := apperr.As(err)
+	if !ok {
 		return err
 	}
-	// Refused: it stops here, and the person is told.
+	failure := scheduleRefused
+	if refusal.Code == "version_conflict" {
+		failure = scheduleChangedSince
+	}
+	// Refused: it stops here, the draft stays, and the person is told why.
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM scheduled_publications WHERE page_id = $1", due.page); err != nil {
 			return err
 		}
-		_, err := outbox.Enqueue(ctx, tx, "page.schedule_failed", map[string]any{"page_id": due.page, "user_id": due.user})
+		_, err := outbox.Enqueue(ctx, tx, "page.schedule_failed", map[string]any{"page_id": due.page, "user_id": due.user, "failure": failure})
 		return err
 	})
+}
+
+// endSchedule ends the schedule of a page that was just published, as spec 011 says. Someone
+// else's publish tells the person who scheduled it, who would otherwise find nothing at the due
+// time (spec 106, D11).
+func endSchedule(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID) error {
+	var scheduledBy uuid.UUID
+	err := tx.QueryRow(ctx, "DELETE FROM scheduled_publications WHERE page_id = $1 RETURNING user_id", pageID).Scan(&scheduledBy)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && scheduledBy == c.UserID) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = outbox.Enqueue(ctx, tx, "page.schedule_failed", map[string]any{"page_id": pageID, "user_id": scheduledBy,
+		"actor_id": c.UserID, "failure": schedulePublished})
+	return err
 }
 
 // PublishDue publishes what was scheduled for now. Each page stands on its own, so

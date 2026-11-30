@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
-import { MAX_MESSAGE_BYTES, documentJSON, fitsTheStore } from './document.mjs';
+import { MAX_MESSAGE_BYTES, documentJSON, fitsTheStore, notedBase } from './document.mjs';
 
 function paragraph(text, attributes) {
   const element = new Y.XmlElement('paragraph');
@@ -44,4 +44,13 @@ test('an unknown node is passed on for the gate to refuse', () => {
 
 test('an empty document has no content', () => {
   assert.deepEqual(documentJSON(new Y.Doc()), { type: 'doc', content: [] });
+});
+
+test('the version a shared document noted goes to the API as it is, and none as null', () => {
+  const doc = new Y.Doc();
+  assert.equal(notedBase(doc), null);
+  doc.getMap('meta').set('base', 4);
+  assert.equal(notedBase(doc), 4);
+  doc.getMap('meta').set('base', 'not a version');
+  assert.equal(notedBase(doc), 'not a version');
 });

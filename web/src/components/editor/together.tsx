@@ -129,6 +129,8 @@ export type PublishOver = 'ask' | 'replace';
 export interface PublishBasis {
   base_version: number;
   overwrite: boolean;
+  /** Only a publish of the shared draft names the people who typed there (spec 106, D12). */
+  shared_draft: boolean;
 }
 
 /**
@@ -140,7 +142,23 @@ export function publishBasis(together: Together | null, draftBase: number, over:
   return {
     base_version: together ? sharedBase(together.doc) : draftBase,
     overwrite: over === 'replace',
+    shared_draft: together !== null,
   };
+}
+
+/**
+ * Publishes with the basis of this draft and, from a shared draft, notes the version the publish
+ * made for everyone in it, after the answer (spec 106, D2). A refused publish notes nothing.
+ */
+export async function publishDraft<Made extends { current_version: number }>(
+  together: Together | null,
+  draftBase: number,
+  over: PublishOver,
+  send: (basis: PublishBasis) => Promise<Made>,
+): Promise<Made> {
+  const made = await send(publishBasis(together, draftBase, over));
+  if (together) noteSharedBase(together.doc, made.current_version);
+  return made;
 }
 
 /** The title lives in the shared document, so everyone sees it change. */

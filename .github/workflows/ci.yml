@@ -148,6 +148,10 @@ jobs:
         run: bash scripts/dev sh -c "cd web && npm ci --no-fund --no-audit"
       - name: real binary, real PostgreSQL, real Chromium, accessibility checks
         run: bash scripts/e2e
+      # The service for editing together turns every editor into a shared draft, so its tests
+      # run apart, with the service started, and fail rather than skip without it (wave DV2).
+      - name: editing together, with its service
+        run: E2E_COLLAB=1 bash scripts/e2e collab.spec.ts
       # A failed picture is judged from its actual, expected and diff images, which only the
       # run that failed has. The repository is public, so this artifact is public too: test
       # results hold only the made-up data of the tests, never a secret.

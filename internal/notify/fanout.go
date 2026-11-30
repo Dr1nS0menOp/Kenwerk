@@ -76,6 +76,8 @@ type payload struct {
 	TemplateID uuid.UUID   `json:"template_id"`
 	// Decision is what a template event decided: proposed, approved, sent_back or withdrawn.
 	Decision string `json:"decision"`
+	// Failure says why a scheduled publish did not go out (spec 106, D10).
+	Failure string `json:"failure"`
 }
 
 // Handle turns one event into notifications. It runs in the worker, and may run more
@@ -92,6 +94,7 @@ func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
 		"export.finished":       s.onExportFinished,
 		"access.recovered":      s.onAccessRecovered,
 		"page.draft_expiring":   s.onDraftExpiring,
+		"page.schedule_failed":  s.onScheduleFailed,
 		"page.review_asked":     s.onReviewAsked,
 		"page.review_answered":  s.onReviewAnswered,
 		"page.review_ended":     s.onReviewEnded,
@@ -386,15 +389,27 @@ func (s *Service) onAccessRecovered(ctx context.Context, event uuid.UUID, p payl
 
 // onDraftExpiring warns the person whose draft is about to go (PAG-019).
 func (s *Service) onDraftExpiring(ctx context.Context, event uuid.UUID, p payload) error {
-	var spaceID uuid.UUID
-	err := s.pool.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", p.PageID).Scan(&spaceID)
+	return s.tellAuthor(ctx, Row{UserID: p.UserID, Type: TypeDraftExpiring, Reason: ReasonAuthor, PageID: p.PageID, Event: event})
+}
+
+// onScheduleFailed tells the person whose scheduled publish did not go out, and why, so nobody
+// believes a page went out that did not (spec 011 D16, spec 106 D10).
+func (s *Service) onScheduleFailed(ctx context.Context, event uuid.UUID, p payload) error {
+	return s.tellAuthor(ctx, Row{UserID: p.UserID, Type: TypeScheduleFailed, Reason: ReasonAuthor, ActorID: p.ActorID, PageID: p.PageID,
+		Event: event, Data: map[string]any{"failure": p.Failure}})
+}
+
+// tellAuthor delivers a row about a person's own work on a page, in the page's space. A page
+// that is gone has nobody to tell.
+func (s *Service) tellAuthor(ctx context.Context, r Row) error {
+	err := s.pool.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", r.PageID).Scan(&r.SpaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return s.Deliver(ctx, s.pool, Row{UserID: p.UserID, Type: TypeDraftExpiring, Reason: ReasonAuthor, PageID: p.PageID, SpaceID: spaceID, Event: event})
+	return s.Deliver(ctx, s.pool, r)
 }
 
 // onReviewAsked asks each reviewer for their answer, through the reading being asked gives

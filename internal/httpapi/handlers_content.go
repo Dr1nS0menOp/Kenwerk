@@ -530,6 +530,8 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		Overwrite   bool            `json:"overwrite"`
 		Silent      bool            `json:"silent"`
 		Stage       *pages.Stage    `json:"stage"`
+		// SharedDraft says the editor publishes the shared draft (spec 106, D12).
+		SharedDraft bool `json:"shared_draft"`
 	}
 	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
 		badBody(w)
@@ -545,8 +547,11 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if !s.publishedTogether(w, r, id, p.CurrentVersion) {
-		return
+	// A token never joins a shared draft (spec 067), so what it publishes is never one.
+	if in.SharedDraft && !PrincipalFrom(r.Context()).ViaToken {
+		if !s.publishedTogether(w, r, id, p.CurrentVersion) {
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, p)
 }

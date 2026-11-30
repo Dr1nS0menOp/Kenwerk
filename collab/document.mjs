@@ -38,3 +38,11 @@ function nodesOf(item) {
 export function documentJSON(document) {
   return { type: 'doc', content: document.getXmlFragment('default').toArray().flatMap(nodesOf) };
 }
+
+/**
+ * What the shared document noted as the version it agrees with, passed on as it is: the API alone
+ * decides whether it is a version (spec 106, D4). Undefined becomes null, so JSON keeps the field.
+ */
+export function notedBase(document) {
+  return document.getMap('meta').get('base') ?? null;
+}

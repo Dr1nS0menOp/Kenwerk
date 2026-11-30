@@ -56,6 +56,13 @@ var sentences = map[string]string{
 	TypeTemplateDecided:  "%s decided on the template %s",
 	TypeTemplateSet:      "%s added %s and pages below it",
 	TypePairEnded:        "%s deleted the other space of the pair of %s, so the pair has ended",
+	TypeScheduleFailed:   "Your scheduled publish of %[2]s did not go out",
+}
+
+// scheduleFailures are the words of TypeScheduleFailed, by why it did not go out (spec 106, D10).
+var scheduleFailures = map[string]string{
+	"version_conflict": "Your scheduled publish of %[2]s did not go out: the page was changed since",
+	"published":        "%s published %s, so your scheduled publish of it was cancelled",
 }
 
 // templateDecisions are the words of TypeTemplateDecided, by what was decided (TPL-722). A
@@ -124,6 +131,11 @@ func sentence(i Item) string {
 	case TypeTemplateDecided:
 		decision, _ := i.Data["decision"].(string)
 		if w, ok := templateDecisions[decision]; ok {
+			words = w
+		}
+	case TypeScheduleFailed:
+		failure, _ := i.Data["failure"].(string)
+		if w, ok := scheduleFailures[failure]; ok {
 			words = w
 		}
 	case TypeTemplateSet:
