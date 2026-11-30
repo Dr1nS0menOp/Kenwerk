@@ -122,12 +122,25 @@ export function noteSharedBase(doc: Y.Doc, version: number) {
   doc.getMap(META_KEY).set(BASE_KEY, version);
 }
 
+/** Whether a publish asks first when someone else published in between, or replaces that version. */
+export type PublishOver = 'ask' | 'replace';
+
+/** What a publish says about the version it builds on. */
+export interface PublishBasis {
+  base_version: number;
+  overwrite: boolean;
+}
+
 /**
  * The version a publish builds on, so the server can refuse to replace a newer one unasked
- * (PAG-023): the shared draft's own when editing together, else the private draft's.
+ * (PAG-023): the shared draft's own when editing together, else the private draft's. It replaces
+ * a newer version only when the person chose to, also in a shared draft (spec 106, D3).
  */
-export function baseToPublishOn(together: Together | null, draftBase: number): number {
-  return together ? sharedBase(together.doc) : draftBase;
+export function publishBasis(together: Together | null, draftBase: number, over: PublishOver): PublishBasis {
+  return {
+    base_version: together ? sharedBase(together.doc) : draftBase,
+    overwrite: over === 'replace',
+  };
 }
 
 /** The title lives in the shared document, so everyone sees it change. */

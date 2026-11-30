@@ -63,7 +63,7 @@ None. One entry in the shared document, written once per fill and once per publi
 - [x] AC-1 A version published through the API while the shared draft is open is not replaced by Publish without the conflict choice; Publish anyway then publishes the shared draft (`collab.spec.ts`)
 - [x] AC-2 The same for a version restored from the history, and Keep editing keeps the shared draft (`collab.spec.ts`)
 - [x] AC-3 The same for a ticked task, when the shared draft was published, left, and opened again after the tick (`collab.spec.ts`)
-- [x] AC-4 A colleague who publishes the shared draft is not a conflict for the other person in it (`collab.spec.ts`)
+- [x] AC-4 A colleague who publishes the shared draft is not a conflict for the other person in it, and a person who publishes, leaves and publishes again is not asked (`collab.spec.ts`)
 - [x] AC-5 Every way a version arrives without the editor (API, restore, task, rename) makes a publish that builds on the version before answer `version_conflict`, and Publish anyway still works (`TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked`)
 - [x] AC-6 The number is noted at the fill and at a publish, reaches other browsers, and is unknown (0) when it was not noted or is not a version number (`shared-base.test.ts`)
 

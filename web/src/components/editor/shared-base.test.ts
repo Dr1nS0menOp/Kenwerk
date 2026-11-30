@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import * as Y from 'yjs';
-import { baseToPublishOn, noteSharedBase, seed, sharedBase, type Together } from './together';
+import { noteSharedBase, publishBasis, seed, sharedBase, type Together } from './together';
 
 const SEEDER = 'seeder-id';
 
@@ -70,14 +70,26 @@ describe('the version a publish builds on', () => {
   it('is the shared draft’s own when editing together, not the one the editor was opened at', () => {
     const doc = newSharedDocument();
     noteSharedBase(doc, 3);
-    expect(baseToPublishOn(togetherOn(doc), 5)).toBe(3);
+    expect(publishBasis(togetherOn(doc), 5, 'ask').base_version).toBe(3);
   });
 
   it('is unknown for a shared draft that noted none, so a published page asks first', () => {
-    expect(baseToPublishOn(togetherOn(new Y.Doc()), 5)).toBe(0);
+    expect(publishBasis(togetherOn(new Y.Doc()), 5, 'ask').base_version).toBe(0);
   });
 
   it('is the private draft’s own without the editing service', () => {
-    expect(baseToPublishOn(null, 5)).toBe(5);
+    expect(publishBasis(null, 5, 'ask')).toEqual({ base_version: 5, overwrite: false });
+  });
+});
+
+describe('replacing a version someone else published', () => {
+  it('asks first in a shared draft too, unless the person chose to replace it', () => {
+    const together = togetherOn(newSharedDocument());
+    expect(publishBasis(together, 1, 'ask').overwrite).toBe(false);
+    expect(publishBasis(together, 1, 'replace').overwrite).toBe(true);
+  });
+
+  it('happens without the editing service only when the person chose it', () => {
+    expect(publishBasis(null, 1, 'replace').overwrite).toBe(true);
   });
 });

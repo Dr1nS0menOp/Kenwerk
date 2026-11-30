@@ -2132,7 +2132,9 @@ mutate_web "a new shared draft notes no version, so it agrees with any" src/comp
 mutate_web "a shared draft trusts a noted value that is not a version" src/components/editor/together.tsx \
   's.replace("typeof noted === '"'"'number'"'"' && Number.isInteger(noted) && noted >= 0", "typeof noted === '"'"'number'"'"'")' src/components/editor/shared-base.test.ts
 mutate_web "a publish of a shared draft builds on the version the editor was opened at" src/components/editor/together.tsx \
-  's.replace("return together ? sharedBase(together.doc) : draftBase;", "return draftBase;")' src/components/editor/shared-base.test.ts
+  's.replace("base_version: together ? sharedBase(together.doc) : draftBase,", "base_version: draftBase,")' src/components/editor/shared-base.test.ts
+mutate_web "a publish of a shared draft replaces a newer version unasked" src/components/editor/together.tsx \
+  's.replace("overwrite: over === '"'"'replace'"'"',", "overwrite: over === '"'"'replace'"'"' || together !== null,")' src/components/editor/shared-base.test.ts
 mutate_web "a publish of a shared draft notes no version" src/components/editor/together.tsx \
   's.replace("doc.getMap(META_KEY).set(BASE_KEY, version);", "")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \

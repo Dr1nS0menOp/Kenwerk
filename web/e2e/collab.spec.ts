@@ -403,6 +403,19 @@ test.describe('editing together', () => {
     expect(await publishedText(page, target)).toContain('"checked":true');
   });
 
+  test('publishing the shared draft again after leaving it asks nothing (spec 106)', async ({ page }) => {
+    await openEditor(page, target);
+    await typeAtEnd(page, ' First.');
+    await publishFromEditor(page);
+    await expect(page.getByText('Start. First.')).toBeVisible(SYNC);
+    // Alone in the draft: the version this publish made must reach the service as the tab leaves.
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Second.');
+    await publishFromEditor(page);
+    await expect(page.getByText('Start. First. Second.')).toBeVisible(SYNC);
+    await expect(conflictOf(page)).toHaveCount(0);
+  });
+
   test('a colleague publishing the shared draft is not a conflict for the other person (spec 106)', async ({
     browser,
     page,

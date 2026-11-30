@@ -24,14 +24,15 @@ import { NewThread } from '../components/comments/selection-bar';
 import { DocumentEditor } from '../components/editor/editor';
 import { StageControl } from '../components/page-marks';
 import {
-  baseToPublishOn,
   noteSharedBase,
+  publishBasis,
   seed,
   useSharedTitle,
   useTogether,
   writeSharedTitle,
   type CollabInfo,
   type LinkState,
+  type PublishOver,
   type Together,
 } from '../components/editor/together';
 import { SheetEditor } from '../components/sheet/editor';
@@ -376,7 +377,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     else toast({ message: t('comments.selectFirst') });
   };
 
-  const publish = async (overwrite: boolean) => {
+  const publish = async (over: PublishOver) => {
     clearTimeout(timer.current);
     dirty.current = false;
     setError(null);
@@ -386,9 +387,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         document: doc.current,
         // Editing together, a version made another way is not in the shared draft either, so
         // it is compared like any other (spec 106).
-        base_version: baseToPublishOn(together, data.base),
+        ...publishBasis(together, data.base, over),
         summary: choices.summary,
-        overwrite,
         silent: choices.silent,
         ...(choices.stage ? { stage: choices.stage } : {}),
       });
@@ -443,7 +443,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const publishFromStep = () => {
     setStepOpen(false);
     if (choices.at) void publishLater();
-    else void publish(false);
+    else void publish('ask');
   };
 
   const discard = async () => {
@@ -582,7 +582,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           history={{ open: historyOpen, onToggle: () => setHistoryOpen(!historyOpen) }}
           onComment={page.status === 'published' && !isDatabase ? startComment : undefined}
           onShare={() => setSharing(true)}
-          onPublish={() => void publish(false)}
+          onPublish={() => void publish('ask')}
           onSave={() => {
             dirty.current = true;
             void save();
@@ -646,7 +646,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
             <Link className="button" href={pagePath(page.id, { screen: 'history' })}>
               {t('editor.compare')}
             </Link>
-            <button type="button" className="danger" onClick={() => void publish(true)}>
+            <button type="button" className="danger" onClick={() => void publish('replace')}>
               {t('editor.overwrite')}
             </button>
             <button type="button" className="primary" onClick={() => setConflict(false)}>
