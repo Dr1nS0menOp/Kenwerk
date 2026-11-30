@@ -34,7 +34,7 @@ Today there are three kinds: `line`, `text` and `choice` (TPL-002). This feature
 - **TPL-310** · built · **Link:** a web address, `https` or `http` only, at most 2,000 characters, which lands as text the editor links as it links typed addresses. *Why:* a typed `javascript:` address must never become a link (OWASP). *Proof:* tests with other schemes, which are refused.
 - **TPL-311** · built · **Label:** one label from the space's labels, or a new one if the space has no fixed list (ORG-043). It is used by label rules (TPL-423). *Proof:* a test with a fixed list.
 - **TPL-312** · built · The number of fields per template rises from 20 to **40** across all entries of a set. Fields with the same name count once. *Why:* a set asks for more than one page does. Forty is still a form people finish; more belongs in the pages themselves. *Proof:* validator tests at 40 and 41.
-- **TPL-313** · new · There is **no** rich-text field, file upload field, signature field or field that asks for a password. *Why:* answers stay plain text (spec 011): files belong in the page after it is made, signatures belong to document control, and secrets never belong in a wiki form. *Proof:* listed in chapter 14 (TPL-1207).
+- **TPL-313** · built · There is **no** rich-text field, file upload field, signature field or field that asks for a password. *Why:* answers stay plain text (spec 011): files belong in the page after it is made, signatures belong to document control, and secrets never belong in a wiki form. *Proof:* listed in chapter 14 (TPL-1207).
 
 ## 5.2 Required fields and defaults
 

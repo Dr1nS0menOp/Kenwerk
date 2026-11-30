@@ -22,8 +22,8 @@ A page goes through a simple life: a private draft, a published page, new versio
 - **PAG-013** · built · Every person has at most one draft per page. It is private until the page is published.
 - **PAG-014** · built · A person who leaves with a draft sees a note on the page, with a link back to the draft.
 - **PAG-015** · built · Discarding a draft asks first, and cannot be undone.
-- **PAG-016** Â· built Â· If saving fails, the text stays in the browser until it can be saved, and is offered back after a crash or a closed tab.
-- **PAG-017** Â· built Â· Leaving the editor with unsaved changes never loses them. Close only leaves when the draft is safe, or asks. Leaving any other way saves first, and when that fails a message leads back to the text.- **PAG-018** · new · A person can invite someone to look at their draft by sending a link. The invited person needs edit rights on the page and sees the same draft.
+- **PAG-016** · built · If saving fails, the text stays in the browser until it can be saved, and is offered back after a crash or a closed tab.
+- **PAG-017** · built · Leaving the editor with unsaved changes never loses them. Close only leaves when the draft is safe, or asks. Leaving any other way saves first, and when that fails a message leads back to the text.- **PAG-018** · new · A person can invite someone to look at their draft by sending a link. The invited person needs edit rights on the page and sees the same draft.
 - **PAG-019** · built · Drafts older than a configurable period (default: one year) are removed after a warning by notification.
 - **PAG-020** · built · Saving a draft is not audited, because it is private work and autosave would flood the log.
 
@@ -45,11 +45,11 @@ A page goes through a simple life: a private draft, a published page, new versio
 ## 3.4 Editing a published page
 
 - **PAG-031** · built · Edit opens the editor with the published text, or with the person's draft if there is one.
-- **PAG-032** Â· built Â· The top bar and the sidebar with the pages of the space stay while editing, as far as there is room.
-- **PAG-033** Â· built Â· An **Unpublished changes** mark sits by the title for the person who has a draft on the page.
-- **PAG-034** Â· partly Â· Several people can edit at once (COL-088). Until then, the editor warns when someone else is editing the same page. Still open: editing together. The warning is built.
-- **PAG-035** Â· partly Â· A person without edit rights sees no Edit button. If they have asked for access before, it says so. Still open: saying that access was asked for.
-- **PAG-036** Â· built Â· **Revert to published:** in the editor, a person can throw away all their changes since the last version.
+- **PAG-032** · built · The top bar and the sidebar with the pages of the space stay while editing, as far as there is room.
+- **PAG-033** · built · An **Unpublished changes** mark sits by the title for the person who has a draft on the page.
+- **PAG-034** · built · Several people can edit at once (COL-088). Until then, the editor warns when someone else is editing the same page. Built: the warning, and editing together where the editing service is installed (COL-088, spec 015).
+- **PAG-035** · partly · A person without edit rights sees no Edit button. If they have asked for access before, it says so. Still open: saying that access was asked for.
+- **PAG-036** · built · **Revert to published:** in the editor, a person can throw away all their changes since the last version.
 ## 3.5 Renaming, moving, copying
 
 - **PAG-037** · built · Rename changes the title and creates a version.
@@ -119,7 +119,7 @@ A page goes through a simple life: a private draft, a published page, new versio
 - **PAG-083** · built · After the retention period (default 30 days) a job purges expired items.
 - **PAG-084** · built · The trash can be searched and sorted, shows who deleted what, and offers bulk restore and bulk purge.
 - **PAG-085** · built · A person gets a short **Undo** right after deleting a page, also without *administer*, for as long as the message shows.
-- **PAG-137** · new · Beyond PAG-084, the trash of a space holds every kind of item deleted in it together: pages, blog posts, folders, databases and later kinds. Each row shows the icon of its kind and its title as plain text, not a link, with Restore and Purge at the row's end.
+- **PAG-137** · partly · Beyond PAG-084, the trash of a space holds every kind of item deleted in it together: pages, blog posts, folders, databases and later kinds. Each row shows the icon of its kind and its title as plain text, not a link, with Restore and Purge at the row's end. Built: every kind in one list, the title as plain text, Restore and Purge. Still open: the icon of the kind, which is a word today.
 - **PAG-138** · new · A space administrator **empties the whole trash** in one action. It asks first, says how many items it removes for good, removes every item the person may purge, and then says how many it had to leave.
 - **PAG-139** · new · The Trash section of space settings shows, from the top: its name, one line that says items can be restored or purged here, the action that empties the trash as a link with its explanation on the same line, and then the table, with the title first and widest and the actions last at the far end. Purge and emptying keep the danger role and ask first, so they never look like Restore.
 

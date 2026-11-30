@@ -10,7 +10,7 @@ The question an auditor asks of a published space is: what did readers have on a
 - **PUB-901** · built · Entries about the pair are written in the **draft space** with both sides. In the **published space**, the same changes appear as `page.released`, `page.taken_off` and their versions, with the twin's ids only and the releaser as the actor (or "approval" with the approver as cause). *Why:* the published space's administrators audit their space without learning draft names (PUB-108). *Proof:* tests that the published space's audit holds no draft id, key or title.
 - **PUB-902** · built · System releases (approval, PUB-711; withdrawal, PUB-720) are recorded with the actor "approval" or "workflow" and the person whose act caused them as `caused_by`, as DC1 records its system steps (DOC-105). *Why:* Part 11 §11.10(e): the trail does not attribute acts to people who did not take them. *Proof:* tests.
 - **PUB-903** · built · The release note of each run is in its audit entry. *Proof:* a test.
-- **PUB-904** · new · Audit entries of a pair are kept as long as the audit retention of the draft space; where the draft space is under document control, the retention of DOC-1002 applies. *Proof:* a test that `audit prune` keeps them under control.
+- **PUB-904** · partly · Audit entries of a pair are kept as long as the audit retention of the draft space; where the draft space is under document control, the retention of DOC-1002 applies. *Proof:* a test that `audit prune` keeps them under control. Still open: the entries of a pair and of a run, and the test with `audit prune`.
 
 ## 10.2 The release history
 

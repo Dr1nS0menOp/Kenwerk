@@ -97,7 +97,7 @@ The product owner's decision (ADR-026): push people towards a second factor and 
 - **SEC-174** · built · Sessions are checked on the server on every request, and ending one works at once (ASVS 7.2.1, 7.4.1).
 - **SEC-175** · built · Logout, a password change, a reset and disabling an account all end sessions (ASVS 7.4.2).
 - **SEC-176** · partly · The idle limit is 8 hours and the absolute limit 7 days, both configurable. NIST advises 1 hour and 24 hours at its middle level, so these defaults are those of its lowest level. ASVS 7.1.1 asks to document a deviation with a reason. Decision for the product owner.
-- **SEC-177** · partly · A person sees their sessions and ends any of them (ASVS 7.5.2). One button that ends all others is missing. Belongs in wave F.
+- **SEC-177** · built · A person sees their sessions and ends any of them (ASVS 7.5.2). One button ends all others (spec 084).
 - **SEC-178** · built · An administrator can end the sessions of one person or of everyone, without disabling them, for example during an incident (ASVS 7.4.5). Belongs in wave F.
 - **SEC-179** · built · There is no limit on sessions per person. That is fine, but ASVS 7.1.2 asks to write it down, and the Sessions screen shows them. Low. Built: in `docs/operations/identity-providers.md` (spec 042).
 - **SEC-180** · built · Background requests do not keep a session alive, or the polling of wave C would make the idle limit meaningless (spec 013, D8).

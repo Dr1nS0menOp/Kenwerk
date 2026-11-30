@@ -127,6 +127,10 @@ The product owner asked on 2026-11-29 for the way a word processor shows changes
 
 The lines are EDT-224 to EDT-239, PAG-166 to PAG-170, COL-135 to COL-140, ACC-172 to ACC-176, SPC-162, EXC-090 to EXC-092 and PLT-162 to PLT-164.
 
+## After the freeze: the waves to 1.0 (ADR-055)
+
+The product owner lifted the feature freeze of ADR-043 on 2026-11-30. Study RP1 sorted the 873 open lines of the blueprint into 59 build waves, in [08-roadmap/05-waves-to-1-0.md](08-roadmap/05-waves-to-1-0.md): 14 that a credible 1.0 needs (daily use by a team, safety, the integrity of data, accessibility, upgrades) and 45 for after 1.0. With suggest mode (SG2 to SG7; SG8 and SG9 if time allows), updates and release channels (UP3 to UP7, spec 103) and the release without NATS (EV3, spec 068), 26 build waves stand before 1.0, about 165 hours of building. The waves after 1.0 may be built earlier, by a builder that would otherwise stand idle, and never move 1.0. The stress test, the guides and the 1.0 test report come at the end. That chapter holds the order, what each wave needs, and eight questions for the product owner.
+
 ## Kinds of item
 
 Create offers four kinds of item, made the same way, each with its own job (ADR-028):

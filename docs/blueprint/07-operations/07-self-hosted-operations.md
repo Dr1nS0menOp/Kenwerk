@@ -48,7 +48,7 @@ The common thread: each failure is quiet until it is large. The fixes the better
 - **OPS-116** · built (spec 058) · **Medium.** The console shows the configuration the server starts with and where each value came from, with every secret hidden, and what a restart would refuse.
 - **OPS-117** · built (spec 058) · **Medium.** The console logs one person out everywhere, or everyone after an incident, with a fresh login and an audit entry.
 - **OPS-118** · built (spec 059; decided by the product owner on 2026-11-11) · **High.** A full restore over the live installation from the console: fresh second factor, typed confirmation, a safety backup first, the worker restores while every node shows the waiting page, then `audit verify` and `key check`, and the request and result are written into the restored audit log.
-- **OPS-119** · new (spec 058, 3.3) · **Low.** The smaller console steps: a preview for audit retention, a log level for an hour, the disk thresholds as settings, downloading the monitoring files.
+- **OPS-119** · partly (spec 058, 3.3) · **Low.** The smaller console steps: a preview for audit retention, a log level for an hour, the disk thresholds as settings, downloading the monitoring files. Built in wave CS1 (spec 075): the log level for a while, the disk thresholds and the downloads. Still open: the preview for audit retention (spec 075, wave CS4).
 - **OPS-108** · new · **Low.** Sizing examples in the install guide: what a team of 50, 500 and 5,000 needs in CPU, memory and disk, from the measurements of chapter 8, each marked with the machine it was measured on.
 
 ## Sources
