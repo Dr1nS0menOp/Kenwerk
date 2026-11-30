@@ -13,6 +13,11 @@ const ActionsSlot = createContext<HTMLElement | null>(null);
 /** The document of the section around, which an empty block of it links to (NAV-113, NAV-173). */
 const SectionDoc = createContext<string | undefined>(undefined);
 
+/** Says which document the head of the section around links to, for a screen that draws its own head. */
+export function SectionDocProvider({ doc, children }: { doc?: string; children: ReactNode }) {
+  return <SectionDoc.Provider value={doc}>{children}</SectionDoc.Provider>;
+}
+
 /** The document of the section a part sits in, or nothing outside a section. */
 export function useSectionDoc(): string | undefined {
   return useContext(SectionDoc);
@@ -51,22 +56,21 @@ export function SettingsSection({
   notices?: ReactNode;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
-    <SectionDoc.Provider value={doc}>
-    <ActionsSlot.Provider value={slot}>
-      <header className="settings-section-head">
-        <div className="section-title-row">
-          <h1>{title}</h1>
-          <div className="section-actions" ref={setSlot} />
-        </div>
-        <SectionIntro intro={intro} doc={doc} />
-        {notices}
-      </header>
-      {children}
-    </ActionsSlot.Provider>
-    </SectionDoc.Provider>
+    <SectionDocProvider doc={doc}>
+      <ActionsSlot.Provider value={slot}>
+        <header className="settings-section-head">
+          <div className="section-title-row">
+            <h1>{title}</h1>
+            <div className="section-actions" ref={setSlot} />
+          </div>
+          <SectionIntro intro={intro} doc={doc} />
+          {notices}
+        </header>
+        {children}
+      </ActionsSlot.Provider>
+    </SectionDocProvider>
   );
 }
 

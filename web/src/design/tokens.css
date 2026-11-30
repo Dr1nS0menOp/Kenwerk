@@ -120,6 +120,8 @@
   --layer-sticky: 2;
   --layer-bar: 3;
   --layer-menu: 10;
+  /* The top bar while one of its menus is open, over the panels at the far side. */
+  --layer-top-menu: 11;
   --motion-fast: 120ms;
 
   /* Colour. */

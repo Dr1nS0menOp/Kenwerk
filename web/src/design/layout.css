@@ -420,6 +420,12 @@
   z-index: var(--layer-menu);
 }
 
+/* A menu of the top bar opens over the panels at the far side, Details, Comments and help, which
+   lie on the menu layer themselves (spec 107). */
+.top:has([role='menu']) {
+  z-index: var(--layer-top-menu);
+}
+
 /* While any menu is open, a press on the edge only closes the menu: it neither shows nor drags. */
 :root:has([role='menu']) .sidebar-edge {
   pointer-events: none;

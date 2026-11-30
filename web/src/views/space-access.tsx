@@ -206,8 +206,7 @@ export function SpaceAccessView({ spaceKey }: { spaceKey: string }) {
             <Link href={`/spaces/${space.key}/settings?section=people`}>
               {t('spaceSections.people.name')}
             </Link>
-            .{' '}
-            <GuideLink path={spaceEntryAt('permissions')?.doc}>{t('settingsSection.guide')}</GuideLink>
+            . <GuideLink path={spaceEntryAt('permissions')?.doc}>{t('settingsSection.guide')}</GuideLink>
           </p>
           <h2>{t('spacePermissions.who')}</h2>
           <PeoplePanel space={space} />
