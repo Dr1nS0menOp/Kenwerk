@@ -219,7 +219,7 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 
 | Req | L | Short | State | Line |
 |---|---|---|---|---|
-| 11.1.1 | 2 | Key policy | gap | SEC-705 |
+| 11.1.1 | 2 | Key policy | ok | SEC-705, `docs/compliance/keys.md` |
 | 11.1.2 | 2 | Inventory | ok | Chapter 8 |
 | 11.1.3 | 3 | Discovery tools | n/a | |
 | 11.1.4 | 3 | Post-quantum plan | later | SEC-730 |
@@ -274,7 +274,7 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 | Req | L | Short | State | Line |
 |---|---|---|---|---|
 | 14.1.1 | 2 | Classes | ok | Chapter 1 |
-| 14.1.2 | 2 | Rules per class | part | SEC-008 |
+| 14.1.2 | 2 | Rules per class | ok | SEC-008, `docs/compliance/data-classes.md` |
 | 14.2.1 | 1 | Nothing sensitive in URLs | part | SEC-422 |
 | 14.2.2 | 2 | No server caches | ok | SEC-253 |
 | 14.2.3 | 2 | No third parties | ok | SEC-900 |
@@ -291,10 +291,10 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 
 | Req | L | Short | State | Line |
 |---|---|---|---|---|
-| 15.1.1 | 1 | Time limits for fixes | gap | SEC-1007 |
+| 15.1.1 | 1 | Time limits for fixes | ok | SEC-1007, `docs/compliance/vulnerabilities-and-components.md` |
 | 15.1.2 | 2 | SBOM | gap | SEC-1006 |
 | 15.1.3 | 2 | Heavy functions | part | SEC-274 |
-| 15.1.4, 15.1.5 | 3 | Risky parts listed | gap | SEC-1008 |
+| 15.1.4, 15.1.5 | 3 | Risky parts listed | ok | SEC-1008, `docs/compliance/vulnerabilities-and-components.md` |
 | 15.2.1 | 1 | Components up to date | part | SEC-1002, SEC-1003 |
 | 15.2.2 | 2 | Defences for heavy functions | gap | SEC-112, SEC-231 |
 | 15.2.3 | 2 | No test code | ok | |
@@ -331,7 +331,7 @@ Not used.
 
 Level 2 is the aim, so these are what stands between us and it, leaving out what is planned or partly met.
 
-- **Gaps:** 2.4.1, 3.5.5, 6.1.1, 6.1.2, 6.2.11, 6.5.2, 7.1.1, 7.1.2, 7.1.3, 7.2.2, 7.4.3, 7.4.5, 7.5.1, 7.6.1, 11.1.1, 14.3.1, 14.3.3, 15.1.1, 15.1.2, 15.2.2.
+- **Gaps:** 2.4.1, 3.5.5, 6.1.1, 6.1.2, 6.2.11, 6.5.2, 7.1.1, 7.1.2, 7.1.3, 7.2.2, 7.4.3, 7.4.5, 7.5.1, 7.6.1, 14.3.1, 14.3.3, 15.1.2, 15.2.2.
 - **Chosen to wait, and so a known exception:** 5.4.3 (antivirus) and 16.4.3 (a separate log system).
 
 ## 12.2 OWASP Top 10:2025

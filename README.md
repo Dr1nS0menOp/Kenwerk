@@ -73,6 +73,8 @@ Each runs one node, as Kenwerk is sized for, and generates its own passwords: no
 | [Upgrade](docs/operations/upgrade.md) | One command, no downtime |
 | [Backup and restore](docs/operations/backup-restore.md) | With a drill that proves it works |
 | [Identity providers](docs/operations/identity-providers.md) | Authentik, Entra ID, others |
+| [Compliance](docs/compliance/README.md) | For the GDPR and a works council: what is stored about people and for how long, requests from people, a DPIA start, key management, security updates |
+| [What high availability protects](docs/operations/what-ha-protects.md) | And what only a backup protects against |
 | [Beta criteria](docs/beta-criteria.md) | What must hold before a release is called beta, and what holds today |
 | [Promises for 1.0](docs/promises.md) | What is frozen, how it may change, upgrades, security fixes and support |
 | [Development](docs/development.md) | Everything runs in containers |

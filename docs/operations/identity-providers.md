@@ -53,6 +53,7 @@ Any provider with discovery, the code flow and PKCE should work. For a groups cl
 - If a provider removes the last administrator, `kenwerk user create-admin` is the way back. SCIM acts as the system, so the rule that keeps one administrator does not stop it: a provider can disable every administrator, and only someone with the host can undo that (SEC-159).
 - Providers look people up by e-mail address with `GET /scim/v2/Users?filter=...`, so the address sits in the query string, as RFC 7644 allows but advises against. Kenwerk never logs query strings. **Your reverse proxy must not log them either**: log the path only, or turn access logs off for `/scim/v2` (SEC-161).
 - A SCIM filter is understood whole or refused: only `eq` on the attributes a route reads, joined by `and`.
+- A hosted provider holds the names, addresses and groups of everyone who logs in. One outside the European Economic Area is likely an international transfer, which is the organisation's call with its own advice ([data that leaves the instance](../compliance/data-leaving.md), SEC-941).
 
 ## How long a login lasts
 

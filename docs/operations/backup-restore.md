@@ -73,7 +73,7 @@ A backup every 4 hours loses at most 4 hours of work. For a loss of minutes, use
 
 ## A standby is not a backup
 
-A standby server, RAID or a snapshot on the same storage protects against a broken disk, not against a mistake: a deleted page is deleted on the standby too, within a second. Keep the **3-2-1 rule**: three copies of the data, on two kinds of storage, one of them away from the building. For a small installation that means: the database, the backups in `./backups` on a second disk, and a copy in another place, encrypted, which the backup files already are.
+A standby server, RAID or a snapshot on the same storage protects against a broken disk, not against a mistake: a deleted page is deleted on the standby too, within a second. Keep the **3-2-1 rule**: three copies of the data, on two kinds of storage, one of them away from the building. For a small installation that means: the database, the backups in `./backups` on a second disk, and a copy in another place, encrypted, which the backup files already are. Several nodes do not change this: see [what high availability protects](what-ha-protects.md).
 
 ## pgBackRest and point-in-time recovery
 

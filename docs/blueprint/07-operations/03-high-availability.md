@@ -47,7 +47,7 @@ Kenwerk has one design choice that limits the damage of a lost queue: jobs live 
 - **OPS-084** · new · **High.** Before the HA topology is offered, run it on virtual machines: 2 `api`, 2 `worker`, 3 NATS, 3 PostgreSQL with Patroni and etcd, PgBouncer and HAProxy. Kill each kind of node under load, cut the network between them, pause a primary (`SIGSTOP` or a paused VM) and check that no acknowledged write is lost and no page shows two truths. This is a small version of what Jepsen does, done with plain tools. It covers OPS-011 to OPS-013.
 - **OPS-085** · new · **Medium.** The reference Patroni set-up turns the watchdog on, uses 3 etcd members, and sets `maximum_lag_on_failover`. The install guide states what the operator gives up without them.
 - **OPS-086** · new · **Medium.** Under PgBouncer in transaction mode, a test runs the whole suite with the pgx mode that PgBouncer supports, so no feature quietly depends on session state (advisory locks across statements, prepared statements, `SET` without `LOCAL`). The migration lock is a session lock, so migrations must connect around PgBouncer; the guide says so.
-- **OPS-087** · new · **Low.** Write a short page "what HA protects and what it does not": it does not protect against a deleted space, a bad upgrade or a broken key. Those need backups (chapter 2).
+- **OPS-087** · built · **Low.** Write a short page "what HA protects and what it does not": it does not protect against a deleted space, a bad upgrade or a broken key. Those need backups (chapter 2). Built (wave CD1): [`docs/operations/what-ha-protects.md`](../../operations/what-ha-protects.md), linked from the install and backup guides.
 
 ## Sources
 
