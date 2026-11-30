@@ -73,6 +73,8 @@ Past a limit a token gets `429 too_many_requests` with `Retry-After`. Refusals b
 
 An error is `{"error": {"code": "...", "message": "..."}}`. The code is stable, and the message is for people.
 
+**Proposals in a draft** (spec 105, wave SG2). The text of a private draft may hold proposals: marks `proposedInsertion`, `proposedDeletion` and `proposedFormat` on words, and an attribute `proposal` on other nodes, each with an `id` and the `by` of a person, never a name. A client that handles them states it: `?level=2` on `GET /api/v1/pages/{id}/draft` and `GET /api/v1/pages/{id}/collab`, and `"level": 2` in the body of `PUT /api/v1/pages/{id}/draft`. A client that does not state it gets `409 reload_needed` for a draft that holds a proposal, and cannot save over one. A new proposal in a draft must name the caller and is taken only while the experimental part `suggest_mode` is on. Publishing leaves every open proposal out of the version.
+
 ## Webhooks
 
 A webhook follows the Standard Webhooks format: the headers `webhook-id`, `webhook-timestamp` and `webhook-signature`, and an HMAC-SHA256 over `id.timestamp.body`. During a change of secret, the signature header holds two values. The id stays the same across attempts, so you can drop a double. The body holds ids, a type and a time, and a title only if the endpoint asked for it. Page text is never sent.

@@ -3,6 +3,14 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: the stored form of suggest mode, with nothing to see yet (spec 105, wave SG2)
+- Kenwerk now reads and keeps proposals in the text people are still working on, the shared draft and a private draft, as marks on words and a mark on blocks. Nothing in the editor makes one yet: that comes in a later release, so this one can be rolled back to safely
+- A version never holds a proposal: publishing leaves every open proposal out, and a text that still holds one cannot become a version. A scheduled publish of a shared draft leaves them out the same way, and still never replaces a version made since
+- Each proposal in a shared draft is bound to a person the editing service saw editing it, who may edit the page; a store that names anyone else is refused, as a document that fails the gate is
+- A browser that does not know proposals gets no shared draft, no socket and no private draft where a proposal could be, and is told to reload (`409 reload_needed`). While suggest mode is on, that holds for every page; turning it on ends the sockets of such browsers at once
+- A new experimental part, **Suggest mode**, off by default. It cannot be turned on while a node of the previous release still runs
+- The editor of a shared draft keeps what it cannot show and pauses, instead of removing it for everyone, and says so in words
+- Upgrade impact: migration 0087 adds the table `page_proposals`. A browser tab opened before the update reloads before it edits a page together while suggest mode is on. During a rolling update, a socket of an updated browser may reconnect once when a node of the previous release answers it. No setting or dependency changed
 ### Added: help beside the screen, and a way to reach the administrators (spec 107, wave HP1)
 - The help menu gains **Help articles**, which opens a panel at the far side of the screen, in the place of Details and Comments and one of them at a time; the screen beside it narrows. Two short articles ship with the instance, finding things with search and getting help from the administrators. Nothing is loaded to show them, and the mark beside an article's heading opens its full article at the documentation address the administrator set
 - The help menu gains **Contact the administrators**, and so does every screen that says a page or space is not there or not open to the person. The link is the same plain address everywhere, so it never tells whether a page exists. The contact page at `/contact` shows the administrators' message, or a standard one that asks what the person needs and, after an error, what they were doing and when; under it a form mails what the person writes to every active administrator of the instance, with the person's name and address, the time and the words, and nothing of a page

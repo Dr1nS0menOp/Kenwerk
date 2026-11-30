@@ -38,7 +38,7 @@ A line describes the end result, not the code. A requirement becomes a spec in `
 | [12. Analytics, automation and the platform](03-functional/12-analytics-automation-platform.md) | Insights, rules and their screens, the rule builder, API, apps, connections to other tools, AI, linked instances | 163 |
 | [13. Other kinds of content](03-functional/13-other-content-types.md) | Live documents, whiteboards, databases, calendars, the work module, mobile, asset registers, questions and answers | 43 |
 
-In total 1818 requirements, counted on 2026-11-30: 1113 built, 124 partly, 27 on the roadmap, 350 new, 201 for later and 3 replaced by another line. Of these, 762 came from the study of 2026-11-14, and 39 from the study of suggest mode of 2026-11-29 (spec 105). Study RP1 counted the lines again on that day, because this sentence had not followed every wave, and checked a part of them against the code. The waves that build the open lines, and their order, are in [08-roadmap/05-waves-to-1-0.md](08-roadmap/05-waves-to-1-0.md) (ADR-055).
+In total 1818 requirements, counted on 2026-11-30: 1114 built, 125 partly, 27 on the roadmap, 348 new, 201 for later and 3 replaced by another line. Of these, 762 came from the study of 2026-11-14, and 39 from the study of suggest mode of 2026-11-29 (spec 105). Study RP1 counted the lines again on that day, because this sentence had not followed every wave, and checked a part of them against the code. The waves that build the open lines, and their order, are in [08-roadmap/05-waves-to-1-0.md](08-roadmap/05-waves-to-1-0.md) (ADR-055).
 
 ## Words we use
 

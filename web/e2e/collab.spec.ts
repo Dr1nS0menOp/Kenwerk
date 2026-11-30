@@ -142,8 +142,24 @@ async function myId(page: Page): Promise<string> {
   return me.user.id;
 }
 
-/** An id of a proposal, as a browser makes one. */
-const proposalId = (n: number) => `01937a1e-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+/**
+ * Ids of proposals, as a browser makes them: new for each test, because an id stays with its page
+ * for good, and the server refuses a page that names another page's proposal.
+ */
+function newProposalIds(): (n: number) => string {
+  const made = new Map<number, string>();
+  return (n) => {
+    const id = made.get(n) ?? crypto.randomUUID();
+    made.set(n, id);
+    return id;
+  };
+}
+
+/** The words of the editor of `page`, without the names that mark where other people are. */
+const editorText = (page: Page) =>
+  page.evaluate(() =>
+    (document.querySelector('.prose.editing') as unknown as { editor: Editor }).editor.getText(),
+  );
 
 /** The text of the editor of `page` as JSON, as its schema holds it. */
 const editorJSON = (page: Page) =>
@@ -520,6 +536,7 @@ test.describe('editing together', () => {
     page,
   }) => {
     const me = await myId(page);
+    const proposalId = newProposalIds();
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(page, target);
     await openEditor(colleague, target);
@@ -574,6 +591,7 @@ test.describe('editing together', () => {
     page,
   }) => {
     const me = await myId(page);
+    const proposalId = newProposalIds();
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(page, target);
     await openEditor(colleague, target);
@@ -634,6 +652,7 @@ test.describe('editing together', () => {
     page,
   }) => {
     const me = await myId(page);
+    const proposalId = newProposalIds();
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(page, target);
     await openEditor(colleague, target);
@@ -655,8 +674,8 @@ test.describe('editing together', () => {
     await editorOf(page).click();
     await page.keyboard.press('Control+z');
     await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveCount(0, SYNC);
-    await expect(editorOf(colleague)).toContainText('Start. Theirs.');
-    await expect(editorOf(page)).toContainText('Start. Theirs.');
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Start. Theirs.');
+    await expect.poll(() => editorText(page), SYNC).toBe('Start. Theirs.');
     await colleague.context().close();
   });
 
@@ -665,6 +684,7 @@ test.describe('editing together', () => {
     page,
   }) => {
     const me = await myId(page);
+    const proposalId = newProposalIds();
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(page, target);
     await openEditor(colleague, target);

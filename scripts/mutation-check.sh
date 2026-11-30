@@ -3996,6 +3996,50 @@ mutate "the owner of a revoked token is not told" internal/identity/token_list.g
   's.replace("return s.send(ctx, tx, AccountMail{To: email, Kind: MailTokenRevoked, Link: s.origin + \"/me/tokens\"})", "return nil")' ./internal/identity/ -run '^TestTheOwnerOfARevokedTokenIsMailed$'
 mutate "an administrator revokes without a second factor" internal/httpapi/handlers_tokens.go \
   's.replace("\tif !s.confirmSecondFactor(w, r, in.Code) {\n\t\treturn\n\t}\n", "")' $app -run '^TestAnAdministratorRevokesATokenWithAFreshLoginASecondFactorAndAReason$'
+# Suggest mode, the format (spec 105, wave SG2): a proposal lives only in working text, a version
+# never holds one, the server binds its author, and an older browser never gets one.
+mutate "the refusing gate takes a proposal mark" internal/document/proposals.go \
+  's.replace("if g.working \x26\x26 slices.Contains(proposalMarks, m.Type) {", "if slices.Contains(proposalMarks, m.Type) {")' ./internal/document/ -run '^TestTheRefusingGateRefusesEveryProposal$'
+mutate "the refusing gate takes the attribute of a proposal" internal/document/proposals.go \
+  's.replace("if !g.working || n.Type == TypeDoc || n.Type == TypeText {", "if n.Type == TypeDoc || n.Type == TypeText {")' ./internal/document/ -run '^TestTheRefusingGateRefusesEveryProposal$'
+mutate "publishing leaves a proposal in" internal/document/template.go \
+  's.replace("raw, err := Marshal(WithoutProposals(n))", "raw, err := Marshal(n)")' ./internal/document/ -run '^TestPublishingLeavesEveryProposalOut$'
+mutate "a version takes a text that still holds a proposal" internal/pages/pages.go \
+  's.replace("if document.HasProposals(doc) {", "if false \x26\x26 document.HasProposals(doc) {")' ./internal/pages/ -run '^TestAVersionThatStillHoldsAProposalIsRefused$'
+mutate "a proposal names someone who was not editing" internal/proposals/proposals.go \
+  's.replace("if !f.PartOn || !f.editing(p.By) {", "if !f.PartOn {")' $app -run '^TestAProposalBelongsToSomeoneTheServiceSawEditing$'
+mutate "a proposal names someone who may not edit" internal/proposals/proposals.go \
+  's.replace("\tif !may {\n", "\tif false \x26\x26 !may {\n")' $app -run '^TestAProposalBelongsToSomeoneTheServiceSawEditing$'
+mutate "the author of a proposal changes" internal/proposals/proposals.go \
+  's.replace("if r.page != f.PageID || r.author != p.By {", "if r.page != f.PageID {")' $app -run '^TestTheAuthorOfAProposalNeverChanges$'
+mutate "a proposal of another page is taken" internal/proposals/proposals.go \
+  's.replace("if r.page != f.PageID || r.author != p.By {", "if r.author != p.By {")' $app -run '^TestTheAuthorOfAProposalNeverChanges$'
+mutate "a closed proposal comes back without its closer or author" internal/proposals/proposals.go \
+  's.replace("if !f.editing(r.author) \x26\x26 !slices.ContainsFunc(r.closers, f.editing) {", "if false {")' $app -run '^TestAProposalThatLeavesTheTextIsClosedAndComesBackOnlyWithItsCloserOrAuthor$'
+mutate "a new proposal is taken while the part is off" internal/proposals/proposals.go \
+  's.replace("if !f.PartOn || !f.editing(p.By) {", "if !f.editing(p.By) {")' $app -run '^TestWhileThePartIsOffProposalsAreKeptAndNoNewOneIsTaken$'
+mutate "an older browser gets the socket and the editor" internal/collab/collab.go \
+  's.replace("if err := s.requireFormat(ctx, pageID, level); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestABrowserThatDoesNotKnowProposalsGetsNoSocketWhileThePartIsOn$'
+mutate "an older browser's socket outlives turning the part on" internal/collab/collab.go \
+  's.replace("if allowed, err := s.formatAllows(ctx, pageID, t.Level); err != nil || !allowed {", "if allowed, err := s.formatAllows(ctx, pageID, t.Level); err != nil || (!allowed \x26\x26 false) {")' $app -run '^TestASocketOpenedBeforeThePartWasTurnedOnEndsThen$'
+mutate "the service is not told when the part changes" internal/collab/collab.go \
+  's.replace("|| changesParts(m))", "|| false)")' $app -run '^TestASocketOpenedBeforeThePartWasTurnedOnEndsThen$'
+mutate "a page that holds a proposal takes an older browser while the part is off" internal/collab/collab.go \
+  's.replace("return !open, err", "return open || true, err")' $app -run '^TestAPageThatHoldsAProposalNeedsTheLevelAlsoWithThePartOff$'
+mutate "an older browser saves over a draft that holds a proposal" internal/pages/versions.go \
+  's.replace("if level \x3c document.FormatLevelProposals \x26\x26 (document.HasProposals(doc) || document.HasProposals(stored)) {", "if false {")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
+mutate "an older browser reads a draft that holds a proposal" internal/pages/versions.go \
+  's.replace("if level \x3c document.FormatLevelProposals {", "if false {")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
+mutate "a draft takes a proposal in another person's name" internal/pages/versions.go \
+  's.replace("if p.By != c.UserID {", "if false {")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
+mutate "a draft takes a new proposal while the part is off" internal/pages/versions.go \
+  's.replace("\t\tif !on {\n", "\t\tif false {\n")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
+mutate "suggest mode is turned on while an older release runs" internal/features/experimental.go \
+  's.replace("ExperimentalGuidedTemplates, ExperimentalSuggestMode}", "ExperimentalGuidedTemplates}")' $app -run '^TestSuggestModeStaysOffWhileAnOlderReleaseRuns$'
+mutate_web "the editor keeps the words of a rejected addition" src/components/editor/proposals.ts \
+  's.replace("if (removesText) goes = true;", "if (removesText) goes = false;")' src/components/editor/proposals.test.ts
+mutate_web "the editor joins no paragraph break that goes" src/components/editor/proposals.ts \
+  's.replace("tr.join(pos);", "tr.setNodeAttribute(pos, PROPOSAL_ATTRIBUTE, null);")' src/components/editor/proposals.test.ts
 mutate_web "the scope of Administration is offered to everyone" src/views/tokens-model.ts \
   's.replace("return TOKEN_SCOPES.filter((scope) => admin || !scope.startsWith(ADMIN_PREFIX));", "return [...TOKEN_SCOPES];")' src/views/tokens-model.test.ts
 mutate_web "Revoke all tokens shows with no token" src/views/tokens-model.ts \

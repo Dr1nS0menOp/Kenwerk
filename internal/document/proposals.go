@@ -298,10 +298,10 @@ type Proposal struct {
 
 // proposalParts gathers what one proposal does, across the places of the text that carry it.
 type proposalParts struct {
-	by                                  string
-	textIn, textOut, nodeIn, nodeOut    bool
-	format, attrs, structure            bool
-	before, after                       strings.Builder
+	by                               string
+	textIn, textOut, nodeIn, nodeOut bool
+	format, attrs, structure         bool
+	before, after                    strings.Builder
 }
 
 func (p *proposalParts) kind() string {

@@ -84,6 +84,21 @@ func setSuggestMode(root *user, on bool) {
 	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": parts})
 }
 
+// A node of the previous release refuses a shared draft that holds a proposal, and would close every
+// connection to it, so suggest mode waits until none runs (spec 105, section 4.8, AC-8).
+func TestSuggestModeStaysOffWhileAnOlderReleaseRuns(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	setSuggestMode(root, false)
+	e.sql(`INSERT INTO nodes (id, role, version, max_migration, last_seen_at) VALUES (gen_random_uuid(), 'all', 'older', 86, now())`)
+	out := root.want(http.StatusConflict, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{"suggest_mode"}})
+	if !strings.Contains(out, "older_release_running") {
+		t.Fatalf("refusal: %s", out)
+	}
+	e.sql(`UPDATE nodes SET last_seen_at = now() - interval '1 hour' WHERE version = 'older'`)
+	setSuggestMode(root, true)
+}
+
 func TestAProposalBelongsToSomeoneTheServiceSawEditing(t *testing.T) {
 	c := newCollabTeam(t)
 	c.mustStore(proposedText(c.editor.id, proposalID(1)), c.editor.id)
