@@ -572,7 +572,7 @@ PUT /api/v1/admin/connections/identity-provider                sensitive permiss
 PUT /api/v1/admin/connections/metrics                          sensitive permission:system_administrator scope:admin:write ask
 PUT /api/v1/admin/connections/office                           sensitive permission:system_administrator scope:admin:write ask
 PUT /api/v1/admin/connections/pdf                              sensitive permission:system_administrator scope:admin:write ask
-PUT /api/v1/admin/contact                                      session-only permission:administrator scope:admin:write ask
+PUT /api/v1/admin/contact                                      sensitive permission:administrator scope:admin:write ask
 PUT /api/v1/admin/example-space/settings                       session-only permission:administrator scope:admin:write ask
 PUT /api/v1/admin/experimental                                 session-only permission:administrator scope:admin:write ask
 PUT /api/v1/admin/export-policy                                session-only permission:administrator scope:admin:write ask
