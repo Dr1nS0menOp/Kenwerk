@@ -8,11 +8,13 @@ import type { Space } from '../api';
 import { useCapabilities } from '../capabilities';
 import { Frame } from '../components/frame';
 import { SettingsFrame, type SettingsGroup, type SettingsItem } from '../components/settings-frame';
+import { SectionIntro } from '../components/settings-section';
 import { SpaceBadge } from '../components/ui';
 import {
   SPACE_PLACES,
   entriesOpen,
   entryHref,
+  entryIntroKey,
   entryNameKey,
   spaceEntryAt,
   type SpaceEntry,
@@ -90,4 +92,13 @@ export function SpaceToolFrame({
       {children}
     </SpaceSettingsFrame>
   );
+}
+
+/**
+ * The introduction of an entry that is a screen of its own, under the heading it keeps: one or two
+ * sentences that end in a link to its document (NAV-113, spec 107 D16).
+ */
+export function EntryIntro({ id }: { id: string }) {
+  const { t } = useTranslation();
+  return <SectionIntro intro={t(entryIntroKey(id))} doc={spaceEntryAt(id)?.doc} />;
 }

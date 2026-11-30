@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -102,6 +103,26 @@ func TestASendWhileMailIsNotSetUpIsRefused(t *testing.T) {
 	assertNothingSent(t, e)
 }
 
+func TestASendWithoutAnyAdministratorIsRefused(t *testing.T) {
+	e := newEnv(t)
+	member := e.user("member@example.com", identity.PermUseProduct)
+	e.app.UseMailForTest()
+	mailRefusal(t, member, http.StatusConflict, "POST", contactRoute, send(contactWords), contact.CodeNoRecipients)
+	assertNothingSent(t, e)
+}
+
+func TestChangingTheContactPageNeedsAFreshLogin(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	e.sql("UPDATE sessions SET created_at = now() - interval '11 minutes', reauth_at = NULL WHERE user_id = $1", root.id)
+	mailRefusal(t, root, http.StatusForbidden, "PUT", contactAdminRoute, contactPage(helpDesk(), false), "reauth_required")
+	if n := len(contactChanges(t, e)); n != 0 {
+		t.Fatalf("%d changes were stored without a fresh login", n)
+	}
+	root.ok("POST", "/api/v1/auth/reauth", map[string]any{"password": adminPassword})
+	root.ok("PUT", contactAdminRoute, contactPage(helpDesk(), false))
+}
+
 func TestTheFourthMessageOfAPersonInAnHourIsRefused(t *testing.T) {
 	e := newEnv(t)
 	admin(e)
@@ -168,6 +189,67 @@ func TestTheTextOfAMessageIsChecked(t *testing.T) {
 	member.ok("POST", contactRoute, send(strings.Repeat("a", contact.MaxTextCharacters)))
 }
 
+// queuedContactFor gives who the queued messages go to, and fails when the queue can read one.
+func queuedContactFor(t *testing.T, e *env, readable ...string) map[string]bool {
+	t.Helper()
+	rows, err := e.app.Pool().Query(context.Background(), "SELECT user_id, sealed FROM mail_queue WHERE kind = $1", mail.KindContact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	to := map[string]bool{}
+	for rows.Next() {
+		var id uuid.UUID
+		var sealed []byte
+		if err := rows.Scan(&id, &sealed); err != nil {
+			t.Fatal(err)
+		}
+		for _, words := range readable {
+			if bytes.Contains(sealed, []byte(words)) {
+				t.Fatalf("the queue can read %q", words)
+			}
+		}
+		to[id.String()] = true
+	}
+	return to
+}
+
+// assertSendAudited fails unless the one send is audited with its number of administrators and
+// without its words.
+func assertSendAudited(t *testing.T, e *env, recipients int) {
+	t.Helper()
+	events, err := audit.List(context.Background(), e.app.Pool(), audit.Filter{Action: contact.ActionSent, Limit: 5})
+	if err != nil || len(events) != 1 {
+		t.Fatalf("the audit of the send: %v %v", events, err)
+	}
+	if details := fmt.Sprint(events[0].Details); events[0].Details["recipients"] != float64(recipients) || strings.Contains(details, "plan") {
+		t.Fatalf("the audit holds %s", details)
+	}
+}
+
+// assertMailSaysWhoWroteWhat fails unless a mail names the sender and holds the words, and its
+// subject holds none of them.
+func assertMailSaysWhoWroteWhat(t *testing.T, m mail.Message, sender *user) {
+	t.Helper()
+	if strings.Contains(m.Subject, "plan") || !strings.Contains(m.Subject, "Test") {
+		t.Errorf("the subject: %q", m.Subject)
+	}
+	if !strings.Contains(m.Text, contactWords) || !strings.Contains(m.Text, "Test "+sender.email) {
+		t.Errorf("the mail does not say who wrote what: %q", m.Text)
+	}
+}
+
+// assertMailsSaidWhoWroteWhat fails unless every mail went to one of to and says who wrote what.
+func assertMailsSaidWhoWroteWhat(t *testing.T, sent []mail.Message, sender *user, to ...string) {
+	t.Helper()
+	for _, m := range sent {
+		if !slices.Contains(to, m.To) {
+			t.Errorf("a mail went to %s", m.To)
+		}
+		assertMailSaysWhoWroteWhat(t, m, sender)
+	}
+}
+
 func TestAMessageGoesSealedToEveryActiveAdministrator(t *testing.T) {
 	e := newEnv(t)
 	root := admin(e)
@@ -180,53 +262,18 @@ func TestAMessageGoesSealedToEveryActiveAdministrator(t *testing.T) {
 	if got := guest.ok("POST", contactRoute, send(contactWords)); got["recipients"] != float64(2) {
 		t.Fatalf("the send: %v", got)
 	}
-	rows, err := e.app.Pool().Query(context.Background(), "SELECT user_id, sealed FROM mail_queue WHERE kind = $1", mail.KindContact)
-	if err != nil {
-		t.Fatal(err)
-	}
-	to := map[string]bool{}
-	for rows.Next() {
-		var id uuid.UUID
-		var sealed []byte
-		if err := rows.Scan(&id, &sealed); err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Contains(sealed, []byte("plan")) || bytes.Contains(sealed, []byte(guest.email)) {
-			t.Fatal("the queue can read the message")
-		}
-		to[id.String()] = true
-	}
-	if len(to) != 2 || !to[root.id] || !to[second.id] {
+	if to := queuedContactFor(t, e, "plan", guest.email); len(to) != 2 || !to[root.id] || !to[second.id] {
 		t.Fatalf("the message went to %v", to)
 	}
-	events, err := audit.List(context.Background(), e.app.Pool(), audit.Filter{Action: contact.ActionSent, Limit: 5})
-	if err != nil || len(events) != 1 {
-		t.Fatalf("the audit of the send: %v %v", events, err)
-	}
-	if details := fmt.Sprint(events[0].Details); events[0].Details["recipients"] != float64(2) || strings.Contains(details, "plan") {
-		t.Fatalf("the audit holds %s", details)
-	}
-
+	assertSendAudited(t, e, 2)
 	if n, err := queue.RunOnce(context.Background()); n != 2 || err != nil {
 		t.Fatalf("sent %d: %v", n, err)
 	}
-	for _, m := range sender.sent {
-		if m.To != root.email && m.To != second.email {
-			t.Errorf("a mail went to %s", m.To)
-		}
-		if strings.Contains(m.Subject, "plan") || !strings.Contains(m.Subject, "Test") {
-			t.Errorf("the subject: %q", m.Subject)
-		}
-		if !strings.Contains(m.Text, contactWords) || !strings.Contains(m.Text, guest.email) ||
-			!strings.Contains(m.Text, "Test "+guest.email) {
-			t.Errorf("the mail does not say who wrote what: %q", m.Text)
-		}
-	}
+	assertMailsSaidWhoWroteWhat(t, sender.sent, guest, root.email, second.email)
 	if left := e.count("SELECT count(*) FROM mail_queue WHERE sealed IS NOT NULL"); left != 0 {
 		t.Fatalf("%d sealed messages stayed behind", left)
 	}
 }
-
 func TestSomeoneNoLongerAnAdministratorWhenTheMailLeavesGetsNothing(t *testing.T) {
 	e := newEnv(t)
 	root := admin(e)

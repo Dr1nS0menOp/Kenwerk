@@ -32,7 +32,9 @@ func (s *Server) registerContactRoutes() {
 	admin := Permission(identity.PermAdministrator)
 	// A token of an administrator may read the administration, never change it (spec 085).
 	r.HandleFunc("GET /api/v1/admin/contact", admin, s.handleContactAdmin)
-	r.HandleFunc("PUT /api/v1/admin/contact", admin, s.handleContactSet)
+	// The message tells everyone who is stuck where to turn, so the login must be fresh, as for
+	// the header and footer (D20).
+	r.HandleFunc("PUT /api/v1/admin/contact", Sensitive(admin), s.handleContactSet)
 }
 
 func (s *Server) handleContact(w http.ResponseWriter, r *http.Request) {

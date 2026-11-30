@@ -64,7 +64,8 @@ export function HelpMenu() {
   const [dialog, setDialog] = useState<'shortcuts' | 'about' | null>(null);
   const close = () => setDialog(null);
   const helpAddress = useQuery(appearanceQuery).data?.help_url || DOCUMENTATION_ADDRESS;
-  // Outside the frame, such as on the second-factor screen, there is no panel to open (spec 107, D17).
+  // Outside the frame, such as on the second-factor screen, there is no panel to open and no contact
+  // page to reach (spec 107, D17).
   const panel = useHelpPanel();
   return (
     <>
@@ -74,7 +75,7 @@ export function HelpMenu() {
         <MenuDownload href={helpAddress} target="_blank" rel="noopener noreferrer">
           {t('help.documentation')}
         </MenuDownload>
-        <MenuLink href="/contact">{t('help.contact')}</MenuLink>
+        {panel && <MenuLink href="/contact">{t('help.contact')}</MenuLink>}
         <MenuItem onClick={() => setDialog('about')}>{t('help.about')}</MenuItem>
       </Menu>
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}

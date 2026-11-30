@@ -9,7 +9,7 @@ import { PageView } from './page';
 import { ConfirmButton, ErrorNote, Loading } from '../components/ui';
 import { useDates } from '../dates';
 import { TableBox, TableEmpty } from '../components/table-box';
-import { SpaceToolFrame } from './space-settings-frame';
+import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
 import { ToolRow } from '../components/tool-row';
 import { SortHeading } from '../components/sort-heading';
 import { nextSort, queryOf, sortStateOf, useListAddress, type SortRule } from '../components/list-address';
@@ -87,6 +87,7 @@ export function TrashView({ spaceKey }: { spaceKey: string }) {
   return (
     <SpaceToolFrame space={space} entry="trash">
       <h1>{t('trash.title')}</h1>
+      <EntryIntro id="trash" />
       <ErrorNote error={items.error ?? restore.error ?? purge.error ?? bulk.error} />
       <ToolRow
         label={t('trash.find')}

@@ -15,7 +15,7 @@ import { Link, navigate } from '../router';
 import { DocumentEditor } from '../components/editor/editor';
 import { IconArrowBack } from '../components/icons';
 import { spaceByKeyQuery } from '../components/frame';
-import { SpaceToolFrame } from './space-settings-frame';
+import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
 import { templateFileAddress } from '../components/template-gallery';
 import { ErrorNote, Field, FilePicker, Loading } from '../components/ui';
 import { TableBox, TableEmpty } from '../components/table-box';
@@ -275,6 +275,7 @@ export function TemplatesView({ spaceKey }: { spaceKey: string }) {
       {(space) => (
         <>
           <h1>{t('templates.title')}</h1>
+          <EntryIntro id="templates" />
           {space.can?.['space.templates'] && (
             <TemplateManager
               listPath={`/spaces/${space.id}/manage-templates`}

@@ -10,6 +10,33 @@ import { GuideLink } from './guide-link';
 /** Where the content of a section puts its primary action: at the end of the title row. */
 const ActionsSlot = createContext<HTMLElement | null>(null);
 
+/** The document of the section around, which an empty block of it links to (NAV-113, NAV-173). */
+const SectionDoc = createContext<string | undefined>(undefined);
+
+/** The document of the section a part sits in, or nothing outside a section. */
+export function useSectionDoc(): string | undefined {
+  return useContext(SectionDoc);
+}
+
+/**
+ * The one or two sentences that start a section, ending in a link to its document (NAV-113). A
+ * screen of its own that keeps its heading puts them under it.
+ */
+export function SectionIntro({ intro, doc }: { intro: string; doc?: string }) {
+  const { t } = useTranslation();
+  return (
+    <p className="section-intro">
+      {intro}
+      {doc && (
+        <>
+          {' '}
+          <GuideLink path={doc}>{t('settingsSection.guide')}</GuideLink>
+        </>
+      )}
+    </p>
+  );
+}
+
 export function SettingsSection({
   title,
   intro,
@@ -27,25 +54,19 @@ export function SettingsSection({
   const { t } = useTranslation();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
+    <SectionDoc.Provider value={doc}>
     <ActionsSlot.Provider value={slot}>
       <header className="settings-section-head">
         <div className="section-title-row">
           <h1>{title}</h1>
           <div className="section-actions" ref={setSlot} />
         </div>
-        <p className="section-intro">
-          {intro}
-          {doc && (
-            <>
-              {' '}
-              <GuideLink path={doc}>{t('settingsSection.guide')}</GuideLink>
-            </>
-          )}
-        </p>
+        <SectionIntro intro={intro} doc={doc} />
         {notices}
       </header>
       {children}
     </ActionsSlot.Provider>
+    </SectionDoc.Provider>
   );
 }
 

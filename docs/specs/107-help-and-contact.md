@@ -53,17 +53,18 @@ NAV-114 (which screens get help links, and stable anchors in the documentation) 
   | `GET /api/v1/contact` | *use the product* | `content:read`, as the header and footer |
   | `POST /api/v1/contact` | *use the product* | `account:write`: a person writes in their own name, as for their account |
   | `GET /api/v1/admin/contact` | *administrator* | `admin:read` |
-  | `PUT /api/v1/admin/contact` | *administrator*, session only (every change below the administration, spec 085) | `admin:write` |
+  | `PUT /api/v1/admin/contact` | *administrator*, with a fresh login (D20), so session only | `admin:write` |
 
-  An assistant reaches the send through `call_api` (spec 096); the flood limit counts it like any other send.
+  An assistant reaches the send through `call_api` (spec 096); the flood limit counts it like any other send. The send is not in the approval class: asking for access, which also sends a person's words to the people who decide, is `content:write` and does not ask either, and the mail names the person, so nobody is misled about who wrote it. It is not space-bound and not listed in `spaceBoundless`: it touches no space, so a credential limited to some spaces may send too.
 - **D12 Audit and events.** A change of the message or the switch writes `settings.updated` with the key `contact` and what changed (the message whole, before and after, because the words are what changed, as spec 089 D10; the switch before and after), and the outbox event `settings.updated`. A send writes `contact.sent` with the sender as actor and the number of recipients, never the text: the audit log is kept for years and the text is personal. A send enqueues no outbox event, because no module acts on it.
 - **D13 Version skew.** The queue gets a new kind, `contact`, through an expand migration. A node of the release before claims such a row and finds no notifications in it, so it drops it rather than sending an empty mail. During a rolling upgrade a message can therefore be lost; accepted, because the window is minutes and the person still sees the administrators' message.
 - **D14 The help panel.** One panel for the whole frame, kept above the screens (`HelpPanelProvider`), so it opens from the top bar on any screen. On a page it shares the place of Details, Comments and Review: opening one closes the others, either way round. It is about a fifth of the window wide (a token, `--size-help-panel`), from under the top bar to the bottom, and the main area narrows beside it. Head strip on `--color-side`: Back at the start (absent on the list of articles), the title muted in the middle, Close at the end; Escape closes, and the focus returns where it was.
-- **D15 Shipped help.** The articles are part of the web bundle: their order and the parts of each in `web/src/help/articles.ts`, their words in the translation files, rendered as React nodes, never as HTML. Opening the panel loads nothing. The help menu's **Help** opens the list; an article ends nowhere special, and its heading mark opens its document under the documentation address (`guideAddress`). This wave ships two articles, enough for the panel to be real: **Finding things with search** (`docs/guide/searching.md`) and **Getting help from the administrators** (`docs/guide/getting-help.md`). Which screens link to which article is NAV-114.
-- **D16 NAV-113, finished.** Every section of the administration and every entry of the settings of a space names a document of `docs/`, and a test fails for one that does not or for a document that is not there. Sections that had none link to two new guides, `docs/guide/administration.md` and `docs/guide/space-settings.md`, which hold a part per section. The link opens the document; a stable anchor per part is the study of NAV-114.
-- **D17 The help menu.** In this order: Help (the panel), Keyboard shortcuts, Documentation, Contact the administrators, then About. Outside the frame (the second-factor screen) Help is absent, because there is no panel there.
+- **D15 Shipped help.** The articles are part of the web bundle: their order and the parts of each in `web/src/help/articles.ts`, their words in the translation files, rendered as React nodes, never as HTML. Opening the panel loads nothing. The help menu's **Help articles** opens the list; an article ends nowhere special, and its heading mark opens its document under the documentation address (`guideAddress`). This wave ships two articles, enough for the panel to be real: **Finding things with search** (`docs/guide/searching.md`) and **Getting help from the administrators** (`docs/guide/getting-help.md`). Which screens link to which article is NAV-114.
+- **D16 NAV-113, finished.** Every section of the administration and every entry of the settings of a space names a document of `docs/`, and a test fails for one that does not or for a document that is not there. Sections that had none link to two new guides, `docs/guide/administration.md` and `docs/guide/space-settings.md`, which hold a part per section. The screens of their own in the settings of a space (Automation, Content, Insights, Permissions, Public site, Audit, Trash, Templates, Webhooks) keep their heading, as spec 083 decided, and get the same sentences and link under it (`EntryIntro`). An empty block links to the document of its section when it has none of its own. The link opens the document; a stable anchor per part is the study of NAV-114.
+- **D17 The help menu.** In this order: Help articles (the panel), Keyboard shortcuts, Documentation, Contact the administrators, then About. Outside the frame (the second-factor screen) Help articles and Contact the administrators are absent, because there is no panel and no contact page there.
 - **D18 The contact page.** At `/contact`, in the Plain frame of reading width: the heading, the message (the administrators' or the standard one), then the form: a field "Your message" of several lines, a hint that the administrators of the instance receive it with the person's name and address, and **Send**, inactive until something is typed. After a send a notice says it went, and the field empties.
 - **D19 In the administration.** General (section `settings`) gets a unit of its own, **Contact page**, with its own Save and Reset changes (NAV-162): the message in `HeaderFooterField` with the two hints of NAV-119, then the checkbox **Show a contact form** with the hint of NAV-120. While the message is empty the checkbox cannot be cleared, and a line says why (ADM-102). While mail is not set up a notice says the form shows once it is (ADM-115).
+- **D20 A fresh login.** Changing the message or the switch asks for a login of at most ten minutes, as the header and footer do (spec 089, D9): the message tells everyone who is stuck where to turn, so a stolen session must not be able to point them elsewhere.
 
 ## Behaviour
 
@@ -72,7 +73,7 @@ NAV-114 (which screens get help links, and stable anchors in the documentation) 
 3. They type and press **Send**. Each administrator gets a mail with their name, address, the time and the words. The page says it was sent.
 4. A fourth message within an hour is refused with a sentence that asks to try later.
 5. An administrator writes the message and may then switch the form off in Administration, General, Contact page.
-6. A person opens **Help** in the help menu: a panel at the far side lists the articles. One opens; Back returns to the list; the mark beside the heading opens the full article in a new tab.
+6. A person opens **Help articles** in the help menu: a panel at the far side lists the articles. One opens; Back returns to the list; the mark beside the heading opens the full article in a new tab.
 
 ## Permissions and audit
 
@@ -89,19 +90,20 @@ See D9, D11 and D12. The service checks *administrator* itself for the administr
 
 - [x] A send queues one sealed mail per active administrator and audits `contact.sent` with the number, not the text.
 - [x] A signed-out request to any of the routes gets `401`, and queues nothing.
-- [x] A send while the form is off gets `409 contact_form_off`; while mail is not set up `409 mail_not_set_up`; nothing is queued.
+- [x] A send while the form is off gets `409 contact_form_off`; while mail is not set up `409 mail_not_set_up`; without any administrator `409 no_recipients`; nothing is queued.
+- [x] Changing the contact page needs a fresh login.
 - [x] The fourth send of a person within an hour gets `429`, and so does the 31st of the instance; a person refused does not use up the instance.
 - [x] The message stores only the subset of D2; HTML or a block outside it is refused.
 - [x] The form cannot be switched off without a message, and the message cannot be emptied while it is off.
 - [x] The mail holds the sender's name and address and the text, and the subject holds nothing typed.
 - [x] Someone who is no longer an administrator when the mail leaves gets nothing.
 - [x] The not-found screen and the no-access screen show the same contact link, without a page id.
-- [x] The help panel opens from the help menu, closes Details and Comments, is closed by them, and loads nothing from another origin.
+- [x] The help panel opens from the help menu, closes Details, Comments and Review, is closed by them, and loads nothing from another origin.
 - [x] Every settings section and entry names an existing document.
 
 ## How the product owner tests it
 
-1. Open the help menu (the question mark at the top). Choose **Help**: a panel opens on the far side with two articles. Open one, press Back, then the arrow mark beside the heading: the full article opens in a new tab.
+1. Open the help menu (the question mark at the top). Choose **Help articles**: a panel opens on the far side with two articles. Open one, press Back, then the arrow mark beside the heading: the full article opens in a new tab.
 2. Open a page, then Details: the help panel closes. Open Help again: Details closes.
 3. Open the help menu and choose **Contact the administrators**. With mail set up, type a message and send it. Each administrator gets a mail with your name, address and words.
 4. Send three more at once: the fourth is refused.
