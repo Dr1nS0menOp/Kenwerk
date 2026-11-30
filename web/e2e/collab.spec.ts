@@ -12,6 +12,7 @@ import {
   grant,
   login,
   newSpace,
+  paragraph,
   PASSWORD,
   publishedPage,
   test,
@@ -41,6 +42,23 @@ async function typeAtEnd(page: Page, text: string) {
 }
 
 const editorOf = (page: Page) => page.locator('.prose.editing');
+
+/** The choice PAG-023 promises when someone else published in between. */
+const conflictOf = (page: Page) => page.getByRole('dialog', { name: 'Someone else published' });
+
+/** A version that arrives without the editor, as a script or an assistant sends it. */
+async function publishOutside(page: Page, id: string, base: number, text: string) {
+  const res = await page.request.post(`/api/v1/pages/${id}/publish`, {
+    data: { title: 'Shared', document: paragraph(text), base_version: base },
+  });
+  expect(res.ok(), await res.text()).toBeTruthy();
+}
+
+/** The current version of a page as its JSON, to see which text readers get. */
+async function publishedText(page: Page, id: string): Promise<string> {
+  const res = await page.request.get(`/api/v1/pages/${id}`);
+  return JSON.stringify((await res.json()) as unknown);
+}
 
 /** The shared document as plain JSON, to look for what the gate refuses. */
 function sharedJSON(doc: Y.Doc): unknown {
@@ -308,6 +326,112 @@ test.describe('editing together', () => {
     const published = await page.request.get(`/api/v1/pages/${target}`);
     expect(JSON.stringify(await published.json())).not.toMatch(hostilePattern);
     expect(alerted).toBe(false);
+    await colleague.context().close();
+  });
+
+  test('Publish asks before it replaces a version published through the API while the draft is open (spec 106)', async ({
+    page,
+  }) => {
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Typed.');
+    await publishOutside(page, target, 1, 'From the API.');
+    await publishFromEditor(page);
+    const conflict = conflictOf(page);
+    await expect(conflict).toBeVisible(SYNC);
+    expect(await publishedText(page, target)).toContain('From the API.');
+    // Publishing anyway stays the person's choice, and then the shared draft is what is published.
+    await conflict.getByRole('button', { name: 'Publish anyway' }).click();
+    await expect(page.getByText('Start. Typed.')).toBeVisible(SYNC);
+  });
+
+  test('Publish asks before it replaces a version restored from the history (spec 106)', async ({ page }) => {
+    await publishOutside(page, target, 1, 'Second.');
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Typed.');
+    const restored = await page.request.post(`/api/v1/pages/${target}/versions/1/restore`);
+    expect(restored.ok(), await restored.text()).toBeTruthy();
+    await publishFromEditor(page);
+    await expect(conflictOf(page)).toBeVisible(SYNC);
+    expect(await publishedText(page, target)).toContain('Start.');
+    await conflictOf(page).getByRole('button', { name: 'Keep editing' }).click();
+    await expect(editorOf(page)).toContainText('Second. Typed.');
+  });
+
+  test('a ticked task is not published over by a shared draft opened again later (spec 106)', async ({
+    page,
+  }) => {
+    const task = (checked: boolean) => ({
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: { checked },
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Book the room' }] }],
+            },
+          ],
+        },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Notes.' }] },
+      ],
+    });
+    const withTask = await page.request.post(`/api/v1/pages/${target}/publish`, {
+      data: { title: 'Shared', document: task(false), base_version: 1 },
+    });
+    expect(withTask.ok(), await withTask.text()).toBeTruthy();
+
+    // Publishing the shared draft itself asks nothing: nobody published in between.
+    await openEditor(page, target);
+    await typeAtEnd(page, ' First.');
+    await publishFromEditor(page);
+    await expect(page.getByRole('heading', { name: 'Shared' })).toBeVisible(SYNC);
+    await expect(page.getByText('Notes. First.')).toBeVisible();
+
+    const mine = await page.request.get('/api/v1/me/tasks?tab=created');
+    const { tasks } = (await mine.json()) as { tasks: { id: string; page_id: string }[] };
+    const tick = tasks.find((t) => t.page_id === target);
+    expect(tick).toBeDefined();
+    const ticked = await page.request.post(`/api/v1/tasks/${tick?.id}/done`, { data: { done: true } });
+    expect(ticked.ok(), await ticked.text()).toBeTruthy();
+
+    // The shared draft still holds the task unticked; the page it was opened from does not.
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Second.');
+    await publishFromEditor(page);
+    await expect(conflictOf(page)).toBeVisible(SYNC);
+    expect(await publishedText(page, target)).toContain('"checked":true');
+  });
+
+  test('publishing the shared draft again after leaving it asks nothing (spec 106)', async ({ page }) => {
+    await openEditor(page, target);
+    await typeAtEnd(page, ' First.');
+    await publishFromEditor(page);
+    await expect(page.getByText('Start. First.')).toBeVisible(SYNC);
+    // Alone in the draft: the version this publish made must reach the service as the tab leaves.
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Second.');
+    await publishFromEditor(page);
+    await expect(page.getByText('Start. First. Second.')).toBeVisible(SYNC);
+    await expect(conflictOf(page)).toHaveCount(0);
+  });
+
+  test('a colleague publishing the shared draft is not a conflict for the other person (spec 106)', async ({
+    browser,
+    page,
+  }) => {
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    await typeAtEnd(colleague, ' Theirs.');
+    await expect(editorOf(page)).toContainText('Theirs.', SYNC);
+    await publishFromEditor(page);
+    await expect(page.getByRole('heading', { name: 'Shared' })).toBeVisible(SYNC);
+    await typeAtEnd(colleague, ' More.');
+    await publishFromEditor(colleague);
+    await expect(colleague.getByRole('heading', { name: 'Shared' })).toBeVisible(SYNC);
+    await expect(conflictOf(colleague)).toHaveCount(0);
+    await expect(colleague.getByText('Start. Theirs. More.')).toBeVisible();
     await colleague.context().close();
   });
 

@@ -24,12 +24,15 @@ import { NewThread } from '../components/comments/selection-bar';
 import { DocumentEditor } from '../components/editor/editor';
 import { StageControl } from '../components/page-marks';
 import {
+  noteSharedBase,
+  publishBasis,
   seed,
   useSharedTitle,
   useTogether,
   writeSharedTitle,
   type CollabInfo,
   type LinkState,
+  type PublishOver,
   type Together,
 } from '../components/editor/together';
 import { SheetEditor } from '../components/sheet/editor';
@@ -374,21 +377,22 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     else toast({ message: t('comments.selectFirst') });
   };
 
-  const publish = async (overwrite: boolean) => {
+  const publish = async (over: PublishOver) => {
     clearTimeout(timer.current);
     dirty.current = false;
     setError(null);
     try {
-      await api.post(`/pages/${page.id}/publish`, {
+      const made = await api.post<PageDetail>(`/pages/${page.id}/publish`, {
         title,
         document: doc.current,
-        base_version: data.base,
+        // Editing together, a version made another way is not in the shared draft either, so
+        // it is compared like any other (spec 106).
+        ...publishBasis(together, data.base, over),
         summary: choices.summary,
-        // Everyone typed in the same document, so there is nothing to compare.
-        overwrite: overwrite || !!together,
         silent: choices.silent,
         ...(choices.stage ? { stage: choices.stage } : {}),
       });
+      if (together) noteSharedBase(together.doc, made.current_version);
       localStorage.removeItem(backupKey);
       await finish();
       if (page.status !== 'published') {
@@ -399,8 +403,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       }
     } catch (e) {
       if (e instanceof ApiError && e.code === 'version_conflict') {
-        dirty.current = true;
-        await save();
+        // The service keeps a shared draft: saving would start a private draft beside it.
+        if (!together) {
+          dirty.current = true;
+          await save();
+        }
         setConflict(true);
       } else {
         dirty.current = true;
@@ -436,7 +443,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const publishFromStep = () => {
     setStepOpen(false);
     if (choices.at) void publishLater();
-    else void publish(false);
+    else void publish('ask');
   };
 
   const discard = async () => {
@@ -465,10 +472,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const editorReady = useCallback(
     (editor: Editor) => {
-      if (together) seed(together, editor, data.document, data.title);
+      if (together)
+        seed(together, editor, { document: data.document, title: data.title, version: data.base });
       sharedEditor.current = editor;
     },
-    [together, data.document, data.title],
+    [together, data.document, data.title, data.base],
   );
   const usePrivateDraft = () => {
     if (data.privateDraft) sharedEditor.current?.commands.setContent(data.privateDraft);
@@ -574,7 +582,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           history={{ open: historyOpen, onToggle: () => setHistoryOpen(!historyOpen) }}
           onComment={page.status === 'published' && !isDatabase ? startComment : undefined}
           onShare={() => setSharing(true)}
-          onPublish={() => void publish(false)}
+          onPublish={() => void publish('ask')}
           onSave={() => {
             dirty.current = true;
             void save();
@@ -638,7 +646,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
             <Link className="button" href={pagePath(page.id, { screen: 'history' })}>
               {t('editor.compare')}
             </Link>
-            <button type="button" className="danger" onClick={() => void publish(true)}>
+            <button type="button" className="danger" onClick={() => void publish('replace')}>
               {t('editor.overwrite')}
             </button>
             <button type="button" className="primary" onClick={() => setConflict(false)}>

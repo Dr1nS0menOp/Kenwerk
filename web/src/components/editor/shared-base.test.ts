@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+// The version a shared draft agrees with, so Publish never replaces a newer one unasked (spec 106).
+import { describe, expect, it, vi } from 'vitest';
+import type { Editor } from '@tiptap/core';
+import * as Y from 'yjs';
+import { noteSharedBase, publishBasis, seed, sharedBase, type Together } from './together';
+
+const SEEDER = 'seeder-id';
+
+function togetherOn(doc: Y.Doc, userId = SEEDER): Together {
+  return { doc, provider: null as unknown as Together['provider'], userId, name: 'Seeder' };
+}
+
+/** A shared document as the service hands it to the browser it names to fill it. */
+function newSharedDocument(): Y.Doc {
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('seeder', SEEDER);
+  return doc;
+}
+
+function editorStub(): Editor {
+  return { commands: { setContent: vi.fn() } } as unknown as Editor;
+}
+
+const PAGE = { type: 'doc', content: [{ type: 'paragraph' }] };
+
+describe('the version a shared draft agrees with', () => {
+  it('is unknown, and so zero, in a shared draft that noted none', () => {
+    expect(sharedBase(new Y.Doc())).toBe(0);
+  });
+
+  it('is unknown when what was noted is not a version number', () => {
+    for (const noted of ['3', -1, 2.5, null, { number: 3 }]) {
+      const doc = new Y.Doc();
+      doc.getMap('meta').set('base', noted);
+      expect(sharedBase(doc)).toBe(0);
+    }
+  });
+
+  it('is the version the shared draft was filled from', () => {
+    const doc = newSharedDocument();
+    seed(togetherOn(doc), editorStub(), { document: PAGE, title: 'Plan', version: 4 });
+    expect(sharedBase(doc)).toBe(4);
+  });
+
+  it('is not changed by a browser that was not asked to fill the shared draft', () => {
+    const doc = newSharedDocument();
+    noteSharedBase(doc, 2);
+    seed(togetherOn(doc, 'someone-else'), editorStub(), { document: PAGE, title: 'Plan', version: 5 });
+    expect(sharedBase(doc)).toBe(2);
+  });
+
+  it('follows each publish of the shared draft', () => {
+    const doc = newSharedDocument();
+    seed(togetherOn(doc), editorStub(), { document: PAGE, title: 'Plan', version: 1 });
+    noteSharedBase(doc, 2);
+    expect(sharedBase(doc)).toBe(2);
+  });
+
+  it('reaches every browser in the shared draft', () => {
+    const here = newSharedDocument();
+    const there = new Y.Doc();
+    noteSharedBase(here, 7);
+    Y.applyUpdate(there, Y.encodeStateAsUpdate(here));
+    expect(sharedBase(there)).toBe(7);
+  });
+});
+
+describe('the version a publish builds on', () => {
+  it('is the shared draft’s own when editing together, not the one the editor was opened at', () => {
+    const doc = newSharedDocument();
+    noteSharedBase(doc, 3);
+    expect(publishBasis(togetherOn(doc), 5, 'ask').base_version).toBe(3);
+  });
+
+  it('is unknown for a shared draft that noted none, so a published page asks first', () => {
+    expect(publishBasis(togetherOn(new Y.Doc()), 5, 'ask').base_version).toBe(0);
+  });
+
+  it('is the private draft’s own without the editing service', () => {
+    expect(publishBasis(null, 5, 'ask')).toEqual({ base_version: 5, overwrite: false });
+  });
+});
+
+describe('replacing a version someone else published', () => {
+  it('asks first in a shared draft too, unless the person chose to replace it', () => {
+    const together = togetherOn(newSharedDocument());
+    expect(publishBasis(together, 1, 'ask').overwrite).toBe(false);
+    expect(publishBasis(together, 1, 'replace').overwrite).toBe(true);
+  });
+
+  it('happens without the editing service only when the person chose it', () => {
+    expect(publishBasis(null, 1, 'replace').overwrite).toBe(true);
+  });
+});
