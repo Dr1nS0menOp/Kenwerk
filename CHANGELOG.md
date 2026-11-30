@@ -3,6 +3,11 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: compliance pages for the GDPR, a works council and auditors (wave CD1)
+- `docs/compliance/` holds what an organisation that runs Kenwerk needs: what is stored about people, where and for how long, checked against the code; how to answer requests from people, including how an administrator gives a person their own audit events; starting texts for a works council and a DPIA; every connection that sends data out; and where to find the facts for a breach notification. No lawyer has read them, and each page that needs one says so
+- For auditors: the class of every store and table of the database, a key management policy, time limits for fixing vulnerable components, the list of risky components, and how long a release gets security updates
+- A page on what high availability protects, and what only a backup protects against (`docs/operations/what-ha-protects.md`)
+- Upgrade impact: none. Documentation only
 ### Changed: an approval holds at the moment it is given (spec 096, wave MC5b)
 - Approving checks that the token or app connection that asked still works in the same step that claims its request. Revoking the token, ending the connection or disabling the person while someone approves waits for that step, so a request is approved either before its credential ended or not at all
 - A service account's approved request runs as the account, within its own rights, inside the session of the administrator who approves it; that administrator must hold the route's own permission too, so a change of system administration still needs a system administrator. The audit log names the account as who did it and the approving person as `approved_by`. A token the account makes this way counts as the approving person's

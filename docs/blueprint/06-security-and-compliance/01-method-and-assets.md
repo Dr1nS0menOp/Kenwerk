@@ -37,7 +37,7 @@ ASVS 14.1.1 asks for classes with protection rules. These hold for every new tab
 | **Operational** | Ids, counts, timings, versions | May be logged. Ids alone must not reveal content |
 | **Public** | Public sites, login page text, the imported font, the instance name | Chosen on purpose, and reviewed before it goes out |
 
-- **SEC-008** · new · Add the class to `docs/compliance/` as a table per data store, so each new column gets a class in review. Belongs in wave F, with the data download and anonymising work.
+- **SEC-008** · built · Add the class to `docs/compliance/` as a table per data store, so each new column gets a class in review. Belongs in wave F, with the data download and anonymising work. Built (wave CD1): [`docs/compliance/data-classes.md`](../../compliance/data-classes.md) gives the class of every store and of every table of the database, and a new table or column gets its class there in the same pull request.
 - **SEC-009** · built · Outbox events and queue messages hold ids, not text, so a message broker never holds Content.
 - **SEC-010** · built · Notifications store ids and read titles when they are shown, so old text cannot leak later (spec 010, D10).
 

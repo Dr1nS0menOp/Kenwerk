@@ -230,7 +230,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | # | Wave | Model | Size | Can start | Remark |
 |---|---|---|---|---|---|
 | 1 | **EM1** | Opus | M | now |  |
-| 2 | **CD1** | Opus | S | now | Documents only, so it fits beside anything |
+| 2 | **CD1** | Opus | S | landed | Documents only. Landed 2026-11-30: `docs/compliance/` and `docs/operations/what-ha-protects.md` |
 | 3 | **HD1** | Opus | S | now |  |
 | 4 | **RL1** | Opus | M | now |  |
 | 5 | **SG2** | Opus | M | now | The suggest-mode waves follow each other, one at a time |

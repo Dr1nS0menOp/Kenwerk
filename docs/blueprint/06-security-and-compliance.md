@@ -43,15 +43,15 @@ Every ASVS reference is to version 5.0.0, so `ASVS 6.2.1` stands for `v5.0.0-6.2
 
 ## Where it stands
 
-Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them.
+Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md).
 
 | Status | Lines |
 |---|---|
-| built | 332 |
-| partly | 32 |
+| built | 352 |
+| partly | 30 |
 | still marked with a wave | 4 |
 | planned in a phase | 5 |
-| new | 41 |
+| new | 23 |
 | later | 15 |
 | **Total** | **429** |
 

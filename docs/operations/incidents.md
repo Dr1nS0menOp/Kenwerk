@@ -37,7 +37,7 @@ Restore the last good backup, then run `kenwerk key check --deep` to prove every
 
 ## 5. Tell the people who must know
 
-If personal data may have been seen by someone who should not have seen it, the organisation that runs the instance may have to report it to its data protection authority, often within 72 hours, and to the people concerned. That is the organisation's call, with its own advice; this guide gives no legal advice.
+If personal data may have been seen by someone who should not have seen it, the organisation that runs the instance may have to report it to its data protection authority, often within 72 hours, and to the people concerned. That is the organisation's call, with its own advice; this guide gives no legal advice. [Facts for a breach notification](../compliance/breach-notification.md) says where in Kenwerk to find what such a report asks: what happened and when, which data, how many people, and what was done.
 
 ## Afterwards
 

@@ -9,7 +9,7 @@
 - **Whoever hosts Kenwerk for someone else** is probably a processor under Article 28, with a contract, instructions, confidentiality, help with rights and with breaches, and deletion at the end. *Lawyer*, if the product owner ever offers hosting.
 
 - **SEC-900** · built · No telemetry, no call home, no outside fonts or scripts, no third-party services by default. An instance works with no internet at all.
-- **SEC-901** · new · `docs/compliance/` holds what a controller needs: this chapter, the record below, and the works council text. The blueprint promised it, and it does not exist yet. Belongs before 1.0.
+- **SEC-901** · built · `docs/compliance/` holds what a controller needs: this chapter, the record below, and the works council text. The blueprint promised it, and it does not exist yet. Belongs before 1.0. Built (wave CD1): [`docs/compliance/`](../../compliance/README.md), with the record rebuilt from the code in [`personal-data.md`](../../compliance/personal-data.md). Where the tables of 10.3 and 10.4 below differ from it, that page holds what the code does today.
 
 ## 10.2 The principles, and what serves them
 
@@ -87,7 +87,7 @@ The controller must answer within one month (Article 12). These are the tools th
 | Objection | 21 | Decided by the controller, with name mode off by default | built |
 
 - **SEC-915** · wave F · The download covers profile, preferences, groups, sessions, login history, own comments and reactions, and titles of own pages they can still see. A copy must not harm the rights of others (Article 15(4)), so it leaves out what others wrote.
-- **SEC-916** · new · The download should also hold the person's own audit events, because Article 15 covers them, or the guide should say how an administrator gives them. Spec 013's list leaves them out. *Lawyer*, on how far this goes. Belongs in wave F.
+- **SEC-916** · partly · The download should also hold the person's own audit events, because Article 15 covers them, or the guide should say how an administrator gives them. Spec 013's list leaves them out. *Lawyer*, on how far this goes. Belongs in wave F. The guide is built (wave CD1): [`docs/compliance/requests-from-people.md`](../../compliance/requests-from-people.md) says how an administrator exports a person's own audit events and what to check before handing them over. The download still leaves them out.
 - **SEC-917** · built · Anonymising replaces name and address, and removes profile, picture, sessions, tokens, passkeys, history, links, follows and preferences. A test walks every column of every table. The dialog says what it cannot reach: audit rows, backups, and names typed in text. Electronic signatures in controlled spaces stay with the printed name of the moment of signing, because retention duties of regulated work win (DOC-771, DOC-1417); the dialog says so.
 - **SEC-918** · partly · Article 17(3) allows keeping data needed for legal claims, or under a legal obligation. Whether audit rows fit that depends on the controller. Spec 013 relies on it (D10), so a controller needs to know that this is a choice. *Lawyer.* SEC-821 would make it easier.
 - **SEC-919** · new · Names typed in pages and comments are not found by anonymising. Search finds them, and the dialog should offer a search for the person's name, so an administrator can look. Low. Belongs in wave F.
@@ -100,7 +100,7 @@ A breach must usually reach the supervisory authority within 72 hours (Article 3
 
 - **SEC-925** · built · The audit log shows who did what, and when.
 - **SEC-926** · new · "Who could see this page on that date?" is the first question after a leak. The audit log has the changes, but no tool reads them that way. Medium. Belongs after wave F.
-- **SEC-927** · new · The incident runbook (SEC-657) lists what a controller needs for a notification. *Lawyer*, for the text.
+- **SEC-927** · built · The incident runbook (SEC-657) lists what a controller needs for a notification. *Lawyer*, for the text. Built (wave CD1) as a starting text no lawyer has read: [`docs/compliance/breach-notification.md`](../../compliance/breach-notification.md), linked from step 5 of `docs/operations/incidents.md`.
 
 ## 10.7 Watching colleagues, and the works council
 
@@ -119,13 +119,13 @@ Features in Kenwerk that are suitable for monitoring:
 
 - **SEC-930** · built · Page views are not in the audit log, and reading is not reported per person by default (deliberate difference 7).
 - **SEC-931** · built · Name mode stays off by default, by the product owner's choice. A setting that turns it on shows a text about consent and works councils, and leaves an audit event.
-- **SEC-932** · new · A text a controller can give their works council: which data, who sees it, which settings, and what is not done. Belongs in `docs/compliance/`. *Lawyer.*
-- **SEC-933** · new · A DPIA (Article 35) may be needed for name mode, or for large HR spaces. Give a starting text in `docs/compliance/`. *Lawyer.*
+- **SEC-932** · built · A text a controller can give their works council: which data, who sees it, which settings, and what is not done. Belongs in `docs/compliance/`. *Lawyer.* Built (wave CD1) as a starting text no lawyer has read: [`docs/compliance/works-council.md`](../../compliance/works-council.md).
+- **SEC-933** · built · A DPIA (Article 35) may be needed for name mode, or for large HR spaces. Give a starting text in `docs/compliance/`. *Lawyer.* Built (wave CD1) as a starting text no lawyer has read: [`docs/compliance/dpia-starting-text.md`](../../compliance/dpia-starting-text.md).
 - **SEC-934** · built · No report ranks people. Keep it that way: no "most active" lists with names.
 
 ## 10.8 Data leaving the instance
 
 - **SEC-940** · built · Nothing leaves by itself. Mail, webhooks, a provider and public sites are each set up by the operator.
-- **SEC-941** · new · A mail provider or a hosted identity provider outside the EU is an international transfer. That is the controller's call, and the guide should mention it. *Lawyer.*
+- **SEC-941** · built · A mail provider or a hosted identity provider outside the EU is an international transfer. That is the controller's call, and the guide should mention it. *Lawyer.* Built (wave CD1): [`docs/compliance/data-leaving.md`](../../compliance/data-leaving.md) lists every outward connection, and the guides for mail and identity providers point to it.
 - **SEC-942** · built · Public sites leave author names out unless chosen, and strip metadata from photos.
 - **SEC-943** · built · A bundle carries personal data. It needs *administer*, is audited, and lives 24 hours. Built: see SEC-363. Making a bundle is audited.

@@ -141,6 +141,8 @@ Your proxy keeps access logs, and they hold the address of every person. Keep th
 
 Any page can hold special categories of personal data: health, union membership, religion (GDPR article 9). Kenwerk cannot know. Think about it before you open a space for HR or for people's own matters, and use page restrictions there: they are the tool for this (SEC-905).
 
+What Kenwerk stores about people, for how long, and how to answer their requests is in [the compliance pages](../compliance/README.md), with starting texts for a works council and a DPIA.
+
 ## Mail
 
 Kenwerk works without mail: notifications show in the app, and mail waits in the queue. Any SMTP server works, whether your own or one from a provider.
@@ -163,13 +165,15 @@ Mail is not signed by Kenwerk. Let your mail server sign with DKIM, and publish 
 
 Mailpit is a tool for developers and catches mail without delivering it, so it is not for production. See `docs/development.md`.
 
+A mail provider receives the names and addresses of the people it mails, and the page titles in notifications. A provider outside the European Economic Area is likely an international transfer, which is the organisation's call with its own advice ([data that leaves the instance](../compliance/data-leaving.md), SEC-941). The same holds for an identity provider.
+
 ## The encryption key
 
 Kenwerk creates `master.key` in the data directory on first start. It protects every stored file and secret, and derives the installation's checkpoint key, which signs the audit checkpoints until the backup service's key takes over, and endorses that key (spec 070). **Back it up separately from your data.** Without it, no file can be read and users must set up their authenticator app again. To replace it, see [backup and restore](backup-restore.md#replace-it).
 
 **Keep the key apart from the data on a real installation.** The key in the data directory is convenient for a first try, but then every copy of that directory, such as a disk snapshot or a copied volume, carries the key that opens it, and encryption at rest protects nothing in that copy. With the packages, the LXC script or Kubernetes, set `KENWERK_MASTER_KEY_FILE` before the first start to a file on another disk, mount or secret store, readable only by the user Kenwerk runs as; an installation that already started moves the file there with the server stopped, then sets the variable. In Compose the backup service reads the key from the data volume, so leave it there, and leave that volume out of any snapshot or copy that does not also get the care a key needs. The backup service's own backups keep the key apart already: they hold it only encrypted with the backup key, in `master.key.gpg`.
 
-With more than one node (`KENWERK_ROLE=api` or `worker`) set `KENWERK_MASTER_KEY_FILE` to the same key on every node. Kenwerk refuses to start without it. HA itself is phase 3: attachments are on local disk until the S3 store exists.
+With more than one node (`KENWERK_ROLE=api` or `worker`) set `KENWERK_MASTER_KEY_FILE` to the same key on every node. Kenwerk refuses to start without it. HA itself is phase 3: attachments are on local disk until the S3 store exists. [What high availability protects](what-ha-protects.md) says what more nodes do not protect against, and the [key management policy](../compliance/keys.md) lists every key and who holds it.
 
 ## Backups before an upgrade
 

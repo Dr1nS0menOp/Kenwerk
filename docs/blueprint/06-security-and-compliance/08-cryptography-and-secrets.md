@@ -27,7 +27,7 @@ ASVS 11.1.2 asks for an inventory. Primitives come from the Go standard library 
 - **SEC-702** · built · A sealed value starts with a format byte, Argon2id hashes carry their parameters, and passkeys carry their algorithm, so each can change later (ASVS 11.2.2).
 - **SEC-703** · built · AES-GCM uses a fresh random nonce and a fresh data key for every value, so nonces do not repeat under one key (ASVS 11.3.2 to 11.3.4).
 - **SEC-704** · built · SHA-1 appears only inside HMAC for TOTP, which is what RFC 6238 and every authenticator app use. It is not used for anything that needs collision resistance (ASVS 11.4.1).
-- **SEC-705** · new · ASVS 11.1.1 asks for a written key management policy, and this table is the start. Name for each key who holds it, how it is rotated, and what happens when it is lost. Belongs here, before 1.0.
+- **SEC-705** · built · ASVS 11.1.1 asks for a written key management policy, and this table is the start. Name for each key who holds it, how it is rotated, and what happens when it is lost. Belongs here, before 1.0. Built (wave CD1): [`docs/compliance/keys.md`](../../compliance/keys.md), with the rules, every key and secret of an installation, and what is not done yet (SEC-712, SEC-714).
 
 ## 8.2 Keys
 
