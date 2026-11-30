@@ -40,7 +40,7 @@ A page is never alone: it has comments, files, a search index, exports, sometime
 ## 6.7 Templates
 
 - **DOC-560** · built · A template may name a workflow. A page made from it enters that workflow in its start state, unless the space has a space workflow, which wins (DOC-420). *Proof:* tests for both cases.
-- **DOC-561** · new · A template itself is not a controlled document in this feature; approving templates for others' use belongs to guided templates (spec 048, later). *Why:* scope.
+- **DOC-561** · built · A template itself is not a controlled document in this feature; approving templates for others' use belongs to guided templates (spec 048, later). *Why:* scope.
 
 ## 6.8 Labels, the feed, analytics and the tree
 

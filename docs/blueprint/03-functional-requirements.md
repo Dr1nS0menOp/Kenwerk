@@ -33,12 +33,12 @@ A line describes the end result, not the code. A requirement becomes a spec in `
 | [7. Working together](03-functional/07-collaboration.md) | Comments, reactions, mentions, tasks, sharing, watching, notifications, e-mail, editing together, chat messages, reporting content, proposals in the text | 140 |
 | [8. Finding and organising](03-functional/08-finding-and-organising.md) | Search, labels, templates, blog posts, folders | 86 |
 | [9. People and access](03-functional/09-people-and-access.md) | Login, your account, profile, groups, guests, service accounts, permissions, restrictions, where people may connect from | 176 |
-| [10. Administration](03-functional/10-administration.md) | The arrangement of the administration, users, look, rules, e-mail, spaces, audit, health, data care, security and data protection | 206 |
+| [10. Administration](03-functional/10-administration.md) | The arrangement of the administration, users, look, rules, e-mail, spaces, audit, health, data care, security and data protection | 209 |
 | [11. Import, export and publishing](03-functional/11-import-export-publishing.md) | Formats, importers, PDF design, public websites, shared pages | 92 |
 | [12. Analytics, automation and the platform](03-functional/12-analytics-automation-platform.md) | Insights, rules and their screens, the rule builder, API, apps, connections to other tools, AI, linked instances | 163 |
 | [13. Other kinds of content](03-functional/13-other-content-types.md) | Live documents, whiteboards, databases, calendars, the work module, mobile, asset registers, questions and answers | 43 |
 
-In total 1815 requirements: 965 built, 61 partly, 27 on the roadmap, 561 new and 201 for later. Of these, 762 came from the study of 2026-11-14, and 39 from the study of suggest mode of 2026-11-29 (spec 105).
+In total 1818 requirements, counted on 2026-11-30: 1107 built, 125 partly, 27 on the roadmap, 355 new, 201 for later and 3 replaced by another line. Of these, 762 came from the study of 2026-11-14, and 39 from the study of suggest mode of 2026-11-29 (spec 105). Study RP1 counted the lines again on that day, because this sentence had not followed every wave, and checked a part of them against the code. The waves that build the open lines, and their order, are in [08-roadmap/05-waves-to-1-0.md](08-roadmap/05-waves-to-1-0.md) (ADR-055).
 
 ## Words we use
 

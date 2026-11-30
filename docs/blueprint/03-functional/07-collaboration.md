@@ -167,7 +167,7 @@ A wiki becomes useful when people respond to each other. This chapter covers com
 - **COL-092** · built · A draft is then shared by everyone who edits the page. Publishing publishes the shared draft, and the version names all who took part.
 - **COL-093** · built · Clicking a colleague's picture jumps to their cursor.
 - **COL-094** · built · The editor invites people from the strip, by sending a link or a notification.
-- **COL-095** · built · If the page was published by another person while someone was away, they see that when they return.
+- **COL-095** · partly · If the page was published by another person while someone was away, they see that when they return. Built: Publish asks before it replaces a version that arrived in the meantime, also from a shared draft (PAG-023, spec 106). Still open: a note on opening the editor that the page was published since.
 - **COL-096** · partly · At least 30 people can edit one page at once.
 - **COL-097** · built · Comments, labels and status also update live for everyone on the page.
 

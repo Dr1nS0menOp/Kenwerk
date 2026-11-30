@@ -1,6 +1,6 @@
 # 08.1: The road to 1.0 and beyond
 
-Blueprint 08 sets the phases, ADR-024 put all of blueprint 03 first, ADR-028 placed migration last, and ADR-038 put the enterprise document features before 1.0. This chapter asks what research and comparable projects say about the order of such work, and what "1.0" should mean for Kenwerk.
+Blueprint 08 sets the phases, ADR-024 put all of blueprint 03 first, ADR-028 placed migration last, ADR-038 put the enterprise document features before 1.0, ADR-043 froze features for 1.0 and ADR-055 lifted that freeze. This chapter asks what research and comparable projects say about the order of such work, and what "1.0" should mean for Kenwerk.
 
 ## 1.1 What the research and practice say
 
@@ -20,15 +20,26 @@ Blueprint 08 sets the phases, ADR-024 put all of blueprint 03 first, ADR-028 pla
 
 ## 1.3 Where Kenwerk stands
 
-Blueprint 03 is 888 of 1,003 lines built; blueprints 04, 05 and 06 are mostly built, with what needs real servers left open; blueprint 07 is studied now. The phases of blueprint 08 after 1.0 (AI, platform, linked instances, work module, mobile, migration) are not started, which is right.
+On 2026-11-10: blueprint 03 is 888 of 1,003 lines built; blueprints 04, 05 and 06 are mostly built, with what needs real servers left open; blueprint 07 is studied now. The phases of blueprint 08 after 1.0 (AI, platform, linked instances, work module, mobile, migration) are not started, which is right.
+
+On 2026-11-30: the screens study of 2026-11-14 (ADR-045) and the study of suggest mode (spec 105) grew blueprint 03 to 1,818 lines, of which 1,107 are built, 125 partly and 355 new. The whole blueprint holds 3,788 requirements: 2,558 built, 302 partly, 571 new and 258 for later. The feature freeze of ADR-043 held from 2026-11-13 to 2026-11-30, when the product owner lifted it (ADR-055). [Chapter 5](05-waves-to-1-0.md) sorts the 873 open lines into waves and gives their order.
 
 ## 1.4 Recommendations
 
-- **RMP-001** · new · **High.** Write the **beta criteria** before the beta: a stranger can install, upgrade, back up and restore with the guides alone; the HA topology ran on several machines (OPS-084); the load test met the targets on server hardware (OPS-109); no open High line in blueprints 04 to 07; signed releases with an SBOM (OPS-094). The beta is announced when they all hold.
-- **RMP-002** · new · **High.** Write the **1.0 promises** as a page: what is frozen (API v1, bundle format, configuration keys, metric and log names, the `kenwerk` commands), how each may change afterwards (only with a deprecation of at least one release), the support policy (OPS-098), and the upgrade promise (one command, no downtime between consecutive releases, a jump of up to six months in one step).
-- **RMP-003** · new · **Medium.** Order before 1.0, after the waves already decided: (1) what makes the product safe to run for others (spec 048 waves 1 to 4), (2) the enterprise document features, in the order of chapter 2, (3) the phase 3 lines that need servers, run on the test machine, (4) the beta. The release candidate follows the beta once nothing High is open.
+- **RMP-001** · built · **High.** Write the **beta criteria** before the beta: a stranger can install, upgrade, back up and restore with the guides alone; the HA topology ran on several machines (OPS-084); the load test met the targets on server hardware (OPS-109); no open High line in blueprints 04 to 07; signed releases with an SBOM (OPS-094). The beta is announced when they all hold. Written in `docs/beta-criteria.md` (2026-11-14), which measures the claim of one node and leaves OPS-084 out (its decision 1).
+- **RMP-002** · built · **High.** Write the **1.0 promises** as a page: what is frozen (API v1, bundle format, configuration keys, metric and log names, the `kenwerk` commands), how each may change afterwards (only with a deprecation of at least one release), the support policy (OPS-098), and the upgrade promise (one command, no downtime between consecutive releases, a jump of up to six months in one step). Written in `docs/promises.md` (2026-11-14).
+- **RMP-003** · new · **Medium.** Order before 1.0, after the waves already decided: (1) what makes the product safe to run for others (spec 048 waves 1 to 4), (2) the enterprise document features, in the order of chapter 2, (3) the phase 3 lines that need servers, run on the test machine, (4) the beta. The release candidate follows the beta once nothing High is open. Since 2026-11-30 the build waves before the beta follow the order of [chapter 5](05-waves-to-1-0.md) (ADR-055); steps 3 and 4 stand.
 - **RMP-004** · new · **Medium.** Keep the truck factor in mind: every wave leaves a handoff and a report (already the way of working), every operation has a script and a guide, and nothing depends on knowledge outside the repository.
 - **RMP-005** · new · **Low.** After 1.0, the phases of blueprint 08 each start with their own study and a written list of what they will *not* do (chapter 3), so none of them grows into a second product by accident.
+
+## 1.5 After the freeze was lifted (2026-11-30)
+
+The research of 1.1 has not changed: 1.0 is a promise and not a count of features, and a project with one maintainer must favour what keeps the product usable if work pauses. The lift of the freeze (ADR-055) is weighed against that as follows.
+
+- **1.0 keeps its meaning.** It is still the beta criteria met and the promises of `docs/promises.md` made. What changes is that 14 more waves, and the series already planned for suggest mode and for updates, are built before it: 26 build waves, about 165 hours of building ([chapter 5](05-waves-to-1-0.md), 5.8).
+- **Only what a credible 1.0 needs counts for it:** daily use by a team, safety, the integrity of data, accessibility and upgrades. The 45 other waves are after 1.0. They may be built earlier by a builder that would otherwise stand idle, and they never move 1.0.
+- **The proofs still set the date.** The stress test, the soak, two tagged pre-releases, 14 days of green CI and a person who installs with the guides alone take longer than the building does. Every wave that lands before them is one more thing they must cover, which is the cost of the lift.
+- **The rule that keeps the product usable if work pauses stands** (RMP-004): one wave, one study, one commit on `main`, a handoff and a report, and an optional part that starts off (ADR-043).
 
 ## Sources
 

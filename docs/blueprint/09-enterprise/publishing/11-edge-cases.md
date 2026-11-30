@@ -35,17 +35,17 @@ Each line here is a situation where the two spaces could disagree without anyone
 - **PUB-1030** · built · **Restoring an older version** of a draft page makes a new version (spec 001); the page is Changed since release, unless the restored version equals the released one (PUB-342). Releasing it gives readers that text as a new twin version. *Proof:* tests.
 - **PUB-1031** · built · A twin's history cannot be restored from the published space (PUB-220). *Proof:* a test.
 - **PUB-1032** · built · **A full restore** of the installation (wave RS) returns both spaces, the pair, the page pairs and runs to the moment of the backup together, because they are in one database. A run that was going at the backup is shown as stopped, and can be resumed with the same versions if they still exist (PUB-1061). *Proof:* a step in the restore drill with a pair and a run in progress.
-- **PUB-1033** · new · **Restoring one space from a backup** (roadmap, spec 059 and later) into a paired space is refused while the pair is active, and the screen says to end the pair first. *Why:* a space brought back alone would no longer match its page pairs. *Proof:* a test once that feature exists.
+- **PUB-1033** · later · **Restoring one space from a backup** (roadmap, spec 059 and later) into a paired space is refused while the pair is active, and the screen says to end the pair first. *Why:* a space brought back alone would no longer match its page pairs. *Proof:* a test once that feature exists.
 - **PUB-1034** · partly · **Restoring a space from the trash** (a deleted space brought back): an ended pair is not brought back by itself; the administrator can link again (PUB-245). *Proof:* a test.
 
 ## 11.5 Import and export
 
 - **PUB-1040** · partly · **Importing into the draft space** (Markdown, HTML, Word, a bundle, an export of another wiki) makes ordinary draft pages, Not released yet. *Proof:* a test.
-- **PUB-1041** · new · **Importing into the published space** is refused (PUB-220). *Proof:* a test.
+- **PUB-1041** · partly · **Importing into the published space** is refused (PUB-220). *Proof:* a test. Still open: a test of an import into the published space.
 - **PUB-1042** · built · **Exporting the draft space** as a bundle (an experimental part, ADR-043) carries the left-out marks with their reasons, and not the pair: a pair is between two spaces of one installation. Imported elsewhere, the bundle makes an ordinary space whose pages remember which were left out, so a pair made there later starts with the same choice. *Proof:* a round-trip test.
 - **PUB-1043** · built · **Exporting the published space** as a bundle makes an ordinary bundle; imported elsewhere, it is an ordinary space, not managed. *Why:* the managed rule belongs to the pair, which does not travel. *Proof:* a test.
 - **PUB-1044** · new · Exports of every other format of either space are those of an ordinary space (PUB-625). *Proof:* covered by PUB-625.
-- **PUB-1045** · new · **Copying a whole space** (if offered later) of either side makes an ordinary space. *Proof:* a test when the feature exists.
+- **PUB-1045** · later · **Copying a whole space** (if offered later) of either side makes an ordinary space. *Proof:* a test when the feature exists.
 
 ## 11.6 Spaces of a pair
 
@@ -72,7 +72,7 @@ Each line here is a situation where the two spaces could disagree without anyone
 - **PUB-1060** · built · Two people starting runs on one pair at the same moment on two nodes: the pair row is locked (`SELECT … FOR UPDATE`) while a run is claimed, so exactly one starts and the other queues behind it (PUB-452). *Proof:* a concurrency test with two connections.
 - **PUB-1061** · built · A run that **stops halfway** (a node dies, the database restarts, the storage fails) leaves every batch either done or untouched, because each batch is one transaction and files are written before their batch commits; files of a batch that did not commit are removed by the existing orphan clean-up. The run shows as stopped, and resuming continues with the same versions. *Proof:* a fault-injection test that kills a run between batches and inside one.
 - **PUB-1062** · built · A **publish in the draft** at the same moment as a run reads that page: the run takes the version of its preview, and the publish makes a newer one; neither waits for the other beyond the page row lock of a moment. *Proof:* a concurrency test.
-- **PUB-1063** · new · **Approval while a run goes**: the approval release queues behind the run (PUB-452). *Proof:* a test.
+- **PUB-1063** · partly · **Approval while a run goes**: the approval release queues behind the run (PUB-452). *Proof:* a test. Still open: a test of its own.
 - **PUB-1064** · built · All times of runs are taken from the database server (`now()`), as DOC-1240 does. *Proof:* a test.
 - **PUB-1065** · built · A **file that cannot be read** from storage during a run (missing object) stops that page with the reason and skips its children in that run; other pages go on, and the report lists it. *Why:* one broken file should not hold back a guide's release, and the page must not reach readers without its file. *Proof:* a test with a missing object.
 - **PUB-1066** · partly · A **notification that fails** to send is retried by the outbox and never undoes a run (as DOC-1252). *Proof:* a test with a failing mail sender.

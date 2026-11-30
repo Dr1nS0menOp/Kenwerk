@@ -14,8 +14,8 @@ Document control is only as strong as its weakest path. Each line here is a situ
 
 ## 13.2 Restores and imports
 
-- **DOC-1210** · new · A **version restore** is a change and goes through review (DOC-312). *Proof:* as in DOC-312.
-- **DOC-1211** · new · A **full restore** of the installation (wave RS) returns every workflow, round, answer and signature to the moment of the backup. Rounds that were open at the backup are open again, with their due dates in the past, and escalate at once by DOC-231. The restore is in the restored audit log (wave RS). *Proof:* a step in the restore drill that restores a backup with an open round and checks it escalates, and that signatures verify after the restore.
+- **DOC-1210** · built · A **version restore** is a change and goes through review (DOC-312). *Proof:* as in DOC-312.
+- **DOC-1211** · partly · A **full restore** of the installation (wave RS) returns every workflow, round, answer and signature to the moment of the backup. Rounds that were open at the backup are open again, with their due dates in the past, and escalate at once by DOC-231. The restore is in the restored audit log (wave RS). *Proof:* a step in the restore drill that restores a backup with an open round and checks it escalates, and that signatures verify after the restore. Still open: the drill with an open round and a signed page.
 - **DOC-1212** · built · **Importing** a bundle (spec 018 and later) that carries document control creates the workflows in the target space as new workflows, and the pages' records as **imported records**, marked with the source instance and time. Imported signatures keep their records and verify against their content hash, and are shown as "signed in another installation". They do not count as approvals in the target until a round there approves (decided, DOC-1421). *Why:* trust is local to an installation's audit chain. *Proof:* a round-trip test that imported signatures verify and do not approve.
 - **DOC-1213** · built · Importing Markdown or other formats into a controlled space creates working versions that need approval. *Proof:* a test.
 
@@ -45,5 +45,5 @@ Document control is only as strong as its weakest path. Each line here is a situ
 
 - **DOC-1250** · built · A failure while taking a transition (database error, a node dying) leaves the page in its previous state, with no partial answer, signature or visibility change, because it is one transaction. *Proof:* fault-injection tests.
 - **DOC-1251** · new · A failure while assigning a workflow to a large space as background work leaves each page either fully assigned or untouched, and the job resumes where it stopped. *Proof:* a test that kills the job halfway and resumes.
-- **DOC-1252** · new · A notification that fails to send is retried by the existing outbox and never blocks a transition. *Proof:* a test with a failing mail sender.
+- **DOC-1252** · partly · A notification that fails to send is retried by the existing outbox and never blocks a transition. *Proof:* a test with a failing mail sender. Still open: the test with a failing mail sender.
 - **DOC-1253** · built · Search indexing of a newly approved version runs after the transition; until it is done, readers find the previous approved version, never the working one. *Proof:* a test that delays indexing.
