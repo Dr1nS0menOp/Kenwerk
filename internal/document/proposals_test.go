@@ -72,7 +72,9 @@ func TestTheEditorsEmptyProposalOnEveryNodeIsNoProposal(t *testing.T) {
 	}
 }
 
-func TestTheWorkingGateKeepsWellFormedProposals(t *testing.T) {
+// workingEveryKind is everyKind after the working gate.
+func workingEveryKind(t *testing.T) document.Node {
+	t.Helper()
 	n, err := document.NormalizeWorking([]byte(everyKind()))
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +82,11 @@ func TestTheWorkingGateKeepsWellFormedProposals(t *testing.T) {
 	if !document.HasProposals(n) {
 		t.Fatal("the proposals were dropped")
 	}
+	return n
+}
+
+func TestTheWorkingGateKeepsWellFormedProposals(t *testing.T) {
+	n := workingEveryKind(t)
 	got := document.Proposals(n)
 	kinds := map[string]string{}
 	for _, p := range got {
@@ -93,7 +100,11 @@ func TestTheWorkingGateKeepsWellFormedProposals(t *testing.T) {
 	if got[0].Before != "Monday" || got[0].After != "Tuesday" || got[0].By.String() != alice {
 		t.Fatalf("the replacement reads %+v", got[0])
 	}
-	// What passed once passes again unchanged, as every store of the shared draft does.
+}
+
+// What passed once passes again unchanged, as every store of the shared draft does.
+func TestWhatTheWorkingGateTookItTakesAgainUnchanged(t *testing.T) {
+	n := workingEveryKind(t)
 	raw, err := document.Marshal(n)
 	if err != nil {
 		t.Fatal(err)
