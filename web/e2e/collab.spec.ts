@@ -561,13 +561,12 @@ test.describe('editing together', () => {
     await expect(seen.locator('.proposal-format')).toHaveText('.');
     // Both type, also right after a proposal: typing at its edge is never part of it.
     await colleague.evaluate(() =>
-      (document.querySelector('.prose.editing') as unknown as { editor: Editor }).editor
-        .chain()
-        .focus()
-        .setTextSelection(11)
-        .run(),
+      (document.querySelector('.prose.editing') as unknown as { editor: Editor }).editor.commands.focus(11),
     );
+    // Typing reaches the editor only once it holds the focus.
+    await expect(editorOf(colleague)).toBeFocused();
     await colleague.keyboard.type('X');
+    await expect(editorOf(colleague)).toContainText('BeginX.', SYNC);
     await typeAtEnd(colleague, ' Theirs.');
     await typeAtEnd(page, ' Mine.');
     await expect(editorOf(page)).toContainText('BeginX.', SYNC);
