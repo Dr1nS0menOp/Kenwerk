@@ -3,6 +3,12 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+
+## 0.1.0 (2026-11-30)
+The first public test release of Kenwerk, made before 1.0. It comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)). It is the state of `main` on this day, with every change made until then listed below.
+
+**Coming from an earlier build of `main`:** upgrade as [upgrade.md](docs/operations/upgrade.md) describes: pull or build the new images (the backup service too), and start them. There is nothing else to do for the release itself. The migrations run by themselves, expand migrations first and the cleanup (contract) migrations a day after every node knows them, so keep a recent backup: an upgrade refuses to start when none was noted in the last 24 hours. An entry below that asks an operator to do something says so in bold in its `Upgrade impact` line. A new installation starts from [install.md](docs/operations/install.md).
+
 ### Added: compliance pages for the GDPR, a works council and auditors (wave CD1)
 - `docs/compliance/` holds what an organisation that runs Kenwerk needs: what is stored about people, where and for how long, checked against the code; how to answer requests from people, including how an administrator gives a person their own audit events; starting texts for a works council and a DPIA; every connection that sends data out; and where to find the facts for a breach notification. No lawyer has read them, and each page that needs one says so
 - For auditors: the class of every store and table of the database, a key management policy, time limits for fixing vulnerable components, the list of risky components, and how long a release gets security updates
