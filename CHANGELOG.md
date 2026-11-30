@@ -3,6 +3,12 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: an approval holds at the moment it is given (spec 096, wave MC5b)
+- Approving checks that the token or app connection that asked still works in the same step that claims its request. Revoking the token, ending the connection or disabling the person while someone approves waits for that step, so a request is approved either before its credential ended or not at all
+- A service account's approved request runs as the account, within its own rights, inside the session of the administrator who approves it; that administrator must hold the route's own permission too, so a change of system administration still needs a system administrator. The audit log names the account as who did it and the approving person as `approved_by`. A token the account makes this way counts as the approving person's
+- A service account's token that has no recorded maker (made before this release's migration 0084, or whose maker was removed) cannot ask for approval: the answer is `403 token_maker_unknown`. Make a new token for the account under Administration, Service accounts, and give that one to the script
+- A person whose only second factor is a passkey is told to confirm with it on the approval page (`passkey_confirmation_required`) when they press Approve without it; the passkey used to sign in does not count
+- Upgrade impact: no migration, setting, route or dependency changed. Tokens of service accounts made before migration 0084 reached no route that asks, so no script loses anything it could do
 ### Fixed: Publish from a shared draft asks before it replaces a version made another way (spec 106, wave DV1)
 - With the editing service on, a version that arrived without the editor (a publish through the API or by an assistant, a restore from the history, a ticked task, a rename, a rule) could be replaced by the next Publish from the shared draft without the question PAG-023 promises, also when the editor was opened again later. The shared draft now remembers the version it agrees with, from when it is filled and from each of its publishes, and Publish shows the usual choice when the page was published since: compare, keep editing, or publish anyway
 - People typing together in one shared draft still publish without a question when nobody published in between. A conflict in a shared draft no longer starts a private draft beside it

@@ -3199,8 +3199,8 @@ mutate "approving needs no fresh login" internal/httpapi/handlers_pending.go \
   's.replace("approve\", Sensitive(Authenticated()),", "approve\", SessionOnly(Authenticated()),")' $app -run '^TestApprovingNeedsAFreshLogin$'
 mutate "approving a change of Administration needs no second factor" internal/httpapi/handlers_pending.go \
   's.replace("\tif confirmed {\n\t\t// One confirmation", "\tif false {\n\t\t// One confirmation")' $app -run '^TestApprovingAChangeOfAdministrationNeedsASecondFactor$'
-mutate "an action of an ended credential is approved" internal/httpapi/handlers_pending.go \
-  's.replace("\t\tif !live || !may {\n", "\t\tif _ = live; !may {\n")' $app -run '^TestAnActionOfARevokedTokenIsNeverApproved$'
+mutate "an action of an ended credential is approved" internal/pending/pending.go \
+  's.replace("\tif !ok {\n\t\treturn ErrChanged()\n", "\tif _ = ok; false {\n\t\treturn ErrChanged()\n")' $app -run '^TestAnActionOfARevokedTokenIsNeverApproved$'
 mutate "an approved action is not checked against the router" internal/httpapi/handlers_pending.go \
   's.replace("if !found || route.Pattern != a.Route || !route.Access.Asks() || route.Access.Scope() == identity.ScopeNone {", "if _ = route; !found {")' $app -run '^TestAPendingActionCannotBecomeANeverRoute$'
 mutate "approving ignores that administration through assistants was turned off" internal/httpapi/handlers_pending.go \
@@ -3210,7 +3210,7 @@ mutate "an action runs twice" internal/pending/pending.go \
 mutate "an action runs after its end" internal/pending/pending.go \
   's.replace("WHERE id = ANY($1) AND status = \x27pending\x27 AND ends_at > now()", "WHERE id = ANY($1) AND status = \x27pending\x27")' $app -run '^TestAPendingActionEndsAfterTenMinutes$'
 mutate "an action runs with a changed body" internal/pending/pending.go \
-  's.replace("\t\t\tif !bytes.Equal(a.Digest, Digest(a.Method, a.Path, a.Query, a.Body)) {\n", "\t\t\tif false {\n")' $app -run '^TestAChangedBodyNeverRuns$'
+  's.replace("\t\tif !bytes.Equal(a.Digest, Digest(a.Method, a.Path, a.Query, a.Body)) {\n", "\t\tif false {\n")' $app -run '^TestAChangedBodyNeverRuns$'
 mutate "a batch mixes two credentials" internal/pending/pending.go \
   's.replace(" || a.CredentialID != claimed[0].CredentialID {", " {")' $app -run '^TestABatchOfAnotherCredentialIsRefusedWhole$'
 mutate "another credential reads the result" internal/pending/pending.go \
@@ -3235,6 +3235,27 @@ mutate "a pending action of an example person is stored" internal/db/migrations/
   's.replace("BEFORE INSERT OR UPDATE OF user_id ON pending_actions", "BEFORE UPDATE OF asker_name ON pending_actions")' $app -run '^TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson$'
 mutate "a call that comes back is sent again" internal/mcp/server.go \
   's.replace("if state := req.Params.RequestState; state != \"\" {", "if state := req.Params.RequestState; false \x26\x26 state != \"\" {")' $app -run '^TestACallThatComesBackBeforeTheApprovalIsNotSentAgain$'
+# Spec 096, wave MC5b: what an approval guarantees at the moment it is given.
+mutate "an approval does not hold the token it checks" internal/identity/approvals.go \
+  's.replace("\t\tFOR SHARE OF t, u`, tokenID)", "`, tokenID)")' $app -run '^TestATokenRevokedWhileItsActionIsApprovedNeverRuns$'
+mutate "an approval does not hold the connection it checks" internal/assistants/grants.go \
+  's.replace("\t\tFOR SHARE OF g, u`, id)", "`, id)")' $app -run '^TestAConnectionEndedWhileItsActionIsApprovedNeverRuns$'
+mutate "a service account's token without a known maker asks" internal/httpapi/pending_ask.go \
+  's.replace("if ask.ServiceAccount \x26\x26 facts.Maker == nil {", "if false {")' $app -run '^TestAServiceAccountsTokenWithoutAKnownMakerCannotAsk$'
+mutate "a waiting action of a token without a known maker is approved" internal/httpapi/handlers_pending.go \
+  's.replace("\t\tif facts.Maker == nil {\n\t\t\treturn errMakerUnknown()\n", "\t\tif _ = facts; false {\n\t\t\treturn errMakerUnknown()\n")' $app -run '^TestAWaitingActionOfATokenWithoutAKnownMakerIsNotApproved$'
+mutate "a service account's approved request runs with its approver's rights" internal/httpapi/pending_run.go \
+  's.replace("\tif a.ServiceAccount {\n\t\taccount, err", "\tif false {\n\t\taccount, err")' $app -run '^TestAServiceAccountsApprovedRequestRunsWithinTheAccountsOwnRights$'
+mutate "the approver of a service account's request needs no right of the route" internal/httpapi/handlers_pending.go \
+  's.replace("\tif !held {\n\t\treturn apperr.Forbidden()\n", "\tif _ = held; false {\n\t\treturn apperr.Forbidden()\n")' $app -run '^TestAnApproverNeedsTheRightOfTheRouteForAServiceAccount$'
+mutate "an approved run does not name its approver" internal/httpapi/pending_run.go \
+  's.replace("via.ApprovedInSession, via.PendingActionID, via.ApprovedBy = approver.SessionID.String(), a.ID.String(), approver.User.ID.String()", "via.ApprovedInSession, via.PendingActionID = approver.SessionID.String(), a.ID.String()")' $app -run '^TestAServiceAccountsActionGoesToAnotherAdministrator$'
+mutate "a token a service account makes in an approved request is the account's make" internal/identity/tokens.go \
+  's.replace("if via := c.Meta.Via; via != nil \x26\x26 via.ApprovedBy != \"\" {", "if via := c.Meta.Via; false \x26\x26 via != nil {")' $app -run '^TestATokenMadeInAnAccountsApprovedRequestIsTheApproversMake$'
+mutate "a person with only a passkey is told about codes" internal/httpapi/handlers_pending.go \
+  's.replace("\tif onlyPasskeys {\n", "\tif _ = onlyPasskeys; false {\n")' $app -run '^TestAPasskeyOnlyPersonConfirmsTheApprovalWithAPasskey$'
+mutate "any fresh session counts as a passkey confirmation" internal/identity/tokens.go \
+  's.replace("if method != nil \x26\x26 *method == ConfirmedByPasskey \x26\x26 at != nil \x26\x26 s.now().Sub(*at) <= ReauthWindow {", "if true {")' $app -run '^TestAPasskeyOnlyPersonConfirmsTheApprovalWithAPasskey$'
 # Spec 096, wave MC4b: the authorization server for the apps of assistants.
 assistants=./internal/assistants/
 mutate "the OAuth 2.1 profile is not applied" internal/assistants/assistants.go \
