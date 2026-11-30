@@ -654,8 +654,9 @@ test.describe('editing together', () => {
     const me = await myId(page);
     const proposalId = newProposalIds();
     const colleague = await asPerson(browser, colleagueEmail);
-    await openEditor(page, target);
+    // The colleague fills the new shared draft, so this person's Undo holds only the proposal.
     await openEditor(colleague, target);
+    await openEditor(page, target);
     await page.evaluate(
       ({ by, id }) => {
         const { state, view } = (document.querySelector('.prose.editing') as unknown as { editor: Editor })
