@@ -1253,7 +1253,7 @@ mutate "an event about a lost page is sent" internal/webhooks/webhooks.go \
 mutate "a reader joins the shared document" internal/collab/collab.go \
   's.replace("pageID, permissions.PageEdit, uuid.Nil)", "pageID, permissions.ActionPageView, uuid.Nil)")' $app -run TestOnlySomeoneWhoMayEditCanConnect
 mutate "a stored document skips the gate" internal/collab/collab.go \
-  's.replace("if _, err := document.Normalize(in.Document); err != nil {", "if _, err := document.Normalize(in.Document); err != nil && len(in.State) < 0 {")' $app -run TestAHostileDocumentIsNotStored
+  's.replace("if err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrRefused, err)", "if err != nil \x26\x26 len(in.State) < 0 {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrRefused, err)")' $app -run TestAHostileDocumentIsNotStored
 mutate "the service token is not checked" internal/httpapi/handlers_collab.go \
   's.replace("if !found || !s.deps.Collab.TrustsToken(token) {", "if !found && !s.deps.Collab.TrustsToken(token) {")' $app -run TestTheServiceRoutesNeedTheToken
 mutate "a socket comes from another site" internal/httpapi/handlers_collab.go \
