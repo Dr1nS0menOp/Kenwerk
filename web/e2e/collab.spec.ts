@@ -729,7 +729,11 @@ test.describe('editing together', () => {
     await colleague.context().close();
   });
 
-  test('the binding reports what it cannot build and keeps it, instead of deleting it for everyone (spec 105, spike f)', async ({
+  // Fact 3 of section 4.1, run: the binding takes out of the shared document, for everyone, what the
+  // editor cannot build. Reporting instead (spike f) works, but would leave a shared draft stuck for
+  // everyone on content the gate takes and the editor refuses, so it stays off (D59) and the format
+  // level is what keeps a browser that does not know proposals away from them.
+  test('what the editor cannot build is taken out of the shared document for everyone (spec 105, spike f)', async ({
     browser,
     page,
   }) => {
@@ -748,12 +752,8 @@ test.describe('editing together', () => {
     const list = new Y.XmlElement('bulletList');
     list.insert(0, [item]);
     hostile.doc.transact(() => hostile.doc.getXmlFragment('default').insert(0, [list]));
-    await expect(colleague.getByText('Part of the shared draft cannot be shown in this browser')).toBeVisible(
-      SYNC,
-    );
-    // Without the report the colleague's browser would have deleted it from the shared document.
-    await colleague.waitForTimeout(1500);
-    expect(JSON.stringify(hostile.json())).toContain('Nested first.');
+    await expect.poll(() => JSON.stringify(hostile.json()), SYNC).not.toContain('Nested first.');
+    await expect(editorOf(colleague)).toContainText('Start.');
     hostile.close();
     await colleague.context().close();
   });

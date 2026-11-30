@@ -113,7 +113,7 @@ func TestAProposalBelongsToSomeoneTheServiceSawEditing(t *testing.T) {
 	}
 	// Someone who was not editing, and someone who may not edit, cannot be named as an author.
 	c.refusedStore(proposedText(c.editor.id, proposalID(1), proposalID(2)))
-	c.refusedStore(proposedText(c.reader.id, proposalID(1), proposalID(2)), c.reader.id)
+	c.refusedStore(proposedText(c.reader.id, proposalID(2)), c.reader.id)
 	if c.e.count("SELECT count(*) FROM page_proposals WHERE id = $1", proposalID(2)) != 0 {
 		t.Fatal("a refused store left a row")
 	}
@@ -267,6 +267,26 @@ func TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem(t *testin
 	setSuggestMode(admin(e), false)
 	owner.ok("PUT", "/api/v1/pages/"+page+"/draft", draft(proposedText(owner.id, proposalID(1)), 2))
 	owner.want(http.StatusBadRequest, "PUT", "/api/v1/pages/"+page+"/draft", draft(proposedText(owner.id, proposalID(1), proposalID(2)), 2))
+}
+
+// Approvals look at versions, so a round asked about a draft freezes it as readers would get it,
+// and an approver never sees a proposal (spec 105, section 2.8).
+func TestAnApprovalRoundAsksAboutADraftWithoutItsProposals(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	approver := e.user("approver@example.com", identity.PermUseProduct)
+	space, _ := owner.space("APR")
+	owner.grant(space, "user", approver.id, permissions.TemplateViewer)
+	page := owner.page(space, nil, "Mine", "x")
+	owner.ok("PUT", "/api/v1/pages/"+page+"/draft", map[string]any{"title": "Mine", "base_version": 1, "level": 2,
+		"document": proposedText(owner.id, proposalID(1))})
+	owner.ok("POST", "/api/v1/pages/"+page+"/approvals", map[string]any{"user_ids": []string{approver.id}})
+	if e.count("SELECT count(*) FROM approval_rounds WHERE page_id = $1", page) != 1 {
+		t.Fatal("no round was asked")
+	}
+	if e.count("SELECT count(*) FROM approval_rounds WHERE page_id = $1 AND document::text LIKE '%proposed%'", page) != 0 {
+		t.Fatal("an approver would see a proposal")
+	}
 }
 
 // The words of a proposal reach no reader: the version is the text without them, and the page,

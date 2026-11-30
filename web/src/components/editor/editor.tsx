@@ -602,10 +602,6 @@ export function DocumentEditor({
       QuietCellMenu,
       PastedWordLists,
     ],
-    // What the shared document holds and this browser cannot build is reported and kept, not
-    // deleted for everyone: the binding pauses until it fits again (spec 105, section 4.5, D48).
-    enableContentCheck: !!together,
-    onContentError: () => toast({ message: t('editor.cannotShowShared') }),
     // A document even when empty: a string would be parsed as HTML, which our policy blocks.
     content: together
       ? { type: 'doc', content: [{ type: 'paragraph' }] }

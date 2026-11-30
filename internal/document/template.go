@@ -152,12 +152,14 @@ func stripInstructions(n Node) Node {
 // nobody filled in stops the publish. What is left passes the refusing gate again, so a version
 // can never hold a proposal (spec 105, section 4.4).
 func ForPublish(n Node) (Node, error) {
-	raw, err := Marshal(WithoutProposals(n))
-	if err != nil {
-		return n, err
-	}
-	if n, err = Normalize(raw); err != nil {
-		return n, err
+	if HasProposals(n) {
+		raw, err := Marshal(WithoutProposals(n))
+		if err != nil {
+			return n, err
+		}
+		if n, err = Normalize(raw); err != nil {
+			return n, err
+		}
 	}
 	if len(Fields(n)) > 0 {
 		return n, apperr.Invalid("Fill in or remove the template fields before publishing.")

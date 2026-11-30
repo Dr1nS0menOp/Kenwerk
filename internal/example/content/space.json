@@ -266,6 +266,7 @@
  "left_out": {
   "analytics": "Analytics count real reading; numbers made up at install would be false figures. Explained on Parts that start switched off.",
   "access_requests": "Off by default, and a request needs a person without access; an example person cannot ask.",
-  "calendar": "An optional part with its own data, turned on per space; explained on Parts that start switched off."
+  "calendar": "An optional part with its own data, turned on per space; explained on Parts that start switched off.",
+  "suggest_mode": "While suggest mode is experimental the space is made without it; once it is not, the space gets a page with proposals to try (spec 105, section 2.11)."
  }
 }

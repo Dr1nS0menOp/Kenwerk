@@ -89,7 +89,8 @@ func approvalOf(ctx context.Context, q db.Querier, userID uuid.UUID, p Page) (*A
 	return &a, nil
 }
 
-// frozenText is what a round asks about: the person's draft, or else the page.
+// frozenText is what a round asks about: the person's draft, or else the page. A draft is
+// working text, so approvers get it as readers would: without its open proposals (spec 105, 2.8).
 func frozenText(ctx context.Context, tx pgx.Tx, p Page, userID uuid.UUID) (string, []byte, error) {
 	var title string
 	var doc []byte
@@ -98,7 +99,8 @@ func frozenText(ctx context.Context, tx pgx.Tx, p Page, userID uuid.UUID) (strin
 		if title == "" {
 			title = p.Title
 		}
-		return title, doc, nil
+		doc, err = withoutProposals(doc)
+		return title, doc, err
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, err
@@ -108,6 +110,16 @@ func frozenText(ctx context.Context, tx pgx.Tx, p Page, userID uuid.UUID) (strin
 	}
 	err = tx.QueryRow(ctx, "SELECT title, document FROM page_versions WHERE page_id = $1 AND number = $2", p.ID, p.CurrentVersion).Scan(&title, &doc)
 	return title, doc, err
+}
+
+// withoutProposals gives a stored working text as readers would get it. A text without proposals
+// comes back as it was stored.
+func withoutProposals(raw []byte) ([]byte, error) {
+	doc, err := document.Parse(raw)
+	if err != nil || !document.HasProposals(doc) {
+		return raw, err
+	}
+	return document.Marshal(document.WithoutProposals(doc))
 }
 
 // RoundInput asks people to approve a page.
