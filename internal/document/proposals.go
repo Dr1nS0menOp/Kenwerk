@@ -317,7 +317,7 @@ type proposalParts struct {
 }
 
 // adds and removes say whether a proposal brings content in or takes it away.
-func (p *proposalParts) adds() bool { return p.textIn || p.nodeIn }
+func (p *proposalParts) adds() bool    { return p.textIn || p.nodeIn }
 func (p *proposalParts) removes() bool { return p.textOut || p.nodeOut }
 
 func (p *proposalParts) kind() string {
