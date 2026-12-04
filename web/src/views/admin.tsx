@@ -311,7 +311,6 @@ function UserDialog({ user, onClose }: { user: UserDetail; onClose: () => void }
         <AnonymiseButton user={user} onDone={() => void finish()} />
       </div>
       <ExpiryField user={user} onDone={() => void finish()} />
-      <AddressProposal user={user} />
       {user.type === 'member' && <SigningRight userId={user.id} />}
       {user.source === 'local' && user.type !== 'service' && user.status === 'active' && (
         <div className="row">
@@ -327,6 +326,7 @@ function UserDialog({ user, onClose }: { user: UserDetail; onClose: () => void }
             : t('admin.resetLinkOnce', { link: reset.data.link })}
         </Notice>
       )}
+      <AddressProposal user={user} />
     </Dialog>
   );
 }

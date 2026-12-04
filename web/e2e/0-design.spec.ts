@@ -1052,17 +1052,56 @@ test.describe('the look of every kind of screen', () => {
     await page.context().close();
   });
 
-  test('EmailView: the address of a local account, and of an account of the provider', async ({
-    browser,
-  }) => {
+  test('EmailView: the address of a local account while mail is not set up', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await page.goto('/me/email');
     await expect(page.getByText('You sign in with a password only.')).toBeVisible();
+    await expect(
+      page.getByText('Mail is not set up, so an administrator changes your address.'),
+    ).toBeVisible();
     await picture(page, 'account-email');
+    await page.context().close();
+  });
+
+  test('EmailView: changing the address, a change that waits, its link and a proposal', async ({
+    browser,
+  }) => {
+    const page = await newReaderPage(browser, 'light');
+    // The test server has no mail, so mail is set up only in what the screen is told (spec 108).
+    await page.route('**/api/v1/appearance', async (route) => {
+      const real = await route.fetch();
+      await route.fulfill({ response: real, json: { ...(await real.json()), mail_ready: true } });
+    });
+    await page.goto('/me/email');
+    await expect(page.getByRole('button', { name: 'Send a confirmation link' })).toBeVisible();
+    await picture(page, 'account-email-change');
+    const waiting = { email: 'reader.new@example.com', expires_at: '2030-01-02T10:00:00Z' };
+    await page.route('**/api/v1/me/email', (route) =>
+      route.fulfill({ json: { email: READER.email, pending: waiting, proposal: null } }),
+    );
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Cancel the change' })).toBeVisible();
+    await picture(page, 'account-email-waiting');
+    await page.goto('/me/email?token=from-the-mail');
+    await expect(page.getByRole('button', { name: 'Confirm this address' })).toBeVisible();
+    await picture(page, 'account-email-confirm');
+    await page.unroute('**/api/v1/appearance');
+    await page.unroute('**/api/v1/me/email');
+    await page.route('**/api/v1/me/email', (route) =>
+      route.fulfill({ json: { email: READER.email, pending: null, proposal: waiting } }),
+    );
+    await page.goto('/me/email');
+    await expect(page.getByRole('button', { name: 'Accept the new address' })).toBeVisible();
+    await picture(page, 'account-email-proposal');
+    await page.context().close();
+  });
+
+  test('EmailView: the address of an account of the provider', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
     await page.route('**/api/v1/me/security', (route) =>
       route.fulfill({ json: { has_password: false, totp_enabled: false, passkeys: 0, source: 'oidc' } }),
     );
-    await page.reload();
+    await page.goto('/me/email');
     await expect(page.getByText('You sign in through your identity provider.')).toBeVisible();
     await picture(page, 'account-email-provider');
     await page.goto('/me/security');
@@ -3903,6 +3942,20 @@ test.describe('the administration as blueprint 03 arranges it', () => {
     await page.getByRole('button', { name: 'Type', exact: true }).click();
     await expect(page.getByRole('menuitemradio', { name: 'Any' })).toBeFocused();
     await picture(page, 'admin-users-chooser');
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+
+  test('UserDialog: proposing a new address while mail is not set up', async ({ browser }) => {
+    const page = await adminPage(browser);
+    await page.goto('/admin/users');
+    await page.getByRole('searchbox', { name: 'Search by name or e-mail' }).fill(READER.email);
+    await page.getByRole('button', { name: READER.name, exact: true }).click();
+    const propose = page.getByRole('dialog').getByRole('button', { name: 'Propose a new address' });
+    await propose.scrollIntoViewIfNeeded();
+    await expect(propose).toBeVisible();
+    // The list behind the dialog says when the reader last logged in: the moment of the run.
+    await picture(page, 'admin-user-address-proposal', [page.locator('tbody td:nth-child(7)')]);
     await checkAccessibility(page);
     await page.context().close();
   });

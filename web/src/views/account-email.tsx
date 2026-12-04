@@ -173,17 +173,22 @@ function ConfirmAddress({ token, pending }: { token: string; pending: WaitingAdd
     },
   });
   return (
-    <>
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        confirm.mutate();
+      }}
+    >
       <p>
         {pending
           ? t('account.confirmAddressText', { email: pending.email })
           : t('account.confirmAddressUnknown')}
       </p>
       <ErrorNote error={confirm.error} />
-      <button type="button" className="primary" onClick={() => confirm.mutate()} disabled={confirm.isPending}>
+      <button type="submit" className="primary" disabled={confirm.isPending}>
         {t('account.confirmAddress')}
       </button>
-    </>
+    </form>
   );
 }
 
@@ -200,7 +205,7 @@ function AddressChange({ token }: { token: string }) {
       {proposal && <Proposal proposal={proposal} />}
       {pending && <PendingChange pending={pending} />}
       {!pending && mailReady && <NewAddressForm />}
-      {!mailReady && <Notice kind="info">{t('account.emailByAdministrator')}</Notice>}
+      {!mailReady && !proposal && <Notice kind="info">{t('account.emailByAdministrator')}</Notice>}
     </>
   );
 }
