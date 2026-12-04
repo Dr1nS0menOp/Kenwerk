@@ -1060,6 +1060,7 @@ test.describe('the look of every kind of screen', () => {
       page.getByText('Mail is not set up, so an administrator changes your address.'),
     ).toBeVisible();
     await picture(page, 'account-email');
+    await checkAccessibility(page);
     await page.context().close();
   });
 
@@ -1075,6 +1076,7 @@ test.describe('the look of every kind of screen', () => {
     await page.goto('/me/email');
     await expect(page.getByRole('button', { name: 'Send a confirmation link' })).toBeVisible();
     await picture(page, 'account-email-change');
+    await checkAccessibility(page);
     const waiting = { email: 'reader.new@example.com', expires_at: '2030-01-02T10:00:00Z' };
     await page.route('**/api/v1/me/email', (route) =>
       route.fulfill({ json: { email: READER.email, pending: waiting, proposal: null } }),
@@ -1082,9 +1084,11 @@ test.describe('the look of every kind of screen', () => {
     await page.reload();
     await expect(page.getByRole('button', { name: 'Cancel the change' })).toBeVisible();
     await picture(page, 'account-email-waiting');
+    await checkAccessibility(page);
     await page.goto('/me/email?token=from-the-mail');
     await expect(page.getByRole('button', { name: 'Confirm this address' })).toBeVisible();
     await picture(page, 'account-email-confirm');
+    await checkAccessibility(page);
     await page.unroute('**/api/v1/appearance');
     await page.unroute('**/api/v1/me/email');
     await page.route('**/api/v1/me/email', (route) =>
@@ -1093,6 +1097,7 @@ test.describe('the look of every kind of screen', () => {
     await page.goto('/me/email');
     await expect(page.getByRole('button', { name: 'Accept the new address' })).toBeVisible();
     await picture(page, 'account-email-proposal');
+    await checkAccessibility(page);
     await page.context().close();
   });
 

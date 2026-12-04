@@ -233,6 +233,17 @@ func TestAProposalCanBeDeclined(t *testing.T) {
 	}
 }
 
+func TestProposingAnAddressNeedsAFreshLogin(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	e.sql("UPDATE sessions SET created_at = now() - interval '11 minutes' WHERE user_id = $1", root.id)
+	out := root.want(http.StatusForbidden, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": "anna@new.example.com"})
+	if !strings.Contains(out, "reauth_required") {
+		t.Fatalf("a stale login: %s", out)
+	}
+}
+
 // With mail the new address proves itself by a link, so an administrator proposes none (D9).
 func TestNoAddressIsProposedWhileMailIsSetUp(t *testing.T) {
 	e := newEnv(t)
