@@ -35,6 +35,14 @@ var accountWords = map[string]accountWord{
 		"A device we have not seen before logged in to your account on %s. Was that not you? Change your password now.%s"},
 	identity.MailSignInChanged: {"Your sign-in changed on %s",
 		"A way into your account on %s changed just now: a password, a second factor or a passkey. Was that not you? Ask an administrator to lock your account now.%s"},
+	// A change of address (spec 108): the link goes to the new address, the two notices to the
+	// old one, and neither notice names the new address (D3).
+	identity.MailEmailChangeConfirm: {"Confirm your new address for %s",
+		"Someone asked to use this address for their account on %s. If that was you, open this link while you are logged in to that account, and confirm. It works once, for 24 hours:\n\n%s\n\nDid you not ask for it? Then ignore this mail: nothing changes."},
+	identity.MailEmailChangeRequested: {"A change of your address was asked on %s",
+		"Someone asked to change the address of your account on %s. Nothing changes until the link sent to the new address is followed. Was that not you? Choose a new password with \"Forgot your password?\" on the login page now: that also stops the change.%s"},
+	identity.MailEmailChanged: {"Your address changed on %s",
+		"The address of your account on %s changed just now, so this address no longer logs in to it. Was that not you? Ask an administrator to lock your account now.%s"},
 	// The link of the two backup mails is the backup page of the console (spec 058).
 	mailBackupFailed: {"A backup of %s failed",
 		"The latest backup of %s failed, so the newest backup is older than planned. The backup page says which step failed:\n\n%s\n\nYou get this mail at most twice a day while backups keep failing."},

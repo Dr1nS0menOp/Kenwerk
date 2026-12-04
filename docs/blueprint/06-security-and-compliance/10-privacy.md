@@ -80,7 +80,7 @@ The controller must answer within one month (Article 12). These are the tools th
 | Right | Article | Tool | Status |
 |---|---|---|---|
 | Access, with a copy | 15 | Download my data | wave F |
-| Correction | 16 | A name through an administrator. An address only through the provider | partly, see SEC-921 |
+| Correction | 16 | A name through an administrator. The address of a local account by its holder, or by an administrator's proposal the holder accepts; of a provider's account through the provider | built, see SEC-921 |
 | Erasure | 17 | Anonymise | wave F |
 | Restriction | 18 | Disable the account | built |
 | Portability | 20 | Download my data, as JSON in a zip: structured, common, machine-readable | wave F |
@@ -92,7 +92,7 @@ The controller must answer within one month (Article 12). These are the tools th
 - **SEC-918** · partly · Article 17(3) allows keeping data needed for legal claims, or under a legal obligation. Whether audit rows fit that depends on the controller. Spec 013 relies on it (D10), so a controller needs to know that this is a choice. *Lawyer.* SEC-821 would make it easier.
 - **SEC-919** · new · Names typed in pages and comments are not found by anonymising. Search finds them, and the dialog should offer a search for the person's name, so an administrator can look. Low. Belongs in wave F.
 - **SEC-920** · built · After a restore from a backup, anonymising must be repeated. A small list of what was anonymised, holding only ids, would make that safe and quick. Spec 013 only says the guide will mention it.
-- **SEC-921** · new · The address of a local account cannot be corrected by anyone, though Article 16 gives a right to correction. See SEC-192. Belongs in wave F.
+- **SEC-921** · built · The address of a local account is corrected by its holder in Your account, or, without mail, by an administrator's proposal the holder accepts (Article 16). See SEC-192. Spec 108.
 
 ## 10.6 Breaches
 

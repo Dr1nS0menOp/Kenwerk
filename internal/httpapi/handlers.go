@@ -64,6 +64,7 @@ func (s *Server) registerRoutes() {
 	s.registerHeaderFooterRoutes()
 	s.registerContactRoutes()
 	s.registerPeopleRoutes()
+	s.registerEmailRoutes()
 	s.registerExchangeRoutes()
 	s.registerSiteRoutes()
 	s.registerConsoleRoutes()

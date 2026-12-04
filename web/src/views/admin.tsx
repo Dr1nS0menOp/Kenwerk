@@ -34,6 +34,7 @@ import { AnnouncementsTab, LookTab } from './admin-look';
 import { ContactUnit } from './admin-contact';
 import { HeaderFooterTab } from './admin-header-footer';
 import {
+  AddressProposal,
   AnonymiseButton,
   BulkBar,
   ExpiryField,
@@ -325,6 +326,7 @@ function UserDialog({ user, onClose }: { user: UserDetail; onClose: () => void }
             : t('admin.resetLinkOnce', { link: reset.data.link })}
         </Notice>
       )}
+      <AddressProposal user={user} />
     </Dialog>
   );
 }

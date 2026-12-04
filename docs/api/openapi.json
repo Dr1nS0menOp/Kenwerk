@@ -3387,6 +3387,35 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/users/{id}/email-proposal": {
+      "post": {
+        "operationId": "post /api/v1/admin/users/{id}/email-proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
     "/api/v1/admin/users/{id}/enable": {
       "post": {
         "operationId": "post /api/v1/admin/users/{id}/enable",
@@ -5870,6 +5899,120 @@
         ],
         "x-access": "authenticated scope:any",
         "x-scope": "any"
+      }
+    },
+    "/api/v1/me/email": {
+      "get": {
+        "operationId": "get /api/v1/me/email",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "authenticated scope:account:read",
+        "x-scope": "account:read"
+      },
+      "post": {
+        "operationId": "post /api/v1/me/email",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "sensitive authenticated scope:account:write ask",
+        "x-ask": true,
+        "x-scope": "account:write"
+      }
+    },
+    "/api/v1/me/email/confirm": {
+      "post": {
+        "operationId": "post /api/v1/me/email/confirm",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/me/email/pending": {
+      "delete": {
+        "operationId": "delete /api/v1/me/email/pending",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "authenticated scope:account:write",
+        "x-scope": "account:write"
+      }
+    },
+    "/api/v1/me/email/proposal": {
+      "delete": {
+        "operationId": "delete /api/v1/me/email/proposal",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "authenticated scope:account:write",
+        "x-scope": "account:write"
+      }
+    },
+    "/api/v1/me/email/proposal/accept": {
+      "post": {
+        "operationId": "post /api/v1/me/email/proposal/accept",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "sensitive authenticated scope:account:write ask",
+        "x-ask": true,
+        "x-scope": "account:write"
       }
     },
     "/api/v1/me/export": {
