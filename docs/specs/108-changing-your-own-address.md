@@ -1,6 +1,6 @@
 # 108: Changing your own e-mail address
 
-Status: agreed
+Status: built
 Phase: before 1.0 (wave EM1)
 
 ## Problem
@@ -79,15 +79,15 @@ Saving class. A request: one locked read of the account, one delete and one inse
 
 ## Acceptance criteria
 
-- [ ] AC-1 A local account with mail set up asks for a change with a fresh login; the new address gets a link, the old a notice; the address does not change until the link is confirmed.
-- [ ] AC-2 The link works once; a used, wrong, replaced or expired link is refused with `link_invalid`.
-- [ ] AC-3 An address that has an account by the time of the confirm is refused with `email_taken`; the request itself answered as any other.
-- [ ] AC-4 An account of an identity provider is refused with `managed_by_provider`.
-- [ ] AC-5 Without mail the request is refused with `mail_not_set_up`; an administrator's proposal waits until the holder accepts it with a fresh login, and is refused while mail is set up.
-- [ ] AC-6 A fourth request within 15 minutes is refused with `429`.
-- [ ] AC-7 A password reset by link cancels a waiting change; a done change ends waiting reset links.
-- [ ] AC-8 Every change is audited; a done change writes `user.email_changed` to the outbox.
-- [ ] AC-9 A request, an acceptance or a proposal through a token asks for approval; no token confirms a link; a link confirms only in the session of the account that asked.
+- [x] AC-1 A local account with mail set up asks for a change with a fresh login; the new address gets a link, the old a notice; the address does not change until the link is confirmed.
+- [x] AC-2 The link works once; a used, wrong, replaced or expired link is refused with `link_invalid`.
+- [x] AC-3 An address that has an account by the time of the confirm is refused with `email_taken`; the request itself answered as any other.
+- [x] AC-4 An account of an identity provider is refused with `managed_by_provider`.
+- [x] AC-5 Without mail the request is refused with `mail_not_set_up`; an administrator's proposal waits until the holder accepts it with a fresh login, and is refused while mail is set up.
+- [x] AC-6 A fourth request within 15 minutes is refused with `429`.
+- [x] AC-7 A password reset by link cancels a waiting change; a done change ends waiting reset links.
+- [x] AC-8 Every change is audited; a done change writes `user.email_changed` to the outbox.
+- [x] AC-9 A request, an acceptance or a proposal through a token asks for approval; no token confirms a link; a link confirms only in the session of the account that asked.
 
 ## How the product owner tests it
 

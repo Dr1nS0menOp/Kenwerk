@@ -231,6 +231,68 @@ func TestWithoutMailOnlyAProposalTheHolderAcceptsChangesTheAddress(t *testing.T)
 	}
 }
 
+func TestAskingForANewAddressNeedsAFreshLogin(t *testing.T) {
+	e := newEnv(t)
+	withMail(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	e.sql("UPDATE sessions SET created_at = now() - interval '11 minutes' WHERE user_id = $1", anna.id)
+	out := anna.want(http.StatusForbidden, "POST", "/api/v1/me/email", map[string]any{"email": "anna@new.example.com"})
+	if !strings.Contains(out, "reauth_required") {
+		t.Fatalf("a stale login: %s", out)
+	}
+}
+
+func TestAProposalThatExpiredOrWhoseAddressChangedIsNotAccepted(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	propose := func(address string) {
+		root.want(http.StatusNoContent, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": address})
+	}
+	propose("anna@new.example.com")
+	e.sql("UPDATE auth_challenges SET expires_at = now() - interval '1 second' WHERE kind = 'email_proposal'")
+	anna.want(http.StatusNotFound, "POST", "/api/v1/me/email/proposal/accept", nil)
+
+	propose("anna@new.example.com")
+	e.sql("UPDATE users SET email = 'anna@other.example.com' WHERE id = $1", anna.id)
+	out := anna.want(http.StatusConflict, "POST", "/api/v1/me/email/proposal/accept", nil)
+	if !strings.Contains(out, "proposal_invalid") {
+		t.Fatalf("a proposal for an address that changed: %s", out)
+	}
+	if got := e.addressOf(anna.id); got != "anna@other.example.com" {
+		t.Fatalf("the address: %q", got)
+	}
+}
+
+// A reset link an administrator handed over before the change went to the old address (D4).
+func TestAnAcceptedProposalEndsWaitingResetLinks(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	sent := root.ok("POST", "/api/v1/admin/users/"+anna.id+"/reset-password", nil)
+	link, _ := sent["link"].(string)
+	u, err := url.Parse(link)
+	if err != nil || u.Query().Get("token") == "" {
+		t.Fatalf("no reset link: %v %v", sent, err)
+	}
+	root.want(http.StatusNoContent, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": "anna@new.example.com"})
+	anna.want(http.StatusNoContent, "POST", "/api/v1/me/email/proposal/accept", nil)
+	status, out := publicPost(e, "/api/v1/auth/reset", map[string]any{"token": u.Query().Get("token"), "password": "a brand new long passphrase"})
+	wantLinkInvalid(t, "a reset link from before the change", status, out)
+}
+
+// Changing an account's address is as strong as resetting its sign-in, so an administrator who
+// is no system administrator cannot propose one for a system administrator.
+func TestOnlyASystemAdministratorProposesAnAddressForOne(t *testing.T) {
+	e := newEnv(t)
+	plain := e.user("plain@example.com", identity.PermUseProduct, identity.PermAdministrator)
+	system := e.user("system@example.com", identity.PermUseProduct, identity.PermAdministrator, identity.PermSystemAdministrator)
+	out := plain.want(http.StatusConflict, "POST", "/api/v1/admin/users/"+system.id+"/email-proposal", map[string]any{"email": "system@new.example.com"})
+	if !strings.Contains(out, "needs_system_administrator") {
+		t.Fatalf("a proposal for a system administrator: %s", out)
+	}
+}
+
 func TestAProposalCannotTakeAnAddressInUse(t *testing.T) {
 	e := newEnv(t)
 	root := admin(e)

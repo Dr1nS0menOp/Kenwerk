@@ -4092,6 +4092,46 @@ mutate "a refusal by the instance uses up the person's own count" internal/httpa
   's.replace("\t\ts.contactByPerson.giveBack(person)\n", "")' $httpapi -run '^TestAPersonRefusedByTheInstanceKeepsTheirOwnCount$'
 mutate "a message that did not go counts against the person" internal/httpapi/handlers_contact.go \
   's.replace("\t\ts.contactByPerson.giveBack(c.UserID.String())\n", "")' $app -run "$contact_tests"
+# Changing one's own address (spec 108): every test of it, so a mutation runs each test that may
+# catch it.
+address_tests='^(TestAnAddressLinkThatIsWrongExpiredReplacedOrUsedIsRefused|TestALinkConfirmsOnlyInTheSessionOfTheAccountThatAsked|TestAnAddressTakenByTheTimeOfTheLinkIsRefusedAndTheRequestSaysNothing|TestAnAddressThatIsNoAddressOrTheSameOrReservedIsRefused|TestTheIdentityProviderOwnsTheAddressOfItsAccounts|TestWithoutMailOnlyAProposalTheHolderAcceptsChangesTheAddress|TestAskingForANewAddressNeedsAFreshLogin|TestAProposalThatExpiredOrWhoseAddressChangedIsNotAccepted|TestAnAcceptedProposalEndsWaitingResetLinks|TestOnlyASystemAdministratorProposesAnAddressForOne|TestAProposalCannotTakeAnAddressInUse|TestAFloodOfAddressChangesIsRefused|TestARefusedRequestDoesNotCountAgainstTheLimit|TestAResetCancelsAWaitingChangeAndAChangeEndsWaitingResetLinks|TestAChangeTellsBothAddressesAndMovesTheLogin|TestAWaitingChangeCanBeCancelled|TestALinkIsRefusedWhenTheAccountChangedSinceItWasAsked|TestATokenAsksForAChangeOfAddressAndNeverFollowsTheLink|TestAServiceAccountHasNoAddressToChange)$'
+# The address a link replaces also tells the accounts apart, so the two checks go together here.
+mutate "a link of another account changes this one's address" internal/identity/email_change.go \
+  's.replace("owner == nil || *owner != c.UserID || h.mayChangeAddress() != nil || data.From != h.email {", "owner == nil || h.mayChangeAddress() != nil {")' $app -run "$address_tests"
+mutate "a link holds after the account's address changed" internal/identity/email_change.go \
+  's.replace(" || data.From != h.email {", " {")' $app -run "$address_tests"
+mutate "an account of an identity provider changes its address here" internal/identity/email_change.go \
+  's.replace("\tif h.source != SourceLocal {", "\tif false \x26\x26 h.source != SourceLocal {")' $app -run "$address_tests"
+mutate "a service account gets an address proposed" internal/identity/email_change.go \
+  's.replace("\tif h.typ == TypeService || h.typ == TypeExample {", "\tif false \x26\x26 h.typ == TypeService || h.typ == TypeExample {")' $app -run "$address_tests"
+mutate "a change is asked while mail is not set up" internal/identity/email_change.go \
+  's.replace("\tif !s.MailReady() {\n\t\treturn WaitingAddress{}", "\tif false \x26\x26 !s.MailReady() {\n\t\treturn WaitingAddress{}")' $app -run "$address_tests"
+mutate "an administrator proposes an address while mail is set up" internal/identity/email_change.go \
+  's.replace("\tif s.MailReady() {\n\t\treturn apperr.Conflict(\"mail_set_up\"", "\tif false \x26\x26 s.MailReady() {\n\t\treturn apperr.Conflict(\"mail_set_up\"")' $app -run "$address_tests"
+mutate "an administrator proposes an address for a system administrator" internal/identity/email_change.go \
+  's.replace("\t\tif err := s.mayActOn(ctx, tx, c, id); err != nil {\n\t\t\treturn err\n\t\t}\n\t\th, err := lockAddressHolder(ctx, tx, id)", "\t\th, err := lockAddressHolder(ctx, tx, id)")' $app -run "$address_tests"
+mutate "a proposal that expired is accepted" internal/identity/email_change.go \
+  's.replace("kind = $2 AND expires_at > $3\n\t\t\tRETURNING", "kind = $2 AND $3::timestamptz IS NOT NULL\n\t\t\tRETURNING")' $app -run "$address_tests"
+mutate "a proposal holds after the account's address changed" internal/identity/email_change.go \
+  's.replace("\t\tif data.From != h.email {", "\t\tif false \x26\x26 data.From != h.email {")' $app -run "$address_tests"
+mutate "a followed link leaves the reset links of the old address" internal/identity/email_change.go \
+  's.replace("\t\t// Reset links first: a reset running now holds its own link and then drops this change,\n\t\t// so taking them in that order too keeps the two from waiting on each other.\n\t\tif err := deleteChallengesOf(ctx, tx, c.UserID, challengeReset); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run "$address_tests"
+mutate "an accepted proposal leaves the reset links of the old address" internal/identity/email_change.go \
+  's.replace("\t\t// Reset links first, as when a link is followed (D15).\n\t\tif err := deleteChallengesOf(ctx, tx, c.UserID, challengeReset); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run "$address_tests"
+mutate "the old address is not told that a change was asked" internal/identity/email_change.go \
+  's.replace("AccountMail{To: h.email, Kind: MailEmailChangeRequested}", "AccountMail{To: address, Kind: MailEmailChangeRequested}")' $app -run "$address_tests"
+mutate "a password reset leaves a waiting change of address" internal/identity/lifecycle.go \
+  's.replace("\t\tif err := deleteChallengesOf(ctx, tx, u.ID, challengeEmailChange); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run "$address_tests"
+mutate "a change of address is asked without a fresh login" internal/httpapi/handlers_email.go \
+  's.replace("Sensitive(SessionOnly(me)), s.handleAddressChange", "SessionOnly(me), s.handleAddressChange")' $app -run "$address_tests"
+mutate "a proposal is accepted without a fresh login" internal/httpapi/handlers_email.go \
+  's.replace("Sensitive(SessionOnly(me)), s.handleAddressProposalAccept", "SessionOnly(me), s.handleAddressProposalAccept")' $app -run "$address_tests"
+mutate "one account asks for changes of address without a limit" internal/httpapi/handlers_email.go \
+  's.replace("\tif !s.emailChanges.allow(account) {", "\tif false \x26\x26 !s.emailChanges.allow(account) {")' $app -run "$address_tests"
+mutate "a new address gets links without a limit" internal/httpapi/handlers_email.go \
+  's.replace("\tif !s.mailsTo.allow(recipient) {", "\tif false \x26\x26 !s.mailsTo.allow(recipient) {")' $app -run "$address_tests"
+mutate "a refused change of address counts against the account" internal/httpapi/handlers_email.go \
+  's.replace("\t\ts.emailChanges.giveBack(account)\n\t\ts.mailsTo.giveBack(recipient)\n\t\ts.fail(w, r, err)", "\t\ts.mailsTo.giveBack(recipient)\n\t\ts.fail(w, r, err)")' $app -run "$address_tests"
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

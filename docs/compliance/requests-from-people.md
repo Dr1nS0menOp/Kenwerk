@@ -9,7 +9,7 @@ Written for: administrators and the data protection officer of the organisation 
 | Right | Article | What Kenwerk gives |
 |---|---|---|
 | Access, with a copy | 15 | **Download my data** under Your account, and the audit log export below |
-| Correction | 16 | An administrator changes a name in Administration, Users. An address that comes from an identity provider is corrected there. The address of a local account cannot be changed yet (SEC-921) |
+| Correction | 16 | An administrator changes a name in Administration, Users. An address that comes from an identity provider is corrected there. A person corrects the address of a local account in Your account, E-mail, through a link to the new address; while mail is not set up, an administrator proposes it in Administration, Users, and the person accepts it (SEC-921) |
 | Erasure | 17 | **Anonymise** in Administration, Users |
 | Restriction | 18 | **Disable** the account in Administration, Users |
 | Portability | 20 | **Download my data** gives one JSON file |

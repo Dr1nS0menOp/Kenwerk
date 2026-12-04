@@ -120,7 +120,7 @@ Measured on 2026-11-23, on `main` at `e5e8323`. Each count changes as waves land
 | Mutations | 1,542: 1,486 Go, 44 frontend, 12 editing service (2026-11-24); six nightly shares of 257 each | `grep -cE '^mutate(_web\|_collab)? ' scripts/mutation-check.sh` |
 | Frontend files under Stryker, each with a floor | 16 | `grep -vcE '^(#\|$)' scripts/stryker-ratchet.txt` |
 | Approved design pictures | 259 | `git ls-files 'web/e2e/design-baselines/*.png' \| wc -l` |
-| Routes, each with an access rule | 625, of which 30 public | `grep -vc '^#' docs/api/routes.txt`; `grep -c ' public$' docs/api/routes.txt` |
+| Routes, each with an access rule | 670, of which 38 public | `grep -vc '^#' docs/api/routes.txt`; `grep -c ' public$' docs/api/routes.txt` |
 | Cases of the permission matrix in `Evaluate` | 37,813,800 | `scripts/dev go test ./internal/permissions -run '^TestMatrixEvaluate$' -v \| grep 'cases compared'` |
 | Specs | 98 | `ls docs/specs \| grep -cE '^[0-9]{3}-'` |
 | ADRs | 52 (ADR-001 to ADR-052) | `grep -cE '^\*\*ADR-[0-9]+' docs/blueprint/10-decision-log.md` |

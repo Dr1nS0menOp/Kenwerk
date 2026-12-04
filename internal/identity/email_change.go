@@ -235,8 +235,9 @@ func (s *Service) moveAddress(ctx context.Context, tx pgx.Tx, c Caller, from, to
 	if err != nil {
 		return err
 	}
-	// Reset links went to the old address, and a waiting change or proposal was for the old one.
-	if err := deleteChallengesOf(ctx, tx, c.UserID, challengeReset, challengeEmailChange, challengeEmailProposal); err != nil {
+	// A waiting change or proposal was for the old address. Reset links, which went there too,
+	// the caller dropped before it took its own challenge (D15).
+	if err := deleteChallengesOf(ctx, tx, c.UserID, challengeEmailChange, challengeEmailProposal); err != nil {
 		return err
 	}
 	if err := s.send(ctx, tx, AccountMail{To: from, Kind: MailEmailChanged}); err != nil {
@@ -286,6 +287,7 @@ func (s *Service) AcceptEmailProposal(ctx context.Context, c Caller) error {
 		if err != nil {
 			return err
 		}
+		// Reset links first, as when a link is followed (D15).
 		if err := deleteChallengesOf(ctx, tx, c.UserID, challengeReset); err != nil {
 			return err
 		}
