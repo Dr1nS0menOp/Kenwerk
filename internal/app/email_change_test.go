@@ -173,59 +173,73 @@ func TestTheIdentityProviderOwnsTheAddressOfItsAccounts(t *testing.T) {
 	}
 }
 
-func TestWithoutMailOnlyAProposalTheHolderAcceptsChangesTheAddress(t *testing.T) {
+func TestWithoutMailAPersonCannotAskForANewAddressThemselves(t *testing.T) {
 	e := newEnv(t)
-	root := admin(e)
 	anna := e.user("anna@example.com", identity.PermUseProduct)
-
 	out := anna.want(http.StatusConflict, "POST", "/api/v1/me/email", map[string]any{"email": "anna@new.example.com"})
 	if !strings.Contains(out, "mail_not_set_up") {
 		t.Fatalf("a request without mail: %s", out)
 	}
 	anna.want(http.StatusNotFound, "POST", "/api/v1/me/email/proposal/accept", nil)
 	anna.want(http.StatusForbidden, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": "anna@new.example.com"})
+}
 
-	root.want(http.StatusNoContent, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": "anna@new.example.com"})
+func (u *user) proposeAddress(id, address string) {
+	u.e.t.Helper()
+	u.want(http.StatusNoContent, "POST", "/api/v1/admin/users/"+id+"/email-proposal", map[string]any{"email": address})
+}
+
+// The old address stays the one for login until the holder accepts with a fresh login (D9).
+func TestAProposalWaitsUntilTheHolderAcceptsItWithAFreshLogin(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	root.proposeAddress(anna.id, "anna@new.example.com")
 	state := anna.ok("GET", "/api/v1/me/email", nil)
-	proposal, _ := state["proposal"].(map[string]any)
-	if proposal == nil || proposal["email"] != "anna@new.example.com" {
+	if proposal, _ := state["proposal"].(map[string]any); proposal == nil || proposal["email"] != "anna@new.example.com" {
 		t.Fatalf("the proposal is not shown: %v", state)
 	}
-	if got := e.addressOf(anna.id); got != "anna@example.com" {
-		t.Fatalf("a proposal changed the address before it was accepted: %q", got)
-	}
-	if got := e.login(e.client(), "anna@new.example.com", adminPassword); got == http.StatusOK {
-		t.Fatal("the proposed address logs in before it was accepted")
+	if got := e.login(e.client(), "anna@new.example.com", adminPassword); got == http.StatusOK || e.addressOf(anna.id) != "anna@example.com" {
+		t.Fatal("a proposal changed the address before it was accepted")
 	}
 
 	e.sql("UPDATE sessions SET created_at = now() - interval '11 minutes' WHERE user_id = $1", anna.id)
-	out = anna.want(http.StatusForbidden, "POST", "/api/v1/me/email/proposal/accept", nil)
-	if !strings.Contains(out, "reauth_required") {
+	if out := anna.want(http.StatusForbidden, "POST", "/api/v1/me/email/proposal/accept", nil); !strings.Contains(out, "reauth_required") {
 		t.Fatalf("accepting needs a fresh login: %s", out)
 	}
 	anna.ok("POST", "/api/v1/auth/reauth", map[string]any{"password": adminPassword})
 	anna.want(http.StatusNoContent, "POST", "/api/v1/me/email/proposal/accept", nil)
-	if got := e.addressOf(anna.id); got != "anna@new.example.com" {
-		t.Fatalf("the accepted address: %q", got)
-	}
-	if got := e.login(e.client(), "anna@new.example.com", adminPassword); got != http.StatusOK {
-		t.Fatalf("the new address logs in: %d", got)
+	if got := e.login(e.client(), "anna@new.example.com", adminPassword); got != http.StatusOK || e.addressOf(anna.id) != "anna@new.example.com" {
+		t.Fatalf("the accepted address does not log in: %d", got)
 	}
 	if e.auditActions("user.email_proposed") != 1 || e.auditActions("user.email_changed") != 1 {
 		t.Fatal("a proposal and its acceptance must be audited")
 	}
+}
 
-	root.want(http.StatusNoContent, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": "anna@third.example.com"})
+func TestAProposalCanBeDeclined(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	anna.want(http.StatusNotFound, "DELETE", "/api/v1/me/email/proposal", nil)
+	root.proposeAddress(anna.id, "anna@new.example.com")
 	anna.want(http.StatusNoContent, "DELETE", "/api/v1/me/email/proposal", nil)
 	if state := anna.ok("GET", "/api/v1/me/email", nil); state["proposal"] != nil {
 		t.Fatalf("a declined proposal stays: %v", state)
 	}
+	anna.want(http.StatusNotFound, "POST", "/api/v1/me/email/proposal/accept", nil)
 	if e.auditActions("user.email_proposal_declined") != 1 {
 		t.Fatal("declining must be audited")
 	}
+}
 
+// With mail the new address proves itself by a link, so an administrator proposes none (D9).
+func TestNoAddressIsProposedWhileMailIsSetUp(t *testing.T) {
+	e := newEnv(t)
 	withMail(e)
-	out = root.want(http.StatusConflict, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": "anna@fourth.example.com"})
+	root := admin(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	out := root.want(http.StatusConflict, "POST", "/api/v1/admin/users/"+anna.id+"/email-proposal", map[string]any{"email": "anna@new.example.com"})
 	if !strings.Contains(out, "mail_set_up") {
 		t.Fatalf("a proposal while mail is set up: %s", out)
 	}
@@ -370,7 +384,8 @@ func waitForMail(t *testing.T, mail *fakeMail, kind string, n int) {
 	waitFor(t, kind+" mail", func() bool { return len(mail.mailsOf(kind)) >= n })
 }
 
-func TestAChangeTellsBothAddressesAndMovesTheLogin(t *testing.T) {
+// Asking changes nothing yet: the link goes to the new address, a notice to the old one (D3).
+func TestAskingForANewAddressMailsBothAndChangesNothingYet(t *testing.T) {
 	e := newEnv(t)
 	mail := withMail(e)
 	anna := e.user("anna@example.com", identity.PermUseProduct)
@@ -391,7 +406,14 @@ func TestAChangeTellsBothAddressesAndMovesTheLogin(t *testing.T) {
 	if got := e.login(e.client(), "anna@new.example.com", adminPassword); got == http.StatusOK {
 		t.Fatal("the new address logs in before the link")
 	}
+}
 
+func TestAChangeTellsBothAddressesAndMovesTheLogin(t *testing.T) {
+	e := newEnv(t)
+	mail := withMail(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+
+	anna.askNewAddress("anna@new.example.com")
 	if status, out := anna.confirmAddress(mail.tokenOf(t, identity.MailEmailChangeConfirm)); status != http.StatusNoContent {
 		t.Fatalf("confirm: %d %s", status, out)
 	}
@@ -400,11 +422,8 @@ func TestAChangeTellsBothAddressesAndMovesTheLogin(t *testing.T) {
 		t.Fatalf("the notice that it changed: %+v", done)
 	}
 	anna.want(http.StatusOK, "GET", "/api/v1/me", nil)
-	if got := e.login(e.client(), "anna@example.com", adminPassword); got == http.StatusOK {
-		t.Fatal("the old address still logs in")
-	}
-	if got := e.login(e.client(), "anna@new.example.com", adminPassword); got != http.StatusOK {
-		t.Fatalf("the new address: %d", got)
+	if old, next := e.login(e.client(), "anna@example.com", adminPassword), e.login(e.client(), "anna@new.example.com", adminPassword); old == http.StatusOK || next != http.StatusOK {
+		t.Fatalf("logins after the change: the old address %d, the new one %d", old, next)
 	}
 	if e.auditActions("user.email_change_requested") != 1 || e.auditActions("user.email_changed") != 1 || e.outboxCount("user.email_changed") != 1 {
 		t.Fatal("a change must be audited and reach the outbox")
