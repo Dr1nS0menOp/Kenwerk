@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
@@ -73,9 +74,36 @@ func (s *Service) loadPasskeyUser(ctx context.Context, q db.Querier, id uuid.UUI
 		if err := json.Unmarshal(b, &c); err != nil {
 			return nil, err
 		}
+		// The library sets the warning and never clears it, so it starts clear for each use and
+		// then says whether this use counted down (keepUsedPasskey).
+		c.Authenticator.CloneWarning = false
 		u.credentials = append(u.credentials, c)
 	}
 	return u, nil
+}
+
+// keepUsedPasskey stores what a use changed in a passkey, inside tx. A counter that went down
+// is a sign of a copy of the key (SEC-136). The library only flags it: it keeps the highest
+// count and lets the use go on, because synced passkeys count nothing, which it does not take
+// for a fall. Each fall is audited, so whoever reads the log can act on it.
+func (s *Service) keepUsedPasskey(ctx context.Context, tx pgx.Tx, userID uuid.UUID, meta RequestMeta, cred *webauthn.Credential) error {
+	fell := cred.Authenticator.CloneWarning
+	cred.Authenticator.CloneWarning = false
+	updated, err := json.Marshal(cred)
+	if err != nil {
+		return err
+	}
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `UPDATE webauthn_credentials SET credential = $2, last_used_at = now()
+		WHERE credential_id = $1 AND user_id = $3 RETURNING id`, cred.ID, updated, userID).Scan(&id); err != nil {
+		return err
+	}
+	if !fell {
+		return nil
+	}
+	_, err = audit.Record(ctx, tx, event(meta, Actor{Type: audit.ActorUser, ID: userID.String()}, "auth.passkey_counter_fell",
+		"passkey", id.String(), audit.ResultSuccess, map[string]any{"highest_count": cred.Authenticator.SignCount}))
+	return err
 }
 
 // BeginPasskey starts registering a passkey. It returns the options for the
@@ -226,11 +254,9 @@ func (s *Service) FinishPasskeyReauth(ctx context.Context, c Caller, sessionID u
 	if err != nil {
 		return ErrInvalidCredentials
 	}
-	updated, err := json.Marshal(cred)
-	if err != nil {
-		return err
-	}
-	if _, err := s.pool.Exec(ctx, "UPDATE webauthn_credentials SET credential = $2, last_used_at = now() WHERE credential_id = $1", cred.ID, updated); err != nil {
+	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.keepUsedPasskey(ctx, tx, c.UserID, c.Meta, cred)
+	}); err != nil {
 		return err
 	}
 	return s.confirmSession(ctx, c, sessionID, ConfirmedByPasskey)
@@ -270,14 +296,15 @@ func (s *Service) BeginMFAPasskey(ctx context.Context, challenge string) (any, s
 func (s *Service) CompleteMFAPasskey(ctx context.Context, challenge, token string, response []byte, meta RequestMeta) (string, Principal, error) {
 	return s.completeMFA(ctx, challenge, secondStep{failure: "bad_passkey",
 		check: func(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (string, error) {
-			return s.usePasskey(ctx, tx, userID, passkeyAnswer{token: token, response: response})
+			return s.usePasskey(ctx, tx, userID, passkeyAnswer{token: token, response: response, meta: meta})
 		}}, meta)
 }
 
-// passkeyAnswer is what the browser sends back for a passkey step.
+// passkeyAnswer is what the browser sends back for a passkey step, and where it came from.
 type passkeyAnswer struct {
 	token    string
 	response []byte
+	meta     RequestMeta
 }
 
 // usePasskey checks a passkey assertion of userID inside tx. It returns
@@ -306,11 +333,7 @@ func (s *Service) usePasskey(ctx context.Context, tx pgx.Tx, userID uuid.UUID, a
 	if err != nil {
 		return "", nil
 	}
-	updated, err := json.Marshal(cred)
-	if err != nil {
-		return "", err
-	}
-	if _, err := tx.Exec(ctx, "UPDATE webauthn_credentials SET credential = $2, last_used_at = now() WHERE credential_id = $1", cred.ID, updated); err != nil {
+	if err := s.keepUsedPasskey(ctx, tx, userID, a.meta, cred); err != nil {
 		return "", err
 	}
 	return SecondFactorPasskey, nil
@@ -360,14 +383,10 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, token string, response
 	if err != nil || found == nil {
 		return fail("bad_assertion")
 	}
-	updated, err := json.Marshal(cred)
-	if err != nil {
-		return "", Principal{}, err
-	}
 	var sessionToken string
 	var p Principal
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE webauthn_credentials SET credential = $2, last_used_at = now() WHERE credential_id = $1", cred.ID, updated); err != nil {
+		if err := s.keepUsedPasskey(ctx, tx, found.id, meta, cred); err != nil {
 			return err
 		}
 		var err error

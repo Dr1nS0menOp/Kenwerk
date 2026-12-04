@@ -5,6 +5,7 @@ package sites
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -35,7 +36,9 @@ type Link struct {
 	PageID    uuid.UUID `json:"page_id"`
 	PageTitle string    `json:"page_title"`
 	Version   int       `json:"version"`
-	Path      string    `json:"path"`
+	// Path is the address on the public host. Only the answer that makes the link holds it:
+	// this release knows a link by a hash of it, as of a session or a token.
+	Path      string    `json:"path,omitempty"`
 	CreatedBy string    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -63,19 +66,30 @@ func (s *Service) requirePublisher(ctx context.Context, q db.Querier, c identity
 	return space.ID, s.perms.RequireSpace(ctx, q, c.UserID, space.ID, permissions.SitePublish)
 }
 
-const linkSelect = `SELECT l.id, l.page_id, p.title, l.version, l.token, COALESCE(u.display_name, ''), l.created_at
+const linkSelect = `SELECT l.id, l.page_id, p.title, l.version, COALESCE(u.display_name, ''), l.created_at
 	FROM public_links l JOIN pages p ON p.id = l.page_id LEFT JOIN users u ON u.id = l.created_by WHERE l.withdrawn_at IS NULL`
+
+// linkHash is the hash a row of public_links is known by. A row the previous release wrote
+// has its address and no hash yet (migration 0089), so its hash is made from the address.
+const linkHash = `COALESCE(token_hash, sha256(convert_to(token, 'UTF8')))`
 
 func scanLink(row pgx.Row) (Link, error) {
 	var l Link
-	var token string
-	err := row.Scan(&l.ID, &l.PageID, &l.PageTitle, &l.Version, &token, &l.CreatedBy, &l.CreatedAt)
+	err := row.Scan(&l.ID, &l.PageID, &l.PageTitle, &l.Version, &l.CreatedBy, &l.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, apperr.NotFound()
 	}
-	l.Path = "/" + linksFolder + "/" + token + "/"
 	return l, err
 }
+
+// hashOfToken is how the address of a link is kept.
+func hashOfToken(token string) []byte {
+	sum := sha256.Sum256([]byte(token))
+	return sum[:]
+}
+
+// linkPath is the address of a link on the public host.
+func linkPath(token string) string { return "/" + linksFolder + "/" + token + "/" }
 
 // LinkOf gives the public link of a page.
 func (s *Service) LinkOf(ctx context.Context, c identity.Caller, pageID uuid.UUID) (Link, error) {
@@ -136,8 +150,11 @@ func (s *Service) MakeLink(ctx context.Context, c identity.Caller, pageID uuid.U
 		if err := s.closeLinks(ctx, tx, pageID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO public_links (id, page_id, version, token, created_by) VALUES ($1, $2, $3, $4, $5)`,
-			ids.New(), pageID, version, token, c.UserID); err != nil {
+		// The address goes into token as well, only for the previous release, which reads it while
+		// both run and after a rollback. This release never reads it; the next one stops writing
+		// it, and a contract migration after that empties the column (migration 0089).
+		if _, err := tx.Exec(ctx, `INSERT INTO public_links (id, page_id, version, token, token_hash, created_by) VALUES ($1, $2, $3, $4, $5, $6)`,
+			ids.New(), pageID, version, token, hashOfToken(token), c.UserID); err != nil {
 			return err
 		}
 		return recordLink(ctx, tx, c, "public_link.created", pageID, spaceID, version)
@@ -146,7 +163,9 @@ func (s *Service) MakeLink(ctx context.Context, c identity.Caller, pageID uuid.U
 		_ = os.RemoveAll(s.linkFolder(token))
 		return Link{}, err
 	}
-	return scanLink(s.pool.QueryRow(ctx, linkSelect+` AND l.page_id = $1`, pageID))
+	link, err := scanLink(s.pool.QueryRow(ctx, linkSelect+` AND l.page_id = $1`, pageID))
+	link.Path = linkPath(token)
+	return link, err
 }
 
 func recordLink(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, pageID, spaceID uuid.UUID, version int) error {
@@ -159,16 +178,50 @@ func recordLink(ctx context.Context, tx pgx.Tx, c identity.Caller, action string
 
 // closeLinks ends the links of a page, and removes their folders.
 func (s *Service) closeLinks(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
-	rows, err := q.Query(ctx, `UPDATE public_links SET withdrawn_at = now() WHERE page_id = $1 AND withdrawn_at IS NULL RETURNING token`, pageID)
+	rows, err := q.Query(ctx, `UPDATE public_links SET withdrawn_at = now() WHERE page_id = $1 AND withdrawn_at IS NULL
+		RETURNING `+linkHash, pageID)
 	if err != nil {
 		return err
 	}
-	tokens, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	hashes, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
 	if err != nil {
 		return err
 	}
-	for _, token := range tokens {
-		if err := os.RemoveAll(s.linkFolder(token)); err != nil {
+	if len(hashes) == 0 {
+		return nil
+	}
+	closed := hashSet(hashes)
+	return s.removeLinkFolders(func(hash string) bool { return closed[hash] })
+}
+
+// hashSet holds hashes as text, to look them up.
+func hashSet(hashes [][]byte) map[string]bool {
+	set := make(map[string]bool, len(hashes))
+	for _, h := range hashes {
+		set[string(h)] = true
+	}
+	return set
+}
+
+// removeLinkFolders removes every folder of a link whose address hashes to a hash that goes.
+// The folders are named by the address, which the database no longer holds, so each name is
+// hashed and compared.
+func (s *Service) removeLinkFolders(goes func(hash string) bool) error {
+	if s.options.PublishDir == "" {
+		return nil
+	}
+	folders, err := os.ReadDir(filepath.Join(s.options.PublishDir, linksFolder))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range folders {
+		if !goes(string(hashOfToken(f.Name()))) {
+			continue
+		}
+		if err := os.RemoveAll(s.linkFolder(f.Name())); err != nil {
 			return err
 		}
 	}
@@ -238,33 +291,16 @@ func (s *Service) removeOrphanLinks(ctx context.Context) error {
 	if s.options.PublishDir == "" {
 		return nil
 	}
-	folders, err := os.ReadDir(filepath.Join(s.options.PublishDir, linksFolder))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	rows, err := s.pool.Query(ctx, `SELECT `+linkHash+` FROM public_links WHERE withdrawn_at IS NULL`)
 	if err != nil {
 		return err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT token FROM public_links WHERE withdrawn_at IS NULL`)
+	hashes, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
 	if err != nil {
 		return err
 	}
-	tokens, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	live := map[string]bool{}
-	for _, token := range tokens {
-		live[token] = true
-	}
-	for _, f := range folders {
-		if !live[f.Name()] {
-			if err := os.RemoveAll(s.linkFolder(f.Name())); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	live := hashSet(hashes)
+	return s.removeLinkFolders(func(hash string) bool { return !live[hash] })
 }
 
 // buildLink writes the page into its folder, by the rules of a site that shows no names.

@@ -34,8 +34,8 @@ Every push and pull request runs `govulncheck` on the Go code, `npm audit` at le
 | Finding | Fixed, or the component replaced |
 |---|---|
 | Critical or High, reachable from Kenwerk's code | Within 7 days (the product owner's rule of 2026-11-23) |
-| Critical or High, not reachable | With the next update of that component, and within 30 days (decided on the product owner's behalf in wave CD1, may be overruled) |
-| Medium or Low | With the next regular update of dependencies (as above) |
+| Critical or High, not reachable | With the next update of that component, and within 30 days (the product owner, 2026-11-30, ADR-056) |
+| Medium or Low | With the next regular update of dependencies (the product owner, 2026-11-30, ADR-056) |
 
 ### Components that are no longer looked after
 

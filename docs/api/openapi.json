@@ -5184,6 +5184,24 @@
         "x-scope": "content:read"
       }
     },
+    "/api/v1/csp-reports": {
+      "post": {
+        "operationId": "post /api/v1/csp-reports",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "csp-reports"
+        ],
+        "x-access": "public"
+      }
+    },
     "/api/v1/directory": {
       "get": {
         "operationId": "get /api/v1/directory",

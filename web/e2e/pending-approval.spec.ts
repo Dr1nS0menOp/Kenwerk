@@ -63,10 +63,11 @@ test('an assistant asks, the person approves in the browser, and the secret stay
   const link = (JSON.parse((await shown.textContent()) ?? '{}') as { path?: string }).path ?? '';
   expect(link, 'the approving browser shows the new link').toMatch(/^\/links\/[A-Za-z0-9_-]{20,}\/$/);
 
-  // The link was made: the page has it now, as the person reads it.
+  // The link was made: the page has it now, as the person reads it. Its address was shown that
+  // once: it is kept as a hash, so no later answer holds it.
   const current = await page.request.get(`/api/v1/pages/${pageId}/public-link`);
   expect(current.status(), await current.text()).toBe(200);
-  expect(await current.text()).toContain(link);
+  expect(await current.text()).not.toContain(link.split('/')[2]);
 
   const result = await assistant.request.get(`/api/v1/pending-actions/${error.pending_action.id}/result`, {
     headers,

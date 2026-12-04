@@ -233,13 +233,20 @@ type SpaceEvent struct {
 
 // SpaceAudit shows a space administrator what happened in their space. A row about
 // a page they may not see shows the action and the time, and nothing else: the
-// audit may not reveal a hidden page (NAV-005).
+// audit may not reveal a hidden page (NAV-005). Each read leaves an event in the space, as a
+// read of the whole log does.
 func (s *Service) SpaceAudit(ctx context.Context, c identity.Caller, spaceID uuid.UUID, beforeSeq int64) ([]SpaceEvent, error) {
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, spaceID, permissions.SpaceAudit); err != nil {
 		return nil, err
 	}
-	events, err := audit.List(ctx, s.pool, audit.Filter{SpaceID: spaceID.String(), BeforeSeq: beforeSeq, Limit: spaceAuditRows})
+	space := spaceID.String()
+	events, err := audit.List(ctx, s.pool, audit.Filter{SpaceID: space, BeforeSeq: beforeSeq, Limit: spaceAuditRows})
 	if err != nil {
+		return nil, err
+	}
+	// After the list, so a read does not show itself.
+	if err := audit.RecordStandalone(ctx, s.pool, c.Event("space.audit_viewed", "space", space, space,
+		map[string]any{"before_seq": beforeSeq})); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, "SELECT p.id::text FROM pages p JOIN perm_visible_pages($1, $3) v ON v.page_id = p.id WHERE p.space_id = $2", c.UserID, spaceID, permissions.CredentialSpaces(ctx))

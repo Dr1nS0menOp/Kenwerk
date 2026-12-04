@@ -251,6 +251,29 @@ func TestIdleTimeoutFromTheSettingsEndsASession(t *testing.T) {
 	anna.want(401, "GET", "/api/v1/me", nil)
 }
 
+// The periodic clean-up of sessions follows the idle time the administration chose, in both
+// directions: a longer one keeps a session alive, a shorter one clears it from the table.
+func TestTheSessionCleanUpFollowsTheIdleTimeOfTheSettings(t *testing.T) {
+	e := newEnv(t)
+	admin(e)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	access := map[string]any{"second_factor": "administrators_after_grace", "signup_domains": []string{}, "guest_invites": true}
+
+	access["idle_minutes"] = 120 // longer than the hour the environment of the tests gives
+	confirmedChange(e, "access", access)
+	e.sql("UPDATE sessions SET last_seen_at = now() - interval '90 minutes' WHERE user_id = $1", anna.id)
+	e.runTask("purge-identity")
+	anna.want(200, "GET", "/api/v1/me", nil)
+
+	access["idle_minutes"] = 10
+	confirmedChange(e, "access", access)
+	e.sql("UPDATE sessions SET last_seen_at = now() - interval '11 minutes' WHERE user_id = $1", anna.id)
+	e.runTask("purge-identity")
+	if n := e.count("SELECT count(*) FROM sessions WHERE user_id = $1", anna.id); n != 0 {
+		t.Fatalf("a session idle past the chosen time stayed in the table: %d", n)
+	}
+}
+
 func TestMaintenanceStopsEveryWriteAndCanBeTurnedOff(t *testing.T) {
 	e := newEnv(t)
 	root := admin(e)

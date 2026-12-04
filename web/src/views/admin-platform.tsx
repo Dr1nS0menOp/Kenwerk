@@ -125,6 +125,9 @@ function AnalyticsForm({ current }: { current: Settings }) {
   });
   const remove = useMutation({ mutationFn: () => api.del('/admin/analytics/data') });
   const losesNames = current.mode === 'names' && form.mode === 'counts';
+  // Turning on names watches colleagues, so it asks first (SEC-931).
+  const gainsNames = current.mode !== 'names' && form.mode === 'names';
+  const asked = losesNames || gainsNames;
   return (
     <form
       onSubmit={(e: FormEvent) => {
@@ -161,12 +164,12 @@ function AnalyticsForm({ current }: { current: Settings }) {
         />
       </Field>
       <div className="row">
-        {losesNames ? (
+        {asked ? (
           <ConfirmButton
             label={t('common.save')}
-            message={t('analytics.losesNames')}
+            message={t(losesNames ? 'analytics.losesNames' : 'analytics.gainsNames')}
             className="primary"
-            tone="danger"
+            tone={losesNames ? 'danger' : 'primary'}
             onConfirm={() => save.mutate(form)}
           />
         ) : (

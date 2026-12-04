@@ -327,7 +327,8 @@ type PersonRow struct {
 	Views    int       `json:"views"`
 }
 
-// SpacePeople lists people in a space. It answers nothing in counts mode.
+// SpacePeople lists people in a space. It answers nothing in counts mode. The list is in the
+// order of the names, never of how much someone did, so it ranks nobody (SEC-934).
 func (s *Service) SpacePeople(ctx context.Context, c identity.Caller, spaceID uuid.UUID) ([]PersonRow, error) {
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, spaceID, permissions.AnalyticsView); err != nil {
 		return nil, err
@@ -349,7 +350,7 @@ func (s *Service) SpacePeople(ctx context.Context, c identity.Caller, spaceID uu
 			UNION ALL SELECT cm.author_id, 0, 0, 1, 0 FROM comments cm JOIN visible g ON g.id = cm.page_id
 			UNION ALL SELECT w.user_id, 0, 0, 0, w.views FROM page_view_people w JOIN visible g ON g.id = w.page_id
 		) x JOIN users u ON u.id = x.user_id
-		GROUP BY x.user_id, u.display_name ORDER BY 6 DESC, 2 LIMIT $3`, c.UserID, spaceID, maxListRows, permissions.CredentialSpaces(ctx))
+		GROUP BY x.user_id, u.display_name ORDER BY 2, 1 LIMIT $3`, c.UserID, spaceID, maxListRows, permissions.CredentialSpaces(ctx))
 	return collect(rows, err, func(r pgx.CollectableRow) (PersonRow, error) {
 		var v PersonRow
 		err := r.Scan(&v.ID, &v.Name, &v.Pages, &v.Edits, &v.Comments, &v.Views)

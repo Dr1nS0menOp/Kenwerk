@@ -32,6 +32,9 @@ held=$target/.kenwerk-held.json
 # put them elsewhere through the variables the kenwerk binary reads as well.
 owner_url_file=${KENWERK_MIGRATE_DATABASE_URL_FILE:-/run/secrets/migrate_database_url}
 app_url_file=${KENWERK_DATABASE_URL_FILE:-/run/secrets/database_url}
+# The master key is where the server reads it: the file KENWERK_MASTER_KEY_FILE names, as for
+# the server, or master.key in the data folder. The keys of a replacement sit beside it.
+master_key=${KENWERK_MASTER_KEY_FILE:-/data/master.key}
 interval=${KENWERK_BACKUP_INTERVAL:-4h}
 keep=${KENWERK_BACKUP_KEEP:-42}
 export GNUPGHOME=/tmp/gnupg
@@ -206,13 +209,18 @@ backup_once() {
   as_owner pg_dump -Fc --exclude-table-data='ops.*' |
     encrypt_to "$work/database.dump.gpg" || return 1
   step="packing the stored files"
+  # The keys stay out of the files, also when the master key has another name inside the data
+  # folder: they go apart below.
+  local in_data=./master.key
+  case "$master_key" in /data/*) in_data=./${master_key#/data/} ;; esac
   tar -C /data -czf - --exclude=./master.key --exclude=./master.key.next --exclude=./master.key.previous \
+    --exclude="$in_data" --exclude="$in_data.next" --exclude="$in_data.previous" \
     --exclude=./nats . | encrypt_to "$work/files.tar.gz.gpg" || return 1
   step="encrypting the master key"
-  encrypt_to "$work/master.key.gpg" </data/master.key || return 1
+  encrypt_to "$work/master.key.gpg" <"$master_key" || return 1
   for extra in next previous; do
-    if [ -f "/data/master.key.$extra" ]; then
-      encrypt_to "$work/master.key.$extra.gpg" <"/data/master.key.$extra" || return 1
+    if [ -f "$master_key.$extra" ]; then
+      encrypt_to "$work/master.key.$extra.gpg" <"$master_key.$extra" || return 1
     fi
   done
   step="packing the secrets"

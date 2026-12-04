@@ -27,6 +27,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/plaintext"
 	"github.com/kenwerk/kenwerk/internal/storage"
 )
 
@@ -147,6 +148,8 @@ func (s *Service) StartImport(ctx context.Context, c identity.Caller, spaceID uu
 }
 
 func (s *Service) storeImport(ctx context.Context, c identity.Caller, run ImportRun, job string, body io.Reader) (ImportRun, error) {
+	// The name shows in the list of imports and in the audit log (SEC-319).
+	run.Filename = strings.TrimSpace(plaintext.WithoutDirectionMarks(run.Filename))
 	limits, err := s.Limits(ctx)
 	if err != nil {
 		return run, err

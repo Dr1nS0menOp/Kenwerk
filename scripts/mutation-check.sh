@@ -4136,6 +4136,52 @@ mutate "a new address gets links without a limit" internal/httpapi/handlers_emai
   's.replace("\tif !s.mailsTo.allow(recipient) {", "\tif false \x26\x26 !s.mailsTo.allow(recipient) {")' $app -run "$address_tests"
 mutate "a refused change of address counts against the account" internal/httpapi/handlers_email.go \
   's.replace("\t\ts.emailChanges.giveBack(account)\n\t\ts.mailsTo.giveBack(recipient)\n\t\ts.fail(w, r, err)", "\t\ts.mailsTo.giveBack(recipient)\n\t\ts.fail(w, r, err)")' $app -run "$address_tests"
+
+# Wave HD1 (spec 109): small hardening lines of blueprint 06, and the rules beside them.
+mutate "a passkey whose counter falls leaves no trace" internal/identity/passkeys.go \
+  's.replace("fell := cred.Authenticator.CloneWarning", "fell := false")' $app -run '^TestAPasskeyWhoseCounterFallsIsAuditedAndStillWorks$'
+mutate "the policy of the app names no report-to" internal/webui/webui.go \
+  's.replace("\t\t\"; report-to \" + cspEndpointName\n", "\t\t\"\" + cspEndpointName[:0]\n")' ./internal/webui/ -run '^TestThePolicyOfTheAppNamesWhereViolationsGo$'
+mutate "one address sends reports of the policy without a limit" internal/httpapi/handlers_csp.go \
+  's.replace("if !s.cspReportsByAddress.allow(addressKey(metaFrom(r).IP)) || ", "if ")' $httpapi -run '^TestTheReportRouteRefusesWhatIsNoReportAndAFlood$'
+mutate "a report of the policy logs the whole blocked address" internal/httpapi/handlers_csp.go \
+  's.replace("Blocked: originOnly(legacy.Report.BlockedURI)", "Blocked: shortField(legacy.Report.BlockedURI)")' $httpapi -run '^TestAReportOfThePolicyIsLoggedWithoutPathOrQuery$'
+mutate "a report of the policy from elsewhere is refused" internal/httpapi/server.go \
+  's.replace("\tcop.AddInsecureBypassPattern(\"POST \" + CSPReportPath)\n", "")' $app -run '^TestABrowserReportOfThePolicyIsTakenWithoutASession$'
+mutate "a group keeps the marks that turn text around" internal/identity/groups.go \
+  's.replace("plaintext.WithoutDirectionMarks(name)", "plaintext.WithoutDirectionMarks(\"\") + name")' ./internal/identity/ -run '^TestGroupAndServiceAccountNamesLoseTheMarksThatTurnTextAround$'
+mutate "a service account keeps the marks that turn text around" internal/identity/lifecycle.go \
+  's.replace("plaintext.WithoutDirectionMarks(name)", "plaintext.WithoutDirectionMarks(\"\") + name")' ./internal/identity/ -run '^TestGroupAndServiceAccountNamesLoseTheMarksThatTurnTextAround$'
+mutate "a role keeps the marks that turn text around" internal/permissions/roles.go \
+  's.replace("plaintext.WithoutDirectionMarks(in.Name)", "plaintext.WithoutDirectionMarks(\"\") + in.Name")' $perms -run '^TestARoleNameLosesTheMarksThatTurnTextAround$'
+mutate "a template keeps the marks that turn text around" internal/templates/templates.go \
+  's.replace("plaintext.WithoutDirectionMarks(name)", "plaintext.WithoutDirectionMarks(\"\") + name")' ./internal/templates/ -run '^TestATemplateNameLosesTheMarksThatTurnTextAround$'
+mutate "an import keeps the marks that turn text around" internal/exchange/import.go \
+  's.replace("plaintext.WithoutDirectionMarks(run.Filename)", "plaintext.WithoutDirectionMarks(\"\") + run.Filename")' $app -run '^TestTheNameOfAnImportLosesTheMarksThatTurnTextAround$'
+mutate "the sweep takes any old file of the data folder" internal/exchange/tempfiles.go \
+  's.replace("!hasTempPrefix(entry.Name())", "hasTempPrefix(\"\")")' ./internal/exchange/ -run '^TestTheSweepRemovesOnlyOldFilesOfImportsAndExports$'
+mutate "the sweep takes a file a job still works on" internal/exchange/tempfiles.go \
+  's.replace("if info.ModTime().After(cutoff) {", "if info.ModTime().After(time.Now().Add(time.Hour)) {")' ./internal/exchange/ -run '^TestTheSweepRemovesOnlyOldFilesOfImportsAndExports$'
+mutate "a build carries a secret without a warning" internal/sites/build.go \
+  's.replace("if looksLikeSecret(document.Text(p.doc)) {\n\t\tb.report.Secrets", "if false {\n\t\tb.report.Secrets")' $app -run '^TestAPageThatSeemsToHoldASecretIsNamedInTheReport$'
+mutate "a preview shows a secret without a warning" internal/sites/build.go \
+  's.replace("if looksLikeSecret(document.Text(p.doc)) {\n\t\treport.Secrets", "if false {\n\t\treport.Secrets")' $app -run '^TestAPageThatSeemsToHoldASecretIsNamedInTheReport$'
+mutate "the people of a space are ranked by their views" internal/analytics/reports.go \
+  's.replace("ORDER BY 2, 1 LIMIT $3", "ORDER BY 6 DESC, 2 LIMIT $3")' $app -run '^TestThePeopleOfASpaceAreListedByNameNotByActivity$'
+mutate "the clean-up of sessions uses the configured idle time only" internal/identity/factors.go \
+  's.replace("s.idleLimit(ctx).Seconds())", "s.idle.Seconds())")' $app -run '^TestTheSessionCleanUpFollowsTheIdleTimeOfTheSettings$'
+mutate "a draft goes before its warning has run its course" internal/pages/schedule.go \
+  's.replace("\n\t\t\tAND warned_at IS NOT NULL AND warned_at < now() - make_interval(days => $2)`, days, draftWarningDays)", "`, days)")' $app -run '^TestADraftIsNeverRemovedBeforeItsWarningHasRunItsCourse$'
+mutate "a read of the audit log leaves out the object it was read for" internal/httpapi/handlers.go \
+  's.replace("\"filter_object_id\": f.ObjectID, ", "")' $app -run '^TestReadingTheAuditLogRecordsEveryFilter$'
+mutate "a read of the audit of a space leaves no event" internal/pages/lists.go \
+  's.replace("c.Event(\"space.audit_viewed\", ", "c.Event(\"space.audit_listed\", ")' $app -run '^TestReadingTheAuditOfASpaceLeavesAnEvent$'
+mutate "the clean-up of public links takes the live ones" internal/sites/links.go \
+  's.replace("return !live[hash] }", "return live[hash] }")' $app -run '^TestThePublicAddressOfALinkIsShownOnceAndKeptAsAHash$'
+mutate "a link of the previous release is known by its hash alone" internal/sites/links.go \
+  's.replace("COALESCE(token_hash, sha256(convert_to(token, \x27UTF8\x27)))", "token_hash")' $app -run '^TestALinkOfThePreviousReleaseKeepsWorking$'
+mutate "a public link is kept under another hash than its address" internal/sites/links.go \
+  's.replace("hashOfToken(token), c.UserID)", "hashOfToken(\"\"), c.UserID)")' $app -run '^TestThePublicAddressOfALinkIsShownOnceAndKeptAsAHash$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

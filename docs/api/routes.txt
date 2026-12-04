@@ -433,6 +433,7 @@ POST /api/v1/comments/{id}/reopen                              object:page.edit 
 POST /api/v1/comments/{id}/resolve                             object:page.edit scope:content:write
 POST /api/v1/comments/{id}/undo-delete                         authenticated scope:content:delete
 POST /api/v1/contact                                           permission:use_product scope:account:write
+POST /api/v1/csp-reports                                       public
 POST /api/v1/exports                                           object:space.export scope:content:export ask
 POST /api/v1/imports/{id}/run                                  authenticated scope:content:write
 POST /api/v1/imports/{id}/undo                                 authenticated scope:content:write

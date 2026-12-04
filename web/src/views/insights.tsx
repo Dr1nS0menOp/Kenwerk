@@ -8,6 +8,8 @@ import { Chart, type ChartData } from '../components/chart';
 import { spaceByKeyQuery } from '../components/frame';
 import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
 import { SortTable, type SortColumn } from '../components/sort-table';
+import { SortHeading } from '../components/sort-heading';
+import { TableBox } from '../components/table-box';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { Link } from '../router';
 import { pageTitle } from '../page-name';
@@ -276,27 +278,38 @@ function PeopleTable({ space }: { space: Space }) {
     queryKey: ['space-insight-people', space.id],
     queryFn: () => api.get<{ people: PersonRow[] }>(`/spaces/${space.id}/insights/people`),
   });
-  const columns = useMemo<SortColumn<PersonRow>[]>(
-    () => [
-      { key: 'name', label: t('insights.reader'), value: (r) => r.name },
-      { key: 'views', label: t('insights.views'), value: (r) => r.views },
-      { key: 'pages', label: t('insights.pages'), value: (r) => r.pages },
-      { key: 'edits', label: t('insights.edits'), value: (r) => r.edits },
-      { key: 'comments', label: t('insights.comments'), value: (r) => r.comments },
-    ],
-    [t],
-  );
+  // In the order of the names, as the server sends them, and no column sorts by a count: this
+  // list must never rank people (SEC-934).
   return (
     <section>
       <h2>{t('insights.people')}</h2>
       <ErrorNote error={q.error} />
       {q.data && (
-        <SortTable
-          caption={t('insights.people')}
-          columns={columns}
-          rows={q.data.people}
-          rowKey={(r) => r.id}
-        />
+        <TableBox>
+          <table>
+            <caption className="visually-hidden">{t('insights.people')}</caption>
+            <thead>
+              <tr>
+                <SortHeading label={t('insights.reader')} state="ascending" />
+                <th scope="col">{t('insights.views')}</th>
+                <th scope="col">{t('insights.pages')}</th>
+                <th scope="col">{t('insights.edits')}</th>
+                <th scope="col">{t('insights.comments')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data.people.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.name}</td>
+                  <td>{r.views}</td>
+                  <td>{r.pages}</td>
+                  <td>{r.edits}</td>
+                  <td>{r.comments}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableBox>
       )}
     </section>
   );

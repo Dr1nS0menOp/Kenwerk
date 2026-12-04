@@ -19,6 +19,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
+	"github.com/kenwerk/kenwerk/internal/plaintext"
 )
 
 // Scopes of a role (spec 036).
@@ -127,7 +128,7 @@ func (s *Service) isSystemAdministrator(ctx context.Context, q db.Querier, c ide
 // cleanRole checks a role's name, description and permissions, and returns the
 // permissions sorted and without repeats.
 func cleanRole(scope string, in RoleInput) (RoleInput, error) {
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name = strings.TrimSpace(plaintext.WithoutDirectionMarks(in.Name))
 	in.Description = strings.TrimSpace(in.Description)
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxRoleName || strings.ContainsAny(in.Name, "\r\n\t\x00") {
 		return in, apperr.Invalid("A role needs a name of at most 100 characters, on one line.")

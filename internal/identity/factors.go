@@ -553,9 +553,10 @@ type Beginner interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// PurgeExpired removes finished sessions and challenges. Runs in the worker.
+// PurgeExpired removes finished sessions and challenges. Runs in the worker. A session ends
+// after the idle time in force, the same one a request checks.
 func (s *Service) PurgeExpired(ctx context.Context) error {
-	if _, err := s.pool.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - make_interval(secs => $1)", s.idle.Seconds()); err != nil {
+	if _, err := s.pool.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - make_interval(secs => $1)", s.idleLimit(ctx).Seconds()); err != nil {
 		return err
 	}
 	if _, err := s.pool.Exec(ctx, "DELETE FROM auth_challenges WHERE expires_at < now()"); err != nil {

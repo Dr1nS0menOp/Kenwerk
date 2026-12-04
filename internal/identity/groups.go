@@ -15,6 +15,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
+	"github.com/kenwerk/kenwerk/internal/plaintext"
 )
 
 // Group is a set of users that can hold permissions.
@@ -82,7 +83,7 @@ func (s *Service) GetGroup(ctx context.Context, q db.Querier, id uuid.UUID) (Gro
 }
 
 func cleanGroupName(name string) (string, error) {
-	name = strings.TrimSpace(name)
+	name = strings.TrimSpace(plaintext.WithoutDirectionMarks(name))
 	if name == "" || utf8.RuneCountInString(name) > 200 || strings.ContainsAny(name, "\r\n\x00") {
 		return "", apperr.Invalid("A group needs a name of at most 200 characters.")
 	}

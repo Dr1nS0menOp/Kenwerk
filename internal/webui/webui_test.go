@@ -121,6 +121,18 @@ func TestOnlyTheViewersGetTheLoosePolicy(t *testing.T) {
 	}
 }
 
+// A violation of the policy of the app is sent to the report route through the Reporting API,
+// so one in the field is seen (SEC-255).
+func TestThePolicyOfTheAppNamesWhereViolationsGo(t *testing.T) {
+	rec := serve(t, "/index.html")
+	if policy := rec.Header().Get("Content-Security-Policy"); !strings.HasSuffix(policy, "; report-to csp") {
+		t.Errorf("the policy names no report-to: %s", policy)
+	}
+	if got := rec.Header().Get("Reporting-Endpoints"); got != `csp="`+testOrigin+`/api/v1/csp-reports"` {
+		t.Fatalf("the endpoint of report-to: %q", got)
+	}
+}
+
 func TestALargeProgramFileIsSentPacked(t *testing.T) {
 	rec := serve(t, "/vendor/pdfcraft/app.wasm")
 	if rec.Code != http.StatusOK || rec.Body.String() != "packed" {

@@ -23,6 +23,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity/leaked"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/outbox"
+	"github.com/kenwerk/kenwerk/internal/plaintext"
 )
 
 // The single-purpose links of an account's life. They live in auth_challenges, so
@@ -667,12 +668,12 @@ func (s *Service) ConfirmSignup(ctx context.Context, in NewAccount, meta Request
 // CreateServiceAccount makes an account for a script. It can never log in through
 // a browser, and only works through tokens an administrator creates.
 func (s *Service) CreateServiceAccount(ctx context.Context, c Caller, name string) (UserDetail, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > 200 {
-		return UserDetail{}, apperr.Invalid("A name has 1 to 200 characters.")
+	name, err := cleanServiceAccountName(name)
+	if err != nil {
+		return UserDetail{}, err
 	}
 	id := ids.New()
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
 			VALUES ($1, $2, 'service', 'active', $3, $4)`, id, s.instanceID, "service-"+id.String()+"@service.invalid", name); err != nil {
 			return err
@@ -686,6 +687,16 @@ func (s *Service) CreateServiceAccount(ctx context.Context, c Caller, name strin
 		return UserDetail{}, err
 	}
 	return s.GetUser(ctx, s.pool, id)
+}
+
+// cleanServiceAccountName checks the name of a service account, which shows wherever a person's
+// name does, without the marks that turn text around (SEC-319).
+func cleanServiceAccountName(name string) (string, error) {
+	name = strings.TrimSpace(plaintext.WithoutDirectionMarks(name))
+	if name == "" || utf8.RuneCountInString(name) > 200 {
+		return "", apperr.Invalid("A name has 1 to 200 characters.")
+	}
+	return name, nil
 }
 
 // CreateServiceToken makes a token for a service account.

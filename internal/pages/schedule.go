@@ -247,14 +247,17 @@ func (s *Service) PublishDue(ctx context.Context) error {
 }
 
 // ExpireDrafts warns about old drafts and removes them after the warning. A
-// draft is private, so this is an event for the person and not an audit entry.
+// draft is private, so this is an event for the person and not an audit entry. A draft goes
+// only when it was warned about and the weeks of the warning have passed, however the
+// retention changed since: saving it again clears the warning.
 func (s *Service) ExpireDrafts(ctx context.Context) error {
 	days := defaultDraftDays
 	if err := s.settings.Read(ctx, draftRetentionKey, &days); err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM drafts WHERE updated_at < now() - make_interval(days => $1)`, days); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM drafts WHERE updated_at < now() - make_interval(days => $1)
+			AND warned_at IS NOT NULL AND warned_at < now() - make_interval(days => $2)`, days, draftWarningDays); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `UPDATE drafts SET warned_at = now()
