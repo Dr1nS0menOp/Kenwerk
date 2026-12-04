@@ -15,7 +15,7 @@ func TestTheMailsOfAChangeOfAddressSayWhatHappened(t *testing.T) {
 	for _, c := range []struct {
 		kind, link string
 	}{
-		{identity.MailEmailChangeConfirm, "https://wiki.example.com/me/email/confirm?token=abc"},
+		{identity.MailEmailChangeConfirm, "https://wiki.example.com/me/email?token=abc"},
 		{identity.MailEmailChangeRequested, ""},
 		{identity.MailEmailChanged, ""},
 	} {

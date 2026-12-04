@@ -34,6 +34,7 @@ import { AnnouncementsTab, LookTab } from './admin-look';
 import { ContactUnit } from './admin-contact';
 import { HeaderFooterTab } from './admin-header-footer';
 import {
+  AddressProposal,
   AnonymiseButton,
   BulkBar,
   ExpiryField,
@@ -310,6 +311,7 @@ function UserDialog({ user, onClose }: { user: UserDetail; onClose: () => void }
         <AnonymiseButton user={user} onDone={() => void finish()} />
       </div>
       <ExpiryField user={user} onDone={() => void finish()} />
+      <AddressProposal user={user} />
       {user.type === 'member' && <SigningRight userId={user.id} />}
       {user.source === 'local' && user.type !== 'service' && user.status === 'active' && (
         <div className="row">

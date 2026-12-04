@@ -376,6 +376,40 @@ export function ExpiryField({ user, onDone }: { user: UserDetail; onDone: () => 
   );
 }
 
+/**
+ * Proposes a new address for a local account while mail is not set up (spec 108, D9): nothing
+ * changes until the person accepts it in Your account with a fresh login. With mail the person
+ * changes it themselves, so the new address proves itself by a link, and this is not offered.
+ */
+export function AddressProposal({ user }: { user: UserDetail }) {
+  const { t } = useTranslation();
+  const mailReady = useQuery(appearanceQuery).data?.mail_ready;
+  const [address, setAddress] = useState('');
+  const propose = useMutation({
+    mutationFn: () => api.post(`/admin/users/${user.id}/email-proposal`, { email: address }),
+    onSuccess: () => setAddress(''),
+  });
+  const changeable = user.source === 'local' && user.status === 'active' && user.type !== 'service';
+  if (!changeable || mailReady !== false) return null;
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        propose.mutate();
+      }}
+    >
+      <ErrorNote error={propose.error} />
+      {propose.isSuccess && <Notice kind="info">{t('admin.addressProposed')}</Notice>}
+      <Field label={t('admin.proposedAddress')} help={t('admin.proposedAddressHelp')}>
+        <input type="email" value={address} onChange={(e) => setAddress(e.target.value)} required />
+      </Field>
+      <button type="submit" disabled={propose.isPending}>
+        {t('admin.proposeAddress')}
+      </button>
+    </form>
+  );
+}
+
 /** Acts on the rows a person chose, after saying how many. */
 export function BulkBar({ users, onDone }: { users: string[]; onDone: () => void }) {
   const { t } = useTranslation();

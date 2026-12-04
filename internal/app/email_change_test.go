@@ -316,7 +316,7 @@ func TestAChangeTellsBothAddressesAndMovesTheLogin(t *testing.T) {
 	anna.askNewAddress("Anna@New.example.com")
 	link := mail.mailsOf(identity.MailEmailChangeConfirm)
 	told := mail.mailsOf(identity.MailEmailChangeRequested)
-	if len(link) != 1 || link[0].To != "anna@new.example.com" || !strings.Contains(link[0].Link, "/me/email/confirm?token=") {
+	if len(link) != 1 || link[0].To != "anna@new.example.com" || !strings.Contains(link[0].Link, "/me/email?token=") {
 		t.Fatalf("the link: %+v", link)
 	}
 	if len(told) != 1 || told[0].To != "anna@example.com" || told[0].Link != "" {

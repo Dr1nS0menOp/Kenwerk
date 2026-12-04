@@ -168,7 +168,7 @@ func (s *Service) RequestEmailChange(ctx context.Context, c Caller, raw string) 
 			return err
 		}
 		out = WaitingAddress{Email: address, ExpiresAt: s.now().Add(emailChangeTTL)}
-		if err := s.send(ctx, tx, AccountMail{To: address, Kind: MailEmailChangeConfirm, Link: s.link("/me/email/confirm", token)}); err != nil {
+		if err := s.send(ctx, tx, AccountMail{To: address, Kind: MailEmailChangeConfirm, Link: s.link("/me/email", token)}); err != nil {
 			return err
 		}
 		if err := s.send(ctx, tx, AccountMail{To: h.email, Kind: MailEmailChangeRequested}); err != nil {
