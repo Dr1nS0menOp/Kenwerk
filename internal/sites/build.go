@@ -58,22 +58,24 @@ const (
 
 // Report says what a build holds, and what it left out.
 type Report struct {
-	Versions  map[uuid.UUID]int `json:"versions"`
-	Added     []string          `json:"added"`
-	Changed   []string          `json:"changed"`
-	Removed   []string          `json:"removed"`
-	Left      []string          `json:"left_out"`
-	Dead      []string          `json:"dead_links"`
-	NoAlt     []string          `json:"no_alt"`
-	Metadata  []string          `json:"metadata"`
-	Stopped   string            `json:"stopped,omitempty"`
-	Pages     int               `json:"pages"`
-	Withdrawn bool              `json:"withdrawn,omitempty"`
+	Versions map[uuid.UUID]int `json:"versions"`
+	Added    []string          `json:"added"`
+	Changed  []string          `json:"changed"`
+	Removed  []string          `json:"removed"`
+	Left     []string          `json:"left_out"`
+	Dead     []string          `json:"dead_links"`
+	NoAlt    []string          `json:"no_alt"`
+	Metadata []string          `json:"metadata"`
+	// Secrets are the pages that seem to hold a secret: a warning, never what was found.
+	Secrets   []string `json:"secrets"`
+	Stopped   string   `json:"stopped,omitempty"`
+	Pages     int      `json:"pages"`
+	Withdrawn bool     `json:"withdrawn,omitempty"`
 }
 
 func newReport() *Report {
 	return &Report{Versions: map[uuid.UUID]int{}, Added: []string{}, Changed: []string{}, Removed: []string{}, Left: []string{},
-		Dead: []string{}, NoAlt: []string{}, Metadata: []string{}}
+		Dead: []string{}, NoAlt: []string{}, Metadata: []string{}, Secrets: []string{}}
 }
 
 func (s *Service) liveReport(ctx context.Context, v Site) (Report, error) {
@@ -262,6 +264,9 @@ func (b *builder) page(ctx context.Context, p sitePage) error {
 			b.report.NoAlt = append(b.report.NoAlt, p.page.Title)
 		}
 	})
+	if looksLikeSecret(document.Text(p.doc)) {
+		b.report.Secrets = append(b.report.Secrets, p.page.Title)
+	}
 	options := b.htmlOptions(p, shown)
 	p.doc = document.ResolveLinks(p.doc, b.titleOnSite)
 	body := document.ToHTML(p.doc, options)
@@ -681,6 +686,9 @@ func (s *Service) warnAbout(p sitePage, report *Report) {
 				report.Metadata = append(report.Metadata, p.page.Title)
 			}
 		}
+	}
+	if looksLikeSecret(document.Text(p.doc)) {
+		report.Secrets = append(report.Secrets, p.page.Title)
 	}
 }
 

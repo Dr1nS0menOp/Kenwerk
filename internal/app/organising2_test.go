@@ -541,7 +541,7 @@ func TestOldDraftsAreWarnedAboutAndThenRemoved(t *testing.T) {
 	if e.outboxCount("page.draft_expiring") != 1 {
 		t.Fatal("one warning is enough")
 	}
-	if _, err := e.app.Pool().Exec(ctx, "UPDATE drafts SET updated_at = now() - interval '370 days'"); err != nil {
+	if _, err := e.app.Pool().Exec(ctx, "UPDATE drafts SET updated_at = now() - interval '370 days', warned_at = now() - interval '15 days'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.app.Pages().ExpireDrafts(ctx); err != nil {
@@ -549,6 +549,41 @@ func TestOldDraftsAreWarnedAboutAndThenRemoved(t *testing.T) {
 	}
 	if owner.ok("GET", "/api/v1/pages/"+page, nil)["has_draft"] != false {
 		t.Fatal("the draft stayed")
+	}
+}
+
+// A draft is only removed after its warning and the two weeks that follow it, also when it
+// is already past the retention on the day it is first seen, as after the retention is made
+// shorter.
+func TestADraftIsNeverRemovedBeforeItsWarningHasRunItsCourse(t *testing.T) {
+	e := newEnv(t)
+	owner, _, _, space := e.team("ENG")
+	page := owner.page(space, nil, "Long forgotten", "x")
+	owner.saveDraft(page, "Long forgotten", 1, "y")
+	ctx := t.Context()
+	e.sql("UPDATE drafts SET updated_at = now() - interval '400 days'")
+	if err := e.app.Pages().ExpireDrafts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if owner.ok("GET", "/api/v1/pages/"+page, nil)["has_draft"] != true {
+		t.Fatal("a draft past the retention went without a warning")
+	}
+	if e.outboxCount("page.draft_expiring") != 1 {
+		t.Fatal("no warning")
+	}
+	e.sql("UPDATE drafts SET warned_at = now() - interval '13 days'")
+	if err := e.app.Pages().ExpireDrafts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if owner.ok("GET", "/api/v1/pages/"+page, nil)["has_draft"] != true {
+		t.Fatal("a draft went before the two weeks of its warning were over")
+	}
+	e.sql("UPDATE drafts SET warned_at = now() - interval '15 days'")
+	if err := e.app.Pages().ExpireDrafts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if owner.ok("GET", "/api/v1/pages/"+page, nil)["has_draft"] != false {
+		t.Fatal("the warned draft stayed")
 	}
 }
 

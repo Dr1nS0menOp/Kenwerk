@@ -124,11 +124,12 @@ Every line is JSON on standard error, with `time`, `level` and `msg`. The messag
 | Previews | Made again when needed | `purge-previews`, daily |
 | Exports | Their download window | `purge-exports`, every 10 minutes |
 | Imports | Until they are done | `purge-imports`, hourly |
+| Temporary files of imports, exports and bundles in the data folder, left by a worker that stopped | A day | `sweep-temp-files`, when the worker starts and hourly |
 | Published events in the outbox | 7 days | `purge-outbox`, hourly |
 | The event log, once events run through PostgreSQL | 7 days, and never an event a consumer has not passed | `clean-up-event-log`, hourly, 10,000 at a time |
 | Events that gave up | Their retention | `purge-event-failures`, daily |
 | Rule runs, the webhook log, notifications | Their retention | `purge-rule-runs`, `purge-webhook-log`, `purge-notifications`, daily |
-| Sessions and one-time codes | Until they expire | `purge-identity`, every 10 minutes |
+| Sessions and one-time codes | Until they expire, or a session is idle for the time the console sets | `purge-identity`, every 10 minutes |
 | Finished jobs | 30 days; failed ones 90 days | `purge-finished-work`, daily |
 | Sent and dropped mail | 30 days; failed mail 90 days | `purge-finished-work`, daily |
 | Nodes that stopped without leaving | A day | `purge-finished-work`, daily |

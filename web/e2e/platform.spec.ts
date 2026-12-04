@@ -157,6 +157,54 @@ test.describe('insight', () => {
     expect(off.ok(), await off.text()).toBeTruthy();
   });
 
+  test('names are kept only after a confirmation, and the people of a space are never ranked', async ({
+    browser,
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const counts = await page.request.put('/api/v1/admin/analytics', {
+      data: { enabled: true, mode: 'counts', retention_days: 365 },
+    });
+    expect(counts.ok(), await counts.text()).toBeTruthy();
+    const mode = async () =>
+      ((await (await page.request.get('/api/v1/admin/analytics')).json()) as { mode: string }).mode;
+
+    await page.goto('/admin/analytics');
+    await page.getByLabel('What is kept').selectOption('names');
+    await page.getByRole('button', { name: 'Save' }).click();
+    const asked = page.getByRole('dialog');
+    await expect(asked).toContainText('works council');
+    await checkAccessibility(page);
+    await asked.getByRole('button', { name: 'Cancel' }).click();
+    expect(await mode()).toBe('counts');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await expect.poll(mode).toBe('names');
+
+    const space = await newSpace(page, 'Named');
+    const email = `${unique('reader')}@example.com`;
+    const id = await createUser(browser, email);
+    await grant(page, space.id, { type: 'user', id }, VIEWER);
+    const first = await publishedPage(page, space.id, 'Read often', 'x');
+    const reader = await asPerson(browser, email);
+    await reader.goto(`/pages/${first}`);
+    await expect(reader.getByRole('heading', { name: 'Read often' })).toBeVisible();
+    await reader.context().close();
+    await page.goto(`/spaces/${space.key}/insights`);
+    const people = page.getByRole('table', { name: 'People' });
+    await expect(people.getByRole('row')).not.toHaveCount(1);
+    await expect(people.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+    await expect(people.getByRole('button')).toHaveCount(0);
+
+    const off = await page.request.put('/api/v1/admin/analytics', {
+      data: { enabled: false, mode: 'counts', retention_days: 365 },
+    });
+    expect(off.ok(), await off.text()).toBeTruthy();
+  });
+
   test('a token with read cannot change a page', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Tokens');

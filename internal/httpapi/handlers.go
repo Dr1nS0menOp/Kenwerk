@@ -5,6 +5,7 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -23,6 +24,7 @@ const loginWindow = 15 * time.Minute
 
 func (s *Server) registerRoutes() {
 	r := s.router
+	s.registerCSPRoutes()
 	// Public: probes from Docker/Kubernetes/load balancers carry no session.
 	r.HandleFunc("GET /livez", Public, handleLivez)
 	r.HandleFunc("GET /readyz", Public, readyzHandler(s.ready, s.deps.ReadyNotes, s.deps.Log))
@@ -262,6 +264,22 @@ func (s *Server) auditAdmin(r *http.Request, action string, details map[string]a
 	})
 }
 
+// auditFilterDetails are the details of a read of the audit log: every filter it was read
+// with, so the event says what was looked at, and the extra details of the read.
+func auditFilterDetails(f audit.Filter, extra map[string]any) map[string]any {
+	at := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	details := map[string]any{"filter_actor_id": f.ActorID, "filter_action": f.Action, "filter_object_type": f.ObjectType,
+		"filter_object_id": f.ObjectID, "filter_space_id": f.SpaceID, "filter_result": f.Result,
+		"filter_since": at(f.Since), "filter_until": at(f.Until)}
+	maps.Copy(details, extra)
+	return details
+}
+
 func parseAuditFilter(r *http.Request) (audit.Filter, error) {
 	q := r.URL.Query()
 	f := audit.Filter{ActorID: q.Get("actor_id"), Action: q.Get("action"), ObjectType: q.Get("object_type"),
@@ -316,7 +334,7 @@ func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if err := s.auditAdmin(r, "audit.viewed", map[string]any{"filter_actor_id": f.ActorID, "filter_action": f.Action}); err != nil {
+	if err := s.auditAdmin(r, "audit.viewed", auditFilterDetails(f, nil)); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
@@ -350,7 +368,7 @@ func (s *Server) handleAuditExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Audit first: an export is recorded even if the download is interrupted.
-	if err := s.auditAdmin(r, "audit.exported", map[string]any{"format": "csv", "filter_actor_id": f.ActorID, "filter_action": f.Action}); err != nil {
+	if err := s.auditAdmin(r, "audit.exported", auditFilterDetails(f, map[string]any{"format": "csv"})); err != nil {
 		s.internalError(w, r, err)
 		return
 	}

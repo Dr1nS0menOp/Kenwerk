@@ -436,12 +436,7 @@ func (s *Service) ConfirmSigningWithPasskey(ctx context.Context, c Caller, sessi
 			failed = true
 			return nil
 		}
-		updated, err := json.Marshal(cred)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "UPDATE webauthn_credentials SET credential = $2, last_used_at = now() WHERE credential_id = $1 AND user_id = $3",
-			cred.ID, updated, c.UserID); err != nil {
+		if err := s.keepUsedPasskey(ctx, tx, c.UserID, c.Meta, cred); err != nil {
 			return err
 		}
 		if err := markConfirmed(ctx, tx, token, SigningByPasskey); err != nil {

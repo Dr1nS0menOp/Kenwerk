@@ -832,26 +832,46 @@ export function PublicLinkDialog({ page, onClose }: { page: { id: string }; onCl
     await client.invalidateQueries({ queryKey: ['public-state', page.id] });
   };
   const make = useMutation({
-    mutationFn: () => api.put(`/pages/${page.id}/public-link`),
+    mutationFn: () => api.put<PublicLink>(`/pages/${page.id}/public-link`),
     onSuccess: refresh,
   });
   const withdraw = useMutation({
     mutationFn: () => api.del(`/pages/${page.id}/public-link`),
-    onSuccess: refresh,
+    onSuccess: () => {
+      make.reset();
+      return refresh();
+    },
   });
+  // Only the answer that makes a link holds its address: it is kept as a hash, so it is shown once.
+  const madePath = make.data?.page_id === page.id ? make.data.path : undefined;
   return (
     <Dialog title={t('exchange.publicLink')} onClose={onClose}>
       <ErrorNote error={make.error ?? withdraw.error} />
       {link.data ? (
         <>
-          <p>{t('exchange.linkVersion', { version: link.data.version })}</p>
-          <div className="row">
-            <code>{link.data.path}</code>
-            <CopyText text={link.data.path} />
-          </div>
-          <p className="muted">{t('exchange.linkHostHelp')}</p>
+          {madePath ? (
+            <>
+              <p>{t('exchange.linkVersion', { version: link.data.version })}</p>
+              <div className="row">
+                <code>{madePath}</code>
+                <CopyText text={madePath} />
+              </div>
+              <p className="muted">{t('exchange.linkShownOnce')}</p>
+              <p className="muted">{t('exchange.linkHostHelp')}</p>
+            </>
+          ) : (
+            <>
+              <p>{t('exchange.linkVersionPublic', { version: link.data.version })}</p>
+              <p className="muted">{t('exchange.linkAddressGone')}</p>
+            </>
+          )}
           <p className="muted">{t('exchange.linkHelp')}</p>
           <div className="dialog-actions">
+            {!madePath && (
+              <button type="button" onClick={() => make.mutate()}>
+                {t('exchange.makeNewLink')}
+              </button>
+            )}
             <button type="button" className="danger" onClick={() => withdraw.mutate()}>
               {t('exchange.withdraw')}
             </button>

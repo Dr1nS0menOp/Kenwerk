@@ -173,3 +173,44 @@ test('a public site goes through a preview, and works by keyboard without the wi
   await page.goto(`/pages/${shown}`);
   await expect(page.getByText('Public', { exact: true })).toBeVisible();
 });
+
+test('the address of a public link is shown once, when it is made', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const on = await page.request.put('/api/v1/admin/export-policy', {
+    data: {
+      rules: [],
+      limits: {
+        max_export_mib: 100,
+        max_import_mib: 100,
+        public_sites_enabled: true,
+        public_links_enabled: true,
+      },
+    },
+  });
+  expect(on.status()).toBe(204);
+  const space = await newSpace(page, 'Linked space');
+  const id = await publishedPage(page, space.id, 'Linked page', 'for everyone');
+  const openDialog = async () => {
+    await page.goto(`/pages/${id}`);
+    await page.getByRole('button', { name: 'Share' }).click();
+    await page.getByRole('button', { name: 'Public link' }).click();
+    return page.getByRole('dialog', { name: 'Public link' });
+  };
+
+  let dialog = await openDialog();
+  await dialog.getByRole('button', { name: 'Make a public link' }).click();
+  const address = dialog.locator('code');
+  await expect(address).toHaveText(/^\/links\/[0-9a-f]{32}\/$/);
+  await expect(dialog.getByText('it is shown only this once')).toBeVisible();
+  await checkAccessibility(page);
+  const token = ((await address.textContent()) ?? '').split('/')[2] ?? '';
+
+  dialog = await openDialog();
+  await expect(dialog.getByText('Its address was shown once')).toBeVisible();
+  await expect(dialog.locator('code')).toHaveCount(0);
+  await expect(dialog).not.toContainText(token);
+  await checkAccessibility(page);
+  await dialog.getByRole('button', { name: 'Make a new link' }).click();
+  await expect(dialog.locator('code')).toHaveText(/^\/links\/[0-9a-f]{32}\/$/);
+  await expect(dialog.locator('code')).not.toHaveText(`/links/${token}/`);
+});

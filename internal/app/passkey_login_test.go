@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 // givePasskey stores a passkey for an account, as registering one does. Its key is never
@@ -23,6 +25,36 @@ func givePasskey(t *testing.T, e *env, userID string) {
 	if _, err := e.app.Pool().Exec(context.Background(), `INSERT INTO webauthn_credentials (id, user_id, credential_id, credential, name)
 		VALUES ($1, $2, $3, $4, 'Laptop')`, uuid.New(), userID, []byte("key-"+userID), credential); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A passkey whose counter goes down may have a copy somewhere. The library only flags it, and
+// synced passkeys count nothing, so the step still succeeds, and the fall is audited each
+// time it happens (SEC-136).
+func TestAPasskeyWhoseCounterFallsIsAuditedAndStillWorks(t *testing.T) {
+	e := newEnv(t)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	key := e.addSoftPasskey(anna)
+	confirm := func() {
+		t.Helper()
+		begin := anna.ok("POST", "/api/v1/auth/reauth/passkey/begin", map[string]any{})
+		anna.want(http.StatusNoContent, "POST", "/api/v1/auth/reauth/passkey/finish", map[string]any{
+			"token": begin["token"], "response": key.assert(t, begin["options"].(map[string]any), true)})
+	}
+	confirm()
+	confirm()
+	if n := e.auditActions("auth.passkey_counter_fell"); n != 0 {
+		t.Fatalf("a counter that goes up was taken for a fall: %d", n)
+	}
+	key.count = 0 // a copy of the key, which counts from the start again
+	confirm()
+	if n := e.auditActions("auth.passkey_counter_fell"); n != 1 {
+		t.Fatalf("the fall of the counter was not audited once: %d", n)
+	}
+	key.count = 5 // the key itself again, past every count it gave
+	confirm()
+	if n := e.auditActions("auth.passkey_counter_fell"); n != 1 {
+		t.Fatalf("a later rise of the counter was audited as a fall: %d", n)
 	}
 }
 

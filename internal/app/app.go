@@ -560,6 +560,11 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { defer wg.Done(); a.watchRestore(workCtx, restoreStarted) }()
 
 	if a.cfg.Role.RunsWorker() {
+		// What a worker left behind when it stopped at the wrong moment goes first (SEC-355). A
+		// failure is recorded and the worker starts anyway: the hourly sweep tries again.
+		if err := a.exchange.SweepTempFiles(ctx); err != nil {
+			a.log.Error("sweeping temporary files failed", "error", err)
+		}
 		relay := &outbox.Relay{Pool: a.pool, Publisher: a.queue, Log: a.log, Refused: func(ctx context.Context, data []byte, cause error) error {
 			return a.failures.Record(ctx, "relay", data, cause)
 		}, Sequencer: events.Sequencer{}}
@@ -817,6 +822,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-exports", Every: 10 * time.Minute, Run: a.exchange.PurgeExports},
 		{Name: "purge-previews", Every: 24 * time.Hour, Run: a.exchange.PurgePreviews},
 		{Name: "purge-imports", Every: time.Hour, Run: a.exchange.PurgeImports},
+		// Each node also sweeps its own folder when its worker starts (SEC-355).
+		{Name: "sweep-temp-files", Every: time.Hour, Run: a.exchange.SweepTempFiles},
 		{Name: "build-sites", Every: time.Minute, Run: a.sites.RunDue},
 		{Name: "build-sites-daily", Every: 24 * time.Hour, Run: a.sites.RunDaily},
 		{Name: "check-helpers", Every: time.Minute, Run: a.checkHelpers},

@@ -47,7 +47,7 @@ This is the input for a controller's record of processing activities (Article 30
 | Login history | Wave F | The person's own check | The person | Spec 013 sets it | Goes with the account |
 | Application logs | Standard error | Operations | Operators | By the operator | By the operator |
 | Backups | Operator's storage | Recovery | Operators | By the operator | Only when they expire |
-| Photo metadata | Attachments | Nothing: it comes along | Readers | As long as the file | See SEC-334 |
+| Photo metadata | Attachments | Nothing: it comes along, and the files of a page say so | Readers | As long as the file | See SEC-334 |
 | Recent searches, tree state | The browser | Convenience | The device | See SEC-265 | By the person |
 
 - **SEC-905** · built · Special categories of data can be in any page: health, union membership, religion (Article 9). The software cannot know. The guide should tell a controller to think about that, above all for HR spaces, and page restrictions are the tool. Built: in `docs/operations/install.md` (spec 042).
@@ -118,10 +118,10 @@ Features in Kenwerk that are suitable for monitoring:
 | Task lists | What someone did not finish | Only on pages one may see |
 
 - **SEC-930** · built · Page views are not in the audit log, and reading is not reported per person by default (deliberate difference 7).
-- **SEC-931** · built · Name mode stays off by default, by the product owner's choice. A setting that turns it on shows a text about consent and works councils, and leaves an audit event.
+- **SEC-931** · built · Name mode stays off by default, by the product owner's choice. A setting that turns it on shows a text about consent and works councils, and leaves an audit event. Turning it on asks for a confirmation first, with that text (the product owner, 2026-11-30, ADR-056; wave HD1).
 - **SEC-932** · built · A text a controller can give their works council: which data, who sees it, which settings, and what is not done. Belongs in `docs/compliance/`. *Lawyer.* Built (wave CD1) as a starting text no lawyer has read: [`docs/compliance/works-council.md`](../../compliance/works-council.md).
 - **SEC-933** · built · A DPIA (Article 35) may be needed for name mode, or for large HR spaces. Give a starting text in `docs/compliance/`. *Lawyer.* Built (wave CD1) as a starting text no lawyer has read: [`docs/compliance/dpia-starting-text.md`](../../compliance/dpia-starting-text.md).
-- **SEC-934** · built · No report ranks people. Keep it that way: no "most active" lists with names.
+- **SEC-934** · built · No report ranks people. Keep it that way: no "most active" lists with names. In name mode the people of a space's insights are listed by name, on the screen and in the file, and no column sorts by a count (the product owner, 2026-11-30, ADR-056; wave HD1).
 
 ## 10.8 Data leaving the instance
 

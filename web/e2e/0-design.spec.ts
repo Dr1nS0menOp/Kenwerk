@@ -2758,6 +2758,28 @@ test.describe('the look of every kind of screen', () => {
         expect(off.ok(), await off.text()).toBeTruthy();
         await context.close();
       });
+
+      test('administration: turning on names asks first (SEC-931)', async ({ browser }) => {
+        const context = await browser.newContext({ baseURL: 'http://localhost:8080' });
+        const page = await context.newPage();
+        await login(page, ADMIN.email, ADMIN.password);
+        const counts = await page.request.put('/api/v1/admin/analytics', {
+          data: { enabled: true, mode: 'counts', retention_days: 365 },
+        });
+        expect(counts.ok(), await counts.text()).toBeTruthy();
+        await page.goto('/admin/analytics');
+        await page.getByLabel('What is kept').selectOption('names');
+        await page.getByRole('button', { name: 'Save' }).click();
+        await expect(page.getByRole('dialog')).toContainText('works council');
+        await picture(page, 'admin-analytics-names');
+        await checkAccessibility(page);
+        await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+        const off = await page.request.put('/api/v1/admin/analytics', {
+          data: { enabled: false, mode: 'counts', retention_days: 365 },
+        });
+        expect(off.ok(), await off.text()).toBeTruthy();
+        await context.close();
+      });
     });
   });
 

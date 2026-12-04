@@ -27,7 +27,7 @@ Decided by the product owner on 2026-11-05 (ADR-022): **a file belongs in the te
 - **FIL-018** · built · The maximum size is set by an administrator (default 100 MiB). A larger upload is refused and leaves nothing behind.
 - **FIL-019** · built · Files are never trusted. Only PNG, JPEG, GIF and WebP, detected from their content, show in the browser. Everything else, including SVG and HTML, is sent as a download with a locked-down policy.
 - **FIL-020** · built · An administrator can block file types by extension and content, and can set a limit per space.
-- **FIL-021** · later · Files can go through a virus scanner, through a standard interface such as ICAP. A file waits in quarantine until it has passed.
+- **FIL-021** · new · Files can go through a virus scanner, through a standard interface such as ICAP. A file waits in quarantine until it has passed. Before 1.0, in wave AV1: ClamAV, or a hook for a scanner the operator runs (the product owner, 2026-11-30, ADR-056).
 - **FIL-022** · built · Access always follows the page. Someone who may not see the page gets "not found".
 - **FIL-023** · built · File names are shown, never used as paths, and are cleaned of control characters.
 - **FIL-052** · later · An administrator sets how many files one drop, or one choice in the file picker, may add at once, in a number field under the largest upload size (ADM-020). Empty means no limit, as today. A larger drop says so before anything uploads, and adds nothing.

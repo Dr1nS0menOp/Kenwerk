@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -65,7 +64,7 @@ func (s *Service) SpaceTemplates(ctx context.Context) ([]SpaceTemplate, error) {
 // would make a bundle large for little gain (spec 011, D32). The route requires
 // administrator, and only pages this person can see are in it.
 func (s *Service) SaveSpace(ctx context.Context, c identity.Caller, spaceID uuid.UUID, name, description string) (SpaceTemplate, error) {
-	name = strings.TrimSpace(name)
+	name = cleanName(name)
 	if name == "" {
 		return SpaceTemplate{}, apperr.Invalid("A template needs a name of at most 100 characters.")
 	}

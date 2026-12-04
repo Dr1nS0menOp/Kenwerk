@@ -216,6 +216,7 @@ function PreviewAndPublish({ site, onDone }: { site: PublicSite; onDone: () => v
           <ReportList title={t('sites.deadLinks')} items={report.dead_links} />
           <ReportList title={t('sites.noAlt')} items={report.no_alt} />
           <ReportList title={t('sites.metadata')} items={report.metadata} />
+          <ReportList title={t('sites.secrets')} items={report.secrets ?? []} />
           {first && (
             <Field label={t('sites.typeName', { name: site.name })}>
               <input value={confirm} onChange={(e) => setConfirm(e.target.value)} />

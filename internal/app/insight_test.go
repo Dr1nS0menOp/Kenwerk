@@ -40,6 +40,32 @@ func (e *env) viewsOf(page string) int {
 	return e.count("SELECT COALESCE(sum(views), 0)::int FROM page_view_days WHERE page_id = $1", page)
 }
 
+// In name mode the people of a space are listed by name, never by how much they read or wrote,
+// so the list ranks nobody (SEC-934). The file of the list keeps the same order.
+func TestThePeopleOfASpaceAreListedByNameNotByActivity(t *testing.T) {
+	e := newEnv(t)
+	admin, reader, space, page := analyticsTeam(t, e, "names")
+	zoe := e.user("zoe@example.com", identity.PermUseProduct)
+	admin.grant(space, "user", zoe.id, permissions.TemplateViewer)
+	reader.ok("POST", "/api/v1/pages/"+page+"/views", map[string]any{})
+	zoe.ok("POST", "/api/v1/pages/"+page+"/views", map[string]any{})
+	e.sql("UPDATE page_view_people SET views = 50 WHERE user_id = $1", zoe.id)
+
+	people := admin.ok("GET", "/api/v1/spaces/"+space+"/insights/people", nil)["people"].([]any)
+	var names []string
+	for _, p := range people {
+		names = append(names, p.(map[string]any)["name"].(string))
+	}
+	want := []string{"Test admin@example.com", "Test reader@example.com", "Test zoe@example.com"}
+	if strings.Join(names, "|") != strings.Join(want, "|") {
+		t.Fatalf("the people are not in the order of their names: %v", names)
+	}
+	file := admin.want(200, "GET", "/api/v1/spaces/"+space+"/insights/people?format=csv", nil)
+	if a, z := strings.Index(file, "Test admin@"), strings.Index(file, "Test zoe@"); a < 0 || z < a {
+		t.Fatalf("the file of the list ranks people: %s", file)
+	}
+}
+
 func TestWithAnalyticsOffNothingIsRecorded(t *testing.T) {
 	e := newEnv(t)
 	admin, reader, _, page := analyticsTeam(t, e, "counts")

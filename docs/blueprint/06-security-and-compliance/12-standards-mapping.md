@@ -76,7 +76,7 @@ The level column is the ASVS level. Level 2 is our target (SEC-001).
 | 3.4.4 | 2 | `nosniff` | ok | SEC-253 |
 | 3.4.5 | 2 | Referrer policy | ok | SEC-253 |
 | 3.4.6 | 2 | `frame-ancestors` | ok | SEC-250 |
-| 3.4.7 | 3 | CSP reports | part | SEC-255 |
+| 3.4.7 | 3 | CSP reports | ok | SEC-255 |
 | 3.4.8 | 3 | COOP | ok | SEC-253 |
 | 3.5.1 | 1 | Cross-origin checks | ok | SEC-240 |
 | 3.5.2 | 1 | Preflight | n/a | SEC-240 is used instead |
@@ -282,7 +282,7 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 | 14.2.5 | 3 | Web cache deception | ok | SEC-253 |
 | 14.2.6 | 3 | Least data in answers | part | SEC-211 |
 | 14.2.7 | 3 | Retention | gap | SEC-831 |
-| 14.2.8 | 3 | File metadata | gap | SEC-334 |
+| 14.2.8 | 3 | File metadata | part | SEC-334: a person is told, the metadata is not removed |
 | 14.3.1 | 1 | Clear the browser at logout | gap | SEC-265 |
 | 14.3.2 | 2 | No caching | ok | SEC-253 |
 | 14.3.3 | 2 | Nothing sensitive in browser storage | gap | SEC-265, SEC-266 |

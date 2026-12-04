@@ -60,6 +60,9 @@ var dist embed.FS
 // because the editor sets table column widths that way; they cannot run code.
 // ProseMirrorClipboard is the editor's own Trusted Types policy for pasted HTML.
 // Only our own viewers may be framed, and a drawing service if an administrator set one.
+// A violation goes to the report route, so one in the field is seen (SEC-255), through the
+// Reporting API (report-to). The older report-uri is left out: it is deprecated, and the web
+// scan of CI counts it as a notice.
 func contentPolicy(drawingOrigin, publicOrigin string) string {
 	frames := "frame-src " + publicOrigin + "/" + vendorFolder
 	if drawingOrigin != "" {
@@ -69,7 +72,19 @@ func contentPolicy(drawingOrigin, publicOrigin string) string {
 	return "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; " +
 		"img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
 		frames + "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; " +
-		"require-trusted-types-for 'script'; trusted-types ProseMirrorClipboard"
+		"require-trusted-types-for 'script'; trusted-types ProseMirrorClipboard" +
+		"; report-to " + cspEndpointName
+}
+
+// CSPReportPath is the route that takes what the policy of the app blocked (SEC-255).
+const CSPReportPath = "/api/v1/csp-reports"
+
+// cspEndpointName is the name report-to gives the route, in the Reporting-Endpoints header.
+const cspEndpointName = "csp"
+
+// reportingEndpoints is the header that tells the Reporting API where the route is.
+func reportingEndpoints(publicOrigin string) string {
+	return cspEndpointName + `="` + publicOrigin + CSPReportPath + `"`
 }
 
 // vendorFolder holds the web builds of PdfCraft and GridCraft (spec 019).
@@ -138,6 +153,7 @@ func newHandler(root fs.FS, notFound http.HandlerFunc, drawingOrigin func() stri
 		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", contentPolicy(drawingOrigin(), publicOrigin))
+		h.Set("Reporting-Endpoints", reportingEndpoints(publicOrigin))
 		// root is an fs.FS, which refuses any name with ".." in it, so Clean only tidies here.
 		// nosemgrep: go.lang.security.filepath-clean-misuse.filepath-clean-misuse
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")

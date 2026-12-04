@@ -1757,7 +1757,8 @@ export interface PublicLink {
   page_id: string;
   page_title: string;
   version: number;
-  path: string;
+  /** Only in the answer that makes the link: the address is kept as a hash. */
+  path?: string;
   created_by: string;
 }
 
@@ -1790,6 +1791,8 @@ export interface SiteReport {
   dead_links: string[];
   no_alt: string[];
   metadata: string[];
+  /** Pages that seem to hold a secret; a report from before it was checked has none. */
+  secrets?: string[];
   stopped?: string;
 }
 

@@ -5,6 +5,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"image"
 	"image/jpeg"
 	"os"
@@ -228,6 +229,27 @@ func TestALinkToAPageOffTheSiteBecomesText(t *testing.T) {
 	}
 }
 
+// A page that seems to hold a secret is named in the report of the preview and of the build,
+// as a warning; the report never repeats what was found (SEC-384).
+func TestAPageThatSeemsToHoldASecretIsNamedInTheReport(t *testing.T) {
+	s := siteSetup(t)
+	found := "hunter2-" + "rotates-never"
+	page := s.owner.page(s.space, nil, "Server notes", "the admin password = "+found+" for now")
+	s.choose(page)
+	preview := s.owner.ok("POST", "/api/v1/sites/"+s.site+"/preview", map[string]any{})
+	if got := preview["secrets"].([]any); len(got) != 1 || got[0] != "Server notes" {
+		t.Fatalf("the preview does not warn: %v", preview["secrets"])
+	}
+	s.publish()
+	builds := s.owner.want(200, "GET", "/api/v1/sites/"+s.site+"/builds", nil)
+	if !strings.Contains(builds, `"secrets":["Server notes"]`) {
+		t.Fatalf("the build does not warn: %s", builds)
+	}
+	if strings.Contains(builds, found) || strings.Contains(mustJSON(t, preview), found) {
+		t.Fatal("the report repeats what was found")
+	}
+}
+
 func TestALinkThatFollowsItsPageNamesOnlyPagesOnTheSite(t *testing.T) {
 	s := siteSetup(t)
 	hidden := s.owner.page(s.space, nil, "Merger with Initech", "x")
@@ -439,6 +461,62 @@ func TestARestrictionWithdrawsAPublicLinkAtOnce(t *testing.T) {
 	s.deliver()
 	if linkFile(s, link["path"].(string), "index.html") != "" {
 		t.Fatal("the link survived a restriction")
+	}
+}
+
+// The address of a public link is shown once, to the person who made it. The link is known by
+// a hash of its address, and no later answer gives the address again.
+func TestThePublicAddressOfALinkIsShownOnceAndKeptAsAHash(t *testing.T) {
+	s := siteSetup(t)
+	path := s.owner.ok("PUT", "/api/v1/pages/"+s.home+"/public-link", map[string]any{})["path"].(string)
+	token := strings.Trim(strings.TrimPrefix(path, "/links/"), "/")
+	sum := sha256.Sum256([]byte(token))
+	if n := s.count("SELECT count(*) FROM public_links WHERE token_hash = $1", sum[:]); n != 1 {
+		t.Fatalf("the link is not known by its hash: %d", n)
+	}
+	// The previous release, beside this one or after a rollback, still reads the link by its address.
+	if got := s.scalar("SELECT token FROM public_links WHERE withdrawn_at IS NULL"); got != token {
+		t.Fatalf("the previous release cannot read the link: %q", got)
+	}
+	for _, out := range []string{
+		s.owner.want(200, "GET", "/api/v1/pages/"+s.home+"/public-link", nil),
+		s.admin.want(200, "GET", "/api/v1/admin/public-links", nil),
+	} {
+		if strings.Contains(out, token) {
+			t.Fatalf("the address was given again: %s", out)
+		}
+	}
+	if err := s.app.Sites().Enforce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(linkFile(s, path, "index.html"), "welcome words") {
+		t.Fatal("the clean-up took a live link away")
+	}
+	s.owner.want(204, "DELETE", "/api/v1/pages/"+s.home+"/public-link", nil)
+	if linkFile(s, path, "index.html") != "" {
+		t.Fatal("a withdrawn link stayed on the public host")
+	}
+}
+
+// A link written by the previous release, with its address and no hash, keeps working beside
+// this release: the clean-up keeps its folder, and withdrawing it takes the folder away.
+func TestALinkOfThePreviousReleaseKeepsWorking(t *testing.T) {
+	s := siteSetup(t)
+	path := s.owner.ok("PUT", "/api/v1/pages/"+s.home+"/public-link", map[string]any{})["path"].(string)
+	token := strings.Trim(strings.TrimPrefix(path, "/links/"), "/")
+	s.sql("UPDATE public_links SET token = $1, token_hash = NULL", token)
+	if err := s.app.Sites().Enforce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(linkFile(s, path, "index.html"), "welcome words") {
+		t.Fatal("the clean-up took away a link of the previous release")
+	}
+	if got := s.admin.ok("GET", "/api/v1/admin/public-links", nil)["links"].([]any); len(got) != 1 {
+		t.Fatalf("the link of the previous release is not listed: %v", got)
+	}
+	s.owner.want(204, "DELETE", "/api/v1/pages/"+s.home+"/public-link", nil)
+	if linkFile(s, path, "index.html") != "" {
+		t.Fatal("a withdrawn link of the previous release stayed on the public host")
 	}
 }
 

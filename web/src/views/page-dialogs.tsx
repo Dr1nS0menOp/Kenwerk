@@ -99,6 +99,8 @@ export function AttachmentsDialog({ page, onClose }: { page: PageSummary; onClos
           {canAdd && page.can['page.edit'] && <p className="muted">{t('attachments.howToAdd')}</p>}
         </>
       )}
+      {/* SEC-334: what a camera writes into a photo stays in it here; only a public site leaves it out. */}
+      {canAdd && <p className="muted">{t('attachments.photoMetadata')}</p>}
       {(q.data?.attachments.length ?? 0) > 1 && (
         <div className="row">
           <input

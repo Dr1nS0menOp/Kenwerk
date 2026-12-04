@@ -35,6 +35,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/plaintext"
 	"github.com/kenwerk/kenwerk/internal/spaces"
 	"github.com/kenwerk/kenwerk/internal/templates/fields"
 )
@@ -122,8 +123,14 @@ type Input struct {
 	WorkflowID    *uuid.UUID      `json:"workflow_id"`
 }
 
+// cleanName gives the name of a template, which shows wherever pages are made, without the
+// marks that turn text around (SEC-319).
+func cleanName(name string) string {
+	return strings.TrimSpace(plaintext.WithoutDirectionMarks(name))
+}
+
 func (in *Input) validate() error {
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name = cleanName(in.Name)
 	switch {
 	case in.Name == "" || utf8.RuneCountInString(in.Name) > maxNameRunes:
 		return apperr.Invalid("A template needs a name of at most 100 characters.")
