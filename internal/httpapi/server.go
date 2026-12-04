@@ -189,6 +189,8 @@ type Server struct {
 	// person, and for the instance as one key (spec 107, D7).
 	contactByPerson *limiter
 	contactAll      *limiter
+	// emailChanges limits the changes of address one account asks for (spec 108, D6).
+	emailChanges *limiter
 	// inner runs a request a tool of /mcp makes: the router behind the parts of the chain that
 	// belong to each request, after the message itself was authenticated and admitted (spec 096).
 	inner http.Handler
@@ -222,6 +224,7 @@ func New(d Deps) (*Server, error) {
 		consentScreens:  newLimiter(consentScreensPerHour, time.Hour),
 		contactByPerson: newLimiter(contactPerPerson, contactWindow),
 		contactAll:      newLimiter(contactPerInstance, contactWindow),
+		emailChanges:    newLimiter(emailChangesPerAccount, loginWindow),
 	}
 	if d.Config.SecureCookies() {
 		// The __Host- prefix makes browsers refuse the cookie unless it is

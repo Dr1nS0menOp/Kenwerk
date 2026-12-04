@@ -49,8 +49,11 @@ var approvalRoutes = map[string]bool{
 	"GET /api/v1/spaces/{id}/export.zip":                true,
 	"GET /api/v1/spaces/{id}/auditor-export":            true,
 	"POST /api/v1/me/export":                            true,
-	"POST /api/v1/invitation-requests/{id}/approve":     true,
-	"POST /api/v1/invitation-requests/{id}/refuse":      true,
+	// The address is what the person logs in with (spec 108, D10).
+	"POST /api/v1/me/email":                         true,
+	"POST /api/v1/me/email/proposal/accept":         true,
+	"POST /api/v1/invitation-requests/{id}/approve": true,
+	"POST /api/v1/invitation-requests/{id}/refuse":  true,
 }
 
 // approvalExempt are changes of Administration that change nothing, so asking a person to

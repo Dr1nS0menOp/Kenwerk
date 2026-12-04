@@ -51,6 +51,9 @@ var neverRoutes = []neverGroup{
 		"POST /api/v1/me/tokens/revoke-all",
 		"POST /api/v1/me/totp/begin", "POST /api/v1/me/totp/confirm", "POST /api/v1/me/totp/disable",
 	}},
+	{"Following the link to a new address proves that the person reads that inbox; an assistant cannot prove that for them.", []string{
+		"POST /api/v1/me/email/confirm",
+	}},
 	{"Confirming who you are is something only you can do, in the browser.", []string{
 		"POST /api/v1/auth/reauth", "POST /api/v1/auth/reauth/passkey/begin", "POST /api/v1/auth/reauth/passkey/finish",
 	}},

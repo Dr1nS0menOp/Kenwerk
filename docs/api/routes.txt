@@ -27,6 +27,8 @@ DELETE /api/v1/comments/{id}/reactions/{emoji}                 object:page.view 
 DELETE /api/v1/groups/{id}/members/{user}                      object:group.manage_members scope:content:share
 DELETE /api/v1/me/absence                                      session-only authenticated scope:account:write
 DELETE /api/v1/me/connected-apps/{id}                          session-only authenticated scope:none
+DELETE /api/v1/me/email/pending                                authenticated scope:account:write
+DELETE /api/v1/me/email/proposal                               authenticated scope:account:write
 DELETE /api/v1/me/passkeys/{id}                                sensitive authenticated scope:none
 DELETE /api/v1/me/picture                                      session-only authenticated scope:account:write
 DELETE /api/v1/me/sessions/{id}                                session-only authenticated scope:none
@@ -165,6 +167,7 @@ GET /api/v1/me                                                 authenticated sco
 GET /api/v1/me/absence                                         session-only authenticated scope:account:read
 GET /api/v1/me/connected-apps                                  session-only authenticated scope:none
 GET /api/v1/me/credential                                      authenticated scope:any
+GET /api/v1/me/email                                           authenticated scope:account:read
 GET /api/v1/me/favourites                                      authenticated scope:account:read
 GET /api/v1/me/following                                       authenticated scope:people:read
 GET /api/v1/me/groups                                          authenticated scope:people:read
@@ -395,6 +398,7 @@ POST /api/v1/admin/users/bulk                                  session-only perm
 POST /api/v1/admin/users/import                                session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/anonymise                        sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/disable                          session-only permission:administrator scope:admin:write ask
+POST /api/v1/admin/users/{id}/email-proposal                   sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/enable                           session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/reset-mfa                        sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/reset-password                   sensitive permission:administrator scope:admin:write ask
@@ -436,6 +440,9 @@ POST /api/v1/invitation-requests/{id}/approve                  session-only auth
 POST /api/v1/invitation-requests/{id}/refuse                   session-only authenticated scope:content:share ask
 POST /api/v1/mail/unsubscribe/{token}                          public
 POST /api/v1/markdown/document                                 authenticated scope:content:write
+POST /api/v1/me/email                                          sensitive authenticated scope:account:write ask
+POST /api/v1/me/email/confirm                                  session-only authenticated scope:none
+POST /api/v1/me/email/proposal/accept                          sensitive authenticated scope:account:write ask
 POST /api/v1/me/export                                         session-only authenticated scope:content:export ask
 POST /api/v1/me/notifications/read-all                         authenticated scope:account:write
 POST /api/v1/me/passkeys/begin                                 sensitive authenticated scope:none

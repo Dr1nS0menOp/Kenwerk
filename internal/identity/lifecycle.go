@@ -411,6 +411,11 @@ func (s *Service) ResetWithLink(ctx context.Context, token, password string, met
 		if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", u.ID); err != nil {
 			return err
 		}
+		// A reset is how someone takes an account back, so a waiting change of address, which
+		// whoever held the account may have asked, stops here (spec 108, D4).
+		if err := deleteChallengesOf(ctx, tx, u.ID, challengeEmailChange); err != nil {
+			return err
+		}
 		actor := Actor{Type: audit.ActorUser, ID: u.ID.String()}
 		if _, err := audit.Record(ctx, tx, event(meta, actor, "auth.password_reset", "user", u.ID.String(), audit.ResultSuccess, nil)); err != nil {
 			return err

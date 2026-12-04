@@ -5534,6 +5534,7 @@
     "POST /api/v1/admin/users/import": "Import people",
     "POST /api/v1/admin/users/{id}/anonymise": "Anonymise a person for good",
     "POST /api/v1/admin/users/{id}/disable": "Disable a person's account",
+    "POST /api/v1/admin/users/{id}/email-proposal": "Propose a new e-mail address for a person",
     "POST /api/v1/admin/users/{id}/enable": "Enable a person's account again",
     "POST /api/v1/admin/users/{id}/reset-mfa": "Remove a person's second factors",
     "POST /api/v1/admin/users/{id}/reset-password": "Reset a person's password",
@@ -5605,6 +5606,8 @@
     "GET /api/v1/spaces/{id}/export.zip": "Export a whole space",
     "GET /api/v1/spaces/{id}/auditor-export": "Export a space for an auditor",
     "POST /api/v1/me/export": "Export all your own data",
+    "POST /api/v1/me/email": "Change the e-mail address you log in with",
+    "POST /api/v1/me/email/proposal/accept": "Accept the e-mail address an administrator proposed",
     "POST /api/v1/invitation-requests/{id}/approve": "Let in a person who asked to be invited",
     "POST /api/v1/invitation-requests/{id}/refuse": "Turn away a person who asked to be invited"
   },
