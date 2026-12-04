@@ -13,7 +13,7 @@ import (
 
 // The flood limit of messages to the administrators (spec 107, D7): three an hour is room to add
 // what was forgotten, and thirty an hour for the whole instance keeps a flood from many accounts
-// out of the administrators' mail. Like every limiter here, each node counts on its own.
+// out of the administrators' mail. Each node counts on its own (spec 110, D6).
 const (
 	contactPerPerson   = 3
 	contactPerInstance = 30

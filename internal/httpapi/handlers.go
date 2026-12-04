@@ -107,23 +107,23 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta := metaFrom(r)
-	// An account alone is not the key: anyone could then lock a person out by guessing
-	// wrong on purpose (spec 025). The wide limit stops guesses from many addresses.
-	allAddressesKey := "acc:" + identityKey(in.Email)
-	accKey := allAddressesKey + "|" + addressKey(meta.IP)
-	if !s.loginByIP.allow(addressKey(meta.IP)) || !s.loginByAcc.allow(accKey) || !s.loginByAllIPs.allow(allAddressesKey) {
-		w.Header().Set("Retry-After", strconv.Itoa(int(loginWindow.Seconds())))
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many login attempts. Try again later.")
+	keys := newLoginKeys(in.Email, meta.IP)
+	failures, ok := s.loginMayTry(w, r, keys)
+	if !ok {
 		return
 	}
 	token, p, err := s.deps.Identity.Login(r.Context(), in.Email, in.Password, meta)
 	if errors.Is(err, identity.ErrInvalidCredentials) {
+		if err := s.deps.Identity.CountLoginFailure(r.Context(), keys.all(), loginWindow); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
 		return
 	}
 	var mfa *identity.MFARequiredError
 	if errors.As(err, &mfa) {
-		s.loginByIP.giveBack(addressKey(meta.IP))
+		s.loginByIP.giveBack(keys.address)
 		writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "mfa_token": mfa.Token, "mfa_methods": mfa.Methods})
 		return
 	}
@@ -131,9 +131,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	s.loginByIP.giveBack(addressKey(meta.IP))
-	s.loginByAllIPs.giveBack(allAddressesKey)
-	s.loginByAcc.reset(accKey)
+	if err := s.loginSucceeded(r.Context(), keys, failures); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	s.setSessionCookie(w, token)
 	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
 }

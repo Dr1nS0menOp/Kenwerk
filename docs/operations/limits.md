@@ -216,6 +216,25 @@ Measured on 12 November 2026 in the development container (16 CPUs) with `go tes
 
 Off, nothing of tracing runs: the middleware is not in the chain, the pool has no span tracer and events carry no headers, which tests prove. On at the default share, a request of about ten queries costs about 1.3 µs plus 10 times 33 ns in nine requests of ten, and about 17 µs in the tenth: well under a hundredth of a millisecond, against requests of milliseconds. Spans leave in batches in the background; a collector that is down costs a full queue of 2,048 spans and nothing more. **Not measured under load on the server**: wave 7.
 
+## Heavy functions and their limits (spec 110)
+
+What costs far more than a page view, and what keeps one person, one script or one node from taking the rest with it (ASVS 15.1.3, SEC-274). Each limit was checked against the code. None of them has been measured under the load of 5,000 people (ARC-240).
+
+| What | Why it is heavy | What protects it |
+|---|---|---|
+| Password hashing (Argon2id) | Each hash takes about 19 MiB and a core while it runs, on purpose | At most half the cores of a node hash at once (ARC-236). Signing in has its own quarter of the connections. Failed logins: 50 per address, 10 per account at one address and 100 per account in 15 minutes, counted in memory and in the database, so they hold on every node and after a restart. 100 wrong passwords in a row stop password login for the account (ADR-038) |
+| Search and quick search | Ranking reads every match | The class "search and reports": a quarter of the connections of a node, and a wait of at most a second before "busy" (ARC-233, ARC-234). A query of a read stops after 15 seconds. At most 120 heavy requests a minute per person |
+| Reports, insights, analytics and the audit log | They read large tables | The same class and the same 120 a minute per person |
+| Exports | They read a whole space | One running export per person. A size an administrator sets (2,048 MiB by default). Built by a worker as a job, written to a file as it goes (ARC-212). The routes that answer with a file are in the heavy class |
+| Imports | They unpack and write many pages | A size an administrator sets (200 MiB by default); an archive unpacks to at most five times that and 10,000 files, a Markdown file to at most 20 MiB. Run by a worker as a job |
+| Pasted Markdown | Converting a long text takes a core | Two at a time per node |
+| The audit chain | Every change is chained in order | No request waits for it: events are written without a hash, and a worker seals them every second (ARC-203, ARC-237) |
+| Editing sockets | Each stays open as long as its editor | 512 per node, 8 per login |
+| Forgot password and sign-up | Each hashes and sends mail | 16 at once per node, behind an answer of fixed length; 3 mails per recipient in 15 minutes |
+| Every request | | Sessions: 1,200 a minute per person. Tokens: 600 a minute per token and 1,200 per person, stricter for an assistant's changes (spec 096). Admission keeps the order of work of each node (ARC-233) |
+
+A request past a limit of a person gets `429` with `Retry-After: 60`, and the audit log notes it once a minute (`session.rate_limited` or `token.rate_limited`). The limits on requests count per node, in memory: a shared count would cost a write for every request (spec 110, D3). With several nodes a person gets each of them once per node; failed logins are the exception, as they count in the database.
+
 ## What stops everything
 
 | What | Result | What to do |

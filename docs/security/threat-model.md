@@ -45,9 +45,9 @@ Written for: reviewers and a future penetration tester. Updated every phase (blu
 |---|---|---|
 | Page text in the database is not encrypted at rest | Search needs it; files are encrypted since spec 032 | Disk encryption on the host |
 | Attachments are served from the same origin as the app | `sandbox`, `nosniff` and forced download cover the known attacks; a separate origin is defence in depth | Phase 3 |
-| Rate limits per minute are per node | One node is what is claimed (ADR-043); the stop after a long run of wrong passwords is stored with the account (ADR-038) | When several nodes are proven |
+| Limits on requests per minute are per node | One node is what is claimed (ADR-043), and a shared count would write for every request (spec 110, D3); failed logins and the stop after a long run of wrong passwords are counted in the database (spec 110, ADR-038) | When several nodes are proven |
 | No breached-password check | Length rule only | Before 1.0 |
-| Every denied request writes an audit event | A flood of denied requests can fill the log and slow writes down | Rate limit per user, phase 3 |
+| Every denied request writes an audit event | The limits per person of spec 110 run before the rule of a route, so one person's refusals have a bound per node; each is one insert without the lock of the chain (ARC-237) | Nothing further: a lower bound would refuse people their own requests |
 | Outside Compose (Helm, the LXC script, the packages) the serving process still holds the owner password of the database, for migrations, and signs the audit checkpoints. In Compose the backup service holds both since spec 070 (ADR-044) | Those layouts run one process; they keep working as before | The same split for each of them, in its own wave |
 | Not yet reviewed by anyone but the author | Automated checks stand in | One outside reader for permissions, login and restore at 1.0 (ADR-043) |
 

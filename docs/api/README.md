@@ -67,8 +67,10 @@ Counted on each node, per minute:
 | Calls of all tokens of one person together | 1,200 |
 | Changes of one token for an assistant | 120 |
 | Deleting, sharing or changing access, by one token for an assistant | 20 |
+| Search, exports, reports, insights, analytics and the audit log, through every session and token of one person together (spec 110) | 120 |
+| Calls of all sessions of one person together (spec 110) | 1,200 |
 
-Past a limit a token gets `429 too_many_requests` with `Retry-After`. Refusals because of a scope, a space or a limit are in the audit log (`token.refused`, `token.rate_limited`, the latter at most once a minute per token), and so is a token's use, at most once a minute (`token.used`). Every event caused through a token names it in its `via` field: `{"kind": "token", "token_id": "...", "assistant": false}`.
+Past a limit a token gets `429 too_many_requests` with `Retry-After`, and so does a session (`session.rate_limited` in the audit log, at most once a minute per person). Refusals because of a scope, a space or a limit are in the audit log (`token.refused`, `token.rate_limited`, the latter at most once a minute per token), and so is a token's use, at most once a minute (`token.used`). Every event caused through a token names it in its `via` field: `{"kind": "token", "token_id": "...", "assistant": false}`.
 ## Errors
 
 An error is `{"error": {"code": "...", "message": "..."}}`. The code is stable, and the message is for people.

@@ -10,7 +10,7 @@ How to read this chapter: see `../04-architecture.md`. Every line has a number a
 - **ARC-004** · built · The frontend talks only to the public API, like any other client. There is no private back door.
 - **ARC-005** · built · PostgreSQL is the only required outside component.
 - **ARC-006** · built · NATS JetStream runs embedded in `role=all`, with no network listener. Roles `api` and `worker` need an external NATS, and the configuration refuses to start otherwise.
-- **ARC-007** · partly · Any API node can be killed at any time. Sessions live in PostgreSQL and keys come from one file on every node. Still open: the file store is a local disk until S3 arrives (phase 3), and the login limiter counts per node (ARC-210).
+- **ARC-007** · partly · Any API node can be killed at any time. Sessions live in PostgreSQL and keys come from one file on every node. Still open: the file store is a local disk until S3 arrives (phase 3). Failed logins count in PostgreSQL since spec 110 (ARC-210); the limits on requests count per node.
 - **ARC-008** · built · Every process registers in `nodes` and sends a heartbeat every 15 seconds, so the console can show the cluster, and contract migrations can wait for old nodes.
 - **ARC-009** · built · `/livez` says the process runs. `/readyz` says it may get traffic: database, migrations, queue and storage. A worker serves only these two.
 - **ARC-010** · built · Stopping is graceful. A node first reports "not ready", waits `SHUTDOWN_DELAY`, finishes open requests within 30 seconds, then stops its background work.

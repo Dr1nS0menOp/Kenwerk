@@ -3,6 +3,12 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: limits on requests per person, and failed logins counted for every node (spec 110, wave RL1)
+- All sessions of one person together make at most 1,200 requests a minute, and search, exports, reports, insights, analytics and the audit log at most 120 a minute per person, through sessions and tokens together. Past a limit the answer is "Too many requests. Wait a minute." with `Retry-After: 60`, and the audit log notes `session.rate_limited` once a minute per person; a token past the new limit notes `token.rate_limited` with `limit: heavy`. Normal use stays far below both (SEC-231)
+- Every refused request is still audited; the limits run before the rule of a route, so one person's refusals now have a bound (SEC-232)
+- Failed password logins are counted in the database as well as on each node, so a restart forgets nothing and several nodes count together: 50 per address, 10 per account at one address and 100 per account in 15 minutes, as before. The database keeps only keyed fingerprints of addresses and accounts, and drops each count within ten minutes after its window ends (SEC-109)
+- `docs/operations/limits.md` lists the heavy functions and what protects each (SEC-274)
+- Upgrade impact: **migration 0090** adds the table `login_failures`; the previous release never reads it, so both run side by side. Counts of failed logins start empty after the upgrade. A script that calls search or exports more than 120 times a minute, or a person's sessions more than 1,200 times a minute, now gets `429` and should wait as `Retry-After` says. No setting or dependency changed
 ### Changed: small hardening of blueprint 06, and asking before names are kept (spec 109, wave HD1)
 - A passkey whose counter goes down, a sign that a copy of the key may exist, is recorded in the audit log as `auth.passkey_counter_fell`. The login, confirmation or signature still goes on, because passkeys that sync between devices count nothing (SEC-136)
 - When the browser blocks something on a page of Kenwerk, it now reports it to `POST /api/v1/csp-reports`, and the server writes a warning to its log with the rule, the origin of what was blocked and the path of the page, never a query. The route needs no login and takes small reports at a limited rate (SEC-255)
