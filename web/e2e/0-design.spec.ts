@@ -3959,6 +3959,8 @@ test.describe('the administration as blueprint 03 arranges it', () => {
     const propose = page.getByRole('dialog').getByRole('button', { name: 'Propose a new address' });
     await propose.scrollIntoViewIfNeeded();
     await expect(propose).toBeVisible();
+    // The pointer that opened the dialog would rest on a button of it, so the picture shows it at rest.
+    await page.mouse.move(1100, 650);
     // The list behind the dialog says when the reader last logged in: the moment of the run.
     await picture(page, 'admin-user-address-proposal', [page.locator('tbody td:nth-child(7)')]);
     await checkAccessibility(page);
