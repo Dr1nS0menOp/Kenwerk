@@ -29,6 +29,7 @@ targets=(
   ./internal/conditions/ FuzzEvaluationIsTotalAndBounded 30
   ./internal/publishing/ FuzzRewriteLeavesNoDraftID 30
   ./internal/workflow/ FuzzValidateNeverAcceptsAWorkflowWithoutAWayToApproval 30
+  ./internal/document/ FuzzWhatTheWorkingGateTakesDecidesIntoWhatTheRefusingGateTakes 30
 )
 only=${FUZZ_ONLY:-}
 work=$(mktemp -d)

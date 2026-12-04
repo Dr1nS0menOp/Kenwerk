@@ -3,6 +3,9 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Fixed: the nightly checks pass again (wave FX16)
+- The nightly fuzz run now includes the check of suggest mode that wave SG2 added without listing it (`scripts/fuzz.sh` refuses a target it does not list), and the frontend's build tool `cross-spawn` moves from 7.0.6 to 7.1.2, which closes two advisories (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh) that only touch the development tools of the frontend, never a build or a running instance
+- Upgrade impact: none
 ### Added: the stored form of suggest mode, with nothing to see yet (spec 105, wave SG2)
 - Kenwerk now reads and keeps proposals in the text people are still working on, the shared draft and a private draft, as marks on words and a mark on blocks. Nothing in the editor makes one yet: that comes in a later release, so this one can be rolled back to safely
 - A version never holds a proposal: publishing leaves every open proposal out, and a text that still holds one cannot become a version. A scheduled publish of a shared draft leaves them out the same way, and still never replaces a version made since
