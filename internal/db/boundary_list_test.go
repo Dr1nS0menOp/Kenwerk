@@ -222,8 +222,11 @@ var tableOwners = map[string]string{
 	"backup_mail":              "internal/backups",
 	"backup_worker":            "internal/backups",
 	"backup_schedule_requests": "internal/backups",
-	"ops.restores":             "internal/restore",
-	"ops.nodes":                "internal/restore",
+	// alerts: what needs a person reaches the administrators (spec 113).
+	"alert_state":          "internal/alerts",
+	"alert_administrators": "internal/alerts",
+	"ops.restores":         "internal/restore",
+	"ops.nodes":            "internal/restore",
 }
 
 // crossings lists, per module and table, how often a module names a table it does not own.

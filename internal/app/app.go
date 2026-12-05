@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/alerts"
 	"github.com/kenwerk/kenwerk/internal/analytics"
 	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -151,6 +152,8 @@ type App struct {
 	headerFooter *headerfooter.Service
 	// contact is the way to reach the administrators (spec 107).
 	contact *contact.Service
+	// alerts tells the administrators what needs a person (spec 113).
+	alerts *alerts.Service
 	// startedWith is the configuration as this process read it at its start, so the console
 	// can mark what changes at the next restart (spec 075, CSL-601).
 	startedWith []config.Setting
@@ -266,6 +269,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.backups = backups.NewService(a.pool, a.settings, mailer, cfg.PublicOrigin()+"/admin/backups")
 	// A message for the administrators goes only while account mail can (spec 107, D6).
 	a.contact = contact.NewService(a.pool, a.identity, contactMailer{keyring: a.keyring, ready: a.identity.MailReady})
+	a.alerts = alerts.NewService(a.pool, a.identity, alertMailer{keyring: a.keyring, ready: a.identity.MailReady}, cfg.PublicOrigin()+"/admin")
 	a.sharing = sharing.NewService(a.pool, a.perms, a.identity, a.settings, a.notify, a.spaces)
 	a.search = search.NewService(a.pool)
 	a.analytics = analytics.NewService(a.pool, a.perms, a.features)
@@ -830,6 +834,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "sample-database-size", Every: time.Hour, Run: a.sampleDatabaseSize},
 		{Name: "purge-finished-work", Every: 24 * time.Hour, Run: a.purgeFinishedWork},
 		{Name: "mail-backup-failures", Every: 5 * time.Minute, Run: a.mailBackupFailures},
+		// What needs a person reaches the administrators (spec 113).
+		{Name: "security-alerts", Every: time.Minute, Run: a.alerts.Run},
 		// The check of draft and published spaces runs once a week, and once after the part
 		// was turned on again; asking every hour finds both (spec 073, PUB-343, PUB-1305).
 		{Name: "check-publishing", Every: time.Hour, Run: a.publishing.SelfCheck},

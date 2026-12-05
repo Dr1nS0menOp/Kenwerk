@@ -64,7 +64,8 @@ func cmdDoctor(ctx context.Context, stdout io.Writer) error {
 	}
 	facts, err := app.ReadHealthFacts(ctx, app.HealthSource{Pool: pool, Store: disk, Migrations: migs,
 		MailConfigured: cfg.SMTP.Host != "", OIDCConfigured: cfg.OIDC.Issuer != "", ContractGrace: cfg.ContractGrace,
-		Backups: backups.NewService(pool, settings.NewService(pool, nil), nil, "")}, time.Now())
+		Backups:       backups.NewService(pool, settings.NewService(pool, nil), nil, ""),
+		SettingsTried: true, SettingsFailing: config.WarnedSettings(warnings)}, time.Now())
 	if err != nil {
 		fmt.Fprintln(stdout, "health: PROBLEM: the health facts cannot be read; is the database migrated?")
 		return errDoctorFound
@@ -73,8 +74,8 @@ func cmdDoctor(ctx context.Context, stdout io.Writer) error {
 	for _, c := range checks {
 		fmt.Fprintf(stdout, "%s  %-10s  %s\n", stateLabels[c.State], c.Name, health.Describe(c))
 	}
+	// The settings line counts the warnings of the try above, so they are not added again.
 	problems, warned := health.Count(checks)
-	warned += len(warnings)
 	if !doctorKeys(ctx, cfg, stdout) {
 		problems++
 	}

@@ -73,6 +73,24 @@
         "x-access": "public"
       }
     },
+    "/.well-known/security.txt": {
+      "get": {
+        "operationId": "get /.well-known/security.txt",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          ""
+        ],
+        "x-access": "public"
+      }
+    },
     "/api/v1/access-requests/{id}": {
       "get": {
         "operationId": "get /api/v1/access-requests/{id}",

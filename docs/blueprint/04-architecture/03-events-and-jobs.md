@@ -127,6 +127,7 @@ Who listens: **N** notifications, **A** automation rules, **W** webhooks, **S** 
 | `audit-verify` | Day | built |
 | `audit-checkpoint`, with a copy in the application log (ADR-039) | 5 minutes, when something happened | built |
 | `contract-migrations` | Minute | built |
+| `security-alerts` (spec 113) | Minute | built |
 | Example space on a new instance | Minute, until done | Being built |
 | Send mail queue, batch mail at once | Minute | wave C |
 | Digests | Hour, per person's chosen moment | wave C |

@@ -386,6 +386,50 @@ func TestCountSeparatesProblemsFromWarnings(t *testing.T) {
 
 // The console says the same as the command line, in its translation strings: every code
 // and every check name has one there, so a new code cannot reach a page as a bare word.
+// Spec 113, D11: the daily check of the chain on the audit line.
+func TestAFailedDailyCheckOfTheChainIsAProblemAboveEverythingElse(t *testing.T) {
+	f := healthy()
+	f.AuditChecked, f.AuditCheckAt, f.AuditCheckOK = true, now.Add(-time.Hour), false
+	// Also events that wait a quarter of an hour, and a witness that failed, say less.
+	f.AuditWaiting, f.OldestAuditWaiting = 3, now.Add(-AuditSealProblemAfter-time.Minute)
+	f.WitnessReported, f.WitnessAt, f.WitnessOK = true, now.Add(-time.Hour), false
+	c := expect(t, f, "audit", Problem, "chain_failed")
+	if c.Values["hours"] != 1 {
+		t.Fatalf("values: %v", c.Values)
+	}
+}
+
+func TestADailyCheckOfTheChainOlderThanTwoDaysWarns(t *testing.T) {
+	f := healthy()
+	f.AuditChecked, f.AuditCheckOK = true, true
+	f.AuditCheckAt = now.Add(-AuditCheckWarnAfter)
+	expect(t, f, "audit", OK, "audit_ok")
+	f.AuditCheckAt = now.Add(-AuditCheckWarnAfter - time.Minute)
+	c := expect(t, f, "audit", Warn, "chain_check_old")
+	if c.Values["hours"] != 48 {
+		t.Fatalf("values: %v", c.Values)
+	}
+}
+
+func TestAnInstallationWhoseChainWasNeverCheckedIsNotWarned(t *testing.T) {
+	f := healthy()
+	f.AuditCheckAt = now.Add(-30 * 24 * time.Hour)
+	expect(t, f, "audit", OK, "audit_ok")
+}
+
+// OPS-101, spec 113 D12: the settings tried at start.
+func TestTheSettingsLineNamesTheSettingsThatFailedAndNothingElse(t *testing.T) {
+	f := healthy()
+	expect(t, f, "settings", OK, "settings_untried")
+	f.SettingsTried = true
+	expect(t, f, "settings", OK, "settings_ok")
+	f.SettingsFailing = []string{"KENWERK_OIDC_ISSUER", "KENWERK_SMTP_HOST"}
+	c := expect(t, f, "settings", Warn, "settings_failing")
+	if c.Values["count"] != 2 || c.Values["settings"] != "KENWERK_OIDC_ISSUER, KENWERK_SMTP_HOST" {
+		t.Fatalf("values: %v", c.Values)
+	}
+}
+
 func TestTheConsoleHasATextForEveryCodeAndName(t *testing.T) {
 	raw, err := os.ReadFile("../../web/src/locales/en.json")
 	if err != nil {

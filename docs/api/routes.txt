@@ -65,6 +65,7 @@ DELETE /scim/v2/Users/{id}                                     scim-token
 GET /.well-known/oauth-authorization-server                    public
 GET /.well-known/oauth-protected-resource                      public
 GET /.well-known/oauth-protected-resource/mcp                  public
+GET /.well-known/security.txt                                  public
 GET /api/v1/access-requests/{id}                               object:restriction.manage scope:content:read
 GET /api/v1/admin/analytics                                    permission:administrator scope:admin:read
 GET /api/v1/admin/assistants/clients                           session-only permission:administrator scope:none

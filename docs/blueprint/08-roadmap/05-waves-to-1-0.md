@@ -236,7 +236,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 3 | **HD1** | Opus | S | landed | Landed 2026-12-04 (spec 109), with SEC-931 and SEC-934 of ADR-056 |
 | 4 | **RL1** | Opus | M | landed | Landed 2026-12-05: spec 110, limits on requests per person, and failed logins counted in the database (migration 0090) |
 | 5 | **SG2** | Opus | M | now | The suggest-mode waves follow each other, one at a time |
-| 6 | **HS1** | Opus | S | now |  |
+| 6 | **HS1** | Opus | S | landed | Landed 2026-12-06 (spec 113), with migration 0093; the project's own `security.txt` waits for its site (SEC-1032 partly) |
 | 7 | **LV1** | Opus | S | now |  |
 | 8 | **OS1** | Opus | S | now |  |
 | 9 | **DC6** | Opus | L | now |  |
@@ -310,7 +310,7 @@ The waves after 1.0 follow in this order. Since the product owner's answer of 20
 | 72 | **AU3** | Opus | M | when AU2 and SG5 have landed |
 | 73 | **DB1** | Opus | L | when SG5 has landed |
 
-**Able to start right away** (26 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, PB5, GT6. Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1 and RL1 have landed.
+**Able to start right away** (26 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, PB5, GT6. Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1, RL1 and HS1 have landed.
 
 At every point the order holds one suggest-mode wave and at least two waves that touch neither the editor nor each other, so two builders never wait for one another.
 

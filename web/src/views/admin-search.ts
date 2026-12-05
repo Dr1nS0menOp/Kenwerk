@@ -18,6 +18,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: 'rules.defaultTimeZone', tab: 'rules' },
   { label: 'rules.defaultLanguage', tab: 'rules' },
   { label: 'rules.helpUrl', tab: 'rules' },
+  { label: 'rules.securityContact', tab: 'rules' },
   { label: 'rules.embedHosts', tab: 'outgoing' },
   { label: 'rules.secondFactor', tab: 'login' },
   { label: 'rules.idleMinutes', tab: 'login' },

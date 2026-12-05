@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/alerts"
 	"github.com/kenwerk/kenwerk/internal/contact"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -70,6 +71,30 @@ func (m contactMailer) Queue(ctx context.Context, q db.Querier, recipient uuid.U
 	return mail.EnqueueContact(ctx, q, recipient, sealed)
 }
 
+// alertMailer puts an alert for the administrators in the mail queue, sealed under the context of
+// account mail, which the rotation of keys reseals (spec 113, D3).
+type alertMailer struct {
+	keyring *keys.Keyring
+	// ready says whether mail can go now.
+	ready func() bool
+}
+
+// Ready says whether an alert can be mailed now.
+func (m alertMailer) Ready() bool { return m.ready() }
+
+// Queue queues the alert for one administrator.
+func (m alertMailer) Queue(ctx context.Context, q db.Querier, recipient uuid.UUID, a alerts.Mail) error {
+	body, err := json.Marshal(a)
+	if err != nil {
+		return fmt.Errorf("alert mail: %w", err)
+	}
+	sealed, err := m.keyring.Seal(body, accountMailContext)
+	if err != nil {
+		return fmt.Errorf("alert mail: %w", err)
+	}
+	return mail.EnqueueAlert(ctx, q, recipient, sealed)
+}
+
 // renderMail writes what the queue sends. Account mail and messages for the administrators are
 // written here, because only this package holds the key. The rest is up to notify.
 func (a *App) renderMail(ctx context.Context, j mail.Job) (mail.Rendered, error) {
@@ -78,6 +103,8 @@ func (a *App) renderMail(ctx context.Context, j mail.Job) (mail.Rendered, error)
 		return a.renderAccountMail(ctx, j)
 	case mail.KindContact:
 		return a.renderContactMail(ctx, j)
+	case mail.KindAlert:
+		return a.renderAlertMail(ctx, j)
 	}
 	return a.notify.Render(ctx, j)
 }
@@ -115,4 +142,21 @@ func (a *App) renderContactMail(ctx context.Context, j mail.Job) (mail.Rendered,
 		return mail.Rendered{}, err
 	}
 	return a.contact.Render(ctx, j.UserID, m, name)
+}
+
+// renderAlertMail opens an alert and lets alerts write it, for the administrator the row names.
+func (a *App) renderAlertMail(ctx context.Context, j mail.Job) (mail.Rendered, error) {
+	plain, err := a.keyring.Open(j.Sealed, accountMailContext)
+	if err != nil {
+		return mail.Rendered{}, fmt.Errorf("alert mail: %w", err)
+	}
+	var m alerts.Mail
+	if err := json.Unmarshal(plain, &m); err != nil {
+		return mail.Rendered{}, fmt.Errorf("alert mail: %w", err)
+	}
+	name, err := a.settings.InstanceName(ctx)
+	if err != nil {
+		return mail.Rendered{}, err
+	}
+	return a.alerts.Render(ctx, j.UserID, m, name)
 }
