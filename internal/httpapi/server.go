@@ -215,7 +215,7 @@ func New(d Deps) (*Server, error) {
 		loginByAcc:       newLimiter(loginTriesPerAccountAtAddress, loginWindow),
 		tokenCalls:       newLimiter(tokenCallsPerMinute, time.Minute),
 		credentialLimits: newCredentialLimits(),
-		personLimits:     newPersonLimits(),
+		personLimits:     newPersonLimits(d.Config.RequestLimits),
 		requests:         metrics.NewRequests(),
 
 		loginByAllIPs: newLimiter(loginTriesPerAccount, loginWindow),

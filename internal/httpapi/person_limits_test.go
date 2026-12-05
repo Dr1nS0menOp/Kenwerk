@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
@@ -46,6 +47,17 @@ func TestEverySessionOfAPersonCountsTowardsOneLimit(t *testing.T) {
 	}
 	if limit := s.sessionOverLimit(page, sessionPrincipal(ids.New())); limit != "" {
 		t.Fatalf("another person was limited too: %q", limit)
+	}
+}
+
+func TestTheLimitsOfAnOperatorReplaceTheDefaults(t *testing.T) {
+	s, person := limitsServer(), ids.New()
+	s.personLimits = newPersonLimits(config.RequestLimits{SessionPerMinute: 5, HeavyPerMinute: 2})
+	if n, limit := sessionCallsUntilRefused(s, requestTo(http.MethodGet, "/api/v1/search"), sessionPrincipal(person), 10); n != 3 || limit != limitHeavy {
+		t.Fatalf("searches refused at %d by %q, want 3 by %q", n, limit, limitHeavy)
+	}
+	if n, limit := sessionCallsUntilRefused(s, requestTo(http.MethodGet, "/api/v1/pages/x"), sessionPrincipal(person), 10); n != 3 || limit != limitSession {
+		t.Fatalf("pages refused at %d by %q, want 3 by %q", n, limit, limitSession)
 	}
 }
 

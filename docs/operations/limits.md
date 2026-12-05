@@ -233,7 +233,7 @@ What costs far more than a page view, and what keeps one person, one script or o
 | Forgot password and sign-up | Each hashes and sends mail | 16 at once per node, behind an answer of fixed length; 3 mails per recipient in 15 minutes |
 | Every request | | Sessions: 1,200 a minute per person. Tokens: 600 a minute per token and 1,200 per person, stricter for an assistant's changes (spec 096). Admission keeps the order of work of each node (ARC-233) |
 
-A request past a limit of a person gets `429` with `Retry-After: 60`, and the audit log notes it once a minute (`session.rate_limited` or `token.rate_limited`). The limits on requests count per node, in memory: a shared count would cost a write for every request (spec 110, D3). With several nodes a person gets each of them once per node; failed logins are the exception, as they count in the database.
+An operator sets the two limits of a person with `KENWERK_SESSION_REQUESTS_PER_MINUTE` (1,200 by default) and `KENWERK_HEAVY_REQUESTS_PER_MINUTE` (120 by default), or the same keys in lower case in the configuration file (`deploy/kenwerk.example.yaml`); a value below 1 stops the start. A request past a limit of a person gets `429` with `Retry-After: 60`, and the audit log notes it once a minute (`session.rate_limited` or `token.rate_limited`). The limits on requests count per node, in memory: a shared count would cost a write for every request (spec 110, D3). With several nodes a person gets each of them once per node; failed logins are the exception, as they count in the database.
 
 ## What stops everything
 

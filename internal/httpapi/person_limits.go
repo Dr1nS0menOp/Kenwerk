@@ -7,18 +7,20 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
-// The limits of one person on top of what admission does for a node (spec 110). Each node
-// counts them in memory: a shared count would write once for every request (D3).
+// The limits of one person on top of what admission does for a node (spec 110), unless the
+// operator sets others (D10). Each node counts them in memory: a shared count would write once
+// for every request (D3).
 const (
 	// sessionCallsPerMinute counts every request of one person's sessions together, so ten
 	// sessions are not ten times the room of one. A browser in normal use makes a few dozen.
-	sessionCallsPerMinute = 1200
+	sessionCallsPerMinute = config.DefaultSessionRequestsPerMinute
 	// heavyCallsPerMinute counts one person's search, exports and reports, through any
 	// credential: the class that admission gives a quarter of the connections (ARC-233).
-	heavyCallsPerMinute = 120
+	heavyCallsPerMinute = config.DefaultHeavyRequestsPerMinute
 )
 
 // Names of the limits of a person, as the audit log and the error code give them.
@@ -33,11 +35,19 @@ type personLimits struct {
 	heavy    *limiter
 }
 
-func newPersonLimits() personLimits {
+// newPersonLimits counts with the operator's limits; a limit of zero is the default.
+func newPersonLimits(set config.RequestLimits) personLimits {
 	return personLimits{
-		sessions: newLimiter(sessionCallsPerMinute, time.Minute),
-		heavy:    newLimiter(heavyCallsPerMinute, time.Minute),
+		sessions: newLimiter(orDefault(set.SessionPerMinute, sessionCallsPerMinute), time.Minute),
+		heavy:    newLimiter(orDefault(set.HeavyPerMinute, heavyCallsPerMinute), time.Minute),
 	}
+}
+
+func orDefault(n, def int) int {
+	if n < 1 {
+		return def
+	}
+	return n
 }
 
 // heavyOverLimit counts one request of a person against the limit of heavy work, if the

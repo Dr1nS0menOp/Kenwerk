@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
@@ -54,7 +55,7 @@ func TestScopeAnyIsOnlyForWhatACredentialLearnsAboutItself(t *testing.T) {
 }
 
 func limitsServer() *Server {
-	return &Server{tokenCalls: newLimiter(tokenCallsPerMinute, 60e9), credentialLimits: newCredentialLimits(), personLimits: newPersonLimits()}
+	return &Server{tokenCalls: newLimiter(tokenCallsPerMinute, 60e9), credentialLimits: newCredentialLimits(), personLimits: newPersonLimits(config.RequestLimits{})}
 }
 
 func tokenOf(person uuid.UUID, assistant bool) *identity.Principal {

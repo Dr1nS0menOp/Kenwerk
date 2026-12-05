@@ -28,6 +28,7 @@ Each line was read against the code before anything was built (blueprint 09, "Ev
 - **D7. A refusal is said once and audited once a minute.** A session past a limit gets `429 too_many_requests` with `Retry-After: 60`, and the audit log notes `session.rate_limited` (with the name of the limit) at most once a minute per person, as a token does.
 - **D8. Every refusal stays audited.** Dropping or merging events of refused access would weaken the audit log. Their number has a bound through D1 and the limits of tokens: per node at most 1,200 a minute through sessions and 1,200 through tokens per person, each one insert without the lock of the chain.
 - **D9. The heavy functions are written down** in `docs/operations/limits.md`, each with what protects it. Measuring them under load stays with the load test on real servers (ARC-240).
+- **D10. An operator may set both limits** (decided on the product owner's behalf on 2026-12-05): `KENWERK_SESSION_REQUESTS_PER_MINUTE` (default 1,200) and `KENWERK_HEAVY_REQUESTS_PER_MINUTE` (default 120), read at start like every setting of spec 056, in the environment or the file (`session_requests_per_minute`, `heavy_requests_per_minute`). A value below 1 refuses the start. The seeding of the load test and the stress test makes thousands of requests through one administrator, so those environments, and only they, set higher limits; the defaults stay. A client should wait on `429` as `Retry-After` says, and `scripts/stress/seed.py` does.
 
 ## Behaviour
 
@@ -59,6 +60,7 @@ Each line was read against the code before anything was built (blueprint 09, "Ev
 - [x] A good login ends the count of its account at its address (`TestAGoodLoginEndsTheSharedCountOfItsAddress`).
 - [x] The stored keys are fingerprints (`TestLoginFailuresKeepNoAddressAndEndWithTheirWindow`), and an ended window starts again at one and is removed (`TestAnEndedWindowOfLoginFailuresStartsAgainAndIsCleanedUp`).
 - [x] Each new limit has a mutation line in `scripts/mutation-check.sh`.
+- [x] The two limits have their defaults, an operator's values replace them, and a value below 1 refuses the start (`TestTheLimitsOnRequestsHaveTheirDefaults`, `TestAnOperatorSetsTheLimitsOnRequests`, `TestALimitOnRequestsBelowOneRefusesTheStart`, `TestTheLimitsOfAnOperatorReplaceTheDefaults`).
 
 ## How the product owner tests it
 
