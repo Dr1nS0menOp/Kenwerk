@@ -5,7 +5,8 @@ package audit_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
+	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -15,12 +16,13 @@ import (
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
 
-var witnessKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
-
 // signAndLog signs a checkpoint the way the server does, and writes its witness line.
 func signAndLog(t *testing.T, tdb testutil.TestDB, log *slog.Logger) {
 	t.Helper()
-	cp, signed, err := audit.SignCheckpoint(context.Background(), tdb.Pool, witnessKey)
+	if _, err := audit.SealWaiting(context.Background(), tdb.Pool); err != nil {
+		t.Fatal(err)
+	}
+	cp, signed, err := audit.SignCheckpoint(context.Background(), tdb.Pool, installationKey)
 	if err != nil || !signed {
 		t.Fatalf("signed %v: %v", signed, err)
 	}
@@ -34,6 +36,7 @@ func TestTheWitnessIsReadFromAMixedLog(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 	record(t, tdb, sample("page.created"))
+	switchOver(t, tdb)
 	signAndLog(t, tdb, log)
 	log.Info("request", "path", "/api/v1/me", "status", 200)
 	record(t, tdb, sample("page.updated"))
@@ -50,7 +53,7 @@ func TestTheWitnessIsReadFromAMixedLog(t *testing.T) {
 	if err != nil || len(witness) != 2 {
 		t.Fatalf("witness %d: %v", len(witness), err)
 	}
-	res, err := audit.CompareWitness(context.Background(), tdb.Pool, witnessKey.Public().(ed25519.PublicKey), witness)
+	res, err := audit.CompareWitness(context.Background(), tdb.Pool, roots, witness)
 	if err != nil || !res.OK || res.Compared != 2 {
 		t.Fatalf("%+v, %v", res, err)
 	}
@@ -75,8 +78,9 @@ func TestWitnessCheckpointsBeforeAPruneAreSkipped(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 	record(t, tdb, sample("page.created"))
+	switchOver(t, tdb)
 	signAndLog(t, tdb, log)
-	if _, err := audit.Prune(context.Background(), tdb.Pool, time.Now().Add(time.Hour), witnessKey); err != nil {
+	if _, err := audit.Prune(context.Background(), tdb.Pool, time.Now().Add(time.Hour), installationKey); err != nil {
 		t.Fatal(err)
 	}
 	record(t, tdb, sample("page.updated"))
@@ -85,7 +89,7 @@ func TestWitnessCheckpointsBeforeAPruneAreSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := audit.CompareWitness(context.Background(), tdb.Pool, witnessKey.Public().(ed25519.PublicKey), witness)
+	res, err := audit.CompareWitness(context.Background(), tdb.Pool, roots, witness)
 	if err != nil || !res.OK || res.Pruned != 1 || res.Compared != 1 {
 		t.Fatalf("%+v, %v", res, err)
 	}
@@ -98,6 +102,7 @@ func TestAChainThatDiffersFromTheWitnessIsNamed(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 	record(t, tdb, sample("page.created"))
+	switchOver(t, tdb)
 	signAndLog(t, tdb, log)
 	witness, err := audit.ReadWitness(&buf)
 	if err != nil {
@@ -106,15 +111,52 @@ func TestAChainThatDiffersFromTheWitnessIsNamed(t *testing.T) {
 	ctx := context.Background()
 	for _, q := range []string{
 		"ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_update_delete",
-		"UPDATE audit_events SET hash = decode(repeat('11', 32), 'hex') WHERE seq = (SELECT min(seq) FROM audit_events)",
+		"UPDATE audit_events SET hash = decode(repeat('11', 32), 'hex') WHERE seq = (SELECT max(seq) FROM audit_checkpoints)",
 		"ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_update_delete",
 	} {
 		if _, err := tdb.Pool.Exec(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	res, err := audit.CompareWitness(ctx, tdb.Pool, witnessKey.Public().(ed25519.PublicKey), witness)
+	res, err := audit.CompareWitness(ctx, tdb.Pool, roots, witness)
 	if err != nil || res.OK || res.FirstBadSeq != witness[0].Seq || !strings.Contains(res.Reason, "differs") {
 		t.Fatalf("%+v, %v", res, err)
+	}
+}
+
+// A witness line of a release before spec 112 (hex, Ed25519) still compares after the switch,
+// and a changed signature in it is named.
+func TestAnOldWitnessLineStillCompares(t *testing.T) {
+	tdb := testutil.Database(t)
+	ctx := context.Background()
+	record(t, tdb, sample("page.created"))
+	old := legacySign(t, tdb)
+	switchOver(t, tdb)
+	line := func(sig []byte) string {
+		return fmt.Sprintf(`{"msg":"audit checkpoint","witness":"audit-checkpoint-1","seq":%d,"hash":%q,"signature":%q,"public_key":%q}`+"\n",
+			old.Seq, hex.EncodeToString(old.Hash), hex.EncodeToString(sig), hex.EncodeToString(old.PublicKey.Key))
+	}
+	witness, err := audit.ReadWitness(strings.NewReader(line(old.Signature)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := audit.CompareWitness(ctx, tdb.Pool, roots, witness); err != nil || !res.OK || res.Compared != 1 {
+		t.Fatalf("an old witness line: %+v, %v", res, err)
+	}
+	bad := bytes.Clone(old.Signature)
+	bad[0] ^= 1
+	if witness, err = audit.ReadWitness(strings.NewReader(line(bad))); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := audit.CompareWitness(ctx, tdb.Pool, roots, witness); err != nil || res.OK || !strings.Contains(res.Reason, "bad signature") {
+		t.Fatalf("a changed old witness line: %+v, %v", res, err)
+	}
+}
+
+// A witness line of an SLH-DSA checkpoint names its algorithm; one that names another is refused.
+func TestAWitnessLineNamesItsAlgorithm(t *testing.T) {
+	line := `{"msg":"audit checkpoint","witness":"audit-checkpoint-2","seq":4,"hash":"00","algorithm":"rsa","signature":"AA==","public_key":"AA=="}`
+	if _, err := audit.ReadWitness(strings.NewReader(line + "\n")); err == nil {
+		t.Fatal("a witness line of an unknown algorithm was read")
 	}
 }

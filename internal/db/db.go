@@ -241,6 +241,9 @@ func GrantApp(ctx context.Context, owner *pgxpool.Pool, role string) error {
 			// The keys that sign checkpoints after the installation's own are added by the
 			// backup service, as the owner (spec 070).
 			"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON audit_signing_keys FROM " + ident,
+			// The switch to SLH-DSA is one row for ever. The application role may add it where no
+			// backup service signs, which the trigger of migration 0092 checks (spec 112, D9).
+			"REVOKE UPDATE, DELETE, TRUNCATE ON audit_key_switch FROM " + ident,
 			// A witness report is read here and recorded by the owner of the tables, with
 			// "audit verify --witness --report" where that role is (specs 075 and 077).
 			"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON audit_witness_checks FROM " + ident,

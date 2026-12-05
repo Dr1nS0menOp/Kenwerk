@@ -110,7 +110,7 @@ func TestTheKeyCanBeReplacedWhileEveryValueStaysReadable(t *testing.T) {
 	before := load(t, path)
 	oldValue, _ := before.Seal([]byte("old"), "c")
 	fingerprint, _ := before.Fingerprint("login address", []byte("a@example.com"))
-	signing, _ := before.SigningKey()
+	signing, _ := before.PublicKeys()
 
 	nextID, err := AddNext(path)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestTheKeyCanBeReplacedWhileEveryValueStaysReadable(t *testing.T) {
 	if !bytes.Equal(fingerprint, again) {
 		t.Fatal("fingerprints must survive a new key")
 	}
-	if s, _ := after.SigningKey(); !s.Equal(signing) {
+	if s, _ := after.PublicKeys(); !s.Current.Equal(signing.Current) || !s.Legacy.Equal(signing.Legacy) {
 		t.Fatal("the signing key must survive a new key")
 	}
 

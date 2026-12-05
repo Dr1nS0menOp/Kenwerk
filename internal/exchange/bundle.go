@@ -5,12 +5,10 @@ package exchange
 import (
 	"archive/zip"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"time"
@@ -26,6 +24,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/signature"
 )
 
 // JobKindBundle is the background job that writes a bundle.
@@ -33,7 +32,7 @@ const JobKindBundle = "bundle_export"
 
 const (
 	bundleFormat = "kenwerk-bundle"
-	// bundleVersion 9 holds template.propose, which spec 074 split off page.create; version 8
+	// bundleVersion 10 is signed with SLH-DSA (spec 112, D12); version 9 holds template.propose, which spec 074 split off page.create; version 8
 	// carries the record of document control and the version readers see of
 	// each page (spec 064, DOC-532); version 7 holds space.release, which spec 073 split off
 	// space.administer; version 6 space.workflows and page.workflow, which spec 064 split off
@@ -41,7 +40,9 @@ const (
 	// page.edit; version 4 the create permissions spec 045 split off page.create, version 3
 	// the permissions spec 040 split off broader ones, and version 2 those of spec 036. Older
 	// versions are still read: see heldSince.
-	bundleVersion = 9
+	bundleVersion = 10
+	// postQuantumSince is the first version signed with SLH-DSA. Every older one is Ed25519.
+	postQuantumSince = 10
 	// bundleVersionBeforeSplit is the oldest version read: its grants of a broader
 	// permission bring every finer one with them, as migrations 0036, 0040, 0041, 0044 and
 	// 0051 did.
@@ -77,6 +78,12 @@ type bundleManifest struct {
 	CreatedAt time.Time     `json:"created_at"`
 	PublicKey string        `json:"public_key"`
 	Files     []bundleEntry `json:"files"`
+	// SignatureAlgorithm, LegacyPublicKey and Endorsement come with version 10: the algorithm of
+	// the signature, the instance's Ed25519 key of before spec 112, and that key's endorsement
+	// of PublicKey, so an importer that trusted the old fingerprint can follow it (D12).
+	SignatureAlgorithm string `json:"signature_algorithm,omitempty"`
+	LegacyPublicKey    string `json:"legacy_public_key,omitempty"`
+	Endorsement        string `json:"endorsement,omitempty"`
 }
 
 type bundleGrant struct {
@@ -168,26 +175,27 @@ func (s *Service) StartBundle(ctx context.Context, c identity.Caller, spaceID uu
 
 // BundleKey is this instance's public key, so another one can trust it.
 type BundleKey struct {
-	PublicKey   string `json:"public_key"`
-	Fingerprint string `json:"fingerprint"`
+	PublicKey   string              `json:"public_key"`
+	Fingerprint string              `json:"fingerprint"`
+	Algorithm   signature.Algorithm `json:"algorithm"`
+	// PreviousFingerprint is the fingerprint of the Ed25519 key that signed this instance's
+	// bundles before spec 112. Another instance that trusts it follows it to the new key.
+	PreviousFingerprint string `json:"previous_fingerprint"`
 }
 
-func fingerprintOf(public ed25519.PublicKey) string {
+func fingerprintOf(public []byte) string {
 	sum := sha256.Sum256(public)
 	return hex.EncodeToString(sum[:])
 }
 
 // OwnBundleKey gives the key this instance signs bundles with.
 func (s *Service) OwnBundleKey() (BundleKey, error) {
-	private, err := s.keyring.SigningKey()
+	keys, err := s.keyring.PublicKeys()
 	if err != nil {
 		return BundleKey{}, err
 	}
-	public, ok := private.Public().(ed25519.PublicKey)
-	if !ok {
-		return BundleKey{}, errors.New("exchange: signing key is not ed25519")
-	}
-	return BundleKey{PublicKey: base64.StdEncoding.EncodeToString(public), Fingerprint: fingerprintOf(public)}, nil
+	return BundleKey{PublicKey: base64.StdEncoding.EncodeToString(keys.Current.Key), Fingerprint: fingerprintOf(keys.Current.Key),
+		Algorithm: keys.Current.Algorithm, PreviousFingerprint: fingerprintOf(keys.Legacy.Key)}, nil
 }
 
 // bundleWriter adds files to a zip and keeps the sums for the manifest.
@@ -523,17 +531,24 @@ func (s *Service) addBundleFile(ctx context.Context, b *bundleWriter, a attachme
 	return b.add(bundleFiles+a.ID.String(), src)
 }
 
+// signBundle writes the manifest and its SLH-DSA signature, about 2 s of work (spec 112, D12).
 func (s *Service) signBundle(b *bundleWriter, spaceID uuid.UUID) error {
-	private, err := s.keyring.SigningKey()
+	signer, err := s.keyring.InstallationSigner()
 	if err != nil {
 		return err
 	}
-	key, err := s.OwnBundleKey()
+	keys, err := s.keyring.PublicKeys()
 	if err != nil {
 		return err
 	}
+	endorsement, err := s.keyring.SwitchEndorsement()
+	if err != nil {
+		return err
+	}
+	encode := base64.StdEncoding.EncodeToString
 	raw, err := json.Marshal(bundleManifest{Format: bundleFormat, Version: bundleVersion, Instance: s.instanceID, SpaceID: spaceID,
-		CreatedAt: time.Now().UTC(), PublicKey: key.PublicKey, Files: b.entries})
+		CreatedAt: time.Now().UTC(), PublicKey: encode(keys.Current.Key), Files: b.entries,
+		SignatureAlgorithm: string(keys.Current.Algorithm), LegacyPublicKey: encode(keys.Legacy.Key), Endorsement: encode(endorsement)})
 	if err != nil {
 		return err
 	}
@@ -548,15 +563,23 @@ func (s *Service) signBundle(b *bundleWriter, spaceID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	_, err = sig.Write(ed25519.Sign(private, raw))
+	signed, err := signer.Sign(signature.ContextBundle, raw)
+	if err != nil {
+		return err
+	}
+	_, err = sig.Write(signed)
 	return err
 }
 
 // recordBundle audits the import of a bundle, with who signed it.
-func recordBundle(ctx context.Context, tx pgx.Tx, c identity.Caller, m bundleManifest, spaceID uuid.UUID, signer string, result *ImportResult) error {
-	if _, err := audit.Record(ctx, tx, c.Event("bundle.imported", "space", spaceID.String(), spaceID.String(), map[string]any{
-		"signer": signer, "source_instance": m.Instance, "pages": result.Pages, "versions": result.Versions,
-		"comments": result.Comments, "files": result.Files, "imported_history": true})); err != nil {
+func recordBundle(ctx context.Context, tx pgx.Tx, c identity.Caller, b openedBundle, spaceID uuid.UUID, result *ImportResult) error {
+	details := map[string]any{"signer": b.signer, "source_instance": b.manifest.Instance, "pages": result.Pages,
+		"versions": result.Versions, "comments": result.Comments, "files": result.Files, "imported_history": true,
+		"signature_algorithm": string(b.algorithm)}
+	if b.endorsedBy != "" {
+		details["endorsed_by"] = b.endorsedBy
+	}
+	if _, err := audit.Record(ctx, tx, c.Event("bundle.imported", "space", spaceID.String(), spaceID.String(), details)); err != nil {
 		return err
 	}
 	_, err := outbox.Enqueue(ctx, tx, "bundle.imported", map[string]any{"space_id": spaceID})

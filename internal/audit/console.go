@@ -3,11 +3,12 @@
 package audit
 
 import (
+	"cmp"
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/signature"
 )
 
 // What the console's audit area shows beside the check of the chain (spec 075, CSL-530 to
@@ -100,10 +102,20 @@ type SigningKey struct {
 	FromSeq int64 `json:"from_seq"`
 	// PublicKeyStart is the start of its public key in hex.
 	PublicKeyStart string `json:"public_key_start"`
-	// Installation marks the key derived from master.key, which needs no endorsement.
+	// Installation marks a key derived from master.key: the Ed25519 key needs no endorsement,
+	// and the SLH-DSA key is brought in by the switch.
 	Installation bool `json:"installation"`
-	// Endorsed says whether the installation's key signed this key in.
+	// Endorsed says whether the right installation key signed this key in.
 	Endorsed bool `json:"endorsed"`
+	// Algorithm is what the key signs with (spec 112).
+	Algorithm signature.Algorithm `json:"algorithm"`
+	// ID is the short name of the key, the start of the SHA-256 of its public key.
+	ID string `json:"id"`
+	// MadeAt is when the key came in; nil for the installation's Ed25519 key, which is as old
+	// as the installation.
+	MadeAt *time.Time `json:"made_at"`
+	// ReadOnly marks a key that only verifies history: an Ed25519 key once the switch is made.
+	ReadOnly bool `json:"read_only"`
 }
 
 // NewestCheckpoint is the newest signed head of the chain.
@@ -126,10 +138,15 @@ func keyStart(public []byte) string {
 // ReadOverview reads the newest checkpoint and the keys, oldest first, the installation's
 // own key first. Unlike a check of the chain, a key without its endorsement is shown and
 // marked, so an administrator sees it.
-func ReadOverview(ctx context.Context, q db.Querier, installation ed25519.PublicKey) (Overview, error) {
-	out := Overview{Keys: []SigningKey{{FromSeq: 1, PublicKeyStart: keyStart(installation), Installation: true, Endorsed: true}}}
+func ReadOverview(ctx context.Context, q db.Querier, roots Installation) (Overview, error) {
+	sw, err := readSwitch(ctx, q)
+	if err != nil {
+		return Overview{}, err
+	}
+	out := Overview{Keys: []SigningKey{{FromSeq: 1, PublicKeyStart: keyStart(roots.Legacy.Key), Installation: true,
+		Endorsed: true, Algorithm: roots.Legacy.Algorithm, ID: roots.Legacy.ID(), ReadOnly: sw != nil}}}
 	var cp NewestCheckpoint
-	err := q.QueryRow(ctx, "SELECT seq, created_at FROM audit_checkpoints ORDER BY seq DESC LIMIT 1").Scan(&cp.Seq, &cp.At)
+	err = q.QueryRow(ctx, "SELECT seq, created_at FROM audit_checkpoints ORDER BY seq DESC LIMIT 1").Scan(&cp.Seq, &cp.At)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -137,24 +154,22 @@ func ReadOverview(ctx context.Context, q db.Querier, installation ed25519.Public
 	default:
 		out.Checkpoint = &cp
 	}
-	rows, err := q.Query(ctx, "SELECT from_seq, public_key, endorsement FROM audit_signing_keys ORDER BY from_seq")
+	stored, err := readStoredKeys(ctx, q)
 	if err != nil {
 		return out, fmt.Errorf("audit: read the signing keys: %w", err)
 	}
-	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SigningKey, error) {
-		var k SigningKey
-		var public, endorsement []byte
-		if err := row.Scan(&k.FromSeq, &public, &endorsement); err != nil {
-			return k, err
-		}
-		k.PublicKeyStart = keyStart(public)
-		k.Endorsed = len(public) == ed25519.PublicKeySize && ed25519.Verify(installation, keyChangeMessage(k.FromSeq, public), endorsement)
-		return k, nil
-	})
-	if err != nil {
-		return out, fmt.Errorf("audit: read the signing keys: %w", err)
+	for _, k := range stored {
+		made := k.createdAt
+		out.Keys = append(out.Keys, SigningKey{FromSeq: k.from, PublicKeyStart: keyStart(k.public.Key), Endorsed: k.endorsed(roots, sw),
+			Algorithm: k.public.Algorithm, ID: k.public.ID(), MadeAt: &made,
+			ReadOnly: k.public.Algorithm == signature.Ed25519 && sw != nil})
 	}
-	out.Keys = append(out.Keys, keys...)
+	if sw != nil {
+		made := sw.createdAt
+		out.Keys = append(out.Keys, SigningKey{FromSeq: sw.from, PublicKeyStart: keyStart(sw.public.Key), Installation: true,
+			Endorsed: sw.valid(roots), Algorithm: sw.public.Algorithm, ID: sw.public.ID(), MadeAt: &made})
+	}
+	slices.SortStableFunc(out.Keys, func(a, b SigningKey) int { return cmp.Compare(a.FromSeq, b.FromSeq) })
 	return out, nil
 }
 

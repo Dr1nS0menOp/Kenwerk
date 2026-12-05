@@ -4,12 +4,13 @@ package keys
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
 	"os"
+
+	"github.com/kenwerk/kenwerk/internal/signature"
 )
 
 // minWorkerSecret is the shortest backup key taken. setup-secrets.sh writes 32 random bytes
@@ -41,13 +42,15 @@ func (w *Worker) derive(purpose string, size int) ([]byte, error) {
 	return hkdf.Key(sha256.New, w.secret, nil, "kenwerk backup service "+purpose+" v1", size)
 }
 
-// CheckpointKey is the Ed25519 key with which the backup service signs audit checkpoints.
-func (w *Worker) CheckpointKey() (ed25519.PrivateKey, error) {
-	seed, err := w.derive("audit checkpoint signing", ed25519.SeedSize)
+// CheckpointSigner is the SLH-DSA-SHAKE-256s key with which the backup service signs audit
+// checkpoints and anchors (spec 112, D3). Until spec 112 it derived an Ed25519 key under the
+// label "audit checkpoint signing"; that key's public half stays in the audit chain.
+func (w *Worker) CheckpointSigner() (*signature.Signer, error) {
+	seed, err := w.derive("audit checkpoint signing slh-dsa-shake-256s", signature.SeedSize)
 	if err != nil {
 		return nil, err
 	}
-	return ed25519.NewKeyFromSeed(seed), nil
+	return signature.NewSigner(seed)
 }
 
 // MAC is an HMAC-SHA256 of message with a key derived for purpose.

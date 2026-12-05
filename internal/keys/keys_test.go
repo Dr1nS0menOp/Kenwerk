@@ -4,10 +4,11 @@ package keys
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/kenwerk/kenwerk/internal/signature"
 )
 
 func TestSealOpen(t *testing.T) {
@@ -65,14 +66,15 @@ func TestKeyFile(t *testing.T) {
 	if err != nil || !bytes.Equal(k1.current.kek, k2.current.kek) {
 		t.Fatal("the key must survive a restart")
 	}
-	s1, _ := k1.SigningKey()
-	s2, _ := k2.SigningKey()
-	if !s1.Equal(s2) {
+	s1, _ := k1.InstallationSigner()
+	s2, _ := k2.InstallationSigner()
+	if !s1.Public().Equal(s2.Public()) {
 		t.Fatal("the signing key must be stable")
 	}
 	msg := []byte("checkpoint")
-	if !ed25519.Verify(s1.Public().(ed25519.PublicKey), msg, ed25519.Sign(s2, msg)) {
-		t.Fatal("signature does not verify")
+	sig, err := s2.Sign(signature.ContextCheckpoint, msg)
+	if err != nil || !s1.Public().Verify(signature.ContextCheckpoint, msg, sig) {
+		t.Fatalf("signature does not verify: %v", err)
 	}
 	if err := os.WriteFile(path, []byte("short"), 0o600); err != nil {
 		t.Fatal(err)

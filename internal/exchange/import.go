@@ -28,6 +28,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/plaintext"
+	"github.com/kenwerk/kenwerk/internal/signature"
 	"github.com/kenwerk/kenwerk/internal/storage"
 )
 
@@ -83,7 +84,12 @@ type ImportResult struct {
 	People []BundlePerson `json:"people,omitempty"`
 	// Signer is who signed a bundle, as a fingerprint.
 	Signer string `json:"signer,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	// SignatureAlgorithm is how a bundle was signed: SLH-DSA, or Ed25519 for one of a release
+	// before spec 112, which the warnings then call classical.
+	SignatureAlgorithm signature.Algorithm `json:"signature_algorithm,omitempty"`
+	// EndorsedBy is the fingerprint of the old Ed25519 key that vouched for the signer.
+	EndorsedBy string `json:"endorsed_by,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 // ImportRun is an import and its state.
