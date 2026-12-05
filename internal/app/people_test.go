@@ -5,7 +5,6 @@ package app_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -1243,7 +1242,7 @@ func TestPruningLeavesAnAnchorThatVerificationStartsFrom(t *testing.T) {
 	if err := e.app.SignCheckpointForTest(ctx); err != nil {
 		t.Fatal(err)
 	}
-	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	key := e.app.InstallationKeysForTest().Signer
 	cut := time.Now().Add(time.Hour)
 	done, err := audit.Prune(ctx, e.app.Pool(), cut, key)
 	if err != nil {
@@ -1283,7 +1282,7 @@ func TestPruningADamagedChainIsRefused(t *testing.T) {
 	if _, err := e.app.Pool().Exec(ctx, "UPDATE audit_events SET action = 'x' WHERE seq = (SELECT min(seq) FROM audit_events)"); err != nil {
 		t.Fatal(err)
 	}
-	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	key := e.app.InstallationKeysForTest().Signer
 	if _, err := audit.Prune(ctx, e.app.Pool(), time.Now().Add(time.Hour), key); err == nil {
 		t.Fatal("a damaged chain was pruned")
 	}

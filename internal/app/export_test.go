@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/ed25519"
 	"time"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -17,14 +16,14 @@ import (
 // AddMigrationForTest makes this binary know one more migration.
 func (a *App) AddMigrationForTest(m db.Migration) { a.migrations = append(a.migrations, m) }
 
-// InstallationKeyForTest is the checkpoint key derived from master.key, which endorses the
-// backup service's key (spec 070).
-func (a *App) InstallationKeyForTest() ed25519.PrivateKey {
-	key, err := a.keyring.SigningKey()
+// InstallationKeysForTest is what the switch to SLH-DSA needs from master.key; its key endorses
+// the backup service's key (spec 070, spec 112).
+func (a *App) InstallationKeysForTest() audit.SwitchKeys {
+	keys, err := SwitchKeys(a.keyring)
 	if err != nil {
 		panic(err)
 	}
-	return key
+	return keys
 }
 
 // SignCheckpointForTest runs the daily job.
@@ -33,12 +32,11 @@ func (a *App) SignCheckpointForTest(ctx context.Context) error { return a.signCh
 // CheckWitnessForTest compares the chain with checkpoints taken from an application log,
 // as `kenwerk audit verify --witness` does.
 func (a *App) CheckWitnessForTest(ctx context.Context, witness []audit.Checkpoint) (audit.WitnessResult, error) {
-	key, err := a.keyring.SigningKey()
+	roots, err := InstallationRoots(a.keyring)
 	if err != nil {
 		return audit.WitnessResult{}, err
 	}
-	public, _ := key.Public().(ed25519.PublicKey)
-	return audit.CompareWitness(ctx, a.pool, public, witness)
+	return audit.CompareWitness(ctx, a.pool, roots, witness)
 }
 
 // RunSealerForTest runs the sealing loop of a worker until ctx ends.

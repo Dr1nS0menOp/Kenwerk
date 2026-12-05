@@ -4,8 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/ed25519"
-	"errors"
 	"fmt"
 	"time"
 
@@ -201,15 +199,11 @@ type AuditArea struct {
 
 // AuditOverview reads the newest checkpoint, the keys and the newest witness report.
 func (a *App) AuditOverview(ctx context.Context) (any, error) {
-	key, err := a.keyring.SigningKey()
+	roots, err := InstallationRoots(a.keyring)
 	if err != nil {
 		return nil, err
 	}
-	public, ok := key.Public().(ed25519.PublicKey)
-	if !ok {
-		return nil, errors.New("app: unexpected key type")
-	}
-	overview, err := audit.ReadOverview(ctx, a.pool, public)
+	overview, err := audit.ReadOverview(ctx, a.pool, roots)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,6 @@ package app_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"log/slog"
 	"net/http/httptest"
@@ -21,6 +20,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/signature"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
 
@@ -220,14 +220,17 @@ func TestTheServerStopsSigningOnceTheBackupServiceDoes(t *testing.T) {
 	if err := e.app.SignCheckpointForTest(ctx); err != nil {
 		t.Fatal(err)
 	}
-	worker := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{5}, ed25519.SeedSize))
+	worker, err := signature.NewSigner(bytes.Repeat([]byte{5}, signature.SeedSize))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var witness bytes.Buffer
-	cp, signed, err := audit.WorkerCheckpoint(ctx, e.app.Pool(), e.app.InstallationKeyForTest(), worker, 5*time.Minute)
+	cp, signed, err := audit.WorkerCheckpoint(ctx, e.app.Pool(), e.app.InstallationKeysForTest(), worker, 5*time.Minute)
 	if err != nil || !signed {
 		t.Fatalf("the backup service's first checkpoint: %v %v", signed, err)
 	}
 	slog.New(slog.NewJSONHandler(&witness, nil)).Info(audit.WitnessMessage, cp.WitnessAttrs()...)
-	if _, signed, err := audit.WorkerCheckpoint(ctx, e.app.Pool(), e.app.InstallationKeyForTest(), worker, 5*time.Minute); err != nil || signed {
+	if _, signed, err := audit.WorkerCheckpoint(ctx, e.app.Pool(), e.app.InstallationKeysForTest(), worker, 5*time.Minute); err != nil || signed {
 		t.Fatalf("a second checkpoint within five minutes: %v %v", signed, err)
 	}
 	e.user("bo@example.com")
