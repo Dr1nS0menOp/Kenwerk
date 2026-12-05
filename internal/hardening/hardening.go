@@ -161,6 +161,12 @@ type Facts struct {
 	// that seals; zero means the first key still seals, made when the installation was.
 	KeysLoaded  int
 	KeyPromoted time.Time
+	// SigningSwitched says the audit log is signed with SLH-DSA; FilesCascaded that a pass of
+	// the re-encryption task found every file in both layers; MailBelowTLS13 that a mail server
+	// negotiated less than TLS 1.3 in the last week (spec 112, D18).
+	SigningSwitched bool
+	FilesCascaded   bool
+	MailBelowTLS13  bool
 
 	// BackupServiceSeen says a backup service ever asked what to do; BackupKeyPresent that it
 	// reported a backup key.
@@ -246,7 +252,7 @@ func Evaluate(f Facts) Overview {
 	o := Overview{AsOf: f.Now, Groups: []Group{
 		{ID: "sign_in", Steps: []Step{identityProvider(f), secondFactor(f), twoAdministrators(f), administratorFactors(f), loginRules(f)}},
 		{ID: "access", Steps: []Step{tokens(f), guests(f), publicSharing(f)}},
-		{ID: "installation", Steps: []Step{https(f), databaseRoles(f), keyRotation(f)}},
+		{ID: "installation", Steps: []Step{https(f), databaseRoles(f), keyRotation(f), cryptography(f)}},
 		{ID: "backups_audit", Steps: []Step{backupsEncrypted(f), backupRecent(f), restoreTested(f), auditChecked(f), witnessOutside(f)}},
 	}}
 	o.Attention = AttentionCount(o.Groups)
@@ -379,6 +385,16 @@ func keyRotation(f Facts) Step {
 		sub("rotation_finished", f.KeysLoaded == 1, advisory),
 		sub("key_recent", within(f.Now, since, KeyAgeWithin), advisory)).
 		counted(ageIn(f.Now, since, 24*time.Hour), "days").onNode()
+}
+
+// cryptography follows spec 112: the switch to SLH-DSA and the move of the files happen by
+// themselves, so until then they are steps not taken yet; a mail server below TLS 1.3 is one
+// only a person can change (D18).
+func cryptography(f Facts) Step {
+	return step("cryptography", to("cryptography"),
+		sub("signing_post_quantum", f.SigningSwitched, advisory),
+		sub("files_cascaded", f.FilesCascaded, advisory),
+		sub("mail_tls13", !f.MailBelowTLS13, critical))
 }
 
 // backupsEncrypted needs a person once a backup service was seen without a key.

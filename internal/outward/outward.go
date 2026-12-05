@@ -25,6 +25,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/tlsnote"
 )
 
 const (
@@ -41,6 +42,8 @@ var ErrRefused = errors.New("outward: refused")
 // systems live on its own network, and is off unless an operator sets it.
 type Options struct {
 	AllowPrivate bool
+	// TLSNotes keeps what each call's TLS negotiated (spec 112, D19); nil notes nothing.
+	TLSNotes *tlsnote.Book
 }
 
 // Service keeps the list of allowed hosts and makes calls.
@@ -111,11 +114,13 @@ func (o Options) Client(timeout time.Duration) *http.Client {
 	dialer := o.Dialer(timeout)
 	return &http.Client{
 		Timeout: timeout,
-		Transport: &http.Transport{
+		Transport: o.TLSNotes.Transport(&http.Transport{
 			DialContext:       dialer.DialContext,
 			DisableKeepAlives: true,
 			Proxy:             nil,
-		},
+			// The hybrid key exchanges of ML-KEM first, by name (spec 112, D17).
+			TLSClientConfig: tlsnote.Harden(nil),
+		}),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }

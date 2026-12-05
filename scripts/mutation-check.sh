@@ -2460,6 +2460,52 @@ mutate "SIGHUP does not end the wait" cmd/kenwerk/main.go \
   's.replace("\t\tcase <-hup:\n", "\t\tcase <-make(chan os.Signal):\n")' ./cmd/kenwerk/ -run TestAWaitingNodeTriesAgainOnSIGHUP
 mutate "a stopped waiting node reports a failure" cmd/kenwerk/main.go \
   's.replace("if errors.Is(err, context.Canceled) {\n\t\treturn nil", "if false {\n\t\treturn nil")' ./cmd/kenwerk/ -run TestAWaitingNodeStoppedBySIGTERMExitsCleanly
+# Spec 112: post-quantum signatures, files in two layers, and outgoing TLS that names its key
+# exchange.
+mutate "a signature verifies for any purpose" internal/signature/signature.go \
+  's.replace("sig, []byte(context))", "sig, nil)").replace("slhdsa.NewMessage(message), []byte(context))", "slhdsa.NewMessage(message), nil)")' ./internal/signature/ -run TestSignaturesOfOnePurposeDoNotVerifyForAnother
+mutate "a switch holds without the endorsement of the old key" internal/audit/keychain.go \
+  's.replace("\t\tsignature.VerifyEndorsement(roots.Legacy, s.public, s.endorsement) \x26\x26\n", "")' ./internal/audit/ -run TestAMixedChainVerifiesOnlyWithTheRightSwitch
+mutate "an Ed25519 anchor holds after the switch" internal/audit/checkpoint.go \
+  's.replace("a.publicKey.Algorithm == signature.Ed25519 \x26\x26 a.seq != c.sw.anchorSeq", "false")' ./internal/audit/ -run TestAnEd25519AnchorHoldsOnlyFromBeforeTheSwitch
+mutate "an Ed25519 key comes in after the switch" internal/audit/keychain.go \
+  's.replace("if sw != nil \x26\x26 k.from >= sw.from {", "if false {")' ./internal/audit/ -run 'TestAKeyWithoutTheInstallationsEndorsementFails|TestAMixedChainVerifiesOnlyWithTheRightSwitch'
+mutate "a checkpoint is signed before the switch" internal/audit/checkpoint.go \
+  's.replace("\t\tif !switched {\n\t\t\treturn 0, ErrNotSwitched", "\t\tif !switched \x26\x26 false {\n\t\t\treturn 0, ErrNotSwitched")' ./internal/audit/ -run TestNothingIsSignedBeforeTheSwitch
+mutate "a head before the switch is signed" internal/audit/checkpoint.go \
+  's.replace(" || out.Seq < from)", " || out.Seq < from \x26\x26 false)")' ./internal/audit/ -run TestAHeadBeforeTheSwitchIsNotSigned
+mutate "a file of the cascade opens with a wrong commitment" internal/storage/encrypted.go \
+  's.replace("subtle.ConstantTimeCompare(commitment, salt[cascadeSaltSize:]) != 1", "subtle.ConstantTimeCompare(commitment, commitment) != 1")' ./internal/storage/ -run TestTamperingWithEitherLayerOfACascadeFails
+mutate "the key of a file of the cascade is wrapped in one layer" internal/storage/encrypted.go \
+  's.replace("seal, head, saltLen = sealer.SealCascade, cascadeMagic", "seal, head, saltLen = sealer.Seal, cascadeMagic")' ./internal/storage/ -run TestTheKeyOfACascadedFileIsWrappedInBothLayers
+mutate "files move into the cascade before the switch" internal/app/cascade.go \
+  's.replace("\tif err != nil || !written {\n", "\tif err != nil || !written \x26\x26 false {\n")' ./internal/app/ -run TestTheCascadeTaskMovesEveryFileAndResumes
+mutate "the switch does not wait for older nodes" internal/app/ops.go \
+  's.replace("ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older {", "ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older \x26\x26 false {")' ./internal/app/ -run TestTheSwitchWaitsForOlderNodes
+mutate "outgoing TLS leaves its key exchange to Go" internal/tlsnote/tlsnote.go \
+  's.replace("\tout.CurvePreferences = Curves()\n", "")' ./internal/tlsnote/ -run TestTheKeyExchangeOffersMLKEMFirst
+mutate "a mail server below TLS 1.3 raises no warning" internal/tlsnote/tlsnote.go \
+  's.replace("kind == SMTP \x26\x26 s.BelowTLS13()", "kind == SMTP \x26\x26 false")' ./internal/mail/ -run TestMailOverTLS12IsSentAndWarned
+mutate "an old mail server below TLS 1.3 still counts" internal/tlsnote/tlsnote.go \
+  's.replace("s.BelowTLS13() \x26\x26 now.Sub(s.ObservedAt) < MailWarnFor", "s.BelowTLS13() \x26\x26 now.Sub(s.ObservedAt) < 2*MailWarnFor")' ./internal/tlsnote/ -run TestOnlyARecentMailServerBelowTLS13Counts
+mutate "mail notes nothing of its TLS" internal/mail/smtp.go \
+  's.replace("\tif state, ok := c.TLSConnectionState(); ok {\n\t\ts.Notes.Note(tlsnote.SMTP, s.Config.Host, state)\n\t}\n", "")' ./internal/mail/ -run TestMailOverTLS13RaisesNoWarning
+mutate "the attention list counts mail over TLS 1.3" internal/console/console.go \
+  's.replace("kind = \x27smtp\x27 AND version <> \x27TLS 1.3\x27", "kind = \x27smtp\x27 AND version <> \x27\x27")' ./internal/app/ -run TestTheCryptographyPageShowsWhatIsInUse
+mutate "a mail server below TLS 1.3 is only advice" internal/hardening/hardening.go \
+  's.replace("sub(\"mail_tls13\", !f.MailBelowTLS13, critical)", "sub(\"mail_tls13\", !f.MailBelowTLS13, advisory)")' ./internal/hardening/ -run TestCryptographyNeedsAttentionOnlyForOldMailTLS
+mutate "the security overview does not read the mail servers" internal/app/security_overview.go \
+  's.replace("f.MailBelowTLS13 = tlsnote.MailBelowTLS13(notes, f.Now) > 0", "f.MailBelowTLS13 = tlsnote.MailBelowTLS13(notes, f.Now) > 1")' ./internal/app/ -run TestTheCryptographyPageShowsWhatIsInUse
+mutate "the page Cryptography is open to every member" internal/httpapi/handlers_installation.go \
+  's.replace("\"GET /api/v1/admin/cryptography\", Permission(identity.PermAdministrator)", "\"GET /api/v1/admin/cryptography\", Permission(identity.PermUseProduct)")' ./internal/app/ -run TestTheCryptographyPageIsForAdministratorsAndReachableByAnAssistant
+mutate "the page Cryptography is for a session only" internal/httpapi/handlers_installation.go \
+  's.replace("\"GET /api/v1/admin/cryptography\", Permission(identity.PermAdministrator)", "\"GET /api/v1/admin/cryptography\", SessionOnly(Permission(identity.PermAdministrator))")' ./internal/app/ -run TestTheCryptographyPageIsForAdministratorsAndReachableByAnAssistant
+mutate "a new bundle is checked as Ed25519" internal/exchange/bundlein.go \
+  's.replace("\tif m.Version >= postQuantumSince {\n", "\tif m.Version > postQuantumSince {\n")' ./internal/app/ -run TestABundleIsSignedWithSLHDSA
+mutate "an Ed25519 bundle does not say it is classical" internal/exchange/bundlein.go \
+  's.replace("if b.algorithm == signature.Ed25519 \x26\x26 !slices.Contains(result.Warnings, classicalWarning)", "if false \x26\x26 !slices.Contains(result.Warnings, classicalWarning)")' ./internal/app/ -run TestAnOldEd25519BundleStillImportsAndSaysSo
+mutate "a trusted old fingerprint is not followed" internal/exchange/bundlein.go \
+  's.replace("(r.EndorsedBy != \"\" \x26\x26 strings.EqualFold(fingerprint, r.EndorsedBy))", "false")' ./internal/app/ -run TestATrustedOldFingerprintIsFollowedThroughTheEndorsement
 # Spec 052, ADR-041: the audit chain is sealed a moment after saving.
 audit=./internal/audit/
 mutate "a save takes the chain lock again" internal/audit/audit.go \

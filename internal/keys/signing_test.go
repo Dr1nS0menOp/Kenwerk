@@ -81,8 +81,8 @@ func TestTheInstallationKeyIsMadeOnce(t *testing.T) {
 	}
 }
 
-// A cascaded value opens, names its key, and fails on any change to either layer.
-func TestACascadedValueOpensAndFailsOnTampering(t *testing.T) {
+// A cascaded value opens, names its key, and opens under its own context only.
+func TestACascadedValueOpensUnderItsOwnContext(t *testing.T) {
 	k := fixedRoot(t)
 	sealed, err := k.SealCascade([]byte("file key"), "storage-file:a")
 	if err != nil {
@@ -97,6 +97,15 @@ func TestACascadedValueOpensAndFailsOnTampering(t *testing.T) {
 	}
 	if _, err := k.Open(sealed, "storage-file:b"); err == nil {
 		t.Fatal("a cascaded value opened under another context")
+	}
+}
+
+// A cascaded value fails on any change to either layer, when cut, and under another key.
+func TestACascadedValueFailsOnTampering(t *testing.T) {
+	k := fixedRoot(t)
+	sealed, err := k.SealCascade([]byte("file key"), "storage-file:a")
+	if err != nil {
+		t.Fatal(err)
 	}
 	for i := 1 + idSize; i < len(sealed); i += 7 {
 		bad := bytes.Clone(sealed)

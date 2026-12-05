@@ -13,7 +13,8 @@ Every direct dependency is listed with its licence and the reason it exists. Lic
 | `jackc/pgx/v5` 5.13.0 | MIT | PostgreSQL driver. Brings its pool `jackc/puddle/v2` 2.2.4 (MIT) | Blueprint 04 |
 | `nats-io/nats.go` 1.56.0, `nats-server/v2` 2.15.3 | Apache-2.0 | Message queue, embedded for small installs. Brings `nats-io/jwt/v2` 2.8.3, `nats-io/nkeys` 0.4.17 (Apache-2.0) and `klauspost/compress` 1.20.5 (BSD-3, Apache-2.0 and MIT for its parts) | Blueprint 04 |
 | `google/uuid` 1.6.0 | BSD-3 | UUIDv7 ids, and the name-based v5 ids of five places. An exception to the base rule: see Exceptions below | Blueprint 05 |
-| `golang.org/x/crypto` 0.59.0 | BSD-3 | Argon2id password hashing | Blueprint 06 |
+| `golang.org/x/crypto` 0.59.0 | BSD-3 | Argon2id password hashing; XChaCha20-Poly1305, the outer layer of stored files and of the keys that seal them (spec 112, D14) | Blueprint 06; spec 112 |
+| `cloudflare/circl` 1.6.5, only `sign/slhdsa` | BSD-3, read from its `LICENSE` | SLH-DSA-SHAKE-256s (FIPS 205) for every signature Kenwerk makes (spec 112, D1, D2). Go has no SLH-DSA, and a hash-based signature scheme must not be hand-written. Judged on 2026-12-05 against the base rule of 2026-11-23: release v1.6.5 of 2026-08-05 (and v1.6.4, v1.6.3 within the year); Cloudflare's research team, two main authors with 389 and 157 commits and ten more contributors; a dependency of `ProtonMail/go-crypto`, which go-git and many others use, while `sign/slhdsa` itself is young; four advisories since 2023, each fixed in a release, none in `sign/slhdsa`; its own test runs the NIST ACVP vectors of every parameter set. Kenwerk adds a known-answer test with an ACVP key-generation vector and a pinned key. Something better: Go's standard library has ML-DSA but no SLH-DSA, and the product owner chose SLH-DSA for resting on a hash function alone. What it requires, `golang.org/x/crypto` and `golang.org/x/sys`, is already here. Verdict: accepted. Built without the race detector's instrumentation in `scripts/test-race.sh` (spec 112, D24) | The product owner, 2026-12-05 (spec 112) |
 | `coreos/go-oidc`, `golang.org/x/oauth2` 0.38.0 | Apache-2.0, BSD-3 | OIDC login. Token verification must not be hand-written. Brings `go-jose/go-jose/v4` 4.1.9 (Apache-2.0, with BSD-3 for its JSON package) | Blueprint 04 |
 | `go-webauthn/webauthn` | BSD-3 | Passkeys. Far too intricate to write ourselves. Brings `fxamacker/cbor/v2` 2.10.0 (MIT) and `tinylib/msgp` 1.6.5 with `philhofer/fwd` 1.2.1 (MIT) | Blueprint 04 |
 | `creachadair/otp` 0.5.6 | BSD-3, read from its `LICENSE` | TOTP codes by RFC 6238 (`internal/identity/totp.go`). Only its root package, which needs nothing but the standard library: its `otpauth` package would bring `creachadair/wirepb`, which has no release, so the `otpauth://` address for the QR code is a few lines of URL building of our own, with no cryptography in it. Replaced `pquerna/otp` (no commit since 2025-08, nobody active) in wave DA3; seeds enrolled before keep working. An exception to the base rule: see Exceptions below | The product owner, 2026-11-24 |
@@ -166,6 +167,7 @@ The product owner's rule (2026-11-23): what matters for security is kept maintai
 | Dependency | Version | Released | Licence |
 |---|---|---|---|
 | `golang.org/x/crypto` | 0.59.0 | 2026-11-11 | BSD-3 |
+| `cloudflare/circl` | 1.6.5 | 2026-08-05 | BSD-3 |
 | `golang.org/x/net` | 0.63.0 | 2026-11-17 | BSD-3 |
 | `golang.org/x/oauth2` | 0.38.0 | 2026-11-06 | BSD-3 |
 | `golang.org/x/text` | 0.44.0 | 2026-11-09 | BSD-3 |

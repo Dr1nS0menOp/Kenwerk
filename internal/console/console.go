@@ -122,6 +122,8 @@ const attentionSQL = `SELECT
 			(SELECT count(*) FROM outbox_events WHERE published_at IS NULL AND created_at < now() - interval '1 day'),
 			(SELECT count(*) FROM invitation_requests WHERE status = 'waiting'),
 			(SELECT count(*) FROM helper_health WHERE NOT ok),
+			(SELECT count(*) FROM tls_observations WHERE kind = 'smtp' AND version <> 'TLS 1.3'
+				AND observed_at > now() - interval '7 days'),
 			COALESCE((SELECT a.result <> 'success' FROM audit_entries a
 				WHERE a.action = 'audit.verified' AND a.actor_id = 'worker' ORDER BY a.occurred_at DESC LIMIT 1), false)`
 
@@ -131,10 +133,10 @@ func (s *Service) Attention(ctx context.Context, mailReady bool) ([]Item, error)
 	if !mailReady {
 		out = append(out, Item{Kind: "mail_not_set"})
 	}
-	var failed, expiring, removal, oldNodes, tokens, gaveUp, waiting, orphaned, invitations, helpersDown int
+	var failed, expiring, removal, oldNodes, tokens, gaveUp, waiting, orphaned, invitations, helpersDown, mailTLS int
 	var damaged bool
 	err := s.pool.QueryRow(ctx, attentionSQL, expiryWarning, staleNodeMinute, tokenWarning).
-		Scan(&failed, &expiring, &removal, &oldNodes, &tokens, &gaveUp, &orphaned, &waiting, &invitations, &helpersDown, &damaged)
+		Scan(&failed, &expiring, &removal, &oldNodes, &tokens, &gaveUp, &orphaned, &waiting, &invitations, &helpersDown, &mailTLS, &damaged)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +155,8 @@ func (s *Service) Attention(ctx context.Context, mailReady bool) ([]Item, error)
 	add("restrictions_orphaned", orphaned)
 	// An optional helper that stopped answering, from the worker's minute check (ARC-072).
 	add("helpers_down", helpersDown)
+	// A mail server that speaks no TLS 1.3 still gets mail, and this says so (spec 112, D18).
+	add("mail_tls_old", mailTLS)
 	// The stream forgets after 7 days, so this warns while there is time (ARC-053).
 	add("events_waiting", waiting)
 	// The result of the daily job: pressing Verify cannot take this away (SEC-814).

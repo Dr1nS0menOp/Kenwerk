@@ -20,7 +20,6 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
-	"github.com/kenwerk/kenwerk/internal/signature"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
 
@@ -220,10 +219,7 @@ func TestTheServerStopsSigningOnceTheBackupServiceDoes(t *testing.T) {
 	if err := e.app.SignCheckpointForTest(ctx); err != nil {
 		t.Fatal(err)
 	}
-	worker, err := signature.NewSigner(bytes.Repeat([]byte{5}, signature.SeedSize))
-	if err != nil {
-		t.Fatal(err)
-	}
+	worker := signerOf(t, 5)
 	var witness bytes.Buffer
 	cp, signed, err := audit.WorkerCheckpoint(ctx, e.app.Pool(), e.app.InstallationKeysForTest(), worker, 5*time.Minute)
 	if err != nil || !signed {

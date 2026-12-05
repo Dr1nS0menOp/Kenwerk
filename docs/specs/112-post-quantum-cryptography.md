@@ -1,6 +1,6 @@
 # 112: Post-quantum cryptography (wave PQ1)
 
-Status: in progress
+Status: built (wave PQ1, 2026-12-06)
 Phase: 1.0 (the product owner's decision of 2026-12-05: "Everything on post-quantum crypto: fast but strong")
 
 ## Problem
@@ -89,7 +89,7 @@ Both proxies, so configured, refuse a TLS 1.2 client and give X25519 to a client
 - **D9. Who switches.** The backup service, which connects as the owner of the tables, switches when it runs, and then brings its own SLH-DSA key in force in the same round, endorsed by the SLH-DSA installation key. Where no backup service ever signed (no row in `audit_signing_keys`), the server switches with the application role. A trigger lets the application role add the row only then, so a server cannot take checkpoint signing over from a backup service (spec 070). The row can never be changed or removed.
 - **D10. The witness line gets a second format.** `audit-checkpoint-2` adds the algorithm, and carries the signature and key in base64: the line is about 40 KB. Lines of format 1 are still read. Log pipelines must pass lines of at least 64 KB; Docker's json-file driver splits lines at 16 KB into parts that `docker logs` joins again, and the guide says so. The reader takes lines up to 1 MiB, as before.
 - **D11. Checkpoints stay at most every 5 minutes.** The cadence bounds what an owner of the database can cut from the tail before the witness has it (ADR-039). Its cost at the highest rate is in the load budget. Chosen on the product owner's behalf; see the questions.
-- **D12. Bundles are version 3.** The manifest names `signature_algorithm: slh-dsa-shake-256s`, carries the SLH-DSA public key, the Ed25519 public key and the endorsement. The signature file is the SLH-DSA signature of the manifest under `kenwerk/bundle/v3`. The fingerprint of an instance is the SHA-256 of its SLH-DSA public key, so it changes with this release; an instance that trusted the old fingerprint keeps trusting it when the bundle's endorsement by that old key verifies, and the import report says so. A release before this one cannot read a version 3 bundle.
+- **D12. Bundles are version 10.** The bundle format already counted to version 9, so the first SLH-DSA bundle is version 10, and the version alone decides the algorithm: a bundle cannot pass for an older version to be checked with Ed25519. The context string keeps its name `kenwerk/bundle/v3`, the third way bundles were signed. The manifest names `signature_algorithm: slh-dsa-shake-256s`, carries the SLH-DSA public key, the Ed25519 public key and the endorsement. The signature file is the SLH-DSA signature of the manifest under `kenwerk/bundle/v3`. The fingerprint of an instance is the SHA-256 of its SLH-DSA public key, so it changes with this release; an instance that trusted the old fingerprint keeps trusting it when the bundle's endorsement by that old key verifies, and the import report says so. A release before this one cannot read a version 10 bundle.
 - **D13. An Ed25519 bundle of an older release still imports.** Its signature is verified as before, read-only. It is a file someone hands over now, so the risk of a forged old bundle is the risk of a forger with a quantum computer today; the import report and the audit event say `signature_algorithm: ed25519` and that the signature is classical. Refusing them would strand every bundle made before this release. Chosen on the product owner's behalf.
 - **D14. Files: a cascade, format `DFE2`.**
   - A random 256-bit file key per file. HKDF-SHA-256 with a random 16-byte salt per file derives three values with separate labels: the AES-256-GCM key (`kenwerk file layer aes-256-gcm v1`), the XChaCha20-Poly1305 key (`kenwerk file layer xchacha20-poly1305 v1`) and a 32-byte **key commitment** (`kenwerk file key commitment v1`), kept in the header and compared in constant time. Neither AEAD commits to its key, and the commitment costs 32 bytes, so it is in.
@@ -104,6 +104,13 @@ Both proxies, so configured, refuse a TLS 1.2 client and give X25519 to a client
 - **D20. The page Cryptography.** A section `cryptography` in the Security group of the administration, width `column`, read-only, for whoever holds Administration. `GET /api/v1/admin/cryptography`, scope `admin:read`, so a token and an assistant (MCP, `read_api`) reach it. It shows: the signature algorithm and parameter set with its sizes and whether the switch happened (or what it waits for); each signing key with its id (the start of the SHA-256 of its public key) and when it was made; the file layers and how far the re-encryption got; the sealing of secrets with the key id; Argon2id with its parameters; session tokens, webhook signatures, fingerprints and HKDF; per outgoing destination the last TLS version, key exchange and cipher suite; and the incoming side, as far as Kenwerk knows it: that the proxy terminates TLS and decides version and groups, whether the public address is https, and how many proxies are trusted.
 - **D21. The install guide prescribes TLS 1.3 with ML-KEM at the proxy** (SEC-728), with the nginx and Caddy settings measured above, and how to check them with `openssl s_client -groups X25519MLKEM768` (OpenSSL 3.5 or later). PostgreSQL over a network: version 18 with `ssl_groups`, as measured; 16 and 17 cannot.
 - **D22. What stays.** The audit chain stays SHA-256: a quantum computer gains at most a square root on preimages (2^128) and less on collisions. Session tokens stay 256 random bits stored as SHA-256. Webhook signatures and fingerprints stay HMAC-SHA-256 with 256-bit keys; HKDF stays HKDF-SHA-256. Argon2id stays as it is. Each of these is symmetric and keeps at least 128 bits against a quantum attacker.
+
+### Decided while building (2026-12-06)
+
+- **D23. A head before the switch is not the new key's to sign.** The switch takes a position past the head; the record of the switch itself is still being sealed. A checkpoint job that ran right after the switch would otherwise sign a head before the key's position, which no verifier accepts. `SignCheckpoint` signs nothing until the head is at or past the position of the key in force.
+- **D24. The race detector leaves circl out.** Under `-race`, signing with SLH-DSA took 57 s instead of 2 s, because every SHAKE call is instrumented. `scripts/test-race.sh` builds `github.com/cloudflare/circl/...` without race instrumentation (`-gcflags=github.com/cloudflare/circl/...=-race=false`). circl shares no memory between goroutines in what Kenwerk calls, and Kenwerk's own code stays instrumented.
+- **D25. The step Cryptography of the security overview** (in Installation) has three parts: the switch happened and every file is in both layers, both advice, because the installation does them by itself; and every mail server seen this week speaks TLS 1.3, which needs a person (D18).
+- **D26. Other secrets stay readable in every format.** The keyring's format 3 (the cascade) is used for the keys of files only (D16); `Open` reads formats 1, 2 and 3, so a later reseal can move short secrets without a release that reads anything new.
 
 ## Threat model
 
@@ -159,7 +166,7 @@ At four times today's database work, the new database load is the re-encryption 
 
 - **The previous release beside this one.** It never sees an SLH-DSA key, checkpoint or file before the switch, because the switch waits (D8). Its checkpoints keep coming during the upgrade; this release's nodes sign none until the switch. It writes `DFE1` files, which this release reads. It writes `algorithm` by default as `ed25519`, which is true.
 - **After the switch.** A node of the previous release that is started again is refused by the trigger when it signs a checkpoint (it logs that another key signs, as in spec 070) and cannot read `DFE2` files. That is why the switch is a one-way step, said in the upgrade guide.
-- **Bundles.** A version 3 bundle made here cannot be imported by the previous release; it says the version is unknown.
+- **Bundles.** A version 10 bundle made here cannot be imported by the previous release; it says the version is unknown.
 
 ## Permissions and audit
 
@@ -169,17 +176,17 @@ At four times today's database work, the new database load is the re-encryption 
 
 ## Acceptance criteria
 
-- [ ] A tampered SLH-DSA signature of a checkpoint, anchor, era or bundle fails (`TestATamperedPostQuantumCheckpointFails`, `TestATamperedBundleSignatureIsRefused`, `TestSignaturesOfOnePurposeDoNotVerifyForAnother`).
-- [ ] A chain of Ed25519 history, then the switch, then SLH-DSA verifies; it fails when the endorsement, the acceptance or the key of the switch is wrong, when an Ed25519 era or checkpoint follows the switch, or when an Ed25519 anchor appears after it (`TestAMixedChainVerifiesOnlyWithTheRightSwitch` and its cases).
-- [ ] Ed25519 is never used for a new signature: the only call that signs with it is the endorsement of the switch, and every signature this release stores is SLH-DSA (`TestEd25519SignsOnlyTheEndorsementOfTheSwitch`, `TestEveryNewSignatureIsSLHDSA`).
-- [ ] The key derivation matches an ACVP vector and a pinned key (`TestKeyGenerationMatchesTheACVPVector`, `TestTheInstallationKeyOfAFixedRootIsPinned`).
-- [ ] The switch waits for older nodes, and only the owner switches once a backup service signs (`TestTheSwitchWaitsForOlderNodes`, `TestTheApplicationRoleMaySwitchOnlyWithoutABackupService`).
-- [ ] Cascade decrypt fails on tampering with either layer, on a wrong commitment, a moved chunk or a cut file (`TestTamperingWithEitherLayerOfACascadeFails` and its cases).
-- [ ] Old-format files still read during the move, and the task moves them, resumably (`TestOldFilesStillReadDuringTheMove`, `TestTheCascadeTaskMovesEveryFileAndResumes`).
-- [ ] Mail falls back to TLS 1.2 only with the warning, and records what it negotiated (`TestMailOverTLS12IsSentAndWarned`, `TestMailOverTLS13RaisesNoWarning`).
-- [ ] An Ed25519 bundle of an older release imports and says so (`TestAnOldEd25519BundleStillImportsAndSaysSo`).
-- [ ] The crypto page shows the truth: the algorithm in force, keys, layers, progress and destinations as they are (`TestTheCryptographyPageShowsWhatIsInUse`), only to administrators, and an assistant reaches it (`TestTheCryptographyPageIsForAdministratorsAndReachableByAnAssistant`); picture `AdminCryptographyView`.
-- [ ] A mutation line for each new rule.
+- [x] A tampered SLH-DSA signature of a checkpoint, anchor, era or bundle fails (`TestATamperedPostQuantumCheckpointFails`, `TestATamperedBundleSignatureIsRefused`, `TestSignaturesOfOnePurposeDoNotVerifyForAnother`).
+- [x] A chain of Ed25519 history, then the switch, then SLH-DSA verifies; it fails when the endorsement, the acceptance or the key of the switch is wrong, when an Ed25519 era or checkpoint follows the switch, or when an Ed25519 anchor appears after it (`TestAMixedChainVerifiesOnlyWithTheRightSwitch` and its cases, `TestAKeyWithoutTheInstallationsEndorsementFails`, `TestAnEd25519AnchorHoldsOnlyFromBeforeTheSwitch`, `TestEd25519SignsNothingAfterTheSwitch`).
+- [x] Ed25519 is never used for a new signature: the only call that signs with it is the endorsement of the switch, and every signature this release stores is SLH-DSA (`TestEd25519SignsOnlyTheEndorsementOfTheSwitch`, `TestEveryNewSignatureIsSLHDSA`).
+- [x] The key derivation matches an ACVP vector and a pinned key (`TestKeyGenerationMatchesTheACVPVector`, `TestTheInstallationKeyOfAFixedRootIsPinned`).
+- [x] The switch waits for older nodes, and only the owner switches once a backup service signs (`TestTheSwitchWaitsForOlderNodes`, `TestTheApplicationRoleMaySwitchOnlyWithoutABackupService`); nothing is signed before it, and a head before it is not signed (`TestNothingIsSignedBeforeTheSwitch`, `TestAHeadBeforeTheSwitchIsNotSigned`).
+- [x] Cascade decrypt fails on tampering with either layer, on a wrong commitment, a moved chunk or a cut file (`TestTamperingWithEitherLayerOfACascadeFails` and its cases, `TestEachLayerOfACascadedChunkIsCheckedOnItsOwn`).
+- [x] Old-format files still read during the move, and the task moves them, resumably (`TestOldFilesStillReadDuringTheMove`, `TestTheCascadeTaskMovesEveryFileAndResumes`).
+- [x] Mail falls back to TLS 1.2 only with the warning, and records what it negotiated (`TestMailOverTLS12IsSentAndWarned`, `TestMailOverTLS13RaisesNoWarning`, `TestOnlyARecentMailServerBelowTLS13Counts`).
+- [x] An Ed25519 bundle of an older release imports and says so (`TestAnOldEd25519BundleStillImportsAndSaysSo`, `TestATrustedOldFingerprintIsFollowedThroughTheEndorsement`).
+- [x] The crypto page shows the truth: the algorithm in force, keys, layers, progress and destinations as they are (`TestTheCryptographyPageShowsWhatIsInUse`), only to administrators, and an assistant reaches it (`TestTheCryptographyPageIsForAdministratorsAndReachableByAnAssistant`); picture `AdminCryptographyView`; the step of the security overview (`TestCryptographyNeedsAttentionOnlyForOldMailTLS`).
+- [x] A mutation line for each new rule (the block "Spec 112" of `scripts/mutation-check.sh`).
 
 ## How the product owner tests it
 

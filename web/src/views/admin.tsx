@@ -50,6 +50,7 @@ import { SettingsSearch, SummaryTab } from './admin-summary';
 import { HealthBand, HealthChecks } from './admin-health';
 import { BackupsTab, ConfigurationTab, SessionsTab } from './admin-running';
 import { SecurityOverviewTab } from './admin-security';
+import { CryptographyTab } from './admin-cryptography';
 import {
   AuditSignatures,
   DiskThresholds,
@@ -1560,6 +1561,8 @@ function SectionContent({ id, me }: { id: string; me: Me }) {
       return <OutgoingTab />;
     case 'assistants':
       return <AssistantsTab />;
+    case 'cryptography':
+      return <CryptographyTab />;
     case 'instance-permissions':
       return <InstancePermissionsTab />;
     case 'permissions':

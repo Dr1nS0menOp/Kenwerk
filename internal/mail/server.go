@@ -24,6 +24,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/settings"
+	"github.com/kenwerk/kenwerk/internal/tlsnote"
 )
 
 // The mail server a system administrator sets in the administration (spec 098). It is one
@@ -124,6 +125,8 @@ type StoredOptions struct {
 	// the environment names no server.
 	Environment config.SMTP
 	Lock        *Lock
+	// TLSNotes keeps what the mail server negotiated (spec 112, D19).
+	TLSNotes *tlsnote.Book
 }
 
 // serverRow is the stored row, the password still sealed.
@@ -427,7 +430,7 @@ func (s *Service) Reload(ctx context.Context) error {
 		}
 		cfg.Password = string(plain)
 	}
-	sender := SMTP{Config: cfg, ListID: s.stored.ListID, Dialer: s.stored.Outward.Dialer(smtpTimeout)}
+	sender := SMTP{Config: cfg, ListID: s.stored.ListID, Dialer: s.stored.Outward.Dialer(smtpTimeout), Notes: s.stored.TLSNotes}
 	s.state.Store(&storedState{sender: sender, updatedAt: r.updatedAt})
 	return nil
 }

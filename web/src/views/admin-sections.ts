@@ -127,6 +127,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'export', group: 'admin-security', width: 'column', doc: 'operations/public-sites.md' },
   { id: 'outgoing', group: 'admin-security', width: 'column', doc: ADMIN_GUIDE },
   { id: 'assistants', group: 'admin-security', width: 'column', doc: 'operations/mcp.md' },
+  { id: 'cryptography', group: 'admin-security', width: 'column', doc: 'operations/cryptography.md' },
   { id: 'instance-permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
   { id: 'permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
   { id: 'space-defaults', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },

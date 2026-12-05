@@ -220,18 +220,18 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 | Req | L | Short | State | Line |
 |---|---|---|---|---|
 | 11.1.1 | 2 | Key policy | ok | SEC-705, `docs/compliance/keys.md` |
-| 11.1.2 | 2 | Inventory | ok | Chapter 8 |
+| 11.1.2 | 2 | Inventory | ok | Chapter 8, with what a quantum computer changes for each line; the page Cryptography shows what is in force (SEC-733) |
 | 11.1.3 | 3 | Discovery tools | n/a | |
-| 11.1.4 | 3 | Post-quantum plan | later | SEC-730 |
+| 11.1.4 | 3 | Post-quantum plan | ok | SEC-730 to SEC-733: SLH-DSA signatures, files in two layers, ML-KEM named on outgoing TLS, TLS 1.3 with ML-KEM prescribed at the proxy (spec 112); SEC-734 later |
 | 11.2.1 | 2 | Known libraries | ok | |
 | 11.2.2 | 2 | Agility | part | SEC-702, SEC-713 |
 | 11.2.3 to 11.2.5 | 2, 3 | Strength, constant time, fail safe | ok | SEC-701 |
 | 11.3.1 to 11.3.4 | 1 to 3 | Modes, AEAD, nonces | ok | SEC-703 |
-| 11.3.5 | 3 | Encrypt then MAC | n/a | GCM |
+| 11.3.5 | 3 | Encrypt then MAC | n/a | GCM and XChaCha20-Poly1305, both AEAD (SEC-731) |
 | 11.4.1 to 11.4.3 | 1, 2 | Hashes, passwords | ok | SEC-100, SEC-704 |
 | 11.4.4 | 2 | Keys from passwords | n/a | |
 | 11.5.1, 11.5.2 | 2, 3 | Random values | ok | SEC-700 |
-| 11.6.1, 11.6.2 | 2, 3 | Signatures, key exchange | ok | |
+| 11.6.1, 11.6.2 | 2, 3 | Signatures, key exchange | ok | SEC-730, SEC-728 |
 | 11.7.1 | 3 | Memory encryption | n/a | |
 | 11.7.2 | 3 | Little data in memory | part | |
 
@@ -239,7 +239,7 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 
 | Req | L | Short | State | Line |
 |---|---|---|---|---|
-| 12.1.1 | 1 | TLS versions | part | SEC-626, SEC-728 |
+| 12.1.1 | 1 | TLS versions | part | SEC-626, SEC-728, SEC-732 |
 | 12.1.2 | 2 | TLS suites | part | SEC-728 |
 | 12.1.3 | 2 | Client certificates | n/a | |
 | 12.1.4, 12.1.5 | 3 | Revocation, ECH | op | |

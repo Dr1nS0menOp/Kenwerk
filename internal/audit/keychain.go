@@ -215,7 +215,7 @@ func (c keyChain) knows(public signature.PublicKey) bool {
 }
 
 // inForceSQL is the newest key that signs: the newest row of either table.
-const inForceSQL = `SELECT k.public_key, k.algorithm FROM (
+const inForceSQL = `SELECT k.public_key, k.algorithm, k.from_seq FROM (
 		SELECT from_seq, public_key, algorithm FROM audit_signing_keys
 		UNION ALL SELECT from_seq, public_key, algorithm FROM audit_key_switch) k
 	ORDER BY k.from_seq DESC LIMIT 1`
@@ -223,17 +223,24 @@ const inForceSQL = `SELECT k.public_key, k.algorithm FROM (
 // KeyInForce is the newest key after the installation's own Ed25519 key, and false when none
 // was added: then that Ed25519 key would sign, which this release never does.
 func KeyInForce(ctx context.Context, q db.Querier) (signature.PublicKey, bool, error) {
+	public, _, found, err := keyInForceFrom(ctx, q)
+	return public, found, err
+}
+
+// keyInForceFrom is KeyInForce with the first position the key signs.
+func keyInForceFrom(ctx context.Context, q db.Querier) (signature.PublicKey, int64, bool, error) {
 	var public signature.PublicKey
 	var alg string
-	err := q.QueryRow(ctx, inForceSQL).Scan(&public.Key, &alg)
+	var from int64
+	err := q.QueryRow(ctx, inForceSQL).Scan(&public.Key, &alg, &from)
 	if errors.Is(err, pgx.ErrNoRows) || missingTable(err) {
-		return signature.PublicKey{}, false, nil
+		return signature.PublicKey{}, 0, false, nil
 	}
 	if err != nil {
-		return signature.PublicKey{}, false, err
+		return signature.PublicKey{}, 0, false, err
 	}
 	public.Algorithm = signature.Algorithm(alg)
-	return public, true, nil
+	return public, from, true, nil
 }
 
 // Switched says whether the installation switched to SLH-DSA, and from which position.
@@ -285,32 +292,39 @@ func Switch(ctx context.Context, pool *pgxpool.Pool, k SwitchKeys) (int64, bool,
 			from = at
 			return nil
 		}
-		if err := tx.QueryRow(ctx, nextPositionSQL).Scan(&from); err != nil {
-			return err
-		}
-		var anchorSeq int64
-		if err := tx.QueryRow(ctx, "SELECT COALESCE(max(seq), 0) FROM audit_anchors").Scan(&anchorSeq); err != nil {
-			return err
-		}
-		acceptance, err := k.Signer.Sign(signature.ContextKeySwitch, switchAcceptanceMessage(from, k.Legacy.Key, current.Key, anchorSeq))
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO audit_key_switch (from_seq, algorithm, public_key, legacy_public_key,
-			endorsement, acceptance, anchor_seq) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			from, string(current.Algorithm), current.Key, k.Legacy.Key, k.Endorsement, acceptance, anchorSeq); err != nil {
-			return fmt.Errorf("audit: record the switch: %w", err)
-		}
-		if _, err := Record(ctx, tx, Event{ActorType: ActorSystem, ActorID: "worker", Action: signingSwitchedAction,
-			ObjectType: "audit_log", Result: ResultSuccess,
-			Details: map[string]any{"from_seq": from, "algorithm": string(current.Algorithm),
-				"public_key": current.ID(), "legacy_public_key": k.Legacy.ID()}}); err != nil {
-			return err
-		}
-		switched = true
-		return nil
+		from, err = recordSwitch(ctx, tx, k)
+		switched = err == nil
+		return err
 	})
 	return from, switched, err
+}
+
+// recordSwitch is Switch under the lock of the chain, once it is known that no switch was made:
+// it signs the acceptance at the next position and records the switch.
+func recordSwitch(ctx context.Context, tx pgx.Tx, k SwitchKeys) (int64, error) {
+	current := k.Signer.Public()
+	var from int64
+	if err := tx.QueryRow(ctx, nextPositionSQL).Scan(&from); err != nil {
+		return 0, err
+	}
+	var anchorSeq int64
+	if err := tx.QueryRow(ctx, "SELECT COALESCE(max(seq), 0) FROM audit_anchors").Scan(&anchorSeq); err != nil {
+		return 0, err
+	}
+	acceptance, err := k.Signer.Sign(signature.ContextKeySwitch, switchAcceptanceMessage(from, k.Legacy.Key, current.Key, anchorSeq))
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO audit_key_switch (from_seq, algorithm, public_key, legacy_public_key,
+		endorsement, acceptance, anchor_seq) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		from, string(current.Algorithm), current.Key, k.Legacy.Key, k.Endorsement, acceptance, anchorSeq); err != nil {
+		return 0, fmt.Errorf("audit: record the switch: %w", err)
+	}
+	_, err = Record(ctx, tx, Event{ActorType: ActorSystem, ActorID: "worker", Action: signingSwitchedAction,
+		ObjectType: "audit_log", Result: ResultSuccess,
+		Details: map[string]any{"from_seq": from, "algorithm": string(current.Algorithm),
+			"public_key": current.ID(), "legacy_public_key": k.Legacy.ID()}})
+	return from, err
 }
 
 // ChangeKey makes next the key that signs checkpoints from the next position of the chain on,
@@ -340,27 +354,33 @@ func ChangeKey(ctx context.Context, owner *pgxpool.Pool, installation, next *sig
 		if inForce.Equal(public) {
 			return nil
 		}
-		if err := tx.QueryRow(ctx, nextPositionSQL).Scan(&from); err != nil {
-			return err
-		}
-		endorsement, err := installation.Sign(signature.ContextKeyEra, keyChangeMessage(from, public.Key))
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO audit_signing_keys (from_seq, public_key, endorsement, algorithm) VALUES ($1, $2, $3, $4)",
-			from, public.Key, endorsement, string(public.Algorithm)); err != nil {
-			return fmt.Errorf("audit: add the checkpoint key: %w", err)
-		}
-		if _, err := Record(ctx, tx, Event{ActorType: ActorSystem, ActorID: "backup", Action: checkpointKeyChangedAction,
-			ObjectType: "audit_log", Result: ResultSuccess,
-			Details: map[string]any{"from_seq": from, "public_key": hex.EncodeToString(public.Key),
-				"algorithm": string(public.Algorithm)}}); err != nil {
-			return err
-		}
-		changed = true
-		return nil
+		from, err = addCheckpointKey(ctx, tx, installation, public)
+		changed = err == nil
+		return err
 	})
 	return from, changed, err
+}
+
+// addCheckpointKey is ChangeKey under the lock of the chain, once it is known that public is not
+// in force: it endorses the key at the next position and records the change.
+func addCheckpointKey(ctx context.Context, tx pgx.Tx, installation *signature.Signer, public signature.PublicKey) (int64, error) {
+	var from int64
+	if err := tx.QueryRow(ctx, nextPositionSQL).Scan(&from); err != nil {
+		return 0, err
+	}
+	endorsement, err := installation.Sign(signature.ContextKeyEra, keyChangeMessage(from, public.Key))
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO audit_signing_keys (from_seq, public_key, endorsement, algorithm) VALUES ($1, $2, $3, $4)",
+		from, public.Key, endorsement, string(public.Algorithm)); err != nil {
+		return 0, fmt.Errorf("audit: add the checkpoint key: %w", err)
+	}
+	_, err = Record(ctx, tx, Event{ActorType: ActorSystem, ActorID: "backup", Action: checkpointKeyChangedAction,
+		ObjectType: "audit_log", Result: ResultSuccess,
+		Details: map[string]any{"from_seq": from, "public_key": hex.EncodeToString(public.Key),
+			"algorithm": string(public.Algorithm)}})
+	return from, err
 }
 
 // WorkerCheckpoint is a round of the backup service (spec 070, spec 112). It makes the switch

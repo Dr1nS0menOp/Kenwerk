@@ -125,6 +125,25 @@ func TestNothingIsSignedBeforeTheSwitch(t *testing.T) {
 	}
 }
 
+// A head of the chain before the switch's position is not signed with the new key, which would
+// not verify there: the record of the switch must be sealed first.
+func TestAHeadBeforeTheSwitchIsNotSigned(t *testing.T) {
+	tdb := testutil.Database(t)
+	ctx := context.Background()
+	record(t, tdb, sample("page.created"))
+	if _, err := audit.SealWaiting(ctx, tdb.Pool); err != nil {
+		t.Fatal(err)
+	}
+	switchOver(t, tdb)
+	if _, signed, err := audit.SignCheckpoint(ctx, tdb.Pool, installationKey); err != nil || signed {
+		t.Fatalf("a head before the switch: signed %v, %v", signed, err)
+	}
+	sign(t, tdb, installationKey)
+	if res := check(t, tdb); !res.OK || res.Checkpoints != 1 {
+		t.Fatalf("after sealing: %+v", res)
+	}
+}
+
 // A switch whose endorsement does not hold is refused before anything is written.
 func TestASwitchWithABadEndorsementIsRefused(t *testing.T) {
 	tdb := testutil.Database(t)
@@ -154,9 +173,6 @@ func TestAMixedChainVerifiesAcrossTheSwitchAndTheChangeOfKey(t *testing.T) {
 	if at <= old.Seq {
 		t.Fatalf("the switch at %d is not past the last checkpoint %d", at, old.Seq)
 	}
-	if _, again, err := audit.Switch(ctx, tdb.Pool, switchKeys(legacyKey, installationKey)); err != nil || again {
-		t.Fatalf("the switch was made twice: %v %v", again, err)
-	}
 	record(t, tdb, sample("page.updated"))
 	first := sign(t, tdb, installationKey)
 	log.Info(audit.WitnessMessage, first.WitnessAttrs()...)
@@ -174,13 +190,6 @@ func TestAMixedChainVerifiesAcrossTheSwitchAndTheChangeOfKey(t *testing.T) {
 	if res := check(t, tdb); !res.OK || res.Checkpoints != 3 {
 		t.Fatalf("across the switch: %+v", res)
 	}
-	var switches int
-	if err := tdb.Pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action = 'audit.signing_switched'").Scan(&switches); err != nil {
-		t.Fatal(err)
-	}
-	if switches != 1 {
-		t.Fatalf("the switch is recorded %d times", switches)
-	}
 	witness, err := audit.ReadWitness(&buf)
 	if err != nil {
 		t.Fatal(err)
@@ -188,6 +197,27 @@ func TestAMixedChainVerifiesAcrossTheSwitchAndTheChangeOfKey(t *testing.T) {
 	res, err := audit.CompareWitness(ctx, tdb.Pool, roots, witness)
 	if err != nil || !res.OK || res.Compared != 3 {
 		t.Fatalf("the witness across the switch: %+v, %v", res, err)
+	}
+}
+
+// The switch is made once and recorded once: a second round keeps the first position.
+func TestTheSwitchIsMadeAndRecordedOnce(t *testing.T) {
+	tdb := testutil.Database(t)
+	ctx := context.Background()
+	at := switchOver(t, tdb)
+	again, switched, err := audit.Switch(ctx, tdb.Pool, switchKeys(legacyKey, installationKey))
+	if err != nil || switched || again != at {
+		t.Fatalf("the second switch: at %d, switched %v, %v", again, switched, err)
+	}
+	if _, err := audit.SealWaiting(ctx, tdb.Pool); err != nil {
+		t.Fatal(err)
+	}
+	var switches int
+	if err := tdb.Pool.QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE action = 'audit.signing_switched'").Scan(&switches); err != nil {
+		t.Fatal(err)
+	}
+	if switches != 1 {
+		t.Fatalf("the switch is recorded %d times", switches)
 	}
 }
 

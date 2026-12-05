@@ -15,6 +15,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/instance"
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/sites"
+	"github.com/kenwerk/kenwerk/internal/tlsnote"
 )
 
 // The audit actions the security overview reads the newest of.
@@ -137,6 +138,26 @@ func (a *App) readInstallationFacts(ctx context.Context, f *hardening.Facts) err
 	if promoted != nil {
 		f.KeyPromoted = promoted.OccurredAt
 	}
+	return a.readCryptographyFacts(ctx, f)
+}
+
+// readCryptographyFacts reads whether the switch to SLH-DSA happened, whether every file is in
+// the cascade, and whether a mail server spoke less than TLS 1.3 this week (spec 112, D18).
+func (a *App) readCryptographyFacts(ctx context.Context, f *hardening.Facts) error {
+	switched, _, err := audit.Switched(ctx, a.pool)
+	if err != nil {
+		return err
+	}
+	move, err := a.readCascadeProgress(ctx)
+	if err != nil {
+		return err
+	}
+	notes, err := tlsnote.Read(ctx, a.pool)
+	if err != nil {
+		return err
+	}
+	f.SigningSwitched, f.FilesCascaded = switched, move.AllAt != nil
+	f.MailBelowTLS13 = tlsnote.MailBelowTLS13(notes, f.Now) > 0
 	return nil
 }
 

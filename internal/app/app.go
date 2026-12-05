@@ -71,6 +71,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/storage"
 	"github.com/kenwerk/kenwerk/internal/tasks"
 	"github.com/kenwerk/kenwerk/internal/templates"
+	"github.com/kenwerk/kenwerk/internal/tlsnote"
 	"github.com/kenwerk/kenwerk/internal/tracing"
 	"github.com/kenwerk/kenwerk/internal/trash"
 	"github.com/kenwerk/kenwerk/internal/version"
@@ -110,6 +111,8 @@ type App struct {
 	templates  *templates.Service
 	store      storage.Store
 	encrypted  *storage.Encrypted
+	// tlsNotes keeps what outgoing TLS negotiated, for the Cryptography page (spec 112).
+	tlsNotes   *tlsnote.Book
 	guard      *storage.Guarded
 	attach     *attachments.Service
 	pages      *pages.Service
@@ -211,7 +214,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	a.encrypted = storage.NewEncrypted(disk, a.keyring, a.everyFileEncrypted)
+	a.encrypted = storage.NewEncrypted(disk, a.keyring, encryptionState(a.pool))
 	// New files are refused when the disk is nearly full, so the room left goes to text.
 	a.guard = storage.NewGuarded(a.encrypted)
 	a.guard.FollowRefuseLevel(func() int { return a.thresholds().DiskRefusePercent })
@@ -249,11 +252,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.feed = feed.NewService(a.pool)
 	a.notify = notify.NewService(a.pool, a.perms, a.settings, a.watches, notify.Options{
 		PublicOrigin: cfg.PublicOrigin(), Keyring: a.keyring})
-	a.mail = mail.NewService(a.pool, mailSender(cfg), log)
+	a.tlsNotes = tlsnote.NewBook(log)
+	a.mail = mail.NewService(a.pool, mailSender(cfg, a.tlsNotes), log)
 	a.mail.SetRenderer(a.renderMail)
 	a.mail.HoldWhile(a.inMaintenance)
 	a.mail.UseStoredServer(mail.StoredOptions{Sealer: a.keyring, ListID: listID(cfg),
-		Outward: outward.Options{AllowPrivate: cfg.OutwardAllowPrivate}, Environment: cfg.SMTP, Lock: smtpLock(cfg, a.startedWith)})
+		Outward: a.outwardOptions(), Environment: cfg.SMTP, Lock: smtpLock(cfg, a.startedWith), TLSNotes: a.tlsNotes})
 	// A stored server that cannot be read, such as a password sealed with a key this node lacks,
 	// leaves mail off rather than the node down; the reread of runRuntime tries again and logs it.
 	if err := a.mail.Reload(ctx); err != nil {
@@ -270,7 +274,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.search = search.NewService(a.pool)
 	a.analytics = analytics.NewService(a.pool, a.perms, a.features)
 	a.presence = presence.NewService(a.pool, a.perms, a.identity, a.settings)
-	a.outward = outward.NewService(a.pool, outward.Options{AllowPrivate: cfg.OutwardAllowPrivate})
+	a.outward = outward.NewService(a.pool, a.outwardOptions())
 	a.automation = automation.NewService(automation.Deps{Pool: a.pool, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
 		Comments: a.comments, Watches: a.watches, Templates: a.templates, Notify: a.notify, Jobs: a.jobs, Features: a.features,
 		Outward: a.outward, Origin: cfg.PublicOrigin()})
@@ -343,7 +347,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Failures: a.failures,
 			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, SecurityOverview: a.SecurityOverview,
 			Installation: httpapi.Installation{Upgrades: a.UpgradeStatus, Events: a.EventsStatus, Audit: a.AuditOverview,
-				LogLevel: a.LogLevelState, StartedWith: a.startedWith, LastProbe: a.lastProbe},
+				LogLevel: a.LogLevelState, Cryptography: a.Cryptography, StartedWith: a.startedWith, LastProbe: a.lastProbe},
 			Setup: a.setup, InstanceID: a.instanceID, Log: log, Ready: a.Ready})
 		if err != nil {
 			a.Close()
@@ -397,11 +401,16 @@ func (a *App) inMaintenance(ctx context.Context) (bool, error) {
 }
 
 // mailSender is the mail server, or nothing, and then mail waits in the queue.
-func mailSender(cfg config.Config) mail.Sender {
+func mailSender(cfg config.Config, notes *tlsnote.Book) mail.Sender {
 	if cfg.SMTP.Host == "" {
 		return nil
 	}
-	return mail.SMTP{Config: cfg.SMTP, ListID: listID(cfg)}
+	return mail.SMTP{Config: cfg.SMTP, ListID: listID(cfg), Notes: notes}
+}
+
+// outwardOptions is what every outgoing call may reach, and where its TLS is noted (spec 112).
+func (a *App) outwardOptions() outward.Options {
+	return outward.Options{AllowPrivate: a.cfg.OutwardAllowPrivate, TLSNotes: a.tlsNotes}
 }
 
 // listID names the mail of this instance for filters (RFC 2919).
@@ -587,9 +596,10 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		}
 	}
 
-	wg.Add(2)
+	wg.Add(3)
 	go func() { defer wg.Done(); a.heartbeat(workCtx) }()
 	go func() { defer wg.Done(); a.runRuntime(workCtx) }()
+	go func() { defer wg.Done(); a.runTLSNotes(workCtx) }()
 
 	srv := &http.Server{
 		Handler:           a.Handler(),
@@ -794,6 +804,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		}},
 		{Name: "collect-pending-copies", Every: 10 * time.Minute, Run: a.attach.CollectPendingCopies},
 		{Name: "encrypt-stored-files", Every: 10 * time.Minute, Run: a.encryptStoredFiles},
+		// Moves files written before the switch of spec 112 into the cascade (D15).
+		{Name: "move-files-to-cascade", Every: cascadeEvery, Run: a.moveFilesToCascade},
 		// Brings search entries written before this release up to its text, once (spec 087).
 		{Name: "refresh-search-text", Every: time.Minute, Run: a.refreshSearchText},
 		{Name: "fail-stale-jobs", Every: 10 * time.Minute, Run: a.jobs.FailStale},

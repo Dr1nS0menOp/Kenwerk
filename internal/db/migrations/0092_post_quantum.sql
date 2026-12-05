@@ -13,19 +13,23 @@ ALTER TABLE audit_signing_keys ADD COLUMN IF NOT EXISTS algorithm text NOT NULL 
 ALTER TABLE audit_checkpoints ADD COLUMN IF NOT EXISTS algorithm text NOT NULL DEFAULT 'ed25519';
 ALTER TABLE audit_anchors ADD COLUMN IF NOT EXISTS algorithm text NOT NULL DEFAULT 'ed25519';
 
--- The lengths of 0055 hold for Ed25519 only. Each algorithm now has its own sizes.
+-- The lengths of 0055 hold for Ed25519 only. Each algorithm now has its own sizes. The checks are
+-- added NOT VALID, so no table is read under its lock, and validated after, under a lighter one.
 ALTER TABLE audit_signing_keys DROP CONSTRAINT IF EXISTS audit_signing_keys_public_key_check;
 ALTER TABLE audit_signing_keys DROP CONSTRAINT IF EXISTS audit_signing_keys_endorsement_check;
 ALTER TABLE audit_signing_keys DROP CONSTRAINT IF EXISTS audit_signing_keys_shape;
 ALTER TABLE audit_signing_keys ADD CONSTRAINT audit_signing_keys_shape CHECK (
     (algorithm = 'ed25519' AND length(public_key) = 32 AND length(endorsement) = 64)
-    OR (algorithm = 'slh-dsa-shake-256s' AND length(public_key) = 64 AND length(endorsement) = 29792));
+    OR (algorithm = 'slh-dsa-shake-256s' AND length(public_key) = 64 AND length(endorsement) = 29792)) NOT VALID;
+ALTER TABLE audit_signing_keys VALIDATE CONSTRAINT audit_signing_keys_shape;
 ALTER TABLE audit_checkpoints DROP CONSTRAINT IF EXISTS audit_checkpoints_algorithm;
 ALTER TABLE audit_checkpoints ADD CONSTRAINT audit_checkpoints_algorithm
-    CHECK (algorithm IN ('ed25519', 'slh-dsa-shake-256s'));
+    CHECK (algorithm IN ('ed25519', 'slh-dsa-shake-256s')) NOT VALID;
+ALTER TABLE audit_checkpoints VALIDATE CONSTRAINT audit_checkpoints_algorithm;
 ALTER TABLE audit_anchors DROP CONSTRAINT IF EXISTS audit_anchors_algorithm;
 ALTER TABLE audit_anchors ADD CONSTRAINT audit_anchors_algorithm
-    CHECK (algorithm IN ('ed25519', 'slh-dsa-shake-256s'));
+    CHECK (algorithm IN ('ed25519', 'slh-dsa-shake-256s')) NOT VALID;
+ALTER TABLE audit_anchors VALIDATE CONSTRAINT audit_anchors_algorithm;
 
 -- The switch (D6): from from_seq on, the SLH-DSA installation key signs, or a key it endorsed.
 -- The old Ed25519 installation key vouches for the new one (endorsement), and the new key

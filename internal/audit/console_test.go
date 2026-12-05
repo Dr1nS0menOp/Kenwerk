@@ -93,21 +93,7 @@ func TestTheAuditOverviewNamesTheCheckpointAndTheKeys(t *testing.T) {
 	if len(got.Keys) != 3 {
 		t.Fatalf("keys: %+v", got.Keys)
 	}
-	legacy, installed, worker := got.Keys[0], got.Keys[1], got.Keys[2]
-	if !legacy.ReadOnly || legacy.MadeAt != nil || legacy.ID != roots.Legacy.ID() {
-		t.Fatalf("the Ed25519 key after the switch: %+v", legacy)
-	}
-	if installed.FromSeq != at || !installed.Installation || !installed.Endorsed || installed.ReadOnly ||
-		installed.Algorithm != signature.SLHDSASHAKE256s || installed.MadeAt == nil {
-		t.Fatalf("the installation's SLH-DSA key: %+v", installed)
-	}
-	if worker.FromSeq != from || !worker.Endorsed || worker.Installation || worker.ID != workerKey.Public().ID() {
-		t.Fatalf("the backup service's key: %+v", worker)
-	}
-	whole := hex.EncodeToString(workerKey.Public().Key)
-	if worker.PublicKeyStart != whole[:audit.KeyStartLength] || len(worker.PublicKeyStart) >= len(whole) {
-		t.Fatalf("a key shows only its start: %q", worker.PublicKeyStart)
-	}
+	checkKeysAfterTheSwitch(t, got.Keys, at, from)
 
 	// A key the installation did not endorse is marked, not hidden.
 	if _, err := tdb.Pool.Exec(ctx, "UPDATE audit_signing_keys SET endorsement = $1", make([]byte, signature.Size)); err != nil {
@@ -116,6 +102,34 @@ func TestTheAuditOverviewNamesTheCheckpointAndTheKeys(t *testing.T) {
 	got, err = audit.ReadOverview(ctx, tdb.Pool, roots)
 	if err != nil || len(got.Keys) != 3 || got.Keys[2].Endorsed {
 		t.Fatalf("an unendorsed key: %+v %v", got.Keys, err)
+	}
+}
+
+// checkKeysAfterTheSwitch checks the three keys of the overview once the installation switched
+// at at and the backup service's key came in at from.
+func checkKeysAfterTheSwitch(t *testing.T, keys []audit.SigningKey, at, from int64) {
+	t.Helper()
+	legacy, installed := keys[0], keys[1]
+	if !legacy.ReadOnly || legacy.MadeAt != nil || legacy.ID != roots.Legacy.ID() {
+		t.Fatalf("the Ed25519 key after the switch: %+v", legacy)
+	}
+	if installed.FromSeq != at || !installed.Installation || !installed.Endorsed || installed.ReadOnly ||
+		installed.Algorithm != signature.SLHDSASHAKE256s || installed.MadeAt == nil {
+		t.Fatalf("the installation's SLH-DSA key: %+v", installed)
+	}
+	checkWorkerKey(t, keys[2], from)
+}
+
+// checkWorkerKey checks the backup service's key in the overview: endorsed, in force from from,
+// and shown by its start only.
+func checkWorkerKey(t *testing.T, worker audit.SigningKey, from int64) {
+	t.Helper()
+	if worker.FromSeq != from || !worker.Endorsed || worker.Installation || worker.ID != workerKey.Public().ID() {
+		t.Fatalf("the backup service's key: %+v", worker)
+	}
+	whole := hex.EncodeToString(workerKey.Public().Key)
+	if worker.PublicKeyStart != whole[:audit.KeyStartLength] || len(worker.PublicKeyStart) >= len(whole) {
+		t.Fatalf("a key shows only its start: %q", worker.PublicKeyStart)
 	}
 }
 

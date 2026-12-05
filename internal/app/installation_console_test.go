@@ -431,7 +431,9 @@ func TestTheAuditAreaShowsTheWitnessReport(t *testing.T) {
 	if err := json.Unmarshal([]byte(root.want(http.StatusOK, "GET", "/api/v1/admin/audit-overview", nil)), &area); err != nil {
 		t.Fatal(err)
 	}
-	if area.Checkpoint == nil || len(area.Keys) != 1 || !area.Keys[0].Installation || area.Witness != nil {
+	// The installation's Ed25519 key of the history and its SLH-DSA key from the switch on (spec 112).
+	if area.Checkpoint == nil || len(area.Keys) != 2 || !area.Keys[0].Installation || !area.Keys[1].Installation ||
+		!area.Keys[1].Endorsed || area.Witness != nil {
 		t.Fatalf("before any report: %+v", area)
 	}
 	if err := audit.RecordWitnessCheck(ctx, e.app.Pool(), audit.WitnessCheck{FirstBadSeq: 7, Reason: "the chain differs"}); err != nil {

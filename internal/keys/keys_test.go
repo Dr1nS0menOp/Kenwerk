@@ -66,6 +66,18 @@ func TestKeyFile(t *testing.T) {
 	if err != nil || !bytes.Equal(k1.current.kek, k2.current.kek) {
 		t.Fatal("the key must survive a restart")
 	}
+	checkSameSigner(t, k1, k2)
+	if err := os.WriteFile(path, []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreate(path, true); err == nil {
+		t.Fatal("a damaged key file must be refused, not replaced")
+	}
+}
+
+// checkSameSigner checks that two keyrings of one key file sign as one installation.
+func checkSameSigner(t *testing.T, k1, k2 *Keyring) {
+	t.Helper()
 	s1, _ := k1.InstallationSigner()
 	s2, _ := k2.InstallationSigner()
 	if !s1.Public().Equal(s2.Public()) {
@@ -75,11 +87,5 @@ func TestKeyFile(t *testing.T) {
 	sig, err := s2.Sign(signature.ContextCheckpoint, msg)
 	if err != nil || !s1.Public().Verify(signature.ContextCheckpoint, msg, sig) {
 		t.Fatalf("signature does not verify: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("short"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadOrCreate(path, true); err == nil {
-		t.Fatal("a damaged key file must be refused, not replaced")
 	}
 }

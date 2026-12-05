@@ -82,7 +82,9 @@ The earlier version of this file promised some things that were then built diffe
 | SQL through sqlc | Hand-written parameterised queries with pgx | SEC-220 |
 | A CSRF token on changes | Go's cross-origin protection | SEC-240 |
 | OIDC client secrets sealed in the database | In the environment or a file, on purpose | SEC-720 |
-| TLS 1.3 with post-quantum key exchange at the edge | TLS ends at the operator's proxy, so that depends on the proxy | SEC-728 |
+| TLS 1.3 with post-quantum key exchange at the edge | TLS ends at the operator's proxy, so that depends on the proxy; the guide gives tested nginx and Caddy settings for TLS 1.3 with ML-KEM, and Kenwerk names ML-KEM on its own outgoing TLS (spec 112) | SEC-728 |
+| Ed25519 signatures on checkpoints and bundles | SLH-DSA-SHAKE-256s since spec 112; Ed25519 history stays verifiable, read-only | SEC-730 |
+| Files sealed with AES-256-GCM | Two layers since spec 112: AES-256-GCM inside, XChaCha20-Poly1305 outside | SEC-731 |
 | Backups encrypted before they leave the host | Not built | SEC-636 |
 | Every API call with a token in the audit log | A `token.used` event at most once a minute per token | SEC-807 |
 

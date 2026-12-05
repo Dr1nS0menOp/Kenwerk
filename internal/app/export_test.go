@@ -56,6 +56,11 @@ func (a *App) EncryptStoredFilesWithinForTest(ctx context.Context, budget time.D
 	return a.encryptStoredFilesWithin(ctx, budget)
 }
 
+// MoveFilesToCascadeWithinForTest runs the move into the cascade with a budget of its own.
+func (a *App) MoveFilesToCascadeWithinForTest(ctx context.Context, budget time.Duration) error {
+	return a.moveFilesToCascadeWithin(ctx, budget)
+}
+
 // RefreshSearchTextForTest runs the pass that brings search entries up to date, with its own
 // budget and size of a batch.
 func (a *App) RefreshSearchTextForTest(ctx context.Context, budget time.Duration, batch int) error {
