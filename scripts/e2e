@@ -26,6 +26,10 @@ export KENWERK_SHUTDOWN_DELAY=0s
 export KENWERK_EXAMPLE_SPACE=false
 export KENWERK_LOG_LEVEL=warn
 export KENWERK_PUBLISH_DIR=/tmp/dfl-e2e-sites
+# The whole suite works as a few people at machine speed, far past the limits per person
+# (spec 110, D10); here only, they are lifted out of its way. Go tests prove the limits.
+export KENWERK_SESSION_REQUESTS_PER_MINUTE=100000
+export KENWERK_HEAVY_REQUESTS_PER_MINUTE=100000
 ENV
 if [ -n "$E2E_COLLAB" ]; then
   cat >>/tmp/e2e-env <<ENV

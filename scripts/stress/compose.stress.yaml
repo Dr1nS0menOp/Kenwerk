@@ -24,3 +24,7 @@ services:
   kenwerk:
     environment:
       KENWERK_EXAMPLE_SPACE: ${KENWERK_EXAMPLE_SPACE:-true}
+      # The seeding makes its many requests through one administrator's session, far past the
+      # limits per person (spec 110, D10); a test server only, never the defaults.
+      KENWERK_SESSION_REQUESTS_PER_MINUTE: "100000"
+      KENWERK_HEAVY_REQUESTS_PER_MINUTE: "100000"

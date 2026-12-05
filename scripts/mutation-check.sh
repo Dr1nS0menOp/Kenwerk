@@ -1416,10 +1416,10 @@ mutate "a synced block offers everyone its source" internal/blocks/reuse.go \
   's.replace("source.CanEdit = d.Allowed", "source.CanEdit = d.Allowed || true")' $app -run TestASyncedBlockSaysWhetherTheReaderMayEditItsSource
 mutate "a filter by text finds a hidden page" internal/blocks/lists.go \
   's.replace("JOIN perm_visible_pages($1, $21) v ON v.page_id = p.id\n\tJOIN spaces s ON s.id = p.space_id\n\tLEFT JOIN users u ON u.id = p.updated_by\n\tLEFT JOIN page_tree t", "JOIN perm_visible_pages($1, $21) v ON true\n\tJOIN spaces s ON s.id = p.space_id\n\tLEFT JOIN users u ON u.id = p.updated_by\n\tLEFT JOIN page_tree t")' $app -run TestFilterListFindsByTextPeopleAndDate
-mutate "wrong passwords lock the person out everywhere" internal/httpapi/handlers.go \
-  's.replace("accKey := allAddressesKey + \"|\" + addressKey(meta.IP)", "accKey := allAddressesKey")' $app -run TestWrongPasswordsFromOneAddressDoNotLockOutThePerson
-mutate "guesses from many addresses have no limit" internal/httpapi/handlers.go \
-  's.replace(" || !s.loginByAllIPs.allow(allAddressesKey)", "")' $app -run TestGuessesFromManyAddressesStillStopAtALimit
+mutate "wrong passwords lock the person out everywhere" internal/httpapi/login_limits.go \
+  's.replace("accountAtAddress: account + \"|\" + address}", "accountAtAddress: account}")' $app -run TestWrongPasswordsFromOneAddressDoNotLockOutThePerson
+mutate "guesses from many addresses have no limit" internal/httpapi/login_limits.go \
+  's.replace("\n\t\tfailures[keys.account] >= loginTriesPerAccount {", "\n\t\tfalse {")' $app -run '^TestGuessesOnOneAccountCountOnEveryNode$'
 mutate "any Markdown goes to the parser" internal/document/markdown.go \
   's.replace("if tooHardToParse(source) {", "if false {")' ./internal/document -run TestTheLimitOfOneBlockIsExact
 mutate "a fence grows one backtick at a time" internal/document/markdown.go \
@@ -1705,8 +1705,8 @@ mutate "the content screen ignores the last day of a change" internal/pages/cont
   's.replace("p.updated_at < $20::timestamptz + interval '"'"'1 day'"'"'", "p.updated_at < $20::timestamptz")' $app -run TestContentFiltersByTheDayOfChangeAndOfCreation
 mutate "the reach of a person counts pages of others" internal/identity/lifecycle.go \
   's.replace("FROM pages p WHERE COALESCE(p.owner_id, p.created_by) = $1 AND p.status", "FROM pages p WHERE p.status")' $app -run TestAnAdministratorSeesTheReachOfAPersonButNoTitles
-mutate "a good login gives back more than its own try" internal/httpapi/handlers.go \
-  's.replace("\ts.loginByIP.giveBack(addressKey(meta.IP))\n\ts.loginByAllIPs.giveBack(allAddressesKey)", "\ts.loginByIP.giveBack(addressKey(meta.IP))\n\ts.loginByIP.giveBack(addressKey(meta.IP))\n\ts.loginByAllIPs.giveBack(allAddressesKey)")' $app -run TestOwnGoodLoginsDoNotBuyGuessesOnOtherAccounts
+mutate "a good login ends the count of its whole address" internal/httpapi/login_limits.go \
+  's.replace("\tif failures[keys.accountAtAddress] == 0 {\n\t\treturn nil\n\t}\n\treturn s.deps.Identity.ForgetLoginFailures(ctx, keys.accountAtAddress)", "\treturn s.deps.Identity.ForgetLoginFailures(ctx, keys.address)")' $app -run '^TestOwnGoodLoginsDoNotBuyGuessesOnAnyNode$'
 mutate "a word asks for no other forms" internal/search/forms.go \
   's.replace("\tall := forms(strings.ToLower(word))", "\tall := []string{strings.ToLower(word)}")' $app -run TestSearchFindsWordFormsAndKeepsTheExactTitleFirst
 mutate "quotes ask for other forms too" internal/search/language.go \
@@ -4182,6 +4182,37 @@ mutate "a link of the previous release is known by its hash alone" internal/site
   's.replace("COALESCE(token_hash, sha256(convert_to(token, \x27UTF8\x27)))", "token_hash")' $app -run '^TestALinkOfThePreviousReleaseKeepsWorking$'
 mutate "a public link is kept under another hash than its address" internal/sites/links.go \
   's.replace("hashOfToken(token), c.UserID)", "hashOfToken(\"\"), c.UserID)")' $app -run '^TestThePublicAddressOfALinkIsShownOnceAndKeptAsAHash$'
+# Spec 110, wave RL1: limits on requests, and failed logins counted for every node.
+mutate "a session has no limit" internal/httpapi/person_limits.go \
+  's.replace("case !s.personLimits.sessions.allow(p.User.ID.String()):", "case false:")' $httpapi -run '^TestEverySessionOfAPersonCountsTowardsOneLimit$'
+mutate "a session searches without a limit" internal/httpapi/person_limits.go \
+  's.replace("case s.heavyOverLimit(r, p):", "case false:")' $httpapi -run '^TestHeavyRequestsOfAPersonStopAt120AMinute$'
+mutate "a token searches without the limit of its person" internal/httpapi/credentials.go \
+  's.replace("case s.heavyOverLimit(r, p):", "case false:")' $httpapi -run '^TestHeavyRequestsCountThroughEveryCredentialOfAPerson$'
+mutate "the heavy limit counts every request" internal/httpapi/person_limits.go \
+  's.replace("return classOf(r) == classHeavy \x26\x26 !s.personLimits.heavy.allow(", "return !s.personLimits.heavy.allow(")' $httpapi -run '^TestHeavyRequestsOfAPersonStopAt120AMinute$'
+mutate "sessions skip the limits of their person" internal/httpapi/server.go \
+  's.replace("\treturn s.sessionMayGoOn(w, r, p)\n", "\treturn true\n")' $app -run '^TestASessionPastItsLimitIsToldWhenToTryAgainAndAuditedOnce$'
+mutate "a limited session is not told when to try again" internal/httpapi/person_limits.go \
+  's.replace("\tw.Header().Set(\"Retry-After\", strconv.Itoa(rateLimitedRetrySeconds))\n", "\t_ = strconv.Itoa(rateLimitedRetrySeconds)\n")' $app -run '^TestASessionPastItsLimitIsToldWhenToTryAgainAndAuditedOnce$'
+mutate "a limited session leaves no note" internal/httpapi/person_limits.go \
+  's.replace("if err := s.deps.Identity.RecordSessionRateLimited(r.Context(), s.caller(r), limit); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestASessionPastItsLimitIsToldWhenToTryAgainAndAuditedOnce$'
+mutate "a node asks the database about every try past its own limit" internal/httpapi/login_limits.go \
+  's.replace("if !s.loginByIP.allow(keys.address) || !s.loginByAcc.allow(keys.accountAtAddress) || !s.loginByAllIPs.allow(keys.account) {", "if false {")' $app -run '^TestAFloodPastTheLimitOfANodeAsksNothingOfTheDatabase$'
+mutate "an address guesses on every node anew" internal/httpapi/login_limits.go \
+  's.replace("if failures[keys.address] >= loginTriesPerAddress ||", "if false ||")' $app -run '^TestGuessesFromOneAddressCountOnEveryNode$'
+mutate "an account at one address guesses on every node anew" internal/httpapi/login_limits.go \
+  's.replace("|| failures[keys.accountAtAddress] >= loginTriesPerAccountAtAddress ||", "|| false ||")' $app -run '^TestWrongPasswordsCountOnEveryNode$'
+mutate "a failed login is counted on its own node only" internal/httpapi/handlers.go \
+  's.replace("if err := s.deps.Identity.CountLoginFailure(r.Context(), keys.all(), loginWindow); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestWrongPasswordsCountOnEveryNode$'
+mutate "a good login keeps the failures of its address" internal/httpapi/login_limits.go \
+  's.replace("\treturn s.deps.Identity.ForgetLoginFailures(ctx, keys.accountAtAddress)", "\treturn nil")' $app -run '^TestAGoodLoginEndsTheSharedCountOfItsAddress$'
+mutate "a failure after an ended window adds to the old count" internal/identity/login_failures.go \
+  's.replace("failures = CASE WHEN login_failures.window_ends_at > now() THEN login_failures.failures + 1 ELSE 1 END", "failures = login_failures.failures + 1")' ./internal/identity/ -run '^TestAnEndedWindowOfLoginFailuresStartsAgainAndIsCleanedUp$'
+mutate "the keys of failed logins are kept in the clear" internal/identity/login_failures.go \
+  's.replace("sum, err := s.keyring.Fingerprint(loginLimitPurpose, []byte(key))", "sum, err := []byte(key), error(nil)")' ./internal/identity/ -run '^TestLoginFailuresKeepNoAddressAndEndWithTheirWindow$'
+mutate "the clean-up keeps the counts of failed logins" internal/identity/factors.go \
+  's.replace("DELETE FROM login_failures WHERE window_ends_at < now()", "DELETE FROM login_failures WHERE false")' ./internal/identity/ -run '^TestAnEndedWindowOfLoginFailuresStartsAgainAndIsCleanedUp$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

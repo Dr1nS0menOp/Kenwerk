@@ -24,6 +24,18 @@ import threading
 import time
 import urllib.parse
 
+# MAX_LIMITED_WAITS is how often one call waits for a limit per person before it is answered
+# as it is; a minute each at most, as the server's Retry-After says.
+MAX_LIMITED_WAITS = 10
+
+
+def retry_after(value: str | None) -> float:
+    """The seconds a 429 asks to wait: its Retry-After in seconds, or one second without one."""
+    try:
+        return max(float(value), 0.0) if value else 1.0
+    except ValueError:
+        return 1.0
+
 
 def build_vocabulary(rng):
     """A made-up language with a Zipf-like spread, so some words are in most pages and
@@ -67,14 +79,23 @@ class Client:
         elif body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        for attempt in range(6):
+        limited = 0
+        attempt = 0
+        while attempt < 6:
             try:
                 c = self.conn()
                 c.request(method, path, body=data, headers=headers)
                 r = c.getresponse()
                 text = r.read().decode("utf-8", "replace")
+                # A limit per person (spec 110): wait as long as the server says. That is no
+                # failed try, but a limit that never lifts still ends the call.
+                if r.status == 429 and limited < MAX_LIMITED_WAITS:
+                    limited += 1
+                    time.sleep(retry_after(r.headers.get("Retry-After")))
+                    continue
                 if r.status == 503:
                     time.sleep(1 + attempt)
+                    attempt += 1
                     continue
                 for value in r.headers.get_all("Set-Cookie") or []:
                     jar = http.cookies.SimpleCookie()
@@ -85,6 +106,7 @@ class Client:
             except (http.client.HTTPException, OSError):
                 self.local.c = http.client.HTTPConnection(self.base.hostname, self.base.port or 80, timeout=600)
                 time.sleep(1 + attempt)
+                attempt += 1
         return 0, "gave up"
 
     def ok(self, method, path, body=None, want=(200, 201, 204), **kw):

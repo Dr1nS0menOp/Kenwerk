@@ -165,6 +165,8 @@ type Server struct {
 	tokenCalls    *limiter
 	// credentialLimits are the limits of spec 096 on top of tokenCalls.
 	credentialLimits credentialLimits
+	// personLimits are the limits of one person's sessions and heavy work (spec 110).
+	personLimits personLimits
 	// setupTries limits tries at the first setup per address (spec 038).
 	setupTries *limiter
 	// mailsTo limits account mail per recipient, whoever asks for it (SEC-190).
@@ -209,13 +211,14 @@ func New(d Deps) (*Server, error) {
 		deps:             d,
 		cookieName:       "kenwerk_session",
 		flowCookie:       oidcCookie,
-		loginByIP:        newLimiter(50, loginWindow),
-		loginByAcc:       newLimiter(10, loginWindow),
+		loginByIP:        newLimiter(loginTriesPerAddress, loginWindow),
+		loginByAcc:       newLimiter(loginTriesPerAccountAtAddress, loginWindow),
 		tokenCalls:       newLimiter(tokenCallsPerMinute, time.Minute),
 		credentialLimits: newCredentialLimits(),
+		personLimits:     newPersonLimits(d.Config.RequestLimits),
 		requests:         metrics.NewRequests(),
 
-		loginByAllIPs: newLimiter(100, loginWindow),
+		loginByAllIPs: newLimiter(loginTriesPerAccount, loginWindow),
 		setupTries:    newLimiter(setupTriesPerAddress, setupWindow),
 		mailsTo:       newLimiter(accountMailsPerRecipient, loginWindow),
 		markdownBusy:  make(chan struct{}, markdownSlots),
@@ -327,7 +330,7 @@ func (s *Server) allowedByCredential(w http.ResponseWriter, r *http.Request, a A
 		s.askApproval(w, r, a, p)
 	case p.ViaToken && a.sessionOnly:
 		s.refuse(w, r, "token", "session_only", "This needs a login in the browser, not a token.")
-	case p.ViaToken && !s.tokenMayGoOn(w, r, a, p):
+	case !s.credentialMayGoOn(w, r, a, p):
 		return false
 	case p.NeedsSecondFactor && !slices.Contains(secondFactorRoutes, r.Pattern):
 		writeError(w, http.StatusForbidden, "second_factor_required", "Set up a second factor first.")
@@ -337,6 +340,15 @@ func (s *Server) allowedByCredential(w http.ResponseWriter, r *http.Request, a A
 		return true
 	}
 	return false
+}
+
+// credentialMayGoOn applies the limits of the request's credential: those of a token, or those
+// of a session's person (spec 110). It answers the request when it refuses.
+func (s *Server) credentialMayGoOn(w http.ResponseWriter, r *http.Request, a Access, p *identity.Principal) bool {
+	if p.ViaToken {
+		return s.tokenMayGoOn(w, r, a, p)
+	}
+	return s.sessionMayGoOn(w, r, p)
 }
 
 func isRead(r *http.Request) bool {

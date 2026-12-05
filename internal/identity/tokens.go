@@ -367,6 +367,14 @@ func (p Principal) HeldThroughOldWrite(scope string) bool {
 	return p.ViaToken && heldThroughOldWrite(p.storedScopes, scope)
 }
 
+// RecordSessionRateLimited notes in the audit log that a person went past one of the limits of
+// their sessions (spec 110).
+func (s *Service) RecordSessionRateLimited(ctx context.Context, c Caller, limit string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.record(ctx, tx, c, "session.rate_limited", "user", c.UserID.String(), map[string]any{"limit": limit})
+	})
+}
+
 // RecordTokenRateLimited notes in the audit log that a token went past one of its limits.
 func (s *Service) RecordTokenRateLimited(ctx context.Context, c Caller, tokenID uuid.UUID, limit string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

@@ -53,11 +53,11 @@ The level column is the ASVS level. Level 2 is our target (SEC-001).
 | 2.1.1 to 2.1.3 | 1, 2 | Document the rules | part | Specs hold them, per feature |
 | 2.2.1 to 2.2.3 | 1, 2 | Validate on the server | ok | SEC-011, SEC-301 |
 | 2.3.1 | 1 | Steps in order | ok | SEC-122 |
-| 2.3.2 | 2 | Limits are enforced | part | SEC-231, SEC-273 |
+| 2.3.2 | 2 | Limits are enforced | ok | SEC-231, SEC-273 |
 | 2.3.3 | 2 | Atomic operations | ok | SEC-800 |
 | 2.3.4 | 2 | Locks | ok | Tree and page locks |
 | 2.3.5 | 3 | Two people for high-value actions | later | Level 3 |
-| 2.4.1 | 2 | Anti-automation | gap | SEC-231 |
+| 2.4.1 | 2 | Anti-automation | ok | SEC-231: limits per person for sessions and tokens, and for heavy work (spec 110) |
 | 2.4.2 | 3 | Human timing | n/a | |
 
 ### V3 Web frontend
@@ -134,7 +134,7 @@ The level column is the ASVS level. Level 2 is our target (SEC-001).
 | 6.2.9, 6.2.10 | 2 | Long, no rotation | ok | SEC-103, SEC-104 |
 | 6.2.11 | 2 | Context words used | gap | SEC-106 |
 | 6.2.12 | 2 | Breached passwords | plan | SEC-105 |
-| 6.3.1 | 1 | Stuffing and brute force | part | SEC-109, SEC-110: the stop after 100 is kept in the database |
+| 6.3.1 | 1 | Stuffing and brute force | ok | SEC-109, SEC-110: failed logins and the stop after 100 are kept in the database |
 | 6.3.2 | 1 | No default accounts | ok | SEC-185 |
 | 6.3.3 | 2 | Multi-factor | plan | SEC-160, SEC-163 |
 | 6.3.4 | 2 | No hidden pathways | ok | SEC-133 |
@@ -293,10 +293,10 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 |---|---|---|---|---|
 | 15.1.1 | 1 | Time limits for fixes | ok | SEC-1007, `docs/compliance/vulnerabilities-and-components.md` |
 | 15.1.2 | 2 | SBOM | gap | SEC-1006 |
-| 15.1.3 | 2 | Heavy functions | part | SEC-274 |
+| 15.1.3 | 2 | Heavy functions | ok | SEC-274: `docs/operations/limits.md` |
 | 15.1.4, 15.1.5 | 3 | Risky parts listed | ok | SEC-1008, `docs/compliance/vulnerabilities-and-components.md` |
 | 15.2.1 | 1 | Components up to date | part | SEC-1002, SEC-1003 |
-| 15.2.2 | 2 | Defences for heavy functions | gap | SEC-112, SEC-231 |
+| 15.2.2 | 2 | Defences for heavy functions | ok | SEC-112, SEC-231 |
 | 15.2.3 | 2 | No test code | ok | |
 | 15.2.4 | 3 | Expected repositories | ok | SEC-1001 |
 | 15.2.5 | 3 | Sandboxes for risky parts | plan | SEC-501 |
@@ -331,7 +331,7 @@ Not used.
 
 Level 2 is the aim, so these are what stands between us and it, leaving out what is planned or partly met.
 
-- **Gaps:** 2.4.1, 3.5.5, 6.1.1, 6.1.2, 6.2.11, 6.5.2, 7.1.1, 7.1.2, 7.1.3, 7.2.2, 7.4.3, 7.4.5, 7.5.1, 7.6.1, 14.3.1, 14.3.3, 15.1.2, 15.2.2.
+- **Gaps:** 3.5.5, 6.1.1, 6.1.2, 6.2.11, 6.5.2, 7.1.1, 7.1.2, 7.1.3, 7.2.2, 7.4.3, 7.4.5, 7.5.1, 7.6.1, 14.3.1, 14.3.3, 15.1.2.
 - **Chosen to wait, and so a known exception:** 5.4.3 (antivirus) and 16.4.3 (a separate log system).
 
 ## 12.2 OWASP Top 10:2025

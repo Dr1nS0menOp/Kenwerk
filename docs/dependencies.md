@@ -208,7 +208,7 @@ The product owner's rule (2026-11-23): what matters for security is kept maintai
 | `gcr.io/distroless/static-debian13:nonroot` (runtime of `kenwerk`) | digest `8ce6dd87e982` | 2026-11-24 | Apache-2.0 (Debian packages: various) |
 | `postgres:16` (database, backup image; PostgreSQL 16.16) | digest `3950ad7c3148` | 2026-11-23 | PostgreSQL |
 | `node:26-trixie-slim` (web build stage, the stage that installs the packages of `collab`, and the development toolbox; Node 26.13.1, the active LTS, Debian 13) | digest `615a27817f7b` | 2026-11-24 | MIT (Node.js) |
-| `gcr.io/distroless/nodejs26-debian13:nonroot` (runtime of `collab`; Node 26.13.1, Debian 13, no shell and no npm). Replaced `node:22-slim` on Debian 12 in wave DR1, approved by the product owner on 2026-11-24 | digest `a84242e747fb` | 2026-11-28 | MIT (Node.js; Debian packages: various) |
+| `gcr.io/distroless/nodejs26-debian13:nonroot` (runtime of `collab`; Node 26.13.1, Debian 13, no shell and no npm). Replaced `node:22-slim` on Debian 12 in wave DR1, approved by the product owner on 2026-11-24 | digest `856db4bb580b` | 2026-12-05 | MIT (Node.js; Debian packages: various) |
 | Grype, through `anchore/scan-action` 7.4.3 | 0.122.1 | 2026-11-18 | Apache-2.0 (Grype), MIT (action) |
 | ZAP (`ghcr.io/zaproxy/zaproxy:stable`) | 2.17.0, digest `9624669db72f` | 2025-12-15; image built 2026-11-03 | Apache-2.0 |
 | `actions/setup-go` | 7.1.0 | 2026-11-17 | MIT |

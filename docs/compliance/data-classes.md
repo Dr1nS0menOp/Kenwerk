@@ -53,6 +53,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `auth_challenges` | S, P | S: `token_hash`. P: `data` |
 | `login_history` | P | `method`, `ip`, `user_agent`, `at` |
 | `known_devices` | P | `device_hash` |
+| `login_failures` | P | `key_hash`: a keyed fingerprint of a network address, an account's address, or both (spec 110) |
 | `api_tokens` | S, P | S: `token_hash`. P: `name`, `last_used_at`, `created_by` |
 | `scim_tokens` | S | `token_hash` |
 | `setup_codes` | S | `code_hash` |

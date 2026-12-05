@@ -19,7 +19,7 @@ The binary stays simple only if its inside stays strict. This chapter says who o
 
 | Module | Owns | Status |
 |---|---|---|
-| `identity` | Users, sessions, groups, TOTP, passkeys, global grants, preferences | built |
+| `identity` | Users, sessions, groups, TOTP, passkeys, global grants, preferences, counts of failed logins (`login_failures`, spec 110) | built |
 | `permissions` | The access rule, space grants, restrictions, `perm_*` SQL functions | built |
 | `document` | The document format: gate, text, Markdown, comparison, links. No tables | built |
 | `attachments` | Files on pages and their versions | built |

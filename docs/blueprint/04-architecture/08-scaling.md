@@ -66,7 +66,7 @@ With a commit of a few milliseconds that door passes a few hundred changes a sec
 - **ARC-207** · built · An odd number of NATS servers, normally three. An even number costs more and survives no more. Built as advice in `docs/operations/install.md`.
 - **ARC-208** · built · API nodes scale by adding more, as they hold nothing. Workers scale by adding more, as they claim work through the database. Built: `deploy/helm/kenwerk`, with API and worker pods.
 - **ARC-209** · built · PostgreSQL scales up, not out. One instance serves one organisation (ADR-008), so a single primary for writes is the design, and sharding is not. Reads can move out (ARC-228). Built as advice in `docs/operations/install.md`.
-- **ARC-210** · phase 3 · The login limiter counts per node, so an attacker gets as many tries as there are nodes. With three nodes that is still slow, and Argon2 makes each try expensive. A shared counter in PostgreSQL is the next step if a test shows a need.
+- **ARC-210** · built · The login limiter counts per node, so an attacker gets as many tries as there are nodes. With three nodes that is still slow, and Argon2 makes each try expensive. A shared counter in PostgreSQL is the next step if a test shows a need. Built in spec 110: failed password logins also count in PostgreSQL, one statement per failure, beside the counters in memory. Limits on requests stay per node, because a shared count would write for every request (spec 110, D3).
 
 ## 8.4 What memory and CPU go to
 
