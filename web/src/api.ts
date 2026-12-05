@@ -1318,6 +1318,8 @@ export interface Attachment {
   office: boolean;
   created_by: string;
   updated_at: string;
+  /** Set while the file waits for the virus scanner, or after it rejected the file (spec 111). */
+  quarantine?: 'pending' | 'rejected';
 }
 
 /** A file as the list of a page shows it. */

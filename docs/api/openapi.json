@@ -3728,6 +3728,54 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/virus-scanner": {
+      "get": {
+        "operationId": "get /api/v1/admin/virus-scanner",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
+      }
+    },
+    "/api/v1/admin/virus-scanner/files/{id}/scan": {
+      "post": {
+        "operationId": "post /api/v1/admin/virus-scanner/files/{id}/scan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
     "/api/v1/admin/webhooks": {
       "get": {
         "operationId": "get /api/v1/admin/webhooks",

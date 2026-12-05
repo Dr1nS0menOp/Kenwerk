@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/virusscan"
 )
 
 // Role decides which parts of the binary run in this process.
@@ -90,6 +92,12 @@ type Config struct {
 	PublishDir string
 	// DrawingURL is the optional draw.io service. Nil = off, and nothing is framed.
 	DrawingURL *url.URL
+	// VirusScannerURL is the virus scanner that files wait for while that experimental part is
+	// on: clamd://host:3310, clamd:///path/of/clamd.sock or icap://host:1344/service (spec 111).
+	// Empty = none, and files then wait until one is set.
+	VirusScannerURL string
+	// VirusScannerTimeout bounds the scan of one file.
+	VirusScannerTimeout time.Duration
 	// Tracing sends traces to an OpenTelemetry collector, which the standard OTEL_EXPORTER_OTLP_*
 	// variables name (spec 060). Off by default: then nothing leaves the machine.
 	Tracing bool
@@ -265,6 +273,8 @@ func (l *loader) load() Config {
 		PDFPassword:           l.str("PDF_PASSWORD", ""),
 		CollaboraURL:          l.str("COLLABORA_URL", ""),
 		PublishDir:            l.str("PUBLISH_DIR", ""),
+		VirusScannerURL:       l.str("VIRUS_SCANNER_URL", ""),
+		VirusScannerTimeout:   l.duration("VIRUS_SCANNER_TIMEOUT", defaultVirusScannerTimeout),
 		Tracing:               l.boolean("TRACING", false),
 		TracingSample:         l.fraction("TRACING_SAMPLE", defaultTracingSample),
 		RequestLimits: RequestLimits{
@@ -347,6 +357,15 @@ func (l *loader) load() Config {
 			"On this machine use http://localhost:8080; on a network, a name from DNS or the hosts file"))
 	default:
 		c.PublicURL = u
+	}
+
+	if c.VirusScannerURL != "" {
+		if _, err := virusscan.Parse(c.VirusScannerURL); err != nil {
+			l.fail("VIRUS_SCANNER_URL", err)
+		}
+	}
+	if c.VirusScannerTimeout <= 0 {
+		l.fail("VIRUS_SCANNER_TIMEOUT", errors.New("must be positive"))
 	}
 
 	if address := l.str("DRAWING_URL", ""); address != "" {
@@ -554,6 +573,10 @@ func (l *loader) duration(key string, def time.Duration) time.Duration {
 	l.note(key, d.String())
 	return d
 }
+
+// defaultVirusScannerTimeout leaves a scanner two minutes for one file: clamd reads a file of the
+// default upload limit, 100 MiB, in seconds, and a large archive in well under a minute.
+const defaultVirusScannerTimeout = 2 * time.Minute
 
 // defaultTracingSample keeps one new trace in ten (spec 048 D5).
 const defaultTracingSample = 0.1

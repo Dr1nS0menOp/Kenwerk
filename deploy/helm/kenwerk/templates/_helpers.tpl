@@ -9,6 +9,15 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- .Values.persistence.existingClaim | default (printf "%s-data" .Release.Name) }}
 {{- end }}
 
+{{/* The scanner the pods ask (spec 111): the one set, or the clamd of this chart when it is on. */}}
+{{- define "kenwerk.virusScannerUrl" -}}
+{{- if .Values.virusScanner.url -}}
+{{- .Values.virusScanner.url -}}
+{{- else if .Values.virusScanner.clamd.enabled -}}
+{{- printf "clamd://%s-clamd:3310" .Release.Name -}}
+{{- end -}}
+{{- end }}
+
 {{/* The pod of one role. Call with a dict of root, role and name. */}}
 {{- define "kenwerk.pod" -}}
 {{- $root := .root -}}
@@ -89,6 +98,14 @@ spec:
         {{- end }}
         {{- with $root.Values.trustedProxies }}
         - name: KENWERK_TRUSTED_PROXIES
+          value: {{ . | quote }}
+        {{- end }}
+        {{- with include "kenwerk.virusScannerUrl" $root }}
+        - name: KENWERK_VIRUS_SCANNER_URL
+          value: {{ . | quote }}
+        {{- end }}
+        {{- with $root.Values.virusScanner.timeout }}
+        - name: KENWERK_VIRUS_SCANNER_TIMEOUT
           value: {{ . | quote }}
         {{- end }}
         {{- with $root.Values.extraEnv }}

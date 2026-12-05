@@ -118,7 +118,7 @@ The level column is the ASVS level. Level 2 is our target (SEC-001).
 | 5.3.1, 5.3.2 | 1 | No execution, safe paths | ok | SEC-327 |
 | 5.3.3 | 3 | Paths from archives | ok | SEC-346 |
 | 5.4.1, 5.4.2 | 2 | Names in headers | ok | SEC-328 |
-| 5.4.3 | 2 | Antivirus | later | SEC-333. Decision for the product owner |
+| 5.4.3 | 2 | Antivirus | ok | SEC-333, spec 111: a file waits in quarantine until a scanner passed it, once the operator sets one up and the part is on |
 
 ### V6 Authentication
 
@@ -332,7 +332,7 @@ Not used.
 Level 2 is the aim, so these are what stands between us and it, leaving out what is planned or partly met.
 
 - **Gaps:** 3.5.5, 6.1.1, 6.1.2, 6.2.11, 6.5.2, 7.1.1, 7.1.2, 7.1.3, 7.2.2, 7.4.3, 7.4.5, 7.5.1, 7.6.1, 14.3.1, 14.3.3, 15.1.2.
-- **Chosen to wait, and so a known exception:** 5.4.3 (antivirus) and 16.4.3 (a separate log system).
+- **Chosen to wait, and so a known exception:** 16.4.3 (a separate log system). 5.4.3 (antivirus) was one until wave AV1 built it (spec 111).
 
 ## 12.2 OWASP Top 10:2025
 

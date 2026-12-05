@@ -247,7 +247,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 14 | **SG3** | Opus | L | when SG2 has landed and a release holds it (question 4) |  |
 | 15 | **FV1** | Opus | M | when SG2 has landed |  |
 | 16 | **MU1** | Opus | M | when PM1 has landed |  |
-| 17 | **AV1** | Opus | M | now | Before 1.0 by the product owner's answer 7 (ADR-056); its study chooses between ClamAV and a hook |
+| 17 | **AV1** | Opus | M | built | Built 2026-12-05 (spec 111): both, ClamAV through clamd and the operator's own scanner through clamd or ICAP, as the experimental part Virus scanner. Lands when its pull request is merged |
 | 18 | **UP4** | Opus | M | when UP3 has landed |  |
 | 19 | **SG4** | Opus | M | when SG3 has landed | Not beside SA1: the same section of space settings |
 | 20 | **CS6** | Opus | M | when CS2 has landed |  |

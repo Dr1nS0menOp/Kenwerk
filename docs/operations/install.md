@@ -188,6 +188,7 @@ Each optional helper runs in its own container on the `helpers` network, which h
 | `pdf` (Gotenberg) | Nothing; only the app reaches it | The HTML of an export, and office files a reader opens as a preview | Set a long `KENWERK_PDF_PASSWORD` in `.env`: the helper then answers only the app. It fetches no address, runs no script in pages and no macro in files, keeps nothing on disk, and runs read-only without extra rights. These settings are built into its image, `deploy/pdf` |
 | `collab` | The app, to check each connection | The shared draft of a page for people who may edit it | Needs `KENWERK_COLLAB_TOKEN` on both sides |
 | Collabora, draw.io | What you set up | Office files or drawings a person opens | Run them on the same closed network when you can |
+| `clamd` (ClamAV) | Nothing; only the app reaches it | Every new file, while the part Virus scanner is on | Profile `scanner`, with `KENWERK_VIRUS_SCANNER_URL=clamd://clamd:3310`. Its signatures come from `clamav-update`, which reaches only the internet and the volume they share, never the app. See [virus-scanner.md](virus-scanner.md) |
 
 **Keeping the PDF helper current.** The `pdf` helper reads files people upload, so it should carry the newest security updates. `docker compose --profile pdf up -d` builds its image from `deploy/pdf` once: Gotenberg, pinned by digest, with Debian's security updates of the day it was built. To take newer ones, build it again without the cache, every week or when a release asks for it:
 

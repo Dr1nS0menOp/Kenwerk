@@ -24,6 +24,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 |---|---|---|---|
 | PostgreSQL | The database the operator runs | S, C, P, O, Pub | The tables below. Page text is not encrypted in the database, because search needs it ([blueprint 06, SEC-726](../blueprint/06-security-and-compliance/08-cryptography-and-secrets.md#84-encryption-at-rest-and-on-the-way)); disk encryption is the operator's |
 | Stored files | `objects/` in the data directory | C | Attachments, their previews, exports and bundles. Each file is encrypted with AES-256-GCM under its own key, wrapped by `master.key` ([keys.md](keys.md)). Only local disk exists today |
+| The virus scanner | clamd or an ICAP server the operator runs, only while the part Virus scanner is on | C | Each new file goes to it once, decrypted, over the internal network, and it keeps nothing it is not configured to keep (spec 111, D13). ClamAV as compose.yaml and the Helm chart run it keeps nothing |
 | Key files | `master.key`, and `master.key.next` or `.previous` while it is replaced | S | [keys.md](keys.md) |
 | The queue | NATS JetStream, `nats/` in the data directory, or an external server | O | Events hold ids and small fields such as a type, never page text (SEC-009). Kept 7 days |
 | The application log | Standard error, as JSON lines | O, P | Each request: method, path without its query, status, duration, the client's address and a request id. Tokens in paths of unsubscribe links and incoming hooks are replaced by `{token}`. No body, user agent, user id or secret |
@@ -117,6 +118,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `attachment_labels`, `attachment_pins` | C | Labels and file names |
 | `attachment_events` | C, P | C: `filename`. P: `actor_id` |
 | `attachment_refs`, `storage_deletions`, `storage_state`, `pending_file_copies`, `file_pairs` | O | |
+| `file_quarantine` | O | The state of a stored file before the virus scanner (spec 111). `finding` is the scanner's name for what it found, such as `Eicar-Test-Signature`: a short printable string, not content of the file. `problem` is a code of our own. No column points at a person; the list in the administration takes the uploader from `attachment_versions` |
 
 ### Templates
 

@@ -1662,7 +1662,7 @@ mutate "LibreOffice in the PDF helper reaches the network" deploy/pdf/start.sh \
 mutate "the PDF helper offers routes Kenwerk never calls" deploy/pdf/start.sh \
   's.replace("  --pdf-disable-routes \\\n", "")' $app -run TestThePDFHelperStartsLockedDown
 mutate "the PDF helper runs with every right" compose.yaml \
-  's.replace("    cap_drop: [ALL]\n\nnetworks:", "\nnetworks:")' $app -run TestThePDFHelperStartsLockedDown
+  's.replace("    cap_drop: [ALL]\n\n  # The virus scanner (spec 111)", "\n  # The virus scanner (spec 111)")' $app -run TestThePDFHelperStartsLockedDown
 mutate "a private saved block reaches everyone" internal/savedblocks/savedblocks.go \
   's.replace("WHERE b.owner_id = $1\n", "WHERE b.owner_id = $1 OR true\n")' $app -run TestASavedBlockStaysPrivateUntilShared
 mutate "a guest sees what members shared" internal/savedblocks/savedblocks.go \
@@ -4037,7 +4037,7 @@ mutate "a draft takes a new proposal while the part is off" internal/pages/versi
 mutate "an approver sees the proposals of a draft" internal/pages/approvals.go \
   's.replace("\t\tdoc, err = withoutProposals(doc)\n", "")' $app -run '^TestAnApprovalRoundAsksAboutADraftWithoutItsProposals$'
 mutate "suggest mode is turned on while an older release runs" internal/features/experimental.go \
-  's.replace("ExperimentalGuidedTemplates, ExperimentalSuggestMode}", "ExperimentalGuidedTemplates}")' $app -run '^TestSuggestModeStaysOffWhileAnOlderReleaseRuns$'
+  's.replace("ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}", "ExperimentalGuidedTemplates, ExperimentalVirusScanner}")' $app -run '^TestSuggestModeStaysOffWhileAnOlderReleaseRuns$'
 mutate_web "the editor keeps the words of a rejected addition" src/components/editor/proposals.ts \
   's.replace("if (removesText) goes = true;", "if (removesText) goes = false;")' src/components/editor/proposals.test.ts
 mutate_web "the editor joins no paragraph break that goes" src/components/editor/proposals.ts \
@@ -4213,6 +4213,45 @@ mutate "the keys of failed logins are kept in the clear" internal/identity/login
   's.replace("sum, err := s.keyring.Fingerprint(loginLimitPurpose, []byte(key))", "sum, err := []byte(key), error(nil)")' ./internal/identity/ -run '^TestLoginFailuresKeepNoAddressAndEndWithTheirWindow$'
 mutate "the clean-up keeps the counts of failed logins" internal/identity/factors.go \
   's.replace("DELETE FROM login_failures WHERE window_ends_at < now()", "DELETE FROM login_failures WHERE false")' ./internal/identity/ -run '^TestAnEndedWindowOfLoginFailuresStartsAgainAndIsCleanedUp$'
+# The virus scanner (spec 111).
+vscan=./internal/virusscan/
+scanner_tests='^(TestAScannerThatIsDownKeepsTheFileInQuarantineAndTriesAgain|TestAScannerThatIsDownIsNamedAndAFileThatWaitsLongNeedsAttention|TestARejectedFileStaysRejectedWhenScannedAgainOrTurnedOff|TestANewVersionWaitsWhileTheOneBeforeStillOpens|TestAScannerThatGivesNoVerdictKeepsTheFileUntilOneDoes|TestWithoutAScannerConfiguredFilesWait|TestEICARIsRejectedAndNeverServed|TestACleanFileIsReleasedAfterItsScan|TestAFileInQuarantineIsLeftOutOfExportsCopiesAndPublicLinks|TestAFileInQuarantineStaysOutOfZipsAndBundlesAndAReleaseCarriesItsState|TestWithTheScannerOffEveryFileOpensAtOnce|TestOnlyAnAdministratorSeesTheQuarantine|TestTheScannerStaysOffWhileAnOlderReleaseRuns|TestAFileFromABundleWaitsForTheScanner)$'
+mutate "a file that waits for the scanner opens" internal/attachments/quarantine.go \
+  's.replace("\treturn nil, errBeingScanned()\n}", "\treturn g.Store.Open(ctx, key)\n}")' $app -run "$scanner_tests"
+mutate "a file the scanner rejected opens" internal/attachments/quarantine.go \
+  's.replace("\t\treturn nil, errRejected()\n", "\t\treturn g.Store.Open(ctx, key)\n")' $app -run "$scanner_tests"
+mutate "an uploaded file does not wait for the scanner" internal/attachments/attachments.go \
+  's.replace("if err := quarantineNew(ctx, tx, a.ID, in.key); err != nil {", "if err := error(nil); err != nil {")' $app -run "$scanner_tests"
+mutate "a file from a bundle does not wait for the scanner" internal/attachments/imported.go \
+  's.replace("return key, quarantineNew(ctx, tx, f.ID, key)", "return key, nil")' $app -run "$scanner_tests"
+mutate "a copied file leaves the quarantine behind" internal/attachments/attachments.go \
+  's.replace("if err := carryQuarantine(ctx, tx, src.key, key, id); err != nil {", "if err := error(nil); err != nil {")' $app -run "$scanner_tests"
+mutate "a file copied for a release leaves the quarantine behind" internal/attachments/released.go \
+  's.replace("if err := carryQuarantine(ctx, tx, key, newKey, id); err != nil {", "if err := error(nil); err != nil {")' $app -run "$scanner_tests"
+mutate "a scan without a verdict passes the file" internal/attachments/scanning.go \
+  's.replace("\t\treturn s.noteNoVerdict(ctx, w, err)\n", "\t\treturn s.settle(ctx, w, verdictPassed, \"\")\n")' $app -run "$scanner_tests"
+mutate "a file with a finding passes" internal/attachments/scanning.go \
+  's.replace("return s.settle(ctx, w, verdictRejected, verdict.Finding)", "return s.settle(ctx, w, verdictPassed, verdict.Finding)")' $app -run "$scanner_tests"
+mutate "turning the scanner off releases rejected files" internal/attachments/scanning.go \
+  's.replace("QuarantinePending, releaseBatch)", "QuarantineRejected, releaseBatch)")' $app -run "$scanner_tests"
+mutate "a zip of files holds a file in quarantine" internal/attachments/versions.go \
+  's.replace("return a.Quarantine != \"\" })", "return false })")' $app -run "$scanner_tests"
+mutate "a bundle export stops at a file in quarantine" internal/exchange/bundle.go \
+  's.replace("if apperr.IsNotFound(err) {\n\t\t\t\t// A file that is gone, or in the quarantine", "if false {\n\t\t\t\t// A file that is gone, or in the quarantine")' $app -run "$scanner_tests"
+mutate "anyone sees the quarantine" internal/app/virus_scanner.go \
+  's.replace("\tif err := a.requireAdministrator(ctx, c); err != nil {\n\t\treturn VirusScannerView{}, err\n\t}\n", "")' $app -run "$scanner_tests"
+mutate "anyone asks for a file to be scanned again" internal/app/virus_scanner.go \
+  's.replace("\tif err := a.requireAdministrator(ctx, c); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run "$scanner_tests"
+mutate "an older release can run with the scanner on" internal/features/experimental.go \
+  's.replace("ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}", "ExperimentalGuidedTemplates, ExperimentalSuggestMode}")' $app -run "$scanner_tests"
+mutate "a clamd error reads as clean" internal/virusscan/clamd.go \
+  's.replace("\treturn Verdict{}, clamdError(answer)\n", "\treturn Verdict{Clean: true}, nil\n")' $vscan -run '^TestAClamdAnswerThatIsNoVerdictIsNeverClean$'
+mutate "a clamd finding reads as clean" internal/virusscan/clamd.go \
+  's.replace("return Verdict{Finding: finding}, nil", "return Verdict{Clean: true}, nil")' $vscan -run '^TestClamdFindsEICAR$'
+mutate "a file the ICAP server changed reads as clean" internal/virusscan/icap.go \
+  's.replace("return Verdict{Finding: icapFinding(header)}, nil", "return Verdict{Clean: true, Finding: icapFinding(header)}, nil")' $vscan -run '^TestICAPRejectsAFileTheServerChanged$'
+mutate "any ICAP answer reads as clean" internal/virusscan/icap.go \
+  's.replace("return Verdict{}, fmt.Errorf(\"virusscan: the ICAP server answered %d\", code)", "return Verdict{Clean: true}, nil")' $vscan -run '^TestAnICAPAnswerThatIsNoVerdictIsNeverClean$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

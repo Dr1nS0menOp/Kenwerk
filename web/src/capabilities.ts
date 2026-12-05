@@ -24,6 +24,8 @@ export interface Capabilities {
   security_overview: boolean;
   /** Rules as a chain of cards (spec 091): true only while automation is on too. */
   rule_cards: boolean;
+  /** New files wait in quarantine for the virus scanner (spec 111). */
+  virus_scanner: boolean;
 }
 
 /** Until the answer is there, nothing is offered: better a moment late than a broken button. */
@@ -41,6 +43,7 @@ export const NOTHING_ON: Capabilities = {
   header_footer: false,
   security_overview: false,
   rule_cards: false,
+  virus_scanner: false,
 };
 
 const CAPABILITIES_STALE_MS = 60_000;

@@ -65,6 +65,7 @@ Separate programs in their own containers, reached over HTTP, never linked into 
 | Image | Licence | Why | Approved |
 |---|---|---|---|
 | `gotenberg/gotenberg` 9.9.3, pinned by digest, as the base of our image `kenwerk-pdf` (`deploy/pdf`) | MIT (Gotenberg; it carries Chromium, BSD-3-Clause, and LibreOffice, MPL-2.0, as separate programs) | PDF export and the PDF preview of office files (ADR-026). Our image adds Debian's security updates since upstream's build, and Kenwerk's settings: no outside fetches, no JavaScript, no macros, and none of the routes for changing PDF files, which Kenwerk never calls. CI builds and scans it on every change and every night; `.github/workflows/pdf-image.yml` publishes it, signed, at every release and every Monday, only when its scan is clean; Renovate moves the base | ADR-026; Gotenberg 9 decided on the product owner's behalf (wave GB1); the weekly published image approved by the product owner on 2026-11-28 |
+| `clamav/clamav` 1.5.5, pinned by digest, ClamAV's official image | GPL-2.0, read from its `COPYING`; a separate program that Kenwerk only talks to over a socket, so its licence does not reach Kenwerk | The virus scanner of compose.yaml (profile `scanner`) and of the Helm chart (spec 111). Maintained by Cisco Talos and a team of maintainers, released every few months, and the scanner most self-hosted software offers. An operator may use any other clamd or ICAP scanner instead | The product owner, ADR-056 (`ClamAV, or a hook`); this image chosen in wave AV1 |
 
 ## Release tools (CI only, never in the product)
 
@@ -114,6 +115,7 @@ The CI job `load-smoke` runs k6 against the real binary on every push and pull r
 | TipTap drag handle | Own code | Ours moves top-level blocks and is small. Yjs is here now, so it could be looked at again. |
 | Emoji data | Own list | About 150 common emoji with our own keywords in `emoji.json`. The characters come from the system font, so nothing else ships. |
 | Routing (`@tanstack/react-router`, in blueprint 04) | Own code | `web/src/router.tsx`, a small router over the browser's history. About a dozen screens did not justify a dependency. |
+| clamd and ICAP client (spec 111) | Own code, standard library only | No Go client of either is maintained by more than one person with a release in the last year, as the rule for security-relevant parts asks. Both protocols are small: `internal/virusscan` speaks clamd's `INSTREAM` and ICAP's `RESPMOD` (RFC 3507), each with tests against a stand-in server and a live test against the real clamd. |
 | Message bus for jobs | PostgreSQL | Imports and periodic tasks use a table with `SKIP LOCKED`. One moving part fewer than a second NATS consumer. Events still go through the outbox and NATS. |
 
 ## Frontend (npm)
@@ -207,6 +209,7 @@ The product owner's rule (2026-11-23): what matters for security is kept maintai
 | `golang:1.27` (build stage and development toolbox; Go 1.27.4, Debian 13) | digest `205c7636d74e` | 2026-11-24 | BSD-3 (Go) |
 | `gcr.io/distroless/static-debian13:nonroot` (runtime of `kenwerk`) | digest `8ce6dd87e982` | 2026-11-24 | Apache-2.0 (Debian packages: various) |
 | `postgres:16` (database, backup image; PostgreSQL 16.16) | digest `3950ad7c3148` | 2026-11-23 | PostgreSQL |
+| `clamav/clamav:1.5.5` (the optional virus scanner of compose.yaml and the Helm chart, spec 111) | digest `cc5dfc094ba3` | 2026-11-30 | GPL-2.0 (a separate program) |
 | `node:26-trixie-slim` (web build stage, the stage that installs the packages of `collab`, and the development toolbox; Node 26.13.1, the active LTS, Debian 13) | digest `615a27817f7b` | 2026-11-24 | MIT (Node.js) |
 | `gcr.io/distroless/nodejs26-debian13:nonroot` (runtime of `collab`; Node 26.13.1, Debian 13, no shell and no npm). Replaced `node:22-slim` on Debian 12 in wave DR1, approved by the product owner on 2026-11-24 | digest `856db4bb580b` | 2026-12-05 | MIT (Node.js; Debian packages: various) |
 | Grype, through `anchore/scan-action` 7.4.3 | 0.122.1 | 2026-11-18 | Apache-2.0 (Grype), MIT (action) |

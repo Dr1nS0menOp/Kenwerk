@@ -61,7 +61,7 @@ const ADDED_IN_MC4 = ['assistants'];
 // Spec 089: the installation's header and footer, an experimental part.
 const ADDED_IN_HF1 = ['header-footer'];
 /** The sections of the new parts before 1.0, each behind its own experimental switch (ADR-043). */
-const ADDED_LATER = ['security-overview'];
+const ADDED_LATER = ['security-overview', 'virus-scanner'];
 /** Spec 102: the list of every token (ADM-194). */
 const ADDED_IN_TK1 = ['tokens'];
 
@@ -131,6 +131,7 @@ describe('the sections of the administration', () => {
       'export',
       'outgoing',
       'assistants',
+      'virus-scanner',
     ]);
     expect(inGroup('admin-permissions')).toEqual(['instance-permissions', 'permissions', 'space-defaults']);
     expect(inGroup('admin-look')).toEqual(['look', 'header-footer']);
@@ -157,6 +158,7 @@ describe('the sections of the administration', () => {
     expect(off).not.toContain('import-space');
     expect(off).not.toContain('header-footer');
     expect(off).not.toContain('security-overview');
+    expect(off).not.toContain('virus-scanner');
     expect(off).toContain('summary');
     const on = sectionsShown(ALL_ON).map((s) => s.id);
     expect(on).toContain('automation');

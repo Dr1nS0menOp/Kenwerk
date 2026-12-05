@@ -106,5 +106,5 @@ browser ──wss /collab──► kenwerk (proxy) ──► collab service (Nod
 
 ## 4.9 Later helpers
 
-- **ARC-125** · later · Virus scanning through ICAP (FIL-021).
+- **ARC-125** · built · Virus scanning through ICAP (FIL-021). Built in wave AV1 (spec 111): ICAP RESPMOD or clamd's INSTREAM, at one address the operator sets, in a separate process that reaches nothing but the app; compose.yaml and the Helm chart carry ClamAV as that process.
 - **ARC-126** · later · Text inside attachments (ORG-025) needs an extractor in a separate process, and fits the same rules. Collabora can also write text, so a converter may do both. A separate study decides.

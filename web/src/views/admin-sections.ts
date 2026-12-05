@@ -44,7 +44,7 @@ export type AdminWidth = 'column' | 'full';
 /** The experimental parts that hide a section while they are off (spec 069, D8). */
 type ExperimentalPart = keyof Pick<
   Capabilities,
-  'automation' | 'bundles' | 'header_footer' | 'security_overview'
+  'automation' | 'bundles' | 'header_footer' | 'security_overview' | 'virus_scanner'
 >;
 
 export type AdminIcon = (props: { size?: number }) => ReactElement;
@@ -127,6 +127,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'export', group: 'admin-security', width: 'column', doc: 'operations/public-sites.md' },
   { id: 'outgoing', group: 'admin-security', width: 'column', doc: ADMIN_GUIDE },
   { id: 'assistants', group: 'admin-security', width: 'column', doc: 'operations/mcp.md' },
+  {
+    id: 'virus-scanner',
+    group: 'admin-security',
+    width: 'column',
+    experimental: 'virus_scanner',
+    doc: 'operations/virus-scanner.md',
+  },
   { id: 'instance-permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
   { id: 'permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
   { id: 'space-defaults', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },

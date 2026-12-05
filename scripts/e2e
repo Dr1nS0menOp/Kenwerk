@@ -40,7 +40,8 @@ fi
 . /tmp/e2e-env
 echo 'correct horse battery staple' | /tmp/kenwerk user create-admin --email admin@example.com --name Admin >/dev/null
 # Every experimental part on (spec 069), so each suite tests the part itself; turning
-# them on and off is tested in organising.spec.ts.
+# them on and off is tested in organising.spec.ts. All but virus_scanner: the test
+# installation has no scanner, so with it on every upload would wait (spec 111).
 psql -q -h db -U kenwerk -d kenwerk_e2e -c "INSERT INTO settings (key, value) VALUES ('experimental', '{\"on\": [\"automation\", \"bundles\", \"console_restore\", \"databases\", \"guided_templates\", \"header_footer\", \"publishing\", \"rule_cards\", \"security_overview\", \"suggest_mode\"]}') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
 # One complete backup, as a backup service reports it, so the console offers a restore (spec 059).
 /tmp/kenwerk backup report --name kenwerk-20261101T120000Z --reason manual --started 2026-11-01T12:00:00Z --size 2048 >/dev/null

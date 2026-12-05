@@ -59,6 +59,31 @@ ingress:
   host: ""
   tlsSecret: ""
 
+# The virus scanner (spec 111, docs/operations/virus-scanner.md). New files wait for it once the
+# experimental part Virus scanner is on under Administration, Organising.
+virusScanner:
+  # The operator's own scanner: clamd://host:3310 or icap://host:1344/service. Empty = the clamd
+  # below when it is on, else none.
+  url: ""
+  # How long one file may take; empty = 2m.
+  timeout: ""
+  # ClamAV in a pod of its own: freshclam fetches the signatures from the internet into a volume
+  # that clamd in the same pod reads. ClamAV is a separate program under its own licence.
+  clamd:
+    enabled: false
+    image:
+      repository: clamav/clamav
+      tag: "1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
+    # Keep both at least at the upload limit of the administration (100 MiB by default): a larger
+    # file gets no verdict and waits.
+    maxFile: 100M
+    maxScan: 400M
+    resources:
+      requests:
+        cpu: 100m
+        # clamd holds the signatures in memory.
+        memory: 2Gi
+
 # Extra environment for all pods, as name and value pairs or valueFrom.
 extraEnv: []
 

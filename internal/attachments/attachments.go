@@ -51,21 +51,28 @@ type Attachment struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 	// SHA256 is the hash of the current version, in hex. It is the file's ETag.
 	SHA256 string `json:"-"`
+	// Quarantine is QuarantinePending or QuarantineRejected while the current version cannot
+	// be opened because of the virus scanner, and empty otherwise (spec 111).
+	Quarantine string `json:"quarantine,omitempty"`
 }
 
 // Service manages attachments.
 type Service struct {
-	pool       *pgxpool.Pool
-	perms      *permissions.Service
+	pool  *pgxpool.Pool
+	perms *permissions.Service
+	// store refuses a file in quarantine; raw does not, and only the scanner and copies that
+	// carry the quarantine along read through it (spec 111).
 	store      storage.Store
+	raw        storage.Store
 	settings   *settings.Service
 	instanceID uuid.UUID
 	changes    ContentChanges
+	scanning   Scanning
 }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool, perms *permissions.Service, store storage.Store, st *settings.Service, instanceID uuid.UUID) *Service {
-	return &Service{pool: pool, perms: perms, store: store, settings: st, instanceID: instanceID}
+	return &Service{pool: pool, perms: perms, store: gatedStore{Store: store, pool: pool}, raw: store, settings: st, instanceID: instanceID}
 }
 
 // inlineTypes are the only types a browser may ever display from us. SVG is not
@@ -342,6 +349,9 @@ func (s *Service) addVersion(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, ids.New(), a.ID, a.Version, in.key, in.sha256, in.size, in.contentType, c.UserID); err != nil {
 		return err
 	}
+	if err := quarantineNew(ctx, tx, a.ID, in.key); err != nil {
+		return err
+	}
 	if err := s.reindexNames(ctx, tx, a.PageID); err != nil {
 		return err
 	}
@@ -473,15 +483,17 @@ func (s *Service) AddVersion(ctx context.Context, c identity.Caller, id uuid.UUI
 }
 
 const (
-	selectColumns = `a.id, a.page_id, a.space_id, a.filename, a.current_version, v.size, v.content_type, a.created_by, a.updated_at, encode(v.sha256, 'hex')`
-	selectFrom    = `FROM attachments a JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = a.current_version`
-	selectSQL     = `SELECT ` + selectColumns + ` ` + selectFrom
-	labelsSQL     = `COALESCE((SELECT array_agg(l.label ORDER BY l.label) FROM attachment_labels l WHERE l.attachment_id = a.id), '{}')`
+	selectColumns = `a.id, a.page_id, a.space_id, a.filename, a.current_version, v.size, v.content_type, a.created_by, a.updated_at, encode(v.sha256, 'hex'),
+		COALESCE(q.state, '')`
+	selectFrom = `FROM attachments a JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = a.current_version
+		LEFT JOIN file_quarantine q ON q.object_key = v.object_key`
+	selectSQL = `SELECT ` + selectColumns + ` ` + selectFrom
+	labelsSQL = `COALESCE((SELECT array_agg(l.label ORDER BY l.label) FROM attachment_labels l WHERE l.attachment_id = a.id), '{}')`
 )
 
 func scan(r pgx.Row) (Attachment, error) {
 	var a Attachment
-	err := r.Scan(&a.ID, &a.PageID, &a.SpaceID, &a.Filename, &a.Version, &a.Size, &a.ContentType, &a.CreatedBy, &a.UpdatedAt, &a.SHA256)
+	err := r.Scan(&a.ID, &a.PageID, &a.SpaceID, &a.Filename, &a.Version, &a.Size, &a.ContentType, &a.CreatedBy, &a.UpdatedAt, &a.SHA256, &a.Quarantine)
 	a.Inline = IsInline(a.ContentType)
 	a.Office = IsOffice(a.Filename)
 	return a, err
@@ -714,7 +726,8 @@ func (s *Service) CopyAllExcept(ctx context.Context, tx pgx.Tx, c identity.Calle
 	limit := int64(1) << 42 // already stored once; the upload limit does not apply again
 	mapping := map[uuid.UUID]uuid.UUID{}
 	for _, src := range sources {
-		f, err := s.store.Open(ctx, src.key)
+		// Past the gate: the copy carries the quarantine of its source along, below.
+		f, err := s.raw.Open(ctx, src.key)
 		if err != nil {
 			return nil, err
 		}
@@ -740,6 +753,9 @@ func (s *Service) CopyAllExcept(ctx context.Context, tx pgx.Tx, c identity.Calle
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
 			VALUES ($1, $2, 1, $3, $4, $5, $6, $7)`, ids.New(), id, key, obj.SHA256, obj.Size, src.typ, c.UserID); err != nil {
+			return nil, err
+		}
+		if err := carryQuarantine(ctx, tx, src.key, key, id); err != nil {
 			return nil, err
 		}
 		mapping[src.id] = id

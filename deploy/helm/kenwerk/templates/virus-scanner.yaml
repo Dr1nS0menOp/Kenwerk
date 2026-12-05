@@ -1,0 +1,97 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- /* ClamAV for the virus scanner (spec 111), only when virusScanner.clamd.enabled. */ -}}
+{{- if .Values.virusScanner.clamd.enabled }}
+{{- $clamd := .Values.virusScanner.clamd }}
+{{- $image := printf "%s:%s" $clamd.image.repository $clamd.image.tag }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-clamd
+  labels:
+    {{- include "kenwerk.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clamd
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: clamd
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kenwerk
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: clamd
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        # The image's start script owns the volume and edits its own configuration, then runs
+        # freshclam and clamd as the clamav user: it starts as root with these few capabilities.
+        - name: freshclam
+          image: {{ $image | quote }}
+          env:
+            - name: CLAMAV_NO_CLAMD
+              value: "true"
+            - name: FRESHCLAM_CHECKS
+              value: "12"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+          volumeMounts:
+            - name: signatures
+              mountPath: /var/lib/clamav
+        - name: clamd
+          image: {{ $image | quote }}
+          env:
+            - name: CLAMAV_NO_FRESHCLAMD
+              value: "true"
+            - name: CLAMD_CONF_TCPSocket
+              value: "3310"
+            - name: CLAMD_CONF_StreamMaxLength
+              value: {{ $clamd.maxFile | quote }}
+            - name: CLAMD_CONF_MaxFileSize
+              value: {{ $clamd.maxFile | quote }}
+            - name: CLAMD_CONF_MaxScanSize
+              value: {{ $clamd.maxScan | quote }}
+            - name: CLAMD_CONF_AlertExceedsMax
+              value: "yes"
+          ports:
+            - name: clamd
+              containerPort: 3310
+          readinessProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+          resources:
+            {{- toYaml $clamd.resources | nindent 12 }}
+          volumeMounts:
+            - name: signatures
+              mountPath: /var/lib/clamav
+      volumes:
+        - name: signatures
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-clamd
+  labels:
+    {{- include "kenwerk.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: clamd
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+{{- end }}

@@ -142,6 +142,9 @@ type Deps struct {
 	SecurityOverview func(ctx context.Context, c identity.Caller) (hardening.Overview, error)
 	// Installation is what the console's areas of the running installation read (spec 075).
 	Installation Installation
+	// VirusScanner is the virus scanner of the administration (spec 111). Nil parts answer not
+	// found, so a test server needs none.
+	VirusScanner VirusScanner
 
 	InstanceID uuid.UUID
 	Log        *slog.Logger

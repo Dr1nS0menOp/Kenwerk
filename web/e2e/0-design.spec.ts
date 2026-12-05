@@ -4233,6 +4233,97 @@ test.describe('the security overview', () => {
   });
 });
 
+// Spec 111: the virus scanner in the administration, with a file that waits and one rejected.
+test.describe('the virus scanner', () => {
+  const held = (id: string, extra: Record<string, unknown>) => ({
+    id,
+    attachment_id: id,
+    version: 1,
+    space_id: 'b2c3d4e5-0000-4000-8000-000000000001',
+    space_name: 'Engineering',
+    uploaded_by: 'b2c3d4e5-0000-4000-8000-000000000002',
+    uploader_name: 'Robin Example',
+    finding: '',
+    problem: '',
+    attempts: 0,
+    queued_at: '2026-12-05T09:00:00Z',
+    scanned_at: null,
+    trashed: false,
+    ...extra,
+  });
+  const ANSWERING = {
+    configured: true,
+    protocol: 'clamd',
+    answering: true,
+    checked_at: '2026-12-05T09:00:00Z',
+    counts: { pending: 2, rejected: 1, stuck: 0 },
+    files: [
+      held('a1b2c3d4-0000-4000-8000-000000000001', {
+        filename: 'invoice.pdf',
+        state: 'rejected',
+        finding: 'Eicar-Test-Signature',
+        attempts: 1,
+        scanned_at: '2026-12-05T09:01:00Z',
+      }),
+      held('a1b2c3d4-0000-4000-8000-000000000002', {
+        filename: 'minutes.docx',
+        state: 'pending',
+        problem: 'unreachable',
+        attempts: 3,
+      }),
+      held('a1b2c3d4-0000-4000-8000-000000000003', { filename: 'plan.xlsx', version: 2, state: 'pending' }),
+    ],
+  };
+  const NONE = { ...ANSWERING, configured: false, protocol: '', answering: null, checked_at: null };
+
+  async function scannerPage(browser: Browser, answer: unknown, colorScheme: 'light' | 'dark' = 'light') {
+    const email = `${unique('scanner')}@example.com`;
+    await createUser(browser, email, 'member', ['use_product', 'administrator']);
+    const page = await (
+      await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme })
+    ).newPage();
+    await page.route('**/api/v1/admin/health', (route) => route.fulfill({ json: { checks: [] } }));
+    // The part is off on the test installation, so every upload of the other tests opens at once.
+    await page.route('**/api/v1/system/capabilities', async (route) => {
+      const response = await route.fetch();
+      route.fulfill({ response, json: { ...(await response.json()), virus_scanner: true } });
+    });
+    await page.route('**/api/v1/admin/virus-scanner', (route) => route.fulfill({ json: answer }));
+    await login(page, email, PASSWORD);
+    await page.goto('/admin/virus-scanner');
+    await expect(page.getByRole('heading', { name: 'Virus scanner', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Files in quarantine', level: 2 })).toBeVisible();
+    // A relative time changes its width with the day of the run, so its text is fixed.
+    await fixText(page.locator('main time'), 'Dec 5, 2026');
+    await page.mouse.move(0, 0);
+    return page;
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`AdminView: the virus scanner with files in quarantine, ${colorScheme}`, async ({ browser }) => {
+      const page = await scannerPage(browser, ANSWERING, colorScheme);
+      await expect(page.getByText('Found: Eicar-Test-Signature')).toBeVisible();
+      await picture(page, `admin-virus-scanner-${colorScheme}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test('AdminView: the virus scanner without a scanner, narrow', async ({ browser }) => {
+    const page = await scannerPage(browser, {
+      ...NONE,
+      counts: { pending: 0, rejected: 0, stuck: 0 },
+      files: [],
+    });
+    await expect(page.getByText('No scanner is set up')).toBeVisible();
+    await picture(page, 'admin-virus-scanner-none');
+    await page.setViewportSize(NARROW_SCREEN);
+    await page.getByRole('heading', { name: 'Files in quarantine', level: 2 }).scrollIntoViewIfNeeded();
+    await picture(page, 'admin-virus-scanner-narrow');
+    await page.context().close();
+  });
+});
+
 // Spec 094: what a person without access sees, as the space chose, and where it is chosen.
 test.describe('the screen of someone without access', () => {
   test('NoAccess: a page someone may not see, with and without asking, wide and narrow', async ({

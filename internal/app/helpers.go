@@ -27,7 +27,7 @@ type HelperState struct {
 // answers, and keeps the answer for the console. A helper that is no longer configured
 // is forgotten.
 func (a *App) checkHelpers(ctx context.Context) error {
-	checks := a.exchange.CheckHelpers(ctx)
+	checks := append(a.exchange.CheckHelpers(ctx), a.checkScanner(ctx)...)
 	if a.cfg.CollabURL != "" {
 		checks = append(checks, exchange.ProbeURL(ctx, "collaboration", strings.TrimRight(a.cfg.CollabURL, "/")+collabLivePath))
 	}
