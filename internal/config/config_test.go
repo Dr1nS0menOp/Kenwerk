@@ -161,6 +161,27 @@ func TestTracingIsOffByDefaultAndItsShareIsFromZeroToOne(t *testing.T) {
 	}
 }
 
+// Spec 111 D18: the limits of one file for the virus scanner are clamd's defaults, and limits
+// that cannot hold a file are a typing mistake that refuses the start.
+func TestTheVirusScannerLimitsDefaultToClamdsAndMustHoldAFile(t *testing.T) {
+	c, err := Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x"}))
+	if err != nil || c.VirusScannerMaxFileMiB != 100 || c.VirusScannerMaxScanMiB != 400 {
+		t.Fatalf("defaults %d and %d, err %v", c.VirusScannerMaxFileMiB, c.VirusScannerMaxScanMiB, err)
+	}
+	for _, bad := range []map[string]string{
+		{"KENWERK_VIRUS_SCANNER_MAX_FILE_MIB": "0"},
+		{"KENWERK_VIRUS_SCANNER_MAX_FILE_MIB": "-5"},
+		{"KENWERK_VIRUS_SCANNER_MAX_FILE_MIB": "500"},
+		{"KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB": "50"},
+		{"KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB": "a lot"},
+	} {
+		bad["KENWERK_DATABASE_URL"] = "postgres://x"
+		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), "VIRUS_SCANNER_MAX_") {
+			t.Errorf("%v: want a refusal, got %v", bad, err)
+		}
+	}
+}
+
 func TestHTTPSAndProxies(t *testing.T) {
 	c, err := Load(env(map[string]string{
 		"KENWERK_DATABASE_URL":    "postgres://x",

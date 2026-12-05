@@ -4530,6 +4530,8 @@
     "problem_unclear": "The scanner gave an answer that is not understood.",
     "problem_unreachable": "The scanner could not be reached.",
     "problem_no_verdict": "The scanner gave no verdict.",
+    "problem_too_large": "Too large to scan: the file, or a file inside it, is past the limits set for the scanner. It is not tried again until someone asks.",
+    "problem_cannot_inspect": "It holds an archive that cannot be read through, such as one with a password. It is not tried again until someone asks.",
     "empty": "No file waits, and none was rejected.",
     "scanAgain": "Scan again",
     "fileWaiting": "Being checked for viruses",

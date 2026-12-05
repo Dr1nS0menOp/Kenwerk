@@ -237,7 +237,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	a.attach.UseScanner(attachments.Scanning{Client: a.scanner, Timeout: cfg.VirusScannerTimeout, Log: log})
+	a.attach.UseScanner(attachments.Scanning{Client: a.scanner, Timeout: cfg.VirusScannerTimeout, Log: log, TempDir: cfg.DataDir,
+		Limits: virusscan.Limits{MaxFile: int64(cfg.VirusScannerMaxFileMiB) << 20, MaxScan: int64(cfg.VirusScannerMaxScanMiB) << 20}})
 	a.pages = pages.NewService(a.pool, a.perms, a.attach, a.settings, a.features, a.jobs, a.instanceID)
 	a.attach.SetContentChanges(a.pages)
 	a.pages.SetConfirmations(a.identity)

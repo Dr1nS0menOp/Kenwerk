@@ -282,9 +282,191 @@ func TestICAPRejectsAFileTheServerChanged(t *testing.T) {
 	}
 }
 
+// echoingICAPServer answers every RESPMOD with 200 and sends the file back while it still reads
+// it, as servers do that never answer 204. head is the ICAP headers and the HTTP head it sends
+// back; change may alter each chunk on its way back, and is called with nil after the last.
+func newEchoingICAPServer(t *testing.T, extra, httpHead string, change func(chunk []byte) []byte) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go echoRespmod(conn, extra, httpHead, change)
+		}
+	}()
+	return "icap://" + listener.Addr().String() + "/avscan"
+}
+
+func echoRespmod(conn net.Conn, extra, httpHead string, change func([]byte) []byte) {
+	defer func() { _ = conn.Close() }()
+	r := bufio.NewReader(conn)
+	if !skipRespmodHead(r) {
+		return
+	}
+	out := bufio.NewWriter(conn)
+	_, _ = fmt.Fprintf(out, "ICAP/1.0 200 OK\r\nISTag: \"1\"\r\n%sEncapsulated: res-hdr=0, res-body=%d\r\n\r\n%s", extra, len(httpHead), httpHead)
+	for {
+		chunk, ok := readChunk(r)
+		if !ok {
+			return
+		}
+		if chunk == nil {
+			break
+		}
+		if back := change(chunk); len(back) > 0 {
+			_, _ = fmt.Fprintf(out, "%x;ieof-not\r\n%s\r\n", len(back), back)
+		}
+		if out.Flush() != nil {
+			return
+		}
+	}
+	if last := change(nil); len(last) > 0 {
+		_, _ = fmt.Fprintf(out, "%x\r\n%s\r\n", len(last), last)
+	}
+	_, _ = out.WriteString("0\r\n\r\n")
+	_ = out.Flush()
+}
+
+// skipRespmodHead reads the ICAP head of a RESPMOD and the encapsulated heads, up to the body.
+func skipRespmodHead(r *bufio.Reader) bool {
+	tp := textproto.NewReader(r)
+	if _, err := tp.ReadLine(); err != nil {
+		return false
+	}
+	header, err := tp.ReadMIMEHeader()
+	if err != nil {
+		return false
+	}
+	var reqEnd, resEnd int
+	if _, err := fmt.Sscanf(header.Get("Encapsulated"), "req-hdr=0, res-hdr=%d, res-body=%d", &reqEnd, &resEnd); err != nil {
+		return false
+	}
+	_, err = io.CopyN(io.Discard, r, int64(resEnd))
+	return err == nil
+}
+
+// readChunk reads one chunk of a chunked body: its bytes, nil after the last, or false when the
+// body is broken.
+func readChunk(r *bufio.Reader) ([]byte, bool) {
+	line, err := r.ReadString('\n')
+	if err != nil {
+		return nil, false
+	}
+	var n int
+	if _, err := fmt.Sscanf(strings.TrimSpace(line), "%x", &n); err != nil {
+		return nil, false
+	}
+	if n == 0 {
+		return nil, true
+	}
+	chunk := make([]byte, n)
+	if _, err := io.ReadFull(r, chunk); err != nil {
+		return nil, false
+	}
+	_, _ = r.ReadString('\n')
+	return chunk, true
+}
+func unchanged(chunk []byte) []byte { return chunk }
+
+// several is a file of several MiB, more than the buffers of a connection hold.
+var several = bytes.Repeat([]byte("kenwerk scans "), 600000)
+
+func TestICAPPassesAFileTheServerSendsBackUnchanged(t *testing.T) {
+	address := newEchoingICAPServer(t, "", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", unchanged)
+	for _, file := range [][]byte{several, []byte("a small file"), nil} {
+		if v, err := scan(t, address, file); err != nil || !v.Clean {
+			t.Errorf("%d bytes: %+v, %v", len(file), v, err)
+		}
+	}
+}
+
+func TestICAPRejectsAFileTheServerSendsBackChanged(t *testing.T) {
+	okHead := "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+	first := true
+	cases := map[string]struct {
+		extra, head string
+		change      func([]byte) []byte
+		finding     string
+	}{
+		"one byte changed": {"", okHead, func(c []byte) []byte {
+			if c == nil || !first {
+				return c
+			}
+			first = false
+			changed := bytes.Clone(c)
+			changed[0] ^= 1
+			return changed
+		}, "The scanner changed the file without naming a finding."},
+		"a byte added":      {"", okHead, func(c []byte) []byte { return append(c, '!') }, "The scanner changed the file without naming a finding."},
+		"the end cut off":   {"", okHead, func(c []byte) []byte { return c[:len(c)/2] }, "The scanner changed the file without naming a finding."},
+		"another status":    {"", "HTTP/1.1 403 Forbidden\r\nTransfer-Encoding: chunked\r\n\r\n", unchanged, "The scanner changed the file without naming a finding."},
+		"a finding, as was": {"X-Infection-Found: Type=0; Resolution=0; Threat=Eicar-Test-Signature;\r\n", okHead, unchanged, "Eicar-Test-Signature"},
+		"a violation":       {"X-Violations-Found: 1\r\n", okHead, unchanged, "1"},
+	}
+	for name, c := range cases {
+		first = true
+		v, err := scan(t, newEchoingICAPServer(t, c.extra, c.head, c.change), several)
+		if err != nil || v.Clean || v.Finding != c.finding {
+			t.Errorf("%s: %+v, %v", name, v, err)
+		}
+	}
+}
+
+// A server that says 204 before it read the whole file cannot have passed it.
+func TestAnICAPPassBeforeTheWholeFileIsNoVerdict(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = bufio.NewReader(conn).ReadString('\n')
+		_, _ = io.WriteString(conn, icapNoContent)
+		_ = conn.Close()
+	}()
+	if v, err := scan(t, "icap://"+listener.Addr().String()+"/avscan", several); err == nil || v.Clean {
+		t.Fatalf("%+v, %v", v, err)
+	}
+}
+
+func TestAnICAPFindingCountsWhateverTheStatus(t *testing.T) {
+	server := newICAPServer(t, func(string, []byte) string {
+		return "ICAP/1.0 204 No Content\r\nISTag: \"1\"\r\nX-Virus-ID: Win.Test.EICAR_HDB-1\r\n\r\n"
+	})
+	v, err := scan(t, "icap://"+server.address+"/avscan", virusscantest.EICAR())
+	if err != nil || v.Clean || v.Finding != "Win.Test.EICAR_HDB-1" {
+		t.Fatalf("%+v, %v", v, err)
+	}
+}
+
+func TestClamdsOwnLimitsMeanTooLargeToScan(t *testing.T) {
+	for _, answer := range []string{"INSTREAM size limit exceeded. ERROR", "stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND",
+		"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND"} {
+		clamd := virusscantest.NewClamd(t)
+		clamd.Answer(func([]byte) string { return answer })
+		v, err := scan(t, clamd.Address, []byte("a file"))
+		if !errors.Is(err, virusscan.ErrTooLarge) || v.Clean {
+			t.Errorf("%q: %+v, %v", answer, v, err)
+		}
+	}
+}
+
 func TestAnICAPAnswerThatIsNoVerdictIsNeverClean(t *testing.T) {
 	for _, answer := range []string{"ICAP/1.0 500 Server Error\r\n\r\n", "ICAP/1.0 404 Service Not Found\r\n\r\n",
-		"HTTP/1.1 204 No Content\r\n\r\n", "ICAP/1.0 2O4 No\r\n\r\n", "", "ICAP/1.0 100 Continue\r\n\r\n"} {
+		"HTTP/1.1 204 No Content\r\n\r\n", "ICAP/1.0 2O4 No\r\n\r\n", "", "ICAP/1.0 100 Continue\r\n\r\n",
+		"ICAP/1.0 200 OK\r\nEncapsulated: res-hdr=0, res-body=x\r\n\r\n", "ICAP/1.0 200 OK\r\n\r\n",
+		"ICAP/1.0 200 OK\r\nEncapsulated: res-hdr=0, res-body=5\r\n\r\nHTTP/"} {
 		server := newICAPServer(t, func(string, []byte) string { return answer })
 		v, err := scan(t, "icap://"+server.address+"/avscan", []byte("a file"))
 		if err == nil || v.Clean {

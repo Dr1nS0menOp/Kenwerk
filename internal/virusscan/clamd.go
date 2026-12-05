@@ -104,14 +104,28 @@ func clamdVerdict(answer string) (Verdict, error) {
 		if finding == "" {
 			return Verdict{}, fmt.Errorf("virusscan: clamd found something without a name: %w", ErrUnclear)
 		}
+		if strings.HasPrefix(finding, clamdLimitsFinding) {
+			// clamd left part of the file unread: that is no finding, and no pass either.
+			return Verdict{}, fmt.Errorf("virusscan: clamd reached a limit (%s): %w", finding, ErrTooLarge)
+		}
 		return Verdict{Finding: finding}, nil
 	}
 	return Verdict{}, clamdError(answer)
 }
 
+// clamd's answers when a file is past its limits: AlertExceedsMax names the limit in a finding
+// of its own, and StreamMaxLength ends the stream with an error.
+const (
+	clamdLimitsFinding = "Heuristics.Limits.Exceeded"
+	clamdStreamTooLong = "INSTREAM size limit exceeded"
+)
+
 // clamdError turns an answer that is no verdict into an error. clamd's own words stay out of
 // it beyond a short, printable prefix: they reach the log, never a person.
 func clamdError(answer string) error {
+	if strings.HasPrefix(answer, clamdStreamTooLong) {
+		return fmt.Errorf("virusscan: clamd stopped the stream at its limit: %w", ErrTooLarge)
+	}
 	if strings.HasSuffix(answer, " ERROR") {
 		return fmt.Errorf("virusscan: clamd gave no verdict (%s)", cleanFinding(answer))
 	}

@@ -3,6 +3,8 @@
 package app_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"net/http"
 	"regexp"
@@ -22,10 +24,12 @@ import (
 
 const scannerPart = "virus_scanner"
 
-// withScanner configures a scanner at address, as KENWERK_VIRUS_SCANNER_URL does.
+// withScanner configures a scanner at address, as KENWERK_VIRUS_SCANNER_URL does, with the
+// limits of one file at their defaults.
 func withScanner(address string) func(*config.Config) {
 	return func(c *config.Config) {
 		c.VirusScannerURL, c.VirusScannerTimeout = address, 5*time.Second
+		c.VirusScannerMaxFileMiB, c.VirusScannerMaxScanMiB = 100, 400
 	}
 }
 
@@ -380,6 +384,77 @@ func wantOnlyTheForm(t *testing.T, what string, files map[string]string) {
 	}
 	if !hasForm {
 		t.Fatalf("%s left out the file that passed", what)
+	}
+}
+
+// heldFile is the row of the quarantine of the administration for the file named name.
+func (s *scannerSetup) heldFile(name string) map[string]any {
+	s.t.Helper()
+	for _, f := range s.heldFiles() {
+		if f["filename"] == name {
+			return f
+		}
+	}
+	s.t.Fatalf("%s is not in the quarantine", name)
+	return nil
+}
+
+// zipOfZeros is a zip of one member of size zero bytes, which packs into a few kilobytes.
+func zipOfZeros(t *testing.T, size int) string {
+	t.Helper()
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	w, err := z.Create("zeros.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(make([]byte, size)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+func TestAFilePastTheScannerLimitsWaitsUntilSomeoneActs(t *testing.T) {
+	clamd := virusscantest.NewClamd(t)
+	s := newScannerSetup(t, func(c *config.Config) {
+		withScanner(clamd.Address)(c)
+		c.VirusScannerMaxFileMiB, c.VirusScannerMaxScanMiB = 1, 4
+	})
+	packed := s.owner.file(s.page, "packed.zip", zipOfZeros(t, 1<<20+1))
+	s.scan()
+	s.scan()
+	wantHeldBack(s.env, s.owner, contentOf(packed), "file_being_scanned")
+	held := s.heldFile("packed.zip")
+	if held["state"] != "pending" || held["problem"] != attachments.ProblemTooLarge || held["attempts"] != float64(1) || len(clamd.Scanned()) != 0 {
+		t.Fatalf("a file past the limits is neither sent nor tried again by itself: %+v, %d sent", held, len(clamd.Scanned()))
+	}
+	if n := s.count("SELECT count(*) FROM file_quarantine WHERE next_try_at = 'infinity'"); n != 1 {
+		t.Fatalf("%d files wait for someone to act, want the one", n)
+	}
+
+	// Scan again tries once more, with the limits as they are.
+	s.admin.want(204, "POST", "/api/v1/admin/virus-scanner/files/"+held["id"].(string)+"/scan", nil)
+	s.scan()
+	if again := s.heldFile("packed.zip"); again["problem"] != attachments.ProblemTooLarge || again["attempts"] != float64(2) {
+		t.Fatalf("asked again: %+v", again)
+	}
+	// Turning the part off lets it out, as every file that was not scanned (D8).
+	setScanning(s.admin, false)
+	s.scan()
+	wantServed(s.env, s.owner, contentOf(packed), zipOfZeros(t, 1<<20+1))
+}
+
+func TestClamdAtItsLimitsIsTooLargeToScanAndNoFinding(t *testing.T) {
+	clamd := virusscantest.NewClamd(t)
+	clamd.Answer(func([]byte) string { return "stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND" })
+	s := newScannerSetup(t, withScanner(clamd.Address))
+	s.owner.file(s.page, "deep.zip", zipOfZeros(t, 10))
+	s.scan()
+	if held := s.heldFile("deep.zip"); held["state"] != "pending" || held["problem"] != attachments.ProblemTooLarge || s.auditActions("attachment.scan_rejected") != 0 {
+		t.Fatalf("clamd at its limits: %+v", held)
 	}
 }
 

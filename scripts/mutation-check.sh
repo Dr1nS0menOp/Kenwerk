@@ -4215,7 +4215,7 @@ mutate "the clean-up keeps the counts of failed logins" internal/identity/factor
   's.replace("DELETE FROM login_failures WHERE window_ends_at < now()", "DELETE FROM login_failures WHERE false")' ./internal/identity/ -run '^TestAnEndedWindowOfLoginFailuresStartsAgainAndIsCleanedUp$'
 # The virus scanner (spec 111).
 vscan=./internal/virusscan/
-scanner_tests='^(TestAScannerThatIsDownKeepsTheFileInQuarantineAndTriesAgain|TestAScannerThatIsDownIsNamedAndAFileThatWaitsLongNeedsAttention|TestARejectedFileStaysRejectedWhenScannedAgainOrTurnedOff|TestANewVersionWaitsWhileTheOneBeforeStillOpens|TestAScannerThatGivesNoVerdictKeepsTheFileUntilOneDoes|TestWithoutAScannerConfiguredFilesWait|TestEICARIsRejectedAndNeverServed|TestACleanFileIsReleasedAfterItsScan|TestAFileInQuarantineIsLeftOutOfExportsCopiesAndPublicLinks|TestAFileInQuarantineStaysOutOfZipsAndBundlesAndAReleaseCarriesItsState|TestWithTheScannerOffEveryFileOpensAtOnce|TestOnlyAnAdministratorSeesTheQuarantine|TestTheScannerStaysOffWhileAnOlderReleaseRuns|TestAFileFromABundleWaitsForTheScanner)$'
+scanner_tests='^(TestAScannerThatIsDownKeepsTheFileInQuarantineAndTriesAgain|TestAScannerThatIsDownIsNamedAndAFileThatWaitsLongNeedsAttention|TestARejectedFileStaysRejectedWhenScannedAgainOrTurnedOff|TestANewVersionWaitsWhileTheOneBeforeStillOpens|TestAScannerThatGivesNoVerdictKeepsTheFileUntilOneDoes|TestWithoutAScannerConfiguredFilesWait|TestEICARIsRejectedAndNeverServed|TestACleanFileIsReleasedAfterItsScan|TestAFileInQuarantineIsLeftOutOfExportsCopiesAndPublicLinks|TestAFileInQuarantineStaysOutOfZipsAndBundlesAndAReleaseCarriesItsState|TestWithTheScannerOffEveryFileOpensAtOnce|TestOnlyAnAdministratorSeesTheQuarantine|TestTheScannerStaysOffWhileAnOlderReleaseRuns|TestAFileFromABundleWaitsForTheScanner|TestAFilePastTheScannerLimitsWaitsUntilSomeoneActs|TestClamdAtItsLimitsIsTooLargeToScanAndNoFinding)$'
 mutate "a file that waits for the scanner opens" internal/attachments/quarantine.go \
   's.replace("\treturn nil, errBeingScanned()\n}", "\treturn g.Store.Open(ctx, key)\n}")' $app -run "$scanner_tests"
 mutate "a file the scanner rejected opens" internal/attachments/quarantine.go \
@@ -4249,7 +4249,51 @@ mutate "a clamd error reads as clean" internal/virusscan/clamd.go \
 mutate "a clamd finding reads as clean" internal/virusscan/clamd.go \
   's.replace("return Verdict{Finding: finding}, nil", "return Verdict{Clean: true}, nil")' $vscan -run '^TestClamdFindsEICAR$'
 mutate "a file the ICAP server changed reads as clean" internal/virusscan/icap.go \
-  's.replace("return Verdict{Finding: icapFinding(header)}, nil", "return Verdict{Clean: true, Finding: icapFinding(header)}, nil")' $vscan -run '^TestICAPRejectsAFileTheServerChanged$'
+  's.replace("\tif !back.statusOK {\n\t\treturn Verdict{Finding: unnamedFinding}, nil", "\tif !back.statusOK {\n\t\treturn Verdict{Clean: true}, nil")' $vscan -run '^TestICAPRejectsAFileTheServer(Changed|SendsBackChanged)$'
+mutate "a file the ICAP server sent back changed reads as clean" internal/virusscan/icap.go \
+  's.replace("if !back.body.same(sent) {", "if false {")' $vscan -run '^TestICAPRejectsAFileTheServerSendsBackChanged$'
+mutate "an ICAP finding beside a pass is not heard" internal/virusscan/icap.go \
+  's.replace("if finding := icapFinding(header); finding != \"\" {", "if finding := icapFinding(header); false && finding != \"\" {")' $vscan -run '^Test(AnICAPFindingCountsWhateverTheStatus|ICAPRejectsAFileTheServerSendsBackChanged)$'
+mutate "an ICAP pass before the whole file counts" internal/virusscan/icap.go \
+  's.replace("\t\tif err := send.wait(); err != nil {\n\t\t\treturn Verdict{}, err\n\t\t}\n\t\treturn Verdict{Clean: true}, nil", "\t\treturn Verdict{Clean: true}, nil")' $vscan -run '^TestAnICAPPassBeforeTheWholeFileIsNoVerdict$'
+mutate "clamd at its limits is a finding" internal/virusscan/clamd.go \
+  's.replace("if strings.HasPrefix(finding, clamdLimitsFinding) {", "if false {")' $vscan -run '^TestClamdsOwnLimitsMeanTooLargeToScan$'
+mutate "clamd at its stream limit is only no verdict" internal/virusscan/clamd.go \
+  's.replace("if strings.HasPrefix(answer, clamdStreamTooLong) {", "if false {")' $vscan -run '^TestClamdsOwnLimitsMeanTooLargeToScan$'
+mutate "a file past the limit is sent" internal/virusscan/limits.go \
+  's.replace("if size > l.MaxFile {", "if false {")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+mutate "a file inside past the limit is passed on" internal/virusscan/limits.go \
+  's.replace("if held.size > w.limits.MaxFile {", "if false {")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+mutate "files inside past the scan limit together are passed on" internal/virusscan/limits.go \
+  's.replace("if w.unpacked > w.limits.MaxScan {", "if false {")' $vscan -run '^TestMembersPastTheScanLimitTogetherAreTooLargeToScan$'
+mutate "archives nest without end" internal/virusscan/limits.go \
+  's.replace("if depth > maxDepth {", "if false {")' $vscan -run '^TestArchivesNestedPastTheDepthAreTooLargeToScan$'
+mutate "an archive holds any number of files" internal/virusscan/limits.go \
+  's.replace("if w.members > maxMembers {", "if false {")' $vscan -run '^TestAnArchiveOfTooManyMembersIsTooLargeToScan$'
+mutate "an encrypted member is passed on" internal/virusscan/limits.go \
+  's.replace("if m.Flags&zipEncrypted != 0 {", "if false {")' $vscan -run '^TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn$'
+mutate "a zip is not read through" internal/virusscan/limits.go \
+  's.replace("\t\treturn w.zip(zr, depth)\n", "\t\t_ = zr\n\t\treturn nil\n")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+mutate "a broken zip is passed on" internal/virusscan/limits.go \
+  's.replace("return fmt.Errorf(\"virusscan: a zip that cannot be read: %v: %w\", zipErr, ErrCannotInspect)", "return nil")' $vscan -run '^TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn$'
+mutate "a gzip is not read through" internal/virusscan/limits.go \
+  's.replace("return w.gzip(io.NewSectionReader(r, 0, size), depth)", "return nil")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+mutate "a tar is not read through" internal/virusscan/limits.go \
+  's.replace("return w.tar(tar.NewReader(io.NewSectionReader(r, 0, size)), depth)", "return nil")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+mutate "the check outlasts its time" internal/virusscan/limits.go \
+  's.replace("\tif err := c.ctx.Err(); err != nil {\n\t\treturn 0, err\n\t}\n\treturn c.r.Read(p)", "\treturn c.r.Read(p)")' $vscan -run '^TestTheCheckStopsWhenItsTimeIsUp$'
+mutate "the scanner gets a file past the limits" internal/attachments/scanning.go \
+  's.replace("s.scanning.Limits.Inspect(scanCtx, f, s.scanning.TempDir)", "virusscan.Limits{MaxFile: 1 << 40, MaxScan: 1 << 40}.Inspect(scanCtx, f, s.scanning.TempDir)")' $app -run "$scanner_tests"
+mutate "a file too large to scan is tried again by itself" internal/attachments/scanning.go \
+  's.replace("untilAsked := problem == ProblemTooLarge || problem == ProblemCannotInspect", "untilAsked := problem == \"\"")' $app -run "$scanner_tests"
+mutate "a file too large to scan is not named so" internal/attachments/scanning.go \
+  's.replace("\tcase errors.Is(cause, virusscan.ErrTooLarge):\n\t\treturn ProblemTooLarge\n", "")' $app -run "$scanner_tests"
+mutate "the scanner's limits may hold no file" internal/config/config.go \
+  's.replace("if c.VirusScannerMaxScanMiB < c.VirusScannerMaxFileMiB {", "if false {")' ./internal/config/ -run '^TestTheVirusScannerLimitsDefaultToClamdsAndMustHoldAFile$'
+mutate "clamd gets other limits than the server" compose.yaml \
+  's.replace("CLAMD_CONF_MaxFileSize: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-100}M", "CLAMD_CONF_MaxFileSize: 100M")' $app -run '^TestClamdGetsTheLimitsOfTheServer$'
+mutate "the copies the scanner sends stay behind" internal/exchange/tempfiles.go \
+  's.replace("\"bundle-\", virusscan.TempPrefix}", "\"bundle-\", virusscan.TempPrefix + \"never\"}")' ./internal/exchange/ -run '^TestTheSweepRemovesOnlyOldFilesOfImportsAndExports$'
 mutate "any ICAP answer reads as clean" internal/virusscan/icap.go \
   's.replace("return Verdict{}, fmt.Errorf(\"virusscan: the ICAP server answered %d\", code)", "return Verdict{Clean: true}, nil")' $vscan -run '^TestAnICAPAnswerThatIsNoVerdictIsNeverClean$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then

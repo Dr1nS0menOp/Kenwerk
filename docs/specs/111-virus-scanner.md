@@ -27,6 +27,9 @@ experimental and off (ADR-055, ADR-056 answer 2).
    **Rejected by the virus scanner**, and the file never opens for anyone.
 4. While a new version waits, the older versions of the file still open from its history: they
    passed before (D6).
+4a. A file the scanner cannot read whole, because it or a file inside it is past the scanner's
+   limits, or it holds an archive that cannot be read through, such as one with a password,
+   keeps waiting (D18).
 
 ### For every way a file is read
 
@@ -49,7 +52,8 @@ experimental and off (ADR-055, ADR-056 answer 2).
    Never the address of the scanner, or its own words.
 8. The list holds every file in quarantine, newest first, at most 200: its name and version,
    the space, who uploaded it, its state (Waiting or Rejected), why (what was found, or why the
-   last try gave no verdict and how many tries there were), and since when. Each row has
+   last try gave no verdict and how many tries there were, such as **Too large to scan**), and
+   since when. Each row has
    **Scan again**, which sends the file to the scanner at once (D13).
 9. The summary of the administration says when the scanner rejected a file, and when a file has
    waited more than 15 minutes. **System health** lists the scanner among the helpers, and says
@@ -64,8 +68,10 @@ experimental and off (ADR-055, ADR-056 answer 2).
     - `icap://scanner.internal:1344/avscan` for any ICAP server, such as a commercial scanner,
       c-icap with ClamAV, or a scanning proxy.
     `KENWERK_VIRUS_SCANNER_TIMEOUT` (default `2m`) bounds one file.
+    `KENWERK_VIRUS_SCANNER_MAX_FILE_MIB` and `KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB` (default 100 and 400)
+    are what the scanner scans of one file (D18).
 12. `compose.yaml` carries ClamAV under the profile `scanner`, and the Helm chart under
-    `virusScanner.clamd.enabled` (D15).
+    `virusScanner.clamd.enabled` (D15, D20).
 
 ## Decisions
 
@@ -84,14 +90,16 @@ experimental and off (ADR-055, ADR-056 answer 2).
 - **D3. ICAP is the standard interface; clamd is the native one.** ICAP is the only standard
   for asking a content scanner about a file, so the hook is ICAP. A file goes as the body of an
   HTTP response (RESPMOD), because a scanner of downloads is what ICAP servers are built as, with
-  `Allow: 204`: `204` means the server left the file as it is, so it passed; `200` means it
-  changed or blocked the file, so it is rejected, with the finding from `X-Infection-Found`
-  (`Threat=`), `X-Virus-ID` or `X-Violations-Found`. Anything else is no verdict. clamd's own
+  `Allow: 204`: `204` means the server left the file as it is, so it passed; a `200` that
+  changed or blocked the file rejects it, with the finding from `X-Infection-Found`
+  (`Threat=`), `X-Virus-ID` or `X-Violations-Found`, and a `200` that sends the file back as it
+  was passes it (D19). Anything else is no verdict. clamd's own
   protocol is kept as well because it needs no ICAP adapter in front of ClamAV.
 - **D4. Only an exact answer is a verdict.** clamd: `stream: OK` is clean, `stream: <name> FOUND`
-  is rejected, everything else, such as `INSTREAM size limit exceeded. ERROR`, is no verdict.
-  ICAP: `204` clean, `200` rejected, every other code, a broken status line or a closed
-  connection is no verdict. A finding is cut to 200 printable characters.
+  is rejected; clamd's answers at its limits, `INSTREAM size limit exceeded. ERROR` and a finding
+  named `Heuristics.Limits.Exceeded`, mean too large to scan (D18); everything else is no verdict.
+  ICAP: as D19 says; every other code, a broken status line or a closed connection is no
+  verdict. A finding is cut to 200 printable characters.
 - **D5. One gate, in the store.** The attachments package reads every file through a wrapper of
   the file store that refuses an object in quarantine. Every way of reading a file of a page
   already goes through that store, so none can forget the check: a download, an image, a
@@ -147,8 +155,8 @@ experimental and off (ADR-055, ADR-056 answer 2).
   the internet into a volume; `clamd` reads them, sits only on the internal network of the
   helpers, and loads new signatures by itself. The program that reads hostile files cannot reach
   the internet, as for the PDF helper (ARC-074). The image is ClamAV's official one, pinned by
-  digest. In Kubernetes the two are containers of one pod that share a volume, so they share a
-  network too; a NetworkPolicy can narrow it. ClamAV is a separate program under its own licence
+  digest. In Kubernetes the two run in pods of their own that share a volume of signatures, and
+  a NetworkPolicy keeps clamd off every network but Kenwerk's (D20). ClamAV is a separate program under its own licence
   (GPL-2.0); Kenwerk only talks to it over a socket.
 - **D16. Not scanned.** Pictures of people, logos, fonts and icons of spaces are not files of a
   page: they are checked as images by their own rules and never offered as downloads. They do
@@ -158,13 +166,51 @@ experimental and off (ADR-055, ADR-056 answer 2).
   should try again later. New events: `attachment.scan_passed`, `attachment.scan_rejected`,
   `attachment.scan_skipped` and `attachment.scan_requested`, in the audit log and the outbox,
   with the system actor `virus-scanner` for the first three.
+- **D18. A file the scanner cannot read whole is not clean.** A scanner leaves part of a file
+  unread when it is past its limits: the file past the stream limit, a file inside an archive
+  past the file limit, the files inside together past the scan limit, archives nested too deep.
+  Tried with ClamAV 1.5.5 on 2026-12-05, clamd does not name every such case, even with
+  `AlertExceedsMax`, so Kenwerk checks the limits itself before it sends a file. It reads the
+  file through, and every zip, gzip and tar inside it, at any depth up to 16 and up to 10,000
+  files (clamd's own `MaxRecursion` and `MaxFiles`), and counts the bytes as they unpack rather
+  than as headers claim. A file past the limits (`too_large`), or with an archive inside that is
+  encrypted, packed in a way the standard library does not read, or broken (`cannot_inspect`),
+  is never sent and never called clean; clamd's own answers at its limits count as `too_large`.
+  Such a file waits, with its reason in the administration. It is not tried again by itself,
+  because it would fail the same way: an administrator raises the limits and presses Scan
+  again, or turns the part off, which releases it like every file that was not scanned (D8). It
+  is not rejected, because nothing was found in it. The limits are
+  `KENWERK_VIRUS_SCANNER_MAX_FILE_MIB` and `KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB`, by default
+  clamd's own, 100 and 400 MiB; compose.yaml and the Helm chart give clamd the same values, and
+  an own scanner must allow at least as much. Password-protected archives wait too: no scanner
+  can look inside them.
+- **D19. An ICAP server that sends the file back unchanged passed it.** RFC 3507 lets a server
+  answer `204` only when the client allows it (section 4.6), and many servers answer `200` with
+  the file as it was instead. The rule:
+  - a header that names a finding (`X-Infection-Found`, `X-Virus-ID`, `X-Violations-Found`)
+    rejects the file, whatever the status;
+  - `204` passes it, once the server took the whole file;
+  - `200` passes it only when it carries back HTTP status 200 and exactly the bytes that were
+    sent, compared by length and SHA-256 as they stream back; a `200` that changed the status
+    or the bytes, or sent no body back, rejects it with "The scanner changed the file without
+    naming a finding.";
+  - every other answer is no verdict.
+  The file is sent while the answer is read, so a server that sends the file back as it reads
+  it cannot stall the exchange.
+- **D20. In Kubernetes, a NetworkPolicy keeps clamd off the networks.** A NetworkPolicy acts on a
+  pod, so freshclam and clamd run in pods of their own that share a volume of signatures:
+  `ReadWriteOnce` by default, with clamd placed on the node of `clamav-update`, or
+  `ReadWriteMany`, which lets it run anywhere. The policy of clamd lets nothing out and only the
+  api and worker pods of the release in, on port 3310; `clamav-update` takes nothing in. A
+  NetworkPolicy acts only on a cluster whose network plugin enforces it, which the operator
+  guide says.
 
 ## States of a file
 
 | State | Meaning | Opens | Leaves the state by |
 |---|---|---|---|
 | (none) | Stored with the part off, or passed the scanner | Yes | A new version, while the part is on |
-| Waiting (`pending`) | Not scanned yet, or the scanner gave no verdict | No | Clean: no state. Found: Rejected. Part off: no state (audited). Deleted: gone |
+| Waiting (`pending`) | Not scanned yet, the scanner gave no verdict, or past what it can scan (D18) | No | Clean: no state. Found: Rejected. Part off: no state (audited). Deleted: gone |
 | Rejected (`rejected`) | The scanner found something | No, ever | Scan again: Waiting. Deleted: gone |
 
 A row of `file_quarantine` holds the state; a file without a row opens as before.
@@ -175,14 +221,16 @@ A row of `file_quarantine` holds the state; a file without a row opens as before
 |---|---|
 | A person uploads malware for colleagues to open | The file waits until the scanner passed it (D7); a found file never opens |
 | An attacker floods the scanner, or crashes it, so files pass | Fail closed: a scanner that is down or slow keeps files waiting (D7) |
-| A file too large for the scanner passes unscanned | clamd answers a file past its stream limit with an error, which is no verdict, so it waits (D4); the operator keeps the limits at the upload limit (D15) |
+| A file, or an archive with a file inside, too large for the scanner passes half read | Kenwerk checks the limits on what the file unpacks to and sends nothing past them; clamd's own answers at its limits count the same; such a file waits (D18) |
+| An archive that cannot be read through hides what is in it | Encrypted, unknown or broken archives wait (D18) |
+| An ICAP server's answer read the wrong way | Only a 204, or a 200 that carries back the same status and bytes, passes; a finding header always rejects (D19) |
 | A way of reading the file that forgets the check | One gate in the store that every read goes through (D5), and tests for each kind of read |
 | A copy, a release or a template as a way around the scanner | The copy carries the state (D9) |
 | A node of the previous release serves a waiting file | The part cannot be turned on while one runs (D10) |
 | The scanner's answer lands on the wrong try | Settle is guarded by the state and the count of tries (D11) |
 | An administrator waves malware through | There is no override, only Scan again (D13) |
 | The setting of the scanner used to probe the network | The address is the operator's, in the environment, not a field of the administration (D14) |
-| The scanner itself compromised by a hostile file | ClamAV on the internal network only, no database, no internet, few capabilities (D15) |
+| The scanner itself compromised by a hostile file | ClamAV on the internal network only, no database, no internet, few capabilities (D15); in Kubernetes a NetworkPolicy (D20) |
 | A finding or an error that leaks what the scanner said | A finding is cut to 200 printable characters; an error reaches the log, the screen only a code (D4, D7) |
 
 What it does not stop: malware no scanner knows yet, and a file that was clean when it passed.
@@ -195,8 +243,8 @@ Files stored before the part was turned on are not scanned (D8).
 | `KENWERK_VIRUS_SCANNER_URL` | Environment or the configuration file | Empty: no scanner |
 | `KENWERK_VIRUS_SCANNER_TIMEOUT` | Environment or the configuration file | `2m` |
 | The part **Virus scanner** | Administration, Organising, Experimental parts | Off |
-| `KENWERK_CLAMD_MAX_FILE`, `KENWERK_CLAMD_MAX_SCAN` | `.env` of compose.yaml | `100M`, `400M` |
-| `virusScanner.url`, `.timeout`, `.clamd.*` | Helm values | Empty, empty, off |
+| `KENWERK_VIRUS_SCANNER_MAX_FILE_MIB`, `KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB` | Environment or the configuration file; compose.yaml gives clamd the same | `100`, `400` |
+| `virusScanner.url`, `.timeout`, `.maxFileMiB`, `.maxScanMiB`, `.clamd.*` | Helm values | Empty, empty, 100, 400, off |
 
 ## Permissions and audit
 
@@ -221,6 +269,10 @@ Class: saving for an upload, reading for a download, background for the scan.
   waiting files; per file one claim, one read of the stored object and one transaction to settle.
   With the part off, one delete through the same partial index.
 - The administration: one list query (at most 200 rows) and one count.
+- The check of the limits (D18) costs the worker, not the database: the stored file is copied
+  once to a temporary file in the data folder and read through, and an archive is unpacked once,
+  up to the scan limit, with each file inside over 1 MiB in a temporary file. The timeout bounds
+  it with the scan.
 
 This leaves room for four times the database work: at 5,000 people uploading 2,000 files a day,
 the scanner gets one file every 40 seconds on average, and the database a handful of point
@@ -252,9 +304,25 @@ file in well under a second.
   (`TestTheScannerStaysOffWhileAnOlderReleaseRuns`)
 - [x] A file from a bundle waits too. (`TestAFileFromABundleWaitsForTheScanner`)
 - [x] Both protocols: only an exact answer is a verdict (`internal/virusscan`), and the real
-  clamd finds EICAR and refuses a file past its stream limit
-  (`TestTheRealClamdFindsEICARAndPassesACleanFile`, `TestTheRealClamdGivesNoVerdictPastItsStreamLimit`,
+  clamd finds EICAR and calls a file past its stream limit too large to scan
+  (`TestTheRealClamdFindsEICARAndPassesACleanFile`, `TestTheRealClamdCallsAFilePastItsStreamLimitTooLarge`,
   with `KENWERK_TEST_CLAMD_URL`).
+- [x] A file, or a file inside a zip, gzip or tar at any depth, past the limits is too large to
+  scan, never sent and never clean; one that cannot be read through likewise
+  (`TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan`,
+  `TestMembersPastTheScanLimitTogetherAreTooLargeToScan`, `TestArchivesNestedPastTheDepthAreTooLargeToScan`,
+  `TestAnArchiveOfTooManyMembersIsTooLargeToScan`, `TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn`).
+- [x] Such a file waits with its reason, is not tried again by itself, and opens when the part is
+  turned off; clamd at its limits counts the same (`TestAFilePastTheScannerLimitsWaitsUntilSomeoneActs`,
+  `TestClamdAtItsLimitsIsTooLargeToScanAndNoFinding`).
+- [x] With the real clamd, zips of one member a byte past the limit and of 600 MB, and that zip in
+  a tar.gz, never pass; a zip within the limits does
+  (`TestTheRealClamdWithTheLimitsNeverPassesAnArchivePastThem`).
+- [x] ICAP: a 200 that sends the file back unchanged passes it, one that changed it rejects it, a
+  finding header rejects whatever the status, and a 204 before the whole file is no verdict
+  (`TestICAPPassesAFileTheServerSendsBackUnchanged`, `TestICAPRejectsAFileTheServerSendsBackChanged`,
+  `TestAnICAPFindingCountsWhateverTheStatus`, `TestAnICAPPassBeforeTheWholeFileIsNoVerdict`).
+- [x] compose.yaml gives clamd the server's limits (`TestClamdGetsTheLimitsOfTheServer`).
 
 ## How the product owner tests it
 
@@ -273,7 +341,9 @@ file in well under a second.
 6. Stop the scanner: `docker compose stop clamd`. Drop another file: it keeps waiting, and the
    section says the scanner does not answer and that the file could not reach it. Start it
    again: `docker compose start clamd`, and press **Scan again**: the file opens.
-7. Turn the part off: the waiting files open, the rejected one does not.
+7. Make a zip of one file of zeros larger than 100 MiB, such as with`n   `head -c 120M /dev/zero > zeros.bin && zip packed.zip zeros.bin`, and drop it. The section
+   says **Too large to scan**, and it is not tried again by itself.
+8. Turn the part off: the waiting files open, the packed zip too, the rejected one does not.
 
 ## Questions for the product owner
 
@@ -289,13 +359,17 @@ file in well under a second.
 
 ## Provenance
 
-- RFC 3507, Internet Content Adaptation Protocol (ICAP), sections 4.6, 4.8, 4.9 and 4.10:
+- RFC 3507, Internet Content Adaptation Protocol (ICAP), sections 4.4.1 (`Encapsulated`), 4.6, 4.8, 4.9 and 4.10:
   https://www.rfc-editor.org/rfc/rfc3507 (2026-12-05).
 - draft-stecher-icap-subid-00, ICAP extensions (`X-Infection-Found`, `X-Violations-Found`):
   https://datatracker.ietf.org/doc/html/draft-stecher-icap-subid-00 (2026-12-05).
 - ClamAV documentation, clamd commands (`INSTREAM`, `PING`) and `clamd.conf` (`StreamMaxLength`,
   `MaxFileSize`, `MaxScanSize`, `AlertExceedsMax`): https://docs.clamav.net/ (2026-12-05); the
-  start script of the image `clamav/clamav:1.5.5`, read from the image.
+  start script of the image `clamav/clamav:1.5.5`, read from the image; the sample configuration
+  of ClamAV, https://raw.githubusercontent.com/Cisco-Talos/clamav/main/etc/clamd.conf.sample
+  (2026-12-05), for what `AlertExceedsMax` reports and the `Heuristics.Limits.Exceeded` names.
+- What clamd 1.5.5 answers on archives past its limits: own trials on 2026-12-05 with that image
+  and `clamconf`, kept as `TestTheRealClamdWithTheLimitsNeverPassesAnArchivePastThem` (D18).
 - The EICAR test file: https://www.eicar.org/download-anti-malware-testfile/ (2026-12-05).
 - OWASP ASVS 5.0, requirement 5.4.3.
 - Otherwise own design.

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/virusscan"
 )
 
 // tempFileAge is how old a file of an import, export or bundle must be before the sweep takes
@@ -18,8 +20,9 @@ import (
 const tempFileAge = 24 * time.Hour
 
 // tempPrefixes are the names this package gives its files in the folder for temporary files
-// (os.CreateTemp). That folder is the data folder, so nothing else in it is ever touched.
-var tempPrefixes = []string{"import-", "export-", "bundle-"}
+// (os.CreateTemp), and the name the virus scanner's check gives the copies it sends (spec 111),
+// which share that folder. That folder is the data folder, so nothing else in it is ever touched.
+var tempPrefixes = []string{"import-", "export-", "bundle-", virusscan.TempPrefix}
 
 // SweepTempFiles removes the files of imports, exports and bundles that a worker left behind
 // when it stopped at the wrong moment (SEC-355). It runs when the worker starts and on a

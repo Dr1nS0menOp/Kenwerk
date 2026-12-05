@@ -21,7 +21,11 @@ import (
 // configured, and files that wait keep waiting.
 type Scanning struct {
 	Client *virusscan.Client
-	// Timeout bounds one file: connecting, sending and the verdict.
+	// Limits are what the scanner scans of one file; a file past them is never sent (D18).
+	Limits virusscan.Limits
+	// TempDir holds a file while it is checked and sent.
+	TempDir string
+	// Timeout bounds one file: the check, connecting, sending and the verdict.
 	Timeout time.Duration
 	Log     *slog.Logger
 }
@@ -112,29 +116,41 @@ func (s *Service) scanOne(ctx context.Context, w waiting) error {
 	return s.settle(ctx, w, verdictRejected, verdict.Finding)
 }
 
-// scanStored sends a stored object to the scanner, past the gate, within the timeout.
+// scanStored checks a stored object against the limits and sends it to the scanner, past the
+// gate, within the timeout.
 func (s *Service) scanStored(ctx context.Context, key string) (virusscan.Verdict, error) {
-	f, err := s.raw.Open(ctx, key)
+	scanCtx, cancel := context.WithTimeout(ctx, s.scanning.Timeout)
+	defer cancel()
+	f, err := s.raw.Open(scanCtx, key)
 	if errors.Is(err, storage.ErrNotFound) {
 		return virusscan.Verdict{}, errMissing
 	}
 	if err != nil {
 		return virusscan.Verdict{}, err
 	}
-	defer func() { _ = f.Close() }()
-	scanCtx, cancel := context.WithTimeout(ctx, s.scanning.Timeout)
-	defer cancel()
-	return s.scanning.Client.Scan(scanCtx, f)
+	defer func() { _ = f.Close() }() // only read from; nothing is lost
+	checked, err := s.scanning.Limits.Inspect(scanCtx, f, s.scanning.TempDir)
+	if err != nil {
+		return virusscan.Verdict{}, err
+	}
+	// A copy left behind when removing it fails is taken by the sweep of temporary files.
+	defer func() { _ = checked.Close() }()
+	return s.scanning.Client.Scan(scanCtx, checked.Reader())
 }
 
 // noteNoVerdict keeps the file waiting, says why in words of our own, and sets when it is
-// tried again (D7). The error itself goes to the log, for the operator.
+// tried again (D7). A file the scanner cannot scan as it is set up is not tried again by itself:
+// it waits for an administrator to raise the limits and ask again, or to turn the part off
+// (D18). The error itself goes to the log, for the operator.
 func (s *Service) noteNoVerdict(ctx context.Context, w waiting, cause error) error {
+	problem := problemOf(cause)
+	untilAsked := problem == ProblemTooLarge || problem == ProblemCannotInspect
 	if s.scanning.Log != nil {
-		s.scanning.Log.Warn("virus scanner gave no verdict; the file waits", "quarantine", w.id, "attempt", w.attempts, "error", cause)
+		s.scanning.Log.Warn("virus scanner gave no verdict; the file waits", "quarantine", w.id, "attempt", w.attempts, "problem", problem, "error", cause)
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE file_quarantine SET problem = $2, next_try_at = now() + make_interval(secs => $3)
-		WHERE id = $1 AND state = $4 AND attempts = $5`, w.id, problemOf(cause), retryAfter(w.attempts).Seconds(), QuarantinePending, w.attempts)
+	_, err := s.pool.Exec(ctx, `UPDATE file_quarantine SET problem = $2,
+			next_try_at = CASE WHEN $6 THEN 'infinity'::timestamptz ELSE now() + make_interval(secs => $3) END
+		WHERE id = $1 AND state = $4 AND attempts = $5`, w.id, problem, retryAfter(w.attempts).Seconds(), QuarantinePending, w.attempts, untilAsked)
 	return err
 }
 
@@ -145,6 +161,10 @@ const (
 	ProblemUnclear     = "unclear"
 	ProblemUnreachable = "unreachable"
 	ProblemNoVerdict   = "no_verdict"
+	// ProblemTooLarge and ProblemCannotInspect are files the scanner cannot scan as it is set
+	// up: past its limits, or holding an archive that cannot be read through (D18).
+	ProblemTooLarge      = "too_large"
+	ProblemCannotInspect = "cannot_inspect"
 )
 
 // problemOf says what kind of try gave no verdict, never with an address or the scanner's own
@@ -152,6 +172,10 @@ const (
 func problemOf(cause error) string {
 	var netErr net.Error
 	switch {
+	case errors.Is(cause, virusscan.ErrTooLarge):
+		return ProblemTooLarge
+	case errors.Is(cause, virusscan.ErrCannotInspect):
+		return ProblemCannotInspect
 	case errors.Is(cause, errMissing):
 		return ProblemMissing
 	case errors.Is(cause, context.DeadlineExceeded), errors.As(cause, &netErr) && netErr.Timeout():

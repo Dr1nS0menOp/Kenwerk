@@ -50,9 +50,14 @@ Set `KENWERK_VIRUS_SCANNER_URL` to it, and leave the profile `scanner` out. For 
 service name your server expects, such as `avscan` or `srv_clamav`. Kenwerk sends the file as
 the body of an HTTP response in a `RESPMOD` request, with `Allow: 204`:
 
-- `204 No Content`: the scanner left the file as it is. It passed.
-- `200 OK`: the scanner changed or blocked the file. It is rejected. The finding is read from
-  `X-Infection-Found` (`Threat=`), `X-Virus-ID` or `X-Violations-Found`.
+- A header `X-Infection-Found` (`Threat=`), `X-Virus-ID` or `X-Violations-Found`: the scanner found
+  something. It is rejected, whatever the status.
+- `204 No Content`, after Kenwerk sent the whole file: the scanner left the file as it is. It
+  passed.
+- `200 OK` that sends back an HTTP `200` with exactly the bytes Kenwerk sent: the scanner left the
+  file as it is. It passed. Many servers answer this way when they do not use `204`.
+- `200 OK` with anything else, such as a block page, another status or a changed file: the
+  scanner changed or blocked the file. It is rejected.
 - Anything else: no verdict. The file waits and is tried again.
 
 The connection is plain TCP, as ICAP and clamd use it. Keep the scanner on a network only
@@ -60,10 +65,18 @@ Kenwerk reaches.
 
 ## Kubernetes
 
-The Helm chart runs ClamAV in a pod of its own with `virusScanner.clamd.enabled: true`, and
-points the pods at it. Or set `virusScanner.url` to your own scanner. The freshclam and clamd
-containers of that pod share a network, so clamd can reach the internet there; a NetworkPolicy
-that lets the pod reach only ClamAV's mirrors narrows it.
+The Helm chart runs ClamAV with `virusScanner.clamd.enabled: true`, and points the pods at it.
+Or set `virusScanner.url` to your own scanner. It runs two Deployments that share one volume for
+the signatures: `clamav-update` fetches them, `clamd` reads them and scans. Two NetworkPolicies
+keep clamd, which reads every uploaded file, off the network: only the api and worker pods reach
+it on port 3310, and it reaches nothing. `clamav-update` is reachable by nothing.
+
+NetworkPolicy works only with a network plugin that enforces it, such as Calico or Cilium; on
+other clusters the policies are accepted and ignored. Check yours.
+
+The volume is `ReadWriteOnce` by default (`virusScanner.clamd.signatures.accessMode`), so clamd
+is placed on the node of `clamav-update`. With a `ReadWriteMany` storage class, set the access mode
+to `ReadWriteMany` and the two pods may run on any node.
 
 ## Settings
 
@@ -71,12 +84,26 @@ that lets the pod reach only ClamAV's mirrors narrows it.
 |---|---|---|
 | `KENWERK_VIRUS_SCANNER_URL` | empty | The scanner. Empty = none: with the part on, files wait |
 | `KENWERK_VIRUS_SCANNER_TIMEOUT` | `2m` | How long one file may take, from connecting to the verdict |
-| `KENWERK_CLAMD_MAX_FILE` | `100M` | compose.yaml: clamd's `StreamMaxLength` and `MaxFileSize` |
-| `KENWERK_CLAMD_MAX_SCAN` | `400M` | compose.yaml: clamd's `MaxScanSize` |
+| `KENWERK_VIRUS_SCANNER_MAX_FILE_MIB` | `100` | The largest file, or file inside an archive, that is scanned, in MiB |
+| `KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB` | `400` | The most that is scanned of one file with all it unpacks to, in MiB |
 
-Keep `KENWERK_CLAMD_MAX_FILE` at least at the upload limit of **Administration, General**
-(100 MiB by default). clamd answers a file larger than its stream limit with an error, which is
-no verdict, so such a file waits for good.
+compose.yaml and the Helm chart (`virusScanner.maxFileMiB`, `virusScanner.maxScanMiB`) give clamd
+the same limits as `StreamMaxLength`, `MaxFileSize` and `MaxScanSize`. With your own scanner, set
+these to what it reads whole.
+
+## Files too large to scan
+
+A scanner that stops reading at its limits may still call the rest clean, so Kenwerk checks the
+limits itself before it sends a file. It unpacks zip, gzip and tar, nested too, and counts what
+they hold. A file that is larger than the limit, holds a file larger than it, unpacks to more
+than the scan limit, nests deeper than 16 archives or holds more than 10,000 files is **too
+large to scan**. An archive it cannot read through, such as one with a password or a broken one,
+**cannot be read through**. A scanner that says it reached its own limits counts as too large too.
+
+Such a file is not rejected, since nothing was found, and does not open either. It waits, and
+Kenwerk does not try it again by itself. Raise the limits and press **Scan again**, or turn the
+part off, which opens it. Keep the upload limit of **Administration, General** at most at
+`KENWERK_VIRUS_SCANNER_MAX_FILE_MIB` to avoid such files.
 
 ## When the scanner is down
 
@@ -102,7 +129,9 @@ The reasons a try fails:
 | The scanner could not be reached | No connection: the scanner is down, or the address is wrong |
 | The scanner did not answer in time | Past `KENWERK_VIRUS_SCANNER_TIMEOUT` |
 | The scanner gave an answer that is not understood | Not a verdict, such as an unknown status line |
-| The scanner gave no verdict | An error of the scanner, such as a file past its stream limit |
+| The scanner gave no verdict | An error of the scanner |
+| Too large to scan | Past the limits above; not tried again by itself |
+| It holds an archive that cannot be read through | Locked or broken; not tried again by itself |
 | The stored file is missing | The file is gone from the file store; restore it from a backup |
 
 The log of Kenwerk has the error itself, under `virus scanner gave no verdict`.

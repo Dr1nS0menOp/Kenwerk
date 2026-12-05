@@ -67,17 +67,27 @@ virusScanner:
   url: ""
   # How long one file may take; empty = 2m.
   timeout: ""
-  # ClamAV in a pod of its own: freshclam fetches the signatures from the internet into a volume
-  # that clamd in the same pod reads. ClamAV is a separate program under its own licence.
+  # What the scanner scans of one file, in MiB: the file and each file inside it, and all files
+  # inside it together. The pods and the clamd below get the same; an own scanner must allow at
+  # least as much. A file past them waits as too large to scan, so keep maxFileMiB at least at
+  # the upload limit of the administration (100 MiB by default).
+  maxFileMiB: 100
+  maxScanMiB: 400
+  # ClamAV in two pods: clamav-update runs freshclam, which fetches the signatures from the
+  # internet into a volume, and clamd reads that volume. A NetworkPolicy lets clamd reach
+  # nothing and only the pods of Kenwerk reach it; it acts on a cluster whose network plugin
+  # enforces NetworkPolicy. ClamAV is a separate program under its own licence.
   clamd:
     enabled: false
     image:
       repository: clamav/clamav
       tag: "1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
-    # Keep both at least at the upload limit of the administration (100 MiB by default): a larger
-    # file gets no verdict and waits.
-    maxFile: 100M
-    maxScan: 400M
+    # The volume of the signatures. With ReadWriteOnce, clamd runs on the node of
+    # clamav-update; with ReadWriteMany, on any node.
+    signatures:
+      size: 1Gi
+      accessMode: ReadWriteOnce
+      storageClass: ""
     resources:
       requests:
         cpu: 100m

@@ -108,6 +108,10 @@ spec:
         - name: KENWERK_VIRUS_SCANNER_TIMEOUT
           value: {{ . | quote }}
         {{- end }}
+        - name: KENWERK_VIRUS_SCANNER_MAX_FILE_MIB
+          value: {{ $root.Values.virusScanner.maxFileMiB | int | quote }}
+        - name: KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB
+          value: {{ $root.Values.virusScanner.maxScanMiB | int | quote }}
         {{- with $root.Values.extraEnv }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

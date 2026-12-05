@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 import { ADMIN, checkAccessibility, expect, login, test } from './helpers';
 
 const FILE = 'a1b2c3d4-0000-4000-8000-000000000009';
+const PACKED = 'a1b2c3d4-0000-4000-8000-000000000010';
 
 /** The group Security of the sidebar of the administration. */
 const securityGroup = (page: Page) =>
@@ -28,7 +29,7 @@ const WAITING = {
   protocol: 'icap',
   answering: false,
   checked_at: '2026-12-05T09:00:00Z',
-  counts: { pending: 1, rejected: 0, stuck: 1 },
+  counts: { pending: 2, rejected: 0, stuck: 2 },
   files: [
     {
       id: FILE,
@@ -43,6 +44,23 @@ const WAITING = {
       finding: '',
       problem: 'timeout',
       attempts: 2,
+      queued_at: '2026-12-05T08:00:00Z',
+      scanned_at: null,
+      trashed: false,
+    },
+    {
+      id: PACKED,
+      attachment_id: PACKED,
+      filename: 'packed.zip',
+      version: 1,
+      space_id: FILE,
+      space_name: 'Engineering',
+      uploaded_by: FILE,
+      uploader_name: 'Robin Example',
+      state: 'pending',
+      finding: '',
+      problem: 'too_large',
+      attempts: 1,
       queued_at: '2026-12-05T08:00:00Z',
       scanned_at: null,
       trashed: false,
@@ -84,6 +102,10 @@ test('a scanner that does not answer is a warning, and each waiting file says wh
   await expect(row).toContainText('Waiting');
   await expect(row).toContainText('The scanner did not answer in time.');
   await expect(row).toContainText('2 tries.');
+  // A file past the limits of the scanner says so, and that it waits for someone to act.
+  const packed = page.getByRole('row', { name: /packed\.zip/ });
+  await expect(packed).toContainText('Too large to scan');
+  await expect(packed).toContainText('It is not tried again until someone asks.');
   await row.getByRole('button', { name: 'Scan again' }).click();
   await expect.poll(() => asked).toContain(`/api/v1/admin/virus-scanner/files/${FILE}/scan`);
   await expect(page.getByRole('link', { name: 'Read more in the documentation' })).toHaveAttribute(

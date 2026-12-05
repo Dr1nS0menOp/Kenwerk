@@ -85,6 +85,9 @@ services:
       KENWERK_VIRUS_SCANNER_URL: ${KENWERK_VIRUS_SCANNER_URL:-}
       # Empty = 2m: how long one file may take before it waits for another try.
       KENWERK_VIRUS_SCANNER_TIMEOUT: ${KENWERK_VIRUS_SCANNER_TIMEOUT:-}
+      # What the scanner scans of one file, in MiB; clamd below gets the same. Empty = 100 and 400.
+      KENWERK_VIRUS_SCANNER_MAX_FILE_MIB: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-}
+      KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB: ${KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB:-}
       # Public sites are written below this folder. Empty = no sites.
       KENWERK_PUBLISH_DIR: ${KENWERK_PUBLISH_DIR:-}
       # An upgrade refuses to migrate when the last backup.sh run is older than this.
@@ -205,12 +208,11 @@ services:
     environment:
       CLAMAV_NO_FRESHCLAMD: "true"
       CLAMD_CONF_TCPSocket: "3310"
-      # A file larger than the stream limit gets no verdict and waits; one past the scan limits
-      # is rejected rather than passed half read. Keep all three at least at the upload limit
-      # of the administration (100 MiB by default).
-      CLAMD_CONF_StreamMaxLength: ${KENWERK_CLAMD_MAX_FILE:-100M}
-      CLAMD_CONF_MaxFileSize: ${KENWERK_CLAMD_MAX_FILE:-100M}
-      CLAMD_CONF_MaxScanSize: ${KENWERK_CLAMD_MAX_SCAN:-400M}
+      # The same limits as the server's, so a file the server sends is one clamd reads whole;
+      # a file past them waits as too large to scan (spec 111, D18).
+      CLAMD_CONF_StreamMaxLength: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-100}M
+      CLAMD_CONF_MaxFileSize: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-100}M
+      CLAMD_CONF_MaxScanSize: ${KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB:-400}M
       CLAMD_CONF_AlertExceedsMax: "yes"
     volumes:
       - clamav:/var/lib/clamav
