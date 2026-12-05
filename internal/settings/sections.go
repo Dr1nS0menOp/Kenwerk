@@ -80,6 +80,9 @@ type General struct {
 	// WorkingDays are the days of the working week, as ISO days (1 is Monday), for due dates
 	// of document control. Empty means Monday to Friday; holidays are not known (DOC-1409).
 	WorkingDays []int `json:"working_days,omitempty"`
+	// SecurityContact is where a finder reports a weakness: one mailto: or https: address, served
+	// in the instance's security.txt (SEC-1032). Empty serves no file (spec 113, D13).
+	SecurityContact string `json:"security_contact"`
 }
 
 // DefaultWorkingDays are Monday to Friday (DOC-1409).
@@ -238,8 +241,16 @@ func (g General) validate() error {
 	if !safeAddress(g.HelpURL) {
 		return apperr.Invalid("The help address must be an http or https address, without a user name or password.")
 	}
+	if !SecurityContactValid(g.SecurityContact) {
+		return apperr.Invalid("The address for security reports is one mailto: or https: address, without spaces.")
+	}
+	return checkWorkingDays(g.WorkingDays)
+}
+
+// checkWorkingDays keeps the working week to each day once, from 1 for Monday to 7 for Sunday.
+func checkWorkingDays(days []int) error {
 	seen := map[int]bool{}
-	for _, day := range g.WorkingDays {
+	for _, day := range days {
 		if day < 1 || day > 7 || seen[day] {
 			return apperr.Invalid("The working week names each day once, from 1 for Monday to 7 for Sunday.")
 		}

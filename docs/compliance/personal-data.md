@@ -32,6 +32,7 @@ Written for: the organisation that runs an instance (the controller), its data p
 | Watches, follows, reactions | Their own tables | Working together | Watches and follows: the person. Reactions: readers of the page | As long as the account | Anonymising removes watches and follows |
 | Notifications | `notifications` | Working together | The person | 90 days | Anonymising removes them |
 | The mail queue | `mail_queue` | Sending mail | Nobody reads it in the application | Account mail is sealed, and its text is emptied once sent; rows go 30 days after they were made, or 90 when sending failed | Anonymising removes them |
+| Who holds administrator, as the alerts last saw it | `alert_administrators` | Telling the administrators about a new administrator (spec 113) | Nobody reads it in the application | While the account holds *administrator* | Removed at the next look, within a minute, once the account no longer holds it, also when it is disabled or anonymised |
 | Presence on a page | `page_presence` | Showing who is on a page | People who may see the page and the person | 60 seconds | By itself |
 | Time away and stand-in | `absences` | Passing reviews to a stand-in | Used by the software; setting it is in the audit log | Until the person ends it | Anonymising removes it |
 | Reading figures in counts mode | `page_view_seen`, `analytics_salts`, daily counts | Statistics | Nobody sees a person; counts for holders of *analytics.view* | The salted reader hashes go when the day closes; counts 365 days (30 to 3650) | No person is kept |

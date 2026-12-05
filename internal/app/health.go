@@ -12,6 +12,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/backups"
+	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/events"
 	"github.com/kenwerk/kenwerk/internal/features"
@@ -51,6 +52,10 @@ type HealthSource struct {
 	ContractGrace time.Duration
 	// Backups gives the backup schedule the backup line follows; nil leaves it unknown.
 	Backups *backups.Service
+	// SettingsTried and SettingsFailing are the last try of the settings used only later, as the
+	// node or doctor kept it (OPS-101): whether one ran, and the names of those that failed.
+	SettingsTried   bool
+	SettingsFailing []string
 }
 
 // healthFactsSQL reads every count the checks need in one statement. Each part is cheap:
@@ -106,6 +111,10 @@ func ReadHealthFacts(ctx context.Context, src HealthSource, now time.Time) (heal
 		return f, fmt.Errorf("app: read the health facts: %w", err)
 	}
 	f.OneLoginAddress = oneProxyAddress(loginAddress)
+	if err := readAuditCheck(ctx, src, &f); err != nil {
+		return f, err
+	}
+	f.SettingsTried, f.SettingsFailing = src.SettingsTried, src.SettingsFailing
 	if oldestWaiting != nil {
 		f.OldestAuditWaiting = *oldestWaiting
 	}
@@ -139,6 +148,18 @@ func ReadHealthFacts(ctx context.Context, src HealthSource, now time.Time) (heal
 	}
 	f.PendingContract = st.PendingContract
 	return f, readConsoleFacts(ctx, src, &f)
+}
+
+// readAuditCheck adds the newest daily check of the audit chain (spec 113, D11).
+func readAuditCheck(ctx context.Context, src HealthSource, f *health.Facts) error {
+	checked, err := audit.Newest(ctx, src.Pool, actionAuditVerified, auditWorkerActor)
+	if err != nil {
+		return err
+	}
+	if checked != nil {
+		f.AuditChecked, f.AuditCheckAt, f.AuditCheckOK = true, checked.At, checked.Result == audit.ResultSuccess
+	}
+	return nil
 }
 
 // readConsoleFacts adds what the console sets or reports since spec 075: the disk thresholds,
@@ -195,8 +216,7 @@ func (a *App) HealthFacts(ctx context.Context) (health.Facts, error) {
 	if !a.healthCache.readAt.IsZero() && now.Sub(a.healthCache.readAt) < healthFreshFor {
 		return a.healthCache.facts, nil
 	}
-	facts, err := ReadHealthFacts(ctx, HealthSource{Pool: a.pool, Store: a.store, Migrations: a.migrations,
-		MailConfigured: a.mail.Configured(), OIDCConfigured: a.sso.Provider() != nil, ContractGrace: a.cfg.ContractGrace, Backups: a.backups}, now)
+	facts, err := ReadHealthFacts(ctx, a.healthSource(), now)
 	if err != nil {
 		return facts, err
 	}
@@ -207,8 +227,17 @@ func (a *App) HealthFacts(ctx context.Context) (health.Facts, error) {
 // ReadFreshHealthFacts reads the facts of this installation past the cache of HealthFacts (used
 // by tests).
 func (a *App) ReadFreshHealthFacts(ctx context.Context) (health.Facts, error) {
-	return ReadHealthFacts(ctx, HealthSource{Pool: a.pool, Store: a.store, Migrations: a.migrations,
-		MailConfigured: a.mail.Configured(), OIDCConfigured: a.sso.Provider() != nil, ContractGrace: a.cfg.ContractGrace, Backups: a.backups}, time.Now())
+	return ReadHealthFacts(ctx, a.healthSource(), time.Now())
+}
+
+// healthSource is what this node reads its health facts from, with the try of the settings used
+// only later that this process kept at its start (OPS-101).
+func (a *App) healthSource() HealthSource {
+	src := HealthSource{Pool: a.pool, Store: a.store, Migrations: a.migrations, MailConfigured: a.mail.Configured(),
+		OIDCConfigured: a.sso.Provider() != nil, ContractGrace: a.cfg.ContractGrace, Backups: a.backups}
+	_, warnings, tried := a.lastProbe()
+	src.SettingsTried, src.SettingsFailing = tried, config.WarnedSettings(warnings)
+	return src
 }
 
 // HealthChecks judges the facts of this installation, for the console.

@@ -177,6 +177,8 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 |---|---|---|
 | `notifications` | P | Who is told what, by whom, and whether it was read. Titles are read when a notification is shown (SEC-010) |
 | `mail_queue` | P, S | P: `user_id`, `notification_ids`. S: `sealed`, the sealed text of account mail, emptied once it is sent |
+| `alert_administrators` | P | `user_id`: who held *administrator* when the alerts last looked (spec 113) |
+| `alert_state` | O | |
 | `mail_server` | S, O | S: `password_sealed`. O: host, port, sender |
 | `connections` | S, O | S: the three sealed secrets. O: addresses of the identity provider and helpers |
 | `webhook_endpoints` | S, O | S: `secret`, `old_secret`. O: `address`, `events`; `owner_id` is P |

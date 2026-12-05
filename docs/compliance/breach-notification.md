@@ -10,7 +10,7 @@ A breach of personal data must usually reach the supervisory authority within 72
 
 | Question | Where in Kenwerk |
 |---|---|
-| **What happened, and when** | Administration, Audit log: filter on the time, the actor, the space or the action, and export as CSV. Failed logins and refused requests are events too. The application log has each request with its address and time |
+| **What happened, and when** | Administration, Audit log: filter on the time, the actor, the space or the action, and export as CSV. Failed logins and refused requests are events too. The application log has each request with its address and time. The alerts mailed to the administrators are events too (`alert.raised`), with when each kind was first told: often the moment of becoming aware |
 | **Is the audit log itself whole** | `kenwerk audit verify --witness` with the application log your log server kept ([install.md](../operations/install.md#a-copy-of-the-audit-log-outside-the-database)) |
 | **Which accounts were used** | Login events in the audit log, with address; each person's own sessions and last 20 logins under Your account |
 | **Which data was reached** | The actions on pages, files, exports and spaces in the audit log, for the accounts and time in question. Exports and bundles are events of their own |

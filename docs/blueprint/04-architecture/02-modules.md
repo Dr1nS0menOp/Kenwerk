@@ -51,6 +51,7 @@ The binary stays simple only if its inside stays strict. This chapter says who o
 | `analytics` | Counts of reading | wave H |
 | `automation` | Rules and runs | wave H |
 | `webhooks` | Endpoints and deliveries | wave H |
+| `alerts` | Security alerts to the administrators: the state of each kind, the administrators last seen (`alert_state`, `alert_administrators`, spec 113) | built |
 
 - **ARC-031** · built · Labels, blog posts, folders and links are kinds of page (`pages.kind`, spec 011 D1), so they inherit versions, drafts, restrictions, comments and search. No second table copies those rules.
 - **ARC-032** · built · `exchange` grows importers and exporters around one `Plan` (spec 014 D8), and keeps its rule of only reading through the module APIs.

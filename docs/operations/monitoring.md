@@ -17,12 +17,27 @@ Kenwerk watches itself (spec 051). You see the same checks in three places:
 | Backup | Noted in the last 26 hours | None noted, or older than 26 hours | |
 | Migrations | All applied, or contract migrations waiting during an upgrade | A contract migration waited a day longer than `KENWERK_CONTRACT_GRACE` | |
 | Background work | Runs | A job failed in 7 days, or an event gave up | An event waited more than an hour to reach the queue |
-| Audit log | Events are sealed into the chain within seconds | An event waited more than a minute to be sealed: no worker seals | An event waited more than 15 minutes, so no checkpoint covers it |
+| Audit log | Events are sealed into the chain within seconds | An event waited more than a minute to be sealed: no worker seals; or the daily check of the chain is more than 48 hours old | An event waited more than 15 minutes, so no checkpoint covers it; or the daily check of the chain failed (spec 113) |
 | Mail | Set up | No mail server, or a mail failed in the last day | |
 | Login | As set up | An account's password login stopped after many wrong guesses | |
 | Release | Built less than 60 days ago, or a developer build | Built more than 60 days ago | |
+| Settings tried at start | The mail server, identity provider and publish folder that are set answered when this server started, or nothing was tried yet | One of them did not answer: the line names its setting, `kenwerk config check` gives the reason (OPS-101) | |
 
-The answer is kept for 30 seconds per node. Nothing is asked of any outside server: the age of a release comes from its own build date.
+The answer is kept for 30 seconds per node. The line *Settings tried at start* is the try of the node that answers, made when it started.
+
+## Alerts by mail
+
+What needs a person is also mailed to every administrator (spec 113), the one who caused it included. Mail must be set up; without it the alert is only recorded.
+
+| Alert | When |
+|---|---|
+| The audit log failed its daily check | The worker's daily check found the chain broken |
+| A new administrator | An account holds the right *administrator* that did not a minute ago: by a grant, a group, SCIM, single sign-on, or being enabled again |
+| An administrator recovered access | Someone used recover access on a space or a page |
+| Many failed logins | At least 50 failed logins, by password or second factor, within 15 minutes |
+| Many refused requests | At least 100 refused requests within 15 minutes |
+
+Each kind is mailed at most once an hour; what happens in between follows in the next mail, after the hour. The first run after an upgrade only notes where things stand. Every alert is recorded in the audit log as `alert.raised`, with its kind, its count and how many administrators were mailed, so it can be read through `GET /api/v1/admin/audit-events?action=alert.raised` too. Nothing is asked of any outside server: the age of a release comes from its own build date.
 
 **A nearly full disk.** Below 2% free, every new file is refused with HTTP 507 and a message that says text still saves. `/readyz` stays `200` and adds `"notes": ["disk_low"]`: a single node keeps serving text, and a load balancer with another node to choose from can prefer that one.
 

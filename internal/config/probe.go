@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,18 @@ import (
 type Warning struct {
 	Setting string // the name without KENWERK_
 	Message string
+}
+
+// WarnedSettings names the settings of the warnings, with their prefix and in order, such as
+// KENWERK_SMTP_HOST: what System health may show of them (spec 113, D12). It never holds a
+// message, which may name a host.
+func WarnedSettings(warnings []Warning) []string {
+	names := make([]string, 0, len(warnings))
+	for _, w := range warnings {
+		names = append(names, prefix+w.Setting)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // probeTimeout bounds each probe, so a start never waits long on a system outside.

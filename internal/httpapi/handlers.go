@@ -63,6 +63,7 @@ func (s *Server) registerRoutes() {
 	s.registerSavedBlockRoutes()
 	s.registerIdentityRoutes()
 	s.registerAppearanceRoutes()
+	s.registerSecurityTxtRoute()
 	s.registerHeaderFooterRoutes()
 	s.registerContactRoutes()
 	s.registerPeopleRoutes()

@@ -29,6 +29,7 @@ Replace a secret on a schedule as well, not only after an incident: at least onc
 - **The audit log** shows who did what, and its chain shows whether it was changed: run `kenwerk audit verify --witness` with the application log your log server kept, so a removed tail shows too; Administration, Audit log shows the newest comparison reported with `--report` ([install.md](install.md#a-copy-of-the-audit-log-outside-the-database)).
 - **Password login stopped for someone** after 100 wrong passwords in a row: the audit log has `auth.password_locked`, and the failed logins before it show from which addresses.
 - **Refused requests and failed logins** are audit events too. Filter on them for the time in question.
+- **An alert mail** (a failed check of the chain, a new administrator, a recovered access, many failed logins or refusals) is recorded as `alert.raised`; its link opens the audit log on the events behind it ([monitoring.md](monitoring.md#alerts-by-mail)).
 - **The request log** of the server holds addresses and times, never tokens or passwords.
 
 ## 4. Restore, when data was damaged

@@ -316,7 +316,7 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 | 16.2.1 to 16.2.4 | 2 | Metadata, time, places, format | ok | SEC-803, SEC-840 |
 | 16.2.5 | 2 | Rules for sensitive data | part | SEC-820, SEC-821, SEC-422 |
 | 16.3.1, 16.3.2 | 2 | Logins, refusals | ok | SEC-801, SEC-802 |
-| 16.3.3 | 2 | Security events | part | SEC-800, SEC-656 |
+| 16.3.3 | 2 | Security events | ok | SEC-800, SEC-656 |
 | 16.3.4 | 2 | Errors | ok | SEC-844 |
 | 16.4.1 | 2 | Log injection | ok | SEC-840 |
 | 16.4.2 | 2 | Protected logs | part | SEC-811, SEC-814, SEC-833: signed checkpoints are copied to the application log |
@@ -346,7 +346,7 @@ Level 2 is the aim, so these are what stands between us and it, leaving out what
 | A06 Insecure Design | Chapter 1, specs with a study | SEC-006 |
 | A07 Authentication Failures | Chapter 2 | SEC-134, SEC-135, SEC-156 |
 | A08 Software or Data Integrity Failures | SEC-810, and SEC-352 in wave G | SEC-814, SEC-1015 |
-| A09 Security Logging and Alerting Failures | SEC-800 to SEC-803 | SEC-655, SEC-656, SEC-832 |
+| A09 Security Logging and Alerting Failures | SEC-800 to SEC-803, SEC-655, SEC-656 | SEC-832 |
 | A10 Mishandling of Exceptional Conditions | SEC-628, SEC-842 | SEC-506 |
 
 ## 12.3 NIS2, as the Dutch Cyberbeveiligingswet

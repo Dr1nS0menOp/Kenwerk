@@ -27,6 +27,9 @@ const (
 	// KindContact is a message for the administrators (spec 107): its row holds the message
 	// sealed, and the administrator it goes to.
 	KindContact = "contact"
+	// KindAlert is an alert for the administrators (spec 113): its row holds the alert sealed,
+	// and the administrator it goes to.
+	KindAlert = "alert"
 )
 
 const (
@@ -129,6 +132,13 @@ func EnqueueAccount(ctx context.Context, q db.Querier, sealed []byte) error {
 func EnqueueContact(ctx context.Context, q db.Querier, recipient uuid.UUID, sealed []byte) error {
 	_, err := q.Exec(ctx, "INSERT INTO mail_queue (id, user_id, kind, sealed) VALUES ($1, $2, $3, $4)",
 		ids.New(), recipient, KindContact, sealed)
+	return err
+}
+
+// EnqueueAlert queues a sealed alert for one administrator.
+func EnqueueAlert(ctx context.Context, q db.Querier, recipient uuid.UUID, sealed []byte) error {
+	_, err := q.Exec(ctx, "INSERT INTO mail_queue (id, user_id, kind, sealed) VALUES ($1, $2, $3, $4)",
+		ids.New(), recipient, KindAlert, sealed)
 	return err
 }
 

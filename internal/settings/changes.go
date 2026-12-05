@@ -26,7 +26,7 @@ const maxAuditValueRunes = 200
 
 // The fields of each section whose values an audit row keeps.
 var sectionSafeFields = map[string]SafeFields{
-	SectionGeneral:   {"default_language", "default_time_zone", "help_url", "embed_hosts", "working_days"},
+	SectionGeneral:   {"default_language", "default_time_zone", "help_url", "embed_hosts", "working_days", "security_contact"},
 	SectionFeatures:  {"comments", "reactions", "blogs", "invitations", "personal_spaces", "self_signup", "analytics", "automation", "tokens", "presence"},
 	SectionAccess:    {"second_factor", "idle_minutes", "signup_domains", "guest_invites"},
 	SectionRetention: {"audit_days", "longer_because", "lowering"},
