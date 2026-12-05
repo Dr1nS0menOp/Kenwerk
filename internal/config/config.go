@@ -95,9 +95,27 @@ type Config struct {
 	Tracing bool
 	// TracingSample is the share of new traces kept, from 0 to 1 (spec 048 D5).
 	TracingSample float64
+	// RequestLimits are the limits of one person on each node (spec 110, D10).
+	RequestLimits RequestLimits
 	OIDC          OIDC
 	SMTP          SMTP
 }
+
+// RequestLimits are how many requests one person may make in a minute on one node (spec 110).
+// Zero stands for the default, so code that builds a Config by hand gets the defaults.
+type RequestLimits struct {
+	// SessionPerMinute counts every request of all sessions of one person together.
+	SessionPerMinute int
+	// HeavyPerMinute counts one person's search, exports and reports, through any credential.
+	HeavyPerMinute int
+}
+
+// The defaults of RequestLimits: far above a person in a browser, and a bound on a script
+// (spec 110, D1 and D2).
+const (
+	DefaultSessionRequestsPerMinute = 1200
+	DefaultHeavyRequestsPerMinute   = 120
+)
 
 // The ways a connection to a mail server is encrypted.
 const (
@@ -249,6 +267,10 @@ func (l *loader) load() Config {
 		PublishDir:            l.str("PUBLISH_DIR", ""),
 		Tracing:               l.boolean("TRACING", false),
 		TracingSample:         l.fraction("TRACING_SAMPLE", defaultTracingSample),
+		RequestLimits: RequestLimits{
+			SessionPerMinute: l.positive("SESSION_REQUESTS_PER_MINUTE", DefaultSessionRequestsPerMinute),
+			HeavyPerMinute:   l.positive("HEAVY_REQUESTS_PER_MINUTE", DefaultHeavyRequestsPerMinute),
+		},
 		OIDC: OIDC{
 			Issuer:       l.str("OIDC_ISSUER", ""),
 			ClientID:     l.str("OIDC_CLIENT_ID", ""),
@@ -504,6 +526,16 @@ func (l *loader) integer(key string, def int) int {
 		delete(l.origins, key)
 	}
 	l.note(key, strconv.Itoa(n))
+	return n
+}
+
+// positive reads a number that must be at least one.
+func (l *loader) positive(key string, def int) int {
+	n := l.integer(key, def)
+	if n < 1 {
+		l.fail(key, fmt.Errorf("must be at least 1, got %d", n))
+		return def
+	}
 	return n
 }
 

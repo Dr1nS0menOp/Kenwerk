@@ -41,6 +41,9 @@ db_base=${db_base%/*}
 export KENWERK_DATABASE_URL="$db_base/$db?sslmode=disable"
 export KENWERK_PUBLIC_URL=$base_url KENWERK_HTTP_ADDR=":$port" KENWERK_DATA_DIR=$work/data
 export KENWERK_LOG_LEVEL=warn KENWERK_SHUTDOWN_DELAY=1s
+# The seeding makes thousands of requests through one administrator's session, far past the
+# limits per person (spec 110, D10); here only, they are lifted out of its way.
+export KENWERK_SESSION_REQUESTS_PER_MINUTE=100000 KENWERK_HEAVY_REQUESTS_PER_MINUTE=100000
 server=
 
 # stop_all ends the server and drops the database. When the run failed, at any step, the

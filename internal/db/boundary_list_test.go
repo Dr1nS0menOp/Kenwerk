@@ -24,6 +24,7 @@ var tableOwners = map[string]string{
 	"api_tokens":            "internal/identity",
 	"login_history":         "internal/identity",
 	"known_devices":         "internal/identity",
+	"login_failures":        "internal/identity",
 	"user_identities":       "internal/sso",
 	"scim_tokens":           "internal/scim",
 	"user_profiles":         "internal/people",

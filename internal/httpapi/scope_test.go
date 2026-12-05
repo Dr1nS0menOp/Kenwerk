@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
@@ -54,7 +55,7 @@ func TestScopeAnyIsOnlyForWhatACredentialLearnsAboutItself(t *testing.T) {
 }
 
 func limitsServer() *Server {
-	return &Server{tokenCalls: newLimiter(tokenCallsPerMinute, 60e9), credentialLimits: newCredentialLimits()}
+	return &Server{tokenCalls: newLimiter(tokenCallsPerMinute, 60e9), credentialLimits: newCredentialLimits(), personLimits: newPersonLimits(config.RequestLimits{})}
 }
 
 func tokenOf(person uuid.UUID, assistant bool) *identity.Principal {
@@ -62,7 +63,7 @@ func tokenOf(person uuid.UUID, assistant bool) *identity.Principal {
 }
 
 func callsUntilRefused(s *Server, method string, a Access, p *identity.Principal, most int) (int, string) {
-	r := &http.Request{Method: method}
+	r := requestTo(method, "/api/v1/pages/x")
 	for n := 1; n <= most; n++ {
 		if limit := s.overLimit(r, a, p); limit != "" {
 			return n, limit
@@ -81,10 +82,10 @@ func TestEveryTokenOfAPersonCountsTowardsOneLimit(t *testing.T) {
 	if n, _ := callsUntilRefused(s, http.MethodGet, read, second, tokenCallsPerMinute); n != 0 {
 		t.Fatalf("the second token was refused at call %d", n)
 	}
-	if limit := s.overLimit(&http.Request{Method: http.MethodGet}, read, tokenOf(person, false)); limit != limitPerson {
+	if limit := s.overLimit(requestTo(http.MethodGet, "/api/v1/pages/x"), read, tokenOf(person, false)); limit != limitPerson {
 		t.Fatalf("call %d of one person: limit %q, want %q", personCallsPerMinute+1, limit, limitPerson)
 	}
-	if limit := s.overLimit(&http.Request{Method: http.MethodGet}, read, tokenOf(ids.New(), false)); limit != "" {
+	if limit := s.overLimit(requestTo(http.MethodGet, "/api/v1/pages/x"), read, tokenOf(ids.New(), false)); limit != "" {
 		t.Fatalf("another person was limited too: %q", limit)
 	}
 }

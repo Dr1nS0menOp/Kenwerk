@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// limiter is a fixed-window counter per key, held in memory per node.
-// Good enough for brute-force protection on one node; in HA each node limits
-// on its own (a shared limiter can come later if needed).
+// limiter is a fixed-window counter per key, held in memory per node, so with several nodes
+// each limits on its own. That is the design for limits on requests, where a shared count
+// would write for every request (spec 110, D3). Failed logins also count in the database
+// (login_limits.go).
 type limiter struct {
 	mu     sync.Mutex
 	max    int

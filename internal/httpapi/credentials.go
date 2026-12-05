@@ -68,6 +68,8 @@ func (s *Server) overLimit(r *http.Request, a Access, p *identity.Principal) str
 		return limitCredential
 	case !s.credentialLimits.person.allow(p.User.ID.String()):
 		return limitPerson
+	case s.heavyOverLimit(r, p):
+		return limitHeavy
 	case !p.Assistant || isRead(r):
 		return ""
 	case !s.credentialLimits.changes.allow(token):
