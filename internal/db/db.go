@@ -56,6 +56,7 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		cfg.MaxConns = defaultMaxConns
 	}
 	cfg.ConnConfig.Tracer = &queryCounter{trace: tracing.QueryTracer()}
+	hardenTLS(cfg.ConnConfig)
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

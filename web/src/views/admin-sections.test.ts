@@ -64,6 +64,8 @@ const ADDED_IN_HF1 = ['header-footer'];
 const ADDED_LATER = ['security-overview', 'virus-scanner'];
 /** Spec 102: the list of every token (ADM-194). */
 const ADDED_IN_TK1 = ['tokens'];
+/** Spec 112: what protects the installation, read-only. */
+const ADDED_IN_PQ1 = ['cryptography'];
 
 const ALL_ON: Capabilities = Object.fromEntries(
   Object.keys(NOTHING_ON).map((name) => [name, true]),
@@ -78,7 +80,14 @@ describe('the sections of the administration', () => {
   });
 
   it('still answers every address of before, and the new ones', () => {
-    const added = [...ADDED_IN_SC4, ...ADDED_IN_MC4, ...ADDED_IN_HF1, ...ADDED_LATER, ...ADDED_IN_TK1];
+    const added = [
+      ...ADDED_IN_SC4,
+      ...ADDED_IN_MC4,
+      ...ADDED_IN_HF1,
+      ...ADDED_LATER,
+      ...ADDED_IN_TK1,
+      ...ADDED_IN_PQ1,
+    ];
     for (const id of [...ADDRESSES_BEFORE_SC4, ...added]) expect(adminSection(id)?.id).toBe(id);
     expect(ADMIN_SECTIONS).toHaveLength(ADDRESSES_BEFORE_SC4.length + added.length);
   });
@@ -132,6 +141,7 @@ describe('the sections of the administration', () => {
       'outgoing',
       'assistants',
       'virus-scanner',
+      'cryptography',
     ]);
     expect(inGroup('admin-permissions')).toEqual(['instance-permissions', 'permissions', 'space-defaults']);
     expect(inGroup('admin-look')).toEqual(['look', 'header-footer']);

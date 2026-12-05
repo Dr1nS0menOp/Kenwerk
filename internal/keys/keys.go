@@ -271,18 +271,7 @@ func (k *Keyring) Open(sealed []byte, context string) ([]byte, error) {
 		if !ok {
 			return nil, ErrNoKey
 		}
-		inner := sealed[1+idSize:]
-		if sealed[0] == cascadeFormat {
-			var err error
-			if inner, err = openOuter(e.kek, inner, context); err != nil {
-				return nil, err
-			}
-		}
-		if len(inner) < 1 || len(inner) < 1+int(inner[0]) {
-			return nil, errors.New("keys: unknown format")
-		}
-		n := 1 + int(inner[0])
-		return openWith(e.kek, inner[1:n], inner[n:], context)
+		return openNamed(e.kek, sealed, context)
 	case legacyFormat:
 		if len(sealed) < 2+int(sealed[1]) {
 			return nil, errors.New("keys: unknown format")
@@ -301,6 +290,22 @@ func (k *Keyring) Open(sealed []byte, context string) ([]byte, error) {
 	default:
 		return nil, errors.New("keys: unknown format")
 	}
+}
+
+// openNamed opens a value of format or cascadeFormat with the KEK its key id named.
+func openNamed(kek, sealed []byte, context string) ([]byte, error) {
+	inner := sealed[1+idSize:]
+	if sealed[0] == cascadeFormat {
+		var err error
+		if inner, err = openOuter(kek, inner, context); err != nil {
+			return nil, err
+		}
+	}
+	if len(inner) < 1 || len(inner) < 1+int(inner[0]) {
+		return nil, errors.New("keys: unknown format")
+	}
+	n := 1 + int(inner[0])
+	return openWith(kek, inner[1:n], inner[n:], context)
 }
 
 // SealCascade seals like Seal, then seals that again with XChaCha20-Poly1305 under a key the

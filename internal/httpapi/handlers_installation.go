@@ -29,6 +29,9 @@ type Installation struct {
 	Audit func(ctx context.Context) (any, error)
 	// LogLevel reads the log level for a while and the level each node runs at.
 	LogLevel func(ctx context.Context) (any, error)
+	// Cryptography reads what protects the installation: algorithms, keys, file layers and
+	// what outgoing TLS negotiated (spec 112).
+	Cryptography func(ctx context.Context) (any, error)
 	// StartedWith is the configuration as this process read it at its start.
 	StartedWith []config.Setting
 	// LastProbe is the last try of the settings used only later, and whether one ran.
@@ -51,6 +54,10 @@ func (s *Server) registerInstallationRoutes() {
 	r.HandleFunc("GET /api/v1/admin/monitoring", admin, s.handleMonitoring)
 	r.HandleFunc("GET /api/v1/admin/monitoring/{kind}", admin, s.handleMonitoringFile)
 	r.HandleFunc("GET /api/v1/admin/sessions/count", admin, s.handleSessionCount)
+	// The Cryptography page is a read of Administration that an assistant may make too, with a
+	// token of admin:read (spec 112, D21), so it is not limited to a session.
+	r.HandleFunc("GET /api/v1/admin/cryptography", Permission(identity.PermAdministrator),
+		s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Cryptography }))
 }
 
 // readArea answers with what an area's reader gives. The reader is looked up per request, so

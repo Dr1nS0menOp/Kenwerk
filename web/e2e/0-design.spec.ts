@@ -4449,6 +4449,120 @@ test.describe('the virus scanner', () => {
   });
 });
 
+// Spec 112: the page Cryptography, with a fixed answer so the picture does not follow the clock,
+// the keys of the run or what the test servers negotiated.
+test.describe('the page Cryptography', () => {
+  const TALL_SCREEN = { width: 1280, height: 2000 };
+  const FIXED = {
+    signing: {
+      algorithm: 'slh-dsa-shake-256s',
+      standard: 'FIPS 205',
+      category: 5,
+      public_key_bytes: 64,
+      signature_bytes: 29792,
+      switched: true,
+      from_seq: 1204,
+      keys: [
+        {
+          from_seq: 1,
+          public_key_start: '3f9a0c',
+          installation: true,
+          endorsed: true,
+          algorithm: 'ed25519',
+          id: '3f9a0c71d2e4b856',
+          made_at: null,
+          read_only: true,
+        },
+        {
+          from_seq: 1204,
+          public_key_start: 'b71e44',
+          installation: true,
+          endorsed: true,
+          algorithm: 'slh-dsa-shake-256s',
+          id: 'b71e4409aa5c3d12',
+          made_at: '2026-12-01T09:00:00Z',
+          read_only: false,
+        },
+      ],
+    },
+    files: {
+      layers: ['aes-256-gcm', 'xchacha20-poly1305'],
+      key_commitment: 'hkdf-sha-256',
+      writing_cascade: true,
+      move: { seen: 412, total: 1890, moved: 398, all_at: null },
+    },
+    secrets: {
+      cipher: 'aes-256-gcm',
+      file_key_wrap: 'aes-256-gcm+xchacha20-poly1305',
+      key_id: '5c2d8e1f',
+      keys_loaded: 1,
+    },
+    passwords: {
+      algorithm: 'argon2id',
+      memory_kib: 19456,
+      time: 2,
+      threads: 1,
+      salt_bytes: 16,
+      key_bytes: 32,
+    },
+    symmetric: [
+      { use: 'session_tokens', algorithm: 'sha-256', bits: 256 },
+      { use: 'webhook_signatures', algorithm: 'hmac-sha-256', bits: 256 },
+      { use: 'fingerprints', algorithm: 'hmac-sha-256', bits: 256 },
+      { use: 'key_derivation', algorithm: 'hkdf-sha-256', bits: 256 },
+      { use: 'audit_chain', algorithm: 'sha-256', bits: 256 },
+    ],
+    outgoing: [
+      {
+        kind: 'https',
+        host: 'hooks.example.com',
+        version: 'TLS 1.3',
+        key_exchange: 'X25519MLKEM768',
+        cipher_suite: 'TLS_AES_128_GCM_SHA256',
+        observed_at: '2026-12-01T10:00:00Z',
+      },
+      {
+        kind: 'postgres',
+        host: 'db.example.com',
+        version: 'TLS 1.3',
+        key_exchange: 'X25519',
+        cipher_suite: 'TLS_AES_256_GCM_SHA384',
+        observed_at: '2026-12-01T10:00:00Z',
+      },
+      {
+        kind: 'smtp',
+        host: 'mail.example.com',
+        version: 'TLS 1.2',
+        key_exchange: 'X25519',
+        cipher_suite: 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384',
+        observed_at: '2026-12-01T10:00:00Z',
+      },
+    ],
+    incoming: { terminated_by: 'proxy', public_https: true, trusted_proxies: 1 },
+  };
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`AdminCryptographyView: every part of the page, ${colorScheme}`, async ({ browser }) => {
+      const email = `${unique('cryptography')}@example.com`;
+      await createUser(browser, email, 'member', ['use_product', 'administrator']);
+      const page = await (
+        await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme })
+      ).newPage();
+      await page.route('**/api/v1/admin/health', (route) => route.fulfill({ json: { checks: [] } }));
+      await page.route('**/api/v1/admin/cryptography', (route) => route.fulfill({ json: FIXED }));
+      await login(page, email, PASSWORD);
+      await page.setViewportSize(TALL_SCREEN);
+      await page.goto('/admin/cryptography');
+      await expect(page.getByRole('heading', { name: 'Cryptography', level: 1 })).toBeVisible();
+      await expect(page.getByText('A mail server uses TLS 1.2')).toBeVisible();
+      await page.mouse.move(0, 0);
+      await picture(page, `admin-cryptography-${colorScheme}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+});
+
 // Spec 094: what a person without access sees, as the space chose, and where it is chosen.
 test.describe('the screen of someone without access', () => {
   test('NoAccess: a page someone may not see, with and without asking, wide and narrow', async ({

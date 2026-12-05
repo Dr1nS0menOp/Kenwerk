@@ -8,7 +8,6 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/config"
-	"github.com/kenwerk/kenwerk/internal/outward"
 )
 
 // newAssistants builds the authorization server for the apps of assistants (spec 096, MC4b). Its
@@ -19,7 +18,7 @@ func (a *App) newAssistants(cfg config.Config, log *slog.Logger) (*assistants.Se
 		return nil, fmt.Errorf("app: the key of assistants: %w", err)
 	}
 	s, err := assistants.NewService(assistants.Options{Pool: a.pool, Origin: cfg.PublicOrigin(), TokenKey: key,
-		Settings: a.settings, Outward: outward.Options{AllowPrivate: cfg.OutwardAllowPrivate}, Log: log})
+		Settings: a.settings, Outward: a.outwardOptions(), Log: log})
 	if err != nil {
 		return nil, fmt.Errorf("app: the authorization server for assistants: %w", err)
 	}

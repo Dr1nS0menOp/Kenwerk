@@ -133,9 +133,97 @@ The reference install reaches PostgreSQL with `sslmode=disable`, on a private Do
 
 ## The reverse proxy
 
-TLS ends at your proxy, so its settings decide how strong it is. Offer TLS 1.3, and TLS 1.2 only if old clients need it. A recent proxy then also offers a key exchange that resists quantum computers, as Go does where Kenwerk itself is the client (SEC-728).
+TLS ends at your proxy, so its settings decide how strong it is: see the next section for TLS 1.3 with a key exchange that resists quantum computers (SEC-728).
 
 Your proxy keeps access logs, and they hold the address of every person. Keep them as short as you need them: two weeks is plenty to look into a problem. Leave query strings out of them, because SCIM puts e-mail addresses there (SEC-843).
+
+## TLS 1.3 with post-quantum key exchange at the proxy (SEC-728)
+
+Kenwerk speaks plain HTTP behind your reverse proxy. The proxy ends the browser's TLS connection, so the proxy decides which TLS version and key exchange a browser gets. Kenwerk cannot see or change that; Administration, Security, Cryptography says so.
+
+Configure the proxy like this:
+
+- Allow TLS 1.3 only.
+- Offer the hybrid key exchange `X25519MLKEM768` first, and `X25519` after it.
+
+`X25519MLKEM768` combines ML-KEM-768 (FIPS 203) with X25519. Traffic recorded today then stays secret even if a quantum computer later breaks X25519. A browser without ML-KEM still connects over TLS 1.3 with `X25519`. A client that only knows TLS 1.2 is refused.
+
+You need a proxy built with OpenSSL 3.5 or later, or Caddy 2.10 or later. Current Chrome, Edge and Firefox offer `X25519MLKEM768` by default.
+
+### nginx
+
+Tested with nginx 1.31.10 and OpenSSL 3.5 (`nginx:mainline`, Debian trixie):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name kenwerk.example.org;
+
+    ssl_certificate     /etc/ssl/kenwerk/fullchain.pem;
+    ssl_certificate_key /etc/ssl/kenwerk/privkey.pem;
+
+    # TLS 1.3 only, with the hybrid post-quantum key exchange first.
+    ssl_protocols TLSv1.3;
+    ssl_ecdh_curve X25519MLKEM768:X25519;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        # Keep the headers the reverse proxy section above asks for.
+    }
+}
+```
+
+Check what nginx was built with: `nginx -V` must say OpenSSL 3.5 or later. With an older OpenSSL, nginx refuses to start with this `ssl_ecdh_curve`.
+
+### Caddy
+
+Tested with Caddy 2.11.9 (`caddy:2`):
+
+```caddyfile
+kenwerk.example.org {
+	tls {
+		protocols tls1.3
+		curves x25519mlkem768 x25519
+	}
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+Run `caddy validate` after a change. It refuses a curve name it does not know.
+
+### Check it
+
+From any machine with OpenSSL 3.5 or later:
+
+```sh
+openssl s_client -connect kenwerk.example.org:443 -groups X25519MLKEM768 </dev/null 2>&1 | grep -E 'Negotiated|Protocol'
+```
+
+You should see `Negotiated TLS1.3 group: X25519MLKEM768`.
+
+To check that TLS 1.2 is refused:
+
+```sh
+openssl s_client -connect kenwerk.example.org:443 -tls1_2 </dev/null
+```
+
+This should end with a `protocol version` alert.
+
+In a browser, open the developer tools, Security tab. Chrome and Edge show the key exchange as `X25519MLKEM768`.
+
+### Where Kenwerk is the client
+
+On its own connections, to the mail server, the identity provider, webhooks, helpers and PostgreSQL, Kenwerk offers `X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` before the classical groups, and notes per server what was negotiated. Administration, Security, Cryptography lists it. A mail server that speaks only TLS 1.2 still gets the mail, but the administration's start lists it, because that key exchange does not resist a quantum computer.
+
+PostgreSQL decides its key exchange too. We measured:
+
+| PostgreSQL | Setting | Key exchange |
+|---|---|---|
+| 17 and earlier | `ssl_ecdh_curve` (default `prime256v1`) | P-256. These versions cannot offer ML-KEM. |
+| 18 | default `ssl_groups` | X25519 |
+| 18 with OpenSSL 3.5 or later | `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'` | X25519MLKEM768 |
+
+If the database is reached over a network you do not control, run PostgreSQL 18 with that `ssl_groups` line.
 
 ## What people put in pages
 
@@ -169,7 +257,7 @@ A mail provider receives the names and addresses of the people it mails, and the
 
 ## The encryption key
 
-Kenwerk creates `master.key` in the data directory on first start. It protects every stored file and secret, and derives the installation's checkpoint key, which signs the audit checkpoints until the backup service's key takes over, and endorses that key (spec 070). **Back it up separately from your data.** Without it, no file can be read and users must set up their authenticator app again. To replace it, see [backup and restore](backup-restore.md#replace-it).
+Kenwerk creates `master.key` in the data directory on first start. It protects every stored file and secret (files in two layers, AES-256-GCM and XChaCha20-Poly1305, spec 112), and derives the installation's checkpoint key, an SLH-DSA key since spec 112, which signs the audit checkpoints until the backup service's key takes over, and endorses that key (spec 070). **Back it up separately from your data.** Without it, no file can be read and users must set up their authenticator app again. To replace it, see [backup and restore](backup-restore.md#replace-it).
 
 **Keep the key apart from the data on a real installation.** The key in the data directory is convenient for a first try, but then every copy of that directory, such as a disk snapshot or a copied volume, carries the key that opens it, and encryption at rest protects nothing in that copy. With the packages, the LXC script or Kubernetes, set `KENWERK_MASTER_KEY_FILE` before the first start to a file on another disk, mount or secret store, readable only by the user Kenwerk runs as; an installation that already started moves the file there with the server stopped, then sets the variable. In Compose the backup service reads the key from the data volume, so leave it there, and leave that volume out of any snapshot or copy that does not also get the care a key needs. A backup service that should read the key elsewhere takes `KENWERK_MASTER_KEY_FILE` too, as the path where that file is mounted in its own container; it takes the keys of a replacement, `.next` and `.previous`, from beside it. The backup service's own backups keep the key apart already: they hold it only encrypted with the backup key, in `master.key.gpg`.
 
@@ -236,7 +324,7 @@ The console stores how many days audit rows stay: a year by default, and longer 
 
 ## A copy of the audit log outside the database
 
-Every five minutes, when something happened, a worker signs the head of the audit chain. It also writes that checkpoint to the application log, as a line with `"msg":"audit checkpoint"` and `"witness":"audit-checkpoint-1"`. The line holds a position, two hashes and a public key, and no personal data. It is written at every log level.
+Every five minutes, when something happened, a worker signs the head of the audit chain. It also writes that checkpoint to the application log, as a line with `"msg":"audit checkpoint"` and `"witness":"audit-checkpoint-2"`. The line holds a position, two hashes, the algorithm, the signature and the public key, and no personal data. It is written at every log level. Since spec 112 the signature is SLH-DSA, so a line is about 40 KB: **your log pipeline must pass lines of at least 64 KB.** Docker's `json-file` driver splits lines at 16 KB, and `docker logs` joins them again; a collector that reads the files must join them too. Lines of the older format, `audit-checkpoint-1`, are still read.
 
 Someone who owns the database can remove the newest rows of the audit log together with their checkpoints, and the chain then still checks out on its own. The copies in the log show it. So send the application log to a place the database owner cannot change, such as a SIEM or a log server, and keep it as long as the audit log. To compare:
 

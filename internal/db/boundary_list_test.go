@@ -55,6 +55,7 @@ var tableOwners = map[string]string{
 	"audit_personal":         "internal/audit",
 	"audit_pending":          "internal/audit",
 	"audit_signing_keys":     "internal/audit",
+	"audit_key_switch":       "internal/audit",
 	"audit_erasure_baseline": "internal/audit",
 	"audit_entries":          "internal/audit",
 	"audit_witness_checks":   "internal/audit",
@@ -205,6 +206,7 @@ var tableOwners = map[string]string{
 	"automation_runs":    "internal/automation",
 	"automation_hooks":   "internal/automation",
 	"outgoing_hosts":     "internal/outward",
+	"tls_observations":   "internal/tlsnote",
 	"webhook_endpoints":  "internal/webhooks",
 	"webhook_deliveries": "internal/webhooks",
 
@@ -348,6 +350,7 @@ var crossings = map[crossing]int{
 	{"internal/console", "settings"}:            1,
 	{"internal/console", "spaces"}:              6,
 	{"internal/console", "storage_deletions"}:   1,
+	{"internal/console", "tls_observations"}:    1,
 	{"internal/console", "user_profiles"}:       1,
 	{"internal/console", "users"}:               5,
 

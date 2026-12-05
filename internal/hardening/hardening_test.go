@@ -26,6 +26,7 @@ func safe() Facts {
 		IdleMinutes: 60, ProviderSet: true, ProvisioningTokens: 1,
 		PublicSitesAllowed: true, PublicLinksAllowed: true, LiveSites: 1, LiveLinks: 2, ExportRulesSaved: now.Add(-24 * time.Hour),
 		HTTPS: true, KeysLoaded: 1, KeyPromoted: now.Add(-30 * 24 * time.Hour),
+		SigningSwitched: true, FilesCascaded: true,
 		BackupServiceSeen: true, BackupKeyPresent: true, LastBackup: now.Add(-time.Hour), BackupInterval: 24 * time.Hour,
 		RestoreCheckAt: now.Add(-24 * time.Hour), RestoreCheckOK: true,
 		AuditCheckAt: now.Add(-time.Hour), AuditCheckOK: true,
@@ -91,7 +92,7 @@ func TestTheStepsKeepTheirOrderAndEachIdIsUsedOnce(t *testing.T) {
 	want := map[string][]string{
 		"sign_in":       {"identity_provider", "second_factor", "two_administrators", "administrator_factors", "login_rules"},
 		"access":        {"tokens", "guests", "public_sharing"},
-		"installation":  {"https", "database_roles", "key_rotation"},
+		"installation":  {"https", "database_roles", "key_rotation", "cryptography"},
 		"backups_audit": {"backups_encrypted", "backup_recent", "restore_tested", "audit_checked", "witness_outside"},
 	}
 	for _, f := range []Facts{safe(), {Now: now}} {
@@ -140,7 +141,7 @@ func TestTheAttentionNumberCountsOnlyStepsThatNeedAttention(t *testing.T) {
 func TestNothingKnownMakesNoStepDone(t *testing.T) {
 	o := Evaluate(Facts{Now: now})
 	for _, id := range []string{"identity_provider", "second_factor", "two_administrators", "administrator_factors",
-		"backups_encrypted", "backup_recent", "restore_tested", "audit_checked", "witness_outside", "https", "key_rotation"} {
+		"backups_encrypted", "backup_recent", "restore_tested", "audit_checked", "witness_outside", "https", "key_rotation", "cryptography"} {
 		if s := stepOf(t, o, id); s.State == Done {
 			t.Errorf("step %s is done on facts that say nothing: %+v", id, s.Substeps)
 		}
@@ -286,6 +287,23 @@ func TestTheKeyRotation(t *testing.T) {
 	s = judge(t, "key_rotation", func(f *Facts) { f.KeyPromoted, f.InstanceCreated = time.Time{}, now.Add(-10*24*time.Hour) })
 	if s.State != Done || *s.Count.Value != 10 {
 		t.Fatalf("the first key of a young installation: %s %+v", s.State, s.Count)
+	}
+}
+
+// A mail server below TLS 1.3 needs a person; the switch and the move of the files are steps
+// the installation takes by itself, so until then they are not started (spec 112, D18).
+func TestCryptographyNeedsAttentionOnlyForOldMailTLS(t *testing.T) {
+	s := judge(t, "cryptography", func(f *Facts) { f.MailBelowTLS13 = true })
+	if s.State != Attention || subOf(t, s, "mail_tls13") != Attention || s.Link.Section != "cryptography" {
+		t.Fatalf("mail over TLS 1.2: %s %+v", s.State, s.Substeps)
+	}
+	s = judge(t, "cryptography", func(f *Facts) { f.SigningSwitched = false })
+	if s.State != NotStarted || subOf(t, s, "signing_post_quantum") != NotStarted {
+		t.Fatalf("before the switch: %s %+v", s.State, s.Substeps)
+	}
+	s = judge(t, "cryptography", func(f *Facts) { f.FilesCascaded = false })
+	if s.State != NotStarted || subOf(t, s, "files_cascaded") != NotStarted {
+		t.Fatalf("files still moving: %s %+v", s.State, s.Substeps)
 	}
 }
 

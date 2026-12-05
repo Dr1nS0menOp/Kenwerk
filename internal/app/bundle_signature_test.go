@@ -3,7 +3,6 @@
 package app_test
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -11,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -26,9 +24,10 @@ var (
 	otherLegacy    = otherLegacyKey.Public().(ed25519.PublicKey)
 )
 
-func otherSigner(t *testing.T) *signature.Signer {
+// signerOf derives an SLH-DSA key from a seed of one repeated byte: 4 is the other instance's.
+func signerOf(t *testing.T, b byte) *signature.Signer {
 	t.Helper()
-	s, err := signature.NewSigner(bytes.Repeat([]byte{4}, signature.SeedSize))
+	s, err := signature.NewSigner(bytes.Repeat([]byte{b}, signature.SeedSize))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,58 +43,19 @@ func fingerprint(public []byte) string {
 // another instance, or a release before spec 112, would have made it.
 func resignBundle(t *testing.T, data []byte, edit func(m map[string]any), sign func(raw []byte) []byte) []byte {
 	t.Helper()
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var b bytes.Buffer
-	zw := zip.NewWriter(&b)
+	files := zipNames(t, data)
 	var manifest map[string]any
-	for _, f := range zr.File {
-		rc, err := f.Open()
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, err := io.ReadAll(rc)
-		_ = rc.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch f.Name {
-		case "manifest.json":
-			if err := json.Unmarshal(body, &manifest); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		case "manifest.sig":
-			continue
-		}
-		w, err := zw.Create(f.Name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write(body); err != nil {
-			t.Fatal(err)
-		}
+	if err := json.Unmarshal([]byte(files["manifest.json"]), &manifest); err != nil {
+		t.Fatal(err)
 	}
 	edit(manifest)
 	raw, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string][]byte{"manifest.json": raw, "manifest.sig": sign(raw)} {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write(body); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return b.Bytes()
+	files["manifest.json"] = string(raw)
+	files["manifest.sig"] = string(sign(raw))
+	return zipOf(t, files)
 }
 
 // asOldRelease makes the manifest one of a release before spec 112, signed with Ed25519.
@@ -151,8 +111,15 @@ func TestABundleIsSignedWithSLHDSA(t *testing.T) {
 	if run["state"] != "ready" || report["signature_algorithm"] != string(signature.SLHDSASHAKE256s) {
 		t.Fatalf("%+v", run)
 	}
+	checkBundleKey(t, admin, report["signer"])
+}
+
+// checkBundleKey checks the key this instance shows for its bundles: the one that signed, SLH-DSA,
+// with the old fingerprint beside it.
+func checkBundleKey(t *testing.T, admin *user, signer any) {
+	t.Helper()
 	key := admin.ok("GET", "/api/v1/admin/bundles/key", nil)
-	if key["fingerprint"] != report["signer"] || key["algorithm"] != string(signature.SLHDSASHAKE256s) ||
+	if key["fingerprint"] != signer || key["algorithm"] != string(signature.SLHDSASHAKE256s) ||
 		key["previous_fingerprint"] == "" || key["previous_fingerprint"] == key["fingerprint"] {
 		t.Fatalf("the key of this instance: %+v", key)
 	}
@@ -206,7 +173,7 @@ func TestATamperedBundleSignatureIsRefused(t *testing.T) {
 func TestATrustedOldFingerprintIsFollowedThroughTheEndorsement(t *testing.T) {
 	e, admin, owner, space := bundleSetup(t)
 	data := bundleOf(t, owner, space)
-	other := otherSigner(t)
+	other := signerOf(t, 4)
 	asOther := func(endorser ed25519.PrivateKey) []byte {
 		return resignBundle(t, data, func(m map[string]any) {
 			m["public_key"] = base64.StdEncoding.EncodeToString(other.Public().Key)

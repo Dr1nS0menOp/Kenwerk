@@ -46,14 +46,17 @@ type Checkpoint struct {
 // the head it signs stays what it was, whatever came after it meanwhile.
 func SignCheckpoint(ctx context.Context, pool *pgxpool.Pool, signer *signature.Signer) (Checkpoint, bool, error) {
 	public := signer.Public()
-	if err := mayCheckpoint(ctx, pool, public); err != nil {
+	from, err := mayCheckpoint(ctx, pool, public)
+	if err != nil {
 		return Checkpoint{}, false, err
 	}
 	out := Checkpoint{PublicKey: public}
 	var action string
-	err := pool.QueryRow(ctx, "SELECT seq, hash, action FROM audit_events ORDER BY seq DESC LIMIT 1").Scan(&out.Seq, &out.Hash, &action)
-	// Nothing at all, or only the record of the last checkpoint came after it: nothing happened since.
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && action == checkpointSignedAction) {
+	err = pool.QueryRow(ctx, "SELECT seq, hash, action FROM audit_events ORDER BY seq DESC LIMIT 1").Scan(&out.Seq, &out.Hash, &action)
+	// Nothing at all, or only the record of the last checkpoint came after it: nothing happened
+	// since. A head before the position of the key in force is not this key's to sign: the
+	// record of the key's coming in is still waiting to be sealed.
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (action == checkpointSignedAction || out.Seq < from)) {
 		return Checkpoint{}, false, nil
 	}
 	if err != nil {
@@ -64,7 +67,7 @@ func SignCheckpoint(ctx context.Context, pool *pgxpool.Pool, signer *signature.S
 	}
 	signed := false
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := mayCheckpoint(ctx, tx, public); err != nil {
+		if _, err := mayCheckpoint(ctx, tx, public); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO audit_checkpoints (seq, hash, signature, public_key, algorithm) VALUES ($1, $2, $3, $4, $5)
@@ -90,26 +93,26 @@ func SignCheckpoint(ctx context.Context, pool *pgxpool.Pool, signer *signature.S
 	return out, true, nil
 }
 
-// mayCheckpoint says whether public is the key in force: the switch must be made, and no later
-// key may have taken over.
-func mayCheckpoint(ctx context.Context, q db.Querier, public signature.PublicKey) error {
-	inForce, found, err := KeyInForce(ctx, q)
+// mayCheckpoint says whether public is the key in force, and from which position it signs: the
+// switch must be made, and no later key may have taken over.
+func mayCheckpoint(ctx context.Context, q db.Querier, public signature.PublicKey) (int64, error) {
+	inForce, from, found, err := keyInForceFrom(ctx, q)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !found || inForce.Algorithm != signature.SLHDSASHAKE256s {
 		switched, _, err := Switched(ctx, q)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if !switched {
-			return ErrNotSwitched
+			return 0, ErrNotSwitched
 		}
 	}
 	if !inForce.Equal(public) {
-		return ErrKeyNotInForce
+		return 0, ErrKeyNotInForce
 	}
-	return nil
+	return from, nil
 }
 
 // BadCheckpointError says which signed checkpoint does not hold.

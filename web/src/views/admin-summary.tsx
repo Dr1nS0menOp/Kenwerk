@@ -56,6 +56,7 @@ const ATTENTION_LINKS: Record<string, string> = {
   tokens_expiring: '/admin/scim',
   invitations_waiting: '/admin/invitations',
   helpers_down: '/admin/system',
+  mail_tls_old: '/admin/cryptography',
   events_failed: '/admin/care',
   events_waiting: '/admin/care',
   audit_damaged: '/admin/audit',

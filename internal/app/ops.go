@@ -247,12 +247,12 @@ func (a *App) signCheckpoint(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// First, so the checkpoint covers what happened up to now and not only what the
-	// sealer already reached.
-	if err := a.SealAudit(ctx); err != nil {
+	if err := a.switchSigning(ctx, signer); err != nil {
 		return err
 	}
-	if err := a.switchSigning(ctx, signer); err != nil {
+	// Then seal, so the checkpoint covers what happened up to now, the record of a switch just
+	// made included, and not only what the sealer already reached.
+	if err := a.SealAudit(ctx); err != nil {
 		return err
 	}
 	cp, signed, err := audit.SignCheckpoint(ctx, a.pool, signer)

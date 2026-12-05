@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kenwerk/kenwerk/internal/config"
+	"github.com/kenwerk/kenwerk/internal/tlsnote"
 )
 
 const smtpTimeout = 30 * time.Second
@@ -65,13 +66,18 @@ type SMTP struct {
 	// Dialer makes the connection. Nil means any address; a server set in the administration
 	// gets one that reaches only the addresses outgoing calls may reach (spec 098, D4).
 	Dialer *net.Dialer
+	// Notes keeps the TLS version, key exchange and cipher each delivery negotiated. A server that
+	// speaks only TLS 1.2 still gets mail, and the note warns of it (spec 112, D18).
+	Notes *tlsnote.Book
 }
 
+// tlsConfig offers TLS 1.3 with the hybrid key exchanges of ML-KEM first, and accepts TLS 1.2 so a
+// server that knows nothing newer still gets mail (spec 112, D17 and D18).
 func (s SMTP) tlsConfig() *tls.Config {
 	if s.TLSConfig != nil {
-		return s.TLSConfig
+		return tlsnote.Harden(s.TLSConfig)
 	}
-	return &tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12}
+	return tlsnote.Harden(&tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12})
 }
 
 func (s SMTP) dial(ctx context.Context) (net.Conn, error) {
@@ -164,6 +170,9 @@ func (s SMTP) connect(ctx context.Context) (*smtp.Client, error) {
 func (s SMTP) converse(c *smtp.Client, e envelope) error {
 	if err := s.secure(c); err != nil {
 		return failedAt(StepTLS, err)
+	}
+	if state, ok := c.TLSConnectionState(); ok {
+		s.Notes.Note(tlsnote.SMTP, s.Config.Host, state)
 	}
 	if err := s.authenticate(c); err != nil {
 		return failedAt(StepLogin, err)

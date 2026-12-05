@@ -6,7 +6,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"flag"
 	"fmt"
@@ -36,6 +35,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/publishing"
 	"github.com/kenwerk/kenwerk/internal/restore"
 	"github.com/kenwerk/kenwerk/internal/settings"
+	"github.com/kenwerk/kenwerk/internal/signature"
 	"github.com/kenwerk/kenwerk/internal/version"
 )
 
@@ -538,14 +538,19 @@ func requireMigrated(ctx context.Context, q db.Querier, migs []db.Migration) err
 	return nil
 }
 
-// signingKey loads the key of this installation, without starting anything else: this
-// runs beside a server, also in restore.sh.
-func signingKey(cfg config.Config) (ed25519.PrivateKey, error) {
-	keyring, err := keys.LoadOrCreate(cfg.KeyFile(), false)
+// installationKeys loads the keys of this installation, without starting anything else:
+// this runs beside a server, also in restore.sh.
+func installationKeys(cfg config.Config) (*keys.Keyring, error) {
+	return keys.LoadOrCreate(cfg.KeyFile(), false)
+}
+
+// installationSigner loads the SLH-DSA key of this installation, as installationKeys does.
+func installationSigner(cfg config.Config) (*signature.Signer, error) {
+	keyring, err := installationKeys(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return keyring.SigningKey()
+	return keyring.InstallationSigner()
 }
 
 // cmdAuditPrune removes rows past the retention set in the console. It needs the owner
@@ -571,7 +576,7 @@ func cmdAuditPrune(ctx context.Context, stdout io.Writer) error {
 	if days == 0 {
 		return errors.New("audit retention is not set in the console, so nothing may be removed")
 	}
-	key, err := signingKey(cfg)
+	key, err := installationSigner(cfg)
 	if err != nil {
 		return err
 	}
@@ -757,13 +762,13 @@ func cmdAuditVerify(ctx context.Context, args []string, stdin io.Reader, stdout 
 			return err
 		}
 	}
-	key, err := signingKey(cfg)
+	keyring, err := installationKeys(cfg)
 	if err != nil {
 		return err
 	}
-	public, ok := key.Public().(ed25519.PublicKey)
-	if !ok {
-		return errors.New("unexpected key type")
+	roots, err := app.InstallationRoots(keyring)
+	if err != nil {
+		return err
 	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -774,13 +779,13 @@ func cmdAuditVerify(ctx context.Context, args []string, stdin io.Reader, stdout 
 	if _, err := audit.SealWaiting(ctx, pool); err != nil {
 		return err
 	}
-	res, err := audit.Check(ctx, pool, public)
+	res, err := audit.Check(ctx, pool, roots)
 	if err != nil {
 		return err
 	}
 	compared := audit.WitnessResult{OK: true}
 	if res.OK && witness != nil {
-		if compared, err = audit.CompareWitness(ctx, pool, public, witness); err != nil {
+		if compared, err = audit.CompareWitness(ctx, pool, roots, witness); err != nil {
 			return err
 		}
 	}

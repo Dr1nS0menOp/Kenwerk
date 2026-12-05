@@ -38,8 +38,7 @@ func OpenKeyTools(ctx context.Context, cfg config.Config) (*KeyTools, error) {
 		pool.Close()
 		return nil, err
 	}
-	allDone := func(ctx context.Context) (bool, error) { return storageAllEncrypted(ctx, pool) }
-	return &KeyTools{Pool: pool, Store: storage.NewEncrypted(disk, keyring, allDone), Keyring: keyring}, nil
+	return &KeyTools{Pool: pool, Store: storage.NewEncrypted(disk, keyring, encryptionState(pool)), Keyring: keyring}, nil
 }
 
 // Close lets go of the database.
