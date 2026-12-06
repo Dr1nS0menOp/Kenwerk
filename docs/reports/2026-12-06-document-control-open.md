@@ -30,12 +30,12 @@ Of the 25 open lines of blueprint 09 in this wave, 15 are now built: DOC-007, DO
 ## The gates
 
 - Every new Go test ran green in the development container; the touched packages ran in full (`internal/app` 924 s), all green.
-- `make lint` (build VM): the ratchet holds (funlen 422, gocyclo 531, gosec 113 listed). Its first run found the wave's tests too long and too branched; they were split into helpers, not listed.
-- Mutation check, apply only (build VM): all 1,816 mutations still apply and build. One new line first did not build and was rewritten.
-- The 17 new mutation lines (`MUTATION_JOBS=2`, build VM): every one caught.
-- `make check` with `TEST_SHARDS=2`: green on the developer's PC (`internal/app` shards 635 s and 763 s; 1,084 vitest tests). On the build VM, shared by several waves at that moment, the second shard of `internal/app` reached the 45-minute limit under the race detector while the first took 40 minutes, so the gate ran on the PC as agreed.
-- `scripts/e2e control.spec.ts editor-feedback.spec.ts editor-rest.spec.ts editor.spec.ts new-version.spec.ts reading.spec.ts pending-approval.spec.ts publishing.spec.ts`: 114 passed.
-- The design pictures: four new (`control-band-reader`, `control-band-approved-version`, `page-workflow-dialog`, `space-workflow-assignment`) and eight changed on purpose (the band with its day and history link in `publishing-controlled-page`, `signed-band`, `signing-dialog`, `review-panel`, `review-panel-phone-rtl`; Workflow in the page menu in `page-menu`, `page-menu-watch`, `page-menu-phone-rtl`), each looked at. Then `0-design.spec.ts` passed twice in a row without updates (228 each).
+- `make lint` (build VM, before and after the rebase): the ratchet holds (funlen 422, gocyclo 531, gosec 113 listed). Its first run found the wave's tests too long and too branched; they were split into helpers, not listed.
+- Mutation check, apply only (build VM): all 1,858 mutations still apply and build after the rebase on `main` with wave AV1 (1,816 before it). One new line first did not build and was rewritten.
+- The 17 new mutation lines (`MUTATION_JOBS=2`, build VM, before the rebase): every one caught.
+- `make check` with `TEST_SHARDS=2`: green on the developer's PC (after the rebase: `internal/app` shards 658 s and 773 s; 1,084 vitest tests). On the build VM, shared by several waves at that moment, the second shard of `internal/app` reached the 45-minute limit under the race detector while the first took 40 minutes, so the gate ran on the PC as agreed.
+- `scripts/e2e control.spec.ts editor-feedback.spec.ts editor-rest.spec.ts editor.spec.ts new-version.spec.ts reading.spec.ts pending-approval.spec.ts publishing.spec.ts`: 114 passed, before and after the rebase.
+- The design pictures: four new (`control-band-reader`, `control-band-approved-version`, `page-workflow-dialog`, `space-workflow-assignment`) and eight changed on purpose (the band with its day and history link in `publishing-controlled-page`, `signed-band`, `signing-dialog`, `review-panel`, `review-panel-phone-rtl`; Workflow in the page menu in `page-menu`, `page-menu-watch`, `page-menu-phone-rtl`), each looked at. Then `0-design.spec.ts` passed twice in a row without updates, after the rebase (231 each, with the picture of wave AV1).
 
 ## Research notes
 
