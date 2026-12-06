@@ -30,115 +30,134 @@ type matrixPage struct {
 type matrixWorld struct {
 	reviewWorld
 	pages map[string]matrixPage
+	flow  string
 }
 
 func newMatrixWorld(e *env) matrixWorld {
 	e.t.Helper()
 	w := matrixWorld{reviewWorld: newReviewWorld(e, "DMX"), pages: map[string]matrixPage{}}
-	flow := w.workflowOf("Two reviewers", reviewedDef(review("all", 0, entry("user", w.r1.id), entry("user", w.r2.id))))
-	page := func(kind string) matrixPage {
-		p := matrixPage{key: kind}
-		p.id = w.author.page(w.space, w.home, "Alpha "+kind, "alpha"+kind+" words")
-		w.author.ok("PUT", "/api/v1/pages/"+p.id+"/workflow", map[string]any{"workflow_id": flow})
-		w.pages[kind] = p
-		return p
-	}
-	passReview := func(p matrixPage) {
-		w.step(p.id, "submit")
-		for _, r := range []*user{w.r1, w.r2} {
-			if code, out := w.answer(r, p.id, "approve"); code != 200 {
-				e.t.Fatalf("approving %s: %d %s", p.key, code, out)
-			}
-		}
-	}
-	working := func(p matrixPage) {
-		w.publishAs(w.author, p.id, "Beta "+p.key, "beta"+p.key+" words", false)
-	}
+	w.flow = w.workflowOf("Two reviewers", reviewedDef(review("all", 0, entry("user", w.r1.id), entry("user", w.r2.id))))
 
 	// Never approved, in its start state: only the working version exists.
-	never := page("never")
-	working(never)
+	w.addWorking(w.addPage("never"))
 
-	draft := page("draft")
-	passReview(draft)
-	working(draft)
+	draft := w.addPage("draft")
+	w.passReview(draft)
+	w.addWorking(draft)
 
-	inReview := page("review")
-	passReview(inReview)
-	working(inReview)
+	inReview := w.addPage("review")
+	w.passReview(inReview)
+	w.addWorking(inReview)
 	w.step(inReview.id, "submit")
 	w.admin.ok("POST", "/api/v1/pages/"+inReview.id+"/reviewers/"+w.r2.id+"/remove", map[string]any{"reason": "away for months"})
 
-	// Approved twice, so the version approved first is obsolete.
-	approved := page("approved")
-	passReview(approved)
-	w.publishAs(w.author, approved.id, "Gamma approved", "gammaapproved words", false)
-	passReview(approved)
+	w.addLatePages()
+	return w
+}
 
-	rejected := page("rejected")
-	passReview(rejected)
-	working(rejected)
+// addLatePages adds the pages past their first review: approved twice, rejected and withdrawn.
+func (w matrixWorld) addLatePages() {
+	// Approved twice, so the version approved first is obsolete.
+	approved := w.addPage("approved")
+	w.passReview(approved)
+	w.publishAs(w.author, approved.id, "Gamma approved", "gammaapproved words", false)
+	w.passReview(approved)
+
+	rejected := w.addPage("rejected")
+	w.passReview(rejected)
+	w.addWorking(rejected)
 	w.step(rejected.id, "submit")
 	if code, out := w.answer(w.r1, rejected.id, "changes"); code != 200 {
-		e.t.Fatalf("asking for changes: %d %s", code, out)
+		w.e.t.Fatalf("asking for changes: %d %s", code, out)
 	}
 
-	withdrawn := page("withdrawn")
-	passReview(withdrawn)
+	withdrawn := w.addPage("withdrawn")
+	w.passReview(withdrawn)
 	w.step(withdrawn.id, "withdraw")
-	return w
+}
+
+// addPage makes a controlled page of one kind, whose approved version will hold "alpha<kind>".
+func (w matrixWorld) addPage(kind string) matrixPage {
+	p := matrixPage{key: kind}
+	p.id = w.author.page(w.space, w.home, "Alpha "+kind, "alpha"+kind+" words")
+	w.author.ok("PUT", "/api/v1/pages/"+p.id+"/workflow", map[string]any{"workflow_id": w.flow})
+	w.pages[kind] = p
+	return p
+}
+
+// passReview sends a page for review and has both reviewers approve it.
+func (w matrixWorld) passReview(p matrixPage) {
+	w.step(p.id, "submit")
+	for _, r := range []*user{w.r1, w.r2} {
+		if code, out := w.answer(r, p.id, "approve"); code != 200 {
+			w.e.t.Fatalf("approving %s: %d %s", p.key, code, out)
+		}
+	}
+}
+
+// addWorking publishes a working version that holds "beta<kind>".
+func (w matrixWorld) addWorking(p matrixPage) {
+	w.publishAs(w.author, p.id, "Beta "+p.key, "beta"+p.key+" words", false)
+}
+
+// seen says which version a text shows. The page approved twice holds "gamma" in the version
+// approved second.
+func (p matrixPage) seen(text string) string {
+	switch {
+	case strings.Contains(text, "beta"+p.key):
+		return seesWorking
+	case strings.Contains(text, "gamma"+p.key), strings.Contains(text, "alpha"+p.key):
+		return seesApproved
+	}
+	return seesNothing
 }
 
 // views is what a person gets of a page on each read route.
 func (w matrixWorld) views(u *user, p matrixPage) map[string]string {
 	w.e.t.Helper()
-	// The page approved twice holds "gamma" in the version approved second.
-	of := func(text string) string {
-		switch {
-		case strings.Contains(text, "beta"+p.key):
-			return seesWorking
-		case strings.Contains(text, "gamma"+p.key), strings.Contains(text, "alpha"+p.key):
-			return seesApproved
-		}
-		return seesNothing
-	}
 	got := map[string]string{}
-	code, body := u.do("GET", "/api/v1/pages/"+p.id, nil)
-	if code != 200 {
-		body = ""
-	}
-	got["page"] = of(body)
-	code, body = u.do("GET", "/api/v1/pages/"+p.id+"/export.md", nil)
-	if code != 200 {
-		body = ""
-	}
-	got["export"] = of(body)
-	// The newest version a person reaches in the history.
-	got["history"] = seesNothing
-	if code, body := u.do("GET", "/api/v1/pages/"+p.id+"/versions", nil); code == 200 {
-		got["history"] = seesApproved
-		newest := 0
-		for _, v := range decode(w.e.t, body)["versions"].([]any) {
-			newest = max(newest, int(v.(map[string]any)["number"].(float64)))
-		}
-		if code, text := u.do("GET", fmt.Sprintf("/api/v1/pages/%s/versions/%d", p.id, newest), nil); code == 200 {
-			got["history"] = of(text)
+	for route, path := range map[string]string{"page": "", "export": "/export.md"} {
+		got[route] = seesNothing
+		if code, body := u.do("GET", "/api/v1/pages/"+p.id+path, nil); code == 200 {
+			got[route] = p.seen(body)
 		}
 	}
+	got["history"] = w.historyView(u, p)
 	got["tree"] = seesNothing
 	for _, row := range u.ok("GET", "/api/v1/spaces/"+w.space+"/tree", nil)["pages"].([]any) {
 		if r := row.(map[string]any); r["id"] == p.id {
-			got["tree"] = of(strings.ToLower(strings.ReplaceAll(fmt.Sprint(r["title"]), " ", "")))
+			got["tree"] = p.seen(squashed(r["title"]))
 		}
 	}
 	// Search may find a page by a similar word, so what counts is the row it shows.
 	got["search"] = seesNothing
 	for _, word := range []string{"alpha" + p.key, "beta" + p.key, "gamma" + p.key} {
 		if found, row := searchFinds(u, p.id, word); found && got["search"] != seesWorking {
-			got["search"] = of(strings.ToLower(strings.ReplaceAll(fmt.Sprint(row["title"]), " ", "")) + " " + fmt.Sprint(row["excerpt"]))
+			got["search"] = p.seen(squashed(row["title"]) + " " + fmt.Sprint(row["excerpt"]))
 		}
 	}
 	return got
+}
+
+// historyView is the newest version a person reaches in the history of a page.
+func (w matrixWorld) historyView(u *user, p matrixPage) string {
+	code, body := u.do("GET", "/api/v1/pages/"+p.id+"/versions", nil)
+	if code != 200 {
+		return seesNothing
+	}
+	newest := 0
+	for _, v := range decode(w.e.t, body)["versions"].([]any) {
+		newest = max(newest, int(v.(map[string]any)["number"].(float64)))
+	}
+	if code, text := u.do("GET", fmt.Sprintf("/api/v1/pages/%s/versions/%d", p.id, newest), nil); code == 200 {
+		return p.seen(text)
+	}
+	return seesApproved
+}
+
+// squashed is a title in lower case without spaces, as the words of a page are written.
+func squashed(title any) string {
+	return strings.ToLower(strings.ReplaceAll(fmt.Sprint(title), " ", ""))
 }
 
 // The band a reader sees tells nothing of the head: not its state, not its due date, not
@@ -171,23 +190,10 @@ func TestWhoSeesWhichVersionOnEveryRoute(t *testing.T) {
 		"author":          {"never": seesWorking, "draft": seesWorking, "review": seesWorking, "approved": seesApproved, "rejected": seesWorking, "withdrawn": seesApproved},
 		"administrator":   {"never": seesWorking, "draft": seesWorking, "review": seesWorking, "approved": seesApproved, "rejected": seesWorking, "withdrawn": seesApproved},
 	}
-	// Routes where a reviewer keeps the ordinary rule: being asked opens the page and its
-	// export, not the tree, search or history (DC2-11, DC3-9); the review panel shows them the
-	// change.
-	ordinaryForReviewers := map[string]bool{"tree": true, "search": true, "history": true}
 	for who, u := range people {
 		for kind, p := range w.pages {
 			for route, got := range w.views(u, p) {
-				expected := want[who][kind]
-				if who == "reviewer" && ordinaryForReviewers[route] {
-					expected = want["reader"][kind]
-				}
-				// The tree names a page by the title readers see, for its authors too: it is
-				// one list for everyone, and the page itself shows authors the working title.
-				if route == "tree" && expected == seesWorking && kind != "never" {
-					expected = seesApproved
-				}
-				if got != expected {
+				if expected := expectedView(want, who, kind, route); got != expected {
 					t.Errorf("%s, page %s, %s: sees %s, want %s", who, kind, route, got, expected)
 				}
 			}
@@ -205,6 +211,24 @@ func TestWhoSeesWhichVersionOnEveryRoute(t *testing.T) {
 			t.Errorf("%s reaches the obsolete version with %d, want %d", who, code, wantCode)
 		}
 	}
+}
+
+// expectedView is what the hand-written table says a person gets on a route.
+func expectedView(want map[string]map[string]string, who, kind, route string) string {
+	// Routes where a reviewer keeps the ordinary rule: being asked opens the page and its
+	// export, not the tree, search or history (DC2-11, DC3-9); the review panel shows them the
+	// change.
+	ordinaryForReviewers := map[string]bool{"tree": true, "search": true, "history": true}
+	expected := want[who][kind]
+	if who == "reviewer" && ordinaryForReviewers[route] {
+		expected = want["reader"][kind]
+	}
+	// The tree names a page by the title readers see, for its authors too: it is one list for
+	// everyone, and the page itself shows authors the working title.
+	if route == "tree" && expected == seesWorking && kind != "never" {
+		expected = seesApproved
+	}
+	return expected
 }
 
 // TestATokenAndMCPGetTheVersionOfTheirPerson is DOC-300 and DOC-550 for a token used

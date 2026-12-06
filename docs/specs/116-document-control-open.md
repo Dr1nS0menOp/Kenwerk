@@ -99,7 +99,7 @@ Leave room for four times the database work of today.
 7. A controlled page takes no status and no approval round of before; a moved approval rule is history (`TestAStatusMakesWayForTheStateOfAWorkflow`, `TestTheOldApprovalRuleStepsAsideForAWorkflow`).
 8. A stand-in is told to both sides, once on record (`TestAStandInIsToldAsADelegationIs`).
 9. A bundle carries reviewers and their answers (`TestABundleCarriesWhoReviewedAndWhatTheySaid`).
-10. A locked review refuses new versions until its round ends (`TestALockedReviewRefusesNewVersionsUntilItEnds`, `TestOnlyAReviewStateLocksEditing`, `TestADefinitionSavedBeforeTheLockReadsAsUnlocked`).
+10. A locked review refuses new versions until its round ends (`TestALockedReviewRefusesNewVersionsUntilItEnds`, `TestALockOutsideAReviewIsRefusedWhenSaved`, `TestOnlyAReviewStateLocksEditing`, `TestADefinitionSavedBeforeTheLockReadsAsUnlocked`).
 11. A failing mail server never undoes a step (`TestAStepNeverWaitsForMail`).
 12. The reports cost no more on 5,001 controlled pages than on one (`TestReportsStayInBudgetOnFiveThousandControlledPages`).
 13. The auditor's export names who was asked to read and who confirmed (`TestTheAuditorsExportHoldsWhoConfirmedReading`).

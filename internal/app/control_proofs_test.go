@@ -43,6 +43,22 @@ func wantDetails(t *testing.T, ev audit.Event, want map[string]any) {
 	}
 }
 
+// wantActor stops the test unless the entry names the given actor.
+func wantActor(t *testing.T, what string, ev audit.Event, actorType, actorID string) {
+	t.Helper()
+	if ev.ActorType != actorType || ev.ActorID != actorID {
+		t.Fatalf("%s: the actor is %s %s, want %s %s", what, ev.ActorType, ev.ActorID, actorType, actorID)
+	}
+}
+
+// wantLocked stops the test unless a band says the page is locked, or not.
+func wantLocked(t *testing.T, what string, band map[string]any, locked bool) {
+	t.Helper()
+	if band["locked"] != locked {
+		t.Fatalf("%s: the band says locked %v, want %v: %v", what, band["locked"], locked, band)
+	}
+}
+
 // TestOnlyWhoMaySetAWorkflowSetsItOnAPage is DOC-011: the right to edit is not the right to put
 // a page under a workflow or to change its review period; a custom role without page.workflow is
 // refused on both routes, and the default editor may.
@@ -101,9 +117,7 @@ func TestEveryStepIsOnRecordWithItsNameAndWho(t *testing.T) {
 	page := w.controlled("Recorded", "text")
 	w.step(page, "submit")
 	ev := e.lastAudit("page.transition", page)
-	if ev.ActorType != "user" || ev.ActorID != w.author.id {
-		t.Fatalf("the step's actor: %s %s", ev.ActorType, ev.ActorID)
-	}
+	wantActor(t, "the step", ev, "user", w.author.id)
 	wantDetails(t, ev, map[string]any{"transition": "submit", "transition_name": "Send for review", "from": "draft", "to": "review", "version": float64(1)})
 	w.step(page, "approve")
 	wantDetails(t, e.lastAudit("page.approved", page), map[string]any{"transition": "approve", "transition_name": "Approve", "from": "review", "to": "approved"})
@@ -112,9 +126,7 @@ func TestEveryStepIsOnRecordWithItsNameAndWho(t *testing.T) {
 
 	reviewed := w.reviewedPage(w.workflowOf("Due", dueDef(review("any", 0, entry("user", w.r1.id)), 5, 1, "")), "Reviewed")
 	due := e.lastAudit("page.review_due_set", reviewed)
-	if due.ActorType != "system" || due.ActorID != "workflow" {
-		t.Fatalf("the due date's actor: %s %s", due.ActorType, due.ActorID)
-	}
+	wantActor(t, "the due date", due, "system", "workflow")
 	wantDetails(t, due, map[string]any{"stage": float64(1), "working_days": float64(5)})
 	if s, _ := due.Details["due_at"].(string); s == "" {
 		t.Fatalf("the due date is not on record: %v", due.Details)
@@ -128,9 +140,7 @@ func TestEveryStepIsOnRecordWithItsNameAndWho(t *testing.T) {
 	}
 	wantDetails(t, passed, map[string]any{"transition": "approve", "transition_name": "Approve", "from": "review", "to": "approved"})
 	approved := e.lastAudit("page.approved", reviewed)
-	if approved.ActorType != "system" || approved.ActorID != "workflow" {
-		t.Fatalf("the approval after a review: %s %s", approved.ActorType, approved.ActorID)
-	}
+	wantActor(t, "the approval after a review", approved, "system", "workflow")
 	wantDetails(t, approved, map[string]any{"transition": "approve", "transition_name": "Approve", "from": "review", "to": "approved",
 		"caused_by": w.r1.id})
 }
@@ -277,27 +287,16 @@ func TestABundleCarriesWhoReviewedAndWhatTheySaid(t *testing.T) {
 }
 
 // TestALockedReviewRefusesNewVersionsUntilItEnds is DOC-331: a review state that locks editing
-// refuses a new version while its round runs, and says why; a
-// lock outside a review state is refused when the workflow is saved; once the round ends the
-// author publishes again. A workflow without the lock restarts review as before.
+// refuses a new version while its round runs, and says why; once the round ends the author
+// publishes again. A workflow without the lock restarts review as before.
 func TestALockedReviewRefusesNewVersionsUntilItEnds(t *testing.T) {
 	e := newEnv(t)
 	w := newReviewWorld(e, "DPJ")
-	bad := reviewedDef(review("any", 0, entry("user", w.r1.id)))
-	bad["states"].([]any)[0].(map[string]any)["lock_editing"] = true
-	if out := w.admin.want(409, "POST", "/api/v1/spaces/"+w.space+"/workflows", map[string]any{"name": "Bad lock", "definition": bad}); !strings.Contains(out, "lock_not_in_review") {
-		t.Fatalf("a lock on a draft state: %s", out)
-	}
-
 	locked := reviewedDef(review("any", 0, entry("user", w.r1.id)))
 	locked["states"].([]any)[1].(map[string]any)["lock_editing"] = true
 	page := w.reviewedPage(w.workflowOf("Locked", locked), "Locked")
-	if band := w.control(w.author, page); band["locked"] != true {
-		t.Fatalf("the band does not say the page is locked: %v", band)
-	}
-	if band := w.control(w.r1, page); band["locked"] != true {
-		t.Fatalf("the reviewer's band does not say the page is locked: %v", band)
-	}
+	wantLocked(t, "the author's band", w.control(w.author, page), true)
+	wantLocked(t, "the reviewer's band", w.control(w.r1, page), true)
 	body := map[string]any{"title": "Locked", "document": para("a change during review"), "base_version": w.head(page)}
 	if out := w.author.want(409, "POST", "/api/v1/pages/"+page+"/publish", body); !strings.Contains(out, "locked_in_review") {
 		t.Fatalf("a publish during a locked review: %s", out)
@@ -312,20 +311,28 @@ func TestALockedReviewRefusesNewVersionsUntilItEnds(t *testing.T) {
 	if code, out := w.answer(w.r1, page, "approve"); code != 200 {
 		t.Fatalf("%d %s", code, out)
 	}
-	if band := w.control(w.author, page); band["locked"] != false {
-		t.Fatalf("the lock outlived its round: %v", band)
-	}
+	wantLocked(t, "after the round", w.control(w.author, page), false)
 	w.publishAs(w.author, page, "Locked", "after the round", false)
 	// In the second locked round a reader keeps the approved version and learns nothing of the lock.
 	w.step(page, "submit")
-	if band := w.control(w.reader, page); band["locked"] != false {
-		t.Fatalf("a reader learns of the lock on the head: %v", band)
-	}
+	wantLocked(t, "a reader's band", w.control(w.reader, page), false)
 
 	open := w.reviewedPage(w.workflowOf("Open", reviewedDef(review("any", 0, entry("user", w.r1.id)))), "Open")
 	w.publishAs(w.author, open, "Open", "a change during review", false)
 	if w.state(open) != "draft" {
 		t.Fatalf("a change without the lock did not restart review: %s", w.state(open))
+	}
+}
+
+// TestALockOutsideAReviewIsRefusedWhenSaved is DOC-331 through the API: only a review state
+// may lock editing.
+func TestALockOutsideAReviewIsRefusedWhenSaved(t *testing.T) {
+	e := newEnv(t)
+	w := newReviewWorld(e, "DPK")
+	bad := reviewedDef(review("any", 0, entry("user", w.r1.id)))
+	bad["states"].([]any)[0].(map[string]any)["lock_editing"] = true
+	if out := w.admin.want(409, "POST", "/api/v1/spaces/"+w.space+"/workflows", map[string]any{"name": "Bad lock", "definition": bad}); !strings.Contains(out, "lock_not_in_review") {
+		t.Fatalf("a lock on a draft state: %s", out)
 	}
 }
 
