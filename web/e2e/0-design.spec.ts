@@ -942,9 +942,13 @@ test.describe('the look of every kind of screen', () => {
         : route.fallback(),
     );
     await page.reload();
-    await page.getByRole('heading', { name: 'Ways in', level: 2 }).scrollIntoViewIfNeeded();
     await expect(page.getByText('Only Authentik lets its people in')).toBeVisible();
+    // The choices and their picture are what is new; the switch above them is a plain checkbox.
+    await page.getByRole('heading', { name: 'The login page shows', level: 3 }).scrollIntoViewIfNeeded();
     await picture(page, 'admin-login-ways');
+    // Scrolled down, the sticky header covers part of a field above, which axe counts as a small
+    // target; the page is checked from its top, as a person arrives at it.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await checkAccessibility(page);
     await page.unroute('**/api/v1/auth/providers');
     await page.unroute('**/api/v1/admin/settings/login');
@@ -1168,6 +1172,12 @@ test.describe('the look of every kind of screen', () => {
         json: { has_password: true, totp_enabled: false, passkeys: 1, source: 'oidc', provider_only: true },
       }),
     );
+    // The reader is a local account; one of the provider is never told its sign-in is weak.
+    await page.route('**/api/v1/me', async (route) => {
+      const response = await route.fetch();
+      const me = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...me, sign_in: { weak: false, prompt: false } } });
+    });
     await page.goto('/me/security');
     await expect(page.getByText('so your passkeys rest')).toBeVisible();
     await picture(page, 'account-security-provider-only');

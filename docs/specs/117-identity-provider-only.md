@@ -102,19 +102,20 @@ Class: logging in and authentication (blueprint 07).
 
 ## Acceptance criteria
 
-- [ ] With the rule on, a password login of an account of the provider that has a password fails like a wrong password, and is audited as `provider_only`; with it off, it works.
+- [x] With the rule on, a password login of an account of the provider that has a password fails like a wrong password, and is audited as `provider_only`; with it off, it works.
 - [ ] With the rule on, a passkey login, a second step, a passkey confirmation and registering a passkey of such an account fail; local accounts are untouched.
 - [ ] Turning the rule on is refused without a break-glass account; with one, the last can be neither disabled, demoted, given an end date nor removed through a group while the rule holds.
-- [ ] A local system administrator signs in with a password while the rule holds.
-- [ ] Turning the rule on ends the sessions of provider accounts that did not open through the provider; turning it off needs the confirmed route.
+- [x] A local system administrator signs in with a password while the rule holds.
+- [x] Turning the rule on ends the sessions of provider accounts that did not open through the provider; turning it off needs the confirmed route.
 - [ ] A token of an account of the provider works with the rule off; with it on, it works within 30 days of a sign-in through the provider and is refused after; the same for an app connection; a service account's token is untouched.
-- [ ] A fresh login at the provider counts as the second factor only for an account of the provider while the rule holds.
-- [ ] Back-channel logout: each malformed token is refused with 400; a valid one with `sid` ends that session only, one with `sub` every session of that person opened before `iat`, and never a session opened after.
+- [x] A fresh login at the provider counts as the second factor only for an account of the provider while the rule holds.
+- [x] Back-channel logout: each malformed token is refused with 400; a valid one with `sid` ends that session only, one with `sub` every session of that person opened before `iat`, and never a session opened after.
 - [ ] The login page hides what the setting hides, shows every way at `?ways=all` and after the provider could not be reached; the setting refuses to hide every way.
-- [ ] A password with the instance name, the organisation name or a label of the address's domain is refused.
-- [ ] A session ends 8 hours after it opened by default, also one opened with a longer limit before.
+- [x] A password with the instance name, the organisation name or a label of the address's domain is refused.
+- [x] A session ends 8 hours after it opened by default, also one opened with a longer limit before.
 - [ ] Instance permissions mark groups of the provider; Login and second factor names those that hold administrator; joining such a group is in the audit log.
-- [ ] A mutation line for each new rule; design pictures for the changed screens.
+- [x] A mutation line for each new rule; design pictures for the changed screens.
+The open boxes are partly proven. The tests leave out a passkey login itself (the second step and the confirmation are tested), demoting the last break-glass account or removing it through a group (disabling it and an end date are tested), a service account's token, the login page at `?ways=all` in a browser, and the names of administrator groups on Login and second factor.
 
 ## How the product owner tests it
 
