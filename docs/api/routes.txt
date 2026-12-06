@@ -134,6 +134,7 @@ GET /api/v1/admin/users/{id}/signing                           session-only perm
 GET /api/v1/admin/users/{id}/type-impact                       session-only permission:administrator scope:admin:read
 GET /api/v1/admin/virus-scanner                                permission:administrator scope:admin:read
 GET /api/v1/admin/webhooks                                     permission:administrator scope:admin:read
+GET /api/v1/admin/workers                                      session-only permission:administrator scope:admin:system
 GET /api/v1/admin/workflow-templates                           session-only permission:administrator scope:admin:read
 GET /api/v1/appearance                                         public
 GET /api/v1/appearance/font                                    public
