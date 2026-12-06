@@ -6,7 +6,8 @@
 -- another way, and a back-channel logout of the provider finds its session by `sid`. Both
 -- columns may be empty: the previous release writes sessions without them, and a session
 -- whose way is unknown counts as not opened through the provider. Like every migration since
--- 0049, it may run twice.
+-- 0049, it may run twice. No index on provider_sid: a logout by sid reads the sessions table,
+-- which holds the open sessions only and is purged, at most 300 times a minute per instance,
+-- and an index would need a migration of its own to be built without blocking writes.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS method text;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS provider_sid text;
-CREATE INDEX IF NOT EXISTS sessions_provider_sid_idx ON sessions (provider_sid) WHERE provider_sid IS NOT NULL;

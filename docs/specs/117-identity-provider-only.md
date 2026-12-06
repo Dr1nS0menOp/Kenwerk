@@ -96,9 +96,9 @@ Class: logging in and authentication (blueprint 07).
 - Password login, passkey login and the second step read the `login` section once, through the transaction they hold; a primary-key read of a row of at most a few hundred bytes.
 - A token request of an account of the provider reads the section, the source of the account and one indexed row of `user_identities` (`user_identities_user_idx`); a token of a local account reads nothing more. A request of an app connection, only at `/mcp`, reads the section for every account, and the rest only for an account of the provider while the rule holds. A session request reads nothing more.
 - Turning the rule on runs one `DELETE` over `sessions` joined to `users` by `user_id`, at most once per change; 5,000 people with three sessions each is 15,000 rows.
-- Back-channel logout: one indexed `DELETE` (by `provider_sid`, a new partial index, or by `user_id`), after the token's checks, limited per address and instance.
+- Back-channel logout: one `DELETE` (by `provider_sid`, which reads the table of open sessions without an index, or by `user_id`, indexed), after the token's checks, limited per address and instance.
 - The check of the last break-glass account runs only in transactions that already run the check of the last administrator, and only while the rule holds.
-- Migration 0097 adds two nullable columns and a partial index on an empty set: no table rewrite.
+- Migration 0097 adds two nullable columns: no table rewrite. It adds no index on `provider_sid`: an index built without blocking writes needs a migration of its own (`-- transaction: none`), and the sessions table holds only open sessions, read at most 300 times a minute per instance by a logout.
 
 ## Acceptance criteria
 

@@ -560,8 +560,10 @@ var crossings = map[crossing]int{
 	// sso: a login through a provider finds or links the account.
 	{"internal/sso", "local_credentials"}: 2,
 	// Signing asks whether a person signs in only at the identity provider, which then confirms
-	// their signatures (spec 064, DOC-731). sso is built on identity, so it cannot be asked.
-	{"internal/identity", "user_identities"}: 1,
+	// their signatures (spec 064, DOC-731). While only the provider lets its people in, a token
+	// rests without a recent provider login, and a back-channel logout finds the person by the
+	// provider's subject (spec 117). sso is built on identity, so it cannot be asked.
+	{"internal/identity", "user_identities"}: 3,
 	{"internal/sso", "users"}:                2,
 
 	// tasks: the task list shows the page, space and assignee.
