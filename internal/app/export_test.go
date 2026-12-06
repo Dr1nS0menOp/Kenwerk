@@ -6,8 +6,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/publishing"
 	"github.com/kenwerk/kenwerk/internal/sharing"
@@ -56,9 +59,15 @@ func (a *App) EncryptStoredFilesWithinForTest(ctx context.Context, budget time.D
 	return a.encryptStoredFilesWithin(ctx, budget)
 }
 
-// MoveFilesToCascadeWithinForTest runs the move into the cascade with a budget of its own.
-func (a *App) MoveFilesToCascadeWithinForTest(ctx context.Context, budget time.Duration) error {
-	return a.moveFilesToCascadeWithin(ctx, budget)
+// MoveToCascadeWithinForTest runs the move of secrets and files into the cascade with a budget
+// of its own.
+func (a *App) MoveToCascadeWithinForTest(ctx context.Context, budget time.Duration) error {
+	return a.moveToCascadeWithin(ctx, budget)
+}
+
+// NoteCascadeSwitchForTest asks, as each node does, whether k seals secrets in both layers.
+func NoteCascadeSwitchForTest(ctx context.Context, pool *pgxpool.Pool, k *keys.Keyring) error {
+	return noteCascadeSwitch(ctx, pool, k)
 }
 
 // RefreshSearchTextForTest runs the pass that brings search entries up to date, with its own
@@ -81,6 +90,7 @@ func (a *App) RefreshSearchTextNowForTest(ctx context.Context) error { return a.
 // replacing it, so a test can change the value meanwhile.
 func ResealWithHookForTest(ctx context.Context, t *KeyTools, hook func(table, column, id string)) (ResealReport, error) {
 	r := resealer{pool: t.Pool, store: t.Store, keyring: t.Keyring, deadline: time.Now().Add(time.Hour),
+		outOfDate:    func(sealed []byte) bool { return !t.Keyring.SealedAsNow(sealed) },
 		beforeUpdate: func(c sealedColumn, id string) { hook(c.table, c.column, id) }}
 	return r.run(ctx)
 }

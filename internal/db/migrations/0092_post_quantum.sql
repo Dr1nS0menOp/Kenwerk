@@ -100,6 +100,12 @@ ALTER TABLE storage_state ADD COLUMN IF NOT EXISTS cascade_total bigint NOT NULL
 ALTER TABLE storage_state ADD COLUMN IF NOT EXISTS cascade_moved bigint NOT NULL DEFAULT 0;
 ALTER TABLE storage_state ADD COLUMN IF NOT EXISTS cascade_all_at timestamptz;
 
+-- The move of other secrets into both layers (D16): how many it moved, and after the last pass
+-- that looked at every secret, when that was and how many it left because they do not open.
+ALTER TABLE storage_state ADD COLUMN IF NOT EXISTS secrets_moved bigint NOT NULL DEFAULT 0;
+ALTER TABLE storage_state ADD COLUMN IF NOT EXISTS secrets_left bigint NOT NULL DEFAULT 0;
+ALTER TABLE storage_state ADD COLUMN IF NOT EXISTS secrets_checked_at timestamptz;
+
 -- What each outgoing TLS connection negotiated, per kind of destination and host (D19). A host
 -- is a server's name, never a person.
 CREATE TABLE IF NOT EXISTS tls_observations (

@@ -100,48 +100,120 @@ func TestACascadedValueOpensUnderItsOwnContext(t *testing.T) {
 	}
 }
 
-// A cascaded value fails on any change to either layer, when cut, and under another key.
+// checkOuterLayer fails unless a cascaded value fails on any change to either layer, when cut,
+// and under another key.
+func checkOuterLayer(t *testing.T, k *Keyring, sealed []byte, context string) {
+	t.Helper()
+	for i := 1 + idSize; i < len(sealed); i += 7 {
+		bad := bytes.Clone(sealed)
+		bad[i] ^= 1
+		if _, err := k.Open(bad, context); err == nil {
+			t.Fatalf("a change at byte %d was accepted", i)
+		}
+	}
+	if _, err := k.Open(sealed[:len(sealed)-1], context); err == nil {
+		t.Fatal("a cut value was accepted")
+	}
+	if _, err := k.Open(sealed[:1+idSize+3], context); err == nil {
+		t.Fatal("a value without its outer layer was accepted")
+	}
+	other, _ := New(bytes.Repeat([]byte{8}, kekSize))
+	if _, err := other.Open(sealed, context); !errors.Is(err, ErrNoKey) {
+		t.Fatalf("another key: %v", err)
+	}
+}
+
+// checkInnerLayer fails unless the inner layer of a cascaded value is checked on its own. Only
+// the outer layer is new: the inner value under it is the normal sealed layout, so taking the
+// outer layer off with the right key and sealing a changed inner value again must still fail,
+// in the inner layer.
+func checkInnerLayer(t *testing.T, k *Keyring, sealed []byte, context string) {
+	t.Helper()
+	inner, err := openOuter(k.current.kek, sealed[1+idSize:], context)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, _ := outerAEAD(k.current.kek)
+	nonce := make([]byte, outer.NonceSize())
+	head := append([]byte{cascadeFormat}, k.current.id[:]...)
+	unchanged := outer.Seal(append(bytes.Clone(head), nonce...), nonce, inner, []byte(context))
+	if _, err := k.Open(unchanged, context); err != nil {
+		t.Fatalf("the inner layer under a new outer layer does not open: %v", err)
+	}
+	inner[len(inner)-1] ^= 1
+	changed := outer.Seal(append(head, nonce...), nonce, inner, []byte(context))
+	if _, err := k.Open(changed, context); err == nil {
+		t.Fatal("a changed inner layer under a good outer layer was accepted")
+	}
+}
+
 func TestACascadedValueFailsOnTampering(t *testing.T) {
 	k := fixedRoot(t)
 	sealed, err := k.SealCascade([]byte("file key"), "storage-file:a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 1 + idSize; i < len(sealed); i += 7 {
-		bad := bytes.Clone(sealed)
-		bad[i] ^= 1
-		if _, err := k.Open(bad, "storage-file:a"); err == nil {
-			t.Fatalf("a change at byte %d was accepted", i)
-		}
-	}
-	if _, err := k.Open(sealed[:len(sealed)-1], "storage-file:a"); err == nil {
-		t.Fatal("a cut value was accepted")
-	}
-	if _, err := k.Open(sealed[:1+idSize+3], "storage-file:a"); err == nil {
-		t.Fatal("a value without its outer layer was accepted")
-	}
-	other, _ := New(bytes.Repeat([]byte{8}, kekSize))
-	if _, err := other.Open(sealed, "storage-file:a"); !errors.Is(err, ErrNoKey) {
-		t.Fatalf("another key: %v", err)
-	}
+	checkOuterLayer(t, k, sealed, "storage-file:a")
 }
 
-// Only the outer layer is new: the inner value under it is the normal sealed layout, so taking
-// the outer layer off with the right key and sealing a changed inner value again must still
-// fail, in the inner layer.
 func TestTheInnerLayerOfACascadedValueIsCheckedOnItsOwn(t *testing.T) {
 	k := fixedRoot(t)
 	sealed, _ := k.SealCascade([]byte("file key"), "c")
-	inner, err := openOuter(k.current.kek, sealed[1+idSize:], "c")
+	checkInnerLayer(t, k, sealed, "c")
+}
+
+// Until the switch of spec 112 Seal writes one layer, which a node of the release before reads;
+// from it on, both layers. Values of either layout and of the layout before key ids open both
+// before and after (D16).
+func TestSealWritesBothLayersOnlyFromTheSwitchOn(t *testing.T) {
+	k := fixedRoot(t)
+	before, err := k.Seal([]byte("seed"), "totp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inner[len(inner)-1] ^= 1
-	outer, _ := outerAEAD(k.current.kek)
-	nonce := make([]byte, outer.NonceSize())
-	resealed := append(append([]byte{cascadeFormat}, k.current.id[:]...), nonce...)
-	resealed = outer.Seal(resealed, nonce, inner, []byte("c"))
-	if _, err := k.Open(resealed, "c"); err == nil {
-		t.Fatal("a changed inner layer under a good outer layer was accepted")
+	if before[0] != format || Cascaded(before) || k.SealsInCascade() {
+		t.Fatalf("before the switch Seal wrote format %d", before[0])
+	}
+	k.SealInCascadeFromNowOn()
+	after, err := k.Seal([]byte("seed"), "totp:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !Cascaded(after) || !k.SealsInCascade() || !k.SealedWithCurrent(after) {
+		t.Fatalf("after the switch Seal wrote format %d", after[0])
+	}
+	for _, sealed := range [][]byte{before, after} {
+		if got, err := k.Open(sealed, "totp:1"); err != nil || string(got) != "seed" {
+			t.Fatalf("format %d: %q %v", sealed[0], got, err)
+		}
+	}
+}
+
+// A secret Seal makes after the switch fails on a change to either of its layers (D16).
+func TestASecretSealedAfterTheSwitchFailsOnAChangeToEitherLayer(t *testing.T) {
+	k := fixedRoot(t)
+	k.SealInCascadeFromNowOn()
+	sealed, err := k.Seal([]byte("webhook secret"), "webhook-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkOuterLayer(t, k, sealed, "webhook-secret")
+	checkInnerLayer(t, k, sealed, "webhook-secret")
+}
+
+// SealedAsNow says whether a value needs sealing again: it does when another key sealed it, and
+// after the switch also when it has one layer only.
+func TestSealedAsNowAsksForTheCurrentKeyAndAfterTheSwitchBothLayers(t *testing.T) {
+	k := fixedRoot(t)
+	one, _ := k.Seal([]byte("v"), "c")
+	both, _ := k.SealCascade([]byte("v"), "c")
+	other, _ := New(bytes.Repeat([]byte{8}, kekSize))
+	foreign, _ := other.SealCascade([]byte("v"), "c")
+	if !k.SealedAsNow(one) || !k.SealedAsNow(both) || k.SealedAsNow(foreign) {
+		t.Fatal("before the switch a value of the current key in either layout is as now, of another key not")
+	}
+	k.SealInCascadeFromNowOn()
+	if k.SealedAsNow(one) || !k.SealedAsNow(both) || k.SealedAsNow(foreign) {
+		t.Fatal("after the switch only a value of the current key in both layers is as now")
 	}
 }

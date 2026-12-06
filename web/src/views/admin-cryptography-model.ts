@@ -43,7 +43,14 @@ export interface CryptographyPage {
     writing_cascade: boolean;
     move: { seen: number; total: number; moved: number; all_at: string | null };
   };
-  secrets: { cipher: string; file_key_wrap: string; key_id: string; keys_loaded: number };
+  secrets: {
+    layers: string[];
+    writing_cascade: boolean;
+    move: { moved: number; left: number; checked_at: string | null };
+    file_key_wrap: string;
+    key_id: string;
+    keys_loaded: number;
+  };
   passwords: {
     algorithm: string;
     memory_kib: number;
@@ -102,4 +109,18 @@ export type MoveStage = 'waiting' | 'moving' | 'done';
 export function moveStage(files: CryptographyPage['files']): MoveStage {
   if (files.move.all_at) return 'done';
   return files.writing_cascade ? 'moving' : 'waiting';
+}
+
+/** Where the move of older secrets into both layers stands (D16). It never ends for good, so after
+ * a first whole pass it shows when the last one was. */
+export type SecretsStage = 'waiting' | 'moving' | 'checked';
+
+export function secretsStage(secrets: CryptographyPage['secrets']): SecretsStage {
+  if (!secrets.writing_cascade) return 'waiting';
+  return secrets.move.checked_at ? 'checked' : 'moving';
+}
+
+/** The layers of a sealed value by name, the inner one first. */
+export function layerNames(layers: string[]): string {
+  return layers.map(algorithmName).join(' + ');
 }

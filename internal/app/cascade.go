@@ -33,6 +33,38 @@ func cascadeWritten(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	return switched, err
 }
 
+// noteCascadeSwitch lets k seal every secret in both layers once the installation switched (D16).
+// Once it did, the database is not asked again: the switch is never undone.
+func noteCascadeSwitch(ctx context.Context, pool *pgxpool.Pool, k *keys.Keyring) error {
+	if k.SealsInCascade() {
+		return nil
+	}
+	switched, err := cascadeWritten(ctx, pool)
+	if err != nil || !switched {
+		return err
+	}
+	k.SealInCascadeFromNowOn()
+	return nil
+}
+
+// watchCascadeSwitch runs on every node, since every node seals secrets: it asks once a
+// heartbeat until the installation switched, and then stops.
+func (a *App) watchCascadeSwitch(ctx context.Context) {
+	for {
+		if err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil && ctx.Err() == nil {
+			a.log.Warn("asking whether secrets go in both layers failed", "error", err)
+		}
+		if a.keyring.SealsInCascade() {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(heartbeatEvery):
+		}
+	}
+}
+
 // encryptionState is what the encrypted store asks the installation.
 func encryptionState(pool *pgxpool.Pool) storage.EncryptionState {
 	return storage.EncryptionState{
@@ -41,9 +73,51 @@ func encryptionState(pool *pgxpool.Pool) storage.EncryptionState {
 	}
 }
 
-// moveFilesToCascade is the job of D15.
-func (a *App) moveFilesToCascade(ctx context.Context) error {
-	return a.moveFilesToCascadeWithin(ctx, cascadeRunBudget)
+// moveToCascade is the job of D15 and D16.
+func (a *App) moveToCascade(ctx context.Context) error {
+	return a.moveToCascadeWithin(ctx, cascadeRunBudget)
+}
+
+// moveSecretsToCascade seals every secret of one layer again in both (D16). Unlike the files it
+// looks at every secret on every run and never stops for good: a node learns of the switch up
+// to a heartbeat late, and may write a secret in one layer meanwhile. Secrets are few and small,
+// so a pass is cheap. A value of another key is left to `kenwerk key reseal`, so two nodes
+// that hold different keys while a key is replaced never seal the same value back and forth.
+func (a *App) moveSecretsToCascade(ctx context.Context, budget time.Duration) error {
+	if err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {
+		return err
+	}
+	r := resealer{pool: a.pool, keyring: a.keyring, deadline: time.Now().Add(budget),
+		outOfDate: func(sealed []byte) bool { return !keys.Cascaded(sealed) }}
+	for _, c := range sealedColumns {
+		if err := r.column(ctx, c); err != nil {
+			return err
+		}
+		if r.stop() {
+			return a.addSecretsMoved(ctx, r.rep.Values)
+		}
+	}
+	if r.rep.Skipped > 0 {
+		a.log.Warn("secrets that do not open stay in one layer; run kenwerk key check", "secrets", r.rep.Skipped)
+	}
+	return a.finishSecretsPass(ctx, r.rep)
+}
+
+// addSecretsMoved records secrets a run moved before its time was up.
+func (a *App) addSecretsMoved(ctx context.Context, moved int) error {
+	if _, err := a.pool.Exec(ctx, "UPDATE storage_state SET secrets_moved = secrets_moved + $1", moved); err != nil {
+		return fmt.Errorf("app: save the progress of secrets: %v", err)
+	}
+	return nil
+}
+
+// finishSecretsPass records a pass that looked at every secret.
+func (a *App) finishSecretsPass(ctx context.Context, rep ResealReport) error {
+	if _, err := a.pool.Exec(ctx, `UPDATE storage_state SET secrets_moved = secrets_moved + $1, secrets_left = $2,
+		secrets_checked_at = now()`, rep.Values, rep.Skipped); err != nil {
+		return fmt.Errorf("app: save the progress of secrets: %v", err)
+	}
+	return nil
 }
 
 // cascadeRun is one run of the move: where it is and what it did.
@@ -73,13 +147,16 @@ func (r *cascadeRun) pace(ctx context.Context) error {
 	}
 }
 
-// moveFilesToCascadeWithin is one run with its own budget. Like the encryption job it goes on
-// from where the last run stopped, in name order, and always moves at least one file. A pass
-// from the first file that moved nothing and skipped nothing records that every file is in the
-// cascade, and the job stops for good.
-func (a *App) moveFilesToCascadeWithin(ctx context.Context, budget time.Duration) error {
+// moveToCascadeWithin is one run with its own budget, for the secrets and then for the files.
+// Like the encryption job the files go on from where the last run stopped, in name order, and
+// a run always moves at least one file. A pass from the first file that moved nothing and
+// skipped nothing records that every file is in the cascade, and the files are done for good.
+func (a *App) moveToCascadeWithin(ctx context.Context, budget time.Duration) error {
 	written, err := cascadeWritten(ctx, a.pool)
 	if err != nil || !written {
+		return err
+	}
+	if err := a.moveSecretsToCascade(ctx, budget); err != nil {
 		return err
 	}
 	run, done, err := a.startCascadeRun(ctx)
@@ -145,7 +222,7 @@ func (a *App) finishCascadePass(ctx context.Context, run cascadeRun, files int) 
 	}
 	if !run.fromStart || run.moved > 0 || run.skipped > 0 {
 		if run.skipped > 0 {
-			a.log.Warn("stored files that do not open stay out of the cascade; run kenwerk keys check", "files", run.skipped)
+			a.log.Warn("stored files that do not open stay out of the cascade; run kenwerk key check", "files", run.skipped)
 		}
 		return nil // the next pass, from the first file, confirms that nothing is left
 	}
@@ -158,7 +235,7 @@ func (a *App) finishCascadePass(ctx context.Context, run cascadeRun, files int) 
 }
 
 // moveOneFile moves one file into the cascade, at the pace of the run. A file that does not
-// open is left as it is and counted, for "kenwerk keys check" to name.
+// open is left as it is and counted, for "kenwerk key check" to name.
 func (a *App) moveOneFile(ctx context.Context, run *cascadeRun, f storage.Listed) error {
 	moved, err := a.encrypted.MoveToCascade(ctx, f.Key)
 	switch {

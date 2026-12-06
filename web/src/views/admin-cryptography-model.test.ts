@@ -4,8 +4,10 @@ import {
   algorithmName,
   isPostQuantum,
   keyState,
+  layerNames,
   moveStage,
   oldMailServers,
+  secretsStage,
   type CryptographyPage,
   type Destination,
   type SigningKey,
@@ -41,6 +43,16 @@ const files = (over: Partial<CryptographyPage['files']>): CryptographyPage['file
   ...over,
 });
 
+const secrets = (over: Partial<CryptographyPage['secrets']>): CryptographyPage['secrets'] => ({
+  layers: ['aes-256-gcm', 'xchacha20-poly1305'],
+  writing_cascade: true,
+  move: { moved: 0, left: 0, checked_at: null },
+  file_key_wrap: 'aes-256-gcm+xchacha20-poly1305',
+  key_id: 'ab',
+  keys_loaded: 1,
+  ...over,
+});
+
 describe('the page Cryptography', () => {
   it('warns about a mail server below TLS 1.3, never about a call over https', () => {
     const old = seen({ host: 'old.example.com', version: 'TLS 1.2', key_exchange: 'X25519' });
@@ -67,6 +79,19 @@ describe('the page Cryptography', () => {
     expect(moveStage(files({ move: { seen: 2, total: 2, moved: 2, all_at: '2026-12-06T10:00:00Z' } }))).toBe(
       'done',
     );
+  });
+
+  it('says the move of secrets waits for the switch, runs until a whole pass, then when it last looked', () => {
+    expect(secretsStage(secrets({ writing_cascade: false, layers: ['aes-256-gcm'] }))).toBe('waiting');
+    expect(secretsStage(secrets({}))).toBe('moving');
+    expect(secretsStage(secrets({ move: { moved: 3, left: 0, checked_at: '2026-12-06T10:00:00Z' } }))).toBe(
+      'checked',
+    );
+  });
+
+  it('names the layers of a secret inner first', () => {
+    expect(layerNames(['aes-256-gcm'])).toBe('AES-256-GCM');
+    expect(layerNames(['aes-256-gcm', 'xchacha20-poly1305'])).toBe('AES-256-GCM + XChaCha20-Poly1305');
   });
 
   it('writes the algorithms as their standards do, and an unknown one as sent', () => {

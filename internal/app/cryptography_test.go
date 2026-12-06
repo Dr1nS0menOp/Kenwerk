@@ -60,8 +60,8 @@ func checkWaitingForTheSwitch(t *testing.T, p app.CryptographyPage) {
 		t.Fatalf("before the switch: %+v", p.Signing)
 	}
 	if p.Signing.Algorithm != signature.SLHDSASHAKE256s || p.Signing.SignatureBytes != signature.Size ||
-		p.Signing.Category != 5 || p.Files.WritingCascade {
-		t.Fatalf("the algorithm: %+v %+v", p.Signing, p.Files)
+		p.Signing.Category != 5 || p.Files.WritingCascade || p.Secrets.WritingCascade || len(p.Secrets.Layers) != 1 {
+		t.Fatalf("the algorithm: %+v %+v %+v", p.Signing, p.Files, p.Secrets)
 	}
 }
 
@@ -78,8 +78,9 @@ func checkSecretsAndConnections(t *testing.T, p app.CryptographyPage) {
 // installation's endorsed SLH-DSA key, and the Ed25519 key only reads history.
 func checkSwitched(t *testing.T, p app.CryptographyPage) {
 	t.Helper()
-	if !p.Signing.Switched || p.Signing.FromSeq == nil || p.Signing.WaitingFor != "" || !p.Files.WritingCascade {
-		t.Fatalf("after the switch: %+v", p.Signing)
+	if !p.Signing.Switched || p.Signing.FromSeq == nil || p.Signing.WaitingFor != "" || !p.Files.WritingCascade ||
+		!p.Secrets.WritingCascade || len(p.Secrets.Layers) != 2 {
+		t.Fatalf("after the switch: %+v %+v", p.Signing, p.Secrets)
 	}
 	newest := p.Signing.Keys[len(p.Signing.Keys)-1]
 	if !newest.Installation || newest.Algorithm != signature.SLHDSASHAKE256s || !newest.Endorsed || newest.MadeAt == nil ||
@@ -109,7 +110,7 @@ func filesOfBeforeTheSwitch(t *testing.T, k *keyEnv) []string {
 func moveOneFileARun(t *testing.T, k *keyEnv, files []string) {
 	t.Helper()
 	for run := 1; run <= len(files); run++ {
-		if err := k.app.MoveFilesToCascadeWithinForTest(context.Background(), 0); err != nil {
+		if err := k.app.MoveToCascadeWithinForTest(context.Background(), 0); err != nil {
 			t.Fatal(err)
 		}
 		if n := filesWithPrefix(t, files, "DFE2"); n != run {
@@ -225,7 +226,7 @@ func TestTheCascadeTaskMovesEveryFileAndResumes(t *testing.T) {
 	k := newKeyEnv(t)
 	ctx := context.Background()
 	files := filesOfBeforeTheSwitch(t, k)
-	if err := k.app.MoveFilesToCascadeWithinForTest(ctx, 0); err != nil || filesWithPrefix(t, files, "DFE2") != 0 {
+	if err := k.app.MoveToCascadeWithinForTest(ctx, 0); err != nil || filesWithPrefix(t, files, "DFE2") != 0 {
 		t.Fatalf("the task moved files before the switch: %v", err)
 	}
 	signNow(t, k.env)
@@ -235,7 +236,7 @@ func TestTheCascadeTaskMovesEveryFileAndResumes(t *testing.T) {
 		t.Fatalf("before the confirming pass: %+v", p.Files.Move)
 	}
 	for range 2 {
-		if err := k.app.MoveFilesToCascadeWithinForTest(ctx, time.Minute); err != nil {
+		if err := k.app.MoveToCascadeWithinForTest(ctx, time.Minute); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -67,13 +67,33 @@ type CascadeProgress struct {
 	AllAt *time.Time `json:"all_at"`
 }
 
-// CryptoSecrets is how secrets are sealed, and by which key.
+// CryptoSecrets is how secrets are sealed, by which key, and how far the move of older secrets
+// into both layers got (D16).
 type CryptoSecrets struct {
-	Cipher      string `json:"cipher"`
-	FileKeyWrap string `json:"file_key_wrap"`
-	KeyID       string `json:"key_id"`
-	KeysLoaded  int    `json:"keys_loaded"`
+	// Layers are what a secret written now is sealed with: both layers from the switch on.
+	Layers []string `json:"layers"`
+	// WritingCascade says new secrets are written in both layers.
+	WritingCascade bool                   `json:"writing_cascade"`
+	Move           SecretsCascadeProgress `json:"move"`
+	FileKeyWrap    string                 `json:"file_key_wrap"`
+	KeyID          string                 `json:"key_id"`
+	KeysLoaded     int                    `json:"keys_loaded"`
 }
+
+// SecretsCascadeProgress is what the move of older secrets into both layers did: how many it
+// moved, and, after the last pass that looked at every secret, when that was and how many it
+// left in one layer because they do not open.
+type SecretsCascadeProgress struct {
+	Moved     int64      `json:"moved"`
+	Left      int64      `json:"left"`
+	CheckedAt *time.Time `json:"checked_at"`
+}
+
+// The layers of a sealed value, before and from the switch.
+var (
+	oneLayer   = []string{"aes-256-gcm"}
+	bothLayers = []string{"aes-256-gcm", "xchacha20-poly1305"}
+)
 
 // CryptoPasswords are the parameters of Argon2id for a password stored now.
 type CryptoPasswords struct {
@@ -118,17 +138,25 @@ func (a *App) Cryptography(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	secretsMove, err := a.readSecretsCascadeProgress(ctx)
+	if err != nil {
+		return nil, err
+	}
 	outgoing, err := tlsnote.Read(ctx, a.pool)
 	if err != nil {
 		return nil, err
 	}
+	secretLayers := oneLayer
+	if signing.Switched {
+		secretLayers = bothLayers
+	}
 	p := identity.DefaultParams
 	return CryptographyPage{
 		Signing: signing,
-		Files: CryptoFiles{Layers: []string{"aes-256-gcm", "xchacha20-poly1305"}, KeyCommitment: "hkdf-sha-256",
+		Files: CryptoFiles{Layers: bothLayers, KeyCommitment: "hkdf-sha-256",
 			WritingCascade: signing.Switched, Move: move},
-		Secrets: CryptoSecrets{Cipher: "aes-256-gcm", FileKeyWrap: "aes-256-gcm+xchacha20-poly1305",
-			KeyID: a.keyring.KeyID(), KeysLoaded: len(a.keyring.KeyIDs())},
+		Secrets: CryptoSecrets{Layers: secretLayers, WritingCascade: signing.Switched, Move: secretsMove,
+			FileKeyWrap: "aes-256-gcm+xchacha20-poly1305", KeyID: a.keyring.KeyID(), KeysLoaded: len(a.keyring.KeyIDs())},
 		Passwords: CryptoPasswords{Algorithm: "argon2id", MemoryKiB: p.Memory, Time: p.Time, Threads: p.Threads,
 			SaltBytes: p.SaltLen, KeyBytes: p.KeyLen},
 		Symmetric: symmetricUses,
@@ -182,6 +210,17 @@ func (a *App) readCascadeProgress(ctx context.Context) (CascadeProgress, error) 
 		Scan(&p.Seen, &p.Total, &p.Moved, &p.AllAt)
 	if err != nil {
 		return p, fmt.Errorf("app: read the cascade progress: %v", err)
+	}
+	return p, nil
+}
+
+// readSecretsCascadeProgress reads what the move of older secrets did.
+func (a *App) readSecretsCascadeProgress(ctx context.Context) (SecretsCascadeProgress, error) {
+	var p SecretsCascadeProgress
+	err := a.pool.QueryRow(ctx, "SELECT secrets_moved, secrets_left, secrets_checked_at FROM storage_state").
+		Scan(&p.Moved, &p.Left, &p.CheckedAt)
+	if err != nil {
+		return p, fmt.Errorf("app: read the progress of secrets: %v", err)
 	}
 	return p, nil
 }

@@ -222,7 +222,7 @@ The rest of V10 is for authorization servers, which we are not until phase 7.
 | 11.1.1 | 2 | Key policy | ok | SEC-705, `docs/compliance/keys.md` |
 | 11.1.2 | 2 | Inventory | ok | Chapter 8, with what a quantum computer changes for each line; the page Cryptography shows what is in force (SEC-733) |
 | 11.1.3 | 3 | Discovery tools | n/a | |
-| 11.1.4 | 3 | Post-quantum plan | ok | SEC-730 to SEC-733: SLH-DSA signatures, files in two layers, ML-KEM named on outgoing TLS, TLS 1.3 with ML-KEM prescribed at the proxy (spec 112); SEC-734 later |
+| 11.1.4 | 3 | Post-quantum plan | ok | SEC-730 to SEC-734: SLH-DSA signatures, files and secrets in two layers, ML-KEM named on outgoing TLS, TLS 1.3 with ML-KEM prescribed at the proxy (spec 112) |
 | 11.2.1 | 2 | Known libraries | ok | |
 | 11.2.2 | 2 | Agility | part | SEC-702, SEC-713 |
 | 11.2.3 to 11.2.5 | 2, 3 | Strength, constant time, fail safe | ok | SEC-701 |

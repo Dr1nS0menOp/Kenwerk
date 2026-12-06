@@ -2506,6 +2506,25 @@ mutate "an Ed25519 bundle does not say it is classical" internal/exchange/bundle
   's.replace("if b.algorithm == signature.Ed25519 \x26\x26 !slices.Contains(result.Warnings, classicalWarning)", "if false \x26\x26 !slices.Contains(result.Warnings, classicalWarning)")' ./internal/app/ -run TestAnOldEd25519BundleStillImportsAndSaysSo
 mutate "a trusted old fingerprint is not followed" internal/exchange/bundlein.go \
   's.replace("(r.EndorsedBy != \"\" \x26\x26 strings.EqualFold(fingerprint, r.EndorsedBy))", "false")' ./internal/app/ -run TestATrustedOldFingerprintIsFollowedThroughTheEndorsement
+# Spec 112, D16: every other secret in both layers from the switch on.
+mutate "Seal writes one layer after the switch" internal/keys/keys.go \
+  's.replace("\tif k.SealsInCascade() {\n\t\treturn k.SealCascade(plaintext, context)", "\tif false {\n\t\treturn k.SealCascade(plaintext, context)")' ./internal/keys/ -run TestSealWritesBothLayersOnlyFromTheSwitchOn
+mutate "a secret of one layer counts as sealed as now after the switch" internal/keys/keys.go \
+  's.replace("return k.SealedWithCurrent(sealed) \x26\x26 (Cascaded(sealed) || !k.SealsInCascade())", "return k.SealedWithCurrent(sealed)")' ./internal/app/ -run TestResealAfterTheSwitchMovesSecretsOfOneLayer
+mutate "a node seals both layers before the switch" internal/app/cascade.go \
+  's.replace("\tif err != nil || !switched {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()", "\tif err != nil {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()")' ./internal/app/ -run TestANodeLearnsTheSwitchMadeElsewhere
+mutate "the node that switches seals one layer until its heartbeat" internal/app/ops.go \
+  's.replace("\tif err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {\n\t\treturn err\n\t}\n\t// Then seal", "\t// Then seal")' ./internal/app/ -run TestNewSecretsGetBothLayersOnlyFromTheSwitchOn
+mutate "the task leaves secrets of one layer" internal/app/cascade.go \
+  's.replace("outOfDate: func(sealed []byte) bool { return !keys.Cascaded(sealed) }}", "outOfDate: func(sealed []byte) bool { return false }}")' ./internal/app/ -run TestTheCascadeTaskMovesEverySecretAfterTheSwitch
+mutate "the task seals values of another key" internal/app/cascade.go \
+  's.replace("outOfDate: func(sealed []byte) bool { return !keys.Cascaded(sealed) }}", "outOfDate: func(sealed []byte) bool { return !a.keyring.SealedAsNow(sealed) }}")' ./internal/app/ -run TestTheTaskLeavesAValueOfAnotherKeyAlone
+mutate "the secrets stop moving once the files are done" internal/app/cascade.go \
+  's.replace("\tif err := a.moveSecretsToCascade(ctx, budget); err != nil {\n\t\treturn err\n\t}\n\trun, done, err := a.startCascadeRun(ctx)\n\tif err != nil || done {\n\t\treturn err\n\t}\n", "\trun, done, err := a.startCascadeRun(ctx)\n\tif err != nil || done {\n\t\treturn err\n\t}\n\tif err := a.moveSecretsToCascade(ctx, budget); err != nil {\n\t\treturn err\n\t}\n")' ./internal/app/ -run TestASecretWrittenInOneLayerAfterTheMoveIsMovedByTheNextRun
+mutate "a reseal after the switch takes the outer layer off" internal/app/keyrotation.go \
+  's.replace("\tif err := noteCascadeSwitch(ctx, pool, k); err != nil {\n\t\treturn ResealReport{}, err\n\t}\n", "")' ./internal/app/ -run TestANewKeyAfterTheSwitchKeepsBothLayers
+mutate "the page counts no secret as moved" internal/app/cascade.go \
+  's.replace("secrets_moved = secrets_moved + $1, secrets_left = $2,", "secrets_moved = 0 * $1, secrets_left = $2,")' ./internal/app/ -run TestTheCascadeTaskMovesEverySecretAfterTheSwitch
 # Spec 052, ADR-041: the audit chain is sealed a moment after saving.
 audit=./internal/audit/
 mutate "a save takes the chain lock again" internal/audit/audit.go \

@@ -11,7 +11,7 @@ ASVS 11.1.2 asks for an inventory, and ASVS 11.1.4 for one that covers what a qu
 | Challenges for login, OIDC, passkeys | 256 random bits, SHA-256 stored | None | `auth_challenges` | Holds | built |
 | TOTP | HMAC-SHA-1, 6 digits, 30 seconds (RFC 6238) | Seed, sealed | `totp_credentials` | Holds; the seed is sealed as below | built |
 | Recovery codes | 80 random bits, SHA-256 stored | None | `recovery_codes` | See SEC-124 | built, see SEC-124 |
-| Secret fields | AES-256-GCM, own data key per value, wrapped by the KEK, purpose bound as extra data | KEK | `master.key` | AES-256: holds | built |
+| Secret fields | From the switch of spec 112 on, a cascade like the keys of files: AES-256-GCM with its own data key per value, wrapped by the KEK, then XChaCha20-Poly1305 under a key derived from the KEK (keyring format 3); purpose bound as extra data in both. Before the switch AES-256-GCM alone, moved by a task afterwards | KEK | `master.key` | Two independent 256-bit ciphers: holds | built (spec 112, D16) |
 | Stored files | A cascade: AES-256-GCM inside, XChaCha20-Poly1305 outside, 64 KiB chunks bound to their position; both keys and a key commitment derived from a random file key with HKDF-SHA-256; the file key wrapped in both layers too (keyring format 3) | KEK | The file's own header (`DFE2`) | Two independent 256-bit ciphers: holds | built (spec 112) |
 | SCIM tokens | 256 random bits, SHA-256 stored | None | `scim_tokens` | Holds | built |
 | Personal and service tokens | 256 random bits, SHA-256 stored | None | `api_tokens` | Holds | built |
@@ -58,7 +58,7 @@ ASVS 11.1.2 asks for an inventory, and ASVS 11.1.4 for one that covers what a qu
 
 **What can go wrong:** a stolen disk or backup, a sniffed connection.
 
-The blueprint names three layers at rest. **Disk:** LUKS or ZFS on the host, which is the operator's job. **Application:** secrets in the database are sealed with AES-256-GCM, and attachments are not yet (SEC-725). **Backups:** AES-256 before they leave the host, which is not built (SEC-636).
+The blueprint names three layers at rest. **Disk:** LUKS or ZFS on the host, which is the operator's job. **Application:** secrets in the database and stored files are sealed in two layers, AES-256-GCM and XChaCha20-Poly1305 (SEC-731, SEC-734). **Backups:** AES-256 before they leave the host, which is not built (SEC-636).
 
 - **SEC-725** · built · Attachments and derived files are encrypted with their own key (ADR-011, spec 032). The key sits in the file's own header, wrapped by `master.key`, so `encryption_key_id` stays empty. A wrong or missing key, a changed file or a file cut short fails clearly and serves nothing. Without `master.key`, no file can be read: back it up apart from the data, as for TOTP seeds.
 - **SEC-726** · built · The trade-off stays honest: page text is not encrypted in the database, because full-text search needs it. Disk encryption protects it today, and backup encryption will once SEC-636 is done.
@@ -69,4 +69,4 @@ The blueprint names three layers at rest. **Disk:** LUKS or ZFS on the host, whi
 - **SEC-731** · built · Stored files are sealed in two independent layers, AES-256-GCM and XChaCha20-Poly1305, with keys derived by HKDF-SHA-256 and a key commitment, so one broken cipher opens nothing (spec 112, D14). Files of before move by themselves, resumably and throttled; both formats read meanwhile.
 - **SEC-732** · built · Mail prefers TLS 1.3. A mail server that speaks only TLS 1.2 still gets mail, and the administration lists it, because its key exchange does not resist a quantum computer (spec 112, D18).
 - **SEC-733** · built · The cryptography in force is visible to administrators and through the API: the page Cryptography (spec 112, D20), and a step of the security overview.
-- **SEC-734** · later · The short secrets (second-factor seeds, webhook secrets, the mail password) stay AES-256-GCM, under the same KEK; moving them to the cascade is a reseal (spec 112, D16, question 2).
+- **SEC-734** · built · The short secrets (second-factor seeds, webhook secrets, the mail password, the secrets of the connections, queued mail and unsubscribe tokens) get the same two layers from the switch on; those of before move by themselves and keep working meanwhile (spec 112, D16, decided by the product owner on 2026-12-06).

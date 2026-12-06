@@ -268,8 +268,14 @@ type ResealReport struct {
 // least one thing, and records where it stopped, so the next run goes on from there. Done is
 // true after a run that found nothing left to seal again; what does not open is skipped, and
 // CheckKeys names it.
+//
+// From the switch of spec 112 on, a value in one layer is sealed again too, in both (D16).
 func ResealKeys(ctx context.Context, pool *pgxpool.Pool, store *storage.Encrypted, k *keys.Keyring, budget time.Duration) (ResealReport, error) {
-	r := resealer{pool: pool, store: store, keyring: k, deadline: time.Now().Add(budget)}
+	if err := noteCascadeSwitch(ctx, pool, k); err != nil {
+		return ResealReport{}, err
+	}
+	r := resealer{pool: pool, store: store, keyring: k, deadline: time.Now().Add(budget),
+		outOfDate: func(sealed []byte) bool { return !k.SealedAsNow(sealed) }}
 	return r.run(ctx)
 }
 
@@ -280,6 +286,8 @@ type resealer struct {
 	keyring  *keys.Keyring
 	deadline time.Time
 	rep      ResealReport
+	// outOfDate says whether a value is sealed again.
+	outOfDate func(sealed []byte) bool
 	// beforeUpdate runs between reading a value and replacing it; tests change the value there.
 	beforeUpdate func(c sealedColumn, id string)
 }
@@ -311,7 +319,7 @@ func (r *resealer) column(ctx context.Context, c sealedColumn) error {
 	// The old value is part of the condition of c.reseal, so a value that changed meanwhile is
 	// left alone: its new value was sealed with the current key already.
 	return eachSealed(ctx, r.pool, c, func(id string, sealed []byte) error {
-		if r.keyring.SealedWithCurrent(sealed) || r.stop() {
+		if !r.outOfDate(sealed) || r.stop() {
 			return nil
 		}
 		purpose, err := c.context(id)

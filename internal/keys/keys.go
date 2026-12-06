@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -37,7 +38,7 @@ const idSize = 8
 // The layouts of a sealed value. legacyFormat values carry no key id and come from before
 // keys could be replaced; every key that is loaded is tried on them. cascadeFormat is format
 // sealed once more with XChaCha20-Poly1305 under a key derived from the KEK (spec 112, D14),
-// for the keys of stored files.
+// for the keys of stored files and, from the switch on, every other secret (D16).
 const (
 	legacyFormat  = 1
 	format        = 2
@@ -75,6 +76,10 @@ type Keyring struct {
 	root []byte
 	// cache keeps the SLH-DSA key once derived; nil on a keyring that only names a key.
 	cache *signerCache
+	// cascade is set once the installation switched (spec 112, D16), from which on Seal writes
+	// both layers. It is state while the program runs because Seal has no database to ask, and
+	// it only ever goes from false to true: the switch is never undone.
+	cascade atomic.Bool
 }
 
 func newEntry(kek []byte) (entry, error) {
@@ -203,6 +208,20 @@ func (k *Keyring) SealedWithCurrent(sealed []byte) bool {
 	return ok && id == k.KeyID()
 }
 
+// SealInCascadeFromNowOn makes Seal write both layers from now on. Call it once the installation
+// switched (spec 112, D16): before that a node of the release before may run, which cannot read
+// them. It cannot be undone.
+func (k *Keyring) SealInCascadeFromNowOn() { k.cascade.Store(true) }
+
+// SealsInCascade says whether Seal writes both layers.
+func (k *Keyring) SealsInCascade() bool { return k.cascade.Load() }
+
+// SealedAsNow says whether Seal would write a value the same way now: with the current key, and
+// in both layers once Seal writes them. A value that is not needs sealing again.
+func (k *Keyring) SealedAsNow(sealed []byte) bool {
+	return k.SealedWithCurrent(sealed) && (Cascaded(sealed) || !k.SealsInCascade())
+}
+
 func gcm(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -235,8 +254,17 @@ func open(key, sealed, aad []byte) ([]byte, error) {
 }
 
 // Seal encrypts a secret with the current key. context binds it to its purpose (for
-// example "totp:<user id>"), so a sealed value cannot be moved to another row.
+// example "totp:<user id>"), so a sealed value cannot be moved to another row. From
+// SealInCascadeFromNowOn on it seals as SealCascade does; before, in AES-256-GCM alone.
 func (k *Keyring) Seal(plaintext []byte, context string) ([]byte, error) {
+	if k.SealsInCascade() {
+		return k.SealCascade(plaintext, context)
+	}
+	return k.sealOneLayer(plaintext, context)
+}
+
+// sealOneLayer seals in the layout of format: AES-256-GCM under a data key that the KEK wraps.
+func (k *Keyring) sealOneLayer(plaintext []byte, context string) ([]byte, error) {
 	dek := make([]byte, kekSize)
 	if _, err := rand.Read(dek); err != nil {
 		return nil, err
@@ -310,9 +338,10 @@ func openNamed(kek, sealed []byte, context string) ([]byte, error) {
 
 // SealCascade seals like Seal, then seals that again with XChaCha20-Poly1305 under a key the
 // KEK derives with HKDF. Breaking either cipher alone opens nothing; stored files wrap their
-// keys this way (spec 112, D14). Open reads it.
+// keys this way (spec 112, D14), and from the switch on every secret Seal seals (D16). Open
+// reads it.
 func (k *Keyring) SealCascade(plaintext []byte, context string) ([]byte, error) {
-	inner, err := k.Seal(plaintext, context)
+	inner, err := k.sealOneLayer(plaintext, context)
 	if err != nil {
 		return nil, err
 	}

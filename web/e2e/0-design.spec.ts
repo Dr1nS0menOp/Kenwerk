@@ -4493,7 +4493,9 @@ test.describe('the page Cryptography', () => {
       move: { seen: 412, total: 1890, moved: 398, all_at: null },
     },
     secrets: {
-      cipher: 'aes-256-gcm',
+      layers: ['aes-256-gcm', 'xchacha20-poly1305'],
+      writing_cascade: true,
+      move: { moved: 37, left: 0, checked_at: '2026-12-01T10:05:00Z' },
       file_key_wrap: 'aes-256-gcm+xchacha20-poly1305',
       key_id: '5c2d8e1f',
       keys_loaded: 1,

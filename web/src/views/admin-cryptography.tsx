@@ -12,8 +12,10 @@ import {
   algorithmName,
   isPostQuantum,
   keyState,
+  layerNames,
   moveStage,
   oldMailServers,
+  secretsStage,
   type CryptographyPage,
 } from './admin-cryptography-model';
 
@@ -100,6 +102,24 @@ function Files({ files }: { files: CryptographyPage['files'] }) {
   );
 }
 
+function SecretsMove({ secrets }: { secrets: CryptographyPage['secrets'] }) {
+  const { t } = useTranslation();
+  const dates = useDates();
+  const stage = secretsStage(secrets);
+  if (stage === 'waiting') return <p className="muted">{t('cryptography.secretsMoveWaiting')}</p>;
+  return (
+    <p>
+      {stage === 'checked'
+        ? t('cryptography.secretsMoveChecked', {
+            count: secrets.move.moved,
+            when: dates.moment(secrets.move.checked_at),
+          })
+        : t('cryptography.secretsMoveRunning', { count: secrets.move.moved })}
+      {secrets.move.left > 0 && <> {t('cryptography.secretsLeft', { count: secrets.move.left })}</>}
+    </p>
+  );
+}
+
 function SecretsAndPasswords({ page }: { page: CryptographyPage }) {
   const { t } = useTranslation();
   const p = page.passwords;
@@ -108,11 +128,12 @@ function SecretsAndPasswords({ page }: { page: CryptographyPage }) {
       <h2 id="crypto-secrets">{t('cryptography.secretsTitle')}</h2>
       <p>
         {t('cryptography.secrets', {
-          cipher: algorithmName(page.secrets.cipher),
+          layers: layerNames(page.secrets.layers),
           wrap: algorithmName(page.secrets.file_key_wrap),
         })}{' '}
         {t('cryptography.secretsKey', { id: page.secrets.key_id, count: page.secrets.keys_loaded })}
       </p>
+      <SecretsMove secrets={page.secrets} />
       <p>
         {t('cryptography.passwords', {
           algorithm: algorithmName(p.algorithm),

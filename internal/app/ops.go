@@ -250,6 +250,11 @@ func (a *App) signCheckpoint(ctx context.Context) error {
 	if err := a.switchSigning(ctx, signer); err != nil {
 		return err
 	}
+	// The node that made the switch seals secrets in both layers at once; the others learn it
+	// within a heartbeat (spec 112, D16).
+	if err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {
+		return err
+	}
 	// Then seal, so the checkpoint covers what happened up to now, the record of a switch just
 	// made included, and not only what the sealer already reached.
 	if err := a.SealAudit(ctx); err != nil {

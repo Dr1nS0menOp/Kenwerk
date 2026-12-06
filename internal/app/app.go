@@ -608,8 +608,9 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		}
 	}
 
-	wg.Add(3)
+	wg.Add(4)
 	go func() { defer wg.Done(); a.heartbeat(workCtx) }()
+	go func() { defer wg.Done(); a.watchCascadeSwitch(workCtx) }()
 	go func() { defer wg.Done(); a.runRuntime(workCtx) }()
 	go func() { defer wg.Done(); a.runTLSNotes(workCtx) }()
 
@@ -818,8 +819,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		}},
 		{Name: "collect-pending-copies", Every: 10 * time.Minute, Run: a.attach.CollectPendingCopies},
 		{Name: "encrypt-stored-files", Every: 10 * time.Minute, Run: a.encryptStoredFiles},
-		// Moves files written before the switch of spec 112 into the cascade (D15).
-		{Name: "move-files-to-cascade", Every: cascadeEvery, Run: a.moveFilesToCascade},
+		// Moves secrets and files written before the switch of spec 112 into the cascade (D15, D16).
+		{Name: "move-to-cascade", Every: cascadeEvery, Run: a.moveToCascade},
 		// Brings search entries written before this release up to its text, once (spec 087).
 		{Name: "refresh-search-text", Every: time.Minute, Run: a.refreshSearchText},
 		{Name: "fail-stale-jobs", Every: 10 * time.Minute, Run: a.jobs.FailStale},
