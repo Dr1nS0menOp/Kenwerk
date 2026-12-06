@@ -44,7 +44,7 @@ Point by point.
 
 1. **Deleting and dragging.**
    - A card has no way to remove it on the card itself. Remove sits only in the heading row of a step's settings, so it is found only after opening the step.
-   - **A placeholder cannot be removed at all.** A placeholder opens on its list of types (`StepPanel` shows `TypeList` while the card has no type), and that list has no Remove. The add button under it is unavailable by design, so a person who added a condition by mistake is stuck with it. That contradicts PLT-085 ("A placeholder … offer[s] only Remove"), which is marked built. This is a bug. In the screenshot the card *New condition* is such a placeholder.
+   - **A placeholder cannot be removed as it is.** A placeholder opens on its list of types (`StepPanel` shows `TypeList` while the card has no type), and that list has no Remove. Only after choosing some type does the step's settings show Remove. The add button under a placeholder is unavailable by design, so a person who added a condition by mistake must first give it a type they do not want, then remove it. That contradicts PLT-085 ("A placeholder … offer[s] only Remove"), which is marked built. This is a bug. In the screenshot the card *New condition* is such a placeholder.
    - Dragging was left out on purpose (spec 091, D11, and PLT-135: "no handle"). WCAG 2.2 success criterion 2.5.7 asks that dragging is never the only way, not that it is absent. The product owner asks for it.
 2. **Zoom** works by two buttons only, in five steps. The wheel and a pinch do nothing, and there is no way to fit the whole chain. Every zoom step is a class, because the design check forbids inline styles.
 3. **One rule over a space.** This is **a gap in the design, not a bug in the runner.** Spec 092 D5 decided on purpose that a condition that cannot be judged does not hold, so a rule with conditions under a trigger without a page is a problem (`conditions_need_page`) and cannot be switched on. The archive step under a schedule has the problem `needs_page` ("Add a Find pages step before it"). That is why every card of the tested rule warned: the two conditions for the missing page, the placeholder for its missing type, and the archive step for its missing page.
@@ -80,10 +80,10 @@ Point by point.
 Written as the chapter writes them, numbered on from PLT-164, the highest number on any branch. PLT-165 to PLT-171 sit in section 12.9 (the screen of a rule), the others in section 12.4 (automation). Each is **new** unless it says later.
 
 - **PLT-165** · new · A step can be removed from the chain without opening its settings: Delete or Backspace on a focused card removes it, and so does Remove in the card's context menu (the menu key, Shift F10 or a right click), with the same Undo as Remove (PLT-085). The trigger is never removed. A placeholder's list of types has Remove in its heading row, so a placeholder can always be taken away.
-- **PLT-166** · new · With a mouse, a pen or a finger, a card can be dragged to another place in the chain. While it moves, a line between two cards shows where it will land; a place where it may not go shows no line and says why, and Escape puts it back. The trigger is not dragged. The whole card is what is dragged, so the card keeps no handle (PLT-135), and Move up, Move down and the keys of PLT-139 do the same as dragging (WCAG 2.5.7).
+- **PLT-166** · new · With a mouse, a pen or a finger, a card can be dragged to another place in the chain. While it moves, a line between two cards shows where it will land; a place where it may not go shows no line and says why, and Escape puts it back. The trigger is not dragged. The whole card is what is dragged, so the card keeps no handle (PLT-135), and Move up, Move down and the keys of PLT-139 do the same as dragging (WCAG 2.5.7) (changes the design standard, decided 2026-12-06).
 - **PLT-167** · new · Over the canvas, the mouse wheel and a pinch on a touch screen or touchpad zoom around the pointer, between 20 and 200 percent in steps of 10. The canvas is moved by its scroll bars, by dragging its empty part, and by the arrow keys while it has the focus. The zoom control (PLT-140) gains Fit, which shows the whole chain.
 - **PLT-168** · new · Undo and Redo on the screen of a rule reverse and repeat each change to the chain and the details since the screen opened, up to 100 changes. They are two icon buttons in the header strip before the primary button, and Ctrl Z, Ctrl Shift Z and Ctrl Y while the focus is not in a text field. Each Undo and Redo is announced in words, saving keeps the history, and a change undone after a save shows as not saved.
-- **PLT-169** · new · The screen of a saved rule has three text tabs under its header strip: Rule (the chain and its panel), Runs and Settings, each with its own address, and the header strip stays on all three. A rule not saved yet shows only Rule.
+- **PLT-169** · new · The screen of a saved rule has three text tabs under its header strip: Rule (the chain and its panel), Runs and Settings, each with its own address, and the header strip stays on all three. A rule not saved yet shows only Rule (changes the design standard, decided 2026-12-06).
 - **PLT-170** · new · The Runs tab lists the runs of this rule as the Run log of PLT-118 does, with the same columns, the same opened row that shows each step, what it did or skipped and why, and the same statuses, and with filters for the status and the period. A run of a *for each* over a scope also says how many pages it looked at and acted on, and where it stopped. While the rule has changes not saved, the tab says that it shows the runs of the saved rule.
 - **PLT-171** · new · The Settings tab holds the rule's settings: where it acts (spec 033), the account it acts as (PLT-023), the incoming address and its secret, the failure notices (PLT-080), and the details of PLT-079. The trigger's settings then hold only the trigger. Changes on this tab are saved by the header strip, as on the Rule tab.
 - **PLT-172** · new · A *for each page* step (PLT-071) can take as its set a scope: every page of the rule's space, or of the chosen spaces of a rule of the instance; the pages below a chosen page; the pages found by criteria (PLT-073); or the pages a query finds (PLT-069). Conditions inside it are judged for each page in turn, as the account sees that page, so "every night, archive each page of the space that has the label *archive*" is one rule with a schedule.
@@ -94,7 +94,7 @@ Written as the chapter writes them, numbered on from PLT-164, the highest number
 - **PLT-177** · new · Every action is either safe or dangerous, said in words in the list of actions and on its card. Dangerous are: delete, archive, move, copy into another space, restrict, change the owner, call a webhook, post to chat, send an e-mail, and every page step inside a *for each* over a scope. All others are safe.
 - **PLT-178** · new · A rule with a dangerous step is switched on only by its holder, after a test run of the same steps by that holder in the last 24 hours, and after a confirmation that names the dangerous steps and how many pages the test run would have touched. A change to the steps asks for both again. The server refuses anything else.
 - **PLT-179** · new · An incoming webhook has its own address and a signing secret, shown once and changed by the holder alone. A call must be signed as the Standard Webhooks specification says, with HMAC-SHA256 over its id, its time and its body; a call without a valid signature is refused and starts nothing. Addresses made before signing existed keep working, are shown as unsigned, and their holder can replace them by a signed one.
-- **PLT-180** · new · An incoming call is refused when its time is more than 5 minutes off, when its id was already accepted for that address in the last 10 minutes, when its body is larger than 64 KiB or not JSON, or when the address received more than 60 calls in the last minute. A refused call never starts a run and never pauses the rule.
+- **PLT-180** · new · An incoming call is refused when its time is more than 5 minutes off, when its id was already accepted for that address in the last 10 minutes, when its body is larger than 64 KiB or not JSON, when the address received more than 120 calls in the last minute, signed or not, or when it accepted more than 60. A refused call never starts a run and never pauses the rule.
 - **PLT-181** · new · A rule can use fields of an incoming body as values: the holder names each field by its path, at most 20, and each becomes a text value of at most 1,000 characters for later steps (PLT-076). A value from a body never chooses which page, space, person or group a step acts on, and the body itself is not kept.
 - **PLT-182** · new · The webhook and chat actions sign each call as the Standard Webhooks specification says, with a secret of the rule that is shown once and can be replaced with a day of overlap. A call's id is the same when a run is tried again, so the receiver can drop a repeat. A call goes only to an allowed host through the one outward client, never to this instance's own address, and the log keeps only the answer's status.
 - **PLT-183** · later · Triggers, conditions and actions of another tool come as a connector: a group of its own in the lists of triggers, conditions and actions, named after the tool (PLT-145), using a connection of PLT-153 to PLT-156 for its address and credentials. A rule that uses a connector still does only what its account may do (PLT-023), and the server reaches only what the connection allows.
@@ -103,7 +103,8 @@ Written as the chapter writes them, numbered on from PLT-164, the highest number
 ### Lines whose status changes
 
 - **PLT-085** from built to partly: the placeholder lacks Remove. Wave AU1 makes it built again.
-- **PLT-069** from later to new: a query in the search syntax is built before DQL (D11). It keeps its words, and gains a sentence pointing to PLT-175 for DQL.
+- **PLT-069** from later to new: a query in the search syntax is built before DQL (D11). It keeps its words, and gains the sentence "The search syntax comes first, before DQL (spec 121, D11); how DQL joins is PLT-175."
+- **PLT-085** gains the sentence "Open (study AU, spec 121): a placeholder opens on its list of types, which has no Remove, so it can be removed only after a type is chosen; wave AU1."
 
 ### Counts
 
@@ -175,7 +176,7 @@ The product owner's rule for this study: it extends and drops nothing. This tabl
 | Line or plan | Where it is planned | What this spec does |
 |---|---|---|
 | PLT-160 (help pointer and help panel) | wave PT2 | Nothing; it stays there |
-| Stage 7 of spec 091, a condition after an action (wave E1) | spec 091 | Keeps its plan; builds on the format rules that AU4 puts in place (D22) |
+| Stage 7 of spec 091, a condition after an action (wave E1) | spec 091 | Keeps its plan and its place; the format rules are built by whichever of AU4, AU6 and stage 7 comes first (D21, D22) |
 | PLT-061, PLT-070, PLT-074, PLT-087, PLT-089, PLT-098, PLT-104, PLT-117, PLT-150, PLT-159 (later) | not planned yet | Stay later, untouched |
 | PLT-153 to PLT-158 (connections, later) | not planned yet | Stay later; PLT-183 says how a connector will sit in a rule |
 | PUB-832 (rules may release) | wave PB6 | Nothing |
@@ -337,7 +338,7 @@ Nothing changes in who a rule acts as. A run acts as the rule's account (PLT-023
 
 ### Load budget of a sweep
 
-Class: background work. Its listing query uses the share of "search and reports" (ARC-233), so a sweep never takes the connections that saving needs. Nothing is claimed for 5,000 people until it is measured; wave AU4 measures it on the dump of wave PF and writes the numbers into `docs/operations/limits.md`.
+Class: background work. Its listing query uses the share of "search and reports" (ARC-233), so a sweep never takes the connections that saving needs. Nothing is claimed for 5,000 people until it is measured; wave AU13 measures it on the dump of wave PF and writes the numbers into `docs/operations/limits.md`.
 
 | What | Statements | Notes |
 |---|---|---|
@@ -347,10 +348,10 @@ Class: background work. Its listing query uses the share of "search and reports"
 | Storing the place | 1 per batch | With the enqueue of the next batch, in one transaction |
 
 - **Ceiling of one batch:** 1 + 100 × 3 + 100 × 10 + 1 = about 1,300 statements, and far fewer when the conditions are pushed down, as for the tested rule (1 + about 10 per page archived + 1).
-- **Ceiling of one run:** 100 batches of listing and 1,000 actions, about 10,000 statements spread over the run.
+- **Ceiling of one run:** 100 batches of listing, 10,000 pages loaded one by one when no condition can be pushed down (30,000 statements), and 1,000 actions (about 10,000), so about 40,000 statements spread over the run. With every condition pushed down, as for the tested rule, it is about 10,000.
 - **Ceiling of the instance:** two sweeps at once.
 
-The roadmap asks for room for four times today's database work (ARC-238 and the headroom rule). AU4 must show on the PF dump that a sweep of 10,000 pages, with two sweeps at once, keeps the p95 of reading a page under its budget, while the stress test runs at its claim. If it does not, the batch gets a pause between batches before AU4 lands, rather than higher limits.
+The roadmap asks for room for four times today's database work (ARC-238 and the headroom rule). AU13 must show on the PF dump that a sweep of 10,000 pages, with two sweeps at once, keeps the p95 of reading a page under its budget, while the stress test runs at its claim. If it does not, the batch gets a pause between batches before AU13 lands, rather than higher limits.
 
 ## Conditions
 
@@ -375,7 +376,7 @@ The roadmap asks for room for four times today's database work (ARC-238 and the 
 | A DQL query (PLT-175) | `query`, language `dql` | later | yes | with DQL |
 | AI condition (PLT-104) | `ai` | later | no | with AI |
 
-Every new condition is a new kind, never a new field on an old kind, so a node of the previous release reads it as unknown, treats it as a problem and runs nothing (spec 091, "The format of a rule"). AU4 builds the format machinery once: the format column, the hold while an older release runs, the frozen previous release in `testdata`.
+Every new condition is a new kind, never a new field on an old kind, so a node of the previous release reads it as unknown, treats it as a problem and runs nothing (spec 091, "The format of a rule"). The format machinery is built once, by whichever of AU4, AU6 and stage 7 comes first (D21): the format column, the hold while an older release runs, the frozen previous release in `testdata`.
 
 ### The query condition, before DQL
 
@@ -417,7 +418,7 @@ Every new condition is a new kind, never a new field on an old kind, so a node o
 | Add a comment | `add_comment` | yes | safe | Warns when it writes into a page others read (GAP-016) |
 | Add or remove a watcher | `add_watcher`, `remove_watcher` | yes | safe | |
 | Notify | `notify` | yes | safe | Goes only to people who may see the page |
-| Send an e-mail | `email` | yes | dangerous | Leaves the instance |
+| Send an e-mail | `email` | yes | dangerous | It goes only to people of the instance who may see the page, but its words land in mailboxes outside Kenwerk |
 | Assign a task | `assign_task` | yes | safe | |
 | Call a webhook | `webhook` | yes | dangerous | Data leaves the instance |
 | Post to chat | `chat` | yes | dangerous | Data leaves the instance |
@@ -426,7 +427,7 @@ Every new condition is a new kind, never a new field on an old kind, so a node o
 | Set or clear the next review | `set_review` | AU8 | safe | |
 | Ask for approval | `ask_approval` | AU8 | safe | Through the approval rule of the space |
 | Close or open comments | `comments_closed` | AU8 | safe | |
-| Set a property | — | later | — | Pages have no properties yet (DOC-120); it comes with them |
+| Set a property | — | later | — | Pages have no properties yet (DOC-120 waits for them too). Page facts (a block of keys and values in the text) are not properties: a rule that rewrote them would edit the document. Q9 asks whether that is wanted |
 
 - **Copy:** whether a copy is dangerous depends on its target, so the check marks the step from its settings.
 - **Every action runs as the account,** through the method a person uses (`r.caller`), as today. The new ones are thin calls of existing page methods (`Rename`, `Unarchive`, `SetReview`, `AskApproval`, `SetCommentsClosed`), so they add no rule of their own.
@@ -442,6 +443,10 @@ Every new condition is a new kind, never a new field on an old kind, so a node o
 - **On the screen:** Save and switch on opens a `ConfirmDialog` that names the dangerous steps and the dry run's counts ("Archive the page: 212 pages"). If there is no fresh dry run, it runs one first and shows its result in the same dialog.
 - **Through MCP:** an assistant's request to switch on a rule with a dangerous step is in the approval class (ADR-053). It waits as a pending action until its person approves it in Kenwerk.
 - **Rules that are already on** keep running after the upgrade. The guard asks only when a rule is next switched on (D12).
+- **What the dry run is, per kind of trigger:**
+  - For a trigger that gives a page (an event on a page, by hand), it is the test of today on a page the holder picks.
+  - For a trigger that gives none (a schedule, an incoming webhook, a group or space event), it is a run of the steps without a page, and for a sweep the dry run over the whole scope (AU13).
+  - In every case it is made by the holder, so it reads as the rule's account (spec 092 D4), and its counts are what the confirmation shows.
 
 ## Webhooks and integrations
 
@@ -459,12 +464,16 @@ Content-Type:      application/json
 - **The address** names an `automation_hooks` row by an id that is not secret. The secret is a `whsec_` key of 32 random bytes, sealed by the keyring under its own context (as `internal/webhooks` seals event secrets), shown once to the holder, and replaced by the holder alone (spec 093 D1). The old key keeps verifying for 24 hours after a replacement.
 - **Verifying** follows Standard Webhooks: the signed content is `webhook-id.webhook-timestamp.body` on the raw bytes, compared in constant time against every `v1` signature in the header. The code is the inverse of `webhooks.Sign`, in one function with its own tests.
 - **The order of checks** is the cheapest first, and every refusal is the same `401` with no detail, so a caller learns nothing about which check failed:
-  1. Size: at most 64 KiB, read through a limited reader.
-  2. The address exists and its rule is on.
-  3. The time is within 5 minutes.
-  4. The signature.
-  5. The id has not been seen: a row in `automation_hook_seen (hook_id, message_id, seen_at)` with a unique key, inserted in the transaction that starts the run, and purged after 10 minutes. The insert's conflict is the refusal.
-  6. The rate: at most 60 accepted calls a minute per address, counted in PostgreSQL like the limits of spec 110, so every node counts the same. Past it, `429` with `Retry-After`.
+  1. The network address: at most 300 calls a minute from one network address to every `/hooks/` route together, counted before anything is read, like the limits of spec 110. Past it, `429` with `Retry-After`.
+  2. Size: at most 64 KiB, read through a limited reader.
+  3. The address exists and its rule is on.
+  4. Received calls: at most 120 a minute per address, signed or not, counted before the signature is checked. The address id is not a secret, so this bounds the cost of an unsigned flood on one address. Past it, `429`. A flood can then delay the real calls of that one address for a minute; the sender retries, and the holder can make a new address.
+  5. The time is within 5 minutes.
+  6. The signature.
+  7. The id has not been seen: a row in `automation_hook_seen (hook_id, message_id, seen_at)` with a unique key, inserted in the transaction that starts the run, and purged after 10 minutes. The insert's conflict is the refusal.
+  8. Accepted calls: at most 60 a minute per address. Past it, `429`.
+
+  The counters live in PostgreSQL, as those of spec 110 do, so every node counts the same.
 - **The event id of the run** is derived from the address and the `webhook-id`, so `UNIQUE (rule_id, event_id)` of `automation_runs` is a second guard against a repeat.
 - **A refused call starts nothing and pauses nothing.** Only an accepted call counts toward the rule's runs per hour, and a rule paused at that limit still answers `202` without starting, so a caller cannot tell a paused rule apart.
 - **Values from the body** (PLT-181): the holder lists up to 20 fields by JSON Pointer (RFC 6901), each with a name, and each becomes `{hook.<name>}`: text of at most 1,000 characters. A number or a true or false becomes its text, and anything else is empty. These values fill text only (a comment, a title, a message, a label). They are never the id of what a step acts on: the fields that choose a page, space, person, group or template take no placeholder, and the check refuses one (D14). The body is not stored. The run keeps only that it came by webhook, and the message id.
@@ -495,7 +504,7 @@ Paths are relative to `/api/v1`. Every route goes through `httpapi.Router` with 
 | One run with every step | `GET /rules/{id}/runs/{run}` | `object:space.automation` | `content:read` | AU2 |
 | The pages of one step of a run | `GET /rules/{id}/runs/{run}/steps/{key}/pages` | `object:space.automation` | `content:read` | AU2 |
 | Runs of every rule the caller may manage | `GET /spaces/{id}/runs`, `GET /admin/runs` | `object:space.automation`, `permission:administrator` | `content:read`, `admin:read` | AU3 |
-| A dry run over the scope | `POST /rules/{id}/test` with `{"scope": true}` | `object:space.automation` | `spaces:manage` | AU4 |
+| A dry run over the scope | `POST /rules/{id}/test` with `{"scope": true}` | `object:space.automation` | `spaces:manage` | AU13 |
 | Switch on with a confirmation | `PUT /rules/{id}` with `confirm_dangerous` | `object:space.automation` | `spaces:manage` | AU8 |
 | Make a signed incoming address and its secret | `POST /rules/{id}/hook` with `{"signed": true}` | `session-only object:space.automation` | `spaces:manage` | AU9 |
 | Receive a signed call | `POST /hooks/in/{address-id}` | public, justified in a comment | none | AU9 |
@@ -511,8 +520,8 @@ The two session-only routes are the one exception to "everything through the API
 | **SSRF** through an incoming body | AU9 | The body only fills text; no step takes an address or an id from it; the webhook's own address is not a value | `TestABodyValueNeverChoosesWhatAStepActsOn`, `TestAnAddressFieldTakesNoPlaceholder` |
 | **Forged incoming calls** | AU9 | HMAC-SHA256 over id, time and raw body, constant-time compare, the same `401` for every failure | `TestAnUnsignedCallStartsNothing`, `TestAWrongSignatureStartsNothing`, `TestEveryRefusalLooksTheSame` |
 | **Replayed incoming calls** | AU9 | 5 minutes of tolerance, ids remembered for 10 minutes on every node, and the unique event id of the run | `TestARepeatedIdStartsNothing`, on two services over one database |
-| **A flood of calls** | AU9 | 64 KiB, 60 a minute per address, cheapest checks first; refused calls neither run nor pause | `TestAFloodIsRefusedWithoutPausingTheRule` |
-| **Loops and runaway rules** | AU4, AU10 | The chain of 5 and no self-start stay; runs per hour stay; a sweep is one run with 10,000 pages and 1,000 actions at most; one sweep per rule and two per instance; no call to the own instance; switching off stops at the next batch | `TestASweepStopsAtItsLimitAndGoesOnNextRun`, `TestOnlyOneSweepOfARuleRunsAtOnce`, `TestSwitchingOffStopsASweep` |
+| **A flood of calls** | AU9 | 300 a minute per network address and 120 received a minute per address before the signature is checked, 60 accepted after it, 64 KiB, cheapest checks first; refused calls neither run, nor pause, nor write an audit event each | `TestAFloodIsRefusedWithoutPausingTheRule`, `TestAnUnsignedFloodIsBoundedBeforeTheSignature` |
+| **Loops and runaway rules** | AU13, AU10 | The chain of 5 and no self-start stay; runs per hour stay; a sweep is one run with 10,000 pages and 1,000 actions at most; one sweep per rule and two per instance; no call to the own instance; switching off stops at the next batch | `TestASweepStopsAtItsLimitAndGoesOnNextRun`, `TestOnlyOneSweepOfARuleRunsAtOnce`, `TestSwitchingOffStopsASweep` |
 | **Privilege escalation through run-as** | AU4, AU8, AU9, AU11 | The holder rules stay, and a sweep lists only what the account may see. A dangerous rule goes on only after the holder's own dry run and confirmation. Body values never choose targets. An unsigned address takes no values. Who may change a rule (PLT-082) never lets a non-holder switch it on as the holder | `TestASweepSeesOnlyWhatItsAccountSees`, `TestOnlyTheHolderSwitchesOnADangerousRule`, `TestADryRunByAnotherDoesNotCount`, `TestAChangeAfterTheDryRunAsksAgain` |
 | **Spec 093's premise** | AU9 | Spec 093 held that an outside caller chooses *when*, never *what*. With body values, a caller with the secret also chooses *words*: titles, comments and messages. Not targets, not addresses, not types. The holder chooses which fields count and where they go, so the decision about the account's rights stays the holder's. This spec records that refinement (ADR-058) | the tests above |
 | **Secrets in logs** | AU9, AU10 | Secrets sealed, shown once, never in an answer after that, never in the audit log (only "secret replaced"), errors or run logs; request logs drop the path of `/hooks/`; bodies are not stored | `TestNoSecretInAuditRunOrError`; the log test of `loggedPath` extended to `/hooks/in/` |
@@ -522,14 +531,44 @@ The two session-only routes are the one exception to "everything through the API
 
 Every security rule above gets a mutation line in `scripts/mutation-check.sh`, written by its wave.
 
+## Permissions and audit
+
+- **Deny by default, decided in the module.** Every route goes through `httpapi.Router` with its access rule, and `automation.Service` decides with `mayManage` and, for what lends the account's rights, `requireHolder`. No new permission is added. The public route `/hooks/in/{address-id}` is justified in a comment, as `/hooks/{token}` is, and its only permission is the signature.
+- **Audit and outbox events, in the transaction of the change:**
+
+| Wave | Event | When | Details (never a secret, a body or a title) |
+|---|---|---|---|
+| AU2, AU3 | none | Reading runs | Reads write nothing |
+| AU4 | `rule.created`, `rule.changed` | As today, now also for a rule of format 2 | `format` |
+| AU13 | `rule.sweep_stopped` | A sweep reaches a limit, or 20 failures in a row | `reason`, `pages_looked_at`, `actions` |
+| AU8 | `rule.changed` with `confirmed_dangerous` | A dangerous rule is switched on | the definition's hash and the dry run's time |
+| AU8 | `rule.dry_run` | The holder makes the dry run that the guard will accept | the definition's hash, the counts |
+| AU9 | `rule.hook_made`, `rule.hook_secret_replaced`, `rule.hook_unsigned_ended` | An address or its secret changes | the address id |
+| AU10 | `rule.secret_replaced` | The outgoing secret changes | none |
+| AU11 | `rule.taken_over` (with `reason`), `rule.labels_changed`, and `rule.changed` with what changed | As PLT-082 to PLT-084 say | the reason in words, the labels |
+
+  Each goes to the outbox as `rule.*` events do today. Every action a run takes is audited through the module it calls, with the rule's name (PLT-035), as today.
+- **Refused incoming calls are not audited one by one.** They are bounded by the counters of D15, and each address keeps a count of refused calls per hour, shown on its Settings tab, so a flood is visible without growing the audit log (SEC-232).
+- **Runs** stay in the run log (30 days), not in the audit log, as today.
+
+## Old and new nodes side by side
+
+During a rolling upgrade a node of the previous release serves requests beside a new one.
+
+- **New kinds in the format** (*for each*, the new conditions, the new actions): the rules of spec 091 hold. The previous release reads an unknown kind as a problem and runs nothing. Saving or importing a format-2 rule is refused with `409 older_release_running` while such a node was seen in the last minute, so it can never drop the inner steps of a *for each* by saving.
+- **Signed addresses:** a node of the previous release does not know `/hooks/in/` and answers `404`. A sender following Standard Webhooks tries again later. Making a signed address is held while an older node runs, so a new address is never handed out before every node can take it. Unsigned addresses work on both.
+- **The guard for dangerous steps:** a node of the previous release does not know it, so until every node is upgraded, a holder who saves through such a node can switch on a dangerous rule without a dry run, as today. The guard is a protection of the holder against their own mistake, not a boundary of rights (the holder's rights are the same either way), so this window is accepted, as specs 092 and 093 accepted theirs.
+- **Sweeps:** a node of the previous release does not know the job kind of a batch. A node claims only the job kinds it registers (`jobs.Service.kinds`), so an old node never picks one up; AU13 proves this with a test before it relies on it.
+- **Migrations** are expand only: the format column, `dry_run_at` and `dry_run_hash`, the columns of a signed address, `automation_hook_seen`, and the counters. The previous release ignores them.
+
 ## Load budget, all waves
 
 - **The editor (AU1, AU5):** nothing on the server beyond spec 091's check, at most one call per 400 milliseconds of typing. Undo, drag and zoom are in the browser.
 - **The Runs tab (AU2):** one indexed query on `automation_runs` by rule and time (the index exists), 50 rows a page, plus `titleFor` for each run's page, at most 50 permission checks. Budget: `rule runs` at the session and permission statements plus 2 plus one per row with a page, in `query_budget_test.go`.
 - **The Automation screen's Run log (AU3):** one query joined with the rules the caller may manage, 50 rows a page. Its budget is written by AU3.
-- **Sweeps (AU4):** see "Load budget of a sweep".
+- **Sweeps (AU13):** see "Load budget of a sweep".
 - **Conditions (AU6):** a query condition costs one search as the account, through the search slots; a comparison costs nothing on the database beyond its values.
-- **Incoming calls (AU9):** at most 4 statements before a run starts: the address, the seen id, the rate count, the run. A refused call costs at most 2.
+- **Incoming calls (AU9):** at most 6 statements before a run starts: the network address count, the address, the received count, the seen id, the accepted count, the run. A refused call costs at most 3, and one refused by the network address count costs 1.
 - **Outgoing calls (AU10):** one read of the sealed secret per call, beside the existing check of the allowed host.
 
 ## Waves
@@ -540,20 +579,23 @@ Sizes as blueprint 08, 5.3: S about 3 to 4 hours, M about 6, L about 9. Each wav
 |---|---|---|---|---|---|
 | **AU1** | Editing the chain: remove from the card and the placeholder, drag, wheel and pinch zoom with Fit, Undo and Redo | PLT-085, PLT-165 to PLT-168 | M | none | Sonnet. No Opus review: the browser only, no route, permission or format changes; the moves stay in the pure, tested `chain-model.ts` |
 | **AU2** | The rule's own screen: tabs Rule, Runs and Settings; the run table; the Runs routes | PLT-169 to PLT-171 | M | AU1 (same screen) | Sonnet. Opus review of `automation.Service.Runs`, `Run` and `RunPages`: a page is named only through `titleFor` as the viewer may see it, only a manager of the rule reads its runs, paging cannot reach another rule's runs; their tests and mutation lines |
-| **AU3** | The Automation screen: tabs Rules, Run log, Templates, Usage | PLT-105 to PLT-116, PLT-118 to PLT-128 | L | AU2 (the run table) | Sonnet. Opus review of the query behind `GET /spaces/{id}/runs` and `GET /admin/runs`: runs of a rule the viewer may not manage stay out, and the space's list of instance rules stays read-only (PLT-116) |
-| **AU4** | *For each*, sets and scopes: the engine, batches, limits, the format machinery, the dry run over a scope | PLT-071 to PLT-073, PLT-077, PLT-172, PLT-173 | L | none | **Opus, the whole wave**: a new step that holds steps changes the rule format during a rolling upgrade (a migration, the hold for the older release), batches run across jobs and must resume after a crash without doing anything twice, and every page needs the account's permission. None of that can be bounded to one function |
-| **AU5** | *For each* on the screen: the arm, the kind in the add menu, the one-step fix, dragging into and out of an arm | PLT-137, PLT-138, PLT-174 | M | AU1, AU4 | Sonnet. No Opus review: the server judges every result through the check of AU4 |
-| **AU6** | Conditions: compare values, page criteria, person, query in the search syntax, the condition list | PLT-026, PLT-064 to PLT-069, PLT-146 | L | AU4 (the format machinery) | Sonnet. Opus review of `queryHolds` and the strict parse (the search runs as the account, never as the system, and cannot fall back to plain words), and of `compilePattern` (RE2, the length after filling in) |
-| **AU7** | Values: the picker with its search and filter, the values of every kind | PLT-075, PLT-076 | M | AU6 | Sonnet. Opus review of `values`: a value of something the account may not see is never filled in, and a placeholder that does not exist is a problem |
-| **AU8** | Actions: the five new ones, safe and dangerous, the dry run and confirmation before switching on | PLT-027, PLT-176 to PLT-178 | L | AU4 | Sonnet. Opus review of `dangerous`, `mayEnable` with `dry_run_hash`, and the pending action for an assistant: only the holder's own fresh dry run counts, and a changed definition asks again; plus the expand migration (two columns) |
+| **AU3** | The Automation screen: tabs Rules, Run log, Templates, Usage | PLT-105 to PLT-116, PLT-118 to PLT-128 | L | none; the first of AU2 and AU3 to build builds the shared run table | Sonnet. Opus review of the query behind `GET /spaces/{id}/runs` and `GET /admin/runs`: runs of a rule the viewer may not manage stay out, and the space's list of instance rules stays read-only (PLT-116) |
+| **AU4** | *For each* and its sets: the step that holds steps, the ready-made sets of PLT-071, criteria, what a trigger gives, and the format machinery | PLT-071 to PLT-073, PLT-077 | L | none | **Opus, the whole wave**: a new step that holds steps changes the rule format during a rolling upgrade (a migration, the hold for the older release), and every item of a set needs the account's permission. None of that can be bounded to one function |
+| **AU13** | Sweeps over a scope: batches across jobs, resume, limits, one sweep per rule and two per instance, the dry run over a scope, the one-step fix, the measurement on the PF dump | PLT-172 to PLT-174 | L | AU4, AU5 | **Opus, the whole wave**: batches run across jobs and must resume after a crash without doing anything twice, under limits shared by every node, and the load budget must be proven. The button of PLT-174 is a small part of the wave |
+| **AU5** | *For each* on the screen: the arm, the kind in the add menu, dragging into and out of an arm | PLT-137, PLT-138 | M | AU1, AU4 | Sonnet. No Opus review: the server judges every result through the check of AU4 |
+| **AU6** | Conditions: compare values, page criteria, person, query in the search syntax, the condition list | PLT-026, PLT-064 to PLT-069, PLT-146 | L | none; the first of AU4 and AU6 to build builds the format machinery (D21) | Sonnet. Opus review of `queryHolds` and the strict parse (the search runs as the account, never as the system, and cannot fall back to plain words), and of `compilePattern` (RE2, the length after filling in) |
+| **AU7** | Values: the picker with its search and filter, the values of every kind | PLT-075, PLT-076 | M | none | Sonnet. Opus review of `values`: a value of something the account may not see is never filled in, and a placeholder that does not exist is a problem |
+| **AU8** | Actions: the five new ones, safe and dangerous, the dry run and confirmation before switching on | PLT-027, PLT-176 to PLT-178 | L | none; page steps in a sweep count as dangerous once AU13 has landed | Sonnet. Opus review of `dangerous`, `mayEnable` with `dry_run_hash`, and the pending action for an assistant: only the holder's own fresh dry run counts, and a changed definition asks again; plus the expand migration (two columns) |
 | **AU9** | Signed incoming webhooks: addresses, secrets, replay, limits, body values | PLT-179 to PLT-181 | L | AU2 (the Settings tab), AU7 (values) | **Opus, the whole wave**: a public route, signature checking, a replay store shared by every node, secrets sealed by the keyring, and a change of the premise of spec 093 |
-| **AU10** | Signed outgoing calls, the own-origin refusal, the "Webhooks" group, the API and MCP pass over all of automation | PLT-145, PLT-182, PLT-184 | M | AU9 | Sonnet. Opus review of `callOut` and `outward.Target` (the own origin refused at check and at call), the sealing and replacement of the outgoing secret, and the absence of secrets and bodies in logs, errors and audit details |
-| **AU11** | The rule's details: description, owner, failure notices, who may change, take-over with a reason, labels, more templates, the template mark, new triggers | PLT-059, PLT-060, PLT-079, PLT-080, PLT-082 to PLT-084, PLT-086, PLT-088, PLT-144 | L | AU2 (the Settings tab) | Sonnet. Opus review of the choice of PLT-082 in `Service.Update` (a non-holder who may change a rule changes its steps but never switches it on as the holder, and the account stays the holder's unless taken over) and of the take-over's reason and audit (PLT-083), plus the expand migration |
-| **AU12** | A rule button in the text | PLT-062, PLT-063 | M | AU11, SG5 | **Opus, the whole wave**, as before: it adds a kind of block to the document format, and shows a button only to people who may run the rule |
+| **AU10** | Signed outgoing calls, the own-origin refusal, the "Webhooks" group, the API and MCP pass over all of automation | PLT-145, PLT-182, PLT-184 | M | none; the incoming webhook joins the "Webhooks" group when AU9 lands | Sonnet. Opus review of `callOut` and `outward.Target` (the own origin refused at check and at call), the sealing and replacement of the outgoing secret, and the absence of secrets and bodies in logs, errors and audit details |
+| **AU11** | The rule's details: description, owner, failure notices, who may change, take-over with a reason, labels, more templates, the template mark, new triggers | PLT-059, PLT-060, PLT-079, PLT-080, PLT-082 to PLT-084, PLT-086, PLT-088, PLT-144 | L | none; its fields go to the Settings tab if AU2 has landed, else to the details card of the summary (PLT-144) | Sonnet. Opus review of the choice of PLT-082 in `Service.Update` (a non-holder's change to a rule that is on switches it off, and only the holder switches it on again, so the holder's rights never run steps the holder did not choose; the account stays the holder's unless taken over) and of the take-over's reason and audit (PLT-083), plus the expand migration |
+| **AU12** | A rule button in the text | PLT-062, PLT-063 | M | SG5 | **Opus, the whole wave**, as before: it adds a kind of block to the document format, and shows a button only to people who may run the rule |
 
-12 waves, 72 lines, about 90 hours of building: AU1, AU2, AU5, AU7, AU10 and AU12 are M (36 hours), AU3, AU4, AU6, AU8, AU9 and AU11 are L (54 hours). They replace AU1 (23 lines, L), AU2 (20, L) and AU3 (9, M) of the roadmap, about 24 hours: every line of those three is still here, and 20 lines are added.
+13 waves, 72 lines, about 99 hours of building: AU1, AU2, AU5, AU7, AU10 and AU12 are M (36 hours), AU3, AU4, AU6, AU8, AU9, AU11 and AU13 are L (63 hours). AU13 keeps its number so the others need not move; it follows AU5. They replace AU1 (23 lines, L), AU2 (20, L) and AU3 (9, M) of the roadmap, about 24 hours: every line of those three is still here, and 20 lines are added.
 
-Order: AU1 and AU4 can start at once and side by side, as can AU2 after AU1. A builder on Sonnet takes AU1, AU2, AU3, AU5, AU6, AU7, AU8, AU10 and AU11 in that order as they become free; Opus takes AU4, AU9 and AU12, and the named reviews. AU12 waits for SG5, as AU3 of the roadmap did.
+**No planned line waits longer than before.** The former AU1 (now AU3) could start at once and still can: the run table it shares with AU2 is built by whichever comes first. The former AU2's lines waited for the former AU1; each of their new waves (AU4, AU6, AU7, AU8, AU10, AU11) can start at once, and AU5 waits only for AU1 and AU4. The former AU3's lines waited for the former AU2 and SG5; AU11 can start at once and AU12 waits only for SG5. Stage 7 of spec 091 waits for nothing new: the format machinery is built by whichever of AU4, AU6 and stage 7 comes first.
+
+Order: AU1, AU3, AU4, AU6, AU7, AU8, AU10 and AU11 can all start at once, as builders become free. AU2 follows AU1, AU5 follows AU1 and AU4, AU13 follows AU5, and AU9 follows AU2 and AU7. A builder on Sonnet takes the Sonnet waves; Opus takes AU4, AU13, AU9 and AU12, and the named reviews. Whichever wave builds the format machinery (D21) builds that part under Opus, or has it reviewed by Opus whole. AU12 waits for SG5, as AU3 of the roadmap did.
 
 ## Decisions
 
@@ -561,7 +603,7 @@ Points 1, 2, 3, 6 and 7 of the feedback settle what is asked: deleting cards, dr
 
 - **D1. Point 3 is a gap in the design, and *for each page* closes it.** The runner does what spec 092 D5 decided. A schedule does not start to "give" pages. Pages come from a *for each page* step whose set is a scope (PLT-172). One idea serves every trigger, nests, and was already planned (PLT-071). Conditions at the top under a trigger without a page stay a problem, and the screen offers the fix in one step (PLT-174).
 - **D2. Find pages stays as it is,** offered and working, with its limits of 100 pages and 50 actions, because rules use it today. Its warning advice now names *for each page* as well. Nothing converts a stored rule.
-- **D3. A sweep's numbers:** batches of 100, 10,000 pages and 1,000 actions per run, one sweep per rule, two per instance, 20 failures in a row end a run. They keep one run within about 10,000 statements spread over its batches, the order of what an hour of a busy person's reading costs, and AU4 must prove them on the PF dump before they ship.
+- **D3. A sweep's numbers:** batches of 100, 10,000 pages and 1,000 actions per run, one sweep per rule, two per instance, 20 failures in a row end a run. They keep one run within about 40,000 statements spread over its batches at worst, and about 10,000 when every condition is pushed into the listing query. These are estimates, not measurements: AU13 must prove them on the PF dump before they ship, and lower them, or pause between batches, if they do not hold.
 - **D4. The order of a sweep is the page id,** so a page renamed or changed during a sweep is neither skipped nor met twice, and a stopped run resumes by one number.
 - **D5. The plain wheel zooms over the canvas,** as point 2 asks, and a pinch too. The page outside the canvas scrolls as always, and the canvas moves by its scroll bars, by dragging its empty part and by keys. Holding Ctrl is not needed. (Q4 asks whether Ctrl should be needed after all.)
 - **D6. Dragging is our own code on pointer events,** about the size of the sidebar's drag, with no new dependency. It works for a mouse, a pen and a finger, which native HTML drag does not do on touch screens.
@@ -573,33 +615,36 @@ Points 1, 2, 3, 6 and 7 of the feedback settle what is asked: deleting cards, dr
 - **D12. Dangerous steps need the holder's own dry run of the same definition in the last 24 hours and a confirmation,** enforced by the server. Rules already on keep running after the upgrade; the guard asks only when one is next switched on.
 - **D13. Incoming calls are signed by Standard Webhooks.** Addresses handed out before stay valid and unsigned, take no body values, and can be replaced by their holder. A 5-minute tolerance and ids remembered for 10 minutes.
 - **D14. Body values fill words, never targets.** Up to 20 fields of 1,000 characters each. A body is never stored.
-- **D15. 64 KiB and 60 calls a minute per address,** counted in PostgreSQL. A refused call never pauses the rule.
+- **D15. 64 KiB, 300 calls a minute per network address, 120 received and 60 accepted a minute per address,** counted in PostgreSQL. The received count comes before the signature, because the address id is not a secret. A refused call never pauses the rule.
 - **D16. Outgoing calls are signed and not retried by the step;** event webhooks (PLT-038) remain the way to deliver with retries.
 - **D17. A rule never calls its own instance** through an outgoing step, so no loop runs through the outside.
 - **D18. No connector interface in code until a second connector exists.** The lists group by source now, and the generic webhooks are the first group.
 - **D19. Making a secret stays session-only,** like the incoming address and the rotation of event webhook secrets today. Everything else is open to tokens and MCP.
 - **D20. All AU waves stay after 1.0 and experimental** until the product owner answers Q1 and Q2 (ADR-056, answer 1).
-- **D21. AU4 builds the format machinery once:** the format column, the hold while an older release runs, and the frozen previous release in `testdata`, as spec 091 planned for stage 7. AU6, AU8 and stage 7 use it.
-- **D22. Stage 7 of spec 091 (E1) keeps its plan** and builds on AU4. PLT-137 turns built only when AU5 and E1 have both landed.
+- **D21. The format machinery is built once,** by whichever of AU4, AU6 and stage 7 of spec 091 comes first, under Opus: the format column, the hold while an older release runs, and the frozen previous release in `testdata`, as spec 091 planned for stage 7. The others use it.
+- **D22. Stage 7 of spec 091 (E1) keeps its plan and its place,** and shares the format machinery of D21. PLT-137 turns built only when AU5 and E1 have both landed.
 - **D23. Nothing changes in who a rule runs as.** The holder rules of specs 092 and 093 stay. A sweep, a dry run and a query all read as the account (or as the caller for a test by someone else, spec 092 D4).
+- **D24. When PLT-082 lets others change a rule, a change by a non-holder switches a rule that is on off,** and only the holder switches it on again (AU11). So the holder's rights never run steps that the holder did not choose, which is what spec 092 closed.
 
 ## Questions for the product owner
 
-1. **Before or after 1.0?** Automation is an experimental part that starts off, so it cannot hold 1.0 back (ADR-043). Recommended: after 1.0, as the roadmap has it. If you want automation to work well in 1.0 even while experimental, the waves that matter most are AU1 (the editor), AU2 (the rule's screen with Runs), AU4 and AU5 (one rule over a space) and AU8 (the guard for dangerous steps), about 36 hours together.
-2. **Which waves are a must for 1.0, if any?** Recommended: none is a must. If you choose some, take the five of question 1 and leave AU3, AU6, AU7, AU9 to AU12 for after.
+1. **Before or after 1.0?** Automation is an experimental part that starts off, so it cannot hold 1.0 back (ADR-043). Recommended: after 1.0, as the roadmap has it. If you want automation to work well in 1.0 even while experimental, the waves that matter most are AU1 (the editor), AU2 (the rule's screen with Runs), AU4, AU5 and AU13 (one rule over a space) and AU8 (the guard for dangerous steps), about 45 hours together.
+2. **Which waves are a must for 1.0, if any?** Recommended: none is a must. If you choose some, take the six of question 1 and leave AU3, AU6, AU7, AU9 to AU12 for after.
 3. **A visible remove button on cards?** Recommended: no, as D7 decided: Delete, the context menu and Remove on a placeholder's list. A button on each card adds a target to every card and a second way to do one thing. Say so if you want one anyway.
 4. **Should the wheel zoom only with Ctrl held?** Recommended: no, as you asked (D5). The cost: on a touchpad, two fingers then zoom too, rather than scroll. If that bothers you, Ctrl with the wheel to zoom is the other choice.
-5. **The numbers of a sweep** (D3): 10,000 pages and 1,000 actions per run. Large enough for your spaces? Recommended: yes, until the measurement of AU4 says otherwise.
+5. **The numbers of a sweep** (D3): 10,000 pages and 1,000 actions per run. Large enough for your spaces? Recommended: yes, until the measurement of AU13 says otherwise.
 6. **Secrets only in a session** (D19): a script cannot make its own webhook secret. Recommended: keep it so. The alternative is a route for tokens that shows a secret once to a script.
 7. **Dangerous steps** (PLT-177, D12): is the list right, and is a dry run in the last 24 hours the right demand? Recommended: yes.
 8. **Unsigned addresses:** should the old addresses stop working at some release, after a warning in the administration? Recommended: not before 1.0. They keep working, and their screen nudges toward a signed one.
+9. **Set a property** (asked in the brief of this study): pages have no properties yet, so the action waits for them. Should a rule instead be able to change a value in a page's page facts, which edits the text of the page? Recommended: no; wait for properties (DOC-120).
+10. **The order of the waves.** Every planned line can start as early as before or earlier (see "Waves"), but the waves now have other names, and the Automation screen of the former AU1 is now AU3. Is that order right? Recommended: yes, with AU1 and AU4 first, because they answer points 1 to 3 of your test.
 
 ## Acceptance criteria
 
 - [ ] Every line of the table "Every planned line, and where it lands" is in the lines of exactly one wave in the roadmap, and nothing that works today stops working: Find pages, the incoming addresses already handed out, the form while `rule_cards` is off, and the holder rules.
 - [ ] AU1: a placeholder, a condition and an action can be removed from the keyboard and by Remove on a placeholder's list; a card can be dragged with a mouse and on a touch screen, and Escape cancels; the wheel and a pinch zoom around the pointer between 20 and 200 percent, and Fit shows the whole chain; Undo and Redo reverse and repeat every change; axe finds nothing.
 - [ ] AU2: a saved rule has the tabs Rule, Runs and Settings, each with its own address; the Runs tab shows each step of a run, and never a title the viewer may not see.
-- [ ] AU4: the rule "on a schedule, for each page of this space, if it has the label *archive*, archive it" archives every visible page with that label, over several runs if needed, never acts twice on a page after a crash, and never sees a page its account cannot.
+- [ ] AU4 and AU13: the rule "on a schedule, for each page of this space, if it has the label *archive*, archive it" archives every visible page with that label, over several runs if needed, never acts twice on a page after a crash, and never sees a page its account cannot.
 - [ ] AU8: a rule with a dangerous step cannot be switched on without its holder's fresh dry run and confirmation, through the screen, the API or MCP.
 - [ ] AU9: an unsigned, wrongly signed, late, repeated, too large or too frequent call starts nothing and pauses nothing; a body value never chooses what a step acts on.
 - [ ] AU10: an outgoing call is signed, never reaches the instance's own address or a non-public one, and leaves no secret or body in any log.
@@ -607,7 +652,7 @@ Points 1, 2, 3, 6 and 7 of the feedback settle what is asked: deleting cards, dr
 
 ## How the product owner tests it
 
-When AU1, AU2, AU4 and AU5 have landed:
+When AU1, AU2, AU4, AU5 and AU13 have landed:
 
 1. Turn on Automation and Rules as a chain of cards. In a space, open Settings, Automation, Create rule.
 2. Choose "On a schedule", every day. Press the plus, choose Condition, then press Delete: the empty card goes away. Press Ctrl Z: it comes back. Press Delete again.

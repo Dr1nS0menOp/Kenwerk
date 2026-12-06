@@ -39,7 +39,7 @@ Three things follow.
 - **Product owner** says whether an answer is needed before the wave can be planned.
 - **1.0** means a credible 1.0 needs the wave: daily use by a team, safety, the integrity of data, accessibility, or upgrades. Everything else is **after 1.0**, however useful, because 1.0 must stay within reach.
 
-Four series are already planned in specs of their own and keep their plans: suggest mode (SG2 to SG9, spec 105, ADR-054; the product owner answered on 2026-11-29 that SG2 to SG7 come before 1.0, and SG8 and SG9 if time allows), updates and release channels (UP3 to UP7, spec 103, which the product owner asked for before 1.0), the console (CS2 to CS6, spec 075) and the release without NATS (EV3, spec 068). They have a place in the order of 5.7. Wave MC6 of spec 096, wave SR4 of spec 080 and stage 7 of spec 091 are planned in their specs as well; this study did not weigh them. Stage 7 of spec 091 now builds on the format rules that wave AU4 puts in place (spec 121, D22).
+Four series are already planned in specs of their own and keep their plans: suggest mode (SG2 to SG9, spec 105, ADR-054; the product owner answered on 2026-11-29 that SG2 to SG7 come before 1.0, and SG8 and SG9 if time allows), updates and release channels (UP3 to UP7, spec 103, which the product owner asked for before 1.0), the console (CS2 to CS6, spec 075) and the release without NATS (EV3, spec 068). They have a place in the order of 5.7. Wave MC6 of spec 096, wave SR4 of spec 080 and stage 7 of spec 091 are planned in their specs as well; this study did not weigh them. Stage 7 of spec 091 shares the format machinery with waves AU4 and AU6, built by whichever comes first (spec 121, D21).
 
 ## 5.4 Waves that count for 1.0
 
@@ -92,7 +92,7 @@ Notes:
 
 ## 5.5 Waves after 1.0
 
-54 waves, 532 lines, about 360 hours of building. Most of the lines come from the screens study of 2026-11-14 (ADR-045): they rearrange or extend something that works today. On 2026-12-06 study AU (spec 121, ADR-058) re-cut AU1 to AU3 (52 lines, about 24 hours) into AU1 to AU12 (72 lines, about 90 hours): every line of the three is still there, and 20 lines were added after the product owner's test of the screen of a rule.
+55 waves, 532 lines, about 369 hours of building. Most of the lines come from the screens study of 2026-11-14 (ADR-045): they rearrange or extend something that works today. On 2026-12-06 study AU (spec 121, ADR-058) re-cut AU1 to AU3 (52 lines, about 24 hours) into AU1 to AU13 (72 lines, about 99 hours): every line of the three is still there and can start no later than before, and 20 lines were added after the product owner's test of the screen of a rule.
 
 | Wave | Name | Lines | Size | Model | Depends on | Editor | Product owner | Why it can wait |
 |---|---|---|---|---|---|---|---|---|
@@ -133,16 +133,17 @@ Notes:
 | **IN1** | Insights by topic | 10 | M | Sonnet | none | no | no | Analytics is an optional part that starts off |
 | **AU1** | Editing the chain: remove, drag, zoom, undo | 5 | M | Sonnet | none | no | no (the product owner's test settled it) | Automation is an experimental part; question 1 of spec 121 |
 | **AU2** | The rule's own screen: Rule, Runs and Settings | 3 | M | Sonnet, Opus review | AU1 | no | no | Automation is an experimental part; question 1 of spec 121 |
-| **AU3** | The Automation screen | 23 | L | Sonnet, Opus review | AU2 | no | no | Automation is an experimental part |
-| **AU4** | For each, sets and scopes: one rule over a space | 6 | L | Opus | none | no | yes: PLT-071 asks for a study of its own | Automation is an experimental part; question 1 of spec 121 |
-| **AU5** | For each on the screen | 3 | M | Sonnet | AU1, AU4 | no | no | Automation is an experimental part; question 1 of spec 121 |
-| **AU6** | Rules: conditions, with a query in the search syntax | 8 | L | Sonnet, Opus review | AU4 | no | yes: PLT-065 and PLT-067 ask for a study of their own | Automation is an experimental part |
-| **AU7** | Rules: values | 2 | M | Sonnet, Opus review | AU6 | no | no | Automation is an experimental part |
-| **AU8** | Rules: actions, and the guard for dangerous steps | 4 | L | Sonnet, Opus review | AU4 | no | no | Automation is an experimental part; question 1 of spec 121 |
+| **AU3** | The Automation screen | 23 | L | Sonnet, Opus review | none (the first of AU2 and AU3 builds the run table) | no | no | Automation is an experimental part |
+| **AU4** | For each and its sets, and the format machinery | 4 | L | Opus | none | no | yes: PLT-071 asks for a study of its own | Automation is an experimental part; question 1 of spec 121 |
+| **AU5** | For each on the screen | 2 | M | Sonnet | AU1, AU4 | no | no | Automation is an experimental part; question 1 of spec 121 |
+| **AU13** | Sweeps over a scope: one rule over a space | 3 | L | Opus | AU4, AU5 | no | no | Automation is an experimental part; question 1 of spec 121 |
+| **AU6** | Rules: conditions, with a query in the search syntax | 8 | L | Sonnet, Opus review | none (the first of AU4, AU6 and stage 7 of spec 091 builds the format machinery) | no | yes: PLT-065 and PLT-067 ask for a study of their own | Automation is an experimental part |
+| **AU7** | Rules: values | 2 | M | Sonnet, Opus review | none | no | no | Automation is an experimental part |
+| **AU8** | Rules: actions, and the guard for dangerous steps | 4 | L | Sonnet, Opus review | none | no | no | Automation is an experimental part; question 1 of spec 121 |
 | **AU9** | Signed incoming webhooks | 3 | L | Opus | AU2, AU7 | no | no | Automation is an experimental part |
-| **AU10** | Signed outgoing calls, and automation through the API and MCP | 3 | M | Sonnet, Opus review | AU9 | no | no | Automation is an experimental part |
-| **AU11** | Rules: details, owner, labels, templates and new triggers | 10 | L | Sonnet, Opus review | AU2 | no | no | Automation is an experimental part |
-| **AU12** | A rule button in the text | 2 | M | Opus | AU11, SG5 | yes, the format | no | Automation is an experimental part |
+| **AU10** | Signed outgoing calls, and automation through the API and MCP | 3 | M | Sonnet, Opus review | none | no | no | Automation is an experimental part |
+| **AU11** | Rules: details, owner, labels, templates and new triggers | 10 | L | Sonnet, Opus review | none | no | no | Automation is an experimental part |
+| **AU12** | A rule button in the text | 2 | M | Opus | SG5 | yes, the format | no | Automation is an experimental part |
 | **DB1** | Databases: more columns, views, and a database shown in a page | 7 | L | Opus | SG5 | yes, the format | no | Databases are an experimental part |
 | **PB5** | Draft and published spaces: rights, leaks, audit and upgrades still open | 32 | L | Opus | none | no | no | Publishing is an experimental part |
 | **PB6** | Draft and published spaces: search, notifications and screens still open | 16 | M | Sonnet | PB5 | no | no | Publishing is an experimental part |
@@ -193,8 +194,9 @@ Their lines:
 | **AU1** | PLT-085, PLT-165 to PLT-168 |
 | **AU2** | PLT-169 to PLT-171 |
 | **AU3** | PLT-105 to PLT-116, PLT-118 to PLT-128 |
-| **AU4** | PLT-071 to PLT-073, PLT-077, PLT-172, PLT-173 |
-| **AU5** | PLT-137, PLT-138, PLT-174 |
+| **AU4** | PLT-071 to PLT-073, PLT-077 |
+| **AU5** | PLT-137, PLT-138 |
+| **AU13** | PLT-172 to PLT-174 |
 | **AU6** | PLT-026, PLT-064 to PLT-069, PLT-146 |
 | **AU7** | PLT-075, PLT-076 |
 | **AU8** | PLT-027, PLT-176 to PLT-178 |
@@ -214,8 +216,8 @@ Notes:
 
 - **PT2, PT3 and PT4** build the shared pieces (messages and notes, forms, lists and their empty states) before the screens that use them. A screen wave that names one of them under "Depends on" waits for it, so nothing is built twice.
 - **ED1, ED2, BK1, BK2, AU12 and DB1** add or change kinds of block, so they wait until suggest mode has settled the format (SG5) and then build one at a time.
-- **AU1 to AU12, DB1, PB5, PB6, GT6 and IN1** belong to parts that start off on a new installation (ADR-043). They can never hold 1.0 back. Whether some AU waves should come before 1.0 all the same is question 1 of spec 121.
-- **AU1 to AU12** are planned in spec 121, whose table "Every planned line, and where it lands" proves that each line of the former AU1 to AU3 is still in a wave. Stage 7 of spec 091 builds on AU4.
+- **AU1 to AU13, DB1, PB5, PB6, GT6 and IN1** belong to parts that start off on a new installation (ADR-043). They can never hold 1.0 back. Whether some AU waves should come before 1.0 all the same is question 1 of spec 121.
+- **AU1 to AU13** are planned in spec 121, whose table "Every planned line, and where it lands" proves that each line of the former AU1 to AU3 is still in a wave. Stage 7 of spec 091 keeps its place; the format machinery is built by whichever of AU4, AU6 and stage 7 comes first.
 
 ## 5.6 Lines that are no wave of this plan
 
@@ -314,31 +316,32 @@ The waves after 1.0 follow in this order. Since the product owner's answer of 20
 | 57 | **AC1** | Sonnet | M | when IP1 has landed |
 | 58 | **AU1** | Sonnet | M | now |
 | 59 | **AU4** | Opus | L | now; beside AU1, they touch different code |
-| 60 | **AU2** | Sonnet, Opus review | M | when AU1 has landed |
-| 61 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |
-| 62 | **AU8** | Sonnet, Opus review | L | when AU4 has landed |
-| 63 | **AU3** | Sonnet, Opus review | L | when AU2 has landed |
-| 64 | **AU6** | Sonnet, Opus review | L | when AU4 has landed |
-| 65 | **AU7** | Sonnet, Opus review | M | when AU6 has landed |
-| 66 | **AU9** | Opus | L | when AU2 and AU7 have landed |
-| 67 | **AU10** | Sonnet, Opus review | M | when AU9 has landed |
-| 68 | **AU11** | Sonnet, Opus review | L | when AU2 has landed |
-| 69 | **PB5** | Opus | L | now |
-| 70 | **PB6** | Sonnet | M | when PB5 has landed |
-| 71 | **GT6** | Opus | L | now |
-| 72 | **CS3** | Opus | L | when CS2 has landed |
-| 73 | **CS4** | Opus | L | when CS2 has landed |
-| 74 | **CS5** | Opus | L | when CS2 has landed |
-| 75 | **LY1** | Opus | L | when SG4 has landed |
-| 76 | **BT1** | Sonnet | M | when SG4 has landed |
-| 77 | **ED1** | Opus | L | when SG5 has landed |
-| 78 | **ED2** | Opus | M | when SG5 has landed |
-| 79 | **BK1** | Opus | M | when SG5 has landed |
-| 80 | **BK2** | Opus | M | when SG5 and DC6 have landed |
-| 81 | **AU12** | Opus | M | when AU11 and SG5 have landed |
-| 82 | **DB1** | Opus | L | when SG5 has landed |
+| 60 | **AU3** | Sonnet, Opus review | L | now |
+| 61 | **AU2** | Sonnet, Opus review | M | when AU1 has landed |
+| 62 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |
+| 63 | **AU13** | Opus | L | when AU4 and AU5 have landed |
+| 64 | **AU8** | Sonnet, Opus review | L | now |
+| 65 | **AU6** | Sonnet, Opus review | L | now |
+| 66 | **AU7** | Sonnet, Opus review | M | now |
+| 67 | **AU11** | Sonnet, Opus review | L | now |
+| 68 | **AU10** | Sonnet, Opus review | M | now |
+| 69 | **AU9** | Opus | L | when AU2 and AU7 have landed |
+| 70 | **PB5** | Opus | L | now |
+| 71 | **PB6** | Sonnet | M | when PB5 has landed |
+| 72 | **GT6** | Opus | L | now |
+| 73 | **CS3** | Opus | L | when CS2 has landed |
+| 74 | **CS4** | Opus | L | when CS2 has landed |
+| 75 | **CS5** | Opus | L | when CS2 has landed |
+| 76 | **LY1** | Opus | L | when SG4 has landed |
+| 77 | **BT1** | Sonnet | M | when SG4 has landed |
+| 78 | **ED1** | Opus | L | when SG5 has landed |
+| 79 | **ED2** | Opus | M | when SG5 has landed |
+| 80 | **BK1** | Opus | M | when SG5 has landed |
+| 81 | **BK2** | Opus | M | when SG5 and DC6 have landed |
+| 82 | **AU12** | Opus | M | when SG5 has landed |
+| 83 | **DB1** | Opus | L | when SG5 has landed |
 
-**Able to start right away** (27 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU4, PB5, GT6 (AU4 since study AU, spec 121). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1 and RL1 have landed.
+**Able to start right away** (33 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU3, AU4, AU6, AU7, AU8, AU10, AU11, PB5, GT6 (the AU waves as re-cut by study AU, spec 121). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1 and RL1 have landed.
 
 At every point the order holds one suggest-mode wave and at least two waves that touch neither the editor nor each other, so two builders never wait for one another.
 
@@ -355,7 +358,7 @@ At every point the order holds one suggest-mode wave and at least two waves that
 - **Two builders:** about 86 hours of clock time. That is three to four days if neither builder ever waits. Since 13 November work landed on 12 of 18 days, so one to two weeks is the honest figure.
 - **Three builders:** about 57 hours, and not much less, because the suggest-mode waves follow each other and SG2 to SG7 take 45 hours by themselves. SG3 also waits for a release that holds SG2 (question 4).
 - **Then the proofs, which set the date more than the building does:** the stress test and the soak, two tagged pre-releases, 14 days of green CI (beta criterion C1), and a person who installs with the guides alone (U6, which may take 30 days). 1.0 follows the beta and the outside reader of ADR-043, so it is at least a month after the last build wave lands, and more likely two.
-- **The waves after 1.0** add nothing to this count: since ADR-056 none of them starts before 1.0's waves have landed. All 54 together are about 360 hours, or 180 hours of clock time for two builders (54 waves and 360 hours since study AU re-cut the automation waves, spec 121).
+- **The waves after 1.0** add nothing to this count: since ADR-056 none of them starts before 1.0's waves have landed. All 55 together are about 369 hours, or about 185 hours of clock time for two builders (55 waves and 369 hours since study AU re-cut the automation waves, spec 121).
 
 ## 5.9 Lines marked later that look needed for 1.0
 
