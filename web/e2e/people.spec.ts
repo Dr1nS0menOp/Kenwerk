@@ -398,6 +398,17 @@ test('a person downloads their data and asks for removal', async ({ page, browse
   await page.getByRole('button', { name: 'Ask for removal' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Ask for removal' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'has been sent' })).toBeVisible();
+
+  // The administrators' summary leads to the request in the audit log.
+  const admin = await browserAs(browser, ADMIN.email, ADMIN.password);
+  await admin.goto('/admin/summary');
+  const item = admin.getByRole('listitem').filter({ hasText: /asked for removal/ });
+  await item.getByRole('link', { name: 'Have a look' }).click();
+  const events = admin
+    .getByRole('table')
+    .filter({ has: admin.getByRole('columnheader', { name: 'Action' }) });
+  await expect(events).toContainText(email.split('@')[0] ?? '');
+  await admin.context().close();
 });
 
 test('dates follow the time zone and format a person chose', async ({ page, browser }) => {
