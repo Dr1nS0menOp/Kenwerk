@@ -371,6 +371,23 @@ func TestABackChannelLogoutEndsTheSessionsItNames(t *testing.T) {
 	}
 }
 
+func TestABackChannelLogoutBySidAndSubjectEndsOnlyThatPersonsSession(t *testing.T) {
+	p := newIDP(t)
+	e := newEnvWithOIDC(t, p)
+	pat := e.providerAccount(p, "pat@example.com", identity.PermUseProduct)
+	kim := e.providerAccount(p, "kim@example.com", identity.PermUseProduct)
+	patSession := e.throughProvider(p, pat, map[string]any{"sid": "sid-shared"})
+	kimSession := e.throughProvider(p, kim, map[string]any{"sid": "sid-shared"})
+
+	token := p.logoutToken(map[string]any{"sid": "sid-shared", "sub": subjectOf(pat.email)})
+	if status, _ := e.sendLogout(token); status != http.StatusOK {
+		t.Fatalf("a logout by sid and subject: %d", status)
+	}
+	if patSession.signedIn() || !kimSession.signedIn() {
+		t.Fatalf("a logout by sid and subject: pat %v, kim %v", patSession.signedIn(), kimSession.signedIn())
+	}
+}
+
 func TestABackChannelLogoutWithoutAProviderIsNotFound(t *testing.T) {
 	e := newEnv(t)
 	if status, _ := e.sendLogout("x"); status != http.StatusNotFound {
