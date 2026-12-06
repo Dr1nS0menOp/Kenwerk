@@ -46,7 +46,7 @@ The product owner's base rule of 2026-11-23 holds for every security-relevant co
 
 ## Where a finder reports
 
-A weakness in Kenwerk itself goes to the project, as [SECURITY.md](../../SECURITY.md) says: privately, never in a public issue. A weakness of one installation goes to its operator. An operator names a role address for that in Administration, General, **Address for security reports**, and the installation then publishes it at `/.well-known/security.txt` (RFC 9116, SEC-1032). The project's own `security.txt` comes with its site.
+A weakness in Kenwerk itself goes to the project, as [SECURITY.md](../../SECURITY.md) says: privately, never in a public issue. A weakness of one installation goes to its operator. An operator names a role address for that in Administration, Rules, **Address for security reports**, and the installation then publishes it at `/.well-known/security.txt` (RFC 9116, SEC-1032). The project's own `security.txt` comes with its site.
 
 ## Risky components
 
