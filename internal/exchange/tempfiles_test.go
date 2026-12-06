@@ -52,7 +52,7 @@ func present(dir string, names []string) []string {
 func TestTheSweepRemovesOnlyOldFilesOfImportsAndExports(t *testing.T) {
 	dir := t.TempDir()
 	old := time.Now().Add(-tempFileAge - time.Hour)
-	gone := []string{"import-123.zip", "import-456", "export-789", "bundle-1", "bundle-in-2"}
+	gone := []string{"import-123.zip", "import-456", "export-789", "bundle-1", "bundle-in-2", "scan-3"}
 	for _, name := range gone {
 		agedFile(t, dir, name, old)
 	}

@@ -499,7 +499,13 @@ func (s *Service) addBundleFiles(ctx context.Context, b *bundleWriter, list []pa
 			return nil, err
 		}
 		for _, a := range stored {
-			if err := s.addBundleFile(ctx, b, a); err != nil {
+			err := s.addBundleFile(ctx, b, a)
+			if apperr.IsNotFound(err) {
+				// A file that is gone, or in the quarantine of the virus scanner (spec 111), stays
+				// out of the bundle and its list, as it stays out of every export.
+				continue
+			}
+			if err != nil {
 				return nil, err
 			}
 			files = append(files, bundleFile{ID: a.ID, Origin: p.Origin, PageID: p.ID, Filename: a.Filename, Author: a.CreatedBy})

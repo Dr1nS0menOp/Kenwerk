@@ -123,7 +123,8 @@ func (s *Service) CopyForRelease(ctx context.Context, tx pgx.Tx, c identity.Call
 	if err := requireRoom(ctx, tx, in.SpaceID, size); err != nil {
 		return uuid.Nil, 0, err
 	}
-	f, err := s.store.Open(ctx, key)
+	// Past the gate: the copy carries the quarantine of its source along, below.
+	f, err := s.raw.Open(ctx, key)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("attachments: open a file to release: %w", err)
 	}
@@ -151,6 +152,9 @@ func (s *Service) CopyForRelease(ctx context.Context, tx pgx.Tx, c identity.Call
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, ids.New(), id, number, newKey, obj.SHA256, obj.Size, contentType, c.UserID); err != nil {
+		return uuid.Nil, 0, err
+	}
+	if err := carryQuarantine(ctx, tx, key, newKey, id); err != nil {
 		return uuid.Nil, 0, err
 	}
 	if err := s.reindexNames(ctx, tx, in.TwinPage); err != nil {

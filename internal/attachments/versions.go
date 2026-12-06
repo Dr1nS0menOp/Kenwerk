@@ -173,6 +173,9 @@ func (s *Service) DeleteVersion(ctx context.Context, c identity.Caller, id uuid.
 			ON CONFLICT DO NOTHING`, key); err != nil {
 			return err
 		}
+		if err := forgetQuarantine(ctx, tx, id, key); err != nil {
+			return err
+		}
 		return record(ctx, tx, c, "attachment.version_removed", a, map[string]any{"version": number})
 	})
 }
@@ -294,6 +297,9 @@ type Facts struct {
 	// MayAddVersion says whether the caller may store a new version, so a viewer only
 	// offers saving to people who may (ARC-099). The upload checks again.
 	MayAddVersion bool `json:"may_add_version"`
+	// Quarantine is QuarantinePending or QuarantineRejected while the file cannot be opened
+	// (spec 111), so a tile says why instead of offering a download that fails.
+	Quarantine string `json:"quarantine,omitempty"`
 }
 
 // Lookup gives the live facts of files on pages the caller may see.
@@ -301,9 +307,10 @@ func (s *Service) Lookup(ctx context.Context, c identity.Caller, list []uuid.UUI
 	if len(list) > maxLookupIDs {
 		return nil, apperr.Invalid("Too many files at once.")
 	}
-	rows, err := s.pool.Query(ctx, `SELECT a.id, a.page_id, a.filename, v.size, v.content_type FROM attachments a
+	rows, err := s.pool.Query(ctx, `SELECT a.id, a.page_id, a.filename, v.size, v.content_type, COALESCE(q.state, '') FROM attachments a
 		JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = a.current_version
 		JOIN perm_visible_pages($1, $3) p ON p.page_id = a.page_id
+		LEFT JOIN file_quarantine q ON q.object_key = v.object_key
 		WHERE a.id = ANY($2) AND a.status = 'active'`, c.UserID, list, permissions.CredentialSpaces(ctx))
 	if err != nil {
 		return nil, err
@@ -312,7 +319,7 @@ func (s *Service) Lookup(ctx context.Context, c identity.Caller, list []uuid.UUI
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Facts, error) {
 		var f Facts
 		var page uuid.UUID
-		err := r.Scan(&f.ID, &page, &f.Filename, &f.Size, &f.ContentType)
+		err := r.Scan(&f.ID, &page, &f.Filename, &f.Size, &f.ContentType, &f.Quarantine)
 		f.Inline, f.Media, f.Office = IsInline(f.ContentType), IsMedia(f.ContentType), IsOffice(f.Filename)
 		pages = append(pages, page)
 		return f, err
@@ -551,6 +558,8 @@ func (s *Service) WriteZip(ctx context.Context, c identity.Caller, pageID uuid.U
 	if err != nil {
 		return err
 	}
+	// A file in quarantine stays out of the zip, as it stays out of every other read (spec 111).
+	list = slices.DeleteFunc(list, func(a Attachment) bool { return a.Quarantine != "" })
 	if len(list) == 0 {
 		return apperr.NotFound()
 	}

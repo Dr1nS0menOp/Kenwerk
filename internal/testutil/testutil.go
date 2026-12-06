@@ -24,10 +24,15 @@ type TestDB struct {
 	URL  string
 }
 
-// AllExperimentalOn is the stored value that turns every experimental part on (spec 069).
-// It is written out here because the features package, which owns the names, sits above
-// this one; a test in features keeps the two equal.
+// AllExperimentalOn is the stored value that turns every experimental part on (spec 069), but
+// the one in ExperimentalOffInTests. It is written out here because the features package, which
+// owns the names, sits above this one; a test in features keeps the two equal.
 const AllExperimentalOn = `{"on": ["automation", "bundles", "console_restore", "databases", "guided_templates", "header_footer", "publishing", "rule_cards", "security_overview", "suggest_mode"]}`
+
+// ExperimentalOffInTests is the one part the test database leaves off: the virus scanner holds
+// every new file until a scanner passes it, which would change every other suite that uploads.
+// Its own tests turn it on, with a scanner (spec 111).
+const ExperimentalOffInTests = "virus_scanner"
 
 // Database creates a migrated database with every experimental part on, and drops it
 // after the test. The suites test each part itself, so they start with it on; the

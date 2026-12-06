@@ -2781,7 +2781,11 @@
     "item_public_address_plain": "The public address starts with http, so sign-in cookies are not protected in transit. Set KENWERK_PUBLIC_URL to the https address people use.",
     "item_no_passkey": "You have no passkey, and your account reaches everything. Add one.",
     "item_security_steps_one": "One step of the security overview needs attention.",
-    "item_security_steps_other": "{{count}} steps of the security overview need attention."
+    "item_security_steps_other": "{{count}} steps of the security overview need attention.",
+    "item_files_rejected_one": "The virus scanner rejected {{count}} file. Nobody can open it.",
+    "item_files_rejected_other": "The virus scanner rejected {{count}} files. Nobody can open them.",
+    "item_files_waiting_one": "{{count}} file has waited more than 15 minutes for the virus scanner.",
+    "item_files_waiting_other": "{{count}} files have waited more than 15 minutes for the virus scanner."
   },
   "health": {
     "checks": "Checks",
@@ -4493,7 +4497,45 @@
     "part_header_footer": "Header and footer: a note above and below every page and blog post",
     "part_security_overview": "Security overview: the steps that make the installation safer",
     "part_rule_cards": "Rules as a chain of cards (needs Automation rules)",
-    "part_suggest_mode": "Suggest mode: proposals in the text, accepted or rejected one by one. It cannot be turned on while a node of the previous release runs. Nothing to try yet"
+    "part_suggest_mode": "Suggest mode: proposals in the text, accepted or rejected one by one. It cannot be turned on while a node of the previous release runs. Nothing to try yet",
+    "part_virus_scanner": "Virus scanner: new files wait until a scanner passed them. Needs a scanner set up by the operator, and cannot be turned on while a node of the previous release runs"
+  },
+  "virusScanner": {
+    "noneTitle": "No scanner is set up",
+    "none": "New files wait, because no virus scanner is set up. The operator sets KENWERK_VIRUS_SCANNER_URL to a clamd or ICAP scanner. Or turn this part off under Organising, and waiting files open.",
+    "downTitle": "The scanner does not answer",
+    "down": "The {{protocol}} scanner did not answer its last check. New files wait until it answers again; nothing opens without a verdict.",
+    "answering": "The {{protocol}} scanner answers. New files open once it has passed them.",
+    "notCheckedYet": "A {{protocol}} scanner is set up and has not been checked yet.",
+    "protocol_clamd": "clamd",
+    "protocol_icap": "ICAP",
+    "held": "Files in quarantine",
+    "counts": "{{pending}} waiting, {{rejected}} rejected.",
+    "file": "File",
+    "space": "Space",
+    "state": "State",
+    "why": "Why",
+    "since": "Since",
+    "version": "version {{version}}",
+    "trashed": "in the trash",
+    "uploadedBy": "Uploaded by {{name}}",
+    "state_pending": "Waiting",
+    "state_rejected": "Rejected",
+    "found": "Found: {{finding}}",
+    "inLine": "Waiting for its turn.",
+    "attempts_one": "{{count}} try.",
+    "attempts_other": "{{count}} tries.",
+    "problem_missing": "The stored file is missing.",
+    "problem_timeout": "The scanner did not answer in time.",
+    "problem_unclear": "The scanner gave an answer that is not understood.",
+    "problem_unreachable": "The scanner could not be reached.",
+    "problem_no_verdict": "The scanner gave no verdict.",
+    "problem_too_large": "Too large to scan: the file, or a file inside it, is past the limits set for the scanner. It is not tried again until someone asks.",
+    "problem_cannot_inspect": "It holds an archive that cannot be read through, such as one with a password. It is not tried again until someone asks.",
+    "empty": "No file waits, and none was rejected.",
+    "scanAgain": "Scan again",
+    "fileWaiting": "Being checked for viruses",
+    "fileRejected": "Rejected by the virus scanner"
   },
   "headerFooter": {
     "header": "Header",
@@ -5565,6 +5607,7 @@
     "POST /api/v1/admin/users/{id}/reset-mfa": "Remove a person's second factors",
     "POST /api/v1/admin/users/{id}/reset-password": "Reset a person's password",
     "POST /api/v1/admin/users/{id}/unlock-password": "Let a person log in with their password again",
+    "POST /api/v1/admin/virus-scanner/files/{id}/scan": "Send a file in quarantine to the virus scanner again",
     "POST /api/v1/admin/webhooks": "Add a webhook for the whole instance",
     "POST /api/v1/admin/workflow-templates": "Add a workflow template",
     "POST /api/v1/admin/workflow-templates/{id}/archive": "Archive a workflow template",
@@ -5808,6 +5851,10 @@
     "assistants": {
       "name": "Assistants",
       "intro": "Whether assistants may act on this instance through a token made For an assistant: everything their token allows, only reading, or nothing."
+    },
+    "virus-scanner": {
+      "name": "Virus scanner",
+      "intro": "New files wait until the virus scanner passed them, and nobody can open a file it rejected. When the scanner does not answer, files keep waiting. The operator sets up the scanner; this section shows whether it answers and which files wait."
     },
     "instance-permissions": {
       "name": "Instance permissions",

@@ -19,13 +19,40 @@ func TestHelpersHaveNoWayOut(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^  helpers:\n    internal: true$`).MatchString(text) {
 		t.Fatal("the network of the helpers must be internal")
 	}
-	services := regexp.MustCompile(`(?m)^  (pdf|collab):\n(?:(?:    .*|)\n)*`).FindAllString(text, -1)
-	if len(services) != 2 {
+	services := regexp.MustCompile(`(?m)^  (pdf|collab|clamd):\n(?:(?:    .*|)\n)*`).FindAllString(text, -1)
+	if len(services) != 3 {
 		t.Fatalf("found %d helpers", len(services))
 	}
 	for _, service := range services {
 		if !strings.Contains(service, "    networks: [helpers]\n") {
 			t.Errorf("a helper can reach more than the app:\n%s", service)
+		}
+	}
+}
+
+// clamd gets the limits of one file that the server checks, from the same settings, so a file
+// the server sends is one clamd reads whole (spec 111, D18).
+func TestClamdGetsTheLimitsOfTheServer(t *testing.T) {
+	raw, err := os.ReadFile("../../compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	clamd := regexp.MustCompile(`(?m)^  clamd:\n(?:(?:    .*|)\n)*`).FindString(text)
+	for _, want := range []string{
+		"CLAMD_CONF_StreamMaxLength: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-100}M\n",
+		"CLAMD_CONF_MaxFileSize: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-100}M\n",
+		"CLAMD_CONF_MaxScanSize: ${KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB:-400}M\n",
+		`CLAMD_CONF_AlertExceedsMax: "yes"` + "\n",
+	} {
+		if !strings.Contains(clamd, want) {
+			t.Errorf("clamd lacks %q:\n%s", want, clamd)
+		}
+	}
+	for _, want := range []string{"KENWERK_VIRUS_SCANNER_MAX_FILE_MIB: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-}\n",
+		"KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB: ${KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB:-}\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the server lacks %q", want)
 		}
 	}
 }

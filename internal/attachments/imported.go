@@ -58,7 +58,10 @@ func (s *Service) AddImported(ctx context.Context, tx pgx.Tx, f ImportedFile, bo
 		VALUES ($1, $2, $3, $4, $5, 'active', $6)`, f.ID, f.Origin, f.SpaceID, f.PageID, name, f.Author); err != nil {
 		return key, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
-		VALUES ($1, $2, 1, $3, $4, $5, $6, $7)`, ids.New(), f.ID, key, obj.SHA256, obj.Size, contentType, f.Author)
-	return key, err
+	if _, err := tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
+		VALUES ($1, $2, 1, $3, $4, $5, $6, $7)`, ids.New(), f.ID, key, obj.SHA256, obj.Size, contentType, f.Author); err != nil {
+		return key, err
+	}
+	// A file from another instance is an upload like any other (spec 111).
+	return key, quarantineNew(ctx, tx, f.ID, key)
 }

@@ -61,6 +61,8 @@ const ATTENTION_LINKS: Record<string, string> = {
   audit_damaged: '/admin/audit',
   disk_nearly_full: '/admin/system',
   security_steps: '/admin/security-overview',
+  files_rejected: '/admin/virus-scanner',
+  files_waiting: '/admin/virus-scanner',
 };
 
 function SummaryTiles() {

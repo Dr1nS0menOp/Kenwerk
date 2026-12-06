@@ -80,6 +80,8 @@ function ResizeCorner({
 interface FileFacts extends PreviewFile {
   size: number;
   may_add_version: boolean;
+  /** Set while the file waits for the virus scanner, or after it rejected the file (spec 111). */
+  quarantine?: 'pending' | 'rejected';
 }
 
 /** Null means the file is gone or hidden, which look the same on purpose. */
@@ -313,6 +315,7 @@ function FileTile({ node, editor, extension }: ReactNodeViewProps) {
   // A template or a public page serves its own files, and has nothing to ask.
   const facts = useFileFacts(id, fileAddress === pageFileAddress);
   const isGone = facts.data === null;
+  const held = facts.data?.quarantine;
   const label = (
     <>
       <IconPage />
@@ -323,11 +326,16 @@ function FileTile({ node, editor, extension }: ReactNodeViewProps) {
         </span>
       )}
       {isGone && <span className="muted file-facts">{t('files.fileGone')}</span>}
+      {held && (
+        <span className="lozenge">
+          {held === 'pending' ? t('virusScanner.fileWaiting') : t('virusScanner.fileRejected')}
+        </span>
+      )}
     </>
   );
   return (
     <NodeViewWrapper className="file-block" data-file-tile={id} data-display={display ?? undefined}>
-      {editor.isEditable || isGone ? (
+      {editor.isEditable || isGone || held ? (
         <span className="file-tile">{label}</span>
       ) : (
         <>

@@ -81,7 +81,7 @@ func (s *Service) Rows(ctx context.Context, c identity.Caller, pageID uuid.UUID)
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Row, error) {
 		var v Row
 		err := r.Scan(&v.ID, &v.PageID, &v.SpaceID, &v.Filename, &v.Version, &v.Size, &v.ContentType, &v.CreatedBy, &v.UpdatedAt, &v.SHA256,
-			&v.Comment, &v.CreatedAt, &v.AddedBy, &v.Labels, &v.InUse, &v.Clearable)
+			&v.Quarantine, &v.Comment, &v.CreatedAt, &v.AddedBy, &v.Labels, &v.InUse, &v.Clearable)
 		v.Inline, v.Office = IsInline(v.ContentType), IsOffice(v.Filename)
 		return v, err
 	})

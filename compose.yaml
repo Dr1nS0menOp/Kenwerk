@@ -80,6 +80,14 @@ services:
       # The password the helper asks for. Set the same value for the helper below.
       KENWERK_PDF_PASSWORD: ${KENWERK_PDF_PASSWORD:-}
       KENWERK_COLLABORA_URL: ${KENWERK_COLLABORA_URL:-}
+      # The virus scanner below, or the operator's own: clamd://host:3310 or
+      # icap://host:1344/service. Empty = none; files wait while the part is on (spec 111).
+      KENWERK_VIRUS_SCANNER_URL: ${KENWERK_VIRUS_SCANNER_URL:-}
+      # Empty = 2m: how long one file may take before it waits for another try.
+      KENWERK_VIRUS_SCANNER_TIMEOUT: ${KENWERK_VIRUS_SCANNER_TIMEOUT:-}
+      # What the scanner scans of one file, in MiB; clamd below gets the same. Empty = 100 and 400.
+      KENWERK_VIRUS_SCANNER_MAX_FILE_MIB: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-}
+      KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB: ${KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB:-}
       # Public sites are written below this folder. Empty = no sites.
       KENWERK_PUBLISH_DIR: ${KENWERK_PUBLISH_DIR:-}
       # An upgrade refuses to migrate when the last backup.sh run is older than this.
@@ -165,9 +173,57 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
 
+  # The virus scanner (spec 111): ClamAV, a separate program under its own licence. clamd reads
+  # hostile files, so like the PDF helper it can only reach the app: no database, no internet.
+  # clamav-update fetches the signatures and writes them to a volume that clamd reads, and
+  # clamd loads new ones by itself. Start both with --profile scanner, set
+  # KENWERK_VIRUS_SCANNER_URL=clamd://clamd:3310 in .env, and turn on the experimental part
+  # Virus scanner under Administration, Organising (docs/operations/virus-scanner.md).
+  # clamd starts once the first signatures are there, which takes a few minutes.
+  clamav-update:
+    image: &clamav clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    profiles: [scanner]
+    restart: unless-stopped
+    # A network of its own, with a way out: it reaches the mirrors of ClamAV, never the app or
+    # the database.
+    networks: [signatures]
+    environment:
+      CLAMAV_NO_CLAMD: "true"
+      # Twelve checks a day for new signatures.
+      FRESHCLAM_CHECKS: "12"
+    volumes:
+      - clamav:/var/lib/clamav
+    # The image's start script owns the volume, then runs freshclam as the clamav user.
+    healthcheck:
+      disable: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+
+  clamd:
+    image: *clamav
+    profiles: [scanner]
+    restart: unless-stopped
+    networks: [helpers]
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+      CLAMD_CONF_TCPSocket: "3310"
+      # The same limits as the server's, so a file the server sends is one clamd reads whole;
+      # a file past them waits as too large to scan (spec 111, D18).
+      CLAMD_CONF_StreamMaxLength: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-100}M
+      CLAMD_CONF_MaxFileSize: ${KENWERK_VIRUS_SCANNER_MAX_FILE_MIB:-100}M
+      CLAMD_CONF_MaxScanSize: ${KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB:-400}M
+      CLAMD_CONF_AlertExceedsMax: "yes"
+    volumes:
+      - clamav:/var/lib/clamav
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+
 networks:
   helpers:
     internal: true
+  signatures:
 
 secrets:
   db_owner_password:
@@ -182,3 +238,4 @@ secrets:
 volumes:
   pgdata:
   data:
+  clamav:

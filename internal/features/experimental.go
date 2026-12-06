@@ -34,19 +34,23 @@ const (
 	ExperimentalRuleCards = "rule_cards"
 	// ExperimentalSuggestMode is suggest mode: proposals in the working text (spec 105).
 	ExperimentalSuggestMode = "suggest_mode"
+	// ExperimentalVirusScanner holds every new file in quarantine until a virus scanner passed it
+	// (spec 111).
+	ExperimentalVirusScanner = "virus_scanner"
 )
 
 // ExperimentalParts lists every part that the experimental switch covers.
 var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, ExperimentalBundles, ExperimentalConsoleRestore,
 	ExperimentalPublishing, ExperimentalGuidedTemplates, ExperimentalSecurityOverview, ExperimentalHeaderFooter,
-	ExperimentalRuleCards, ExperimentalSuggestMode}
+	ExperimentalRuleCards, ExperimentalSuggestMode, ExperimentalVirusScanner}
 
 // partsHeldForOlderReleases are parts that a previous release, still running beside this
 // one during an upgrade, would damage: it drops what it does not know of a guided template
 // on save (spec 074, TPL-1103), and its gate refuses a shared draft that holds a proposal, which
-// closes every connection to it (spec 105, section 4.8). They cannot be turned on while such a
-// release runs.
-var partsHeldForOlderReleases = []string{ExperimentalGuidedTemplates, ExperimentalSuggestMode}
+// closes every connection to it (spec 105, section 4.8), and it serves a file that waits for the
+// virus scanner, because it does not know the quarantine (spec 111, D11). They cannot be turned on
+// while such a release runs.
+var partsHeldForOlderReleases = []string{ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}
 
 // experimentalKey holds the parts an administrator turned on. Migration 0054 writes it
 // on upgrade from what the installation already used; without it, every part is off.

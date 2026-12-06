@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/virusscan"
 )
 
 // Role decides which parts of the binary run in this process.
@@ -90,6 +92,18 @@ type Config struct {
 	PublishDir string
 	// DrawingURL is the optional draw.io service. Nil = off, and nothing is framed.
 	DrawingURL *url.URL
+	// VirusScannerURL is the virus scanner that files wait for while that experimental part is
+	// on: clamd://host:3310, clamd:///path/of/clamd.sock or icap://host:1344/service (spec 111).
+	// Empty = none, and files then wait until one is set.
+	VirusScannerURL string
+	// VirusScannerTimeout bounds the scan of one file.
+	VirusScannerTimeout time.Duration
+	// VirusScannerMaxFileMiB and VirusScannerMaxScanMiB are what the scanner scans of one file:
+	// the file and each file inside it, and all files inside it together. They must not be above
+	// the scanner's own limits, for clamd StreamMaxLength, MaxFileSize and MaxScanSize; a file past
+	// them is never called clean (spec 111, D18).
+	VirusScannerMaxFileMiB int
+	VirusScannerMaxScanMiB int
 	// Tracing sends traces to an OpenTelemetry collector, which the standard OTEL_EXPORTER_OTLP_*
 	// variables name (spec 060). Off by default: then nothing leaves the machine.
 	Tracing bool
@@ -239,34 +253,38 @@ func Inspect(lookup LookupFunc) (Config, []Setting, error) {
 // load reads every setting. Every setting it asks for is a key the file may hold.
 func (l *loader) load() Config {
 	c := Config{
-		Role:                  Role(l.str("ROLE", string(RoleAll))),
-		HTTPAddr:              l.str("HTTP_ADDR", ":8080"),
-		InstanceName:          l.str("INSTANCE_NAME", "Kenwerk"),
-		DatabaseURL:           l.str("DATABASE_URL", ""),
-		MigrateDatabaseURL:    l.str("MIGRATE_DATABASE_URL", ""),
-		ListenDatabaseURL:     l.str("LISTEN_DATABASE_URL", ""),
-		NATSURL:               l.str("NATS_URL", ""),
-		NATSReplicas:          l.integer("NATS_REPLICAS", 1),
-		DataDir:               l.str("DATA_DIR", "./data"),
-		MigrateOnStart:        l.boolean("MIGRATE_ON_START", true),
-		SessionIdleTimeout:    l.duration("SESSION_IDLE_TIMEOUT", 8*time.Hour),
-		SessionMaxAge:         l.duration("SESSION_MAX_AGE", 7*24*time.Hour),
-		ShutdownDelay:         l.duration("SHUTDOWN_DELAY", 5*time.Second),
-		MasterKeyFile:         l.str("MASTER_KEY_FILE", ""),
-		UpgradeBackupMaxAge:   l.backupAge("UPGRADE_BACKUP_MAX_AGE"),
-		ContractGrace:         l.notNegative("CONTRACT_GRACE", defaultContractGrace),
-		PasswordBlocklistFile: l.str("PASSWORD_BLOCKLIST_FILE", ""),
-		ExampleSpace:          l.boolean("EXAMPLE_SPACE", true),
-		OutwardAllowPrivate:   l.boolean("OUTWARD_ALLOW_PRIVATE", false),
-		CollabURL:             l.str("COLLAB_URL", ""),
-		CollabToken:           l.str("COLLAB_TOKEN", ""),
-		MetricsToken:          l.str("METRICS_TOKEN", ""),
-		PDFURL:                l.str("PDF_URL", ""),
-		PDFPassword:           l.str("PDF_PASSWORD", ""),
-		CollaboraURL:          l.str("COLLABORA_URL", ""),
-		PublishDir:            l.str("PUBLISH_DIR", ""),
-		Tracing:               l.boolean("TRACING", false),
-		TracingSample:         l.fraction("TRACING_SAMPLE", defaultTracingSample),
+		Role:                   Role(l.str("ROLE", string(RoleAll))),
+		HTTPAddr:               l.str("HTTP_ADDR", ":8080"),
+		InstanceName:           l.str("INSTANCE_NAME", "Kenwerk"),
+		DatabaseURL:            l.str("DATABASE_URL", ""),
+		MigrateDatabaseURL:     l.str("MIGRATE_DATABASE_URL", ""),
+		ListenDatabaseURL:      l.str("LISTEN_DATABASE_URL", ""),
+		NATSURL:                l.str("NATS_URL", ""),
+		NATSReplicas:           l.integer("NATS_REPLICAS", 1),
+		DataDir:                l.str("DATA_DIR", "./data"),
+		MigrateOnStart:         l.boolean("MIGRATE_ON_START", true),
+		SessionIdleTimeout:     l.duration("SESSION_IDLE_TIMEOUT", 8*time.Hour),
+		SessionMaxAge:          l.duration("SESSION_MAX_AGE", 7*24*time.Hour),
+		ShutdownDelay:          l.duration("SHUTDOWN_DELAY", 5*time.Second),
+		MasterKeyFile:          l.str("MASTER_KEY_FILE", ""),
+		UpgradeBackupMaxAge:    l.backupAge("UPGRADE_BACKUP_MAX_AGE"),
+		ContractGrace:          l.notNegative("CONTRACT_GRACE", defaultContractGrace),
+		PasswordBlocklistFile:  l.str("PASSWORD_BLOCKLIST_FILE", ""),
+		ExampleSpace:           l.boolean("EXAMPLE_SPACE", true),
+		OutwardAllowPrivate:    l.boolean("OUTWARD_ALLOW_PRIVATE", false),
+		CollabURL:              l.str("COLLAB_URL", ""),
+		CollabToken:            l.str("COLLAB_TOKEN", ""),
+		MetricsToken:           l.str("METRICS_TOKEN", ""),
+		PDFURL:                 l.str("PDF_URL", ""),
+		PDFPassword:            l.str("PDF_PASSWORD", ""),
+		CollaboraURL:           l.str("COLLABORA_URL", ""),
+		PublishDir:             l.str("PUBLISH_DIR", ""),
+		VirusScannerURL:        l.str("VIRUS_SCANNER_URL", ""),
+		VirusScannerTimeout:    l.duration("VIRUS_SCANNER_TIMEOUT", defaultVirusScannerTimeout),
+		VirusScannerMaxFileMiB: l.integer("VIRUS_SCANNER_MAX_FILE_MIB", defaultVirusScannerMaxFileMiB),
+		VirusScannerMaxScanMiB: l.integer("VIRUS_SCANNER_MAX_SCAN_MIB", defaultVirusScannerMaxScanMiB),
+		Tracing:                l.boolean("TRACING", false),
+		TracingSample:          l.fraction("TRACING_SAMPLE", defaultTracingSample),
 		RequestLimits: RequestLimits{
 			SessionPerMinute: l.positive("SESSION_REQUESTS_PER_MINUTE", DefaultSessionRequestsPerMinute),
 			HeavyPerMinute:   l.positive("HEAVY_REQUESTS_PER_MINUTE", DefaultHeavyRequestsPerMinute),
@@ -347,6 +365,21 @@ func (l *loader) load() Config {
 			"On this machine use http://localhost:8080; on a network, a name from DNS or the hosts file"))
 	default:
 		c.PublicURL = u
+	}
+
+	if c.VirusScannerURL != "" {
+		if _, err := virusscan.Parse(c.VirusScannerURL); err != nil {
+			l.fail("VIRUS_SCANNER_URL", err)
+		}
+	}
+	if c.VirusScannerTimeout <= 0 {
+		l.fail("VIRUS_SCANNER_TIMEOUT", errors.New("must be positive"))
+	}
+	if c.VirusScannerMaxFileMiB <= 0 {
+		l.fail("VIRUS_SCANNER_MAX_FILE_MIB", errors.New("must be positive"))
+	}
+	if c.VirusScannerMaxScanMiB < c.VirusScannerMaxFileMiB {
+		l.fail("VIRUS_SCANNER_MAX_SCAN_MIB", errors.New("must be at least VIRUS_SCANNER_MAX_FILE_MIB"))
 	}
 
 	if address := l.str("DRAWING_URL", ""); address != "" {
@@ -554,6 +587,17 @@ func (l *loader) duration(key string, def time.Duration) time.Duration {
 	l.note(key, d.String())
 	return d
 }
+
+// defaultVirusScannerTimeout leaves a scanner two minutes for one file: clamd reads a file of the
+// default upload limit, 100 MiB, in seconds, and a large archive in well under a minute.
+const defaultVirusScannerTimeout = 2 * time.Minute
+
+// The limits of one file for the virus scanner are clamd's own defaults (MaxFileSize and
+// StreamMaxLength 100M, MaxScanSize 400M), which compose.yaml and the Helm chart give clamd.
+const (
+	defaultVirusScannerMaxFileMiB = 100
+	defaultVirusScannerMaxScanMiB = 400
+)
 
 // defaultTracingSample keeps one new trace in ten (spec 048 D5).
 const defaultTracingSample = 0.1

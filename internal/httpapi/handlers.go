@@ -71,6 +71,7 @@ func (s *Server) registerRoutes() {
 	s.registerSiteRoutes()
 	s.registerConsoleRoutes()
 	s.registerSecurityRoutes()
+	s.registerVirusScannerRoutes()
 	s.registerTokenRoutes()
 	s.registerRoleRoutes()
 	s.registerInsightRoutes()
@@ -236,6 +237,8 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"guided_templates":  slices.Contains(experimental.On, features.ExperimentalGuidedTemplates),
 		"security_overview": slices.Contains(experimental.On, features.ExperimentalSecurityOverview),
 		"header_footer":     slices.Contains(experimental.On, features.ExperimentalHeaderFooter),
+		// On whether a scanner answers or not: a scanner that is down holds files, never lets them out (spec 111).
+		"virus_scanner": slices.Contains(experimental.On, features.ExperimentalVirusScanner),
 		// The cards are a way of showing rules, so they are on only while rules are (spec 091).
 		"rule_cards": slices.Contains(experimental.On, features.ExperimentalAutomation) &&
 			slices.Contains(experimental.On, features.ExperimentalRuleCards),

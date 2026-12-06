@@ -33,6 +33,7 @@ import { ExportTab, ImportSpaceTab } from './exchange';
 import { AnnouncementsTab, LookTab } from './admin-look';
 import { ContactUnit } from './admin-contact';
 import { HeaderFooterTab } from './admin-header-footer';
+import { VirusScannerTab } from './admin-virus-scanner';
 import {
   AddressProposal,
   AnonymiseButton,
@@ -1560,6 +1561,8 @@ function SectionContent({ id, me }: { id: string; me: Me }) {
       return <OutgoingTab />;
     case 'assistants':
       return <AssistantsTab />;
+    case 'virus-scanner':
+      return <VirusScannerTab />;
     case 'instance-permissions':
       return <InstancePermissionsTab />;
     case 'permissions':

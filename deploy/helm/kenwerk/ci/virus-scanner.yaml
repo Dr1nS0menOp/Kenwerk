@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Values that scripts/deploy-check.sh renders and checks: one pod, with ClamAV beside it as the
+# virus scanner (spec 111).
+publicUrl: https://wiki.example.com
+virusScanner:
+  timeout: 3m
+  clamd:
+    enabled: true

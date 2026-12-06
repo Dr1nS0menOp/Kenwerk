@@ -130,6 +130,7 @@ GET /api/v1/admin/users/{id}                                   session-only perm
 GET /api/v1/admin/users/{id}/reach                             session-only permission:administrator scope:admin:read
 GET /api/v1/admin/users/{id}/signing                           session-only permission:administrator scope:admin:read
 GET /api/v1/admin/users/{id}/type-impact                       session-only permission:administrator scope:admin:read
+GET /api/v1/admin/virus-scanner                                permission:administrator scope:admin:read
 GET /api/v1/admin/webhooks                                     permission:administrator scope:admin:read
 GET /api/v1/admin/workflow-templates                           session-only permission:administrator scope:admin:read
 GET /api/v1/appearance                                         public
@@ -403,6 +404,7 @@ POST /api/v1/admin/users/{id}/enable                           session-only perm
 POST /api/v1/admin/users/{id}/reset-mfa                        sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/reset-password                   sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/unlock-password                  session-only permission:administrator scope:admin:write ask
+POST /api/v1/admin/virus-scanner/files/{id}/scan               session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/webhooks                                    session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/workflow-templates                          session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/workflow-templates/{id}/archive             session-only permission:administrator scope:admin:write ask

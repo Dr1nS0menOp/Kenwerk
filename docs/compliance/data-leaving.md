@@ -16,6 +16,7 @@ Nothing leaves by itself. Kenwerk has no telemetry and no update check, and the 
 | **Automation rules that post** | People who manage a space's rules, to the same allowed hosts | What the rule sends | Yes, with the same list |
 | **Assistants** | A person who connects an assistant, with a token or through its app | Whatever that person's connection may read, within its scopes and spaces | Assistants may connect unless an administrator limits them (Administration, Assistants) |
 | **Helpers**: PDF, office, drawing, editing together | The operator | The HTML of an export, files opened as a preview or drawing, shared drafts | Yes |
+| **Virus scanner** (clamd or ICAP) | The operator sets `KENWERK_VIRUS_SCANNER_URL`, an administrator turns on the part Virus scanner | Each new file, once, without its name, page or uploader (spec 111) | Yes |
 | **Embedded content** from allowed hosts | An administrator | The reader's browser asks that host | Yes: the list starts empty |
 | **Public sites** | Per space, once the operator sets `KENWERK_PUBLISH_DIR` and an administrator turns public sites on; another host serves the folder | The pages chosen, without author names unless chosen, and photos without their metadata | Yes |
 | **Traces** | The operator (`KENWERK_TRACING`) | Route patterns, timings, ids; no content | Yes |

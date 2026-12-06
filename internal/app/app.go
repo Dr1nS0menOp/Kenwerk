@@ -74,6 +74,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/tracing"
 	"github.com/kenwerk/kenwerk/internal/trash"
 	"github.com/kenwerk/kenwerk/internal/version"
+	"github.com/kenwerk/kenwerk/internal/virusscan"
 	"github.com/kenwerk/kenwerk/internal/watches"
 	"github.com/kenwerk/kenwerk/internal/webhooks"
 )
@@ -112,6 +113,8 @@ type App struct {
 	encrypted  *storage.Encrypted
 	guard      *storage.Guarded
 	attach     *attachments.Service
+	// scanner is the configured virus scanner, or nil for none (spec 111).
+	scanner    *virusscan.Client
 	pages      *pages.Service
 	spaces     *spaces.Service
 	trash      *trash.Service
@@ -230,6 +233,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.jobs = jobs.NewService(a.pool, log)
 	a.jobs.HoldWhile(a.inMaintenance)
 	a.attach = attachments.NewService(a.pool, a.perms, a.store, a.settings, a.instanceID)
+	if a.scanner, err = virusScannerOf(cfg); err != nil {
+		a.Close()
+		return nil, err
+	}
+	a.attach.UseScanner(attachments.Scanning{Client: a.scanner, Timeout: cfg.VirusScannerTimeout, Log: log, TempDir: cfg.DataDir,
+		Limits: virusscan.Limits{MaxFile: int64(cfg.VirusScannerMaxFileMiB) << 20, MaxScan: int64(cfg.VirusScannerMaxScanMiB) << 20}})
 	a.pages = pages.NewService(a.pool, a.perms, a.attach, a.settings, a.features, a.jobs, a.instanceID)
 	a.attach.SetContentChanges(a.pages)
 	a.pages.SetConfirmations(a.identity)
@@ -342,6 +351,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Failures: a.failures,
 			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, SecurityOverview: a.SecurityOverview,
+			VirusScanner: httpapi.VirusScanner{View: func(ctx context.Context, c identity.Caller) (any, error) {
+				return a.VirusScannerView(ctx, c)
+			}, ScanAgain: a.ScanFileAgain, Counts: a.attach.CountQuarantined},
 			Installation: httpapi.Installation{Upgrades: a.UpgradeStatus, Events: a.EventsStatus, Audit: a.AuditOverview,
 				LogLevel: a.LogLevelState, StartedWith: a.startedWith, LastProbe: a.lastProbe},
 			Setup: a.setup, InstanceID: a.instanceID, Log: log, Ready: a.Ready})
@@ -788,6 +800,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 			}
 			return err
 		}},
+		// Every five seconds, so a file waits for the scanner about ten seconds (spec 111, D6).
+		{Name: "scan-files", Every: 5 * time.Second, Run: a.attach.ScanWaiting},
 		{Name: "drain-storage", Every: time.Minute, Run: func(ctx context.Context) error {
 			_, err := a.attach.DrainDeletions(ctx)
 			return err

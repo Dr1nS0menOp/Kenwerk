@@ -139,6 +139,7 @@ var tableOwners = map[string]string{
 	"attachment_events":   "internal/attachments",
 	"pending_file_copies": "internal/attachments",
 	"attachment_pins":     "internal/attachments",
+	"file_quarantine":     "internal/attachments",
 	"storage_deletions":   "internal/storage",
 
 	// working together.
@@ -271,13 +272,14 @@ var crossings = map[crossing]int{
 	{"internal/app", "webhook_endpoints"}:     4,
 
 	// attachments: file lists show the page, space and uploader; files hang on drafts and
-	// comments; removed files are queued for deletion in the same transaction (spec 032).
+	// comments; removed files are queued for deletion in the same transaction (spec 032). The
+	// quarantine of the virus scanner shows administrators the space and uploader of a file (spec 111).
 	{"internal/attachments", "comments"}:          1,
 	{"internal/attachments", "drafts"}:            1,
 	{"internal/attachments", "pages"}:             6,
-	{"internal/attachments", "spaces"}:            4,
+	{"internal/attachments", "spaces"}:            5,
 	{"internal/attachments", "storage_deletions"}: 6,
-	{"internal/attachments", "users"}:             5,
+	{"internal/attachments", "users"}:             6,
 
 	// automation: a rule matches pages, labels, groups and grants, and its runs name people.
 	{"internal/automation", "group_members"}: 2,

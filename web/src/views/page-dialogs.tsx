@@ -126,8 +126,21 @@ export function AttachmentsDialog({ page, onClose }: { page: PageSummary; onClos
       <ul className="plain-list">
         {shown.map((a) => (
           <li key={a.id} className="row">
-            {a.inline && <img className="thumb" src={`/api/v1/attachments/${a.id}/content`} alt="" />}
-            <a href={`/api/v1/attachments/${a.id}/content?download=1`}>{a.filename}</a>
+            {a.inline && !a.quarantine && (
+              <img className="thumb" src={`/api/v1/attachments/${a.id}/content`} alt="" />
+            )}
+            {a.quarantine ? (
+              <>
+                <span>{a.filename}</span>
+                <span className="lozenge">
+                  {a.quarantine === 'pending'
+                    ? t('virusScanner.fileWaiting')
+                    : t('virusScanner.fileRejected')}
+                </span>
+              </>
+            ) : (
+              <a href={`/api/v1/attachments/${a.id}/content?download=1`}>{a.filename}</a>
+            )}
             <span className="muted">
               {t('attachments.version', { number: a.version })} · {formatSize(a.size)} · {a.added_by} ·{' '}
               {dates.day(a.created_at)}
