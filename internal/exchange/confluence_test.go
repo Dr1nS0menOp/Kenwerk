@@ -95,6 +95,12 @@ func TestAConfluenceZipWithTooManyEntriesIsRefused(t *testing.T) {
 	}
 }
 
+// climbsOrHides says whether a name leaves its folder, starts at the root, uses the other
+// slash, or is hidden.
+func climbsOrHides(name string) bool {
+	return strings.Contains(name, "..") || strings.HasPrefix(name, "/") || strings.Contains(name, `\`) || strings.HasPrefix(name, ".")
+}
+
 func TestAClimbingPathInAConfluenceZipIsNeverRead(t *testing.T) {
 	b := testutil.NewConfluenceBackup()
 	page := b.Page("Home", 0, 0, "u1", "<p>x</p>")
@@ -115,7 +121,7 @@ func TestAClimbingPathInAConfluenceZipIsNeverRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name := range files {
-		if strings.Contains(name, "..") || strings.HasPrefix(name, "/") || strings.Contains(name, `\`) || strings.HasPrefix(name, ".") {
+		if climbsOrHides(name) {
 			t.Errorf("a climbing or hidden name is listed: %q", name)
 		}
 	}

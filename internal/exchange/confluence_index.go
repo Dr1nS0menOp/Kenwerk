@@ -211,6 +211,13 @@ func filesOf(zr *zip.Reader, maxEntries int) (map[string]*zip.File, error) {
 	return out, nil
 }
 
+// cfStep is one table of a backup and how its rows are read.
+type cfStep struct {
+	table    string
+	required bool
+	read     func(tableRow) error
+}
+
 // readConfluenceIndex reads a backup once: the people, the space, the content rows and the
 // bodies of those rows, labels, restrictions and the grants of the space. Bodies go to a
 // spool file in dir.
@@ -224,54 +231,9 @@ func readConfluenceIndex(files map[string]*zip.File, root string, budget *unpack
 		return nil, err
 	}
 	x.spool = spool
-	steps := []struct {
-		table    string
-		required bool
-		read     func(tableRow) error
-	}{
-		{tableUsers, false, x.readUser},
-		{tableSpaces, true, x.readSpace},
-		{tableContent, true, x.readContent},
-		{tableBodies, false, x.bodyReader()},
-		{tableLabel, false, nil},
-		{tableContentLabel, false, nil},
-		{tablePermSet, false, nil},
-		{tablePerm, false, nil},
-		{tablePermissions, false, x.readPermission},
-		{tableRestrictions, false, x.readRestrictionState},
-		{tableSpacePerms, false, x.readSpacePermission},
-	}
-	labelNames := map[int64]string{}
-	permSets := map[int64]cfPermSet{}
-	for i := range steps {
-		switch steps[i].table {
-		case tableLabel:
-			steps[i].read = readLabelName(labelNames)
-		case tableContentLabel:
-			steps[i].read = x.labelReader(labelNames)
-		case tablePermSet:
-			steps[i].read = readPermSet(permSets)
-		case tablePerm:
-			steps[i].read = x.permReader(permSets)
-		}
-	}
-	for _, step := range steps {
-		f := tableFile(files, root, step.table)
-		if f == nil {
-			if step.required {
-				x.close()
-				return nil, apperr.Invalid("This export misses the table " + step.table + ".")
-			}
-			continue
-		}
-		if err := x.readOne(f, step.table, step.read); err != nil {
-			x.close()
-			return nil, err
-		}
-	}
-	if x.space.key == "" {
+	if err := x.readTables(files, root); err != nil {
 		x.close()
-		return nil, apperr.Invalid("This export names no space.")
+		return nil, err
 	}
 	x.indexFiles(files, root)
 	x.noteUnread(files, root)
@@ -279,6 +241,43 @@ func readConfluenceIndex(files map[string]*zip.File, root string, budget *unpack
 	return x, nil
 }
 
+// steps are the tables in the order they are read: a table that refers to another comes after it.
+func (x *cfIndex) steps() []cfStep {
+	labelNames := map[int64]string{}
+	permSets := map[int64]cfPermSet{}
+	return []cfStep{
+		{tableUsers, false, x.readUser},
+		{tableSpaces, true, x.readSpace},
+		{tableContent, true, x.readContent},
+		{tableBodies, false, x.bodyReader()},
+		{tableLabel, false, readLabelName(labelNames)},
+		{tableContentLabel, false, x.labelReader(labelNames)},
+		{tablePermSet, false, readPermSet(permSets)},
+		{tablePerm, false, x.permReader(permSets)},
+		{tablePermissions, false, x.readPermission},
+		{tableRestrictions, false, x.readRestrictionState},
+		{tableSpacePerms, false, x.readSpacePermission},
+	}
+}
+
+func (x *cfIndex) readTables(files map[string]*zip.File, root string) error {
+	for _, step := range x.steps() {
+		f := tableFile(files, root, step.table)
+		if f == nil {
+			if step.required {
+				return apperr.Invalid("This export misses the table " + step.table + ".")
+			}
+			continue
+		}
+		if err := x.readOne(f, step.table, step.read); err != nil {
+			return err
+		}
+	}
+	if x.space.key == "" {
+		return apperr.Invalid("This export names no space.")
+	}
+	return nil
+}
 func (x *cfIndex) readOne(f *zip.File, table string, read func(tableRow) error) error {
 	rc, err := openTable(f, x.budget)
 	if err != nil {
@@ -319,36 +318,42 @@ func (x *cfIndex) readContent(r tableRow) error {
 		return nil
 	}
 	previous, _ := r.number("prevver")
+	if !x.keeps(r, kind, previous) {
+		return nil
+	}
+	x.items[id] = x.itemOf(r, id, kind, previous)
+	return nil
+}
+
+// keeps says whether a row of content comes along, and counts what stays out.
+func (x *cfIndex) keeps(r tableRow, kind cfKind, previous int64) bool {
 	status := strings.ToLower(strings.TrimSpace(r.text("content_status")))
 	x.statuses[status]++
 	if !keptStatus(status, previous != 0) {
 		x.drafts++
-		return nil
+		return false
 	}
 	if previous != 0 && (kind == cfComment || kind == cfFile) {
 		if kind == cfFile {
 			x.oldFiles++
 		}
-		return nil
+		return false
 	}
-	if previous == 0 && kind != cfComment {
-		if space, ok := r.number("spaceid"); ok && x.space.id != 0 && space != x.space.id {
-			return nil
-		}
+	if previous != 0 || kind == cfComment {
+		return true
 	}
+	space, ok := r.number("spaceid")
+	return !ok || x.space.id == 0 || space == x.space.id
+}
+
+// itemOf reads the fields of a row of content that the import uses.
+func (x *cfIndex) itemOf(r tableRow, id int64, kind cfKind, previous int64) *cfItem {
 	it := &cfItem{id: id, kind: kind, previous: previous, title: r.text("title"),
 		creator: x.intern(r.text("creator")), modifier: x.intern(r.text("lastmodifier"))}
-	if note := []rune(r.text("versioncomment")); len(note) > maxVersionNote {
-		it.note = string(note[:maxVersionNote])
-	} else {
-		it.note = string(note)
-	}
-	if v, ok := r.number("version"); ok {
-		it.version = int(v)
-	}
-	if v, ok := r.number("child_position"); ok {
-		it.position = int(v)
-	}
+	it.note = string(cutRunes([]rune(r.text("versioncomment")), maxVersionNote))
+	version, _ := r.number("version")
+	position, _ := r.number("child_position")
+	it.version, it.position = int(version), int(position)
 	it.parent, _ = r.number("parentid")
 	it.owner, _ = r.number("pageid")
 	it.replyTo, _ = r.number("parentcommentid")
@@ -357,8 +362,14 @@ func (x *cfIndex) readContent(r tableRow) error {
 		x.undated++
 	}
 	it.modified, _ = r.moment("lastmoddate")
-	x.items[id] = it
-	return nil
+	return it
+}
+
+func cutRunes(s []rune, n int) []rune {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
 
 // keptStatus says whether a row of this status comes along. A current or archived row does;
@@ -589,22 +600,11 @@ func (x *cfIndex) noteUnread(files map[string]*zip.File, root string) {
 	sort.Strings(x.unread)
 }
 
-// sortContent sorts the rows into pages, versions, comments and files, and drops those whose
-// page does not come along.
+// sortContent sorts the rows into pages, versions, comments and files, each list in its order,
+// and the pages into the order of the tree.
 func (x *cfIndex) sortContent() {
 	for _, it := range x.items {
-		switch {
-		case it.previous != 0:
-			if head := x.items[it.previous]; head != nil && head.previous == 0 && (head.kind == cfPage || head.kind == cfPost) {
-				x.versions[head.id] = append(x.versions[head.id], it)
-			}
-		case it.kind == cfPage || it.kind == cfPost:
-			x.pages = append(x.pages, it)
-		case it.kind == cfComment:
-			x.comments[it.owner] = append(x.comments[it.owner], it)
-		case it.kind == cfFile:
-			x.files[it.owner] = append(x.files[it.owner], it)
-		}
+		x.place(it)
 	}
 	for _, list := range x.versions {
 		sort.Slice(list, func(i, j int) bool { return versionBefore(list[i], list[j]) })
@@ -621,6 +621,23 @@ func (x *cfIndex) sortContent() {
 	x.pages, x.orphans, x.loops = treeOrder(x.pages)
 }
 
+// place puts one row in its list. An older version whose current page or post does not come
+// along is dropped.
+func (x *cfIndex) place(it *cfItem) {
+	isPage := it.kind == cfPage || it.kind == cfPost
+	switch {
+	case it.previous != 0:
+		if head := x.items[it.previous]; head != nil && head.previous == 0 && (head.kind == cfPage || head.kind == cfPost) {
+			x.versions[head.id] = append(x.versions[head.id], it)
+		}
+	case isPage:
+		x.pages = append(x.pages, it)
+	case it.kind == cfComment:
+		x.comments[it.owner] = append(x.comments[it.owner], it)
+	case it.kind == cfFile:
+		x.files[it.owner] = append(x.files[it.owner], it)
+	}
+}
 func versionBefore(a, b *cfItem) bool {
 	if a.version != b.version {
 		return a.version < b.version

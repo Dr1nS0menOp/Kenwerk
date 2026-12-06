@@ -6133,7 +6133,7 @@
     },
     "import-space": {
       "name": "Import a space",
-      "intro": "Bring a space in from another instance, as a bundle of its pages and files."
+      "intro": "Bring a space in from Confluence, or from another instance as a bundle of its pages and files."
     },
     "spaces-trash": {
       "name": "Spaces in the trash",

@@ -84,6 +84,36 @@ func pageOfTitle(t *testing.T, e *env, space, title string) string {
 	return id
 }
 
+// countCheck is a count the database must hold after an import.
+type countCheck struct {
+	what  string
+	query string
+	args  []any
+	want  int
+}
+
+// wantCounts fails the test for each count that differs.
+func (e *env) wantCounts(checks ...countCheck) {
+	e.t.Helper()
+	for _, c := range checks {
+		if got := e.count(c.query, c.args...); got != c.want {
+			e.t.Errorf("%s: %d, want %d", c.what, got, c.want)
+		}
+	}
+	if e.t.Failed() {
+		e.t.FailNow()
+	}
+}
+
+// wantReport fails the test when a report does not hold these numbers.
+func wantReport(t *testing.T, report map[string]any, want map[string]float64) {
+	t.Helper()
+	for key, n := range want {
+		if got, _ := report[key].(float64); got != n {
+			t.Fatalf("%s: %v, want %v in %+v", key, report[key], n, report)
+		}
+	}
+}
 func TestOnlyAnAdministratorImportsFromConfluence(t *testing.T) {
 	e, _ := confluenceSetup(t)
 	creator := e.user("creator@example.com", identity.PermUseProduct, identity.PermCreateSpace)
@@ -104,57 +134,42 @@ func TestAConfluenceSpaceComesInWithItsTreeHistoryAndFiles(t *testing.T) {
 	member := e.user("member@example.com", identity.PermUseProduct)
 	s := newSyntheticSpace()
 	run := admin.confluenceRead(s.b)
-	report := run["report"].(map[string]any)
-	if run["state"] != "ready" || report["pages"].(float64) != 2 || report["versions"].(float64) != 3 ||
-		report["comments"].(float64) != 2 || report["files"].(float64) != 1 {
+	if run["state"] != "ready" {
 		t.Fatalf("%+v", run)
 	}
-	if n := e.count(`SELECT count(*) FROM spaces WHERE key = $1`, testutil.ConfluenceSpaceKey); n != 0 {
-		t.Fatal("a report made a space")
-	}
+	wantReport(t, run["report"].(map[string]any), map[string]float64{"pages": 2, "versions": 3, "comments": 2, "files": 1})
+	e.wantCounts(countCheck{"spaces made by a report", `SELECT count(*) FROM spaces WHERE key = $1`, []any{testutil.ConfluenceSpaceKey}, 0})
 	id := run["id"].(string)
 	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "SYNCOPY", "accounts": map[string]any{"account-2": member.id}})
-	done := admin.carryOut(id)
-	if done["state"] != "done" {
+	if done := admin.carryOut(id); done["state"] != "done" {
 		t.Fatalf("%+v", done)
 	}
 	space := spaceOfKey(t, e, "SYNCOPY")
 	home, child := pageOfTitle(t, e, space, "Home"), pageOfTitle(t, e, space, "Child")
-	checks := []struct {
-		what  string
-		query string
-		args  []any
-		want  int
-	}{
-		{"home page", `SELECT count(*) FROM spaces WHERE id = $1 AND home_page_id = $2`, []any{space, home}, 1},
-		{"parent", `SELECT count(*) FROM pages WHERE id = $1 AND parent_id = $2`, []any{child, home}, 1},
-		{"versions", `SELECT count(*) FROM page_versions WHERE page_id = $1 AND imported`, []any{child}, 2},
-		{"mapped author", `SELECT count(*) FROM page_versions WHERE page_id = $1 AND number = 2 AND author_id = $2`, []any{child, member.id}, 1},
-		{"unmapped author", `SELECT count(*) FROM page_versions WHERE page_id = $1 AND number = 1 AND author_id = $2`, []any{child, admin.id}, 1},
-		{"comments", `SELECT count(*) FROM comments WHERE page_id = $1`, []any{child}, 2},
-		{"reply", `SELECT count(*) FROM comments WHERE page_id = $1 AND parent_id IS NOT NULL`, []any{child}, 1},
-		{"file", `SELECT count(*) FROM attachments WHERE page_id = $1 AND filename = 'notes.txt'`, []any{home}, 1},
-		{"label", `SELECT count(*) FROM page_labels WHERE page_id = $1 AND label = 'kept-label'`, []any{home}, 1},
-		{"restriction", `SELECT count(*) FROM page_restrictions WHERE page_id = $1 AND kind = 'view' AND subject_id = $2`, []any{child, member.id}, 1},
-		{"items", `SELECT count(*) FROM import_items WHERE run_id = $1`, []any{id}, 2},
-	}
-	for _, c := range checks {
-		if got := e.count(c.query, c.args...); got != c.want {
-			t.Errorf("%s: %d, want %d", c.what, got, c.want)
-		}
-	}
+	e.wantCounts(
+		countCheck{"home page", `SELECT count(*) FROM spaces WHERE id = $1 AND home_page_id = $2`, []any{space, home}, 1},
+		countCheck{"parent", `SELECT count(*) FROM pages WHERE id = $1 AND parent_id = $2`, []any{child, home}, 1},
+		countCheck{"versions", `SELECT count(*) FROM page_versions WHERE page_id = $1 AND imported`, []any{child}, 2},
+		countCheck{"mapped author", `SELECT count(*) FROM page_versions WHERE page_id = $1 AND number = 2 AND author_id = $2`, []any{child, member.id}, 1},
+		countCheck{"unmapped author", `SELECT count(*) FROM page_versions WHERE page_id = $1 AND number = 1 AND author_id = $2`, []any{child, admin.id}, 1},
+		countCheck{"comments", `SELECT count(*) FROM comments WHERE page_id = $1`, []any{child}, 2},
+		countCheck{"reply", `SELECT count(*) FROM comments WHERE page_id = $1 AND parent_id IS NOT NULL`, []any{child}, 1},
+		countCheck{"file", `SELECT count(*) FROM attachments WHERE page_id = $1 AND filename = 'notes.txt'`, []any{home}, 1},
+		countCheck{"label", `SELECT count(*) FROM page_labels WHERE page_id = $1 AND label = 'kept-label'`, []any{home}, 1},
+		countCheck{"restriction", `SELECT count(*) FROM page_restrictions WHERE page_id = $1 AND kind = 'view' AND subject_id = $2`, []any{child, member.id}, 1},
+		countCheck{"items", `SELECT count(*) FROM import_items WHERE run_id = $1`, []any{id}, 2},
+		countCheck{"upload left after the end", `SELECT count(*) FROM import_runs WHERE id = $1 AND object_key <> ''`, []any{id}, 0},
+	)
 	var body string
 	if err := e.app.Pool().QueryRow(context.Background(), `SELECT document::text FROM page_versions WHERE page_id = $1 ORDER BY number DESC LIMIT 1`, home).Scan(&body); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, "/pages/"+child) || !strings.Contains(body, "Not carried over: ") || !strings.Contains(body, "roadmap-planner") {
-		t.Fatalf("the home page lost its link or its note: %s", body)
-	}
-	if e.count(`SELECT count(*) FROM import_runs WHERE id = $1 AND object_key = ''`, id) != 1 {
-		t.Fatal("the upload of a finished import stayed")
+	for _, want := range []string{"/pages/" + child, "Not carried over: ", "roadmap-planner"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the home page lost %q: %s", want, body)
+		}
 	}
 }
-
 func TestAnUnmatchedConfluenceRestrictionStaysClosed(t *testing.T) {
 	e, admin := confluenceSetup(t)
 	s := newSyntheticSpace()
@@ -229,9 +244,8 @@ func TestAnImportThatStoppedGoesOnWithoutDoubles(t *testing.T) {
 	if ran, err := e.app.Jobs().RunOnce(context.Background()); err != nil || !ran {
 		t.Fatalf("%v %v", ran, err)
 	}
-	if n := e.count(`SELECT count(*) FROM import_items WHERE run_id = $1`, id); n != 1 {
-		t.Fatalf("the first job wrote %d pages", n)
-	}
+	items := `SELECT count(*) FROM import_items WHERE run_id = $1`
+	e.wantCounts(countCheck{"pages of the first job", items, []any{id}, 1})
 	if _, err := e.app.Pool().Exec(context.Background(), `UPDATE jobs SET status = 'failed' WHERE status = 'queued'`); err != nil {
 		t.Fatal(err)
 	}
@@ -241,22 +255,14 @@ func TestAnImportThatStoppedGoesOnWithoutDoubles(t *testing.T) {
 	if done["state"] != "done" {
 		t.Fatalf("%+v", done)
 	}
-	space := spaceOfKey(t, e, "GOESON")
-	if n := e.count(`SELECT count(*) FROM pages WHERE space_id = $1`, space); n != 5 {
-		t.Fatalf("%d pages, want 5", n)
-	}
-	if n := e.count(`SELECT count(*) FROM import_items WHERE run_id = $1`, id); n != 5 {
-		t.Fatalf("%d items, want 5", n)
-	}
-	if n := e.count(`SELECT count(*) FROM spaces WHERE key LIKE 'GOESON%'`); n != 1 {
-		t.Fatalf("%d spaces", n)
-	}
-	report := done["report"].(map[string]any)
-	if report["pages"].(float64) != 5 || report["done"].(float64) != 5 || report["comments"].(float64) != 2 {
-		t.Fatalf("the report of a run that went on differs: %+v", report)
-	}
+	e.wantCounts(
+		countCheck{"pages", `SELECT count(*) FROM pages WHERE space_id = $1`, []any{spaceOfKey(t, e, "GOESON")}, 5},
+		countCheck{"items", items, []any{id}, 5},
+		countCheck{"spaces", `SELECT count(*) FROM spaces WHERE key LIKE 'GOESON%'`, nil, 1},
+	)
+	// The report of a run that went on is that of a run in one go.
+	wantReport(t, done["report"].(map[string]any), map[string]float64{"pages": 5, "done": 5, "comments": 2})
 }
-
 func TestAFailedConfluenceImportCanBeStartedAgain(t *testing.T) {
 	e, admin := confluenceSetup(t)
 	s := newSyntheticSpace()

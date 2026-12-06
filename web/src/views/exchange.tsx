@@ -678,8 +678,10 @@ function ImportUpload({
     mutationFn: (file: File) => start(file, { onProgress: setShare }),
     onSettled: () => setShare(0),
   });
-  const pick = (file: File) => {
-    const max = limit.data?.max_import_mib;
+  const pick = async (file: File) => {
+    // A file picked before the limit has loaded waits for it, so it is never sent unchecked.
+    const known = limit.data ?? (await limit.refetch()).data;
+    const max = known?.max_import_mib;
     if (max !== undefined && file.size > max * MIB) {
       setTooLarge(t('exchange.overLimit', { size: formatSize(file.size), limit: formatSize(max * MIB) }));
       return;
@@ -697,7 +699,7 @@ function ImportUpload({
           <p role="status">{t('exchange.uploadingShare', { percent: Math.round(share * 100) })}</p>
         </div>
       ) : (
-        <FilePicker label={label} accept={accept} onPick={pick} />
+        <FilePicker label={label} accept={accept} onPick={(file) => void pick(file)} />
       )}
       {tooLarge && <Notice kind="error">{tooLarge}</Notice>}
       <ErrorNote error={failure ?? limit.error} />

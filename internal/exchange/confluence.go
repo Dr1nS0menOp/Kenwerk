@@ -410,15 +410,7 @@ func (s *Service) writeConfluence(ctx context.Context, c identity.Caller, run *I
 	if err != nil {
 		return err
 	}
-	m, err := mappingOf(*run)
-	if err != nil {
-		return err
-	}
-	targets, spaceID, err := s.confluenceSpace(ctx, c, run, src.x, m)
-	if err != nil {
-		return err
-	}
-	p, err := s.confluencePlanner(ctx, src, targets, m, c.UserID)
+	p, spaceID, err := s.prepareConfluence(ctx, c, run, src)
 	if err != nil {
 		return err
 	}
@@ -429,33 +421,8 @@ func (s *Service) writeConfluence(ctx context.Context, c identity.Caller, run *I
 	report := newConfluenceReport(src.x)
 	result.Total = len(src.x.pages)
 	w := confluenceWriter{s: s, c: c, run: run, spaceID: spaceID, budget: src.budget, result: result, lastSaved: time.Now()}
-	written := 0
-	for _, it := range src.x.pages {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		plan, err := p.plan(it)
-		if err != nil {
-			return err
-		}
-		// A page written by an earlier job still counts, so the report of a run that went on is
-		// the same as that of a run in one go.
-		if done[plan.page.ID] {
-			countPlan(result, report, plan, it)
-			result.Done++
-			continue
-		}
-		// Each job writes at least one page, so handing over always makes progress.
-		if written > 0 && time.Since(started) > s.handOverAfter {
-			return w.handOver(ctx)
-		}
-		if err := w.page(ctx, plan); err != nil {
-			return fmt.Errorf("exchange: import page %d: %w", it.id, err)
-		}
-		written++
-		countPlan(result, report, plan, it)
-		result.Done++
-		w.saveProgress(ctx)
+	if err := w.pages(ctx, cfWork{planner: p, done: done, report: report, started: started}); err != nil {
+		return err
 	}
 	report.Authors = authorsOf(src.x)
 	result.Warnings = []string{}
@@ -463,6 +430,61 @@ func (s *Service) writeConfluence(ctx context.Context, c identity.Caller, run *I
 	return w.finish(ctx, p)
 }
 
+// prepareConfluence makes the space, or finds it again for a run that goes on, and the planner.
+func (s *Service) prepareConfluence(ctx context.Context, c identity.Caller, run *ImportRun, src confluenceSource) (*cfPlanner, uuid.UUID, error) {
+	m, err := mappingOf(*run)
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	targets, spaceID, err := s.confluenceSpace(ctx, c, run, src.x, m)
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	p, err := s.confluencePlanner(ctx, src, targets, m, c.UserID)
+	return p, spaceID, err
+}
+
+// cfWork is what the pages of one job are written with.
+type cfWork struct {
+	planner *cfPlanner
+	done    map[uuid.UUID]bool
+	report  *ConfluenceReport
+	started time.Time
+}
+
+// pages writes every page not yet done, and hands the rest over to a fresh job when this one
+// has worked long enough.
+func (w *confluenceWriter) pages(ctx context.Context, work cfWork) error {
+	written := 0
+	for _, it := range work.planner.x.pages {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		plan, err := work.planner.plan(it)
+		if err != nil {
+			return err
+		}
+		// A page written by an earlier job still counts, so the report of a run that went on is
+		// the same as that of a run in one go.
+		if work.done[plan.page.ID] {
+			countPlan(w.result, work.report, plan, it)
+			w.result.Done++
+			continue
+		}
+		// Each job writes at least one page, so handing over always makes progress.
+		if written > 0 && time.Since(work.started) > w.s.handOverAfter {
+			return w.handOver(ctx)
+		}
+		if err := w.page(ctx, plan); err != nil {
+			return fmt.Errorf("exchange: import page %d: %w", it.id, err)
+		}
+		written++
+		countPlan(w.result, work.report, plan, it)
+		w.result.Done++
+		w.saveProgress(ctx)
+	}
+	return nil
+}
 func (s *Service) markRunning(ctx context.Context, runID uuid.UUID) error {
 	_, err := s.pool.Exec(ctx, `UPDATE import_runs SET state = $2 WHERE id = $1`, runID, importRunning)
 	return err
@@ -501,45 +523,55 @@ func (s *Service) confluenceSpace(ctx context.Context, c identity.Caller, run *I
 		name = string(r[:maxSpaceNameRunes])
 	}
 	sources, targets := newTargets(x)
-	spaceID := ids.New()
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		free, err := spaces.KeyFreeIn(ctx, tx, key)
-		if err != nil {
-			return err
-		}
-		if !free {
-			return apperr.Conflict("key_taken", "This key is already in use.")
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO spaces (id, origin_instance_id, key, name, description, icon, status, created_by)
-			VALUES ($1, $2, $3, $4, '', '', 'active', $5)`, spaceID, s.instanceID, key, name, c.UserID); err != nil {
-			return err
-		}
-		// The space is the importer's alone while pages come in (D13).
-		if err := permissions.ApplyTemplateTx(ctx, tx, spaceID, permissions.Subject{Type: permissions.SubjectUser, ID: c.UserID}, permissions.TemplateSpaceAdmin); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO import_sources (run_id, source, target_id) SELECT $1, unnest($2::text[]), unnest($3::uuid[])`,
-			run.ID, sources, targetList(sources, targets)); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE import_runs SET space_id = $2 WHERE id = $1`, run.ID, spaceID); err != nil {
-			return err
-		}
-		if _, err := audit.Record(ctx, tx, c.Event("space.imported", "space", spaceID.String(), spaceID.String(),
-			map[string]any{"import": run.ID, "format": KindConfluence, "imported_history": true})); err != nil {
-			return err
-		}
-		_, err = outbox.Enqueue(ctx, tx, "space.imported", map[string]any{"space_id": spaceID, "import_id": run.ID})
-		return err
-	})
+	space := cfNewSpace{id: ids.New(), key: key, name: name, sources: sources, targets: targetList(sources, targets)}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.insertConfluenceSpace(ctx, tx, c, run.ID, space) })
+	if isUniqueViolation(err) {
+		return nil, uuid.Nil, apperr.Conflict("key_taken", "This key is already in use.")
+	}
 	if err != nil {
-		if isUniqueViolation(err) {
-			return nil, uuid.Nil, apperr.Conflict("key_taken", "This key is already in use.")
-		}
 		return nil, uuid.Nil, err
 	}
-	run.SpaceID = &spaceID
-	return targets, spaceID, nil
+	run.SpaceID = &space.id
+	return targets, space.id, nil
+}
+
+// cfNewSpace is the space an import makes, and the ids here of the rows of the backup.
+type cfNewSpace struct {
+	id        uuid.UUID
+	key, name string
+	sources   []string
+	targets   []uuid.UUID
+}
+
+func (s *Service) insertConfluenceSpace(ctx context.Context, tx pgx.Tx, c identity.Caller, runID uuid.UUID, space cfNewSpace) error {
+	free, err := spaces.KeyFreeIn(ctx, tx, space.key)
+	if err != nil {
+		return err
+	}
+	if !free {
+		return apperr.Conflict("key_taken", "This key is already in use.")
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO spaces (id, origin_instance_id, key, name, description, icon, status, created_by)
+		VALUES ($1, $2, $3, $4, '', '', 'active', $5)`, space.id, s.instanceID, space.key, space.name, c.UserID); err != nil {
+		return err
+	}
+	// The space is the importer's alone while pages come in (D13).
+	if err := permissions.ApplyTemplateTx(ctx, tx, space.id, permissions.Subject{Type: permissions.SubjectUser, ID: c.UserID}, permissions.TemplateSpaceAdmin); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO import_sources (run_id, source, target_id) SELECT $1, unnest($2::text[]), unnest($3::uuid[])`,
+		runID, space.sources, space.targets); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE import_runs SET space_id = $2 WHERE id = $1`, runID, space.id); err != nil {
+		return err
+	}
+	if _, err := audit.Record(ctx, tx, c.Event("space.imported", "space", space.id.String(), space.id.String(),
+		map[string]any{"import": runID, "format": KindConfluence, "imported_history": true})); err != nil {
+		return err
+	}
+	_, err = outbox.Enqueue(ctx, tx, "space.imported", map[string]any{"space_id": space.id, "import_id": runID})
+	return err
 }
 
 // newTargets gives every page, comment and file of a backup a new id, in a stable order.
@@ -617,39 +649,51 @@ func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
 				return err
 			}
 		}
-		for _, label := range plan.labels {
-			if _, err := tx.Exec(ctx, `INSERT INTO page_labels (page_id, label, created_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-				plan.page.ID, label, w.c.UserID); err != nil {
-				return err
-			}
-		}
-		for _, r := range plan.restrictions {
-			if _, err := tx.Exec(ctx, `INSERT INTO page_restrictions (page_id, kind, subject_type, subject_id) VALUES ($1, $2, $3, $4)
-				ON CONFLICT DO NOTHING`, plan.page.ID, r.kind, r.subjectType, r.subject); err != nil {
-				return err
-			}
-		}
-		for _, cm := range plan.comments {
-			if _, err := tx.Exec(ctx, `INSERT INTO comments (id, origin_instance_id, space_id, page_id, parent_id, author_id, body, status, editors_only, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', false, $8)`, cm.id, w.s.instanceID, w.spaceID, plan.page.ID, cm.parent,
-				cm.author, cm.body, cm.created); err != nil {
-				return err
-			}
+		if err := w.around(ctx, tx, plan); err != nil {
+			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO import_items (run_id, page_id, source, version) VALUES ($1, $2, $3, $4)`,
 			w.run.ID, plan.page.ID, sourceKey(cfPage, plan.source), len(plan.page.Versions))
 		return err
 	})
 	if err != nil {
-		// The page rolled back, so its stored files belong to nothing. One that cannot be removed
-		// now is logged, so the page itself still fails with its own error.
-		for _, key := range stored {
-			if delErr := w.s.store.Delete(context.WithoutCancel(ctx), key); delErr != nil && !errors.Is(delErr, storage.ErrNotFound) {
-				w.s.log.Error("removing a file of a failed page failed", "error", delErr, "import", w.run.ID)
-			}
-		}
+		w.forget(ctx, stored)
 	}
 	return err
+}
+
+// around writes the labels, restrictions and comments of a page.
+func (w *confluenceWriter) around(ctx context.Context, tx pgx.Tx, plan cfPagePlan) error {
+	for _, label := range plan.labels {
+		if _, err := tx.Exec(ctx, `INSERT INTO page_labels (page_id, label, created_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+			plan.page.ID, label, w.c.UserID); err != nil {
+			return err
+		}
+	}
+	for _, r := range plan.restrictions {
+		if _, err := tx.Exec(ctx, `INSERT INTO page_restrictions (page_id, kind, subject_type, subject_id) VALUES ($1, $2, $3, $4)
+			ON CONFLICT DO NOTHING`, plan.page.ID, r.kind, r.subjectType, r.subject); err != nil {
+			return err
+		}
+	}
+	for _, cm := range plan.comments {
+		if _, err := tx.Exec(ctx, `INSERT INTO comments (id, origin_instance_id, space_id, page_id, parent_id, author_id, body, status, editors_only, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', false, $8)`, cm.id, w.s.instanceID, w.spaceID, plan.page.ID, cm.parent,
+			cm.author, cm.body, cm.created); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forget removes the stored files of a page that rolled back, which belong to nothing now. One
+// that cannot be removed is logged, so the page itself still fails with its own error.
+func (w *confluenceWriter) forget(ctx context.Context, stored []string) {
+	for _, key := range stored {
+		if err := w.s.store.Delete(context.WithoutCancel(ctx), key); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			w.s.log.Error("removing a file of a failed page failed", "error", err, "import", w.run.ID)
+		}
+	}
 }
 
 // file stores one file of a page. Its bytes count against what the archive may unpack to.

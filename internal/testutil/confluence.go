@@ -210,6 +210,24 @@ func (b *ConfluenceBackup) Zip() ([]byte, error) {
 			return nil, err
 		}
 	}
+	if err := b.putTables(put); err != nil {
+		return nil, err
+	}
+	for _, files := range []map[string][]byte{prefixed("attachments/", b.Files), b.Extra} {
+		for name, data := range files {
+			if err := put(name, data); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// putTables writes every table, in the order of their names, gzipped where the test asks.
+func (b *ConfluenceBackup) putTables(put func(name string, data []byte) error) error {
 	tables := make([]string, 0, len(confluenceColumns))
 	for table := range confluenceColumns {
 		tables = append(tables, table)
@@ -218,35 +236,36 @@ func (b *ConfluenceBackup) Zip() ([]byte, error) {
 	for _, table := range tables {
 		data, err := b.Table(table)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if b.Gzipped[table] {
-			var z bytes.Buffer
-			gw := gzip.NewWriter(&z)
-			if _, err := gw.Write(data); err != nil {
-				return nil, err
+			if data, err = gzipped(data); err != nil {
+				return err
 			}
-			if err := gw.Close(); err != nil {
-				return nil, err
-			}
-			data = z.Bytes()
 		}
 		if err := put(table+".csv.gz", data); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	for name, data := range b.Files {
-		if err := put("attachments/"+name, data); err != nil {
-			return nil, err
-		}
-	}
-	for name, data := range b.Extra {
-		if err := put(name, data); err != nil {
-			return nil, err
-		}
-	}
-	if err := zw.Close(); err != nil {
+	return nil
+}
+
+func gzipped(data []byte) ([]byte, error) {
+	var z bytes.Buffer
+	gw := gzip.NewWriter(&z)
+	if _, err := gw.Write(data); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	if err := gw.Close(); err != nil {
+		return nil, err
+	}
+	return z.Bytes(), nil
+}
+
+func prefixed(prefix string, files map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(files))
+	for name, data := range files {
+		out[prefix+name] = data
+	}
+	return out
 }

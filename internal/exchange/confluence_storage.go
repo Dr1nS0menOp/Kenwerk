@@ -102,48 +102,57 @@ func parseStorage(body string) (*xnode, string) {
 	dec.Strict = false
 	dec.AutoClose = storageVoidElements
 	dec.Entity = xml.HTMLEntity
-	root := &xnode{name: storageRoot}
 	// The wrapper itself becomes root, so the elements of the body are its children.
-	var stack []*xnode
+	tree := storageTree{root: &xnode{name: storageRoot}}
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
-			return root, ""
+			return tree.root, ""
 		}
 		if err != nil {
 			rest := body
 			if offset := int(dec.InputOffset()) - len(storageRoot) - 2; offset > 0 && offset < len(body) {
 				rest = body[offset:]
 			}
-			return root, rest
+			return tree.root, rest
 		}
-		if len(stack) == 0 {
-			if _, ok := tok.(xml.StartElement); ok {
-				stack = append(stack, root)
-			}
-			continue
+		tree.take(tok)
+	}
+}
+
+// storageTree builds the tree of a body from its tokens.
+type storageTree struct {
+	root  *xnode
+	stack []*xnode
+}
+
+func (t *storageTree) take(tok xml.Token) {
+	if len(t.stack) == 0 {
+		if _, ok := tok.(xml.StartElement); ok {
+			t.stack = append(t.stack, t.root)
 		}
-		top := stack[len(stack)-1]
-		switch t := tok.(type) {
-		case xml.StartElement:
-			n := &xnode{name: qualified(t.Name), attrs: map[string]string{}}
-			for _, a := range t.Attr {
-				n.attrs[qualified(a.Name)] = a.Value
-			}
-			if len(stack) > maxStorageDepth {
-				// Too deep: its words still count, in the element above.
-				stack = append(stack, top)
-				continue
-			}
-			top.children = append(top.children, n)
-			stack = append(stack, n)
-		case xml.EndElement:
-			if len(stack) > 1 {
-				stack = stack[:len(stack)-1]
-			}
-		case xml.CharData:
-			top.children = append(top.children, &xnode{text: string(t)})
+		return
+	}
+	top := t.stack[len(t.stack)-1]
+	switch tok := tok.(type) {
+	case xml.StartElement:
+		if len(t.stack) > maxStorageDepth {
+			// Too deep: its words still count, in the element above.
+			t.stack = append(t.stack, top)
+			return
 		}
+		n := &xnode{name: qualified(tok.Name), attrs: make(map[string]string, len(tok.Attr))}
+		for _, a := range tok.Attr {
+			n.attrs[qualified(a.Name)] = a.Value
+		}
+		top.children = append(top.children, n)
+		t.stack = append(t.stack, n)
+	case xml.EndElement:
+		if len(t.stack) > 1 {
+			t.stack = t.stack[:len(t.stack)-1]
+		}
+	case xml.CharData:
+		top.children = append(top.children, &xnode{text: string(tok)})
 	}
 }
 
@@ -276,20 +285,17 @@ func (r *storageReader) block(n *xnode, depth int) []document.Node {
 		"ac:adf-extension", "ac:adf-fallback":
 		return r.blocks(n.children, depth)
 	case "h1", "h2", "h3", "h4", "h5", "h6":
-		level, _ := strconv.Atoi(n.name[1:])
-		content := trimInline(r.inlines(n.children, nil, depth))
-		if !hasWords(content) {
-			return nil
-		}
-		return []document.Node{{Type: document.TypeHeading, Attrs: map[string]any{"level": level}, Content: content}}
+		return r.heading(n, depth)
 	case "ul", "ol":
 		return r.list(n, depth)
 	case "blockquote":
-		content := r.blocks(n.children, depth)
-		if len(content) == 0 {
-			return nil
-		}
-		return []document.Node{{Type: document.TypeBlockquote, Content: content}}
+		return r.quote(n, depth)
+	}
+	return r.otherBlock(n, depth)
+}
+
+func (r *storageReader) otherBlock(n *xnode, depth int) []document.Node {
+	switch n.name {
 	case "pre":
 		return []document.Node{codeOf(n.words())}
 	case "hr":
@@ -306,6 +312,22 @@ func (r *storageReader) block(n *xnode, depth int) []document.Node {
 	return r.blocks(n.children, depth)
 }
 
+func (r *storageReader) heading(n *xnode, depth int) []document.Node {
+	level, _ := strconv.Atoi(n.name[1:])
+	content := trimInline(r.inlines(n.children, nil, depth))
+	if !hasWords(content) {
+		return nil
+	}
+	return []document.Node{{Type: document.TypeHeading, Attrs: map[string]any{"level": level}, Content: content}}
+}
+
+func (r *storageReader) quote(n *xnode, depth int) []document.Node {
+	content := r.blocks(n.children, depth)
+	if len(content) == 0 {
+		return nil
+	}
+	return []document.Node{{Type: document.TypeBlockquote, Content: content}}
+}
 func textBlocks(words string) []document.Node {
 	words = strings.TrimSpace(words)
 	if words == "" {
@@ -339,28 +361,35 @@ func (r *storageReader) inline(n *xnode, marks []document.Mark, depth int) []doc
 	if depth > maxStorageDepth || storageDropped[n.name] {
 		return nil
 	}
-	switch n.name {
-	case "br":
-		return []document.Node{{Type: document.TypeHardBreak}}
-	case "a":
-		return r.inlines(n.children, withLink(marks, n.attr("href")), depth)
-	case "ac:link":
-		return r.link(n, marks, depth)
-	case "ac:emoticon":
-		return textNodes("("+n.attr("ac:name")+")", marks)
-	case "time":
-		if when := n.attr("datetime"); when != "" {
-			return textNodes(when, marks)
-		}
-	case "ac:structured-macro", "ac:macro":
-		return r.inlineMacro(n, marks)
-	case "ac:image":
-		return textNodes(n.attr("ac:alt"), marks)
+	if out, ok := r.inlineElement(n, marks, depth); ok {
+		return out
 	}
 	if mark, ok := storageMarks[n.name]; ok {
 		marks = append(append([]document.Mark{}, marks...), document.Mark{Type: mark})
 	}
 	return r.inlines(n.children, marks, depth)
+}
+
+// inlineElement reads the elements of a line that are more than a mark around their words.
+func (r *storageReader) inlineElement(n *xnode, marks []document.Mark, depth int) ([]document.Node, bool) {
+	switch n.name {
+	case "br":
+		return []document.Node{{Type: document.TypeHardBreak}}, true
+	case "a":
+		return r.inlines(n.children, withLink(marks, n.attr("href")), depth), true
+	case "ac:link":
+		return r.link(n, marks, depth), true
+	case "ac:emoticon":
+		return textNodes("("+n.attr("ac:name")+")", marks), true
+	case "time":
+		when := n.attr("datetime")
+		return textNodes(when, marks), when != ""
+	case "ac:structured-macro", "ac:macro":
+		return r.inlineMacro(n, marks), true
+	case "ac:image":
+		return textNodes(n.attr("ac:alt"), marks), true
+	}
+	return nil, false
 }
 
 // textNodes keeps one space between words of neighbouring elements, and none at the ends of a
@@ -384,6 +413,17 @@ func textNodes(raw string, marks []document.Mark) []document.Node {
 
 // trimInline removes the spaces at the ends of a line, and joins what is left.
 func trimInline(list []document.Node) []document.Node {
+	out := trimEnd(trimStart(joinTexts(list)))
+	for i := range out {
+		if out[i].Type == document.TypeText {
+			out[i].Text = strings.ReplaceAll(out[i].Text, "  ", " ")
+		}
+	}
+	return out
+}
+
+// joinTexts joins neighbouring texts with the same marks.
+func joinTexts(list []document.Node) []document.Node {
 	var out []document.Node
 	for _, n := range list {
 		if n.Type == document.TypeText && len(out) > 0 {
@@ -395,6 +435,10 @@ func trimInline(list []document.Node) []document.Node {
 		}
 		out = append(out, n)
 	}
+	return out
+}
+
+func trimStart(out []document.Node) []document.Node {
 	for len(out) > 0 && out[0].Type == document.TypeText {
 		out[0].Text = strings.TrimLeft(out[0].Text, " ")
 		if out[0].Text != "" {
@@ -402,6 +446,10 @@ func trimInline(list []document.Node) []document.Node {
 		}
 		out = out[1:]
 	}
+	return out
+}
+
+func trimEnd(out []document.Node) []document.Node {
 	for len(out) > 0 && out[len(out)-1].Type == document.TypeText {
 		last := &out[len(out)-1]
 		last.Text = strings.TrimRight(last.Text, " ")
@@ -410,14 +458,8 @@ func trimInline(list []document.Node) []document.Node {
 		}
 		out = out[:len(out)-1]
 	}
-	for i := range out {
-		if out[i].Type == document.TypeText {
-			out[i].Text = strings.ReplaceAll(out[i].Text, "  ", " ")
-		}
-	}
 	return out
 }
-
 func sameMarks(a, b []document.Mark) bool {
 	if len(a) != len(b) {
 		return false
@@ -441,45 +483,48 @@ func withLink(marks []document.Mark, href string) []document.Mark {
 
 // link reads an ac:link: what it points to, and the words it shows.
 func (r *storageReader) link(n *xnode, marks []document.Mark, depth int) []document.Node {
-	words := func(fallback string) []document.Node {
-		if body := n.child("ac:link-body"); body != nil {
-			return r.inlines(body.children, marks, depth)
-		}
-		if plain := n.child("ac:plain-text-link-body"); plain != nil {
-			return textNodes(plain.words(), marks)
-		}
-		return textNodes(fallback, marks)
-	}
-	linked := func(href, fallback string) []document.Node {
-		saved := marks
-		marks = withLink(marks, href)
-		out := words(fallback)
-		marks = saved
-		return out
-	}
-	switch {
-	case n.child("ri:page") != nil || n.child("ri:blog-post") != nil:
-		target := n.child("ri:page")
-		if target == nil {
-			target = n.child("ri:blog-post")
-		}
+	if target := firstChild(n, "ri:page", "ri:blog-post"); target != nil {
 		title := target.attr("ri:content-title")
 		if id, ok := r.links.page(title, target.attr("ri:space-key")); ok {
-			return linked("/pages/"+id.String(), title)
+			return r.linkWords(n, title, withLink(marks, "/pages/"+id.String()), depth)
 		}
-		return words(title)
-	case n.child("ri:attachment") != nil:
-		return words(n.child("ri:attachment").attr("ri:filename"))
-	case n.child("ri:url") != nil:
-		value := n.child("ri:url").attr("ri:value")
-		return linked(value, value)
-	case n.child("ri:user") != nil:
-		return r.mention(n.child("ri:user"), marks)
+		return r.linkWords(n, title, marks, depth)
+	}
+	if file := n.child("ri:attachment"); file != nil {
+		return r.linkWords(n, file.attr("ri:filename"), marks, depth)
+	}
+	if url := n.child("ri:url"); url != nil {
+		value := url.attr("ri:value")
+		return r.linkWords(n, value, withLink(marks, value), depth)
+	}
+	if user := n.child("ri:user"); user != nil {
+		return r.mention(user, marks)
 	}
 	if anchor := n.attr("ac:anchor"); anchor != "" {
-		return linked("#"+anchor, anchor)
+		return r.linkWords(n, anchor, withLink(marks, "#"+anchor), depth)
 	}
-	return words("")
+	return r.linkWords(n, "", marks, depth)
+}
+
+// linkWords are the words a link shows: its body, else fallback.
+func (r *storageReader) linkWords(n *xnode, fallback string, marks []document.Mark, depth int) []document.Node {
+	if body := n.child("ac:link-body"); body != nil {
+		return r.inlines(body.children, marks, depth)
+	}
+	if plain := n.child("ac:plain-text-link-body"); plain != nil {
+		return textNodes(plain.words(), marks)
+	}
+	return textNodes(fallback, marks)
+}
+
+// firstChild is the first child of n with one of the names, in the order of the names.
+func firstChild(n *xnode, names ...string) *xnode {
+	for _, name := range names {
+		if c := n.child(name); c != nil {
+			return c
+		}
+	}
+	return nil
 }
 
 // mention is a person here, when the mapping knows them; else words that say a person was
@@ -540,31 +585,33 @@ func (r *storageReader) table(n *xnode, depth int) []document.Node {
 func (r *storageReader) row(tr *xnode, depth int) document.Node {
 	row := document.Node{Type: document.TypeTableRow}
 	for _, c := range tr.children {
-		if c.name != "td" && c.name != "th" {
-			continue
+		if c.name == "td" || c.name == "th" {
+			row.Content = append(row.Content, r.cell(c, depth))
 		}
-		cell := document.Node{Type: document.TypeTableCell}
-		if c.name == "th" {
-			cell.Type = document.TypeTableHeader
-		}
-		attrs := map[string]any{}
-		for _, key := range []string{"colspan", "rowspan"} {
-			if span, err := strconv.Atoi(c.attr(key)); err == nil && span > 1 && span < 1000 {
-				attrs[key] = span
-			}
-		}
-		if len(attrs) > 0 {
-			cell.Attrs = attrs
-		}
-		cell.Content = r.blocks(c.children, depth)
-		if len(cell.Content) == 0 {
-			cell.Content = []document.Node{{Type: document.TypeParagraph}}
-		}
-		row.Content = append(row.Content, cell)
 	}
 	return row
 }
 
+func (r *storageReader) cell(c *xnode, depth int) document.Node {
+	cell := document.Node{Type: document.TypeTableCell}
+	if c.name == "th" {
+		cell.Type = document.TypeTableHeader
+	}
+	attrs := map[string]any{}
+	for _, key := range []string{"colspan", "rowspan"} {
+		if span, err := strconv.Atoi(c.attr(key)); err == nil && span > 1 && span < 1000 {
+			attrs[key] = span
+		}
+	}
+	if len(attrs) > 0 {
+		cell.Attrs = attrs
+	}
+	cell.Content = r.blocks(c.children, depth)
+	if len(cell.Content) == 0 {
+		cell.Content = []document.Node{{Type: document.TypeParagraph}}
+	}
+	return cell
+}
 func (r *storageReader) tasks(n *xnode, depth int) []document.Node {
 	list := document.Node{Type: document.TypeTaskList}
 	for _, task := range n.children {
@@ -652,52 +699,65 @@ func (r *storageReader) macro(n *xnode, depth int) []document.Node {
 	rich := n.child("ac:rich-text-body")
 	plain := n.child("ac:plain-text-body")
 	if kind, ok := panelOfMacro[name]; ok {
-		var content []document.Node
-		if title := params["title"]; title != "" {
-			content = append(content, document.Node{Type: document.TypeParagraph,
-				Content: []document.Node{{Type: document.TypeText, Text: title, Marks: []document.Mark{{Type: document.MarkBold}}}}})
-		}
-		if rich != nil {
-			content = append(content, r.blocks(rich.children, depth)...)
-		}
-		if len(content) == 0 {
-			content = []document.Node{{Type: document.TypeParagraph}}
-		}
-		return []document.Node{{Type: document.TypePanel, Attrs: map[string]any{"kind": kind}, Content: content}}
+		return []document.Node{r.panel(kind, params["title"], rich, depth)}
 	}
 	switch name {
 	case "code", "noformat":
-		block := codeOf("")
-		if plain != nil {
-			block = codeOf(plain.words())
-		}
-		attrs := map[string]any{}
-		if language := strings.ToLower(params["language"]); language != "" {
-			attrs["language"] = language
-		}
-		if title := params["title"]; title != "" {
-			attrs["title"] = title
-		}
-		if len(attrs) > 0 {
-			block.Attrs = attrs
-		}
-		// A language the gate does not know must not cost the code itself.
-		if !passesGate(block) {
-			block.Attrs = nil
-		}
-		return []document.Node{block}
+		return []document.Node{codeMacro(params, plain)}
 	case "expand":
 		content := []document.Node{{Type: document.TypeParagraph}}
-		if rich != nil {
-			if blocks := r.blocks(rich.children, depth); len(blocks) > 0 {
-				content = blocks
-			}
+		if blocks := r.richBlocks(rich, depth); len(blocks) > 0 {
+			content = blocks
 		}
 		return []document.Node{{Type: document.TypeExpand, Attrs: map[string]any{"title": params["title"]}, Content: content}}
 	case "anchor":
 		return nil
 	}
 	return []document.Node{r.note(name, params, rich, plain, depth)}
+}
+
+// richBlocks are the blocks of a macro's body, if it has one.
+func (r *storageReader) richBlocks(rich *xnode, depth int) []document.Node {
+	if rich == nil {
+		return nil
+	}
+	return r.blocks(rich.children, depth)
+}
+
+func (r *storageReader) panel(kind, title string, rich *xnode, depth int) document.Node {
+	var content []document.Node
+	if title != "" {
+		content = append(content, document.Node{Type: document.TypeParagraph,
+			Content: []document.Node{{Type: document.TypeText, Text: title, Marks: []document.Mark{{Type: document.MarkBold}}}}})
+	}
+	content = append(content, r.richBlocks(rich, depth)...)
+	if len(content) == 0 {
+		content = []document.Node{{Type: document.TypeParagraph}}
+	}
+	return document.Node{Type: document.TypePanel, Attrs: map[string]any{"kind": kind}, Content: content}
+}
+
+// codeMacro is a block of code, with its language and title when the gate knows them.
+func codeMacro(params map[string]string, plain *xnode) document.Node {
+	block := codeOf("")
+	if plain != nil {
+		block = codeOf(plain.words())
+	}
+	attrs := map[string]any{}
+	if language := strings.ToLower(params["language"]); language != "" {
+		attrs["language"] = language
+	}
+	if title := params["title"]; title != "" {
+		attrs["title"] = title
+	}
+	if len(attrs) > 0 {
+		block.Attrs = attrs
+	}
+	// A language the gate does not know must not cost the code itself.
+	if !passesGate(block) {
+		block.Attrs = nil
+	}
+	return block
 }
 
 // note keeps a macro without an equal visible: its name, its parameters and its words (D10).

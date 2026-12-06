@@ -57,10 +57,7 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 	if err != nil {
 		return run, err
 	}
-	// An import from Confluence that failed before it made its space, such as on a key that was
-	// taken in the meantime, may still change its key and people (spec 119, D8).
-	unwritten := run.Kind == KindConfluence && run.State == importFailed && run.SpaceID == nil
-	if run.State != importReady && !unwritten {
+	if !mappable(run) {
 		return run, apperr.Conflict("import_not_ready", "This import cannot change now.")
 	}
 	if m.Fingerprint != "" && !fingerprintNamesSigner(m.Fingerprint, run.Report) {
@@ -81,6 +78,14 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 		_, err := outbox.Enqueue(ctx, tx, "import.mapped", map[string]any{"import_id": id})
 		return err
 	})
+}
+
+// mappable says whether the choices of a run may still change: when its report is ready, or
+// when an import from Confluence failed before it made its space, such as on a key that was
+// taken in the meantime (spec 119, D8).
+func mappable(run ImportRun) bool {
+	unwritten := run.Kind == KindConfluence && run.State == importFailed && run.SpaceID == nil
+	return run.State == importReady || unwritten
 }
 
 func mappingOf(run ImportRun) (ImportMapping, error) {

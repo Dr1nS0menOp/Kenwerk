@@ -42,12 +42,38 @@ func sourceKey(kind cfKind, id int64) string {
 // parent does not come along, and a page in a loop of parents go to the top; their parent is
 // cleared, so the tree here holds no loop.
 func treeOrder(list []*cfItem) (ordered []*cfItem, orphans, loops int) {
+	roots, children, orphans := treeOf(list)
+	walk := treeWalk{children: children, visited: make(map[int64]bool, len(list))}
+	for _, it := range roots {
+		walk.visit(it)
+	}
+	// What is left sits in a loop: each loop is broken at its lowest id.
+	rest := make([]*cfItem, 0)
+	for _, it := range list {
+		if !walk.visited[it.id] {
+			rest = append(rest, it)
+		}
+	}
+	sort.Slice(rest, func(i, j int) bool { return rest[i].id < rest[j].id })
+	for _, it := range rest {
+		if walk.visited[it.id] {
+			continue
+		}
+		it.parent = 0
+		loops++
+		walk.visit(it)
+	}
+	return walk.ordered, orphans, loops
+}
+
+// treeOf splits the pages into those at the top and the children of each page, each list in
+// the order of its siblings. A page whose parent does not come along goes to the top.
+func treeOf(list []*cfItem) (roots []*cfItem, children map[int64][]*cfItem, orphans int) {
 	byID := make(map[int64]*cfItem, len(list))
 	for _, it := range list {
 		byID[it.id] = it
 	}
-	children := map[int64][]*cfItem{}
-	var roots []*cfItem
+	children = map[int64][]*cfItem{}
 	for _, it := range list {
 		switch {
 		case it.kind == cfPost || it.parent == 0:
@@ -61,55 +87,45 @@ func treeOrder(list []*cfItem) (ordered []*cfItem, orphans, loops int) {
 			children[it.parent] = append(children[it.parent], it)
 		}
 	}
-	siblings := func(l []*cfItem) {
-		sort.SliceStable(l, func(i, j int) bool {
-			if l[i].position != l[j].position {
-				return l[i].position < l[j].position
-			}
-			return l[i].id < l[j].id
-		})
-	}
-	siblings(roots)
+	sortSiblings(roots)
 	for _, l := range children {
-		siblings(l)
+		sortSiblings(l)
 	}
-	visited := make(map[int64]bool, len(list))
-	visit := func(start *cfItem) {
-		stack := []*cfItem{start}
-		for len(stack) > 0 {
-			it := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if visited[it.id] {
-				continue
-			}
-			visited[it.id] = true
-			ordered = append(ordered, it)
-			kids := children[it.id]
-			for i := len(kids) - 1; i >= 0; i-- {
-				stack = append(stack, kids[i])
-			}
+	return roots, children, orphans
+}
+
+func sortSiblings(l []*cfItem) {
+	sort.SliceStable(l, func(i, j int) bool {
+		if l[i].position != l[j].position {
+			return l[i].position < l[j].position
 		}
-	}
-	for _, it := range roots {
-		visit(it)
-	}
-	// What is left sits in a loop: each loop is broken at its lowest id.
-	rest := make([]*cfItem, 0)
-	for _, it := range list {
-		if !visited[it.id] {
-			rest = append(rest, it)
-		}
-	}
-	sort.Slice(rest, func(i, j int) bool { return rest[i].id < rest[j].id })
-	for _, it := range rest {
-		if visited[it.id] {
+		return l[i].id < l[j].id
+	})
+}
+
+// treeWalk visits a tree depth first, each page once, without recursion, so a deep tree cannot
+// exhaust the stack.
+type treeWalk struct {
+	children map[int64][]*cfItem
+	visited  map[int64]bool
+	ordered  []*cfItem
+}
+
+func (w *treeWalk) visit(start *cfItem) {
+	stack := []*cfItem{start}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if w.visited[it.id] {
 			continue
 		}
-		it.parent = 0
-		loops++
-		visit(it)
+		w.visited[it.id] = true
+		w.ordered = append(w.ordered, it)
+		kids := w.children[it.id]
+		for i := len(kids) - 1; i >= 0; i-- {
+			stack = append(stack, kids[i])
+		}
 	}
-	return ordered, orphans, loops
 }
 
 // cfFilePlan is a file of a page and where it lies in the archive.
@@ -230,7 +246,12 @@ func (p *cfPlanner) fileFor(page *cfItem, name, onPage string) (uuid.UUID, bool)
 // usable says whether a file comes along: it is in the archive and within the upload limit.
 func (p *cfPlanner) usable(f *cfItem) bool {
 	entry := p.x.entryOf(f)
-	return entry != nil && int64(entry.UncompressedSize64) <= p.maxUpload
+	return entry != nil && withinLimit(entry, p.maxUpload)
+}
+
+// withinLimit says whether an entry unpacks to at most limit bytes.
+func withinLimit(entry *zip.File, limit int64) bool {
+	return limit >= 0 && entry.UncompressedSize64 <= uint64(limit) // #nosec G115 -- limit is checked not negative just before.
 }
 
 func (p *cfPlanner) links(page *cfItem) storageLinks {
@@ -362,7 +383,7 @@ func (p *cfPlanner) filesOf(it *cfItem) []cfFilePlan {
 		case entry == nil:
 			p.counts.missingFiles++
 			continue
-		case int64(entry.UncompressedSize64) > p.maxUpload:
+		case !withinLimit(entry, p.maxUpload):
 			p.counts.largeFiles++
 			continue
 		}
@@ -485,25 +506,9 @@ func (p *cfPlanner) spaceAccess() (out []cfAccess, everyone bool) {
 			everyone = true
 			continue
 		}
-		var subject permissions.Subject
-		switch {
-		case g.group != "":
-			id, ok := p.groups[strings.ToLower(g.group)]
-			if !ok {
-				continue
-			}
-			subject = permissions.Subject{Type: permissions.SubjectGroup, ID: id}
-		case g.userKey != "":
-			id, ok := p.person(g.userKey, "")
-			if !ok || id == p.importer {
-				continue
-			}
-			subject = permissions.Subject{Type: permissions.SubjectUser, ID: id}
-		default:
-			continue
-		}
-		template, ok := spaceTemplates[g.permission]
-		if !ok {
+		subject, matched := p.grantee(g)
+		template, maps := spaceTemplates[g.permission]
+		if !matched || !maps {
 			continue
 		}
 		if best[subject] != permissions.TemplateEditor {
@@ -515,4 +520,18 @@ func (p *cfPlanner) spaceAccess() (out []cfAccess, everyone bool) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].subject.ID.String() < out[j].subject.ID.String() })
 	return out, everyone
+}
+
+// grantee is the subject here of a grant of the space: a matched group, or a matched person
+// other than the importer, who holds the space anyway.
+func (p *cfPlanner) grantee(g cfGrant) (permissions.Subject, bool) {
+	switch {
+	case g.group != "":
+		id, ok := p.groups[strings.ToLower(g.group)]
+		return permissions.Subject{Type: permissions.SubjectGroup, ID: id}, ok
+	case g.userKey != "":
+		id, ok := p.person(g.userKey, "")
+		return permissions.Subject{Type: permissions.SubjectUser, ID: id}, ok && id != p.importer
+	}
+	return permissions.Subject{}, false
 }
