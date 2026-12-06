@@ -78,6 +78,9 @@ export function StageControl({ page }: { page: PageDetail }) {
     mutationFn: (stage: Stage) => api.put(`/pages/${page.id}/stage`, stage),
     onSettled: refresh,
   });
+  // A page under a workflow shows its state in the band; a status beside it would say
+  // something else (DOC-007).
+  if (page.control) return null;
   if (!page.can['page.edit']) return <StageMark text={page.stage_text} color={page.stage_color} />;
   return (
     <>
@@ -352,7 +355,7 @@ export function ApprovalsDialog({ page, onClose }: { page: PageDetail; onClose: 
           {page.approval?.must_answer && <AnswerRound round={open} onDone={() => void refresh()} />}
         </section>
       )}
-      {page.can['page.edit'] && <AskApproval page={page} onDone={() => void refresh()} />}
+      {page.can['page.edit'] && !page.control && <AskApproval page={page} onDone={() => void refresh()} />}
       {rounds.data?.rounds
         .filter((r) => r.status !== 'open')
         .map((r) => (

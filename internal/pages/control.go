@@ -95,6 +95,26 @@ func lockControl(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (control, boo
 	return c, err == nil, err
 }
 
+// codeLockedInReview is the conflict of a new version on a page whose review state locks
+// editing (DOC-331).
+const codeLockedInReview = "locked_in_review"
+
+// refuseWhileLocked refuses a new version while the page waits in a review state that locks
+// editing. Every way to a new version passes appendVersion, so the lock is held there.
+func refuseWhileLocked(ctx context.Context, q db.Querier, ctl control) error {
+	if ctl.stateKind != workflow.KindInReview {
+		return nil
+	}
+	def, err := definitionOf(ctx, q, ctl.workflowID, ctl.workflowVersion)
+	if err != nil {
+		return err
+	}
+	if st, ok := def.State(ctl.stateID); ok && st.LockEditing {
+		return apperr.Conflict(codeLockedInReview, "This page is locked while its review runs. Publish when the round ends.")
+	}
+	return nil
+}
+
 // headVersion is the newest version of a page: what its authors see and build on. It is
 // the current version, unless a controlled page has a newer one under review.
 func headVersion(ctx context.Context, q db.Querier, p Page) (int, error) {
@@ -238,17 +258,34 @@ func (s *Service) returnToApproved(ctx context.Context, tx pgx.Tx, c identity.Ca
 	return recordSystem(ctx, tx, c, "page.returned_to_approved", p, map[string]any{"version": number})
 }
 
+// isControlled says whether a page follows a workflow.
+func isControlled(ctx context.Context, q db.Querier, pageID uuid.UUID) (bool, error) {
+	var controlled bool
+	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM page_control WHERE page_id = $1)", pageID).Scan(&controlled)
+	return controlled, err
+}
+
 // requireApprovedUnlessControlled is the approval rule of the space for a publish, except on
 // a controlled page: there the workflow decides, and the publish starts its review.
 func (s *Service) requireApprovedUnlessControlled(ctx context.Context, tx pgx.Tx, p Page, title string, doc document.Node) error {
-	var controlled bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM page_control WHERE page_id = $1)", p.ID).Scan(&controlled); err != nil {
+	controlled, err := isControlled(ctx, tx, p.ID)
+	if err != nil || controlled {
+		return err
+	}
+	return s.requireApproved(ctx, tx, p, title, doc)
+}
+
+// requireUncontrolled refuses what the workflow of a controlled page replaces: the old way
+// of asking for approval (DOC-1105) and a status (DOC-007).
+func requireUncontrolled(ctx context.Context, q db.Querier, pageID uuid.UUID, code, message string) error {
+	controlled, err := isControlled(ctx, q, pageID)
+	if err != nil {
 		return err
 	}
 	if controlled {
-		return nil
+		return apperr.Conflict(code, message)
 	}
-	return s.requireApproved(ctx, tx, p, title, doc)
+	return nil
 }
 
 // historyView says which versions of a page a person may see in its history.
@@ -377,7 +414,8 @@ func (s *Service) Transition(ctx context.Context, c identity.Caller, id uuid.UUI
 			id, to.ID, to.Kind); err != nil {
 			return err
 		}
-		details := map[string]any{"transition": tr.ID, "from": ctl.stateID, "to": to.ID, "version": ctl.headVersion}
+		// The step's name of this moment, beside its id that never changes (DOC-104).
+		details := map[string]any{"transition": tr.ID, "transition_name": tr.Name, "from": ctl.stateID, "to": to.ID, "version": ctl.headVersion}
 		// A step that asks for a reason keeps it in its audit entry (DOC-1001).
 		if comment != "" {
 			details["comment"] = comment
@@ -502,9 +540,13 @@ type ControlInfo struct {
 	CarriedOver bool `json:"carried_over"`
 	// Blocked names, for each step the conditions hold back, why (DOC-120).
 	Blocked map[string]string `json:"blocked"`
+	// Locked says no new version can be published while the review runs (DOC-331).
+	Locked bool `json:"locked"`
 	// signed holds the signatures of the head and of the version readers see, until the
 	// band knows which of the two it shows.
 	signed []SignatureView
+	// approvedStateID is the state the approved version was approved into.
+	approvedStateID string
 }
 
 // fillControl adds the band of a controlled page to its detail. Its authors and reviewers
@@ -515,13 +557,14 @@ func (s *Service) fillControl(ctx context.Context, userID uuid.UUID, d *Detail) 
 	if err != nil || ci == nil {
 		return err
 	}
-	if st, ok := def.State(ci.StateID); ok && st.Review != nil {
-		ci.InReview = true
+	if st, ok := def.State(ci.StateID); ok {
+		ci.InReview = st.Review != nil
+		// The same test as refuseWhileLocked, so the band says what publishing will meet.
+		ci.Locked = st.LockEditing && st.Kind == workflow.KindInReview
 	}
 	author := d.Can[permissions.PageEdit]
 	if !author && !ci.Reviewing {
-		ci.HeadVersion = d.CurrentVersion
-		ci.keepSignaturesOf(d.CurrentVersion)
+		ci.forReader(def, d.CurrentVersion)
 		d.Control = ci
 		return nil
 	}
@@ -546,6 +589,18 @@ func (s *Service) fillControl(ctx context.Context, userID uuid.UUID, d *Detail) 
 	}
 	d.Control = ci
 	return nil
+}
+
+// forReader keeps of the band what belongs to the version a reader sees: the state it was
+// approved into, and nothing of the head, so a reader cannot tell that a change waits or
+// when its review is due (DOC-300, DOC-302).
+func (ci *ControlInfo) forReader(def workflow.Definition, current int) {
+	ci.HeadVersion = current
+	ci.keepSignaturesOf(current)
+	ci.InReview, ci.DueAt, ci.Overdue, ci.Locked = false, nil, false, false
+	if st, ok := def.State(ci.approvedStateID); ok {
+		ci.StateID, ci.StateName, ci.StateKind = st.ID, st.Name, st.Kind
+	}
 }
 
 // controlInfo reads the band of a controlled page, the title of its head and whether the
@@ -574,7 +629,7 @@ func controlInfo(ctx context.Context, q db.Querier, userID uuid.UUID, p Page) (*
 			(SELECT pr.due_at FROM periodic_reviews pr WHERE pr.page_id = pc.page_id),
 			(SELECT rc.confirmed_at IS NOT NULL FROM read_confirmations rc
 				WHERE rc.page_id = pc.page_id AND rc.version_number = pc.approved_version AND rc.user_id = $3 AND pc.state_kind <> 'obsolete'),
-			pc.carried_round IS NOT NULL
+			pc.carried_round IS NOT NULL, COALESCE(pc.approved_state_id, '')
 		FROM page_control pc
 		LEFT JOIN LATERAL (SELECT d.due_at FROM review_deadlines d
 			JOIN workflow_rounds dr ON dr.id = d.round_id AND dr.status = 'open' AND dr.review_stage = d.stage
@@ -589,7 +644,7 @@ func controlInfo(ctx context.Context, q db.Querier, userID uuid.UUID, p Page) (*
 		WHERE pc.page_id = $1`, p.ID, p.SpaceID, userID, p.CurrentVersion).
 		Scan(&ci.WorkflowID, &ci.WorkflowName, &ci.WorkflowVersion, &raw, &ci.StateID, &ci.StateKind, &ci.ApprovedVersion,
 			&ci.ApprovedAt, &ci.ApprovedBy, &ci.HeadVersion, &ci.GovernedBy, &ci.GovernedFrom, &ci.GovernedFromTitle, &ci.SetBy, &headTitle,
-			&ci.Reviewing, &signed, &ci.DueAt, &ci.Overdue, &ci.NextReviewAt, &readConfirmed, &ci.CarriedOver)
+			&ci.Reviewing, &signed, &ci.DueAt, &ci.Overdue, &ci.NextReviewAt, &readConfirmed, &ci.CarriedOver, &ci.approvedStateID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, def, "", nil
 	}

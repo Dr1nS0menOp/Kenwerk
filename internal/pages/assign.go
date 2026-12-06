@@ -13,6 +13,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/search"
 	"github.com/kenwerk/kenwerk/internal/workflow"
@@ -289,11 +290,21 @@ func (s *Service) landPage(ctx context.Context, tx pgx.Tx, c identity.Caller, id
 	if err := systemAnswer(ctx, tx, id, round, from, state.ID, reason, next.headVersion); err != nil {
 		return "", err
 	}
+	// The workflow state takes the place of a status (DOC-007); the entry keeps the one that
+	// went.
+	var cleared string
+	if err := tx.QueryRow(ctx, `UPDATE pages SET stage_text = '', stage_color = '' FROM (SELECT stage_text FROM pages WHERE id = $1) old
+		WHERE pages.id = $1 RETURNING COALESCE(old.stage_text, '')`, id).Scan(&cleared); err != nil {
+		return "", err
+	}
 	p, err := load(ctx, tx, id)
 	if err != nil {
 		return "", err
 	}
 	details := map[string]any{"workflow_id": g.workflowID, "governed_by": g.by, "state": state.ID, "cause": reason}
+	if cleared != "" {
+		details["status_cleared"] = cleared
+	}
 	// The event lets public sites take a page down at once when readers stop seeing it.
 	if err := record(ctx, tx, c, "page.controlled", p, details); err != nil {
 		return "", err
@@ -430,7 +441,10 @@ func (s *Service) setSpaceWorkflowIn(ctx context.Context, tx pgx.Tx, c identity.
 			if _, err := tx.Exec(ctx, `INSERT INTO space_workflows (space_id, workflow_id, kinds, set_by, exempt_labels, from_approval_rule)
 				VALUES ($1, $2, $3, $4, $5, $6)
 				ON CONFLICT (space_id) DO UPDATE SET workflow_id = EXCLUDED.workflow_id, kinds = EXCLUDED.kinds, set_by = EXCLUDED.set_by,
-					set_at = now(), exempt_labels = EXCLUDED.exempt_labels, from_approval_rule = EXCLUDED.from_approval_rule`,
+					set_at = now(), exempt_labels = EXCLUDED.exempt_labels,
+					-- Changing the kinds of the workflow made from the approval rule keeps it that workflow (DOC-1105).
+					from_approval_rule = EXCLUDED.from_approval_rule
+						OR (space_workflows.from_approval_rule AND space_workflows.workflow_id = EXCLUDED.workflow_id)`,
 				spaceID, *in.WorkflowID, kinds, c.UserID, exempt, in.fromApprovalRule); err != nil {
 				return err
 			}
@@ -447,8 +461,13 @@ func (s *Service) setSpaceWorkflowIn(ctx context.Context, tx pgx.Tx, c identity.
 			return err
 		}
 		land.ReplacedWorkflows = replaced
-		return recordAudit(ctx, tx, c, "space.workflow_set", "space", spaceID, spaceID, map[string]any{
-			"workflow_id": in.WorkflowID, "kinds": kinds, "exempt_labels": exempt, "pages": land.Pages, "start": land.Start, "replaced": len(replaced)})
+		if err := recordAudit(ctx, tx, c, "space.workflow_set", "space", spaceID, spaceID, map[string]any{
+			"workflow_id": in.WorkflowID, "kinds": kinds, "exempt_labels": exempt, "pages": land.Pages, "start": land.Start, "replaced": len(replaced)}); err != nil {
+			return err
+		}
+		// One event for the whole change, so live editing checks its connections once (DOC-332).
+		_, err = outbox.Enqueue(ctx, tx, "space.workflow_set", map[string]any{"space_id": spaceID, "workflow_id": in.WorkflowID})
+		return err
 	}()
 	return land, err
 }
@@ -539,8 +558,12 @@ func (s *Service) SetPageWorkflow(ctx context.Context, c identity.Caller, id uui
 		if in.Preview {
 			return errPreview
 		}
-		return recordAudit(ctx, tx, c, "page.workflow_set", "page", id, p.SpaceID, map[string]any{
-			"workflow_id": in.WorkflowID, "branch": in.Branch, "pages": land.Pages, "replaced": len(replaced)})
+		if err := recordAudit(ctx, tx, c, "page.workflow_set", "page", id, p.SpaceID, map[string]any{
+			"workflow_id": in.WorkflowID, "branch": in.Branch, "pages": land.Pages, "replaced": len(replaced)}); err != nil {
+			return err
+		}
+		_, err = outbox.Enqueue(ctx, tx, "page.workflow_set", map[string]any{"page_id": id, "space_id": p.SpaceID, "workflow_id": in.WorkflowID})
+		return err
 	})
 	if errors.Is(err, errPreview) {
 		err = nil

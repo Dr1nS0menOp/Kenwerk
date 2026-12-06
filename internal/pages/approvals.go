@@ -187,6 +187,10 @@ func (s *Service) AskApproval(ctx context.Context, c identity.Caller, id uuid.UU
 		if err != nil {
 			return err
 		}
+		if err := requireUncontrolled(ctx, tx, id, "controlled",
+			"This page follows a workflow: start its review with the steps in its band."); err != nil {
+			return err
+		}
 		if round, err = s.insertRound(ctx, tx, c, p, in); err != nil {
 			return err
 		}
@@ -506,6 +510,14 @@ func (s *Service) SetApprovalRule(ctx context.Context, c identity.Caller, spaceI
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.perms.RequireSpace(ctx, tx, c.UserID, spaceID, permissions.SpaceApprovals); err != nil {
 			return err
+		}
+		// After the move to a workflow the old rule is history, kept as it was (DOC-1105).
+		var moved bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM space_workflows WHERE space_id = $1 AND from_approval_rule)", spaceID).Scan(&moved); err != nil {
+			return err
+		}
+		if moved {
+			return apperr.Conflict("moved_to_workflow", "This space follows a workflow now: its approval rule is kept as history and cannot change.")
 		}
 		if _, err := tx.Exec(ctx, "UPDATE spaces SET approval_required = $2 WHERE id = $1", spaceID, required); err != nil {
 			return err

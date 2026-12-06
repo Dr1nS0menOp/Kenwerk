@@ -20,6 +20,7 @@ import { TableBox } from '../components/table-box';
 import { meaningName } from '../components/signing-dialog';
 import { Dialog, ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
 import { WorkflowEditor, type WorkflowDraft } from '../components/workflow-editor';
+import { SpaceAssignment } from '../components/workflow-assign';
 
 const BLANK: WorkflowDraft = { name: '', description: '', definition: { states: [], transitions: [] } };
 
@@ -145,6 +146,7 @@ export function WorkflowsSection({ space }: { space: Space }) {
       ) : (
         <WorkflowTable list={list} onEdit={(workflow) => setEditing({ kind: 'edit', workflow })} />
       )}
+      <SpaceAssignment space={space} />
       <MeaningsPart spaceId={space.id} meanings={meanings.data?.meanings ?? []} />
       {choosing && (
         <StartDialog

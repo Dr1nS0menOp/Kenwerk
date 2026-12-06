@@ -341,6 +341,7 @@ function StateFields({ editing, state, index }: { editing: Editing; state: Workf
               review: kind === 'in_review' ? state.review : undefined,
               timed: false,
               release_when_approved: undefined,
+              lock_editing: undefined,
             });
           }}
         >
@@ -368,6 +369,16 @@ function StateFields({ editing, state, index }: { editing: Editing; state: Workf
       </label>
       {state.kind === 'in_review' && (
         <ReviewFields editing={editing} state={state} onChange={(review) => update({ ...state, review })} />
+      )}
+      {state.kind === 'in_review' && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!state.lock_editing}
+            onChange={(e) => update({ ...state, lock_editing: e.target.checked || undefined })}
+          />{' '}
+          {t('workflowEditor.lockEditing')}
+        </label>
       )}
       {state.kind === 'approved' && <PeriodicFields state={state} onChange={update} />}
       {state.kind === 'approved' && (editing.releases || state.release_when_approved) && (

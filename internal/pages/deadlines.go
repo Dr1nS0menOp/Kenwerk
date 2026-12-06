@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -62,12 +63,25 @@ func (s *Service) startDeadline(ctx context.Context, tx pgx.Tx, pageID, round uu
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO review_deadlines (round_id, stage, page_id, started_at, remind_at, due_at, next_at)
+	var dueAt time.Time
+	var spaceID uuid.UUID
+	err = tx.QueryRow(ctx, `INSERT INTO review_deadlines (round_id, stage, page_id, started_at, remind_at, due_at, next_at)
 		SELECT $1, $2, $3, now(), x.remind, x.due, COALESCE(x.remind, x.due)
 		FROM (SELECT CASE WHEN $5::int > 0 THEN control_working_days_after(now(), $4 - $5, $6, $7) END AS remind,
 		             control_working_days_after(now(), $4, $6, $7) AS due) x
-		ON CONFLICT DO NOTHING`, round, stage, pageID, due.WorkingDays, due.RemindBefore, zone, week)
-	return err
+		ON CONFLICT DO NOTHING
+		RETURNING due_at, (SELECT space_id FROM pages WHERE id = $3)`, round, stage, pageID, due.WorkingDays, due.RemindBefore, zone, week).Scan(&dueAt, &spaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The stage had its date already.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// A due date is a step of document control on record (DOC-1000).
+	system := identity.Caller{System: "workflow"}
+	return recordAudit(ctx, tx, system, "page.review_due_set", "page", pageID, spaceID,
+		map[string]any{"round": round, "stage": stage, "due_at": dueAt.UTC().Format(time.RFC3339), "working_days": due.WorkingDays})
 }
 
 // closeDeadlines ends the deadlines of a page's open round: nothing is reminded once a round

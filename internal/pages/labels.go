@@ -255,6 +255,21 @@ func (s *Service) RenameLabel(ctx context.Context, c identity.Caller, spaceID uu
 		if _, err := s.requireExemptRights(ctx, tx, c, spaceID, []string{from, target}); err != nil {
 			return err
 		}
+		// A condition names a label by its word, so a rename would quietly change what the step
+		// asks: a label that must be absent would be absent at once (DOC-120). The versions that
+		// count are the newest of each workflow and those pages still follow.
+		var named bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workflows w JOIN workflow_versions v ON v.workflow_id = w.id
+			WHERE w.space_id = $1 AND w.archived_at IS NULL
+			  AND (v.version = w.current_version
+			       OR EXISTS (SELECT 1 FROM page_control pc WHERE pc.workflow_id = w.id AND pc.workflow_version = v.version))
+			  AND jsonb_path_exists(v.definition::jsonb, '$.transitions[*].conditions.tests[*] ? (@.label == $l)', jsonb_build_object('l', $2::text)))`,
+			spaceID, from).Scan(&named); err != nil {
+			return err
+		}
+		if named {
+			return apperr.Conflict("label_in_condition", "A step of a workflow of this space asks for this label. Change the workflow first.")
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO page_labels (page_id, label, created_by)
 			SELECT l.page_id, $3, l.created_by FROM page_labels l JOIN pages p ON p.id = l.page_id
 			WHERE p.space_id = $1 AND l.label = $2 ON CONFLICT DO NOTHING`, spaceID, from, target); err != nil {

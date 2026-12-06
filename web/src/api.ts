@@ -1040,6 +1040,8 @@ export interface WorkflowState {
   review?: WorkflowReview;
   /** An approved state that releases its pages to the published space (spec 073, PUB-710). */
   release_when_approved?: boolean;
+  /** A review state in which no new version can be published while its round runs (DOC-331). */
+  lock_editing?: boolean;
   /** The review period of a timed approved state, in months (DOC-800). */
   review_months?: number;
   /** Groups asked to confirm they read each version approved into the state (DOC-820). */
@@ -1066,9 +1068,25 @@ export interface Workflow {
   names?: Record<string, string>;
   pages: number;
   space_workflow: boolean;
+  /** The kinds the workflow of the whole space governs; absent for any other workflow. */
+  space_kinds?: string[];
+  /** Labels that keep pages out of the workflow of the whole space (DOC-402). */
+  exempt_labels?: string[];
   template_id: string | null;
   template_version: number | null;
   template_latest: number | null;
+}
+
+/** Where pages land when the workflow that governs them changes, for the preview (DOC-140). */
+export interface Landing {
+  pages: number;
+  approved: number;
+  start: number;
+  kept: number;
+  leaving: number;
+  revealed: number;
+  unchanged: number;
+  replaced_workflows: { id: string; title: string }[];
 }
 
 /** A rule a workflow breaks, with the state or transition it is about. */
@@ -1234,6 +1252,8 @@ export interface ControlInfo {
   carried_over: boolean;
   /** Why each step its conditions hold back cannot be taken now. */
   blocked: Record<string, BlockedReason>;
+  /** No new version can be published while the review runs (DOC-331). */
+  locked: boolean;
 }
 
 /** A signature as a page and its history show it. */
