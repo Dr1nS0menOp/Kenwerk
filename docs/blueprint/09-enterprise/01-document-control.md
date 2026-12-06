@@ -36,14 +36,14 @@ Read in the code on 2026-11-13 (`internal/pages/approvals.go`, migration `0008_o
 - **DOC-004** · built · Past rounds stay on record (PAG-069). Setting the rule needs `space.approvals`, split off `space.administer` (wave R); someone named in a round reads it through `approval.read`.
 - **DOC-005** · built · Re-authentication for sensitive steps by password, second factor or passkey within `ReauthWindow` (10 minutes), used by the restore of wave RS.
 - **DOC-006** · built · The audit log is hash-chained, sealed after saving (ADR-041), signed every five minutes and witnessed outside the database (ADR-039).
-- **DOC-007** · partly · Page statuses per space (SPC-047) exist; on controlled pages the workflow state takes their place and the status picker is hidden.
+- **DOC-007** · built · Page statuses per space (SPC-047) exist; on controlled pages the workflow state takes their place and the status picker is hidden.
 
 What is missing is everything in chapters 02 to 14: own states and transitions, readers held on the approved version, drafts kept from readers, space workflows over page workflows, signatures with a meaning, periodic review, read and understood, and an auditor's export.
 
 ## 1.2 Permissions
 
-- **DOC-010** · partly · `space.workflows`: make, change, archive and assign workflows in a space, manage exempt labels and the signing setup of the space. Split off `space.administer` with the migration proof of wave PM, so every space administrator keeps it. *Proof:* the adoption test that no decision changes except the split.
-- **DOC-011** · partly · `page.workflow`: set a workflow of the space on a page or branch where the space has none, and a shorter review period on a page. Split off `page.edit`. *Proof:* as above.
+- **DOC-010** · built · `space.workflows`: make, change, archive and assign workflows in a space, manage exempt labels and the signing setup of the space. Split off `space.administer` with the migration proof of wave PM, so every space administrator keeps it. *Proof:* the adoption test that no decision changes except the split.
+- **DOC-011** · built · `page.workflow`: set a workflow of the space on a page or branch where the space has none, and a shorter review period on a page. Split off `page.edit`. *Proof:* as above.
 - **DOC-012** · built · `space.audit` ("See the audit") also covers the control history, the auditor's export, the reports and the read-and-understood lists. *Proof:* matrix cases.
 - **DOC-013** · built · Taking a transition needs the right named on it: a reviewer of the round, an author (`page.edit`), the escalation target, or the page owner for periodic review. There is no permission to move any page to any state, not even for administrators (decided, DOC-1424); an administrator who must step in reassigns reviewers, which is audited. *Proof:* a matrix test over all transitions and kinds of person.
 - **DOC-014** · built · Signing is enabled per person (DOC-751) and is never part of a role, so a role change never gives signing rights. *Proof:* a test.

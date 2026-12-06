@@ -2740,6 +2740,41 @@ mutate "a reader gets the head" internal/pages/control.go \
   's.replace("\tif !author \x26\x26 !ci.Reviewing {", "\tif false {")' $app -run TestReadersSeeTheApprovedVersionWhileAChangeWaits
 mutate "a reader reaches every version of a controlled page" internal/pages/control.go \
   's.replace("return historyView{only: max(currentVersion, 1)}, nil", "return historyView{}, nil")' $app -run TestReadersSeeTheApprovedVersionWhileAChangeWaits
+# Wave DC6 (spec 116): what was still open in document control.
+mutate "a reader's band shows the head's state" internal/pages/control.go \
+  's.replace("\tif st, ok := def.State(ci.approvedStateID); ok {", "\tif st, ok := def.State(ci.approvedStateID); ok \x26\x26 false {")' $app -run TestWhoSeesWhichVersionOnEveryRoute
+mutate "a reader learns that a change waits" internal/pages/control.go \
+  's.replace("\tci.InReview, ci.DueAt, ci.Overdue, ci.Locked = false, nil, false, false\n", "")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
+mutate "a locked review takes new versions" internal/pages/control.go \
+  's.replace("ok \x26\x26 st.LockEditing {", "ok \x26\x26 false {")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
+mutate "the lock is never checked" internal/pages/pages.go \
+  's.replace("\t\tif err := refuseWhileLocked(ctx, tx, ctl); err != nil {", "\t\tif err := error(nil); err != nil {")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
+mutate "the band hides a lock" internal/pages/control.go \
+  's.replace("\t\tci.Locked = st.LockEditing \x26\x26 st.Kind == workflow.KindInReview", "\t\tci.Locked = false \x26\x26 st.Kind == workflow.KindInReview")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
+mutate "a lock outside a review is saved" internal/workflow/workflow.go \
+  's.replace("\t\tif s.LockEditing \x26\x26 s.Kind != KindInReview {", "\t\tif false {")' ./internal/workflow/ -run TestOnlyAReviewStateLocksEditing
+mutate "a controlled page asks for approval" internal/pages/approvals.go \
+  's.replace("requireUncontrolled(ctx, tx, id, \"controlled\",", "requireUncontrolled(ctx, tx, p.SpaceID, \"controlled\",")' $app -run TestTheOldApprovalRuleStepsAsideForAWorkflow
+mutate "a controlled page takes a status" internal/pages/ownership.go \
+  's.replace("requireUncontrolled(ctx, tx, p.ID, CodeControlledStatus,", "requireUncontrolled(ctx, tx, p.SpaceID, CodeControlledStatus,")' $app -run TestAStatusMakesWayForTheStateOfAWorkflow
+mutate "a moved approval rule still changes" internal/pages/approvals.go \
+  's.replace("\t\tif moved {", "\t\tif false {")' $app -run TestTheOldApprovalRuleStepsAsideForAWorkflow
+mutate "changing the kinds forgets the moved rule" internal/pages/assign.go \
+  's.replace("OR (space_workflows.from_approval_rule AND space_workflows.workflow_id = EXCLUDED.workflow_id)", "OR false")' $app -run TestTheOldApprovalRuleStepsAsideForAWorkflow
+mutate "the cleared status leaves no record" internal/pages/assign.go \
+  's.replace("\t\tdetails[\"status_cleared\"] = cleared", "\t\t_ = cleared")' $app -run TestAStatusMakesWayForTheStateOfAWorkflow
+mutate "a rename changes what a step asks" internal/pages/labels.go \
+  's.replace("\t\tif named {", "\t\tif false {")' $app -run TestARenameNeverChangesWhatAStepAsks
+mutate "nobody hears of a stand-in" internal/pages/delegation.go \
+  's.replace("\t\tif a.via != viaStandIn || a.viaFrom == nil", "\t\tif true || a.via != viaStandIn || a.viaFrom == nil")' $app -run TestAStandInIsToldAsADelegationIs
+mutate "a step leaves out its name" internal/pages/control.go \
+  's.replace("\"transition\": tr.ID, \"transition_name\": tr.Name, \"from\"", "\"transition\": tr.ID, \"from\"")' $app -run TestEveryStepIsOnRecordWithItsNameAndWho
+mutate "an approval after review leaves out its step" internal/pages/review.go \
+  's.replace("\"page.approved\", out, map[string]any{\"transition\": tr.ID, \"transition_name\": tr.Name,", "\"page.approved\", out, map[string]any{\"transition\": tr.ID,")' $app -run TestEveryStepIsOnRecordWithItsNameAndWho
+mutate "a due date is off the record" internal/pages/deadlines.go \
+  's.replace("\"page.review_due_set\"", "\"page.review_due\"")' $app -run TestEveryStepIsOnRecordWithItsNameAndWho
+mutate "the export leaves out reading" internal/pages/auditor_export.go \
+  's.replace("\tif err := e.writeReading(ctx, id, put); err != nil {", "\tif err := error(nil); err != nil {")' $app -run TestTheAuditorsExportHoldsWhoConfirmedReading
 mutate "the feed shows a version waiting for review" internal/feed/feed.go \
   's.replace("WHERE NOT v.silent AND ` + readable(\"v\") + `", "WHERE NOT v.silent")' $app -run TestTheFeedNeverShowsAVersionWaitingForReview
 mutate "a space workflow keeps the page workflows" internal/pages/assign.go \

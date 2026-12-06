@@ -20,6 +20,7 @@ import { ControlBand, mayOpenReview } from '../components/control-band';
 import { ReviewPanel } from '../components/review-panel';
 import { ReleaseBand, ReleaseDialogs, useReleaseStatus } from '../components/release-band';
 import { ApprovalBanner, ApprovalsDialog, PageNotes, VerifyDialog } from '../components/page-marks';
+import { PageWorkflowDialog } from '../components/workflow-assign';
 import { MIN_HEADINGS_FOR_CONTENTS, PageContents } from '../components/page-contents';
 import { ChildPages, DetailsPanel } from '../components/page-details';
 import { useCloseWhenHelpOpens, useHelpPanel } from '../components/help-panel';
@@ -432,6 +433,7 @@ export function PageView({ pageId }: { pageId: string }) {
         <MoveDialog page={page} toSpace={moveTo} onClose={() => navigate(pagePath(page.id), true)} />
       )}
       {dialog === 'approvals' && <ApprovalsDialog page={page} onClose={close} />}
+      {dialog === 'workflow' && <PageWorkflowDialog page={page} onClose={close} />}
       {dialog === 'verify' && <VerifyDialog page={page} onClose={close} />}
       <ReleaseDialogs dialog={dialog} page={page} status={release.data} onClose={close} />
       {dialog === 'archive' && <ArchiveDialog page={page} onClose={close} />}

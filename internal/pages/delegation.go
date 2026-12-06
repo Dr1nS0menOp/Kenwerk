@@ -17,6 +17,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/workflow"
 )
@@ -371,6 +372,24 @@ func (s *Service) replaceAbsent(ctx context.Context, tx pgx.Tx, p Page, st workf
 		out = append(out, askedPerson{candidate: c, reason: "absent, nobody to stand in"})
 	}
 	return out, nil
+}
+
+// tellStoodIn tells the absent person whose place a stand-in took, and the authors, as a
+// delegation does: both sides hear of it (DOC-608). The stand-in hears as one asked. The audit
+// entry page.review_stand_in is the record already, so this is an event only.
+func tellStoodIn(ctx context.Context, tx pgx.Tx, p Page, asked []askedPerson, authors []uuid.UUID) error {
+	for _, a := range asked {
+		if a.via != viaStandIn || a.viaFrom == nil || slices.Contains(authors, a.user) {
+			continue
+		}
+		payload := map[string]any{"page_id": p.ID, "space_id": p.SpaceID, "version": p.CurrentVersion, "kind": p.Kind,
+			"actor_id": systemWorkflow.UserID, "user_id": *a.viaFrom, "user_ids": authors}
+		systemWorkflow.Stamp(payload)
+		if _, err := outbox.Enqueue(ctx, tx, "page.review_stood_in", payload); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // followStandIns walks the chain from someone absent to the first stand-in who is here and may

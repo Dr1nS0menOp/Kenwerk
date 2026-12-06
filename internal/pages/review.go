@@ -233,6 +233,11 @@ func (s *Service) enterReview(ctx context.Context, tx pgx.Tx, p Page, ctl contro
 		round, number, st.ID, people, types, sources, vias, froms, reasons); err != nil {
 		return nil, err
 	}
+	// Told from the list before duplicates went: a stand-in the state names anyway is asked once,
+	// on their own row, yet the absent person's place was still taken.
+	if err := tellStoodIn(ctx, tx, p, replaced, authors); err != nil {
+		return nil, err
+	}
 	return people, s.startDeadline(ctx, tx, p.ID, round, number, rv.Due)
 }
 
@@ -311,7 +316,7 @@ func (s *Service) takeOutcome(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if err != nil {
 		return p, err
 	}
-	details := map[string]any{"transition": tr.ID, "from": ctl.stateID, "to": to.ID, "version": ctl.headVersion, "cause": cause}
+	details := map[string]any{"transition": tr.ID, "transition_name": tr.Name, "from": ctl.stateID, "to": to.ID, "version": ctl.headVersion, "cause": cause}
 	if err := recordSystem(ctx, tx, c, "page.review_"+string(outcome), p, details); err != nil {
 		return p, err
 	}
@@ -326,7 +331,8 @@ func (s *Service) takeOutcome(ctx context.Context, tx pgx.Tx, c identity.Caller,
 		if err != nil {
 			return p, err
 		}
-		if err := recordEvent(ctx, tx, system, "page.approved", out, map[string]any{"transition": tr.ID, "version": ctl.headVersion, "caused_by": c.UserID}, nil); err != nil {
+		if err := recordEvent(ctx, tx, system, "page.approved", out, map[string]any{"transition": tr.ID, "transition_name": tr.Name,
+			"from": ctl.stateID, "to": to.ID, "version": ctl.headVersion, "caused_by": c.UserID}, nil); err != nil {
 			return p, err
 		}
 		return out, recordEvent(ctx, tx, system, "page.review_ended", out, map[string]any{"outcome": string(outcome)}, ended)

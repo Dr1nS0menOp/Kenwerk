@@ -99,6 +99,9 @@ func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
 		"page.review_answered":  s.onReviewAnswered,
 		"page.review_ended":     s.onReviewEnded,
 		"page.reviewer_removed": s.onReviewerRemoved,
+		// A stand-in took an absent reviewer's place: that person and the authors hear of it as
+		// of a removal (DOC-608).
+		"page.review_stood_in":  s.onReviewerRemoved,
 		"page.review_reminded":  s.onReviewReminded,
 		"page.read_requested":   s.onReadRequested,
 		"page.periodic_review":  s.onPeriodicReview,

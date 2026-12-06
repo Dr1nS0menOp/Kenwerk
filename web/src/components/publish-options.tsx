@@ -167,7 +167,8 @@ export function PublishStep({
           />
           {t('organise.notifyWatchers')}
         </label>
-        <StageChoice page={page} choices={choices} onChange={onChange} />
+        {/* A page under a workflow shows its state, never a status (DOC-007). */}
+        {!page.control && <StageChoice page={page} choices={choices} onChange={onChange} />}
         <Field label={t('organise.publishAt')} help={t('organise.publishAtHelp')}>
           <input
             type="datetime-local"

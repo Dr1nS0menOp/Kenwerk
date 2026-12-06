@@ -52,6 +52,7 @@ export type PageDialog =
   | 'delete'
   | 'share'
   | 'approvals'
+  | 'workflow'
   | 'verify'
   | 'archive'
   | 'template'
@@ -284,6 +285,11 @@ export function PageMenu({
     <Entry key="approvals" icon={icon(IconPage)} onClick={() => onOpen('approvals')}>
       {t('organise.approvals')}
     </Entry>,
+    page.can['page.workflow'] && (
+      <Entry key="workflow" icon={icon(IconVerified)} onClick={() => onOpen('workflow')}>
+        {t('assign.menuEntry')}
+      </Entry>
+    ),
     page.can['page.verify'] && !page.verified && (
       <Entry key="verify" icon={icon(IconVerified)} onClick={() => onOpen('verify')}>
         {t('organise.verify')}

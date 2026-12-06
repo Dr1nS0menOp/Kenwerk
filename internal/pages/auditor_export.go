@@ -202,6 +202,9 @@ func (e *AuditorExport) writePage(ctx context.Context, id uuid.UUID, put func(st
 	if err := e.writeRounds(ctx, id, readable, put, workflows); err != nil {
 		return err
 	}
+	if err := e.writeReading(ctx, id, put); err != nil {
+		return err
+	}
 	for _, rec := range records {
 		v, err := verifySignature(ctx, q, rec)
 		if err != nil {
@@ -322,6 +325,25 @@ func (e *AuditorExport) writeRounds(ctx context.Context, id uuid.UUID, readable 
 			'body', c.body, 'at', c.created_at)
 		FROM workflow_review_comments c WHERE c.round_id = ANY($1) ORDER BY c.created_at, c.id`, put, ids)
 }
+// writeReading writes who was asked to read which approved version, and who confirmed it, in
+// the period (DOC-823). A confirmation names a person and a moment, never words of the page,
+// so a page the exporter may not read gives them too.
+func (e *AuditorExport) writeReading(ctx context.Context, id uuid.UUID, put func(string, any) error) error {
+	since, until := optionalTime(e.in.Since), optionalTime(e.in.Until)
+	if err := e.writeJSONRows(ctx, "read_request", `SELECT json_build_object('page_id', r.page_id, 'version', r.version_number,
+			'groups', r.groups, 'asked_at', r.asked_at)
+		FROM read_requests r WHERE r.page_id = $1
+		  AND ($2::timestamptz IS NULL OR r.asked_at >= $2) AND ($3::timestamptz IS NULL OR r.asked_at < $3) ORDER BY r.asked_at, r.version_number`,
+		put, id, since, until); err != nil {
+		return err
+	}
+	return e.writeJSONRows(ctx, "read_confirmation", `SELECT json_build_object('page_id', c.page_id, 'version', c.version_number,
+			'user_id', c.user_id, 'confirmed_at', c.confirmed_at)
+		FROM read_confirmations c WHERE c.page_id = $1 AND c.confirmed_at IS NOT NULL
+		  AND ($2::timestamptz IS NULL OR c.confirmed_at >= $2) AND ($3::timestamptz IS NULL OR c.confirmed_at < $3)
+		ORDER BY c.confirmed_at, c.user_id`, put, id, since, until)
+}
+
 func (e *AuditorExport) writeJSONRows(ctx context.Context, kind, sql string, put func(string, any) error, args ...any) error {
 	rows, err := e.s.pool.Query(ctx, sql, args...)
 	if err != nil {

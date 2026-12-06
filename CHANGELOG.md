@@ -3,6 +3,15 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: document control, what was still open (spec 116, wave DC6)
+- A reader of a controlled page sees the approved state, the day it was approved and by whom, and nothing of a change that waits: no "in review" and no due date. Authors and reviewers see the working version and can open the approved one beside it (DOC-300, DOC-302, DOC-303)
+- Space settings, Workflows, can put the whole space under a workflow, and the page menu can put a page or a branch under one, each after a preview in numbers of what readers will see (DOC-140, DOC-401)
+- A review state can lock editing while its round runs: no new version until the round ends (DOC-331)
+- A page under a workflow shows its state instead of a status; a status it had is cleared, with the old one in the audit log. "Ask for approval" leaves such pages, and a space's approval rule that moved to a workflow is kept as history and cannot change (DOC-007, DOC-1105)
+- A label that a step of a workflow names cannot be renamed, so a rename never changes what the step asks (DOC-120)
+- The absent reviewer and the authors are told when a stand-in takes a review (DOC-608). The audit entry of a step names the step as it was called then; a due date of a round is on record (DOC-104, DOC-1000)
+- Live editing checks its connections again when a page comes under a workflow (DOC-332). The auditor's export names who was asked to read which version and who confirmed it (DOC-823)
+- Upgrade impact: no migration. A stored workflow without the new field locks nothing. `PUT /api/v1/pages/{id}/stage` and `POST /api/v1/pages/{id}/approvals` on a controlled page now answer `409` (`controlled_status`, `controlled`); `PUT /api/v1/spaces/{id}/approvals` after a move answers `409 moved_to_workflow`; a rename of a label a condition names answers `409 label_in_condition`; a publish in a locked review answers `409 locked_in_review`. No dependency changed
 ### Added: files through a virus scanner (spec 111, wave AV1)
 - A new experimental part, **Virus scanner**, off by default. With it on, every new file and every new version waits in quarantine until a virus scanner passed it. Its tile in the page says **Being checked for viruses**, and nothing serves it: not a download, an image, a preview, a zip, an export, a bundle, a public site or a copy. A file the scanner rejects never opens, for anyone. With the part off, files open at once, exactly as before (SEC-333, FIL-021, ARC-125, ASVS 5.4.3)
 - The operator chooses the scanner with `KENWERK_VIRUS_SCANNER_URL`: ClamAV's daemon (`clamd://host:3310` or a Unix socket) or any ICAP server (`icap://host:1344/service`), such as a scanner the organisation already runs. `KENWERK_VIRUS_SCANNER_TIMEOUT` (default `2m`) bounds one file. `compose.yaml` carries ClamAV under the profile `scanner`, as two services: one fetches the signatures, the other scans and reaches nothing but the app. The Helm chart has the same under `virusScanner`, as two Deployments with NetworkPolicies that let only the api and worker pods reach clamd and clamd reach nothing

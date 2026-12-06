@@ -376,9 +376,11 @@ func (s *Service) Authors(ctx context.Context, c identity.Caller, pageID uuid.UU
 }
 
 // accessEvents change who may edit, as do all events of the permissions module, so
-// connections are checked again at once (SEC-542).
+// connections are checked again at once (SEC-542). A workflow set on a page or a space
+// changes what readers may receive, so it is checked again too (DOC-332).
 var accessEvents = map[string]bool{"group.member_removed": true, "group.deleted": true, "user.disabled": true, "user.expired": true,
-	"user.anonymised": true, "page.trashed": true, "page.archived": true, "space.archived": true, "space.trashed": true}
+	"user.anonymised": true, "page.trashed": true, "page.archived": true, "space.archived": true, "space.trashed": true,
+	"page.workflow_set": true, "space.workflow_set": true}
 
 func changesAccess(eventType string) bool {
 	return accessEvents[eventType] || strings.HasPrefix(eventType, "permission.") || strings.HasPrefix(eventType, "restriction.")

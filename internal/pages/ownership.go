@@ -194,10 +194,19 @@ func (s *Service) SetStages(ctx context.Context, c identity.Caller, spaceID uuid
 	})
 }
 
+// CodeControlledStatus is the refusal of a status on a page that follows a workflow, so an
+// import or a rule can tell it apart and leave the status out (DOC-007).
+const CodeControlledStatus = "controlled_status"
+
 // applyStage checks a status against its space and stores it, inside tx.
 func (s *Service) applyStage(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, text, color string) error {
 	text = strings.TrimSpace(text)
 	if text != "" {
+		// The workflow state takes the place of a status on a controlled page (DOC-007).
+		if err := requireUncontrolled(ctx, tx, p.ID, CodeControlledStatus,
+			"This page follows a workflow: its state takes the place of a status."); err != nil {
+			return err
+		}
 		if err := s.requireFeature(ctx, tx, p.SpaceID, features.Stages); err != nil {
 			return err
 		}

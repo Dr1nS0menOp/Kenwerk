@@ -35,7 +35,16 @@ Kenwerk is not "Part 11 compliant" on its own. Compliance belongs to a validated
 - **Read and understood.** An approved state can ask groups to confirm that they read each new version. The button appears only after the person opened that version, in the same session. It records an acknowledgement: that the person says they read it. It is not a test of understanding, and Kenwerk makes no claim beyond that.
 - **Due dates** count working days of the working week set under **Administration, Rules, Language, time and help**, in its time zone. Holidays are not known: set a longer period around them.
 - **Delegation and absence.** A reviewer can hand a review only to someone the workflow names for it in the same way, and someone who looks after the workflows can choose another person who may review. A stand-in takes a review only when the workflow names them too. Nobody signs for someone else.
+- **A stand-in** is told as one asked; the absent reviewer and the authors are told that the stand-in took the place.
+- **Locking a review.** A review state can lock editing: while its round runs nobody publishes a new version, so reviewers answer on a text that holds still. Publishing, renaming and every other way to a new version are refused with the reason; a scheduled publication is refused the same way and its author is told. The lock ends with the round.
+- **Statuses and approval rounds from before.** A page under a workflow shows its state instead of a status: a status it had is cleared when it comes under control, with the old status in the audit entry, and none can be set while it is controlled. "Ask for approval" is not offered on such a page; its band starts the review. After a space moves its approval rule to a workflow, the rule shows as history and cannot change.
 - **Bundles from another installation** bring their signatures as records of that installation. They verify against the content here, but they are not signatures of this installation, and they approve nothing here.
+
+## Putting pages under a workflow
+
+- **The whole space:** space settings, **Workflows**, **Workflow of the whole space**: choose the workflow and the kinds it governs, then **Show what changes**. The preview says how many pages land approved, keep their approved version, or disappear for readers until they are approved; nothing changes until **Apply**. The same is `PUT /api/v1/spaces/{id}/workflow` with `preview: true`.
+- **A page or a branch:** the page menu, **Workflow**, for whoever holds `page.workflow`, with the same preview; or `PUT /api/v1/pages/{id}/workflow`.
+- **Readers** see the approved version, its state, the day it was approved and by whom, and the next review date; nothing of a change that waits. Authors and reviewers see the working version, and **Show the approved version** opens what readers see.
 
 ## Who may sign
 
@@ -63,6 +72,7 @@ The file is JSON Lines: one object per line, each with a `type`:
 | `page` | Each page: its state, approved version, approver and workflow version. A page the exporter may not read has a censored title and no content |
 | `version` | Each version of the period with its content hash; a signed version carries its `content` |
 | `round`, `answer`, `reviewer`, `review_comment` | The rounds of review and everything said in them |
+| `read_request`, `read_confirmation` | Who was asked to read which approved version, and who confirmed it when. A person who has not confirmed has no `read_confirmation` line |
 | `signature` | Each signature: its whole `record` and its `verification` |
 | `workflow_version` | Each version of a workflow the pages followed or were signed under |
 | `audit_entry` | Each audit entry about the pages: `seq`, `payload`, `prev_hash`, `hash` |

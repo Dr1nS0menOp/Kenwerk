@@ -4,12 +4,23 @@
 // is not approved yet, and the steps they can take.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, type ControlInfo, type PageDetail, type ReadRequest, type WorkflowTransition } from '../api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  api,
+  type ControlInfo,
+  type PageDetail,
+  type ReadRequest,
+  type Version,
+  type WorkflowTransition,
+} from '../api';
+import { pagePath } from '../addresses';
+import { useDates } from '../dates';
+import { Link } from '../router';
+import { DocumentView } from './editor/editor';
 import { IconArchive, IconClock, IconPencil, IconVerified } from './icons';
 import { Signatures } from './signatures';
 import { pendingSigning, SigningDialog } from './signing-dialog';
-import { Dialog, ErrorNote, Field, RelativeTime } from './ui';
+import { Dialog, ErrorNote, Field, Loading, RelativeTime } from './ui';
 import { pageTitle } from '../page-name';
 
 const MARK_ICON_SIZE = 16;
@@ -32,7 +43,9 @@ export function ControlBand({
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const dates = useDates();
   const [step, setStep] = useState<WorkflowTransition | null>(null);
+  const [showingApproved, setShowingApproved] = useState(false);
   // A signing step that comes back from the identity provider opens again (DOC-731).
   const [back] = useState(() => new URLSearchParams(window.location.search).get('signing'));
   const [resumed, setResumed] = useState(() => (back === 'confirmed' ? pendingSigning(page.id) : null));
@@ -53,7 +66,10 @@ export function ControlBand({
         {c.approved_at && (
           <>
             {' '}
-            {t('control.approvedBy', { name: c.approved_by })} <RelativeTime value={c.approved_at} />
+            {/* A controlled document is cited by the day it was approved, so the day is written
+                out, not left to "3 days ago" (DOC-302). */}
+            {t('control.approvedBy', { name: c.approved_by })}{' '}
+            <time dateTime={c.approved_at}>{dates.day(c.approved_at)}</time>
           </>
         )}
       </>
@@ -72,9 +88,20 @@ export function ControlBand({
       <p>
         <StateIcon kind={c.state_kind} /> <strong>{c.state_name}</strong> {approved}
       </p>
-      {c.shows_working && <p>{t('control.working', { number: c.head_version })}</p>}
+      {c.shows_working && (
+        <p>
+          {t('control.working', { number: c.head_version })}{' '}
+          {c.approved_version !== null && (
+            <button type="button" className="ghost" onClick={() => setShowingApproved(true)}>
+              {t('control.showApproved')}
+            </button>
+          )}
+        </p>
+      )}
       {c.state_kind === 'obsolete' && <p>{t('control.withdrawn')}</p>}
-      <p className="control-governed">{governed}</p>
+      <p className="control-governed">
+        {governed} <Link href={pagePath(page.id, { screen: 'history' })}>{t('control.historyLink')}</Link>
+      </p>
       {children}
       {c.carried_over && <p>{t('control.carriedOver')}</p>}
       {c.due_at && (
@@ -89,6 +116,7 @@ export function ControlBand({
       )}
       {c.read_request && <ReadConfirmation page={page} request={c.read_request} />}
       {c.reviewing && <p>{t('review.youAreAsked')}</p>}
+      {c.locked && <p>{t('control.locked')}</p>}
       {back === 'failed' && <p className="note-error">{t('signing.providerFailed')}</p>}
       <Signatures list={c.signatures ?? []} />
       {(c.transitions.length > 0 || mayOpenReview(page)) && (
@@ -119,6 +147,13 @@ export function ControlBand({
           </p>
         ))}
       {step && <StepDialog page={page} control={c} step={step} onClose={() => setStep(null)} />}
+      {showingApproved && c.approved_version !== null && (
+        <ApprovedVersionDialog
+          pageId={page.id}
+          number={c.approved_version}
+          onClose={() => setShowingApproved(false)}
+        />
+      )}
       {resumed && resumed.step.transition && (
         <SignedStep
           page={page}
@@ -130,6 +165,29 @@ export function ControlBand({
         />
       )}
     </div>
+  );
+}
+
+/** The version readers see, for an author who looks at the working version (DOC-303). */
+function ApprovedVersionDialog({
+  pageId,
+  number,
+  onClose,
+}: {
+  pageId: string;
+  number: number;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const version = useQuery({
+    queryKey: ['version', pageId, number],
+    queryFn: () => api.get<Version>(`/pages/${pageId}/versions/${number}`),
+  });
+  return (
+    <Dialog title={t('control.approvedTitle', { number })} onClose={onClose} wide>
+      <ErrorNote error={version.error} />
+      {version.data?.document ? <DocumentView document={version.data.document} plain /> : <Loading />}
+    </Dialog>
   );
 }
 
