@@ -150,14 +150,30 @@ function ReviewPeriod({ space }: { space: Space }) {
 interface ApprovalForm {
   required: boolean;
   approvers: { id: string; name: string }[];
+  /** The space moved to a workflow: the rule is kept as history and cannot change (DOC-1105). */
+  moved_to_workflow?: boolean;
 }
 
 function ApprovalRule({ space }: { space: Space }) {
+  const { t } = useTranslation();
   const rule = useQuery({
     queryKey: ['approval-rule', space.id],
     queryFn: () => api.get<ApprovalForm>(`/spaces/${space.id}/approvals`),
   });
   if (!rule.data) return <ErrorNote error={rule.error} />;
+  if (rule.data.moved_to_workflow) {
+    return (
+      <section className="settings-unit" aria-labelledby="approval-part">
+        <h2 id="approval-part">{t('spaceStatuses.approval')}</h2>
+        <p>{t('spaceStatuses.approvalMoved')}</p>
+        <ul className="plain-list">
+          {rule.data.approvers.map((a) => (
+            <li key={a.id}>{a.name}</li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
   // The form starts again from what is stored whenever that changes.
   return <ApprovalRuleForm key={JSON.stringify(rule.data)} space={space} stored={rule.data} />;
 }

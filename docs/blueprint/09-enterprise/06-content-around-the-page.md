@@ -25,7 +25,7 @@ A page is never alone: it has comments, files, a search index, exports, sometime
 
 - **DOC-530** · built · Every export (PDF, Word, ODT, HTML, Markdown, bundle) of a controlled page or space contains the version the person may see. *Proof:* tests per format as reader and as author.
 - **DOC-531** · built · PDF and Word exports of a controlled page print a **control block**: the state, the version, the approval date, and every signature of that version with the printed name, the date and time, and the meaning. *Why:* Part 11 §11.50(b): the signature's name, date and time, and meaning shall be included in any human-readable form of the record. *Edge cases:* an export of the working version by an author prints "not approved" in the block, on every page of the PDF. *Proof:* tests that read the generated PDF text and Word XML for the block.
-- **DOC-532** · partly · A **bundle** export carries the workflow, the rounds, the answers and the signatures, so that an import elsewhere keeps the record (09.13). *Proof:* a round-trip test.
+- **DOC-532** · built · A **bundle** export carries the workflow, the rounds, the answers and the signatures, so that an import elsewhere keeps the record (09.13). *Proof:* a round-trip test.
 
 ## 6.5 Public sites
 

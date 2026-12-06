@@ -93,6 +93,11 @@ func (l *liveSink) label(ctx context.Context, id uuid.UUID, label string) error 
 
 func (l *liveSink) stage(ctx context.Context, id uuid.UUID, text string) error {
 	_, err := l.s.pages.SetStage(ctx, l.c, id, text, importedStageColor)
+	// A page imported into a controlled space follows its workflow, whose state takes the
+	// place of a status (DOC-007): the status of the file is left out, not the page.
+	if e, ok := apperr.As(err); ok && e.Code == pages.CodeControlledStatus {
+		return nil
+	}
 	return err
 }
 

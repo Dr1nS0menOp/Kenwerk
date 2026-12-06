@@ -62,6 +62,10 @@ type State struct {
 	// ReadAndUnderstood asks groups to confirm they read each version approved into the
 	// state (DOC-820).
 	ReadAndUnderstood *ReadAndUnderstood `json:"read_and_understood,omitempty"`
+	// LockEditing refuses new versions while a page waits in this review state, so reviewers
+	// answer on a text that holds still (DOC-331). Off unless a workflow sets it (DOC-1411);
+	// a definition saved before it existed reads as off.
+	LockEditing bool `json:"lock_editing,omitempty"`
 }
 
 // Transition is a named step from one state to another (DOC-104).
@@ -166,6 +170,9 @@ func Validate(d Definition) error {
 		}
 		if s.ReleaseWhenApproved && s.Kind != KindApproved {
 			return problem("release_not_approved", s.ID, "Only an approved state can release its pages when they enter it.")
+		}
+		if s.LockEditing && s.Kind != KindInReview {
+			return problem("lock_not_in_review", s.ID, "Only a state of kind in review can lock editing while its round runs.")
 		}
 		if s.Start {
 			starts++

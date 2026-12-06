@@ -2949,6 +2949,8 @@ test.describe('the look of document control', () => {
   test.describe.configure({ mode: 'serial' });
   const PHONE = { width: 360, height: 780 };
   let pageId = '';
+  let approvedId = '';
+  let plainId = '';
 
   async function adminPage(browser: Browser, colorScheme: 'light' | 'dark' = 'light'): Promise<Page> {
     const context = await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme });
@@ -3028,7 +3030,130 @@ test.describe('the look of document control', () => {
       },
     });
     expect(template.status(), await template.text()).toBe(201);
+
+    // Spec 116: an approved page with a periodic review and a change waiting, for the bands of a
+    // reader and of an author, and a page without a workflow for the dialog that sets one.
+    const readerOfQuality = await createNamedUser(browser, 'lena.smit@example.com', 'Lena Smit');
+    await grant(setup, space.id, { type: 'user', id: readerOfQuality }, ['space.view']);
+    const timed = await setup.request.post(`/api/v1/spaces/${space.id}/workflows`, {
+      data: {
+        name: 'Released procedure',
+        description: 'Approved by hand, reviewed every year.',
+        definition: {
+          states: [
+            { id: 'draft', name: 'Draft', kind: 'draft', start: true },
+            { id: 'review', name: 'Ready for approval', kind: 'in_review' },
+            { id: 'approved', name: 'In force', kind: 'approved', timed: true, review_months: 12 },
+          ],
+          transitions: [
+            { id: 'submit', name: 'Send for approval', from: 'draft', to: 'review' },
+            { id: 'approve', name: 'Put in force', from: 'review', to: 'approved' },
+            { id: 'revise', name: 'Revise', from: 'approved', to: 'draft' },
+          ],
+        },
+      },
+    });
+    expect(timed.status(), await timed.text()).toBe(201);
+    approvedId = await publishedPage(
+      setup,
+      space.id,
+      'Storing samples',
+      'Keep every sample cold and labelled.',
+      space.home_page_id,
+    );
+    const put = await setup.request.put(`/api/v1/pages/${approvedId}/workflow`, {
+      data: { workflow_id: ((await timed.json()) as { id: string }).id },
+    });
+    expect(put.ok(), await put.text()).toBeTruthy();
+    for (const transition of ['submit', 'approve']) {
+      const taken = await setup.request.post(`/api/v1/pages/${approvedId}/transitions`, {
+        data: { transition, version: 1 },
+      });
+      expect(taken.ok(), await taken.text()).toBeTruthy();
+    }
+    const changed = await setup.request.post(`/api/v1/pages/${approvedId}/publish`, {
+      data: {
+        title: 'Storing samples',
+        document: paragraph('Keep every sample cold, labelled and dated.'),
+        base_version: 1,
+      },
+    });
+    expect(changed.ok(), await changed.text()).toBeTruthy();
+    plainId = await publishedPage(
+      setup,
+      space.id,
+      'Visiting a supplier',
+      'Book the visit a week ahead.',
+      space.home_page_id,
+    );
     await setup.context().close();
+  });
+
+  test('ControlBand: a reader sees the approved version, its day and the next review', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ baseURL: 'http://localhost:8080' });
+    const page = await context.newPage();
+    await login(page, 'lena.smit@example.com', PASSWORD);
+    await page.goto(`/pages/${approvedId}`);
+    const band = page.locator('.control-band');
+    await expect(band).toContainText('Version 1 is approved.');
+    await expect(band).toContainText('Next periodic review');
+    await expect(band).not.toContainText('not approved yet');
+    await expect(page.getByText('Keep every sample cold and labelled.')).toBeVisible();
+    await fixText(page.locator('main time'), 'Nov 1, 2026');
+    await picture(page, 'control-band-reader');
+    await checkAccessibility(page);
+    await context.close();
+  });
+
+  test('ControlBand: an author opens the approved version beside the working one', async ({ browser }) => {
+    const page = await adminPage(browser);
+    await page.goto(`/pages/${approvedId}`);
+    await expect(page.locator('.control-band')).toContainText(
+      'You see version 2, which is not approved yet.',
+    );
+    await page.getByRole('button', { name: 'Show the approved version' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Approved version 1, as readers see it' });
+    await expect(dialog.getByText('Keep every sample cold and labelled.')).toBeVisible();
+    await fixText(page.locator('main time'), 'Nov 1, 2026');
+    await picture(page, 'control-band-approved-version');
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+
+  test('PageWorkflowDialog: what a workflow on a page changes, before it changes', async ({ browser }) => {
+    const page = await adminPage(browser);
+    await page.goto(`/pages/${plainId}`);
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Workflow' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workflow of this page' });
+    await dialog.getByLabel('Workflow').selectOption({ label: 'Quality procedure' });
+    await dialog.getByRole('button', { name: 'Show what changes' }).click();
+    await expect(dialog.getByText('Readers will see something else')).toBeVisible();
+    await fixText(page.getByTestId('last-updated'), 'now');
+    await picture(page, 'page-workflow-dialog');
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+
+  test('SpaceAssignment: the workflow of the whole space, in its settings', async ({ browser }) => {
+    const page = await adminPage(browser);
+    await page.goto('/spaces/QUALITY/settings?section=workflows');
+    await expect(page.getByRole('heading', { name: 'Workflow of the whole space' })).toBeVisible();
+    await page
+      .getByRole('combobox', { name: 'Workflow', exact: true })
+      .selectOption({ label: 'Released procedure' });
+    await page.getByRole('button', { name: 'Show what changes' }).click();
+    await expect(page.getByText('This change touches', { exact: false })).toBeVisible();
+    await fixText(page.locator('main time'), 'now');
+    // The heading of the section shows, below the top bar, with the choice and the preview.
+    await page
+      .getByRole('heading', { name: 'Workflow of the whole space' })
+      .evaluate((heading) => heading.scrollIntoView({ block: 'center' }));
+    await picture(page, 'space-workflow-assignment');
+    await checkAccessibility(page);
+    await page.context().close();
   });
 
   test('the review panel of a page in review', async ({ browser }) => {

@@ -12,5 +12,5 @@ Review only works when people know they are needed, and readers only trust a pro
 - **DOC-605** · built · **Digests** keep one item per controlled page per day, naming the newest approved version. *Proof:* a digest test.
 - **DOC-606** · built · @mentions in a working version notify the mentioned person only if they may see the working version; otherwise the mention is held until the version is approved, and then delivered with the approved text (decided, DOC-1415). *Why:* a mention would leak the draft. *Proof:* a test.
 - **DOC-607** · built · People can choose, per space, to be told about every approval in the space ("approvals digest"), which suits quality leads. *Proof:* a test.
-- **DOC-608** · partly · When a reviewer is removed, delegated or replaced by a stand-in, both sides are notified. *Proof:* a test.
+- **DOC-608** · built · When a reviewer is removed, delegated or replaced by a stand-in, both sides are notified. *Proof:* a test.
 - **DOC-609** · built · Notifications for document control use the existing mail and in-app channels and their rate limits; they add no new channel. *Why:* keep one system to run. *Proof:* no new sender in the code (review).

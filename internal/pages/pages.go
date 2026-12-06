@@ -473,6 +473,11 @@ func (s *Service) appendVersion(ctx context.Context, tx pgx.Tx, c identity.Calle
 	if err != nil {
 		return p, err
 	}
+	if controlled {
+		if err := refuseWhileLocked(ctx, tx, ctl); err != nil {
+			return p, err
+		}
+	}
 	number, err := nextVersionNumber(ctx, tx, p)
 	if err != nil {
 		return p, err
@@ -809,7 +814,7 @@ func (s *Service) capabilities(ctx context.Context, c identity.Caller, p Page) (
 	for _, action := range []string{permissions.PageEdit, permissions.PageCreate, permissions.PageArchive, permissions.ActionPageDelete,
 		permissions.AttachmentAdd, permissions.RestrictionManage, permissions.SpaceExport, permissions.SpaceAdminister,
 		permissions.CommentAdd, permissions.ActionReact, permissions.SitePublish, permissions.SpaceTemplates,
-		permissions.PageWatchers, permissions.PageMoveOut, permissions.PostCreate, permissions.DatabaseCreate} {
+		permissions.PageWatchers, permissions.PageMoveOut, permissions.PostCreate, permissions.DatabaseCreate, permissions.PageWorkflow} {
 		d := permissions.Evaluate(permissions.Input{User: u, Space: space, Page: &page, Action: action, Owner: page.CreatedBy})
 		out[action] = d.Allowed
 	}

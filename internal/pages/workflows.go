@@ -37,6 +37,10 @@ type Workflow struct {
 	Pages int `json:"pages"`
 	// SpaceWorkflow says it is the workflow of the whole space.
 	SpaceWorkflow bool `json:"space_workflow"`
+	// SpaceKinds and ExemptLabels are the assignment of the workflow of the whole space, so a
+	// screen that changes it sends them back unchanged (DOC-400, DOC-402); empty otherwise.
+	SpaceKinds   []string `json:"space_kinds,omitempty"`
+	ExemptLabels []string `json:"exempt_labels,omitempty"`
 	// TemplateID and TemplateVersion name the instance template it was copied from; and
 	// TemplateLatest the template's newest version, which the space may take (DOC-130).
 	TemplateID      *uuid.UUID `json:"template_id"`
@@ -95,13 +99,14 @@ func (in WorkflowInput) cleaned() (WorkflowInput, error) {
 const workflowColumns = `w.id, w.space_id, w.name, w.description, w.current_version, v.definition, w.archived_at IS NOT NULL, w.created_at,
 	(SELECT count(*) FROM page_control pc WHERE pc.workflow_id = w.id),
 	EXISTS (SELECT 1 FROM space_workflows sw WHERE sw.workflow_id = w.id),
-	w.template_id, w.template_version, (SELECT t.version FROM workflow_templates t WHERE t.id = w.template_id AND t.archived_at IS NULL), v.saved_at`
+	w.template_id, w.template_version, (SELECT t.version FROM workflow_templates t WHERE t.id = w.template_id AND t.archived_at IS NULL), v.saved_at,
+	(SELECT sw.kinds FROM space_workflows sw WHERE sw.workflow_id = w.id), (SELECT sw.exempt_labels FROM space_workflows sw WHERE sw.workflow_id = w.id)`
 
 func scanWorkflow(r pgx.Row) (Workflow, error) {
 	var w Workflow
 	var raw []byte
 	if err := r.Scan(&w.ID, &w.SpaceID, &w.Name, &w.Description, &w.Version, &raw, &w.Archived, &w.CreatedAt, &w.Pages, &w.SpaceWorkflow,
-		&w.TemplateID, &w.TemplateVersion, &w.TemplateLatest, &w.SavedAt); err != nil {
+		&w.TemplateID, &w.TemplateVersion, &w.TemplateLatest, &w.SavedAt, &w.SpaceKinds, &w.ExemptLabels); err != nil {
 		return w, err
 	}
 	if err := json.Unmarshal(raw, &w.Definition); err != nil {
