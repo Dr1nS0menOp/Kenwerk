@@ -908,7 +908,7 @@ mutate "anonymising leaves the profile" internal/httpapi/handlers_console.go \
   's.replace("if err := s.deps.People.Forget(r.Context(), id); err != nil {", "if err := error(nil); err != nil {")' $app -run TestAnonymising
 
 mutate "a changed anchor passes" internal/audit/prune.go \
-  's.replace("ed25519.Verify(a.publicKey, anchorMessage(a.seq, a.prevHash), a.signature)", "len(a.signature) >= 0")' $app -run TestPruningLeaves
+  's.replace("a.publicKey.Verify(signature.ContextAnchor, anchorMessage(a.seq, a.prevHash), a.signature)", "len(a.signature) >= 0")' $app -run TestPruningLeaves
 mutate "a damaged chain is pruned" internal/audit/prune.go \
   's.replace("if !check.OK {", "if !check.OK && len(check.Reason) < 0 {")' $app -run TestPruningADamaged
 mutate "jobs run during maintenance" internal/jobs/jobs.go \
@@ -926,7 +926,7 @@ mutate "turning off a factor needs no proof" internal/httpapi/handlers_identity.
 mutate "a typed address reaches the audit log" internal/identity/identity.go \
   's.replace("details[\"address_hash\"] = hex.EncodeToString(sum)", "details[\"address_hash\"] = hex.EncodeToString(sum) + f.email")' $app -run TestAFailedLogin
 mutate "checkpoints are not checked" internal/audit/checkpoint.go \
-  's.replace("res.Checkpoints, err = VerifyCheckpoints(ctx, q, public)", "res.Checkpoints, err = 1, nil")' $app -run TestABadCheckpoint
+  's.replace("res.Checkpoints, err = VerifyCheckpoints(ctx, q, roots)", "res.Checkpoints, err = 1, nil")' $app -run TestABadCheckpoint
 mutate "a damaged log stays out of the console" internal/console/console.go \
   's.replace("\tif damaged {", "\tif damaged && len(out) < 0 {")' $app -run TestABadCheckpoint
 mutate "recovery codes hold 80 bits" internal/identity/factors.go \
@@ -1004,7 +1004,7 @@ mutate "a level out of reach shows its title" internal/sharing/sharing.go \
   's.replace("level := Level{Kind: b.Kind, CanManage: d.Allowed}\n\t\tif d.Allowed {", "level := Level{Kind: b.Kind, CanManage: d.Allowed}\n\t\tif len(b.Kind) > 0 {")' $app -run TestAllowingAccessNamesEveryLevelAndNeedsThemAll
 
 mutate "mail ignores the certificate of the server" internal/mail/smtp.go \
-  's.replace("return &tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12}", "return &tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}")' ./internal/mail/
+  's.replace("return tlsnote.Harden(&tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12})", "return tlsnote.Harden(&tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true})")' ./internal/mail/
 mutate "an unsubscribe token reaches the request log" internal/httpapi/middleware.go \
   's.replace("\"path\", loggedPath(r.URL.Path),", "\"path\", r.URL.Path,")' ./internal/httpapi/
 mutate "the words of a removed version live on in a quote" internal/comments/comments.go \
@@ -1130,7 +1130,7 @@ mutate "restricted pages go along unasked" internal/exchange/export.go \
 mutate "a format that is off still works" internal/exchange/policy.go \
   's.replace("if err != nil || !r.Enabled {", "if err != nil {")' $app -run TestAFormatCanBeTurnedOffOrLimitedToAGroup
 mutate "a bundle with a wrong signature is accepted" internal/exchange/bundlein.go \
-  's.replace("|| !ed25519.Verify(public, raw, sig)", "|| len(sig) == 0")' $app -run TestOneChangedByteStopsABundle
+  's.replace("|| !public.Verify(signature.ContextBundle, raw, sig)", "|| len(sig) == 0")' $app -run TestOneChangedByteStopsABundle
 mutate "a changed file in a bundle is accepted" internal/exchange/bundlein.go \
   's.replace("hex.EncodeToString(sum.Sum(nil)) != e.SHA256", "hex.EncodeToString(sum.Sum(nil)) == \"\"")' $app -run TestOneChangedByteStopsABundle
 mutate "an unknown signer is trusted" internal/exchange/bundlein.go \
@@ -1445,7 +1445,7 @@ mutate "a stored mail password goes over a plain connection" internal/mail/serve
 mutate "a mail server on an inside address is saved" internal/mail/server.go \
   's.replace("inside = !s.stored.Outward.Allows(a)", "inside = !s.stored.Outward.Allows(a) \x26\x26 !a.IsValid()")' ./internal/mail -run TestAMailServerOnAnInsideAddressIsRefused
 mutate "a stored mail server reaches any address" internal/mail/server.go \
-  's.replace(", Dialer: s.stored.Outward.Dialer(smtpTimeout)}", "}")' $app -run TestAStoredServerReachesOnlyAllowedAddresses
+  's.replace(", Dialer: s.stored.Outward.Dialer(smtpTimeout), Notes:", ", Notes:")' $app -run TestAStoredServerReachesOnlyAllowedAddresses
 mutate "another node never reads the mail server again" internal/app/runtime.go \
   's.replace("errors.Join(connectionsErr, a.mail.Reload(ctx))", "errors.Join(connectionsErr, nil)")' $app -run TestAChangedMailServerIsUsedWithoutARestart
 mutate "account mail goes while no mail server is in force" internal/identity/lifecycle.go \
@@ -2062,11 +2062,11 @@ mutate "no witness line is written" internal/app/ops.go \
 mutate "checkpoints are daily again" internal/app/ops.go \
   's.replace("checkpointEvery = 5 * time.Minute", "checkpointEvery = 24 * time.Hour")' $app -run TestTheHeadOfTheChainIsSignedEveryFiveMinutes
 mutate "a quiet instance signs the same head again" internal/audit/checkpoint.go \
-  's.replace("if action == checkpointSignedAction {", "if action == \"\" {")' $app -run TestNothingNewMeansNoNewCheckpoint
+  's.replace("(action == checkpointSignedAction || out.Seq < from)", "(action == \"\" || out.Seq < from)")' $app -run TestNothingNewMeansNoNewCheckpoint
 mutate "a removed tail passes the witness" internal/audit/witness.go \
   's.replace("if c.Seq > head {", "if c.Seq > head && head < 0 {")' $app -run TestTheWitnessLogShowsATailRemovedFromTheDatabase
 mutate "a forged witness line passes" internal/audit/witness.go \
-  's.replace("if !ed25519.Verify(keys.at(c.Seq), checkpointMessage(c.Seq, c.Hash), c.Signature) {", "if !ed25519.Verify(keys.at(c.Seq), checkpointMessage(c.Seq, c.Hash), c.Signature) \x26\x26 false {")' $app -run TestAForgedWitnessLineIsRefused
+  's.replace("if !keys.at(c.Seq).Verify(signature.ContextCheckpoint, checkpointMessage(c.Seq, c.Hash), c.Signature) {", "if !keys.at(c.Seq).Verify(signature.ContextCheckpoint, checkpointMessage(c.Seq, c.Hash), c.Signature) \x26\x26 false {")' $app -run TestAForgedWitnessLineIsRefused
 mutate "a chain that differs from the witness passes" internal/audit/witness.go \
   's.replace("if !bytes.Equal(chain, c.Hash) {", "if len(chain) < 0 {")' ./internal/audit/ -run TestAChainThatDiffersFromTheWitnessIsNamed
 mutate "a broken witness line is skipped" internal/audit/witness.go \
@@ -2319,7 +2319,7 @@ mutate "a witness report of exactly eight days warns" internal/health/health.go 
 mutate "the witness report says OK on a mismatch" cmd/kenwerk/main.go \
   's.replace("return audit.WitnessCheck{OK: compared.OK,", "return audit.WitnessCheck{OK: true,")' ./cmd/kenwerk/ -run TestAuditVerifyReportsTheWitnessComparison
 mutate "the audit area hides an unendorsed key" internal/audit/console.go \
-  's.replace("k.Endorsed = len(public) == ed25519.PublicKeySize \x26\x26 ed25519.Verify(", "k.Endorsed = len(public) == ed25519.PublicKeySize || ed25519.Verify(")' ./internal/audit/ -run TestTheAuditOverviewNamesTheCheckpointAndTheKeys
+  's.replace("Endorsed: k.endorsed(roots, sw),", "Endorsed: true,")' ./internal/audit/ -run TestTheAuditOverviewNamesTheCheckpointAndTheKeys
 mutate "a tracing header is shown" internal/config/console.go \
   's.replace("\t\treturn endpointShown(value)\n\t}\n\treturn \"(set)\"", "\t\treturn endpointShown(value)\n\t}\n\treturn value")' ./internal/config/ -run TestTheTracingVariablesShowWithoutCredentials
 mutate "a tracing endpoint keeps its user and query" internal/config/console.go \
@@ -2519,7 +2519,7 @@ mutate "a long backlog stops after one step" internal/audit/seal.go \
 mutate "waiting events are sealed newest first" internal/audit/seal.go \
   's.replace("payload, salt, data FROM audit_pending ORDER BY pend`", "payload, salt, data FROM audit_pending ORDER BY pend DESC`")' $audit -run TestEventsAreSealedInTheOrderTheyBecameVisible
 mutate "after a prune of everything the chain starts again" internal/audit/seal.go \
-  's.replace("\treturn start.prevHash, nil", "\treturn genesis, nil")' $audit -run TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned
+  's.replace("SELECT prev_hash FROM audit_anchors ORDER BY seq DESC LIMIT 1", "SELECT prev_hash FROM audit_anchors WHERE false")' $audit -run TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned
 mutate "a prune leaves events waiting" internal/audit/prune.go \
   's.replace("\t\t_, err = SealIn(ctx, tx, 0)", "\t\t_ = SealIn")' $audit -run TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned
 mutate "erasing leaves the part of a waiting event" internal/audit/audit.go \
@@ -2543,7 +2543,7 @@ mutate "a worker seals once a minute" internal/app/ops.go \
 mutate "a stopping worker leaves events behind" internal/app/ops.go \
   's.replace("if err := a.SealAudit(last); err != nil {", "if err := last.Err(); err != nil {")' $app -run TestAStoppingWorkerSealsWhatIsLeft
 mutate "a checkpoint leaves out what waits" internal/app/ops.go \
-  's.replace("// sealer already reached.\n\tif err := a.SealAudit(ctx); err != nil {\n\t\treturn err\n\t}", "// sealer already reached.")' $app -run TestTheWitnessLogShowsATailRemovedFromTheDatabase
+  's.replace("the sealer already reached.\n\tif err := a.SealAudit(ctx); err != nil {\n\t\treturn err\n\t}", "the sealer already reached.")' $app -run TestTheWitnessLogShowsATailRemovedFromTheDatabase
 mutate "a check leaves out what waits" internal/app/ops.go \
   's.replace("func (a *App) CheckAudit(ctx context.Context) (audit.VerifyResult, error) {\n\tif err := a.SealAudit(ctx); err != nil {\n\t\treturn audit.VerifyResult{}, err\n\t}", "func (a *App) CheckAudit(ctx context.Context) (audit.VerifyResult, error) {")' $app -run TestACheckSealsWhatWaitsFirst
 mutate "the health page does not see what waits" internal/app/health.go \
@@ -3471,17 +3471,17 @@ mutate "a short backup key is taken" internal/keys/worker.go \
 mutate "two purposes of the backup key share a MAC key" internal/keys/worker.go \
   's.replace("w.derive(\"mac \"+purpose, sha256.Size)", "w.derive(\"mac\", sha256.Size)")' ./internal/keys/ -run TestTheWorkerKeysAreStableAndApartPerPurpose
 mutate "a checkpoint key without the installation's endorsement passes" internal/audit/keychain.go \
-  's.replace("if len(public) != ed25519.PublicKeySize || !ed25519.Verify(root, keyChangeMessage(e.from, public), endorsement) {", "if len(public) != ed25519.PublicKeySize {")' ./internal/audit/ -run TestAKeyWithoutTheInstallationsEndorsementFails
+  's.replace("\t\tif !k.endorsed(roots, sw) {\n", "\t\tif false {\n")' ./internal/audit/ -run TestAKeyWithoutTheInstallationsEndorsementFails
 mutate "the installation's key still verifies after the change" internal/audit/keychain.go \
   's.replace("\t\tkey = e.public\n", "\t\t_ = e.public\n")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
 mutate "an anchor of a stranger's key passes" internal/audit/checkpoint.go \
-  's.replace("if !keys.knows(start.publicKey) {", "if false {")' ./internal/audit/ -run TestAnAnchorFollowsTheKeysOfTheChain
+  's.replace("if !c.knows(a.publicKey) {", "if false {")' ./internal/audit/ -run TestAnAnchorFollowsTheKeysOfTheChain
 mutate "the database takes a checkpoint of a key no longer in force" internal/db/migrations/0055_worker_keys_and_restore_codes.sql \
   's.replace("IF in_force IS NOT NULL AND in_force <> NEW.public_key THEN", "IF false THEN")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
 mutate "a change of key leaves no record" internal/audit/keychain.go \
   's.replace("ActorID: \"backup\", Action: checkpointKeyChangedAction,", "ActorID: \"backup\", Action: \"audit.other\",")' ./internal/audit/ -run TestCheckpointsVerifyAcrossTheChangeOfKey
 mutate "a change of key lands on a signed position" internal/audit/keychain.go \
-  's.replace("(SELECT COALESCE(max(from_seq), 0) FROM audit_signing_keys)) + 1`", "(SELECT COALESCE(max(from_seq), 0) FROM audit_signing_keys)) + 0`")' ./internal/audit/ -run TestCheckpointsVerifyAcrossTheChangeOfKey
+  's.replace("(SELECT COALESCE(max(from_seq), 0) FROM audit_key_switch)) + 1`", "(SELECT COALESCE(max(from_seq), 0) FROM audit_key_switch)) + 0`")' ./internal/audit/ -run TestAMixedChainVerifiesAcrossTheSwitchAndTheChangeOfKey
 mutate "the backup service signs every round" internal/audit/keychain.go \
   's.replace("return newest == nil || time.Since(*newest) >= every, nil", "return true, nil")' ./internal/audit/ -run TestACheckpointIsDueOnlyAfterItsInterval
 mutate "a wrong code confirms a restore" internal/restore/gate.go \
@@ -3507,7 +3507,7 @@ mutate "a server that does not migrate serves an unmigrated database" internal/a
 mutate "a server without the owner runs contract migrations" internal/app/ops.go \
   's.replace("\tif a.cfg.LeavesMigrations() {\n\t\treturn 0, nil\n\t}\n", "")' $app -run TestContractMigrationsRunInTheBackupServiceAfterTheGrace
 mutate "the server's checkpoint job fails once the backup service signs" internal/app/ops.go \
-  's.replace("if errors.Is(err, audit.ErrKeyNotInForce) {", "if false {")' $app -run TestTheServerStopsSigningOnceTheBackupServiceDoes
+  's.replace("case errors.Is(err, audit.ErrKeyNotInForce):", "case errors.Is(err, audit.ErrKeyNotInForce) \x26\x26 false:")' $app -run TestTheServerStopsSigningOnceTheBackupServiceDoes
 mutate "migrate in the server tries as the application role" cmd/kenwerk/worker.go \
   's.replace("\tcase cfg.LeavesMigrations():\n\t\treturn \"\", errNoOwner\n", "")' ./cmd/kenwerk/ -run TestAContainerWithoutTheOwnerSaysWhereToMigrate
 

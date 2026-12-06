@@ -3480,7 +3480,7 @@ test.describe('the console that runs the installation', () => {
         'The newest checkpoint covers position 100, signed just now.',
       );
       await fixText(section.locator('code'), '0123456789abcdef');
-      await fixText(section.locator('td:nth-child(2)'), '1');
+      await fixText(section.locator('td:nth-child(3)'), '1');
       await pictureOf(section, `installation-signatures-${colorScheme}`);
       await page.context().close();
     });
@@ -4452,6 +4452,7 @@ test.describe('the virus scanner', () => {
 // Spec 112: the page Cryptography, with a fixed answer so the picture does not follow the clock,
 // the keys of the run or what the test servers negotiated.
 test.describe('the page Cryptography', () => {
+  // Taller than the other pages' 1300: the page has five parts, and the picture shows them all.
   const TALL_SCREEN = { width: 1280, height: 2000 };
   const FIXED = {
     signing: {

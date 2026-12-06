@@ -170,7 +170,6 @@ function Outgoing({ outgoing }: { outgoing: CryptographyPage['outgoing'] }) {
                 <th>{t('cryptography.colHost')}</th>
                 <th>{t('cryptography.colVersion')}</th>
                 <th>{t('cryptography.colExchange')}</th>
-                <th>{t('cryptography.colCipher')}</th>
                 <th>{t('cryptography.colSeen')}</th>
               </tr>
             </thead>
@@ -183,9 +182,10 @@ function Outgoing({ outgoing }: { outgoing: CryptographyPage['outgoing'] }) {
                   <td>
                     {d.key_exchange || t('cryptography.exchangeNone')}
                     {isPostQuantum(d) && <span className="lozenge">{t('cryptography.postQuantum')}</span>}
-                  </td>
-                  <td>
-                    <code>{d.cipher_suite}</code>
+                    {/* Below the key exchange, so the table fits the column of the page. */}
+                    <div className="muted">
+                      <code>{d.cipher_suite}</code>
+                    </div>
                   </td>
                   <td>{dates.moment(d.observed_at)}</td>
                 </tr>

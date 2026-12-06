@@ -160,14 +160,15 @@ func TestTheCryptographyPageShowsWhatIsInUse(t *testing.T) {
 	signNow(t, e)
 	e.sql(`INSERT INTO tls_observations (kind, host, version, key_exchange, cipher_suite, observed_at)
 		VALUES ('smtp', 'mail.example.com', 'TLS 1.2', 'X25519', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384', now()),
+			('smtp', 'new.example.com', 'TLS 1.3', 'X25519MLKEM768', 'TLS_AES_256_GCM_SHA384', now()),
 			('smtp', 'old.example.com', 'TLS 1.2', 'X25519', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384', now() - interval '8 days')`)
-	// Only the mail server seen this week counts for the start of the administration.
+	// Only the mail server below TLS 1.3 seen this week counts for the start of the administration.
 	if out := root.want(http.StatusOK, "GET", "/api/v1/admin/attention", nil); !strings.Contains(out, `"kind":"mail_tls_old","count":1`) {
 		t.Fatalf("the attention list: %s", out)
 	}
 	after := cryptographyOf(t, root)
 	checkSwitched(t, after)
-	if len(after.Outgoing) != 2 || after.Outgoing[0].Host != "mail.example.com" || after.Outgoing[0].Version != "TLS 1.2" {
+	if len(after.Outgoing) != 3 || after.Outgoing[0].Host != "mail.example.com" || after.Outgoing[0].Version != "TLS 1.2" {
 		t.Fatalf("the destinations: %+v", after.Outgoing)
 	}
 	o, err := e.app.ReadFreshSecurityOverview(context.Background())

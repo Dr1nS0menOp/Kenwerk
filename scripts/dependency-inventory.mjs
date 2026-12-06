@@ -32,6 +32,8 @@ const CRITICAL = {
   'github.com/creachadair/otp': 'security',
   'github.com/boombuler/barcode': 'security',
   'golang.org/x/crypto': 'security',
+  // SLH-DSA, which signs the audit chain and bundles (spec 112).
+  'github.com/cloudflare/circl': 'security',
   'golang.org/x/net': 'security',
   'golang.org/x/text': 'security',
   'github.com/yuin/goldmark': 'security',
