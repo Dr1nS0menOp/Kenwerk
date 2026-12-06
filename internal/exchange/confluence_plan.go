@@ -25,6 +25,9 @@ const (
 	// it stay out, so one page with a long history cannot fill the memory of the job.
 	maxVersionBytes = 128 << 20
 	untitled        = "Untitled"
+	// placeholderNote is the text of a page made for a folder or another kind of content that
+	// held pages.
+	placeholderNote = "In Confluence, this was a %s. Only its title and the pages below it come along."
 )
 
 // sourceKey names a row of the backup in import_sources: its kind and its id.
@@ -275,6 +278,9 @@ func (p *cfPlanner) links(page *cfItem) storageLinks {
 
 // documentOf turns the body of one row into a document that passes the gate.
 func (p *cfPlanner) documentOf(page, it *cfItem) (document.Node, error) {
+	if it.placeholder != "" {
+		return noteOf(fmt.Sprintf(placeholderNote, it.placeholder)), nil
+	}
 	if it.body.tooLarge {
 		return noteOf(bodyTooLarge), nil
 	}

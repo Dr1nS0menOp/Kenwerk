@@ -288,6 +288,79 @@ func TestAMissingParentPutsThePageAtTheTop(t *testing.T) {
 	}
 }
 
+func TestTheReportCountsWhyAParentStayedOutAndWhichKindsItSkips(t *testing.T) {
+	b := testutil.NewConfluenceBackup()
+	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
+	b.Add("content", map[string]string{"contentid": "900", "contenttype": "FOLDER", "title": "A folder", "content_status": "current"})
+	b.Add("content", map[string]string{"contentid": "901", "contenttype": "Not-a-word!", "content_status": "current"})
+	b.Add("content", map[string]string{"contentid": "902", "contenttype": "PAGE", "title": "A draft", "content_status": "draft"})
+	b.Page("In a folder", 900, 0, "u1", "<p>a</p>")
+	b.Page("Under a draft", 902, 0, "u1", "<p>b</p>")
+	b.Page("Under nothing", 999, 0, "u1", "<p>c</p>")
+	b.Page("Child", home, 0, "u1", "<p>d</p>")
+	x, err := indexOf(t, b, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.otherKinds["FOLDER"] != 1 || x.otherKinds["OTHER"] != 1 {
+		t.Fatalf("other kinds: %v", x.otherKinds)
+	}
+	if x.parentGaps[goneStatus] != 1 || x.parentGaps[goneAbsent] != 1 || x.parentGaps[goneKind] != 0 || x.orphans != 2 {
+		t.Fatalf("parent gaps %v, orphans %d", x.parentGaps, x.orphans)
+	}
+}
+
+// parentsOf is the parent of each page of an index, by id.
+func parentsOf(x *cfIndex) map[int64]int64 {
+	out := make(map[int64]int64, len(x.pages))
+	for _, it := range x.pages {
+		out[it.id] = it.parent
+	}
+	return out
+}
+
+func TestAFolderThatHoldsPagesComesInAsAPageWithANote(t *testing.T) {
+	b := testutil.NewConfluenceBackup()
+	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
+	b.Add("content", map[string]string{"contentid": "900", "contenttype": "FOLDER", "title": "Outer", "content_status": "current", "parentid": itoa64(home)})
+	b.Add("content", map[string]string{"contentid": "901", "contenttype": "FOLDER", "title": "Inner", "content_status": "current", "parentid": "900"})
+	b.Add("content", map[string]string{"contentid": "902", "contenttype": "FOLDER", "title": "Empty", "content_status": "current"})
+	b.Add("content", map[string]string{"contentid": "903", "contenttype": "FOLDER", "title": "Gone", "content_status": "draft"})
+	inner := b.Page("Inside", 901, 0, "u1", "<p>a</p>")
+	b.Page("Under a draft folder", 903, 0, "u1", "<p>b</p>")
+	x, p := plannerOf(t, b, nil, nil)
+	parents := parentsOf(x)
+	want := map[int64]int64{900: home, 901: 900, inner: 901}
+	for id, parent := range want {
+		if got, ok := parents[id]; !ok || got != parent {
+			t.Fatalf("page %d hangs below %d, want %d", id, got, parent)
+		}
+	}
+	if _, ok := parents[902]; ok {
+		t.Fatal("a folder that holds no page came in")
+	}
+	if x.placeholders != 2 || x.orphans != 1 || x.parentGaps[goneKind] != 1 {
+		t.Fatalf("placeholders %d, orphans %d, gaps %v", x.placeholders, x.orphans, x.parentGaps)
+	}
+	wantPlaceholder(t, p, x.items[900], "Outer")
+}
+
+// wantPlaceholder fails the test unless a placeholder page has its title and one version
+// with the note that says what it was.
+func wantPlaceholder(t *testing.T, p *cfPlanner, it *cfItem, title string) {
+	t.Helper()
+	plan, err := p.plan(it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.page.Versions) != 1 || plan.page.Title != title {
+		t.Fatalf("%d versions, title %q", len(plan.page.Versions), plan.page.Title)
+	}
+	if raw := string(plan.page.Versions[0].Document); !strings.Contains(raw, "this was a folder") {
+		t.Fatalf("no note: %s", raw)
+	}
+}
+
 func TestSiblingsKeepTheirOrderAndPostsStandAtTheTop(t *testing.T) {
 	list := []*cfItem{{id: 1, kind: cfPage}, {id: 2, parent: 1, position: 2, kind: cfPage}, {id: 3, parent: 1, position: 1, kind: cfPage},
 		{id: 4, parent: 1, kind: cfPost}}

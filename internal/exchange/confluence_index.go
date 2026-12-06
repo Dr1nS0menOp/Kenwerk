@@ -75,6 +75,9 @@ type cfItem struct {
 	creator, modifier                    string
 	created, modified                    time.Time
 	body                                 bodySpan
+	// placeholder is the kind of content, in lower case, of a row this import does not read
+	// that comes in as a page only because it holds pages, such as a folder.
+	placeholder string
 }
 
 // author is who made this version: the last to change it, else who made it.
@@ -126,6 +129,14 @@ type cfIndex struct {
 	// Counts for the report.
 	drafts, oldFiles, undated, otherBodies, orphans, loops int
 	statuses                                               map[string]int
+	// otherKinds counts the rows of content of a kind this import does not read; gone says why a
+	// row did not come along, so a page whose parent stayed out can say why (parentGaps).
+	otherKinds, parentGaps map[string]int
+	gone                   map[int64]string
+	// others are rows of a kind this import does not read that may hold pages; those that do
+	// become pages (placeholders), the rest are dropped once the tree is known.
+	others       map[int64]*cfItem
+	placeholders int
 
 	spool    *os.File
 	budget   *unpackBudget
@@ -225,7 +236,8 @@ func readConfluenceIndex(files map[string]*zip.File, root string, budget *unpack
 	x := &cfIndex{items: map[int64]*cfItem{}, versions: map[int64][]*cfItem{}, comments: map[int64][]*cfItem{},
 		files: map[int64][]*cfItem{}, labels: map[int64][]string{}, restrictions: map[int64][]cfRestriction{},
 		accounts: map[string]string{}, entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
-		budget: budget, interned: map[string]string{}, statuses: map[string]int{}}
+		budget: budget, interned: map[string]string{}, statuses: map[string]int{},
+		otherKinds: map[string]int{}, parentGaps: map[string]int{}, gone: map[int64]string{}, others: map[int64]*cfItem{}}
 	spool, err := os.CreateTemp(dir, "import-confluence-*")
 	if err != nil {
 		return nil, err
@@ -309,41 +321,115 @@ func (x *cfIndex) readSpace(r tableRow) error {
 // readContent keeps the rows of pages, posts, comments and files that are current, and the
 // older versions of pages and posts. Drafts and the trash stay out.
 func (x *cfIndex) readContent(r tableRow) error {
-	kind, ok := cfKinds[strings.ToUpper(strings.TrimSpace(r.text("contenttype")))]
-	if !ok {
-		return nil
-	}
 	id, ok := r.number("contentid")
 	if !ok {
 		return nil
 	}
+	rawKind := strings.ToUpper(strings.TrimSpace(r.text("contenttype")))
+	kind, ok := cfKinds[rawKind]
+	if !ok {
+		x.otherKinds[kindName(rawKind)]++
+		x.gone[id] = goneKind
+		x.keepAsParent(r, id, rawKind)
+		return nil
+	}
 	previous, _ := r.number("prevver")
-	if !x.keeps(r, kind, previous) {
+	if why := x.dropReason(r, kind, previous); why != "" {
+		x.gone[id] = why
 		return nil
 	}
 	x.items[id] = x.itemOf(r, id, kind, previous)
 	return nil
 }
 
-// keeps says whether a row of content comes along, and counts what stays out.
-func (x *cfIndex) keeps(r tableRow, kind cfKind, previous int64) bool {
+// keepAsParent keeps a current row of a kind this import does not read, in case pages hang
+// below it: a folder, say, would otherwise flatten its part of the tree.
+func (x *cfIndex) keepAsParent(r tableRow, id int64, rawKind string) {
+	if previous, _ := r.number("prevver"); previous != 0 {
+		return
+	}
+	status := strings.ToLower(strings.TrimSpace(r.text("content_status")))
+	if !keptStatus(status, false) {
+		return
+	}
+	if x.inOtherSpace(r) {
+		return
+	}
+	it := &cfItem{id: id, kind: cfPage, title: r.text("title"), placeholder: strings.ToLower(kindName(rawKind)),
+		creator: x.intern(r.text("creator")), modifier: x.intern(r.text("lastmodifier"))}
+	position, _ := r.number("child_position")
+	it.position = int(position)
+	it.parent, _ = r.number("parentid")
+	it.created, _ = r.moment("creationdate")
+	it.modified, _ = r.moment("lastmoddate")
+	x.others[id] = it
+}
+
+// inOtherSpace says whether a row names a space other than the one of the backup.
+func (x *cfIndex) inOtherSpace(r tableRow) bool {
+	space, ok := r.number("spaceid")
+	return ok && x.space.id != 0 && space != x.space.id
+}
+
+// adoptParents makes a page of each kept row of another kind that holds a page, up the tree,
+// and lets go of the rest.
+func (x *cfIndex) adoptParents() {
+	for i := 0; i < len(x.pages); i++ {
+		for at := x.pages[i].parent; at != 0 && x.items[at] == nil; {
+			holder := x.others[at]
+			if holder == nil {
+				break
+			}
+			delete(x.others, at)
+			x.items[at] = holder
+			x.pages = append(x.pages, holder)
+			x.placeholders++
+			at = holder.parent
+		}
+	}
+	x.others = nil
+}
+
+// Why a row of content did not come along, as counted in parent_gaps of the report.
+const (
+	goneKind   = "kind"
+	goneStatus = "status"
+	goneOld    = "older_version"
+	goneSpace  = "other_space"
+	goneAbsent = "absent"
+	goneOther  = "not_a_page"
+)
+
+// kindName is a kind of content as the report may name it: the letters of the product's own
+// word for it, never text of the space.
+func kindName(raw string) string {
+	if raw == "" || len(raw) > 32 || strings.Trim(raw, "ABCDEFGHIJKLMNOPQRSTUVWXYZ_") != "" {
+		return "OTHER"
+	}
+	return raw
+}
+
+// dropReason says why a row of content stays out, or "" when it comes along, and counts it.
+func (x *cfIndex) dropReason(r tableRow, kind cfKind, previous int64) string {
 	status := strings.ToLower(strings.TrimSpace(r.text("content_status")))
 	x.statuses[status]++
 	if !keptStatus(status, previous != 0) {
 		x.drafts++
-		return false
+		return goneStatus
 	}
 	if previous != 0 && (kind == cfComment || kind == cfFile) {
 		if kind == cfFile {
 			x.oldFiles++
 		}
-		return false
+		return goneOld
 	}
 	if previous != 0 || kind == cfComment {
-		return true
+		return ""
 	}
-	space, ok := r.number("spaceid")
-	return !ok || x.space.id == 0 || space == x.space.id
+	if x.inOtherSpace(r) {
+		return goneSpace
+	}
+	return ""
 }
 
 // itemOf reads the fields of a row of content that the import uses.
@@ -617,7 +703,9 @@ func (x *cfIndex) sortContent() {
 	for _, list := range x.files {
 		sort.Slice(list, func(i, j int) bool { return list[i].id < list[j].id })
 	}
+	x.adoptParents()
 	sort.Slice(x.pages, func(i, j int) bool { return x.pages[i].id < x.pages[j].id })
+	x.countParentGaps()
 	x.pages, x.orphans, x.loops = treeOrder(x.pages)
 }
 
@@ -638,6 +726,28 @@ func (x *cfIndex) place(it *cfItem) {
 		x.files[it.owner] = append(x.files[it.owner], it)
 	}
 }
+
+// countParentGaps counts, for each page whose parent does not come along, why that parent
+// stayed out. Counts only: the report never names the parent.
+func (x *cfIndex) countParentGaps() {
+	for _, it := range x.pages {
+		if it.kind == cfPost || it.parent == 0 {
+			continue
+		}
+		parent := x.items[it.parent]
+		switch {
+		case parent != nil && parent.previous == 0 && (parent.kind == cfPage || parent.kind == cfPost):
+			continue
+		case parent != nil:
+			x.parentGaps[goneOther]++
+		case x.gone[it.parent] != "":
+			x.parentGaps[x.gone[it.parent]]++
+		default:
+			x.parentGaps[goneAbsent]++
+		}
+	}
+}
+
 func versionBefore(a, b *cfItem) bool {
 	if a.version != b.version {
 		return a.version < b.version

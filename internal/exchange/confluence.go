@@ -61,6 +61,9 @@ type ConfluenceReport struct {
 	Notes        map[string]int        `json:"notes"`
 	Tables       map[string]TableCount `json:"tables"`
 	Statuses     map[string]int        `json:"statuses"`
+	OtherKinds   map[string]int        `json:"other_kinds"`
+	ParentGaps   map[string]int        `json:"parent_gaps"`
+	Placeholders int                   `json:"placeholders"`
 	Unread       []string              `json:"unread_tables"`
 }
 
@@ -270,7 +273,8 @@ func (s *Service) inspectConfluence(ctx context.Context, run ImportRun, result *
 
 func newConfluenceReport(x *cfIndex) *ConfluenceReport {
 	return &ConfluenceReport{Space: ImportSpace{Key: x.space.key, Name: x.space.name}, Notes: map[string]int{},
-		Tables: x.tables, Statuses: x.statuses, Unread: x.unread}
+		Tables: x.tables, Statuses: x.statuses, OtherKinds: x.otherKinds, ParentGaps: x.parentGaps,
+		Placeholders: x.placeholders, Unread: x.unread}
 }
 
 // countPlan adds what one page brings to the counts.
@@ -327,6 +331,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	warn(p.counts.keptAsWords, "%d parts of pages could only be kept as words.")
 	warn(p.counts.unreadBodies, "%d texts were not in the storage format, or broke off, and are kept as plain text.")
 	warn(x.orphans, "%d pages have a parent that does not come along, and go to the top of the tree.")
+	warn(x.placeholders, "%d folders and other kinds of content that hold pages come in as pages with a note.")
 	warn(x.loops, "%d pages sit in a loop of parents, and go to the top of the tree.")
 	warn(x.drafts, "%d drafts and deleted items stay out.")
 	warn(x.oldFiles, "%d older versions of files stay out; each file comes in at its current version.")

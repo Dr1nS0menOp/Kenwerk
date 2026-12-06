@@ -679,8 +679,9 @@ function ImportUpload({
     onSettled: () => setShare(0),
   });
   const pick = async (file: File) => {
-    // A file picked before the limit has loaded waits for it, so it is never sent unchecked.
-    const known = limit.data ?? (await limit.refetch()).data;
+    // The limit is read afresh at each pick: one that has not loaded yet, or that an
+    // administrator changed since, must never let a file through unchecked or refuse it wrongly.
+    const known = (await limit.refetch()).data ?? limit.data;
     const max = known?.max_import_mib;
     if (max !== undefined && file.size > max * MIB) {
       setTooLarge(t('exchange.overLimit', { size: formatSize(file.size), limit: formatSize(max * MIB) }));
