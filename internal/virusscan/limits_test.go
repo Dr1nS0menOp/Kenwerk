@@ -123,15 +123,20 @@ func TestAFileWithinTheLimitsGoesToTheScannerAsItIs(t *testing.T) {
 
 func TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan(t *testing.T) {
 	inner := zipOf(t, member{"a.bin", past})
+	// A small zip at the end makes a file a zip as well as what it starts as; the scanner may
+	// read it as either, so the walk must read both.
+	tail := zipOf(t, member{"a.txt", []byte("a")})
 	for name, data := range map[string][]byte{
-		"the file itself":          bytes.Repeat([]byte("k"), int(small.MaxFile)+1),
-		"a member of a zip":        inner,
-		"a zip in a zip":           zipOf(t, member{"inner.zip", inner}),
-		"a zip in a tar.gz":        gzipOf(t, tarOf(t, member{"inner.zip", inner})),
-		"a zip in a gzip":          gzipOf(t, inner),
-		"a member of a tar":        tarOf(t, member{"a.bin", past}),
-		"a gzip in a tar":          tarOf(t, member{"a.bin.gz", gzipOf(t, past)}),
-		"a zip behind other bytes": append([]byte("MZ an executable that carries a zip at its end "), inner...),
+		"the file itself":              bytes.Repeat([]byte("k"), int(small.MaxFile)+1),
+		"a member of a zip":            inner,
+		"a zip in a zip":               zipOf(t, member{"inner.zip", inner}),
+		"a zip in a tar.gz":            gzipOf(t, tarOf(t, member{"inner.zip", inner})),
+		"a zip in a gzip":              gzipOf(t, inner),
+		"a member of a tar":            tarOf(t, member{"a.bin", past}),
+		"a gzip in a tar":              tarOf(t, member{"a.bin.gz", gzipOf(t, past)}),
+		"a zip behind other bytes":     append([]byte("MZ an executable that carries a zip at its end "), inner...),
+		"a gzip with a zip at its end": append(gzipOf(t, bytes.Repeat(past, 2)), tail...),
+		"a tar with a zip at its end":  append(tarOf(t, member{"a.bin.gz", gzipOf(t, past)}), tail...),
 	} {
 		if _, err := inspect(t, small, data); !errors.Is(err, virusscan.ErrTooLarge) {
 			t.Errorf("%s: %v", name, err)
@@ -191,11 +196,11 @@ func emptyMembers(t *testing.T, count int) []byte {
 }
 
 // rawZip writes one member as it is, with the method and flags given.
-func rawZip(t *testing.T, method uint16, flags uint16, data []byte) []byte {
+func rawZip(t *testing.T, name string, method uint16, flags uint16, data []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
-	w, err := z.CreateRaw(&zip.FileHeader{Name: "a.bin", Method: method, Flags: flags,
+	w, err := z.CreateRaw(&zip.FileHeader{Name: name, Method: method, Flags: flags,
 		CompressedSize64: uint64(len(data)), UncompressedSize64: uint64(len(data))})
 	if err != nil {
 		t.Fatal(err)
@@ -213,8 +218,9 @@ func TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn(t *testing.T) {
 	good := zipOf(t, member{"a.txt", []byte("words")})
 	broken := good[:len(good)-10] // without the end of its directory
 	for name, data := range map[string][]byte{
-		"an encrypted member":            rawZip(t, zip.Store, 0x1, []byte("secret bytes")),
-		"a method that cannot be read":   rawZip(t, 99, 0, []byte("bytes")),
+		"an encrypted member":            rawZip(t, "a.bin", zip.Store, 0x1, []byte("secret bytes")),
+		"a method that cannot be read":   rawZip(t, "a.bin", 99, 0, []byte("bytes")),
+		"a folder that holds bytes":      folderWithBytes(t),
 		"a member that lies on its size": lyingZip(t),
 		"a zip that is broken":           append([]byte("PK\x03\x04"), bytes.Repeat([]byte{0xff}, 64)...),
 		"a gzip that is broken":          append([]byte{0x1f, 0x8b, 8, 0}, bytes.Repeat([]byte{0xff}, 64)...),
@@ -224,6 +230,13 @@ func TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+}
+
+// folderWithBytes is a zip whose one member is named as a folder but holds bytes. The writer
+// refuses to make one, so the name is changed after.
+func folderWithBytes(t *testing.T) []byte {
+	t.Helper()
+	return bytes.ReplaceAll(rawZip(t, "folder_", zip.Store, 0, []byte("bytes")), []byte("folder_"), []byte("folder/"))
 }
 
 // lyingZip holds a member whose header says it is shorter than what it unpacks to.

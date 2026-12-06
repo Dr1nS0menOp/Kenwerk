@@ -4274,10 +4274,14 @@ mutate "an encrypted member is passed on" internal/virusscan/limits.go \
   's.replace("if m.Flags&zipEncrypted != 0 {", "if false {")' $vscan -run '^TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn$'
 mutate "a zip is not read through" internal/virusscan/limits.go \
   's.replace("\t\treturn w.zip(zr, depth)\n", "\t\t_ = zr\n\t\treturn nil\n")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+mutate "a file that is a zip and more is read as a zip only" internal/virusscan/limits.go \
+  's.replace("\tif err := w.asZip(r, size, head, depth); err != nil {", "\tif err := w.asZip(r, size, head, depth); err != nil || true {")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+mutate "a folder that holds bytes is skipped unread" internal/virusscan/limits.go \
+  's.replace("m.FileInfo().IsDir() \x26\x26 m.CompressedSize64 == 0", "m.FileInfo().IsDir()")' $vscan -run '^TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn$'
 mutate "a broken zip is passed on" internal/virusscan/limits.go \
   's.replace("return fmt.Errorf(\"virusscan: a zip that cannot be read: %v: %w\", zipErr, ErrCannotInspect)", "return nil")' $vscan -run '^TestAnArchiveThatCannotBeReadThroughIsNeverPassedOn$'
 mutate "a gzip is not read through" internal/virusscan/limits.go \
-  's.replace("return w.gzip(io.NewSectionReader(r, 0, size), depth)", "return nil")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
+  's.replace("if err := w.gzip(io.NewSectionReader(r, 0, size), depth); err != nil {", "if err := error(nil); err != nil {")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
 mutate "a tar is not read through" internal/virusscan/limits.go \
   's.replace("return w.tar(tar.NewReader(io.NewSectionReader(r, 0, size)), depth)", "return nil")' $vscan -run '^TestAFileOrAFileInsideItPastTheLimitIsTooLargeToScan$'
 mutate "the check outlasts its time" internal/virusscan/limits.go \

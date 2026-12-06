@@ -173,7 +173,8 @@ experimental and off (ADR-055, ADR-056 answer 2).
   `AlertExceedsMax`, so Kenwerk checks the limits itself before it sends a file. It reads the
   file through, and every zip, gzip and tar inside it, at any depth up to 16 and up to 10,000
   files (clamd's own `MaxRecursion` and `MaxFiles`), and counts the bytes as they unpack rather
-  than as headers claim. A file past the limits (`too_large`), or with an archive inside that is
+  than as headers claim. A file that is two of these at once, such as a gzip or a tar with a
+  zip at its end, is read through as each, since the scanner may read it as either. A file past the limits (`too_large`), or with an archive inside that is
   encrypted, packed in a way the standard library does not read, or broken (`cannot_inspect`),
   is never sent and never called clean; clamd's own answers at its limits count as `too_large`.
   Such a file waits, with its reason in the administration. It is not tried again by itself,

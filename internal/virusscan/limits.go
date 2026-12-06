@@ -118,18 +118,31 @@ func (w *walk) content(r io.ReaderAt, size int64, depth int) error {
 		return fmt.Errorf("virusscan: read the file: %w", err)
 	}
 	head = head[:n]
-	// A zip is found by its directory at the end, so a zip behind other bytes, as in a
-	// self-extracting program, is found too.
-	zr, zipErr := zip.NewReader(r, size)
-	switch {
-	case zipErr == nil || errors.Is(zipErr, zip.ErrInsecurePath):
-		return w.zip(zr, depth)
-	case bytes.HasPrefix(head, []byte("PK\x03\x04")):
-		return fmt.Errorf("virusscan: a zip that cannot be read: %v: %w", zipErr, ErrCannotInspect)
-	case bytes.HasPrefix(head, []byte{0x1f, 0x8b}):
-		return w.gzip(io.NewSectionReader(r, 0, size), depth)
-	case len(head) >= 262 && bytes.Equal(head[257:262], []byte("ustar")):
+	// A file can be a zip and a gzip or a tar at once, and the scanner may read it as either:
+	// every form it has is read through.
+	if err := w.asZip(r, size, head, depth); err != nil {
+		return err
+	}
+	if bytes.HasPrefix(head, []byte{0x1f, 0x8b}) {
+		if err := w.gzip(io.NewSectionReader(r, 0, size), depth); err != nil {
+			return err
+		}
+	}
+	if len(head) >= 262 && bytes.Equal(head[257:262], []byte("ustar")) {
 		return w.tar(tar.NewReader(io.NewSectionReader(r, 0, size)), depth)
+	}
+	return nil
+}
+
+// asZip reads the file through as a zip if it is one. A zip is found by its directory at the
+// end, so a zip behind other bytes, as in a self-extracting program, is found too.
+func (w *walk) asZip(r io.ReaderAt, size int64, head []byte, depth int) error {
+	zr, zipErr := zip.NewReader(r, size)
+	if zipErr == nil || errors.Is(zipErr, zip.ErrInsecurePath) {
+		return w.zip(zr, depth)
+	}
+	if bytes.HasPrefix(head, []byte("PK\x03\x04")) {
+		return fmt.Errorf("virusscan: a zip that cannot be read: %v: %w", zipErr, ErrCannotInspect)
 	}
 	return nil
 }
@@ -139,7 +152,8 @@ func (w *walk) zip(zr *zip.Reader, depth int) error {
 		if m.Flags&zipEncrypted != 0 {
 			return fmt.Errorf("virusscan: an encrypted member: %w", ErrCannotInspect)
 		}
-		if m.FileInfo().IsDir() {
+		// A folder holds nothing; one that claims bytes fails to open below.
+		if m.FileInfo().IsDir() && m.CompressedSize64 == 0 {
 			continue
 		}
 		rc, err := m.Open()
