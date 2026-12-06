@@ -250,13 +250,13 @@ func rootElement(body string) (xml.StartElement, error) {
 	}
 }
 
-// LibreOffice in the real PDF helper opens the file and makes a PDF of it. It runs only where
-// KENWERK_TEST_PDF_URL points to the image of deploy/pdf, as CI's container job starts it;
-// KENWERK_TEST_PDF_PASSWORD is its password.
+// LibreOffice in the real office helper opens the file and makes a PDF of it. It runs only where
+// KENWERK_TEST_OFFICE_URL points to the image of deploy/pdf started as the office half, as CI's
+// container job starts it; KENWERK_TEST_OFFICE_PASSWORD is its password.
 func TestLibreOfficeOpensTheODTOfEveryBlock(t *testing.T) {
-	address := os.Getenv("KENWERK_TEST_PDF_URL")
+	address := os.Getenv("KENWERK_TEST_OFFICE_URL")
 	if address == "" {
-		t.Skip("KENWERK_TEST_PDF_URL is not set: no real PDF helper to try")
+		t.Skip("KENWERK_TEST_OFFICE_URL is not set: no real office helper to try")
 	}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
@@ -276,7 +276,7 @@ func TestLibreOfficeOpensTheODTOfEveryBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	req.SetBasicAuth("kenwerk", os.Getenv("KENWERK_TEST_PDF_PASSWORD"))
+	req.SetBasicAuth("kenwerk", os.Getenv("KENWERK_TEST_OFFICE_PASSWORD"))
 	resp, err := http.DefaultClient.Do(req) //nolint:gosec // G704: the helper the test run names
 	if err != nil {
 		t.Fatal(err)

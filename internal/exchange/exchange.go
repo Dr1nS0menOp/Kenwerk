@@ -94,10 +94,14 @@ type Options struct {
 	PDFURL  string // the helper process that makes PDF files; empty = no PDF
 	// PDFPassword is what the PDF helper asks for. Empty = it asks nothing.
 	PDFPassword string
-	// CollaboraURL converts office files when it is set, in place of the PDF helper.
+	// CollaboraURL converts office files when it is set.
 	CollaboraURL string
-	Log          *slog.Logger
-	Keyring      *keys.Keyring
+	// OfficeURL is the office helper, which converts office files when Collabora is not set;
+	// OfficePassword is what it asks for (spec 115, D4).
+	OfficeURL      string
+	OfficePassword string
+	Log            *slog.Logger
+	Keyring        *keys.Keyring
 	// InstanceID is what a bundle says it came from.
 	InstanceID uuid.UUID
 }
@@ -107,7 +111,8 @@ func NewService(pool *pgxpool.Pool, perms *permissions.Service, pg *pages.Servic
 	store storage.Store, jb *jobs.Service, st *settings.Service, o Options) *Service {
 	s := &Service{pool: pool, perms: perms, pages: pg, attachments: att, store: store, jobs: jb, settings: st,
 		log: o.Log, tempDir: o.TempDir, keyring: o.Keyring, instanceID: o.InstanceID}
-	s.UseHelpers(Helpers{PDFURL: o.PDFURL, PDFPassword: o.PDFPassword, CollaboraURL: o.CollaboraURL})
+	s.UseHelpers(Helpers{PDFURL: o.PDFURL, PDFPassword: o.PDFPassword, CollaboraURL: o.CollaboraURL,
+		OfficeURL: o.OfficeURL, OfficePassword: o.OfficePassword})
 	jb.RegisterLong(JobKindImport, s.runImport)
 	jb.RegisterLong(JobKindImportRead, s.readImport)
 	jb.RegisterLong(JobKindExport, s.runExport)

@@ -65,6 +65,14 @@ services:
     build: ./deploy/pdf
     profiles: [pdf]
 
+  # The office helper, the other half of the same image (spec 115): --profile office, and
+  # KENWERK_OFFICE_URL=http://office:3000 for the app.
+  office:
+    build: ./deploy/pdf
+    profiles: [office]
+    environment:
+      KENWERK_HELPER_ROLE: office
+
   mailpit:
     image: axllent/mailpit:v1.33.0
     profiles: [mail]

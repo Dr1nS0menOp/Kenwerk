@@ -279,7 +279,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		InstanceID: a.instanceID, Parts: a.features})
 	a.pages.SetSharedDrafts(a.collab)
 	a.exchange = exchange.NewService(a.pool, a.perms, a.pages, a.attach, a.store, a.jobs, a.settings,
-		exchange.Options{TempDir: cfg.DataDir, PDFURL: cfg.PDFURL, PDFPassword: cfg.PDFPassword, CollaboraURL: cfg.CollaboraURL, Log: log, Keyring: a.keyring, InstanceID: a.instanceID})
+		exchange.Options{TempDir: cfg.DataDir, PDFURL: cfg.PDFURL, PDFPassword: cfg.PDFPassword, CollaboraURL: cfg.CollaboraURL,
+			OfficeURL: cfg.OfficeURL, OfficePassword: cfg.OfficePassword, Log: log, Keyring: a.keyring, InstanceID: a.instanceID})
 	a.sites = sites.NewService(a.pool, a.perms, a.pages, a.attach, a.exchange, a.jobs,
 		sites.Options{PublishDir: cfg.PublishDir, Origin: cfg.PublicOrigin(), Log: log})
 	// Runs of more than one page are work of the worker, so every role knows them (spec 073).

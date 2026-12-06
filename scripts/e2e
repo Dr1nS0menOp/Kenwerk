@@ -5,11 +5,28 @@
 #   scripts/e2e                 all tests
 #   scripts/e2e -g "passkey"    a selection (Playwright arguments)
 #   E2E_COLLAB=1 scripts/e2e collab.spec.ts    with the service for editing together
+#   E2E_DRAWING=1 scripts/e2e drawing-service.spec.ts
+#                               with the real draw.io, on the settings of deploy/drawing/drawio.env
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose=(docker compose -f compose.dev.yaml)
+# The draw.io the guide names, pinned by digest (spec 115, D8).
+DRAWIO_IMAGE=jgraph/drawio:32.8.0@sha256:c1f97fa58e3340b4ef6be808b64cbd112aa1e433fcf8e6c66f32606fbb4efcc0
 
-"${compose[@]}" exec -T -e E2E_COLLAB="${E2E_COLLAB:-}" dev sh -s <<'EOF'
+drawio=""
+if [ -n "${E2E_DRAWING:-}" ]; then
+  # On the network of the development containers, where the browser of the tests finds it by
+  # name: another origin than the wiki, as a real installation has it.
+  network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' \
+    "$("${compose[@]}" ps -q dev)" | awk '{print $1}')
+  drawio="$network-drawio"
+  docker rm -f "$drawio" >/dev/null 2>&1 || true
+  trap 'docker rm -f "$drawio" >/dev/null' EXIT
+  docker run -d --name "$drawio" --network "$network" --network-alias drawio \
+    --env-file deploy/drawing/drawio.env "$DRAWIO_IMAGE" >/dev/null
+fi
+
+"${compose[@]}" exec -T -e E2E_COLLAB="${E2E_COLLAB:-}" -e E2E_DRAWING="${E2E_DRAWING:-}" dev sh -s <<'EOF'
 set -e
 cd /work/web && npx vite build >/dev/null
 cd /work && CGO_ENABLED=0 go build -o /tmp/kenwerk ./cmd/kenwerk
@@ -36,6 +53,15 @@ if [ -n "$E2E_COLLAB" ]; then
 export KENWERK_COLLAB_URL=http://localhost:1234
 export KENWERK_COLLAB_TOKEN=e2e-collab-token
 ENV
+fi
+if [ -n "$E2E_DRAWING" ]; then
+  echo 'export KENWERK_DRAWING_URL=http://drawio:8080' >>/tmp/e2e-env
+  # The editor is a Tomcat that takes a while on its first start.
+  for i in $(seq 1 300); do
+    curl -sf -o /dev/null http://drawio:8080/ && break
+    sleep 0.2
+  done
+  curl -sf -o /dev/null http://drawio:8080/ || { echo 'draw.io did not start'; exit 1; }
 fi
 . /tmp/e2e-env
 echo 'correct horse battery staple' | /tmp/kenwerk user create-admin --email admin@example.com --name Admin >/dev/null
@@ -69,6 +95,7 @@ EOF
 
 status=0
 # The tests of editing together fail rather than skip when the run asked for the service.
-"${compose[@]}" --profile e2e run --rm -T -e E2E_COLLAB="${E2E_COLLAB:-}" e2e npx playwright test "$@" || status=$?
+"${compose[@]}" --profile e2e run --rm -T -e E2E_COLLAB="${E2E_COLLAB:-}" -e E2E_DRAWING="${E2E_DRAWING:-}" \
+  e2e npx playwright test "$@" || status=$?
 "${compose[@]}" exec -T dev sh -c 'kill "$(cat /tmp/e2e.pid)" 2>/dev/null; [ -f /tmp/collab.pid ] && kill "$(cat /tmp/collab.pid)" 2>/dev/null; rm -f /tmp/collab.pid; grep -iE "panic|\"level\":\"ERROR\"" /tmp/e2e.log | head -20; true' || true
 exit "$status"

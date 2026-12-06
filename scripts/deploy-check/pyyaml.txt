@@ -1,0 +1,3 @@
+# PyYAML for optional-services-helm.py (spec 115), installed in PYTHON_IMAGE of deploy-check.sh.
+# The same version and hash as in cfn-lint.txt: keep the two in step.
+PyYAML==6.0.4 --hash=sha256:50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794

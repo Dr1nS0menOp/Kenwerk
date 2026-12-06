@@ -119,6 +119,26 @@ func TestAStoredHelperReachesOnlyAllowedAddresses(t *testing.T) {
 	}
 }
 
+// The office helper stored in the administration goes through the same guard as Collabora
+// (spec 115, D6): on this machine it is not reached, its password included.
+func TestAStoredOfficeHelperReachesOnlyAllowedAddresses(t *testing.T) {
+	e := newEnv(t)
+	var asked atomic.Int32
+	helper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { asked.Add(1) }))
+	t.Cleanup(helper.Close)
+	e.sql("INSERT INTO connections (id, office_converter, collabora_url) VALUES (true, 'libreoffice', $1)", helper.URL)
+	if err := e.app.ApplyRuntime(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if inForce := e.app.Connections().InForce(); inForce.OfficeURL != helper.URL {
+		t.Fatalf("the stored office helper is not in force: %+v", inForce)
+	}
+	err := e.app.Exchange().OfficeToPDF(context.Background(), "a.docx", strings.NewReader("x"), func(io.Reader) error { return nil })
+	if err == nil || asked.Load() != 0 {
+		t.Fatalf("a stored office helper on this machine was reached: %v, %d calls", err, asked.Load())
+	}
+}
+
 // A stored identity provider on this machine is not reached without the switch of outgoing
 // calls: the login does not start, and the provider is never asked.
 func TestAStoredProviderReachesOnlyAllowedAddresses(t *testing.T) {

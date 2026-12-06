@@ -43,15 +43,15 @@ Every ASVS reference is to version 5.0.0, so `ASVS 6.2.1` stands for `v5.0.0-6.2
 
 ## Where it stands
 
-Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274.
+Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave OS1 (spec 115) built SEC-513, SEC-525 and SEC-532.
 
 | Status | Lines |
 |---|---|
-| built | 364 |
+| built | 367 |
 | partly | 24 |
 | still marked with a wave | 4 |
 | planned in a phase | 5 |
-| new | 18 |
+| new | 15 |
 | later | 14 |
 | **Total** | **429** |
 
@@ -69,7 +69,6 @@ Every High line of the first study is closed. The last, SEC-546, closed in spec 
 - **The browser:** SEC-557 checks on `postMessage` for the PDF editor, which does not exist yet.
 - **Content:** SEC-548 removed text stays in a browser that had the page open, until logout.
 - **Operations:** SEC-655 a failed chain check reaches the console, not yet a notification.
-- **Services:** SEC-513 one Gotenberg for PDF export and hostile office files. SEC-532 Collabora's own security settings.
 - **The project itself:** SEC-1003 Renovate may not be running. SEC-1004 most actions use moving tags. SEC-1006 there is no SBOM. Since spec 046, Semgrep, CodeQL and a ZAP baseline run in CI.
 ## Where this differs from the earlier blueprint
 

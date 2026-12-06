@@ -152,6 +152,10 @@ jobs:
       # run apart, with the service started, and fail rather than skip without it (wave DV2).
       - name: editing together, with its service
         run: E2E_COLLAB=1 bash scripts/e2e collab.spec.ts
+      # The real draw.io with the policy the guide gives it: a hostile drawing reaches nobody
+      # outside (spec 115, D8). It fails rather than skips when the run asked for the service.
+      - name: drawing, with the real draw.io
+        run: E2E_DRAWING=1 bash scripts/e2e drawing-service.spec.ts
       # A failed picture is judged from its actual, expected and diff images, which only the
       # run that failed has. The repository is public, so this artifact is public too: test
       # results hold only the made-up data of the tests, never a secret.
@@ -311,10 +315,11 @@ jobs:
           only-fixed: true
           fail-build: true
           output-format: table
-      # The real helper, run as compose.yaml runs it, against Kenwerk's own requests: a PDF
-      # export, the preview of a Word, an OpenDocument and an RTF file, and Kenwerk's
-      # OpenDocument export of every block. Without its password it
-      # refuses, so the password of compose.yaml is known to switch the check on.
+      # The real helper, as its two halves, run as compose.yaml runs them (spec 115, D4), against
+      # Kenwerk's own requests: a PDF export through the export half, the preview of a Word, an
+      # OpenDocument and an RTF file and Kenwerk's OpenDocument export of every block through the
+      # office half. Each refuses the other's route, and without its password it refuses, so the
+      # password of compose.yaml is known to switch the check on.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -322,22 +327,55 @@ jobs:
       # files of every image, with the allowlists of .gitleaks-images.toml (wave DR1).
       - name: no secret in the files of any image
         run: make secrets-images IMAGES="kenwerk:ci kenwerk-backup:ci kenwerk-collab:ci kenwerk-pdf:ci"
-      - name: the helper makes a PDF of an export and opens office files
+      - name: the helper makes a PDF of an export and opens office files, each in its own half
         env:
           KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
           KENWERK_TEST_PDF_URL: http://127.0.0.1:3000
           KENWERK_TEST_PDF_PASSWORD: helper-password-for-ci
+          KENWERK_TEST_OFFICE_URL: http://127.0.0.1:3001
+          KENWERK_TEST_OFFICE_PASSWORD: office-password-for-ci
         run: |
-          docker run -d --name pdf -p 127.0.0.1:3000:3000 --read-only --tmpfs /tmp --tmpfs /home/gotenberg \
-            --security-opt no-new-privileges:true --cap-drop ALL \
-            -e GOTENBERG_API_BASIC_AUTH_PASSWORD="$KENWERK_TEST_PDF_PASSWORD" kenwerk-pdf:ci
+          half() {
+            docker run -d --name "$1" -p "127.0.0.1:$2:3000" --read-only \
+              --tmpfs /tmp:size=1g --tmpfs /home/gotenberg:size=256m \
+              --security-opt no-new-privileges:true --cap-drop ALL --memory "$3" --pids-limit 512 \
+              -e KENWERK_HELPER_ROLE="$1" -e GOTENBERG_API_BASIC_AUTH_PASSWORD="$4" kenwerk-pdf:ci
+          }
+          half export 3000 2g "$KENWERK_TEST_PDF_PASSWORD"
+          half office 3001 1g "$KENWERK_TEST_OFFICE_PASSWORD"
           for _ in $(seq 1 60); do
-            curl -sf -u "kenwerk:$KENWERK_TEST_PDF_PASSWORD" "$KENWERK_TEST_PDF_URL/health" >/dev/null && break
+            curl -sf -u "kenwerk:$KENWERK_TEST_PDF_PASSWORD" "$KENWERK_TEST_PDF_URL/health" >/dev/null &&
+              curl -sf -u "kenwerk:$KENWERK_TEST_OFFICE_PASSWORD" "$KENWERK_TEST_OFFICE_URL/health" >/dev/null && break
             sleep 1
           done
-          refused=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$KENWERK_TEST_PDF_URL/forms/libreoffice/convert")
-          test "$refused" = 401 || { echo "::error::without its password the helper answered $refused"; exit 1; }
+          for route in "$KENWERK_TEST_PDF_URL/forms/chromium/convert/html" "$KENWERK_TEST_OFFICE_URL/forms/libreoffice/convert"; do
+            refused=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$route")
+            test "$refused" = 401 || { echo "::error::without its password $route answered $refused"; exit 1; }
+          done
           go test -count=1 -run '^(TestTheRealPDFHelperMakesAnExportAndOpensOfficeFiles|TestLibreOfficeOpensTheODTOfEveryBlock)$' -v ./internal/app ./internal/office
+      # The real Collabora CODE image with the settings of spec 115, D7: no capabilities,
+      # read-only, scratch folders of its own user, limits. The image is for testing, which this is.
+      - name: Collabora opens office files with the settings of the guide
+        env:
+          KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
+          KENWERK_TEST_COLLABORA_URL: http://127.0.0.1:9980
+          COLLABORA_IMAGE: collabora/code:26.04.6.2.1@sha256:a2f5d4e88addd46033d8440f7a13b82f7e6fe444bf8c6b5a3eadc789f0b5342b
+        run: |
+          params="--o:ssl.enable=false --o:ssl.termination=false --o:admin_console.enable=false"
+          params="$params --o:fetch_update_check=0 --o:storage.wopi[@allow]=false"
+          params="$params --o:security.enable_macros_execution=false --o:per_document.limit_convert_secs=60"
+          params="$params --o:per_document.limit_load_secs=60 --o:home_mode.enable=true --o:mount_jail_tree=false"
+          docker run -d --name collabora -p 127.0.0.1:9980:9980 --read-only \
+            --tmpfs /tmp:uid=1001,gid=1001,size=512m \
+            --tmpfs /opt/cool/child-roots:uid=1001,gid=1001,exec,size=512m \
+            --tmpfs /opt/cool/cache:uid=1001,gid=1001,size=256m \
+            --security-opt no-new-privileges:true --cap-drop ALL --memory 1g --pids-limit 256 \
+            -e "extra_params=$params" -e DONT_GEN_SSL_CERT=1 "$COLLABORA_IMAGE"
+          for _ in $(seq 1 120); do
+            curl -sf "$KENWERK_TEST_COLLABORA_URL/hosting/discovery" >/dev/null && break
+            sleep 1
+          done
+          go test -count=1 -run '^TestTheRealCollaboraOpensOfficeFiles$' -v ./internal/app
       # ADR-038: a ZAP baseline against the real image, as a browser would reach it.
       - name: start the image for ZAP
         run: |

@@ -76,7 +76,7 @@ These parts handle input that may be hostile, or are young software. A bug in th
 
 | Part | What it reads | Guard |
 |---|---|---|
-| Gotenberg, with Chromium and LibreOffice (`kenwerk-pdf`) | HTML of exports, and uploaded office files for previews | Its own container on a network without a way out; no fetches, scripts or macros; Debian's security updates added; scanned in CI and rebuilt weekly ([install.md](../operations/install.md#helpers-and-what-they-may-reach)) |
-| Collabora or LibreOffice, draw.io | Office files and drawings people open | Operator's choice; run on the same closed network |
+| Gotenberg, with Chromium and LibreOffice (`kenwerk-pdf`) | HTML of exports in one container, uploaded office files for previews in another | Two halves of one image, never one container (SEC-513); each on its own network that only the app shares, without a way out, read-only, without capabilities and with limits (spec 115); no fetches, scripts or macros; Debian's security updates added; scanned in CI and rebuilt weekly ([install.md](../operations/install.md#helpers-and-what-they-may-reach)) |
+| Collabora, draw.io | Office files and drawings people open | Operator's choice. Collabora with the settings of the guide, on a network that only the app shares; draw.io with the policy of `deploy/drawing/drawio.env`, so a drawing cannot make a reader's browser fetch an outside address (spec 115) |
 
 The fuller reasoning per surface is in [blueprint 06, chapters 4 and 6](../blueprint/06-security-and-compliance/04-content.md).

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Values that scripts/deploy-check.sh renders and checks: both helpers, each apart (spec 115).
+publicUrl: https://wiki.example.com
+image:
+  tag: v1.2.3
+pdfHelper:
+  enabled: true
+officeHelper:
+  enabled: true

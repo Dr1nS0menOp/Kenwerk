@@ -279,7 +279,7 @@ Six people reading and writing the whole time.
 - The large shape: several nodes, a NATS cluster, PgBouncer, S3, Helm on a cluster.
 - 30 people editing one page, and 5,000 simulated people.
 - Two versions side by side and a restore: CI and the weekly restore test cover those. They were not repeated here.
-- Collabora and draw.io, which only stand-ins have answered so far.
+- Collabora and draw.io in production use. Since spec 115, CI tries the real Collabora CODE image and the real draw.io under the settings of the guide; an installation's own copies were not tried.
 - A real browser against the frames. The sandbox and its policy were read and tested as headers.
 - A backlog of events while the worker is down for days.
 - DNS rebinding, which needs a name server of our own. The check on every resolved address was read, not attacked.

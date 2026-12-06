@@ -25,7 +25,60 @@ worker:
 #   migrate-database-url  the owner role, used for migrations
 #   master-key            the contents of master.key
 #   metrics-token         optional: turns on /metrics
+#   pdf-password          with pdfHelper.enabled: the password of the PDF helper
+#   office-password       with officeHelper.enabled: the password of the office helper,
+#                         another than the PDF helper's
 existingSecret: kenwerk
+
+# The optional helpers (spec 115). Each runs apart: only the app's pods reach it, and a
+# NetworkPolicy without an egress rule keeps it from reaching anyone, DNS included. That
+# needs a network plugin that enforces NetworkPolicy. Each is read-only, without
+# capabilities, not as root, with scratch folders of a fixed size in memory, and with limits.
+# Kubernetes limits processes per node, through the kubelet's podPidsLimit, not per pod.
+# The PDF helper makes the PDFs of exports; the office helper opens office files as a PDF.
+# They are two halves of one image, and never one container (SEC-513). For office files
+# through Collabora instead, leave officeHelper off and set KENWERK_COLLABORA_URL in extraEnv.
+pdfHelper:
+  enabled: false
+  image:
+    repository: ghcr.io/dr1ns0menop/kenwerk-pdf
+    tag: ""   # empty = the chart's appVersion
+  passwordKey: pdf-password
+  port: 3000
+  user: 1001
+  resources:
+    limits:
+      memory: 2Gi
+      cpu: "2"
+    requests:
+      memory: 256Mi
+      cpu: 100m
+  scratch:
+    - path: /tmp
+      size: 1Gi
+    - path: /home/gotenberg
+      size: 256Mi
+
+officeHelper:
+  enabled: false
+  image:
+    repository: ghcr.io/dr1ns0menop/kenwerk-pdf
+    tag: ""   # empty = the chart's appVersion
+  passwordKey: office-password
+  port: 3000
+  user: 1001
+  resources:
+    limits:
+      memory: 1Gi
+      cpu: "1"
+    requests:
+      memory: 256Mi
+      cpu: 100m
+  scratch:
+    - path: /tmp
+      size: 1Gi
+    - path: /home/gotenberg
+      size: 256Mi
 
 # A managed database runs no script when it is made, so nothing makes the application role
 # there. With this on, each pod first runs "kenwerk-backup app-role" from the backup image:

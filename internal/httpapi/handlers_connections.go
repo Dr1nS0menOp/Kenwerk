@@ -130,7 +130,7 @@ func (s *Server) handlePDFHelperSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOfficeSet(w http.ResponseWriter, r *http.Request) {
-	setConnection(s, w, r, connections.PartOffice, func(c identity.Caller, ch connections.AddressChange) (connections.View, error) {
+	setConnection(s, w, r, connections.PartOffice, func(c identity.Caller, ch connections.OfficeChange) (connections.View, error) {
 		return s.deps.Connections.SetOffice(r.Context(), c, ch)
 	})
 }

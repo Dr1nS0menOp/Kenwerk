@@ -36,13 +36,12 @@ func (s *Service) CheckHelpers(ctx context.Context) []HelperCheck {
 	if h.PDFURL != "" {
 		out = append(out, probeWith(ctx, "pdf", strings.TrimRight(h.PDFURL, "/")+pdfHealthPath, h.askPDF))
 	}
+	// The office service is checked by its own address, never by the state of the PDF helper.
 	switch {
 	case h.CollaboraURL != "":
-		out = append(out, probeWith(ctx, "office", strings.TrimRight(h.CollaboraURL, "/")+collaboraHealthPath, h.askOffice))
-	case h.PDFURL != "":
-		// Office files go through the LibreOffice of the PDF helper, so they share its state.
-		pdf := out[0]
-		out = append(out, HelperCheck{Name: "office", OK: pdf.OK, Detail: pdf.Detail})
+		out = append(out, probeWith(ctx, "office", strings.TrimRight(h.CollaboraURL, "/")+collaboraHealthPath, h.askCollabora))
+	case h.OfficeURL != "":
+		out = append(out, probeWith(ctx, "office", strings.TrimRight(h.OfficeURL, "/")+pdfHealthPath, h.askOfficeHelper))
 	}
 	return out
 }

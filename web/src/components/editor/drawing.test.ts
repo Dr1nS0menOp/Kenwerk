@@ -24,7 +24,7 @@ describe('a saved drawing', () => {
       xmlpng: 'data:image/png;base64,AAAA',
       autosave: 0,
     });
-    expect(loadMessage(null)).toEqual({ action: 'load', xml: '<mxfile/>', autosave: 0 });
+    expect(loadMessage(null)).toEqual({ action: 'load', xml: '', autosave: 0 });
   });
 });
 
@@ -68,5 +68,9 @@ describe('drawingAddress', () => {
     expect(address.searchParams.get('proto')).toBe('json');
     expect(address.searchParams.get('offline')).toBe('1');
     expect(address.searchParams.get('stealth')).toBe('1');
+  });
+
+  it('loads no plugin (SEC-525)', () => {
+    expect(new URL(drawingAddress(ORIGIN)).searchParams.get('plugins')).toBe('0');
   });
 });

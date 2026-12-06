@@ -69,7 +69,7 @@ const lockedConnections = {
     password_set: true,
     ...origin({ setting: 'KENWERK_PDF_URL', source: 'file, line 7' }),
   },
-  office: { url: '', ...origin(null) },
+  office: { converter: 'collabora', url: '', password_set: false, ...origin(null) },
   drawing: { url: '', ...origin(null) },
   metrics: { token_set: false, ...origin(null) },
   updated_at: null,
@@ -176,7 +176,13 @@ test('what the environment sets shows locked, and the rest stays open', async ({
     const pdf = part(page, 'PDF helper');
     await expect(pdf.getByText('This is set by KENWERK_PDF_URL (file, line 7).')).toBeVisible();
     await expect(field(pdf, 'Address')).toBeDisabled();
-    await expect(field(part(page, 'Office service'), 'Address')).toBeEnabled();
+    // The office service names its program; only Kenwerk's office helper takes a password.
+    const office = part(page, 'Office service');
+    await expect(field(office, 'Address')).toBeEnabled();
+    await expect(office.getByRole('radio', { name: /Kenwerk's office helper/ })).toBeChecked();
+    await expect(office.getByText('No password is set.')).toBeVisible();
+    await office.getByRole('radio', { name: /Collabora/ }).check();
+    await expect(office.getByText('No password is set.')).toHaveCount(0);
     await checkAccessibility(page);
   } finally {
     await keeper.close();

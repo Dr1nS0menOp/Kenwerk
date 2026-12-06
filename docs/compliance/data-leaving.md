@@ -32,4 +32,4 @@ Ways to keep data inside:
 - a mail relay of your own, or a provider in the EEA;
 - an identity provider you run, or one in the EEA, or local accounts;
 - no assistants, or assistants that run on your own infrastructure; Administration, Assistants can allow only reading, or turn them off;
-- helpers on the same closed network, as `compose.yaml` runs them.
+- helpers each on a network of their own that only the app shares, as `compose.yaml` runs them (spec 115), and draw.io with the policy of `deploy/drawing/drawio.env`, so a drawing cannot send a reader's address to an outside host.

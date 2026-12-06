@@ -238,7 +238,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 5 | **SG2** | Opus | M | now | The suggest-mode waves follow each other, one at a time |
 | 6 | **HS1** | Opus | S | now |  |
 | 7 | **LV1** | Opus | S | now |  |
-| 8 | **OS1** | Opus | S | now |  |
+| 8 | **OS1** | Opus | S | landed | Landed 2026-12-06: spec 115, every optional service apart, the helper in two halves, the real Collabora and draw.io tried (migration 0095) |
 | 9 | **DC6** | Opus | L | now |  |
 | 10 | **IP1** | Opus | M | when EM1 has landed | Not beside EM1 or AC1: the same account screens |
 | 11 | **PT1** | Sonnet | M | when HP1 has landed | The first wave for a builder on Sonnet; changes many pictures |

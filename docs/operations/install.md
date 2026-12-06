@@ -43,7 +43,7 @@ A completely new installation gets the Welcome space within seconds of its first
 
 Outgoing calls only reach public addresses over https, and only hosts an administrator allowed. If your outside systems live on your own network, set `KENWERK_OUTWARD_ALLOW_PRIVATE=true`: the list of hosts still applies, but private addresses and plain http then work, so only allow hosts you trust.
 
-Drawing is optional. Run the jgraph/drawio image on its own address, and set KENWERK_DRAWING_URL to it, such as https://draw.example.com. It must be another origin than KENWERK_PUBLIC_URL, and the app refuses to start otherwise. Only that address may be framed. Serve it over HTTPS from the same kind of network as the wiki: a browser can block a public page from framing a private address.
+Drawing is optional. Run the jgraph/drawio image on its own address, with `--env-file deploy/drawing/drawio.env` (see [helpers](#helpers-and-what-they-may-reach)), and set KENWERK_DRAWING_URL to it, such as https://draw.example.com. It must be another origin than KENWERK_PUBLIC_URL, and the app refuses to start otherwise. Only that address may be framed. Serve it over HTTPS from the same kind of network as the wiki: a browser can block a public page from framing a private address.
 
 What you get: the container runs as non-root on a read-only filesystem with no capabilities, and the application connects with a database role that does not own the tables, so it cannot change or delete audit events. It holds no other address: the backup service alone holds the owner of the tables, runs the migrations, signs the audit checkpoints and carries out a restore (spec 070). On a new installation the server shows "Waiting before an upgrade" for a few seconds, until the backup service has made the tables.
 
@@ -181,18 +181,44 @@ Backups run from the first day: the backup service of `compose.yaml` makes one e
 
 ## Helpers and what they may reach
 
-Each optional helper runs in its own container on the `helpers` network, which has no way out (SEC-501, SEC-507). What each one gets:
+Every optional service of `compose.yaml` keeps the same rules (SEC-501, SEC-507, spec 115):
 
-| Helper | Reaches | Sees | Notes |
-|---|---|---|---|
-| `pdf` (Gotenberg) | Nothing; only the app reaches it | The HTML of an export, and office files a reader opens as a preview | Set a long `KENWERK_PDF_PASSWORD` in `.env`: the helper then answers only the app. It fetches no address, runs no script in pages and no macro in files, keeps nothing on disk, and runs read-only without extra rights. These settings are built into its image, `deploy/pdf` |
-| `collab` | The app, to check each connection | The shared draft of a page for people who may edit it | Needs `KENWERK_COLLAB_TOKEN` on both sides |
-| Collabora, draw.io | What you set up | Office files or drawings a person opens | Run them on the same closed network when you can |
+- it is on a network of its own, which has no way out and which only the app shares, so it reaches neither the database, nor the internet, nor another helper;
+- it publishes no port and mounts no volume;
+- it runs read-only, with scratch folders of a fixed size in memory;
+- it holds no capability and cannot gain one, and does not run as root;
+- it has a limit on memory, on processes and on CPU.
 
-**Keeping the PDF helper current.** The `pdf` helper reads files people upload, so it should carry the newest security updates. `docker compose --profile pdf up -d` builds its image from `deploy/pdf` once: Gotenberg, pinned by digest, with Debian's security updates of the day it was built. To take newer ones, build it again without the cache, every week or when a release asks for it:
+`bash scripts/deploy-check.sh compose` starts them under a project of its own and proves each rule from inside the running containers. What each one gets:
+
+| Helper | Profile | Reaches | Sees | Limits | Notes |
+|---|---|---|---|---|---|
+| `pdf` (Gotenberg, export half) | `pdf` | Nothing; only the app reaches it | The HTML of an export | 2 GiB, 512 processes, 2 CPUs | Set `KENWERK_PDF_URL=http://pdf:3000` and a long `KENWERK_PDF_PASSWORD` in `.env`: the helper then answers only the app. It refuses office files |
+| `office` (Gotenberg, office half) | `office` | Nothing; only the app reaches it | Office files a reader opens as a preview | 1 GiB, 256 processes, 1 CPU | Set `KENWERK_OFFICE_URL=http://office:3000` and a long `KENWERK_OFFICE_PASSWORD`, another than the PDF helper's. It refuses HTML |
+| `collab` | `collab` | The app, to check each connection | The shared draft of a page for people who may edit it | 512 MiB, 128 processes, 1 CPU | Needs `KENWERK_COLLAB_TOKEN` on both sides |
+| Collabora, draw.io | none | What you set up | Office files or drawings a person opens | What you set | See below |
+
+**Scratch folders count as memory.** What a helper writes there counts against its memory limit, so the limit binds first. The office helper's 1 GiB holds a file of the default upload limit, 100 MiB, with room to spare; if you raise the upload limit far past that, raise `mem_limit` of `office` too, or a very large file stops the helper and stays a download.
+
+**Why two halves.** Office files come from anyone who may upload; exports hold pages of others. The two never share a container, so a file that takes over LibreOffice never sees an export (SEC-513). Both halves are the same image, `deploy/pdf`, started as `KENWERK_HELPER_ROLE=export` or `office`. Each fetches no address, runs no script in pages and no macro in files, and keeps nothing on disk. With neither `KENWERK_OFFICE_URL` nor `KENWERK_COLLABORA_URL` set, office files stay a download. Setting both refuses the start: one installation has one program for office files.
+
+**Collabora instead of the office helper.** Kenwerk sends office files to Collabora's `/cool/convert-to/pdf`, which takes no password: Collabora answers the addresses its own settings allow, so its network is the gate. The free CODE image is meant for testing; for production use Collabora's supported image under its own terms. Run it on a network that only the app shares, as the helpers above, and give it these settings in `extra_params`:
 
 ```sh
-docker compose --profile pdf build --pull --no-cache pdf && docker compose --profile pdf up -d pdf
+--o:ssl.enable=false --o:ssl.termination=false --o:admin_console.enable=false
+--o:fetch_update_check=0 --o:storage.wopi[@allow]=false --o:security.enable_macros_execution=false
+--o:per_document.limit_convert_secs=60 --o:per_document.limit_load_secs=60
+--o:home_mode.enable=true --o:mount_jail_tree=false
+```
+
+It then runs read-only, with `--cap-drop ALL` and `no-new-privileges`, when `/tmp`, `/opt/cool/child-roots` (with `exec`) and `/opt/cool/cache` are scratch folders owned by its user, 1001. CI tries the CODE image this way on every change.
+
+**draw.io.** The browser loads the editor, not the server, so it is not a helper of `compose.yaml`. A drawing can name an image on any address, and the editor fetches it when someone opens the drawing, which tells that address who looked. Kenwerk asks for no plugins, but only the editor's own policy can stop such a fetch: run `jgraph/drawio` with `--env-file deploy/drawing/drawio.env`, whose policy allows only the editor's own origin. Leave its root writable: the image writes the policy into a file at its start, and silently drops it when it cannot.
+
+**Keeping the helpers current.** The `pdf` and `office` helpers read what people write and upload, so they should carry the newest security updates. `docker compose --profile pdf --profile office up -d` builds their image from `deploy/pdf` once: Gotenberg, pinned by digest, with Debian's security updates of the day it was built. To take newer ones, build it again without the cache, every week or when a release asks for it:
+
+```sh
+docker compose --profile pdf --profile office build --pull --no-cache pdf office && docker compose --profile pdf --profile office up -d pdf office
 ```
 
 Or use the image the project builds the same way at every release and every Monday, scanned and signed (a weekly build is tagged with its date, such as `2026-11-30`, and `current` is the newest): set `KENWERK_PDF_IMAGE` in `.env` to `ghcr.io/dr1ns0menop/kenwerk-pdf:<tag>@sha256:<digest>`, and check it first:
@@ -205,7 +231,7 @@ cosign verify ghcr.io/dr1ns0menop/kenwerk-pdf:<tag> \
 
 A release build is tagged with the release, a build between releases with its date, such as `2026-11-30`, and `current` is always the newest.
 
-**Setting a helper in the administration.** A system administrator sets the PDF helper with its password, the office service and the drawing service under Administration, Instance, General, each with a code from the authenticator app; every node uses a change within 5 seconds, without a restart. The PDF password is stored encrypted with `master.key` and never shown again. A helper set there is reached only on a public address over https, unless `KENWERK_OUTWARD_ALLOW_PRIVATE=true`; the Compose helpers above live on a private network, so keep `KENWERK_PDF_URL` in `.env` for them. A helper whose `KENWERK_PDF_URL`, `KENWERK_COLLABORA_URL` or `KENWERK_DRAWING_URL` is set shows read-only there (spec 101).
+**Setting a helper in the administration.** A system administrator sets the PDF helper with its password, the office service and the drawing service under Administration, Instance, General, each with a code from the authenticator app; every node uses a change within 5 seconds, without a restart. The office service names its program: Kenwerk's office helper, with its own password, or Collabora, which takes none. Each password is stored encrypted with `master.key` and never shown again. A helper set there is reached only on a public address over https, unless `KENWERK_OUTWARD_ALLOW_PRIVATE=true`; the Compose helpers above live on a private network, so keep `KENWERK_PDF_URL` and `KENWERK_OFFICE_URL` in `.env` for them. A helper whose `KENWERK_PDF_URL`, `KENWERK_OFFICE_URL`, `KENWERK_COLLABORA_URL` or `KENWERK_DRAWING_URL` is set shows read-only there (specs 101 and 115).
 
 **The app itself** needs to reach only PostgreSQL, the mail server, the identity provider, and the addresses an administrator allowed under Outgoing calls. A firewall rule that allows only those, and nothing else on the way out, stops a mistake from becoming a leak (SEC-433).
 

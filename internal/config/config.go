@@ -82,9 +82,14 @@ type Config struct {
 	// PDFPassword is what the PDF helper asks for, sent as basic authentication. Empty =
 	// the helper asks nothing, for installs from before it could.
 	PDFPassword string
-	// CollaboraURL is an office service. It opens office files as a PDF, in place of the
-	// LibreOffice of the PDF helper. Empty = that helper, if there is one.
+	// CollaboraURL is Collabora, which opens office files as a PDF. Empty = not Collabora.
 	CollaboraURL string
+	// OfficeURL is the office helper: the office half of Kenwerk's helper image, which opens
+	// office files as a PDF with LibreOffice (spec 115, D4). Empty = not the office helper.
+	// Only one of CollaboraURL and OfficeURL may be set.
+	OfficeURL string
+	// OfficePassword is what the office helper asks for, as PDFPassword is for the PDF helper.
+	OfficePassword string
 	// PublishDir is where public sites go. It is configuration and not a setting,
 	// because a person must not be able to write anywhere on the server. Empty = no sites.
 	PublishDir string
@@ -264,6 +269,8 @@ func (l *loader) load() Config {
 		PDFURL:                l.str("PDF_URL", ""),
 		PDFPassword:           l.str("PDF_PASSWORD", ""),
 		CollaboraURL:          l.str("COLLABORA_URL", ""),
+		OfficeURL:             l.str("OFFICE_URL", ""),
+		OfficePassword:        l.str("OFFICE_PASSWORD", ""),
 		PublishDir:            l.str("PUBLISH_DIR", ""),
 		Tracing:               l.boolean("TRACING", false),
 		TracingSample:         l.fraction("TRACING_SAMPLE", defaultTracingSample),
@@ -347,6 +354,10 @@ func (l *loader) load() Config {
 			"On this machine use http://localhost:8080; on a network, a name from DNS or the hosts file"))
 	default:
 		c.PublicURL = u
+	}
+
+	if c.CollaboraURL != "" && c.OfficeURL != "" {
+		l.fail("OFFICE_URL", errors.New("and KENWERK_COLLABORA_URL are both set: choose one program for office files"))
 	}
 
 	if address := l.str("DRAWING_URL", ""); address != "" {

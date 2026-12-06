@@ -10,7 +10,8 @@ import { api, type Attachment, type Me } from '../../api';
 import { fromFrame, listenToFrame, postToFrame, type IncomingMessage } from '../frame-messages';
 import { Dialog, ErrorNote } from '../ui';
 
-const EMPTY_DRAWING = '<mxfile/>';
+// The embed protocol's new, blank diagram: the editor answers '<mxfile/>' with "Not a diagram file".
+const EMPTY_DRAWING = '';
 const DRAWING_PREFIX = 'drawing-';
 const PNG_PREFIX = 'data:image/png;base64,';
 
@@ -56,10 +57,20 @@ interface DrawingMessage {
   data?: unknown;
 }
 
-/** The address of embed mode. Offline and stealth keep it from calling anyone else. */
+/**
+ * The address of embed mode. Offline and stealth keep it from calling anyone else, and no plugin
+ * loads (SEC-525). What a stored drawing names is held back by the policy of the editor's own
+ * origin, which the operator sets (spec 115, D8).
+ */
 export function drawingAddress(origin: string): string {
   const address = new URL(origin);
-  address.search = new URLSearchParams({ embed: '1', proto: 'json', offline: '1', stealth: '1' }).toString();
+  address.search = new URLSearchParams({
+    embed: '1',
+    proto: 'json',
+    offline: '1',
+    stealth: '1',
+    plugins: '0',
+  }).toString();
   return address.toString();
 }
 
