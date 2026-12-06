@@ -37,7 +37,7 @@
 
 - **SEC-1030** · built · `SECURITY.md` with private reporting through GitHub, acknowledgement within 3 working days, and critical fixes within 7 days.
 - **SEC-1031** · partly · GitHub private reporting is named. Check that it is switched on for the repository.
-- **SEC-1032** · partly · A `security.txt` (RFC 9116), with `Contact` and an `Expires` less than a year ahead, on the project's site. An instance can serve one too, pointing at its operator, from a setting. Low. The instance's part is built (spec 113): Administration, General, *Address for security reports* serves `/.well-known/security.txt`. Missing: the project's own file, which comes with its site (spec 103's GitHub Pages).
+- **SEC-1032** · partly · A `security.txt` (RFC 9116), with `Contact` and an `Expires` less than a year ahead, on the project's site. An instance can serve one too, pointing at its operator, from a setting. Low. The instance's part is built (spec 113): Administration, Rules, *Address for security reports* serves `/.well-known/security.txt`. Missing: the project's own file, which comes with its site (spec 103's GitHub Pages).
 - **SEC-1033** · partly · CVE assignment through GitHub is the plan, and has not been needed. *Pre-alpha* in `SECURITY.md` must change at the first beta.
 - **SEC-1034** · phase 3 · An external penetration test before 1.0. Scope: this document, and above all chapters 3, 4 and 6.
 - **SEC-1035** · later · One experienced outside Go reviewer at milestones, if a volunteer offers. There is no budget for it (ADR-029).
