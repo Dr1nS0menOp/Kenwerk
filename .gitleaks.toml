@@ -37,6 +37,7 @@ paths = [
   '''internal/app/backups_test\.go$''',
   '''internal/app/workers_console_test\.go$''',
   '''internal/worker/report_test\.go$''',
+  '''web/e2e/0-design\.spec\.ts$''',
 ]
 regexes = ['''0123456789abcdef''']
 
