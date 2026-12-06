@@ -479,6 +479,9 @@ func (s *Server) handleSectionSet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if r.PathValue("section") == settings.SectionGeneral && !s.securityContactMayChange(w, r, body) {
+		return
+	}
 	var v any
 	// The backups module stores its own section: only it knows what its worker holds to.
 	if section := r.PathValue("section"); section == settings.SectionBackups {

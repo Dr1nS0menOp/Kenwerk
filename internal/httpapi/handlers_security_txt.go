@@ -3,11 +3,13 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
 
@@ -48,6 +50,31 @@ func (s *Server) handleSecurityTxt(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "public, max-age=3600")
 	_, _ = w.Write([]byte(securityText(contact, s.deps.Config.PublicOrigin(), time.Now())))
+}
+
+// securityContactMayChange says whether a new general section may be stored: a change of the
+// address for security reports needs a login confirmed within identity.ReauthWindow, so a stolen
+// session cannot send finders elsewhere (spec 113, D15). The rest of the section needs none. A
+// body that does not parse is left to the section's own check. It answers the request when it
+// refuses.
+func (s *Server) securityContactMayChange(w http.ResponseWriter, r *http.Request, body []byte) bool {
+	var in struct {
+		SecurityContact string `json:"security_contact"`
+	}
+	if json.Unmarshal(body, &in) != nil {
+		return true
+	}
+	a, err := s.deps.Settings.Appearance(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return false
+	}
+	p := PrincipalFrom(r.Context())
+	if in.SecurityContact == a.General.SecurityContact || (p != nil && time.Since(p.ConfirmedAt) <= identity.ReauthWindow) {
+		return true
+	}
+	s.refuse(w, r, "stale_login", "reauth_required", "Confirm who you are to do this.")
+	return false
 }
 
 // securityText writes the file of RFC 9116 for the contact. Expires is the start of the day in
