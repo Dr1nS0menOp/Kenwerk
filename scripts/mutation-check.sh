@@ -2746,7 +2746,7 @@ mutate "a reader's band shows the head's state" internal/pages/control.go \
 mutate "a reader learns that a change waits" internal/pages/control.go \
   's.replace("\tci.InReview, ci.DueAt, ci.Overdue, ci.Locked = false, nil, false, false\n", "")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
 mutate "a locked review takes new versions" internal/pages/control.go \
-  's.replace("ok \x26\x26 st.LockEditing {", "ok \x26\x26 false {")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
+  's.replace("ok \x26\x26 st.LockEditing {", "ok \x26\x26 st.LockEditing \x26\x26 false {")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
 mutate "the lock is never checked" internal/pages/pages.go \
   's.replace("\t\tif err := refuseWhileLocked(ctx, tx, ctl); err != nil {", "\t\tif err := error(nil); err != nil {")' $app -run TestALockedReviewRefusesNewVersionsUntilItEnds
 mutate "the band hides a lock" internal/pages/control.go \
