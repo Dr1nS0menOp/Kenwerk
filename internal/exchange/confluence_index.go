@@ -412,7 +412,7 @@ func kindName(raw string) string {
 // dropReason says why a row of content stays out, or "" when it comes along, and counts it.
 func (x *cfIndex) dropReason(r tableRow, kind cfKind, previous int64) string {
 	status := strings.ToLower(strings.TrimSpace(r.text("content_status")))
-	x.statuses[status]++
+	x.statuses[reportKey(status)]++
 	if !keptStatus(status, previous != 0) {
 		x.drafts++
 		return goneStatus

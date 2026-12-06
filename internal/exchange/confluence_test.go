@@ -592,6 +592,25 @@ func TestAnUnknownMacroStaysVisibleAsText(t *testing.T) {
 	}
 }
 
+func TestTheReportNamesMacrosAndStatesOnlyInTheProductsOwnWords(t *testing.T) {
+	long := strings.Repeat("x", 65)
+	got := readStorage(`<ac:structured-macro ac:name="Page Title: secret plan"/>` +
+		`<ac:structured-macro ac:name="` + long + `"/><ac:structured-macro ac:name="roadmap-planner"/>`)
+	if got.notes["other"] != 2 || got.notes["roadmap-planner"] != 1 || len(got.notes) != 2 {
+		t.Fatalf("notes by name: %v", got.notes)
+	}
+	b := testutil.NewConfluenceBackup()
+	b.Page("Home", 0, 0, "u1", "<p>x</p>")
+	b.Add("content", map[string]string{"contentid": "900", "contenttype": "PAGE", "content_status": "Some words of a page"})
+	x, err := indexOf(t, b, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.statuses["other"] != 1 || x.statuses["current"] != 1 || len(x.statuses) != 2 {
+		t.Fatalf("statuses: %v", x.statuses)
+	}
+}
+
 func TestKnownMacrosBecomeTheirEqual(t *testing.T) {
 	got := readStorage(`<ac:structured-macro ac:name="warning"><ac:rich-text-body><p>careful</p></ac:rich-text-body></ac:structured-macro>` +
 		`<ac:structured-macro ac:name="code"><ac:parameter ac:name="language">go</ac:parameter><ac:plain-text-body><![CDATA[if a < b {}]]></ac:plain-text-body></ac:structured-macro>` +

@@ -61,7 +61,7 @@ The last column says where the meaning comes from: **doc** (a public source abov
 | `content`, `contenttype = BLOGPOST`, current | as above | A blog post (`kind = post`) at the top of the tree | doc |
 | `content`, `contenttype = PAGE` or `BLOGPOST`, `prevver` set | `prevver`, `version`, `lastmodifier`, `lastmoddate`, `versioncomment`, `title` | An older version of that page, with its author, date and note, marked imported | doc |
 | `content`, `content_status` other than `current` (drafts, trash) | | Left out, and counted | doc |
-| `content` of any other `contenttype` (such as `FOLDER` or `DATABASE`), current, that holds a page | `contentid`, `title`, `parentid`, `child_position` | A page with its title and a note that says what it was, so the pages below it keep their place; any other row of such a kind is left out, and counted by kind (D16) | shape, assumed |
+| `content` of any other `contenttype` (such as `FOLDER` or `DATABASE`), current, that holds a page | `contentid`, `title`, `parentid`, `child_position` | A page with its title and a note that says what it was, so the pages below it keep their place; any other row of such a kind is left out, and counted by kind (D16) | doc (the REST API of Confluence Cloud names folders and databases as kinds of content), assumed (how the backup writes them) |
 | `bodycontent` | `contentid`, `body`, `bodytypeid` | The text of the version it belongs to, through the storage-format reader | doc, assumed (`bodytypeid = 2` is the storage format; other types become text) |
 | `content`, `contenttype = COMMENT`, current | `pageid`, `parentcommentid`, `creator`, `creationdate` | A comment on the page, a reply under its parent | doc |
 | `content`, `contenttype = ATTACHMENT`, current | `contentid`, `title` (the file name), `pageid`, `version` | A file of the page, from `attachments/<page>/<file>/<version>` | doc, shape, assumed |
@@ -110,7 +110,7 @@ The storage format inside each body:
 ## Behaviour
 
 1. **Where.** Administration, Import a space, gets a second part, **From Confluence**, beside the bundle. It is not experimental, so it shows also while bundles are off. An administrator chooses the zip and Import reads it first (EXC-033): nothing changes until the report is accepted.
-2. **The report** says the space key and name, and counts pages, blog posts, versions, comments, files, labels and restrictions, the people who wrote, and the parts that come in as notes, by macro name. It lists warnings: files that are missing or too large, pages whose parent is missing or that form a loop, the tables it does not read. For a missing parent it counts why that parent stayed out (`parent_gaps`: a kind of content it does not read, a draft or deleted row, an older version, another space, or absent), and it counts the rows of each kind of content it does not read (`other_kinds`, by the product's own name for the kind), so an administrator sees what a flattened part of the tree was. It shows the start of the page tree. It holds no text of any page.
+2. **The report** says the space key and name, and counts pages, blog posts, versions, comments, files, labels and restrictions, the people who wrote, and the parts that come in as notes, by macro name. It lists warnings: files that are missing or too large, pages whose parent is missing or that form a loop, the tables it does not read. For a missing parent it counts why that parent stayed out (`parent_gaps`: a kind of content it does not read, a draft or deleted row, an older version, another space, or absent), and it counts the rows of each kind of content it does not read (`other_kinds`, by the product's own name for the kind), so an administrator sees what a flattened part of the tree was. Names of macros and states are counted only when they are short words of the product's own (letters, digits, dots, colons, dashes and underscores, at most 64), else as `other`, so a crafted backup cannot put text of a page into the stored report. It shows the start of the page tree. It holds no text of any page.
 3. **The choices.** The key of the new space (it must be free), and, through the API, which account id of the export is which person here.
 4. **Run.** Import makes the space and writes it page by page. The section shows how many pages are done of how many, and refreshes. Leaving the screen does not stop it.
 5. **A restart is safe.** Each page is written in one transaction with its versions, files, labels, restrictions and comments. When the worker stops, the job fails, the upload stays for 24 hours, and Import again (or Retry of the job) goes on from the next page. A long import hands itself over to a fresh job every 40 minutes, so the hour that one job may take never ends it.
@@ -120,7 +120,7 @@ The storage format inside each body:
 
 ## Decisions
 
-- **D1. Format 1 first, alone.** The study found that each format needs its own reader and its own tests, and that the CSV backup is the product owner's case. CI2 (XML) and CI3 (HTML) follow, reusing the writer of this wave.
+- **D1. Format 1 first, alone.** The study found that each format needs its own reader and its own tests, and that the CSV backup is the export a Confluence Cloud administrator makes today. CI2 (XML) and CI3 (HTML) follow, reusing the writer of this wave.
 - **D2. A new space, made by an administrator.** The import makes a space with history and restrictions, like a bundle, so it is for administrators and needs the global administrator permission, checked in the module. It never writes into an existing space.
 - **D3. Sniff, never trust names.** A table is gzip only if its first bytes say so. A zip is this format only if it holds the descriptor and the `content` table.
 - **D4. Stream everything; keep only an index.** The zip is read from a temporary copy on disk, one entry at a time. The `content` table is read once into a compact index of the rows that matter (numbers, a title, a few dates); the bodies are read once and written to a temporary spool file, with only their place in it kept. Nothing holds a whole table or all bodies.
@@ -158,10 +158,10 @@ The storage format inside each body:
 
 ## Load and memory budget
 
-- **Memory.** The index keeps, per row of `content` that matters, about 120 bytes plus its title; 100,000 rows take about 25 MiB. Bodies are not kept. One page with its versions is converted at a time. The target is under 256 MiB for the job on the sample; the run measures it.
+- **Memory.** The index keeps, per row of `content` that matters, about 120 bytes plus its title; 100,000 rows take about 25 MiB. Bodies are not kept. Rows of kinds the importer does not read are held the same way, without bodies, until the tree is known, and then let go but for those that hold pages (D16). One page with its versions is converted at a time. The target is under 256 MiB for the job on the sample; the run measures it.
 - **Disk.** A temporary copy of the upload, and the spool of bodies (at most the size of `bodycontent`).
 - **Database.** Per page: one transaction with one insert per version, per file (two), per label, per restriction, per comment, plus the search index row and one `import_items` row. Progress is written at most every two seconds. Class: background work; it runs in a long-job slot, so it never takes the slot of short jobs (ARC-063).
-- **Time.** About 1 GB with 7,400 files: see the real-file run in the report of the wave.
+- **Time.** About 1 GB with 7,400 files: about three minutes from upload to the end of the import, with the app under 200 MiB while held to a limit of 512 MiB (the run on the sample, see the report of the wave).
 
 ## Permissions and audit
 

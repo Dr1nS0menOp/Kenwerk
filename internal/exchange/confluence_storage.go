@@ -765,7 +765,7 @@ func (r *storageReader) note(name string, params map[string]string, rich, plain 
 	if name == "" {
 		name = "unnamed"
 	}
-	r.out.notes[name]++
+	r.out.notes[reportKey(name)]++
 	content := []document.Node{{Type: document.TypeParagraph, Content: []document.Node{
 		{Type: document.TypeText, Text: notCarriedOver, Marks: []document.Mark{{Type: document.MarkBold}}},
 		{Type: document.TypeText, Text: truncate(name, maxReportedName)}}}}
@@ -815,6 +815,20 @@ func (r *storageReader) inlineMacro(n *xnode, marks []document.Mark) []document.
 	if name == "" {
 		name = "unnamed"
 	}
-	r.out.notes[name]++
+	r.out.notes[reportKey(name)]++
 	return textNodes("["+notCarriedOver+truncate(name, maxReportedName)+"]", marks)
+}
+
+// maxReportKey is the longest name a report counts by.
+const maxReportKey = 64
+
+// reportKey is a name from the archive, such as of a macro or a state, as a report may count by
+// it: a short word of the product's own, else "other". So a crafted backup cannot put text of a
+// page, or text without end, into the stored report.
+func reportKey(raw string) string {
+	key := strings.ToLower(strings.TrimSpace(raw))
+	if key == "" || len(key) > maxReportKey || strings.Trim(key, "abcdefghijklmnopqrstuvwxyz0123456789._:-") != "" {
+		return "other"
+	}
+	return key
 }

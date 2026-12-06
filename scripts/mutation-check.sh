@@ -1166,6 +1166,8 @@ mutate "a Confluence import that goes on writes a page twice" internal/exchange/
   's.replace("if work.done[plan.page.ID] {", "if false {")' $app -run TestAnImportThatStoppedGoesOnWithoutDoubles
 mutate "a Confluence folder that holds pages flattens the tree" internal/exchange/confluence_index.go \
   's.replace("\tx.adoptParents()\n", "")' ./internal/exchange/ -run TestAFolderThatHoldsPagesComesInAsAPageWithANote
+mutate "a Confluence report counts by any text of the archive" internal/exchange/confluence_storage.go \
+  's.replace("r.out.notes[reportKey(name)]++", "r.out.notes[name]++")' ./internal/exchange/ -run TestTheReportNamesMacrosAndStatesOnlyInTheProductsOwnWords
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.
