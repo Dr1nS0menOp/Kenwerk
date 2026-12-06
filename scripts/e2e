@@ -18,6 +18,9 @@ cd /work && CGO_ENABLED=0 go build -o /tmp/kenwerk ./cmd/kenwerk
 export PGPASSWORD=kenwerk
 psql -q -h db -U kenwerk -d kenwerk -c 'DROP DATABASE IF EXISTS kenwerk_e2e WITH (FORCE)' -c 'CREATE DATABASE kenwerk_e2e'
 rm -rf /tmp/dfl-e2e /tmp/dfl-e2e-sites
+# The publish folder exists before the server starts, as on an installation, so the try of the
+# settings at start finds it (spec 113, D12) and the pictures show no warning about it.
+mkdir -p /tmp/dfl-e2e-sites
 cat >/tmp/e2e-env <<ENV
 export KENWERK_DATABASE_URL='postgres://kenwerk:kenwerk@db:5432/kenwerk_e2e?sslmode=disable'
 export KENWERK_PUBLIC_URL=http://localhost:8080

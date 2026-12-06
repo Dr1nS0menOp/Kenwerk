@@ -58,6 +58,32 @@ func TestAContactForSecurityReportsThatIsNotOneAddressIsRefused(t *testing.T) {
 	}
 }
 
+// A stolen session must not send finders elsewhere: setting, changing or clearing the address
+// needs a fresh login, as the contact page does (D15).
+func TestChangingTheAddressForSecurityReportsNeedsAFreshLogin(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	stale := func() {
+		e.sql("UPDATE sessions SET created_at = now() - interval '11 minutes', reauth_at = NULL WHERE user_id = $1", root.id)
+	}
+	stale()
+	if status, out := root.do("PUT", "/api/v1/admin/settings/general", generalWith("mailto:security@example.com")); status != http.StatusForbidden || !strings.Contains(out, "reauth_required") {
+		t.Fatalf("set with an old login: %d %s", status, out)
+	}
+	if resp, _ := e.do(e.client(), "GET", securityTxt, ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a refused contact is served: %d", resp.StatusCode)
+	}
+	// The rest of the section still changes without one, while the address stays as it is.
+	root.ok("PUT", "/api/v1/admin/settings/general", generalWith(""))
+	root.ok("POST", "/api/v1/auth/reauth", map[string]any{"password": adminPassword})
+	root.ok("PUT", "/api/v1/admin/settings/general", generalWith("mailto:security@example.com"))
+	stale()
+	if status, out := root.do("PUT", "/api/v1/admin/settings/general", generalWith("")); status != http.StatusForbidden || !strings.Contains(out, "reauth_required") {
+		t.Fatalf("cleared with an old login: %d %s", status, out)
+	}
+	root.ok("PUT", "/api/v1/admin/settings/general", generalWith("mailto:security@example.com"))
+}
+
 func TestSecurityTxtNamesTheContactAndExpiresWithinAYear(t *testing.T) {
 	e := newEnv(t)
 	root := admin(e)

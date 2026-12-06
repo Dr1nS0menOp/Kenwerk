@@ -4266,6 +4266,14 @@ mutate "security.txt expires a year or more ahead" internal/httpapi/handlers_sec
   's.replace("securityTxtExpiresAfter = 180 * 24 * time.Hour", "securityTxtExpiresAfter = 400 * 24 * time.Hour")' $httpapi -run '^TestSecurityTextExpiresLessThanAYearAheadAndIsTheSameAllDay$'
 mutate "security.txt names a canonical address on plain http" internal/httpapi/handlers_security_txt.go \
   's.replace("\tif strings.HasPrefix(origin, \"https://\") {", "\tif origin != \"\" {")' $httpapi -run '^TestSecurityTextNamesNoCanonicalAddressOnPlainHTTP$'
+mutate "the address for security reports changes without a fresh login" internal/httpapi/handlers_console.go \
+  's.replace("if r.PathValue(\"section\") == settings.SectionGeneral \x26\x26 !s.securityContactMayChange(w, r, body) {", "if false \x26\x26 r.PathValue(\"section\") == settings.SectionGeneral {")' $app -run '^TestChangingTheAddressForSecurityReportsNeedsAFreshLogin$'
+mutate "an old login may change the address for security reports" internal/httpapi/handlers_security_txt.go \
+  's.replace("time.Since(p.ConfirmedAt) \x3c= identity.ReauthWindow", "time.Since(p.ConfirmedAt) \x3c= 1000*identity.ReauthWindow")' $app -run '^TestChangingTheAddressForSecurityReportsNeedsAFreshLogin$'
+mutate "the rest of the general section needs a fresh login too" internal/httpapi/handlers_security_txt.go \
+  's.replace("if in.SecurityContact == a.General.SecurityContact ||", "if in.SecurityContact == a.General.SecurityContact+\" \" ||")' $app -run '^TestChangingTheAddressForSecurityReportsNeedsAFreshLogin$'
+mutate "one address cannot fail often enough to raise the alert" internal/httpapi/login_limits.go \
+  's.replace("loginTriesPerAddress = 50", "loginTriesPerAddress = 49")' $httpapi -run '^TestOneAddressCanReachTheAlertForFailedLogins$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
