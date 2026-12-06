@@ -74,14 +74,23 @@ func checkSecretsAndConnections(t *testing.T, p app.CryptographyPage) {
 	}
 }
 
+// checkSecretsInBothLayers checks that the page says new secrets get both layers.
+func checkSecretsInBothLayers(t *testing.T, p app.CryptographyPage) {
+	t.Helper()
+	if !p.Secrets.WritingCascade || len(p.Secrets.Layers) != 2 {
+		t.Fatalf("the secrets after the switch: %+v", p.Secrets)
+	}
+}
+
 // checkSwitched checks the page once the installation switched: the newest key is the
 // installation's endorsed SLH-DSA key, and the Ed25519 key only reads history.
 func checkSwitched(t *testing.T, p app.CryptographyPage) {
 	t.Helper()
-	if !p.Signing.Switched || p.Signing.FromSeq == nil || p.Signing.WaitingFor != "" || !p.Files.WritingCascade ||
-		!p.Secrets.WritingCascade || len(p.Secrets.Layers) != 2 {
-		t.Fatalf("after the switch: %+v %+v", p.Signing, p.Secrets)
+	if !p.Signing.Switched || p.Signing.FromSeq == nil || p.Signing.WaitingFor != "" || !p.Files.WritingCascade {
+		t.Fatalf("after the switch: %+v", p.Signing)
 	}
+	checkSecretsInBothLayers(t, p)
+
 	newest := p.Signing.Keys[len(p.Signing.Keys)-1]
 	if !newest.Installation || newest.Algorithm != signature.SLHDSASHAKE256s || !newest.Endorsed || newest.MadeAt == nil ||
 		!p.Signing.Keys[0].ReadOnly {

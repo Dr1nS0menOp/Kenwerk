@@ -182,9 +182,15 @@ func TestSealWritesBothLayersOnlyFromTheSwitchOn(t *testing.T) {
 	if !Cascaded(after) || !k.SealsInCascade() || !k.SealedWithCurrent(after) {
 		t.Fatalf("after the switch Seal wrote format %d", after[0])
 	}
-	for _, sealed := range [][]byte{before, after} {
-		if got, err := k.Open(sealed, "totp:1"); err != nil || string(got) != "seed" {
-			t.Fatalf("format %d: %q %v", sealed[0], got, err)
+	checkOpensTo(t, k, "seed", before, after)
+}
+
+// checkOpensTo fails unless each sealed value opens to plain under "totp:1".
+func checkOpensTo(t *testing.T, k *Keyring, plain string, sealed ...[]byte) {
+	t.Helper()
+	for _, s := range sealed {
+		if got, err := k.Open(s, "totp:1"); err != nil || string(got) != plain {
+			t.Fatalf("format %d: %q %v", s[0], got, err)
 		}
 	}
 }

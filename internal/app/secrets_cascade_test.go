@@ -131,7 +131,7 @@ var connectionColumn = map[string]string{
 }
 
 // storedQuery reads one sealed column of the environment; each of its tables holds one row.
-var storedQuery = map[string]string{
+var storedQuery = map[string]string{ //nolint:gosec // G101: queries of column names, no credentials
 	"totp_credentials.secret_sealed":        "SELECT secret_sealed FROM totp_credentials",
 	"mail_server.password_sealed":           "SELECT password_sealed FROM mail_server",
 	"webhook_endpoints.secret":              "SELECT secret FROM webhook_endpoints",
@@ -186,26 +186,32 @@ func TestTheCascadeTaskMovesEverySecretAfterTheSwitch(t *testing.T) {
 	if n := s.layouts(); n[bothLayers] != len(s.values) {
 		t.Fatalf("after the switch: %v", n)
 	}
+	s.checkEveryValueOpens()
+	if p := cryptographyOf(t, admin(s.env)); !p.Secrets.WritingCascade || p.Secrets.Move.Moved != int64(len(s.values)) ||
+		p.Secrets.Move.CheckedAt == nil || p.Secrets.Move.Left != 0 {
+		t.Fatalf("the page after the move: %+v", p.Secrets)
+	}
+}
+
+// checkEveryValueOpens fails unless the key check opens every value, and each opens to what was
+// stored.
+func (s *secretEnv) checkEveryValueOpens() {
+	s.t.Helper()
 	rep := s.check(false)
 	if len(rep.Failures) != 0 || !rep.AllCurrent() {
-		t.Fatalf("after the move: %+v", rep)
+		s.t.Fatalf("after the move: %+v", rep)
 	}
 	ring, err := keys.LoadOrCreate(s.cfg.KeyFile(), false)
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
 	for where, sealed := range s.stored() {
 		if where == "totp_credentials.secret_sealed" {
 			continue // its purpose names the person; the check above opened it
 		}
-		purpose := purposeOf(where)
-		if plain, err := ring.Open(sealed, purpose); err != nil || !bytes.Equal(plain, s.values[where]) {
-			t.Fatalf("%s after the move: %q %v", where, plain, err)
+		if plain, err := ring.Open(sealed, purposeOf(where)); err != nil || !bytes.Equal(plain, s.values[where]) {
+			s.t.Fatalf("%s after the move: %q %v", where, plain, err)
 		}
-	}
-	if p := cryptographyOf(t, admin(s.env)); !p.Secrets.WritingCascade || p.Secrets.Move.Moved != int64(len(s.values)) ||
-		p.Secrets.Move.CheckedAt == nil || p.Secrets.Move.Left != 0 {
-		t.Fatalf("the page after the move: %+v", p.Secrets)
 	}
 }
 

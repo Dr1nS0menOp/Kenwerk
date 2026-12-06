@@ -2512,7 +2512,7 @@ mutate "Seal writes one layer after the switch" internal/keys/keys.go \
 mutate "a secret of one layer counts as sealed as now after the switch" internal/keys/keys.go \
   's.replace("return k.SealedWithCurrent(sealed) \x26\x26 (Cascaded(sealed) || !k.SealsInCascade())", "return k.SealedWithCurrent(sealed)")' ./internal/app/ -run TestResealAfterTheSwitchMovesSecretsOfOneLayer
 mutate "a node seals both layers before the switch" internal/app/cascade.go \
-  's.replace("\tif err != nil || !switched {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()", "\tif err != nil {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()")' ./internal/app/ -run TestANodeLearnsTheSwitchMadeElsewhere
+  's.replace("\tif err != nil || !switched {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()", "\tif err != nil || !switched \x26\x26 false {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()")' ./internal/app/ -run TestANodeLearnsTheSwitchMadeElsewhere
 mutate "the node that switches seals one layer until its heartbeat" internal/app/ops.go \
   's.replace("\tif err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {\n\t\treturn err\n\t}\n\t// Then seal", "\t// Then seal")' ./internal/app/ -run TestNewSecretsGetBothLayersOnlyFromTheSwitchOn
 mutate "the task leaves secrets of one layer" internal/app/cascade.go \
