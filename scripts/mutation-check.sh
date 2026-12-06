@@ -1712,6 +1712,8 @@ mutate "the office password is logged" internal/config/report.go \
   's.replace("\"OFFICE_PASSWORD\": true", "\"OFFICE_PASSWORD\": false")' ./internal/config/ -run '^TestTheReportNamesEverySourceAndHidesSecrets$'
 mutate_web "the drawing frame loads plugins" src/components/editor/drawing.tsx \
   's.replace("    plugins: \x270\x27,\n", "")' src/components/editor/drawing.test.ts
+mutate_web "a new drawing starts as a file the editor refuses" src/components/editor/drawing.tsx \
+  's.replace("const EMPTY_DRAWING = \x27\x27;", "const EMPTY_DRAWING = \x27<mxfile/>\x27;")' src/components/editor/drawing.test.ts
 mutate "the PDF helper fetches addresses it is given" deploy/pdf/start.sh \
   's.replace("  --api-disable-download-from \\\n", "")' $app -run TestThePDFHelperStartsLockedDown
 mutate "LibreOffice in the PDF helper reaches the network" deploy/pdf/start.sh \
