@@ -32,7 +32,7 @@ What else the study found:
 - **`SetOwner` sets `updated_at`**, which fires `search_pages_sync` and makes the page look freshly changed in every list.
 - **The audit of a space** reads the events whose space is that space; `page.owner_changed` lands there today.
 - **Search and quotes.** The search language reads `"…"` as a phrase; a quote inside a name would end it early.
-- **The administration's attention link** for removal requests filters the audit log on an action name that does not exist (`account.removal_requested`; the event is `user.removal_requested`). Out of this wave's scope; reported to the product owner.
+- **The administration's attention link** for removal requests filters the audit log on an action name that does not exist (`account.removal_requested`; the event is `user.removal_requested`). Fixed in this wave, with an end-to-end test that follows the link (`people.spec.ts`).
 
 ## Decisions
 
