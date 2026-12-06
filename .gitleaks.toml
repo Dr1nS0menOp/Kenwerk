@@ -37,6 +37,16 @@ paths = ['''internal/app/backups_test\.go$''']
 regexes = ['''0123456789abcdef''']
 
 [[allowlists]]
+description = "The names of TLS key exchange groups (spec 112), which look like a key beside the word key_exchange"
+condition = "AND"
+paths = [
+  '''internal/tlsnote/tlsnote_test\.go$''',
+  '''web/e2e/0-design\.spec\.ts$''',
+  '''web/src/views/admin-cryptography-model\.test\.ts$''',
+]
+regexes = ['''^(X25519|SecP256r1|SecP384r1)MLKEM(768|1024)$''']
+
+[[allowlists]]
 description = "The bootstrap token of a throwaway Authentik that the identity-provider test starts and removes"
 condition = "AND"
 paths = ['''scripts/idp-test/''']

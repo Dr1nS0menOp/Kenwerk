@@ -233,6 +233,8 @@ func TestAMixedChainVerifiesOnlyWithTheRightSwitch(t *testing.T) {
 		"to another SLH-DSA key":   {keys: switchKeys(legacyKey, strangerKey)},
 		"a moved position":         {keys: switchKeys(legacyKey, installationKey), tamper: "UPDATE audit_key_switch SET from_seq = from_seq + 1"},
 		"a moved anchor":           {keys: switchKeys(legacyKey, installationKey), tamper: "UPDATE audit_key_switch SET anchor_seq = anchor_seq + 1"},
+		"a changed endorsement": {keys: switchKeys(legacyKey, installationKey),
+			tamper: "UPDATE audit_key_switch SET endorsement = set_byte(endorsement, 0, get_byte(endorsement, 0) # 1)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tdb := testutil.Database(t)
