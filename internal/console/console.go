@@ -17,6 +17,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/health"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
+	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/storage"
 )
 
@@ -73,17 +74,6 @@ type Item struct {
 	Count int    `json:"count"`
 }
 
-// orphanedRestrictions selects the pages whose view restriction only names people who
-// are gone. Nobody can open such a page until an administrator recovers it (ACC-073).
-// A group counts as someone: its members can change.
-const orphanedRestrictions = `SELECT DISTINCT r.page_id, p.space_id FROM page_restrictions r
-	JOIN pages p ON p.id = r.page_id
-	WHERE r.kind = 'view' AND p.status <> 'deleted' AND NOT EXISTS (
-		SELECT 1 FROM page_restrictions other
-		LEFT JOIN users u ON other.subject_type = 'user' AND u.id = other.subject_id
-		WHERE other.page_id = r.page_id AND other.kind = 'view'
-			AND (other.subject_type <> 'user' OR u.status = 'active'))`
-
 // OrphanedPage is a restricted page nobody can open. The title stays out: an
 // administrator has not recovered it yet.
 type OrphanedPage struct {
@@ -91,10 +81,10 @@ type OrphanedPage struct {
 	SpaceName string    `json:"space_name"`
 }
 
-// OrphanedPages lists what an administrator can recover. The route requires
-// administrator.
+// OrphanedPages lists what an administrator can recover: the pages nobody can open
+// (ACC-073), by the rule of the permissions module. The route requires administrator.
 func (s *Service) OrphanedPages(ctx context.Context) ([]OrphanedPage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT o.page_id, sp.name FROM (`+orphanedRestrictions+`) o
+	rows, err := s.pool.Query(ctx, `SELECT o.page_id, sp.name FROM (`+permissions.OrphanedPagesSQL+`) o
 		JOIN spaces sp ON sp.id = o.space_id ORDER BY sp.name, o.page_id LIMIT 100`)
 	if err != nil {
 		return nil, err
@@ -118,7 +108,7 @@ const attentionSQL = `SELECT
 				+ (SELECT count(*) FROM api_tokens t JOIN users u ON u.id = t.user_id
 					WHERE u.type = 'service' AND t.revoked_at IS NULL AND t.expires_at > now() AND t.expires_at <= now() + $3::interval),
 			(SELECT count(*) FROM event_failures WHERE replayed_at IS NULL),
-			(SELECT count(*) FROM (` + orphanedRestrictions + `) orphaned),
+			(SELECT count(*) FROM (` + permissions.OrphanedPagesSQL + `) orphaned),
 			(SELECT count(*) FROM outbox_events WHERE published_at IS NULL AND created_at < now() - interval '1 day'),
 			(SELECT count(*) FROM invitation_requests WHERE status = 'waiting'),
 			(SELECT count(*) FROM helper_health WHERE NOT ok),

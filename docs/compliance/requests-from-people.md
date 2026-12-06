@@ -62,12 +62,16 @@ Events older than the audit retention, 365 days by default, are gone once the op
 
 It does not reach:
 
-- **names people typed** in pages and comments. Search for the name and change them by hand;
+- **names people typed** in pages and comments. The dialog links to a search for the name in content and in comments, each in a new tab; it shows only what the administrator may see, so a name in a restricted page, or written another way, is not found. Change them by hand, or ask the writers (SEC-919);
 - **backups**, until they expire. After a restore, anonymise the same people again;
 - **audit events written before SEC-821**, which keep their details until the retention removes them;
 - **the application log and the proxy's log**, which the operator keeps.
 
 Whether keeping audit events and signatures is allowed under Article 17(3) depends on the controller's legal duties and claims. *Lawyer* (SEC-918).
+
+## Someone who left
+
+When an account is disabled, Kenwerk keeps the date (users.disabled_at). An account disabled 90 days ago or longer, of a member or a guest, and not anonymised, is counted in the summary of the administration, and **Users** lists them with the filter *Left* (SEC-913). The person's dialog says since when the account is disabled and offers **Hand over pages**, which gives the pages the person owns to a colleague as far as that colleague may see them; nobody's access changes. The software never anonymises by itself: the administrator decides.
 
 ## A person who asks to be removed
 

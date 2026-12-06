@@ -64,14 +64,14 @@ The default today is *forever* for most data. Storage limitation asks for better
 | Sessions | 8 hours idle, 7 days | See SEC-176 |
 | Notifications | 90 days (planned) | Keep |
 | Drafts | Forever | One year with a warning (PAG-019) |
-| Accounts of people who left | Forever | A reminder to anonymise after a set time |
+| Accounts of people who left | Until an administrator anonymises them; a reminder after 90 days disabled (SEC-913) | Keep |
 | Application logs | The operator's | Advise 30 to 90 days in the guide |
 | Backups | The operator's | Advise a period, and say that erasure reaches them when they expire |
 
 - **SEC-910** · built · Retention settings for audit events, with the anchor of SEC-830.
 - **SEC-911** · built · **Medium.** A default for audit retention (SEC-831). Decision for the product owner. Built: see SEC-831.
 - **SEC-912** · built · Old drafts are removed after a warning (PAG-019).
-- **SEC-913** · new · A reminder for accounts that were disabled long ago, to hand over content and anonymise. Low. Belongs in wave F.
+- **SEC-913** · built · A reminder for accounts that were disabled long ago, to hand over content and anonymise. Low. Built: the date of disabling is kept; an account disabled 90 days ago or longer and not anonymised is counted in the attention list of the administration, listed by a filter of Users, and its dialog says so (spec 114).
 
 ## 10.5 People's rights
 
@@ -90,7 +90,7 @@ The controller must answer within one month (Article 12). These are the tools th
 - **SEC-916** · partly · The download should also hold the person's own audit events, because Article 15 covers them, or the guide should say how an administrator gives them. Spec 013's list leaves them out. *Lawyer*, on how far this goes. Belongs in wave F. The guide is built (wave CD1): [`docs/compliance/requests-from-people.md`](../../compliance/requests-from-people.md) says how an administrator exports a person's own audit events and what to check before handing them over. The download still leaves them out.
 - **SEC-917** · built · Anonymising replaces name and address, and removes profile, picture, sessions, tokens, passkeys, history, links, follows and preferences. A test walks every column of every table. The dialog says what it cannot reach: audit rows, backups, and names typed in text. Electronic signatures in controlled spaces stay with the printed name of the moment of signing, because retention duties of regulated work win (DOC-771, DOC-1417); the dialog says so.
 - **SEC-918** · partly · Article 17(3) allows keeping data needed for legal claims, or under a legal obligation. Whether audit rows fit that depends on the controller. Spec 013 relies on it (D10), so a controller needs to know that this is a choice. *Lawyer.* SEC-821 would make it easier.
-- **SEC-919** · new · Names typed in pages and comments are not found by anonymising. Search finds them, and the dialog should offer a search for the person's name, so an administrator can look. Low. Belongs in wave F.
+- **SEC-919** · built · Names typed in pages and comments are not found by anonymising. Search finds them, and the dialog should offer a search for the person's name, so an administrator can look. Low. Built: the anonymise dialog links to a search for the name as a phrase in content and in comments (spec 114).
 - **SEC-920** · built · After a restore from a backup, anonymising must be repeated. A small list of what was anonymised, holding only ids, would make that safe and quick. Spec 013 only says the guide will mention it.
 - **SEC-921** · built · The address of a local account is corrected by its holder in Your account, or, without mail, by an administrator's proposal the holder accepts (Article 16). See SEC-192. Spec 108.
 

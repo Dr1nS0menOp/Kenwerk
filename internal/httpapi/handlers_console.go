@@ -116,6 +116,10 @@ func (s *Server) handleAttention(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if list, err = s.withLeftLongAgo(r, list); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if list, err = s.withSecuritySteps(r, list); err != nil {
 		s.fail(w, r, err)
 		return
@@ -125,6 +129,19 @@ func (s *Server) handleAttention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": list, "unmanaged_spaces": unmanaged, "orphaned_pages": orphaned})
+}
+
+// withLeftLongAgo adds the accounts disabled long ago to the attention list: they still hold a
+// name and an address, which storage limitation asks to let go (spec 114, D11, SEC-913).
+func (s *Server) withLeftLongAgo(r *http.Request, list []console.Item) ([]console.Item, error) {
+	left, err := s.deps.Identity.LeftLongAgo(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	if left > 0 {
+		list = append(list, console.Item{Kind: "accounts_left_long_ago", Count: left})
+	}
+	return list, nil
 }
 
 func (s *Server) handleInvitations(w http.ResponseWriter, r *http.Request) {

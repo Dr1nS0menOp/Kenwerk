@@ -174,6 +174,18 @@ Migration 0092 only adds: a column `algorithm` beside keys, checkpoints and anch
 - **Bundles** made by this release are signed with SLH-DSA and cannot be imported by an older release. Bundles of older releases still import here; the report says their signature is classical (Ed25519).
 - **Mail over TLS 1.2** still goes, and is listed at the start of the administration.
 
+## The date someone left (spec 114)
+
+Migration 0094 adds the column `users.disabled_at` and a trigger that keeps it in step with the
+status: it is set when an account becomes disabled, kept while it stays disabled, also through
+anonymising, and emptied when it is enabled again. Accounts that were already disabled get the time
+of their last change as an estimate, because no earlier release kept the date. The previous release
+never reads the column, and the trigger fills it for every node, so both run side by side and a
+rollback leaves it unused. An account changed after it was disabled therefore reaches the reminder
+of accounts disabled 90 days ago or longer later than it should, never sooner.
+
+You need to do nothing.
+
 ## Rolling back
 
 Expand migrations leave the old structure in place, so the previous version runs on a database the new version has migrated. Roll back by starting the previous version.

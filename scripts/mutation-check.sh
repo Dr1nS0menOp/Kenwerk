@@ -4465,6 +4465,73 @@ mutate "the rest of the general section needs a fresh login too" internal/httpap
   's.replace("if in.SecurityContact == a.General.SecurityContact ||", "if in.SecurityContact == a.General.SecurityContact+\" \" ||")' $app -run '^TestChangingTheAddressForSecurityReportsNeedsAFreshLogin$'
 mutate "one address cannot fail often enough to raise the alert" internal/httpapi/login_limits.go \
   's.replace("loginTriesPerAddress = 50", "loginTriesPerAddress = 49")' $httpapi -run '^TestOneAddressCanReachTheAlertForFailedLogins$'
+# Spec 114, wave LV1: when someone leaves, the people who run a space hear of the pages nobody
+# can open and recover them, an administrator hands over what the person owned, and accounts
+# disabled long ago are a reminder.
+mutate "disabling the last person on a restriction tells nobody" internal/notify/fanout.go \
+  's.replace("\t\t\"user.disabled\":         s.onPersonLeft,\n", "")' $app -run '^TestTheAdministratorsOfASpaceHearWhenARestrictedPageHasNobodyLeft$'
+mutate "an account that ends tells nobody" internal/notify/fanout.go \
+  's.replace("\t\t\"user.expired\":          s.onPersonLeft,\n", "")' $app -run '^TestEndingOrAnonymisingTheLastPersonAlsoTells$'
+mutate "anonymising the last person tells nobody" internal/notify/fanout.go \
+  's.replace("\t\t\"user.anonymised\":       s.onPersonLeft,\n", "")' $app -run '^TestEndingOrAnonymisingTheLastPersonAlsoTells$'
+mutate "a group on a restriction no longer counts as someone" internal/permissions/orphaned.go \
+  's.replace("AND (other.subject_type <> \x27user\x27 OR u.status = \x27active\x27))", "AND (u.status = \x27active\x27))")' $app -run '^TestNobodyIsToldWhileSomeoneIsStillOnTheRestriction$'
+mutate "someone disabled still counts on a restriction" internal/permissions/orphaned.go \
+  's.replace("AND (other.subject_type <> \x27user\x27 OR u.status = \x27active\x27))", "AND (other.subject_type <> \x27user\x27 OR u.id IS NOT NULL))")' $app -run '^TestTheAdministratorsOfASpaceHearWhenARestrictedPageHasNobodyLeft$'
+mutate "one leave reaches a person once, whatever the spaces" internal/notify/leaving.go \
+  's.replace("perSpace := uuid.NewSHA1(event, left.SpaceID[:])", "perSpace := event")' $app -run '^TestOneLeaverWithPagesInTwoSpacesGivesARowPerSpace$'
+mutate "a page someone can still open is recovered" internal/permissions/orphaned.go \
+  's.replace("if !empty[heldRestriction{page.ID, \"view\"}] {", "if false {")' $app -run '^TestRecoveringAnOrphanedPageIsRefusedWhenItIsNotTheirsToRecover$'
+mutate "a restriction above that still has people on it is opened" internal/permissions/orphaned.go \
+  's.replace("case !person.matchesAny(level.Subjects):", "case !person.matchesAny(level.Subjects) \x26\x26 false:")' $app -run '^TestARestrictionAboveThatStillHasSomeoneIsNeverOpened$'
+mutate "an edit restriction that still has people on it is widened" internal/permissions/orphaned.go \
+  's.replace("if edit := (heldRestriction{page.ID, \"edit\"}); empty[edit] {", "if edit := (heldRestriction{page.ID, \"edit\"}); true {")' $app -run '^TestARestrictionAboveThatStillHasSomeoneIsNeverOpened$'
+mutate "a page of another space is recovered through a space one runs" internal/permissions/orphaned.go \
+  's.replace("if space.ID != spaceID {", "if space.ID != spaceID \x26\x26 false {")' $app -run '^TestRecoveringAnOrphanedPageIsRefusedWhenItIsNotTheirsToRecover$'
+mutate "someone who does not run the space recovers a page" internal/permissions/orphaned.go \
+  's.replace("if err := s.RequireSpace(ctx, tx, c.UserID, spaceID, SpaceAdminister); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestRecoveringAnOrphanedPageIsRefusedWhenItIsNotTheirsToRecover$'
+mutate "someone who does not run the space lists the pages nobody can open" internal/permissions/orphaned.go \
+  's.replace("if err := s.RequireSpace(ctx, s.pool, c.UserID, spaceID, SpaceAdminister); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestRecoveringAnOrphanedPageIsRefusedWhenItIsNotTheirsToRecover$'
+mutate "a hand-over moves pages the receiver cannot see" internal/pages/handover.go \
+  's.replace("AND p.id IN (SELECT v.page_id FROM perm_visible_pages($2, $4) v)", "AND ($4::uuid[] IS NULL OR true)")' $app -run '^TestAnAdministratorHandsOverThePagesOfSomeoneWhoLeft$'
+mutate "a hand-over makes the pages look changed" internal/pages/handover.go \
+  's.replace("UPDATE pages SET owner_id = $2 WHERE", "UPDATE pages SET owner_id = $2, updated_at = now() WHERE")' $app -run '^TestAnAdministratorHandsOverThePagesOfSomeoneWhoLeft$'
+mutate "a hand-over is audited in no space" internal/pages/handover.go \
+  's.replace("from.String(), space.String(),", "from.String(), \"\",")' $app -run '^TestAnAdministratorHandsOverThePagesOfSomeoneWhoLeft$'
+mutate "pages are handed over to a guest" internal/pages/handover.go \
+  's.replace("if !receiver.Active || receiver.Type != identity.TypeMember {", "if !receiver.Active {")' $app -run '^TestAHandOverIsRefusedToSomeoneWhoCannotTakeIt$'
+mutate "pages are handed over to someone disabled" internal/pages/handover.go \
+  's.replace("if !receiver.Active || receiver.Type != identity.TypeMember {", "if receiver.Type != identity.TypeMember {")' $app -run '^TestAHandOverIsRefusedToSomeoneWhoCannotTakeIt$'
+mutate "a hand-over moves the own pages of templates" internal/pages/handover.go \
+  's.replace(" AND p.kind <> \x27template\x27`", "`")' $app -run '^TestThePagesOwnedAreThePagesAHandOverMoves$'
+mutate "the pages owned count the own pages of templates" internal/identity/lifecycle.go \
+  's.replace("AND p.status = \x27published\x27\n\t\t\t\tAND p.kind <> \x27template\x27)`", "AND p.status = \x27published\x27)`")' $app -run '^TestThePagesOwnedAreThePagesAHandOverMoves$'
+mutate "enabling an account keeps the date it was disabled" internal/db/migrations/0094_disabled_at.sql \
+  's.replace("        NEW.disabled_at := NULL;\n", "        NULL;\n")' $app -run '^TestTheDateOfDisablingFollowsTheStatus$'
+mutate "disabling again moves the date someone left" internal/db/migrations/0094_disabled_at.sql \
+  's.replace("ELSIF TG_OP = \x27INSERT\x27 OR OLD.status <> \x27disabled\x27 THEN", "ELSIF true THEN")' $app -run '^TestTheDateOfDisablingFollowsTheStatus$'
+mutate "a service account is reminded of as someone who left" internal/identity/users.go \
+  's.replace(" AND u.type IN (\x27member\x27, \x27guest\x27))`", ")`")' $app -run '^TestAccountsDisabledLongAgoAreCountedAndListed$'
+mutate "an anonymised account is reminded of as someone who left" internal/identity/users.go \
+  's.replace("(u.status = \x27disabled\x27 AND u.anonymised_at IS NULL AND", "(u.status = \x27disabled\x27 AND")' $app -run '^TestAccountsDisabledLongAgoAreCountedAndListed$'
+mutate "an account is left long ago too soon" internal/identity/users.go \
+  's.replace("const LeftLongAgoDays = 90", "const LeftLongAgoDays = 80")' $app -run '^TestAccountsDisabledLongAgoAreCountedAndListed$'
+mutate "the list of people ignores how long ago they left" internal/identity/users.go \
+  's.replace("AND ($13 = 0 OR (", "AND ($13 = $13 OR (")' $app -run '^TestAccountsDisabledLongAgoAreCountedAndListed$'
+mutate "a negative number of days since someone left is taken" internal/identity/users.go \
+  's.replace("if f.LeftDays < 0 {", "if false {")' $app -run '^TestAccountsDisabledLongAgoAreCountedAndListed$'
+mutate "the attention list forgets accounts disabled long ago" internal/httpapi/handlers_console.go \
+  's.replace("\tif left > 0 {\n", "\tif false {\n")' $app -run '^TestAccountsDisabledLongAgoAreCountedAndListed$'
+mutate "a page nobody can open links to the page itself" internal/notify/render.go \
+  's.replace("if i.Type == TypeRestrictionOrphaned && i.SpaceKey != \"\" {", "if false {")' ./internal/notify/ -run '^TestAPageNobodyCanOpenLinksToTheContentOfItsSpace$'
+mutate "a row of many pages nobody can open says one" internal/notify/render.go \
+  's.replace("if pages := orphanedCount(i); pages > 1 {", "if pages := orphanedCount(i); pages > 99 {")' ./internal/notify/ -run '^TestAPageNobodyCanOpenIsNamedByItsSpaceAndCounted$'
+mutate_web "the search for a name ends at a quote in it" src/views/name-search.ts \
+  's.replace("name.replaceAll(\x27\"\x27, \x27 \x27)", "name")' src/views/name-search.test.ts
+mutate_web "the search for a name in comments searches everything" src/views/name-search.ts \
+  's.replace("if (place === \x27comment\x27) query.set(\x27kind\x27, \x27comment\x27);", "")' src/views/name-search.test.ts
+mutate_web "a page nobody can open sends the person to the page itself" src/components/notifications.tsx \
+  's.replace("if (n.type === \x27restriction_orphaned\x27 && n.space_key)", "if (false)")' src/components/together.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

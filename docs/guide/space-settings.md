@@ -16,6 +16,12 @@ Who holds which role in this space. A role decides what someone may do here.
 
 Every page of the space in one table, to find, move, archive or delete many at once.
 
+When the last person who could open a restricted page leaves, the people who run the space get a
+notification, and this screen lists the page above the table. **Recover** adds you to the
+restrictions that name nobody any more, with a reason that goes in the audit log, and the page's
+owner hears of it. It is refused while anyone can still open the page, or while a restriction on a
+page above still names someone; those people are there to ask.
+
 ### Details
 
 The name, key and owners of the space, and what it is about.

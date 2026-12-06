@@ -4798,6 +4798,36 @@ test.describe('the settings of a space as blueprint 03 arranges them', () => {
     await page.context().close();
   });
 
+  test('SpaceSettingsView: Content with restricted pages nobody can open, and Recover', async ({
+    browser,
+  }) => {
+    const page = await pageOf(browser, KEEPER);
+    // Nobody left this space; the answer is fixed, and so is the time it is read at (spec 114).
+    const now = new Date('2026-12-01T12:00:00Z');
+    await page.clock.setFixedTime(now);
+    const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+    await page.route('**/api/v1/spaces/*/orphaned-pages', (route) =>
+      route.fulfill({
+        json: {
+          pages: [
+            { id: '00000000-0000-7000-8000-0000000000a1', updated_at: daysAgo(3) },
+            { id: '00000000-0000-7000-8000-0000000000a2', updated_at: daysAgo(40) },
+          ],
+        },
+      }),
+    );
+    await openEntry(page, '/content', 'Content');
+    await expect(page.getByText('2 restricted pages have nobody left who can open them')).toBeVisible();
+    await picture(page, 'space-content-orphaned', [page.locator('table')]);
+    await checkAccessibility(page);
+    await page.getByRole('button', { name: 'Recover' }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Recover a restricted page' })).toBeVisible();
+    // Only the times in the table move with the run; a mask over the table would cover the dialog.
+    await picture(page, 'space-content-recover', [page.locator('table time')]);
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+
   test('SpaceSettingsView: People with a kind chosen, and Content with its tool row', async ({ browser }) => {
     const page = await pageOf(browser, KEEPER);
     await openEntry(page, '/settings?section=people&kind=person', 'People');

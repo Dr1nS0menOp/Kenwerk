@@ -118,6 +118,13 @@ describe('the bell', () => {
     expect(notificationLink(notification({ comment_id: 'c' }))).toBe('/pages/p#comment-c');
     expect(notificationLink(notification({}))).toBe('/pages/p');
   });
+
+  it('sends a page nobody can open to the Content screen of its space, not to the page', () => {
+    expect(notificationLink(notification({ type: 'restriction_orphaned', space_key: 'FIN' }))).toBe(
+      '/spaces/FIN/content',
+    );
+    expect(notificationLink(notification({ type: 'restriction_orphaned' }))).toBe('/pages/p');
+  });
 });
 
 describe('the tabs of the comments panel', () => {

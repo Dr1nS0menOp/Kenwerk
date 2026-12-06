@@ -16,7 +16,7 @@ Written for: the organisation that runs an instance (the controller), its data p
 
 | Data | Where | Why | Who can see it | Kept | Erasable |
 |---|---|---|---|---|---|
-| Name, e-mail address, user name, type, status, end date, last login | `users` | The account | Administrators; others who hold *See people*, which members have by default and guests do not | As long as the account | Anonymising replaces name and address |
+| Name, e-mail address, user name, type, status, end date, last login, date of disabling | `users` | The account | Administrators; others who hold *See people*, which members have by default and guests do not | As long as the account | Anonymising replaces name and address |
 | Profile: job title, department, location, about, picture | `user_profiles`, stored files | Finding colleagues | As set by the person's visibility, and *See people* | As long as the account | Anonymising removes it |
 | Password hash, authenticator seed, recovery codes, passkeys | Credential tables | Login | Nobody can read them | As long as the account | Anonymising removes them |
 | Sessions: address, browser, last seen | `sessions` | Security, and the person's own list | The person | Until the session ends: 8 hours idle and 7 days at most by default (`KENWERK_SESSION_IDLE_TIMEOUT`, `KENWERK_SESSION_MAX_AGE`; the idle time also under Administration, Security, Login and second factor) | Removed when they end |

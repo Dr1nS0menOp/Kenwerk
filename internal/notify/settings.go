@@ -81,6 +81,9 @@ const (
 	// TypePairEnded tells the people who run a space that deleting the other space of its pair
 	// ended the pair (spec 073, PUB-1046, PUB-1047).
 	TypePairEnded = "pair_ended"
+	// TypeRestrictionOrphaned tells the people who run a space that someone left and a
+	// restricted page of the space has nobody left who can open it (spec 114, ACC-073).
+	TypeRestrictionOrphaned = "restriction_orphaned"
 )
 
 // Where a type of notification goes.
@@ -104,7 +107,7 @@ var Types = []string{TypeMention, TypeTaskAssigned, TypeTaskDue, TypeShare, Type
 	TypePageChanged, TypeAccessRequest, TypeAccessAnswer, TypeRule, TypeAccessRecovered, TypeDraftExpiring, TypeInvitationAnswer,
 	TypeReviewAsked, TypeReviewAnswered, TypeReviewEnded, TypeReviewerRemoved, TypePagesReleased, TypeReleaseFinished, TypeVersionApproved,
 	TypeApprovalRelease, TypeReviewReminder, TypeReadRequested, TypePeriodicReview,
-	TypeTemplateProposed, TypeTemplateDecided, TypeTemplateSet, TypePairEnded}
+	TypeTemplateProposed, TypeTemplateDecided, TypeTemplateSet, TypePairEnded, TypeRestrictionOrphaned}
 
 var channels = []string{ChannelOff, ChannelApp, ChannelMail, ChannelDigest}
 
@@ -138,7 +141,7 @@ func defaultChannels() map[string]string {
 		TypeVersionApproved: ChannelDigest, TypeApprovalRelease: ChannelApp,
 		TypeReviewReminder: ChannelMail, TypeReadRequested: ChannelMail, TypePeriodicReview: ChannelMail,
 		TypeTemplateProposed: ChannelMail, TypeTemplateDecided: ChannelMail, TypeTemplateSet: ChannelDigest,
-		TypePairEnded: ChannelMail,
+		TypePairEnded: ChannelMail, TypeRestrictionOrphaned: ChannelMail,
 	}
 }
 
