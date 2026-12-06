@@ -54,6 +54,8 @@ The statuses a page can carry, when pages come up for review, and who approves b
 
 Steps of review, approval and signing that a page goes through before it is published.
 
+Under **Workflow of the whole space**, choose a workflow and the kinds it governs, then **Show what changes**: the numbers say how many pages readers keep seeing and how many they stop seeing until they are approved. Nothing changes until **Apply**. One page or a branch gets a workflow of its own through **Workflow** in the page's menu. A review state can lock editing, so nobody publishes a new version while its round runs. A page under a workflow shows its state instead of a status, and readers see only its approved version.
+
 ### Insights
 
 How much the pages of this space are read, and which ones.

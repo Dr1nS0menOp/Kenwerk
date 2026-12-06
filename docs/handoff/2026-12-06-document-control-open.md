@@ -2,7 +2,7 @@
 
 ## State
 
-Built on branch `wave-dc6` from `main` at `eabf712e`, to land through a pull request (see the report). No migration and no new table.
+Built on branch `wave-dc6`, rebased on `main` at `b300303d` (wave AV1), to land through a pull request (see the report). No migration and no new table.
 
 ## What changed
 
@@ -17,8 +17,8 @@ Built on branch `wave-dc6` from `main` at `eabf712e`, to land through a pull req
   - `auditor_export.go`: `read_request` and `read_confirmation` lines.
 - `internal/notify`: `page.review_stood_in` goes to the absent person and the authors. `internal/collab`: the workflow events make the service check its connections again. `internal/exchange`: an import skips the status of a controlled page.
 - `web`: `workflow-assign.tsx` (the workflow of the whole space, the workflow dialog of a page, both with a preview); the band shows the day of approval, a link to the history, "Show the approved version" and the lock; the status picker and "Ask for approval" leave a controlled page; the workflow editor has the lock; the approval rule of a moved space reads as history.
-- Tests: `internal/app/control_proofs_test.go`, `internal/workflow/lock_test.go`, the earlier `control_matrix_test.go` and `control_collab_test.go`; four new design pictures. New mutation lines after "a reader reaches every version of a controlled page".
-- Docs: spec 116, blueprint 09 (15 lines built, the rest partly with what is open), `docs/operations/regulated-use.md`, the changelog.
+- Tests: `internal/app/control_proofs_test.go` (with `TestALockOutsideAReviewIsRefusedWhenSaved`), `control_matrix_test.go` and `control_collab_test.go`, and `internal/workflow/lock_test.go`; four new design pictures. 17 new mutation lines after "a reader reaches every version of a controlled page".
+- Docs: spec 116, blueprint 09 (15 lines built, the rest partly with what is open), the roadmap (DC6 built), `docs/operations/regulated-use.md`, `docs/guide/space-settings.md`, the changelog.
 
 ## For the next waves
 

@@ -239,7 +239,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 6 | **HS1** | Opus | S | now |  |
 | 7 | **LV1** | Opus | S | now |  |
 | 8 | **OS1** | Opus | S | now |  |
-| 9 | **DC6** | Opus | L | now |  |
+| 9 | **DC6** | Opus | L | built | Built 2026-12-06 (spec 116): 15 lines built, the other 10 partly with what is open, without a migration. Lands when its pull request is merged |
 | 10 | **IP1** | Opus | M | when EM1 has landed | Not beside EM1 or AC1: the same account screens |
 | 11 | **PT1** | Sonnet | M | when HP1 has landed | The first wave for a builder on Sonnet; changes many pictures |
 | 12 | **CS2** | Opus | L | when question 3 is answered |  |

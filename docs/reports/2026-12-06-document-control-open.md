@@ -1,6 +1,6 @@
 # Wave DC6: document control, what was still open (spec 116)
 
-Built on 2026-12-06 from `main` at `eabf712e`, on branch `wave-dc6`. The heavy gates ran on the build VM, the targeted tests on the developer's PC in WSL.
+Built on 2026-12-06 on branch `wave-dc6`, cut from `main` at `eabf712e` and rebased on `b300303d` (wave AV1) before the last gates. Lint and the mutation checks ran on the build VM; `make check`, the browser tests and the design pictures ran on the developer's PC in WSL.
 
 ## In short
 
