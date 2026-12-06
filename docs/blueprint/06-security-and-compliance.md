@@ -43,15 +43,15 @@ Every ASVS reference is to version 5.0.0, so `ASVS 6.2.1` stands for `v5.0.0-6.2
 
 ## Where it stands
 
-Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274.
+Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave LV1 (spec 114) built SEC-913 and SEC-919.
 
 | Status | Lines |
 |---|---|
-| built | 364 |
+| built | 366 |
 | partly | 24 |
 | still marked with a wave | 4 |
 | planned in a phase | 5 |
-| new | 18 |
+| new | 16 |
 | later | 14 |
 | **Total** | **429** |
 

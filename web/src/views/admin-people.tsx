@@ -13,6 +13,7 @@ import { permissionLabel } from '../permission-words';
 import { TableBox } from '../components/table-box';
 import { EmptyState } from '../components/empty-state';
 import { SectionActions } from '../components/settings-section';
+import { nameSearchHref } from './name-search';
 
 const DAY_MS = 86_400_000;
 const SERVICE_TOKEN_DAYS = 365;
@@ -328,6 +329,7 @@ export function AnonymiseButton({ user, onDone }: { user: UserDetail; onDone: ()
         <Dialog title={t('admin.anonymise')} onClose={() => setAsking(false)}>
           <p>{t('admin.anonymiseHelp')}</p>
           <p className="muted">{t('admin.anonymiseLimits')}</p>
+          <NameSearch name={user.display_name} />
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
@@ -347,6 +349,35 @@ export function AnonymiseButton({ user, onDone }: { user: UserDetail; onDone: ()
         </Dialog>
       )}
     </>
+  );
+}
+
+/**
+ * Links that search for a person's name in content and in comments, in a new tab so the dialog
+ * stays (spec 114, D12, SEC-919). Search shows only what the administrator may see.
+ */
+function NameSearch({ name }: { name: string }) {
+  const { t } = useTranslation();
+  const content = nameSearchHref(name, 'content');
+  const comments = nameSearchHref(name, 'comment');
+  if (!content || !comments) return null;
+  return (
+    <div>
+      <p>{t('admin.anonymiseSearch')}</p>
+      <ul>
+        <li>
+          <a href={content} target="_blank" rel="noopener noreferrer">
+            {t('admin.anonymiseSearchContent')}
+          </a>
+        </li>
+        <li>
+          <a href={comments} target="_blank" rel="noopener noreferrer">
+            {t('admin.anonymiseSearchComments')}
+          </a>
+        </li>
+      </ul>
+      <p className="muted">{t('admin.anonymiseSearchNote')}</p>
+    </div>
   );
 }
 

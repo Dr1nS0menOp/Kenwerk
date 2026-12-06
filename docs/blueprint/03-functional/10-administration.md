@@ -84,7 +84,7 @@
 - **ADM-007** · built · Disabling a user ends their sessions at once. They can no longer log in by any method.
 - **ADM-008** · built · The list filters by type, status, group, last login and how they log in.
 - **ADM-009** · built · Bulk actions: disable, add to group. Import of users from CSV for instances without SCIM.
-- **ADM-010** · partly · A user's screen shows groups, spaces, last login, and pages they own, and offers to hand over ownership. Built: last login, groups, the spaces they can open and how many pages they own, without titles (spec 030). Still open: hand-over of ownership.
+- **ADM-010** · built · A user's screen shows groups, spaces, last login, and pages they own, and offers to hand over ownership. Built: last login, groups, the spaces they can open and how many pages they own, without titles (spec 030), and **Hand over pages**, which gives the pages a person owns to an active member, as far as that member may see them (spec 114).
 - **ADM-011** · built · A list of people who have not logged in for a chosen time helps to clean up.
 - **ADM-012** · built · Administrators cannot read content through user screens.
 - **ADM-129** · new · Beyond ADM-006, the Users screen shows four tiles of equal width between its introduction and the tool row (ADM-106): all accounts of every type, people who logged in during the last 30 days, accounts that come from the identity provider, and administrators. The tiles are figures, not buttons, and those for all accounts and for the identity provider carry an information mark that says how they count (ADM-089); they show counts only, never names.

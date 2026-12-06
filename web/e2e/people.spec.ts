@@ -564,6 +564,83 @@ test('anonymising needs a reason, and leaves a neutral name on the work', async 
   expect(await after.text()).not.toContain(name);
 });
 
+test('the anonymise dialog offers a search for the name in pages and in comments', async ({
+  page,
+  browser,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const email = `${unique('named')}@example.com`;
+  await createUser(browser, email);
+  await page.goto('/admin/users');
+  const name = email.split('@')[0] ?? '';
+  await page.getByRole('searchbox', { name: 'Search by name or e-mail' }).fill(email);
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Anonymise' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Anonymise' });
+  const phrase = encodeURIComponent(`"${name}"`);
+  await expect(dialog.getByRole('link', { name: 'Pages that name them' })).toHaveAttribute(
+    'href',
+    `/search?q=${phrase}`,
+  );
+  await expect(dialog.getByRole('link', { name: 'Comments that name them' })).toHaveAttribute(
+    'href',
+    `/search?q=${phrase}&kind=comment`,
+  );
+  await checkAccessibility(page);
+});
+
+test('when someone leaves, the space recovers their restricted page and their pages are handed over', async ({
+  page,
+  browser,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'Left behind');
+  const leaverMail = `${unique('leaver')}@example.com`;
+  const leaver = await createUser(browser, leaverMail);
+  const heirMail = `${unique('heir')}@example.com`;
+  const heir = await createUser(browser, heirMail);
+  await grant(page, space.id, { type: 'user', id: leaver }, MANAGER);
+  await grant(page, space.id, { type: 'user', id: heir }, VIEWER);
+
+  const as = await browserAs(browser, leaverMail);
+  await publishedPage(as, space.id, 'Plans', 'Open to the space');
+  const alone = await publishedPage(as, space.id, 'Salaries', 'Only mine');
+  const restricted = await as.request.put(`/api/v1/pages/${alone}/restrictions`, {
+    data: { kind: 'view', subjects: [{ type: 'user', id: leaver }] },
+  });
+  expect(restricted.ok(), await restricted.text()).toBeTruthy();
+  await as.context().close();
+  const disabled = await page.request.post(`/api/v1/admin/users/${leaver}/disable`);
+  expect(disabled.ok(), await disabled.text()).toBeTruthy();
+
+  // The people who run the space see the page nobody can open, never its title (ACC-073).
+  await page.goto(`/spaces/${space.key}/content`);
+  const notice = page.getByRole('status').filter({ hasText: 'nobody left who can open it' });
+  await expect(notice).toBeVisible();
+  await expect(notice).not.toContainText('Salaries');
+  await checkAccessibility(page);
+  await notice.getByRole('button', { name: 'Recover' }).click();
+  const recover = page.getByRole('dialog', { name: 'Recover a restricted page' });
+  await recover.getByLabel('Why you need to open it').fill('Payroll continues');
+  await recover.getByRole('button', { name: 'Recover' }).click();
+  await expect(recover).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  expect((await page.request.get(`/api/v1/pages/${alone}`)).ok()).toBeTruthy();
+
+  // The heir takes what they can see; the restricted page stays with the leaver (ADM-010).
+  await page.goto('/admin/users');
+  const name = leaverMail.split('@')[0] ?? '';
+  await page.getByRole('searchbox', { name: 'Search by name or e-mail' }).fill(leaverMail);
+  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Disabled since');
+  await page.getByRole('button', { name: 'Hand over pages' }).click();
+  const handOver = page.getByRole('dialog', { name: `Hand over the pages of ${name}` });
+  await handOver.getByPlaceholder('Hand over to').fill(heirMail.split('@')[0] ?? '');
+  await handOver.getByRole('option', { name: new RegExp(heirMail) }).click();
+  await expect(handOver).toContainText('Handed over: 1. Staying with this person: 1.');
+  await checkAccessibility(page);
+});
+
 test('an administrator sends a reset link, and the person chooses the password', async ({
   page,
   browser,

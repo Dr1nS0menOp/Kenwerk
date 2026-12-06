@@ -339,15 +339,14 @@ var crossings = map[crossing]int{
 	{"internal/console", "jobs"}:                2,
 	{"internal/console", "nodes"}:               1,
 	{"internal/console", "outbox_events"}:       1,
-	{"internal/console", "page_restrictions"}:   2,
 	{"internal/console", "page_versions"}:       1,
-	{"internal/console", "pages"}:               5,
+	{"internal/console", "pages"}:               4,
 	{"internal/console", "scim_tokens"}:         1,
 	{"internal/console", "settings"}:            1,
 	{"internal/console", "spaces"}:              6,
 	{"internal/console", "storage_deletions"}:   1,
 	{"internal/console", "user_profiles"}:       1,
-	{"internal/console", "users"}:               5,
+	{"internal/console", "users"}:               4,
 
 	// events: the event path beside NATS reads the outbox it relays and the live nodes. The
 	// switch reads which releases the live nodes run (internal/app imports events, so its
@@ -465,9 +464,11 @@ var crossings = map[crossing]int{
 	{"internal/permissions", "workflow_reviewers"}: 1,
 	{"internal/permissions", "workflow_rounds"}:    1,
 	{"internal/permissions", "page_tree"}:          3,
-	{"internal/permissions", "pages"}:              3,
-	{"internal/permissions", "spaces"}:             5,
-	{"internal/permissions", "users"}:              14,
+	// The rule of a page nobody can open moved here from the console, which names these tables
+	// once less each (spec 114, D6).
+	{"internal/permissions", "pages"}:  4,
+	{"internal/permissions", "spaces"}: 5,
+	{"internal/permissions", "users"}:  15,
 
 	// publishing: the release screen, the scope of a run and the history read the page pairs with
 	// the pages of the draft space, their places, restrictions and approval, and the twins'

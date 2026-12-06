@@ -237,7 +237,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 4 | **RL1** | Opus | M | landed | Landed 2026-12-05: spec 110, limits on requests per person, and failed logins counted in the database (migration 0090) |
 | 5 | **SG2** | Opus | M | now | The suggest-mode waves follow each other, one at a time |
 | 6 | **HS1** | Opus | S | now |  |
-| 7 | **LV1** | Opus | S | now |  |
+| 7 | **LV1** | Opus | S | built | Built 2026-12-06: spec 114, pages nobody can open told to the people who run the space, the hand-over of pages, and the reminder of accounts disabled long ago (migration 0094) |
 | 8 | **OS1** | Opus | S | now |  |
 | 9 | **DC6** | Opus | L | now |  |
 | 10 | **IP1** | Opus | M | when EM1 has landed | Not beside EM1 or AC1: the same account screens |

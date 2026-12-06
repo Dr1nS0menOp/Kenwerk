@@ -163,6 +163,19 @@ A release can read more words from a document than the one before: since spec 08
 - Its state is the one row of `search_state`. Restoring a backup from before this release brings the earlier state back, so the pass runs again, which is right. Going back to the previous release leaves the table unused and the entries with their longer text, which it reads as any text.
 
 You need to do nothing.
+
+## The date someone left (spec 114)
+
+Migration 0094 adds the column `users.disabled_at` and a trigger that keeps it in step with the
+status: it is set when an account becomes disabled, kept while it stays disabled, also through
+anonymising, and emptied when it is enabled again. Accounts that were already disabled get the time
+of their last change as an estimate, because no earlier release kept the date. The previous release
+never reads the column, and the trigger fills it for every node, so both run side by side and a
+rollback leaves it unused. An account changed after it was disabled therefore reaches the reminder
+of accounts disabled 90 days ago or longer later than it should, never sooner.
+
+You need to do nothing.
+
 ## Rolling back
 
 Expand migrations leave the old structure in place, so the previous version runs on a database the new version has migrated. Roll back by starting the previous version.

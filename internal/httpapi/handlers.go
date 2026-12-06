@@ -53,6 +53,7 @@ func (s *Server) registerRoutes() {
 	s.registerReadingRoutes()
 	s.registerBlockRoutes()
 	s.registerLinkRoutes()
+	s.registerLeavingRoutes()
 	s.registerFileRoutes()
 	s.registerOrganisingRoutes()
 	s.registerWorkflowRoutes()
