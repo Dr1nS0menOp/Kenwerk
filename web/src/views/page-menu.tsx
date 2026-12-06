@@ -31,6 +31,7 @@ import {
   IconRename,
   IconStar,
   IconStarFilled,
+  IconStatus,
   IconTrash,
   IconVerified,
 } from '../components/icons';
@@ -286,7 +287,7 @@ export function PageMenu({
       {t('organise.approvals')}
     </Entry>,
     page.can['page.workflow'] && (
-      <Entry key="workflow" icon={icon(IconVerified)} onClick={() => onOpen('workflow')}>
+      <Entry key="workflow" icon={icon(IconStatus)} onClick={() => onOpen('workflow')}>
         {t('assign.menuEntry')}
       </Entry>
     ),

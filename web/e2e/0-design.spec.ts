@@ -3141,10 +3141,16 @@ test.describe('the look of document control', () => {
     const page = await adminPage(browser);
     await page.goto('/spaces/QUALITY/settings?section=workflows');
     await expect(page.getByRole('heading', { name: 'Workflow of the whole space' })).toBeVisible();
-    await page.getByLabel('Workflow', { exact: true }).selectOption({ label: 'Released procedure' });
+    await page
+      .getByRole('combobox', { name: 'Workflow', exact: true })
+      .selectOption({ label: 'Released procedure' });
     await page.getByRole('button', { name: 'Show what changes' }).click();
     await expect(page.getByText('This change touches', { exact: false })).toBeVisible();
     await fixText(page.locator('main time'), 'now');
+    // The heading of the section shows, below the top bar, with the choice and the preview.
+    await page
+      .getByRole('heading', { name: 'Workflow of the whole space' })
+      .evaluate((heading) => heading.scrollIntoView({ block: 'center' }));
     await picture(page, 'space-workflow-assignment');
     await checkAccessibility(page);
     await page.context().close();
