@@ -274,7 +274,9 @@ func TestATamperedPostQuantumCheckpointFails(t *testing.T) {
 	if res := check(t, tdb); !res.OK || res.Checkpoints != 1 {
 		t.Fatalf("before the change: %+v", res)
 	}
-	if _, err := tdb.Pool.Exec(ctx, "UPDATE audit_checkpoints SET signature = overlay(signature placing '\\x00'::bytea from 100) WHERE seq = $1",
+	// Flipping a bit always changes the signature; writing a fixed byte would not when the byte
+	// already held it, one run in 256.
+	if _, err := tdb.Pool.Exec(ctx, "UPDATE audit_checkpoints SET signature = set_byte(signature, 99, get_byte(signature, 99) # 1) WHERE seq = $1",
 		cp.Seq); err != nil {
 		t.Fatal(err)
 	}
