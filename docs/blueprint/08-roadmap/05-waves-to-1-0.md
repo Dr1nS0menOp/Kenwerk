@@ -271,7 +271,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 15 | **FV1** | Opus | M | when SG2 has landed |  |
 | 16 | **MU1** | Opus | M | when PM1 has landed |  |
 | 17 | **AV1** | Opus | M | built | Built 2026-12-05 (spec 111): both, ClamAV through clamd and the operator's own scanner through clamd or ICAP, as the experimental part Virus scanner. Lands when its pull request is merged |
-| 17a | **CI1** | Opus | L | built | Built 2026-12-07 (spec 119): the space backup in CSV form, before 1.0 by the product owner's decision of 2026-12-06 (ADR-057); the XML and HTML exports follow as CI2 and CI3. Lands when its pull request is merged |
+| 17a | **CI1** | Opus | L | landed | Landed 2026-12-07 (spec 119), with migration 0098: the space backup in CSV form, before 1.0 by the product owner's decision of 2026-12-06 (ADR-057); the XML and HTML exports follow as CI2 and CI3 |
 | 18 | **UP4** | Opus | M | when UP3 has landed |  |
 | 19 | **SG4** | Opus | M | when SG3 has landed | Not beside SA1: the same section of space settings |
 | 20 | **CS6** | Opus | M | now | It needs only CS2a (spec 118, D1) |
