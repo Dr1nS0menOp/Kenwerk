@@ -229,6 +229,25 @@ test('a required second factor leaves only the account open', async ({ page, bro
   });
 });
 
+test('an address for security reports is published in security.txt, and empty publishes nothing', async ({
+  page,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  await page.goto('/admin/rules');
+  const section = page.getByRole('heading', { name: 'Language, time and help' }).locator('..');
+  const contact = section.getByLabel('Address for security reports');
+  const published = async () => (await page.request.get('/.well-known/security.txt')).status();
+  await contact.fill('mailto:security@example.com');
+  await section.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(published).toBe(200);
+  const text = await (await page.request.get('/.well-known/security.txt')).text();
+  expect(text).toContain('Contact: mailto:security@example.com');
+  await checkAccessibility(page);
+  await contact.fill('');
+  await section.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(published).toBe(404);
+});
+
 test('a shorter audit retention asks for a second factor and a reason, and waits', async ({
   page,
   browser,

@@ -4404,6 +4404,67 @@ mutate "the copies the scanner sends stay behind" internal/exchange/tempfiles.go
   's.replace("\"bundle-\", virusscan.TempPrefix}", "\"bundle-\", virusscan.TempPrefix + \"never\"}")' ./internal/exchange/ -run '^TestTheSweepRemovesOnlyOldFilesOfImportsAndExports$'
 mutate "any ICAP answer reads as clean" internal/virusscan/icap.go \
   's.replace("return Verdict{}, fmt.Errorf(\"virusscan: the ICAP server answered %d\", code)", "return Verdict{Clean: true}, nil")' $vscan -run '^TestAnICAPAnswerThatIsNoVerdictIsNeverClean$'
+# Wave HS1 (spec 113): what needs a person reaches the administrators, and where a finder reports.
+# Every test of the alerts, so a mutation of them runs each test that may catch it.
+alert_tests='^(TestWithoutMailAnAlertIsAuditedAsNotMailedAndDoesNotWait|TestASecondAlertWithinTheHourWaitsAndGoesAfterTheHour|TestBurstsAlertAtTheirThresholdAndNotBelow|TestWithoutMailOneBurstIsToldOnce|TestFailedLoginsOutsideTheWindowDoNotAlert|TestTheFirstRunOfTheAlertsLooksOnlyForward|TestBecomingAnAdministratorThroughAGroupTellsEveryAdministratorTheActorIncluded|TestAGrantToADisabledAccountIsNoNewAdministrator|TestARecoveredAccessIsTold|TestAnAlertMailNamesNobodyAndSkipsWhoIsNoLongerAnAdministrator|TestAnAlertOfAKindThisReleaseDoesNotKnowIsDropped)$'
+mutate "an alert of a kind is mailed again within the hour" internal/alerts/alerts.go \
+  's.replace("now.Sub(*st.toldAt) < MailAtMostEvery", "now.Sub(*st.toldAt) < 0")' $app -run "$alert_tests"
+mutate "an alert within the hour is dropped instead of waiting" internal/alerts/alerts.go \
+  's.replace("< MailAtMostEvery) {\n\t\treturn saveState(", "< MailAtMostEvery) {\n\t\tst.waiting = false\n\t\treturn saveState(")' $app -run "$alert_tests"
+mutate "without mail an alert is not audited" internal/alerts/alerts.go \
+  's.replace("\tready := s.mailer.Ready()\n", "\tready := s.mailer.Ready()\n\tif !ready {\n\t\treturn saveState(ctx, tx, r.kind, st)\n\t}\n")' $app -run "$alert_tests"
+mutate "an alert reaches only one administrator" internal/alerts/alerts.go \
+  's.replace("for _, r := range recipients {", "for _, r := range recipients[:min(1, len(recipients))] {")' $app -run "$alert_tests"
+mutate "the first run of the alerts mails about the past" internal/alerts/alerts.go \
+  's.replace("\tif isNew \x26\x26 r.seed != nil {", "\tif false \x26\x26 isNew \x26\x26 r.seed != nil {")' $app -run "$alert_tests"
+mutate "a burst one below its threshold alerts" internal/alerts/alerts.go \
+  's.replace("raised: n >= threshold,", "raised: n >= threshold-1,")' $app -run "$alert_tests"
+mutate "one burst is told twice" internal/alerts/alerts.go \
+  's.replace("\t\t\tsince = *st.toldAt\n", "")' $app -run "$alert_tests"
+mutate "failed logins before the window count" internal/alerts/alerts.go \
+  's.replace("since := now.Add(-BurstWindow)", "since := now.Add(-2 * BurstWindow)")' $app -run "$alert_tests"
+mutate "failures of the second factor are not counted" internal/alerts/alerts.go \
+  's.replace("[]string{actionLogin, actionLoginFactor}", "[]string{actionLogin}")' $app -run "$alert_tests"
+mutate "an alert mail reaches someone who is no longer an administrator" internal/alerts/mail.go \
+  's.replace("\tif !still {", "\tif false \x26\x26 !still {")' $app -run "$alert_tests"
+mutate "an alert of an unknown kind is mailed without words" internal/alerts/mail.go \
+  's.replace("\tif _, known := kindWords[m.Kind]; !known {", "\tif _, known := kindWords[m.Kind]; false \x26\x26 !known {")' $app -run "$alert_tests"
+mutate "joining a group that holds administrator is not seen" internal/identity/administrators.go \
+  's.replace("\n\t\t\tOR (g.subject_type = \x27group\x27 AND u.id IN (SELECT gm.user_id FROM group_members gm WHERE gm.group_id = g.subject_id))", "")' $app -run "$alert_tests"
+mutate "a grant the one rule does not honour makes an administrator" internal/identity/administrators.go \
+  's.replace("AND perm_has_global(u.id, $1)", "AND $1 \x3c\x3e \x27\x27")' $app -run "$alert_tests"
+mutate "a failed daily check of the chain is no problem" internal/health/health.go \
+  's.replace("\tif f.AuditChecked \x26\x26 !f.AuditCheckOK {", "\tif false {")' $health -run '^TestAFailedDailyCheckOfTheChainIsAProblemAboveEverythingElse$'
+mutate "a daily check of the chain two days old does not warn" internal/health/health.go \
+  's.replace("f.Now.Sub(f.AuditCheckAt) \x3e AuditCheckWarnAfter", "f.Now.Sub(f.AuditCheckAt) \x3e 2*AuditCheckWarnAfter")' $health -run '^TestADailyCheckOfTheChainOlderThanTwoDaysWarns$'
+mutate "the settings line hides a failed try" internal/health/health.go \
+  's.replace("\tcase len(f.SettingsFailing) \x3e 0:", "\tcase false:")' $health -run '^TestTheSettingsLineNamesTheSettingsThatFailedAndNothingElse$'
+mutate "System health reads the daily check of the chain from nowhere" internal/app/health.go \
+  's.replace("\t\tf.AuditChecked, f.AuditCheckAt, f.AuditCheckOK = true, checked.At, checked.Result == audit.ResultSuccess\n", "")' $app -run '^TestAFailedChainCheckIsAProblemOnSystemHealthUntilACheckPasses$'
+mutate "the settings line shows the reason of a failed try" internal/config/probe.go \
+  's.replace("names = append(names, prefix+w.Setting)", "names = append(names, w.Message)")' $app -run '^TestASettingThatFailedAtStartShowsOnSystemHealthByNameOnly$'
+mutate "a contact for security reports may hold a space" internal/settings/security_contact.go \
+  's.replace(" || strings.ContainsFunc(contact, isBreakOrSpace)", "")' ./internal/settings/ -run '^TestAContactThatIsNotOneMailOrHTTPSAddressIsRefused$'
+mutate "a contact for security reports may be a plain http address" internal/settings/security_contact.go \
+  's.replace("\tcase \"https\":", "\tcase \"https\", \"http\":")' ./internal/settings/ -run '^TestAContactThatIsNotOneMailOrHTTPSAddressIsRefused$'
+mutate "a mail contact for security reports may carry a query" internal/settings/security_contact.go \
+  's.replace(" \x26\x26\n\t\tu.RawQuery == \"\"", " \x26\x26\n\t\ttrue")' ./internal/settings/ -run '^TestAContactThatIsNotOneMailOrHTTPSAddressIsRefused$'
+mutate "the general settings take any contact for security reports" internal/settings/sections.go \
+  's.replace("\tif !SecurityContactValid(g.SecurityContact) {", "\tif false \x26\x26 !SecurityContactValid(g.SecurityContact) {")' $app -run '^TestAContactForSecurityReportsThatIsNotOneAddressIsRefused$'
+mutate "security.txt serves a contact that did not pass the check" internal/httpapi/handlers_security_txt.go \
+  's.replace("if contact == \"\" || !settings.SecurityContactValid(contact) {", "if contact == \"\" || false \x26\x26 !settings.SecurityContactValid(contact) {")' $app -run '^TestAContactStoredPastTheSettingsRouteAddsNoLineOfItsOwn$'
+mutate "security.txt expires a year or more ahead" internal/httpapi/handlers_security_txt.go \
+  's.replace("securityTxtExpiresAfter = 180 * 24 * time.Hour", "securityTxtExpiresAfter = 400 * 24 * time.Hour")' $httpapi -run '^TestSecurityTextExpiresLessThanAYearAheadAndIsTheSameAllDay$'
+mutate "security.txt names a canonical address on plain http" internal/httpapi/handlers_security_txt.go \
+  's.replace("\tif strings.HasPrefix(origin, \"https://\") {", "\tif origin != \"\" {")' $httpapi -run '^TestSecurityTextNamesNoCanonicalAddressOnPlainHTTP$'
+mutate "the address for security reports changes without a fresh login" internal/httpapi/handlers_console.go \
+  's.replace("if r.PathValue(\"section\") == settings.SectionGeneral \x26\x26 !s.securityContactMayChange(w, r, body) {", "if false \x26\x26 r.PathValue(\"section\") == settings.SectionGeneral {")' $app -run '^TestChangingTheAddressForSecurityReportsNeedsAFreshLogin$'
+mutate "an old login may change the address for security reports" internal/httpapi/handlers_security_txt.go \
+  's.replace("time.Since(p.ConfirmedAt) \x3c= identity.ReauthWindow", "time.Since(p.ConfirmedAt) \x3c= 1000*identity.ReauthWindow")' $app -run '^TestChangingTheAddressForSecurityReportsNeedsAFreshLogin$'
+mutate "the rest of the general section needs a fresh login too" internal/httpapi/handlers_security_txt.go \
+  's.replace("if in.SecurityContact == a.General.SecurityContact ||", "if in.SecurityContact == a.General.SecurityContact+\" \" ||")' $app -run '^TestChangingTheAddressForSecurityReportsNeedsAFreshLogin$'
+mutate "one address cannot fail often enough to raise the alert" internal/httpapi/login_limits.go \
+  's.replace("loginTriesPerAddress = 50", "loginTriesPerAddress = 49")' $httpapi -run '^TestOneAddressCanReachTheAlertForFailedLogins$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

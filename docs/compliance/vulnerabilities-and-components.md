@@ -44,6 +44,10 @@ The product owner's base rule of 2026-11-23 holds for every security-relevant co
 - Each security-relevant component is checked against that rule when it is adopted, and again every quarter.
 - A component that fails it gets a plan to replace it within 30 days, and no new code uses it, unless the product owner keeps it on purpose. Such exceptions are listed with their reason and the date to look again in [docs/dependencies.md](../dependencies.md#exceptions-to-the-base-rule).
 
+## Where a finder reports
+
+A weakness in Kenwerk itself goes to the project, as [SECURITY.md](../../SECURITY.md) says: privately, never in a public issue. A weakness of one installation goes to its operator. An operator names a role address for that in Administration, Rules, **Address for security reports**, and the installation then publishes it at `/.well-known/security.txt` (RFC 9116, SEC-1032). The project's own `security.txt` comes with its site.
+
 ## Risky components
 
 These parts handle input that may be hostile, or are young software. A bug in them matters more than elsewhere, so each has its guard.

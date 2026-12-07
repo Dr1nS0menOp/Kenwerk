@@ -63,10 +63,13 @@ const (
 	EventWaitWarnAfter = time.Minute
 	// EventLagWarnAfter is how far a consumer of the event log may fall behind.
 	EventLagWarnAfter = 5 * time.Minute
+	// AuditCheckWarnAfter is how old the last daily check of the audit chain may be: it runs once a
+	// day, so two days means the job errored or no worker runs it (spec 113, D11).
+	AuditCheckWarnAfter = 48 * time.Hour
 )
 
 // Names are the checks, in the order the console shows them.
-var Names = []string{"disk", "database", "backup", "migrations", "work", "audit", "mail", "login", "version", "publishing"}
+var Names = []string{"disk", "database", "backup", "migrations", "work", "audit", "mail", "login", "version", "publishing", "settings"}
 
 // Facts is what an installation knows about itself. A zero value means "not known" and
 // never warns, except where nothing known is itself the news (no backup noted).
@@ -139,6 +142,15 @@ type Facts struct {
 	PublishingAt      time.Time
 	PublishingPairs   int
 	PublishingFound   int
+	// AuditChecked says whether the daily check of the audit chain ever ran; AuditCheckAt and
+	// AuditCheckOK are of the newest (spec 113, D11).
+	AuditChecked bool
+	AuditCheckAt time.Time
+	AuditCheckOK bool
+	// SettingsTried says whether this node kept a try of the settings used only later (OPS-101);
+	// SettingsFailing names the settings that failed it, such as KENWERK_SMTP_HOST.
+	SettingsTried   bool
+	SettingsFailing []string
 }
 
 // Thresholds are the levels of free disk space the checks and the store use. A zero value
@@ -184,7 +196,8 @@ func check(name string, state State, code string, values map[string]any) Check {
 // Evaluate judges the facts. It returns one check per name in Names.
 func Evaluate(f Facts) []Check {
 	return []Check{
-		disk(f), database(f), backup(f), migrations(f), work(f), auditSealing(f), mail(f), login(f), release(f), publishing(f),
+		disk(f), database(f), backup(f), migrations(f), work(f), auditLine(f), mail(f), login(f), release(f), publishing(f),
+		settingsTried(f),
 	}
 }
 
@@ -209,6 +222,21 @@ func publishing(f Facts) Check {
 	return check("publishing", OK, "publishing_ok", values)
 }
 
+// auditLine is the line of the audit log: the daily check of its chain, and whether the
+// worker keeps the chain up to date.
+func auditLine(f Facts) Check {
+	// A failed daily check outweighs everything else on the line: it can mean the chain was
+	// changed (spec 113 D11). An old check matters only while nothing else is wrong.
+	if f.AuditChecked && !f.AuditCheckOK {
+		return check("audit", Problem, "chain_failed", auditCheckValues(f))
+	}
+	sealing := auditSealing(f)
+	if sealing.State == OK && f.AuditChecked && f.Now.Sub(f.AuditCheckAt) > AuditCheckWarnAfter {
+		return check("audit", Warn, "chain_check_old", auditCheckValues(f))
+	}
+	return sealing
+}
+
 // auditSealing says whether the worker keeps the audit chain up to date. Events that wait
 // only a moment are normal, so the line then reads the same as when none wait.
 func auditSealing(f Facts) Check {
@@ -231,6 +259,24 @@ func auditSealing(f Facts) Check {
 		return check("audit", Warn, "witness_old", witnessValues(f))
 	}
 	return check("audit", OK, "audit_ok", values)
+}
+
+// auditCheckValues are the values of a sentence about the daily check of the chain.
+func auditCheckValues(f Facts) map[string]any {
+	return map[string]any{"at": f.AuditCheckAt.UTC().Format(time.RFC3339), "hours": int(f.Now.Sub(f.AuditCheckAt).Hours())}
+}
+
+// settingsTried says whether the settings used only later answered when this node tried them at
+// its start (OPS-101). It names the settings, never the reason, which may name a host.
+func settingsTried(f Facts) Check {
+	switch {
+	case !f.SettingsTried:
+		return check("settings", OK, "settings_untried", nil)
+	case len(f.SettingsFailing) > 0:
+		return check("settings", Warn, "settings_failing",
+			map[string]any{"count": len(f.SettingsFailing), "settings": strings.Join(f.SettingsFailing, ", ")})
+	}
+	return check("settings", OK, "settings_ok", nil)
 }
 
 func witnessValues(f Facts) map[string]any {
@@ -413,6 +459,11 @@ var Sentences = map[string]string{
 	"audit_lagging":     "{count} audit event(s) have waited {seconds} seconds to be sealed. Check that a worker runs.",
 	"audit_stuck":       "{count} audit event(s) have waited {seconds} seconds to be sealed, so no checkpoint covers them. Start a worker now.",
 	"witness_failed":    "The last comparison of the audit chain with the witness in the log store did not match. Run kenwerk audit verify --witness and follow the incident steps.",
+	"chain_failed":      "The daily check of the audit chain failed, so the audit log may have been changed. Run kenwerk audit verify and follow the incident steps.",
+	"chain_check_old":   "The audit chain was last checked {hours} hours ago, though it is checked daily. Check that a worker runs, and its log.",
+	"settings_untried":  "The settings used only later have not been tried on this node yet.",
+	"settings_ok":       "Every setting used only later that is set answered when this node started.",
+	"settings_failing":  "{count} setting(s) did not answer when this node started: {settings}. Run kenwerk config check for the reason.",
 	"witness_old":       "The audit chain was last compared with the witness {days} days ago. Check the timer that runs kenwerk audit verify --witness --report.",
 	"mail_off":          "No mail server is set, so nobody gets mail. Set one under Administration, Mail, or in KENWERK_SMTP_HOST and KENWERK_SMTP_FROM.",
 	"mail_ok":           "Mail is set up.",

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Category, type Me } from '../api';
 import { ConfirmFields, needsConfirmation, type Confirmation } from '../components/confirm-change';
-import { ErrorNote, Field, Loading } from '../components/ui';
+import { ErrorNote, Field, fieldHelpId, Loading } from '../components/ui';
 import { Notice } from '../components/notice';
 import { differs, SaveReset } from '../components/save-reset';
 import { useDates } from '../dates';
@@ -36,6 +36,8 @@ interface General {
   embed_hosts: string[];
   /** The working week for due dates of document control, as ISO days; empty is Monday to Friday. */
   working_days?: number[];
+  /** Where a finder reports a weakness, published in security.txt; empty publishes nothing (spec 113). */
+  security_contact?: string;
 }
 
 const WEEK_DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
@@ -201,6 +203,20 @@ function GeneralForm() {
           </fieldset>
           <Field label={t('rules.helpUrl')}>
             <input type="url" value={form.help_url} onChange={(e) => set({ help_url: e.target.value })} />
+          </Field>
+          <Field
+            label={t('rules.securityContact')}
+            help={t('rules.securityContactHelp')}
+            id="security-contact"
+          >
+            <input
+              id="security-contact"
+              type="text"
+              inputMode="url"
+              aria-describedby={fieldHelpId('security-contact')}
+              value={form.security_contact ?? ''}
+              onChange={(e) => set({ security_contact: e.target.value.trim() })}
+            />
           </Field>
         </>
       )}

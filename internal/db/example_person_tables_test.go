@@ -54,6 +54,7 @@ const (
 // notAWayIn holds the tables that point at a person and hold no credential and no way in.
 var notAWayIn = map[string]string{
 	"absences":                 recordsThePerson,
+	"alert_administrators":     "who the alerts last saw holding administrator (spec 113); it grants nothing",
 	"access_requests":          recordsThePerson,
 	"approval_answers":         recordsThePerson,
 	"approval_subscriptions":   recordsThePerson,

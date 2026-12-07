@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -27,6 +28,18 @@ func (a *App) InstallationKeysForTest() audit.SwitchKeys {
 		panic(err)
 	}
 	return keys
+}
+
+// RunAlertsForTest runs the rules of the alerts once, as the periodic task does (spec 113).
+func (a *App) RunAlertsForTest(ctx context.Context) error { return a.alerts.Run(ctx) }
+
+// RenderAlertBodyForTest seals an alert as the queue holds it and writes its mail for recipient.
+func (a *App) RenderAlertBodyForTest(ctx context.Context, recipient uuid.UUID, body []byte) (mail.Rendered, error) {
+	sealed, err := a.keyring.Seal(body, accountMailContext)
+	if err != nil {
+		return mail.Rendered{}, err
+	}
+	return a.renderMail(ctx, mail.Job{Kind: mail.KindAlert, UserID: recipient, Sealed: sealed})
 }
 
 // SignCheckpointForTest runs the daily job.

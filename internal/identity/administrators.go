@@ -5,6 +5,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -36,6 +37,22 @@ func (s *Service) AdministratorRecipients(ctx context.Context, q db.Querier) ([]
 		err := r.Scan(&rc.ID, &rc.Email)
 		return rc, err
 	})
+}
+
+// AdministratorIDs lists every account that holds administrator now, service accounts included,
+// in the order of their ids. The candidates are the accounts with a grant of administrator,
+// directly or through a group; perm_has_global then decides, so the one rule says who holds it
+// (spec 113, D7).
+func (s *Service) AdministratorIDs(ctx context.Context, q db.Querier) ([]uuid.UUID, error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT u.id FROM global_grants g
+		JOIN users u ON (g.subject_type = 'user' AND u.id = g.subject_id)
+			OR (g.subject_type = 'group' AND u.id IN (SELECT gm.user_id FROM group_members gm WHERE gm.group_id = g.subject_id))
+		WHERE g.permission = $1 AND perm_has_global(u.id, $1)
+		ORDER BY u.id`, PermAdministrator)
+	if err != nil {
+		return nil, fmt.Errorf("identity: list the administrators: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
 // AdministratorAddress gives the address of id while it is still an administrator that mail for

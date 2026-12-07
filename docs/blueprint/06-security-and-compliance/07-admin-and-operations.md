@@ -55,6 +55,6 @@
 
 **What can go wrong:** the logs are perfect, and nobody reads them.
 
-- **SEC-655** · partly · A daily job verifies the audit chain and writes the result as an audit event. A failure goes to the log, not to a person. Show it in the console, and notify administrators, once wave C has notifications. Medium.
-- **SEC-656** · new · Alerts for what matters: many failed logins, a burst of refusals, a new administrator, a recovered access, a failed chain check. Metrics belong in phase 3, and events can go to a SIEM (SEC-832).
+- **SEC-655** · built · A daily job verifies the audit chain and writes the result as an audit event. A failure goes to the log, not to a person. Show it in the console, and notify administrators, once wave C has notifications. Medium. Built (spec 113): a failed daily check is a problem on System health and the console's summary, and every administrator gets a mail within a minute (`TestAFailedChainCheckIsAProblemOnSystemHealthUntilACheckPasses`); a check older than two days warns.
+- **SEC-656** · built · Alerts for what matters: many failed logins, a burst of refusals, a new administrator, a recovered access, a failed chain check. Metrics belong in phase 3, and events can go to a SIEM (SEC-832). Built (spec 113): five rules mail every administrator, the actor included, at most once per kind an hour without dropping what waits, and audit `alert.raised`; 50 failed logins or 100 refusals in 15 minutes, any account that newly holds administrator, any recovered access.
 - **SEC-657** · built · An operator's runbook for an incident: end sessions, rotate keys, read the audit log, restore, tell people. Belongs in `docs/operations/` before 1.0.

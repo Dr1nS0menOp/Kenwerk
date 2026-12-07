@@ -84,6 +84,8 @@ The part **Contact page** holds the message people see when they choose Contact 
 
 The language, time and help address of the instance, which features are on, and how long the audit log is kept.
 
+**Address for security reports** is where someone who finds a weakness in this instance should write: a role address such as `mailto:security@example.com`, or an `https:` page, never a person's own address. Once it is set, the instance publishes it at `/.well-known/security.txt`, the place RFC 9116 gives for it, with a date half a year ahead after which a reader should look again. Left empty, nothing is published. Changing it asks you to confirm who you are, when you last did more than ten minutes ago.
+
 ### Organising
 
 What holds for every space: the home of the organisation, old drafts, features, experimental parts and categories.
