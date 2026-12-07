@@ -277,6 +277,8 @@ type claims struct {
 	Name              string `json:"name"`
 	PreferredUsername string `json:"preferred_username"`
 	AuthTime          int64  `json:"auth_time"`
+	// SessionID is the provider's id of its session, which a back-channel logout names (SEC-148).
+	SessionID string `json:"sid"`
 }
 
 // freshSkew allows for clocks that differ a little between the provider and this server.
@@ -442,7 +444,7 @@ func (p *Provider) login(ctx context.Context, f flow, code, binding string, meta
 		if _, err := tx.Exec(ctx, "UPDATE user_identities SET last_login_at = now() WHERE provider = $1 AND subject = $2", p.cfg.Issuer, c.Subject); err != nil {
 			return err
 		}
-		session, _, err = p.identity.OpenSession(ctx, tx, userID, "oidc", meta)
+		session, _, err = p.identity.OpenProviderSession(ctx, tx, userID, identity.ProviderLogin{SID: c.SessionID, Fresh: f.FreshAfter != 0}, meta)
 		return err
 	})
 	switch {

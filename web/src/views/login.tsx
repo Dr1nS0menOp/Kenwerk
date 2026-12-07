@@ -12,7 +12,10 @@ import { Field } from '../components/ui';
 import { setupStateQuery } from '../setup-state';
 
 interface Providers {
-  oidc?: { name: string };
+  /** Whether the login page shows each way in (ADM-140). Hidden is not closed (spec 117, D10). */
+  password?: boolean;
+  passkey?: boolean;
+  oidc?: { name: string; shown?: boolean };
 }
 
 interface LoginAnswer {
@@ -97,6 +100,15 @@ export function LoginView() {
 
   const fromUrl = location.searchParams.get('error') ?? '';
   const urlError = OIDC_ERRORS.includes(fromUrl) ? t(`login.${fromUrl}`) : '';
+  // Every way shows when asked for, and when the provider cannot be reached: a hidden way is
+  // how an administrator gets in then (spec 117, D10).
+  const allWays = location.searchParams.get('ways') === 'all' || fromUrl === 'oidc_unavailable';
+  const ways = providers.data;
+  const showPassword = allWays || ways?.password !== false;
+  const showPasskey = allWays || ways?.passkey !== false;
+  const oidc = ways?.oidc;
+  const showProvider = oidc !== undefined && (allWays || oidc.shown !== false);
+  const someHidden = !allWays && (!showPassword || !showPasskey || (oidc !== undefined && !showProvider));
 
   const done = async () => {
     await client.invalidateQueries({ queryKey: ['me'] });
@@ -195,37 +207,48 @@ export function LoginView() {
         </>
       ) : (
         <>
-          <form onSubmit={submit}>
-            <Field label={t('common.email')}>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="username"
-                required
-              />
-            </Field>
-            <Field label={t('common.password')}>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                required
-              />
-            </Field>
-            <button type="submit" className="primary" disabled={busy}>
-              {t('login.submit')}
+          {showPassword && (
+            <form onSubmit={submit}>
+              <Field label={t('common.email')}>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </Field>
+              <Field label={t('common.password')}>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+              </Field>
+              <button type="submit" className="primary" disabled={busy}>
+                {t('login.submit')}
+              </button>
+            </form>
+          )}
+          {showPassword && (showPasskey || showProvider) && (
+            <p className="muted center login-or">{t('login.orWith')}</p>
+          )}
+          {showPasskey && (
+            <button type="button" onClick={() => void passkey()} disabled={busy}>
+              {t('login.passkey')}
             </button>
-          </form>
-          <p className="muted center login-or">{t('login.orWith')}</p>
-          <button type="button" onClick={() => void passkey()} disabled={busy}>
-            {t('login.passkey')}
-          </button>
-          {providers.data?.oidc && (
-            <a className="button" href="/api/v1/auth/oidc/start">
-              {providers.data.oidc.name}
+          )}
+          {showProvider && (
+            <a className={showPassword ? 'button' : 'button primary'} href="/api/v1/auth/oidc/start">
+              {oidc.name}
             </a>
+          )}
+          {someHidden && (
+            <p className="muted center login-or">
+              <Link href="/login?ways=all">{t('login.otherWays')}</Link>
+            </p>
           )}
           <LoginLinks />
         </>

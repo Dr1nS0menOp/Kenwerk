@@ -489,6 +489,13 @@ func (s *Service) completeMFA(ctx context.Context, challenge string, step second
 		_, err = outbox.Enqueue(ctx, tx, "auth.login_succeeded", map[string]any{"user_id": userID, "session_id": p.SessionID})
 		return err
 	})
+	if errors.Is(err, errProviderOnly) {
+		// The rule was turned on between the password and this step (spec 117, D3).
+		if rerr := s.RecordLoginFailure(ctx, "password", CodeProviderOnly, meta); rerr != nil {
+			return "", Principal{}, rerr
+		}
+		return "", Principal{}, ErrInvalidCredentials
+	}
 	if err != nil {
 		return "", Principal{}, err
 	}
@@ -522,20 +529,25 @@ func (s *Service) principalByID(ctx context.Context, q db.Querier, id uuid.UUID)
 // OpenSession logs a user in after an external method (OIDC, passkey) proved who
 // they are. Disabled accounts are refused here, for every method.
 func (s *Service) OpenSession(ctx context.Context, tx pgx.Tx, userID uuid.UUID, method string, meta RequestMeta) (string, Principal, error) {
-	p, err := s.principalByID(ctx, tx, userID)
+	return s.openSession(ctx, tx, sessionStart{UserID: userID, Method: method, Meta: meta})
+}
+
+func (s *Service) openSession(ctx context.Context, tx pgx.Tx, in sessionStart) (string, Principal, error) {
+	p, err := s.principalByID(ctx, tx, in.UserID)
 	if err != nil {
 		return "", p, err
 	}
-	token, id, err := s.createSession(ctx, tx, sessionStart{UserID: userID, Method: method, Meta: meta})
+	token, id, err := s.createSession(ctx, tx, in)
 	if err != nil {
 		return "", p, err
 	}
 	p.SessionID = id
-	actor := Actor{Type: audit.ActorUser, ID: userID.String()}
-	if _, err := audit.Record(ctx, tx, event(meta, actor, "auth.login", "session", id.String(), audit.ResultSuccess, map[string]any{"method": method})); err != nil {
+	actor := Actor{Type: audit.ActorUser, ID: in.UserID.String()}
+	if _, err := audit.Record(ctx, tx, event(in.Meta, actor, "auth.login", "session", id.String(), audit.ResultSuccess,
+		map[string]any{"method": in.Method})); err != nil {
 		return "", p, err
 	}
-	_, err = outbox.Enqueue(ctx, tx, "auth.login_succeeded", map[string]any{"user_id": userID, "session_id": id})
+	_, err = outbox.Enqueue(ctx, tx, "auth.login_succeeded", map[string]any{"user_id": in.UserID, "session_id": id})
 	return token, p, err
 }
 
@@ -554,9 +566,10 @@ type Beginner interface {
 }
 
 // PurgeExpired removes finished sessions, challenges and counts of failed logins. Runs in the worker. A session ends
-// after the idle time in force, the same one a request checks.
+// after the idle time in force, the same one a request checks, and at the absolute limit in force counted from its start.
 func (s *Service) PurgeExpired(ctx context.Context) error {
-	if _, err := s.pool.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - make_interval(secs => $1)", s.idleLimit(ctx).Seconds()); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - make_interval(secs => $1)
+		OR ($2 > 0 AND created_at < now() - make_interval(secs => $2))`, s.idleLimit(ctx).Seconds(), s.maxAge.Seconds()); err != nil {
 		return err
 	}
 	if _, err := s.pool.Exec(ctx, "DELETE FROM auth_challenges WHERE expires_at < now()"); err != nil {

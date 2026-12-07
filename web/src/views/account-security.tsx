@@ -19,6 +19,8 @@ export interface SecuritySummary {
   totp_enabled: boolean;
   passkeys: number;
   source: string;
+  /** Only the identity provider lets this account in now; its passkeys rest (spec 117, D11). */
+  provider_only?: boolean;
 }
 
 export const securityQuery = {
@@ -238,7 +240,7 @@ function TwoStep({ enabled }: { enabled: boolean }) {
   );
 }
 
-function Passkeys() {
+function Passkeys({ resting }: { resting: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const q = useQuery({
@@ -286,17 +288,21 @@ function Passkeys() {
           </li>
         ))}
       </ul>
-      <form
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          add.mutate();
-        }}
-      >
-        <Field label={t('profile.passkeyName')}>
-          <input value={name} onChange={(e) => setName(e.target.value)} required />
-        </Field>
-        <button type="submit">{t('profile.passkeyAdd')}</button>
-      </form>
+      {resting ? (
+        <Notice kind="info">{t('account.passkeysResting')}</Notice>
+      ) : (
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            add.mutate();
+          }}
+        >
+          <Field label={t('profile.passkeyName')}>
+            <input value={name} onChange={(e) => setName(e.target.value)} required />
+          </Field>
+          <button type="submit">{t('profile.passkeyAdd')}</button>
+        </form>
+      )}
     </Part>
   );
 }
@@ -329,7 +335,7 @@ export function SecurityView({ me }: { me: Me }) {
       {summary && (
         <section className="account-part">
           <h2>{t('account.password')}</h2>
-          {summary.has_password ? (
+          {summary.has_password && !summary.provider_only ? (
             <PasswordForm />
           ) : (
             <Notice kind="info">
@@ -338,8 +344,8 @@ export function SecurityView({ me }: { me: Me }) {
           )}
         </section>
       )}
-      {summary?.has_password && <TwoStep enabled={summary.totp_enabled} />}
-      <Passkeys />
+      {summary?.has_password && !summary.provider_only && <TwoStep enabled={summary.totp_enabled} />}
+      <Passkeys resting={summary?.provider_only === true} />
       {/* The server refuses Tokens and Sessions until a second factor exists. */}
       {!me.needs_second_factor && (
         <>

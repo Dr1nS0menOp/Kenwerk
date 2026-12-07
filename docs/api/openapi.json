@@ -2749,6 +2749,26 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/settings/login": {
+      "put": {
+        "operationId": "put /api/v1/admin/settings/login",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
     "/api/v1/admin/settings/retention/lowering": {
       "delete": {
         "operationId": "delete /api/v1/admin/settings/retention/lowering",
@@ -4729,6 +4749,24 @@
         ],
         "x-access": "authenticated scope:account:write",
         "x-scope": "account:write"
+      }
+    },
+    "/api/v1/auth/oidc/backchannel-logout": {
+      "post": {
+        "operationId": "post /api/v1/auth/oidc/backchannel-logout",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "auth"
+        ],
+        "x-access": "public"
       }
     },
     "/api/v1/auth/oidc/callback": {

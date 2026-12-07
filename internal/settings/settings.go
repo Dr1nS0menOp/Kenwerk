@@ -60,6 +60,8 @@ type Service struct {
 	appearance  appearanceCache
 	// name is the instance name of the configuration and what locks it; set once at start.
 	name instanceName
+	// loginChanged runs inside every change of the login section (spec 117).
+	loginChanged LoginChange
 }
 
 // NewService creates the service.

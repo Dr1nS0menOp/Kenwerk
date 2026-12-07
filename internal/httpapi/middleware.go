@@ -340,7 +340,8 @@ func (s *Server) withAuthentication(next http.Handler) http.Handler {
 	})
 }
 
-// openDuringMaintenance lists what still works: logging in and out, switching maintenance
+// openDuringMaintenance lists what still works: logging in and out (also the provider ending
+// a session, which must hold while the instance is in maintenance), switching maintenance
 // mode off again, and entering the code that confirms a restore asked for before, which an
 // operator may well do with maintenance on. Its route lets only a system administrator in
 // (spec 076).
@@ -349,7 +350,7 @@ var openDuringMaintenance = []string{
 	"/api/v1/auth/login/passkey/begin", "/api/v1/auth/login/passkey/finish",
 	"/api/v1/auth/reauth/passkey/begin", "/api/v1/auth/reauth/passkey/finish",
 	"/api/v1/auth/passkey/begin", "/api/v1/auth/passkey/finish", "/api/v1/admin/maintenance",
-	"/api/v1/admin/backups/restore/code",
+	"/api/v1/admin/backups/restore/code", BackchannelLogoutPath,
 }
 
 // withMaintenance refuses every write during maintenance mode. It is a check here

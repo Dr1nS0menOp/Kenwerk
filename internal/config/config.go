@@ -136,6 +136,10 @@ const (
 	DefaultHeavyRequestsPerMinute   = 120
 )
 
+// DefaultSessionMaxAge is the absolute limit of a session: 8 hours after it opened, used or not
+// (SEC-176, ADR-056 answer 5, spec 117 D16).
+const DefaultSessionMaxAge = 8 * time.Hour
+
 // The ways a connection to a mail server is encrypted.
 const (
 	SMTPTLSStart    = "starttls"
@@ -269,7 +273,7 @@ func (l *loader) load() Config {
 		DataDir:                l.str("DATA_DIR", "./data"),
 		MigrateOnStart:         l.boolean("MIGRATE_ON_START", true),
 		SessionIdleTimeout:     l.duration("SESSION_IDLE_TIMEOUT", 8*time.Hour),
-		SessionMaxAge:          l.duration("SESSION_MAX_AGE", 7*24*time.Hour),
+		SessionMaxAge:          l.duration("SESSION_MAX_AGE", DefaultSessionMaxAge),
 		ShutdownDelay:          l.duration("SHUTDOWN_DELAY", 5*time.Second),
 		MasterKeyFile:          l.str("MASTER_KEY_FILE", ""),
 		UpgradeBackupMaxAge:    l.backupAge("UPGRADE_BACKUP_MAX_AGE"),
@@ -350,6 +354,11 @@ func (l *loader) load() Config {
 		l.fail("NATS_REPLICAS", fmt.Errorf("must be 1, 3 or 5, got %d", c.NATSReplicas))
 	case c.NATSReplicas > 1 && c.NATSURL == "":
 		l.fail("NATS_REPLICAS", errors.New("above 1 needs a NATS cluster in NATS_URL: the embedded server is one node"))
+	}
+	// An operator who chose a longer idle time before the absolute limit became 8 hours keeps a
+	// server that starts: without an absolute limit of their own, the idle time is that limit too.
+	if _, set := l.origins["SESSION_MAX_AGE"]; !set && c.SessionIdleTimeout > c.SessionMaxAge {
+		c.SessionMaxAge = c.SessionIdleTimeout
 	}
 	if c.SessionIdleTimeout <= 0 || c.SessionMaxAge <= 0 || c.SessionIdleTimeout > c.SessionMaxAge {
 		l.fail("SESSION_IDLE_TIMEOUT", errors.New("must be positive and not longer than SESSION_MAX_AGE"))

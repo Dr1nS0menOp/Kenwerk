@@ -1326,6 +1326,54 @@ a.byline-part:hover {
   font-size: var(--text-small);
 }
 
+/* The ways in beside the picture of the login page, which goes under them on a narrow screen. */
+.login-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: flex-start;
+}
+
+/* A small picture of the login page with the ways an administrator chose (spec 117, ADM-141):
+   the card on the pale backdrop of the page, at half its width. */
+.login-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--color-side);
+}
+
+.login-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  inline-size: min(calc(var(--size-login) / 2), 100%);
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  font-size: var(--text-small);
+}
+
+.login-preview-field,
+.login-preview-button {
+  display: block;
+  min-block-size: var(--space-5);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  text-align: center;
+}
+
+.login-preview-button.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
 .results {
   padding: 0;
   list-style: none;

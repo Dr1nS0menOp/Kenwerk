@@ -322,6 +322,13 @@ func (s *Service) ConfirmSigningWithPassword(ctx context.Context, c Caller, sess
 	if err != nil {
 		return err
 	}
+	closed, err := s.closedByRule(ctx, s.pool, c.UserID)
+	if err != nil {
+		return err
+	}
+	if closed {
+		return s.refuseSigning(ctx, c, CodeProviderOnly, false)
+	}
 	if locked {
 		return s.refuseSigning(ctx, c, "password_locked", false)
 	}

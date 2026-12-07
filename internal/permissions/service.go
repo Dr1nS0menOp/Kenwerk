@@ -13,16 +13,25 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 // Service loads facts and answers permission questions.
 type Service struct {
 	pool  *pgxpool.Pool
 	cache *factCache
+	// administratorGuard runs where the last administrator is kept, in the same transaction.
+	administratorGuard func(context.Context, pgx.Tx, identity.Caller) error
 }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, cache: newFactCache()} }
+
+// GuardAdministratorsWith adds a check to every change that could leave the instance without
+// an administrator, such as identity's check of a local system administrator (spec 117).
+func (s *Service) GuardAdministratorsWith(guard func(context.Context, pgx.Tx, identity.Caller) error) {
+	s.administratorGuard = guard
+}
 
 // LoadUser reads what evaluation needs to know about a user. A read keeps the facts in
 // the memo of its request, and in the memory of the node while the permission generation

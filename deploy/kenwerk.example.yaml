@@ -37,7 +37,7 @@ smtp:
 # log_level: info          # debug, info, warn or error
 # trusted_proxies: 10.0.0.0/8, 192.168.0.0/16
 # session_idle_timeout: 8h
-# session_max_age: 168h
+# session_max_age: 8h
 # upgrade_backup_max_age: 24h
 # contract_grace: 24h
 # publish_dir: /srv/sites

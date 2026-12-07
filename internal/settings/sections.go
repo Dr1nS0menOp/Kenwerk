@@ -350,6 +350,9 @@ func sectionValue(name string) (section, error) {
 	case SectionAssistants:
 		a := DefaultAssistants
 		return &a, nil
+	case SectionLogin:
+		l := DefaultLogin
+		return &l, nil
 	}
 	return nil, apperr.NotFound()
 }
@@ -455,7 +458,7 @@ func (s *Service) setSection(ctx context.Context, c identity.Caller, name string
 				return err
 			}
 		}
-		if err := StoreSection(ctx, tx, name, v); err != nil {
+		if err := s.storeAndFollow(ctx, tx, c, name, stored, v); err != nil {
 			return err
 		}
 		changes, err := SectionChanges(name, stored, v)
@@ -476,6 +479,15 @@ func (s *Service) setSection(ctx context.Context, c identity.Caller, name string
 		s.forgetAppearance()
 	}
 	return v, err
+}
+
+// storeAndFollow stores a section and does what changing it does beyond that, such as the rule of
+// the login section (spec 117), in the same transaction.
+func (s *Service) storeAndFollow(ctx context.Context, tx pgx.Tx, c identity.Caller, name string, stored, v section) error {
+	if err := StoreSection(ctx, tx, name, v); err != nil {
+		return err
+	}
+	return s.afterLoginChange(ctx, tx, c, stored, v)
 }
 
 // StoreSection writes a section inside the caller's transaction, keeping the fields of a

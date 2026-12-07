@@ -300,17 +300,21 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (Princip
 	var p Principal
 	var id uuid.UUID
 	var lastUsed *time.Time
+	var ofProvider bool
 	err := s.pool.QueryRow(ctx, `SELECT t.id, t.can_write, t.scopes, t.space_ids, t.assistant, t.last_used_at,
-		       u.id, u.type, u.status, u.email, u.display_name, u.created_at
+		       u.id, u.type, u.status, u.email, u.display_name, u.created_at, u.source <> 'local'
 		FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()
 		  AND u.status = 'active' AND (u.expires_at IS NULL OR u.expires_at > now())`, hashToken(secret)).
 		Scan(&id, &p.CanWrite, &p.storedScopes, &p.Spaces, &p.Assistant, &lastUsed,
-			&p.User.ID, &p.User.Type, &p.User.Status, &p.User.Email, &p.User.DisplayName, &p.User.CreatedAt)
+			&p.User.ID, &p.User.Type, &p.User.Status, &p.User.Email, &p.User.DisplayName, &p.User.CreatedAt, &ofProvider)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, ErrNoSession
 	}
 	if err != nil {
+		return Principal{}, err
+	}
+	if err := s.refuseRestingToken(ctx, ofProvider, p.User.ID); err != nil {
 		return Principal{}, err
 	}
 	p.ViaToken, p.TokenID, p.Scopes = true, id, ExpandScopes(p.storedScopes)
@@ -416,6 +420,22 @@ func (s *Service) confirmSession(ctx context.Context, c Caller, sessionID uuid.U
 	})
 }
 
+// refuseRestingToken answers ErrNoSession for a token of an account of the provider that rests
+// under the rule of spec 117 (D7). A token of a local account never rests, and costs no query.
+func (s *Service) refuseRestingToken(ctx context.Context, ofProvider bool, userID uuid.UUID) error {
+	if !ofProvider {
+		return nil
+	}
+	rests, err := s.TokenRests(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if rests {
+		return ErrNoSession
+	}
+	return nil
+}
+
 // ConfirmSecondFactor asks for more than a password, for the most dangerous actions such as
 // a restore over the live installation (spec 059): a code from the authenticator app or a
 // recovery code given now, or a passkey confirmed in this session within ReauthWindow.
@@ -451,13 +471,31 @@ func (s *Service) ConfirmSecondFactor(ctx context.Context, c Caller, sessionID u
 		}
 		return err
 	}
+	return s.confirmedBySession(ctx, c, sessionID)
+}
+
+// confirmedBySession accepts, without a code, a session that confirmed who it is just now with a
+// passkey, or, for an account the rule of spec 117 closes, with a fresh login at the provider.
+func (s *Service) confirmedBySession(ctx context.Context, c Caller, sessionID uuid.UUID) error {
 	var method *string
 	var at *time.Time
 	if err := s.pool.QueryRow(ctx, "SELECT reauth_method, reauth_at FROM sessions WHERE id = $1", sessionID).Scan(&method, &at); err != nil {
 		return err
 	}
-	if method != nil && *method == ConfirmedByPasskey && at != nil && s.now().Sub(*at) <= ReauthWindow {
+	fresh := at != nil && s.now().Sub(*at) <= ReauthWindow
+	if method != nil && *method == ConfirmedByPasskey && fresh {
 		return nil
+	}
+	// While only the provider lets an account of the provider in, a fresh login there is its
+	// only factor, and the provider's sign-in is the provider's business (spec 117, D8).
+	if method != nil && *method == ConfirmedByProvider && fresh {
+		closed, err := s.closedByRule(ctx, s.pool, c.UserID)
+		if err != nil {
+			return err
+		}
+		if closed {
+			return nil
+		}
 	}
 	return secondFactorRequired("Confirm with a code from your authenticator app, a recovery code or a passkey.")
 }

@@ -108,10 +108,22 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
 		Secure: s.deps.Config.SecureCookies(), SameSite: http.SameSiteStrictMode, MaxAge: int(s.deps.Config.SessionMaxAge.Seconds())})
 }
 
-func (s *Server) handleProviders(w http.ResponseWriter, _ *http.Request) {
-	out := map[string]any{"password": true, "passkey": true}
-	if p := s.deps.SSO.Provider(); p != nil {
-		out["oidc"] = map[string]any{"name": p.DisplayName()}
+// handleProviders names the ways in and whether the login page shows each (ADM-140). A way that
+// is hidden still works: hiding only takes it off the page (spec 117, D10). When the provider the
+// section counts on is gone, the page shows the password and passkeys again.
+func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
+	login, err := s.deps.Settings.ReadLogin(r.Context(), s.deps.Pool)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p := s.deps.SSO.Provider()
+	if p == nil && !login.ShowPassword && !login.ShowPasskeys {
+		login.ShowPassword, login.ShowPasskeys = true, true
+	}
+	out := map[string]any{"password": login.ShowPassword, "passkey": login.ShowPasskeys, "provider_only": login.ProviderOnly}
+	if p != nil {
+		out["oidc"] = map[string]any{"name": p.DisplayName(), "shown": login.ShowProvider}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -331,7 +343,15 @@ func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"has_password": u.HasPassword, "totp_enabled": u.TOTPEnabled, "passkeys": u.Passkeys, "source": u.Source})
+	// provider_only says the rule of spec 117 closes every way into this account but the provider,
+	// so the page can say why a password or a passkey does not work here (D11).
+	closed, err := s.deps.Identity.ClosedByProviderRule(r.Context(), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"has_password": u.HasPassword, "totp_enabled": u.TOTPEnabled, "passkeys": u.Passkeys,
+		"source": u.Source, "provider_only": closed})
 }
 
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
