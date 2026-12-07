@@ -12,6 +12,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/config"
@@ -59,15 +61,34 @@ func workerGate(path string, stderr io.Writer) restore.Gate {
 
 func cmdWorker(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: kenwerk worker migrate | checkpoint [--key FILE]")
+		return errors.New("usage: kenwerk worker run | once | migrate | checkpoint [--key FILE]")
 	}
 	switch args[0] {
+	case "run":
+		return cmdWorkerRun(ctx, stdout)
+	case "once":
+		return cmdWorkerOnce(ctx, stdout)
 	case "migrate":
 		return cmdWorkerMigrate(ctx, stdout)
 	case "checkpoint":
 		return cmdWorkerCheckpoint(ctx, args[1:], stdout, stderr)
 	}
-	return fmt.Errorf("unknown worker step %q: migrate or checkpoint", args[0])
+	return fmt.Errorf("unknown worker step %q: run, once, migrate or checkpoint", args[0])
+}
+
+// tendSchema applies the migrations of this release as the owner of the tables, and gives the
+// application role its rights where it has a role of its own. Where one role holds both, it
+// grants nothing: revoking rights from the owner would take them from the installation itself.
+func tendSchema(ctx context.Context, cfg config.Config, owner *pgxpool.Pool, migs []db.Migration, log *slog.Logger) (app.TendReport, error) {
+	role := ""
+	if cfg.MigrateDatabaseURL != "" {
+		var err error
+		if role, err = db.RoleOf(cfg.DatabaseURL); err != nil {
+			return app.TendReport{}, err
+		}
+	}
+	return app.TendSchema(ctx, owner, migs, app.TendOptions{AppRole: role, BackupMaxAge: cfg.UpgradeBackupMaxAge,
+		ContractGrace: cfg.ContractGrace, Log: log})
 }
 
 // cmdWorkerMigrate applies the migrations of this release and, after the grace period, its
@@ -84,17 +105,12 @@ func cmdWorkerMigrate(ctx context.Context, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	role, err := db.RoleOf(cfg.DatabaseURL)
-	if err != nil {
-		return err
-	}
 	owner, err := db.Open(ctx, cfg.MigrateDatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer owner.Close()
-	rep, err := app.TendSchema(ctx, owner, migs, app.TendOptions{AppRole: role, BackupMaxAge: cfg.UpgradeBackupMaxAge,
-		ContractGrace: cfg.ContractGrace, Log: app.NewLogger(cfg.LogLevel)})
+	rep, err := tendSchema(ctx, cfg, owner, migs, app.NewLogger(cfg.LogLevel))
 	if err != nil {
 		return err
 	}
@@ -118,11 +134,27 @@ func cmdWorkerCheckpoint(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil {
 		return err
 	}
-	worker, err := keys.LoadWorker(*keyPath)
+	backupKey, err := keys.LoadWorker(*keyPath)
 	if err != nil {
 		return err
 	}
-	workerKey, err := worker.CheckpointSigner()
+	url, err := ownerURL(cfg)
+	if err != nil {
+		return err
+	}
+	owner, err := db.Open(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer owner.Close()
+	return signCheckpoint(ctx, cfg, owner, backupKey, slog.New(slog.NewJSONHandler(stdout, nil)))
+}
+
+// signCheckpoint signs the head of the chain when it is due, with the key derived from the
+// backup key, endorsed by the key of the installation, and writes the witness line, whatever
+// the log level: witness is a logger no level controls (CSL-574).
+func signCheckpoint(ctx context.Context, cfg config.Config, owner *pgxpool.Pool, backupKey *keys.Worker, witness *slog.Logger) error {
+	workerKey, err := backupKey.CheckpointSigner()
 	if err != nil {
 		return err
 	}
@@ -138,15 +170,6 @@ func cmdWorkerCheckpoint(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil {
 		return err
 	}
-	url, err := ownerURL(cfg)
-	if err != nil {
-		return err
-	}
-	owner, err := db.Open(ctx, url)
-	if err != nil {
-		return err
-	}
-	defer owner.Close()
 	if wait, err := waitForOlderReleases(ctx, owner); err != nil || wait {
 		return err
 	}
@@ -154,7 +177,6 @@ func cmdWorkerCheckpoint(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil || !signed {
 		return err
 	}
-	witness := slog.New(slog.NewJSONHandler(stdout, nil))
 	witness.Info(audit.WitnessMessage, cp.WitnessAttrs()...)
 	return nil
 }

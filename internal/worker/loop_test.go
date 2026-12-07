@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package worker_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kenwerk/kenwerk/internal/worker"
+)
+
+// duties records the order of a round's steps; each step fails when it is in fail.
+type duties struct {
+	did     []string
+	fail    map[string]bool
+	ready   bool
+	order   worker.Order
+	dbNow   time.Time
+	dueIn   time.Duration
+	backups []string
+}
+
+func (d *duties) step(name string) error {
+	d.did = append(d.did, name)
+	if d.fail[name] {
+		return errors.New(name + " failed")
+	}
+	return nil
+}
+
+func (d *duties) Migrate(context.Context) error    { return d.step("migrate") }
+func (d *duties) Checkpoint(context.Context) error { return d.step("checkpoint") }
+func (d *duties) CheckEvents(context.Context) error {
+	return d.step("events")
+}
+
+func (d *duties) SchemaReady(context.Context) (bool, error) {
+	return d.ready, d.step("ready")
+}
+
+func (d *duties) Beat(context.Context) (time.Time, error) {
+	if err := d.step("beat"); err != nil {
+		return time.Time{}, err
+	}
+	return d.dbNow, nil
+}
+
+func (d *duties) Next(context.Context) (worker.Order, error) { return d.order, d.step("next") }
+
+func (d *duties) Backup(_ context.Context, reason string, keep int) error {
+	d.backups = append(d.backups, reason)
+	return d.step("backup")
+}
+
+func (d *duties) Restore(_ context.Context, id, backup string) error {
+	return d.step("restore " + id + " " + backup)
+}
+
+func (d *duties) DueIn(context.Context) (time.Duration, error) { return d.dueIn, d.step("due") }
+
+func loop(d *duties) (*worker.Loop, *bytes.Buffer, *[]string) {
+	var log bytes.Buffer
+	said := &[]string{}
+	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	return &worker.Loop{Duties: d, Log: slog.New(slog.NewTextHandler(&log, nil)),
+		Say: func(line string) { *said = append(*said, line) }, Interval: 4 * time.Hour, Keep: 42,
+		Now: func() time.Time { return clock }}, &log, said
+}
+
+// A failed step is logged and the round goes on: a migration that waits for a backup must not
+// stop the backup that it waits for (spec 070).
+func TestAFailedDutyDoesNotStopTheRound(t *testing.T) {
+	d := &duties{ready: true, fail: map[string]bool{"migrate": true, "checkpoint": true, "beat": true},
+		order: worker.Order{Kind: worker.OrderBackup, Reason: "schedule", Keep: 42}}
+	l, log, _ := loop(d)
+	if wait := l.Round(context.Background()); wait != 0 {
+		t.Fatalf("a round with a backup waits %s before the next", wait)
+	}
+	if len(d.backups) != 1 {
+		t.Fatalf("the backup did not run after failed steps: %v", d.did)
+	}
+	for _, said := range []string{"the migrations did not run", "no audit checkpoint", "could not tell the console"} {
+		if !strings.Contains(log.String(), said) {
+			t.Errorf("the log does not say %q", said)
+		}
+	}
+	// Without the database's time, the events check waits for a round that has it.
+	if strings.Contains(strings.Join(d.did, " "), "events") {
+		t.Fatal("the events check ran without the database's time")
+	}
+}
+
+// Before Kenwerk made its tables, the worker only migrates and waits.
+func TestBeforeTheTablesTheWorkerOnlyMigrates(t *testing.T) {
+	d := &duties{ready: false, dbNow: time.Now()}
+	l, _, _ := loop(d)
+	if wait := l.Round(context.Background()); wait != worker.RoundAtMost {
+		t.Fatalf("waits %s", wait)
+	}
+	if got := strings.Join(d.did, " "); got != "migrate ready" {
+		t.Fatalf("steps before the tables: %s", got)
+	}
+}
+
+// One round migrates, signs, writes its row, asks and acts, in that order; the events check
+// comes after the backup (CSL-420, CSL-912).
+func TestARoundDoesItsDutiesInOrder(t *testing.T) {
+	d := &duties{ready: true, dbNow: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC),
+		order: worker.Order{Kind: worker.OrderBackup, Reason: "request", Keep: 7}}
+	l, _, _ := loop(d)
+	l.Round(context.Background())
+	if got := strings.Join(d.did, " "); got != "migrate ready checkpoint beat next backup events" {
+		t.Fatalf("the steps of a round: %s", got)
+	}
+	d.did, d.order = nil, worker.Order{Kind: worker.OrderRestore, RestoreID: "r1", Backup: "kenwerk-20261206T090000Z"}
+	if wait := l.Round(context.Background()); wait != 0 {
+		t.Fatalf("after a restore the next round waits %s", wait)
+	}
+	if got := strings.Join(d.did, " "); got != "migrate ready checkpoint beat next restore r1 kenwerk-20261206T090000Z" {
+		t.Fatalf("a restore round: %s", got)
+	}
+}
+
+// The code a person types into the console goes to the log, and the next round follows at once.
+func TestACodeIsSaidAndTheNextRoundFollows(t *testing.T) {
+	d := &duties{ready: true, dbNow: time.Now(), order: worker.Order{Kind: worker.OrderSay, Line: "To restore x, enter this code"}}
+	l, _, said := loop(d)
+	if wait := l.Round(context.Background()); wait != 0 {
+		t.Fatalf("waits %s after a code", wait)
+	}
+	if len(*said) != 1 || (*said)[0] != "To restore x, enter this code" {
+		t.Fatalf("said: %v", *said)
+	}
+	d.order = worker.Order{Kind: worker.OrderWait, Wait: 3 * time.Hour}
+	if wait := l.Round(context.Background()); wait != worker.RoundAtMost {
+		t.Fatalf("a round waits %s, more than a minute", wait)
+	}
+	d.order = worker.Order{Kind: worker.OrderWait, Wait: 20 * time.Second}
+	if wait := l.Round(context.Background()); wait != 20*time.Second {
+		t.Fatalf("a round waits %s, not what the console said", wait)
+	}
+}
+
+// The events check runs once an hour by the database's clock, whatever the worker's clock says
+// (CSL-591, CSL-905).
+func TestTheEventsCheckRunsHourly(t *testing.T) {
+	start := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	d := &duties{ready: true, dbNow: start, order: worker.Order{Kind: worker.OrderWait, Wait: time.Minute}}
+	l, _, _ := loop(d)
+	count := func() int { return strings.Count(strings.Join(d.did, " "), "events") }
+	l.Round(context.Background())
+	if count() != 1 {
+		t.Fatal("the first round did not check the event log")
+	}
+	for _, at := range []time.Duration{time.Minute, 59 * time.Minute} {
+		d.dbNow = start.Add(at)
+		l.Round(context.Background())
+	}
+	if count() != 1 {
+		t.Fatalf("checked %d times within the hour", count())
+	}
+	d.dbNow = start.Add(time.Hour)
+	l.Round(context.Background())
+	if count() != 2 {
+		t.Fatal("the check did not run after an hour")
+	}
+}
+
+// When the console cannot answer, the worker backs up on its own interval, from the newest
+// backup in its folder; a failed backup waits a whole interval, and nothing is backed up while
+// one is not due.
+func TestWithoutTheConsoleTheWorkerBacksUpOnItsOwnInterval(t *testing.T) {
+	d := &duties{ready: true, fail: map[string]bool{"next": true}, dueIn: 90 * time.Second}
+	l, _, _ := loop(d)
+	if wait := l.Round(context.Background()); wait != worker.RoundAtMost || len(d.backups) != 0 {
+		t.Fatalf("backed up before it was due: %v, waits %s", d.backups, wait)
+	}
+	d.dueIn = 30 * time.Second
+	if wait := l.Round(context.Background()); wait != 30*time.Second {
+		t.Fatalf("waits %s, not until it is due", wait)
+	}
+	d.dueIn, d.fail["backup"] = 0, true
+	l.Round(context.Background())
+	if len(d.backups) != 1 || d.backups[0] != "schedule" {
+		t.Fatalf("no backup on the worker's own interval: %v", d.backups)
+	}
+	d.fail["backup"] = false
+	if wait := l.Round(context.Background()); wait != worker.RoundAtMost || len(d.backups) != 1 {
+		t.Fatalf("a failed backup was tried again before its interval: %v, waits %s", d.backups, wait)
+	}
+}
+
+// The number the console last chose to keep also holds for a backup on the worker's own
+// interval, as it did in the shell.
+func TestTheConsolesKeepHoldsWhileTheConsoleCannotAnswer(t *testing.T) {
+	d := &duties{ready: true, order: worker.Order{Kind: worker.OrderWait, Wait: time.Minute, Keep: 7}}
+	l, _, _ := loop(d)
+	l.Round(context.Background())
+	if l.Keep != 7 {
+		t.Fatalf("the worker keeps %d, the console said 7", l.Keep)
+	}
+	d.order = worker.Order{Kind: worker.OrderWait, Wait: time.Minute}
+	l.Round(context.Background())
+	if l.Keep != 7 {
+		t.Fatalf("an answer without a keep changed it to %d", l.Keep)
+	}
+}
+
+// Run ends when its context does.
+func TestRunEndsWithItsContext(t *testing.T) {
+	d := &duties{ready: false}
+	l, _, _ := loop(d)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { l.Run(ctx); close(done) }()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not end with its context")
+	}
+}

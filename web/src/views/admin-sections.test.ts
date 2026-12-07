@@ -66,6 +66,8 @@ const ADDED_LATER = ['security-overview', 'virus-scanner'];
 const ADDED_IN_TK1 = ['tokens'];
 /** Spec 112: what protects the installation, read-only. */
 const ADDED_IN_PQ1 = ['cryptography'];
+/** Spec 118: the workers of the installation (CSL-700). */
+const ADDED_IN_CS2A = ['worker'];
 
 const ALL_ON: Capabilities = Object.fromEntries(
   Object.keys(NOTHING_ON).map((name) => [name, true]),
@@ -87,6 +89,7 @@ describe('the sections of the administration', () => {
       ...ADDED_LATER,
       ...ADDED_IN_TK1,
       ...ADDED_IN_PQ1,
+      ...ADDED_IN_CS2A,
     ];
     for (const id of [...ADDRESSES_BEFORE_SC4, ...added]) expect(adminSection(id)?.id).toBe(id);
     expect(ADMIN_SECTIONS).toHaveLength(ADDRESSES_BEFORE_SC4.length + added.length);
@@ -118,6 +121,7 @@ describe('the sections of the administration', () => {
       'audit',
       'tokens',
       'system',
+      'worker',
       'events',
       'upgrades',
       'configuration',

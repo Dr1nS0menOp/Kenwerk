@@ -3899,6 +3899,25 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/workers": {
+      "get": {
+        "operationId": "get /api/v1/admin/workers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-scope": "admin:system"
+      }
+    },
     "/api/v1/admin/workflow-templates": {
       "get": {
         "operationId": "get /api/v1/admin/workflow-templates",

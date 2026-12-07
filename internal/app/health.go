@@ -21,6 +21,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/storage"
 	"github.com/kenwerk/kenwerk/internal/version"
+	"github.com/kenwerk/kenwerk/internal/worker"
 )
 
 // healthFreshFor is how long one reading of the facts is shown again (spec 051 load
@@ -182,6 +183,13 @@ func readConsoleFacts(ctx context.Context, src HealthSource, f *health.Facts) er
 	if w != nil {
 		f.WitnessReported, f.WitnessAt, f.WitnessOK = true, w.CheckedAt, w.OK
 	}
+	// The newest hourly check of the event log by a worker (spec 118, D12). On a database
+	// whose migration of the worker's table waits, no check is known yet.
+	_, breach, err := worker.LatestEventsCheck(ctx, src.Pool)
+	if err != nil && !worker.IsMissingTable(err) {
+		return err
+	}
+	f.EventsBreach = breach
 	return readPublishingFacts(ctx, src, f)
 }
 

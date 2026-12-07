@@ -13,6 +13,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/health"
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/version"
+	"github.com/kenwerk/kenwerk/internal/worker"
 )
 
 // The areas of the console that show what runs the installation (spec 075, wave CS1). Each
@@ -62,6 +63,9 @@ type Upgrades struct {
 	Contract      []WaitingContract `json:"contract"`
 	Grace         ShownSetting      `json:"grace"`
 	Marker        *UpgradeMarker    `json:"marker"`
+	// Workers are the workers beside the nodes, and the platform whose way to upgrade the page
+	// shows (spec 118, D19).
+	Workers WorkersArea `json:"workers"`
 }
 
 // ShownSetting is a start-up setting with where its value came from.
@@ -108,7 +112,10 @@ func ReadUpgrades(ctx context.Context, q db.Querier, src UpgradeSource) (Upgrade
 		}
 		out.Contract = append(out.Contract, w)
 	}
-	out.Marker, err = upgradeMarker(ctx, q)
+	if out.Marker, err = upgradeMarker(ctx, q); err != nil {
+		return out, err
+	}
+	out.Workers, err = ReadWorkers(ctx, q)
 	return out, err
 }
 
@@ -220,8 +227,10 @@ type LogLevelArea struct {
 	Configured string                `json:"configured"`
 	Override   *settings.LogOverride `json:"override"`
 	Nodes      []NodeStatus          `json:"nodes"`
-	Levels     []string              `json:"levels"`
-	Hours      []int                 `json:"hours"`
+	// Workers may be chosen alone as a node can (spec 118, D11).
+	Workers []worker.Status `json:"workers"`
+	Levels  []string        `json:"levels"`
+	Hours   []int           `json:"hours"`
 }
 
 // LogLevelState reads the log level for a while and the level each node reports.
@@ -234,6 +243,10 @@ func (a *App) LogLevelState(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	workers, err := ReadWorkers(ctx, a.pool)
+	if err != nil {
+		return nil, err
+	}
 	return LogLevelArea{Configured: settings.LevelName(a.cfg.LogLevel), Override: override, Nodes: nodes,
-		Levels: settings.LogLevels, Hours: settings.LogHours}, nil
+		Workers: workers.Workers, Levels: settings.LogLevels, Hours: settings.LogHours}, nil
 }

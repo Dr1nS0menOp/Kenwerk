@@ -275,6 +275,23 @@ func TestAnEventStuckInTheOutboxIsAProblem(t *testing.T) {
 	expect(t, f, "work", Problem, "outbox_stuck")
 }
 
+// A rule of the event log that a worker found broken is a problem on the work line, after an
+// event stuck in the outbox, before every warning (spec 118, D12).
+func TestABreachOfTheEventLogIsAProblemOnTheWorkLine(t *testing.T) {
+	f := healthy()
+	f.FailedJobs7d = 2
+	f.OldestEventWaiting = now.Add(-time.Hour)
+	f.EventsBreach = "L1: a gap after seq 41"
+	c := expect(t, f, "work", Problem, "events_breach")
+	if c.Values["breach"] != "L1: a gap after seq 41" {
+		t.Fatalf("values %+v", c.Values)
+	}
+	f.OutboxStuck = 1
+	expect(t, f, "work", Problem, "outbox_stuck")
+	f.OutboxStuck, f.EventsBreach = 0, ""
+	expect(t, f, "work", Warn, "events_waiting")
+}
+
 // The relay or the sequencer takes an event within a second while a worker runs.
 func TestAnEventWaitingLongerThanAMinuteWarns(t *testing.T) {
 	f := healthy()

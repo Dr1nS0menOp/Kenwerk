@@ -4,12 +4,12 @@ How to read this chapter: see [01-console-runs-the-installation.md](01-console-r
 
 ## 11.1 The worker
 
-- **CSL-900** · new · **No worker at all** (Helm, LXC and packages until wave CS6, or a Compose installation that removed the backup service): every area that needs one says so and shows the command (CSL-321); the read-only areas work. *Proof:* an e2e test with no worker row.
+- **CSL-900** · built · **No worker at all** (Helm, LXC and packages until wave CS6, or a Compose installation that removed the backup service): every area that needs one says so and shows the command (CSL-321); the read-only areas work. *Proof:* an e2e test with no worker row. Built in wave CS2a (spec 118).
 - **CSL-901** · new · **The worker stops while a task runs**: its claim ends after the kind's limit, another worker or the same one after a restart takes it again, and the task's kind must be safe to run twice. Add and promote check the files' state first; reseal resumes; the prune verifies and resumes; the restore test starts over. *Proof:* a test per kind that kills the task halfway and runs it again.
-- **CSL-902** · new · **Two workers against one database** (a second backup service by mistake, two pods during a Kubernetes rollout): claims keep each task to one; both report capabilities; the console shows both and warns. *Why:* the `Recreate` strategy avoids it on Kubernetes, but a mistake elsewhere must not double the work. *Proof:* the claim test with two workers.
-- **CSL-903** · new · **A worker of an older release** (Compose with a pulled server image and an old `KENWERK_BACKUP_IMAGE`): it reports no capability for the new kinds, so they are not offered, and the upgrade page warns (CSL-412). *Proof:* the CI upgrade job.
-- **CSL-904** · new · **A worker without the backup key**: no backups, no codes, no tier-3 kinds (CSL-433); its row says the key is missing, as today.
-- **CSL-905** · new · **The worker's clock is off**: every time that matters (claims, code expiry, `seen_at`, `not_before`) comes from the database's clock, never the worker's. *Proof:* a test with a worker clock an hour off.
+- **CSL-902** · partly · **Two workers against one database** (a second backup service by mistake, two pods during a Kubernetes rollout): claims keep each task to one; both report capabilities; the console shows both and warns. *Why:* the `Recreate` strategy avoids it on Kubernetes, but a mistake elsewhere must not double the work. *Proof:* the claim test with two workers. Partly built in wave CS2a; spec 118 says what stays open and for which wave.
+- **CSL-903** · built · **A worker of an older release** (Compose with a pulled server image and an old `KENWERK_BACKUP_IMAGE`): it reports no capability for the new kinds, so they are not offered, and the upgrade page warns (CSL-412). *Proof:* the CI upgrade job. Built in wave CS2a (spec 118).
+- **CSL-904** · built · **A worker without the backup key**: no backups, no codes, no tier-3 kinds (CSL-433); its row says the key is missing, as today. Built in wave CS2a (spec 118).
+- **CSL-905** · partly · **The worker's clock is off**: every time that matters (claims, code expiry, `seen_at`, `not_before`) comes from the database's clock, never the worker's. *Proof:* a test with a worker clock an hour off. Partly built in wave CS2a; spec 118 says what stays open and for which wave.
 
 ## 11.2 Codes and logs
 
@@ -37,12 +37,12 @@ How to read this chapter: see [01-console-runs-the-installation.md](01-console-r
 
 ## 11.5 Settings and nodes
 
-- **CSL-940** · new · **The log level for one node that stops** before the end: the override ends by its own time; a node that starts later during the override applies it if it is named or if the override is for every node.
-- **CSL-941** · new · **Thresholds that cross**: refuse at or above warn is refused by the setting's validation (CSL-581).
+- **CSL-940** · built · **The log level for one node that stops** before the end: the override ends by its own time; a node that starts later during the override applies it if it is named or if the override is for every node. Built in wave CS2a (spec 118).
+- **CSL-941** · built · **Thresholds that cross**: refuse at or above warn is refused by the setting's validation (CSL-581). Built in wave CS2a (spec 118).
 - **CSL-942** · new · **Maintenance mode while a tier-3 task waits for its code**: entering the code is a write; it stays open during maintenance, like the maintenance route itself. *Why:* an incident under maintenance must not block its own repair.
-- **CSL-943** · new · **The waiting page of an upgrade**: the console is not reachable then; everything stays a command, as the page already says. The worker keeps running its tasks. *Why:* CSL-300.
+- **CSL-943** · built · **The waiting page of an upgrade**: the console is not reachable then; everything stays a command, as the page already says. The worker keeps running its tasks. *Why:* CSL-300. Built in wave CS2a (spec 118).
 - **CSL-944** · new · **Several nodes with different configuration**: CSL-603 marks it; the console still works per node.
 - **CSL-945** · new · **An administrator who loses system administration** while their tier-3 request waits: the request stays, and only a system administrator may enter the code (the route checks at entry). *Proof:* a test.
 - **CSL-946** · new · **The person who asked is disabled** while their task waits: the task is cancelled and recorded as `task.cancelled` with the reason. *Why:* a request of someone no longer trusted must not run on.
 - **CSL-947** · new · **A managed database** (no `CREATE DATABASE` for anyone in the installation): the restore test is not offered, and the area says why. Migrations, prune and the other kinds work as long as the owner role exists.
-- **CSL-948** · new · **PgBouncer in transaction mode**: tasks hold no session state between statements; the prune and the reseal take only transaction-level locks, as the migrations' direct connection rule asks (`install.md`).
+- **CSL-948** · partly · **PgBouncer in transaction mode**: tasks hold no session state between statements; the prune and the reseal take only transaction-level locks, as the migrations' direct connection rule asks (`install.md`). Partly built in wave CS2a; spec 118 says what stays open and for which wave.

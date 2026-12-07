@@ -10,7 +10,13 @@ test('a member reaches none of the areas that run the installation', async ({ pa
   const email = `${unique('member')}@example.com`;
   await createUser(browser, email);
   await login(page, email);
-  for (const path of ['/admin/upgrades', '/admin/events', '/admin/system', '/admin/configuration']) {
+  for (const path of [
+    '/admin/upgrades',
+    '/admin/events',
+    '/admin/system',
+    '/admin/configuration',
+    '/admin/worker',
+  ]) {
     await page.goto(path);
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Nodes' })).toHaveCount(0);
@@ -26,6 +32,21 @@ test('the upgrade page shows the nodes, the cleanup migrations and how to upgrad
   await expect(page.getByRole('heading', { name: 'Nodes' })).toBeVisible();
   await expect(page.getByText('No cleanup migration waits.')).toBeVisible();
   await expect(page.getByText('git pull && docker compose up -d --build')).toBeVisible();
+  await checkAccessibility(page);
+});
+
+// Spec 118: the Worker section reads what the workers report, and names the way to add one
+// when none did. Which of the two shows depends on what ran before.
+test('the Worker section shows the workers or says how to add one', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  await page.goto('/admin/worker');
+  await expect(page.getByRole('heading', { name: 'Worker', exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole('columnheader', { name: 'Can' }).or(page.getByText('No worker reported')).first(),
+  ).toBeVisible();
+  const answer = await page.request.get('/api/v1/admin/workers');
+  expect(answer.status()).toBe(200);
+  expect(Array.isArray((await answer.json()).workers)).toBe(true);
   await checkAccessibility(page);
 });
 

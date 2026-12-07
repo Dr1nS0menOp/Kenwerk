@@ -106,6 +106,9 @@ type Facts struct {
 	// EventLagConsumer which one; zero when every consumer is at the head (spec 068).
 	EventLag         time.Duration
 	EventLagConsumer string
+	// EventsBreach is the rule of the event log a worker found broken in its newest hourly
+	// check, with its detail; empty when the log held or no worker checked (spec 118, D12).
+	EventsBreach string
 	// MailConfigured says whether a mail server is set; MailFailed1d counts mails that
 	// failed in the last day.
 	MailConfigured bool
@@ -372,6 +375,8 @@ func work(f Facts) Check {
 	switch {
 	case f.OutboxStuck > 0:
 		return check("work", Problem, "outbox_stuck", values)
+	case f.EventsBreach != "":
+		return check("work", Problem, "events_breach", map[string]any{"breach": f.EventsBreach})
 	case !f.OldestEventWaiting.IsZero() && f.Now.Sub(f.OldestEventWaiting) > EventWaitWarnAfter:
 		return check("work", Warn, "events_waiting", map[string]any{"seconds": int(f.Now.Sub(f.OldestEventWaiting).Seconds())})
 	case f.EventLag > EventLagWarnAfter:
@@ -453,6 +458,7 @@ var Sentences = map[string]string{
 	"work_ok":           "Background work runs.",
 	"work_failed":       "{jobs} job(s) failed in the last 7 days and {events} event(s) gave up. Look under Care.",
 	"outbox_stuck":      "{outbox} event(s) have waited more than an hour to reach the queue. Check the queue and the worker.",
+	"events_breach":     "The event log breaks one of its rules: {breach}. Run kenwerk events check, and see the monitoring guide.",
 	"events_waiting":    "An event has waited {seconds} seconds to be passed on. Check that a worker runs.",
 	"events_lagging":    "The {consumer} consumer of events is {seconds} seconds behind. Check the worker and its log.",
 	"audit_ok":          "Audit events are sealed in the chain within seconds.",

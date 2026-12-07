@@ -6,11 +6,11 @@ How to read this chapter: see [01-console-runs-the-installation.md](01-console-r
 
 Every item of chapter 02 is judged on three questions, in this order. The first answer that rules something out decides.
 
-- **CSL-300** · new · **Recovery: must it work when the server does not?** A command that recovers an installation the console cannot reach stays a command: the first administrator, a restore onto a clean machine, the way back after a restore stopped halfway, the check of a configuration before a restart. A console that is down cannot help bring itself up. *Proof:* chapter 11 lists, for each class K item that recovers, the state in which the console is unreachable.
-- **CSL-301** · new · **Security: what could a stolen administrator session do with it, against what the threat model holds?** The threat model (`docs/security/threat-model.md`) holds that an administrator has no automatic access to content, that the audit chain cannot be rewritten by the application role, that backups hold against a compromised app process, and that a restore needs a system administrator, a fresh login, a second factor and a code from the worker's log. An item may enter the console only behind a guard that keeps each of those true (chapter 06). If no guard can, it stays a command. *Proof:* chapter 06 gives the tier of every class C item.
-- **CSL-302** · new · **Platform: can it work the same on Compose, Kubernetes and LXC?** An item that only one platform can carry out goes into the console only as a capability the worker reports (CSL-410), so the console never offers what this installation cannot do; on the other platforms it is shown with the command. *Proof:* 3.6.
-- **CSL-303** · new · **What the server needs to start stays in the configuration**, shown with its source (roadmap: "what the server needs to start … stays in the configuration and shows read-only with its source"). A setting the server reads only at start is shown, not changed: a value stored in the database would be ignored until a restart, and a wrong one could stop the start that would correct it.
-- **CSL-304** · new · **Secrets stay where they are.** A password or token never moves into the database, where every backup and copy would carry it (spec 058, 1.3). The console shows `(set)` and the source.
+- **CSL-300** · built · **Recovery: must it work when the server does not?** A command that recovers an installation the console cannot reach stays a command: the first administrator, a restore onto a clean machine, the way back after a restore stopped halfway, the check of a configuration before a restart. A console that is down cannot help bring itself up. *Proof:* chapter 11 lists, for each class K item that recovers, the state in which the console is unreachable. Built in wave CS2a (spec 118).
+- **CSL-301** · built · **Security: what could a stolen administrator session do with it, against what the threat model holds?** The threat model (`docs/security/threat-model.md`) holds that an administrator has no automatic access to content, that the audit chain cannot be rewritten by the application role, that backups hold against a compromised app process, and that a restore needs a system administrator, a fresh login, a second factor and a code from the worker's log. An item may enter the console only behind a guard that keeps each of those true (chapter 06). If no guard can, it stays a command. *Proof:* chapter 06 gives the tier of every class C item. Built in wave CS2a (spec 118).
+- **CSL-302** · built · **Platform: can it work the same on Compose, Kubernetes and LXC?** An item that only one platform can carry out goes into the console only as a capability the worker reports (CSL-410), so the console never offers what this installation cannot do; on the other platforms it is shown with the command. *Proof:* 3.6. Built in wave CS2a (spec 118).
+- **CSL-303** · built · **What the server needs to start stays in the configuration**, shown with its source (roadmap: "what the server needs to start … stays in the configuration and shows read-only with its source"). A setting the server reads only at start is shown, not changed: a value stored in the database would be ignored until a restart, and a wrong one could stop the start that would correct it. Built in wave CS2a (spec 118).
+- **CSL-304** · built · **Secrets stay where they are.** A password or token never moves into the database, where every backup and copy would carry it (spec 058, 1.3). The console shows `(set)` and the source. Built in wave CS2a (spec 118).
 
 ## 3.2 Commands
 
@@ -134,7 +134,7 @@ All 47 settings of 2.2 are **S**, with one exception, CSL-169. The reasons, by k
 
 ## 3.6 The counts
 
-- **CSL-310** · new · The sorting of the 132 items of chapter 02:
+- **CSL-310** · built · The sorting of the 132 items of chapter 02: Built in wave CS2a (spec 118).
 
 | Group | Change in the console | Show only | Command only | All |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ Security decides far more than those two: it is why the backup rule, outgoing ca
 
 ## 3.7 Platforms
 
-- **CSL-320** · new · What each class C and S area needs from the platform, and what it does where it cannot:
+- **CSL-320** · partly · What each class C and S area needs from the platform, and what it does where it cannot: Partly built in wave CS2a; spec 118 says what stays open and for which wave.
 
 | Area | Compose | Kubernetes | LXC and packages |
 |---|---|---|---|
@@ -175,5 +175,5 @@ Security decides far more than those two: it is why the backup rule, outgoing ca
 | Codes in the worker's log | `docker compose logs backup` | `kubectl logs deploy/kenwerk-worker` | `journalctl -u kenwerk-worker` |
 | Start-up configuration | Server and worker each report theirs | The same | The same |
 
-- **CSL-321** · new · Without any worker, the console offers no class C item that needs one: each area says that no worker has reported, names the platform's way to add one, and shows the command. *Why:* a button that does nothing for ever is worse than none. *Proof:* an e2e test with no worker row.
+- **CSL-321** · partly · Without any worker, the console offers no class C item that needs one: each area says that no worker has reported, names the platform's way to add one, and shows the command. *Why:* a button that does nothing for ever is worse than none. *Proof:* an e2e test with no worker row. Partly built in wave CS2a; spec 118 says what stays open and for which wave.
 - **CSL-322** · later · Where a platform has an outside service that does the work better, such as a managed database's own backups or a cluster's backup operator, the worker may report that the target is managed elsewhere, and the console shows only its last result. Not in spec 075.

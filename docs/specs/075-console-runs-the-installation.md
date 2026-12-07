@@ -1,6 +1,6 @@
 # Spec 075: The console runs the installation
 
-Status: study and plan, 2026-11-14. Wave CS1 is built (2026-11-14); waves CS2 to CS6 wait for 1.0. Since ADR-055 (2026-11-30) they no longer wait by rule: blueprint 08.5 places CS2 and CS6 before 1.0 and CS3 to CS5 after, decided on the product owner's behalf, may be overruled.
+Status: study and plan, 2026-11-14. Wave CS1 is built (2026-11-14). Wave CS2 is split in two by spec 118: CS2a, the worker in Go and what it reports, is built (2026-12-06); CS2b, the tasks, follows. Waves CS3 to CS6 wait for 1.0. Since ADR-055 (2026-11-30) they no longer wait by rule: blueprint 08.5 places CS2 and CS6 before 1.0 and CS3 to CS5 after, decided on the product owner's behalf, may be overruled.
 
 Study: [blueprint 11](../blueprint/11-console/01-console-runs-the-installation.md), chapters 02 to 12, lines CSL-001 to CSL-1220. Basis: the roadmap item "Running the installation from the admin screen" (`08-roadmap.md`, "Wanted, later"), specs 058, 059, 068, 069 and 070, ADR-040 to ADR-044. The study sorts 132 commands, settings, fixed values and scripts: 25 change in the console (13 built, 12 new), 69 are shown only, and 38 stay commands, each with its reason (chapter 03).
 

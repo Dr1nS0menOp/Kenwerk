@@ -219,7 +219,7 @@ A jump over several releases is allowed: the binary runs every migration in orde
 
 ## Watching an upgrade
 
-Administration, Overview, **Upgrades** shows each node with its release, the newest migration it knows and when it was last seen, the migrations that wait, each cleanup (contract) migration with the nodes it waits for and when its grace ends, and the last upgrade marker with the backup it names. It only shows: the upgrade itself stays the command of your platform.
+Administration, Overview, **Upgrades** shows each node with its release, the newest migration it knows and when it was last seen, the migrations that wait, each cleanup (contract) migration with the nodes it waits for and when its grace ends, and the last upgrade marker with the backup it names. It only shows: the upgrade itself stays the command of your platform. Beside the nodes it lists the workers (spec 118), and warns when a worker runs another release than the newest node, when two workers run, or when a worker of a release from before spec 118 still asks what to do: upgrade the worker with the server (in Compose, `KENWERK_BACKUP_IMAGE` must name the same release). The way to upgrade shown is that of the newest live worker's platform; all three show while no worker's platform is known.
 
 
 `/metrics` shows how far it is:

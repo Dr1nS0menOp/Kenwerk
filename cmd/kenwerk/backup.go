@@ -17,6 +17,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/restore"
 	"github.com/kenwerk/kenwerk/internal/settings"
+	"github.com/kenwerk/kenwerk/internal/worker"
 )
 
 // The backup worker (the backup service of Compose, a Kubernetes CronJob or a systemd
@@ -71,46 +72,97 @@ func cmdBackupNext(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return err
 	}
 	defer done()
-	gate := workerGate(*keyPath, stderr)
-	// A restore goes before any backup: the console asked for it, and it makes its own
-	// safety backup. It goes on only with the code this service wrote to its log.
+	a, err := askNext(ctx, svc, pool, workerGate(*keyPath, stderr), *heldPath,
+		backups.Defaults{Interval: *interval, Keep: *keep, KeyFingerprint: *key})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, a.line())
+	return nil
+}
+
+// nextAnswer is what the worker should do now: one of restore, code, say, now or wait.
+type nextAnswer struct {
+	what      string
+	restoreID string
+	backup    string
+	code      string
+	sentence  string
+	reason    string
+	keep      int
+	wait      time.Duration
+}
+
+// line is the answer as `backup next` prints it.
+func (a nextAnswer) line() string {
+	switch a.what {
+	case "restore":
+		return fmt.Sprintf("restore %s %s", a.restoreID, a.backup)
+	case "code":
+		return fmt.Sprintf("code %s %s %d", a.backup, a.code, int(restore.CodeLifetime.Minutes()))
+	case "say":
+		return "say " + a.sentence
+	case "now":
+		return fmt.Sprintf("now %s %d", a.reason, a.keep)
+	}
+	return fmt.Sprintf("wait %d %d", int(a.wait.Seconds()), a.keep)
+}
+
+// order is the answer as the loop of `worker run` takes it. The code of a restore goes to the
+// log in the words operators and the restore drill read.
+func (a nextAnswer) order() worker.Order {
+	switch a.what {
+	case "restore":
+		return worker.Order{Kind: worker.OrderRestore, RestoreID: a.restoreID, Backup: a.backup}
+	case "code":
+		return worker.Order{Kind: worker.OrderSay, Line: fmt.Sprintf(
+			"To restore %s, enter this confirmation code in the console: %s (valid %d minutes)",
+			a.backup, a.code, int(restore.CodeLifetime.Minutes()))}
+	case "say":
+		return worker.Order{Kind: worker.OrderSay, Line: a.sentence}
+	case "now":
+		return worker.Order{Kind: worker.OrderBackup, Reason: a.reason, Keep: a.keep}
+	}
+	return worker.Order{Kind: worker.OrderWait, Wait: a.wait, Keep: a.keep}
+}
+
+// askNext asks the console what the worker should do now. A restore goes before any backup:
+// the console asked for it, and it makes its own safety backup; it goes on only with the code
+// the worker wrote to its log. A held file that cannot be read stops this answer, and with it
+// the console's schedule; the worker then backs up on its own interval and removes nothing
+// (spec 076).
+func askNext(ctx context.Context, svc *backups.Service, pool *pgxpool.Pool, gate restore.Gate, heldPath string,
+	defaults backups.Defaults) (nextAnswer, error) {
 	c, err := restore.Claim(ctx, pool, gate)
 	if err != nil {
-		return err
+		return nextAnswer{}, err
 	}
 	if c.Restore != nil {
-		fmt.Fprintf(stdout, "restore %s %s\n", c.Restore.ID, c.Restore.BackupName)
-		return nil
+		return nextAnswer{what: "restore", restoreID: c.Restore.ID.String(), backup: c.Restore.BackupName}, nil
 	}
 	if c.Show != nil {
-		fmt.Fprintf(stdout, "code %s %s %d\n", c.Show.BackupName, c.Code, int(restore.CodeLifetime.Minutes()))
-		return nil
+		return nextAnswer{what: "code", backup: c.Show.BackupName, code: c.Code}, nil
 	}
-	// A file that cannot be read stops this answer, and with it the console's schedule; the
-	// shell then backs up on its own interval and removes nothing (spec 076).
-	held, err := backups.LoadHeld(*heldPath)
+	held, err := backups.LoadHeld(heldPath)
 	if err != nil {
-		return err
+		return nextAnswer{}, err
 	}
-	defaults := backups.Defaults{Interval: *interval, Keep: *keep, KeyFingerprint: *key, Held: &held}
-	line, err := svc.ConfirmFewer(ctx, gate, defaults)
+	defaults.Held = &held
+	sentence, err := svc.ConfirmFewer(ctx, gate, defaults)
 	if err != nil {
-		return err
+		return nextAnswer{}, err
 	}
-	if line != "" {
-		fmt.Fprintf(stdout, "say %s\n", line)
-		return nil
+	if sentence != "" {
+		return nextAnswer{what: "say", sentence: sentence}, nil
 	}
 	d, err := svc.Next(ctx, defaults)
 	if err != nil {
-		return err
+		return nextAnswer{}, err
 	}
 	if d.Now {
-		fmt.Fprintf(stdout, "now %s %d\n", d.Reason, d.Keep)
-		return nil
+		return nextAnswer{what: "now", reason: d.Reason, keep: d.Keep}, nil
 	}
-	fmt.Fprintf(stdout, "wait %d %d\n", int(d.Wait.Seconds()), d.Keep)
-	return nil
+	return nextAnswer{what: "wait", wait: d.Wait, keep: d.Keep}, nil
 }
 
 // cmdBackupHeld prints how many backups the worker holds to, 0 when it holds nothing yet, so

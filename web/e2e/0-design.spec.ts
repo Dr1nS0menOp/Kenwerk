@@ -3498,9 +3498,25 @@ test.describe('the console that runs the installation', () => {
     await fixText(known, '81');
   }
 
+  /**
+   * Whether a worker reported depends on what ran before, so the upgrade page is pictured with
+   * none: the Worker section has pictures of its own.
+   */
+  async function withoutWorkers(page: Page) {
+    await page.route('**/api/v1/admin/upgrades', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...json, workers: { workers: [], earlier: null, live: 0, platform: 'unknown' } },
+      });
+    });
+  }
+
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`UpgradesTab: the upgrade page, ${colorScheme}`, async ({ browser }) => {
       const page = await installationPage(browser, colorScheme);
+      await withoutWorkers(page);
       await page.goto('/admin/upgrades');
       await expect(page.getByText('No cleanup migration waits.')).toBeVisible();
       await fixText(page.locator('main time'), 'just now');
@@ -3514,6 +3530,7 @@ test.describe('the console that runs the installation', () => {
   test('UpgradesTab: the upgrade page on a phone, right to left', async ({ browser }) => {
     const page = await installationPage(browser);
     await page.setViewportSize(NARROW_SCREEN);
+    await withoutWorkers(page);
     await page.goto('/admin/upgrades');
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
     await expect(page.getByRole('heading', { name: 'Nodes' })).toBeVisible();
@@ -3525,6 +3542,54 @@ test.describe('the console that runs the installation', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
     await page.context().close();
   });
+
+  /** A worker as it reports itself, seen just now (spec 118). */
+  const workerRow = (id: string, platform: string, version: string) => ({
+    id,
+    platform,
+    version,
+    max_migration: 98,
+    started_at: '2026-12-06T09:00:00Z',
+    seen_at: '2026-12-06T10:00:00Z',
+    live: true,
+    log_level: 'info',
+    key_present: true,
+    key_fingerprint: '0123456789abcdef',
+    capabilities: ['backup', 'checkpoint', 'events_check', 'migrate', 'restore'],
+    targets: [{ name: 'local', kind: 'folder', free_bytes: 42_000_000_000, total_bytes: 100_000_000_000 }],
+    problem: '',
+    events_checked_at: '2026-12-06T09:30:00Z',
+    events_breach: '',
+  });
+
+  const workerAreas = {
+    one: { workers: [workerRow('w1', 'compose', 'v1.0.0')], earlier: null, live: 1, platform: 'compose' },
+    two: {
+      workers: [workerRow('w1', 'compose', 'v1.0.0'), workerRow('w2', 'compose', 'v1.0.0')],
+      earlier: null,
+      live: 2,
+      platform: 'compose',
+    },
+    none: { workers: [], earlier: null, live: 0, platform: 'unknown' },
+  } as const;
+
+  for (const [name, area] of Object.entries(workerAreas)) {
+    test(`WorkerTab: the workers, ${name}`, async ({ browser }) => {
+      const page = await installationPage(browser);
+      await page.route('**/api/v1/admin/workers', (route) => route.fulfill({ json: area }));
+      await page.goto('/admin/worker');
+      await expect(page.getByRole('heading', { name: 'Worker', exact: true }).first()).toBeVisible();
+      if (area.workers.length > 0) {
+        await expect(page.getByRole('cell', { name: 'Docker Compose' }).first()).toBeVisible();
+        await fixText(page.locator('main time'), 'just now');
+      } else {
+        await expect(page.getByText('No worker reported')).toBeVisible();
+      }
+      await picture(page, `worker-${name}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
 
   test('EventsTab: where the events go', async ({ browser }) => {
     const page = await installationPage(browser);
