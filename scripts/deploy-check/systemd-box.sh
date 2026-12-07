@@ -95,6 +95,7 @@ check_restore_code() {
     exec kenwerk backup restore-request --name "$1" --confirm Kenwerk' sh "$backup" 2>&1) ||
     fail "the server's user could not ask for a restore: $out"
   grep -q 'journalctl -u kenwerk-worker' <<<"$out" || fail "the request does not say where the code is: $out"
+  # shellcheck disable=SC2329 # wait_until calls it by name
   code_shown() { in_box journalctl -u kenwerk-worker --no-pager | grep -q 'enter this confirmation code in the console'; }
   wait_until 120 code_shown || fail "no confirmation code in the worker's journal"
 }

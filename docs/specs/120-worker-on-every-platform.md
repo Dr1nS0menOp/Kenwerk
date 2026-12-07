@@ -106,7 +106,7 @@ The model has room for four times its database work (ADR-036). This wave adds a 
 - [x] The chart renders with `--set backup=null`, as `--reuse-values` from the release before leaves it (`deploy-check helm`).
 - [x] The LXC script, in a container with systemd: the server holds no owner's address; the worker migrates, backs up, signs a checkpoint, reports itself as `systemd` with `backup` and `restore`, writes a restore's code to the journal, and restores a backup over the installation with the server serving again (`deploy-check lxc`).
 - [x] The package's files and scripts: a new installation leaves the worker disabled; an installation of the old layout keeps serving after the upgrade, and moves by the guide's steps (`deploy-check packages`).
-- [x] The server's unit and `kenwerk.env` never hold the owner's address; the worker's unit runs as its own user with only the two capabilities (`TestOnlyTheWorkerHoldsTheOwnerUnderSystemd`).
+- [x] The server's unit and `kenwerk.env` never hold the owner's address; the worker's unit runs as its own user with only the two capabilities (`TestOnlyTheWorkerHoldsTheOwnerUnderSystemd`, `TestTheServersUnitHoldsNoOwnerUnderSystemd`, `TestTheWorkersUnitHasOnlyTwoCapabilities`).
 - [x] No restore capability and a refusal before any node stops where `master.key` is not in the data folder (`TestNoRestoreWhereTheKeyIsNotInTheDataFolder`, `TestTheCheckRefusesARestoreThatCouldNotPutTheKeyBack`).
 - [x] Restored files go to the owner of the old key, also after a stop halfway (`TestRestoredFilesGoToTheServersUser`).
 - [x] The worker's first backup waits for the server's `master.key` (`TestTheFirstBackupWaitsForTheServersMasterKey`), and after a restore the server serves and owns every file (`deploy-check lxc`).

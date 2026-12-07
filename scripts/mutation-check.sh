@@ -2822,7 +2822,7 @@ mutate "a restore makes the schema ops again" cmd/kenwerk/restore.go \
 mutate "the last migration in a dump counts, not the newest" cmd/kenwerk/restore.go \
   's.replace("newest = max(newest, v)", "newest = v")' ./cmd/kenwerk/ -run TestTheNewestMigrationIsReadFromTheDump
 mutate "the files step empties any folder" cmd/kenwerk/restore.go \
-  's.replace("if keyErr != nil \x26\x26 markErr != nil {", "if keyErr != nil \x26\x26 markErr != nil \x26\x26 false {")' ./cmd/kenwerk/ -run TestTheFilesStepEmptiesOnlyADataFolder
+  's.replace("return \"\", fmt.Errorf(\"restore: %s holds no master.key, so it is not emptied\", data)", "return appUID, nil")' ./cmd/kenwerk/ -run TestTheFilesStepEmptiesOnlyADataFolder
 mutate "a backup name may hold a backslash" cmd/kenwerk/restore.go \
   's.replace("strings.ContainsAny(name, `/\\`)", "false")' ./cmd/kenwerk/ -run TestABackupNameStaysInTheBackupFolder
 
@@ -4979,7 +4979,7 @@ mutate_web "Fit measures a zoomed chain as if it were at 100 percent" src/compon
 mutate "the LXC server holds the owner of the tables" deploy/install-lxc.sh \
   's.replace("KENWERK_MIGRATE_ON_START=false\nENV\nchgrp kenwerk", "KENWERK_MIGRATE_DATABASE_URL=postgres://kenwerk_owner:$owner@$database\nENV\nchgrp kenwerk")' $app -run '^TestOnlyTheWorkerHoldsTheOwnerUnderSystemd$'
 mutate "the server's unit reads the worker's file" deploy/systemd/kenwerk.service \
-  's.replace("EnvironmentFile=/etc/kenwerk/kenwerk.env\n", "EnvironmentFile=/etc/kenwerk/kenwerk.env\nEnvironmentFile=/etc/kenwerk/worker.env\n")' $app -run '^TestOnlyTheWorkerHoldsTheOwnerUnderSystemd$'
+  's.replace("EnvironmentFile=/etc/kenwerk/kenwerk.env\n", "EnvironmentFile=/etc/kenwerk/kenwerk.env\nEnvironmentFile=/etc/kenwerk/worker.env\n")' $app -run '^TestTheServersUnitHoldsNoOwnerUnderSystemd$'
 mutate "the package turns the worker on by itself" deploy/packaging/postinstall.sh \
   's.replace("systemctl try-restart kenwerk-worker.service", "systemctl enable --now kenwerk-worker.service")' $app -run '^TestThePackageNeverStartsTheWorkerByItself$'
 mutate "the chart's server mounts the owner of the tables" deploy/helm/kenwerk/templates/_helpers.tpl \

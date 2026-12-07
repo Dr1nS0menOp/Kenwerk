@@ -12,7 +12,7 @@ import (
 // readDeploy reads a file of deploy/.
 func readDeploy(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile("../../deploy/" + name)
+	raw, err := os.ReadFile("../../deploy/" + name) // #nosec G304 -- a file of this repository's deploy folder, named by the test.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,10 @@ func TestOnlyTheWorkerHoldsTheOwnerUnderSystemd(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^umask 077\ncat >/etc/kenwerk/worker.env`).MatchString(script) {
 		t.Error("the worker's environment is written readable by others than root")
 	}
+}
 
+// The server's unit reads only its own environment and holds no capability (spec 120, D6).
+func TestTheServersUnitHoldsNoOwnerUnderSystemd(t *testing.T) {
 	unit := readDeploy(t, "systemd/kenwerk.service")
 	for _, never := range []string{"worker.env", "MIGRATE_DATABASE_URL", "AmbientCapabilities"} {
 		if strings.Contains(unit, never) {
@@ -73,7 +76,11 @@ func TestOnlyTheWorkerHoldsTheOwnerUnderSystemd(t *testing.T) {
 			t.Errorf("the server's unit lacks %q", want)
 		}
 	}
+}
 
+// The worker's unit runs as its own user with only the two capabilities it needs, and never
+// reads the server's environment (spec 120, D7).
+func TestTheWorkersUnitHasOnlyTwoCapabilities(t *testing.T) {
 	workerUnit := readDeploy(t, "systemd/kenwerk-worker.service")
 	for _, want := range []string{
 		"ConditionPathExists=/etc/kenwerk/worker.env\n", "User=kenwerk-worker\n", "Group=kenwerk-worker\n",

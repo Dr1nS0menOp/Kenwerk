@@ -332,27 +332,9 @@ func (s *shellSteps) Check(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	seen, err := checkSums(dir)
 	if err != nil {
-		return fmt.Errorf("restore: the backup has no SHA256SUMS: %w", err)
-	}
-	seen := 0
-	for line := range strings.Lines(string(sums)) {
-		want, file, ok := strings.Cut(strings.TrimSpace(line), "  ")
-		if !ok {
-			continue
-		}
-		if file != filepath.Base(file) {
-			return fmt.Errorf("restore: SHA256SUMS names %q outside the backup", file)
-		}
-		got, err := fileSHA256(filepath.Join(dir, file))
-		if err != nil {
-			return err
-		}
-		if got != want {
-			return fmt.Errorf("restore: %s does not match its checksum", file)
-		}
-		seen++
+		return err
 	}
 	for _, part := range []string{"database.dump.gpg", "files.tar.gz.gpg", "master.key.gpg"} {
 		if _, err := os.Stat(filepath.Join(dir, part)); err != nil {
@@ -365,6 +347,33 @@ func (s *shellSteps) Check(ctx context.Context, name string) error {
 	return s.shell(ctx, decrypt+` "$DIR/master.key.gpg" >/dev/null`, map[string]string{"DIR": dir}, nil)
 }
 
+// checkSums compares every file SHA256SUMS lists in the backup dir with its checksum, and says
+// how many it compared.
+func checkSums(dir string) (int, error) {
+	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil {
+		return 0, fmt.Errorf("restore: the backup has no SHA256SUMS: %w", err)
+	}
+	seen := 0
+	for line := range strings.Lines(string(sums)) {
+		want, file, ok := strings.Cut(strings.TrimSpace(line), "  ")
+		if !ok {
+			continue
+		}
+		if file != filepath.Base(file) {
+			return 0, fmt.Errorf("restore: SHA256SUMS names %q outside the backup", file)
+		}
+		got, err := fileSHA256(filepath.Join(dir, file))
+		if err != nil {
+			return 0, err
+		}
+		if got != want {
+			return 0, fmt.Errorf("restore: %s does not match its checksum", file)
+		}
+		seen++
+	}
+	return seen, nil
+}
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
