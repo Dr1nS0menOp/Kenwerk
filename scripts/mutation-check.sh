@@ -1721,7 +1721,7 @@ mutate "LibreOffice in the PDF helper reaches the network" deploy/pdf/start.sh \
 mutate "the PDF helper offers routes Kenwerk never calls" deploy/pdf/start.sh \
   's.replace("  --pdf-disable-routes \\\n", "")' $app -run TestThePDFHelperStartsLockedDown
 mutate "the PDF helper runs with every right" compose.yaml \
-  's.replace("    cap_drop: [ALL]\n\n  # The virus scanner (spec 111)", "\n  # The virus scanner (spec 111)")' $app -run TestThePDFHelperStartsLockedDown
+  's.replace("    cap_drop: [ALL]\n    mem_limit: 2g\n    pids_limit: 512\n    cpus: \"2\"\n\n  # The virus scanner (spec 111)", "    mem_limit: 2g\n    pids_limit: 512\n    cpus: \"2\"\n\n  # The virus scanner (spec 111)")' $app -run TestThePDFHelperStartsLockedDown
 
 mutate "a private saved block reaches everyone" internal/savedblocks/savedblocks.go \
   's.replace("WHERE b.owner_id = $1\n", "WHERE b.owner_id = $1 OR true\n")' $app -run TestASavedBlockStaysPrivateUntilShared
