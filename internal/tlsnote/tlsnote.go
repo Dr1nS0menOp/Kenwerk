@@ -50,11 +50,19 @@ func Curves() []tls.CurveID {
 		tls.X25519, tls.CurveP256, tls.CurveP384}
 }
 
-// Harden returns a copy of cfg, or a new config, that offers Curves.
+// minVersion is the oldest TLS Harden allows. It is 1.2, not 1.3, because a mail server that
+// speaks only 1.2 still gets the mail, with a warning (spec 112, D18).
+const minVersion = tls.VersionTLS12
+
+// Harden returns a copy of cfg, or a new config, that offers Curves and no TLS older than 1.2.
+// A higher floor that cfg sets is kept.
 func Harden(cfg *tls.Config) *tls.Config {
-	out := &tls.Config{}
+	out := &tls.Config{MinVersion: minVersion}
 	if cfg != nil {
 		out = cfg.Clone()
+	}
+	if out.MinVersion < minVersion {
+		out.MinVersion = minVersion
 	}
 	out.CurvePreferences = Curves()
 	return out

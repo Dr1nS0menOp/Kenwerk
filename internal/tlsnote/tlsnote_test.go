@@ -36,6 +36,33 @@ func TestTheKeyExchangeOffersMLKEMFirst(t *testing.T) {
 	}
 }
 
+// Harden never offers less than TLS 1.2, and keeps a higher floor a caller chose; mail still
+// connects over TLS 1.2, with a warning, so 1.3 is not forced (spec 112, D18).
+func TestHardenRaisesTheFloorToTLS12AndKeepsAHigherOne(t *testing.T) {
+	cases := []struct {
+		name string
+		in   *tls.Config
+		want uint16
+	}{
+		{"no config", nil, tls.VersionTLS12},
+		{"no floor", &tls.Config{MinVersion: 0}, tls.VersionTLS12},
+		{"TLS 1.0", &tls.Config{MinVersion: tls.VersionTLS10}, tls.VersionTLS12}, //nolint:gosec // G402: the old floor is the input Harden must raise
+		{"TLS 1.3", &tls.Config{MinVersion: tls.VersionTLS13}, tls.VersionTLS13},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := tlsnote.Harden(c.in).MinVersion; got != c.want {
+				t.Fatalf("MinVersion %s, want %s", tls.VersionName(got), tls.VersionName(c.want))
+			}
+		})
+	}
+	old := &tls.Config{MinVersion: tls.VersionTLS10} //nolint:gosec // G402: the old floor is the input Harden must raise
+	tlsnote.Harden(old)
+	if old.MinVersion != tls.VersionTLS10 {
+		t.Fatal("Harden changed the config it was given")
+	}
+}
+
 // What a connection negotiated is written once and read back; a handshake that did not complete
 // is not noted.
 func TestNotesAreWrittenAndReadBack(t *testing.T) {

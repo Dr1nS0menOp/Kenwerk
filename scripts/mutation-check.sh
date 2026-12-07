@@ -2484,6 +2484,10 @@ mutate "the switch does not wait for older nodes" internal/app/ops.go \
   's.replace("ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older {", "ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older \x26\x26 false {")' ./internal/app/ -run TestTheSwitchWaitsForOlderNodes
 mutate "outgoing TLS leaves its key exchange to Go" internal/tlsnote/tlsnote.go \
   's.replace("\tout.CurvePreferences = Curves()\n", "")' ./internal/tlsnote/ -run TestTheKeyExchangeOffersMLKEMFirst
+mutate "outgoing TLS keeps a floor below 1.2" internal/tlsnote/tlsnote.go \
+  's.replace("\tif out.MinVersion < minVersion {\n\t\tout.MinVersion = minVersion\n\t}\n", "")' ./internal/tlsnote/ -run TestHardenRaisesTheFloorToTLS12AndKeepsAHigherOne
+mutate "outgoing TLS lowers a floor of 1.3 to 1.2" internal/tlsnote/tlsnote.go \
+  's.replace("\tif out.MinVersion < minVersion {\n", "\tif out.MinVersion != 0 {\n")' ./internal/tlsnote/ -run TestHardenRaisesTheFloorToTLS12AndKeepsAHigherOne
 mutate "a mail server below TLS 1.3 raises no warning" internal/tlsnote/tlsnote.go \
   's.replace("kind == SMTP \x26\x26 s.BelowTLS13()", "kind == SMTP \x26\x26 false")' ./internal/mail/ -run TestMailOverTLS12IsSentAndWarned
 mutate "an old mail server below TLS 1.3 still counts" internal/tlsnote/tlsnote.go \
