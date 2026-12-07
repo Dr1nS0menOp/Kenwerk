@@ -34,9 +34,13 @@ func (s *Service) forEach(ctx context.Context, r *run, index int, a Action) erro
 			r.note(Step{Key: key + ".limit", Action: ActForEach, State: stepSkipped, Note: "limit_of_actions"})
 			break
 		}
-		holds, err := s.itemHolds(ctx, r, a.When, page)
+		holds, unjudged, err := s.itemHolds(ctx, r, a.When, page)
 		if err != nil {
 			return err
+		}
+		if unjudged != "" {
+			// Once, with the first reason, rather than a line for every page.
+			r.noteOnce(Step{Key: key + ".unjudged", Action: ActForEach, State: stepSkipped, Note: unjudged})
 		}
 		if !holds {
 			continue
@@ -59,16 +63,21 @@ func armKey(index, inner int, page uuid.UUID) string {
 // itemHolds judges the conditions of an arm on one page, loaded as the caller of the run sees
 // it. A page it no longer sees, or that went since the listing, does not hold: a condition that
 // cannot be judged does not hold (spec 092 D5).
-func (s *Service) itemHolds(ctx context.Context, r *run, when *Condition, page uuid.UUID) (bool, error) {
+//
+// The second answer is the reason the conditions could not be judged for this page, such as a
+// value that is no number: the page is then passed over, like one that is not seen, and the run
+// says so once (spec 121, D41).
+func (s *Service) itemHolds(ctx context.Context, r *run, when *Condition, page uuid.UUID) (held bool, unjudged string, err error) {
 	if when == nil {
-		return true, nil
+		return true, "", nil
 	}
 	// The set chose the page, so any kind of page counts, whatever the trigger was.
-	f, reason, err := s.loadFacts(ctx, r, page, func(string) bool { return true })
+	f, reason, err := s.loadFacts(ctx, r, page, when, func(string) bool { return true })
 	if err != nil || reason != "" {
-		return false, err
+		return false, "", err
 	}
-	return when.holds(f, s.now()), nil
+	held, unjudged = when.holds(f, s.now())
+	return held, unjudged, nil
 }
 
 // armStep does one step of an arm on one page. A refusal is that page's alone (spec 121, D31):

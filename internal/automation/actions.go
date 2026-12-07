@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/google/uuid"
@@ -31,9 +32,8 @@ func (s *Service) values(ctx context.Context, r *run, a Action, page *uuid.UUID)
 	if err != nil {
 		return nil, err
 	}
-	out["page.title"], out["found.title"] = d.Title, d.Title
-	out["page.url"] = s.Origin + d.Address
-	out["page.author"], out["page.owner"] = d.CreatedByName, d.OwnerName
+	maps.Copy(out, pageValues(s.Origin, d))
+	out["found.title"] = d.Title
 	if a.WithText {
 		if out["page.text"], err = plainText(d.Document); err != nil {
 			return nil, err

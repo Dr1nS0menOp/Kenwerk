@@ -291,7 +291,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.outward = outward.NewService(a.pool, a.outwardOptions())
 	a.automation = automation.NewService(automation.Deps{Pool: a.pool, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
 		Tasks: a.tasks, Comments: a.comments, Watches: a.watches, Templates: a.templates, Notify: a.notify, Jobs: a.jobs, Features: a.features,
-		Outward: a.outward, Origin: cfg.PublicOrigin()})
+		Outward: a.outward, Search: a.search, Origin: cfg.PublicOrigin()})
 	a.webhooks = webhooks.NewService(a.pool, a.perms, a.identity, a.outward, a.keyring, a.notify)
 	a.collab = collab.NewService(a.pool, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
 		InstanceID: a.instanceID, Parts: a.features})

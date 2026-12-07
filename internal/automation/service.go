@@ -31,6 +31,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/search"
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/spaces"
 	"github.com/kenwerk/kenwerk/internal/tasks"
@@ -70,7 +71,9 @@ type Deps struct {
 	Jobs      *jobs.Service
 	Features  *features.Service
 	Outward   *outward.Service
-	Origin    string
+	// Search judges the query condition, as the account of the run (spec 121, PLT-069).
+	Search *search.Service
+	Origin string
 }
 
 // Service keeps rules and runs them.
@@ -209,7 +212,7 @@ func (s *Service) goneFrom(ctx context.Context, at stepAt) ([]Problem, error) {
 			if !ok {
 				return nil, err
 			}
-			out = append(out, fault{"host_not_allowed", e.Message}.at(at.index, at.where))
+			out = append(out, fault{code: "host_not_allowed", message: e.Message}.at(at.index, at.where))
 		}
 	}
 	if a.To != ToGroup && a.Type != ActRestrict || a.TargetID == nil {
@@ -220,7 +223,7 @@ func (s *Service) goneFrom(ctx context.Context, at stepAt) ([]Problem, error) {
 		return nil, err
 	}
 	if !found {
-		out = append(out, fault{"group_gone", "This group no longer exists."}.at(at.index, at.where))
+		out = append(out, fault{code: "group_gone", message: "This group no longer exists."}.at(at.index, at.where))
 	}
 	return out, nil
 }

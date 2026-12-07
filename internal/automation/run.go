@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -60,6 +61,9 @@ type run struct {
 	// actions counts what really ran, against the limit of 50.
 	actions int
 	found   []uuid.UUID
+	// mayName says whether the person the run reads as may look at profiles; asked once, for the
+	// queries of the conditions.
+	mayName *bool
 }
 
 func (r *run) finished(key string) bool {
@@ -226,8 +230,8 @@ func (s *Service) perform(ctx context.Context, r *run) (string, error) {
 		if err != nil || reason != "" {
 			return reason, err
 		}
-		if !r.rule.Definition.Conditions.holds(f, s.now()) {
-			return "conditions_not_met", nil
+		if reason := verdict(r.rule.Definition.Conditions.holds(f, s.now())); reason != "" {
+			return reason, nil
 		}
 	}
 	return "", s.runSteps(ctx, r)
@@ -279,12 +283,12 @@ func (s *Service) stopForDisabledOwner(ctx context.Context, rule Rule) error {
 // factsFor loads the page of the trigger as the account sees it (D11). A page the account
 // cannot see ends the run, so a rule can never learn about a page through a condition.
 func (s *Service) factsFor(ctx context.Context, r *run, pageID uuid.UUID) (facts, string, error) {
-	return s.loadFacts(ctx, r, pageID, func(kind string) bool { return wantsKind(r.context.Trigger, kind) })
+	return s.loadFacts(ctx, r, pageID, r.rule.Definition.Conditions, func(kind string) bool { return wantsKind(r.context.Trigger, kind) })
 }
 
-// loadFacts loads a page as the caller of the run sees it, for conditions; a page of a kind that
-// wanted refuses gives the reason other_kind.
-func (s *Service) loadFacts(ctx context.Context, r *run, pageID uuid.UUID, wanted func(kind string) bool) (facts, string, error) {
+// loadFacts loads a page as the caller of the run sees it, for the conditions of tree; a page of a
+// kind that wanted refuses gives the reason other_kind.
+func (s *Service) loadFacts(ctx context.Context, r *run, pageID uuid.UUID, tree *Condition, wanted func(kind string) bool) (facts, string, error) {
 	var f facts
 	d, err := s.Pages.Get(ctx, r.caller, pageID)
 	if apperr.IsNotFound(err) {
@@ -314,7 +318,7 @@ func (s *Service) loadFacts(ctx context.Context, r *run, pageID uuid.UUID, wante
 	if err := s.relations(ctx, &f, pageID); err != nil {
 		return f, "", err
 	}
-	return f, "", nil
+	return f, "", s.moreFacts(ctx, r, &f, d, tree)
 }
 
 func (s *Service) relations(ctx context.Context, f *facts, pageID uuid.UUID) error {
@@ -390,6 +394,14 @@ func (r *run) note(st Step) {
 		return
 	}
 	r.steps = append(r.steps, st)
+}
+
+// noteOnce adds a line to the log unless it holds one with that key, for what could repeat for
+// every page of a set.
+func (r *run) noteOnce(st Step) {
+	if !slices.ContainsFunc(r.steps, func(have Step) bool { return have.Key == st.Key }) {
+		r.steps = append(r.steps, st)
+	}
 }
 
 func (s *Service) saveSteps(ctx context.Context, r *run) error {
@@ -519,8 +531,8 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 		if err != nil {
 			return out, err
 		}
-		if reason == "" && !rule.Definition.Conditions.holds(f, s.now()) {
-			reason = "conditions_not_met"
+		if reason == "" {
+			reason = verdict(rule.Definition.Conditions.holds(f, s.now()))
 		}
 		if reason != "" {
 			out.Outcome = reason
