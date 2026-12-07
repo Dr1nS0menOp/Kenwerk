@@ -33,7 +33,12 @@ func TestCapabilitiesSayWhatIsOnAndNothingMore(t *testing.T) {
 	e.app.Exchange().SetPDFHelper("http://helper.invalid")
 	defer e.app.Exchange().SetPDFHelper("")
 	got = owner.ok("GET", "/api/v1/system/capabilities", nil)
-	if got["pdf_export"] != true || got["office_preview"] != true {
-		t.Fatalf("with a PDF helper: %v", got)
+	if got["pdf_export"] != true || got["office_preview"] != false {
+		t.Fatalf("with a PDF helper, office files still need their own (spec 115, D4): %v", got)
+	}
+	e.app.Exchange().SetOfficeHelper("http://office.invalid", "")
+	defer e.app.Exchange().SetOfficeHelper("", "")
+	if got = owner.ok("GET", "/api/v1/system/capabilities", nil); got["office_preview"] != true {
+		t.Fatalf("with an office helper: %v", got)
 	}
 }

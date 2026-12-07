@@ -110,6 +110,29 @@ func (s *Service) inside(host string) bool {
 	return !s.o.Outward.AllowPrivate && (host == "localhost" || strings.HasSuffix(host, ".localhost"))
 }
 
+// checkOffice refuses an office service without a program it knows, and a password for
+// Collabora, which takes none (spec 115, D6). Without an address the program may be left out.
+func checkOffice(ch OfficeChange) error {
+	switch ch.Converter {
+	case ConverterCollabora, ConverterLibreOffice:
+	case "":
+		if strings.TrimSpace(ch.URL) != "" {
+			return errConverter
+		}
+	default:
+		return errConverter
+	}
+	if err := settings.CheckSecret(ch.Password, "password"); err != nil {
+		return err
+	}
+	if ch.Converter == ConverterCollabora && ch.Password.Action == settings.SecretSet {
+		return apperr.Invalid("Collabora takes no password: it answers only the addresses its own settings allow.")
+	}
+	return nil
+}
+
+var errConverter = apperr.Invalid("The office service is collabora or libreoffice.")
+
 // checkDrawing checks the drawing service as the environment's setting is checked, and returns
 // its origin; empty turns drawing off. The browser frames it, the server never calls it.
 func (s *Service) checkDrawing(raw string) (string, error) {

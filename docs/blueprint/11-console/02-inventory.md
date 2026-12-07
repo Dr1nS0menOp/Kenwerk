@@ -95,7 +95,7 @@ From `internal/config/config.go`: each is a variable `KENWERK_<NAME>`, a key of 
 | CSL-175 | `METRICS_TOKEN` | The token of `/metrics` (secret). When set, General shows the token as set and read-only; without it a system administrator sets one there (spec 101) |
 | CSL-176 | `PDF_URL` | The PDF helper. When set, it holds the helper and its password, and General shows them read-only; without it a system administrator sets them there (spec 101) |
 | CSL-177 | `PDF_PASSWORD` | Its password (secret) |
-| CSL-178 | `COLLABORA_URL` | An office service. When set, General shows it read-only; without it a system administrator sets it there (spec 101) |
+| CSL-178 | `COLLABORA_URL` | An office service. When set, General shows it read-only; without it a system administrator sets it there (spec 101). Since spec 115 `OFFICE_URL`, with `OFFICE_PASSWORD`, names the office helper in the same way; the two never together |
 | CSL-179 | `DRAWING_URL` | The draw.io service. When set, General shows it read-only; without it a system administrator sets it there (spec 101) |
 | CSL-180 | `PUBLISH_DIR` | Where public sites are written |
 | CSL-181 | `TRACING` | Send traces to a collector |

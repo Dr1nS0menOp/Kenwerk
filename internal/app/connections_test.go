@@ -32,6 +32,7 @@ const (
 	metricsRoute     = connectionsRoute + "/metrics"
 	clientSecret     = "a-Client-secret-only-the-provider-knows"
 	pdfPassword      = "a-Password-only-the-pdf-helper-knows"
+	officePassword   = "a-Password-only-the-stored-office-helper-knows"
 	metricsSecret    = "aMetricsTokenOfMoreThanThirtyTwoCharacters0123"
 )
 
@@ -53,6 +54,12 @@ func pdfChange(address string, password map[string]any, code string) map[string]
 	return map[string]any{"url": address, "password": password, "code": code}
 }
 
+// officeChange is a change of the office service: its program, its address and, for the
+// office helper, its password (spec 115, D6).
+func officeChange(converter, address string, password map[string]any, code string) map[string]any {
+	return map[string]any{"converter": converter, "url": address, "password": password, "code": code}
+}
+
 func addressChange(address, code string) map[string]any {
 	return map[string]any{"url": address, "code": code}
 }
@@ -66,7 +73,7 @@ func everyChange(code string) map[string]map[string]any {
 	return map[string]map[string]any{
 		providerRoute: providerChange("https://auth.example.com", secretSet(clientSecret), code),
 		pdfRoute:      pdfChange("https://pdf.example.com", secretSet(pdfPassword), code),
-		officeRoute:   addressChange("https://office.example.com", code),
+		officeRoute:   officeChange(connections.ConverterLibreOffice, "https://office.example.com", secretSet(officePassword), code),
 		drawingRoute:  addressChange("https://draw.example.com", code),
 		metricsRoute:  metricsChange(secretSet(metricsSecret), code),
 	}
@@ -152,15 +159,17 @@ func storeEveryConnection(t *testing.T, root *user, recovery []string) {
 // forms in the table.
 func assertHoldsNoSecret(t *testing.T, e *env, what, text string) {
 	t.Helper()
-	var sealed [3][]byte
-	// Written as three subqueries, so an installation without the row reads three nulls.
+	var sealed [4][]byte
+	// Written as subqueries, so an installation without the row reads nulls.
 	if err := e.app.Pool().QueryRow(context.Background(), `SELECT (SELECT oidc_client_secret_sealed FROM connections),
-		(SELECT pdf_password_sealed FROM connections), (SELECT metrics_token_sealed FROM connections)`).
-		Scan(&sealed[0], &sealed[1], &sealed[2]); err != nil {
+		(SELECT pdf_password_sealed FROM connections), (SELECT metrics_token_sealed FROM connections),
+		(SELECT office_password_sealed FROM connections)`).
+		Scan(&sealed[0], &sealed[1], &sealed[2], &sealed[3]); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{clientSecret, pdfPassword, metricsSecret, base64.StdEncoding.EncodeToString(sealed[0]),
-		base64.StdEncoding.EncodeToString(sealed[1]), base64.StdEncoding.EncodeToString(sealed[2])} {
+	for _, secret := range []string{clientSecret, pdfPassword, officePassword, metricsSecret,
+		base64.StdEncoding.EncodeToString(sealed[0]), base64.StdEncoding.EncodeToString(sealed[1]),
+		base64.StdEncoding.EncodeToString(sealed[2]), base64.StdEncoding.EncodeToString(sealed[3])} {
 		if secret != "" && strings.Contains(text, secret) {
 			t.Fatalf("%s holds a secret: %s", what, text)
 		}
@@ -201,27 +210,49 @@ func TestAnInvalidAddressIsRefused(t *testing.T) {
 	root := admin(e)
 	clerk := e.user("clerk@example.com", identity.PermUseProduct, identity.PermAdministrator)
 	_, recovery := root.enrolTOTP()
-	refused := []struct {
-		route  string
-		change map[string]any
-	}{
+	refused := []refusedChange{
 		{providerRoute, providerChange("auth.example.com", secretSet(clientSecret), "")},
 		{providerRoute, providerChange("https://auth.example.com/?tenant=1", secretSet(clientSecret), "")},
 		{providerRoute, providerChange("http://auth.example.com", secretSet(clientSecret), "")},
 		{providerRoute, providerChange("https://127.0.0.1/realm", secretSet(clientSecret), "")},
 		{providerRoute, providerChange("https://auth.example.com", secretKeep(), "")},
 		{pdfRoute, pdfChange("https://localhost:3000", secretKeep(), "")},
-		{officeRoute, addressChange("https://user:pw@office.example.com", "")},
+		{officeRoute, officeChange(connections.ConverterCollabora, "https://user:pw@office.example.com", secretKeep(), "")},
 		{drawingRoute, addressChange("https://draw.example.com/path", "")},
 		{metricsRoute, metricsChange(secretSet("too-short"), "")},
 	}
+	assertRefusedAsInvalid(t, root, recovery, refused)
+	assertNoConnectionStored(t, e, clerk)
+}
+
+// A program Kenwerk does not know, and a password for Collabora, which takes none, are refused
+// (spec 115, D6). Apart from the addresses above, so the attempts stay under the rate limit.
+func TestAnInvalidOfficeServiceIsRefused(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	clerk := e.user("clerk@example.com", identity.PermUseProduct, identity.PermAdministrator)
+	_, recovery := root.enrolTOTP()
+	assertRefusedAsInvalid(t, root, recovery, []refusedChange{
+		{officeRoute, officeChange("wordperfect", "https://office.example.com", secretKeep(), "")},
+		{officeRoute, officeChange(connections.ConverterCollabora, "https://office.example.com", secretSet(officePassword), "")},
+	})
+	assertNoConnectionStored(t, e, clerk)
+}
+
+// refusedChange is a change of one connection that the server must refuse.
+type refusedChange struct {
+	route  string
+	change map[string]any
+}
+
+func assertRefusedAsInvalid(t *testing.T, root *user, recovery []string, refused []refusedChange) {
+	t.Helper()
 	for i, r := range refused {
 		r.change["code"] = recovery[i%len(recovery)]
 		if out := root.want(http.StatusBadRequest, "PUT", r.route, r.change); !strings.Contains(out, "invalid") {
 			t.Fatalf("%s %v: %s", r.route, r.change, out)
 		}
 	}
-	assertNoConnectionStored(t, e, clerk)
 }
 
 // The environment's settings that lock the identity provider and the PDF helper.
@@ -246,7 +277,7 @@ func TestTheEnvironmentLocksItsConnections(t *testing.T) {
 		IdentityProvider: connections.IdentityProviderView{Origin: locked("KENWERK_OIDC_ISSUER"), IdentityProvider: connections.IdentityProvider{
 			Issuer: "https://auth.example.com", ClientID: "client", ClientSecretSet: true, DisplayName: "Company login"}},
 		PDF:    connections.PDFView{Origin: locked("KENWERK_PDF_URL"), PDFHelper: connections.PDFHelper{URL: "http://pdf:3000", PasswordSet: true}},
-		Office: connections.AddressView{Origin: none}, Drawing: connections.AddressView{Origin: none},
+		Office: connections.OfficeView{Origin: none}, Drawing: connections.AddressView{Origin: none},
 		Metrics: connections.MetricsView{Origin: none},
 	}
 	if wanted, _ := json.Marshal(want); string(wanted) != strings.TrimSpace(out) {
@@ -260,7 +291,81 @@ func TestTheEnvironmentLocksItsConnections(t *testing.T) {
 		t.Fatal("a locked change was stored")
 	}
 	// The code was not spent on the changes that could not be made, and an open part changes.
-	root.ok("PUT", officeRoute, addressChange("https://office.example.com", recovery[0]))
+	root.ok("PUT", officeRoute, officeChange(connections.ConverterCollabora, "https://office.example.com", secretKeep(), recovery[0]))
+}
+
+// The office helper set in the environment locks the office part as Collabora's address does
+// (spec 115, D6), and the view names its program.
+func TestTheOfficeHelperInTheEnvironmentLocksTheOfficeService(t *testing.T) {
+	e := newEnvWith(t, func(c *config.Config) {
+		c.OfficeURL, c.OfficePassword = "http://office:3000", officePassword
+	})
+	root := admin(e)
+	_, recovery := root.enrolTOTP()
+	view := root.ok("GET", connectionsRoute, nil)["office"].(map[string]any)
+	lock, _ := view["locked"].(map[string]any)
+	if lock["setting"] != "KENWERK_OFFICE_URL" || view["converter"] != connections.ConverterLibreOffice || view["password_set"] != true {
+		t.Fatalf("the office service from the environment: %+v", view)
+	}
+	mailRefusal(t, root, http.StatusConflict, "PUT", officeRoute,
+		officeChange(connections.ConverterCollabora, "https://office.example.com", secretKeep(), recovery[0]), "connection_locked")
+	if inForce := e.app.Connections().InForce(); inForce.OfficeURL != "http://office:3000" || inForce.CollaboraURL != "" {
+		t.Fatalf("a locked change was stored: %+v", inForce)
+	}
+}
+
+// sealedOfficePassword is the password of the office helper as the table keeps it.
+func sealedOfficePassword(t *testing.T, e *env) []byte {
+	t.Helper()
+	var sealed []byte
+	if err := e.app.Pool().QueryRow(context.Background(), "SELECT office_password_sealed FROM connections").Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	return sealed
+}
+
+// The office service names its program (spec 115, D6): the office helper gets its address and
+// its sealed password, Collabora nothing of it, and the audit names the program.
+func TestTheOfficeServiceNamesItsProgram(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	_, recovery := root.enrolTOTP()
+	office := root.ok("PUT", officeRoute, officeChange(connections.ConverterLibreOffice, "https://office.example.com",
+		secretSet(officePassword), recovery[0]))["office"].(map[string]any)
+	if office["converter"] != connections.ConverterLibreOffice || office["password_set"] != true || office["source"] != connections.SourceDatabase {
+		t.Fatalf("the stored office helper: %v", office)
+	}
+	if sealed := sealedOfficePassword(t, e); len(sealed) == 0 || strings.Contains(string(sealed), officePassword) {
+		t.Fatal("the password of the office helper is not sealed")
+	}
+	inForce := e.app.Connections().InForce()
+	if inForce.OfficeURL != "https://office.example.com" || inForce.OfficePassword != officePassword || inForce.CollaboraURL != "" {
+		t.Fatalf("in force: %+v", inForce)
+	}
+	if !e.app.Exchange().OfficeAvailable() {
+		t.Fatal("the stored office helper is not used")
+	}
+	assertConnectionChange(t, e, "converter", "map[after:libreoffice before:collabora]")
+	assertConnectionChange(t, e, "password", redacted)
+}
+
+// Collabora takes no password, so choosing it removes the one of the office helper.
+func TestCollaboraTakesNoPassword(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	_, recovery := root.enrolTOTP()
+	root.ok("PUT", officeRoute, officeChange(connections.ConverterLibreOffice, "https://office.example.com",
+		secretSet(officePassword), recovery[0]))
+	office := root.ok("PUT", officeRoute, officeChange(connections.ConverterCollabora, "https://office.example.com",
+		secretKeep(), recovery[1]))["office"].(map[string]any)
+	if office["converter"] != connections.ConverterCollabora || office["password_set"] != false || sealedOfficePassword(t, e) != nil {
+		t.Fatalf("Collabora kept a password: %v", office)
+	}
+	inForce := e.app.Connections().InForce()
+	if inForce.CollaboraURL != "https://office.example.com" || inForce.OfficeURL != "" || inForce.OfficePassword != "" {
+		t.Fatalf("in force: %+v", inForce)
+	}
+	assertConnectionChange(t, e, "password", redacted)
 }
 
 func TestTheEnvironmentLocksTheName(t *testing.T) {

@@ -12,6 +12,7 @@ import { Notice } from '../components/notice';
 import { differs, SaveReset } from '../components/save-reset';
 import { ConfirmFields, type Confirmation } from '../components/confirm-change';
 import { SecretField, type SecretChange, type SecretWords } from '../components/secret-field';
+import { ChoiceTiles } from '../components/choice-tiles';
 
 /** Where a part in force comes from, and the setting of the environment that locks it. */
 interface Origin {
@@ -32,13 +33,16 @@ interface ProviderFields {
 interface ConnectionsView {
   identity_provider: Origin & ProviderFields & { client_secret_set: boolean };
   pdf: Origin & { url: string; password_set: boolean };
-  office: Origin & { url: string };
+  office: Origin & { converter: OfficeConverter | ''; url: string; password_set: boolean };
   drawing: Origin & { url: string };
   metrics: Origin & { token_set: boolean };
   updated_at: string | null;
 }
 
 type Part = 'identity_provider' | 'pdf' | 'office' | 'drawing' | 'metrics';
+
+/** The program that opens office files (spec 115, D6). */
+type OfficeConverter = 'libreoffice' | 'collabora';
 
 const CONNECTIONS_KEY = ['connections'];
 
@@ -53,7 +57,10 @@ const ROUTES: Record<Part, string> = {
 const KEEP: SecretChange = { action: 'keep' };
 
 /** The words of one secret, from its keys under `connections`. */
-function secretWords(t: TFunction, name: 'clientSecret' | 'pdfPassword' | 'token'): SecretWords {
+function secretWords(
+  t: TFunction,
+  name: 'clientSecret' | 'pdfPassword' | 'officePassword' | 'token',
+): SecretWords {
   return {
     label: t(`connections.${name}`),
     isSet: t(`connections.${name}Set`),
@@ -223,30 +230,82 @@ export function IdentityProviderPart({ isSystem }: { isSystem: boolean }) {
   );
 }
 
-/** One address of a helper, the office service or the drawing service. */
-function AddressPart({
-  part,
-  view,
-  isSystem,
-}: {
-  part: 'office' | 'drawing';
-  view: ConnectionsView;
-  isSystem: boolean;
-}) {
+/** The address of the drawing service, which the browser opens. */
+function DrawingPart({ view, isSystem }: { view: ConnectionsView; isSystem: boolean }) {
   const { t } = useTranslation();
   return (
     <PartForm
-      part={part}
-      title={t(`connections.${part}Title`)}
-      intro={t(`connections.${part}Intro`)}
+      part="drawing"
+      title={t('connections.drawingTitle')}
+      intro={t('connections.drawingIntro')}
       view={view}
-      stored={{ url: view[part].url }}
+      stored={{ url: view.drawing.url }}
       isSystem={isSystem}
     >
       {(form, set) => (
-        <Field label={t('connections.address')} help={t(`connections.${part}Help`)}>
+        <Field label={t('connections.address')} help={t('connections.drawingHelp')}>
           <input type="url" value={form.url} onChange={(e) => set({ url: e.target.value })} />
         </Field>
+      )}
+    </PartForm>
+  );
+}
+
+/**
+ * The office service: which program opens office files, its address, and the password of the
+ * office helper. Collabora takes no password, so the field is only there for the office helper.
+ */
+function OfficePart({ view, isSystem }: { view: ConnectionsView; isSystem: boolean }) {
+  const { t } = useTranslation();
+  const office = view.office;
+  const stored: { converter: OfficeConverter; url: string; password: SecretChange } = {
+    // With no address the program is not chosen yet: Kenwerk's own helper is the one to suggest.
+    converter: office.url ? office.converter || 'libreoffice' : 'libreoffice',
+    url: office.url,
+    password: KEEP,
+  };
+  return (
+    <PartForm
+      part="office"
+      title={t('connections.officeTitle')}
+      intro={t('connections.officeIntro')}
+      view={view}
+      stored={stored}
+      isSystem={isSystem}
+    >
+      {(form, set, readOnly) => (
+        <>
+          <ChoiceTiles<OfficeConverter>
+            legend={t('connections.officeProgram')}
+            value={form.converter}
+            disabled={readOnly}
+            onChange={(converter) => set({ converter, password: KEEP })}
+            tiles={[
+              {
+                value: 'libreoffice',
+                title: t('connections.officeLibreOffice'),
+                help: t('connections.officeLibreOfficeHelp'),
+              },
+              {
+                value: 'collabora',
+                title: t('connections.officeCollabora'),
+                help: t('connections.officeCollaboraHelp'),
+              },
+            ]}
+          />
+          <Field label={t('connections.address')} help={t('connections.officeHelp')}>
+            <input type="url" value={form.url} onChange={(e) => set({ url: e.target.value })} />
+          </Field>
+          {form.converter === 'libreoffice' && (
+            <SecretField
+              words={secretWords(t, 'officePassword')}
+              isSet={office.converter === 'libreoffice' && office.password_set}
+              value={form.password}
+              disabled={readOnly}
+              onChange={(password) => set({ password })}
+            />
+          )}
+        </>
       )}
     </PartForm>
   );
@@ -338,8 +397,8 @@ export function HelperServicesParts({ isSystem }: { isSystem: boolean }) {
     <>
       {!isSystem && <Notice kind="info">{t('connections.onlySystem')}</Notice>}
       <PDFPart view={q.data} isSystem={isSystem} />
-      <AddressPart part="office" view={q.data} isSystem={isSystem} />
-      <AddressPart part="drawing" view={q.data} isSystem={isSystem} />
+      <OfficePart view={q.data} isSystem={isSystem} />
+      <DrawingPart view={q.data} isSystem={isSystem} />
       <MetricsPart view={q.data} isSystem={isSystem} />
     </>
   );

@@ -4,28 +4,47 @@ package app_test
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// A helper reads hostile files, so it gets no way to the database or the internet (ARC-074).
-func TestHelpersHaveNoWayOut(t *testing.T) {
-	raw, err := os.ReadFile("../../compose.yaml")
-	if err != nil {
+// startHelper runs the start script of the helper image with role, in place of Gotenberg a
+// script that prints the flags it was given, and returns what it printed and whether it started.
+func startHelper(t *testing.T, role string) (string, bool) {
+	t.Helper()
+	bin := t.TempDir()
+	fake := "#!/bin/sh\nprintf '%s\\n' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "gotenberg"), []byte(fake), 0o755); err != nil { //nolint:gosec // G306: the stand-in must be executable
 		t.Fatal(err)
 	}
-	text := string(raw)
-	if !regexp.MustCompile(`(?m)^  helpers:\n    internal: true$`).MatchString(text) {
-		t.Fatal("the network of the helpers must be internal")
+	cmd := exec.Command("sh", "../../deploy/pdf/start.sh")
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+	if role != "" {
+		cmd.Env = append(cmd.Env, "KENWERK_HELPER_ROLE="+role)
 	}
-	services := regexp.MustCompile(`(?m)^  (pdf|collab|clamd):\n(?:(?:    .*|)\n)*`).FindAllString(text, -1)
-	if len(services) != 3 {
-		t.Fatalf("found %d helpers", len(services))
+	out, err := cmd.CombinedOutput()
+	return string(out), err == nil
+}
+
+// One image, two halves that never meet (SEC-513, spec 115, D4): the export half turns
+// LibreOffice off, the office half turns Chromium off, and a role it does not know stops it.
+func TestTheHelperImageStartsAsOneHalfOnly(t *testing.T) {
+	if out, started := startHelper(t, "both"); started || !strings.Contains(out, "KENWERK_HELPER_ROLE") {
+		t.Fatalf("an unknown role started the helper: %s", out)
 	}
-	for _, service := range services {
-		if !strings.Contains(service, "    networks: [helpers]\n") {
-			t.Errorf("a helper can reach more than the app:\n%s", service)
+	for role, want := range map[string]struct{ off, on string }{
+		"":       {"--libreoffice-disable-routes", "--chromium-disable-routes"},
+		"export": {"--libreoffice-disable-routes", "--chromium-disable-routes"},
+		"office": {"--chromium-disable-routes", "--libreoffice-disable-routes"},
+	} {
+		out, started := startHelper(t, role)
+		flags := strings.Split(strings.TrimSpace(out), "\n")
+		if !started || !slices.Contains(flags, want.off) || slices.Contains(flags, want.on) {
+			t.Errorf("role %q: started %v with %v", role, started, flags)
 		}
 	}
 }
@@ -54,6 +73,27 @@ func TestClamdGetsTheLimitsOfTheServer(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the server lacks %q", want)
 		}
+	}
+}
+
+// clamd reads hostile files, so like the other helpers it sits on an internal network of its
+// own that only the app shares: no database, no internet (spec 111, spec 115, D3).
+func TestClamdReachesOnlyTheApp(t *testing.T) {
+	raw, err := os.ReadFile("../../compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	clamd := regexp.MustCompile(`(?m)^  clamd:\n(?:(?:    .*|)\n)*`).FindString(text)
+	if !strings.Contains(clamd, "    networks: [clamd]\n") {
+		t.Errorf("clamd is not on its own network:\n%s", clamd)
+	}
+	if !regexp.MustCompile(`(?m)^networks:\n(?:  .*\n)*  clamd:\n    internal: true$`).MatchString(text) {
+		t.Error("the network of clamd must be internal")
+	}
+	sharing := regexp.MustCompile(`(?m)^    networks: \[(?:.*, )?clamd(?:, .*)?\]$`).FindAllStringIndex(text, -1)
+	if len(sharing) != 2 {
+		t.Errorf("%d services share the network of clamd, want clamd and the app", len(sharing))
 	}
 }
 

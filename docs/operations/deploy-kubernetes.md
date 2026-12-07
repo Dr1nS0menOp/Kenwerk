@@ -23,6 +23,8 @@ The chart holds no secret. It reads a Secret, `kenwerk` by default, with:
 | `migrate-database-url` | The owner of the tables, which migrates |
 | `master-key` | 32 random bytes: `head -c 32 /dev/urandom > master-key` |
 | `metrics-token` | Optional: turns on `/metrics` |
+| `pdf-password` | With `pdfHelper.enabled`: a long password for the PDF helper |
+| `office-password` | With `officeHelper.enabled`: a long password for the office helper, another than the PDF helper's |
 
 ```sh
 kubectl create secret generic kenwerk --from-literal=database-url=... \
@@ -32,6 +34,19 @@ kubectl create secret generic kenwerk --from-literal=database-url=... \
 **`databaseInit.enabled=true`** makes the application role before each start, as the owner: for a managed database, where no script runs when it is made. It refuses a role that is the owner or holds more rights than it needs. Leave it off when your database team makes the role, as `deploy/install-lxc.sh` does.
 
 Other values: `ingress.annotations` for a cloud's load balancer, `extraObjects` for its own resources such as a certificate, `extraEnv` for any setting of [install.md](install.md).
+
+## The helpers
+
+**`pdfHelper.enabled=true`** runs the helper that makes PDFs of exports, and **`officeHelper.enabled=true`** the one that opens office files as a PDF: two halves of the image `kenwerk-pdf` of the same release, never one pod (SEC-513). The chart points the app at each, with its password from the Secret. Each runs on the rules of spec 115:
+
+- a NetworkPolicy lets in only the app's pods, on the helper's port, and lists egress with no rule, so the helper reaches nobody, DNS included;
+- no service-account token, no service links, `RuntimeDefault` seccomp, not as root;
+- a read-only root, no capabilities, no escalation;
+- scratch folders in memory with a `sizeLimit`, and limits on memory and CPU: 2 GiB and 2 CPUs for the PDF helper, 1 GiB and 1 CPU for the office helper, in `resources`.
+
+**A NetworkPolicy does nothing on a network plugin that does not enforce it.** Check yours does, as Calico and Cilium do, before you rely on it. The password still keeps others out. Kubernetes limits processes per node, through the kubelet's `podPidsLimit`, not per pod: set it on the nodes. `scripts/deploy-check.sh helm` checks every rule above on the rendered chart.
+
+For Collabora instead of the office helper, leave `officeHelper` off, run Collabora with the settings of [install.md](install.md#helpers-and-what-they-may-reach), and set `KENWERK_COLLABORA_URL` in `extraEnv`.
 
 ## The Terraform and OpenTofu module
 

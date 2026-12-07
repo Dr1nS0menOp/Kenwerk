@@ -11,9 +11,10 @@ import (
 
 // opened are the secrets of the row, open, for the parts the environment does not hold.
 type opened struct {
-	clientSecret string
-	pdfPassword  string
-	metricsToken string
+	clientSecret   string
+	pdfPassword    string
+	officePassword string
+	metricsToken   string
 }
 
 // Reload reads the row again and puts it in force from now on. It opens the secrets only when
@@ -53,6 +54,9 @@ func (s *Service) open(r row) (opened, error) {
 	if o.pdfPassword, err = s.openFor(PartPDF, r.pdfPassword, PDFPasswordContext); err != nil {
 		return o, err
 	}
+	if o.officePassword, err = s.openFor(PartOffice, r.officePassword, OfficePasswordContext); err != nil {
+		return o, err
+	}
 	o.metricsToken, err = s.openFor(PartMetrics, r.metricsToken, MetricsTokenContext)
 	return o, err
 }
@@ -74,7 +78,7 @@ func (s *Service) openFor(part string, sealed []byte, purpose string) (string, e
 func (s *Service) merge(r row, secrets opened) Values {
 	var v Values
 	s.mergeProvider(&v, r, secrets.clientSecret)
-	s.mergeHelpers(&v, r, secrets.pdfPassword)
+	s.mergeHelpers(&v, r, secrets)
 	env := s.o.Environment
 	v.DrawingOrigin, v.MetricsToken = r.drawing.URL, secrets.metricsToken
 	if s.locked(PartDrawing) != nil {
@@ -104,16 +108,20 @@ func (s *Service) mergeProvider(v *Values, r row, secret string) {
 	v.OIDCStored = true
 }
 
-func (s *Service) mergeHelpers(v *Values, r row, password string) {
+func (s *Service) mergeHelpers(v *Values, r row, secrets opened) {
 	env := s.o.Environment
 	if s.locked(PartPDF) != nil {
 		v.PDFURL, v.PDFPassword = env.PDFURL, env.PDFPassword
 	} else if r.pdf.URL != "" {
-		v.PDFURL, v.PDFPassword, v.PDFStored = r.pdf.URL, password, true
+		v.PDFURL, v.PDFPassword, v.PDFStored = r.pdf.URL, secrets.pdfPassword, true
 	}
-	if s.locked(PartOffice) != nil {
-		v.CollaboraURL = env.CollaboraURL
-	} else if r.office.URL != "" {
+	switch {
+	case s.locked(PartOffice) != nil:
+		v.CollaboraURL, v.OfficeURL, v.OfficePassword = env.CollaboraURL, env.OfficeURL, env.OfficePassword
+	case r.office.URL == "":
+	case r.office.Converter == ConverterLibreOffice:
+		v.OfficeURL, v.OfficePassword, v.OfficeStored = r.office.URL, secrets.officePassword, true
+	default:
 		v.CollaboraURL, v.OfficeStored = r.office.URL, true
 	}
 }

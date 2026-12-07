@@ -27,8 +27,8 @@ Kenwerk does not scan files itself. It talks to a scanner you run, in one of two
    ```
 
    `clamav-update` fetches the signatures from the internet into the volume `clamav`, and
-   checks for new ones every two hours (FRESHCLAM_CHECKS: "12", twelve times a day). `clamd` reads them, and sits only on the internal
-   network of the helpers: it reaches neither the internet nor the database. The first download
+   checks for new ones every two hours (FRESHCLAM_CHECKS: "12", twelve times a day). `clamd` reads them, and sits only on an internal
+   network of its own that only the app shares: it reaches neither the internet nor the database. The first download
    takes a few minutes; until it is done, `clamd` restarts, and files wait.
 
 3. Log in as an administrator, go to **Administration, Organising, Experimental parts**, and

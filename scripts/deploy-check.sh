@@ -3,11 +3,12 @@
 # Checks every way to deploy Kenwerk without a cloud account (spec 099): the Helm chart with
 # helm lint, helm template and kubeconform; the Terraform module and its examples with
 # OpenTofu and with Terraform; the Azure template with Bicep, and that azuredeploy.json is
-# the build of main.bicep; the AWS template with cfn-lint; and the step that makes the
-# application role, against a real PostgreSQL.
+# the build of main.bicep; the AWS template with cfn-lint; the optional services of
+# compose.yaml, running apart (spec 115); and the step that makes the application role,
+# against a real PostgreSQL.
 #
 #   bash scripts/deploy-check.sh          everything
-#   bash scripts/deploy-check.sh helm     one part: helm, terraform, azure, aws or app-role
+#   bash scripts/deploy-check.sh helm     one part: helm, terraform, azure, aws, compose or app-role
 #   bash scripts/deploy-check.sh --write-azure
 #                                          rebuild deploy/azure/azuredeploy.json from main.bicep
 #
@@ -98,6 +99,39 @@ check_helm() {
   grep -q 'networking.gke.io/managed-certificates: wiki-certificate' <<<"$out" || fail "ingress annotations are not set"
   if render --set publicUrl= >/dev/null 2>&1; then fail "the chart renders without publicUrl"; fi
   if render --set mode=other >/dev/null 2>&1; then fail "the chart renders an unknown mode"; fi
+  check_helm_helpers
+}
+
+# apart runs optional-services-helm.py on a rendered chart on standard input (spec 115, D2).
+apart() {
+  docker run --rm -i -v "$root/scripts/deploy-check:/check:ro" "$PYTHON_IMAGE" sh -c '
+    pip install -q --root-user-action=ignore --disable-pip-version-check --no-deps --require-hashes -r /check/pyyaml.txt &&
+    python3 -I /check/optional-services-helm.py "$@"' sh "$@"
+}
+
+check_helm_helpers() {
+  step "Helm chart: the optional helpers run apart"
+  local out
+  grep -qxF "$(grep '^PyYAML==' scripts/deploy-check/pyyaml.txt)" scripts/deploy-check/cfn-lint.txt ||
+    fail "pyyaml.txt and cfn-lint.txt pin different PyYAML"
+  grep -q 'kenwerk.io/optional-service' <<<"$(render)" && fail "a helper runs without being asked for"
+  out=$(render -f deploy/helm/kenwerk/ci/helpers.yaml)
+  apart --expect 2 <<<"$out" || fail "the helpers of the chart do not keep the rules of spec 115"
+  grep -q 'value: "http://wiki-pdf:3000"' <<<"$out" || fail "the app is not pointed at the PDF helper"
+  grep -q 'value: "http://wiki-office:3000"' <<<"$out" || fail "the app is not pointed at the office helper"
+  grep -q 'key: office-password' <<<"$out" || fail "the office helper has no password of its own"
+  grep -q 'image: "ghcr.io/dr1ns0menop/kenwerk-pdf:v' <<<"$out" || fail "the helper is not the published image at the chart's appVersion"
+  # The check itself must fail on a chart that breaks a rule.
+  local doctored
+  for doctored in \
+    's/readOnlyRootFilesystem: true/readOnlyRootFilesystem: false/' \
+    's/policyTypes: \[Ingress, Egress\]/policyTypes: [Ingress]/' \
+    's/automountServiceAccountToken: false/automountServiceAccountToken: true/' \
+    '/medium: Memory/d'; do
+    if sed "$doctored" <<<"$out" | apart --expect 2 >/dev/null 2>&1; then
+      fail "the check of the helpers passes a chart doctored with $doctored"
+    fi
+  done
 }
 
 # tf_check validates every module and example with one CLI, in a copy, so nothing is written
@@ -163,6 +197,14 @@ check_aws() {
     cfn-lint --non-zero-exit-code warning /templates/*.yaml' || fail "cfn-lint"
 }
 
+check_compose() {
+  step "Compose: the optional services run apart, live (spec 115)"
+  python3 -I scripts/deploy-check/optional-services-live.py --python-image "$PYTHON_IMAGE" ||
+    fail "an optional service of compose.yaml breaks a rule of spec 115"
+  python3 -I scripts/deploy-check/optional-services-live.py --python-image "$PYTHON_IMAGE" --doctored ||
+    fail "the live check misses a broken rule"
+}
+
 check_app_role() {
   step "The step that makes the application role, against PostgreSQL"
   POSTGRES_IMAGE=$POSTGRES_IMAGE bash scripts/deploy-check/app-role-test.sh || fail "app-role"
@@ -178,16 +220,18 @@ case "${1:-all}" in
   terraform) check_terraform ;;
   azure) check_azure ;;
   aws) check_aws ;;
+  compose) check_compose ;;
   app-role) check_app_role ;;
   all)
     check_helm
     check_terraform
     check_azure
     check_aws
+    check_compose
     check_app_role
     ;;
   *)
-    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|app-role|--write-azure]" >&2
+    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|compose|app-role|--write-azure]" >&2
     exit 2
     ;;
 esac

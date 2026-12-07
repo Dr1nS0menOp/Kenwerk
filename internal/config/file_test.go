@@ -233,26 +233,27 @@ func TestAnEmptySecretNeedsNoPrivateFile(t *testing.T) {
 
 func TestTheReportNamesEverySourceAndHidesSecrets(t *testing.T) {
 	p := writeConfig(t, "database_url: postgres://owner:dbpass@db:5432/wiki\nlog_level: debug\nmetrics_token: s3cret-token\nsmtp:\n  host: mail.example.com\n  from: w@example.com\n", 0o600)
-	_, settings, err := Inspect(withFile(p, map[string]string{"KENWERK_LOG_LEVEL": "warn", "KENWERK_PDF_PASSWORD": "pdfpass"}))
+	_, settings, err := Inspect(withFile(p, map[string]string{"KENWERK_LOG_LEVEL": "warn", "KENWERK_PDF_PASSWORD": "pdfpass", "KENWERK_OFFICE_PASSWORD": "officepass"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]Setting{}
 	for _, s := range settings {
 		got[s.Name] = s
-		for _, secret := range []string{"dbpass", "s3cret-token", "pdfpass"} {
+		for _, secret := range []string{"dbpass", "s3cret-token", "pdfpass", "officepass"} {
 			if strings.Contains(s.Value, secret) {
 				t.Errorf("%s shows a secret: %q", s.Name, s.Value)
 			}
 		}
 	}
 	for name, want := range map[string]struct{ value, source string }{
-		"HTTP_ADDR":     {":8080", "default"},
-		"SMTP_HOST":     {"mail.example.com", "file, line 5"},
-		"LOG_LEVEL":     {"warn", "environment, over the file"},
-		"METRICS_TOKEN": {"(set)", "file, line 3"},
-		"PDF_PASSWORD":  {"(set)", "environment"},
-		"COLLAB_TOKEN":  {"(not set)", "default"},
+		"HTTP_ADDR":       {":8080", "default"},
+		"SMTP_HOST":       {"mail.example.com", "file, line 5"},
+		"LOG_LEVEL":       {"warn", "environment, over the file"},
+		"METRICS_TOKEN":   {"(set)", "file, line 3"},
+		"PDF_PASSWORD":    {"(set)", "environment"},
+		"OFFICE_PASSWORD": {"(set)", "environment"},
+		"COLLAB_TOKEN":    {"(not set)", "default"},
 	} {
 		s, ok := got[name]
 		if !ok {

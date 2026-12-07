@@ -21,16 +21,22 @@ services:
       interval: 5s
       retries: 10
 
+  # Every optional service below, behind a profile, keeps the rules of spec 115, D1: a network
+  # of its own that only the app shares and that has no way out, no port, no volume, read-only,
+  # no capabilities, and limits on memory, processes and CPU. internal/app checks them.
   collab:
     profiles: [collab]
     build: ./collab
     restart: unless-stopped
-    networks: [helpers]
+    networks: [collab]
     # The service writes nothing to disk: its state lives in memory and in the API.
     read_only: true
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=64m"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 128
+    cpus: "1"
     environment:
       KENWERK_API_URL: http://kenwerk:8080
       KENWERK_COLLAB_TOKEN: ${KENWERK_COLLAB_TOKEN:-}
@@ -79,6 +85,10 @@ services:
       KENWERK_PDF_URL: ${KENWERK_PDF_URL:-}
       # The password the helper asks for. Set the same value for the helper below.
       KENWERK_PDF_PASSWORD: ${KENWERK_PDF_PASSWORD:-}
+      # Office files open as a PDF through the office helper below, or through Collabora:
+      # one of the two. Empty = office files stay a download.
+      KENWERK_OFFICE_URL: ${KENWERK_OFFICE_URL:-}
+      KENWERK_OFFICE_PASSWORD: ${KENWERK_OFFICE_PASSWORD:-}
       KENWERK_COLLABORA_URL: ${KENWERK_COLLABORA_URL:-}
       # The virus scanner below, or the operator's own: clamd://host:3310 or
       # icap://host:1344/service. Empty = none; files wait while the part is on (spec 111).
@@ -103,7 +113,8 @@ services:
       - data:/var/lib/kenwerk
       # A configuration file: uncomment, and set KENWERK_CONFIG_FILE=/etc/kenwerk/kenwerk.yaml.
       # - ./kenwerk.yaml:/etc/kenwerk/kenwerk.yaml:ro
-    networks: [default, helpers]
+    # The app alone meets each helper, each on a network of its own (spec 115, D3).
+    networks: [default, collab, pdf, office, clamd]
     read_only: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -152,26 +163,31 @@ services:
     cap_drop: [ALL]
     cap_add: [DAC_OVERRIDE, CHOWN]
 
-  # The helper for PDF files and office previews. It reads hostile files, so it can only
-  # reach the app: no database, no internet (ARC-074).
+  # The helper for PDF files of exports. It can only reach the app: no database, no internet
+  # (ARC-074), and no other helper.
   # Start it with --profile pdf, and set KENWERK_PDF_URL=http://pdf:3000 and a long
   # KENWERK_PDF_PASSWORD in .env. With a password set, it answers nobody without it.
   # It never fetches an address, runs no script in pages, and holds nothing on disk.
   # The image is Gotenberg with Debian's security updates and these settings built in
   # (deploy/pdf). docker compose --profile pdf build --pull --no-cache pdf takes the newest
   # updates; or set KENWERK_PDF_IMAGE to the signed image the project publishes at each release.
+  # It runs as the export half of that image, which refuses office files (SEC-513).
   pdf:
     image: ${KENWERK_PDF_IMAGE:-kenwerk-pdf:local}
     build: ./deploy/pdf
     profiles: [pdf]
     restart: unless-stopped
-    networks: [helpers]
+    networks: [pdf]
     environment:
+      KENWERK_HELPER_ROLE: export
       GOTENBERG_API_BASIC_AUTH_PASSWORD: ${KENWERK_PDF_PASSWORD:-}
     read_only: true
-    tmpfs: [/tmp, /home/gotenberg]
+    tmpfs: ["/tmp:size=1g", "/home/gotenberg:size=256m"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
+    mem_limit: 2g
+    pids_limit: 512
+    cpus: "2"
 
   # The virus scanner (spec 111): ClamAV, a separate program under its own licence. clamd reads
   # hostile files, so like the PDF helper it can only reach the app: no database, no internet.
@@ -204,7 +220,7 @@ services:
     image: *clamav
     profiles: [scanner]
     restart: unless-stopped
-    networks: [helpers]
+    networks: [clamd]
     environment:
       CLAMAV_NO_FRESHCLAMD: "true"
       CLAMD_CONF_TCPSocket: "3310"
@@ -220,8 +236,37 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
 
+  # The helper that opens office files as a PDF, for previews. The same image, as its office
+  # half, which refuses HTML: office files come from anyone who may upload, so they never share a
+  # container with exports (SEC-513, spec 115, D4). Start it with --profile office, and set
+  # KENWERK_OFFICE_URL=http://office:3000 and a long KENWERK_OFFICE_PASSWORD, another than the
+  # PDF helper's, in .env.
+  office:
+    image: ${KENWERK_PDF_IMAGE:-kenwerk-pdf:local}
+    build: ./deploy/pdf
+    profiles: [office]
+    restart: unless-stopped
+    networks: [office]
+    environment:
+      KENWERK_HELPER_ROLE: office
+      GOTENBERG_API_BASIC_AUTH_PASSWORD: ${KENWERK_OFFICE_PASSWORD:-}
+    read_only: true
+    tmpfs: ["/tmp:size=1g", "/home/gotenberg:size=256m"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1g
+    pids_limit: 256
+    cpus: "1"
+
+# One network for each helper, without a way out, which only the app shares (spec 115, D3).
 networks:
-  helpers:
+  collab:
+    internal: true
+  pdf:
+    internal: true
+  office:
+    internal: true
+  clamd:
     internal: true
   signatures:
 

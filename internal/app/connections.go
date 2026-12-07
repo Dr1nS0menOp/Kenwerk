@@ -41,6 +41,7 @@ func (a *App) applyConnections(v connections.Values) {
 		AutoCreate: v.OIDC.AutoCreate, AllowUnverifiedEmail: v.OIDC.AllowUnverifiedEmail, GroupsClaim: v.OIDC.GroupsClaim},
 		fencedClient(v.OIDCStored, fence, sso.RequestTimeout))
 	a.exchange.UseHelpers(exchange.Helpers{PDFURL: v.PDFURL, PDFPassword: v.PDFPassword, CollaboraURL: v.CollaboraURL,
+		OfficeURL: v.OfficeURL, OfficePassword: v.OfficePassword,
 		PDFClient:    fencedClient(v.PDFStored, fence, exchange.HelperTimeout),
 		OfficeClient: fencedClient(v.OfficeStored, fence, exchange.HelperTimeout)})
 }
@@ -57,13 +58,21 @@ func fencedClient(stored bool, fence outward.Options, timeout time.Duration) *ht
 // connectionLocks names per part the setting of the environment that holds it. A part locks on
 // its key setting only: a password or a client ID without its address locks nothing.
 func connectionLocks(cfg config.Config, started []config.Setting) map[string]*settings.Lock {
+	// The office part locks on either of its two programs; the start refuses both together.
+	office := struct {
+		setting string
+		set     bool
+	}{"COLLABORA_URL", cfg.CollaboraURL != ""}
+	if cfg.OfficeURL != "" {
+		office.setting, office.set = "OFFICE_URL", true
+	}
 	held := map[string]struct {
 		setting string
 		set     bool
 	}{
 		connections.PartIdentityProvider: {"OIDC_ISSUER", cfg.OIDC.Issuer != ""},
 		connections.PartPDF:              {"PDF_URL", cfg.PDFURL != ""},
-		connections.PartOffice:           {"COLLABORA_URL", cfg.CollaboraURL != ""},
+		connections.PartOffice:           office,
 		connections.PartDrawing:          {"DRAWING_URL", cfg.DrawingURL != nil},
 		connections.PartMetrics:          {"METRICS_TOKEN", cfg.MetricsToken != ""},
 	}

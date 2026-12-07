@@ -1653,8 +1653,67 @@ mutate "a worker never starts the consumers of the log after a switch" internal/
   's.replace("case needed:", "case needed && false:")' $app -run '^TestARunningWorkerFollowsTheSwitchAndNotesTheDrain$'
 mutate "a worker never notes the drain" internal/app/events.go \
   's.replace("return a.queue.Waiting(ctx, durables)", "return len(durables), nil")' $app -run '^TestARunningWorkerFollowsTheSwitchAndNotesTheDrain$'
-mutate "a helper gets the network of the database" compose.yaml \
-  's.replace("    networks: [helpers]\n", "")' $app -run TestHelpersHaveNoWayOut
+# Spec 115: every optional service apart, and the two halves of the helper.
+mutate "a helper shares the network of the database" compose.yaml \
+  's.replace("    networks: [office]\n", "    networks: [office, default]\n")' $app -run '^TestEveryOptionalServiceHasANetworkOfItsOwn$'
+mutate "a helper's network has a way out" compose.yaml \
+  's.replace("  pdf:\n    internal: true\n", "  pdf:\n    internal: false\n")' $app -run '^TestEveryOptionalServiceHasANetworkOfItsOwn$'
+mutate "a helper writes to its root" compose.yaml \
+  's.replace("      GOTENBERG_API_BASIC_AUTH_PASSWORD: ${KENWERK_OFFICE_PASSWORD:-}\n    read_only: true\n", "      GOTENBERG_API_BASIC_AUTH_PASSWORD: ${KENWERK_OFFICE_PASSWORD:-}\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "a helper keeps its capabilities" compose.yaml \
+  's.replace("    cap_drop: [ALL]\n    mem_limit: 512m\n", "    mem_limit: 512m\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "a helper may gain privileges" compose.yaml \
+  's.replace("    tmpfs: [\"/tmp:size=64m\"]\n    security_opt: [\"no-new-privileges:true\"]\n", "    tmpfs: [\"/tmp:size=64m\"]\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "a helper takes all the memory" compose.yaml \
+  's.replace("    mem_limit: 1g\n", "")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "a helper starts processes without end" compose.yaml \
+  's.replace("    pids_limit: 512\n", "")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "a helper takes every CPU" compose.yaml \
+  's.replace("    cpus: \"1\"\n\n# One network", "\n# One network")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "a scratch folder of a helper has no size" compose.yaml \
+  's.replace("\"/tmp:size=64m\"", "\"/tmp\"")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "the office helper runs as the export half" compose.yaml \
+  's.replace("      KENWERK_HELPER_ROLE: office\n", "      KENWERK_HELPER_ROLE: export\n")' $app -run '^TestTheTwoHalvesOfTheHelperRunApart$'
+mutate "the office helper asks for the PDF helper's password" compose.yaml \
+  's.replace("GOTENBERG_API_BASIC_AUTH_PASSWORD: ${KENWERK_OFFICE_PASSWORD:-}", "GOTENBERG_API_BASIC_AUTH_PASSWORD: ${KENWERK_PDF_PASSWORD:-}")' $app -run '^TestTheTwoHalvesOfTheHelperRunApart$'
+mutate "the export half opens office files" deploy/pdf/start.sh \
+  's.replace("  export) set -- --libreoffice-disable-routes \"$@\" ;;", "  export) ;;")' $app -run '^TestTheHelperImageStartsAsOneHalfOnly$'
+mutate "the office half renders HTML" deploy/pdf/start.sh \
+  's.replace("  office) set -- --chromium-disable-routes \"$@\" ;;", "  office) ;;")' $app -run '^TestTheHelperImageStartsAsOneHalfOnly$'
+mutate "the helper starts as both halves" deploy/pdf/start.sh \
+  's.replace("    exit 2\n", "")' $app -run '^TestTheHelperImageStartsAsOneHalfOnly$'
+mutate "an office file goes to the PDF helper" internal/exchange/office.go \
+  's.replace("\treturn officeRoute{}, false\n}", "\treturn officeRoute{strings.TrimRight(h.PDFURL, \"/\") + libreOfficeConvertPath, libreOfficeField, h.askPDF}, h.PDFURL != \"\"\n}")' $app -run '^TestAnOfficeFileNeverGoesToThePDFHelper$'
+mutate "the office helper gets no password" internal/exchange/helpers.go \
+  's.replace("\t\treq.SetBasicAuth(helperUser, h.OfficePassword)\n", "")' $app -run '^(TestAnOfficeFileGoesToTheOfficeHelperWithItsPassword|TestTheOfficeHelperGetsItsPasswordAndRefusesWithoutIt)$'
+mutate "the office helper gets the PDF helper's password" internal/exchange/helpers.go \
+  's.replace("req.SetBasicAuth(helperUser, h.OfficePassword)", "req.SetBasicAuth(helperUser, h.PDFPassword)")' $app -run '^(TestAnOfficeFileGoesToTheOfficeHelperWithItsPassword|TestTheOfficeHelperGetsItsPasswordAndRefusesWithoutIt)$'
+mutate "the office helper is checked through the PDF helper" internal/exchange/health.go \
+  's.replace("strings.TrimRight(h.OfficeURL, \"/\")+pdfHealthPath, h.askOfficeHelper", "strings.TrimRight(h.PDFURL, \"/\")+pdfHealthPath, h.askPDF")' $app -run '^TestTheOfficeHelperIsCheckedByItsOwnAddress$'
+mutate "an installation runs two office converters" internal/config/config.go \
+  's.replace("if c.CollaboraURL != \"\" && c.OfficeURL != \"\" {", "if false {")' ./internal/config/ -run '^TestOneInstallationHasOneOfficeConverter$'
+mutate "the administration stores an unknown program" internal/connections/check.go \
+  's.replace("\tdefault:\n\t\treturn errConverter\n", "\tdefault:\n")' $app -run '^TestAnInvalidOfficeServiceIsRefused$'
+mutate "Collabora is stored with a password" internal/connections/check.go \
+  's.replace("if ch.Converter == ConverterCollabora && ch.Password.Action == settings.SecretSet {", "if false {")' $app -run '^TestAnInvalidOfficeServiceIsRefused$'
+mutate "choosing Collabora keeps the stored password" internal/connections/store.go \
+  's.replace("r.officePassword, r.office = nil, OfficeHelper{Converter: converter, URL: address}", "r.office = OfficeHelper{Converter: converter, URL: address}")' $app -run '^TestCollaboraTakesNoPassword$'
+mutate "a stored office helper is used as Collabora" internal/connections/reload.go \
+  's.replace("\tcase r.office.Converter == ConverterLibreOffice:\n", "\tcase false:\n")' $app -run '^TestTheOfficeServiceNamesItsProgram$'
+mutate "a stored office helper skips the guard of outgoing calls" internal/connections/reload.go \
+  's.replace("v.OfficeURL, v.OfficePassword, v.OfficeStored = r.office.URL, secrets.officePassword, true", "v.OfficeURL, v.OfficePassword, v.OfficeStored = r.office.URL, secrets.officePassword, false")' $app -run '^TestAStoredOfficeHelperReachesOnlyAllowedAddresses$'
+mutate "a helper publishes a port" compose.yaml \
+  's.replace("    networks: [pdf]\n", "    networks: [pdf]\n    ports: [\"127.0.0.1:3000:3000\"]\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "a helper mounts a volume" compose.yaml \
+  's.replace("    networks: [collab]\n", "    networks: [collab]\n    volumes: [data:/data]\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "the office helper in the environment locks nothing" internal/app/connections.go \
+  's.replace("\t\toffice.setting, office.set = \"OFFICE_URL\", true\n", "")' $app -run '^TestTheOfficeHelperInTheEnvironmentLocksTheOfficeService$'
+mutate "the office password is logged" internal/config/report.go \
+  's.replace("\"OFFICE_PASSWORD\": true", "\"OFFICE_PASSWORD\": false")' ./internal/config/ -run '^TestTheReportNamesEverySourceAndHidesSecrets$'
+mutate_web "the drawing frame loads plugins" src/components/editor/drawing.tsx \
+  's.replace("    plugins: \x270\x27,\n", "")' src/components/editor/drawing.test.ts
+mutate_web "a new drawing starts as a file the editor refuses" src/components/editor/drawing.tsx \
+  's.replace("const EMPTY_DRAWING = \x27\x27;", "const EMPTY_DRAWING = \x27<mxfile/>\x27;")' src/components/editor/drawing.test.ts
 mutate "the PDF helper fetches addresses it is given" deploy/pdf/start.sh \
   's.replace("  --api-disable-download-from \\\n", "")' $app -run TestThePDFHelperStartsLockedDown
 mutate "LibreOffice in the PDF helper reaches the network" deploy/pdf/start.sh \
@@ -1662,7 +1721,8 @@ mutate "LibreOffice in the PDF helper reaches the network" deploy/pdf/start.sh \
 mutate "the PDF helper offers routes Kenwerk never calls" deploy/pdf/start.sh \
   's.replace("  --pdf-disable-routes \\\n", "")' $app -run TestThePDFHelperStartsLockedDown
 mutate "the PDF helper runs with every right" compose.yaml \
-  's.replace("    cap_drop: [ALL]\n\n  # The virus scanner (spec 111)", "\n  # The virus scanner (spec 111)")' $app -run TestThePDFHelperStartsLockedDown
+  's.replace("    cap_drop: [ALL]\n    mem_limit: 2g\n    pids_limit: 512\n    cpus: \"2\"\n\n  # The virus scanner (spec 111)", "    mem_limit: 2g\n    pids_limit: 512\n    cpus: \"2\"\n\n  # The virus scanner (spec 111)")' $app -run TestThePDFHelperStartsLockedDown
+
 mutate "a private saved block reaches everyone" internal/savedblocks/savedblocks.go \
   's.replace("WHERE b.owner_id = $1\n", "WHERE b.owner_id = $1 OR true\n")' $app -run TestASavedBlockStaysPrivateUntilShared
 mutate "a guest sees what members shared" internal/savedblocks/savedblocks.go \

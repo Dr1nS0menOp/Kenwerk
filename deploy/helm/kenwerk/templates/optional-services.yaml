@@ -1,0 +1,16 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- /* The optional helpers, each on the rules of spec 115, D2, and each its own half (D4). */ -}}
+{{- if .Values.pdfHelper.enabled }}
+{{- $env := list
+  (dict "name" "KENWERK_HELPER_ROLE" "value" "export")
+  (dict "name" "GOTENBERG_API_BASIC_AUTH_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" .Values.existingSecret "key" .Values.pdfHelper.passwordKey))) }}
+---
+{{ include "kenwerk.optionalService" (dict "root" . "name" "pdf" "section" .Values.pdfHelper "env" $env) }}
+{{- end }}
+{{- if .Values.officeHelper.enabled }}
+{{- $env := list
+  (dict "name" "KENWERK_HELPER_ROLE" "value" "office")
+  (dict "name" "GOTENBERG_API_BASIC_AUTH_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" .Values.existingSecret "key" .Values.officeHelper.passwordKey))) }}
+---
+{{ include "kenwerk.optionalService" (dict "root" . "name" "office" "section" .Values.officeHelper "env" $env) }}
+{{- end }}
