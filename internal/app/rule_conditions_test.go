@@ -413,11 +413,13 @@ func TestAQueryJudgesOnlyThePageItIsAskedAbout(t *testing.T) {
 	other := owner.page(space, nil, "Other", "x")
 	owner.ok("POST", "/api/v1/pages/"+other+"/labels", map[string]any{"label": "wanted"})
 	e.settle()
-	if found, _ := e.matches(owner.id, search.MatchQuery{Text: "label:wanted", PageID: uuid.MustParse(other)}); !found {
-		t.Fatal("the other page has the label too")
+	found, err := e.matches(owner.id, search.MatchQuery{Text: "label:wanted", PageID: uuid.MustParse(other)})
+	if err != nil || !found {
+		t.Fatalf("the other page has the label too: found %v, error %v", found, err)
 	}
-	if found, _ := e.matches(owner.id, search.MatchQuery{Text: "title:other", PageID: pageID}); found {
-		t.Fatal("a query that finds another page found this one")
+	found, err = e.matches(owner.id, search.MatchQuery{Text: "title:other", PageID: pageID})
+	if err != nil || found {
+		t.Fatalf("a query that finds another page found this one: found %v, error %v", found, err)
 	}
 }
 
