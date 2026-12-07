@@ -137,6 +137,9 @@ func (b *Book) Note(kind Kind, host string, cs tls.ConnectionState) {
 	s := seenOf(kind, host, cs, b.now())
 	changed := b.keep(s)
 	if changed && kind == SMTP && s.BelowTLS13() && b.log != nil {
+		// The app's log is JSON, which escapes a line break in the host, so a host cannot fake a
+		// log line (SEC-840).
+		// codeql[go/log-injection]
 		b.log.Warn("the mail server speaks no TLS 1.3; mail still goes, over the older version",
 			"host", s.Host, "version", s.Version)
 	}
