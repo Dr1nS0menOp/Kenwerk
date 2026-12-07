@@ -3566,6 +3566,37 @@ mutate "a rule tells someone else they hold it" internal/automation/service.go \
   's.replace("r.YouHold, err = s.holds(ctx, c, r)", "r.YouHold, err = true, nil")' $app -run '^TestARuleSaysWhoHoldsIt$'
 mutate "the items of an all group share one problem" internal/automation/definition.go \
   's.replace("if c.Kind != CondAll || len(c.Items) == 0 {", "if true {")' ./internal/automation/ -run '^TestEachItemOfAnAllTreeHasItsOwnProblem$'
+# Spec 121, wave AU4: the For each step, its sets, and the format of a rule.
+mutate "a set lists pages its account may not see" internal/pages/rule_pages.go \
+  's.replace("JOIN perm_listed_pages($1, $2) v ON v.page_id = p.id", "LEFT JOIN perm_listed_pages($1, $2) v ON v.page_id = p.id")' $app -run '^TestASetListsOnlyWhatTheAccountMaySee$'
+mutate "a set of pages with tasks lists pages its account may not see" internal/tasks/tasks.go \
+  's.replace("JOIN perm_listed_pages($1, $2) v ON v.page_id = t.page_id", "LEFT JOIN perm_listed_pages($1, $2) v ON v.page_id = t.page_id")' $app -run '^TestPagesWithTasksListsOnlyPagesWithOpenTasks$'
+mutate "a set of an instance rule leaves its spaces" internal/automation/foreach_run.go \
+  's.replace("q := pages.RuleQuery{SpaceID: r.rule.SpaceID, Spaces: spaces, Limit: maxLookupPages}", "q := pages.RuleQuery{SpaceID: r.rule.SpaceID, Limit: maxLookupPages}")' $app -run '^TestASetOfAnInstanceRuleStaysInItsSpaces$'
+mutate "the conditions of a For each step are not judged" internal/automation/foreach_run.go \
+  's.replace("return when.holds(f, s.now()), nil", "return true, nil")' $app -run '^TestTheConditionsOfAForEachJudgeEachPage$'
+mutate "a refusal on one page fails the whole run" internal/automation/foreach_run.go \
+  's.replace("if note := refusal(err); note != \"\" {", "if note := \"\"; note != \"\" {")' $app -run '^TestARefusalOnOnePageSkipsOnlyThatPage$'
+mutate "a For each step goes past the 50 actions of a run" internal/automation/foreach_run.go \
+  's.replace("if r.actions >= maxActions {", "if false {").replace("if r.actions > maxActions {", "if false {")' $app -run '^TestAForEachStopsAtFiftyActionsAcrossItsRounds$'
+mutate "a run tried again repeats a step of a For each step" internal/automation/foreach_run.go \
+  's.replace("if r.finished(key) {", "if false {")' $app -run '^TestARunTriedAgainRepeatsNoStepOfAForEach$'
+mutate "a rule of format 2 is saved while an older release runs" internal/automation/service.go \
+  's.replace("if in.Definition.Format() > formatOne {", "if false {")' $app -run '^TestARuleOfFormatTwoWaitsWhileAnOlderReleaseRuns$'
+mutate "a rule of a newer format is read without what it does not know" internal/automation/service.go \
+  's.replace("if in.Format > formatNewest {", "if false {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
+mutate "the format of a rule is taken from the client" internal/automation/service.go \
+  's.replace("s.scheduleFrom(in.Definition), in.Definition.Format()); err != nil {", "s.scheduleFrom(in.Definition), max(in.Format, 1)); err != nil {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
+mutate "a For each step is of format 1" internal/automation/format.go \
+  's.replace("actionFormats    = map[string]int{ActForEach: 2}", "actionFormats    = map[string]int{ActForEach: 1}")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+mutate "a For each step holds a For each step" internal/automation/foreach.go \
+  's.replace("case ActForEach:\n\t\treturn fault{\"nested_for_each\"", "case \"\":\n\t\treturn fault{\"nested_for_each\"")' ./internal/automation/ -run '^TestAForEachHoldsNoForEach$'
+mutate "Find pages goes inside a For each step" internal/automation/foreach.go \
+  's.replace("case ActFind:\n\t\treturn fault{\"find_in_for_each\"", "case \"\":\n\t\treturn fault{\"find_in_for_each\"")' ./internal/automation/ -run '^TestFindPagesCannotGoInsideAForEach$'
+mutate "the steps inside a For each step do not count toward the 50" internal/automation/definition.go \
+  's.replace("if d.stepCount() > maxActions {", "if len(d.Actions) > maxActions {")' ./internal/automation/ -run '^TestStepsInsideAForEachCountTowardTheFifty$'
+mutate "a related set fits a trigger without a page" internal/automation/foreach.go \
+  's.replace("a.Set.Kind == SetRelated \x26\x26 !t.bringsPage()", "a.Set.Kind == SetRelated \x26\x26 false")' ./internal/automation/ -run '^TestARelatedSetNeedsATriggerThatGivesAPage$'
 mutate_web "a placeholder action is saved" src/views/rule-chain/chain-model.ts \
   's.replace("card.kind === \x27action\x27 \x26\x26 !isPlaceholder(card) ? [card.action]", "card.kind === \x27action\x27 ? [card.action]")' src/views/rule-chain/chain-model.test.ts
 mutate_web "a condition moves among the actions" src/views/rule-chain/chain-model.ts \

@@ -82,6 +82,33 @@ describe('a rule as cards and back', () => {
     expect(anyTree.cards.map((c) => c.kind)).toEqual(['trigger', 'group', 'action', 'action', 'action']);
   });
 
+  it('keeps a For each step whole: its set, its conditions and the steps inside it (spec 121)', () => {
+    const forEach: Definition = {
+      trigger: { kind: 'schedule', every: 'weekly', at: '09:00' },
+      actions: [
+        {
+          type: 'for_each',
+          set: {
+            kind: 'criteria',
+            criteria: [
+              { kind: 'label', value: 'old' },
+              { kind: 'changed', until: '2026-01-31' },
+            ],
+          },
+          when: { kind: 'has_status', value: 'Draft' },
+          steps: [
+            { type: 'add_label', label: 'check' },
+            { type: 'notify', to: 'owner', text: '{page.title}' },
+          ],
+        },
+        { type: 'notify', to: 'owner', text: 'Done.' },
+      ],
+    };
+    const back = toDefinition(toChain(forEach));
+    expect(back).toEqual(forEach);
+    expect(canonical(back)).toBe(canonical(forEach));
+  });
+
   it('leaves placeholders out of the definition', () => {
     const { chain } = addAfter(toChain(rule), 4, 'action');
     expect(placeholderCount(chain)).toBe(1);
@@ -212,6 +239,14 @@ describe('where a problem shows', () => {
       { step: -2, message: 'm', where: 'conditions', kind: 'fit' },
     ]);
     expect(placed.byCard.map((list) => list.length)).toEqual([0, 1, 1, 0, 0, 0]);
+  });
+
+  it('puts a problem of a step inside a For each step on the card of that For each step', () => {
+    const placed = placeProblems(toChain(rule), [
+      { step: 2, message: 'm', where: 'step/2/step/0' },
+      { step: 2, message: 'm', where: 'step/2/set' },
+    ]);
+    expect(placed.byCard.map((list) => list.length)).toEqual([0, 0, 0, 0, 0, 2]);
   });
 
   it('keeps a problem without a place for the summary', () => {

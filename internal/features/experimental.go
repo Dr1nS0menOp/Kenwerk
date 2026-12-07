@@ -187,7 +187,18 @@ func (s *Service) refuseWhileOlderReleaseRuns(ctx context.Context, on []string) 
 // while one is alive, for a part held for older releases (spec 074, TPL-1103). A part that is
 // not held needs no wait.
 func (s *Service) RefuseWhileOlderReleaseRuns(ctx context.Context, part string) error {
-	if s.olderReleaseRuns == nil || !slices.Contains(partsHeldForOlderReleases, part) {
+	if !slices.Contains(partsHeldForOlderReleases, part) {
+		return nil
+	}
+	return s.RefuseFormatWhileOlderReleaseRuns(ctx)
+}
+
+// RefuseFormatWhileOlderReleaseRuns refuses to store something in a format that a node of an
+// older release would misread, while one is alive, whichever parts are on: such as a rule with a
+// For each step, whose inner steps that release would drop when it saves the rule (spec 121,
+// D33). A node that stopped counts after a minute.
+func (s *Service) RefuseFormatWhileOlderReleaseRuns(ctx context.Context) error {
+	if s.olderReleaseRuns == nil {
 		return nil
 	}
 	older, err := s.olderReleaseRuns(ctx)

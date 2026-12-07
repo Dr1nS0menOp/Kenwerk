@@ -18,6 +18,11 @@ type Checked struct {
 	// Names holds, for each id the definition refers to, its title or name, only when the
 	// person checking may see it. A missing id is something they may not see, or that is gone.
 	Names map[string]string `json:"names"`
+	// Format is the oldest format that holds the definition (spec 121, D32).
+	Format int `json:"format"`
+	// Gives says what the trigger gives the steps after it: page, post, space, person or none
+	// (PLT-077), so the screen offers the steps that fit.
+	Gives string `json:"gives"`
 }
 
 // Check judges a definition for a rule of a space, or of the instance when spaceID is nil,
@@ -36,7 +41,7 @@ func (s *Service) Check(ctx context.Context, c identity.Caller, spaceID *uuid.UU
 	if err != nil {
 		return Checked{}, err
 	}
-	return Checked{Problems: append(problems, gone...), Names: names}, nil
+	return Checked{Problems: append(problems, gone...), Names: names, Format: d.Format(), Gives: d.Trigger.gives()}, nil
 }
 
 // namesFor names what a definition refers to, each through the module that owns it and as

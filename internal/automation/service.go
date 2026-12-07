@@ -33,6 +33,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/spaces"
+	"github.com/kenwerk/kenwerk/internal/tasks"
 	"github.com/kenwerk/kenwerk/internal/templates"
 	"github.com/kenwerk/kenwerk/internal/watches"
 )
@@ -61,6 +62,7 @@ type Deps struct {
 	Identity  *identity.Service
 	Pages     *pages.Service
 	Spaces    *spaces.Service
+	Tasks     *tasks.Service
 	Comments  *comments.Service
 	Watches   *watches.Service
 	Templates *templates.Service
@@ -99,6 +101,9 @@ type Rule struct {
 	LastState  string     `json:"last_state"`
 	HasHook    bool       `json:"has_hook"`
 	Problems   []Problem  `json:"problems"`
+	// Format is the oldest format that holds the definition, worked out from it (spec 121, D32):
+	// 1 unless it uses something a previous release does not know.
+	Format int `json:"format"`
 	// YouHold says whether the person asking holds the rule (spec 092), so a screen offers a
 	// take-over rather than a save that fails. The server decides either way.
 	YouHold   bool `json:"you_hold"`
@@ -115,6 +120,9 @@ type Input struct {
 	// TakeOver makes the rule act as whoever saves it, when someone else holds it
 	// (spec 092 D3). The holder never needs it.
 	TakeOver bool `json:"take_over"`
+	// Format is the format the client wrote the rule in, if it says: one newer than this release
+	// knows is refused rather than read without what it does not know (spec 121, D32).
+	Format int `json:"format,omitempty"`
 }
 
 // errHeld answers someone who may manage a rule but does not hold it, and tries to
@@ -141,7 +149,9 @@ func scanRule(row pgx.Row) (Rule, error) {
 	if err != nil {
 		return r, err
 	}
-	return r, json.Unmarshal(definition, &r.Definition)
+	err = json.Unmarshal(definition, &r.Definition)
+	r.Format = r.Definition.Format()
+	return r, err
 }
 
 func (s *Service) load(ctx context.Context, q db.Querier, id uuid.UUID) (Rule, error) {
@@ -175,26 +185,42 @@ func (s *Service) withProblems(ctx context.Context, r Rule) (Rule, error) {
 // stops it from running (H5).
 func (s *Service) goneThings(ctx context.Context, r Rule) ([]Problem, error) {
 	out := []Problem{}
-	for i, a := range r.Definition.Actions {
-		if a.Type == ActWebhook || a.Type == ActChat {
-			if _, err := s.Outward.Target(ctx, a.Address); err != nil {
-				e, ok := apperr.As(err)
-				if !ok {
-					return nil, err
-				}
-				out = append(out, fault{"host_not_allowed", e.Message}.at(i, whereStep(i)))
+	var failed error
+	// Every step, inside a For each step or not, through the one walk that goes no deeper than a
+	// rule may go.
+	r.Definition.walkSteps(func(at stepAt) {
+		if failed != nil {
+			return
+		}
+		var gone []Problem
+		gone, failed = s.goneFrom(ctx, at)
+		out = append(out, gone...)
+	})
+	return out, failed
+}
+
+// goneFrom finds a host or a group that one step still names and that is gone.
+func (s *Service) goneFrom(ctx context.Context, at stepAt) ([]Problem, error) {
+	a := at.action
+	out := []Problem{}
+	if a.Type == ActWebhook || a.Type == ActChat {
+		if _, err := s.Outward.Target(ctx, a.Address); err != nil {
+			e, ok := apperr.As(err)
+			if !ok {
+				return nil, err
 			}
+			out = append(out, fault{"host_not_allowed", e.Message}.at(at.index, at.where))
 		}
-		if a.To != ToGroup && a.Type != ActRestrict || a.TargetID == nil {
-			continue
-		}
-		var found bool
-		if err := s.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM groups WHERE id = $1)", *a.TargetID).Scan(&found); err != nil {
-			return nil, err
-		}
-		if !found {
-			out = append(out, fault{"group_gone", "This group no longer exists."}.at(i, whereStep(i)))
-		}
+	}
+	if a.To != ToGroup && a.Type != ActRestrict || a.TargetID == nil {
+		return out, nil
+	}
+	var found bool
+	if err := s.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM groups WHERE id = $1)", *a.TargetID).Scan(&found); err != nil {
+		return nil, err
+	}
+	if !found {
+		out = append(out, fault{"group_gone", "This group no longer exists."}.at(at.index, at.where))
 	}
 	return out, nil
 }
@@ -380,8 +406,33 @@ func requireTrigger(d Definition) error {
 	return nil
 }
 
+// admit refuses a definition that cannot be saved: one without a trigger, one a client wrote in
+// a format newer than this release knows, and a new or changed one of a format above 1 while a
+// node of an older release runs, because that node would drop what it does not know when it
+// saves the rule (spec 121, D33). stored is the definition the rule has, or nil for a new rule:
+// keeping it as it is, such as to switch the rule off, writes nothing new and is never held. The
+// format stored is always the one worked out from the definition.
+func (s *Service) admit(ctx context.Context, in Input, stored *Definition) error {
+	if err := requireTrigger(in.Definition); err != nil {
+		return err
+	}
+	if in.Format > formatNewest {
+		return &apperr.Error{Kind: apperr.KindInvalid, Code: "format_too_new",
+			Message: "This rule was written for a newer release. Save it once every node runs that release."}
+	}
+	if in.Definition.Format() <= formatOne {
+		return nil
+	}
+	if stored != nil {
+		if same, err := sameDefinition(*stored, in.Definition); err != nil || same {
+			return err
+		}
+	}
+	return s.Features.RefuseFormatWhileOlderReleaseRuns(ctx)
+}
+
 func (s *Service) recordChange(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, r Rule) error {
-	return s.recordWith(ctx, tx, c, action, r, map[string]any{"name": r.Name, "enabled": r.Enabled})
+	return s.recordWith(ctx, tx, c, action, r, map[string]any{"name": r.Name, "enabled": r.Enabled, "format": r.Definition.Format()})
 }
 
 func (s *Service) recordWith(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, r Rule, details map[string]any) error {
@@ -413,7 +464,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, spaceID *uuid.U
 	if err != nil {
 		return Rule{}, err
 	}
-	if err := requireTrigger(in.Definition); err != nil {
+	if err := s.admit(ctx, in, nil); err != nil {
 		return Rule{}, err
 	}
 	account, err := s.account(ctx, c, in)
@@ -434,9 +485,9 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, spaceID *uuid.U
 		return r, err
 	}
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO automation_rules (id, space_id, name, enabled, definition, trigger, owner_id, account_id, next_run_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, r.ID, r.SpaceID, r.Name, r.Enabled, raw, in.Definition.Trigger.Kind,
-			r.OwnerID, r.AccountID, s.scheduleFrom(in.Definition)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO automation_rules (id, space_id, name, enabled, definition, trigger, owner_id, account_id, next_run_at, format)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, r.ID, r.SpaceID, r.Name, r.Enabled, raw, in.Definition.Trigger.Kind,
+			r.OwnerID, r.AccountID, s.scheduleFrom(in.Definition), in.Definition.Format()); err != nil {
 			return err
 		}
 		return s.recordChange(ctx, tx, c, "rule.created", r)
@@ -483,7 +534,7 @@ func errMoved() error {
 // change saves a rule for its holder. The row must still have the owner and account
 // that were read, so a take-over in between is never undone.
 func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name string, in Input) (Rule, error) {
-	if err := requireTrigger(in.Definition); err != nil {
+	if err := s.admit(ctx, in, &r.Definition); err != nil {
 		return r, err
 	}
 	account := r.AccountID
@@ -506,8 +557,8 @@ func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name st
 	}
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE automation_rules SET name = $2, enabled = $3, definition = $4, trigger = $5, account_id = $6,
-			next_run_at = $7, paused_at = NULL, updated_at = now() WHERE id = $1 AND owner_id = $8 AND account_id = $9`, r.ID, r.Name, r.Enabled, raw,
-			in.Definition.Trigger.Kind, r.AccountID, s.scheduleFrom(in.Definition), read.OwnerID, read.AccountID)
+			next_run_at = $7, paused_at = NULL, updated_at = now(), format = $10 WHERE id = $1 AND owner_id = $8 AND account_id = $9`, r.ID, r.Name, r.Enabled, raw,
+			in.Definition.Trigger.Kind, r.AccountID, s.scheduleFrom(in.Definition), read.OwnerID, read.AccountID, in.Definition.Format())
 		if err != nil {
 			return err
 		}
@@ -566,7 +617,7 @@ func sameDefinition(a, b Definition) (bool, error) {
 // (spec 092 D3). It starts off, so nothing runs before its new holder switches it on,
 // and its incoming address ends, because the previous holder knows it.
 func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name string, in Input) (Rule, error) {
-	if err := requireTrigger(in.Definition); err != nil {
+	if err := s.admit(ctx, in, &r.Definition); err != nil {
 		return r, err
 	}
 	account, err := s.account(ctx, c, in)
@@ -581,8 +632,9 @@ func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name 
 	r.Name, r.Enabled, r.Definition, r.OwnerID, r.AccountID = name, false, in.Definition, c.UserID, account
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE automation_rules SET name = $2, enabled = false, definition = $3, trigger = $4, owner_id = $5,
-			account_id = $6, next_run_at = $7, paused_at = NULL, updated_at = now() WHERE id = $1 AND owner_id = $8 AND account_id = $9`,
-			r.ID, r.Name, raw, in.Definition.Trigger.Kind, r.OwnerID, r.AccountID, s.scheduleFrom(in.Definition), previous.OwnerID, previous.AccountID)
+			account_id = $6, next_run_at = $7, paused_at = NULL, updated_at = now(), format = $10 WHERE id = $1 AND owner_id = $8 AND account_id = $9`,
+			r.ID, r.Name, raw, in.Definition.Trigger.Kind, r.OwnerID, r.AccountID, s.scheduleFrom(in.Definition), previous.OwnerID, previous.AccountID,
+			in.Definition.Format())
 		if err != nil {
 			return err
 		}
@@ -592,7 +644,7 @@ func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name 
 		if _, err := tx.Exec(ctx, "DELETE FROM automation_hooks WHERE rule_id = $1", r.ID); err != nil {
 			return err
 		}
-		if err := s.recordWith(ctx, tx, c, "rule.taken_over", r, map[string]any{"name": r.Name,
+		if err := s.recordWith(ctx, tx, c, "rule.taken_over", r, map[string]any{"name": r.Name, "format": r.Definition.Format(),
 			"from_owner": previous.OwnerID.String(), "from_account": previous.AccountID.String()}); err != nil {
 			return err
 		}

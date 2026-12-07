@@ -122,6 +122,12 @@ type Action struct {
 	Body       string     `json:"body,omitempty"`
 	WithText   bool       `json:"with_text,omitempty"`
 	Restricted string     `json:"restricted,omitempty"`
+	// Set, When and Steps belong to a For each step alone (spec 121, D25): the pages it goes
+	// through, the conditions each must meet, and the steps done on each. No other type reads
+	// them, so the previous release, which drops them, never runs a step with another meaning.
+	Set   *Set       `json:"set,omitempty"`
+	When  *Condition `json:"when,omitempty"`
+	Steps []Action   `json:"steps,omitempty"`
 }
 
 // Definition is what a rule does.
@@ -255,13 +261,14 @@ func (c Condition) groupProblem(depth int, count *int) fault {
 	return fault{}
 }
 
-// conditionProblems judges the tree of conditions. Each item of an all group is a card of
-// its own on the screen, so each gets its own problem; any other tree is one card.
-func (c Condition) conditionProblems() []Problem {
+// conditionProblemsAt judges a tree of conditions: the rule's own, with step -2 and no prefix,
+// or those of an arm, with the step of the arm and its place. Each item of an all group is a
+// card of its own on the screen, so each gets its own problem; any other tree is one card.
+func (c Condition) conditionProblemsAt(step int, prefix string) []Problem {
 	count := 0
 	if c.Kind != CondAll || len(c.Items) == 0 {
 		if f := c.problem(0, &count); f.code != "" {
-			return []Problem{f.at(stepConditions, whereConditions)}
+			return []Problem{f.at(step, prefix+whereConditions)}
 		}
 		return nil
 	}
@@ -269,7 +276,7 @@ func (c Condition) conditionProblems() []Problem {
 	out := []Problem{}
 	for i, item := range c.Items {
 		if f := item.problem(1, &count); f.code != "" {
-			out = append(out, f.at(stepConditions, whereCondition(i)))
+			out = append(out, f.at(step, prefix+whereCondition(i)))
 		}
 	}
 	return out
@@ -371,12 +378,13 @@ func (a Action) addressProblem() fault {
 func (d Definition) Problems() []Problem {
 	out := append([]Problem{}, d.Trigger.problems()...)
 	if d.Conditions != nil {
-		out = append(out, d.Conditions.conditionProblems()...)
+		out = append(out, d.Conditions.conditionProblemsAt(stepConditions, "")...)
 		// Conditions are judged once, on the page the run starts with, so a Find pages
-		// step does not help them (spec 092 D5).
+		// step does not help them (spec 092 D5). Conditions inside a For each step have the
+		// page of each item (spec 121, D1).
 		if !d.Trigger.bringsPage() {
 			out = append(out, Problem{Step: stepConditions, Where: whereConditions, Kind: kindFit, Code: "conditions_need_page",
-				Message: "Conditions look at a page, and this trigger brings none."})
+				Message: "Conditions look at a page, and this trigger brings none. Choose a trigger that gives a page, or put them inside a For each step."})
 		}
 	}
 	return append(out, d.stepProblems()...)
@@ -389,11 +397,16 @@ func (d Definition) stepProblems() []Problem {
 	if len(d.Actions) == 0 {
 		out = append(out, fault{"no_actions", "A rule needs at least one action."}.at(0, whereSteps))
 	}
-	if len(d.Actions) > maxActions {
-		out = append(out, fault{"too_many_steps", "A rule holds at most 50 actions."}.at(maxActions, whereSteps))
+	if d.stepCount() > maxActions {
+		out = append(out, fault{"too_many_steps", "A rule holds at most 50 steps, inside For each steps or not."}.at(maxActions, whereSteps))
 	}
 	hasPage := d.Trigger.bringsPage()
 	for i, a := range d.Actions {
+		// A For each step gives its pages to the steps inside it only, never to those after it.
+		if a.Type == ActForEach {
+			out = append(out, a.forEachProblems(i, d.Trigger)...)
+			continue
+		}
 		if f := a.problem(); f.code != "" {
 			out = append(out, f.at(i, whereStep(i)))
 			continue
@@ -401,7 +414,7 @@ func (d Definition) stepProblems() []Problem {
 		hasPage = hasPage || a.Type == ActFind
 		if needsPage(a.Type) && !hasPage {
 			out = append(out, Problem{Step: i, Where: whereStep(i), Kind: kindFit, Code: "needs_page",
-				Message: "This step needs a page. Add a Find pages step before it."})
+				Message: "This step needs a page. Choose a trigger that gives a page, add a Find pages step before it, or put it inside a For each step."})
 		}
 	}
 	return out
@@ -416,12 +429,8 @@ type references struct {
 // viewer may see it (spec 091, E4). A value that is not an id is no reference.
 func (d Definition) references() references {
 	var out references
-	if d.Conditions != nil {
-		d.Conditions.walk(out.addCondition)
-	}
-	for _, a := range d.Actions {
-		out.addAction(a)
-	}
+	d.walkConditions(out.addCondition)
+	d.walkSteps(func(at stepAt) { out.addAction(at.action) })
 	return out
 }
 
@@ -458,6 +467,12 @@ func (r *references) addAction(a Action) {
 		addOnce(&r.groups, a.TargetID)
 	case a.Type == ActOwner, a.To == ToUser:
 		addOnce(&r.people, a.TargetID)
+	case a.Type == ActForEach && a.Set != nil:
+		for _, row := range a.Set.Criteria {
+			for k := range row.People {
+				addOnce(&r.people, &row.People[k])
+			}
+		}
 	}
 }
 

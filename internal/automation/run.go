@@ -276,9 +276,15 @@ func (s *Service) stopForDisabledOwner(ctx context.Context, rule Rule) error {
 	})
 }
 
-// factsFor loads a page as the account sees it (D11). A page the account cannot see
-// ends the run, so a rule can never learn about a page through a condition.
+// factsFor loads the page of the trigger as the account sees it (D11). A page the account
+// cannot see ends the run, so a rule can never learn about a page through a condition.
 func (s *Service) factsFor(ctx context.Context, r *run, pageID uuid.UUID) (facts, string, error) {
+	return s.loadFacts(ctx, r, pageID, func(kind string) bool { return wantsKind(r.context.Trigger, kind) })
+}
+
+// loadFacts loads a page as the caller of the run sees it, for conditions; a page of a kind that
+// wanted refuses gives the reason other_kind.
+func (s *Service) loadFacts(ctx context.Context, r *run, pageID uuid.UUID, wanted func(kind string) bool) (facts, string, error) {
 	var f facts
 	d, err := s.Pages.Get(ctx, r.caller, pageID)
 	if apperr.IsNotFound(err) {
@@ -297,7 +303,7 @@ func (s *Service) factsFor(ctx context.Context, r *run, pageID uuid.UUID) (facts
 	if err != nil {
 		return f, "", err
 	}
-	if !wantsKind(r.context.Trigger, d.Kind) {
+	if !wanted(d.Kind) {
 		return f, "other_kind", nil
 	}
 	f = facts{spaceID: d.SpaceID, labels: d.Labels, status: d.StageText, title: d.Title, authorID: d.CreatedBy, createdAt: d.CreatedAt}
@@ -343,27 +349,40 @@ func plainText(raw json.RawMessage) (string, error) {
 func (s *Service) runSteps(ctx context.Context, r *run) error {
 	page := r.context.PageID
 	for i, a := range r.rule.Definition.Actions {
-		if a.Type == ActFind {
+		switch a.Type {
+		case ActFind:
 			if err := s.find(ctx, r, a); err != nil {
 				return err
 			}
 			r.note(Step{Key: strconv.Itoa(i), Action: a.Type, State: stepDone, Note: strconv.Itoa(len(r.found)) + " found"})
 			continue
-		}
-		targets := []*uuid.UUID{page}
-		if r.found != nil && needsPage(a.Type) {
-			targets = targets[:0]
-			for k := range r.found {
-				targets = append(targets, &r.found[k])
+		case ActForEach:
+			// Once, at its place: its pages go to the steps inside it, never to those after it.
+			if err := s.forEach(ctx, r, i, a); err != nil {
+				return err
 			}
+			continue
 		}
-		for _, target := range targets {
+		for _, target := range r.targetsOf(a, page) {
 			if err := s.oneStep(ctx, r, i, a, target); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// targetsOf gives the pages a step outside a For each step acts on: each page Find pages found,
+// for a step that needs a page, or else the page of the trigger.
+func (r *run) targetsOf(a Action, page *uuid.UUID) []*uuid.UUID {
+	if r.found == nil || !needsPage(a.Type) {
+		return []*uuid.UUID{page}
+	}
+	targets := make([]*uuid.UUID, 0, len(r.found))
+	for k := range r.found {
+		targets = append(targets, &r.found[k])
+	}
+	return targets
 }
 
 func (r *run) note(st Step) {
@@ -400,6 +419,17 @@ func (s *Service) oneStep(ctx context.Context, r *run, index int, a Action, page
 		r.note(Step{Key: key, Action: a.Type, State: stepSkipped, Note: "limit_of_actions", PageID: page})
 		return s.saveSteps(ctx, r)
 	}
+	st, err := s.doStep(ctx, r, key, a, page)
+	r.steps = append(r.steps, st)
+	if saveErr := s.saveSteps(ctx, r); saveErr != nil {
+		return saveErr
+	}
+	return err
+}
+
+// doStep does one action, or says what it would do in a test run, and gives the line of the log
+// that says how it went.
+func (s *Service) doStep(ctx context.Context, r *run, key string, a Action, page *uuid.UUID) (Step, error) {
 	st := Step{Key: key, Action: a.Type, State: stepDone, PageID: page}
 	note, err := s.act(ctx, r, a, page)
 	switch {
@@ -413,11 +443,7 @@ func (s *Service) oneStep(ctx context.Context, r *run, index int, a Action, page
 			st.Note = e.Code
 		}
 	}
-	r.steps = append(r.steps, st)
-	if saveErr := s.saveSteps(ctx, r); saveErr != nil {
-		return saveErr
-	}
-	return err
+	return st, err
 }
 
 // spacesOf gives the chosen spaces as a list SQL can take, never nil.
@@ -505,11 +531,12 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 		return out, err
 	}
 	out.Outcome, out.Steps = "would_run", r.steps
-	for _, a := range rule.Definition.Actions {
-		if a.Type == ActComment || a.Type == ActTask || a.Type == ActTemplate {
-			out.Warnings = append(out.Warnings, "writes_into_page")
-			break
-		}
+	writes := false
+	rule.Definition.walkSteps(func(at stepAt) {
+		writes = writes || at.action.Type == ActComment || at.action.Type == ActTask || at.action.Type == ActTemplate
+	})
+	if writes {
+		out.Warnings = append(out.Warnings, "writes_into_page")
 	}
 	return out, nil
 }

@@ -199,6 +199,47 @@ func (s *Service) Mine(ctx context.Context, c identity.Caller, tab, status strin
 	return out, err
 }
 
+// PagesQuery chooses pages that hold open tasks, for a For each step of a rule (spec 121, D28).
+type PagesQuery struct {
+	// SpaceID narrows the pages to the space of a rule of a space.
+	SpaceID *uuid.UUID
+	// Spaces narrows them to the chosen spaces of a rule of the instance; none means every space.
+	Spaces []uuid.UUID
+	// Overdue keeps only pages with an open task whose day has passed.
+	Overdue bool
+	// Kinds are the kinds of page that count, such as those of the tree; a blog post is not one.
+	Kinds []string
+	Limit int
+}
+
+// PagesWithOpenTasks lists the published pages of q.Kinds that hold an open task, as c sees them,
+// never more than q.Limit: the page whose task is due first comes first, then by id, so the same
+// pages come first each time. A page c may not see is never listed.
+func (s *Service) PagesWithOpenTasks(ctx context.Context, c identity.Caller, q PagesQuery) ([]uuid.UUID, error) {
+	spaces := q.Spaces
+	if spaces == nil {
+		spaces = []uuid.UUID{}
+	}
+	rows, err := s.pool.Query(ctx, `SELECT t.page_id FROM page_tasks t
+		JOIN perm_listed_pages($1, $2) v ON v.page_id = t.page_id
+		JOIN pages p ON p.id = t.page_id AND p.status = 'published' AND p.kind = ANY($7)
+		WHERE NOT t.done
+		  AND ($3::uuid IS NULL OR t.space_id = $3)
+		  AND (cardinality($4::uuid[]) = 0 OR t.space_id = ANY($4))
+		  AND (NOT $5 OR t.due_on < current_date)
+		GROUP BY t.page_id
+		ORDER BY min(t.due_on) NULLS LAST, t.page_id
+		LIMIT $6`, c.UserID, permissions.CredentialSpaces(ctx), q.SpaceID, spaces, q.Overdue, q.Limit, q.Kinds)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if out == nil {
+		out = []uuid.UUID{}
+	}
+	return out, err
+}
+
 // Due is a task whose person must be reminded.
 type Due struct {
 	ID       uuid.UUID
