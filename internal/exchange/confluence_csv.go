@@ -134,6 +134,21 @@ func (r tableRow) number(column string) (int64, bool) {
 	return n, err == nil
 }
 
+// smallNumber is the value of a column as a whole number that fits 32 bits, such as a position,
+// a version or a kind, and false when it is empty, no number or larger: a hostile dump must not
+// wrap it around on a platform where int is 32 bits.
+func (r tableRow) smallNumber(column string) (int, bool) {
+	v := strings.TrimSpace(r.text(column))
+	if v == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return int(n), true
+}
+
 // confluenceTimeLayouts are the ways a date can be written in a dump. Which one an export uses
 // is not documented, so each is tried (spec 119, "assumed").
 var confluenceTimeLayouts = []string{

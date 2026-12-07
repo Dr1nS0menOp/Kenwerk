@@ -357,8 +357,7 @@ func (x *cfIndex) keepAsParent(r tableRow, id int64, rawKind string) {
 	}
 	it := &cfItem{id: id, kind: cfPage, title: r.text("title"), placeholder: strings.ToLower(kindName(rawKind)),
 		creator: x.intern(r.text("creator")), modifier: x.intern(r.text("lastmodifier"))}
-	position, _ := r.number("child_position")
-	it.position = int(position)
+	it.position, _ = r.smallNumber("child_position")
 	it.parent, _ = r.number("parentid")
 	it.created, _ = r.moment("creationdate")
 	it.modified, _ = r.moment("lastmoddate")
@@ -437,9 +436,8 @@ func (x *cfIndex) itemOf(r tableRow, id int64, kind cfKind, previous int64) *cfI
 	it := &cfItem{id: id, kind: kind, previous: previous, title: r.text("title"),
 		creator: x.intern(r.text("creator")), modifier: x.intern(r.text("lastmodifier"))}
 	it.note = string(cutRunes([]rune(r.text("versioncomment")), maxVersionNote))
-	version, _ := r.number("version")
-	position, _ := r.number("child_position")
-	it.version, it.position = int(version), int(position)
+	it.version, _ = r.smallNumber("version")
+	it.position, _ = r.smallNumber("child_position")
 	it.parent, _ = r.number("parentid")
 	it.owner, _ = r.number("pageid")
 	it.replyTo, _ = r.number("parentcommentid")
@@ -485,7 +483,7 @@ func (x *cfIndex) bodyReader() func(tableRow) error {
 			return nil
 		}
 		body := r.text("body")
-		kind, _ := r.number("bodytypeid")
+		kind, _ := r.smallNumber("bodytypeid")
 		if kind != storageBodyType {
 			x.otherBodies++
 		}
@@ -496,7 +494,7 @@ func (x *cfIndex) bodyReader() func(tableRow) error {
 		if _, err := w.WriteString(body); err != nil {
 			return err
 		}
-		it.body = bodySpan{at: at, size: int64(len(body)), kind: int(kind), set: true}
+		it.body = bodySpan{at: at, size: int64(len(body)), kind: kind, set: true}
 		at += int64(len(body))
 		return nil
 	}
