@@ -426,6 +426,12 @@ func (s *Service) Mapping(ctx context.Context, c identity.Caller, id uuid.UUID) 
 	if err != nil {
 		return ImportMapping{}, err
 	}
+	return s.mappingFor(ctx, c, run)
+}
+
+// mappingFor is the stored choices of a run the caller may see. Those of an import from
+// Confluence list who the accounts of a backup are, so they are for an administrator only.
+func (s *Service) mappingFor(ctx context.Context, c identity.Caller, run ImportRun) (ImportMapping, error) {
 	if run.Kind == KindConfluence {
 		if err := s.requireAdministrator(ctx, c); err != nil {
 			return ImportMapping{}, err

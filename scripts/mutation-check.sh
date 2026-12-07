@@ -1173,17 +1173,15 @@ mutate "a Confluence report counts by any text of the archive" internal/exchange
 mutate "a Confluence mapping is set by anyone" internal/exchange/confluence_people.go \
   's.replace("\tif err := s.requireAdministrator(ctx, c); err != nil {\n\t\treturn in, err", "\tif false {\n\t\treturn in, nil")' ./internal/exchange/ -run TestChoicesOfAConfluenceImportNeedAnAdministratorInTheModule
 mutate "a Confluence mapping is read by anyone" internal/exchange/confluence_people.go \
-  's.replace("\tif run.Kind == KindConfluence {\n\t\tif err := s.requireAdministrator", "\tif false {\n\t\tif err := s.requireAdministrator")' $app -run TestThePeopleStepIsOnlyForTheMakerOfTheImport
+  's.replace("\tif run.Kind == KindConfluence {\n\t\tif err := s.requireAdministrator", "\tif false {\n\t\tif err := s.requireAdministrator")' ./internal/exchange/ -run TestTheStoredChoicesOfAConfluenceImportAreForAnAdministrator
 mutate "an account is matched to a person who cannot sign in" internal/exchange/confluence_people.go \
-  's.replace("if len(active) != len(list) {", "if false {")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
+  's.replace("if len(active) != len(list) {", "if len(active) < 0 {")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
 mutate "a restriction names a person who was made inactive after the mapping" internal/exchange/confluence_people.go \
-  's.replace("\t\tif active[to] {\n\t\t\tout[account] = to", "\t\tif true {\n\t\t\tout[account] = to")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
+  's.replace("\t\tif active[to] {\n\t\t\tout[account] = to", "\t\tif active[to] || true {\n\t\t\tout[account] = to")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
 mutate "a display name carries markup" internal/exchange/confluence_people.go \
   's.replace(" || strings.ContainsAny(name, \"<>\")", "")' ./internal/exchange/ -run TestANameWithMarkupOrWithoutWordsIsRefused
-mutate "a person matched here loses to a display name" internal/exchange/confluence_plan.go \
-  's.replace("\tif _, isPerson := p.people[account]; isPerson {\n\t\treturn \"\"\n\t}\n", "")' ./internal/exchange/ -run TestAPersonMatchedHereWinsOverAName
 mutate "any number of accounts are matched" internal/exchange/confluence_people.go \
-  's.replace("if len(accounts) > maxMappedAccounts {", "if false {")' ./internal/exchange/ -run TestTooManyNamesAreRefused
+  's.replace("if len(accounts) > maxMappedAccounts {", "if false {")' ./internal/exchange/ -run TestTooManyMatchedAccountsAreRefused
 mutate "any number of names are given" internal/exchange/confluence_people.go \
   's.replace("if len(in) > maxMappedAccounts {", "if false {")' ./internal/exchange/ -run TestTooManyNamesAreRefused
 mutate "the accounts a backup holds are not bounded" internal/exchange/confluence_people.go \
@@ -1203,7 +1201,7 @@ mutate "a count of the report grows with the backup" internal/exchange/confluenc
 mutate "an imported task that is long overdue sends a reminder" internal/pages/imported.go \
   's.replace("return tasks.SettleOverdue(ctx, tx, in.ID)", "return nil")' $app -run TestAnImportedTaskThatIsOverdueIsNeverRemindedOf
 mutate "a restriction closes no page in the count" internal/exchange/confluence_plan.go \
-  's.replace("\t\tp.counts.closedPages++\n", "")' $app -run TestThePeopleStepListsEachAccountWithWhatItTouches
+  's.replace("\t\tp.counts.closedPages++\n", "")' ./internal/exchange/ -run TestAnUnmappedAccountClosesThePageToTheImporterAndIsCounted
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.

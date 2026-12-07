@@ -3,6 +3,7 @@
 package exchange
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -234,6 +235,17 @@ func TestTooManyNamesAreRefused(t *testing.T) {
 		names["k"+strconv.Itoa(i)] = "Name"
 	}
 	if _, err := cleanAccountNames(nil, names); !isKind(err, apperr.KindTooLarge) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestTooManyMatchedAccountsAreRefused(t *testing.T) {
+	accounts := make(map[string]uuid.UUID, maxMappedAccounts+1)
+	for i := range maxMappedAccounts + 1 {
+		accounts["k"+strconv.Itoa(i)] = uuid.New()
+	}
+	s := &Service{}
+	if err := s.requireActivePeople(context.Background(), nil, accounts); !isKind(err, apperr.KindTooLarge) {
 		t.Fatalf("%v", err)
 	}
 }

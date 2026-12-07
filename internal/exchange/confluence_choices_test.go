@@ -13,6 +13,18 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
+func TestTheStoredChoicesOfAConfluenceImportAreForAnAdministrator(t *testing.T) {
+	run := ImportRun{Kind: KindConfluence}
+	s := &Service{isAdministrator: func(context.Context, uuid.UUID) (bool, error) { return false, nil }}
+	if _, err := s.mappingFor(context.Background(), identity.Caller{UserID: uuid.New()}, run); !isKind(err, apperr.KindForbidden) {
+		t.Fatalf("%v", err)
+	}
+	s = &Service{isAdministrator: func(context.Context, uuid.UUID) (bool, error) { return true, nil }}
+	if _, err := s.mappingFor(context.Background(), identity.Caller{UserID: uuid.New()}, run); err != nil {
+		t.Fatalf("an administrator was refused: %v", err)
+	}
+}
+
 func TestChoicesOfAConfluenceImportNeedAnAdministratorInTheModule(t *testing.T) {
 	for name, check := range map[string]func(context.Context, uuid.UUID) (bool, error){
 		"a person who is no administrator": func(context.Context, uuid.UUID) (bool, error) { return false, nil },
