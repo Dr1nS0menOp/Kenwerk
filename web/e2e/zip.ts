@@ -65,6 +65,7 @@ export function syntheticBackup(key: string): Buffer {
     'bodycontent.csv.gz':
       'bodycontentid,body,contentid,bodytypeid\n' +
       '21,"<p>Home words</p><ac:structured-macro ac:name=""gadget""/>",11,2\n' +
-      '22,<p>Child words</p>,12,2\n',
+      '22,"<p>Child words</p><ac:structured-macro ac:name=""jira""><ac:parameter ac:name=""key"">INV-1</ac:parameter>' +
+      '<ac:parameter ac:name=""serverId"">invented-server</ac:parameter></ac:structured-macro>",12,2\n',
   });
 }

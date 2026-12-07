@@ -62,6 +62,26 @@ func TestOnlyActivePeopleCanBeMatchedToAnAccount(t *testing.T) {
 	}
 }
 
+func TestAPersonMadeInactiveAfterTheMatchGetsNoRestrictionAndTheRunStillEnds(t *testing.T) {
+	e, admin := confluenceSetup(t)
+	member := e.user("leaver@example.com", identity.PermUseProduct)
+	id := admin.confluenceRead(newSyntheticSpace().b)["id"].(string)
+	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "LEAVERSYN", "accounts": map[string]any{"account-2": member.id}})
+	if _, err := e.app.Pool().Exec(context.Background(), `UPDATE users SET status = 'disabled' WHERE id = $1`, member.id); err != nil {
+		t.Fatal(err)
+	}
+	if done := admin.carryOut(id); done["state"] != "done" {
+		t.Fatalf("%+v", done)
+	}
+	child := pageOfTitle(t, e, spaceOfKey(t, e, "LEAVERSYN"), "Child")
+	if e.count(`SELECT count(*) FROM page_restrictions WHERE page_id = $1 AND subject_id = $2`, child, member.id) != 0 {
+		t.Error("a restriction names a person who can no longer sign in")
+	}
+	if e.count(`SELECT count(*) FROM page_restrictions WHERE page_id = $1 AND kind = 'view' AND subject_id = $2`, child, admin.id) != 1 {
+		t.Error("the page is not closed to the importer alone")
+	}
+}
+
 func TestChoicesOfThePeopleStepStayWhenOnlyTheKeyChanges(t *testing.T) {
 	e, admin := confluenceSetup(t)
 	member := e.user("member@example.com", identity.PermUseProduct)

@@ -122,8 +122,8 @@ function AccountTable({
   return (
     <>
       <TableBox>
-        <table>
-          <caption>{t('exchange.accounts')}</caption>
+        <table className="accounts">
+          <caption className="visually-hidden">{t('exchange.accounts')}</caption>
           <thead>
             <tr>
               <th scope="col">{t('exchange.account')}</th>
@@ -248,7 +248,7 @@ function ChoicesForm({
       )}
       {accounts.length > 0 && <AccountTable accounts={accounts} choices={choices} onChange={setChoices} />}
       <JiraSites counts={report?.jira_sites ?? {}} choices={choices} onChange={setChoices} />
-      <button type="submit" className="quiet" disabled={save.isPending || choices.key.trim() === ''}>
+      <button type="submit" className="quiet" disabled={save.isPending}>
         {t('common.save')}
       </button>
     </form>

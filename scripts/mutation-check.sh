@@ -1177,7 +1177,7 @@ mutate "a Confluence mapping is read by anyone" internal/exchange/confluence_peo
 mutate "an account is matched to a person who cannot sign in" internal/exchange/confluence_people.go \
   's.replace("if len(active) != len(list) {", "if len(active) < 0 {")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
 mutate "a restriction names a person who was made inactive after the mapping" internal/exchange/confluence_people.go \
-  's.replace("\t\tif active[to] {\n\t\t\tout[account] = to", "\t\tif active[to] || true {\n\t\t\tout[account] = to")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
+  's.replace("\t\tif active[to] {\n\t\t\tout[account] = to", "\t\tif active[to] || true {\n\t\t\tout[account] = to")' $app -run TestAPersonMadeInactiveAfterTheMatchGetsNoRestrictionAndTheRunStillEnds
 mutate "a display name carries markup" internal/exchange/confluence_people.go \
   's.replace(" || strings.ContainsAny(name, \"<>\")", "")' ./internal/exchange/ -run TestANameWithMarkupOrWithoutWordsIsRefused
 mutate "any number of accounts are matched" internal/exchange/confluence_people.go \

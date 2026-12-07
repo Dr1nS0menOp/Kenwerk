@@ -1026,6 +1026,17 @@ td select {
   inline-size: 100%;
 }
 
+/* The accounts of a backup to be matched (spec 119): a person to find and a name to type in each
+   row. Two inputs of the full width of a form would push the six columns past their room. */
+table.accounts td input {
+  inline-size: 8rem;
+}
+
+table.accounts th,
+table.accounts td {
+  padding-inline: var(--space-2);
+}
+
 /* Tables of the app have rows, not boxes (ADR-034). Tables in a page have their own rules. */
 th,
 td {

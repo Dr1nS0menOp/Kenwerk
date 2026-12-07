@@ -1490,7 +1490,13 @@ test.describe('the look of every kind of screen', () => {
       .locator('input')
       .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup('PEOPLE') });
     await expect(page.getByRole('table', { name: 'Accounts in this backup' })).toBeVisible();
-    await picture(page, 'admin-import-confluence-people');
+    // The people step sits below the report: the picture is of the step, not of the top of the page.
+    await page
+      .getByText('An account that you match to a person here')
+      .evaluate((intro) => intro.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await picture(page, 'admin-import-confluence-people', [
+      page.getByText(/The fingerprint of this instance: \S/),
+    ]);
   });
   test('the rules and the look of an instance', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);

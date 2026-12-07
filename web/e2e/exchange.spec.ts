@@ -179,12 +179,14 @@ test('an account of a Confluence backup gets a name or a person before the impor
   ).toBeVisible();
   await table.getByLabel('Display name for invented.user').fill('Invented Person');
   await page.getByLabel('New key for the space').fill(key);
+  await expect(page.getByText('1 macro uses this site.')).toBeVisible();
+  await page.getByLabel('Address of Jira site invented-server').fill('https://jira.invented.example');
   await checkAccessibility(page);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(
     page.getByText('Accounts: 1. Matched to a person: 0. Given a name: 1. Not matched: 0.'),
   ).toBeVisible();
-  const person = table.getByLabel('Find the person for invented.user');
+  const person = table.getByRole('combobox', { name: 'Find the person for invented.user' });
   await person.click();
   await page.getByRole('option').first().click();
   await expect(table.getByLabel('Display name for invented.user')).toBeDisabled();
