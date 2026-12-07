@@ -31,9 +31,14 @@ paths = ['''internal/webhooks/webhooks_test\.go$''']
 regexes = ['''MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''', '''msg_p5jXN8AQM9LWM0D4loKWxJek''']
 
 [[allowlists]]
-description = "A made-up key fingerprint in a test of the backup page"
+description = "A made-up key fingerprint in the tests of the backup page and of the worker's row (spec 118)"
 condition = "AND"
-paths = ['''internal/app/backups_test\.go$''']
+paths = [
+  '''internal/app/backups_test\.go$''',
+  '''internal/app/workers_console_test\.go$''',
+  '''internal/worker/report_test\.go$''',
+  '''web/e2e/0-design\.spec\.ts$''',
+]
 regexes = ['''0123456789abcdef''']
 
 [[allowlists]]
