@@ -41,9 +41,19 @@ test('the audit area shows the keys that sign and how to report the witness', as
   await login(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/audit');
   await expect(page.getByRole('heading', { name: 'Signatures' })).toBeVisible();
-  await expect(
-    page.getByRole('cell', { name: "The installation's own, from the encryption key" }),
-  ).toBeVisible();
+  // Both installation keys stay listed (spec 112): the SLH-DSA key signs, and the Ed25519 key
+  // that endorsed the switch only checks history. The switch comes with the first checkpoint,
+  // so the page is read again until it is there.
+  const own = page.getByRole('row').filter({ hasText: "The installation's own, from the encryption key" });
+  const signing = own.filter({ hasText: 'SLH-DSA-SHAKE-256s' });
+  await expect(async () => {
+    await page.reload();
+    await expect(signing).toHaveCount(1, { timeout: 2_000 });
+  }).toPass();
+  await expect(signing).not.toContainText('Checks history only');
+  const legacy = own.filter({ hasText: 'Ed25519' });
+  await expect(legacy).toHaveCount(1);
+  await expect(legacy).toContainText('Checks history only');
   await expect(
     page.getByText('kenwerk audit verify --witness FILE --report', { exact: false }),
   ).toBeVisible();
