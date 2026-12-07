@@ -2783,15 +2783,17 @@ test.describe('the look of every kind of screen', () => {
         test('RuleScreen: a step dragged, with the line where it will land', async ({ browser }) => {
           const page = await newReaderPage(browser, 'light');
           await openRule(page, chainRuleId, /Tells the owner: Please look at/);
+          // The window is short: the last step is brought into view first, and the two that matter are above it.
+          await page.getByRole('button', { name: /^Then: Notify/ }).scrollIntoViewIfNeeded();
           const lifted = await page.getByRole('button', { name: /^Then: Add a label/ }).boundingBox();
-          const below = await page.getByRole('button', { name: /^Then: Notify/ }).boundingBox();
-          if (!lifted || !below) throw new Error('The cards are not on the screen');
+          const above = await page.getByRole('button', { name: /^Then: Find pages/ }).boundingBox();
+          if (!lifted || !above) throw new Error('The cards are not on the screen');
           const x = lifted.x + lifted.width / 2;
           await page.mouse.move(x, lifted.y + lifted.height / 2);
           await page.mouse.down();
           await page.mouse.move(x, lifted.y + lifted.height / 2 + 12, { steps: 3 });
-          await page.mouse.move(x, below.y + below.height * 0.9, { steps: 8 });
-          await expect(page.locator('.chain-step.drop-after')).toHaveCount(1);
+          await page.mouse.move(x, above.y + above.height * 0.2, { steps: 8 });
+          await expect(page.locator('.chain-step.drop-before')).toHaveCount(1);
           await picture(page, 'rule-chain-drag');
           await page.keyboard.press('Escape');
           await page.mouse.up();
