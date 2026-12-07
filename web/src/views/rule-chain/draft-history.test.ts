@@ -57,6 +57,12 @@ describe('recording changes', () => {
     expect(counted(HISTORY_LIMIT).past[0]).toBe(0);
   });
 
+  it('keeps 100 changes, as the spec says, whatever the constant is called', () => {
+    const line = counted(105);
+    expect(line.past).toHaveLength(100);
+    expect(line.past[0]).toBe(5);
+  });
+
   it('ends what could still be redone', () => {
     const back = undo(counted(3));
     expect(canRedo(back)).toBe(true);

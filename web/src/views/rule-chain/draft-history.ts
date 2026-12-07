@@ -27,7 +27,9 @@ export function startTimeline<T>(present: T): Timeline<T> {
 export function record<T>(line: Timeline<T>, next: T, field: string | null = null): Timeline<T> {
   if (Object.is(next, line.present)) return line;
   if (field !== null && field === line.field) {
-    return { ...line, present: next, future: [] };
+    // A field that is open was opened by a change, which ended everything to redo, and Undo and Redo
+    // close it, so nothing can be redone here.
+    return { ...line, present: next };
   }
   const past = [...line.past, line.present].slice(-HISTORY_LIMIT);
   return { past, present: next, future: [], field };

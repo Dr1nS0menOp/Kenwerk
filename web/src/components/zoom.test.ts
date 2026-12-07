@@ -98,6 +98,8 @@ describe('a pinch of two fingers', () => {
     expect(pinchZoom(100, 100, 200)).toBe(200);
     expect(pinchZoom(100, 100, 50)).toBe(50);
     expect(pinchZoom(100, 100, 100)).toBe(100);
+    expect(pinchZoom(50, 100, 200)).toBe(100);
+    expect(pinchZoom(200, 200, 100)).toBe(100);
   });
 
   it('stays within the steps', () => {
@@ -160,6 +162,11 @@ describe('fitting the whole chain', () => {
 
   it('rounds down to a step, so it still fits', () => {
     expect(fitZoom({ width: 1000, height: 100 }, view, 100)).toBe(80);
+  });
+
+  it('does not put a chain that fits exactly one step lower for the rounding of the divisions', () => {
+    // 93.6 / (20.8 / 0.2) * 100 is 89.99999999999999 in floating point, but the chain fits at 90.
+    expect(fitZoom({ width: 20.8, height: 10 }, { width: 93.6, height: 1000 }, 20)).toBe(90);
   });
 
   it('gives the default for a chain that has no size yet', () => {

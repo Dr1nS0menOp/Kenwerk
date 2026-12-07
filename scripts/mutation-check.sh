@@ -4762,8 +4762,6 @@ mutate_web "the history keeps one state too many" src/views/rule-chain/draft-his
   's.replace("const past = [...line.past, line.present].slice(-HISTORY_LIMIT);", "const past = [...line.past, line.present].slice(-HISTORY_LIMIT - 1);")' src/views/rule-chain/draft-history.test.ts
 mutate_web "every keystroke is a change of its own" src/views/rule-chain/draft-history.ts \
   's.replace("if (field !== null \x26\x26 field === line.field) {", "if (false) {")' src/views/rule-chain/draft-history.test.ts
-mutate_web "typing keeps what could be redone" src/views/rule-chain/draft-history.ts \
-  's.replace("return { ...line, present: next, future: [] };", "return { ...line, present: next };")' src/views/rule-chain/draft-history.test.ts
 mutate_web "a new change keeps what could be redone" src/views/rule-chain/draft-history.ts \
   's.replace("return { past, present: next, future: [], field };", "return { past, present: next, future: line.future, field };")' src/views/rule-chain/draft-history.test.ts
 mutate_web "leaving a field does not end its run of keystrokes" src/views/rule-chain/draft-history.ts \
