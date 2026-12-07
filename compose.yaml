@@ -144,6 +144,8 @@ services:
       # tables: the backup service is the worker that carries them out (specs 059 and 070).
       KENWERK_MIGRATE_DATABASE_URL_FILE: /run/secrets/migrate_database_url
       KENWERK_DATA_DIR: /data
+      # The console shows the way to upgrade of this platform (spec 118).
+      KENWERK_WORKER_PLATFORM: compose
       KENWERK_INSTANCE_NAME: ${KENWERK_INSTANCE_NAME:-}
       # The checks before an upgrade and the wait before contract migrations, as the server
       # read them before spec 070 (docs/operations/upgrade.md).

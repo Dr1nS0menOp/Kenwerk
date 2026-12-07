@@ -149,6 +149,7 @@ var routeScopes = map[string]string{
 	"GET /api/v1/admin/users/{id}/type-impact":                  identity.ScopeAdminRead,
 	"GET /api/v1/admin/virus-scanner":                           identity.ScopeAdminRead,
 	"GET /api/v1/admin/webhooks":                                identity.ScopeAdminRead,
+	"GET /api/v1/admin/workers":                                 identity.ScopeAdminSystem,
 	"GET /api/v1/admin/workflow-templates":                      identity.ScopeAdminRead,
 	"GET /api/v1/approvals/{id}":                                identity.ScopeContentRead,
 	"GET /api/v1/attachments/{id}/content":                      identity.ScopeContentRead,

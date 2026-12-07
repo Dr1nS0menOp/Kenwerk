@@ -28,6 +28,10 @@ Every personal token and every token of a service account, with what it may reac
 
 The checks of the installation, its nodes and queues, and how much it logs.
 
+### Worker
+
+The worker does what the server may not: it backs up, restores, runs the migrations and signs the audit log. Each worker says here what it is and what it can do.
+
 ### Events
 
 How events travel between the nodes, and which nodes run an older release.

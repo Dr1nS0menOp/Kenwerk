@@ -217,6 +217,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `settings` | O, Pub | Settings; some, such as the text of the login page, are Public |
 | `nodes`, `ops.nodes`, `helper_health`, `database_size_samples` | O | |
 | `backup_runs`, `backup_restore_checks`, `backup_mail`, `backup_worker` | O | |
+| `ops.workers` | O | What each worker reports of itself (spec 118): platform, release, capabilities, free space, a fingerprint of the backup key, and its settings with secrets as `(set)`. No person. Only the owner of the tables writes it |
 | `backup_requests`, `backup_schedule_requests`, `ops.restores` | O, P, S | P: who asked. S: `confirmation`, a short-lived code |
 
 ## Keeping this page true

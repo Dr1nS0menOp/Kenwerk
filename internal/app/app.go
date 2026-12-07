@@ -368,7 +368,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 				return a.VirusScannerView(ctx, c)
 			}, ScanAgain: a.ScanFileAgain, Counts: a.attach.CountQuarantined},
 			Installation: httpapi.Installation{Upgrades: a.UpgradeStatus, Events: a.EventsStatus, Audit: a.AuditOverview,
-				LogLevel: a.LogLevelState, Cryptography: a.Cryptography, StartedWith: a.startedWith, LastProbe: a.lastProbe},
+				LogLevel: a.LogLevelState, Cryptography: a.Cryptography, Workers: a.WorkersStatus, StartedWith: a.startedWith, LastProbe: a.lastProbe},
 			Setup: a.setup, InstanceID: a.instanceID, Log: log, Ready: a.Ready})
 		if err != nil {
 			a.Close()

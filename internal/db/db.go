@@ -263,6 +263,10 @@ func GrantApp(ctx context.Context, owner *pgxpool.Pool, role string) error {
 			// the worker, as the owner, moves a restore along.
 			"GRANT USAGE ON SCHEMA ops TO " + ident,
 			"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ops TO " + ident,
+			// Only the worker says what it is and what it can do, as the owner, so a
+			// compromised app process cannot make the console offer what no worker can do
+			// (spec 118, D3).
+			"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ops.workers FROM " + ident,
 		} {
 			if _, err := tx.Exec(ctx, stmt); err != nil {
 				return fmt.Errorf("db: grant to application role: %w", err)

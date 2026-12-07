@@ -71,6 +71,10 @@ Commands:
                             every node, makes a safety backup, restores and checks (spec 059)
   backup restore-prepare|restore-run|restore-abort|restore-way-back
                             the steps of a restore, which the backup worker runs
+  worker run                the worker (spec 118): every round, at most a minute apart, migrate,
+                            sign a checkpoint, report to the console, and back up, restore or
+                            write a confirmation code as the console asks; stops on SIGTERM
+  worker once               make one backup now and exit with its result
   worker migrate            what the backup service runs every round as the owner of the tables:
                             this release's migrations, and contract migrations after the grace
   worker checkpoint [--key FILE]

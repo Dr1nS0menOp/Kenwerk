@@ -61,6 +61,7 @@ import {
   MonitoringFiles,
   UpgradesTab,
 } from './admin-installation';
+import { WorkerTab } from './admin-worker';
 import { SettingsFrame, type SettingsGroup } from '../components/settings-frame';
 import { SettingsSection, SectionActions } from '../components/settings-section';
 import { EmptyState } from '../components/empty-state';
@@ -1540,6 +1541,8 @@ function SectionContent({ id, me }: { id: string; me: Me }) {
       return <AdminTokensTab />;
     case 'system':
       return <SystemTab me={me} />;
+    case 'worker':
+      return <WorkerTab />;
     case 'events':
       return <EventsTab />;
     case 'upgrades':

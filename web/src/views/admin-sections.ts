@@ -9,6 +9,7 @@ import {
   IconArrowUp,
   IconAutomation,
   IconChart,
+  IconComputer,
   IconEye,
   IconFileText,
   IconFolder,
@@ -85,6 +86,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'audit', group: 'overview', width: 'full', icon: IconFileText, doc: REGULATED },
   { id: 'tokens', group: 'overview', width: 'full', icon: IconKey, doc: 'api/README.md' },
   { id: 'system', group: 'overview', width: 'column', icon: IconPulse, doc: MONITORING },
+  {
+    id: 'worker',
+    group: 'overview',
+    width: 'column',
+    icon: IconComputer,
+    doc: 'operations/backup-restore.md',
+  },
   { id: 'events', group: 'overview', width: 'full', icon: IconList, doc: MONITORING },
   { id: 'upgrades', group: 'overview', width: 'column', icon: IconArrowUp, doc: 'operations/upgrade.md' },
   {

@@ -16,7 +16,7 @@ Kenwerk watches itself (spec 051). You see the same checks in three places:
 | Database | Its size, and its growth over 30 days (measured once an hour) | | |
 | Backup | Noted in the last 26 hours | None noted, or older than 26 hours | |
 | Migrations | All applied, or contract migrations waiting during an upgrade | A contract migration waited a day longer than `KENWERK_CONTRACT_GRACE` | |
-| Background work | Runs | A job failed in 7 days, or an event gave up | An event waited more than an hour to reach the queue |
+| Background work | Runs | A job failed in 7 days, or an event gave up | An event waited more than an hour to reach the queue, or the worker's hourly `kenwerk events check` found a rule of the event log broken (spec 118) |
 | Audit log | Events are sealed into the chain within seconds | An event waited more than a minute to be sealed: no worker seals; or the daily check of the chain is more than 48 hours old | An event waited more than 15 minutes, so no checkpoint covers it; or the daily check of the chain failed (spec 113) |
 | Mail | Set up | No mail server, or a mail failed in the last day | |
 | Login | As set up | An account's password login stopped after many wrong guesses | |

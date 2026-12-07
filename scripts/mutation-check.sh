@@ -4641,6 +4641,45 @@ mutate "a session lasts 7 days by default" internal/config/config.go \
   's.replace("const DefaultSessionMaxAge = 8 * time.Hour", "const DefaultSessionMaxAge = 7 * 24 * time.Hour")' $cfgpkg -run '^TestASessionEndsEightHoursAfterItStartedUnlessTheOperatorSaysOtherwise$'
 mutate "a longer idle time alone stops the server" internal/config/config.go \
   's.replace("\t\tc.SessionMaxAge = c.SessionIdleTimeout\n", "\t\t_ = c.SessionIdleTimeout\n")' $cfgpkg -run '^TestASessionEndsEightHoursAfterItStartedUnlessTheOperatorSaysOtherwise$'
+
+# Spec 118, wave CS2a: the worker in Go, its row, and what the console shows of it.
+worker=./internal/worker/
+mutate "the application role writes a worker row" internal/db/db.go \
+  's.replace("\"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ops.workers FROM \" + ident,", "\"SELECT 1 WHERE false\",")' $worker -run '^TestTheApplicationRoleCannotWriteAWorkerRow$'
+mutate "a worker silent for minutes is live" internal/worker/report.go \
+  's.replace("seen_at > now() - make_interval(secs => $1), log_level", "seen_at > now() - make_interval(secs => $1 * 100), log_level")' $worker -run '^TestTheBeatUsesTheDatabaseClock$'
+mutate "the row of a worker gone a week stays" internal/worker/report.go \
+  's.replace("DELETE FROM ops.workers WHERE seen_at < now() - make_interval(secs => $11) AND id <> $1)", "DELETE FROM ops.workers WHERE false AND id <> $1 AND $11 > 0)")' $worker -run '^TestARowOfAWeekIsRemovedAndSettingsAreKept$'
+mutate "a beat without settings forgets them" internal/worker/report.go \
+  's.replace("settings = COALESCE(EXCLUDED.settings, ops.workers.settings)", "settings = EXCLUDED.settings")' $worker -run '^TestARowOfAWeekIsRemovedAndSettingsAreKept$'
+mutate "a worker without the key may back up" internal/worker/platform.go \
+  's.replace("if h.Key \x26\x26 h.Owner {", "if h.Owner {")' $worker -run '^TestCapabilitiesFollowWhatTheWorkerHolds$'
+mutate "the events check runs every round" internal/worker/loop.go \
+  's.replace("now.Sub(l.eventsAt) >= EventsCheckEvery", "now.Sub(l.eventsAt) >= 0")' $worker -run '^TestTheEventsCheckRunsHourly$'
+mutate "a failed backup on the own interval is tried again at once" internal/worker/loop.go \
+  's.replace("l.retryAt = now.Add(l.Interval)", "l.retryAt = now")' $worker -run '^TestWithoutTheConsoleTheWorkerBacksUpOnItsOwnInterval$'
+mutate "the console's keep is forgotten" internal/worker/loop.go \
+  's.replace("\t\tl.Keep = order.Keep\n", "")' $worker -run '^TestTheConsolesKeepHoldsWhileTheConsoleCannotAnswer$'
+mutate "a backup sits beside its key" internal/worker/backup.go \
+  's.replace("err == nil \x26\x26 os.SameFile(keyDir, target)", "err == nil \x26\x26 false")' $worker -run '^TestABackupRefusesWithoutAKeyOrWithTheKeyBesideIt$'
+mutate "a backup that failed halfway stays" internal/worker/backup.go \
+  's.replace("\t\t\t\t_ = os.RemoveAll(work)", "\t\t\t\t_ = work")' $worker -run '^TestAFailedBackupLeavesNoFolder$'
+mutate "the owner's password goes on the command line" internal/worker/backup.go \
+  's.replace("\"--dbname=\" + address}}", "\"--dbname=\" + b.OwnerURL}}")' $worker -run '^TestTheBackupWritesTheFilesOfTheShell$'
+mutate "the prune goes below the held floor" internal/worker/backup.go \
+  's.replace("kept := max(keep, floor)", "kept := keep")' $worker -run '^TestThePruneKeepsTheHeldFloor$'
+mutate "a breach of the event log is fine" internal/health/health.go \
+  's.replace("case f.EventsBreach != \"\":", "case false:")' $health -run '^TestABreachOfTheEventLogIsAProblemOnTheWorkLine$'
+mutate "the health facts leave out the events check" internal/app/health.go \
+  's.replace("f.EventsBreach = breach", "f.EventsBreach = \"\"")' $app -run '^TestABreachOfTheEventLogShowsOnSystemHealth$'
+mutate "a worker gone long ago shows as an earlier release" internal/app/workers.go \
+  's.replace("if seen != nil \x26\x26 seen.Recent {", "if seen != nil {")' $app -run '^TestAWorkerOfAnEarlierReleaseShowsFromItsOldRow$'
+mutate "the oldest live worker decides the platform" internal/app/workers.go \
+  's.replace("\t\tout.Platform = w.Platform\n", "\t\tif out.Live == 1 {\n\t\t\tout.Platform = w.Platform\n\t\t}\n")' $app -run '^TestTheUpgradePageListsTheWorkers$'
+mutate "a token reads the workers" internal/httpapi/handlers_installation.go \
+  's.replace("r.HandleFunc(\"GET /api/v1/admin/workers\", admin,", "r.HandleFunc(\"GET /api/v1/admin/workers\", Permission(identity.PermAdministrator),")' $app -run '^TestTheWorkersAreReadByAdministratorsOnly$'
+mutate "the worker ignores a log level for itself" cmd/kenwerk/worker_run.go \
+  's.replace("rt.Log.LevelFor(d.id.String(), now)", "rt.Log.LevelFor(\"\", now)")' ./cmd/kenwerk/ -run '^TestTheWorkerFollowsTheLogLevelForAWhile$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

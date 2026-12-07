@@ -85,7 +85,7 @@ Their lines:
 
 Notes:
 
-- **CS2** carries the rules of the whole console series: the criteria of chapter 11.3, the worker pattern, the three tiers of guard, and the edge cases of the worker. Spec 075 says which of them each of the waves CS2 to CS6 builds, and it wins where this table differs.
+- **CS2** carries the rules of the whole console series: the criteria of chapter 11.3, the worker pattern, the three tiers of guard, and the edge cases of the worker. Spec 075 says which of them each of the waves CS2 to CS6 builds, and it wins where this table differs. Its study (spec 118) split it in two: CS2a, the worker in Go and what it reports, which CS6 needs; and CS2b, the tasks. CSL-591, the hourly events check, which spec 075 places in CS2 and this row left out, was built in CS2a.
 - **CD1** has no lawyer to ask (ADR-029). A line that asks for one gets a starting text that says no lawyer read it (question 8).
 - **DC6** holds lines marked partly that do not say what is open. Its study finds that out first; what turns out to be built is turned, and the wave may then be an M.
 - **PT1** changes marks that every screen shares, so many design pictures change with it. It builds alone among the waves that change the look (PT2, PT3, PT4).
@@ -263,7 +263,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 9 | **DC6** | Opus | L | built | Built 2026-12-06 (spec 116): 15 lines built, the other 10 partly with what is open, without a migration. Lands when its pull request is merged |
 | 10 | **IP1** | Opus | M | landed | Landed 2026-12-07: spec 117, signing in only through the identity provider, and back-channel logout (migration 0096) |
 | 11 | **PT1** | Sonnet | M | when HP1 has landed | The first wave for a builder on Sonnet; changes many pictures |
-| 12 | **CS2** | Opus | L | when question 3 is answered |  |
+| 12 | **CS2** | Opus | L | CS2a landed; CS2b now | Built in two parts (spec 118, D1). CS2a landed 2026-12-06: the worker in Go, what it reports, the Worker section and the hourly events check (migration 0098; 31 lines built, 20 partly). CS2b holds the tasks: `ops.tasks`, the tiers, codes for every third-tier task, cancel, the cleaner and the Configuration page per process (43 lines, listed in spec 118) |
 | 13 | **UP3** | Opus | M | when question 4 of spec 103 is answered | Spec 103 orders UP3 to UP7 |
 | 14 | **SG3** | Opus | L | when SG2 has landed and a release holds it (question 4) |  |
 | 15 | **FV1** | Opus | M | when SG2 has landed |  |
@@ -271,7 +271,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 17 | **AV1** | Opus | M | built | Built 2026-12-05 (spec 111): both, ClamAV through clamd and the operator's own scanner through clamd or ICAP, as the experimental part Virus scanner. Lands when its pull request is merged |
 | 18 | **UP4** | Opus | M | when UP3 has landed |  |
 | 19 | **SG4** | Opus | M | when SG3 has landed | Not beside SA1: the same section of space settings |
-| 20 | **CS6** | Opus | M | when CS2 has landed |  |
+| 20 | **CS6** | Opus | M | now | It needs only CS2a (spec 118, D1) |
 | 21 | **UP5** | Opus | M | when UP4 has landed |  |
 | 22 | **SG5** | Opus | M | when SG4 has landed | From here the format of proposals is settled |
 | 23 | **UP6** | Opus | L | when questions 1 to 3 of spec 103 are answered |  |

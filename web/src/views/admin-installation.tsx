@@ -14,6 +14,13 @@ import { SaveReset } from '../components/save-reset';
 import { useDates } from '../dates';
 import { ConfirmFields, needsConfirmation, type Confirmation } from '../components/confirm-change';
 import { algorithmName } from './admin-cryptography-model';
+import {
+  WorkersTable,
+  WorkerWarnings,
+  type WorkerPlatform,
+  type WorkerRow,
+  type WorkersArea,
+} from './admin-worker';
 
 /** Pages that show what runs read it again as the backup page does. */
 const INSTALLATION_POLL_MS = 15_000;
@@ -54,6 +61,7 @@ interface Upgrades {
     to_migration: number | null;
     backup_noted_at: string | null;
   } | null;
+  workers: WorkersArea;
 }
 
 function NodesTable({ nodes }: { nodes: NodeRow[] }) {
@@ -169,25 +177,55 @@ function UpgradeMarker({ data }: { data: Upgrades }) {
   );
 }
 
-function HowToUpgrade() {
+/** The way to upgrade of each platform a worker runs on (spec 118, D19). */
+const UPGRADE_WAYS = [
+  { platform: 'compose', words: 'installation.howCompose', command: UPGRADE_COMMANDS.compose },
+  { platform: 'kubernetes', words: 'installation.howHelm', command: UPGRADE_COMMANDS.helm },
+  { platform: 'systemd', words: 'installation.howPackage', command: UPGRADE_COMMANDS.package },
+] as const;
+
+/** The way of the newest live worker's platform; every way when its platform is not known. */
+function HowToUpgrade({ platform }: { platform: WorkerPlatform }) {
   const { t } = useTranslation();
+  const ways = UPGRADE_WAYS.filter((w) => platform === 'unknown' || w.platform === platform);
   return (
     <>
       <h2>{t('installation.howTitle')}</h2>
       <p>{t('installation.howIntro')}</p>
-      <p>{t('installation.howCompose')}</p>
-      <pre>
-        <code>{UPGRADE_COMMANDS.compose}</code>
-      </pre>
-      <p>{t('installation.howHelm')}</p>
-      <pre>
-        <code>{UPGRADE_COMMANDS.helm}</code>
-      </pre>
-      <p>{t('installation.howPackage')}</p>
-      <pre>
-        <code>{UPGRADE_COMMANDS.package}</code>
-      </pre>
+      {platform !== 'unknown' && (
+        <p className="muted">{t('worker.howPlatform', { platform: t(`worker.platform_${platform}`) })}</p>
+      )}
+      {ways.map((w) => (
+        <div key={w.platform}>
+          <p>{t(w.words)}</p>
+          <pre>
+            <code>{w.command}</code>
+          </pre>
+        </div>
+      ))}
       <p className="muted">{t('installation.howGuide')}</p>
+    </>
+  );
+}
+
+/** The workers beside the nodes, warned about when one runs another release than the newest node. */
+function UpgradeWorkers({ area, release }: { area: WorkersArea; release: string }) {
+  const { t } = useTranslation();
+  const behind = area.workers.filter((w) => w.live && release && w.version !== release);
+  return (
+    <>
+      <h2>{t('worker.upgradeTitle')}</h2>
+      <WorkerWarnings area={area} />
+      {behind.length > 0 && (
+        <Notice kind="warning" title={t('worker.otherReleaseTitle')}>
+          {t('worker.otherRelease', { count: behind.length, release })}
+        </Notice>
+      )}
+      {area.workers.length === 0 ? (
+        <p className="muted">{t('worker.upgradeNone')}</p>
+      ) : (
+        <WorkersTable workers={area.workers} />
+      )}
     </>
   );
 }
@@ -233,9 +271,10 @@ export function UpgradesTab() {
       )}
       <h2>{t('installation.nodesTitle')}</h2>
       <NodesTable nodes={d.nodes} />
+      <UpgradeWorkers area={d.workers} release={newestNode?.version ?? d.release} />
       <ContractMigrations data={d} />
       <UpgradeMarker data={d} />
-      <HowToUpgrade />
+      <HowToUpgrade platform={d.workers.platform} />
     </>
   );
 }
@@ -442,6 +481,7 @@ interface LogLevelArea {
   configured: string;
   override: { level: string; node: string; until: string } | null;
   nodes: NodeRow[];
+  workers: WorkerRow[];
   levels: string[];
   hours: number[];
 }
@@ -517,6 +557,16 @@ function LogLevelDialog({
               .map((n) => (
                 <option key={n.id} value={n.id}>
                   {t('installation.logOneNode', { role: n.role, version: n.version })}
+                </option>
+              ))}
+            {area.workers
+              .filter((w) => w.live)
+              .map((w) => (
+                <option key={w.id} value={w.id}>
+                  {t('worker.logOneWorker', {
+                    platform: t(`worker.platform_${w.platform}`),
+                    version: w.version,
+                  })}
                 </option>
               ))}
           </select>

@@ -32,6 +32,7 @@ var installationReads = []string{
 	"/api/v1/admin/monitoring/rules",
 	"/api/v1/admin/monitoring/dashboard",
 	"/api/v1/admin/log-level",
+	"/api/v1/admin/workers",
 	"/api/v1/admin/sessions/count",
 	"/api/v1/admin/configuration",
 	"/api/v1/admin/settings/health",

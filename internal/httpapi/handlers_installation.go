@@ -32,6 +32,8 @@ type Installation struct {
 	// Cryptography reads what protects the installation: algorithms, keys, file layers and
 	// what outgoing TLS negotiated (spec 112).
 	Cryptography func(ctx context.Context) (any, error)
+	// Workers reads the workers that reported, and a worker of an earlier release (spec 118).
+	Workers func(ctx context.Context) (any, error)
 	// StartedWith is the configuration as this process read it at its start.
 	StartedWith []config.Setting
 	// LastProbe is the last try of the settings used only later, and whether one ran.
@@ -48,6 +50,7 @@ func (s *Server) registerInstallationRoutes() {
 	r.HandleFunc("GET /api/v1/admin/events", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Events }))
 	r.HandleFunc("GET /api/v1/admin/audit-overview", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Audit }))
 	r.HandleFunc("GET /api/v1/admin/log-level", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.LogLevel }))
+	r.HandleFunc("GET /api/v1/admin/workers", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Workers }))
 	r.HandleFunc("PUT /api/v1/admin/log-level", admin, s.handleLogLevelSet)
 	r.HandleFunc("PUT /api/v1/admin/log-level/confirmed", Sensitive(Permission(identity.PermSystemAdministrator)), s.handleLogLevelConfirmed)
 	r.HandleFunc("DELETE /api/v1/admin/log-level", admin, s.handleLogLevelEnd)
