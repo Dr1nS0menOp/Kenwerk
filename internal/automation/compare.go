@@ -4,6 +4,7 @@ package automation
 
 import (
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,11 @@ const (
 const (
 	// maxPatternRunes is the length of a pattern after its placeholders were filled in.
 	maxPatternRunes = 200
+	// maxPatternInstructions is the size of the program a pattern compiles to. A match takes about as
+	// long as the program is big, times the text, and 10,000 characters against a program of 1,000
+	// steps stays far below a tenth of a second, where a pattern of 200 characters can compile to
+	// tens of thousands.
+	maxPatternInstructions = 1000
 	// maxComparedRunes is how much of the first value a comparison reads.
 	maxComparedRunes = 10000
 	maxNumberDigits  = 15
@@ -82,9 +88,18 @@ func isPattern(how string) bool {
 // unless matchCase says otherwise it ignores case, as the other conditions do. A pattern that
 // matches as a whole must match the whole text. The second answer is the reason the pattern is
 // refused, or empty.
+//
+// A short pattern can still compile to a long program, because a counted repeat such as {0,1000} is
+// copied once for each count. The time of a match grows with the size of the program, so a program
+// of more than maxPatternInstructions is refused as too long as well.
 func compilePattern(pattern string, whole, matchCase bool) (*regexp.Regexp, string) {
 	if utf8.RuneCountInString(pattern) > maxPatternRunes {
 		return nil, reasonPatternTooLong
+	}
+	// The pattern must be valid on its own before it is wrapped: a pattern such as a)|(?:b would
+	// otherwise close the wrapper that makes it match the whole text, and open one of its own.
+	if _, err := syntax.Parse(pattern, syntax.Perl); err != nil {
+		return nil, reasonPatternNotValid
 	}
 	if whole {
 		pattern = `^(?:` + pattern + `)$`
@@ -92,11 +107,32 @@ func compilePattern(pattern string, whole, matchCase bool) (*regexp.Regexp, stri
 	if !matchCase {
 		pattern = `(?i)` + pattern
 	}
+	size, err := programSize(pattern)
+	if err != nil {
+		return nil, reasonPatternNotValid
+	}
+	if size > maxPatternInstructions {
+		return nil, reasonPatternTooLong
+	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return nil, reasonPatternNotValid
 	}
 	return re, ""
+}
+
+// programSize is the number of instructions the regexp package runs for a pattern, after it has
+// written the counted repeats out, as regexp.Compile does.
+func programSize(pattern string) (int, error) {
+	parsed, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return 0, err
+	}
+	prog, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return 0, err
+	}
+	return len(prog.Inst), nil
 }
 
 // quotePlaceholders escapes the values that are filled into a pattern, so a title is matched as the

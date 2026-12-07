@@ -161,6 +161,40 @@ func TestAPatternIsLinearAndBounded(t *testing.T) {
 	}
 }
 
+// A counted repeat is copied into the program once for each count, so a short pattern can compile to
+// a program that takes seconds for every match (PLT-065). The size of the program is what is bounded.
+func TestAPatternThatCompilesToAHugeProgramIsRefused(t *testing.T) {
+	text := strings.Repeat("ab", maxComparedRunes/2)
+	huge := []string{
+		strings.Repeat(`[ab]{0,1000}`, 16) + "c",
+		strings.Repeat(`\w{0,1000}`, 19),
+	}
+	for _, pattern := range huge {
+		started := time.Now()
+		_, reason := comparisonHolds(CmpHasPattern, text, pattern, false)
+		if reason != reasonPatternTooLong {
+			t.Errorf("%.20s...: reason %q, want %q", pattern, reason, reasonPatternTooLong)
+		}
+		if took := time.Since(started); took > 250*time.Millisecond {
+			t.Errorf("%.20s... took %v to be judged", pattern, took)
+		}
+	}
+	for _, pattern := range []string{`\d{4}-\d{2}-\d{2}`, `[a-z]{1,50}`, `(?:ab){1,100}`} {
+		if _, reason := comparisonHolds(CmpHasPattern, text, pattern, false); reason != "" {
+			t.Errorf("%s is refused: %q", pattern, reason)
+		}
+	}
+}
+
+// The pattern is wrapped to match the whole text; a pattern must not be able to close that wrapper
+// and open its own, or it would match what the wrapper says it cannot.
+func TestAPatternCannotBreakOutOfTheWholeTextWrapper(t *testing.T) {
+	held, reason := comparisonHolds(CmpMatchesPattern, "axyz", `a)|(?:b`, false)
+	if reason != reasonPatternNotValid || held {
+		t.Errorf("held %v, reason %q, want a refused pattern", held, reason)
+	}
+}
+
 func TestAPatternThatMatchesAsAWholeMatchesTheWholeText(t *testing.T) {
 	cases := []struct {
 		how, first, pattern string
