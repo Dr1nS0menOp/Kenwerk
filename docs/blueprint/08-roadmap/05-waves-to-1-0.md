@@ -289,7 +289,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 32 | **AU4** | Opus | L | landed | Landed 2026-12-08 (spec 121), with migration 0099; it built the format machinery, which AU6 and stage 7 of spec 091 now use (D21) |
 | 33 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |  |
 | 34 | **AU13** | Opus | L | when AU4 and AU5 have landed |  |
-| 35 | **AU6** | Sonnet, Opus review | L | landed | Landed 2026-12-07 (spec 121): the conditions compare, page, person and query, of format 2; no migration |
+| 35 | **AU6** | Sonnet, Opus review | L | landed | Landed 2026-12-08 (spec 121): the conditions compare, page, person and query, of format 2; no migration |
 | 36 | **AU7** | Sonnet, Opus review | M | now |  |
 | 37 | **AU8** | Sonnet, Opus review | L | now |  |
 | 38 | **AU9** | Opus | L | when AU2 and AU7 have landed |  |
