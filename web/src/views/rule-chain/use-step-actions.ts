@@ -7,12 +7,13 @@ import { useTranslation } from 'react-i18next';
 import { useToast } from '../../components/toast';
 import { copyAt, moveAt, moveTo, placeOf, removeAt, restoreAt, type Chain } from './chain-model';
 import { titleKey } from './sentences';
+import type { Draft } from './use-draft';
 
 interface Options {
   chain: Chain;
   setChain: (action: SetStateAction<Chain>) => void;
-  /** The chain as it is now, even between two drawings. */
-  currentChain: () => Chain;
+  /** The draft (chain and name) as it is now, even between two drawings. */
+  currentDraft: () => Draft;
   selected: number | null;
   onSelect: (index: number | null) => void;
   onSay: (words: string) => void;
@@ -32,7 +33,7 @@ export interface StepActions {
 export function useStepActions({
   chain,
   setChain,
-  currentChain,
+  currentDraft,
   selected,
   onSelect,
   onSay,
@@ -90,8 +91,10 @@ export function useStepActions({
     remove: (index) => {
       const card = chain.cards[index];
       if (!card || card.kind === 'trigger') return;
-      const next = removeAt(chain, index);
-      setChain(next);
+      setChain(removeAt(chain, index));
+      // The draft right after the removal: whatever came after it, in the chain or in the name, is not undone by the toast.
+      const afterRemoval = currentDraft();
+      const next = afterRemoval.chain;
       onSelect(null);
       const neighbour = next.cards[index] ?? next.cards[index - 1];
       if (neighbour) onFocus(neighbour.key);
@@ -102,7 +105,7 @@ export function useStepActions({
         action: {
           label: t('ruleChain.undo'),
           run: () => {
-            if (currentChain() === next) onUndo();
+            if (currentDraft() === afterRemoval) onUndo();
             else setChain((now) => restoreAt(now, index, card));
           },
         },

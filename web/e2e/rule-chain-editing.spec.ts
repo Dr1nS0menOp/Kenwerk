@@ -128,6 +128,18 @@ test.describe('removing a step', () => {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.locator('.step-card')).toHaveCount(2);
   });
+
+  test('the toast of a removal undoes the removal and not a change that came after it', async ({ page }) => {
+    await openRule(page, 'Toast');
+    await card(page, /Adds the label two/).focus();
+    await page.keyboard.press('Delete');
+    await expect(card(page, /Adds the label two/)).toHaveCount(0);
+    await page.getByLabel('Name * (required)').fill('Renamed after');
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(card(page, /Adds the label two/)).toHaveCount(1);
+    await expect(page.getByLabel('Name * (required)')).toHaveValue('Renamed after');
+  });
 });
 
 test.describe('dragging a step', () => {
@@ -361,9 +373,30 @@ test.describe('zooming the canvas', () => {
     await page.keyboard.press('Control+0');
     await expect(zoomValue(page)).toHaveText('100%');
 
+    // Down to 50 percent the add buttons still meet the size of a target (WCAG 2.5.8); below it they shrink with the picture.
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Control+Minus');
+    await expect(zoomValue(page)).toHaveText('50%');
+    await checkAccessibility(page);
+    await page.keyboard.press('Control+0');
+
     await card(page, /Adds the label one/).focus();
     await page.keyboard.press('Control+Minus');
     await expect(zoomValue(page)).toHaveText('100%');
+  });
+
+  test('the empty part of the canvas is dragged to move the picture', async ({ page }) => {
+    await openRule(page, 'Pan', manyActions);
+    const canvas = canvasOf(page);
+    const box = await boxOf(canvas);
+    // Right of the cards, where nothing but the canvas is.
+    const x = box.x + box.width - 40;
+    const y = box.y + box.height / 2;
+    expect(await canvas.evaluate((el) => el.scrollTop)).toBe(0);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 120, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => canvas.evaluate((el) => el.scrollTop)).toBeGreaterThan(60);
   });
 });
 
@@ -452,5 +485,21 @@ test.describe('Undo and Redo', () => {
       'aria-disabled',
       'true',
     );
+  });
+
+  test('saving a saved rule keeps the history, and a change undone after a save is not saved', async ({
+    page,
+  }) => {
+    await openRule(page, 'After save');
+    await card(page, /Adds the label two/).focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.getByRole('button', { name: 'Save and switch on' }).click();
+    await expect(page.getByText('On, Saved')).toBeVisible();
+    const undo = page.getByRole('button', { name: 'Undo the last change' });
+    await expect(undo).not.toHaveAttribute('aria-disabled', 'true');
+
+    await undo.click();
+    await expect.poll(() => labels(page)).toEqual(['', 'one', 'two', 'three']);
+    await expect(page.getByText('Changes not saved')).toBeVisible();
   });
 });

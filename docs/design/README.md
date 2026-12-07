@@ -253,6 +253,7 @@ Use these. Reuse beats a new variant.
 | A short message, maybe with Undo | `useToast`, and `useCopy` for copying |
 | A primary action with a rarer second one | `SplitButton` in `components/split-button.tsx`: the main part and an arrow joined to it that opens a `Menu`; unavailable with its reason in words |
 | Zooming a canvas | `ZoomControl` in `components/zoom-control.tsx`: out, the percentage, in, and Fit; from 20 to 200 percent in steps of 10, each step a class; the sums are in `components/zoom.ts` |
+| A menu that opens at a point | `ContextMenu` in `components/context-menu.tsx`, for a right click, the menu key, Shift F10 and the release of a held finger; it looks and moves as `Menu` does (`menu-list floating`) and closes on a pointer press outside it |
 | A step of a rule | `StepCard` in `views/rule-chain/chain.tsx`: an icon tile, a title and a second line from `sentences.ts`; a `button` whose name says its kind, and its problems in words |
 | A time | `RelativeTime` |
 | Switching between lists | `Tabs`, which brings the arrow keys; on the start screen, pills (`.pill` with `aria-pressed`) |

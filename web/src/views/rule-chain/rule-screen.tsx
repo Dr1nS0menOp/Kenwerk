@@ -261,7 +261,7 @@ function RuleEditor({
   const actions = useStepActions({
     chain,
     setChain,
-    currentChain: () => history.current().chain,
+    currentDraft: history.current,
     selected,
     onSelect: setSelected,
     onSay: setSaid,
