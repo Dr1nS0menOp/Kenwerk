@@ -257,7 +257,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 3 | **HD1** | Opus | S | landed | Landed 2026-12-04 (spec 109), with SEC-931 and SEC-934 of ADR-056 |
 | 4 | **RL1** | Opus | M | landed | Landed 2026-12-05: spec 110, limits on requests per person, and failed logins counted in the database (migration 0090) |
 | 5 | **SG2** | Opus | M | now | The suggest-mode waves follow each other, one at a time |
-| 6 | **HS1** | Opus | S | landed | Landed 2026-12-06 (spec 113), with migration 0093; the project's own `security.txt` waits for its site (SEC-1032 partly) |
+| 6 | **HS1** | Opus | S | landed | Landed 2026-12-07 (spec 113), with migration 0093; the project's own `security.txt` waits for its site (SEC-1032 partly) |
 | 7 | **LV1** | Opus | S | now |  |
 | 8 | **OS1** | Opus | S | now |  |
 | 9 | **DC6** | Opus | L | built | Built 2026-12-06 (spec 116): 15 lines built, the other 10 partly with what is open, without a migration. Lands when its pull request is merged |
