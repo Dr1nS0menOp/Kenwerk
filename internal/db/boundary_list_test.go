@@ -189,6 +189,7 @@ var tableOwners = map[string]string{
 	"space_pdf_design":   "internal/exchange",
 	"import_runs":        "internal/exchange",
 	"import_items":       "internal/exchange",
+	"import_sources":     "internal/exchange",
 	"public_sites":       "internal/sites",
 	"public_site_pages":  "internal/sites",
 	"public_site_builds": "internal/sites",
@@ -365,20 +366,22 @@ var crossings = map[crossing]int{
 	{"internal/events", "outbox_events"}: 5,
 
 	// exchange: an export reads a whole space, and an import restores one in a single
-	// transaction (spec 032).
+	// transaction (spec 032). The import from Confluence writes each page with its labels,
+	// restrictions and comments in one transaction, makes its space, and checks whether a job of
+	// the run is still alive before it lets the run go on (spec 119).
 	{"internal/exchange", "attachment_versions"}: 1,
-	{"internal/exchange", "comments"}:            4,
+	{"internal/exchange", "comments"}:            5,
 	{"internal/exchange", "group_members"}:       1,
-	{"internal/exchange", "groups"}:              2,
-	{"internal/exchange", "jobs"}:                1,
-	{"internal/exchange", "page_labels"}:         2,
-	{"internal/exchange", "page_restrictions"}:   4,
+	{"internal/exchange", "groups"}:              3,
+	{"internal/exchange", "jobs"}:                2,
+	{"internal/exchange", "page_labels"}:         3,
+	{"internal/exchange", "page_restrictions"}:   5,
 	{"internal/exchange", "page_tree"}:           5,
 	{"internal/exchange", "page_versions"}:       1,
-	{"internal/exchange", "pages"}:               12,
+	{"internal/exchange", "pages"}:               13,
 	{"internal/exchange", "space_grants"}:        2,
-	{"internal/exchange", "spaces"}:              6,
-	{"internal/exchange", "users"}:               4,
+	{"internal/exchange", "spaces"}:              8,
+	{"internal/exchange", "users"}:               5,
 
 	// feed: the start screen joins what changed with who watches and reacted.
 	{"internal/feed", "comments"}:         2,
