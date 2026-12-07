@@ -98,12 +98,26 @@ type Backuper struct {
 	// HeldFloor is how many backups the worker holds to at least (spec 076).
 	HeldFloor func() (int, error)
 	Log       *slog.Logger
+	// Platform is the platform the worker runs on, so a problem names that platform's way.
+	Platform string
 }
 
-// SetupProblem names what stops a backup before it starts, empty when all is in place.
-func SetupProblem(f Folders) string {
+// missingKey says, per platform, how an operator gives the worker its backup key (spec 120,
+// D14). Compose's words are those of before, also for a platform not known.
+var missingKey = map[string]string{
+	PlatformKubernetes: "no backup key: add the key backup-key to the chart's Secret (docs/operations/deploy-kubernetes.md)",
+	PlatformSystemd: "no backup key: make the file that KENWERK_BACKUP_KEY_FILE in /etc/kenwerk/worker.env names " +
+		"(docs/operations/install.md)",
+}
+
+// SetupProblem names what stops a backup before it starts, empty when all is in place, in the
+// words of platform.
+func SetupProblem(f Folders, platform string) string {
 	key, err := os.ReadFile(f.Key)
 	if err != nil || len(strings.TrimSpace(string(key))) == 0 {
+		if advice, ok := missingKey[platform]; ok {
+			return advice
+		}
 		return "no backup key in the key folder: run sh scripts/setup-secrets.sh (docs/operations/backup-restore.md)"
 	}
 	target, err := os.Stat(f.Target)
@@ -163,7 +177,7 @@ func (b *Backuper) Attempt(ctx context.Context, reason string, keep int, prune b
 // make writes one backup, step by step; a failure names its step.
 func (b *Backuper) make(ctx context.Context, started time.Time) (string, error) {
 	f := b.Folders
-	if problem := SetupProblem(f); problem != "" {
+	if problem := SetupProblem(f, b.Platform); problem != "" {
 		// The problem is the step the console shows: it says what to do.
 		return "", &StepError{Step: problem, Err: errors.New("no backup made")}
 	}

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+# The worker of Kenwerk as a systemd service, beside kenwerk.service, for LXC containers, bare
+# Linux and the packages (spec 120). It alone holds the owner of the tables and the backup key:
+# every round, at most a minute apart, it migrates, signs the audit checkpoints, reports to the
+# console, and backs up, restores or writes a confirmation code as the console asks. Read its
+# codes with journalctl -u kenwerk-worker.
+[Unit]
+Description=Kenwerk worker: migrations, audit checkpoints and backups
+Documentation=https://github.com/Dr1nS0menOp/Kenwerk
+After=network-online.target postgresql.service kenwerk.service
+Wants=network-online.target
+# The file holds the owner's address and the folders; without it there is nothing to run, as on
+# an installation of the layout before spec 120, which has not moved yet.
+ConditionPathExists=/etc/kenwerk/worker.env
+
+[Service]
+Type=exec
+User=kenwerk-worker
+Group=kenwerk-worker
+# systemd reads this file as root before the start, so it may be readable by root alone.
+EnvironmentFile=/etc/kenwerk/worker.env
+ExecStart=/usr/local/bin/kenwerk worker run
+Restart=on-failure
+RestartSec=5
+# A backup or a restore that began is finished before the worker stops (spec 118, D20).
+TimeoutStopSec=30min
+
+# Two capabilities, as the worker of compose.yaml has them, and nothing else: DAC_OVERRIDE reads
+# master.key and the stored files, which only the server's user may read, and writes them back
+# during a restore; CHOWN gives the restored files to the server's user (spec 120, D6).
+AmbientCapabilities=CAP_DAC_OVERRIDE CAP_CHOWN
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN
+
+# Sandboxing: the process may write only the data folder and its backups.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/kenwerk /var/lib/kenwerk-backups
+
+[Install]
+WantedBy=multi-user.target

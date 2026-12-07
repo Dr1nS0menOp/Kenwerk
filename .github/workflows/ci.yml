@@ -171,7 +171,9 @@ jobs:
   # Spec 099: every way to deploy is checked without a cloud account. The Helm chart with helm
   # lint, helm template and kubeconform, the Terraform module with OpenTofu and Terraform, the
   # Azure template with Bicep, the AWS template with cfn-lint, and the step that makes the
-  # application role against PostgreSQL. Each tool is pinned by version and sha256 in the script.
+  # application role against PostgreSQL. Spec 120: the LXC script and the files of the packages
+  # on Debian 13 with systemd, where the worker must migrate, back up and restore. Each tool is
+  # pinned by version and sha256 in the script.
   deploy:
     runs-on: ubuntu-latest
     steps:
@@ -551,9 +553,11 @@ jobs:
       - name: the .deb installs on Debian and the .rpm on Fedora
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c \
-            'dpkg -i /dist/*_amd64.deb && id kenwerk && test -d /var/lib/kenwerk && kenwerk version'
+            'dpkg -i /dist/*_amd64.deb && id kenwerk && id kenwerk-worker && test -d /var/lib/kenwerk-backups &&
+             test -f /usr/lib/systemd/system/kenwerk-worker.service && kenwerk version'
           docker run --rm -v "$PWD/dist:/dist:ro" fedora:41 sh -c \
-            'rpm -i /dist/*_amd64.rpm && id kenwerk && test -d /var/lib/kenwerk && kenwerk version'
+            'rpm -i /dist/*_amd64.rpm && id kenwerk && id kenwerk-worker && test -d /var/lib/kenwerk-backups &&
+             test -f /usr/lib/systemd/system/kenwerk-worker.service && kenwerk version'
 
   # The nightly checks are four jobs, so one that fails or runs long never keeps the others from
   # running, and each fits a hosted runner's time and disk. They run on the schedule and when

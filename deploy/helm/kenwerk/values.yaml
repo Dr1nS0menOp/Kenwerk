@@ -9,9 +9,9 @@ image:
 # The address people use. Required.
 publicUrl: ""
 
-# single: one pod with role "all" and the embedded queue.
-# split: API pods and worker pods, which need an external NATS at natsUrl, and a
-# data volume they can all write to.
+# single: one pod with role "all" and the embedded queue, and the worker beside it.
+# split: API pods and pods of the queue's role "worker", which need an external NATS at
+# natsUrl, and a data volume they can all write to; the worker of backups is a pod of its own.
 mode: single
 natsUrl: ""
 
@@ -22,12 +22,16 @@ worker:
 
 # The chart holds no secret values. This Secret must exist, with these keys:
 #   database-url          the application role
-#   migrate-database-url  the owner role, used for migrations
+#   migrate-database-url  the owner role: only the worker gets it, and migrates
 #   master-key            the contents of master.key
+#   backup-key            the key of the backups, at least 32 characters, such as
+#                         head -c 32 /dev/urandom | base64. Only the worker gets it. Without it the
+#                         worker migrates, but makes no backup and signs no audit checkpoint
 #   metrics-token         optional: turns on /metrics
 #   pdf-password          with pdfHelper.enabled: the password of the PDF helper
 #   office-password       with officeHelper.enabled: the password of the office helper,
 #                         another than the PDF helper's
+#   database-ca.pem       optional: the certificate of a managed database
 existingSecret: kenwerk
 
 # The optional helpers (spec 115). Each runs apart: only the app's pods reach it, and a
@@ -80,10 +84,30 @@ officeHelper:
     - path: /home/gotenberg
       size: 256Mi
 
+# The worker (spec 120): it alone holds the owner of the tables and the backup key, migrates,
+# signs the audit checkpoints and backs up. With mode single it is the container "backup" in
+# the one pod; with mode split, the Deployment <release>-backup. One runs, never two.
+backup:
+  # How often it backs up, and how many backups it keeps: 42 is a week at one every 4 hours.
+  # The console may change both within a minute.
+  interval: 4h
+  keep: 42
+  # The backup image, which runs the worker. Empty = the image of databaseInit below.
+  image:
+    repository: ""
+    tag: ""
+  # The backups, mounted only into the worker. Copy them off the cluster, and keep backup-key
+  # apart from that copy (docs/operations/backup-restore.md).
+  persistence:
+    size: 20Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    existingClaim: ""
+
 # A managed database runs no script when it is made, so nothing makes the application role
-# there. With this on, each pod first runs "kenwerk-backup app-role" from the backup image:
-# as the owner, it makes the role of database-url, or gives it that address's password, and
-# refuses a role that is the owner or holds more rights than it needs (spec 099).
+# there. With this on, the pod of the worker first runs "kenwerk-backup app-role" from the
+# backup image: as the owner, it makes the role of database-url, or gives it that address's
+# password, and refuses a role that is the owner or holds more rights than it needs (spec 099).
 databaseInit:
   enabled: false
   image:

@@ -10,15 +10,10 @@ import { Notice } from '../components/notice';
 import { useDates } from '../dates';
 import { TableBox } from '../components/table-box';
 import { ConfirmFields, needsConfirmation, type Confirmation } from '../components/confirm-change';
+import { platformWays, restoreWorks, useWorkers } from './worker-platform';
 
 /** How often the backup page reads the worker's state again: a request is taken within a minute. */
 const BACKUPS_POLL_MS = 15_000;
-
-/** Restores the safety backup after a restore that stopped halfway (spec 059). A command, not text. */
-const WAY_BACK_COMMAND = 'docker compose run --rm backup way-back';
-
-/** Shows the log where the backup service writes the code that confirms a restore (spec 070). */
-const CODE_LOG_COMMAND = 'docker compose logs backup';
 
 interface BackupRun {
   name: string;
@@ -207,6 +202,7 @@ function FewerBackups({ data, isSystem }: { data: BackupOverview; isSystem: bool
 function WorkerState({ data }: { data: BackupOverview }) {
   const { t } = useTranslation();
   const dates = useDates();
+  const ways = platformWays(useWorkers()?.platform ?? 'unknown');
   const w = data.worker;
   if (!w) {
     return <Notice kind="info">{t('running.workerNone')}</Notice>;
@@ -226,7 +222,7 @@ function WorkerState({ data }: { data: BackupOverview }) {
         <p className="muted">{t('running.keyPresent', { fingerprint: w.key_fingerprint })}</p>
       ) : (
         <Notice kind="warning" title={t('running.keyMissingTitle')}>
-          {t('running.keyMissing')}
+          {t(`running.keyMissing${ways.words}`)}
         </Notice>
       )}
     </>
@@ -349,6 +345,7 @@ function LogCode({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const ways = platformWays(useWorkers()?.platform ?? 'unknown');
   const [code, setCode] = useState('');
   const enter = useMutation({
     mutationFn: () => api.post(path, { code }),
@@ -371,9 +368,9 @@ function LogCode({
           {t('running.restoreCodeWrong', { count: Math.max(tries - wrongCodes, 0) })}
         </Notice>
       )}
-      <p>{t('running.restoreCodeShown')}</p>
+      <p>{t(`running.restoreCodeShown${ways.words}`)}</p>
       <pre>
-        <code>{CODE_LOG_COMMAND}</code>
+        <code>{ways.logs}</code>
       </pre>
       <Field label={t('running.restoreCodeLabel')}>
         <input
@@ -409,6 +406,7 @@ function RestoreState({
   const { t } = useTranslation();
   const dates = useDates();
   const qc = useQueryClient();
+  const ways = platformWays(useWorkers()?.platform ?? 'unknown');
   const cancel = useMutation({
     mutationFn: () => api.del('/admin/backups/restore'),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['backups'] }),
@@ -456,10 +454,12 @@ function RestoreState({
   if (r.state === 'failed') {
     return (
       <Notice kind="error">
-        <p>{t('running.restoreBroke', { name: r.backup_name, step: r.step })}</p>
-        <pre>
-          <code>{WAY_BACK_COMMAND}</code>
-        </pre>
+        <p>{t(`running.restoreBroke${ways.words}`, { name: r.backup_name, step: r.step })}</p>
+        {ways.wayBack && (
+          <pre>
+            <code>{ways.wayBack}</code>
+          </pre>
+        )}
       </Notice>
     );
   }
@@ -473,6 +473,8 @@ function RestoreOver({ data }: { data: BackupOverview }) {
   const { t } = useTranslation();
   const dates = useDates();
   const qc = useQueryClient();
+  const workers = useWorkers();
+  const ways = platformWays(workers?.platform ?? 'unknown');
   const good = data.runs.filter((r) => r.ok);
   const [name, setName] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -496,7 +498,14 @@ function RestoreOver({ data }: { data: BackupOverview }) {
     <>
       <h2>{t('running.restoreHowTitle')}</h2>
       {data.restore && <RestoreState r={data.restore} tries={data.restore_code_tries} canConfirm canCancel />}
-      {!open && chosen && (
+      {!restoreWorks(workers) && (
+        // A platform without a restore command restores by hand; elsewhere the worker misses
+        // something it needs, which the Worker section names.
+        <Notice kind="info">
+          {t(ways.restoreRequest ? 'running.restoreNoWorker' : `running.restoreByCommand${ways.words}`)}
+        </Notice>
+      )}
+      {!open && chosen && restoreWorks(workers) && (
         <form onSubmit={submit} className="settings-form">
           <Field label={t('running.restoreWhich')}>
             <select value={chosen.name} onChange={(e) => setName(e.target.value)}>
@@ -535,11 +544,11 @@ function RestoreOver({ data }: { data: BackupOverview }) {
           </div>
         </form>
       )}
-      {chosen && (
+      {chosen && ways.restoreRequest && restoreWorks(workers) && (
         <>
-          <p>{t('running.restoreByCommand')}</p>
+          <p>{t(`running.restoreByCommand${ways.words}`)}</p>
           <pre>
-            <code>{`docker compose exec backup kenwerk backup restore-request --name ${chosen.name} --confirm '${data.installation_name}'`}</code>
+            <code>{ways.restoreRequest(chosen.name, data.installation_name)}</code>
           </pre>
         </>
       )}

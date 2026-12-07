@@ -22,14 +22,19 @@ The chart holds no secret. It reads a Secret, `kenwerk` by default, with:
 | `database-url` | The application role, such as `postgres://kenwerk_app:...@db:5432/kenwerk?sslmode=verify-full` |
 | `migrate-database-url` | The owner of the tables, which migrates |
 | `master-key` | 32 random bytes: `head -c 32 /dev/urandom > master-key` |
+| `backup-key` | The key that encrypts the backups: `head -c 32 /dev/urandom \| base64 > backup-key`. Only the worker reads it. Without it no backup is made |
+| `database-ca.pem` | Optional: the certificate of the database's CA |
 | `metrics-token` | Optional: turns on `/metrics` |
 | `pdf-password` | With `pdfHelper.enabled`: a long password for the PDF helper |
 | `office-password` | With `officeHelper.enabled`: a long password for the office helper, another than the PDF helper's |
 
 ```sh
 kubectl create secret generic kenwerk --from-literal=database-url=... \
-  --from-literal=migrate-database-url=... --from-file=master-key=master-key
+  --from-literal=migrate-database-url=... --from-file=master-key=master-key \
+  --from-file=backup-key=backup-key
 ```
+
+The server's containers get only `database-url`, `master-key` and the CA, each as a file; the worker alone gets `migrate-database-url` and `backup-key` (spec 120).
 
 **`databaseInit.enabled=true`** makes the application role before each start, as the owner: for a managed database, where no script runs when it is made. It refuses a role that is the owner or holds more rights than it needs. Leave it off when your database team makes the role, as `deploy/install-lxc.sh` does.
 
@@ -78,4 +83,14 @@ Two examples:
 
 ## Backups and upgrades
 
-The chart runs no backup service: back up the database with its platform, and the volume with snapshots. An upgrade waits for a backup noted in the last 24 hours (ADR-040): after a backup, run `kubectl exec deploy/<release> -- kenwerk backup note`. See [upgrade.md](upgrade.md).
+The chart runs the worker of spec 120, `kenwerk worker run`, in a container `backup`: beside the server in mode `single`, because the data volume can be mounted by one node only, and as the Deployment `<release>-backup` with one replica in mode `split`. It alone holds the owner of the tables and the backup key. It migrates, so the server waits on its page until it has; it signs the audit checkpoints; and it backs up the database, the files, `master.key` and the Secret's files, encrypted, into the volume claim `<release>-backups`, every 4 hours by default and keeping 42. The console's backup page sets the schedule, and Overview, Worker shows the worker. Its log: `kubectl logs deploy/<release> -c backup`, or `kubectl logs deploy/<release>-backup` in mode `split`.
+
+| Value | Default | |
+|---|---|---|
+| `backup.interval`, `backup.keep` | `4h`, `42` | The worker's own schedule, while the console cannot answer |
+| `backup.image` | the backup image of the chart's release | It holds `pg_dump` and `gpg` |
+| `backup.persistence.size`, `.storageClass`, `.existingClaim` | `20Gi` | The volume of the backups |
+
+The backups sit in the cluster. Copy them off it, such as with a snapshot of the volume to other storage, and keep the backup key in a password safe. An upgrade waits for a backup noted in the last 24 hours (ADR-040); the worker notes each of its own. See [upgrade.md](upgrade.md#moving-to-the-worker-on-packages-and-kubernetes) for an installation from before.
+
+**No restore from the console on Kubernetes.** `master.key` comes from the Secret, which a restore cannot write, so the worker does not offer to restore and the console's restore section says so (spec 120, D11). Restore by hand: scale the Deployments to 0, restore the database dump with `pg_restore` as the owner, put the files back on the data volume, and set `master-key` in the Secret to the backup's `master.key`, each decrypted with the backup key as [backup-restore.md](backup-restore.md) says. Then scale up again.

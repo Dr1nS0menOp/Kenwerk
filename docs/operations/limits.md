@@ -278,6 +278,7 @@ Six people reading and writing the whole time.
 ## Not run
 
 - The large shape: several nodes, a NATS cluster, PgBouncer, S3, Helm on a cluster.
+- The worker of spec 120 on Kubernetes: the chart is checked by `helm template` and kubeconform only, not on a cluster, so its volume of backups, its first backup and an upgrade from the chart before have not run there. Under systemd it ran in a Debian 13 container (`scripts/deploy-check.sh lxc` and `packages`), not on a Proxmox LXC container or from a built `.deb`.
 - 30 people editing one page, and 5,000 simulated people.
 - Two versions side by side and a restore: CI and the weekly restore test cover those. They were not repeated here.
 - Collabora and draw.io in production use. Since spec 115, CI tries the real Collabora CODE image and the real draw.io under the settings of the guide; an installation's own copies were not tried.

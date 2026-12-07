@@ -3,6 +3,8 @@
 package main
 
 import (
+	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +86,98 @@ func TestTheFilesStepEmptiesOnlyADataFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatal("a folder that is not a data folder was emptied")
+	}
+}
+
+// A restore puts the backup's master.key back into the data folder. Where the key comes from
+// elsewhere, such as a Kubernetes Secret, the files could not be put back after the database was,
+// so the check refuses before any node stops, and says how to restore there (spec 120, D11).
+func TestTheCheckRefusesARestoreThatCouldNotPutTheKeyBack(t *testing.T) {
+	data := t.TempDir()
+	s := &shellSteps{dir: t.TempDir(), cfg: config.Config{DataDir: data, MasterKeyFile: "/run/secrets/kenwerk/master-key"}}
+	err := s.Check(t.Context(), "kenwerk-20261111T071618Z")
+	if err == nil || !strings.Contains(err.Error(), "not in the data folder") {
+		t.Fatalf("a restore that cannot put the key back was not refused first: %v", err)
+	}
+	if !masterKeyInDataFolder(config.Config{DataDir: data}) ||
+		!masterKeyInDataFolder(config.Config{DataDir: data, MasterKeyFile: filepath.Join(data, "master.key")}) {
+		t.Fatal("the key of the data folder is taken for one from elsewhere")
+	}
+	if masterKeyInDataFolder(s.cfg) || masterKeyInDataFolder(config.Config{DataDir: data, MasterKeyFile: filepath.Join(data, "keys", "master.key")}) {
+		t.Fatal("a key from elsewhere is taken for the data folder's")
+	}
+}
+
+// The restored files go to the server's user, which owns the master.key of the data folder: a
+// fixed user would be the image's, which does not exist under systemd. The owner is kept in the
+// mark of a restore under way, so the way back after a stop halfway finds it; a mark of an
+// earlier release, which is empty, keeps the user of the image (spec 120, D12).
+func TestRestoredFilesGoToTheServersUser(t *testing.T) {
+	data := t.TempDir()
+	key := filepath.Join(data, "master.key")
+	if err := os.WriteFile(key, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+	if os.Geteuid() == 0 {
+		if err := os.Chown(key, 4242, 4243); err != nil {
+			t.Fatal(err)
+		}
+		want = "4242:4243"
+	}
+	if got, err := restoredOwner(data); err != nil || got != want {
+		t.Fatalf("with a key: %q %v, want %q", got, err, want)
+	}
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	mark := filepath.Join(data, restoringMark)
+	if err := os.WriteFile(mark, []byte("998:997"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := restoredOwner(data); err != nil || got != "998:997" {
+		t.Fatalf("from the mark: %q %v", got, err)
+	}
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := restoredOwner(data); err != nil || got != appUID {
+		t.Fatalf("from an empty mark: %q %v", got, err)
+	}
+	for _, odd := range []string{"root", "1:2; rm -rf /", "-1:5", "12"} {
+		if err := os.WriteFile(mark, []byte(odd), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := restoredOwner(data); err == nil {
+			t.Errorf("the mark %q gave the owner %q", odd, got)
+		}
+	}
+}
+
+// The restore commands take the worker's folders from its settings when no flag names them, so
+// one command runs them with the worker's file under systemd; Compose's paths stay the default,
+// and a flag still wins (spec 120, D15).
+func TestTheRestoreCommandsTakeTheWorkersFolders(t *testing.T) {
+	env := func(m map[string]string) config.LookupFunc {
+		return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+	}
+	parse := func(lookup config.LookupFunc, args ...string) (string, string) {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		f := addRestoreFlags(fs, lookup)
+		if err := fs.Parse(args); err != nil {
+			t.Fatal(err)
+		}
+		return *f.dir, *f.key
+	}
+	if dir, key := parse(env(nil)); dir != "/backups" || key != "/key/backup.key" {
+		t.Fatalf("without settings: %s %s", dir, key)
+	}
+	systemd := env(map[string]string{"KENWERK_BACKUP_DIR": "/var/lib/kenwerk-backups", "KENWERK_BACKUP_KEY_FILE": "/etc/kenwerk-backup/backup.key"})
+	if dir, key := parse(systemd); dir != "/var/lib/kenwerk-backups" || key != "/etc/kenwerk-backup/backup.key" {
+		t.Fatalf("with the worker's settings: %s %s", dir, key)
+	}
+	if dir, key := parse(systemd, "--dir", "/elsewhere", "--key", "/k"); dir != "/elsewhere" || key != "/k" {
+		t.Fatalf("a flag did not win: %s %s", dir, key)
 	}
 }
 

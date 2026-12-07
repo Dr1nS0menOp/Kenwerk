@@ -55,7 +55,14 @@ Copy `deploy/` and a built `kenwerk` binary into the container, then:
 sh deploy/install-lxc.sh https://wiki.example.com
 ```
 
-It installs PostgreSQL, creates the two database roles, writes `/etc/kenwerk/kenwerk.env` and starts a sandboxed systemd service on `127.0.0.1:8080`. Status: written to the same design as the Compose setup, but **not yet run on a real LXC container**. Try it on a scratch container first.
+The container must run Debian 13 or Ubuntu 24.04 or later: Kenwerk needs PostgreSQL 16 or newer, and Debian 12 ships 15.
+
+It installs PostgreSQL and GnuPG, creates the two database roles and two system users, and starts two sandboxed systemd services (spec 120):
+
+- `kenwerk`, the server, on `127.0.0.1:8080`, as the user `kenwerk`, with `/etc/kenwerk/kenwerk.env`. It holds only the application role and `KENWERK_MIGRATE_ON_START=false`.
+- `kenwerk-worker`, the worker, as the user `kenwerk-worker`, with `/etc/kenwerk/worker.env` (0600, root). It alone holds the owner of the tables and the backup key. It migrates, signs the audit checkpoints, and backs up every 4 hours into `/var/lib/kenwerk-backups`, keeping 42, as the Compose backup service does. The console's backup page sets the schedule; its codes are in `journalctl -u kenwerk-worker`.
+
+The backup key is `/etc/kenwerk-backup/backup.key`, apart from `/etc/kenwerk`, which every backup holds. Copy it to a password safe, and copy the backups off the machine: they sit on the same disk. A restore runs from the console as on Compose, or by command: `sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/kenwerk/worker.env kenwerk backup restore-request --name BACKUP --confirm 'Kenwerk'`. `scripts/deploy-check.sh lxc` runs the script in a Debian 13 container with systemd, in CI; it has not yet run on a Proxmox LXC container.
 
 ## Packages (.deb and .rpm)
 
@@ -66,13 +73,15 @@ sudo apt install ./kenwerk_1.2.3_amd64.deb      # Debian, Ubuntu
 sudo dnf install ./kenwerk_1.2.3_amd64.rpm      # Fedora, RHEL, Rocky, Alma
 ```
 
-The package puts the binary in `/usr/bin/kenwerk` and the sandboxed systemd unit in `/usr/lib/systemd/system/`. The unit sets `KENWERK_DATA_DIR=/var/lib/kenwerk`, the only folder the sandbox lets it write, and `KENWERK_HTTP_ADDR=127.0.0.1:8080` for a reverse proxy on the same machine. It creates the system user `kenwerk`, `/var/lib/kenwerk` (0700) and `/etc/kenwerk` (0750, `root:kenwerk`). It does **not** start the service, because it has no database yet:
+The package puts the binary in `/usr/bin/kenwerk` and the sandboxed systemd unit in `/usr/lib/systemd/system/`. The unit sets `KENWERK_DATA_DIR=/var/lib/kenwerk`, the only folder the sandbox lets it write, and `KENWERK_HTTP_ADDR=127.0.0.1:8080` for a reverse proxy on the same machine. Beside it comes the worker's unit, `kenwerk-worker.service` (spec 120). The package creates the system users `kenwerk` and `kenwerk-worker`, `/var/lib/kenwerk` (0700), `/etc/kenwerk` (0750, `root:kenwerk`), `/var/lib/kenwerk-backups` (0700, the worker's) and `/etc/kenwerk-backup` (0750, `root:kenwerk-worker`). It recommends PostgreSQL and GnuPG: the worker runs `pg_dump` and `gpg`, which must be the major version of the server or newer. It does **not** start either service, because it has no database yet:
 
 1. Create the database and its two roles, as `deploy/install-lxc.sh` does, on this machine or elsewhere.
-2. Write `/etc/kenwerk/kenwerk.env` with `KENWERK_PUBLIC_URL`, `KENWERK_DATABASE_URL` and `KENWERK_MIGRATE_DATABASE_URL`, or with only `KENWERK_CONFIG_FILE=/etc/kenwerk/kenwerk.yaml` and the settings in that file (`/usr/share/doc/kenwerk/kenwerk.example.yaml`). Make it `chmod 640` and `chgrp kenwerk`.
-3. `sudo -u kenwerk sh -c 'set -a; . /etc/kenwerk/kenwerk.env; kenwerk config check'`, then `sudo systemctl enable --now kenwerk`.
+2. Write `/etc/kenwerk/kenwerk.env` for the server with `KENWERK_PUBLIC_URL`, `KENWERK_DATABASE_URL` and `KENWERK_MIGRATE_ON_START=false`, or with only `KENWERK_CONFIG_FILE=/etc/kenwerk/kenwerk.yaml` and the settings in that file (`/usr/share/doc/kenwerk/kenwerk.example.yaml`). Never the owner of the tables. Make it `chmod 640` and `chgrp kenwerk`.
+3. Write `/etc/kenwerk/worker.env` for the worker, `chmod 600`, owned by root, as `deploy/install-lxc.sh` writes it: `KENWERK_WORKER_PLATFORM=systemd`, `KENWERK_DATA_DIR=/var/lib/kenwerk`, `KENWERK_DATABASE_URL`, `KENWERK_MIGRATE_DATABASE_URL` (the owner), `KENWERK_BACKUP_DIR=/var/lib/kenwerk-backups`, `KENWERK_BACKUP_KEY_FILE=/etc/kenwerk-backup/backup.key` and `KENWERK_BACKUP_SECRETS_DIR=/etc/kenwerk`.
+4. Make the backup key: `head -c 32 /dev/urandom | base64 | sudo tee /etc/kenwerk-backup/backup.key >/dev/null`, then `sudo chgrp kenwerk-worker` and `sudo chmod 640` it. Keep a copy in a password safe.
+5. `sudo -u kenwerk sh -c 'set -a; . /etc/kenwerk/kenwerk.env; kenwerk config check'`, then `sudo systemctl enable --now kenwerk kenwerk-worker`. The server waits on its page until the worker has migrated.
 
-An upgrade is the next package: `apt install ./kenwerk_1.2.4_amd64.deb`. It restarts a service that runs, and the checks before an upgrade then decide whether it may migrate (spec 054). Removing the package stops the service but keeps `/var/lib/kenwerk`, `/etc/kenwerk` and the user: a wiki is never removed with its package. Remove them by hand when you mean to. There is no `apt` or `dnf` repository yet; a package is a file of the release.
+An upgrade is the next package: `apt install ./kenwerk_1.2.4_amd64.deb`. It restarts the services that run and never turns on the worker by itself: an installation from before spec 120 keeps its server, which migrates, and the package says how to move ([upgrade.md](upgrade.md#moving-to-the-worker-on-packages-and-kubernetes)). The checks before an upgrade then decide whether it may migrate (spec 054). Removing the package stops both services but keeps `/var/lib/kenwerk`, `/var/lib/kenwerk-backups`, `/etc/kenwerk`, `/etc/kenwerk-backup` and the users: a wiki is never removed with its package. Remove them by hand when you mean to. There is no `apt` or `dnf` repository yet; a package is a file of the release.
 
 ## Checking what you downloaded
 
@@ -402,7 +411,7 @@ helm install wiki deploy/helm/kenwerk --set publicUrl=https://wiki.example.com
 
 Each release also publishes it as `oci://ghcr.io/dr1ns0menop/charts/kenwerk`, and `deploy/terraform/modules/kenwerk` installs it with OpenTofu or Terraform and generates the Secret. With a managed database, `databaseInit.enabled=true` makes the application role first. See [deploy-kubernetes.md](deploy-kubernetes.md), and for clouds [Azure](deploy-azure.md), [AWS](deploy-aws.md) and [Google Cloud](deploy-google-cloud.md).
 
-`mode: single` is one pod with the embedded queue. `mode: split` gives API and worker pods, and needs an external NATS, an odd number of servers with three replicas per stream, and a volume all pods can write to, because files stay on a volume until an S3 store exists.
+Every mode runs the worker of spec 120 in a container `backup`: it alone holds the owner of the tables and the backup key, migrates, signs the audit checkpoints and backs up into a volume of its own ([deploy-kubernetes.md](deploy-kubernetes.md#backups-and-upgrades)). `mode: single` is one pod with the embedded queue and the worker beside the server. `mode: split` gives API and worker pods and a Deployment `<release>-backup`, and needs an external NATS, an odd number of servers with three replicas per stream, and a volume all pods can write to, because files stay on a volume until an S3 store exists.
 
 The chart has been checked with `helm lint` and `helm template`, not yet on a cluster. PostgreSQL scales up, not out, and reads stay on the primary, because a person who was just restricted must not read from a stale copy. If you use PgBouncer in transaction mode, it must be 1.21 or newer, and migrations must use a direct connection, because they hold a session lock. Put a limit per address in your proxy: the limits inside Kenwerk count per node.
 

@@ -11,7 +11,9 @@ metadata:
     {{- include "kenwerk.labels" . | nindent 4 }}
 spec:
   replicas: 1
-  # The embedded queue keeps its files on the volume, so two pods may never overlap.
+  # The embedded queue keeps its files on the volume, so two pods may never overlap. The worker
+  # runs in this pod, beside the server, because a ReadWriteOnce volume holds the files and a
+  # pod of its own could land on another node (spec 120, D2).
   strategy:
     type: Recreate
   selector:
@@ -19,7 +21,7 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
       app.kubernetes.io/component: api
   template:
-    {{- include "kenwerk.pod" (dict "root" . "role" "all" "name" "api") | nindent 4 }}
+    {{- include "kenwerk.pod" (dict "root" . "role" "all" "name" "api" "worker" true) | nindent 4 }}
 {{- else }}
 apiVersion: apps/v1
 kind: Deployment
@@ -34,7 +36,7 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
       app.kubernetes.io/component: api
   template:
-    {{- include "kenwerk.pod" (dict "root" . "role" "api" "name" "api") | nindent 4 }}
+    {{- include "kenwerk.pod" (dict "root" . "role" "api" "name" "api" "worker" false) | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -49,5 +51,24 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
       app.kubernetes.io/component: worker
   template:
-    {{- include "kenwerk.pod" (dict "root" . "role" "worker" "name" "worker") | nindent 4 }}
+    {{- include "kenwerk.pod" (dict "root" . "role" "worker" "name" "worker" "worker" false) | nindent 4 }}
+---
+# The worker of spec 120, which holds the owner of the tables and the backup key: one pod, and
+# never two at once, because each would make its own scheduled backup (spec 120, D3).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-backup
+  labels:
+    {{- include "kenwerk.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: backup
+  template:
+    {{- include "kenwerk.pod" (dict "root" . "role" "" "name" "backup" "worker" true) | nindent 4 }}
 {{- end }}

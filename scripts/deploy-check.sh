@@ -4,11 +4,13 @@
 # helm lint, helm template and kubeconform; the Terraform module and its examples with
 # OpenTofu and with Terraform; the Azure template with Bicep, and that azuredeploy.json is
 # the build of main.bicep; the AWS template with cfn-lint; the optional services of
-# compose.yaml, running apart (spec 115); and the step that makes the application role,
-# against a real PostgreSQL.
+# compose.yaml, running apart (spec 115); the step that makes the application role,
+# against a real PostgreSQL; and the LXC script and the files of the packages, on Debian 13
+# with systemd, where the worker must really run (spec 120).
 #
 #   bash scripts/deploy-check.sh          everything
-#   bash scripts/deploy-check.sh helm     one part: helm, terraform, azure, aws, compose or app-role
+#   bash scripts/deploy-check.sh helm     one part: helm, terraform, azure, aws, compose,
+#                                          app-role, lxc or packages
 #   bash scripts/deploy-check.sh --write-azure
 #                                          rebuild deploy/azure/azuredeploy.json from main.bicep
 #
@@ -36,6 +38,8 @@ BICEP_SHA256=b09ec25a9d376c1f8e33ede6ed22b587f915ad68488d5db77a6f9541748c7f6e
 PYTHON_IMAGE=python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
 # The same PostgreSQL as compose.yaml, which is also the base of the backup image.
 POSTGRES_IMAGE=postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+# The Go of the Dockerfile, which builds the binary the LXC and package checks install.
+GO_IMAGE=golang:1.27@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf
 # The Kubernetes release whose schemas the chart's objects must match.
 KUBERNETES_VERSION=1.33.0
 
@@ -100,6 +104,7 @@ check_helm() {
   if render --set publicUrl= >/dev/null 2>&1; then fail "the chart renders without publicUrl"; fi
   if render --set mode=other >/dev/null 2>&1; then fail "the chart renders an unknown mode"; fi
   check_helm_helpers
+  check_helm_worker
 }
 
 # apart runs optional-services-helm.py on a rendered chart on standard input (spec 115, D2).
@@ -132,6 +137,71 @@ check_helm_helpers() {
       fail "the check of the helpers passes a chart doctored with $doctored"
     fi
   done
+}
+
+# block prints each item of a YAML list whose first line, after its indentation, is $1, with
+# every deeper line under it: the containers or volumes of that name in what the chart renders.
+block() {
+  awk -v want="$1" '
+    inside { match($0, /^ */); if (RLENGTH > depth || $0 ~ /^ *$/) { print; next } inside = 0 }
+    $0 ~ ("^ *" want "$") { inside = 1; match($0, /^ */); depth = RLENGTH; print }'
+}
+
+# check_helm_worker checks what each pod holds (spec 120): the server only the application role
+# and master.key, the worker alone the owner of the tables, the backup key and the backups.
+check_helm_worker() {
+  local out mode server worker
+  for mode in single split; do
+    out=$(render -f "deploy/helm/kenwerk/ci/$mode.yaml")
+    server=$(block '- name: kenwerk' <<<"$out")$'\n'$(block '- name: secrets' <<<"$out")
+    worker=$(block '- name: backup' <<<"$out")
+    grep -qE 'migrate-database-url|MIGRATE_DATABASE_URL|backup-key|/backups' <<<"$server" &&
+      fail "$mode: the server's containers hold the owner of the tables or the backups"
+    grep -A1 'name: KENWERK_MIGRATE_ON_START' <<<"$server" | grep -q 'value: "false"' ||
+      fail "$mode: the server would migrate as the application role"
+    for want in 'name: KENWERK_MIGRATE_DATABASE_URL_FILE' 'name: KENWERK_BACKUP_KEY_FILE' 'value: kubernetes' 'mountPath: /backups'; do
+      grep -q "$want" <<<"$worker" || fail "$mode: the worker lacks $want"
+    done
+    [ "$(grep -c '^ *- name: backup$' <<<"$out")" = 1 ] || fail "$mode: not exactly one worker"
+    grep -q 'name: wiki-backups$' <<<"$out" || fail "$mode: no volume claim for the backups"
+    grep -q 'claimName: wiki-backups' <<<"$(block '- name: kenwerk' <<<"$out")" && fail "$mode: the server mounts the backups"
+  done
+  out=$(render -f deploy/helm/kenwerk/ci/single.yaml)
+  grep -q 'kubectl.kubernetes.io/default-container: kenwerk' <<<"$out" ||
+    fail "single: kubectl logs and exec would not reach the server first"
+  out=$(render -f deploy/helm/kenwerk/ci/split.yaml --set databaseInit.enabled=true)
+  grep -q '^  name: wiki-backup$' <<<"$out" || fail "split: no Deployment of the worker"
+  [ "$(grep -c 'name: database-role$' <<<"$out")" = 1 ] ||
+    fail "split: the step that makes the role runs outside the worker's pod"
+  # helm upgrade --reuse-values keeps the values of the release before, which had no backup.
+  render --set backup=null >/dev/null || fail "the chart does not render without the values of the worker"
+  out=$(render --set backup.persistence.existingClaim=kept --set backup.interval=1h)
+  grep -q 'name: wiki-backups$' <<<"$out" && fail "an existing claim for the backups still makes one"
+  grep -q 'claimName: kept' <<<"$out" || fail "the worker does not mount the existing claim"
+  grep -A1 'name: KENWERK_BACKUP_INTERVAL' <<<"$out" | grep -q 'value: "1h"' || fail "backup.interval is not the worker's"
+}
+
+# kenwerk_binary builds the kenwerk binary of this checkout once, with the Go of the Dockerfile,
+# for the checks that install it on a machine with systemd.
+kenwerk_binary() {
+  [ -n "${KENWERK_BINARY:-}" ] && return 0
+  local built=$tools/kenwerk
+  docker run --rm -v "$root:/src:ro" -v "$tools:/out" -w /src -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
+    -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod \
+    "$GO_IMAGE" go build -trimpath -o /out/kenwerk ./cmd/kenwerk || return 1
+  export KENWERK_BINARY=$built
+}
+
+check_lxc() {
+  step "The LXC script, in a container with systemd"
+  kenwerk_binary || { fail "the kenwerk binary for the LXC script"; return; }
+  bash scripts/deploy-check/lxc-test.sh || fail "the LXC script"
+}
+
+check_packages() {
+  step "The files and scripts of the packages, in a container with systemd"
+  kenwerk_binary || { fail "the kenwerk binary for the packages"; return; }
+  bash scripts/deploy-check/packages-test.sh || fail "the packages"
 }
 
 # tf_check validates every module and example with one CLI, in a copy, so nothing is written
@@ -222,6 +292,8 @@ case "${1:-all}" in
   aws) check_aws ;;
   compose) check_compose ;;
   app-role) check_app_role ;;
+  lxc) check_lxc ;;
+  packages) check_packages ;;
   all)
     check_helm
     check_terraform
@@ -229,9 +301,11 @@ case "${1:-all}" in
     check_aws
     check_compose
     check_app_role
+    check_lxc
+    check_packages
     ;;
   *)
-    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|compose|app-role|--write-azure]" >&2
+    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|compose|app-role|lxc|packages|--write-azure]" >&2
     exit 2
     ;;
 esac

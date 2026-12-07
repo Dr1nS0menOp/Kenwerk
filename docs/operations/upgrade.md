@@ -22,6 +22,21 @@ That is all. There are no manual steps. If you changed a setting or the configur
 
 Nothing is lost either way: the change of checkpoint key is a position in the chain, and older checkpoints keep verifying with the key they were made with.
 
+### Moving to the worker on packages and Kubernetes
+
+Since spec 120 the worker runs on every platform, not only on Compose. A new installation gets it at once; an existing one moves as follows. Until it moves, it keeps working as before: the server holds the owner of the tables and migrates, and no backup is made.
+
+**Packages (.deb, .rpm) and `deploy/install-lxc.sh`.** The package installs `kenwerk-worker.service` and the user `kenwerk-worker` but never turns the worker on; after the upgrade it prints that this installation has no worker yet. To move, as root:
+
+1. Make the backup key: `head -c 32 /dev/urandom | base64 >/etc/kenwerk-backup/backup.key`, then `chgrp kenwerk-worker` and `chmod 640` it. Copy it to a password safe.
+2. Write `/etc/kenwerk/worker.env` with `umask 077`, holding `KENWERK_WORKER_PLATFORM=systemd`, `KENWERK_DATA_DIR=/var/lib/kenwerk`, the server's `KENWERK_DATABASE_URL`, its `KENWERK_MIGRATE_DATABASE_URL`, `KENWERK_BACKUP_DIR=/var/lib/kenwerk-backups`, `KENWERK_BACKUP_KEY_FILE=/etc/kenwerk-backup/backup.key` and `KENWERK_BACKUP_SECRETS_DIR=/etc/kenwerk`.
+3. In `/etc/kenwerk/kenwerk.env`, remove `KENWERK_MIGRATE_DATABASE_URL` and add `KENWERK_MIGRATE_ON_START=false`. With a configuration file, remove `migrate_database_url` from it instead.
+4. `systemctl restart kenwerk && systemctl enable --now kenwerk-worker`. Within a minute the worker makes its first backup and shows on Overview, Worker.
+
+`scripts/deploy-check.sh packages` runs these steps on Debian 13 with systemd.
+
+**Helm.** `helm upgrade` adds the container `backup` (mode `single`) or the Deployment `<release>-backup` (mode `split`), the volume claim `<release>-backups`, and takes the owner of the tables away from the server. Add the key `backup-key` to the chart's Secret first, as [deploy-kubernetes.md](deploy-kubernetes.md#backups-and-upgrades) says: without it the worker migrates and signs, but shows on Overview, Worker that it makes no backup. `helm upgrade --reuse-values` works: the worker's values have defaults. The Terraform module adds the key by itself.
+
 With one node, Compose stops the old container and starts the new one, so people wait a few seconds. Zero downtime needs two or more nodes behind a load balancer, replaced one at a time.
 
 ## What happens

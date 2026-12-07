@@ -8,10 +8,11 @@ project_name: kenwerk
 
 before:
   hooks:
-    # The package unit is the unit of deploy/systemd with the path a package uses: one unit
-    # to keep (spec 057, D2).
+    # The package units are the units of deploy/systemd with the path a package uses: one unit
+    # each to keep (spec 057, D2; spec 120).
     - mkdir -p build/package
     - sh -c "sed 's#/usr/local/bin/kenwerk#/usr/bin/kenwerk#' deploy/systemd/kenwerk.service > build/package/kenwerk.service"
+    - sh -c "sed 's#/usr/local/bin/kenwerk#/usr/bin/kenwerk#' deploy/systemd/kenwerk-worker.service > build/package/kenwerk-worker.service"
 
 builds:
   - id: kenwerk
@@ -48,6 +49,9 @@ archives:
       - src: deploy/systemd/kenwerk.service
         dst: deploy/systemd/kenwerk.service
         info: *fileinfo
+      - src: deploy/systemd/kenwerk-worker.service
+        dst: deploy/systemd/kenwerk-worker.service
+        info: *fileinfo
       - src: deploy/install-lxc.sh
         dst: deploy/install-lxc.sh
         info: *fileinfo
@@ -71,11 +75,23 @@ nfpms:
     priority: optional
     bindir: /usr/bin
     mtime: "{{ .CommitDate }}"
+    # The worker runs pg_dump and gpg for every backup (spec 120): the PostgreSQL client and
+    # GnuPG, under the names of each kind of package. On Fedora, postgresql is the client.
     recommends:
       - postgresql
+    overrides:
+      deb:
+        recommends: [postgresql, postgresql-client, gnupg]
+      rpm:
+        recommends: [postgresql, gnupg2]
     contents:
       - src: build/package/kenwerk.service
         dst: /usr/lib/systemd/system/kenwerk.service
+        file_info:
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: build/package/kenwerk-worker.service
+        dst: /usr/lib/systemd/system/kenwerk-worker.service
         file_info:
           mode: 0644
           mtime: "{{ .CommitDate }}"

@@ -1,6 +1,6 @@
 # Spec 075: The console runs the installation
 
-Status: study and plan, 2026-11-14. Wave CS1 is built (2026-11-14). Wave CS2 is split in two by spec 118: CS2a, the worker in Go and what it reports, is built (2026-12-06); CS2b, the tasks, follows. Waves CS3 to CS6 wait for 1.0. Since ADR-055 (2026-11-30) they no longer wait by rule: blueprint 08.5 places CS2 and CS6 before 1.0 and CS3 to CS5 after, decided on the product owner's behalf, may be overruled.
+Status: study and plan, 2026-11-14. Wave CS1 is built (2026-11-14). Wave CS2 is split in two by spec 118: CS2a, the worker in Go and what it reports, is built (2026-12-06); CS2b, the tasks, follows. Wave CS6 is built (2026-12-06, spec 120). Waves CS3 to CS5 come after 1.0: the product owner answered so on 2026-11-30 (ADR-056, answer 3: CS2 and CS6 before 1.0, CS3 to CS5 after).
 
 Study: [blueprint 11](../blueprint/11-console/01-console-runs-the-installation.md), chapters 02 to 12, lines CSL-001 to CSL-1220. Basis: the roadmap item "Running the installation from the admin screen" (`08-roadmap.md`, "Wanted, later"), specs 058, 059, 068, 069 and 070, ADR-040 to ADR-044. The study sorts 132 commands, settings, fixed values and scripts: 25 change in the console (13 built, 12 new), 69 are shown only, and 38 stay commands, each with its reason (chapter 03).
 
@@ -174,6 +174,8 @@ Status: built on 2026-11-14. What was built, and what differs from the plan belo
 - the install script and the packages in a container with systemd: the worker migrates, backs up, signs and shows a code in the journal;
 - an existing LXC installation upgraded by the package keeps working with the old single unit until the operator moves (as spec 070's old `compose.yaml` does);
 - on a k3s cluster when the cluster of ADR-040 exists; until then the chart is checked by template only, and `limits.md` says so.
+
+**Built** in wave CS6 (spec 120), with the changes its decisions give reasons for: in mode `single` the worker is a container in the server's pod (D2), in mode `split` its Deployment is `<release>-backup` (D3), the systemd worker reads through capabilities instead of a shared group (D6), and Kubernetes has no restore from the console (D11). The chart's upgrade is checked by rendering it with the values of a release before (`--reuse-values`), not on a cluster.
 
 **Mutations:** the server's unit carrying the owner's address fails a test.
 
