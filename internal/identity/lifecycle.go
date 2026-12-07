@@ -934,7 +934,17 @@ func (s *Service) UserReach(ctx context.Context, id uuid.UUID) (Reach, error) {
 				JOIN groups g ON g.id = m.group_id WHERE m.user_id = $1 ORDER BY g.name LIMIT $2) gs), '{}'),
 			COALESCE((SELECT array_agg(key ORDER BY key) FROM (SELECT s.key FROM perm_spaces($1, 'space.view', NULL) ps
 				JOIN spaces s ON s.id = ps.space_id ORDER BY s.key LIMIT $2) ss), '{}'),
-			(SELECT count(*) FROM pages p WHERE COALESCE(p.owner_id, p.created_by) = $1 AND p.status = 'published')`,
+			(SELECT count(*) FROM pages p WHERE COALESCE(p.owner_id, p.created_by) = $1 AND p.status = 'published'
+				AND p.kind <> 'template')`,
 		id, maxReachRows).Scan(&out.Groups, &out.Spaces, &out.PagesOwned)
 	return out, err
+}
+
+// LeftLongAgo counts the accounts disabled LeftLongAgoDays ago or longer and not anonymised,
+// for the attention list of the administration (SEC-913).
+func (s *Service) LeftLongAgo(ctx context.Context) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM users u WHERE `+leftAccount+`
+		AND u.disabled_at <= now() - make_interval(days => $1)`, LeftLongAgoDays).Scan(&n)
+	return n, err
 }

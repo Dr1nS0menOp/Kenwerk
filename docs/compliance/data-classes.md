@@ -42,7 +42,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 
 | Table | Classes | Above Operational |
 |---|---|---|
-| `users` | P | `email`, `display_name`, `username`, `external_id`, `last_login_at`, `expires_at` |
+| `users` | P | `email`, `display_name`, `username`, `external_id`, `last_login_at`, `expires_at`, `disabled_at` |
 | `user_profiles` | P | `job_title`, `department`, `location`, `about`, `picture_key` (the picture is a stored file) |
 | `user_preferences` | P | `preferences`, `notifications` |
 | `user_identities` | P | `provider`, `subject`, `last_login_at` |

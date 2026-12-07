@@ -54,6 +54,8 @@ var approvalRoutes = map[string]bool{
 	"POST /api/v1/me/email/proposal/accept":         true,
 	"POST /api/v1/invitation-requests/{id}/approve": true,
 	"POST /api/v1/invitation-requests/{id}/refuse":  true,
+	// A way into a restricted page that its people can no longer open (spec 114, D4).
+	"POST /api/v1/spaces/{id}/orphaned-pages/{page}/recover": true,
 }
 
 // approvalExempt are changes of Administration that change nothing, so asking a person to

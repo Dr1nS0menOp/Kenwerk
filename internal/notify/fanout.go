@@ -83,7 +83,21 @@ type payload struct {
 // Handle turns one event into notifications. It runs in the worker, and may run more
 // than once for the same event: a row is unique per person and event.
 func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
-	handlers := map[string]func(context.Context, uuid.UUID, payload) error{
+	handle, ok := s.eventHandlers()[m.Type]
+	if !ok {
+		return nil
+	}
+	var p payload
+	if err := json.Unmarshal(m.Payload, &p); err != nil {
+		return fmt.Errorf("notify: read %s: %w", m.Type, err)
+	}
+	return handle(ctx, m.ID, p)
+}
+
+// eventHandlers maps each event type that can notify someone to its handler; any other type
+// notifies nobody.
+func (s *Service) eventHandlers() map[string]func(context.Context, uuid.UUID, payload) error {
+	return map[string]func(context.Context, uuid.UUID, payload) error{
 		"page.published":        s.onPublished,
 		"comment.created":       s.onComment,
 		"comment.edited":        s.onCommentEdited,
@@ -114,16 +128,10 @@ func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
 		"template.withdrawn":    s.onTemplateDecision,
 		"template.set_created":  s.onSetCreated,
 		"space.trashed":         s.onSpaceTrashed,
+		"user.disabled":         s.onPersonLeft,
+		"user.expired":          s.onPersonLeft,
+		"user.anonymised":       s.onPersonLeft,
 	}
-	handle, ok := handlers[m.Type]
-	if !ok {
-		return nil
-	}
-	var p payload
-	if err := json.Unmarshal(m.Payload, &p); err != nil {
-		return fmt.Errorf("notify: read %s: %w", m.Type, err)
-	}
-	return handle(ctx, m.ID, p)
 }
 
 // Publish lets the outbox relay hand events straight to the handler, which tests use

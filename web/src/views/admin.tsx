@@ -34,6 +34,7 @@ import { AnnouncementsTab, LookTab } from './admin-look';
 import { ContactUnit } from './admin-contact';
 import { HeaderFooterTab } from './admin-header-footer';
 import { VirusScannerTab } from './admin-virus-scanner';
+import { HandOverButton, LeftNote } from './admin-leaving';
 import {
   AddressProposal,
   AnonymiseButton,
@@ -102,7 +103,18 @@ import {
 } from './admin-sections';
 
 /** The parameters of GET /admin/users that the screen sends, as the address holds them (spec 100). */
-const USER_PARAMS = ['q', 'type', 'status', 'source', 'role', 'space_id', 'group_id', 'idle_days', 'sort'];
+const USER_PARAMS = [
+  'q',
+  'type',
+  'status',
+  'source',
+  'role',
+  'space_id',
+  'group_id',
+  'idle_days',
+  'left_days',
+  'sort',
+];
 const USER_SORT_DEFAULT = 'name';
 /** The global permissions the server can filter people on. */
 const USER_ROLES = ['administrator', 'system_administrator', 'create_space', 'invite_people'];
@@ -110,6 +122,8 @@ const USER_TYPES = ['member', 'guest'];
 const USER_STATUSES = ['active', 'disabled'];
 const USER_SOURCES = ['local', 'oidc', 'scim'];
 const IDLE_DAYS = [30, 90, 365];
+/** How long ago people left, for the reminder of accounts disabled long ago (SEC-913). */
+const LEFT_DAYS = [90, 365];
 /** The parameters of GET /admin/audit-events that the screen sends; its export takes the same. */
 const AUDIT_PARAMS = [
   'actor_id',
@@ -286,6 +300,7 @@ function UserDialog({ user, onClose }: { user: UserDetail; onClose: () => void }
           </button>
         </div>
       )}
+      <LeftNote user={user} />
       <UserReach userId={user.id} />
       <GlobalPermissions
         current={perms}
@@ -309,6 +324,7 @@ function UserDialog({ user, onClose }: { user: UserDetail; onClose: () => void }
             {t('admin.resetMfa')}
           </button>
         )}
+        {user.type !== 'service' && <HandOverButton user={user} />}
         <TypeChange user={user} onDone={() => void finish()} />
         <AnonymiseButton user={user} onDone={() => void finish()} />
       </div>
@@ -453,6 +469,14 @@ function useUserFilters(): ToolFilter[] {
       place: 'more',
       values: IDLE_DAYS,
       name: (o) => t('admin.idleDays', { count: o }),
+    }),
+    choiceFilter({
+      param: 'left_days',
+      label: t('admin.left'),
+      icon: <IconClock size={FILTER_ICON} />,
+      place: 'more',
+      values: LEFT_DAYS,
+      name: (o) => t('admin.leftDays', { count: o }),
     }),
     choiceFilter({
       param: 'source',

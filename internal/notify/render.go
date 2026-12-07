@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -27,35 +28,36 @@ const excerptRunes = 200
 // sentences are all the words of a mail. They sit together, so a person's language
 // can follow later without touching the code around them (wave F).
 var sentences = map[string]string{
-	TypeMention:          "%s mentioned you on %s",
-	TypeTaskAssigned:     "%s gave you a task on %s",
-	TypeTaskDue:          "A task on %[2]s is due",
-	TypeShare:            "%s shared %s with you",
-	TypeComment:          "%s commented on %s",
-	TypeReply:            "%s replied to you on %s",
-	TypeReaction:         "%s reacted on %s",
-	TypePageChanged:      "%s changed %s",
-	TypeAccessRequest:    "%s asks for access to %s",
-	TypeAccessAnswer:     "%s answered your request for %s",
-	TypeRule:             "%s sent a message about %s",
-	TypeAccessRecovered:  "%s took access to %s as an administrator",
-	TypeDraftExpiring:    "Your draft of %[2]s will be removed in two weeks",
-	TypeInvitationAnswer: "%s answered your invitation from %s",
-	TypeReviewAsked:      "You are asked to review %[2]s",
-	TypeReviewAnswered:   "%s answered the review of %s",
-	TypeReviewEnded:      "The review of %[2]s has ended",
-	TypeReviewerRemoved:  "%s took a reviewer off the review of %s",
-	TypePagesReleased:    "%s released pages you watch in the space of %s",
-	TypeReleaseFinished:  "Your release from %[2]s has ended",
-	TypeVersionApproved:  "A new version of %[2]s was approved",
-	TypeApprovalRelease:  "The release of the approved %[2]s has ended",
-	TypeReviewReminder:   "The review of %[2]s waits for your answer",
-	TypeReadRequested:    "Please confirm you read %[2]s",
-	TypePeriodicReview:   "%[2]s comes up for its periodic review",
-	TypeTemplateProposed: "%s asks you to approve the template %s",
-	TypeTemplateDecided:  "%s decided on the template %s",
-	TypeTemplateSet:      "%s added %s and pages below it",
-	TypePairEnded:        "%s deleted the other space of the pair of %s, so the pair has ended",
+	TypeMention:             "%s mentioned you on %s",
+	TypeTaskAssigned:        "%s gave you a task on %s",
+	TypeTaskDue:             "A task on %[2]s is due",
+	TypeShare:               "%s shared %s with you",
+	TypeComment:             "%s commented on %s",
+	TypeReply:               "%s replied to you on %s",
+	TypeReaction:            "%s reacted on %s",
+	TypePageChanged:         "%s changed %s",
+	TypeAccessRequest:       "%s asks for access to %s",
+	TypeAccessAnswer:        "%s answered your request for %s",
+	TypeRule:                "%s sent a message about %s",
+	TypeAccessRecovered:     "%s took access to %s as an administrator",
+	TypeDraftExpiring:       "Your draft of %[2]s will be removed in two weeks",
+	TypeInvitationAnswer:    "%s answered your invitation from %s",
+	TypeReviewAsked:         "You are asked to review %[2]s",
+	TypeReviewAnswered:      "%s answered the review of %s",
+	TypeReviewEnded:         "The review of %[2]s has ended",
+	TypeReviewerRemoved:     "%s took a reviewer off the review of %s",
+	TypePagesReleased:       "%s released pages you watch in the space of %s",
+	TypeReleaseFinished:     "Your release from %[2]s has ended",
+	TypeVersionApproved:     "A new version of %[2]s was approved",
+	TypeApprovalRelease:     "The release of the approved %[2]s has ended",
+	TypeReviewReminder:      "The review of %[2]s waits for your answer",
+	TypeReadRequested:       "Please confirm you read %[2]s",
+	TypePeriodicReview:      "%[2]s comes up for its periodic review",
+	TypeTemplateProposed:    "%s asks you to approve the template %s",
+	TypeTemplateDecided:     "%s decided on the template %s",
+	TypeTemplateSet:         "%s added %s and pages below it",
+	TypePairEnded:           "%s deleted the other space of the pair of %s, so the pair has ended",
+	TypeRestrictionOrphaned: "A restricted page in the space of %[2]s has nobody left who can open it",
 }
 
 // templateDecisions are the words of TypeTemplateDecided, by what was decided (TPL-722). A
@@ -65,6 +67,9 @@ var templateDecisions = map[string]string{
 	"sent_back": "%s sent the template %s back, and said why",
 	"withdrawn": "%s withdrew the template %s",
 }
+
+// orphanedMany are the words of TypeRestrictionOrphaned for more than one page (spec 114, D2).
+const orphanedMany = "%d restricted pages in the space of %s have nobody left who can open them"
 
 const (
 	setMorePages = " and %d more pages of the same set"
@@ -130,6 +135,10 @@ func sentence(i Item) string {
 		if ready, _ := i.Data["ready"].(bool); ready {
 			words = setReady
 		}
+	case TypeRestrictionOrphaned:
+		if pages := orphanedCount(i); pages > 1 {
+			return fmt.Sprintf(orphanedMany, pages, i.PageTitle)
+		}
 	}
 	out := fmt.Sprintf(words, actor, i.PageTitle)
 	// One mention for a whole set names how many more of its pages mention the person (TPL-721).
@@ -139,7 +148,18 @@ func sentence(i Item) string {
 	return out
 }
 
+// orphanedCount is the number of pages a row of TypeRestrictionOrphaned counts: a number in
+// its data, which reads back from JSON as a float.
+func orphanedCount(i Item) int {
+	pages, _ := i.Data["pages"].(float64)
+	return int(pages)
+}
+
 func (s *Service) link(i Item) string {
+	// The page nobody can open is no place to go: the Content screen of its space lists it (spec 114, D2).
+	if i.Type == TypeRestrictionOrphaned && i.SpaceKey != "" {
+		return fmt.Sprintf("%s/spaces/%s/content", s.options.PublicOrigin, url.PathEscape(i.SpaceKey))
+	}
 	if id, ok := i.Data["template_id"].(string); ok && (i.Type == TypeTemplateProposed || i.Type == TypeTemplateDecided) {
 		return fmt.Sprintf("%s/templates/%s/settings?section=versions", s.options.PublicOrigin, id)
 	}

@@ -43,6 +43,7 @@ const TYPES = [
   'version_approved',
   'approval_release',
   'pair_ended',
+  'restriction_orphaned',
   'rule',
 ];
 /** The types of guided templates, shown while that experimental part is on (spec 074, TPL-722). */

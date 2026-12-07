@@ -1534,6 +1534,8 @@ export interface Notification {
   page_kind: string;
   space_id: string;
   space_name: string;
+  /** The key of the space, for a link to one of its screens (spec 114). */
+  space_key?: string;
   /** The canonical address of the page, read with the row (spec 094). */
   address: string;
   comment_id: string | null;
@@ -1680,6 +1682,10 @@ export interface UserDetail {
   global_permissions: string[];
   expires_at: string | null;
   last_login_at: string | null;
+  /** When the account was disabled, while it is (spec 114, D10). */
+  disabled_at?: string | null;
+  /** Disabled 90 days ago or longer and not anonymised: a reminder to act (SEC-913). */
+  left_long_ago?: boolean;
   /** The keys of the spaces a guest can open. Empty for members. */
   spaces?: string[];
 }

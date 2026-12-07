@@ -50,10 +50,24 @@ type UserDetail struct {
 	// ExpiresAt is when the account ends, and LastLoginAt when it was last used.
 	ExpiresAt   *time.Time `json:"expires_at"`
 	LastLoginAt *time.Time `json:"last_login_at"`
+	// DisabledAt is when the account was last disabled, while it is (spec 114, D10).
+	DisabledAt *time.Time `json:"disabled_at"`
+	// LeftLongAgo says the account was disabled LeftLongAgoDays ago or longer and is not
+	// anonymised yet: its pages can be handed over and the account anonymised (SEC-913).
+	LeftLongAgo bool `json:"left_long_ago"`
 	// Spaces are the keys of the spaces a guest can open now. Members leave it empty,
 	// because most of them reach most spaces and the list would say nothing (ACC-040).
 	Spaces []string `json:"spaces"`
 }
+
+// LeftLongAgoDays is how long an account stays disabled before the administration is reminded
+// of it: long enough for the last questions about someone's work, short for storage limitation
+// (spec 114, D11). userDetailSQL spells the same number out.
+const LeftLongAgoDays = 90
+
+// leftAccount is true for an account that someone left: disabled, not anonymised yet, of a
+// member or a guest. A service account or an example person is no one who left.
+const leftAccount = `(u.status = 'disabled' AND u.anonymised_at IS NULL AND u.type IN ('member', 'guest'))`
 
 // userDetailSQL and the user list serve Administration, which no credential with a space limit
 // reaches, so the spaces of a person need no limit there (spec 096).
@@ -64,7 +78,8 @@ const userDetailSQL = `SELECT u.id, u.type, u.status, u.email, u.display_name, u
 		(SELECT count(*) FROM webauthn_credentials w WHERE w.user_id = u.id),
 		COALESCE((SELECT array_agg(g.permission ORDER BY g.permission) FROM global_grants g
 			WHERE g.subject_type = 'user' AND g.subject_id = u.id), '{}'),
-		u.created_at, u.updated_at, u.expires_at, u.last_login_at,
+		u.created_at, u.updated_at, u.expires_at, u.last_login_at, u.disabled_at,
+		(` + leftAccount + ` AND u.disabled_at <= now() - interval '90 days'),
 		CASE WHEN u.type = 'guest' THEN COALESCE((SELECT array_agg(s.key ORDER BY s.key)
 			FROM perm_spaces(u.id, 'space.view', NULL) ps JOIN spaces s ON s.id = ps.space_id), '{}') ELSE '{}' END
 	FROM users u`
@@ -73,7 +88,7 @@ func scanUserDetail(r pgx.Row) (UserDetail, error) {
 	var u UserDetail
 	err := r.Scan(&u.ID, &u.Type, &u.Status, &u.Email, &u.DisplayName, &u.Username, &u.ExternalID, &u.Source,
 		&u.HasPassword, &u.TOTPEnabled, &u.PasswordLocked, &u.Passkeys, &u.GlobalPermissions, &u.CreatedAt, &u.UpdatedAt, &u.ExpiresAt, &u.LastLoginAt,
-		&u.Spaces)
+		&u.DisabledAt, &u.LeftLongAgo, &u.Spaces)
 	return u, err
 }
 
@@ -89,6 +104,9 @@ type UserFilter struct {
 	GroupID    uuid.UUID
 	// IdleDays keeps people who have not logged in for this many days.
 	IdleDays int
+	// LeftDays keeps people who left at least this many days ago: disabled and not
+	// anonymised (spec 114, D11).
+	LeftDays int
 	// Role keeps people who hold this global permission, directly or through a group.
 	Role string
 	// SpaceID keeps people who can view this space.
@@ -111,11 +129,11 @@ var UserSorts = []string{"name", "email", "last_login"}
 // userOrder is static: the column and the direction are parameters, never words built into
 // the query. Never logged in counts as the oldest login.
 const userOrder = ` ORDER BY
-	CASE WHEN $15 = 'email' AND NOT $16 THEN lower(u.email) END,
-	CASE WHEN $15 = 'email' AND $16 THEN lower(u.email) END DESC,
-	CASE WHEN $15 = 'last_login' AND NOT $16 THEN u.last_login_at END NULLS FIRST,
-	CASE WHEN $15 = 'last_login' AND $16 THEN u.last_login_at END DESC NULLS LAST,
-	CASE WHEN $15 = 'name' AND $16 THEN lower(u.display_name) END DESC,
+	CASE WHEN $16 = 'email' AND NOT $17 THEN lower(u.email) END,
+	CASE WHEN $16 = 'email' AND $17 THEN lower(u.email) END DESC,
+	CASE WHEN $16 = 'last_login' AND NOT $17 THEN u.last_login_at END NULLS FIRST,
+	CASE WHEN $16 = 'last_login' AND $17 THEN u.last_login_at END DESC NULLS LAST,
+	CASE WHEN $16 = 'name' AND $17 THEN lower(u.display_name) END DESC,
 	lower(u.display_name), u.id`
 
 // userWhere is the filter of ListUsers; an empty parameter does not filter.
@@ -130,7 +148,8 @@ const userWhere = ` WHERE ($1 = '' OR position(lower($1) IN lower(u.email)) > 0 
 	AND ($9 = 0 OR u.last_login_at IS NULL OR u.last_login_at < now() - make_interval(days => $9))
 	AND ($10 = '' OR perm_has_global(u.id, $10))
 	AND ($11::uuid IS NULL OR $11 IN (SELECT ps.space_id FROM perm_spaces(u.id, 'space.view', NULL) ps))
-	AND (NOT $12 OR u.type <> 'example')`
+	AND (NOT $12 OR u.type <> 'example')
+	AND ($13 = 0 OR (` + leftAccount + ` AND u.disabled_at <= now() - make_interval(days => $13)))`
 
 // userSortOf is the column a filter sorts by: one of UserSorts, name when none is given.
 func userSortOf(f UserFilter) (string, error) {
@@ -148,6 +167,9 @@ func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]UserDetail, in
 	if f.Limit <= 0 || f.Limit > 500 {
 		f.Limit = 100
 	}
+	if f.LeftDays < 0 {
+		return nil, 0, apperr.Invalid("The number of days since someone left is 0 or more.")
+	}
 	var group *uuid.UUID
 	if f.GroupID != uuid.Nil {
 		group = &f.GroupID
@@ -156,7 +178,7 @@ func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]UserDetail, in
 	if f.SpaceID != uuid.Nil {
 		space = &f.SpaceID
 	}
-	args := []any{f.Text, f.Email, f.Username, f.ExternalID, f.Type, f.Status, f.Source, group, f.IdleDays, f.Role, space, f.LeaveOutExamples}
+	args := []any{f.Text, f.Email, f.Username, f.ExternalID, f.Type, f.Status, f.Source, group, f.IdleDays, f.Role, space, f.LeaveOutExamples, f.LeftDays}
 	var total int
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM users u"+userWhere, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -165,7 +187,7 @@ func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]UserDetail, in
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.pool.Query(ctx, userDetailSQL+userWhere+userOrder+" LIMIT $13 OFFSET $14",
+	rows, err := s.pool.Query(ctx, userDetailSQL+userWhere+userOrder+" LIMIT $14 OFFSET $15",
 		append(args, f.Limit, max(f.Offset, 0), sortBy, f.Reverse)...)
 	if err != nil {
 		return nil, 0, err

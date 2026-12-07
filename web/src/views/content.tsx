@@ -8,6 +8,7 @@ import { api, type BulkFailure, type ContentRow, type DirectoryEntry, type Job, 
 import { Link } from '../router';
 import { spaceByKeyQuery } from '../components/frame';
 import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
+import { OrphanedPages } from './orphaned-pages';
 import { SubjectPicker } from '../components/picker';
 import { StageMark } from '../components/page-marks';
 import { Dialog, ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
@@ -327,6 +328,7 @@ export function ContentView({ spaceKey }: { spaceKey: string }) {
       <div className="wide-area">
         <h1>{t('content.title')}</h1>
         <EntryIntro id="content" />
+        <OrphanedPages space={space} />
         <ToolRow
           label={t('content.filters')}
           search={{ label: t('content.search'), placeholder: t('content.search') }}

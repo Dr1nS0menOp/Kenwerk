@@ -60,6 +60,14 @@ A banner that everyone sees at the top of every screen, until the day you choose
 
 Everyone who can log in, how they got their account, and when they last logged in.
 
+When someone leaves, disable their account. The date of disabling is kept, and the person's dialog
+shows it. **Hand over pages** gives the pages they owned to someone else: only the pages that
+person can see move, and every space they move in gets an entry in its audit log. The filter
+**Left** lists accounts disabled 90 days ago or longer that are not yet anonymised, and the summary
+counts them as a reminder to hand over and anonymise. Before you anonymise, the dialog offers a
+search for the person's name in pages and in comments, because anonymising does not reach names
+typed in text.
+
 ### Groups
 
 Groups gather people, so a space or a page can be shared with all of them at once.

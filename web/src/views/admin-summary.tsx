@@ -50,7 +50,8 @@ const SEARCH_MARK_SIZE = 16;
 const ATTENTION_LINKS: Record<string, string> = {
   failed_jobs: '/admin/care',
   accounts_expiring: '/admin/users?type=guest',
-  removal_requests: '/admin/audit?action=account.removal_requested',
+  accounts_left_long_ago: '/admin/users?left_days=90',
+  removal_requests: '/admin/audit?action=user.removal_requested',
   nodes_differ: '/admin/system',
   no_passkey: '/me/security',
   tokens_expiring: '/admin/scim',

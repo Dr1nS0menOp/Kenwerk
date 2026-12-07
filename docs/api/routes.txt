@@ -283,6 +283,7 @@ GET /api/v1/spaces/{id}/labels                                 object:space.view
 GET /api/v1/spaces/{id}/manage-templates                       object:space.templates scope:content:read
 GET /api/v1/spaces/{id}/my-templates                           object:template.propose scope:content:read
 GET /api/v1/spaces/{id}/old-keys                               object:space.administer scope:content:read
+GET /api/v1/spaces/{id}/orphaned-pages                         object:space.administer scope:content:read
 GET /api/v1/spaces/{id}/overview                               object:space.view scope:content:read
 GET /api/v1/spaces/{id}/pdf-design                             object:space.administer scope:content:read
 GET /api/v1/spaces/{id}/people                                 object:space.view scope:content:read
@@ -403,6 +404,7 @@ POST /api/v1/admin/users/{id}/anonymise                        sensitive permiss
 POST /api/v1/admin/users/{id}/disable                          session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/email-proposal                   sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/enable                           session-only permission:administrator scope:admin:write ask
+POST /api/v1/admin/users/{id}/handover                         session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/reset-mfa                        sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/reset-password                   sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/users/{id}/unlock-password                  session-only permission:administrator scope:admin:write ask
@@ -524,6 +526,7 @@ POST /api/v1/spaces/{id}/icon                                  object:space.look
 POST /api/v1/spaces/{id}/imports                               object:page.create scope:content:write
 POST /api/v1/spaces/{id}/labels/rename                         object:space.labels scope:spaces:manage
 POST /api/v1/spaces/{id}/my-templates                          object:template.propose scope:content:write
+POST /api/v1/spaces/{id}/orphaned-pages/{page}/recover         sensitive object:space.administer scope:spaces:manage ask
 POST /api/v1/spaces/{id}/preset                                object:space.administer scope:spaces:manage
 POST /api/v1/spaces/{id}/publishing/end                        object:space.administer scope:spaces:manage
 POST /api/v1/spaces/{id}/publishing/link                       object:space.administer scope:spaces:manage

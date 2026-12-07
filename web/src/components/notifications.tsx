@@ -43,6 +43,9 @@ export function notificationLink(n: Notification): string {
   const at = n.address || pagePath(n.page_id);
   if (n.type === 'access_request') return `${at}?share=1`;
   if (n.type === 'export_ready') return `/exports/${n.data.export_id}`;
+  // The page nobody can open is no place to go: the Content screen of its space lists it (spec 114).
+  if (n.type === 'restriction_orphaned' && n.space_key)
+    return `/spaces/${encodeURIComponent(n.space_key)}/content`;
   if ((n.type === 'template_proposed' || n.type === 'template_decided') && n.data.template_id) {
     return `/templates/${n.data.template_id}/settings?section=versions`;
   }
@@ -109,6 +112,10 @@ export function useNotificationSentence() {
       return n.data.ready
         ? t('notifications.template_set_ready', { page, count })
         : t('notifications.type_template_set', { name, page, count: count - 1 });
+    }
+    if (n.type === 'restriction_orphaned') {
+      const count = typeof n.data.pages === 'number' ? n.data.pages : 1;
+      return t('notifications.type_restriction_orphaned', { page, count });
     }
     if (
       n.type === 'schedule_failed' &&
