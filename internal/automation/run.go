@@ -521,7 +521,12 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 	if err != nil {
 		return out, err
 	}
-	r := &run{rule: rule, dry: true, context: runContext{PageID: pageID, Chain: nil, Trigger: rule.Definition.Trigger.Kind}}
+	// No event happened, so the person who tests stands in as the one who caused it, and the test
+	// says so when the answer depends on it.
+	r := &run{rule: rule, dry: true, context: runContext{PageID: pageID, ActorID: &c.UserID, Chain: nil, Trigger: rule.Definition.Trigger.Kind}}
+	if rule.Definition.Conditions.usesActor() && rule.Definition.Trigger.Kind != TriggerManual {
+		out.Warnings = append(out.Warnings, "actor_is_tester")
+	}
 	r.caller = r.callerFor()
 	if !held {
 		r.caller.UserID = c.UserID
