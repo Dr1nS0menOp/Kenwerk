@@ -308,14 +308,32 @@ func (s *Service) requireActivePeople(ctx context.Context, known map[string]bool
 	for id := range targets {
 		list = append(list, id)
 	}
-	var found int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE id = ANY($1) AND status = 'active'`, list).Scan(&found); err != nil {
+	active, err := s.activeAmong(ctx, list)
+	if err != nil {
 		return err
 	}
-	if found != len(list) {
+	if len(active) != len(list) {
 		return apperr.Invalid("A person you matched does not exist here, or cannot sign in.")
 	}
 	return nil
+}
+
+// activeAmong is the set of those people that exist here and can sign in.
+func (s *Service) activeAmong(ctx context.Context, list []uuid.UUID) (map[uuid.UUID]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM users WHERE id = ANY($1) AND status = 'active'`, list)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	active := make(map[uuid.UUID]bool, len(list))
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		active[id] = true
+	}
+	return active, rows.Err()
 }
 
 // confluencePeople is who the mapping names, by account, for people who are active here.
@@ -328,20 +346,8 @@ func (s *Service) confluencePeople(ctx context.Context, m ImportMapping) (map[st
 	for _, to := range m.Accounts {
 		list = append(list, to)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id FROM users WHERE id = ANY($1) AND status = 'active'`, list)
+	active, err := s.activeAmong(ctx, list)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	active := map[uuid.UUID]bool{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		active[id] = true
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	for account, to := range m.Accounts {

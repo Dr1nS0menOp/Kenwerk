@@ -1175,7 +1175,7 @@ mutate "a Confluence mapping is set by anyone" internal/exchange/confluence_peop
 mutate "a Confluence mapping is read by anyone" internal/exchange/confluence_people.go \
   's.replace("\tif run.Kind == KindConfluence {\n\t\tif err := s.requireAdministrator", "\tif false {\n\t\tif err := s.requireAdministrator")' $app -run TestThePeopleStepIsOnlyForTheMakerOfTheImport
 mutate "an account is matched to a person who cannot sign in" internal/exchange/confluence_people.go \
-  's.replace("if found != len(list) {", "if false {")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
+  's.replace("if len(active) != len(list) {", "if false {")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
 mutate "a restriction names a person who was made inactive after the mapping" internal/exchange/confluence_people.go \
   's.replace("\t\tif active[to] {\n\t\t\tout[account] = to", "\t\tif true {\n\t\t\tout[account] = to")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
 mutate "a display name carries markup" internal/exchange/confluence_people.go \
