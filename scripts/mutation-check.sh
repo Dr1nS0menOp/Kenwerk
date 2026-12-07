@@ -4661,17 +4661,17 @@ mutate "a failed backup on the own interval is tried again at once" internal/wor
 mutate "the console's keep is forgotten" internal/worker/loop.go \
   's.replace("\t\tl.Keep = order.Keep\n", "")' $worker -run '^TestTheConsolesKeepHoldsWhileTheConsoleCannotAnswer$'
 mutate "a backup sits beside its key" internal/worker/backup.go \
-  's.replace("err == nil \x26\x26 os.SameFile(keyDir, target)", "err == nil \x26\x26 false")' $worker -run '^TestABackupRefusesWithoutAKeyOrWithTheKeyBesideIt$'
+  's.replace("err == nil \x26\x26 os.SameFile(keyDir, target)", "err == nil \x26\x26 !os.SameFile(keyDir, keyDir)")' $worker -run '^TestABackupRefusesWithoutAKeyOrWithTheKeyBesideIt$'
 mutate "a backup that failed halfway stays" internal/worker/backup.go \
   's.replace("\t\t\t\t_ = os.RemoveAll(work)", "\t\t\t\t_ = work")' $worker -run '^TestAFailedBackupLeavesNoFolder$'
 mutate "the owner's password goes on the command line" internal/worker/backup.go \
-  's.replace("\"--dbname=\" + address}}", "\"--dbname=\" + b.OwnerURL}}")' $worker -run '^TestTheBackupWritesTheFilesOfTheShell$'
+  's.replace("\"--dbname=\" + address}}", "\"--dbname=\" + b.OwnerURL + address[:0]}}")' $worker -run '^TestTheBackupWritesTheFilesOfTheShell$'
 mutate "the prune goes below the held floor" internal/worker/backup.go \
-  's.replace("kept := max(keep, floor)", "kept := keep")' $worker -run '^TestThePruneKeepsTheHeldFloor$'
+  's.replace("kept := max(keep, floor)", "kept := max(keep, floor*0)")' $worker -run '^TestThePruneKeepsTheHeldFloor$'
 mutate "a breach of the event log is fine" internal/health/health.go \
   's.replace("case f.EventsBreach != \"\":", "case false:")' $health -run '^TestABreachOfTheEventLogIsAProblemOnTheWorkLine$'
 mutate "the health facts leave out the events check" internal/app/health.go \
-  's.replace("f.EventsBreach = breach", "f.EventsBreach = \"\"")' $app -run '^TestABreachOfTheEventLogShowsOnSystemHealth$'
+  's.replace("f.EventsBreach = breach", "f.EventsBreach = breach[:0]")' $app -run '^TestABreachOfTheEventLogShowsOnSystemHealth$'
 mutate "a worker gone long ago shows as an earlier release" internal/app/workers.go \
   's.replace("if seen != nil \x26\x26 seen.Recent {", "if seen != nil {")' $app -run '^TestAWorkerOfAnEarlierReleaseShowsFromItsOldRow$'
 mutate "the oldest live worker decides the platform" internal/app/workers.go \

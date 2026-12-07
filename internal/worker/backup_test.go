@@ -73,7 +73,7 @@ func newBackup(t *testing.T) *backupSetup {
 	}
 	s := &backupSetup{runner: &fakeRunner{}, f: f, log: &bytes.Buffer{}, floorOK: true}
 	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
-	s.b = &worker.Backuper{Folders: f, Runner: s.runner, OwnerURL: "postgres://owner:s3cret@db/kenwerk",
+	s.b = &worker.Backuper{Folders: f, Runner: s.runner, OwnerURL: ownerWithPassword,
 		SplitPassword: func(raw string) (string, string) { return "postgres://owner@db/kenwerk", "s3cret" },
 		Now:           func() time.Time { clock = clock.Add(time.Hour); return clock },
 		Note:          func(context.Context) error { s.noted++; return nil },
@@ -88,34 +88,44 @@ func newBackup(t *testing.T) *backupSetup {
 	return s
 }
 
-// A backup is refused without a key, and with the key in the backup folder it would open; the
-// console is told why, in words that say what to do, and nothing is written.
-func TestABackupRefusesWithoutAKeyOrWithTheKeyBesideIt(t *testing.T) {
-	s := newBackup(t)
-	ctx := context.Background()
-	if err := os.Remove(s.f.Key); err != nil {
-		t.Fatal(err)
+// expectRefused attempts a backup that must be refused before anything runs, and checks that
+// the console was told the reason.
+func expectRefused(t *testing.T, s *backupSetup, reason string) {
+	t.Helper()
+	if _, err := s.b.Attempt(context.Background(), "schedule", 42, true); err == nil {
+		t.Fatal("a backup was made that should have been refused")
 	}
-	if _, err := s.b.Attempt(ctx, "schedule", 42, true); err == nil {
-		t.Fatal("a backup was made without a key")
-	}
-	if len(s.reports) != 1 || s.reports[0].OK || !strings.Contains(s.reports[0].Step, "no backup key") {
-		t.Fatalf("the console was not told: %+v", s.reports)
-	}
-	s.f.Key = filepath.Join(s.f.Target, "backup.key")
-	if err := os.WriteFile(s.f.Key, []byte("a backup key of more than thirty-two characters"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s.b.Folders = s.f
-	if _, err := s.b.Attempt(ctx, "schedule", 42, true); err == nil {
-		t.Fatal("a backup was made with its key beside it")
-	}
-	if !strings.Contains(s.reports[1].Step, "the key folder is the backup folder") {
-		t.Fatalf("the reason: %q", s.reports[1].Step)
+	if len(s.reports) != 1 || s.reports[0].OK || !strings.Contains(s.reports[0].Step, reason) {
+		t.Fatalf("the console was not told %q: %+v", reason, s.reports)
 	}
 	if len(s.runner.calls) != 0 || s.noted != 0 {
 		t.Fatalf("a refused backup ran %v and noted %d", s.runner.calls, s.noted)
 	}
+}
+
+// ownerWithPassword is the owner's address the tests back up from; its password must never
+// reach a command line.
+const ownerWithPassword = "postgres://owner:s3cret@db/kenwerk" //nolint:gosec // G101: a made-up password the tests look for
+
+// A backup is refused without a key, and with the key in the backup folder it would open; the
+// console is told why, in words that say what to do, and nothing is written.
+func TestABackupRefusesWithoutAKeyOrWithTheKeyBesideIt(t *testing.T) {
+	t.Run("without a key", func(t *testing.T) {
+		s := newBackup(t)
+		if err := os.Remove(s.f.Key); err != nil {
+			t.Fatal(err)
+		}
+		expectRefused(t, s, "no backup key")
+	})
+	t.Run("with the key beside the backups", func(t *testing.T) {
+		s := newBackup(t)
+		s.f.Key = filepath.Join(s.f.Target, "backup.key")
+		if err := os.WriteFile(s.f.Key, []byte("a backup key of more than thirty-two characters"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s.b.Folders = s.f
+		expectRefused(t, s, "the key folder is the backup folder")
+	})
 }
 
 // A backup that fails halfway leaves no folder a restore could pick, names its step, and is
@@ -153,15 +163,38 @@ func TestTheBackupWritesTheFilesOfTheShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(s.f.Target, name)
-	var files []string
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		files = append(files, e.Name())
-	}
 	want := "SHA256SUMS database.dump.gpg files.tar.gz.gpg master.key.gpg master.key.next.gpg secrets.tar.gpg"
-	if got := strings.Join(files, " "); got != want {
+	if got := fileNames(t, dir); got != want {
 		t.Fatalf("the backup holds %s, want %s", got, want)
 	}
+	checkCommands(t, s)
+	checkSums(t, dir)
+	if s.noted != 1 || len(s.reports) != 1 || !s.reports[0].OK || s.reports[0].SizeBytes == 0 || s.reports[0].Name != name {
+		t.Fatalf("noted %d, reported %+v", s.noted, s.reports)
+	}
+	if got := worker.KeyFingerprint(s.f.Key); len(got) != 16 || worker.KeyFingerprint(filepath.Join(s.f.Target, "none")) != "" {
+		t.Fatalf("the key's fingerprint: %q", got)
+	}
+}
+
+// fileNames lists the names in dir, joined by spaces.
+func fileNames(t *testing.T, dir string) string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return strings.Join(names, " ")
+}
+
+// checkCommands checks the commands of a backup against those of the shell, and that the
+// owner's password reached pg_dump through its environment only.
+func checkCommands(t *testing.T, s *backupSetup) {
+	t.Helper()
 	all := strings.Join(s.runner.calls, "\n")
 	for _, must := range []string{"pg_dump -Fc --exclude-table-data=ops.* --dbname=postgres://owner@db/kenwerk | gpg",
 		"--exclude=./master.key", "--exclude=./master.key.next", "--exclude=./master.key.previous", "--exclude=./nats",
@@ -176,18 +209,17 @@ func TestTheBackupWritesTheFilesOfTheShell(t *testing.T) {
 	if !slices.ContainsFunc(s.runner.envs, func(env []string) bool { return slices.Contains(env, "PGPASSWORD=s3cret") }) {
 		t.Fatal("pg_dump does not get the password through PGPASSWORD")
 	}
-	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+}
+
+// checkSums checks that SHA256SUMS in dir is written as sha256sum writes it.
+func checkSums(t *testing.T, dir string) {
+	t.Helper()
+	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS")) //nolint:gosec // G304: the test's own temporary folder
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lines := strings.Count(string(sums), "\n"); lines != 5 || !strings.Contains(string(sums), "  database.dump.gpg\n") {
 		t.Fatalf("SHA256SUMS is not as sha256sum writes it:\n%s", sums)
-	}
-	if s.noted != 1 || len(s.reports) != 1 || !s.reports[0].OK || s.reports[0].SizeBytes == 0 || s.reports[0].Name != name {
-		t.Fatalf("noted %d, reported %+v", s.noted, s.reports)
-	}
-	if got := worker.KeyFingerprint(s.f.Key); len(got) != 16 || worker.KeyFingerprint(filepath.Join(s.f.Target, "none")) != "" {
-		t.Fatalf("the key's fingerprint: %q", got)
 	}
 }
 

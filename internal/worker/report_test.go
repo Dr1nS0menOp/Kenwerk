@@ -24,6 +24,22 @@ func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 	}
 }
 
+// mustBeat writes the row of r, and fails the test when it cannot.
+func mustBeat(t *testing.T, pool *pgxpool.Pool, r worker.Report) {
+	t.Helper()
+	if _, err := worker.Beat(context.Background(), pool, r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mustRecord notes an events check for the worker id, and fails the test when it cannot.
+func mustRecord(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, breach string) {
+	t.Helper()
+	if err := worker.RecordEventsCheck(context.Background(), pool, id, breach); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // appPool makes an application role with the rights GrantApp gives it, and connects as it.
 func appPool(t *testing.T, tdb testutil.TestDB) *pgxpool.Pool {
 	t.Helper()
@@ -122,36 +138,24 @@ func TestARowOfAWeekIsRemovedAndSettingsAreKept(t *testing.T) {
 	ctx := context.Background()
 	gone, stays := report(), report()
 	gone.Settings = []worker.Setting{{Name: "BACKUP_KEEP", Value: "42", Source: "default"}}
-	if _, err := worker.Beat(ctx, tdb.Pool, gone); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := worker.Beat(ctx, tdb.Pool, stays); err != nil {
-		t.Fatal(err)
-	}
+	mustBeat(t, tdb.Pool, gone)
+	mustBeat(t, tdb.Pool, stays)
 	exec(t, tdb.Pool, "UPDATE ops.workers SET seen_at = now() - interval '6 days 23 hours' WHERE id = $1", gone.ID)
-	if _, err := worker.Beat(ctx, tdb.Pool, stays); err != nil {
-		t.Fatal(err)
-	}
+	mustBeat(t, tdb.Pool, stays)
 	if list, _ := worker.List(ctx, tdb.Pool); len(list) != 2 {
 		t.Fatalf("a row younger than a week was removed: %d", len(list))
 	}
 	gone.Settings = nil
 	exec(t, tdb.Pool, "UPDATE ops.workers SET seen_at = now() - interval '7 days 1 minute' WHERE id = $1", gone.ID)
-	if _, err := worker.Beat(ctx, tdb.Pool, stays); err != nil {
-		t.Fatal(err)
-	}
+	mustBeat(t, tdb.Pool, stays)
 	list, err := worker.List(ctx, tdb.Pool)
 	if err != nil || len(list) != 1 || list[0].ID != stays.ID.String() {
 		t.Fatalf("the row of a week was kept: %+v %v", list, err)
 	}
 	stays.Settings = []worker.Setting{{Name: "BACKUP_KEEP", Value: "7", Source: "environment"}}
-	if _, err := worker.Beat(ctx, tdb.Pool, stays); err != nil {
-		t.Fatal(err)
-	}
+	mustBeat(t, tdb.Pool, stays)
 	stays.Settings = nil
-	if _, err := worker.Beat(ctx, tdb.Pool, stays); err != nil {
-		t.Fatal(err)
-	}
+	mustBeat(t, tdb.Pool, stays)
 	var kept string
 	if err := tdb.Pool.QueryRow(ctx, "SELECT settings::text FROM ops.workers WHERE id = $1", stays.ID).Scan(&kept); err != nil {
 		t.Fatal(err)
@@ -206,24 +210,15 @@ func TestTheNewestEventsCheckIsRead(t *testing.T) {
 		t.Fatalf("before any check: %s %q %v", at, breach, err)
 	}
 	a, b := report(), report()
-	for _, r := range []worker.Report{a, b} {
-		if _, err := worker.Beat(ctx, tdb.Pool, r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := worker.RecordEventsCheck(ctx, tdb.Pool, a.ID, "L1: a gap at 12"); err != nil {
-		t.Fatal(err)
-	}
+	mustBeat(t, tdb.Pool, a)
+	mustBeat(t, tdb.Pool, b)
+	mustRecord(t, tdb.Pool, a.ID, "L1: a gap at 12")
 	exec(t, tdb.Pool, "UPDATE ops.workers SET events_checked_at = now() - interval '1 hour' WHERE id = $1", a.ID)
-	if err := worker.RecordEventsCheck(ctx, tdb.Pool, b.ID, ""); err != nil {
-		t.Fatal(err)
-	}
+	mustRecord(t, tdb.Pool, b.ID, "")
 	if _, breach, _ = worker.LatestEventsCheck(ctx, tdb.Pool); breach != "" {
 		t.Fatalf("an older breach outweighs a newer check that held: %q", breach)
 	}
-	if err := worker.RecordEventsCheck(ctx, tdb.Pool, a.ID, "L1: a gap at 12"); err != nil {
-		t.Fatal(err)
-	}
+	mustRecord(t, tdb.Pool, a.ID, "L1: a gap at 12")
 	if _, breach, _ = worker.LatestEventsCheck(ctx, tdb.Pool); breach != "L1: a gap at 12" {
 		t.Fatalf("the newest breach: %q", breach)
 	}
