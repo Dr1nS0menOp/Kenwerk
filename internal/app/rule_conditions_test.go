@@ -3,11 +3,16 @@
 package app_test
 
 import (
+	"context"
+	"errors"
 	"strconv"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/search"
 )
 
 // Spec 121, wave AU6: the conditions that compare values, look at a page, a person or a query in
@@ -334,3 +339,93 @@ const (
 	// the transaction that sets its time limit.
 	queriesPerQuery = 5
 )
+
+func (e *env) matches(user string, q search.MatchQuery) (bool, error) {
+	e.t.Helper()
+	id := uuid.MustParse(user)
+	return e.app.Search().Matches(context.Background(), id, q)
+}
+
+// What Matches answers, for the page and the person it is asked about (spec 121, PLT-069): the
+// rule of permissions is the person's, never the system's.
+func TestAQueryConditionSeesOnlyWhatItsAccountSees(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	owner.ok("POST", "/api/v1/pages/"+page+"/labels", map[string]any{"label": "wanted"})
+	e.settle()
+	pageID := uuid.MustParse(page)
+	ask := func(user *user, text string) (bool, error) {
+		return e.matches(user.id, search.MatchQuery{Text: text, PageID: pageID, IncludeArchived: true})
+	}
+	for _, u := range []*user{owner, reader} {
+		if found, err := ask(u, "label:wanted"); err != nil || !found {
+			t.Fatalf("%s sees the page and the query finds it: %v, %v", u.id, found, err)
+		}
+	}
+	// A restriction leaves the page to the owner: for the reader the query finds nothing, as the box would.
+	owner.restrict(page, "view", owner.id)
+	if found, err := ask(reader, "label:wanted"); err != nil || found {
+		t.Fatalf("the reader may not see the page, and the query found it: %v, %v", found, err)
+	}
+	if found, err := ask(owner, "label:wanted"); err != nil || !found {
+		t.Fatalf("the owner still sees it: %v, %v", found, err)
+	}
+	// A page that does not match its words is not found, and the words of the page are those of the box.
+	if found, _ := ask(owner, "label:other"); found {
+		t.Fatal("a label the page does not have")
+	}
+	if found, _ := ask(owner, "plan AND NOT nothing"); !found {
+		t.Fatal("the word plan, without the word nothing")
+	}
+	if found, _ := ask(owner, "plan AND NOT x"); found {
+		t.Fatal("the word plan, without the word x, which the page holds")
+	}
+	// Only the one page that is named is judged, never another that the query would find.
+	other := owner.page(space, nil, "Other", "x")
+	owner.ok("POST", "/api/v1/pages/"+other+"/labels", map[string]any{"label": "wanted"})
+	e.settle()
+	if found, _ := e.matches(owner.id, search.MatchQuery{Text: "label:wanted", PageID: uuid.MustParse(other)}); !found {
+		t.Fatal("the other page has the label too")
+	}
+	if found, _ := e.matches(owner.id, search.MatchQuery{Text: "title:other", PageID: pageID}); found {
+		t.Fatal("a query that finds another page found this one")
+	}
+}
+
+func TestAnArchivedPageIsFoundOnlyWhenTheQueryIsToldToCountIt(t *testing.T) {
+	e := newEnv(t)
+	owner, _, _, page := ruleTeam(t, e)
+	owner.ok("POST", "/api/v1/pages/"+page+"/labels", map[string]any{"label": "wanted"})
+	owner.ok("POST", "/api/v1/pages/"+page+"/archive", map[string]any{})
+	e.settle()
+	ask := func(archived bool) bool {
+		found, err := e.matches(owner.id, search.MatchQuery{Text: "label:wanted", PageID: uuid.MustParse(page), IncludeArchived: archived})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	if ask(false) || !ask(true) {
+		t.Fatal("the archived page is found unless the query leaves archived pages out")
+	}
+}
+
+func TestAQueryTheBoxWouldChangeIsRefusedWithItsPlaceAndNamesNobodyWithoutTheRight(t *testing.T) {
+	e := newEnv(t)
+	owner, _, _, page := ruleTeam(t, e)
+	ask := func(q search.MatchQuery) error {
+		q.PageID = uuid.MustParse(page)
+		_, err := e.matches(owner.id, q)
+		return err
+	}
+	var syntax *search.SyntaxError
+	if err := ask(search.MatchQuery{Text: "plan label:"}); !errors.As(err, &syntax) || syntax.Reason != search.ReasonEmptyField || syntax.At != 6 {
+		t.Fatalf("a query with a field that has no term: %v", err)
+	}
+	if err := ask(search.MatchQuery{Text: "author:owner"}); !errors.Is(err, search.ErrCannotNamePeople) {
+		t.Fatalf("author: without the right to look at profiles: %v", err)
+	}
+	if err := ask(search.MatchQuery{Text: "author:owner", MayNamePeople: true}); err != nil {
+		t.Fatalf("author: with the right: %v", err)
+	}
+}

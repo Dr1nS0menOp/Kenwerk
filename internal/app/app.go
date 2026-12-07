@@ -776,6 +776,9 @@ func (a *App) Exchange() *exchange.Service { return a.exchange }
 // Sites exposes public sites (used by tests).
 func (a *App) Sites() *sites.Service { return a.sites }
 
+// Search exposes the search (used by tests).
+func (a *App) Search() *search.Service { return a.search }
+
 // Attachments exposes attachments (used by tests).
 func (a *App) Attachments() *attachments.Service { return a.attach }
 
