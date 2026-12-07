@@ -2970,7 +2970,7 @@
     "restoreByCommand": "Without the console, an operator restores with this, in the folder with compose.yaml. It runs in the backup service, which holds the key, so it asks for no confirmation code:",
     "restoreByCommand_systemd": "Without the console, an operator restores with this, on the machine of the worker. It runs with the worker's file, which names the key, so it asks for no confirmation code:",
     "restoreNoWorker": "No worker that runs now can restore. It needs the owner of the tables, the backup key and master.key in its data folder; Overview, Worker says what it misses.",
-    "restoreByCommand_kubernetes":"On Kubernetes the master key comes from a Secret, which the worker cannot write, so it does not restore over this installation. The backup guide says how to restore by hand.",
+    "restoreByCommand_kubernetes": "On Kubernetes the master key comes from a Secret, which the worker cannot write, so it does not restore over this installation. The backup guide says how to restore by hand.",
     "configIntro": "What this server reads when it starts, and where each value came from. Secrets show as (set). Change them in the environment or the configuration file, then restart.",
     "configProblems": "A restart would refuse to start, because of:",
     "colSetting": "Setting",
