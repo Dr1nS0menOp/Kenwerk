@@ -3604,7 +3604,8 @@ mutate_web "a placeholder action is saved" src/views/rule-chain/chain-model.ts \
 mutate_web "a condition moves among the actions" src/views/rule-chain/chain-model.ts \
   's.replace("card.kind !== \x27trigger\x27 \x26\x26 family(card) === family(other)", "card.kind !== \x27trigger\x27")' src/views/rule-chain/chain-model.test.ts
 mutate_web "a card shows the id of what its viewer may not see" src/views/rule-chain/sentences.ts \
-  's.replace("return name ?? { key: `ruleChain.unseen.${unseen}` };", "return name ?? id ?? { key: `ruleChain.unseen.${unseen}` };")' src/views/rule-chain/sentences.test.ts# Spec 070: migrations, checkpoint signing and restore orders in the backup service.
+  's.replace("return name ?? { key: `ruleChain.unseen.${unseen}` };", "return name ?? id ?? { key: `ruleChain.unseen.${unseen}` };")' src/views/rule-chain/sentences.test.ts
+# Spec 070: migrations, checkpoint signing and restore orders in the backup service.
 mutate "a short backup key is taken" internal/keys/worker.go \
   's.replace("if len(secret) < minWorkerSecret {", "if len(secret) < 0 {")' ./internal/keys/ -run TestAWorkerKeyThatIsMissingOrShortIsRefused
 mutate "two purposes of the backup key share a MAC key" internal/keys/worker.go \
@@ -4736,6 +4737,65 @@ mutate "a token reads the workers" internal/httpapi/handlers_installation.go \
   's.replace("r.HandleFunc(\"GET /api/v1/admin/workers\", admin,", "r.HandleFunc(\"GET /api/v1/admin/workers\", Permission(identity.PermAdministrator),")' $app -run '^TestTheWorkersAreReadByAdministratorsOnly$'
 mutate "the worker ignores a log level for itself" cmd/kenwerk/worker_run.go \
   's.replace("rt.Log.LevelFor(d.id.String(), now)", "rt.Log.LevelFor(\"\", now)")' ./cmd/kenwerk/ -run '^TestTheWorkerFollowsTheLogLevelForAWhile$'
+# Wave AU1 (spec 121): dragging a step, the history behind Undo and Redo, and zooming the canvas.
+mutate_web "a step dropped lower lands one place too late" src/views/rule-chain/chain-model.ts \
+  's.replace("return slot > from ? slot - 1 : slot;", "return slot;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a step may be dropped above the trigger" src/views/rule-chain/chain-model.ts \
+  's.replace("if (slot === 0) return \x27above_trigger\x27;", "")' src/views/rule-chain/chain-model.test.ts
+mutate_web "the trigger may be dragged" src/views/rule-chain/chain-model.ts \
+  's.replace("if (!card || card.kind === \x27trigger\x27) return \x27trigger_stays\x27;", "if (!card) return \x27trigger_stays\x27;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a condition may be dropped among the actions" src/views/rule-chain/chain-model.ts \
+  's.replace("return ranks.every((r, i) => i === 0 || (ranks[i - 1] ?? 0) <= r) ? null : \x27wrong_group\x27;", "return null;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a place after the last card is no place" src/views/rule-chain/chain-model.ts \
+  's.replace("slot < 0 || slot > chain.cards.length) return \x27nowhere\x27;", "slot < 0) return \x27nowhere\x27;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "dropping a step where it was counts as a move" src/views/rule-chain/chain-model.ts \
+  's.replace("if (dropRefusal(chain, from, slot) !== null || to === from) return", "if (dropRefusal(chain, from, slot) !== null) return")' src/views/rule-chain/chain-model.test.ts
+mutate_web "the slot under the pointer counts the card it is in the middle of" src/views/rule-chain/chain-model.ts \
+  's.replace("middle < pointer", "middle <= pointer")' src/views/rule-chain/chain-model.test.ts
+mutate_web "Undo does not say that a step was added" src/views/rule-chain/chain-model.ts \
+  's.replace("if (added) return { kind: \x27added\x27, card: added };", "")' src/views/rule-chain/chain-model.test.ts
+mutate_web "Undo does not say that a step was removed" src/views/rule-chain/chain-model.ts \
+  's.replace("if (removed) return { kind: \x27removed\x27, card: removed };", "")' src/views/rule-chain/chain-model.test.ts
+mutate_web "the history keeps more than 100 states" src/views/rule-chain/draft-history.ts \
+  's.replace("export const HISTORY_LIMIT = 100;", "export const HISTORY_LIMIT = 1000;")' src/views/rule-chain/draft-history.test.ts
+mutate_web "the history keeps one state too many" src/views/rule-chain/draft-history.ts \
+  's.replace("const past = [...line.past, line.present].slice(-HISTORY_LIMIT);", "const past = [...line.past, line.present].slice(-HISTORY_LIMIT - 1);")' src/views/rule-chain/draft-history.test.ts
+mutate_web "every keystroke is a change of its own" src/views/rule-chain/draft-history.ts \
+  's.replace("if (field !== null \x26\x26 field === line.field) {", "if (false) {")' src/views/rule-chain/draft-history.test.ts
+mutate_web "typing keeps what could be redone" src/views/rule-chain/draft-history.ts \
+  's.replace("return { ...line, present: next, future: [] };", "return { ...line, present: next };")' src/views/rule-chain/draft-history.test.ts
+mutate_web "a new change keeps what could be redone" src/views/rule-chain/draft-history.ts \
+  's.replace("return { past, present: next, future: [], field };", "return { past, present: next, future: line.future, field };")' src/views/rule-chain/draft-history.test.ts
+mutate_web "leaving a field does not end its run of keystrokes" src/views/rule-chain/draft-history.ts \
+  's.replace("return line.field === null ? line : { ...line, field: null };", "return line;")' src/views/rule-chain/draft-history.test.ts
+mutate_web "Undo with nothing to undo empties the draft" src/views/rule-chain/draft-history.ts \
+  's.replace("if (previous === undefined) return line;", "")' src/views/rule-chain/draft-history.test.ts
+mutate_web "Redo does not put the present state back in the past" src/views/rule-chain/draft-history.ts \
+  's.replace("past: [...line.past, line.present].slice(-HISTORY_LIMIT),\n    present: next,", "past: line.past,\n    present: next,")' src/views/rule-chain/draft-history.test.ts
+mutate_web "the zoom goes above 200 percent" src/components/zoom.ts \
+  's.replace("export const ZOOM_MAX = 200;", "export const ZOOM_MAX = 250;")' src/components/zoom.test.ts
+mutate_web "the zoom goes below 20 percent" src/components/zoom.ts \
+  's.replace("export const ZOOM_MIN = 20;", "export const ZOOM_MIN = 10;")' src/components/zoom.test.ts
+mutate_web "a zoom between two steps is cut down" src/components/zoom.ts \
+  's.replace("Math.round(value / ZOOM_STEP) * ZOOM_STEP", "Math.floor(value / ZOOM_STEP) * ZOOM_STEP")' src/components/zoom.test.ts
+mutate_web "the wheel zooms the wrong way" src/components/zoom.ts \
+  's.replace("const total = carry - pixelsOf(turn);", "const total = carry + pixelsOf(turn);")' src/components/zoom.test.ts
+mutate_web "a pinch on a touchpad is as slow as a wheel" src/components/zoom.ts \
+  's.replace("const unit = turn.ctrlKey ? PINCH_STEP_PX : WHEEL_STEP_PX;", "const unit = WHEEL_STEP_PX;")' src/components/zoom.test.ts
+mutate_web "what is left of a turn of the wheel is lost" src/components/zoom.ts \
+  's.replace("return { steps, carry: total - steps * unit };", "return { steps, carry: 0 };")' src/components/zoom.test.ts
+mutate_web "a line of the wheel is worth one pixel" src/components/zoom.ts \
+  's.replace("if (deltaMode === 1) return deltaY * LINE_PX;", "if (deltaMode === 1) return deltaY;")' src/components/zoom.test.ts
+mutate_web "a pinch zooms by the distance, not the ratio" src/components/zoom.ts \
+  's.replace("return clampZoom((startZoom * distance) / startDistance);", "return clampZoom(startZoom + distance - startDistance);")' src/components/zoom.test.ts
+mutate_web "the point under the pointer moves while zooming" src/components/zoom.ts \
+  's.replace("return ((offset + pointer) / from) * to - pointer;", "return ((offset + pointer) / from) * to;")' src/components/zoom.test.ts
+mutate_web "Fit enlarges a short chain" src/components/zoom.ts \
+  's.replace("return Math.min(Math.max(floored, ZOOM_MIN), FIT_MAX);", "return Math.max(floored, ZOOM_MIN);")' src/components/zoom.test.ts
+mutate_web "Fit puts a chain that fits exactly one step lower" src/components/zoom.ts \
+  's.replace("Math.floor((percent + FIT_ROUNDING) / ZOOM_STEP)", "Math.floor(percent / ZOOM_STEP)")' src/components/zoom.test.ts
+mutate_web "Fit measures a zoomed chain as if it were at 100 percent" src/components/zoom.ts \
+  's.replace("const natural = { width: chain.width / unit, height: chain.height / unit };", "const natural = chain;")' src/components/zoom.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

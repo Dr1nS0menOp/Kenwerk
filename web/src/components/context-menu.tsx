@@ -49,14 +49,16 @@ export function ContextMenu({
   useEffect(() => {
     // A fixed list would stay behind while the page moves under it.
     const shut = () => close.current();
-    const outside = (e: MouseEvent) => {
+    // A pointer press, not a mouse press: a tap on a touch screen follows its own release with mouse
+    // events of its own, which must not close a menu that the release has just opened.
+    const outside = (e: PointerEvent) => {
       if (!list.current?.contains(e.target as Node)) shut();
     };
-    document.addEventListener('mousedown', outside);
+    document.addEventListener('pointerdown', outside);
     window.addEventListener('scroll', shut, { capture: true, passive: true });
     window.addEventListener('resize', shut);
     return () => {
-      document.removeEventListener('mousedown', outside);
+      document.removeEventListener('pointerdown', outside);
       window.removeEventListener('scroll', shut, { capture: true });
       window.removeEventListener('resize', shut);
     };

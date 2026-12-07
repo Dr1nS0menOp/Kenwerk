@@ -28,6 +28,8 @@ const EDGE_ZONE_PX = 40;
 const EDGE_SCROLL_PX = 14;
 const EDGE_TICK_MS = 30;
 const GHOST_OFFSET_PX = 12;
+/** How long after a drag a click on the same card is still the end of that drag. */
+const DRAG_CLICK_MS = 400;
 
 /** Where a lifted card would land, for the line between two cards. */
 export interface Drop {
@@ -100,7 +102,9 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
   const { t } = useTranslation();
   const [drop, setDrop] = useState<Drop | null>(null);
   const session = useRef<Session | null>(null);
-  const clickAfter = useRef(0);
+  // The card a drag ended on and when: the click that follows it must not select. Never 0 for the time:
+  // the clock starts when the page loads, so a click in its first 400 ms would count as the end of a drag.
+  const lastDrag = useRef({ key: '', at: Number.NEGATIVE_INFINITY });
   const lastPointer = useRef('mouse');
   // The listeners below live as long as one press, so they read what is current from here.
   const latest = useRef({ chain, onDrop, onSay, onMenu, t });
@@ -197,7 +201,8 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
     const gone = e.type === 'pointercancel';
     finish(s);
     if (!lifted) return;
-    clickAfter.current = performance.now();
+    // The key, not the place: a drop moves the card, and the click arrives at its new place.
+    lastDrag.current = { key: latest.current.chain.cards[index]?.key ?? '', at: performance.now() };
     if (cancelled) return;
     if (!moved && s.pointerType === 'touch' && !gone) latest.current.onMenu(index, at);
     else if (gone || refusal || !isInside(canvas.current, at)) {
@@ -265,8 +270,9 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
   return {
     drop,
     press,
-    /** Whether a click is the end of a drag, which must not also select the card. */
-    isEndOfDrag: () => performance.now() - clickAfter.current < 400,
+    /** Whether a click on this card is the end of a drag that began on it, which must not also select it. */
+    isEndOfDrag: (key: string) =>
+      lastDrag.current.key === key && performance.now() - lastDrag.current.at < DRAG_CLICK_MS,
     /** Whether the last pointer was a finger, whose long press is the hold of a drag, not a right click. */
     wasTouch: () => lastPointer.current === 'touch',
   };

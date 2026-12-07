@@ -118,7 +118,7 @@ function StepCard({
       className={`step-card kind-${card.kind}${selected ? ' selected' : ''}${count > 0 ? ' needs' : ''}${lifted ? ' lifted' : ''}`}
       aria-pressed={selected}
       onClick={() => {
-        if (!drag.isEndOfDrag()) onSelect();
+        if (!drag.isEndOfDrag(card.key)) onSelect();
       }}
       onKeyDown={keys}
       onPointerDown={drag.press(index)}

@@ -116,7 +116,7 @@ Every item of this part is built in spec 082 (wave SC3); "The editor" below desc
 - The panel shows the rule's summary and a card of details while no step is selected, and a step's settings with Back and Next while one is; saving happens only in the header, by a split button that stays unavailable until a trigger is chosen. Replaces "a summary at the top" (Insight and automation) and "Busy" (States) for that button. PLT-131, PLT-144, PLT-148.
 - A step that may not fit starts with a tinted warning without a close button; matching all or any conditions is a pair of toggle buttons, and an empty list of conditions shows only its add button. Replaces "with each message beside its field" (Insight and automation) and the muted sentence of "Empty" (States) there. PLT-143, PLT-150.
 - The four items above are built in spec 091 (wave AR1) behind the experimental part `rule_cards`: `views/rule-chain/` and `design/chain.css`. The kinds use the existing mark tints with the icon in the ink colour, and the warning the colours of the warning `Notice`; no colour was added. With the part off, a rule is still the form that "Insight and automation" below describes. Not built yet: the condition after an action and its arm (PLT-137, PLT-138, stage 7 of spec 091), and the help panel (PLT-160).
-- Not built yet (spec 121, decided by the product owner on 2026-12-06): a card can be dragged as a whole, with a line where it will land, while Move up and Move down stay. Replaces "Move up and Move down instead of dragging" (Insight and automation) for the chain. PLT-166. The screen of a saved rule has the text tabs Rule, Runs and Settings under its header strip, and the run log leaves its dialog for the Runs tab. Same rule. PLT-169, PLT-170.
+- A card can be dragged as a whole, with a line where it will land, while Move up and Move down stay (built in wave AU1, spec 121, decided by the product owner on 2026-12-06). Replaces "Move up and Move down instead of dragging" (Insight and automation) for the chain. PLT-166. Not built yet: the screen of a saved rule has the text tabs Rule, Runs and Settings under its header strip, and the run log leaves its dialog for the Runs tab. Same rule. PLT-169, PLT-170.
 
 ### Working together
 
@@ -252,7 +252,7 @@ Use these. Reuse beats a new variant.
 | A step of the security overview | `SecurityStep` in `components/security-step.tsx`: a full-width outlined row that is one link, a square state tile (tick, warning mark or open circle, said in words to screen readers), a bold title, a softer line, sub-steps as bullets with their state in words, an outlined count and an arrow (ADM-128, spec 088) |
 | A short message, maybe with Undo | `useToast`, and `useCopy` for copying |
 | A primary action with a rarer second one | `SplitButton` in `components/split-button.tsx`: the main part and an arrow joined to it that opens a `Menu`; unavailable with its reason in words |
-| Zooming a canvas | `ZoomControl` in `components/zoom-control.tsx`: out, the percentage, in, each step a class |
+| Zooming a canvas | `ZoomControl` in `components/zoom-control.tsx`: out, the percentage, in, and Fit; from 20 to 200 percent in steps of 10, each step a class; the sums are in `components/zoom.ts` |
 | A step of a rule | `StepCard` in `views/rule-chain/chain.tsx`: an icon tile, a title and a second line from `sentences.ts`; a `button` whose name says its kind, and its problems in words |
 | A time | `RelativeTime` |
 | Switching between lists | `Tabs`, which brings the arrow keys; on the start screen, pills (`.pill` with `aria-pressed`) |
