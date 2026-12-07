@@ -3574,7 +3574,7 @@ mutate "a set of pages with tasks lists pages its account may not see" internal/
 mutate "a set of an instance rule leaves its spaces" internal/automation/foreach_run.go \
   's.replace("q := pages.RuleQuery{SpaceID: r.rule.SpaceID, Spaces: spaces, Limit: maxLookupPages}", "q := pages.RuleQuery{SpaceID: r.rule.SpaceID, Limit: maxLookupPages}")' $app -run '^TestASetOfAnInstanceRuleStaysInItsSpaces$'
 mutate "the conditions of a For each step are not judged" internal/automation/foreach_run.go \
-  's.replace("return when.holds(f, s.now()), nil", "return true, nil")' $app -run '^TestTheConditionsOfAForEachJudgeEachPage$'
+  's.replace("return when.holds(f, s.now()), nil", "_ = f\n\treturn true, nil")' $app -run '^TestTheConditionsOfAForEachJudgeEachPage$'
 mutate "a refusal on one page fails the whole run" internal/automation/foreach_run.go \
   's.replace("if note := refusal(err); note != \"\" {", "if note := \"\"; note != \"\" {")' $app -run '^TestARefusalOnOnePageSkipsOnlyThatPage$'
 mutate "a For each step goes past the 50 actions of a run" internal/automation/foreach_run.go \
@@ -3582,7 +3582,9 @@ mutate "a For each step goes past the 50 actions of a run" internal/automation/f
 mutate "a run tried again repeats a step of a For each step" internal/automation/foreach_run.go \
   's.replace("if r.finished(key) {", "if false {")' $app -run '^TestARunTriedAgainRepeatsNoStepOfAForEach$'
 mutate "a rule of format 2 is saved while an older release runs" internal/automation/service.go \
-  's.replace("if in.Definition.Format() > formatOne {", "if false {")' $app -run '^TestARuleOfFormatTwoWaitsWhileAnOlderReleaseRuns$'
+  's.replace("return s.Features.RefuseFormatWhileOlderReleaseRuns(ctx)", "return nil")' $app -run '^TestARuleOfFormatTwoWaitsWhileAnOlderReleaseRuns$'
+mutate "switching off a rule of format 2 is held while an older release runs" internal/automation/service.go \
+  's.replace("err != nil || same {", "err != nil || same \x26\x26 false {")' $app -run '^TestARuleOfFormatTwoWaitsWhileAnOlderReleaseRuns$'
 mutate "a rule of a newer format is read without what it does not know" internal/automation/service.go \
   's.replace("if in.Format > formatNewest {", "if false {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
 mutate "the format of a rule is taken from the client" internal/automation/service.go \
