@@ -96,6 +96,37 @@ func TestImportedMacrosBecomeBlocksThatReadBackAndFillTheIndexes(t *testing.T) {
 	}
 }
 
+func TestFoldersAndDatabasesComeInAsWhatTheyAreAndAnAppIsOnlyCounted(t *testing.T) {
+	e, admin := confluenceSetup(t)
+	b := testutil.NewConfluenceBackup()
+	home := b.Page("Home", 0, 0, "key-1", "<p>x</p>")
+	b.Add("content", map[string]string{"contentid": "900", "contenttype": "FOLDER", "title": "Docs", "content_status": "current", "parentid": "0"})
+	b.Add("content", map[string]string{"contentid": "901", "contenttype": "DATABASE", "title": "Table", "content_status": "current", "parentid": "900"})
+	b.Add("content", map[string]string{"contentid": "902", "contenttype": "CUSTOM", "pluginkey": "com.example.app:thing", "content_status": "current"})
+	b.Page("Inside", 900, 0, "key-1", "<p>a</p>")
+	// A folder that is the home page of the space cannot be one here: the space has no home.
+	b.SetHome(900)
+	_ = home
+	run := admin.confluenceRead(b)
+	report := run["report"].(map[string]any)["confluence"].(map[string]any)
+	plugins, _ := report["plugins"].(map[string]any)
+	if report["folders"] != 1.0 || report["databases"] != 1.0 || plugins["com.example.app:thing"] != 1.0 {
+		t.Fatalf("%+v", report)
+	}
+	id := run["id"].(string)
+	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "KINDSYN"})
+	if done := admin.carryOut(id); done["state"] != "done" {
+		t.Fatalf("%+v", done)
+	}
+	space := spaceOfKey(t, e, "KINDSYN")
+	e.wantCounts(
+		countCheck{"folder", `SELECT count(*) FROM pages WHERE space_id = $1 AND title = 'Docs' AND kind = 'folder'`, []any{space}, 1},
+		countCheck{"page below the folder", `SELECT count(*) FROM pages c JOIN pages f ON f.id = c.parent_id WHERE c.space_id = $1 AND c.title = 'Inside' AND f.title = 'Docs'`, []any{space}, 1},
+		countCheck{"database page", `SELECT count(*) FROM pages WHERE space_id = $1 AND title = 'Table' AND kind = 'page'`, []any{space}, 1},
+		countCheck{"no home page", `SELECT count(*) FROM spaces WHERE id = $1 AND home_page_id IS NULL`, []any{space}, 1},
+	)
+}
+
 func TestAnImportedPageKeepsItsEmojiAndItsWidth(t *testing.T) {
 	e, admin := confluenceSetup(t)
 	b := testutil.NewConfluenceBackup()

@@ -78,6 +78,12 @@ type ConfluenceReport struct {
 	// by server id (D29). Notes, above, are those that stayed a note.
 	Macros    map[string]int `json:"macros"`
 	JiraSites map[string]int `json:"jira_sites"`
+	// Folders and Databases count the entries that came in as such; Plugins counts the rows of
+	// content of apps, which are not in the backup in a form that can be read, by the technical
+	// name of the app (D25).
+	Folders   int            `json:"folders"`
+	Databases int            `json:"databases"`
+	Plugins   map[string]int `json:"plugins"`
 }
 
 // StartConfluenceImport stores a space backup from Confluence and reads it for the report.
@@ -322,6 +328,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	report.ClosedPages = p.counts.closedPages
 	report.Properties, report.Links = x.extras.properties, x.extras.links
 	report.Macros, report.JiraSites = p.counts.macros, p.counts.servers
+	report.Folders, report.Databases, report.Plugins = x.folders, x.databases, x.plugins
 	warn := func(n int, format string) {
 		if n > 0 && len(result.Warnings) < maxWarnings {
 			result.Warnings = append(result.Warnings, fmt.Sprintf(format, n))
@@ -335,7 +342,9 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	warn(p.counts.keptAsWords, "%d parts of pages could only be kept as words.")
 	warn(p.counts.unreadBodies, "%d texts were not in the storage format, or broke off, and are kept as plain text.")
 	warn(x.orphans, "%d pages have a parent that does not come along, and go to the top of the tree.")
-	warn(x.placeholders, "%d folders and other kinds of content that hold pages come in as pages with a note.")
+	warn(x.placeholders, "%d items of another kind that hold pages come in as pages with a note.")
+	warn(x.databases, "%d databases come in as pages that say so, because the rows of a database are not in the backup.")
+	warn(sumOf(x.plugins), "%d items of apps are not in the backup in a form that can be read here, and are counted by app in the report.")
 	warn(x.loops, "%d pages sit in a loop of parents, and go to the top of the tree.")
 	warn(x.drafts, "%d drafts and deleted items stay out.")
 	warn(x.oldFiles, "%d older versions of files stay out; each file comes in at its current version.")
@@ -763,7 +772,8 @@ func (w *confluenceWriter) handOver(ctx context.Context) error {
 func (w *confluenceWriter) finish(ctx context.Context, p *cfPlanner) error {
 	access, _ := p.spaceAccess()
 	return pgx.BeginFunc(ctx, w.s.pool, func(tx pgx.Tx) error {
-		if home := p.x.space.home; home != 0 {
+		// A folder cannot be the home page of a space, so a space whose home is a folder has none.
+		if home := p.x.space.home; home != 0 && p.x.items[home] != nil && p.x.items[home].kind != cfFolder {
 			if id, ok := p.targets[sourceKey(cfPage, home)]; ok {
 				if _, err := tx.Exec(ctx, `UPDATE spaces SET home_page_id = $2 WHERE id = $1
 					AND EXISTS (SELECT 1 FROM pages WHERE id = $2)`, w.spaceID, id); err != nil {

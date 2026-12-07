@@ -52,9 +52,17 @@ const (
 	cfPost
 	cfComment
 	cfFile
+	cfFolder
 )
 
-var cfKinds = map[string]cfKind{"PAGE": cfPage, "BLOGPOST": cfPost, "COMMENT": cfComment, "ATTACHMENT": cfFile}
+var cfKinds = map[string]cfKind{"PAGE": cfPage, "BLOGPOST": cfPost, "COMMENT": cfComment, "ATTACHMENT": cfFile, "FOLDER": cfFolder}
+
+// holdsPage says whether a row of this kind is an entry of the tree of pages: a page, a post or a
+// folder.
+func (k cfKind) holdsPage() bool { return k == cfPage || k == cfPost || k == cfFolder }
+
+// hasVersions says whether a row of this kind has older versions, which a folder has not.
+func (k cfKind) hasVersions() bool { return k == cfPage || k == cfPost }
 
 // bodySpan is where the body of a row lies in the spool of bodies.
 type bodySpan struct {
@@ -78,6 +86,8 @@ type cfItem struct {
 	// placeholder is the kind of content, in lower case, of a row this import does not read
 	// that comes in as a page only because it holds pages, such as a folder.
 	placeholder string
+	// plugin is the technical name of the app that made a row of app content (D25).
+	plugin string
 }
 
 // author is who made this version: the last to change it, else who made it.
@@ -138,6 +148,10 @@ type cfIndex struct {
 	// become pages (placeholders), the rest are dropped once the tree is known.
 	others       map[int64]*cfItem
 	placeholders int
+	// folders and databases count the rows that came in as such; plugins counts the rows of app
+	// content, by the technical name of the app (D25).
+	folders, databases int
+	plugins            map[string]int
 
 	spool    *os.File
 	budget   *unpackBudget
@@ -238,7 +252,7 @@ func readConfluenceIndex(files map[string]*zip.File, root string, budget *unpack
 		files: map[int64][]*cfItem{}, labels: map[int64][]string{}, restrictions: map[int64][]cfRestriction{},
 		directory: newDirectory(), extras: newExtras(), entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
 		budget: budget, interned: map[string]string{}, statuses: map[string]int{},
-		otherKinds: map[string]int{}, parentGaps: map[string]int{}, gone: map[int64]string{}, others: map[int64]*cfItem{}}
+		otherKinds: map[string]int{}, parentGaps: map[string]int{}, gone: map[int64]string{}, others: map[int64]*cfItem{}, plugins: map[string]int{}}
 	spool, err := os.CreateTemp(dir, "import-confluence-*")
 	if err != nil {
 		return nil, err
@@ -359,6 +373,18 @@ func (x *cfIndex) keepAsParent(r tableRow, id int64, rawKind string) {
 	it.parent, _ = r.number("parentid")
 	it.created, _ = r.moment("creationdate")
 	it.modified, _ = r.moment("lastmoddate")
+	switch rawKind {
+	case rawDatabase:
+		// A database always comes in, as a page that says what it was: its rows are not in the
+		// backup (D25).
+		x.items[id] = it
+		x.databases++
+		delete(x.gone, id)
+		return
+	case rawCustom:
+		it.plugin = technicalName(r.text("pluginkey"), maxPluginKey)
+		countName(x.plugins, it.plugin)
+	}
 	x.others[id] = it
 }
 
@@ -386,6 +412,14 @@ func (x *cfIndex) adoptParents() {
 	}
 	x.others = nil
 }
+
+// The kinds of content of another product that this import knows by name.
+const (
+	rawDatabase = "DATABASE"
+	rawCustom   = "CUSTOM"
+	// maxPluginKey is the longest name of an app that a report counts by.
+	maxPluginKey = 128
+)
 
 // Why a row of content did not come along, as counted in parent_gaps of the report.
 const (
@@ -709,13 +743,16 @@ func (x *cfIndex) sortContent() {
 // place puts one row in its list. An older version whose current page or post does not come
 // along is dropped.
 func (x *cfIndex) place(it *cfItem) {
-	isPage := it.kind == cfPage || it.kind == cfPost
+	isPage := it.kind.holdsPage()
 	switch {
 	case it.previous != 0:
-		if head := x.items[it.previous]; head != nil && head.previous == 0 && (head.kind == cfPage || head.kind == cfPost) {
+		if head := x.items[it.previous]; head != nil && head.previous == 0 && head.kind.hasVersions() {
 			x.versions[head.id] = append(x.versions[head.id], it)
 		}
 	case isPage:
+		if it.kind == cfFolder {
+			x.folders++
+		}
 		x.pages = append(x.pages, it)
 	case it.kind == cfComment:
 		x.comments[it.owner] = append(x.comments[it.owner], it)
@@ -733,7 +770,7 @@ func (x *cfIndex) countParentGaps() {
 		}
 		parent := x.items[it.parent]
 		switch {
-		case parent != nil && parent.previous == 0 && (parent.kind == cfPage || parent.kind == cfPost):
+		case parent != nil && parent.previous == 0 && parent.kind.holdsPage():
 			continue
 		case parent != nil:
 			x.parentGaps[goneOther]++

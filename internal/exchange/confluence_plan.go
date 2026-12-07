@@ -28,9 +28,25 @@ const (
 	// placeholderNote is the text of a page made for a folder or another kind of content that
 	// held pages.
 	placeholderNote = "In Confluence, this was a %s. Only its title and the pages below it come along."
+	// databaseNote is the text of the page that stands for a database, whose rows are not in a
+	// space backup; appNote that of a page that stands for content of an app, named by its key.
+	databaseNote = "In Confluence, this was a database. Its rows are not in the backup, so only its title and the pages below it come along."
+	appNote      = "In Confluence, this was content of the app %s. It is not in the backup in a form that can be read here, so only its title and the pages below it come along."
 	// emptyComment stands for a comment that holds nothing a comment can hold, such as a drawing.
 	emptyComment = "(This comment held nothing that can be shown here.)"
 )
+
+// placeholderText is what a page says that stands for content this import does not read: a
+// database, content of an app, or another kind of content that held pages (D25).
+func placeholderText(it *cfItem) string {
+	switch it.placeholder {
+	case "database":
+		return databaseNote
+	case "custom":
+		return fmt.Sprintf(appNote, it.plugin)
+	}
+	return fmt.Sprintf(placeholderNote, it.placeholder)
+}
 
 // sourceKey names a row of the backup in import_sources: its kind and its id.
 func sourceKey(kind cfKind, id int64) string {
@@ -323,8 +339,11 @@ func (p *cfPlanner) links(page *cfItem) storageLinks {
 
 // documentOf turns the body of one row into a document that passes the gate.
 func (p *cfPlanner) documentOf(page, it *cfItem) (document.Node, error) {
+	if it.kind == cfFolder {
+		return document.Empty(), nil
+	}
 	if it.placeholder != "" {
-		return noteOf(fmt.Sprintf(placeholderNote, it.placeholder)), nil
+		return noteOf(placeholderText(it)), nil
 	}
 	if it.body.tooLarge {
 		return noteOf(bodyTooLarge), nil
@@ -370,8 +389,11 @@ func (p *cfPlanner) plan(it *cfItem) (cfPagePlan, error) {
 	p.met = touched{}
 	defer func() { p.stats.settle(p.met) }()
 	kind := pages.KindPage
-	if it.kind == cfPost {
+	switch it.kind {
+	case cfPost:
 		kind = pages.KindPost
+	case cfFolder:
+		kind = pages.KindFolder
 	}
 	var parent *uuid.UUID
 	if it.parent != 0 {

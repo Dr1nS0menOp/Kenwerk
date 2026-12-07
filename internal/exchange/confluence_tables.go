@@ -123,6 +123,15 @@ func countName(counts map[string]int, name string) {
 	counts[name]++
 }
 
+// sumOf is the total of a count by name.
+func sumOf(counts map[string]int) int {
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	return total
+}
+
 // addCounts adds the counts of one text to the counts of the space, with the same cap on names.
 func addCounts(into, from map[string]int) {
 	for name, n := range from {
@@ -191,7 +200,7 @@ func (x *cfIndex) readLink(r tableRow) error {
 		x.extras.skipped[tableLinks]++
 		return nil
 	}
-	if it := x.items[from]; it == nil || it.previous != 0 || (it.kind != cfPage && it.kind != cfPost) {
+	if it := x.items[from]; it == nil || it.previous != 0 || !it.kind.holdsPage() {
 		return nil
 	}
 	space := strings.TrimSpace(r.text("destspacekey"))
@@ -211,7 +220,7 @@ func (x *cfIndex) hasTitle(title string) bool {
 	if x.extras.titles == nil {
 		x.extras.titles = make(map[string]bool, len(x.items))
 		for _, it := range x.items {
-			if it.previous == 0 && (it.kind == cfPage || it.kind == cfPost) {
+			if it.previous == 0 && it.kind.holdsPage() {
 				x.extras.titles[strings.ToLower(strings.TrimSpace(it.title))] = true
 			}
 		}
