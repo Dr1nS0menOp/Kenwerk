@@ -12,44 +12,47 @@ import (
 // read, and silently drops or widens other things. A rule's query is read by nobody, so it must
 // never mean anything but what it says.
 
+// strictRefusals are what the box would change and the strict reading refuses: the reason and the
+// place, counted from 1, or 0 where the place does not matter. Data only, so a long table is fine.
+var strictRefusals = []struct {
+	name, input, reason string
+	at                  int
+}{
+	{"an empty query", "", ReasonEmpty, 1},
+	{"only blanks", "   ", ReasonEmpty, 1},
+	{"only signs", "!!! :: &&", ReasonWordWithoutLetters, 1},
+	{"an unclosed quote", `plan "unfinished`, ReasonUnclosedQuote, 6},
+	{"an unclosed bracket", "label:a AND (plan", ReasonUnclosedBracket, 13},
+	{"a bracket that closes nothing", "plan)", ReasonUnexpectedBracket, 5},
+	{"empty brackets", "plan ()", ReasonEmptyGroup, 6},
+	{"AND with nothing after it", "plan AND", ReasonMissingTerm, 9},
+	{"a dangling NOT", "NOT", ReasonMissingTerm, 4},
+	{"two operators in a row", "plan AND OR budget", ReasonMissingTerm, 10},
+	{"an operator first", "OR plan", ReasonMissingTerm, 1},
+	{"a field without a value", "plan label:", ReasonEmptyField, 6},
+	{"a title field of signs only", "title:!!!", ReasonWordWithoutLetters, 1},
+	{"a word of signs beside a word", "plan !!!", ReasonWordWithoutLetters, 6},
+	{"a word of signs inside brackets", "plan AND (!!!)", ReasonWordWithoutLetters, 11},
+	{"a phrase of signs only", `"!!!" plan`, ReasonWordWithoutLetters, 1},
+	{"a phrase with nothing in it", `plan ""`, ReasonWordWithoutLetters, 6},
+	{"a star inside quotes", `plan "pl*n"`, ReasonWildcardInQuotes, 6},
+	{"a question mark inside quotes", `"open pl?n"`, ReasonWildcardInQuotes, 1},
+	{"a star in a title that is not in quotes", "title:pl*n", ReasonWildcardInQuotes, 1},
+	{"a field that is a typo", "lable:archive", ReasonUnknownField, 1},
+	{"a field in capitals", "Label:archive", ReasonUnknownField, 1},
+	{"the template filter", "template:Meeting", ReasonFieldNotAllowed, 1},
+	{"a label inside a choice", "label:a OR plan", ReasonFilterInChoice, 1},
+	{"a label in a choice inside brackets", "plan OR (budget AND space:ENG)", ReasonFilterInChoice, 21},
+	{"a label that is denied", "NOT label:keep", ReasonFilterNegated, 5},
+	{"a space that is denied inside brackets", "plan AND NOT (space:ENG)", ReasonFilterNegated, 15},
+	{"a label typed twice", "label:a label:b", ReasonFilterTwice, 9},
+	{"a wildcard at the start of a word", "*plan", ReasonLeadingWildcard, 1},
+	{"too many wildcards inside words", "a?b c?d e?f g?h i?j", ReasonTooManyWildcards, 13},
+	{"too many words", strings.Repeat("(a) ", 30), ReasonTooManyWords, 0},
+}
+
 func TestAStrictQueryNeverFallsBackToPlainWords(t *testing.T) {
-	cases := []struct {
-		name, input, reason string
-		at                  int
-	}{
-		{"an empty query", "", ReasonEmpty, 1},
-		{"only blanks", "   ", ReasonEmpty, 1},
-		{"only signs", "!!! :: &&", ReasonWordWithoutLetters, 1},
-		{"an unclosed quote", `plan "unfinished`, ReasonUnclosedQuote, 6},
-		{"an unclosed bracket", "label:a AND (plan", ReasonUnclosedBracket, 13},
-		{"a bracket that closes nothing", "plan)", ReasonUnexpectedBracket, 5},
-		{"empty brackets", "plan ()", ReasonEmptyGroup, 6},
-		{"AND with nothing after it", "plan AND", ReasonMissingTerm, 9},
-		{"a dangling NOT", "NOT", ReasonMissingTerm, 4},
-		{"two operators in a row", "plan AND OR budget", ReasonMissingTerm, 10},
-		{"an operator first", "OR plan", ReasonMissingTerm, 1},
-		{"a field without a value", "plan label:", ReasonEmptyField, 6},
-		{"a title field of signs only", "title:!!!", ReasonWordWithoutLetters, 1},
-		{"a word of signs beside a word", "plan !!!", ReasonWordWithoutLetters, 6},
-		{"a word of signs inside brackets", "plan AND (!!!)", ReasonWordWithoutLetters, 11},
-		{"a phrase of signs only", `"!!!" plan`, ReasonWordWithoutLetters, 1},
-		{"a phrase with nothing in it", `plan ""`, ReasonWordWithoutLetters, 6},
-		{"a star inside quotes", `plan "pl*n"`, ReasonWildcardInQuotes, 6},
-		{"a question mark inside quotes", `"open pl?n"`, ReasonWildcardInQuotes, 1},
-		{"a star in a title that is not in quotes", "title:pl*n", ReasonWildcardInQuotes, 1},
-		{"a field that is a typo", "lable:archive", ReasonUnknownField, 1},
-		{"a field in capitals", "Label:archive", ReasonUnknownField, 1},
-		{"the template filter", "template:Meeting", ReasonFieldNotAllowed, 1},
-		{"a label inside a choice", "label:a OR plan", ReasonFilterInChoice, 1},
-		{"a label in a choice inside brackets", "plan OR (budget AND space:ENG)", ReasonFilterInChoice, 21},
-		{"a label that is denied", "NOT label:keep", ReasonFilterNegated, 5},
-		{"a space that is denied inside brackets", "plan AND NOT (space:ENG)", ReasonFilterNegated, 15},
-		{"a label typed twice", "label:a label:b", ReasonFilterTwice, 9},
-		{"a wildcard at the start of a word", "*plan", ReasonLeadingWildcard, 1},
-		{"too many wildcards inside words", "a?b c?d e?f g?h i?j", ReasonTooManyWildcards, 13},
-		{"too many words", strings.Repeat("(a) ", 30), ReasonTooManyWords, 0},
-	}
-	for _, c := range cases {
+	for _, c := range strictRefusals {
 		_, err := ParseStrict(c.input)
 		var syntax *SyntaxError
 		if !errors.As(err, &syntax) {

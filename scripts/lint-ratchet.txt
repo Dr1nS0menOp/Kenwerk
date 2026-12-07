@@ -55,7 +55,7 @@ internal/publishing funlen 36
 internal/publishing gocyclo 45
 internal/publishing gosec 4
 internal/search funlen 2
-internal/search gocyclo 4
+internal/search gocyclo 3
 internal/settings gocyclo 5
 internal/settings gosec 1
 internal/sso funlen 2
