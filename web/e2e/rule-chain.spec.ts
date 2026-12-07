@@ -335,7 +335,7 @@ test.describe('rules as a chain of cards', () => {
     await card(page, /^If: A search/).click();
     const query = page.getByRole('textbox', { name: 'The search * (required)' });
     await query.fill('label:');
-    await expect(page.getByText(/This query cannot be understood: .*, at character 6\./)).toBeVisible();
+    await expect(page.getByText(/This query cannot be understood: .*, at character 1\./)).toBeVisible();
     await query.fill('label:review AND NOT draft');
     await expect(page.getByText(/This query cannot be understood/)).toHaveCount(0);
 

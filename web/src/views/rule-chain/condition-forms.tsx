@@ -50,7 +50,17 @@ interface FieldsProps {
   onSay: (words: string) => void;
 }
 
+/** The problems of a condition that its own settings do not show beside a field or a row. */
+export function problemsWithoutAPlace(condition: Condition, problems: Problem[]): Problem[] {
+  if (!NEW_CONDITION_KINDS.includes(condition.kind) || condition.kind === 'page') return [];
+  if (condition.kind === 'person') {
+    return problems.filter((p) => p.code !== 'choose_who' && p.code !== 'choose_subjects');
+  }
+  return problems;
+}
+
 /** The settings of a compare, page, person or query condition, or nothing for another kind. */
+
 export function NewConditionFields(props: FieldsProps) {
   switch (props.condition.kind) {
     case 'compare':

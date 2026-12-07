@@ -25,7 +25,12 @@ import { HookAddress, ScopePart } from '../rules';
 import { afterFind, isGroup, setCard, toDefinition, type Card, type Chain } from './chain-model';
 import { cardSentence, type Names } from './sentences';
 import { useProblemWords, useSentence } from './words';
-import { freshCondition, NEW_CONDITION_KINDS, NewConditionFields } from './condition-forms';
+import {
+  freshCondition,
+  NEW_CONDITION_KINDS,
+  NewConditionFields,
+  problemsWithoutAPlace,
+} from './condition-forms';
 import { TextWithValues, useRequired } from './value-fields';
 
 /** Which field a problem belongs to, so its words sit beside that field (PLT-149). */
@@ -288,7 +293,7 @@ function ConditionForm({
   const set = (next: Condition) => onChange((c) => setCard(c, index, { ...card, condition: next }));
   return (
     <>
-      <OtherProblems problems={problems} />
+      <OtherProblems problems={problemsWithoutAPlace(card.condition, problems)} />
       <LeafFields
         condition={card.condition}
         names={names}
