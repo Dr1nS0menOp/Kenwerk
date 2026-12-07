@@ -113,9 +113,9 @@ type App struct {
 	store      storage.Store
 	encrypted  *storage.Encrypted
 	// tlsNotes keeps what outgoing TLS negotiated, for the Cryptography page (spec 112).
-	tlsNotes   *tlsnote.Book
-	guard      *storage.Guarded
-	attach     *attachments.Service
+	tlsNotes *tlsnote.Book
+	guard    *storage.Guarded
+	attach   *attachments.Service
 	// scanner is the configured virus scanner, or nil for none (spec 111).
 	scanner    *virusscan.Client
 	pages      *pages.Service
