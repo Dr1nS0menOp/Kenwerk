@@ -18,18 +18,18 @@ import (
 // The comparisons. The first eight are those of PLT-065, for text. The last four put two values in
 // order, as numbers or as days.
 const (
-	CmpEquals           = "equals"
-	CmpNotEquals        = "not_equals"
-	CmpStartsWith       = "starts_with"
-	CmpContains         = "contains"
-	CmpNotContains      = "not_contains"
-	CmpHasPattern       = "has_pattern"
-	CmpMatchesPattern   = "matches_pattern"
-	CmpNotMatchesPattern    = "not_matches_pattern"
-	CmpLess             = "less"
-	CmpLessOrEqual      = "less_or_equal"
-	CmpGreater          = "greater"
-	CmpGreaterOrEqual   = "greater_or_equal"
+	CmpEquals            = "equals"
+	CmpNotEquals         = "not_equals"
+	CmpStartsWith        = "starts_with"
+	CmpContains          = "contains"
+	CmpNotContains       = "not_contains"
+	CmpHasPattern        = "has_pattern"
+	CmpMatchesPattern    = "matches_pattern"
+	CmpNotMatchesPattern = "not_matches_pattern"
+	CmpLess              = "less"
+	CmpLessOrEqual       = "less_or_equal"
+	CmpGreater           = "greater"
+	CmpGreaterOrEqual    = "greater_or_equal"
 )
 
 // The limits of the conditions of AU6. Each keeps one judgement cheap and bounded.

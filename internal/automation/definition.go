@@ -51,18 +51,18 @@ type Trigger struct {
 
 // The kinds of condition. All, any and not group others.
 const (
-	CondAll      = "all"
-	CondAny      = "any"
-	CondNot      = "not"
-	CondSpace    = "in_space"
-	CondBelow    = "below_page"
-	CondLabel    = "has_label"
-	CondStatus   = "has_status"
-	CondTitle    = "title_contains"
-	CondText     = "text_contains"
-	CondAuthor   = "created_by"
-	CondOlder    = "older_than"
-	CondInGroup  = "member_of"
+	CondAll     = "all"
+	CondAny     = "any"
+	CondNot     = "not"
+	CondSpace   = "in_space"
+	CondBelow   = "below_page"
+	CondLabel   = "has_label"
+	CondStatus  = "has_status"
+	CondTitle   = "title_contains"
+	CondText    = "text_contains"
+	CondAuthor  = "created_by"
+	CondOlder   = "older_than"
+	CondInGroup = "member_of"
 	// The kinds of wave AU6 (spec 121): compare two values, a page with criteria, a person, and a
 	// query in the search language. Each is a kind of its own, never a new field on an old kind, so
 	// the previous release reads it as unknown and runs nothing (see format.go).
