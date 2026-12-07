@@ -53,6 +53,9 @@ type token struct {
 	field string
 	// quoted says the value of a field was typed in quotes.
 	quoted bool
+	// at is where the token starts in the typed text, counted in characters from 0, so a strict
+	// reading can say where it went wrong.
+	at int
 }
 
 var fieldPattern = regexp.MustCompile(`^(title|label|space|author|template):(.*)$`)
@@ -94,33 +97,45 @@ func wordToken(text string) token {
 }
 
 func tokenize(input string) []token {
+	out, _ := scan(input)
+	return out
+}
+
+// scan splits typed text into tokens. A quote that is never closed is left out of the tokens,
+// as the box reads it; unclosed says where it was, counted from 1, or 0 when there was none.
+func scan(input string) (out []token, unclosed int) {
 	runes := []rune(input)
-	var out []token
 	for i := 0; i < len(runes); {
 		r := runes[i]
+		start := i
 		switch {
 		case unicode.IsSpace(r):
 			i++
 		case r == '(':
-			out = append(out, token{kind: tokenOpen})
+			out = append(out, token{kind: tokenOpen, at: start})
 			i++
 		case r == ')':
-			out = append(out, token{kind: tokenClose})
+			out = append(out, token{kind: tokenClose, at: start})
 			i++
 		case r == '"':
 			text, next, closed := readQuoted(runes, i+1)
 			if !closed {
+				if unclosed == 0 {
+					unclosed = start + 1
+				}
 				i++
 				continue
 			}
-			out = append(out, token{kind: tokenPhrase, text: text})
+			out = append(out, token{kind: tokenPhrase, text: text, at: start})
 			i = next
 		default:
 			text, next := readBare(runes, i)
 			i = next
 			m := fieldPattern.FindStringSubmatch(text)
 			if m == nil {
-				out = append(out, wordToken(text))
+				word := wordToken(text)
+				word.at = start
+				out = append(out, word)
 				continue
 			}
 			value, quoted := m[2], false
@@ -129,10 +144,10 @@ func tokenize(input string) []token {
 					value, i, quoted = text, after, true
 				}
 			}
-			out = append(out, token{kind: tokenField, field: m[1], text: value, quoted: quoted})
+			out = append(out, token{kind: tokenField, field: m[1], text: value, quoted: quoted, at: start})
 		}
 	}
-	return out
+	return out, unclosed
 }
 
 type parser struct {
@@ -144,6 +159,41 @@ type parser struct {
 	failed bool
 	// anyTerms are the words seen, for Parsed.AnyTerm.
 	anyTerms []string
+	// The rest serves the strict reading (ParseStrict): the first thing it refuses, where the
+	// token being read starts (from 1), the places of the fields that become filters, and the
+	// filters seen. The box ignores all of it.
+	err     *SyntaxError
+	cur     int
+	end     int
+	filters []int
+	seen    map[string]bool
+}
+
+// useFilter records a field that becomes a filter of the whole search. A filter is a plain
+// condition on the page, so it cannot be one of several, nor be denied, and each is typed once:
+// the box takes two of the same as a choice between them.
+func (p *parser) useFilter(t token) {
+	p.filters = append(p.filters, t.at+1)
+	if p.seen == nil {
+		p.seen = map[string]bool{}
+	}
+	if p.seen[t.field] {
+		p.note(ReasonFilterTwice, t.at+1)
+	}
+	p.seen[t.field] = true
+}
+
+// note records the first thing a strict reading refuses. The box goes on without it.
+func (p *parser) note(reason string, at int) {
+	if p.err == nil {
+		p.err = &SyntaxError{Reason: reason, At: at}
+	}
+}
+
+// fail records that the text cannot be read as a query, which the box answers with plain words.
+func (p *parser) fail(reason string, at int) {
+	p.failed = true
+	p.note(reason, at)
 }
 
 func (p *parser) next() (token, bool) {
@@ -171,6 +221,7 @@ func (p *parser) exactTerm(word string) string {
 
 func (p *parser) count(word string) bool {
 	if p.terms >= maxTerms {
+		p.note(ReasonTooManyWords, p.cur)
 		return false
 	}
 	p.terms++
@@ -190,11 +241,15 @@ func (p *parser) wildcard(word string) string {
 	head := strings.IndexAny(word, "*?")
 	stem := strings.ToLower(word[:head])
 	if p.terms >= maxTerms {
+		p.note(ReasonTooManyWords, p.cur)
 		return ""
 	}
 	p.terms++
 	p.anyTerms = append(p.anyTerms, "'"+stem+"':*")
 	onlyEnd := head == len(word)-1 && word[head] == '*'
+	if !onlyEnd && len(p.out.Patterns) >= maxWildcards {
+		p.note(ReasonTooManyWildcards, p.cur)
+	}
 	if !onlyEnd && len(p.out.Patterns) < maxWildcards {
 		p.out.Patterns = append(p.out.Patterns, wildcardPattern(word))
 	}
@@ -236,6 +291,9 @@ func (p *parser) wordPiece(text string) string {
 	var parts []string
 	for _, piece := range strings.FieldsFunc(text, func(r rune) bool { return !isTermRune(r) && r != '*' && r != '?' }) {
 		trimmed := strings.TrimLeft(piece, "*?")
+		if trimmed != piece {
+			p.note(ReasonLeadingWildcard, p.cur)
+		}
 		switch {
 		case trimmed == "":
 		case strings.ContainsAny(trimmed, "*?"):
@@ -258,7 +316,11 @@ func (p *parser) phrase(text string) string {
 func (p *parser) field(t token) string {
 	value := strings.TrimSpace(t.text)
 	if value == "" {
+		p.note(ReasonEmptyField, p.cur)
 		return ""
+	}
+	if t.field != "title" {
+		p.useFilter(t)
 	}
 	switch t.field {
 	case "label":
@@ -273,7 +335,11 @@ func (p *parser) field(t token) string {
 		before := p.weight
 		p.weight = titleWeight
 		defer func() { p.weight = before }()
-		return join([]string{p.phrase(value)}, "")
+		phrase := p.phrase(value)
+		if phrase == "" {
+			p.note(ReasonEmptyField, p.cur)
+		}
+		return phrase
 	}
 	return ""
 }
@@ -281,20 +347,29 @@ func (p *parser) field(t token) string {
 func (p *parser) primary() string {
 	t, ok := p.next()
 	if !ok {
-		p.failed = true
+		p.fail(ReasonMissingTerm, p.end)
 		return ""
 	}
 	p.at++
+	p.cur = t.at + 1
 	switch t.kind {
 	case tokenOpen:
+		if next, ok := p.next(); ok && next.kind == tokenClose {
+			p.fail(ReasonEmptyGroup, t.at+1)
+			return ""
+		}
+		filters := len(p.filters)
 		inner := p.or()
 		closing, ok := p.next()
 		if !ok || closing.kind != tokenClose {
-			p.failed = true
+			p.fail(ReasonUnclosedBracket, t.at+1)
 			return ""
 		}
 		p.at++
 		if inner == "" {
+			if len(p.filters) == filters {
+				p.note(ReasonEmptyGroup, t.at+1)
+			}
 			return ""
 		}
 		return "(" + inner + ")"
@@ -303,9 +378,15 @@ func (p *parser) primary() string {
 	case tokenField:
 		return p.field(t)
 	case tokenWord:
+		if unknownField.MatchString(t.text) {
+			p.note(ReasonUnknownField, p.cur)
+		}
 		return p.wordPiece(t.text)
+	case tokenClose:
+		p.fail(ReasonUnexpectedBracket, t.at+1)
+		return ""
 	}
-	p.failed = true
+	p.fail(ReasonMissingTerm, t.at+1)
 	return ""
 }
 
@@ -315,7 +396,11 @@ func (p *parser) negated() string {
 		return p.primary()
 	}
 	p.at++
+	filters := len(p.filters)
 	inner := p.negated()
+	if len(p.filters) > filters {
+		p.note(ReasonFilterNegated, p.filters[filters])
+	}
 	if inner == "" {
 		return ""
 	}
@@ -338,6 +423,7 @@ func (p *parser) and() string {
 }
 
 func (p *parser) or() string {
+	filters := len(p.filters)
 	parts := []string{p.and()}
 	for !p.failed {
 		t, ok := p.next()
@@ -346,6 +432,9 @@ func (p *parser) or() string {
 		}
 		p.at++
 		parts = append(parts, p.and())
+	}
+	if len(parts) > 1 && len(p.filters) > filters {
+		p.note(ReasonFilterInChoice, p.filters[filters])
 	}
 	return join(parts, " | ")
 }

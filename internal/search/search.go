@@ -260,7 +260,11 @@ func optID(id uuid.UUID) *uuid.UUID {
 const searchFilters = `
 	JOIN pages p ON p.id = d.page_id AND p.status = 'published'
 	JOIN perm_visible_pages($1, $17) v ON v.page_id = p.id
-	JOIN spaces s ON s.id = p.space_id
+	JOIN spaces s ON s.id = p.space_id` + searchConditions
+
+// searchConditions are the filters of a search by filters: the part of searchFilters that says
+// which of the joined rows count. A single page is judged by the same conditions (match.go).
+const searchConditions = `
 	WHERE ($3::uuid IS NULL OR p.space_id = $3)
 	  AND ($4::uuid IS NULL OR p.updated_by = $4)
 	  AND ($5::timestamptz IS NULL OR p.updated_at >= $5)
