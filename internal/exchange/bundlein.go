@@ -37,6 +37,8 @@ type ImportMapping struct {
 	People      map[uuid.UUID]uuid.UUID `json:"people"`
 	Fingerprint string                  `json:"fingerprint"`
 	SpaceKey    string                  `json:"space_key"`
+	// Accounts maps the account ids of an export from Confluence to people here (spec 119, D7).
+	Accounts map[string]uuid.UUID `json:"accounts,omitempty"`
 }
 
 // StartBundleImport stores a bundle and reads it for the report.
@@ -55,7 +57,10 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 	if err != nil {
 		return run, err
 	}
-	if run.State != importReady {
+	// An import from Confluence that failed before it made its space, such as on a key that was
+	// taken in the meantime, may still change its key and people (spec 119, D8).
+	unwritten := run.Kind == KindConfluence && run.State == importFailed && run.SpaceID == nil
+	if run.State != importReady && !unwritten {
 		return run, apperr.Conflict("import_not_ready", "This import cannot change now.")
 	}
 	if m.Fingerprint != "" && !fingerprintNamesSigner(m.Fingerprint, run.Report) {
@@ -70,7 +75,7 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 			return err
 		}
 		if _, err := audit.Record(ctx, tx, c.Event("import.mapped", "import", id.String(), "", map[string]any{"people": len(m.People),
-			"fingerprint": m.Fingerprint != ""})); err != nil {
+			"accounts": len(m.Accounts), "fingerprint": m.Fingerprint != ""})); err != nil {
 			return err
 		}
 		_, err := outbox.Enqueue(ctx, tx, "import.mapped", map[string]any{"import_id": id})

@@ -14,6 +14,7 @@ import (
 	"path"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -63,6 +64,10 @@ type Service struct {
 	leftOut *LeftOutMarks
 	// twinControl reads the control block of a published page whose draft page is controlled.
 	twinControl func(ctx context.Context, pageID uuid.UUID) (*pages.ExportControl, error)
+	// isAdministrator says whether a person administers the instance, for the imports only an
+	// administrator may start (spec 119, D2). Nil refuses everyone.
+	isAdministrator func(ctx context.Context, userID uuid.UUID) (bool, error)
+	handOverAfter   time.Duration
 }
 
 // LeftOutMark is a page left out of releases, as a bundle carries it (spec 073, PUB-1042).
@@ -81,6 +86,10 @@ type LeftOutMarks struct {
 
 // SetLeftOutMarks gives the module what it needs to carry the left-out marks of a draft space.
 func (s *Service) SetLeftOutMarks(m LeftOutMarks) { s.leftOut = &m }
+
+// SetHandOverAfter sets how long one job of an import from Confluence writes before a fresh job
+// takes the rest (spec 119, D8). Tests make it tiny, to prove that a run goes on where it stopped.
+func (s *Service) SetHandOverAfter(d time.Duration) { s.handOverAfter = d }
 
 // SetTwinControl gives the module the reader of what a file of a published page of a controlled
 // page says of its approval (spec 073, PUB-731). The publishing module owns it; nil says nothing.
@@ -104,13 +113,16 @@ type Options struct {
 	Keyring        *keys.Keyring
 	// InstanceID is what a bundle says it came from.
 	InstanceID uuid.UUID
+	// IsAdministrator says whether a person administers the instance.
+	IsAdministrator func(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool, perms *permissions.Service, pg *pages.Service, att *attachments.Service,
 	store storage.Store, jb *jobs.Service, st *settings.Service, o Options) *Service {
 	s := &Service{pool: pool, perms: perms, pages: pg, attachments: att, store: store, jobs: jb, settings: st,
-		log: o.Log, tempDir: o.TempDir, keyring: o.Keyring, instanceID: o.InstanceID}
+		log: o.Log, tempDir: o.TempDir, keyring: o.Keyring, instanceID: o.InstanceID, isAdministrator: o.IsAdministrator,
+		handOverAfter: confluenceHandOver}
 	s.UseHelpers(Helpers{PDFURL: o.PDFURL, PDFPassword: o.PDFPassword, CollaboraURL: o.CollaboraURL,
 		OfficeURL: o.OfficeURL, OfficePassword: o.OfficePassword})
 	jb.RegisterLong(JobKindImport, s.runImport)

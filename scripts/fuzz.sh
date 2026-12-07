@@ -26,6 +26,8 @@ targets=(
   ./internal/scim/ FuzzParseFilter 30
   ./internal/search/ FuzzParseQuery 30
   ./internal/exchange/ FuzzImportArchive 60
+  ./internal/exchange/ FuzzConfluenceCSV 60
+  ./internal/exchange/ FuzzStorageFormat 60
   ./internal/conditions/ FuzzEvaluationIsTotalAndBounded 30
   ./internal/publishing/ FuzzRewriteLeavesNoDraftID 30
   ./internal/workflow/ FuzzValidateNeverAcceptsAWorkflowWithoutAWayToApproval 30

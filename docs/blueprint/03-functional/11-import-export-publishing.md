@@ -62,7 +62,7 @@ Nobody should feel locked in. Everything that goes in can come out.
 - **EXC-028** · built · **Several Word files** become pages under a restricted holding page, so they can be reviewed before others see them.
 - **EXC-029** · built · A Word file can also be imported into an open draft.
 - **EXC-030** · built · **HTML:** a zip with HTML pages and images makes a tree. All HTML goes through the allow-list.
-- **EXC-031** · phase 11 · **Confluence export:** a space export from Confluence Cloud or Data Center keeps pages, tree, attachments, comments, labels, versions and permissions where possible, from documented formats and donated samples.
+- **EXC-031** · partly · **Confluence export:** a space export from Confluence Cloud or Data Center keeps pages, tree, attachments, comments, labels, versions and permissions where possible, from documented formats and donated samples. Built in spec 119 (wave CI1, ADR-057) for the space backup in CSV form, by an administrator, as a new space; the XML export (wave CI2) and the HTML export (wave CI3) follow.
 - **EXC-032** · phase 11 · **Mapping users:** the importer matches authors on e-mail, and asks what to do with those it cannot match.
 - **EXC-033** · built · **Dry run:** every import can first show what it would do, with a count and warnings, and change nothing.
 - **EXC-034** · phase 11 · **Other wikis:** importers for common open formats, such as MediaWiki XML and exports of other Markdown wikis.

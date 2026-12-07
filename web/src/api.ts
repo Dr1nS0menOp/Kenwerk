@@ -1766,6 +1766,8 @@ export interface ImportRun {
   kind: string;
   state: string;
   filename: string;
+  /** The space the import made, once it made one. */
+  space_id: string | null;
   touched: string[] | null;
   report: {
     pages: number;
@@ -1777,6 +1779,11 @@ export interface ImportRun {
     people?: { id: string; name: string; email: string; matched?: string }[];
     signer?: string;
     reason?: string;
+    /** How far a long import is, in pages (spec 119). */
+    done?: number;
+    total?: number;
+    /** What an import from Confluence adds: counts only. */
+    confluence?: { space: { key: string; name: string } };
   };
 }
 

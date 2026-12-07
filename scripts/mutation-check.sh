@@ -1145,6 +1145,25 @@ mutate "anyone can see an import" internal/exchange/import.go \
   's.replace("FROM import_runs WHERE id = $1 AND created_by = $2`, id, c.UserID", "FROM import_runs WHERE id = $1 AND $2::uuid IS NOT NULL`, id, c.UserID")' $app -run TestOnlyTheOwnerSeesAnImport
 mutate "a script in imported HTML survives" internal/exchange/htmlimport.go \
   's.replace("atom.Script: true, ", "")' $app -run TestHTMLThroughTheAllowListKeepsNoScript
+# The importer of a space backup from Confluence (spec 119, wave CI1): the archive is hostile.
+mutate "a row of a Confluence table grows without a limit" internal/exchange/confluence_csv.go \
+  's.replace("if g.read-g.cr.InputOffset() > g.limit {", "if false {")' ./internal/exchange/ -run TestARowLargerThanTheLimitStopsTheTable
+mutate "a Confluence archive unpacks without a limit" internal/exchange/confluence_csv.go \
+  's.replace("c.budget.left -= int64(n)", "c.budget.left -= 0")' ./internal/exchange/ -run TestAGzipBombInATableStopsAtTheLimit
+mutate "a Confluence archive with too many entries is read" internal/exchange/confluence_index.go \
+  's.replace("if len(zr.File) > maxEntries {", "if false {")' ./internal/exchange/ -run TestAConfluenceZipWithTooManyEntriesIsRefused
+mutate "a climbing path in a Confluence archive is listed" internal/exchange/confluence_index.go \
+  's.replace("if clean, ok := cleanEntryName(f.Name); ok {\n\t\t\tout[clean] = f\n\t\t}", "out[f.Name] = f")' ./internal/exchange/ -run TestAClimbingPathInAConfluenceZipIsNeverRead
+mutate "an unmatched Confluence restriction is dropped" internal/exchange/confluence_plan.go \
+  's.replace("} else {\n\t\t\t\tp.counts.unmatched++\n\t\t\t}", "} else {\n\t\t\t\tcontinue\n\t\t\t}")' ./internal/exchange/ -run TestAnUnmatchedRestrictionBecomesTheImporter
+mutate "a Confluence page restricted without subjects opens" internal/exchange/confluence_index.go \
+  's.replace("x.addRestriction(content, cfRestriction{kind: restrictionKind(state)})", "_ = content")' ./internal/exchange/ -run TestARestrictionStateWithoutSubjectsKeepsThePageClosed
+mutate "a Confluence grant to comment gives Editor" internal/exchange/confluence_plan.go \
+  's.replace("template, ok := spaceTemplates[g.permission]\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}", "template := permissions.TemplateEditor\n\t\tif g.permission == \"VIEWSPACE\" {\n\t\t\ttemplate = permissions.TemplateViewer\n\t\t}")' ./internal/exchange/ -run TestSpaceGrantsGoToMatchedSubjectsAtMostEditor
+mutate "a script in a Confluence body survives" internal/exchange/confluence_storage.go \
+  's.replace("\"script\": true, ", "")' ./internal/exchange/ -run TestScriptsAndScriptLinksNeverComeIn
+mutate "a Confluence import that goes on writes a page twice" internal/exchange/confluence.go \
+  's.replace("if done[plan.page.ID] {", "if false {")' $app -run TestAnImportThatStoppedGoesOnWithoutDoubles
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.

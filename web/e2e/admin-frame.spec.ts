@@ -71,7 +71,7 @@ test('the sidebar has a way back, three tool sections and five groups that fold,
     'Login and second factor',
   );
   // While its experimental part is on, an entry carries the word in a lozenge (ADM-067).
-  await expect(sidebar(page).getByRole('link', { name: /Import a space/ })).toContainText('Experimental');
+  await expect(sidebar(page).getByRole('link', { name: /Automation/ })).toContainText('Experimental');
   await checkAccessibility(page);
   await page.getByRole('link', { name: 'Back to the start screen' }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -162,9 +162,14 @@ test('an experimental section that is off leaves the sidebar, and its address sa
   await page.goto('/admin/summary');
   await expect(sidebar(page).getByRole('link', { name: 'Spaces', exact: true })).toBeVisible();
   await expect(sidebar(page).getByRole('link', { name: /Automation/ })).toHaveCount(0);
-  await expect(sidebar(page).getByRole('link', { name: /Import a space/ })).toHaveCount(0);
-  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('import a space');
-  await expect(page.getByRole('button', { name: 'Import a space' })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('automation');
+  await expect(page.getByRole('button', { name: 'Automation' })).toHaveCount(0);
+  // Import a space stays with bundles off: its import from Confluence is not experimental (spec 119).
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('');
+  await expect(sidebar(page).getByRole('link', { name: /Import a space/ })).not.toContainText('Experimental');
+  await page.goto('/admin/import-space');
+  await expect(page.getByRole('heading', { name: 'From Confluence' })).toBeVisible();
+  await expect(page.getByText('This is an experimental part, and it is off')).toBeVisible();
   await page.goto('/admin/automation');
   await expect(page.getByRole('heading', { name: 'Automation', level: 1 })).toBeVisible();
   await expect(page.getByText('This is an experimental part, and it is off')).toBeVisible();

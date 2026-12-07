@@ -43,7 +43,7 @@ Four series are already planned in specs of their own and keep their plans: sugg
 
 ## 5.4 Waves that count for 1.0
 
-15 waves, 191 lines, about 84 hours of building. AV1 joined on 2026-11-30, when the product owner chose a scanner for files before 1.0 (ADR-056, answer 7).
+16 waves, 193 lines, about 93 hours of building. AV1 joined on 2026-11-30, when the product owner chose a scanner for files before 1.0 (ADR-056, answer 7), and CI1 on 2026-12-06, when the product owner moved the Confluence importer before 1.0 (ADR-057).
 
 | Wave | Name | Lines | Size | Model | Depends on | Editor | Product owner | Why 1.0 needs it |
 |---|---|---|---|---|---|---|---|---|
@@ -62,6 +62,7 @@ Four series are already planned in specs of their own and keep their plans: sugg
 | **CS2** | The worker in Go and its tasks (spec 075) | 93 | L | Opus | none | no | yes: question 3 | Data integrity: the base for a worker on every platform (CS6); question 3 |
 | **CS6** | A worker on Kubernetes, LXC and the packages (spec 075) | 3 | M | Opus | CS2 | no | yes: question 3 | Data integrity: backups that happen by themselves on every platform Kenwerk installs on; question 3 |
 | **AV1** | A scanner for files: ClamAV, or a hook for the operator's own | 2 | M | Opus | none | no | answered (ADR-056) | Safety: the level of SEC-001 asks for files through a scanner (ASVS 5.4.3), and the product owner chose it before 1.0 |
+| **CI1** | Importing a space backup from Confluence in CSV form (spec 119) | 2 | L | Opus | none | no | answered (ADR-057) | Daily use by a team: a team that moves to Kenwerk brings its spaces along; the product owner chose it before 1.0 |
 
 Their lines:
 
@@ -82,6 +83,7 @@ Their lines:
 | **CS2** | CSL-300 to CSL-304, CSL-310, CSL-320, CSL-321, CSL-351 to CSL-353, CSL-356, CSL-357, CSL-359, CSL-361, CSL-362, CSL-400, CSL-401, CSL-405 to CSL-413, CSL-420, CSL-423, CSL-430 to CSL-434, CSL-440 to CSL-444, CSL-447, CSL-448, CSL-450 to CSL-455, CSL-560, CSL-562, CSL-570, CSL-574, CSL-595, CSL-596, CSL-602, CSL-603, CSL-605 to CSL-607, CSL-611, CSL-700, CSL-703, CSL-705, CSL-709, CSL-711, CSL-800, CSL-801, CSL-805 to CSL-811, CSL-816, CSL-818, CSL-830, CSL-831, CSL-835, CSL-836, CSL-900 to CSL-905, CSL-940 to CSL-946, CSL-948 |
 | **CS6** | CSL-006, CSL-421, CSL-422 |
 | **AV1** | SEC-333, FIL-021 |
+| **CI1** | EXC-031 (the CSV form; the XML and HTML exports follow in CI2 and CI3, after 1.0 unless the product owner moves them), SEC-354 |
 
 Notes:
 
@@ -269,6 +271,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 15 | **FV1** | Opus | M | when SG2 has landed |  |
 | 16 | **MU1** | Opus | M | when PM1 has landed |  |
 | 17 | **AV1** | Opus | M | built | Built 2026-12-05 (spec 111): both, ClamAV through clamd and the operator's own scanner through clamd or ICAP, as the experimental part Virus scanner. Lands when its pull request is merged |
+| 17a | **CI1** | Opus | L | built | Built 2026-12-07 (spec 119): the space backup in CSV form, before 1.0 by the product owner's decision of 2026-12-06 (ADR-057); the XML and HTML exports follow as CI2 and CI3. Lands when its pull request is merged |
 | 18 | **UP4** | Opus | M | when UP3 has landed |  |
 | 19 | **SG4** | Opus | M | when SG3 has landed | Not beside SA1: the same section of space settings |
 | 20 | **CS6** | Opus | M | now | It needs only CS2a (spec 118, D1) |
@@ -354,7 +357,7 @@ At every point the order holds one suggest-mode wave and at least two waves that
 
 ## 5.8 How long
 
-- **Before 1.0:** 27 build waves: the 15 of 5.4 (84 hours, with AV1 since ADR-056), SG2 to SG7 (45 hours), UP3 to UP7 and EV3. Together about 171 hours of building. With SG8 and SG9, which come before 1.0 if time allows, it is 29 waves and about 183 hours. The sizes of UP3 to UP7 and EV3 are assumed here, because their specs give none.
+- **Before 1.0:** 28 build waves: the 16 of 5.4 (93 hours, with AV1 since ADR-056 and CI1 since ADR-057), SG2 to SG7 (45 hours), UP3 to UP7 and EV3. Together about 180 hours of building. With SG8 and SG9, which come before 1.0 if time allows, it is 30 waves and about 192 hours. The sizes of UP3 to UP7 and EV3 are assumed here, because their specs give none.
 - **Two builders:** about 86 hours of clock time. That is three to four days if neither builder ever waits. Since 13 November work landed on 12 of 18 days, so one to two weeks is the honest figure.
 - **Three builders:** about 57 hours, and not much less, because the suggest-mode waves follow each other and SG2 to SG7 take 45 hours by themselves. SG3 also waits for a release that holds SG2 (question 4).
 - **Then the proofs, which set the date more than the building does:** the stress test and the soak, two tagged pre-releases, 14 days of green CI (beta criterion C1), and a person who installs with the guides alone (U6, which may take 30 days). 1.0 follows the beta and the outside reader of ADR-043, so it is at least a month after the last build wave lands, and more likely two.

@@ -51,6 +51,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: 'admin.authTitle', tab: 'login' },
   { label: 'adminOrganise.defaultPreset', tab: 'space-defaults' },
   { label: 'adminOrganise.spaceTemplates', tab: 'templates' },
+  { label: 'exchange.fromConfluence', tab: 'import-space' },
   { label: 'exchange.bundles', tab: 'import-space' },
   { label: 'admin.trashedSpaces', tab: 'spaces-trash' },
 ];

@@ -156,7 +156,9 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   },
   { id: 'care', group: 'admin-data', width: 'column', doc: ADMIN_GUIDE },
   { id: 'backups', group: 'admin-data', width: 'column', doc: 'operations/backup-restore.md' },
-  { id: 'import-space', group: 'admin-data', width: 'column', experimental: 'bundles', doc: ADMIN_GUIDE },
+  // Not experimental as a whole: the import from Confluence is part of 1.0, and only its bundle part
+  // waits for the experimental switch (spec 119).
+  { id: 'import-space', group: 'admin-data', width: 'column', doc: ADMIN_GUIDE },
   { id: 'spaces-trash', group: 'admin-data', width: 'column', doc: ADMIN_GUIDE },
   { id: 'webhooks', group: 'admin-data', width: 'column', doc: ADMIN_GUIDE },
 ];

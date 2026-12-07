@@ -43,16 +43,16 @@ Every ASVS reference is to version 5.0.0, so `ASVS 6.2.1` stands for `v5.0.0-6.2
 
 ## Where it stands
 
-Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave AV1 (spec 111) built SEC-333. Wave HS1 (spec 113) built SEC-655 and SEC-656, and SEC-1032 for an instance; the project's own file waits for its site. Wave LV1 (spec 114) built SEC-913 and SEC-919. Wave OS1 (spec 115) built SEC-513, SEC-525 and SEC-532. Wave IP1 (spec 117) built SEC-106, SEC-148, SEC-151 and SEC-176.
+Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave AV1 (spec 111) built SEC-333. Wave HS1 (spec 113) built SEC-655 and SEC-656, and SEC-1032 for an instance; the project's own file waits for its site. Wave LV1 (spec 114) built SEC-913 and SEC-919. Wave OS1 (spec 115) built SEC-513, SEC-525 and SEC-532. Wave IP1 (spec 117) built SEC-106, SEC-148, SEC-151 and SEC-176. Wave CI1 (spec 119) built SEC-354.
 
 | Status | Lines |
 |---|---|
-| built | 376 |
+| built | 377 |
 | partly | 22 |
 | still marked with a wave | 4 |
 | planned in a phase | 5 |
 | new | 8 |
-| later | 14 |
+| later | 13 |
 | **Total** | **429** |
 
 Chapter 12 lists what is still open at ASVS Level 1 and 2.

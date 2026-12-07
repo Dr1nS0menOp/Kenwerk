@@ -794,6 +794,26 @@
         "x-scope": "admin:system"
       }
     },
+    "/api/v1/admin/confluence-imports": {
+      "post": {
+        "operationId": "post /api/v1/admin/confluence-imports",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
     "/api/v1/admin/connections": {
       "get": {
         "operationId": "get /api/v1/admin/connections",
@@ -5639,6 +5659,25 @@
           "header-footer"
         ],
         "x-access": "permission:use_product scope:content:read",
+        "x-scope": "content:read"
+      }
+    },
+    "/api/v1/import-limit": {
+      "get": {
+        "operationId": "get /api/v1/import-limit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "import-limit"
+        ],
+        "x-access": "authenticated scope:content:read",
         "x-scope": "content:read"
       }
     },

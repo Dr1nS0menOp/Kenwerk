@@ -180,7 +180,17 @@ When backups run, which ones there are, and restoring one over this installation
 
 ### Import a space
 
-Bring a space in from another instance, as a bundle of its pages and files.
+**From Confluence.** Bring in a space backup from Confluence. In Confluence, a space administrator exports the space as a backup in CSV form, which is a `.zip` file. Choose it here. The file must fit within the largest import set under **Export and publishing**: a file that is larger is refused before it is sent, with both sizes. Raise the limit there for a large space, up to 10 GiB.
+
+Kenwerk first reads the file and shows a report: the key and name of the space, how many pages, versions, comments, files, labels and restrictions it holds, the start of its page tree, and warnings, such as files that are missing from the backup or macros that have no equal here. Nothing changes yet. When the key is in use here, give a new one and press **Save**. Then press **Import**.
+
+The import makes a new space and shows how many pages are in. A large space takes a while; you can leave the page. When it is done, the space holds the page tree, the text, the older versions marked as imported, the files, the comments with their replies, the labels and the restrictions. A macro without an equal comes in as a note that names it, with its settings and words, so nothing goes missing without a sign.
+
+People: the backup holds no e-mail addresses, so Kenwerk cannot match its authors by itself. Versions, comments and files of people who are not matched are yours, and the history says they are imported. A restriction that names someone who is not matched closes the page to you, never opens it. Through the API, a mapping can match people by their account id (`PUT /api/v1/imports/{id}/mapping` with `accounts`). Groups are matched by name: a group here with the same name as one in Confluence gets Viewer or Editor of the new space, never more, once the import is done. Access for everyone is never given; the report says when the space had it.
+
+If the import stops, for example because the worker restarted or a key was taken, press **Go on with the import**: it goes on where it stopped and makes nothing twice. The upload stays for a day after a failure, so the import can go on.
+
+**Bundles.** Bring a space in from another instance, as a bundle of its pages and files. This part appears while the experimental part of bundles is on.
 
 ### Spaces in the trash
 

@@ -18,7 +18,7 @@ We want behaviour that users recognise from Confluence (proprietary) and Docmost
 
 - Reading or copying source code of Docmost, Plane, OpenProject, Huly or any copyleft or proprietary wiki or issue tracker
 - Including anything from Docmost's enterprise folders (`ee/`), which are under a separate proprietary licence
-- Using an Atlassian product or account to develop Kenwerk, including the Confluence of an employer and its exports (one exception, decided by the product owner: see "One exception" below)
+- Using an Atlassian product or account to develop Kenwerk, including the Confluence of an employer and its exports (two exceptions, decided by the product owner: see "One exception" and "A second exception" below)
 - Non-public APIs, decompiling, or capturing network traffic of Atlassian products
 - Copying documentation text, UI copy, icons, illustrations, templates or pixel-exact layouts
 - Using "Confluence", "Atlassian" or "Jira" in our product name, logo or domain. Descriptive use ("Import from Confluence") is fine.
@@ -34,6 +34,14 @@ On 2026-11-14 the product owner decided to use a set of 154 pictures of the scre
 - The look stays our own: colours, icons, fonts and every value come from `web/src/design/tokens.css` (ADR-021). The behaviour decisions of 03 ("Where we deliberately differ") and of the decision log stand.
 - The study is recorded in `03-functional/sources.md`. Every line it added has the status **new** or **later**, and a line that changes the design standard ends with "(changes the design standard, decided 2026-11-14)".
 
+## A second exception: a private sample export for the Confluence importer (ADR-057)
+
+On 2026-12-06 the product owner decided that the importer of a space backup from Confluence (spec 119) may be tested on a private sample export, kept outside the repository and used only for local test runs. The importer itself is built from the public documentation of the export and storage formats and from general knowledge. These conditions hold for every use of the sample:
+
+- Only its file names and sizes, the first bytes of each file and the first line of each table (the column header) are read. No row, body, title, name, label, comment or file content is read, printed, logged or copied.
+- It is opened read-only, and never copied into this repository, its history, a build machine or any other place, nor uploaded anywhere.
+- A run of the importer on it happens on a local stack of its own, which is taken down with its data afterwards. Only counts, kinds of error, times and memory of such a run are written down.
+- Nothing of it enters the repository, a commit, a pull request, a spec or a log: no name, id, title or name of a space. Every test file in the repository is invented.
 ## The process
 
 1. **Spec sessions.** The product owner and Claude read allowed public sources and write **functional specs in our own words** in `docs/specs/`. Each spec lists the public sources it is based on (a provenance log).

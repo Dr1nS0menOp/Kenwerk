@@ -90,6 +90,11 @@ type ImportResult struct {
 	// EndorsedBy is the fingerprint of the old Ed25519 key that vouched for the signer.
 	EndorsedBy string `json:"endorsed_by,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	// Done and Total say how far a long import is, in pages (spec 119).
+	Done  int `json:"done,omitempty"`
+	Total int `json:"total,omitempty"`
+	// Confluence is what an import from Confluence adds: counts only.
+	Confluence *ConfluenceReport `json:"confluence,omitempty"`
 }
 
 // ImportRun is an import and its state.
@@ -238,8 +243,17 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 			return run, err
 		}
 	}
+	from := []string{importReady}
+	// An import from Confluence that stopped goes on where it stopped (spec 119, D8): after a
+	// failure, or when the worker stopped and no job of the run is queued or running.
+	resumable := run.Kind == KindConfluence && run.objectKey != ""
+	if resumable {
+		from = append(from, importFailed)
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3 WHERE id = $1 AND state = $2`, id, importReady, importRunning)
+		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3 WHERE id = $1 AND (state = ANY($2)
+			OR $4 AND state = $3 AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $5 AND status IN ('queued', 'running')
+				AND payload->>'run_id' = $1::text))`, id, from, importRunning, resumable, JobKindImport)
 		if err != nil {
 			return err
 		}
@@ -412,6 +426,9 @@ func (s *Service) readImport(ctx context.Context, j jobs.Job) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if run.Kind == KindConfluence {
+		return s.readConfluence(ctx, j, run)
+	}
 	result := emptyResult()
 	if run.Kind == KindBundle {
 		err = s.readBundle(ctx, run, result)
@@ -438,6 +455,10 @@ func (s *Service) runImport(ctx context.Context, j jobs.Job) (any, error) {
 	run, err := scanImport(s.pool.QueryRow(ctx, `SELECT `+importColumns+` FROM import_runs WHERE id = $1`, in.RunID))
 	if err != nil {
 		return nil, err
+	}
+	if run.Kind == KindConfluence {
+		// It keeps its upload until it is done, so it can go on after a stop (spec 119, D8).
+		return s.runConfluence(ctx, j, run)
 	}
 	defer func() { _ = s.store.Delete(context.WithoutCancel(ctx), run.objectKey) }()
 	c := callerOf(run.createdBy, j)
@@ -503,10 +524,12 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 	}
 }
 
-// PurgeImports removes uploads that were read and never carried out.
+// PurgeImports removes uploads that were read and never carried out, and those of imports
+// from Confluence that stopped and were not taken up again (spec 119, D8).
 func (s *Service) PurgeImports(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT `+importColumns+` FROM import_runs WHERE state = $1 AND finished_at < now() - $2::interval`,
-		importReady, reportLifetime.String())
+	rows, err := s.pool.Query(ctx, `SELECT `+importColumns+` FROM import_runs
+		WHERE (state = $1 OR state = $3 AND kind = $4 AND object_key <> '') AND finished_at < now() - $2::interval`,
+		importReady, reportLifetime.String(), importFailed, KindConfluence)
 	if err != nil {
 		return err
 	}
@@ -587,7 +610,8 @@ func (s *Service) UndoImport(ctx context.Context, c identity.Caller, id uuid.UUI
 	if err != nil {
 		return UndoResult{}, err
 	}
-	if run.Kind == KindBundle || (run.State != importDone && run.State != importFailed) {
+	// A bundle and an import from Confluence make a space of their own, which is deleted instead.
+	if run.Kind == KindBundle || run.Kind == KindConfluence || (run.State != importDone && run.State != importFailed) {
 		return UndoResult{}, apperr.Conflict("import_not_done", "This import cannot be undone now.")
 	}
 	touched, err := s.touched(ctx, c, id)

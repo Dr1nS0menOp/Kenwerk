@@ -9,6 +9,7 @@ const WORDS: Record<string, string> = {
   [sectionNameKey('login')]: 'Login and second factor',
   [sectionNameKey('invitations')]: 'Invitations',
   [sectionNameKey('import-space')]: 'Import a space',
+  [sectionNameKey('automation')]: 'Automation',
   'admin.invitations': 'Invitations',
   'admin.font': 'Font',
   'rules.idleMinutes': 'End an idle session after this many minutes',
@@ -38,8 +39,15 @@ describe('the jump field of the administration', () => {
 
   it('finds nothing of a section that is not shown, such as an experimental part that is off', () => {
     const shown = sectionsShown(NOTHING_ON);
-    expect(findSettings(jumpIndex(shown), 'import a space', word)).toEqual([]);
-    expect(findSettings(jumpIndex(shown), 'bundles', word)).toEqual([]);
+    expect(findSettings(jumpIndex(shown), 'automation', word)).toEqual([]);
+  });
+
+  it('finds Import a space with every experimental part off, for its import from Confluence', () => {
+    const shown = sectionsShown(NOTHING_ON);
+    expect(findSettings(jumpIndex(shown), 'import a space', word)).toContainEqual({
+      label: sectionNameKey('import-space'),
+      tab: 'import-space',
+    });
   });
 
   it('finds nothing for an empty text', () => {

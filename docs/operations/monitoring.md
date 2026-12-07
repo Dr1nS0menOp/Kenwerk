@@ -138,7 +138,7 @@ Every line is JSON on standard error, with `time`, `level` and `msg`. The messag
 | The trash | The retention set in the console | `purge-trash`, hourly |
 | Previews | Made again when needed | `purge-previews`, daily |
 | Exports | Their download window | `purge-exports`, every 10 minutes |
-| Imports | Until they are done | `purge-imports`, hourly |
+| Imports | Until they are done; the upload of an import from Confluence that failed stays a day, so it can go on | `purge-imports`, hourly |
 | Temporary files of imports, exports and bundles in the data folder, left by a worker that stopped | A day | `sweep-temp-files`, when the worker starts and hourly |
 | Published events in the outbox | 7 days | `purge-outbox`, hourly |
 | The event log, once events run through PostgreSQL | 7 days, and never an event a consumer has not passed | `clean-up-event-log`, hourly, 10,000 at a time |
