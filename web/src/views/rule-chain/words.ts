@@ -19,5 +19,13 @@ export function useSentence(sentence: Sentence): { text: string; tone: Tone } {
 /** The words of a problem: its code translated, or the server's own words for a code not known here. */
 export function useProblemWords() {
   const { t } = useTranslation();
-  return (p: Problem) => (p.code ? t(problemKey(p.code), { defaultValue: p.message }) : p.message);
+  return (p: Problem) =>
+    p.code
+      ? t(problemKey(p.code), {
+          defaultValue: p.message,
+          at: p.at ?? 0,
+          // A query that cannot be understood says why, in words, and where.
+          reason: p.reason ? t(`ruleChain.queryReason.${p.reason}`, { defaultValue: p.reason }) : '',
+        })
+      : p.message;
 }

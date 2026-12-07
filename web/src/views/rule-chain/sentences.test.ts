@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import en from '../../locales/en.json';
-import { ACTIONS, CONDITION_KINDS, TRIGGERS, type Condition, type RuleAction } from '../rule-definition';
+import {
+  ACTIONS,
+  COMPARISONS,
+  CONDITION_KINDS,
+  PAGE_FIELDS,
+  PERSON_KINDS,
+  TRIGGERS,
+  comparisonsOfField,
+  type Condition,
+  type RuleAction,
+} from '../rule-definition';
 import type { Card } from './chain-model';
 import { actsOnPage, cardSentence, kindKey, problemKey, titleKey, type Sentence } from './sentences';
 
@@ -45,6 +55,22 @@ const trigger = (kind: string, more: Partial<{ every: string; at: string }> = {}
 const condition = (c: Condition): Card => ({ kind: 'condition', key: 'k', condition: c });
 const action = (a: RuleAction): Card => ({ kind: 'action', key: 'k', action: a });
 const ID = '0190a0a0-0000-7000-8000-000000000001';
+
+/** A condition of each kind with everything its card needs. */
+function filledCondition(kind: string): Condition {
+  switch (kind) {
+    case 'compare':
+      return { kind, first: '{page.title}', compare: 'contains', second: 'draft' };
+    case 'page':
+      return { kind, criteria: [{ field: 'title', value: 'x' }] };
+    case 'person':
+      return { kind, who: 'author', people: [ID] };
+    case 'query':
+      return { kind, language: 'search', value: 'label:review' };
+    default:
+      return { kind, value: ID, days: 3 };
+  }
+}
 
 const filledActions: RuleAction[] = ACTIONS.map((type) => ({
   type,
@@ -92,7 +118,7 @@ describe('the second line of every card', () => {
 
   it('is a whole sentence for every condition kind, filled and empty', () => {
     for (const kind of CONDITION_KINDS) {
-      const filled = cardSentence(condition({ kind, value: ID, days: 3 }), { [ID]: 'Plan' });
+      const filled = cardSentence(condition(filledCondition(kind)), { [ID]: 'Plan' });
       expectWhole(filled);
       expect(filled.tone).toBe('muted');
       const empty = cardSentence(condition({ kind }), {});
@@ -126,12 +152,93 @@ describe('the second line of every card', () => {
     expectWhole(cardSentence(action({ type: '' }), {}));
   });
 
+  it('says what a comparison compares, and what is missing from it', () => {
+    const compare = (c: Partial<Condition>) => cardSentence(condition({ kind: 'compare', ...c }), {});
+    expect(compare({}).key).toBe('ruleChain.line.needs_first');
+    expect(compare({ first: 'a', compare: 'contains' }).key).toBe('ruleChain.line.needs_second');
+    expect(compare({ first: 'a', compare: 'equals' }).key).toBe('ruleChain.line.condition_compare_empty');
+    expect(compare({ first: 'a', compare: 'not_equals' }).key).toBe(
+      'ruleChain.line.condition_compare_filled',
+    );
+    expect(compare({ first: 'a', second: 'b' }).values.how).toEqual({ key: 'ruleChain.compare.equals' });
+    for (const how of COMPARISONS) {
+      expectWhole(compare({ first: 'a', compare: how, second: 'b' }));
+    }
+  });
+
+  it('says what a page, person or query condition lacks', () => {
+    const lacks = (c: Condition) => cardSentence(condition(c), {}).key;
+    expect(lacks({ kind: 'page' })).toBe('ruleChain.line.needs_criteria');
+    expect(lacks({ kind: 'person', people: [ID] })).toBe('ruleChain.line.needs_who');
+    expect(lacks({ kind: 'person', who: 'owner' })).toBe('ruleChain.line.needs_subjects');
+    expect(lacks({ kind: 'query', language: 'search', value: '  ' })).toBe('ruleChain.line.needs_query');
+    for (const who of PERSON_KINDS) {
+      expectWhole(cardSentence(condition({ kind: 'person', who, groups: [ID] }), {}));
+    }
+  });
+
   it('says what is missing for a step not fully set up', () => {
     expect(cardSentence(action({ type: 'add_label' }), {}).key).toBe('ruleChain.line.needs_label');
     expect(cardSentence(action({ type: 'notify', to: 'owner' }), {}).key).toBe('ruleChain.line.needs_text');
     expect(cardSentence(action({ type: 'notify', text: 'x' }), {}).key).toBe(
       'ruleChain.line.needs_recipient',
     );
+  });
+});
+
+describe('the words of a query that cannot be understood', () => {
+  it('exist for every reason the search gives', () => {
+    const reasons = [
+      'empty',
+      'unclosed_quote',
+      'unclosed_bracket',
+      'unexpected_bracket',
+      'empty_group',
+      'missing_term',
+      'empty_field',
+      'unknown_field',
+      'field_not_allowed',
+      'filter_in_choice',
+      'filter_negated',
+      'filter_twice',
+      'leading_wildcard',
+      'too_many_words',
+      'too_many_wildcards',
+    ];
+    for (const reason of reasons) expect(words(`ruleChain.queryReason.${reason}`), reason).toBeTruthy();
+  });
+
+  it('exist for every comparison, field and report of the new conditions', () => {
+    for (const how of COMPARISONS) expect(words(`ruleChain.compare.${how}`), how).toBeTruthy();
+    for (const kind of PERSON_KINDS) {
+      expect(words(`ruleChain.whoOption.${kind}`), kind).toBeTruthy();
+      expect(words(`ruleChain.who.${kind}`), kind).toBeTruthy();
+    }
+    for (const field of Object.keys(PAGE_FIELDS)) {
+      expect(words(`ruleChain.pageField.${field}`), field).toBeTruthy();
+      for (const how of comparisonsOfField(field)) {
+        const family = PAGE_FIELDS[field];
+        const key = ['people', 'flag', 'date'].includes(family ?? '')
+          ? `ruleChain.criterionHow.${family}_${how}`
+          : `ruleChain.compare.${how}`;
+        expect(words(key), key).toBeTruthy();
+      }
+    }
+    const unjudged = [
+      'not_comparable',
+      'value_missing',
+      'pattern_too_long',
+      'pattern_not_valid',
+      'no_person',
+      'query_not_understood',
+      'author_not_allowed',
+    ];
+    for (const reason of unjudged) {
+      for (const prefix of ['outcome', 'report', 'note']) {
+        expect(words(`rules2.${prefix}_${reason}`), `${prefix}_${reason}`).toBeTruthy();
+      }
+    }
+    expect(words('rules2.warning_actor_is_tester')).toBeTruthy();
   });
 });
 
@@ -191,6 +298,24 @@ describe('the words of a problem', () => {
       'choose_host',
       'not_an_action',
       'group_gone',
+      'needs_first',
+      'choose_comparison',
+      'needs_second',
+      'pattern_too_long',
+      'pattern_not_valid',
+      'needs_criteria',
+      'too_many_criteria',
+      'choose_field',
+      'choose_people',
+      'choose_flag',
+      'give_date',
+      'choose_who',
+      'choose_subjects',
+      'choose_language',
+      'query_too_long',
+      'query_not_understood',
+      'too_many_queries',
+      'person_needs_actor',
     ];
     for (const code of codes) expect(words(problemKey(code)), code).toBeTruthy();
   });

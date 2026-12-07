@@ -13,6 +13,28 @@ export interface Condition {
   value?: string;
   days?: number;
   items?: Condition[];
+  /** For a compare condition (spec 121, AU6): the first value, how it is compared, and the second. */
+  first?: string;
+  compare?: string;
+  second?: string;
+  /** For a compare or page condition: whether letters of another case are another letter. */
+  match_case?: boolean;
+  /** For a page condition: rows that must all match. */
+  criteria?: PageCriterion[];
+  /** For a person condition: whom it tests, and the people or groups that person must be, or be in. */
+  who?: string;
+  people?: string[];
+  groups?: string[];
+  /** For a query condition: the language of `value`; only the search syntax exists. */
+  language?: string;
+}
+
+/** One row of a page condition: a field of the page, how it is compared, and the value. */
+export interface PageCriterion {
+  field: string;
+  compare?: string;
+  value?: string;
+  people?: string[];
 }
 
 export interface RuleAction {
@@ -75,6 +97,9 @@ export interface Problem {
   where?: string;
   kind?: 'input' | 'fit';
   code?: string;
+  /** For a query that cannot be understood: the character where it went wrong, from 1, and why. */
+  at?: number;
+  reason?: string;
 }
 
 export interface Rule {
@@ -142,6 +167,10 @@ export const ENGINE_TRIGGERS = ['schedule', 'incoming'];
 export const TRIGGERS = [...EVENT_TRIGGERS, 'schedule', 'manual', 'incoming'];
 
 export const CONDITION_KINDS = [
+  'compare',
+  'page',
+  'person',
+  'query',
   'has_label',
   'has_status',
   'title_contains',
@@ -176,6 +205,64 @@ export const ACTIONS = [
 ];
 
 export const SCHEDULES = ['hourly', 'daily', 'weekly', 'monthly'];
+
+/** The comparisons of a compare condition and of a row of a page condition (PLT-065). */
+export const TEXT_COMPARISONS = [
+  'equals',
+  'not_equals',
+  'starts_with',
+  'contains',
+  'not_contains',
+  'has_pattern',
+  'matches_pattern',
+  'not_matches_pattern',
+];
+export const ORDER_COMPARISONS = ['less', 'less_or_equal', 'greater', 'greater_or_equal'];
+export const COMPARISONS = [...TEXT_COMPARISONS, ...ORDER_COMPARISONS];
+export const PATTERN_COMPARISONS = ['has_pattern', 'matches_pattern', 'not_matches_pattern'];
+
+/** The rows of a page condition, at most. */
+export const MAX_CRITERIA = 10;
+
+/** The fields of a page a row may pick, by the kind of value they hold (PLT-067). */
+export type FieldFamily = 'text' | 'labels' | 'date' | 'people' | 'flag';
+export const PAGE_FIELDS: Record<string, FieldFamily> = {
+  title: 'text',
+  text: 'text',
+  status: 'text',
+  label: 'labels',
+  created: 'date',
+  changed: 'date',
+  review: 'date',
+  author: 'people',
+  owner: 'people',
+  editor: 'people',
+  archived: 'flag',
+  restricted: 'flag',
+  comments_closed: 'flag',
+};
+
+/** The comparisons a field offers: those of text, of a day, or only "is one of" and "is none of". */
+export function comparisonsOfField(field: string): string[] {
+  switch (PAGE_FIELDS[field]) {
+    case 'text':
+    case 'labels':
+      return TEXT_COMPARISONS;
+    case 'date':
+      return ['equals', 'not_equals', ...ORDER_COMPARISONS];
+    case 'people':
+    case 'flag':
+      return ['equals', 'not_equals'];
+    default:
+      return [];
+  }
+}
+
+/** Whom a person condition tests (spec 121, PLT-068). */
+export const PERSON_KINDS = ['actor', 'author', 'owner', 'editor'];
+
+/** The language of a query condition, the only one so far. */
+export const QUERY_LANGUAGE = 'search';
 
 /** The values a text may hold, filled in when the rule runs (D13 of spec 015). */
 export const TRIGGER_VALUES = ['{page.title}', '{page.url}', '{page.author}', '{page.owner}'];

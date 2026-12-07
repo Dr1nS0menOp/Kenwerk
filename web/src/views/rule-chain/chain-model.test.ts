@@ -53,6 +53,48 @@ describe('a rule as cards and back', () => {
     expect(toDefinition(toChain(every))).toEqual(every);
   });
 
+  it('gives the same definition for each of the conditions of wave AU6', () => {
+    const person = '0190a0a0-0000-7000-8000-000000000001';
+    const d: Definition = {
+      trigger: { kind: 'page.commented' },
+      conditions: {
+        kind: 'all',
+        items: [
+          {
+            kind: 'compare',
+            first: '{page.title}',
+            compare: 'matches_pattern',
+            second: 'Plan [0-9]+',
+            match_case: true,
+          },
+          {
+            kind: 'page',
+            match_case: true,
+            criteria: [
+              { field: 'label', compare: 'not_equals', value: 'x' },
+              { field: 'author', people: [person] },
+              { field: 'created', compare: 'less', value: '2026-12-07' },
+            ],
+          },
+          { kind: 'person', who: 'actor', people: [person], groups: [person] },
+          { kind: 'query', language: 'search', value: 'label:review AND NOT draft' },
+          { kind: 'not', items: [{ kind: 'query', language: 'search', value: 'plan' }] },
+        ],
+      },
+      actions: [{ type: 'archive' }],
+    };
+    expect(toDefinition(toChain(d))).toEqual(d);
+    expect(toChain(d).cards.map((c) => c.kind)).toEqual([
+      'trigger',
+      'condition',
+      'condition',
+      'condition',
+      'condition',
+      'group',
+      'action',
+    ]);
+  });
+
   it('keeps a tree another client saved: a single leaf, an any group and a nested group', () => {
     const shapes: Definition[] = [
       { trigger: { kind: 'manual' }, conditions: labelled('a'), actions: [] },
@@ -252,6 +294,16 @@ describe('where a problem shows', () => {
       { step: 2, message: 'm', where: 'step/2/set' },
     ]);
     expect(placed.byCard.map((list) => list.length)).toEqual([0, 0, 0, 0, 0, 2]);
+  });
+
+  it('puts a problem of a row of a page condition on the card of that condition', () => {
+    const page = { kind: 'page', criteria: [{ field: 'title', value: 'x' }, { field: 'archived' }] };
+    const chain = toChain({ ...rule, conditions: { kind: 'all', items: [labelled('a'), page] } });
+    const placed = placeProblems(chain, [
+      { step: -2, message: 'm', where: 'condition/1/criterion/1', code: 'choose_flag' },
+      { step: -2, message: 'm', where: 'conditions/criterion/0', code: 'needs_value' },
+    ]);
+    expect(placed.byCard.map((list) => list.length)).toEqual([0, 1, 2, 0, 0, 0]);
   });
 
   it('keeps a problem without a place for the summary', () => {

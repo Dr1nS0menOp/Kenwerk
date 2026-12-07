@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // The settings of each type of step (point 22): labels above their fields, what is missing beside
 // its field, as the server's check said (PLT-149). The fields are those the rule model holds.
-import { useId, useRef, type SetStateAction } from 'react';
+import type { SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Space, type TemplateSummary } from '../../api';
 import { IconClose, IconPlus } from '../../components/icons';
-import { Menu, MenuItem } from '../../components/menu';
 import { PagePicker, SubjectPicker } from '../../components/picker';
 import { Field } from '../../components/ui';
 import {
@@ -26,6 +25,8 @@ import { HookAddress, ScopePart } from '../rules';
 import { afterFind, isGroup, setCard, toDefinition, type Card, type Chain } from './chain-model';
 import { cardSentence, type Names } from './sentences';
 import { useProblemWords, useSentence } from './words';
+import { freshCondition, NEW_CONDITION_KINDS, NewConditionFields } from './condition-forms';
+import { TextWithValues, useRequired } from './value-fields';
 
 /** Which field a problem belongs to, so its words sit beside that field (PLT-149). */
 const FIELD_OF_CODE: Record<string, string> = {
@@ -48,6 +49,13 @@ const FIELD_OF_CODE: Record<string, string> = {
   choose_group: 'group',
   group_gone: 'group',
   choose_owner: 'owner',
+  needs_first: 'first',
+  choose_comparison: 'compare',
+  needs_second: 'second',
+  pattern_too_long: 'second',
+  pattern_not_valid: 'second',
+  query_too_long: 'value',
+  query_not_understood: 'value',
 };
 
 interface FormProps {
@@ -85,62 +93,6 @@ function OtherProblems({ problems }: { problems: Problem[] }) {
   );
 }
 
-/** The label of a required field: its name, an asterisk, and "required" in words (PLT-149). */
-function useRequired() {
-  const { t } = useTranslation();
-  return (label: string) => t('ruleChain.required', { label });
-}
-
-/** A value from the rule's run, put into a text at the cursor (PLT-152, E6). */
-function ValuePicker({
-  values,
-  fieldName,
-  field,
-  onPut,
-  onSay,
-}: {
-  values: string[];
-  fieldName: string;
-  field: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
-  onPut: (text: string) => void;
-  onSay: (words: string) => void;
-}) {
-  const { t } = useTranslation();
-  const put = (value: string) => {
-    const box = field.current;
-    const text = box?.value ?? '';
-    const start = box?.selectionStart ?? text.length;
-    const end = box?.selectionEnd ?? text.length;
-    onPut(text.slice(0, start) + value + text.slice(end));
-    onSay(
-      t('ruleChain.valuePut', {
-        value: t(`ruleChain.value.${value.slice(1, -1).replace('.', '_')}`),
-        field: fieldName,
-      }),
-    );
-    // The focus goes back to the field, with the cursor after the value.
-    requestAnimationFrame(() => {
-      box?.focus();
-      box?.setSelectionRange(start + value.length, start + value.length);
-    });
-  };
-  return (
-    <Menu
-      label={t('ruleChain.putValue', { field: fieldName })}
-      className="icon value-button"
-      floating
-      trigger={<IconPlus size={16} />}
-      onLeave={() => field.current?.focus()}
-    >
-      {values.map((value) => (
-        <MenuItem key={value} onClick={() => put(value)}>
-          {t(`ruleChain.value.${value.slice(1, -1).replace('.', '_')}`)}
-        </MenuItem>
-      ))}
-    </Menu>
-  );
-}
-
 function valuesFor(chain: Chain, index: number): string[] {
   const first = chain.cards[0];
   const trigger = first?.kind === 'trigger' ? first.trigger.kind : '';
@@ -149,50 +101,6 @@ function valuesFor(chain: Chain, index: number): string[] {
     ...(afterFind(chain, index) ? FOUND_VALUES : []),
     ...RULE_VALUES,
   ];
-}
-
-/** A text field that takes values from the run, with its picker at the end. */
-function TextWithValues({
-  label,
-  value,
-  error,
-  long,
-  values,
-  onChange,
-  onSay,
-}: {
-  label: string;
-  value: string;
-  error?: string;
-  long?: boolean;
-  values: string[];
-  onChange: (text: string) => void;
-  onSay: (words: string) => void;
-}) {
-  const id = useId();
-  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  return (
-    <div className="field-with-values">
-      <Field label={label} error={error} id={id}>
-        {long ? (
-          <textarea
-            ref={field}
-            value={value}
-            aria-invalid={!!error}
-            onChange={(e) => onChange(e.target.value)}
-          />
-        ) : (
-          <input
-            ref={field}
-            value={value}
-            aria-invalid={!!error}
-            onChange={(e) => onChange(e.target.value)}
-          />
-        )}
-      </Field>
-      <ValuePicker values={values} fieldName={label} field={field} onPut={onChange} onSay={onSay} />
-    </div>
-  );
 }
 
 function TriggerForm({
@@ -262,17 +170,22 @@ function TriggerForm({
 
 const TEXT_KINDS = ['has_label', 'has_status', 'title_contains', 'text_contains'];
 
-function LeafFields({
-  condition,
-  names,
-  errorOf,
-  onSet,
-}: {
+interface LeafProps {
   condition: Condition;
   names: Names;
+  problems: Problem[];
+  values: string[];
   errorOf: (field: string) => string | undefined;
   onSet: (next: Condition) => void;
-}) {
+  onSay: (words: string) => void;
+}
+
+function LeafFields(props: LeafProps) {
+  if (NEW_CONDITION_KINDS.includes(props.condition.kind)) return <NewConditionFields {...props} />;
+  return <OldLeafFields {...props} />;
+}
+
+function OldLeafFields({ condition, names, errorOf, onSet }: LeafProps) {
   const { t } = useTranslation();
   const required = useRequired();
   const spaces = useQuery({
@@ -363,16 +276,41 @@ const UNSEEN_OF: Record<string, string> = {
 };
 
 function ConditionForm({
+  chain,
   card,
   index,
   names,
   problems,
   onChange,
+  onSay,
 }: FormProps & { card: Extract<Card, { kind: 'condition' }> }) {
   const errorOf = useFieldError(problems);
   const set = (next: Condition) => onChange((c) => setCard(c, index, { ...card, condition: next }));
-  return <LeafFields condition={card.condition} names={names} errorOf={errorOf} onSet={set} />;
+  return (
+    <>
+      <OtherProblems problems={problems} />
+      <LeafFields
+        condition={card.condition}
+        names={names}
+        problems={problems}
+        values={valuesFor(chain, index)}
+        errorOf={errorOf}
+        onSet={set}
+        onSay={onSay}
+      />
+    </>
+  );
 }
+
+/** The kinds an item of an any or not group may be: the ones that are a leaf with settings of their own. */
+const GROUP_ITEM_KINDS = [
+  'has_label',
+  'has_status',
+  'title_contains',
+  'text_contains',
+  'older_than',
+  ...NEW_CONDITION_KINDS,
+];
 
 function GroupItem({ item, names }: { item: Condition; names: Names }) {
   const sentence = useSentence(cardSentence({ kind: 'group', key: '', condition: item }, names));
@@ -381,11 +319,13 @@ function GroupItem({ item, names }: { item: Condition; names: Names }) {
 
 /** A group card as criteria rows (point 23): a lead word, the kind, the value, and remove. */
 function GroupForm({
+  chain,
   card,
   index,
   names,
   problems,
   onChange,
+  onSay,
 }: FormProps & { card: Extract<Card, { kind: 'group' }> }) {
   const { t } = useTranslation();
   const errorOf = useFieldError(problems);
@@ -423,21 +363,22 @@ function GroupForm({
             ) : (
               <div className="criteria-fields">
                 <Field label={t('ruleChain.checks')}>
-                  <select value={item.kind} onChange={(e) => setItem(i, { kind: e.target.value })}>
-                    {['has_label', 'has_status', 'title_contains', 'text_contains', 'older_than'].map(
-                      (kind) => (
-                        <option key={kind} value={kind}>
-                          {t(`ruleChain.title.condition_${kind}`)}
-                        </option>
-                      ),
-                    )}
+                  <select value={item.kind} onChange={(e) => setItem(i, freshCondition(e.target.value))}>
+                    {GROUP_ITEM_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {t(`ruleChain.title.condition_${kind}`)}
+                      </option>
+                    ))}
                   </select>
                 </Field>
                 <LeafFields
                   condition={item}
                   names={names}
+                  problems={problems}
+                  values={valuesFor(chain, index)}
                   errorOf={errorOf}
                   onSet={(next) => setItem(i, next)}
+                  onSay={onSay}
                 />
               </div>
             )}

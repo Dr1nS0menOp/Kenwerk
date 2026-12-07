@@ -2,7 +2,7 @@
 // The title and second line of every card (PLT-135, PLT-141). Each line is one translated
 // sentence with named values, so a translation orders its words freely. Pure: it gives keys and
 // values, and the screen translates them.
-import type { Condition, RuleAction, Trigger } from '../rule-definition';
+import { PERSON_KINDS, type Condition, type RuleAction, type Trigger } from '../rule-definition';
 import { isGroup, isPlaceholder, type Card } from './chain-model';
 
 /** A value of a sentence: plain text, a number, or words that need translating first. */
@@ -93,9 +93,43 @@ function leafSentence(c: Condition, names: Names): Sentence {
       return filled(value)
         ? line('condition_member_of', 'muted', { name: named(names, value, 'group') })
         : needs('group');
+    case 'compare':
+      return compareSentence(c);
+    case 'page':
+      return (c.criteria ?? []).length > 0
+        ? line('condition_page', 'muted', { count: (c.criteria ?? []).length })
+        : needs('criteria');
+    case 'person':
+      return personSentence(c);
+    case 'query':
+      return filled(value) ? line('condition_query', 'muted', { value }) : needs('query');
     default:
       return needs('condition');
   }
+}
+
+/** Two values and how they compare; an empty second value asks whether the first is empty. */
+function compareSentence(c: Condition): Sentence {
+  const first = c.first ?? '';
+  const how = c.compare || 'equals';
+  if (!filled(first)) return needs('first');
+  if (!filled(c.second)) {
+    if (how === 'equals') return line('condition_compare_empty', 'muted', { first });
+    if (how === 'not_equals') return line('condition_compare_filled', 'muted', { first });
+    return needs('second');
+  }
+  return line('condition_compare', 'muted', {
+    first,
+    how: { key: `ruleChain.compare.${how}` },
+    second: c.second ?? '',
+  });
+}
+
+function personSentence(c: Condition): Sentence {
+  const count = (c.people ?? []).length + (c.groups ?? []).length;
+  if (!PERSON_KINDS.includes(c.who ?? '')) return needs('who');
+  if (count === 0) return needs('subjects');
+  return line('condition_person', 'muted', { who: { key: `ruleChain.who.${c.who ?? ''}` } });
 }
 
 function groupSentence(c: Condition): Sentence {
