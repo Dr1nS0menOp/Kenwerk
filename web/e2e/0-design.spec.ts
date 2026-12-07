@@ -1470,6 +1470,15 @@ test.describe('the look of every kind of screen', () => {
     await picture(page, 'admin-summary', [page.locator('.tiles')]);
   });
 
+  test('ImportSpaceTab: a space backup from Confluence, and the bundles', async ({ page }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    await page.goto('/admin/import-space');
+    await expect(page.getByRole('heading', { name: 'From Confluence' })).toBeVisible();
+    const fingerprint = page.getByText(/The fingerprint of this instance: \S/);
+    await expect(fingerprint).toBeVisible();
+    await picture(page, 'admin-import-space', [fingerprint]);
+  });
+
   test('the rules and the look of an instance', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     await page.goto('/admin/look');

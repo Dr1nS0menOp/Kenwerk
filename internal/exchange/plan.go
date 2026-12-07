@@ -205,6 +205,9 @@ func (s *Service) plan(ctx context.Context, c identity.Caller, run ImportRun, ou
 	for _, e := range entries {
 		m.byName[e.name] = e
 	}
+	if err := refuseConfluenceExport(entries); err != nil {
+		return err
+	}
 	list, err := m.pagesOf(entries)
 	if err != nil {
 		return err

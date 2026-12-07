@@ -4793,6 +4793,17 @@
     "bundles": "Bundles",
     "ownFingerprint": "The fingerprint of this instance: {{fingerprint}}",
     "importBundle": "Import a bundle",
+    "fromConfluence": "From Confluence",
+    "fromConfluenceHelp": "A space backup from Confluence in CSV form becomes a new space here, with its page tree, history, files, comments, labels and restrictions. You see a report first, and nothing changes until you press Import.",
+    "chooseConfluence": "Choose a space backup",
+    "confluenceSpace": "Space {{key}}: {{name}}",
+    "confluencePeople": "People who are not matched become you, and the history says it is imported. Match people through the API, by their account id.",
+    "goOn": "Go on with the import",
+    "importProgress": "{{done}} of {{total}} pages imported",
+    "overLimit": "This file is {{size}}, and an import takes at most {{limit}}. An administrator can raise the limit under Export and publishing.",
+    "uploadLost": "The upload did not reach the server. Check the connection and try again.",
+    "uploading": "Uploading",
+    "uploadingShare": "Uploading: {{percent}}%",
     "publicLinks": "Public links",
     "noPublicLinks": "There are no public links.",
     "madeBy": "made by {{name}}",
@@ -5774,6 +5785,7 @@
     "POST /api/v1/admin/backups/request": "Make a backup now",
     "POST /api/v1/admin/backups/restore": "Restore a backup over the whole instance",
     "POST /api/v1/admin/bundles": "Import a bundle of templates",
+    "POST /api/v1/admin/confluence-imports": "Import a space backup from Confluence",
     "POST /api/v1/admin/categories": "Add a category of spaces",
     "POST /api/v1/admin/event-failures/{id}/replay": "Send a failed event again",
     "POST /api/v1/admin/example-space": "Make the example space",
@@ -6121,7 +6133,7 @@
     },
     "import-space": {
       "name": "Import a space",
-      "intro": "Bring a space in from another instance, as a bundle of its pages and files."
+      "intro": "Bring a space in from Confluence, or from another instance as a bundle of its pages and files."
     },
     "spaces-trash": {
       "name": "Spaces in the trash",

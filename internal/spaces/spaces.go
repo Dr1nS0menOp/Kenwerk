@@ -105,6 +105,10 @@ const maxIconRunes = 12
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$`)
 
+// ValidKey says whether a key has the form every space key has, for a space that another
+// module makes, such as an import (spec 119).
+func ValidKey(key string) bool { return keyPattern.MatchString(key) }
+
 func (in *Input) validate() error {
 	in.Name = strings.TrimSpace(plaintext.WithoutDirectionMarks(in.Name))
 	in.Description = strings.TrimSpace(in.Description)

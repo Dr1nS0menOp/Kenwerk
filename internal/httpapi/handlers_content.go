@@ -882,6 +882,9 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	if parent != uuid.Nil {
 		parentID = &parent
 	}
+	if s.refuseOversizedImport(w, r) {
+		return
+	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadDeadline))
 	report := r.URL.Query().Get("report") == "1"
 	run, err := s.deps.Exchange.StartImport(r.Context(), s.caller(r), id, parentID, r.URL.Query().Get("filename"), report, r.Body)

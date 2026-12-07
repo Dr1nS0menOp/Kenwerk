@@ -15,6 +15,7 @@ import {
   type PublicLink,
   type Space,
   type TreeNode,
+  type UploadWatch,
 } from '../api';
 import { Dialog, ErrorNote, Field, FilePicker, Loading, formatSize } from '../components/ui';
 import { offeredNames, useCapabilities } from '../capabilities';
@@ -506,6 +507,32 @@ function PeopleTable({ run, onDone }: { run: ImportRun; onDone: () => void }) {
   );
 }
 
+/** The key of the space an import from Confluence makes, and who its people become (spec 119). */
+function SpaceKeyForm({ run, onDone }: { run: ImportRun; onDone: () => void }) {
+  const { t } = useTranslation();
+  const [key, setKey] = useState('');
+  const save = useMutation({
+    mutationFn: () => api.put<ImportRun>(`/imports/${run.id}/mapping`, { space_key: key }),
+    onSuccess: onDone,
+  });
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <ErrorNote error={save.error} />
+      <p className="muted">{t('exchange.confluencePeople')}</p>
+      <Field label={t('exchange.spaceKey')} help={t('exchange.spaceKeyHelp')}>
+        <input value={key} onChange={(e) => setKey(e.target.value)} />
+      </Field>
+      <button type="submit" className="quiet" disabled={save.isPending || key.trim() === ''}>
+        {t('common.save')}
+      </button>
+    </form>
+  );
+}
 function useImport(id: string | null) {
   return useQuery({
     queryKey: ['import', id],
@@ -538,6 +565,16 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
   }, [state, spaceId, client]);
   if (q.error) return <ErrorNote error={q.error} />;
   if (!data || !IMPORT_ENDED.includes(data.state)) {
+    const total = data?.report.total ?? 0;
+    const done = data?.report.done ?? 0;
+    if (data?.state === 'running' && total > 0) {
+      return (
+        <div>
+          <progress aria-label={t('exchange.importing')} value={done} max={total} />
+          <p role="status">{t('exchange.importProgress', { done, total })}</p>
+        </div>
+      );
+    }
     return (
       <div>
         <progress aria-label={t('exchange.reading')} />
@@ -546,6 +583,11 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
     );
   }
   const touched = data.touched ?? [];
+  const confluence = data.kind === 'confluence';
+  // An import from Confluence that failed goes on where it stopped; one that made no space yet
+  // may still change its key (spec 119, D8).
+  const mayGoOn = confluence && data.state === 'failed';
+  const mayChooseKey = confluence && (data.state === 'ready' || (mayGoOn && !data.space_id));
   return (
     <div>
       <ErrorNote error={run.error ?? undo.error} />
@@ -564,17 +606,27 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
           {t('exchange.undone')}
         </p>
       )}
+      {data.report.confluence && (
+        <p>
+          {t('exchange.confluenceSpace', {
+            key: data.report.confluence.space.key,
+            name: data.report.confluence.space.name,
+          })}
+        </p>
+      )}
       <ReportTree run={data} />
       {data.kind === 'bundle' && data.state === 'ready' && <PeopleTable run={data} onDone={refresh} />}
-      {data.state === 'ready' && (
+      {mayChooseKey && <SpaceKeyForm run={data} onDone={refresh} />}
+      {(data.state === 'ready' || mayGoOn) && (
         <p>
-          <button type="button" className="primary" onClick={() => run.mutate()}>
-            {t('exchange.runImport')}
+          <button type="button" className="primary" disabled={run.isPending} onClick={() => run.mutate()}>
+            {mayGoOn ? t('exchange.goOn') : t('exchange.runImport')}
           </button>
         </p>
       )}
       {(data.state === 'done' || data.state === 'failed') &&
         data.kind !== 'bundle' &&
+        !confluence &&
         touched.length === 0 && (
           <p>
             <button type="button" onClick={() => undo.mutate(false)}>
@@ -594,26 +646,83 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
   );
 }
 
+const MIB = 1024 * 1024;
+
+/** The largest upload an import takes, in MiB, so a file over it is refused before it is sent. */
+function useImportLimit() {
+  return useQuery({
+    queryKey: ['import-limit'],
+    queryFn: () => api.get<{ max_import_mib: number }>('/import-limit'),
+  });
+}
+
+/**
+ * Picks a file for an import and uploads it with its progress. A file over the limit is refused
+ * at once with both sizes, and an upload the connection loses says so: never a silent nothing
+ * (spec 119, behaviour 7).
+ */
+function ImportUpload({
+  label,
+  accept,
+  start,
+}: {
+  label: string;
+  accept: string;
+  start: (file: File, watch: UploadWatch) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const limit = useImportLimit();
+  const [share, setShare] = useState(0);
+  const [tooLarge, setTooLarge] = useState('');
+  const upload = useMutation({
+    mutationFn: (file: File) => start(file, { onProgress: setShare }),
+    onSettled: () => setShare(0),
+  });
+  const pick = async (file: File) => {
+    // The limit is read afresh at each pick: one that has not loaded yet, or that an
+    // administrator changed since, must never let a file through unchecked or refuse it wrongly.
+    const known = (await limit.refetch()).data ?? limit.data;
+    const max = known?.max_import_mib;
+    if (max !== undefined && file.size > max * MIB) {
+      setTooLarge(t('exchange.overLimit', { size: formatSize(file.size), limit: formatSize(max * MIB) }));
+      return;
+    }
+    setTooLarge('');
+    upload.mutate(file);
+  };
+  // A lost connection reaches the browser as a TypeError, whose words are the browser's own.
+  const failure = upload.error instanceof TypeError ? new Error(t('exchange.uploadLost')) : upload.error;
+  return (
+    <>
+      {upload.isPending ? (
+        <div>
+          <progress aria-label={t('exchange.uploading')} value={share} max={1} />
+          <p role="status">{t('exchange.uploadingShare', { percent: Math.round(share * 100) })}</p>
+        </div>
+      ) : (
+        <FilePicker label={label} accept={accept} onPick={(file) => void pick(file)} />
+      )}
+      {tooLarge && <Notice kind="error">{tooLarge}</Notice>}
+      <ErrorNote error={failure ?? limit.error} />
+    </>
+  );
+}
+
 /** Space settings, Import: every kind of file, and every import starts with a report. */
 export function ImportSection({ space }: { space: Space }) {
   const { t } = useTranslation();
   const [id, setId] = useState<string | null>(null);
-  const start = useMutation({
-    mutationFn: (f: File) =>
-      api.upload<{ import_id: string }>(
-        `/spaces/${space.id}/imports?report=1&filename=${encodeURIComponent(f.name)}`,
-        f,
-      ),
-    onSuccess: (r) => setId(r.import_id),
-  });
+  const start = async (file: File, watch: UploadWatch) => {
+    const r = await api.upload<{ import_id: string }>(
+      `/spaces/${space.id}/imports?report=1&filename=${encodeURIComponent(file.name)}`,
+      file,
+      watch,
+    );
+    setId(r.import_id);
+  };
   return (
     <section className="action-section">
-      <FilePicker
-        label={t('space.import')}
-        accept=".md,.markdown,.docx,.html,.htm,.zip"
-        onPick={(f) => start.mutate(f)}
-      />
-      <ErrorNote error={start.error} />
+      <ImportUpload label={t('space.import')} accept=".md,.markdown,.docx,.html,.htm,.zip" start={start} />
       {id && <ImportSteps id={id} spaceId={space.id} />}
     </section>
   );
@@ -643,30 +752,63 @@ function PolicyRow({
 }
 
 /**
- * Administration, Import a space (ADM-075): the fingerprint of this instance and the upload of a
- * bundle from another, while the experimental part of bundles is on.
+ * Administration, Import a space (ADM-075): a space backup from Confluence (spec 119), and the
+ * fingerprint of this instance and the upload of a bundle from another, while the experimental
+ * part of bundles is on.
  */
 export function ImportSpaceTab() {
-  const { t } = useTranslation();
   const capabilities = useCapabilities();
+  return (
+    <>
+      <ConfluenceImport />
+      {capabilities.bundles ? <BundleImport /> : <ExperimentalOff />}
+    </>
+  );
+}
+
+/** A space backup from Confluence, which an administrator imports also with bundles off (spec 119). */
+function ConfluenceImport() {
+  const { t } = useTranslation();
+  const [id, setId] = useState<string | null>(null);
+  const start = async (file: File, watch: UploadWatch) => {
+    const r = await api.upload<{ id: string }>(
+      `/admin/confluence-imports?filename=${encodeURIComponent(file.name)}`,
+      file,
+      watch,
+    );
+    setId(r.id);
+  };
+  return (
+    <section className="settings-unit">
+      <h2>{t('exchange.fromConfluence')}</h2>
+      <p className="muted">{t('exchange.fromConfluenceHelp')}</p>
+      <ImportUpload label={t('exchange.chooseConfluence')} accept=".zip" start={start} />
+      {id && <ImportSteps id={id} />}
+    </section>
+  );
+}
+
+function BundleImport() {
+  const { t } = useTranslation();
   const key = useQuery({
     queryKey: ['bundle-key'],
     queryFn: () => api.get<{ fingerprint: string }>('/admin/bundles/key'),
-    enabled: capabilities.bundles,
   });
   const [bundle, setBundle] = useState<string | null>(null);
-  const upload = useMutation({
-    mutationFn: (f: File) =>
-      api.upload<{ id: string }>(`/admin/bundles?filename=${encodeURIComponent(f.name)}`, f),
-    onSuccess: (r) => setBundle(r.id),
-  });
-  if (!capabilities.bundles) return <ExperimentalOff />;
+  const start = async (file: File, watch: UploadWatch) => {
+    const r = await api.upload<{ id: string }>(
+      `/admin/bundles?filename=${encodeURIComponent(file.name)}`,
+      file,
+      watch,
+    );
+    setBundle(r.id);
+  };
   return (
     <section className="settings-unit">
       <h2>{t('exchange.bundles')}</h2>
       <p className="muted">{t('exchange.ownFingerprint', { fingerprint: key.data?.fingerprint ?? '' })}</p>
-      <ErrorNote error={key.error ?? upload.error} />
-      <FilePicker label={t('exchange.importBundle')} accept=".zip" onPick={(f) => upload.mutate(f)} />
+      <ErrorNote error={key.error} />
+      <ImportUpload label={t('exchange.importBundle')} accept=".zip" start={start} />
       {bundle && <ImportSteps id={bundle} />}
     </section>
   );

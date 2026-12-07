@@ -162,6 +162,7 @@ GET /api/v1/exports/{id}/file                                  authenticated sco
 GET /api/v1/feed                                               authenticated scope:content:read
 GET /api/v1/groups/{id}                                        object:group.manage_members scope:people:read
 GET /api/v1/header-footer                                      permission:use_product scope:content:read
+GET /api/v1/import-limit                                       authenticated scope:content:read
 GET /api/v1/imports/{id}                                       authenticated scope:content:read
 GET /api/v1/invitation-requests                                session-only authenticated scope:people:read
 GET /api/v1/jobs/{id}                                          object:job.owner scope:content:read
@@ -373,6 +374,7 @@ POST /api/v1/admin/backups/restore/code                        session-only perm
 POST /api/v1/admin/backups/schedule/code                       session-only permission:system_administrator scope:none
 POST /api/v1/admin/bundles                                     session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/categories                                  session-only permission:administrator scope:admin:write ask
+POST /api/v1/admin/confluence-imports                          session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/event-failures/{id}/replay                  session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/example-space                               session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/groups                                      session-only permission:administrator scope:admin:write ask

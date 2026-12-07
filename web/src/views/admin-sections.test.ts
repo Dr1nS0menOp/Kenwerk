@@ -169,7 +169,8 @@ describe('the sections of the administration', () => {
   it('leaves out a section whose experimental part is off, and keeps it once it is on', () => {
     const off = sectionsShown(NOTHING_ON).map((s) => s.id);
     expect(off).not.toContain('automation');
-    expect(off).not.toContain('import-space');
+    // Import a space holds the import from Confluence, which is not experimental (spec 119).
+    expect(off).toContain('import-space');
     expect(off).not.toContain('header-footer');
     expect(off).not.toContain('security-overview');
     expect(off).not.toContain('virus-scanner');

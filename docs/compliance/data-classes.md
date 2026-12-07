@@ -165,7 +165,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | Table | Classes | Above Operational |
 |---|---|---|
 | `export_runs` | C, P | C: `filename`, `report`. P: `created_by`. The file is in the file store, for 24 hours |
-| `export_run_pages`, `export_policy`, `import_items` | O | |
+| `export_run_pages`, `export_policy`, `import_items`, `import_sources` | O | `import_sources` holds which row of an import became which page, comment or file, by number and id, and goes with its run |
 | `import_runs` | C, P | C: `filename`, `report`. P: `people_map`, `created_by` |
 | `public_sites` | Pub, P | Pub: `name`, `address`, `language`, `accent`. P: `created_by` |
 | `public_site_pages`, `public_site_builds` | O | |

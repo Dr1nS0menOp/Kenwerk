@@ -37,6 +37,11 @@ func (s *Server) registerExchangeRoutes() {
 	r.HandleFunc("POST /api/v1/spaces/{id}/bundles", Object("space.bundle"), s.experimental(features.ExperimentalBundles, s.handleBundleStart))
 	r.HandleFunc("POST /api/v1/admin/bundles", admin, s.experimental(features.ExperimentalBundles, s.handleBundleImport))
 	r.HandleFunc("GET /api/v1/admin/bundles/key", admin, s.experimental(features.ExperimentalBundles, s.handleBundleKey))
+	// A space backup from Confluence makes a new space; the module checks administration again
+	// (spec 119, D2). It is no experimental part, so it stays while bundles are off.
+	r.HandleFunc("POST /api/v1/admin/confluence-imports", admin, s.handleConfluenceImport)
+	// What a page that chooses a file needs to say before it sends one (spec 119, behaviour 7).
+	r.HandleFunc("GET /api/v1/import-limit", me, s.handleImportLimit)
 	r.HandleFunc("GET /api/v1/admin/export-policy", admin, s.handleExportPolicy)
 	r.HandleFunc("PUT /api/v1/admin/export-policy", admin, s.handleExportPolicySet)
 }
@@ -240,7 +245,42 @@ func (s *Server) handleBundleStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, run)
 }
 
+// refuseOversizedImport answers an upload that announces more than the import limit before a
+// byte of it is read, and reports whether it did (spec 119, behaviour 7).
+func (s *Server) refuseOversizedImport(w http.ResponseWriter, r *http.Request) bool {
+	if err := s.deps.Exchange.CheckImportSize(r.Context(), r.ContentLength); err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	return false
+}
+
+func (s *Server) handleImportLimit(w http.ResponseWriter, r *http.Request) {
+	limits, err := s.deps.Exchange.Limits(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"max_import_mib": limits.MaxImportMiB})
+}
+
+func (s *Server) handleConfluenceImport(w http.ResponseWriter, r *http.Request) {
+	if s.refuseOversizedImport(w, r) {
+		return
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadDeadline))
+	run, err := s.deps.Exchange.StartConfluenceImport(r.Context(), s.caller(r), r.URL.Query().Get("filename"), r.Body)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}
+
 func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
+	if s.refuseOversizedImport(w, r) {
+		return
+	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadDeadline))
 	run, err := s.deps.Exchange.StartBundleImport(r.Context(), s.caller(r), r.URL.Query().Get("filename"), r.Body)
 	if err != nil {
