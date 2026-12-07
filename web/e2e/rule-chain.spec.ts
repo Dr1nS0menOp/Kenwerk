@@ -303,4 +303,59 @@ test.describe('rules as a chain of cards', () => {
     await expect(page.getByText('200%')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
   });
+
+  test('the conditions of AU6 say what is wrong beside their field, and are kept when saved', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Values');
+    const id = await makeRule(page, space.id, 'Plans', {
+      trigger: { kind: 'page.published' },
+      conditions: {
+        kind: 'all',
+        items: [
+          { kind: 'compare', first: '{page.title}', compare: 'matches_pattern', second: 'Plan [0-9]+' },
+          { kind: 'page', criteria: [{ field: 'label', compare: 'not_equals', value: 'archive' }] },
+          { kind: 'query', language: 'search', value: 'label:review' },
+        ],
+      },
+      actions: [{ type: 'add_label', label: 'seen' }],
+    });
+    await page.goto(`/rules/${id}`);
+    await expect(card(page, /^If: Details of the page\W+If the page meets 1 criterion$/)).toBeVisible();
+
+    // A pattern that cannot be read, and a query the search box would change, are problems beside
+    // their fields before the rule can be switched on.
+    await card(page, /^If: Compare values/).click();
+    const second = page.getByRole('textbox', { name: 'Second value' });
+    await second.fill('Plan (');
+    await expect(page.getByText('This pattern cannot be read.')).toBeVisible();
+    await second.fill('Plan [0-9]+');
+    await expect(page.getByText('This pattern cannot be read.')).toHaveCount(0);
+    await card(page, /^If: A search/).click();
+    const query = page.getByRole('textbox', { name: 'The search * (required)' });
+    await query.fill('label:');
+    await expect(page.getByText(/This query cannot be understood: .*, at character 6\./)).toBeVisible();
+    await query.fill('label:review AND NOT draft');
+    await expect(page.getByText(/This query cannot be understood/)).toHaveCount(0);
+
+    // A row of the page condition starts again when its field changes, and the card says so.
+    await card(page, /^If: Details of the page/).click();
+    await page.getByLabel('What row 1 looks at').selectOption('archived');
+    await expect(page.getByText('Choose yes or no.')).toBeVisible();
+    await page.getByLabel('Value of row 1').selectOption('no');
+    await page.getByRole('button', { name: 'Add a condition' }).click();
+    await page.getByLabel('What row 2 looks at').selectOption('changed');
+    await page.getByLabel('How row 2 compares').selectOption('less');
+    await page.getByRole('textbox', { name: 'Value of row 2' }).fill('2026-01-01');
+    await expect(card(page, /^If: Details of the page\W+If the page meets all of 2 criteria$/)).toBeVisible();
+    await checkAccessibility(page);
+
+    await page.getByRole('button', { name: 'Save and switch on' }).click();
+    await expect(page.getByText('On, Saved')).toBeVisible();
+    await page.reload();
+    await expect(card(page, /^If: Details of the page\W+If the page meets all of 2 criteria$/)).toBeVisible();
+    await card(page, /^If: A search/).click();
+    await expect(query).toHaveValue('label:review AND NOT draft');
+  });
 });
