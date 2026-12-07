@@ -61,7 +61,7 @@ The default today is *forever* for most data. Storage limitation asks for better
 |---|---|---|
 | Audit events | Forever | 12 months, as a setting. Longer with a stated reason |
 | Trash | 30 days, setting | Keep |
-| Sessions | 8 hours idle, 7 days | See SEC-176 |
+| Sessions | 8 hours idle, 8 hours at most | See SEC-176 |
 | Notifications | 90 days (planned) | Keep |
 | Drafts | Forever | One year with a warning (PAG-019) |
 | Accounts of people who left | Until an administrator anonymises them; a reminder after 90 days disabled (SEC-913) | Keep |

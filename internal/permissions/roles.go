@@ -360,7 +360,7 @@ func (s *Service) UpdateRole(ctx context.Context, c identity.Caller, id uuid.UUI
 // administrator, or the instance without one.
 func (s *Service) keepsAdminsAfterRoleChange(ctx context.Context, tx pgx.Tx, c identity.Caller, r Role) error {
 	if r.Scope == ScopeInstance {
-		return keepsAnAdministrator(ctx, tx, c)
+		return s.keepsAnAdministrator(ctx, tx, c)
 	}
 	rows, err := tx.Query(ctx, "SELECT DISTINCT space_id FROM role_assignments WHERE role_id = $1", r.ID)
 	if err != nil {
@@ -378,8 +378,21 @@ func (s *Service) keepsAdminsAfterRoleChange(ctx context.Context, tx pgx.Tx, c i
 	return nil
 }
 
-// keepsAnAdministrator holds PRM-007 for roles: one active administrator remains.
-func keepsAnAdministrator(ctx context.Context, tx pgx.Tx, c identity.Caller) error {
+// keepsAnAdministrator holds PRM-007 for roles: one active administrator remains, and the
+// guard identity adds for its own rules, such as a local system administrator while only the
+// identity provider lets its people in (spec 117, D5).
+func (s *Service) keepsAnAdministrator(ctx context.Context, tx pgx.Tx, c identity.Caller) error {
+	if err := keepsAnActiveAdministrator(ctx, tx, c); err != nil {
+		return err
+	}
+	if s.administratorGuard == nil {
+		return nil
+	}
+	return s.administratorGuard(ctx, tx, c)
+}
+
+// keepsAnActiveAdministrator is the check of PRM-007 itself.
+func keepsAnActiveAdministrator(ctx context.Context, tx pgx.Tx, c identity.Caller) error {
 	if c.System != "" {
 		return nil
 	}
@@ -736,7 +749,7 @@ func (s *Service) SetInstanceRoles(ctx context.Context, c identity.Caller, sub S
 		if err := replaceAssignments(ctx, tx, nil, sub, idsOf(roles)); err != nil {
 			return err
 		}
-		if err := keepsAnAdministrator(ctx, tx, c); err != nil {
+		if err := s.keepsAnAdministrator(ctx, tx, c); err != nil {
 			return err
 		}
 		return recordChange(ctx, tx, c, "role.assigned", sub.Type, sub.ID.String(), "", map[string]any{

@@ -246,8 +246,10 @@ test('weakening the login rule at its new address keeps the guard of spec 076', 
   // An administrator without system administration is refused, and asked for nothing.
   await freshAdministrator(page, browser);
   await page.goto('/admin/login');
+  // Ways in below has a Save and Reset changes of its own (spec 117).
+  const access = page.locator('form').filter({ has: page.getByLabel('Second factor required for') });
   await page.getByLabel('Second factor required for').selectOption('none');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await access.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('needs a system administrator');
   await expect(page.getByLabel('Code from your authenticator app, or a recovery code')).toHaveCount(0);
   await checkAccessibility(page);

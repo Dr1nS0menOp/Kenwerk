@@ -43,15 +43,15 @@ Every ASVS reference is to version 5.0.0, so `ASVS 6.2.1` stands for `v5.0.0-6.2
 
 ## Where it stands
 
-Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave AV1 (spec 111) built SEC-333. Wave HS1 (spec 113) built SEC-655 and SEC-656, and SEC-1032 for an instance; the project's own file waits for its site. Wave LV1 (spec 114) built SEC-913 and SEC-919. Wave OS1 (spec 115) built SEC-513, SEC-525 and SEC-532.
+Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave AV1 (spec 111) built SEC-333. Wave HS1 (spec 113) built SEC-655 and SEC-656, and SEC-1032 for an instance; the project's own file waits for its site. Wave LV1 (spec 114) built SEC-913 and SEC-919. Wave OS1 (spec 115) built SEC-513, SEC-525 and SEC-532. Wave IP1 (spec 117) built SEC-106, SEC-148, SEC-151 and SEC-176.
 
 | Status | Lines |
 |---|---|
-| built | 372 |
-| partly | 24 |
+| built | 376 |
+| partly | 22 |
 | still marked with a wave | 4 |
 | planned in a phase | 5 |
-| new | 10 |
+| new | 8 |
 | later | 14 |
 | **Total** | **429** |
 
@@ -65,7 +65,7 @@ Every High line of the first study is closed. The last, SEC-546, closed in spec 
 
 ### Medium, still open
 
-- **Accounts:** SEC-148 back-channel logout. SEC-110 and SEC-111 closed in spec 046: 100 wrong passwords in a row stop password login, while passkeys and single sign-on keep working.
+- **Accounts:** SEC-148 back-channel logout closed in spec 117. SEC-110 and SEC-111 closed in spec 046: 100 wrong passwords in a row stop password login, while passkeys and single sign-on keep working.
 - **The browser:** SEC-557 checks on `postMessage` for the PDF editor, which does not exist yet.
 - **Content:** SEC-548 removed text stays in a browser that had the page open, until logout.
 - **The project itself:** SEC-1003 Renovate may not be running. SEC-1004 most actions use moving tags. SEC-1006 there is no SBOM. Since spec 046, Semgrep, CodeQL and a ZAP baseline run in CI.
@@ -93,7 +93,7 @@ The earlier version of this file promised some things that were then built diffe
 | Line | Question | Advice |
 |---|---|---|
 | SEC-014 | Does a High finding block a wave? | Yes. That means SEC-134, SEC-135 and SEC-820 go into wave F before it is merged |
-| SEC-176 | Keep sessions at 8 hours idle and 7 days, or move towards NIST's 1 hour and 24 hours? | Keep them as the default, write down why, and name the stricter values in the guide for sensitive installs |
+| SEC-176 | Keep sessions at 8 hours idle and 7 days, or move towards NIST's 1 hour and 24 hours? | Decided on 2026-11-30 (ADR-056): sessions end after 8 hours. Built in spec 117: 8 hours idle and 8 hours at most, the reason written down, and the stricter values in the guide |
 | SEC-164 | Must administrators have a second factor on a new instance? | Yes, after a grace period. It follows from your choice to push admins to passkeys and an identity provider |
 | SEC-606 | May administrators see titles of restricted pages in the audit screen? | No. Hide them on the screen and in exports, as spec 013 already does in a space's audit |
 | SEC-821 | Change the audit format, so personal data can be erased while the chain still holds? | Yes, and early, because every event written before the change stays as it is |

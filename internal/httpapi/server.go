@@ -200,6 +200,10 @@ type Server struct {
 	// per address, and for the instance as one key (SEC-255).
 	cspReportsByAddress *limiter
 	cspReportsAll       *limiter
+	// logoutsByAddress and logoutsAll limit the logout tokens of the identity provider: per
+	// address, and for the instance as one key (spec 117, D12).
+	logoutsByAddress *limiter
+	logoutsAll       *limiter
 	// inner runs a request a tool of /mcp makes: the router behind the parts of the chain that
 	// belong to each request, after the message itself was authenticated and admitted (spec 096).
 	inner http.Handler
@@ -238,6 +242,9 @@ func New(d Deps) (*Server, error) {
 
 		cspReportsByAddress: newLimiter(cspReportsPerAddress, cspReportWindow),
 		cspReportsAll:       newLimiter(cspReportsPerInstance, cspReportWindow),
+
+		logoutsByAddress: newLimiter(logoutTokensPerAddress, logoutTokenWindow),
+		logoutsAll:       newLimiter(logoutTokensPerInstance, logoutTokenWindow),
 	}
 	if d.Config.SecureCookies() {
 		// The __Host- prefix makes browsers refuse the cookie unless it is
@@ -258,6 +265,9 @@ func New(d Deps) (*Server, error) {
 	// A browser sends a report of the Content Security Policy as a request of its own, which
 	// need not say it came from this origin. The route holds no session and changes nothing.
 	cop.AddInsecureBypassPattern("POST " + CSPReportPath)
+	// The identity provider sends a logout token server to server, from no origin of a browser.
+	// The route holds no session; the signature of the provider is what it trusts.
+	cop.AddInsecureBypassPattern("POST " + BackchannelLogoutPath)
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "cross_origin_blocked", "Cross-origin requests are not allowed.")
 	}))

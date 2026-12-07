@@ -325,7 +325,7 @@ func (s *Service) keepsAnAdministrator(ctx context.Context, tx pgx.Tx, c Caller)
 	if !ok {
 		return apperr.Conflict("last_administrator", "At least one active administrator must remain.")
 	}
-	return nil
+	return s.KeepsABreakGlassAccount(ctx, tx, c)
 }
 
 func (s *Service) record(ctx context.Context, tx pgx.Tx, c Caller, action, objType, objID string, details map[string]any) error {
@@ -521,6 +521,15 @@ func (s *Service) checkPassword(ctx context.Context, c Caller, password string) 
 	if err != nil {
 		return err
 	}
+	// A password an account of the provider should not have is no way to prove who it is
+	// while the rule holds (spec 117, D3).
+	closed, err := s.closedByRule(ctx, s.pool, c.UserID)
+	if err != nil {
+		return err
+	}
+	if closed {
+		return providerOnlyRefusal()
+	}
 	if locked {
 		return errWrongPassword()
 	}
@@ -570,7 +579,7 @@ func (s *Service) ChangePassword(ctx context.Context, c Caller, sessionID uuid.U
 	if err != nil {
 		return err
 	}
-	if err := s.validateNewPassword(next, u.Email, u.DisplayName); err != nil {
+	if err := s.validateNewPassword(ctx, newPassword{password: next, email: u.Email, name: u.DisplayName}); err != nil {
 		return err
 	}
 	if err := s.checkPassword(ctx, c, current); err != nil {

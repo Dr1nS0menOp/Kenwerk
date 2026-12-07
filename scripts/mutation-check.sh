@@ -1883,7 +1883,7 @@ mutate "a role with system administration needs no system administrator" interna
 mutate "giving roles skips the limits of managing access" internal/permissions/roles.go \
   's.replace("if err := s.mayChangeSubject(ctx, tx, c, spaceID, sub, before, after); err != nil {", "if err := error(nil); err != nil {")' $perms -run TestAssigningRolesKeepsTheLimitsOfManagingAccess
 mutate "instance roles can remove the last administrator" internal/permissions/roles.go \
-  's.replace("if err := keepsAnAdministrator(ctx, tx, c); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn recordChange", "if err := error(nil); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn recordChange")' $perms -run TestAssigningRolesKeepsTheLimitsOfManagingAccess
+  's.replace("if err := s.keepsAnAdministrator(ctx, tx, c); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn recordChange", "if err := error(nil); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn recordChange")' $perms -run TestAssigningRolesKeepsTheLimitsOfManagingAccess
 mutate "anyone previews the roles of a space" internal/permissions/roles.go \
   's.replace("learns nothing from the answer.\n\t\tif err := s.RequireSpace(ctx, tx, c.UserID, spaceID, SpaceManageAccess); err != nil {", "learns nothing from the answer.\n\t\tif err := error(nil); err != nil {")' $perms -run TestPreviewingRolesSaysWhatChangesAndChangesNothing
 mutate "a role preview ignores the roles chosen" internal/permissions/roles.go \
@@ -2725,7 +2725,7 @@ mutate "a backup of a newer release is restored" internal/restore/run.go \
 mutate "the worker restores under a serving node" internal/restore/run.go \
   's.replace("if err := WaitForNodes(ctx, r.Pool, r.StopWithin, r.Poll); err != nil {", "if err := error(nil); err != nil {")' $app -run TestANodeThatKeepsServingStopsTheRestore
 mutate "a password alone confirms a restore" internal/identity/tokens.go \
-  's.replace("if method != nil && *method == ConfirmedByPasskey && at != nil && s.now().Sub(*at) <= ReauthWindow {", "if true {")' $app -run TestARestoreAsksForASecondFactor
+  's.replace("if method != nil && *method == ConfirmedByPasskey && fresh {", "if true {")' $app -run TestARestoreAsksForASecondFactor
 mutate "a wrong code confirms a restore" internal/identity/tokens.go \
   's.replace("\t\t\tif method == \"\" {\n\t\t\t\twrong = true\n", "\t\t\tif false {\n\t\t\t\twrong = true\n")' $app -run TestARestoreAsksForASecondFactor
 mutate "a typing error costs the code" internal/httpapi/handlers_running.go \
@@ -3442,7 +3442,7 @@ mutate "a token a service account makes in an approved request is the account's 
 mutate "a person with only a passkey is told about codes" internal/httpapi/handlers_pending.go \
   's.replace("\tif onlyPasskeys {\n", "\tif _ = onlyPasskeys; false {\n")' $app -run '^TestAPasskeyOnlyPersonConfirmsTheApprovalWithAPasskey$'
 mutate "any fresh session counts as a passkey confirmation" internal/identity/tokens.go \
-  's.replace("if method != nil \x26\x26 *method == ConfirmedByPasskey \x26\x26 at != nil \x26\x26 s.now().Sub(*at) <= ReauthWindow {", "if true {")' $app -run '^TestAPasskeyOnlyPersonConfirmsTheApprovalWithAPasskey$'
+  's.replace("if method != nil \x26\x26 *method == ConfirmedByPasskey \x26\x26 fresh {", "if true {")' $app -run '^TestAPasskeyOnlyPersonConfirmsTheApprovalWithAPasskey$'
 # Spec 096, wave MC4b: the authorization server for the apps of assistants.
 assistants=./internal/assistants/
 mutate "the OAuth 2.1 profile is not applied" internal/assistants/assistants.go \
@@ -3789,7 +3789,7 @@ mutate "an administrator takes back a restore" internal/httpapi/handlers_running
 mutate "an administrator enters the code for fewer backups" internal/httpapi/handlers_running.go \
   's.replace("\"POST /api/v1/admin/backups/schedule/code\", system,", "\"POST /api/v1/admin/backups/schedule/code\", admin,")' $app -run TestKeepingFewerBackupsNeedsTheWorkerCode
 mutate "a restore cannot be confirmed during maintenance" internal/httpapi/middleware.go \
-  's.replace("\t\"/api/v1/admin/backups/restore/code\",\n", "")' $app -run TestTheRestoreCodeIsTakenDuringMaintenance
+  's.replace("\t\"/api/v1/admin/backups/restore/code\", BackchannelLogoutPath,\n", "\tBackchannelLogoutPath,\n")' $app -run TestTheRestoreCodeIsTakenDuringMaintenance
 # Spec 073 (wave PB2): the whole space, leaving out, taking off, batches and the release screen.
 mutate "a left-out page goes in a whole-space run" internal/publishing/runs.go \
   's.replace("\tcase r.LeftOut:\n", "\tcase false \x26\x26 r.LeftOut:\n")' $pub -run 'TestEachPageOfAScopeGetsItsPartInARun$'
@@ -4333,7 +4333,7 @@ mutate "a preview shows a secret without a warning" internal/sites/build.go \
 mutate "the people of a space are ranked by their views" internal/analytics/reports.go \
   's.replace("ORDER BY 2, 1 LIMIT $3", "ORDER BY 6 DESC, 2 LIMIT $3")' $app -run '^TestThePeopleOfASpaceAreListedByNameNotByActivity$'
 mutate "the clean-up of sessions uses the configured idle time only" internal/identity/factors.go \
-  's.replace("s.idleLimit(ctx).Seconds())", "s.idle.Seconds())")' $app -run '^TestTheSessionCleanUpFollowsTheIdleTimeOfTheSettings$'
+  's.replace("s.idleLimit(ctx).Seconds(), s.maxAge", "s.idle.Seconds(), s.maxAge")' $app -run '^TestTheSessionCleanUpFollowsTheIdleTimeOfTheSettings$'
 mutate "a draft goes before its warning has run its course" internal/pages/schedule.go \
   's.replace("\n\t\t\tAND warned_at IS NOT NULL AND warned_at < now() - make_interval(days => $2)`, days, draftWarningDays)", "`, days)")' $app -run '^TestADraftIsNeverRemovedBeforeItsWarningHasRunItsCourse$'
 mutate "a read of the audit log leaves out the object it was read for" internal/httpapi/handlers.go \
@@ -4592,6 +4592,55 @@ mutate_web "the search for a name in comments searches everything" src/views/nam
   's.replace("if (place === \x27comment\x27) query.set(\x27kind\x27, \x27comment\x27);", "")' src/views/name-search.test.ts
 mutate_web "a page nobody can open sends the person to the page itself" src/components/notifications.tsx \
   's.replace("if (n.type === \x27restriction_orphaned\x27 && n.space_key)", "if (false)")' src/components/together.test.ts
+# Spec 117, wave IP1: signing in only through the identity provider.
+mutate "a password opens an account the rule closes" internal/identity/identity.go \
+  's.replace("\tcase closed:\n\t\treason = CodeProviderOnly\n", "\tcase closed \x26\x26 false:\n\t\treason = CodeProviderOnly\n")' $app -run '^TestAPasswordNoLongerOpensAProviderAccountWhileTheRuleHolds$'
+mutate "a second step begun before the rule opens a session after it" internal/identity/identity.go \
+  's.replace("\tif in.Method != MethodProvider {\n\t\tclosed, err := s.closedByRule(ctx, tx, in.UserID)", "\tif false {\n\t\tclosed, err := s.closedByRule(ctx, tx, in.UserID)")' $app -run '^TestASecondStepBegunBeforeTheRuleCannotFinishAfterIt$'
+mutate "the rule turns on without a break-glass account" internal/identity/provider_only.go \
+  's.replace("\tif !ok {\n\t\treturn apperr.Conflict(\"no_break_glass\"", "\tif !ok \x26\x26 false {\n\t\treturn apperr.Conflict(\"no_break_glass\"")' $app -run '^TestTheRuleNeedsALocalSystemAdministratorWhoCanSignIn$'
+mutate "a break-glass account may end on a date" internal/identity/provider_only.go \
+  's.replace("\t\t  AND u.expires_at IS NULL\n", "\n")' $app -run '^TestTheRuleNeedsALocalSystemAdministratorWhoCanSignIn$'
+mutate "the last break-glass account can be disabled while the rule holds" internal/identity/provider_only.go \
+  's.replace("\tif !ok {\n\t\treturn apperr.Conflict(\"last_break_glass\"", "\tif !ok \x26\x26 false {\n\t\treturn apperr.Conflict(\"last_break_glass\"")' $app -run '^TestTheLastLocalSystemAdministratorStaysWhileTheRuleHolds$'
+mutate "turning the rule on keeps the sessions a password opened" internal/identity/provider_only.go \
+  's.replace("AND u.source <> \x27local\x27 AND s.method IS DISTINCT FROM $1", "AND u.source <> \x27local\x27 AND s.method IS DISTINCT FROM $1 AND false")' $app -run '^TestAPasswordNoLongerOpensAProviderAccountWhileTheRuleHolds$'
+mutate "a token of a provider account never rests" internal/identity/tokens.go \
+  's.replace("\tif rests {\n\t\treturn ErrNoSession\n", "\tif rests \x26\x26 false {\n\t\treturn ErrNoSession\n")' $app -run '^TestATokenOfAProviderAccountRestsThirtyDaysAfterItsLastProviderLogin$'
+mutate "a token rests however recent the login through the provider" internal/identity/provider_only.go \
+  's.replace("\treturn !recent, err\n", "\treturn true, err\n")' $app -run '^TestATokenOfAProviderAccountRestsThirtyDaysAfterItsLastProviderLogin$'
+mutate "an app connection of a provider account never rests" internal/assistants/grants.go \
+  's.replace("\tif rests {\n\t\treturn identity.ErrNoSession\n", "\tif rests \x26\x26 false {\n\t\treturn identity.ErrNoSession\n")' $app -run '^TestAnAppConnectionOfAProviderAccountRestsThirtyDaysAfterItsLastProviderLogin$'
+mutate "a passkey can be added while the rule holds" internal/identity/passkeys.go \
+  's.replace("if err := s.refuseWhileProviderOnly(ctx, c.UserID); err != nil {", "if err := error(nil); err != nil {", 1)' $app -run '^TestPasskeysOfAProviderAccountRestWhileTheRuleHolds$'
+mutate "a fresh login at the provider is a second factor without the rule" internal/identity/tokens.go \
+  's.replace("\t\tif closed {\n\t\t\treturn nil\n\t\t}\n", "\t\tif closed || true {\n\t\t\treturn nil\n\t\t}\n")' $app -run '^TestAFreshProviderLoginIsTheSecondFactorOnlyWhileTheRuleHolds$'
+mutate "the rule is turned off without a confirmation" internal/settings/login.go \
+  's.replace("if stored.(*Login).ProviderOnly \x26\x26 !l.ProviderOnly \x26\x26 !c.Confirmed {", "if false {")' $app -run '^TestLettingProviderAccountsInAnotherWayAgainIsAConfirmedChange$'
+mutate "the rule turns on without a provider" internal/httpapi/handlers_provider_only.go \
+  's.replace("if l.ProviderOnly || (!l.ShowPassword \x26\x26 !l.ShowPasskeys) {", "if false {")' $app -run '^TestTheRuleAndAPageWithOnlyTheProviderNeedAProvider$'
+mutate "the login page shows a way the administrator hid" internal/httpapi/handlers_identity.go \
+  's.replace("out := map[string]any{\"password\": login.ShowPassword,", "out := map[string]any{\"password\": true,")' $app -run '^TestTheLoginPageShowsTheWaysTheAdministratorChose$'
+mutate "a logout token with a nonce ends sessions" internal/sso/logout.go \
+  's.replace("\tcase c.Nonce != nil:\n", "\tcase false:\n")' $app -run '^TestABackChannelLogoutRefusesATokenThatDoesNotHold$'
+mutate "a logout token without the event ends sessions" internal/sso/logout.go \
+  's.replace("\tcase !isLogout:\n", "\tcase !isLogout \x26\x26 false:\n")' $app -run '^TestABackChannelLogoutRefusesATokenThatDoesNotHold$'
+mutate "a logout ends sessions opened after its token" internal/identity/provider_only.go \
+  's.replace("\"DELETE FROM sessions WHERE user_id = $1 AND created_at <= $2\"", "\"DELETE FROM sessions WHERE user_id = $1 AND $2::timestamptz IS NOT NULL\"")' $app -run '^TestABackChannelLogoutEndsTheSessionsItNames$'
+mutate "a logout by sid ends every session with that sid" internal/identity/provider_only.go \
+  's.replace("AND ($4::uuid IS NULL OR user_id = $4)`, out.SID", "AND ($4::uuid IS NULL OR $4::uuid IS NOT NULL)`, out.SID")' $app -run '^TestABackChannelLogoutBySidAndSubjectEndsOnlyThatPersonsSession$'
+mutate "the groups of the provider are not marked" internal/permissions/access.go \
+  's.replace("COALESCE(u.display_name, gr.name, \x27\x27), COALESCE(gr.source, \x27\x27)", "COALESCE(u.display_name, gr.name, \x27\x27), \x27\x27")' $app -run '^TestGroupsOfTheProviderThatHoldGlobalPermissionsAreMarked$'
+mutate "a new password may hold the names of the site" internal/identity/lifecycle.go \
+  's.replace("\t\tnames = append(names, words...)\n", "\t\t_ = words\n")' ./internal/identity/ -run '^TestANewPasswordCannotHoldTheNamesOfTheSiteOrTheDomain$'
+mutate "a new password may hold the domain of the address" internal/identity/lifecycle.go \
+  's.replace("\t\tparts = append(parts, labels[:len(labels)-1]...)\n", "\t\t_ = labels\n")' ./internal/identity/ -run '^TestANewPasswordCannotHoldTheNamesOfTheSiteOrTheDomain$'
+mutate "a session outlives the absolute limit in force" internal/identity/identity.go \
+  's.replace("return !now.Before(expires) || !now.Before(created.Add(s.maxAge))", "return !now.Before(expires)")' ./internal/identity/ -run '^TestASessionEndsAtTheAbsoluteLimitInForceCountedFromItsStart$'
+mutate "a session lasts 7 days by default" internal/config/config.go \
+  's.replace("const DefaultSessionMaxAge = 8 * time.Hour", "const DefaultSessionMaxAge = 7 * 24 * time.Hour")' $cfgpkg -run '^TestASessionEndsEightHoursAfterItStartedUnlessTheOperatorSaysOtherwise$'
+mutate "a longer idle time alone stops the server" internal/config/config.go \
+  's.replace("\t\tc.SessionMaxAge = c.SessionIdleTimeout\n", "\t\t_ = c.SessionIdleTimeout\n")' $cfgpkg -run '^TestASessionEndsEightHoursAfterItStartedUnlessTheOperatorSaysOtherwise$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

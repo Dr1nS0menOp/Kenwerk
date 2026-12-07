@@ -35,6 +35,7 @@ var sectionSafeFields = map[string]SafeFields{
 	SectionBackups:    {"interval_hours", "keep"},
 	SectionHealth:     {"disk_warn_percent", "disk_refuse_percent"},
 	SectionAssistants: {"mode", "clients", "blocked_domains", "administration"},
+	SectionLogin:      {"provider_only", "show_password", "show_passkeys", "show_provider"},
 }
 
 // sectionRedactedFields are the fields of a section recorded as changed without their values

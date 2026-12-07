@@ -24,6 +24,7 @@ import (
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/compose"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/outward"
@@ -81,7 +82,13 @@ type Service struct {
 	settings *settings.Service
 	ticket   []byte
 	log      *slog.Logger
+	// rests says whether a person's credentials rest, as identity rules (spec 117, D7).
+	rests func(context.Context, uuid.UUID) (bool, error)
 }
+
+// RestWith sets the rule that lets a person's connections rest, such as one of an account of
+// the identity provider that has not signed in through it for a while (spec 117, D7).
+func (s *Service) RestWith(rests func(context.Context, uuid.UUID) (bool, error)) { s.rests = rests }
 
 // NewService builds the authorization server on the OAuth 2.1 profile of the library. A
 // configuration that falls short of the profile is a programmer's error and stops the start.

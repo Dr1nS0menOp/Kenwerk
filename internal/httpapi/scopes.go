@@ -577,6 +577,7 @@ var routeScopes = map[string]string{
 	"PUT /api/v1/admin/role-assignments":                        identity.ScopeAdminWrite,
 	"PUT /api/v1/admin/roles/{id}":                              identity.ScopeAdminWrite,
 	"PUT /api/v1/admin/settings":                                identity.ScopeAdminWrite,
+	"PUT /api/v1/admin/settings/login":                          identity.ScopeAdminWrite,
 	"PUT /api/v1/admin/settings/{section}":                      identity.ScopeAdminWrite,
 	"PUT /api/v1/admin/settings/{section}/confirmed":            identity.ScopeAdminWrite,
 	"PUT /api/v1/admin/spaces/{id}/storage-limit":               identity.ScopeAdminWrite,

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -118,11 +119,20 @@ func (s *Service) tellOfChange(ctx context.Context, q db.Querier, userID uuid.UU
 type Policy struct {
 	IdleLimit    func(context.Context) time.Duration
 	SecondFactor func(context.Context, db.Querier) string
+	// ProviderOnly says whether accounts of the identity provider sign in only through it
+	// (spec 117). It reads through q, so a login asks inside the transaction it holds.
+	ProviderOnly func(context.Context, db.Querier) (bool, error)
 }
 
 // SetPolicy sets where the rules come from.
 func (s *Service) SetPolicy(p Policy) {
-	s.idleSetting, s.secondFactorRule = p.IdleLimit, p.SecondFactor
+	s.idleSetting, s.secondFactorRule, s.providerOnlyRule = p.IdleLimit, p.SecondFactor, p.ProviderOnly
+}
+
+// SetContextWords sets where the names of the instance come from, which a new password may
+// not hold (SEC-106).
+func (s *Service) SetContextWords(words func(context.Context) ([]string, error)) {
+	s.contextWords = words
 }
 
 // LoadBlocklist reads known bad passwords from a file of an operator, one per
@@ -149,9 +159,19 @@ func LoadBlocklist(path string) (map[string]bool, error) {
 // productWord may not appear in a password.
 const productWord = "kenwerk"
 
+// newPassword is a password someone chose, with what it may not hold.
+type newPassword struct {
+	password string
+	email    string
+	name     string
+	// extra are names of the context the caller knows that are not stored yet.
+	extra []string
+}
+
 // validateNewPassword applies every rule to a new password. NIST SP 800-63B asks
 // for a check against known bad passwords, and not for odd characters.
-func (s *Service) validateNewPassword(password, email, name string) error {
+func (s *Service) validateNewPassword(ctx context.Context, in newPassword) error {
+	password := in.password
 	if err := ValidatePassword(password); err != nil {
 		return toInvalid(err)
 	}
@@ -163,21 +183,52 @@ func (s *Service) validateNewPassword(password, email, name string) error {
 	if s.blocklist[lower] || filter.Contains(lower) {
 		return apperr.Invalid("This password is on a list of leaked passwords. Choose another one.")
 	}
-	local, _, _ := strings.Cut(strings.ToLower(email), "@")
-	// The name of the product is the first word anyone tries against a login here (SEC-106).
-	parts := append(strings.Fields(strings.ToLower(name)), local, productWord)
+	parts, err := s.contextOf(ctx, in)
+	if err != nil {
+		return err
+	}
 	for _, part := range parts {
 		if utf8.RuneCountInString(part) >= minNamePartForPassword && strings.Contains(lower, part) {
-			return apperr.Invalid("A password cannot hold your name or e-mail address.")
+			return apperr.Invalid("A password cannot hold your name, your address or the name of this site.")
 		}
 	}
 	return nil
+}
+
+// contextOf lists the words of the context a new password may not hold (SEC-106, ASVS 6.1.2 and
+// 6.2.11): the words of the person's name, the address before @ and its words, the labels of
+// the address's domain but the last, the names of the instance and of the organisation, and the
+// name of the product, the first word anyone tries against a login here.
+func (s *Service) contextOf(ctx context.Context, in newPassword) ([]string, error) {
+	local, domain, _ := strings.Cut(strings.ToLower(in.email), "@")
+	parts := append(strings.Fields(strings.ToLower(in.name)), local, productWord)
+	if labels := strings.Split(domain, "."); len(labels) > 1 {
+		parts = append(parts, labels[:len(labels)-1]...)
+	}
+	names := append([]string{in.name, local}, in.extra...)
+	if s.contextWords != nil {
+		words, err := s.contextWords(ctx)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, words...)
+	}
+	for _, name := range names {
+		parts = append(parts, strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})...)
+	}
+	return parts, nil
 }
 
 type sessionStart struct {
 	UserID uuid.UUID
 	Method string
 	Meta   RequestMeta
+	// ProviderSID is the provider's id of its session, for back-channel logout (SEC-148).
+	ProviderSID string
+	// Fresh marks a login at the provider that asked again: it confirms who the person is.
+	Fresh bool
 }
 
 // noteLogin keeps the history a person can read, and warns about a new device.
@@ -403,7 +454,10 @@ func (s *Service) ResetWithLink(ctx context.Context, token, password string, met
 		if u.Status != StatusActive {
 			return apperr.Conflict("link_invalid", "This link is no longer valid. Ask for a new one.")
 		}
-		if err := s.validateNewPassword(password, u.Email, u.DisplayName); err != nil {
+		if err := s.refuseWhileProviderOnlyIn(ctx, tx, u.ID); err != nil {
+			return err
+		}
+		if err := s.validateNewPassword(ctx, newPassword{password: password, email: u.Email, name: u.DisplayName}); err != nil {
 			return err
 		}
 		if err := s.storePassword(ctx, tx, u.ID, password); err != nil {
@@ -597,7 +651,7 @@ func (s *Service) newLocalAccount(ctx context.Context, tx pgx.Tx, data invitatio
 	if name == "" || utf8.RuneCountInString(name) > 200 {
 		return uuid.Nil, apperr.Invalid("A name has 1 to 200 characters.")
 	}
-	if err := s.validateNewPassword(in.Password, data.Email, name); err != nil {
+	if err := s.validateNewPassword(ctx, newPassword{password: in.Password, email: data.Email, name: name}); err != nil {
 		return uuid.Nil, err
 	}
 	id := ids.New()
@@ -723,6 +777,10 @@ func (s *Service) SetExpiry(ctx context.Context, c Caller, id uuid.UUID, at *tim
 		}
 		if tag.RowsAffected() == 0 {
 			return apperr.NotFound()
+		}
+		// A break-glass account has no end date (spec 117, D5).
+		if err := s.KeepsABreakGlassAccount(ctx, tx, c); err != nil {
+			return err
 		}
 		return s.record(ctx, tx, c, "user.expiry_changed", "user", id.String(), map[string]any{"expires_at": at})
 	})

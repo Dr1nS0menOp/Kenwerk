@@ -157,6 +157,10 @@ type Service struct {
 
 	idleSetting      func(context.Context) time.Duration
 	secondFactorRule func(context.Context, db.Querier) string
+	// providerOnlyRule says whether accounts of the identity provider sign in only through it
+	// (spec 117); contextWords are the names of the instance a password may not hold (SEC-106).
+	providerOnlyRule func(context.Context, db.Querier) (bool, error)
+	contextWords     func(context.Context) ([]string, error)
 	mailer           Mailer
 	origin           string
 	blocklist        map[string]bool
@@ -218,6 +222,9 @@ type NewUser struct {
 	Type              string
 	Password          string
 	GlobalPermissions []string
+	// ContextWords are names a password may not hold that are not stored yet, such as those the
+	// first setup is given in the same step (SEC-106).
+	ContextWords []string
 }
 
 // CreateLocalUser creates an account with a password and global permissions.
@@ -255,7 +262,8 @@ func (s *Service) CreateLocalUserIn(ctx context.Context, tx pgx.Tx, in NewUser, 
 			return User{}, fmt.Errorf("%w: unknown permission %q", ErrInvalidInput, p)
 		}
 	}
-	if err := s.validateNewPassword(in.Password, in.Email, in.DisplayName); err != nil {
+	if err := s.validateNewPassword(ctx, newPassword{password: in.Password, email: in.Email, name: in.DisplayName,
+		extra: in.ContextWords}); err != nil {
 		return User{}, err
 	}
 	hash, err := HashPassword(ctx, in.Password, s.params)
@@ -301,14 +309,15 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 	email = normalizeEmail(email)
 	var u User
 	var hash string
-	var locked bool
+	var locked, ofProvider bool
 	var failedInRow int
 	// An account past its end date is treated like a disabled one.
 	err := s.pool.QueryRow(ctx, `SELECT u.id, u.type,
 			CASE WHEN u.expires_at IS NOT NULL AND u.expires_at <= now() THEN 'disabled' ELSE u.status END,
-			u.email, u.display_name, u.created_at, c.password_hash, c.password_locked_at IS NOT NULL, c.failed_logins_in_row
+			u.email, u.display_name, u.created_at, c.password_hash, c.password_locked_at IS NOT NULL, c.failed_logins_in_row,
+			u.source <> 'local'
 		FROM users u JOIN local_credentials c ON c.user_id = u.id WHERE lower(u.email) = $1 AND u.type NOT IN ('service', 'example')`, email).
-		Scan(&u.ID, &u.Type, &u.Status, &u.Email, &u.DisplayName, &u.CreatedAt, &hash, &locked, &failedInRow)
+		Scan(&u.ID, &u.Type, &u.Status, &u.Email, &u.DisplayName, &u.CreatedAt, &hash, &locked, &failedInRow, &ofProvider)
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", Principal{}, err
@@ -323,6 +332,14 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 	if verr != nil && ctx.Err() != nil {
 		return "", Principal{}, verr
 	}
+	// The rule is read only for an account of the provider, after the hash, so its answer
+	// costs the same time and says the same as a wrong password (spec 117, D3).
+	closed := false
+	if found && ofProvider {
+		if closed, err = s.providerOnly(ctx, s.pool); err != nil {
+			return "", Principal{}, err
+		}
+	}
 
 	reason := ""
 	switch {
@@ -332,6 +349,8 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Reques
 		reason = "unusable_password_hash"
 	case u.Status != StatusActive:
 		reason = "user_disabled"
+	case closed:
+		reason = CodeProviderOnly
 	case locked:
 		reason = "password_locked"
 	case !ok:
@@ -487,13 +506,32 @@ func (s *Service) createSession(ctx context.Context, tx pgx.Tx, in sessionStart)
 	token := base64.RawURLEncoding.EncodeToString(b)
 	id := ids.New()
 	now := s.now()
+	// Every way a session opens comes here, so the rule closes each of them but the provider's,
+	// also the second step of a login that began before the rule was turned on (spec 117, D3).
+	if in.Method != MethodProvider {
+		closed, err := s.closedByRule(ctx, tx, in.UserID)
+		if err != nil {
+			return "", id, err
+		}
+		if closed {
+			return "", id, errProviderOnly
+		}
+	}
 	needsFactor, err := s.needsSecondFactor(ctx, tx, in.UserID)
 	if err != nil {
 		return "", id, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO sessions (id, token_hash, user_id, created_at, last_seen_at, expires_at, ip, user_agent, needs_second_factor)
-		VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8)`,
-		id, hashToken(token), in.UserID, now, now.Add(s.maxAge), in.Meta.IP, truncate(in.Meta.UserAgent, 512), needsFactor)
+	var confirmedAt *time.Time
+	var confirmedBy *string
+	if in.Fresh {
+		by := ConfirmedByProvider
+		confirmedAt, confirmedBy = &now, &by
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO sessions (id, token_hash, user_id, created_at, last_seen_at, expires_at, ip, user_agent,
+			needs_second_factor, method, provider_sid, reauth_at, reauth_method)
+		VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12)`,
+		id, hashToken(token), in.UserID, now, now.Add(s.maxAge), in.Meta.IP, truncate(in.Meta.UserAgent, 512), needsFactor,
+		in.Method, in.ProviderSID, confirmedAt, confirmedBy)
 	if err != nil {
 		return "", id, err
 	}
@@ -515,6 +553,13 @@ const (
 	sessionByID        = "s.id = $1"
 )
 
+// pastAbsoluteLimit says whether a session has reached its absolute limit: the end stamped when it
+// opened, or the limit in force now counted from its start, so a session opened under a longer
+// limit ends at the one in force (spec 117, D16).
+func (s *Service) pastAbsoluteLimit(now, created, expires time.Time) bool {
+	return !now.Before(expires) || !now.Before(created.Add(s.maxAge))
+}
+
 // sessionWhere resolves the session that matches condition, one of the constants above,
 // and removes it when it has ended.
 func (s *Service) sessionWhere(ctx context.Context, condition string, arg any) (Principal, time.Time, error) {
@@ -534,7 +579,7 @@ func (s *Service) sessionWhere(ctx context.Context, condition string, arg any) (
 	}
 	now := s.now()
 	accountEnded := accountEnds != nil && !now.Before(*accountEnds)
-	if p.User.Status != StatusActive || accountEnded || !now.Before(expires) || !now.Before(lastSeen.Add(s.idleLimit(ctx))) {
+	if p.User.Status != StatusActive || accountEnded || s.pastAbsoluteLimit(now, created, expires) || !now.Before(lastSeen.Add(s.idleLimit(ctx))) {
 		_, _ = s.pool.Exec(ctx, "DELETE FROM sessions WHERE id = $1", p.SessionID)
 		return Principal{}, time.Time{}, ErrNoSession
 	}

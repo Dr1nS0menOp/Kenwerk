@@ -318,6 +318,25 @@ test.describe('the look of every kind of screen', () => {
     await picture(page, 'login');
   });
 
+  test('LoginView: only the identity provider shown, and the link to every way (spec 117)', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/auth/providers', (route) =>
+      route.fulfill({
+        json: {
+          password: false,
+          passkey: false,
+          provider_only: true,
+          oidc: { name: 'Authentik', shown: true },
+        },
+      }),
+    );
+    await page.goto('/login');
+    await expect(page.getByRole('link', { name: 'Other ways to log in' })).toBeVisible();
+    await picture(page, 'login-provider-only');
+    await checkAccessibility(page);
+  });
+
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`SetupView: the first setup of a new install, ${colorScheme}`, async ({ browser }) => {
       // This instance has an administrator, so the server would say the setup is over. The
@@ -904,6 +923,35 @@ test.describe('the look of every kind of screen', () => {
     await provider.scrollIntoViewIfNeeded();
     await expect(page.getByText('No client secret is set.')).toBeVisible();
     await picture(page, 'admin-login-provider');
+    // The ways in (spec 117), with a provider so its switch and button show, and the password hidden.
+    await page.route('**/api/v1/auth/providers', (route) =>
+      route.fulfill({
+        json: {
+          password: true,
+          passkey: true,
+          provider_only: false,
+          oidc: { name: 'Authentik', shown: true },
+        },
+      }),
+    );
+    await page.route('**/api/v1/admin/settings/login', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            json: { provider_only: false, show_password: false, show_passkeys: true, show_provider: true },
+          })
+        : route.fallback(),
+    );
+    await page.reload();
+    await expect(page.getByText('Only Authentik lets its people in')).toBeVisible();
+    // The choices and their picture are what is new; the switch above them is a plain checkbox.
+    await page.getByRole('heading', { name: 'The login page shows', level: 3 }).scrollIntoViewIfNeeded();
+    await picture(page, 'admin-login-ways');
+    // Scrolled down, the sticky header covers part of a field above, which axe counts as a small
+    // target; the page is checked from its top, as a person arrives at it.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await checkAccessibility(page);
+    await page.unroute('**/api/v1/auth/providers');
+    await page.unroute('**/api/v1/admin/settings/login');
     await page.goto('/admin/settings');
     await page.getByRole('heading', { name: 'PDF helper', level: 2 }).scrollIntoViewIfNeeded();
     await expect(page.getByText('No token is set.')).toBeVisible();
@@ -1112,6 +1160,28 @@ test.describe('the look of every kind of screen', () => {
     await page.goto('/me/security');
     await expect(page.getByText('Your identity provider handles your password')).toBeVisible();
     await picture(page, 'account-security-provider');
+    await page.context().close();
+  });
+
+  test('SecurityView: an account the rule of the identity provider closes (spec 117)', async ({
+    browser,
+  }) => {
+    const page = await newReaderPage(browser, 'light');
+    await page.route('**/api/v1/me/security', (route) =>
+      route.fulfill({
+        json: { has_password: true, totp_enabled: false, passkeys: 1, source: 'oidc', provider_only: true },
+      }),
+    );
+    // The reader is a local account; one of the provider is never told its sign-in is weak.
+    await page.route('**/api/v1/me', async (route) => {
+      const response = await route.fetch();
+      const me = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...me, sign_in: { weak: false, prompt: false } } });
+    });
+    await page.goto('/me/security');
+    await expect(page.getByText('so your passkeys rest')).toBeVisible();
+    await picture(page, 'account-security-provider-only');
+    await checkAccessibility(page);
     await page.context().close();
   });
 

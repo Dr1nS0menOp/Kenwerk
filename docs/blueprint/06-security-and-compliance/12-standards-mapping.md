@@ -125,14 +125,14 @@ The level column is the ASVS level. Level 2 is our target (SEC-001).
 | Req | L | Short | State | Line |
 |---|---|---|---|---|
 | 6.1.1 | 1 | Document rate limits and lockout | ok | SEC-110, SEC-111, `docs/operations/install.md` |
-| 6.1.2 | 2 | Context words | gap | SEC-106 |
+| 6.1.2 | 2 | Context words | ok | SEC-106 |
 | 6.1.3 | 2 | Document pathways | part | Chapter 2 starts this |
 | 6.2.1 | 1 | Length | plan | SEC-102 |
 | 6.2.2, 6.2.3 | 1 | Changing a password | ok | SEC-115 |
 | 6.2.4 | 1 | Common passwords | plan | SEC-105 |
 | 6.2.5 to 6.2.8 | 1 | No composition, masked, paste, exact | ok | SEC-104, SEC-114 |
 | 6.2.9, 6.2.10 | 2 | Long, no rotation | ok | SEC-103, SEC-104 |
-| 6.2.11 | 2 | Context words used | gap | SEC-106 |
+| 6.2.11 | 2 | Context words used | ok | SEC-106 |
 | 6.2.12 | 2 | Breached passwords | plan | SEC-105 |
 | 6.3.1 | 1 | Stuffing and brute force | ok | SEC-109, SEC-110: failed logins and the stop after 100 are kept in the database |
 | 6.3.2 | 1 | No default accounts | ok | SEC-185 |
@@ -165,7 +165,7 @@ ASVS V6 has no requirement on user verification for passkeys, so SEC-134 appears
 
 | Req | L | Short | State | Line |
 |---|---|---|---|---|
-| 7.1.1 | 2 | Document timeouts | gap | SEC-176 |
+| 7.1.1 | 2 | Document timeouts | ok | SEC-176 |
 | 7.1.2 | 2 | Document concurrent sessions | gap | SEC-179 |
 | 7.1.3 | 2 | Document federation | gap | SEC-149 |
 | 7.2.1 | 1 | Checked on the server | ok | SEC-174 |
@@ -180,7 +180,7 @@ ASVS V6 has no requirement on user verification for passkeys, so SEC-134 appears
 | 7.5.1 | 2 | Re-authenticate for sensitive changes | gap | SEC-135, SEC-605 |
 | 7.5.2 | 2 | See and end sessions | part | SEC-177 |
 | 7.5.3 | 3 | Extra factor for highly sensitive actions | plan | SEC-605 |
-| 7.6.1 | 2 | Provider and app lifetimes | gap | SEC-148 |
+| 7.6.1 | 2 | Provider and app lifetimes | ok | SEC-148 |
 | 7.6.2 | 2 | Explicit action for a session | ok | |
 
 ### V8 Authorization
@@ -211,7 +211,7 @@ We issue none. ID tokens are checked by `go-oidc`, and were not walked line by l
 | 10.2.2 | 2 | Mix-up | n/a | SEC-147 |
 | 10.2.3 | 3 | Few scopes | ok | Only what login needs |
 | 10.5.1 to 10.5.4 | 2 | Nonce, stable subject, issuer, audience | ok | SEC-140 to SEC-143 |
-| 10.5.5 | 2 | Forced logout through back-channel logout | n/a | Applies once SEC-148 is built |
+| 10.5.5 | 2 | Forced logout through back-channel logout | ok | SEC-148 |
 
 The rest of V10 is for authorization servers, which we are not until phase 7.
 
@@ -331,7 +331,7 @@ Not used.
 
 Level 2 is the aim, so these are what stands between us and it, leaving out what is planned or partly met.
 
-- **Gaps:** 3.5.5, 6.1.1, 6.1.2, 6.2.11, 6.5.2, 7.1.1, 7.1.2, 7.1.3, 7.2.2, 7.4.3, 7.4.5, 7.5.1, 7.6.1, 14.3.1, 14.3.3, 15.1.2.
+- **Gaps:** 3.5.5, 6.1.1, 6.5.2, 7.1.2, 7.1.3, 7.2.2, 7.4.3, 7.4.5, 7.5.1, 14.3.1, 14.3.3, 15.1.2. Spec 117 closed 6.1.2, 6.2.11, 7.1.1 and 7.6.1.
 - **Chosen to wait, and so a known exception:** 16.4.3 (a separate log system). 5.4.3 (antivirus) was one until wave AV1 built it (spec 111).
 
 ## 12.2 OWASP Top 10:2025

@@ -400,6 +400,156 @@ function LoginMethods() {
   );
 }
 
+/** The login section (spec 117): the rule that the identity provider is the only way into its
+ * accounts, and which ways the login page shows. */
+interface LoginSection {
+  provider_only: boolean;
+  show_password: boolean;
+  show_passkeys: boolean;
+  show_provider: boolean;
+}
+
+const PROVIDER_SOURCES = ['oidc', 'scim'];
+const ADMIN_PERMISSIONS = ['administrator', 'system_administrator'];
+
+/** Groups the identity provider fills that hold administration: whoever the provider adds to
+ * one becomes an administrator here (SEC-151). */
+function ProviderAdminGroups() {
+  const { t } = useTranslation();
+  const q = useQuery({
+    queryKey: ['global-holders'],
+    queryFn: () => api.get<{ holders: GlobalHolder[] }>('/admin/global-permissions'),
+  });
+  const names = [
+    ...new Set(
+      (q.data?.holders ?? [])
+        .filter(
+          (h) =>
+            h.type === 'group' &&
+            PROVIDER_SOURCES.includes(h.source) &&
+            ADMIN_PERMISSIONS.includes(h.permission),
+        )
+        .map((h) => h.name),
+    ),
+  ];
+  if (names.length === 0) return null;
+  return (
+    <Notice kind="warning" title={t('rules.providerAdminGroupsTitle')}>
+      {t('rules.providerAdminGroups', { groups: names.join(', ') })}
+    </Notice>
+  );
+}
+
+/** A small picture of the login page with the ways chosen, so the choice shows before it is saved. */
+function LoginPreview({ form, provider }: { form: LoginSection; provider: string }) {
+  const { t } = useTranslation();
+  return (
+    <figure className="login-preview" aria-label={t('rules.loginPreview')}>
+      <figcaption className="muted">{t('rules.loginPreview')}</figcaption>
+      <div className="login-preview-card" aria-hidden="true">
+        {form.show_password && (
+          <>
+            <span className="login-preview-field" />
+            <span className="login-preview-field" />
+            <span className="login-preview-button primary">{t('login.submit')}</span>
+          </>
+        )}
+        {form.show_passkeys && <span className="login-preview-button">{t('login.passkey')}</span>}
+        {provider && form.show_provider && <span className="login-preview-button">{provider}</span>}
+      </div>
+    </figure>
+  );
+}
+
+/** Show or hide one way in on the login page: two radio options, stacked closely (ADM-141). */
+function WayChoice({
+  name,
+  label,
+  shown,
+  onChange,
+}: {
+  name: string;
+  label: string;
+  shown: boolean;
+  onChange: (shown: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <fieldset className="choices">
+      <legend>{label}</legend>
+      <label className="check">
+        <input type="radio" name={name} checked={shown} onChange={() => onChange(true)} />
+        {t('rules.wayShow')}
+      </label>
+      <label className="check">
+        <input type="radio" name={name} checked={!shown} onChange={() => onChange(false)} />
+        {t('rules.wayHide')}
+      </label>
+    </fieldset>
+  );
+}
+
+function LoginRuleForm({ canConfirm }: { canConfirm: boolean }) {
+  const { t } = useTranslation();
+  const providers = useQuery({
+    queryKey: ['providers'],
+    queryFn: () => api.get<{ oidc?: { name: string } }>('/auth/providers'),
+  });
+  const provider = providers.data?.oidc?.name ?? '';
+  return (
+    <SectionForm<LoginSection>
+      section="login"
+      title={t('rules.loginRule')}
+      intro={t('rules.loginRuleIntro')}
+      canConfirm={canConfirm}
+      confirmNote={t('rules.confirmLogin')}
+    >
+      {(form, set) => (
+        <>
+          {provider ? (
+            <Switch
+              label={t('rules.providerOnly', { provider })}
+              value={form.provider_only}
+              onChange={(provider_only) => set({ provider_only })}
+            />
+          ) : (
+            <p className="muted">{t('rules.providerOnlyNeedsProvider')}</p>
+          )}
+          <p className="muted">{t('rules.providerOnlyHelp')}</p>
+          {form.provider_only && <ProviderAdminGroups />}
+          <div className="login-ways">
+            <div>
+              <h3>{t('rules.loginWays')}</h3>
+              <p className="muted">{t('rules.loginWaysHelp')}</p>
+              <WayChoice
+                name="show_password"
+                label={t('rules.showPassword')}
+                shown={form.show_password}
+                onChange={(show_password) => set({ show_password })}
+              />
+              <WayChoice
+                name="show_passkeys"
+                label={t('rules.showPasskeys')}
+                shown={form.show_passkeys}
+                onChange={(show_passkeys) => set({ show_passkeys })}
+              />
+              {provider && (
+                <WayChoice
+                  name="show_provider"
+                  label={t('rules.showProvider', { provider })}
+                  shown={form.show_provider}
+                  onChange={(show_provider) => set({ show_provider })}
+                />
+              )}
+            </div>
+            <LoginPreview form={form} provider={provider} />
+          </div>
+        </>
+      )}
+    </SectionForm>
+  );
+}
+
 /**
  * Login and second factor (ADM-072): the access rules with their guard, the login methods, and
  * the identity provider (spec 101).
@@ -409,6 +559,7 @@ export function LoginTab({ me }: { me: Me }) {
     <>
       <AccessForm canConfirm={isSystemAdministrator(me)} />
       <LoginMethods />
+      <LoginRuleForm canConfirm={isSystemAdministrator(me)} />
       <IdentityProviderPart isSystem={isSystemAdministrator(me)} />
     </>
   );
@@ -418,6 +569,8 @@ interface GlobalHolder {
   permission: string;
   type: string;
   name: string;
+  /** Where a group comes from; oidc or scim for one the identity provider fills (SEC-151). */
+  source: string;
 }
 
 /** Instance permissions (ADM-073): who holds a permission over the whole instance, read only. */
@@ -445,7 +598,12 @@ export function InstancePermissionsTab() {
               <tr key={h.permission + h.type + h.name}>
                 <td>{permissionLabel(t, 'instance', h.permission)}</td>
                 <td>{h.name}</td>
-                <td>{t(`roles.subject_${h.type}`)}</td>
+                <td>
+                  {t(`roles.subject_${h.type}`)}
+                  {PROVIDER_SOURCES.includes(h.source) && (
+                    <span className="muted"> {t('rules.fromProvider')}</span>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

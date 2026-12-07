@@ -61,6 +61,12 @@ func (s *Service) loadPasskeyUser(ctx context.Context, q db.Querier, id uuid.UUI
 	if err != nil {
 		return nil, err
 	}
+	// While only the provider lets an account of the provider in, its passkeys rest: every use
+	// sees none, so login, the second step, confirming and signing all fail (spec 117, D4).
+	closed, err := s.closedByRule(ctx, q, id)
+	if err != nil || closed {
+		return u, err
+	}
 	rows, err := q.Query(ctx, "SELECT credential FROM webauthn_credentials WHERE user_id = $1", id)
 	if err != nil {
 		return nil, err
@@ -109,6 +115,9 @@ func (s *Service) keepUsedPasskey(ctx context.Context, tx pgx.Tx, userID uuid.UU
 // BeginPasskey starts registering a passkey. It returns the options for the
 // browser and a token for FinishPasskey.
 func (s *Service) BeginPasskey(ctx context.Context, c Caller) (any, string, error) {
+	if err := s.refuseWhileProviderOnly(ctx, c.UserID); err != nil {
+		return nil, "", err
+	}
 	u, err := s.loadPasskeyUser(ctx, s.pool, c.UserID)
 	if err != nil {
 		return nil, "", err
@@ -136,6 +145,10 @@ func (s *Service) FinishPasskey(ctx context.Context, c Caller, token, name strin
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 100 {
 		return apperr.Invalid("Give the passkey a name of at most 100 characters.")
+	}
+	// A registration begun just before the rule was turned on ends here too.
+	if err := s.refuseWhileProviderOnly(ctx, c.UserID); err != nil {
+		return err
 	}
 	var session webauthn.SessionData
 	owner, err := s.TakeChallenge(ctx, s.pool, challengePasskeyRegister, token, &session)
@@ -393,8 +406,20 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, token string, response
 		sessionToken, p, err = s.OpenSession(ctx, tx, found.id, "passkey", meta)
 		return err
 	})
-	if errors.Is(err, ErrInvalidCredentials) {
-		return fail("user_disabled")
+	if reason := sessionRefusal(err); reason != "" {
+		return fail(reason)
 	}
 	return sessionToken, p, err
+}
+
+// sessionRefusal names why opening a session was refused for the audit log, or "" when it was
+// not: the rule of spec 117 closed the account, or the account is no longer active.
+func sessionRefusal(err error) string {
+	switch {
+	case errors.Is(err, errProviderOnly):
+		return CodeProviderOnly
+	case errors.Is(err, ErrInvalidCredentials):
+		return "user_disabled"
+	}
+	return ""
 }

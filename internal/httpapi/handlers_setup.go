@@ -122,7 +122,9 @@ func (s *Server) checkSetupInput(in setupInput) error {
 // Welcome space in the same step, so the worker never decides between the two (spec 104).
 func (s *Server) completeSetup(ctx context.Context, in setupInput, from setup.Attempt, meta identity.RequestMeta) (identity.User, error) {
 	user := identity.NewUser{Email: in.Email, DisplayName: in.Name, Type: identity.TypeMember,
-		Password: in.Password, GlobalPermissions: identity.AllGlobalPermissions}
+		Password: in.Password, GlobalPermissions: identity.AllGlobalPermissions,
+		// The organisation is stored only after this step, so its name is checked from here (SEC-106).
+		ContextWords: []string{in.Organisation}}
 	actor := identity.Actor{Type: audit.ActorAnonymous}
 	var created identity.User
 	err := s.deps.Setup.Complete(ctx, in.Code, from, func(tx pgx.Tx) error {

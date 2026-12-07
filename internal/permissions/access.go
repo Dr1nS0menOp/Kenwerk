@@ -285,11 +285,14 @@ type GlobalHolder struct {
 	Permission string `json:"permission"`
 	Type       string `json:"type"`
 	Name       string `json:"name"`
+	// Source is where a group comes from: local, or scim or oidc for a group the identity
+	// provider fills, whose members change outside this instance (SEC-151). Empty for a person.
+	Source string `json:"source"`
 }
 
 // GlobalHolders lists who holds each global permission, directly or as a group.
 func (s *Service) GlobalHolders(ctx context.Context) ([]GlobalHolder, error) {
-	rows, err := s.pool.Query(ctx, `SELECT g.permission, g.subject_type, COALESCE(u.display_name, gr.name, '')
+	rows, err := s.pool.Query(ctx, `SELECT g.permission, g.subject_type, COALESCE(u.display_name, gr.name, ''), COALESCE(gr.source, '')
 		FROM global_grants g
 		LEFT JOIN users u ON g.subject_type = 'user' AND u.id = g.subject_id
 		LEFT JOIN groups gr ON g.subject_type = 'group' AND gr.id = g.subject_id
@@ -299,7 +302,7 @@ func (s *Service) GlobalHolders(ctx context.Context) ([]GlobalHolder, error) {
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (GlobalHolder, error) {
 		var h GlobalHolder
-		err := r.Scan(&h.Permission, &h.Type, &h.Name)
+		err := r.Scan(&h.Permission, &h.Type, &h.Name, &h.Source)
 		return h, err
 	})
 	if out == nil {

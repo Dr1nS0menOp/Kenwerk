@@ -268,8 +268,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (identity.Prin
 	if err != nil {
 		return identity.Principal{}, err
 	}
-	if !s.tokenHolds(ctx, raw, token) {
-		return identity.Principal{}, identity.ErrNoSession
+	if err := s.mayGoOn(ctx, raw, token, u.ID); err != nil {
+		return identity.Principal{}, err
 	}
 	p := identity.GrantPrincipal(u, identity.GrantRef{ID: g.ID, ClientID: g.ClientID, ClientName: g.ClientName},
 		identity.ExpandScopes(g.Scopes), g.Spaces)
@@ -279,6 +279,25 @@ func (s *Service) Authenticate(ctx context.Context, token string) (identity.Prin
 		}
 	}
 	return p, nil
+}
+
+// mayGoOn says whether a token found may be used: the library holds it (tokenHolds), and its
+// person's connections do not rest under the rule of spec 117 (RestWith). ErrNoSession when not.
+func (s *Service) mayGoOn(ctx context.Context, raw []byte, token string, userID uuid.UUID) error {
+	if !s.tokenHolds(ctx, raw, token) {
+		return identity.ErrNoSession
+	}
+	if s.rests == nil {
+		return nil
+	}
+	rests, err := s.rests(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if rests {
+		return identity.ErrNoSession
+	}
+	return nil
 }
 
 // tokenHolds lets the library check the token against what was stored: its signature, its

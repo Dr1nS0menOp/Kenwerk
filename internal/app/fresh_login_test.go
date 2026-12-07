@@ -14,7 +14,12 @@ import (
 // freshLogin walks a step-up through the provider and returns where the browser ends up.
 func (e *env) freshLogin(p *idp, claims map[string]any) (string, url.Values) {
 	e.t.Helper()
-	c := noRedirect()
+	return e.freshLoginIn(p, noRedirect(), claims)
+}
+
+// freshLoginIn is freshLogin in the browser c, which keeps the session it opens.
+func (e *env) freshLoginIn(p *idp, c *http.Client, claims map[string]any) (string, url.Values) {
+	e.t.Helper()
 	resp, _ := e.do(c, "GET", "/api/v1/auth/oidc/start?prompt=login", "")
 	if resp.StatusCode != http.StatusFound {
 		e.t.Fatalf("start: %d", resp.StatusCode)

@@ -521,7 +521,7 @@ func (s *Server) handleSectionSet(w http.ResponseWriter, r *http.Request) {
 
 // confirmedSections are the sections where a change can let more through than before.
 var confirmedSections = []string{settings.SectionAccess, settings.SectionRetention, settings.SectionBackups, settings.SectionHealth,
-	settings.SectionAssistants}
+	settings.SectionAssistants, settings.SectionLogin}
 
 // handleSectionSetConfirmed stores a section for a system administrator who logged in again
 // (route rule) and gives a second factor now: a code, a recovery code, or a passkey confirmed
@@ -540,6 +540,12 @@ func (s *Server) handleSectionSetConfirmed(w http.ResponseWriter, r *http.Reques
 	if decodeJSON(w, r, maxSmallBody, &in) != nil || len(in.Settings) == 0 {
 		badBody(w)
 		return
+	}
+	if section == settings.SectionLogin {
+		if err := s.checkLoginFitsProvider(in.Settings); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	if !s.confirmSecondFactor(w, r, in.Code) {
 		return

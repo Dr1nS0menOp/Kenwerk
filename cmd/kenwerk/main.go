@@ -510,6 +510,8 @@ func cmdCreateAdmin(ctx context.Context, args []string, stdin io.Reader, stdout 
 	u, err := svc.CreateLocalUser(ctx, identity.NewUser{
 		Email: *email, DisplayName: *name, Type: identity.TypeMember, Password: password,
 		GlobalPermissions: identity.AllGlobalPermissions,
+		// The names of the instance and of the organisation, which a password may not hold (SEC-106).
+		ContextWords: []string{cfg.InstanceName, *organisation},
 	}, identity.SystemActor("cli"), identity.RequestMeta{})
 	if err != nil {
 		return err

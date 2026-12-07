@@ -34,6 +34,27 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+// A session ends 8 hours after it started, however busy (spec 117, D16). An operator who set
+// only a longer idle time keeps a server that starts, with that time as the absolute limit too;
+// one who set both the wrong way round is told.
+func TestASessionEndsEightHoursAfterItStartedUnlessTheOperatorSaysOtherwise(t *testing.T) {
+	load := func(vars map[string]string) (Config, error) {
+		vars["KENWERK_DATABASE_URL"] = "postgres://x"
+		return Load(env(vars))
+	}
+	c, err := load(map[string]string{})
+	if err != nil || c.SessionMaxAge != 8*time.Hour {
+		t.Fatalf("default absolute limit: %v %v", c.SessionMaxAge, err)
+	}
+	c, err = load(map[string]string{"KENWERK_SESSION_IDLE_TIMEOUT": "24h"})
+	if err != nil || c.SessionMaxAge != 24*time.Hour {
+		t.Fatalf("an idle time longer than the default limit: %v %v", c.SessionMaxAge, err)
+	}
+	if _, err := load(map[string]string{"KENWERK_SESSION_IDLE_TIMEOUT": "24h", "KENWERK_SESSION_MAX_AGE": "12h"}); err == nil {
+		t.Fatal("an idle time longer than the absolute limit the operator set was taken")
+	}
+}
+
 // Single sign-on makes no account until an operator says so, and then only for an address
 // the provider verified, unless the operator says that too.
 func TestSingleSignOnMakesNoAccountsByDefault(t *testing.T) {

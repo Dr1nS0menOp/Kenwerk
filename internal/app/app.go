@@ -230,6 +230,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.settings.UseInstanceName(cfg.InstanceName, instanceNameLock(a.startedWith))
 	a.identity.SetIssuerName(a.settings.InstanceName)
 	a.identity.SetPolicy(a.accessPolicy())
+	a.useProviderRule()
 	a.people = people.NewService(a.pool, a.perms, a.store, a.identity)
 	a.console = console.NewService(a.pool, a.store, func() int { return a.thresholds().DiskWarnPercent })
 	a.features = features.NewService(a.pool, a.settings)
@@ -348,6 +349,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
+	if a.assistants != nil {
+		a.assistants.RestWith(a.identity.TokenRests)
+	}
 	a.pending = pending.NewService(a.pool)
 
 	if cfg.Role.RunsAPI() {
@@ -391,6 +395,11 @@ func (a *App) accessPolicy() identity.Policy {
 		// Login asks inside its transaction, so the rule is read through it (spec 050).
 		SecondFactor: func(ctx context.Context, q db.Querier) string {
 			return a.secondFactorRule(ctx, q, read(ctx, q).SecondFactor)
+		},
+		// A rule that cannot be read is an error, never an open door (spec 117).
+		ProviderOnly: func(ctx context.Context, q db.Querier) (bool, error) {
+			login, err := a.settings.ReadLogin(ctx, q)
+			return login.ProviderOnly, err
 		},
 	}
 }
