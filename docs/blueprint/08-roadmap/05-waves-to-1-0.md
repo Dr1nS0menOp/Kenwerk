@@ -274,7 +274,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 17a | **CI1** | Opus | L | landed | Landed 2026-12-07 (spec 119), with migration 0098: the space backup in CSV form, before 1.0 by the product owner's decision of 2026-12-06 (ADR-057); the XML and HTML exports follow as CI2 and CI3 |
 | 18 | **UP4** | Opus | M | when UP3 has landed |  |
 | 19 | **SG4** | Opus | M | when SG3 has landed | Not beside SA1: the same section of space settings |
-| 20 | **CS6** | Opus | M | landed | Landed 2026-12-07 (spec 120), built 2026-12-06 on CS2a: the worker on Helm, LXC and the packages; CSL-006, CSL-421 and CSL-422 built; no migration. A k3s run and a run on a Proxmox LXC container are still to do |
+| 20 | **CS6** | Opus | M | landed | Landed 2026-12-08 (spec 120), built 2026-12-06 on CS2a: the worker on Helm, LXC and the packages; CSL-006, CSL-421 and CSL-422 built; no migration. A k3s run and a run on a Proxmox LXC container are still to do |
 | 21 | **UP5** | Opus | M | when UP4 has landed |  |
 | 22 | **SG5** | Opus | M | when SG4 has landed | From here the format of proposals is settled |
 | 23 | **UP6** | Opus | L | when questions 1 to 3 of spec 103 are answered |  |
