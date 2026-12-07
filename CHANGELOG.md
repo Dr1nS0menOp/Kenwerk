@@ -3,6 +3,15 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: four conditions for rules, with their forms (spec 121, wave AU6)
+- A rule can **compare two values**: equals, does not equal, starts with, contains, does not contain, has a part that matches a pattern, matches a pattern as a whole, does not match a pattern, and is less than or more than, for numbers and days. Each value is typed text, values of the run such as the title of the page, or both. A second value left empty asks whether the first is empty. Capital and small letters count as the same unless you say otherwise. A pattern is read in the RE2 syntax, takes no longer on a long text, is at most 200 characters once its values are filled in, and a title put into it is read as plain letters (PLT-064 to PLT-066)
+- A **page condition** holds rows that must all match: the title, text, status, labels, the day it was made, changed or reviewed, the author, owner and last editor, and whether it is archived, restricted or has comments closed (PLT-067)
+- A **person condition** holds when the person who caused the run, or the author, owner or last editor of the page, is one of the people you chose or in one of the groups you chose (PLT-068)
+- A **search condition** holds when the page is among the results of a search, for the account of the rule. It is the search of the search box, but stricter: a query the box would change, such as a field with nothing after it, is a problem beside its field with the place and the reason, and is never read as plain words. A rule holds at most 3 of them (PLT-069)
+- A condition that cannot tell, such as a value that is no number, makes the rule do nothing and the log says why; putting it inside "Does not hold" never turns it into a yes. In a For each step the page is passed over, and the run says so once
+- Each form has an explanation with an example and its filled-in result, and a guide, "Conditions of a rule" (PLT-066). The new conditions are in the list of conditions (PLT-146); the For each types wait for wave AU5
+- A test of a rule on an event reads you as the person who caused it, and says so
+- Upgrade impact: **no migration.** A rule with one of the four conditions is of format 2, like one with a For each step: it cannot be made, changed or taken over while a node of the previous release runs, and the previous release shows it as having a problem and never runs it. See `docs/operations/upgrade.md`. No dependency changed
 ### Added: editing the chain of a rule, remove, drag, zoom and undo (spec 121, wave AU1)
 - A step is removed from its card with Delete or Backspace, and from the menu of the card (a right click, the menu key or Shift F10). A placeholder's list of types has Remove in its heading row, so a placeholder can always be taken away. The trigger stays (PLT-085, PLT-165)
 - A card is dragged to another place with a mouse, a pen or a finger (a finger lifts it by pressing and holding). A line shows where it will land; a place where it may not go says why, and Escape puts the card back. Move up, Move down and Alt with an arrow key still do the same (PLT-166)
