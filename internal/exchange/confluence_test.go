@@ -577,17 +577,17 @@ func mustPassGate(t *testing.T, doc document.Node) string {
 }
 
 func TestAnUnknownMacroStaysVisibleAsText(t *testing.T) {
-	got := readStorage(`<ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">ABC-1</ac:parameter>` +
+	got := readStorage(`<ac:structured-macro ac:name="document-state"><ac:parameter ac:name="key">ABC-1</ac:parameter>` +
 		`<ac:rich-text-body><p>inside words</p></ac:rich-text-body></ac:structured-macro>` +
 		`<p>before <strong><ac:structured-macro ac:name="mystery-inline"/></strong> after</p>`)
 	raw := mustPassGate(t, got.doc)
 	text := document.Text(got.doc)
-	for _, want := range []string{"Not carried over: jira", "key: ABC-1", "inside words", "[Not carried over: mystery-inline]", "after"} {
+	for _, want := range []string{"Not carried over: document-state", "key: ABC-1", "inside words", "[Not carried over: mystery-inline]", "after"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %q", want, text)
 		}
 	}
-	if got.notes["jira"] != 1 || got.notes["mystery-inline"] != 1 || !strings.Contains(raw, `"panel"`) {
+	if got.notes["document-state"] != 1 || got.notes["mystery-inline"] != 1 || !strings.Contains(raw, `"panel"`) {
 		t.Fatalf("notes %v\n%s", got.notes, raw)
 	}
 }

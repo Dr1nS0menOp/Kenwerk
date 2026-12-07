@@ -74,6 +74,10 @@ type ConfluenceReport struct {
 	// Properties counts the content properties by name, Links the links of the pages (D26, D29).
 	Properties map[string]int  `json:"properties"`
 	Links      ConfluenceLinks `json:"links"`
+	// Macros counts every macro of the current texts by name, JiraSites the Jira sites they name
+	// by server id (D29). Notes, above, are those that stayed a note.
+	Macros    map[string]int `json:"macros"`
+	JiraSites map[string]int `json:"jira_sites"`
 }
 
 // StartConfluenceImport stores a space backup from Confluence and reads it for the report.
@@ -317,6 +321,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	report.Accounts, report.People = p.accountReport()
 	report.ClosedPages = p.counts.closedPages
 	report.Properties, report.Links = x.extras.properties, x.extras.links
+	report.Macros, report.JiraSites = p.counts.macros, p.counts.servers
 	warn := func(n int, format string) {
 		if n > 0 && len(result.Warnings) < maxWarnings {
 			result.Warnings = append(result.Warnings, fmt.Sprintf(format, n))

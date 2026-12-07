@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/document"
 )
 
 // Limits on the Jira sites an administrator names (spec 119, D24).
@@ -43,6 +44,48 @@ func cleanJiraSites(in map[string]string) (map[string]string, error) {
 		out[id] = site
 	}
 	return out, nil
+}
+
+// jiraMacro is a Jira macro in a line of text (D24). An issue key stays as the key, a link when
+// the administrator gave the address of its site; a query or a chart cannot run here, so it stays
+// a note that shows the query.
+func (r *storageReader) jiraMacro(name string, params map[string]string, marks []document.Mark) []document.Node {
+	serverID := strings.TrimSpace(params["serverid"])
+	if serverID != "" {
+		countName(r.out.servers, technicalName(serverID, maxJiraServerID))
+	}
+	key := strings.TrimSpace(params["key"])
+	if name == "jira" && issueKey.MatchString(key) {
+		return r.issueText(serverID, key, marks)
+	}
+	countName(r.out.notes, reportKey(name))
+	nodes := textNodes("["+notCarriedOver+name+"]", marks)
+	shown := strings.TrimSpace(firstOf(params["jqlquery"], params["jql"], key))
+	if shown == "" {
+		return nodes
+	}
+	shown = string(cutRunes([]rune(shown), maxNoteParameterRunes))
+	return append(nodes, document.Node{Type: document.TypeText, Text: " "}, document.Node{Type: document.TypeText, Text: shown, Marks: codeMarks(marks)})
+}
+
+// codeMarks adds the mark of code to the marks of a text, unless it has marks already: a text
+// that is bold or linked keeps its marks, and is not made code.
+func codeMarks(marks []document.Mark) []document.Mark {
+	if len(marks) > 0 {
+		return marks
+	}
+	return []document.Mark{{Type: document.MarkCode}}
+}
+
+// issueText is the key of an issue in a line: a link to the issue when the address of its site
+// is known, else the key as code.
+func (r *storageReader) issueText(serverID, key string, marks []document.Mark) []document.Node {
+	if r.links.jira != nil {
+		if site, ok := r.links.jira(serverID); ok {
+			return textNodes(key, withLink(marks, site+"/browse/"+key))
+		}
+	}
+	return []document.Node{{Type: document.TypeText, Text: key, Marks: codeMarks(marks)}}
 }
 
 func jiraAddress(raw string) (string, bool) {

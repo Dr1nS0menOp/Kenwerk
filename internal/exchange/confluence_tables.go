@@ -123,6 +123,16 @@ func countName(counts map[string]int, name string) {
 	counts[name]++
 }
 
+// addCounts adds the counts of one text to the counts of the space, with the same cap on names.
+func addCounts(into, from map[string]int) {
+	for name, n := range from {
+		if _, known := into[name]; !known && len(into) >= maxCountedKeys {
+			name = otherName
+		}
+		into[name] += n
+	}
+}
+
 func (x *cfIndex) readProperty(r tableRow) error {
 	if !x.extras.room(tableProperties) {
 		return nil

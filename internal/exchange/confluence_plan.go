@@ -173,7 +173,9 @@ type cfCounts struct {
 	// closedPages counts the pages that stay closed to everyone but the importer because a
 	// subject of a restriction could not be matched (D21).
 	closedPages int
-	notes       map[string]int
+	// notes counts the macros that stayed a note, macros every macro, servers the Jira sites
+	// that macros name; each by name.
+	notes, macros, servers map[string]int
 }
 
 // cfPlanner turns the rows of one page into what is written. The report and the run use the
@@ -200,7 +202,7 @@ type cfPlanner struct {
 
 func newPlanner(x *cfIndex, targets map[string]uuid.UUID, people, groups map[string]uuid.UUID, importer, origin uuid.UUID, maxUpload int64) *cfPlanner {
 	p := &cfPlanner{x: x, targets: targets, titles: map[string]int64{}, people: people, groups: groups,
-		importer: importer, origin: origin, maxUpload: maxUpload, counts: cfCounts{notes: map[string]int{}}, now: time.Now().UTC(),
+		importer: importer, origin: origin, maxUpload: maxUpload, counts: cfCounts{notes: map[string]int{}, macros: map[string]int{}, servers: map[string]int{}}, now: time.Now().UTC(),
 		pageTitles: map[int64]string{}, stats: newAccountStats(), met: touched{}}
 	for _, it := range x.pages {
 		key := strings.ToLower(strings.TrimSpace(it.title))
@@ -305,6 +307,17 @@ func (p *cfPlanner) links(page *cfItem) storageLinks {
 		},
 		name: p.nameOf,
 		task: func(number string) (taskExtra, bool) { return p.taskExtra(page, number) },
+		self: func() uuid.UUID { return p.target(cfPage, page.id) },
+		parent: func() (uuid.UUID, bool) {
+			if page.parent == 0 {
+				return uuid.Nil, false
+			}
+			return p.target(cfPage, page.parent), true
+		},
+		jira: func(serverID string) (string, bool) {
+			site, ok := p.jiraSites[serverID]
+			return site, ok
+		},
 	}
 }
 
@@ -325,8 +338,12 @@ func (p *cfPlanner) documentOf(page, it *cfItem) (document.Node, error) {
 		return textDocument(body), nil
 	}
 	got := storageToDocument(body, p.links(page))
-	for name, n := range got.notes {
-		p.counts.notes[name] += n
+	// The report counts what the space holds now: its current texts and its comments, not each
+	// older version again.
+	if it == page || it.kind == cfComment {
+		addCounts(p.counts.notes, got.notes)
+		addCounts(p.counts.macros, got.macros)
+		addCounts(p.counts.servers, got.servers)
 	}
 	p.counts.keptAsWords += got.kept
 	if got.unread {

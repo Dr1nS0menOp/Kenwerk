@@ -41,6 +41,11 @@ type storageLinks struct {
 	name func(userKey, accountID string) string
 	// task is what the table of the task add-on says of the task with this number on the page.
 	task func(number string) (taskExtra, bool)
+	// self is the page the body belongs to, parent its parent, and jira the address an
+	// administrator gave to a Jira site by its server id.
+	self   func() uuid.UUID
+	parent func() (uuid.UUID, bool)
+	jira   func(serverID string) (string, bool)
 }
 
 // taskExtra is the row of the task add-on for a task of the text, when there is one.
@@ -61,6 +66,9 @@ type storageResult struct {
 	kept int
 	// unread is true when the body broke off, and its rest was kept as text.
 	unread bool
+	// macros counts every macro by name, converted or not, and servers the Jira sites that
+	// macros name, by server id (D29).
+	macros, servers map[string]int
 }
 
 // xnode is one element or piece of text of a body. Names keep their prefix, as "ac:link".
@@ -172,7 +180,8 @@ func (t *storageTree) take(tok xml.Token) {
 // storageToDocument turns a body in the storage format into a document that passes the gate.
 // What has no equal here stays visible as text (SEC-354, D10).
 func storageToDocument(body string, links storageLinks) storageResult {
-	r := &storageReader{links: links, out: storageResult{notes: map[string]int{}}}
+	r := &storageReader{links: links, converters: newConverters(),
+		out: storageResult{notes: map[string]int{}, macros: map[string]int{}, servers: map[string]int{}}}
 	if len(body) > maxStorageBodyBytes {
 		r.out.doc = noteOf(bodyTooLarge)
 		return r.out
@@ -192,30 +201,78 @@ func storageToDocument(body string, links storageLinks) storageResult {
 }
 
 type storageReader struct {
-	links storageLinks
-	out   storageResult
+	links      storageLinks
+	out        storageResult
+	converters map[string]macroConverter
+	// listed counts the macros of this text that became an include or a list (D32).
+	listed int
 }
+
+// countMacro counts a macro by its name.
+func (r *storageReader) countMacro(name string) { countName(r.out.macros, reportKey(name)) }
 
 // gated checks each block on its own, so a block the gate refuses becomes its words and the
 // rest of the page keeps its form (D10).
 func (r *storageReader) gated(blocks []document.Node) document.Node {
 	doc := document.Node{Type: document.TypeDoc}
 	for _, b := range blocks {
-		if passesGate(b) {
-			doc.Content = append(doc.Content, b)
-			continue
-		}
-		r.out.kept++
-		words := strings.TrimSpace(allWordsOf(b))
-		if words == "" {
-			continue
-		}
-		doc.Content = append(doc.Content, noteOf(partKeptAsWords+"\n"+words).Content...)
+		doc.Content = append(doc.Content, r.fit(b, 0)...)
 	}
 	if len(doc.Content) == 0 {
 		return document.Empty()
 	}
 	return doc
+}
+
+// fit keeps a block that the gate takes. A container that the gate refuses is taken apart, so its
+// other blocks keep their form and only the refused one becomes its words (D31); anything else
+// becomes its words.
+func (r *storageReader) fit(block document.Node, level int) []document.Node {
+	if passesGate(block) {
+		return []document.Node{block}
+	}
+	if repaired, ok := r.repair(block, level); ok {
+		return []document.Node{repaired}
+	}
+	r.out.kept++
+	words := strings.TrimSpace(allWordsOf(block))
+	if words == "" {
+		return nil
+	}
+	return noteOf(partKeptAsWords + "\n" + words).Content
+}
+
+// fitAll fits each block, and never returns an empty list: a container needs a block.
+func (r *storageReader) fitAll(blocks []document.Node, level int) []document.Node {
+	var out []document.Node
+	for _, b := range blocks {
+		out = append(out, r.fit(b, level)...)
+	}
+	if len(out) == 0 {
+		return []document.Node{{Type: document.TypeParagraph}}
+	}
+	return out
+}
+
+// repair fits the blocks inside a container, and says whether the container passes then.
+func (r *storageReader) repair(block document.Node, level int) (document.Node, bool) {
+	if level >= maxRepairDepth || len(block.Content) == 0 {
+		return block, false
+	}
+	switch block.Type {
+	case document.TypePanel, document.TypeExpand, document.TypeExcerpt, document.TypeBlockquote:
+		block.Content = r.fitAll(block.Content, level+1)
+	case document.TypeColumns:
+		columns := make([]document.Node, 0, len(block.Content))
+		for _, c := range block.Content {
+			c.Content = r.fitAll(c.Content, level+1)
+			columns = append(columns, c)
+		}
+		block.Content = columns
+	default:
+		return block, false
+	}
+	return block, passesGate(block)
 }
 
 // allWordsOf is all the text of a node, a line per block, whatever its type: a block the gate
@@ -258,7 +315,7 @@ var storageBlocks = map[string]bool{"p": true, "h1": true, "h2": true, "h3": tru
 	"ac:rich-text-body": true, "ac:adf-extension": true, "ac:adf-fallback": true}
 
 // inlineMacros are the macros that sit in a line of text.
-var inlineMacros = map[string]bool{"status": true, "anchor": true}
+var inlineMacros = map[string]bool{"status": true, "anchor": true, "jira": true, "jirachart": true}
 
 func isStorageBlock(n *xnode) bool {
 	if n.name == "ac:structured-macro" || n.name == "ac:macro" {
@@ -294,9 +351,11 @@ func (r *storageReader) block(n *xnode, depth int) []document.Node {
 		return textBlocks(n.words())
 	}
 	switch n.name {
-	case "p", "div", "section", "ac:layout", "ac:layout-section", "ac:layout-cell", "ac:rich-text-body",
+	case "p", "div", "section", "ac:layout", "ac:layout-cell", "ac:rich-text-body",
 		"ac:adf-extension", "ac:adf-fallback":
 		return r.blocks(n.children, depth)
+	case "ac:layout-section":
+		return r.layoutSection(n, depth)
 	case "h1", "h2", "h3", "h4", "h5", "h6":
 		return r.heading(n, depth)
 	case "ul", "ol":
@@ -704,15 +763,45 @@ func firstOf(values ...string) string {
 	return ""
 }
 
-// macroParameters are the parameters of a macro, by name.
+// macroParameters are the parameters of a macro, by name, each cut at maxParameterRunes. A
+// parameter that holds a link or a file has no words: its value is the title of the page or the
+// name of the file it points to (D23).
 func macroParameters(n *xnode) map[string]string {
 	out := map[string]string{}
 	for _, c := range n.children {
-		if c.name == "ac:parameter" {
-			out[strings.ToLower(c.attr("ac:name"))] = strings.TrimSpace(c.words())
+		if c.name != "ac:parameter" {
+			continue
 		}
+		value := strings.TrimSpace(c.words())
+		if value == "" {
+			value = targetOf(c)
+		}
+		out[strings.ToLower(c.attr("ac:name"))] = string(cutRunes([]rune(value), maxParameterRunes))
 	}
 	return out
+}
+
+// targetOf is the title of the page, the name of the file or the address a parameter points to.
+func targetOf(param *xnode) string {
+	if page := descend(param, "ri:page", 0); page != nil {
+		return strings.TrimSpace(page.attr("ri:content-title"))
+	}
+	if file := descend(param, "ri:attachment", 0); file != nil {
+		return strings.TrimSpace(file.attr("ri:filename"))
+	}
+	if url := descend(param, "ri:url", 0); url != nil {
+		return strings.TrimSpace(url.attr("ri:value"))
+	}
+	return ""
+}
+
+// parameterLine is a parameter as a line of a note: its name and its value, or the value of the
+// unnamed parameter alone.
+func parameterLine(key, value string) string {
+	if key == "" {
+		return strings.TrimSpace(value)
+	}
+	return strings.TrimSpace(key + ": " + value)
 }
 
 // panelOfMacro is the kind of panel each panel macro becomes.
@@ -722,26 +811,23 @@ var panelOfMacro = map[string]string{"info": "info", "tip": "success", "note": "
 var statusColours = map[string]string{"grey": "grey", "red": "red", "yellow": "yellow", "green": "green", "blue": "blue", "purple": "purple"}
 
 func (r *storageReader) macro(n *xnode, depth int) []document.Node {
-	name := strings.ToLower(n.attr("ac:name"))
-	params := macroParameters(n)
-	rich := n.child("ac:rich-text-body")
-	plain := n.child("ac:plain-text-body")
-	if kind, ok := panelOfMacro[name]; ok {
-		return []document.Node{r.panel(kind, params["title"], rich, depth)}
+	m := newMacroCall(n, depth)
+	r.countMacro(m.name)
+	if kind, ok := panelOfMacro[m.name]; ok {
+		return []document.Node{r.panel(kind, m.params["title"], m.rich, depth)}
 	}
-	switch name {
+	switch m.name {
 	case "code", "noformat":
-		return []document.Node{codeMacro(params, plain)}
-	case "expand":
-		content := []document.Node{{Type: document.TypeParagraph}}
-		if blocks := r.richBlocks(rich, depth); len(blocks) > 0 {
-			content = blocks
-		}
-		return []document.Node{{Type: document.TypeExpand, Attrs: map[string]any{"title": params["title"]}, Content: content}}
+		return []document.Node{codeMacro(m.params, m.plain)}
 	case "anchor":
 		return nil
 	}
-	return []document.Node{r.note(name, params, rich, plain, depth)}
+	if convert, ok := r.converters[m.name]; ok {
+		if nodes, converted := convert(r, m); converted {
+			return nodes
+		}
+	}
+	return []document.Node{r.note(m.name, m.params, m.rich, m.plain, depth)}
 }
 
 // richBlocks are the blocks of a macro's body, if it has one.
@@ -793,7 +879,7 @@ func (r *storageReader) note(name string, params map[string]string, rich, plain 
 	if name == "" {
 		name = "unnamed"
 	}
-	r.out.notes[reportKey(name)]++
+	countName(r.out.notes, reportKey(name))
 	content := []document.Node{{Type: document.TypeParagraph, Content: []document.Node{
 		{Type: document.TypeText, Text: notCarriedOver, Marks: []document.Mark{{Type: document.MarkBold}}},
 		{Type: document.TypeText, Text: truncate(name, maxReportedName)}}}}
@@ -807,7 +893,7 @@ func (r *storageReader) note(name string, params map[string]string, rich, plain 
 		if runes := []rune(value); len(runes) > maxNoteParameterRunes {
 			value = string(runes[:maxNoteParameterRunes])
 		}
-		if line := strings.TrimSpace(key + ": " + value); line != ":" {
+		if line := parameterLine(key, value); line != "" {
 			content = append(content, paragraph(line))
 		}
 	}
@@ -826,7 +912,10 @@ func (r *storageReader) note(name string, params map[string]string, rich, plain 
 func (r *storageReader) inlineMacro(n *xnode, marks []document.Mark) []document.Node {
 	name := strings.ToLower(n.attr("ac:name"))
 	params := macroParameters(n)
+	r.countMacro(name)
 	switch name {
+	case "jira", "jirachart":
+		return r.jiraMacro(name, params, marks)
 	case "status":
 		colour := statusColours[strings.ToLower(params["colour"])]
 		if colour == "" {
@@ -843,7 +932,7 @@ func (r *storageReader) inlineMacro(n *xnode, marks []document.Mark) []document.
 	if name == "" {
 		name = "unnamed"
 	}
-	r.out.notes[reportKey(name)]++
+	countName(r.out.notes, reportKey(name))
 	return textNodes("["+notCarriedOver+truncate(name, maxReportedName)+"]", marks)
 }
 
