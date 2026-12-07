@@ -283,10 +283,10 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 26 | **SG7** | Opus | L | when SG6 has landed |  |
 | 27 | **SG8** | Opus | M | when SG7 has landed | Before 1.0 if time allows (spec 105, answer 12) |
 | 28 | **SG9** | Opus | M | when SG8 has landed | Before 1.0 if time allows (spec 105, answer 12) |
-| 29 | **AU1** | Sonnet | M | landed | Landed 2026-12-07 (spec 121): remove, drag, zoom and undo; no migration |
+| 29 | **AU1** | Sonnet | M | landed | Landed 2026-12-08 (spec 121): remove, drag, zoom and undo; no migration |
 | 30 | **AU2** | Sonnet, Opus review | M | when AU1 has landed |  |
 | 31 | **AU3** | Sonnet, Opus review | L | now |  |
-| 32 | **AU4** | Opus | L | landed | Landed 2026-12-07 (spec 121), with migration 0099; it built the format machinery, which AU6 and stage 7 of spec 091 now use (D21) |
+| 32 | **AU4** | Opus | L | landed | Landed 2026-12-08 (spec 121), with migration 0099; it built the format machinery, which AU6 and stage 7 of spec 091 now use (D21) |
 | 33 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |  |
 | 34 | **AU13** | Opus | L | when AU4 and AU5 have landed |  |
 | 35 | **AU6** | Sonnet, Opus review | L | now |  |
