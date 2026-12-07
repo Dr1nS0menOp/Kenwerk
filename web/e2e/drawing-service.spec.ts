@@ -28,16 +28,17 @@ function watchRequests(page: Page) {
 
 const drawingFrame = (page: Page) => page.frameLocator('iframe.drawing-frame');
 
-/** Counts the drawings the editor has loaded, from the messages it sends the page. */
-async function countLoads(page: Page) {
-  await page.addInitScript(() => {
+/** Counts the drawings the editor at drawingOrigin has loaded, from the messages it sends the page. */
+async function countLoads(page: Page, drawingOrigin: string) {
+  await page.addInitScript((editorOrigin) => {
     if (window.top !== window) return;
     const loads = { count: 0 };
     Object.assign(window, { drawingLoads: loads });
     window.addEventListener('message', (e) => {
+      if (e.origin !== editorOrigin) return;
       if (typeof e.data === 'string' && e.data.includes('"event":"load"')) loads.count++;
     });
-  });
+  }, new URL(drawingOrigin).origin);
   return () =>
     page.evaluate(() => (window as unknown as { drawingLoads: { count: number } }).drawingLoads.count);
 }
@@ -65,7 +66,7 @@ test('a drawing made and opened again in the real draw.io reaches nobody else', 
   test.skip(!origin, 'the drawing service is not running');
   const own = new URL(page.url()).origin;
   const requests = watchRequests(page);
-  const loads = await countLoads(page);
+  const loads = await countLoads(page, origin);
 
   const space = await newSpace(page, 'Drawing space');
   const id = await publishedPage(page, space.id, 'Drawn', 'start');
