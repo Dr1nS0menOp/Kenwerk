@@ -29,6 +29,7 @@ import {
   openRestrictions,
   rulesAsTheForm,
 } from './helpers';
+import { syntheticBackup } from './zip';
 
 const READER = { email: 'anna.visser@example.com', name: 'Anna Visser' };
 const NARROW_SCREEN = { width: 420, height: 800 };
@@ -1479,6 +1480,18 @@ test.describe('the look of every kind of screen', () => {
     await picture(page, 'admin-import-space', [fingerprint]);
   });
 
+  test('ImportSpaceTab: the people and the Jira sites of a Confluence backup, before it runs', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    await page.goto('/admin/import-space');
+    await page
+      .locator('label.file-picker', { hasText: 'Choose a space backup' })
+      .locator('input')
+      .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup('PEOPLE') });
+    await expect(page.getByRole('table', { name: 'Accounts in this backup' })).toBeVisible();
+    await picture(page, 'admin-import-confluence-people');
+  });
   test('the rules and the look of an instance', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     await page.goto('/admin/look');

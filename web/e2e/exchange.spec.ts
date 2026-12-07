@@ -3,10 +3,9 @@
 import { inflateRawSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import { ADMIN, checkAccessibility, expect, login, newSpace, publishedPage, test, pageMenu } from './helpers';
+import { LOCAL_HEADER_BYTES, syntheticBackup, ZIP_LOCAL_HEADER } from './zip';
 
 const SITE_ADDRESS = 'https://site.test';
-const ZIP_LOCAL_HEADER = 0x04034b50;
-const LOCAL_HEADER_BYTES = 30;
 const DEFLATED = 8;
 
 /** Reads a zip without a module: Go wrote it with sizes in a central directory. */
@@ -113,71 +112,6 @@ test('an import shows its report first, runs when asked, and can be undone', asy
   await expect(page.getByText('The import was undone.', { exact: false })).toBeVisible();
 });
 
-/** The CRC-32 of a zip entry, so a test can write a zip without a module. */
-function crc32(data: Buffer): number {
-  let crc = 0xffffffff;
-  for (const byte of data) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-/** Writes a zip of stored entries, as small as a test needs. */
-function writeZip(files: Record<string, string>): Buffer {
-  const locals: Buffer[] = [];
-  const centrals: Buffer[] = [];
-  let offset = 0;
-  for (const [name, text] of Object.entries(files)) {
-    const body = Buffer.from(text);
-    const nameBytes = Buffer.from(name);
-    const crc = crc32(body);
-    const local = Buffer.alloc(LOCAL_HEADER_BYTES);
-    local.writeUInt32LE(ZIP_LOCAL_HEADER, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(body.length, 18);
-    local.writeUInt32LE(body.length, 22);
-    local.writeUInt16LE(nameBytes.length, 26);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(body.length, 20);
-    central.writeUInt32LE(body.length, 24);
-    central.writeUInt16LE(nameBytes.length, 28);
-    central.writeUInt32LE(offset, 42);
-    locals.push(local, nameBytes, body);
-    centrals.push(central, nameBytes);
-    offset += LOCAL_HEADER_BYTES + nameBytes.length + body.length;
-  }
-  const directory = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(Object.keys(files).length, 8);
-  end.writeUInt16LE(Object.keys(files).length, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, directory, end]);
-}
-
-/** An invented space backup from Confluence in CSV form: one space with two pages (spec 119). */
-function syntheticBackup(key: string): Buffer {
-  return writeZip({
-    'exportDescriptor.properties.gz': '# synthetic\n',
-    'spaces.csv.gz': `spaceid,spacename,spacekey,homepage\n1,Invented space,${key},11\n`,
-    'content.csv.gz':
-      'contentid,contenttype,title,version,creator,creationdate,content_status,spaceid,parentid,child_position\n' +
-      '11,PAGE,Invented home,1,k1,2024-03-01 10:00:00,current,1,,0\n' +
-      '12,PAGE,Invented child,1,k1,2024-03-01 10:00:00,current,1,11,0\n',
-    'bodycontent.csv.gz':
-      'bodycontentid,body,contentid,bodytypeid\n' +
-      '21,"<p>Home words</p><ac:structured-macro ac:name=""gadget""/>",11,2\n' +
-      '22,<p>Child words</p>,12,2\n',
-  });
-}
-
 test('an upload over the import limit says so with both sizes, before it is sent', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   const policy = (limit: number) =>
@@ -229,6 +163,37 @@ test('a space backup from Confluence comes in as a new space, after its report',
   const spaces = await page.request.get('/api/v1/spaces');
   expect(await spaces.text()).toContain(key);
 });
+
+test('an account of a Confluence backup gets a name or a person before the import runs', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const key = `CP${Date.now().toString(36).toUpperCase()}`;
+  await page.goto('/admin/import-space');
+  await page
+    .locator('label.file-picker', { hasText: 'Choose a space backup' })
+    .locator('input')
+    .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup(key) });
+  const table = page.getByRole('table', { name: 'Accounts in this backup' });
+  await expect(table.getByRole('rowheader', { name: 'invented.user' })).toBeVisible();
+  await expect(
+    page.getByText('Accounts: 1. Matched to a person: 0. Given a name: 0. Not matched: 1.'),
+  ).toBeVisible();
+  await table.getByLabel('Display name for invented.user').fill('Invented Person');
+  await page.getByLabel('New key for the space').fill(key);
+  await checkAccessibility(page);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    page.getByText('Accounts: 1. Matched to a person: 0. Given a name: 1. Not matched: 0.'),
+  ).toBeVisible();
+  const person = table.getByLabel('Find the person for invented.user');
+  await person.click();
+  await page.getByRole('option').first().click();
+  await expect(table.getByLabel('Display name for invented.user')).toBeDisabled();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    page.getByText('Accounts: 1. Matched to a person: 1. Given a name: 0. Not matched: 0.'),
+  ).toBeVisible();
+});
+
 test('a public site goes through a preview, and works by keyboard without the wiki', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   const on = await page.request.put('/api/v1/admin/export-policy', {

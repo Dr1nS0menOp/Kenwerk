@@ -1782,9 +1782,45 @@ export interface ImportRun {
     /** How far a long import is, in pages (spec 119). */
     done?: number;
     total?: number;
-    /** What an import from Confluence adds: counts only. */
-    confluence?: { space: { key: string; name: string } };
+    /** What an import from Confluence adds: counts, and the accounts until the run starts. */
+    confluence?: ConfluenceReport;
   };
+}
+
+/** One account of a Confluence backup, with what it touches (spec 119, D17). */
+export interface ConfluenceAccount {
+  account: string;
+  user_key?: string;
+  username?: string;
+  aaid?: string;
+  pages: number;
+  comments: number;
+  restrictions: number;
+  mentions: number;
+  mapped: boolean;
+  named: boolean;
+}
+
+export interface ConfluenceReport {
+  space: { key: string; name: string };
+  /** The people step; it is gone from a run that has started. */
+  accounts?: ConfluenceAccount[];
+  people: { accounts: number; mapped: number; named: number; unmatched: number; more: number };
+  closed_pages: number;
+  /** The Jira sites the macros name, by server id, with how many macros each has. */
+  jira_sites: Record<string, number>;
+  macros: Record<string, number>;
+  plugins: Record<string, number>;
+  folders: number;
+  databases: number;
+}
+
+/** What an administrator has chosen so far for an import from Confluence. */
+export interface ConfluenceMapping {
+  space_key: string;
+  accounts?: Record<string, string>;
+  names?: Record<string, string>;
+  jira_sites?: Record<string, string>;
 }
 
 export interface PublicLink {
