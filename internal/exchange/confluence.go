@@ -71,6 +71,9 @@ type ConfluenceReport struct {
 	People   ConfluencePeople    `json:"people"`
 	// ClosedPages counts the pages that stay closed because a subject could not be matched.
 	ClosedPages int `json:"closed_pages"`
+	// Properties counts the content properties by name, Links the links of the pages (D26, D29).
+	Properties map[string]int  `json:"properties"`
+	Links      ConfluenceLinks `json:"links"`
 }
 
 // StartConfluenceImport stores a space backup from Confluence and reads it for the report.
@@ -313,6 +316,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	report.Notes = p.counts.notes
 	report.Accounts, report.People = p.accountReport()
 	report.ClosedPages = p.counts.closedPages
+	report.Properties, report.Links = x.extras.properties, x.extras.links
 	warn := func(n int, format string) {
 		if n > 0 && len(result.Warnings) < maxWarnings {
 			result.Warnings = append(result.Warnings, fmt.Sprintf(format, n))
@@ -331,6 +335,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	warn(x.drafts, "%d drafts and deleted items stay out.")
 	warn(x.oldFiles, "%d older versions of files stay out; each file comes in at its current version.")
 	warn(x.undated, "%d items have a date that could not be read, and get the time of the import.")
+	warn(x.extras.links.Missing, "%d links point to a page that does not come along.")
 	notes := 0
 	for _, n := range p.counts.notes {
 		notes += n

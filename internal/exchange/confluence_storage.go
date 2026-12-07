@@ -39,6 +39,17 @@ type storageLinks struct {
 	person func(userKey, accountID string) (uuid.UUID, bool)
 	// name is the display name an administrator gave an account that is no person here, else "".
 	name func(userKey, accountID string) string
+	// task is what the table of the task add-on says of the task with this number on the page.
+	task func(number string) (taskExtra, bool)
+}
+
+// taskExtra is the row of the task add-on for a task of the text, when there is one.
+func (r *storageReader) taskExtra(task *xnode) (taskExtra, bool) {
+	id := task.child("ac:task-id")
+	if r.links.task == nil || id == nil {
+		return taskExtra{}, false
+	}
+	return r.links.task(strings.TrimSpace(id.words()))
 }
 
 // storageResult is a body turned into a document, with what could only be kept as text.
@@ -385,6 +396,9 @@ func (r *storageReader) inlineElement(n *xnode, marks []document.Mark, depth int
 		return textNodes("("+n.attr("ac:name")+")", marks), true
 	case "time":
 		when := n.attr("datetime")
+		if day, ok := dayOf(when); ok {
+			return []document.Node{{Type: document.TypeDate, Attrs: map[string]any{"value": day}}}, true
+		}
 		return textNodes(when, marks), when != ""
 	case "ac:structured-macro", "ac:macro":
 		return r.inlineMacro(n, marks), true
@@ -627,15 +641,21 @@ func (r *storageReader) tasks(n *xnode, depth int) []document.Node {
 			continue
 		}
 		done := false
-		if status := task.child("ac:task-status"); status != nil {
+		status := task.child("ac:task-status")
+		if status != nil {
 			done = strings.TrimSpace(status.words()) == "complete"
 		}
 		var content []document.Node
 		if body := task.child("ac:task-body"); body != nil {
 			content = r.blocks(body.children, depth)
 		}
+		content = startWithParagraph(content)
+		if extra, found := r.taskExtra(task); found {
+			content = fillTask(content, extra)
+			done = done || status == nil && extra.checked
+		}
 		list.Content = append(list.Content, document.Node{Type: document.TypeTaskItem, Attrs: map[string]any{"checked": done},
-			Content: startWithParagraph(content)})
+			Content: content})
 	}
 	if len(list.Content) == 0 {
 		return nil

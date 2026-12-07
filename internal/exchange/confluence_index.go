@@ -123,6 +123,7 @@ type cfIndex struct {
 	restrictions map[int64][]cfRestriction
 	grants       []cfGrant
 	directory    *cfDirectory
+	extras       cfExtras
 	entries      map[int64]map[int64]*zip.File
 	tables       map[string]TableCount
 	unread       []string
@@ -235,7 +236,7 @@ type cfStep struct {
 func readConfluenceIndex(files map[string]*zip.File, root string, budget *unpackBudget, dir string) (*cfIndex, error) {
 	x := &cfIndex{items: map[int64]*cfItem{}, versions: map[int64][]*cfItem{}, comments: map[int64][]*cfItem{},
 		files: map[int64][]*cfItem{}, labels: map[int64][]string{}, restrictions: map[int64][]cfRestriction{},
-		directory: newDirectory(), entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
+		directory: newDirectory(), extras: newExtras(), entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
 		budget: budget, interned: map[string]string{}, statuses: map[string]int{},
 		otherKinds: map[string]int{}, parentGaps: map[string]int{}, gone: map[int64]string{}, others: map[int64]*cfItem{}}
 	spool, err := os.CreateTemp(dir, "import-confluence-*")
@@ -269,6 +270,9 @@ func (x *cfIndex) steps() []cfStep {
 		{tablePermissions, false, x.readPermission},
 		{tableRestrictions, false, x.readRestrictionState},
 		{tableSpacePerms, false, x.readSpacePermission},
+		{tableProperties, false, x.readProperty},
+		{tableLinks, false, x.readLink},
+		{tableInlineTasks, false, x.readInlineTask},
 	}
 }
 
@@ -297,6 +301,7 @@ func (x *cfIndex) readOne(f *zip.File, table string, read func(tableRow) error) 
 	}
 	defer func() { _ = rc.Close() }()
 	count, err := readTable(rc, confluenceTableLimits, read)
+	count.Skipped += x.extras.skipped[table]
 	x.tables[table] = count
 	return err
 }
@@ -657,7 +662,8 @@ func (x *cfIndex) entryOf(it *cfItem) *zip.File {
 
 // readTables are the tables this importer reads; the report names the others (spec 119).
 var readTables = map[string]bool{tableUsers: true, tableSpaces: true, tableContent: true, tableBodies: true, tableLabel: true,
-	tableContentLabel: true, tablePermSet: true, tablePerm: true, tablePermissions: true, tableRestrictions: true, tableSpacePerms: true}
+	tableContentLabel: true, tablePermSet: true, tablePerm: true, tablePermissions: true, tableRestrictions: true, tableSpacePerms: true,
+	tableProperties: true, tableLinks: true, tableInlineTasks: true}
 
 func (x *cfIndex) noteUnread(files map[string]*zip.File, root string) {
 	for name := range files {

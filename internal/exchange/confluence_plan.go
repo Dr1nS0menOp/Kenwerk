@@ -28,6 +28,8 @@ const (
 	// placeholderNote is the text of a page made for a folder or another kind of content that
 	// held pages.
 	placeholderNote = "In Confluence, this was a %s. Only its title and the pages below it come along."
+	// emptyComment stands for a comment that holds nothing a comment can hold, such as a drawing.
+	emptyComment = "(This comment held nothing that can be shown here.)"
 )
 
 // sourceKey names a row of the backup in import_sources: its kind and its id.
@@ -302,6 +304,7 @@ func (p *cfPlanner) links(page *cfItem) storageLinks {
 			return p.person(userKey, accountID)
 		},
 		name: p.nameOf,
+		task: func(number string) (taskExtra, bool) { return p.taskExtra(page, number) },
 	}
 }
 
@@ -362,8 +365,10 @@ func (p *cfPlanner) plan(it *cfItem) (cfPagePlan, error) {
 	if err != nil {
 		return out, err
 	}
+	look := p.x.extras.looks[it.id]
 	out.page = pages.ImportedPage{ID: p.target(cfPage, it.id), Origin: p.origin, ParentID: parent, Position: it.position,
-		Title: titleOr(it.title), Kind: kind, CreatedBy: p.author(it.creator), CreatedAt: p.moment(it.created), Versions: versions}
+		Title: titleOr(it.title), Kind: kind, CreatedBy: p.author(it.creator), CreatedAt: p.moment(it.created), Versions: versions,
+		Emoji: look.emoji, FullWidth: look.fullWidth()}
 	out.files = p.filesOf(it)
 	out.labels = p.labelsOf(it)
 	out.restrictions = p.restrictionsOf(it)
@@ -497,6 +502,7 @@ func (p *cfPlanner) commentsOf(it *cfItem) ([]cfCommentPlan, error) {
 		if err != nil {
 			return nil, err
 		}
+		doc = commentFit(doc)
 		raw, err := document.Marshal(doc)
 		if err != nil {
 			return nil, err
@@ -513,6 +519,19 @@ func (p *cfPlanner) commentsOf(it *cfItem) ([]cfCommentPlan, error) {
 	// when the dates of the export say otherwise.
 	sort.SliceStable(out, func(i, j int) bool { return out[i].parent == nil && out[j].parent != nil })
 	return out, nil
+}
+
+// commentFit keeps a body that a comment can hold as it is, and otherwise keeps its words, so a
+// comment that holds a table or a date never fails the page that it is on (D30).
+func commentFit(doc document.Node) document.Node {
+	if document.FitsComment(doc) {
+		return doc
+	}
+	words := textDocument(document.Text(doc))
+	if len(words.Content) == 0 {
+		return textDocument(emptyComment)
+	}
+	return words
 }
 
 // threadRoot follows replies up to the first comment of the thread on the same page. A loop
