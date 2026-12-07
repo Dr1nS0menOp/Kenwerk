@@ -357,8 +357,18 @@ func (p *cfPlanner) documentOf(page, it *cfItem) (document.Node, error) {
 		return textDocument(body), nil
 	}
 	got := storageToDocument(body, p.links(page))
-	// The report counts what the space holds now: its current texts and its comments, not each
-	// older version again.
+	p.countText(page, it, got)
+	var warnings []string
+	doc := checked(got.doc, &warnings)
+	if len(warnings) > 0 {
+		p.counts.keptAsWords++
+	}
+	return doc, nil
+}
+
+// countText adds what the reader found in one text to the counts of the run. The report counts
+// what the space holds now: its current texts and its comments, not each older version again.
+func (p *cfPlanner) countText(page, it *cfItem, got storageResult) {
 	if it == page || it.kind == cfComment {
 		addCounts(p.counts.notes, got.notes)
 		addCounts(p.counts.macros, got.macros)
@@ -368,12 +378,6 @@ func (p *cfPlanner) documentOf(page, it *cfItem) (document.Node, error) {
 	if got.unread {
 		p.counts.unreadBodies++
 	}
-	var warnings []string
-	doc := checked(got.doc, &warnings)
-	if len(warnings) > 0 {
-		p.counts.keptAsWords++
-	}
-	return doc, nil
 }
 
 func (p *cfPlanner) moment(t time.Time) time.Time {
@@ -496,11 +500,7 @@ func (p *cfPlanner) restrictionsOf(it *cfItem) []cfRestrictionPlan {
 	var out []cfRestrictionPlan
 	seen := map[cfRestrictionPlan]bool{}
 	unmatchedBefore, withoutSubject := p.counts.unmatched, false
-	defer func() {
-		if withoutSubject || p.counts.unmatched > unmatchedBefore {
-			p.counts.closedPages++
-		}
-	}()
+	defer p.countClosedPage(unmatchedBefore, &withoutSubject)
 	for _, r := range p.x.restrictions[it.id] {
 		p.countRestriction(r)
 		withoutSubject = withoutSubject || r.group == "" && r.userKey == ""
@@ -525,6 +525,14 @@ func (p *cfPlanner) restrictionsOf(it *cfItem) []cfRestrictionPlan {
 		}
 	}
 	return out
+}
+
+// countClosedPage counts a page as closed when one of its restrictions named nobody, or someone
+// who did not match, since unmatchedBefore (D21).
+func (p *cfPlanner) countClosedPage(unmatchedBefore int, withoutSubject *bool) {
+	if *withoutSubject || p.counts.unmatched > unmatchedBefore {
+		p.counts.closedPages++
+	}
 }
 
 // commentsOf lists the comments of a page. A reply hangs under the first comment of its thread,

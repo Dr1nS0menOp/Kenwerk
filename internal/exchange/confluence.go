@@ -321,14 +321,19 @@ func authorsOf(x *cfIndex) int {
 	return len(seen)
 }
 
-// finishReport writes the warnings of a report. They hold counts, never text of the space.
-func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, x *cfIndex) {
+// fillCounts puts what the planner and the index counted into the report.
+func fillCounts(report *ConfluenceReport, p *cfPlanner, x *cfIndex) {
 	report.Notes = p.counts.notes
 	report.Accounts, report.People = p.accountReport()
 	report.ClosedPages = p.counts.closedPages
 	report.Properties, report.Links = x.extras.properties, x.extras.links
 	report.Macros, report.JiraSites = p.counts.macros, p.counts.servers
 	report.Folders, report.Databases, report.Plugins = x.folders, x.databases, x.plugins
+}
+
+// finishReport writes the warnings of a report. They hold counts, never text of the space.
+func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, x *cfIndex) {
+	fillCounts(report, p, x)
 	warn := func(n int, format string) {
 		if n > 0 && len(result.Warnings) < maxWarnings {
 			result.Warnings = append(result.Warnings, fmt.Sprintf(format, n))
@@ -350,11 +355,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	warn(x.oldFiles, "%d older versions of files stay out; each file comes in at its current version.")
 	warn(x.undated, "%d items have a date that could not be read, and get the time of the import.")
 	warn(x.extras.links.Missing, "%d links point to a page that does not come along.")
-	notes := 0
-	for _, n := range p.counts.notes {
-		notes += n
-	}
-	warn(notes, "%d macros have no equal here, and come in as a note that names them.")
+	warn(sumOf(p.counts.notes), "%d macros have no equal here, and come in as a note that names them.")
 	for _, count := range x.tables {
 		warn(count.Skipped, "%d rows of a table had the wrong number of fields, and stay out.")
 		if count.Stopped && len(result.Warnings) < maxWarnings {

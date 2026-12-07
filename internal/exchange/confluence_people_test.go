@@ -92,12 +92,18 @@ func TestAnUnmappedAccountClosesThePageToTheImporterAndIsCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.restrictions) != 1 || plan.restrictions[0].subject != p.importer || p.counts.closedPages != 1 {
-		t.Fatalf("%+v, closed %d", plan.restrictions, p.counts.closedPages)
+	if len(plan.restrictions) != 1 || plan.restrictions[0].subject != p.importer {
+		t.Fatalf("%+v", plan.restrictions)
+	}
+	if p.counts.closedPages != 1 {
+		t.Fatalf("closed %d", p.counts.closedPages)
 	}
 	a := accountOf(t, p, "acc-ada")
-	if a.Pages != 1 || a.Restrictions != 1 || a.Mentions != 1 || a.Mapped || a.Named || a.UserKey != "u-ada" {
+	if got := [3]int{a.Pages, a.Restrictions, a.Mentions}; got != [3]int{1, 1, 1} || a.UserKey != "u-ada" {
 		t.Fatalf("%+v", a)
+	}
+	if a.Mapped || a.Named {
+		t.Fatalf("an account nobody chose is listed as chosen: %+v", a)
 	}
 }
 

@@ -88,17 +88,25 @@ func (r *storageReader) issueText(serverID, key string, marks []document.Mark) [
 	return []document.Node{{Type: document.TypeText, Text: key, Marks: codeMarks(marks)}}
 }
 
+// jiraAddress is the address of a Jira site as it is kept: without a closing slash, and only when
+// it is a plain web address.
 func jiraAddress(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || len(raw) > maxJiraSiteBytes {
+	if raw == "" || len(raw) > maxJiraSiteBytes || strings.Contains(raw, "#") {
 		return "", false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return "", false
-	}
-	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+	if err != nil || !isPlainWebAddress(u) {
 		return "", false
 	}
 	return strings.TrimRight(u.String(), "/"), true
+}
+
+// isPlainWebAddress says whether an address is http or https with a host and nothing a link to an
+// issue could not carry: no user name, query or fragment.
+func isPlainWebAddress(u *url.URL) bool {
+	if u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
+		return false
+	}
+	return u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
 }

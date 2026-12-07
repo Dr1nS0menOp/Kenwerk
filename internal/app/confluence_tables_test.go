@@ -48,10 +48,11 @@ func macroBody(name, params, body string) string {
 	return `<ac:structured-macro ac:name="` + name + `">` + params + rich + `</ac:structured-macro>`
 }
 
-func TestImportedMacrosBecomeBlocksThatReadBackAndFillTheIndexes(t *testing.T) {
-	e, admin := confluenceSetup(t)
+// macroBackup is a space of two pages that include each other, with the macros that have an
+// equal here: page properties, a file, the page tree, a contents table and a Jira key.
+func macroBackup() *testutil.ConfluenceBackup {
 	b := testutil.NewConfluenceBackup()
-	other := b.Page("Other", 0, 1, "key-1", macroBody("include", `<ac:parameter ac:name=""><ac:link><ri:page ri:content-title="Home"/></ac:link></ac:parameter>`, ""))
+	b.Page("Other", 0, 1, "key-1", macroBody("include", `<ac:parameter ac:name=""><ac:link><ri:page ri:content-title="Home"/></ac:link></ac:parameter>`, ""))
 	home := b.Page("Home", 0, 0, "key-1",
 		macroBody("include", `<ac:parameter ac:name=""><ac:link><ri:page ri:content-title="Other"/></ac:link></ac:parameter>`, "")+
 			macroBody("details", `<ac:parameter ac:name="id">plan</ac:parameter>`, `<table><tbody><tr><th>Owner</th><td>Ada</td></tr></tbody></table>`)+
@@ -60,8 +61,12 @@ func TestImportedMacrosBecomeBlocksThatReadBackAndFillTheIndexes(t *testing.T) {
 			macroBody("toc", `<ac:parameter ac:name="maxLevel">3</ac:parameter>`, "")+
 			`<p>Ticket <ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">ABC-12</ac:parameter><ac:parameter ac:name="serverId">srv-1</ac:parameter></ac:structured-macro></p>`)
 	b.File(home, "plan.txt", "key-1", []byte("plan"))
-	_ = other
-	run := admin.confluenceRead(b)
+	return b
+}
+
+func TestImportedMacrosBecomeBlocksThatReadBackAndFillTheIndexes(t *testing.T) {
+	e, admin := confluenceSetup(t)
+	run := admin.confluenceRead(macroBackup())
 	id := run["id"].(string)
 	report := run["report"].(map[string]any)["confluence"].(map[string]any)
 	macros, _ := report["macros"].(map[string]any)

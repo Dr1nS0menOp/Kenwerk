@@ -1191,9 +1191,9 @@ mutate "the accounts a backup holds are not bounded" internal/exchange/confluenc
 mutate "an account of the backup is listed past the limit" internal/exchange/confluence_people.go \
   's.replace("if len(all) > maxListedAccounts {", "if false {")' ./internal/exchange/ -run TestTheListOfAccountsIsLimitedAndTheRestIsCounted
 mutate "a Jira site may be any address" internal/exchange/confluence_jira.go \
-  's.replace("(u.Scheme != \"http\" && u.Scheme != \"https\")", "false")' ./internal/exchange/ -run TestOnlyAWebAddressWithoutAUserOrAQueryIsAJiraSite
+  's.replace("u.Scheme != \"http\" && u.Scheme != \"https\" || ", "")' ./internal/exchange/ -run TestOnlyAWebAddressWithoutAUserOrAQueryIsAJiraSite
 mutate "a Jira address may carry a user" internal/exchange/confluence_jira.go \
-  's.replace("if u.User != nil || ", "if ")' ./internal/exchange/ -run TestOnlyAWebAddressWithoutAUserOrAQueryIsAJiraSite
+  's.replace("return u.User == nil && ", "return ")' ./internal/exchange/ -run TestOnlyAWebAddressWithoutAUserOrAQueryIsAJiraSite
 mutate "any text is taken for a Jira issue key" internal/exchange/confluence_jira.go \
   's.replace("name == \"jira\" && issueKey.MatchString(key)", "name == \"jira\" && key != \"\"")' ./internal/exchange/ -run TestAJiraKeyThatIsNoKeyIsNeverTakenAsOne
 mutate "a table of the new kind is read without a limit" internal/exchange/confluence_tables.go \

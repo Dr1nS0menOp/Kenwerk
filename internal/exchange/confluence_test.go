@@ -320,16 +320,23 @@ func parentsOf(x *cfIndex) map[int64]int64 {
 	return out
 }
 
-func TestAFolderComesInAsAFolderAlsoWhenNothingHangsBelowIt(t *testing.T) {
-	b := testutil.NewConfluenceBackup()
-	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
+// nestedFolders is a backup with a folder inside a folder inside the home page, an empty folder
+// and a page below a folder that is a draft.
+func nestedFolders() (b *testutil.ConfluenceBackup, home, inner int64) {
+	b = testutil.NewConfluenceBackup()
+	home = b.Page("Home", 0, 0, "u1", "<p>x</p>")
 	b.Add("content", map[string]string{"contentid": "900", "contenttype": "FOLDER", "title": "Outer", "content_status": "current", "parentid": itoa64(home)})
 	b.Add("content", map[string]string{"contentid": "901", "contenttype": "FOLDER", "title": "Inner", "content_status": "current", "parentid": "900"})
 	b.Add("content", map[string]string{"contentid": "902", "contenttype": "FOLDER", "title": "Empty", "content_status": "current"})
 	b.Add("content", map[string]string{"contentid": "903", "contenttype": "FOLDER", "title": "Gone", "content_status": "draft"})
-	inner := b.Page("Inside", 901, 0, "u1", "<p>a</p>")
+	inner = b.Page("Inside", 901, 0, "u1", "<p>a</p>")
 	b.Page("Under a draft folder", 903, 0, "u1", "<p>b</p>")
-	x, p := plannerOf(t, b, nil, nil)
+	return b, home, inner
+}
+
+func TestAFolderComesInAsAFolderAlsoWhenNothingHangsBelowIt(t *testing.T) {
+	b, home, inner := nestedFolders()
+	x, _ := plannerOf(t, b, nil, nil)
 	parents := parentsOf(x)
 	want := map[int64]int64{900: home, 901: 900, inner: 901, 902: 0}
 	for id, parent := range want {
@@ -340,6 +347,11 @@ func TestAFolderComesInAsAFolderAlsoWhenNothingHangsBelowIt(t *testing.T) {
 	if x.folders != 3 || x.placeholders != 0 || x.orphans != 1 || x.parentGaps[goneStatus] != 1 {
 		t.Fatalf("folders %d, placeholders %d, orphans %d, gaps %v", x.folders, x.placeholders, x.orphans, x.parentGaps)
 	}
+}
+
+func TestAFolderIsPublishedWithOneEmptyVersion(t *testing.T) {
+	b, _, _ := nestedFolders()
+	x, p := plannerOf(t, b, nil, nil)
 	plan, err := p.plan(x.items[900])
 	if err != nil {
 		t.Fatal(err)
