@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+// What can be done to a step of the chain, from the keyboard, from the menu of a card, from the
+// settings of a step and by dragging: one way each, said aloud in whole sentences (PLT-165,
+// PLT-166, WCAG 4.1.3). The moves themselves are the pure functions of the model.
+import type { SetStateAction } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useToast } from '../../components/toast';
+import { copyAt, moveAt, moveTo, placeOf, removeAt, restoreAt, type Chain } from './chain-model';
+import { titleKey } from './sentences';
+
+interface Options {
+  chain: Chain;
+  setChain: (action: SetStateAction<Chain>) => void;
+  /** The chain as it is now, even between two drawings. */
+  currentChain: () => Chain;
+  selected: number | null;
+  onSelect: (index: number | null) => void;
+  onSay: (words: string) => void;
+  /** Puts the focus on a card once it is drawn. */
+  onFocus: (key: string) => void;
+  /** Undo of the history, for the toast that follows a removal. */
+  onUndo: () => void;
+}
+
+export interface StepActions {
+  move: (index: number, delta: -1 | 1) => void;
+  copy: (index: number) => void;
+  remove: (index: number) => void;
+  drop: (from: number, slot: number) => void;
+}
+
+export function useStepActions({
+  chain,
+  setChain,
+  currentChain,
+  selected,
+  onSelect,
+  onSay,
+  onFocus,
+  onUndo,
+}: Options): StepActions {
+  const { t } = useTranslation();
+  const toast = useToast();
+
+  /** The selected step stays selected wherever it went, and none when it is gone. */
+  const reselect = (after: Chain) => {
+    const key = selected === null ? undefined : chain.cards[selected]?.key;
+    const at = after.cards.findIndex((card) => card.key === key);
+    if (selected !== null) onSelect(at < 0 ? null : at);
+  };
+
+  const said = (moved: Chain, index: number) => {
+    const card = moved.cards[index];
+    if (!card) return;
+    const { place, of } = placeOf(moved, index);
+    onSay(t('ruleChain.moved', { title: t(titleKey(card)), place, of }));
+  };
+
+  return {
+    move: (index, delta) => {
+      const card = chain.cards[index];
+      const moved = moveAt(chain, index, delta);
+      if (!card || moved.chain === chain) {
+        onSay(t('ruleChain.cannotMove'));
+        return;
+      }
+      setChain(moved.chain);
+      reselect(moved.chain);
+      said(moved.chain, moved.index);
+    },
+    drop: (from, slot) => {
+      const card = chain.cards[from];
+      const moved = moveTo(chain, from, slot);
+      if (!card || moved.chain === chain) {
+        onSay(t('ruleChain.droppedBack', { title: card ? t(titleKey(card)) : '' }));
+        return;
+      }
+      setChain(moved.chain);
+      reselect(moved.chain);
+      said(moved.chain, moved.index);
+    },
+    copy: (index) => {
+      const card = chain.cards[index];
+      const copied = copyAt(chain, index);
+      if (!card || copied.chain === chain) return;
+      setChain(copied.chain);
+      onSelect(copied.index);
+      onSay(t('ruleChain.copiedStep', { title: t(titleKey(card)) }));
+    },
+    remove: (index) => {
+      const card = chain.cards[index];
+      if (!card || card.kind === 'trigger') return;
+      const next = removeAt(chain, index);
+      setChain(next);
+      onSelect(null);
+      const neighbour = next.cards[index] ?? next.cards[index - 1];
+      if (neighbour) onFocus(neighbour.key);
+      // Undo takes the removal back through the history while nothing came after it; when
+      // something did, the card is put back where it was, as a change of its own.
+      toast({
+        message: t('ruleChain.removed', { title: t(titleKey(card)) }),
+        action: {
+          label: t('ruleChain.undo'),
+          run: () => {
+            if (currentChain() === next) onUndo();
+            else setChain((now) => restoreAt(now, index, card));
+          },
+        },
+      });
+    },
+  };
+}

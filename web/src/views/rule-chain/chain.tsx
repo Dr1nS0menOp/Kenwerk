@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// The canvas of a rule (PLT-134 to PLT-142): the steps as an ordered list of cards joined by
-// lines, an add button after each, and the zoom. Moving never needs dragging (WCAG 2.5.7).
-import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+// The canvas of a rule (PLT-134 to PLT-142, PLT-165 to PLT-167): the steps as an ordered list of
+// cards joined by lines, an add button after each, and the zoom. A card is removed with Delete
+// or from its menu, dragged to another place, and moved by Alt with an arrow key as well, so
+// dragging is never the only way (WCAG 2.5.7).
+import { useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ContextMenu, type ScreenPoint } from '../../components/context-menu';
 import {
   IconAction,
   IconAutomation,
@@ -11,20 +14,23 @@ import {
   IconPlus,
 } from '../../components/icons';
 import { Menu, MenuItem } from '../../components/menu';
-import { ZoomControl, type Zoom } from '../../components/zoom-control';
+import { ZoomControl } from '../../components/zoom-control';
 import type { Problem } from '../rule-definition';
 import {
   addAfter,
   afterFind,
   isPlaceholder,
   kindsAfter,
-  moveAt,
-  placeOf,
+  mayCopy,
+  mayMove,
   type AddKind,
   type Card,
   type Chain,
 } from './chain-model';
 import { actsOnPage, cardSentence, kindKey, titleKey, type Names } from './sentences';
+import { useCanvasControls } from './use-canvas-controls';
+import { useCardDrag } from './use-card-drag';
+import type { StepActions } from './use-step-actions';
 import { useSentence } from './words';
 
 const TILE_ICON_SIZE = 18;
@@ -47,6 +53,30 @@ export function focusCard(key: string) {
   document.querySelector<HTMLElement>(`[data-card="${key}"]`)?.focus();
 }
 
+interface StepCardProps {
+  card: Card;
+  index: number;
+  chain: Chain;
+  names: Names;
+  problems: Problem[];
+  selected: boolean;
+  lifted: boolean;
+  drag: ReturnType<typeof useCardDrag>;
+  onSelect: () => void;
+  onMove: (delta: -1 | 1) => void;
+  onRemove: () => void;
+  onMenu: (at: ScreenPoint) => void;
+}
+
+/** Where the menu of a card opens: at the pointer, or beside the card when the keyboard asked for it. */
+function menuPoint(e: MouseEvent<HTMLElement>): ScreenPoint {
+  const box = e.currentTarget.getBoundingClientRect();
+  const inside =
+    e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+  if (inside && (e.clientX !== 0 || e.clientY !== 0)) return { x: e.clientX, y: e.clientY };
+  return { x: box.left + box.width / 2, y: box.bottom };
+}
+
 function StepCard({
   card,
   index,
@@ -54,18 +84,13 @@ function StepCard({
   names,
   problems,
   selected,
+  lifted,
+  drag,
   onSelect,
   onMove,
-}: {
-  card: Card;
-  index: number;
-  chain: Chain;
-  names: Names;
-  problems: Problem[];
-  selected: boolean;
-  onSelect: () => void;
-  onMove: (delta: -1 | 1) => void;
-}) {
+  onRemove,
+  onMenu,
+}: StepCardProps) {
   const { t } = useTranslation();
   const sentence = useSentence(cardSentence(card, names));
   const title = t(titleKey(card));
@@ -73,9 +98,16 @@ function StepCard({
   // A placeholder is one step that needs input, whatever the check says of it.
   const count = isPlaceholder(card) ? 1 : problems.length;
   const keys = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-    e.preventDefault();
-    onMove(e.key === 'ArrowUp' ? -1 : 1);
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      onMove(e.key === 'ArrowUp' ? -1 : 1);
+      return;
+    }
+    const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+    if (plain && (e.key === 'Delete' || e.key === 'Backspace') && card.kind !== 'trigger') {
+      e.preventDefault();
+      onRemove();
+    }
   };
   // The name screen readers hear is the card's own words, with its kind before them and its
   // problems after them in words (PLT-135); the visible count is hidden from them (WCAG 2.5.3).
@@ -83,10 +115,18 @@ function StepCard({
     <button
       type="button"
       data-card={card.key}
-      className={`step-card kind-${card.kind}${selected ? ' selected' : ''}${count > 0 ? ' needs' : ''}`}
+      className={`step-card kind-${card.kind}${selected ? ' selected' : ''}${count > 0 ? ' needs' : ''}${lifted ? ' lifted' : ''}`}
       aria-pressed={selected}
-      onClick={onSelect}
+      onClick={() => {
+        if (!drag.isEndOfDrag()) onSelect();
+      }}
       onKeyDown={keys}
+      onPointerDown={drag.press(index)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        // A finger's long press is the hold of a drag; its menu opens when the card is let go.
+        if (!drag.wasTouch()) onMenu(menuPoint(e));
+      }}
     >
       <span className="step-tile" aria-hidden="true">
         <KindIcon card={card} />
@@ -156,60 +196,125 @@ function AddStep({ chain, index, onAdd }: { chain: Chain; index: number; onAdd: 
   );
 }
 
+/** What the menu of a card offers: the same as the heading row of its settings, and Change for the trigger. */
+function CardMenuItems({
+  chain,
+  index,
+  actions,
+  onChange,
+}: {
+  chain: Chain;
+  index: number;
+  actions: StepActions;
+  onChange: () => void;
+}) {
+  const { t } = useTranslation();
+  if (chain.cards[index]?.kind === 'trigger') {
+    return <MenuItem onClick={onChange}>{t('ruleChain.changeStep')}</MenuItem>;
+  }
+  return (
+    <>
+      <MenuItem disabled={!mayMove(chain, index, -1)} onClick={() => actions.move(index, -1)}>
+        {t('ruleChain.moveUp')}
+      </MenuItem>
+      <MenuItem disabled={!mayMove(chain, index, 1)} onClick={() => actions.move(index, 1)}>
+        {t('ruleChain.moveDown')}
+      </MenuItem>
+      <MenuItem disabled={!mayCopy(chain, index)} onClick={() => actions.copy(index)}>
+        {t('ruleChain.copyStep')}
+      </MenuItem>
+      <MenuItem className="danger" onClick={() => actions.remove(index)}>
+        {t('ruleChain.removeStep')}
+      </MenuItem>
+    </>
+  );
+}
+
 export function Canvas({
   chain,
   names,
   problems,
   selected,
-  zoom,
-  onZoom,
+  actions,
   onChange,
   onSelect,
   onSay,
+  onFocus,
 }: {
   chain: Chain;
   names: Names;
   problems: Problem[][];
   selected: number | null;
-  zoom: Zoom;
-  onZoom: (zoom: Zoom) => void;
+  actions: StepActions;
   onChange: (chain: Chain) => void;
   onSelect: (index: number | null) => void;
   onSay: (words: string) => void;
+  /** Puts the focus on a card once it is drawn. */
+  onFocus: (key: string) => void;
 }) {
   const { t } = useTranslation();
-  const [focusKey, setFocusKey] = useState<string | null>(null);
-  useEffect(() => {
-    if (focusKey === null) return;
-    focusCard(focusKey);
-    setFocusKey(null);
-  }, [focusKey]);
+  const hintId = useId();
+  const canvas = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const view = useCanvasControls(canvas, picture);
+  const [menu, setMenu] = useState<{ key: string; at: ScreenPoint } | null>(null);
 
-  const move = (index: number, delta: -1 | 1) => {
-    const card = chain.cards[index];
-    const moved = moveAt(chain, index, delta);
-    if (!card || moved.chain === chain) {
-      onSay(t('ruleChain.cannotMove'));
-      return;
-    }
-    onChange(moved.chain);
-    if (selected === index) onSelect(moved.index);
-    const { place, of } = placeOf(moved.chain, moved.index);
-    onSay(t('ruleChain.moved', { title: t(titleKey(card)), place, of }));
-    setFocusKey(card.key);
-  };
+  const drag = useCardDrag({
+    chain,
+    canvas,
+    list,
+    ghost,
+    onDrop: (from, slot) => {
+      const card = chain.cards[from];
+      actions.drop(from, slot);
+      if (card) onFocus(card.key);
+    },
+    onSay,
+    onMenu: (index, at) => {
+      const card = chain.cards[index];
+      if (card) setMenu({ key: card.key, at });
+    },
+  });
+  const menuIndex = menu ? chain.cards.findIndex((card) => card.key === menu.key) : -1;
+  const menuCard = chain.cards[menuIndex];
+  const lifted = drag.drop?.from ?? -1;
+  const landing = drag.drop && !drag.drop.refusal ? drag.drop.slot : -1;
+  const liftedCard = chain.cards[lifted];
+
   const add = (index: number, kind: AddKind) => {
     const added = addAfter(chain, index, kind);
     onChange(added.chain);
     onSelect(added.index);
     onSay(t(`ruleChain.added_${kind}`));
   };
+  const closeMenu = () => {
+    if (menu) onFocus(menu.key);
+    setMenu(null);
+  };
   return (
-    <div className="chain-canvas">
-      <div className={`chain-zoom zoom-${zoom}`}>
-        <ol className="chain" aria-label={t('ruleChain.steps')}>
+    <div
+      ref={canvas}
+      className={`chain-canvas${drag.drop ? ' dragging' : ''}`}
+      role="region"
+      aria-label={t('ruleChain.canvas')}
+      aria-describedby={hintId}
+      tabIndex={0}
+      {...view.handlers}
+    >
+      <span id={hintId} hidden>
+        {t('ruleChain.canvasHint')}
+      </span>
+      <div ref={picture} className={`chain-zoom zoom-${view.zoom}`}>
+        <ol ref={list} className="chain" aria-label={t('ruleChain.steps')}>
           {chain.cards.map((card, i) => (
-            <li key={card.key} className="chain-step">
+            <li
+              key={card.key}
+              className={`chain-step${landing === i ? ' drop-before' : ''}${
+                landing === chain.cards.length && i === chain.cards.length - 1 ? ' drop-after' : ''
+              }`}
+            >
               <StepCard
                 card={card}
                 index={i}
@@ -217,8 +322,15 @@ export function Canvas({
                 names={names}
                 problems={problems[i] ?? []}
                 selected={selected === i}
+                lifted={lifted === i}
+                drag={drag}
                 onSelect={() => onSelect(i)}
-                onMove={(delta) => move(i, delta)}
+                onMove={(delta) => {
+                  actions.move(i, delta);
+                  onFocus(card.key);
+                }}
+                onRemove={() => actions.remove(i)}
+                onMenu={(at) => setMenu({ key: card.key, at })}
               />
               <AddStep chain={chain} index={i} onAdd={(kind) => add(i, kind)} />
             </li>
@@ -226,8 +338,30 @@ export function Canvas({
         </ol>
       </div>
       <div className="chain-zoom-bar">
-        <ZoomControl zoom={zoom} onChange={onZoom} />
+        <ZoomControl zoom={view.zoom} onChange={view.zoomTo} onFit={view.fit} />
       </div>
+      {drag.drop && liftedCard && (
+        <div ref={ghost} className="step-ghost" aria-hidden="true">
+          <span className={`step-tile kind-${liftedCard.kind}`}>
+            <KindIcon card={liftedCard} />
+          </span>
+          {t(titleKey(liftedCard))}
+        </div>
+      )}
+      {menu && menuCard && (
+        <ContextMenu
+          label={t('ruleChain.cardMenu', { title: t(titleKey(menuCard)) })}
+          at={menu.at}
+          onClose={closeMenu}
+        >
+          <CardMenuItems
+            chain={chain}
+            index={menuIndex}
+            actions={actions}
+            onChange={() => onSelect(menuIndex)}
+          />
+        </ContextMenu>
+      )}
     </div>
   );
 }

@@ -10,7 +10,6 @@ import { IconCopy, IconMoveDown, IconMoveUp, IconSearch, IconTrash } from '../..
 import { Menu, MenuItem } from '../../components/menu';
 import { Notice } from '../../components/notice';
 import { personQuery, PersonPicture } from '../../components/person';
-import { useToast } from '../../components/toast';
 import { Field } from '../../components/ui';
 import {
   ACTIONS,
@@ -22,22 +21,18 @@ import {
 } from '../rule-definition';
 import { focusCard, KindIcon } from './chain';
 import {
-  copyAt,
   isPlaceholder,
   mayCopy,
   mayMove,
-  moveAt,
-  placeOf,
-  removeAt,
-  restoreAt,
   setCard,
   type Card,
   type Chain,
   type PlacedProblems,
 } from './chain-model';
 import { titleKey, type Names } from './sentences';
-import { useProblemWords } from './words';
 import { StepForm } from './step-forms';
+import type { StepActions } from './use-step-actions';
+import { useProblemWords } from './words';
 
 const ICON_SIZE = 18;
 const SUGGESTED_TRIGGERS = ['schedule', 'page.published', 'page.edited'];
@@ -62,6 +57,7 @@ export interface PanelProps {
   onSelect: (index: number | null) => void;
   onSay: (words: string) => void;
   onCheck: () => void;
+  actions: StepActions;
 }
 
 export function Panel(props: PanelProps) {
@@ -76,7 +72,7 @@ export function Panel(props: PanelProps) {
   return (
     <aside className="chain-panel" onKeyDown={leave}>
       {card && selected !== null ? (
-        <StepPanel key={card.key} {...props} card={card} index={selected} />
+        <StepPanel key={`${card.key}:${isPlaceholder(card)}`} {...props} card={card} index={selected} />
       ) : (
         <Summary {...props} />
       )}
@@ -214,6 +210,7 @@ function TypeList({
   card,
   index,
   place,
+  actions,
   onChange,
   onChosen,
 }: PanelProps & { card: Card; index: number; onChosen: () => void }) {
@@ -269,9 +266,23 @@ function TypeList({
   return (
     <div className="type-list" aria-labelledby={headingId}>
       <div className="type-list-head">
-        <h2 id={headingId} ref={heading} tabIndex={-1}>
-          {t(`ruleChain.choose_${kindWord}`)}
-        </h2>
+        <div className="type-list-title">
+          <h2 id={headingId} ref={heading} tabIndex={-1}>
+            {t(`ruleChain.choose_${kindWord}`)}
+          </h2>
+          {/* A placeholder can always be taken away; the trigger is changed, never removed. */}
+          {card.kind !== 'trigger' && (
+            <button
+              type="button"
+              className="icon"
+              aria-label={t('ruleChain.removeStep')}
+              title={t('ruleChain.removeStep')}
+              onClick={() => actions.remove(index)}
+            >
+              <IconTrash size={ICON_SIZE} />
+            </button>
+          )}
+        </div>
         <div className="type-list-tools">
           <label className="tool-search">
             <IconSearch size={ICON_SIZE} />
@@ -346,6 +357,7 @@ function StepSettings({
   saved,
   names,
   problems,
+  actions,
   onChange,
   onSelect,
   onSay,
@@ -353,7 +365,6 @@ function StepSettings({
   onBack,
 }: PanelProps & { card: Card; index: number; onBack: () => void }) {
   const { t } = useTranslation();
-  const toast = useToast();
   const words = useProblemWords();
   const heading = useFocusHeading();
   const headingId = useId();
@@ -361,31 +372,6 @@ function StepSettings({
   const fit = mine.filter((p) => p.kind === 'fit');
   const title = t(titleKey(card));
   const kindWord = card.kind === 'trigger' ? 'trigger' : card.kind === 'action' ? 'action' : 'condition';
-  const move = (delta: -1 | 1) => {
-    const moved = moveAt(chain, index, delta);
-    onChange(moved.chain);
-    onSelect(moved.index);
-    const { place: at, of } = placeOf(moved.chain, moved.index);
-    onSay(t('ruleChain.moved', { title, place: at, of }));
-  };
-  const remove = () => {
-    onChange(removeAt(chain, index));
-    onSelect(null);
-    // Removing is at once, with Undo for a while (point 16).
-    toast({
-      message: t('ruleChain.removed', { title }),
-      action: {
-        label: t('ruleChain.undo'),
-        run: () => onChange((current) => restoreAt(current, index, card)),
-      },
-    });
-  };
-  const copy = () => {
-    const copied = copyAt(chain, index);
-    onChange(copied.chain);
-    onSelect(copied.index);
-    onSay(t('ruleChain.copiedStep', { title }));
-  };
   const isTrigger = card.kind === 'trigger';
   return (
     <div className="step-settings" aria-labelledby={headingId}>
@@ -404,7 +390,7 @@ function StepSettings({
               aria-label={t('ruleChain.moveUp')}
               title={t('ruleChain.moveUp')}
               disabled={!mayMove(chain, index, -1)}
-              onClick={() => move(-1)}
+              onClick={() => actions.move(index, -1)}
             >
               <IconMoveUp size={ICON_SIZE} />
             </button>
@@ -414,7 +400,7 @@ function StepSettings({
               aria-label={t('ruleChain.moveDown')}
               title={t('ruleChain.moveDown')}
               disabled={!mayMove(chain, index, 1)}
-              onClick={() => move(1)}
+              onClick={() => actions.move(index, 1)}
             >
               <IconMoveDown size={ICON_SIZE} />
             </button>
@@ -424,7 +410,7 @@ function StepSettings({
               aria-label={t('ruleChain.copyStep')}
               title={t('ruleChain.copyStep')}
               disabled={!mayCopy(chain, index)}
-              onClick={copy}
+              onClick={() => actions.copy(index)}
             >
               <IconCopy size={ICON_SIZE} />
             </button>
@@ -433,7 +419,7 @@ function StepSettings({
               className="icon"
               aria-label={t('ruleChain.removeStep')}
               title={t('ruleChain.removeStep')}
-              onClick={remove}
+              onClick={() => actions.remove(index)}
             >
               <IconTrash size={ICON_SIZE} />
             </button>

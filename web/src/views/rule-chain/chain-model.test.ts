@@ -4,11 +4,16 @@ import { ACTIONS, CONDITION_KINDS, RULE_TEMPLATES, TRIGGERS, type Definition } f
 import {
   addAfter,
   canonical,
+  changeBetween,
   copyAt,
+  dropRefusal,
+  dropSlot,
   emptyChain,
   kindsAfter,
+  landingIndex,
   mayMove,
   moveAt,
+  moveTo,
   placeOf,
   placeProblems,
   placeholderCount,
@@ -273,5 +278,143 @@ describe('the canonical form of a definition', () => {
   it('differs when a value changes, and keeps an empty list of actions', () => {
     expect(canonical(rule)).not.toBe(canonical({ ...rule, actions: [{ type: 'archive' }] }));
     expect(canonical({ trigger: { kind: 'manual' }, actions: [] })).toContain('"actions":[]');
+  });
+});
+
+// The chain of `rule`: 0 trigger, 1 and 2 conditions, 3 to 5 actions. A slot is the gap before a card.
+describe('dragging a step into a slot', () => {
+  const chain = toChain(rule);
+  const order = (c: typeof chain) => c.cards.map((card) => card.key.replace('card-', '')).join(' ');
+
+  it('never lets the trigger be dragged, and says so', () => {
+    for (const slot of [0, 1, 3, 6]) expect(dropRefusal(chain, 0, slot)).toBe('trigger_stays');
+    expect(dropRefusal(chain, 9, 1)).toBe('trigger_stays');
+    expect(moveTo(chain, 0, 3).chain).toBe(chain);
+  });
+
+  it('refuses a place above the trigger', () => {
+    expect(dropRefusal(chain, 1, 0)).toBe('above_trigger');
+    expect(dropRefusal(chain, 5, 0)).toBe('above_trigger');
+    expect(moveTo(chain, 5, 0).chain).toBe(chain);
+  });
+
+  it('refuses a place outside the chain', () => {
+    expect(dropRefusal(chain, 1, -1)).toBe('nowhere');
+    expect(dropRefusal(chain, 1, chain.cards.length + 1)).toBe('nowhere');
+    expect(dropRefusal(chain, 1, 1.5)).toBe('nowhere');
+  });
+
+  it('keeps the conditions above the actions: a condition may not go below an action, nor an action above a condition', () => {
+    expect(dropRefusal(chain, 1, 4)).toBe('wrong_group');
+    expect(dropRefusal(chain, 2, 6)).toBe('wrong_group');
+    expect(dropRefusal(chain, 3, 1)).toBe('wrong_group');
+    expect(dropRefusal(chain, 5, 2)).toBe('wrong_group');
+    expect(moveTo(chain, 1, 4).chain).toBe(chain);
+  });
+
+  it('allows the last place of its own kind, at the edge between the kinds', () => {
+    expect(dropRefusal(chain, 1, 3)).toBeNull();
+    expect(dropRefusal(chain, 3, 3)).toBeNull();
+    expect(dropRefusal(chain, 3, 6)).toBeNull();
+    expect(dropRefusal(chain, 5, 3)).toBeNull();
+  });
+
+  it('counts the gaps beside the step as its own place, and leaves the chain as it is', () => {
+    expect(dropRefusal(chain, 4, 4)).toBeNull();
+    expect(dropRefusal(chain, 4, 5)).toBeNull();
+    expect(moveTo(chain, 4, 4)).toEqual({ chain, index: 4 });
+    expect(moveTo(chain, 4, 5).chain).toBe(chain);
+  });
+
+  it('puts a step into a slot above it, and says where it landed', () => {
+    const moved = moveTo(chain, 5, 3);
+    expect(moved.index).toBe(3);
+    expect(order(moved.chain)).toBe('0 1 2 5 3 4');
+    expect(toDefinition(moved.chain).actions.map((a) => a.type)).toEqual([
+      'archive',
+      'find_pages',
+      'add_label',
+    ]);
+  });
+
+  it('puts a step into a slot below it, and says where it landed', () => {
+    const moved = moveTo(chain, 3, 6);
+    expect(moved.index).toBe(5);
+    expect(order(moved.chain)).toBe('0 1 2 4 5 3');
+  });
+
+  it('moves a condition among the conditions, as Move up does', () => {
+    const dragged = moveTo(chain, 2, 1);
+    expect(order(dragged.chain)).toBe('0 2 1 3 4 5');
+    expect(dragged.chain).toEqual(moveAt(chain, 2, -1).chain);
+  });
+
+  it('keeps every card and its key', () => {
+    const moved = moveTo(chain, 5, 3).chain;
+    expect([...moved.cards.map((c) => c.key)].sort()).toEqual([...chain.cards.map((c) => c.key)].sort());
+  });
+
+  it('says the index a step lands on', () => {
+    expect(landingIndex(5, 3)).toBe(3);
+    expect(landingIndex(3, 6)).toBe(5);
+    expect(landingIndex(3, 3)).toBe(3);
+    expect(landingIndex(3, 4)).toBe(3);
+  });
+});
+
+describe('the slot under the pointer', () => {
+  const middles = [10, 30, 50, 70];
+
+  it('is the number of cards whose middle lies above the pointer', () => {
+    expect(dropSlot(middles, 0)).toBe(0);
+    expect(dropSlot(middles, 11)).toBe(1);
+    expect(dropSlot(middles, 60)).toBe(3);
+    expect(dropSlot(middles, 500)).toBe(4);
+  });
+
+  it('puts a pointer exactly on a middle before that card', () => {
+    expect(dropSlot(middles, 30)).toBe(1);
+  });
+
+  it('has no slot but 0 for no cards', () => {
+    expect(dropSlot([], 40)).toBe(0);
+  });
+});
+
+describe('what a change of the chain was', () => {
+  const chain = toChain(rule);
+
+  it('names the card that was added', () => {
+    const { chain: next } = addAfter(chain, 5, 'action');
+    expect(changeBetween(chain, next)).toEqual({ kind: 'added', card: next.cards[6] });
+  });
+
+  it('names the card that was removed', () => {
+    expect(changeBetween(chain, removeAt(chain, 4))).toEqual({ kind: 'removed', card: chain.cards[4] });
+  });
+
+  it('names the card that was moved, wherever it went', () => {
+    expect(changeBetween(chain, moveTo(chain, 5, 3).chain)).toMatchObject({
+      kind: 'moved',
+      card: { key: 'card-5' },
+    });
+    expect(changeBetween(chain, moveTo(chain, 3, 6).chain)).toMatchObject({
+      kind: 'moved',
+      card: { key: 'card-3' },
+    });
+  });
+
+  it('names the card whose settings changed', () => {
+    const next = setCard(chain, 4, {
+      kind: 'action',
+      key: 'card-4',
+      action: { type: 'add_label', label: 'y' },
+    });
+    expect(changeBetween(chain, next)).toMatchObject({ kind: 'changed', card: { key: 'card-4' } });
+  });
+
+  it('is nothing for two states that are the same', () => {
+    expect(changeBetween(chain, chain)).toEqual({ kind: 'none' });
+    expect(changeBetween(chain, { ...chain, cards: [...chain.cards] })).toEqual({ kind: 'none' });
   });
 });

@@ -39,6 +39,17 @@
   font-size: var(--text-small);
 }
 
+.history-buttons {
+  display: inline-flex;
+}
+
+.history-buttons .icon[aria-disabled='true'],
+.history-buttons .icon[aria-disabled='true']:hover {
+  background: none;
+  color: var(--color-muted);
+  cursor: default;
+}
+
 .rule-strip-end {
   display: flex;
   align-items: center;
@@ -109,7 +120,11 @@
   display: flex;
   flex-direction: column;
   min-block-size: var(--size-bell-panel);
+  max-block-size: var(--size-reading-max);
   overflow: auto;
+  /* A finger moves the canvas by itself; a pinch is ours (PLT-167). */
+  touch-action: pan-x pan-y;
+  cursor: grab;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background-color: var(--color-side);
@@ -117,29 +132,98 @@
   background-size: var(--space-5) var(--space-5);
 }
 
+/* The canvas has the focus for its keys (PLT-167); a thin ring, as the cards have. */
+.chain-canvas:focus-visible {
+  outline: 3px solid var(--color-accent-tint);
+  border-color: var(--color-accent);
+}
+
+/* While a card is dragged, nothing is selected by the pointer and the hand holds the card (PLT-166). */
+.chain-canvas.dragging,
+.chain-canvas.dragging .step-card {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .chain-zoom {
   padding: var(--space-6);
   padding-block-end: var(--space-12);
+}
+
+.zoom-20 {
+  zoom: 0.2;
+}
+
+.zoom-30 {
+  zoom: 0.3;
+}
+
+.zoom-40 {
+  zoom: 0.4;
 }
 
 .zoom-50 {
   zoom: 0.5;
 }
 
-.zoom-75 {
-  zoom: 0.75;
+.zoom-60 {
+  zoom: 0.6;
+}
+
+.zoom-70 {
+  zoom: 0.7;
+}
+
+.zoom-80 {
+  zoom: 0.8;
+}
+
+.zoom-90 {
+  zoom: 0.9;
 }
 
 .zoom-100 {
   zoom: 1;
 }
 
-.zoom-125 {
-  zoom: 1.25;
+.zoom-110 {
+  zoom: 1.1;
+}
+
+.zoom-120 {
+  zoom: 1.2;
+}
+
+.zoom-130 {
+  zoom: 1.3;
+}
+
+.zoom-140 {
+  zoom: 1.4;
 }
 
 .zoom-150 {
   zoom: 1.5;
+}
+
+.zoom-160 {
+  zoom: 1.6;
+}
+
+.zoom-170 {
+  zoom: 1.7;
+}
+
+.zoom-180 {
+  zoom: 1.8;
+}
+
+.zoom-190 {
+  zoom: 1.9;
+}
+
+.zoom-200 {
+  zoom: 2;
 }
 
 .chain {
@@ -151,9 +235,48 @@
 }
 
 .chain-step {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+}
+
+/* Where a dragged card will land: a drawn line before or after a card, with a dash at its start so it never rests on colour (PLT-166). */
+.chain-step.drop-before::before,
+.chain-step.drop-after::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0 auto;
+  inline-size: var(--size-card);
+  block-size: 3px;
+  border-inline-start: var(--space-3) solid var(--color-ink);
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+.chain-step.drop-before::before {
+  inset-block-start: calc(-1 * var(--space-2));
+}
+
+.chain-step.drop-after::after {
+  inset-block-end: 0;
+}
+
+/* The copy of a card that follows the pointer: translucent, with its own border (PLT-166). */
+.step-ghost {
+  position: fixed;
+  z-index: var(--layer-menu);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+  font-weight: var(--weight-strong);
+  opacity: 0.85;
+  pointer-events: none;
 }
 
 /* A thin line joins each card to its add button, and the add button to the next card. */
@@ -211,6 +334,17 @@
 
 .step-card:hover {
   border-color: var(--color-field);
+}
+
+.step-card:not(.kind-trigger) {
+  cursor: grab;
+}
+
+/* The card that is being dragged stays where it was, dashed and dimmed, so its old place is still seen. */
+.step-card.lifted {
+  border-style: dashed;
+  background: var(--color-subtle);
+  color: var(--color-muted);
 }
 
 /* Selected: the accent border; the halo only while the keyboard is on it (PLT-136). */
@@ -332,6 +466,19 @@
   pointer-events: auto;
 }
 
+.zoom-fit {
+  min-block-size: var(--size-badge-large);
+  padding-inline: var(--space-2);
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font-size: var(--text-small);
+}
+
+.zoom-fit:hover {
+  background: var(--color-subtle);
+}
+
 .zoom-value {
   min-inline-size: var(--size-control);
   text-align: center;
@@ -439,6 +586,13 @@
   gap: var(--space-2);
   padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--color-line);
+}
+
+.type-list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .type-list-tools {
