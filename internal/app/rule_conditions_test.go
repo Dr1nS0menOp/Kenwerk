@@ -5,6 +5,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -499,5 +500,43 @@ func TestAQueryOfATestRunBySomeoneElseIsAskedAsThem(t *testing.T) {
 	}
 	if got := testOutcome(owner, id, page); got != "would_run" {
 		t.Fatalf("the person who tests sees the page, and so does their search: %v", got)
+	}
+}
+
+func TestATestStandsInThePersonWhoTestsAsTheActor(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	byOwner := owner.rule(space, "By the owner", withConditions(map[string]any{"kind": "person", "who": "actor", "people": []string{owner.id}}))
+	byReader := owner.rule(space, "By the reader", withConditions(map[string]any{"kind": "person", "who": "actor", "people": []string{reader.id}}))
+	if got := testOutcome(owner, byOwner, page); got != "would_run" {
+		t.Fatalf("the person who tests is the actor, and the actor is the owner: %v", got)
+	}
+	if got := testOutcome(owner, byReader, page); got != "conditions_not_met" {
+		t.Fatalf("the person who tests is not the reader: %v", got)
+	}
+	warnings, _ := owner.ok("POST", "/api/v1/rules/"+byOwner+"/test", map[string]any{"page_id": page})["warnings"].([]any)
+	if !slices.Contains(warnings, any("actor_is_tester")) {
+		t.Fatalf("the test does not say it stood in for the actor: %v", warnings)
+	}
+}
+
+func TestARuleStartedByHandActsForThePersonWhoStartedIt(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	definition := map[string]any{
+		"trigger":    map[string]any{"kind": "manual"},
+		"conditions": map[string]any{"kind": "person", "who": "actor", "people": []string{reader.id}},
+		"actions":    []map[string]any{{"type": "add_label", "label": "by-hand"}},
+	}
+	id := owner.rule(space, "By hand", definition)
+	owner.want(202, "POST", "/api/v1/rules/"+id+"/run", map[string]any{"page_id": page})
+	e.settle()
+	if hasLabel(owner, page, "by-hand") {
+		t.Fatal("the owner started the rule, and the condition asks for the reader")
+	}
+	reader.want(202, "POST", "/api/v1/rules/"+id+"/run", map[string]any{"page_id": page})
+	e.settle()
+	if !hasLabel(owner, page, "by-hand") {
+		t.Fatal("the reader started the rule, and the condition asks for the reader")
 	}
 }

@@ -320,3 +320,9 @@ func TestEveryConditionTheRunReadsIsListedForItsFacts(t *testing.T) {
 		t.Error("no conditions read nothing")
 	}
 }
+
+func TestAPageConditionWithoutRowsHoldsForNoPage(t *testing.T) {
+	if held, unjudged := (&Condition{Kind: CondPage}).holds(facts{}, time.Now()); held || unjudged != "" {
+		t.Errorf("a page condition with nothing to check held %v, unjudged %q", held, unjudged)
+	}
+}

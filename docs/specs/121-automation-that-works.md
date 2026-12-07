@@ -845,7 +845,7 @@ A node of the previous release reads a rule with one of the four kinds as `not_a
 | A person condition with groups | 1, the groups of the people it can test, for a page |
 | A query condition | one search for each page and query: begin, set the time limit, the query, commit; and once in a run the right to look at profiles |
 
-- **Pinned** in `TestTheConditionsOfAU6StayWithinTheirQueryBudget` (`internal/app/rule_conditions_test.go`), on 12 pages: a *for each* with the first three kinds costs what one with a label condition costs, up to a fixed 100 statements to check the people and groups once; a group condition adds at most one statement a page; and a query adds at most 5 statements a page.
+- **Pinned** in `TestTheConditionsOfAU6StayWithinTheirQueryBudget` (`internal/app/rule_conditions_test.go`), on 12 pages: a *for each* with the first three kinds costs what one with a label condition costs, up to a fixed 100 statements to check the people and groups once; a group condition adds at most one statement a page; and a query adds 4 statements a page and a few once in the run, and the same query twice costs no more than once.
 - **The ceiling of a run** is the one of AU4: at most 100 pages judged and 50 actions. A rule holds at most 3 query conditions, so a run does at most 300 searches, each one inside the search service's own slots and time limit, and none runs for a page the account cannot see.
 - **The search statement** touches the one page: `search_documents` and `pages` by page id, `perm_visible_pages` for that id.
 

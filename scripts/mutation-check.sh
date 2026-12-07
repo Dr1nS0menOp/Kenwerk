@@ -3574,7 +3574,7 @@ mutate "a set of pages with tasks lists pages its account may not see" internal/
 mutate "a set of an instance rule leaves its spaces" internal/automation/foreach_run.go \
   's.replace("q := pages.RuleQuery{SpaceID: r.rule.SpaceID, Spaces: spaces, Limit: maxLookupPages}", "q := pages.RuleQuery{SpaceID: r.rule.SpaceID, Limit: maxLookupPages}")' $app -run '^TestASetOfAnInstanceRuleStaysInItsSpaces$'
 mutate "the conditions of a For each step are not judged" internal/automation/foreach_run.go \
-  's.replace("return when.holds(f, s.now()), nil", "_ = f\n\treturn true, nil")' $app -run '^TestTheConditionsOfAForEachJudgeEachPage$'
+  's.replace("held, unjudged = when.holds(f, s.now())\n\treturn held, unjudged, nil", "_ = f\n\treturn true, \"\", nil")' $app -run '^TestTheConditionsOfAForEachJudgeEachPage$'
 mutate "a refusal on one page fails the whole run" internal/automation/foreach_run.go \
   's.replace("if note := refusal(err); note != \"\" {", "if note := \"\"; note != \"\" {")' $app -run '^TestARefusalOnOnePageSkipsOnlyThatPage$'
 mutate "a For each step goes past the 50 actions of a run" internal/automation/foreach_run.go \
@@ -3592,13 +3592,123 @@ mutate "the format of a rule is taken from the client" internal/automation/servi
 mutate "a For each step is of format 1" internal/automation/format.go \
   's.replace("actionFormats    = map[string]int{ActForEach: 2}", "actionFormats    = map[string]int{ActForEach: 1}")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 mutate "a For each step holds a For each step" internal/automation/foreach.go \
-  's.replace("case ActForEach:\n\t\treturn fault{\"nested_for_each\"", "case \"\":\n\t\treturn fault{\"nested_for_each\"")' ./internal/automation/ -run '^TestAForEachHoldsNoForEach$'
+  's.replace("case ActForEach:\n\t\treturn fault{code: \"nested_for_each\"", "case \"\":\n\t\treturn fault{code: \"nested_for_each\"")' ./internal/automation/ -run '^TestAForEachHoldsNoForEach$'
 mutate "Find pages goes inside a For each step" internal/automation/foreach.go \
-  's.replace("case ActFind:\n\t\treturn fault{\"find_in_for_each\"", "case \"\":\n\t\treturn fault{\"find_in_for_each\"")' ./internal/automation/ -run '^TestFindPagesCannotGoInsideAForEach$'
+  's.replace("case ActFind:\n\t\treturn fault{code: \"find_in_for_each\"", "case \"\":\n\t\treturn fault{code: \"find_in_for_each\"")' ./internal/automation/ -run '^TestFindPagesCannotGoInsideAForEach$'
 mutate "the steps inside a For each step do not count toward the 50" internal/automation/definition.go \
   's.replace("if d.stepCount() > maxActions {", "if len(d.Actions) > maxActions {")' ./internal/automation/ -run '^TestStepsInsideAForEachCountTowardTheFifty$'
 mutate "a related set fits a trigger without a page" internal/automation/foreach.go \
   's.replace("a.Set.Kind == SetRelated \x26\x26 !t.bringsPage()", "a.Set.Kind == SetRelated \x26\x26 false")' ./internal/automation/ -run '^TestARelatedSetNeedsATriggerThatGivesAPage$'
+# Wave AU6 (spec 121): the conditions that compare, look at a page, at a person and at a search.
+# A search is read strictly, never as the box would read it, and as the person the run reads as.
+mutate "a strict query falls back to plain words" internal/search/strict.go \
+  's.replace("if e := strictCheck(input); e != nil {", "if e := strictCheck(input); e != nil \x26\x26 false {")' ./internal/search/ -run '^TestAStrict'
+mutate "a strict query with an open quote is read" internal/search/strict.go \
+  's.replace("if unclosed > 0 {", "if false {")' ./internal/search/ -run '^TestAStrict'
+mutate "a strict query may use template:" internal/search/strict.go \
+  's.replace("t.kind == tokenField \x26\x26 t.field == \"template\"", "t.kind == tokenField \x26\x26 t.field == \"\"")' ./internal/search/ -run '^TestAStrict'
+mutate "a strict query may be empty" internal/search/strict.go \
+  's.replace("if len(tokens) == 0 {", "if false {")' ./internal/search/ -run '^TestAStrict'
+mutate "what is left after a strict query is ignored" internal/search/strict.go \
+  's.replace("if p.at < len(tokens) \x26\x26 p.err == nil {", "if false {")' ./internal/search/ -run '^TestAStrict'
+mutate "what the parser refused is read anyway" internal/search/strict.go \
+  's.replace("if p.err != nil {\n\t\treturn p.err", "if false {\n\t\treturn p.err")' ./internal/search/ -run '^TestAStrict'
+mutate "a filter after OR is read" internal/search/language.go \
+  's.replace("if len(parts) > 1 \x26\x26 len(p.filters) > filters {", "if false {")' ./internal/search/ -run '^TestAStrict'
+mutate "a filter after NOT is read" internal/search/language.go \
+  's.replace("if len(p.filters) > filters {\n\t\tp.note(ReasonFilterNegated", "if false {\n\t\tp.note(ReasonFilterNegated")' ./internal/search/ -run '^TestAStrict'
+mutate "a filter typed twice is read" internal/search/language.go \
+  's.replace("if p.seen[t.field] {", "if false {")' ./internal/search/ -run '^TestAStrict'
+mutate "a leading wildcard is dropped without a word" internal/search/language.go \
+  's.replaceAll("p.note(ReasonLeadingWildcard, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
+mutate "too many words are left out without a word" internal/search/language.go \
+  's.replaceAll("p.note(ReasonTooManyWords, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
+mutate "too many wildcards are left out without a word" internal/search/language.go \
+  's.replaceAll("p.note(ReasonTooManyWildcards, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
+mutate "an empty field is a plain word without a word" internal/search/language.go \
+  's.replaceAll("p.note(ReasonEmptyField, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
+mutate "a query asked about one page lets author: through" internal/search/match.go \
+  's.replace("if len(parsed.Authors) > 0 \x26\x26 !q.MayNamePeople {", "if false {")' $app -run '^TestAQuery'
+mutate "a query asked about one page sees a page the person may not" internal/search/match.go \
+  's.replace("perm_visible_pages($1, $17) v WHERE v.page_id = $18", "(SELECT id AS page_id FROM pages, (SELECT $1::uuid, $17::uuid[]) x) v WHERE v.page_id = $18")' $app -run '^TestAQuery'
+mutate "a query is asked as the account of the rule" internal/automation/query_condition.go \
+  's.replace("s.Search.Matches(ctx, r.caller.UserID, search.MatchQuery{", "s.Search.Matches(ctx, r.rule.AccountID, search.MatchQuery{")' $app -run '^TestAQuery'
+mutate "a query is asked as nobody" internal/automation/query_condition.go \
+  's.replace("s.Search.Matches(ctx, r.caller.UserID, search.MatchQuery{", "s.Search.Matches(ctx, uuid.Nil, search.MatchQuery{")' $app -run '^TestAQuery'
+mutate "a query may name an author whoever the person is" internal/automation/query_condition.go \
+  's.replace("MayNamePeople: mayName,", "MayNamePeople: mayName || true,")' $app -run '^TestAQuery'
+mutate "an archived page is not found by a query" internal/automation/query_condition.go \
+  's.replace("IncludeArchived: true})", "IncludeArchived: false})")' $app -run '^TestAQuery'
+mutate "a refused author: fails the run" internal/automation/query_condition.go \
+  's.replace("case errors.Is(err, search.ErrCannotNamePeople):", "case false:")' $app -run '^TestAQuery'
+mutate "a query nobody asked about holds" internal/automation/query_condition.go \
+  's.replace("case !asked:\n\t\treturn j.cannot(reasonQueryNotClear)", "case !asked \x26\x26 false:\n\t\treturn j.cannot(reasonQueryNotClear)")' ./internal/automation/ -run '^TestAQueryHoldsWhatTheSearchSaidAndNothingElse$'
+mutate "the right to see profiles is asked for every page" internal/automation/query_condition.go \
+  's.replace("if r.mayName != nil {", "if false {")' $app -run '^TestTheConditionsOfAU6StayWithinTheirQueryBudget$'
+mutate "a query that stands twice is asked twice" internal/automation/query_condition.go \
+  's.replace("item.Kind == CondQuery \x26\x26 !slices.Contains(out, item.Value)", "item.Kind == CondQuery \x26\x26 (!slices.Contains(out, item.Value) || true)")' $app -run '^TestTheConditionsOfAU6StayWithinTheirQueryBudget$'
+mutate "a rule holds a fourth query" internal/automation/query_condition.go \
+  's.replace("return n > maxQueryConditions", "return n > maxQueryConditions+1")' ./internal/automation/ -run '^TestARuleHoldsAtMostThreeQueries$'
+mutate "a query of any length is stored" internal/automation/query_condition.go \
+  's.replace("len([]rune(c.Value)) > maxQueryRunes", "len([]rune(c.Value)) > maxQueryRunes*2")' ./internal/automation/ -run '^TestAConditionOfWaveAU6SaysWhatIsWrongWithIt$'
+mutate "a query the box would change is stored" internal/automation/query_condition.go \
+  's.replace("if errors.As(err, \x26syntax) {\n\t\treturn fault{code: \"query_not_understood\"", "if errors.As(err, \x26syntax) \x26\x26 false {\n\t\treturn fault{code: \"query_not_understood\"")' ./internal/automation/ -run '^TestAQueryThatCannotBeUnderstoodSaysWhereAndWhy$'
+mutate "a pattern of any length is compiled" internal/automation/compare.go \
+  's.replace("if utf8.RuneCountInString(pattern) > maxPatternRunes {", "if false {")' ./internal/automation/ -run '^TestAPattern'
+mutate "a pattern that matches as a whole matches a part" internal/automation/compare.go \
+  's.replace("\tif whole {\n", "\tif false {\n")' ./internal/automation/ -run '^TestAPatternThatMatchesAsAWholeMatchesTheWholeText$'
+mutate "a pattern is read with capital letters apart without being told" internal/automation/compare.go \
+  's.replace("\tif !matchCase {\n\t\tpattern", "\tif false {\n\t\tpattern")' ./internal/automation/ -run '^Test(TextComparisonsIgnoreCase|APattern)'
+mutate "a value filled into a pattern is not escaped" internal/automation/compare_condition.go \
+  's.replace("second = expand(c.Second, quotePlaceholders(j.f.values))", "second = expand(c.Second, j.f.values)")' ./internal/automation/ -run '^TestAValueFilledInto'
+mutate "a value filled into a row of a page is not escaped" internal/automation/page_condition.go \
+  's.replace("return expand(p.Value, quotePlaceholders(f.values))", "return expand(p.Value, f.values)")' ./internal/automation/ -run '^TestAValueFilledInto'
+mutate "the first value is read without limit" internal/automation/compare.go \
+  's.replace("if utf8.RuneCountInString(text) <= maxComparedRunes {", "if true {")' ./internal/automation/ -run '^TestAPatternIsLinearAndBounded$'
+mutate "a number may have any number of digits" internal/automation/compare.go \
+  's.replace("maxNumberDigits  = 15", "maxNumberDigits  = 40")' ./internal/automation/ -run '^TestAValueThatIsNoNumberIsNeverReadAsOne$'
+mutate "a day may be written at any length" internal/automation/compare.go \
+  's.replace("if utf8.RuneCountInString(text) > maxDateRunes {", "if false {")' ./internal/automation/ -run '^TestAValueThatIsNoDayIsNeverReadAsOne$'
+mutate "an empty second value asks nothing of any comparison" internal/automation/compare.go \
+  's.replace("if second == \"\" \x26\x26 !slices.Contains(", "if false \x26\x26 !slices.Contains(")' ./internal/automation/ -run '^TestAnEmptySecondValueTestsForNothingOnlyWhereThatMeansSomething$'
+mutate "two values that cannot be put in order are judged" internal/automation/compare.go \
+  's.replace("return false, reasonNotComparable\n\t}\n\tswitch how {", "return false, \"\"\n\t}\n\tswitch how {")' ./internal/automation/ -run '^TestTwoValuesAreOnlyPutInOrderWhenBothAreNumbersOrBothDays$'
+mutate "a condition that cannot be judged is not remembered" internal/automation/judge.go \
+  's.replace("\tif j.unjudged == \"\" {\n\t\tj.unjudged = reason\n\t}\n", "")' ./internal/automation/ -run '^TestAConditionThatCannotBeJudgedIsNeverTurnedIntoAYesByNot$'
+mutate "a tree that cannot be judged is read as its answer" internal/automation/judge.go \
+  's.replace("\tif j.unjudged != \"\" {\n\t\treturn false, j.unjudged\n\t}\n\treturn held, \"\"", "\treturn held, \"\"")' ./internal/automation/ -run '^TestAConditionThatCannotBeJudgedIsNeverTurnedIntoAYesByNot$'
+mutate "a person who is not there is one of the people" internal/automation/person_condition.go \
+  's.replace("if id == uuid.Nil {", "if false {")' ./internal/automation/ -run '^TestAPersonWhoIsNotThereCannotBeJudged$'
+mutate "a person is in every group" internal/automation/person_condition.go \
+  's.replace("slices.Contains(j.f.groupsOf[id], group)", "true")' ./internal/automation/ -run '^TestAPersonConditionHoldsForThePeopleAndTheMembersOfTheGroups$'
+mutate "a person condition holds for more than 20 people" internal/automation/person_condition.go \
+  's.replace("len(c.People) > maxPeoplePerSubject ||", "len(c.People) > 2*maxPeoplePerSubject ||")' ./internal/automation/ -run '^TestAConditionOfWaveAU6SaysWhatIsWrongWithIt$'
+mutate "a page condition holds more than 10 rows" internal/automation/page_condition.go \
+  's.replace("len(c.Criteria) > maxCriteriaPerPage", "len(c.Criteria) > maxCriteriaPerPage+1")' ./internal/automation/ -run '^TestAConditionOfWaveAU6SaysWhatIsWrongWithIt$'
+mutate "a page condition holds with no row" internal/automation/page_condition.go \
+  's.replace("return len(c.Criteria) > 0\n", "return true\n")' ./internal/automation/ -run '^TestAPageConditionWithoutRowsHoldsForNoPage$'
+mutate "no label is a label that equals nothing" internal/automation/page_condition.go \
+  's.replace("return (len(f.labels) == 0) == (how == CmpEquals), \"\"", "return false, \"\"")' ./internal/automation/ -run '^TestAPageWithoutLabelsHasNoneAndMatchesNoLabelComparison$'
+mutate "a label that is not there denies nothing" internal/automation/page_condition.go \
+  's.replace("\treturn denied, \"\"\n}", "\treturn false, \"\"\n}")' ./internal/automation/ -run '^TestAPageConditionHoldsWhenEveryRowHolds$'
+mutate "a row that no longer fits its field is judged" internal/automation/page_condition.go \
+  's.replace("if !ok || !slices.Contains(comparisonsOf(kind), how) {\n\t\treturn false, reasonNotComparable", "if (!ok || !slices.Contains(comparisonsOf(kind), how)) \x26\x26 false {\n\t\treturn false, reasonNotComparable")' ./internal/automation/ -run '^TestARowThatNoLongerFitsItsFieldIsNotJudged$'
+mutate "the person of a test is not the actor" internal/automation/run.go \
+  's.replace("ActorID: \x26c.UserID, Chain: nil", "ActorID: nil, Chain: nil")' $app -run '^TestATestStandsInThePersonWhoTestsAsTheActor$'
+mutate "the facts of a run leave out the actor" internal/automation/condition_facts.go \
+  's.replace("if r.context.ActorID != nil {", "if false {")' $app -run '^TestAPersonConditionJudges'
+mutate "a rule started by hand has no actor" internal/automation/match.go \
+  's.replace("ActorID: \x26c.UserID, Trigger: TriggerManual", "ActorID: nil, Trigger: TriggerManual")' $app -run '^TestARuleStartedByHandActsForThePersonWhoStartedIt$'
+mutate "a Compare values condition is of format 1" internal/automation/format.go \
+  's.replace("CondCompare: 2,", "CondCompare: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+mutate "a page condition is of format 1" internal/automation/format.go \
+  's.replace("CondPage: 2,", "CondPage: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+mutate "a person condition is of format 1" internal/automation/format.go \
+  's.replace("CondPerson: 2,", "CondPerson: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+mutate "a query condition is of format 1" internal/automation/format.go \
+  's.replace("CondQuery: 2}", "CondQuery: 1}")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+mutate "the format of a rule ignores its conditions" internal/automation/format.go \
+  's.replace("\td.walkConditions(func(c Condition) { format = max(format, conditionFormats[c.Kind]) })\n", "")' $app -run '^TestARuleOfTheNewConditionsWaitsWhileAnOlderReleaseRuns$'
 mutate_web "a placeholder action is saved" src/views/rule-chain/chain-model.ts \
   's.replace("card.kind === \x27action\x27 \x26\x26 !isPlaceholder(card) ? [card.action]", "card.kind === \x27action\x27 ? [card.action]")' src/views/rule-chain/chain-model.test.ts
 mutate_web "a condition moves among the actions" src/views/rule-chain/chain-model.ts \
