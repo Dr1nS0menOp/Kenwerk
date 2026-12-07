@@ -318,7 +318,7 @@ The waves after 1.0 follow in this order. Since the product owner's answer of 20
 | 56 | **PD1** | Sonnet | M | when PT3 has landed |
 | 57 | **AC1** | Sonnet | M | when IP1 has landed |
 | 58 | **AU1** | Sonnet | M | now |
-| 59 | **AU4** | Opus | L | built 2026-12-07 (spec 121); lands when its pull request is merged |
+| 59 | **AU4** | Opus | L | landed 2026-12-07 (spec 121), with migration 0099 |
 | 60 | **AU3** | Sonnet, Opus review | L | now |
 | 61 | **AU2** | Sonnet, Opus review | M | when AU1 has landed |
 | 62 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |
@@ -344,7 +344,7 @@ The waves after 1.0 follow in this order. Since the product owner's answer of 20
 | 82 | **AU12** | Opus | M | when SG5 has landed |
 | 83 | **DB1** | Opus | L | when SG5 has landed |
 
-**Able to start right away** (33 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU3, AU4, AU6, AU7, AU8, AU10, AU11, PB5, GT6 (the AU waves as re-cut by study AU, spec 121). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1, RL1, HS1, LV1, OS1 and IP1 have landed.
+**Able to start right away** (33 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU3, AU4, AU6, AU7, AU8, AU10, AU11, PB5, GT6 (the AU waves as re-cut by study AU, spec 121). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1, RL1, HS1, LV1, OS1, IP1 and AU4 have landed.
 
 At every point the order holds one suggest-mode wave and at least two waves that touch neither the editor nor each other, so two builders never wait for one another.
 

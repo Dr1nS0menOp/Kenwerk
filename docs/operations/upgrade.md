@@ -205,7 +205,7 @@ Then `docker compose --profile pdf --profile office up -d --build`. Administrati
 
 ## Rules with a *for each* step (spec 121)
 
-- **During the upgrade:** migration 0100 only adds the column `automation_rules.format`, with the default 1, and may run twice. While a node of the previous release still runs, a rule with a *for each* step cannot be made, changed or taken over (`409 older_release_running`), because that release would drop the steps inside when it saved the rule. Finish the upgrade of every node first; a node that stopped counts after a minute. Every other rule saves as before.
+- **During the upgrade:** migration 0099 only adds the column `automation_rules.format`, with the default 1, and may run twice. While a node of the previous release still runs, a rule with a *for each* step cannot be made, changed or taken over (`409 older_release_running`), because that release would drop the steps inside when it saved the rule. Finish the upgrade of every node first; a node that stopped counts after a minute. Every other rule saves as before.
 - **Before going back** to the previous release, switch off the rules of format 2, or remove their *for each* steps. That release shows such a rule as having a problem ("Choose what this step does.") and never runs it; a person who saves it there loses the steps inside. This query lists them: `SELECT id, name, space_id FROM automation_rules WHERE format >= 2;`
 
 ## Rolling back
