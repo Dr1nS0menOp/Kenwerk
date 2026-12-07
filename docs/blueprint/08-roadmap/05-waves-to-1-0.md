@@ -289,7 +289,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 32 | **AU4** | Opus | L | landed | Landed 2026-12-08 (spec 121), with migration 0099; it built the format machinery, which AU6 and stage 7 of spec 091 now use (D21) |
 | 33 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |  |
 | 34 | **AU13** | Opus | L | when AU4 and AU5 have landed |  |
-| 35 | **AU6** | Sonnet, Opus review | L | now |  |
+| 35 | **AU6** | Sonnet, Opus review | L | landed | Landed 2026-12-07 (spec 121): the conditions compare, page, person and query, of format 2; no migration |
 | 36 | **AU7** | Sonnet, Opus review | M | now |  |
 | 37 | **AU8** | Sonnet, Opus review | L | now |  |
 | 38 | **AU9** | Opus | L | when AU2 and AU7 have landed |  |
@@ -346,7 +346,7 @@ The waves after 1.0 follow in this order. Since the product owner's answer of 20
 | 82 | **BK2** | Opus | M | when SG5 and DC6 have landed |
 | 83 | **DB1** | Opus | L | when SG5 has landed |
 
-**Able to start right away** (33 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU3, AU4, AU6, AU7, AU8, AU10, AU11, PB5, GT6 (the AU waves as re-cut by study AU, spec 121, which count for 1.0 since 2026-12-07). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1, RL1, HS1, LV1, OS1, IP1, AU4 and AU1 have landed.
+**Able to start right away** (33 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU3, AU4, AU6, AU7, AU8, AU10, AU11, PB5, GT6 (the AU waves as re-cut by study AU, spec 121, which count for 1.0 since 2026-12-07). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1, RL1, HS1, LV1, OS1, IP1, AU4, AU1 and AU6 have landed.
 
 At every point the order holds one suggest-mode wave and at least two waves that touch neither the editor nor each other, so two builders never wait for one another.
 
