@@ -299,6 +299,43 @@ func TestPDFGoesThroughTheHelperAndIsAbsentWithoutIt(t *testing.T) {
 	}
 }
 
+// The PDF helper reads what people wrote. With a password set it answers only the app (SEC-503).
+func TestThePDFHelperGetsItsPasswordAndRefusesWithoutIt(t *testing.T) {
+	e, owner, space, parent, _ := exportSetup(t)
+	const password = "pdf-password-for-tests"
+	var user, given string
+	var sent bool
+	helper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, given, sent = r.BasicAuth()
+		if !sent || user != "kenwerk" || given != password {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("%PDF-fake"))
+	}))
+	defer helper.Close()
+	e.app.Exchange().SetPDFHelper(helper.URL)
+	defer e.app.Exchange().SetPDFHelper("")
+	request := map[string]any{"space_id": space, "format": "pdf", "root_id": parent}
+
+	if run := owner.export(request); run["state"] != "failed" {
+		t.Fatalf("without the password: %+v", run)
+	}
+	if sent {
+		t.Fatalf("a password went out while none was set")
+	}
+
+	e.app.Exchange().SetPDFPassword(password)
+	defer e.app.Exchange().SetPDFPassword("")
+	run := owner.export(request)
+	if run["state"] != "done" || string(owner.exportFile(run["id"].(string))) != "%PDF-fake" {
+		t.Fatalf("with the password: %+v", run)
+	}
+	if user != "kenwerk" || given != password {
+		t.Fatalf("the helper got %q", user)
+	}
+}
+
 func TestAFailingHelperFailsTheExportWithASentence(t *testing.T) {
 	e, owner, space, parent, _ := exportSetup(t)
 	helper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }))

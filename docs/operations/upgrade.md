@@ -10,7 +10,7 @@ That is all. There are no manual steps. If you changed a setting or the configur
 
 **Build the backup service too.** Since spec 070 it runs the migrations, so `docker compose up -d --build` must rebuild it with the server. With pulled images, set `KENWERK_BACKUP_IMAGE` to the backup image of the same release. A server whose database waits for a backup service of an older release shows "The database waits for the backup service to migrate it", with the command that fixes it.
 
-**The PDF helper keeps its own pace.** With `--profile pdf`, its image is built once from `deploy/pdf`, and a cached build keeps the security updates of that day. Build it again without the cache now and then, as [install.md](install.md#helpers-and-what-they-may-reach) says, or point `KENWERK_PDF_IMAGE` at the signed image the project publishes with each release and every Monday.
+**The PDF and office helpers keep their own pace.** With `--profile pdf` or `--profile office`, their image is built once from `deploy/pdf`, and a cached build keeps the security updates of that day. Build it again without the cache now and then, as [install.md](install.md#helpers-and-what-they-may-reach) says, or point `KENWERK_PDF_IMAGE` at the signed image the project publishes with each release and every Monday.
 
 ### Upgrading to the layout of spec 070
 
@@ -185,6 +185,23 @@ rollback leaves it unused. An account changed after it was disabled therefore re
 of accounts disabled 90 days ago or longer later than it should, never sooner.
 
 You need to do nothing.
+
+## Office previews and the helpers apart (spec 115)
+
+**Act if office files opened as a PDF through the PDF helper.** Until this release, an installation with only `KENWERK_PDF_URL` sent office files to the PDF helper too. That helper now makes PDFs of exports only, and Kenwerk no longer sends it office files: an office file a reader opens gets the download, until you start the office helper (SEC-513). In `.env`:
+
+```sh
+KENWERK_OFFICE_URL=http://office:3000
+KENWERK_OFFICE_PASSWORD=<a long password, another than KENWERK_PDF_PASSWORD>
+```
+
+Then `docker compose --profile pdf --profile office up -d --build`. Administration, System health shows the office helper as `office`. With Collabora set, nothing changes for office files.
+
+- **Settings that refuse the start:** `KENWERK_OFFICE_URL` together with `KENWERK_COLLABORA_URL`. Choose one.
+- **A `compose.yaml` of your own:** each helper now has a network of its own, `pdf`, `office`, `collab` and `clamd`, in place of `helpers`, and limits on memory, processes and CPU. Copy them from the repository's `compose.yaml`; the old shared network keeps working, but lets one helper reach another.
+- **The helper image:** it starts as the export half unless `KENWERK_HELPER_ROLE=office`, so an existing `pdf` service keeps working unchanged.
+- **The administration:** migration 0095 adds the program of the office service and its password to the stored connections. An address stored before stays Collabora. With two nodes of different releases, a node of the previous release reads an office helper stored in the administration as Collabora, and its previews fail until it is upgraded. With one node there is no overlap.
+- **Helm:** the chart can now run the helpers, with `pdfHelper.enabled` and `officeHelper.enabled`. Their passwords come from the release's secret, under `pdf-password` and `office-password`.
 
 ## Rolling back
 

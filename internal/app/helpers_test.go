@@ -61,7 +61,7 @@ func TestAHelperThatDoesNotAnswerIsShownAndNoLongerOffered(t *testing.T) {
 
 	healthy.Store(true)
 	e.runTask("check-helpers")
-	if got := root.ok("GET", "/api/v1/system/capabilities", nil); got["pdf_export"] != true || got["office_preview"] != true {
+	if got := root.ok("GET", "/api/v1/system/capabilities", nil); got["pdf_export"] != true {
 		t.Fatalf("a helper that answers again is offered again: %v", got)
 	}
 	if out := root.want(200, "GET", "/api/v1/admin/attention", nil); strings.Contains(out, "helpers_down") {

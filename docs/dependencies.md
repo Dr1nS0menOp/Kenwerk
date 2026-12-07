@@ -67,6 +67,8 @@ Separate programs in their own containers, reached over HTTP, never linked into 
 |---|---|---|---|
 | `gotenberg/gotenberg` 9.9.3, pinned by digest, as the base of our image `kenwerk-pdf` (`deploy/pdf`) | MIT (Gotenberg; it carries Chromium, BSD-3-Clause, and LibreOffice, MPL-2.0, as separate programs) | PDF export and the PDF preview of office files (ADR-026). Our image adds Debian's security updates since upstream's build, and Kenwerk's settings: no outside fetches, no JavaScript, no macros, and none of the routes for changing PDF files, which Kenwerk never calls. CI builds and scans it on every change and every night; `.github/workflows/pdf-image.yml` publishes it, signed, at every release and every Monday, only when its scan is clean; Renovate moves the base | ADR-026; Gotenberg 9 decided on the product owner's behalf (wave GB1); the weekly published image approved by the product owner on 2026-11-28 |
 | `clamav/clamav` 1.5.5, pinned by digest, ClamAV's official image | GPL-2.0, read from its `COPYING`; a separate program that Kenwerk only talks to over a socket, so its licence does not reach Kenwerk | The virus scanner of compose.yaml (profile `scanner`) and of the Helm chart (spec 111). Maintained by Cisco Talos and a team of maintainers, released every few months, and the scanner most self-hosted software offers. An operator may use any other clamd or ICAP scanner instead | The product owner, ADR-056 (`ClamAV, or a hook`); this image chosen in wave AV1 |
+| `collabora/code` 26.04.6.2.1, pinned by digest in `.github/workflows/ci.yml` (CI only) | MPL-2.0 (Collabora Online); the image's terms say it is for testing, not production | CI tries Kenwerk's office previews against the real Collabora with the settings `install.md` gives (spec 115, D7). Kenwerk does not ship it, and `compose.yaml` does not run it: an operator who wants Collabora takes Collabora's supported image under its own terms | Spec 115; a test only, decided on the product owner's behalf |
+| `jgraph/drawio` 32.8.0, pinned by digest in `scripts/e2e` (tests only) | Apache-2.0 | The e2e test of drawing runs the real editor with the policy of `deploy/drawing/drawio.env` (spec 115, D8). Kenwerk does not ship it; the operator runs it on an address of their own | ADR-026; the test decided on the product owner's behalf |
 
 ## Release tools (CI only, never in the product)
 
@@ -81,7 +83,7 @@ They build, list and sign a release in `.github/workflows/release.yml` and the C
 
 ## Deployment checks (CI only, never in the product)
 
-They check the deployment templates in `scripts/deploy-check.sh` and the CI job `deploy` (spec 099), and the release workflow publishes the Helm chart with the same `helm`. Nothing of them ends up in the binary, the packages or the images. Each is pinned by version and sha256 in the script; cfn-lint and its packages by hash in `scripts/deploy-check/cfn-lint.txt`. An operator who deploys with a template uses the platform's own tools, which are theirs to choose.
+They check the deployment templates in `scripts/deploy-check.sh` and the CI job `deploy` (spec 099), and the release workflow publishes the Helm chart with the same `helm`. Nothing of them ends up in the binary, the packages or the images. Each is pinned by version and sha256 in the script; cfn-lint and its packages by hash in `scripts/deploy-check/cfn-lint.txt`, and PyYAML for the check of the optional services by the same hash in `scripts/deploy-check/pyyaml.txt`. An operator who deploys with a template uses the platform's own tools, which are theirs to choose.
 
 | Tool | Licence | Why | Approved |
 |---|---|---|---|
@@ -91,7 +93,7 @@ They check the deployment templates in `scripts/deploy-check.sh` and the CI job 
 | OpenTofu 1.13.8 | MPL-2.0 | `tofu validate` and `fmt` of the module and examples | The coordinator allowed MPL-2.0 for these CLIs; spec 099 D16 |
 | Terraform 1.5.7 | MPL-2.0 | The same with Terraform. The last MPL-2.0 release: later ones are BUSL-1.1, which is not allowed | As above |
 | `hashicorp/helm`, `kubernetes`, `random`, `google` providers | MPL-2.0 | Downloaded by `init` so `validate` can check the module and examples | Decided on the product owner's behalf, spec 099 D16, may be overruled |
-| `python:3.13-slim`, pinned by digest in the script | PSF-2.0 for Python, with the licences of its Debian packages | The image cfn-lint runs in, so no Python is installed on the runner | As above |
+| `python:3.13-slim`, pinned by digest in the script | PSF-2.0 for Python, with the licences of its Debian packages | The image cfn-lint and the check of the Helm chart's helpers run in, so no Python is installed on the runner; the live check of the Compose helpers probes from it | As above |
 | cfn-lint 1.60.0, with jsonpatch, jsonpointer, networkx (BSD-3-Clause), mpmath, sympy (BSD), PyYAML (MIT), regex (Apache-2.0 and CNRI-Python), typing_extensions (PSF-2.0) | MIT-0 | The CloudFormation template, with warnings as failures | As above: MIT-0 and PSF-2.0 are permissive, but not on the list |
 
 ## Load test (CI only, never in the product)

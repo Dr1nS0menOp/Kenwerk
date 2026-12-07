@@ -28,8 +28,8 @@ func TestAnOfficePreviewIsMadeOncePerVersionAndDroppedWhenUnused(t *testing.T) {
 		_, _ = w.Write([]byte("%PDF-made"))
 	}))
 	defer helper.Close()
-	e.app.Exchange().SetPDFHelper(helper.URL)
-	defer e.app.Exchange().SetPDFHelper("")
+	e.app.Exchange().SetOfficeHelper(helper.URL, "")
+	defer e.app.Exchange().SetOfficeHelper("", "")
 	get := func(id string) {
 		t.Helper()
 		resp, body := e.do(viewer.c, http.MethodGet, "/api/v1/attachments/"+id+"/preview.pdf", "")

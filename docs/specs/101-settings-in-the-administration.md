@@ -98,7 +98,7 @@ Migration 0079 (expand) adds `connections`: one row (`id boolean PRIMARY KEY CHE
 | `GET /api/v1/admin/connections` | `permission:administrator` | `admin:read` | Every part in force: `identity_provider`, `pdf`, `office`, `drawing`, `metrics`, each with `source` (`database`, `environment` or `none`) and `locked` (`{"setting", "source"}` or null), and `updated_at` |
 | `PUT /api/v1/admin/connections/identity-provider` | `sensitive permission:system_administrator`, a second factor in the body | `admin:write` | Body: `issuer`, `client_id`, `client_secret` (`{"action": "keep" \| "set" \| "remove", "value"}`), `display_name`, `auto_create`, `allow_unverified_email`, `groups_claim`, `code` |
 | `PUT /api/v1/admin/connections/pdf` | as above | `admin:write` | `url`, `password` (keep/set/remove), `code` |
-| `PUT /api/v1/admin/connections/office` | as above | `admin:write` | `url`, `code` |
+| `PUT /api/v1/admin/connections/office` | as above | `admin:write` | `converter` (`collabora` or `libreoffice`), `url`, `password` (keep/set/remove, the office helper's only), `code`; since spec 115 |
 | `PUT /api/v1/admin/connections/drawing` | as above | `admin:write` | `url`, `code` |
 | `PUT /api/v1/admin/connections/metrics` | as above | `admin:write` | `token` (keep/set/remove), `code` |
 | `GET /api/v1/admin/instance-name` | `permission:administrator` | `admin:read` | `name` in force, `source` (`look`, `environment` or `default`), `locked` |

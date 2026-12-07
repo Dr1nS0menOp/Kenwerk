@@ -3,6 +3,7 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -227,6 +228,27 @@ func TestAnIPAddressIsRefusedAsThePublicAddress(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "host name") {
 			t.Errorf("%s: got %v, want a refusal that asks for a host name", address, err)
 		}
+	}
+}
+
+// One installation has one office converter (spec 115, D4): Collabora or the office helper,
+// each read with its own setting, and both together refuse the start.
+func TestOneInstallationHasOneOfficeConverter(t *testing.T) {
+	load := func(extra map[string]string) (Config, error) {
+		values := map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_PUBLIC_URL": "https://wiki.example.com"}
+		maps.Copy(values, extra)
+		return Load(env(values))
+	}
+	_, err := load(map[string]string{"KENWERK_COLLABORA_URL": "http://collabora:9980", "KENWERK_OFFICE_URL": "http://office:3000"})
+	if err == nil || !strings.Contains(err.Error(), "OFFICE_URL") {
+		t.Fatalf("both converters must refuse the start, got %v", err)
+	}
+	c, err := load(map[string]string{"KENWERK_OFFICE_URL": "http://office:3000", "KENWERK_OFFICE_PASSWORD": "pw"})
+	if err != nil || c.OfficeURL != "http://office:3000" || c.OfficePassword != "pw" || c.CollaboraURL != "" {
+		t.Fatalf("the office helper: %+v %v", c, err)
+	}
+	if c, err = load(map[string]string{"KENWERK_COLLABORA_URL": "http://collabora:9980"}); err != nil || c.CollaboraURL == "" || c.OfficeURL != "" {
+		t.Fatalf("Collabora: %+v %v", c, err)
 	}
 }
 

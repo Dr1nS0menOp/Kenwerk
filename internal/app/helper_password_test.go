@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// The PDF helper reads hostile files. With a password set it answers only the app (SEC-503).
-func TestThePDFHelperGetsItsPasswordAndRefusesWithoutIt(t *testing.T) {
+// The office helper reads hostile files. With a password set it answers only the app (SEC-503,
+// spec 115 D4).
+func TestTheOfficeHelperGetsItsPasswordAndRefusesWithoutIt(t *testing.T) {
 	e := newEnv(t)
 	owner, _, _, space := e.team("ENG")
 	page := owner.page(space, nil, "P", "x")
@@ -26,8 +27,8 @@ func TestThePDFHelperGetsItsPasswordAndRefusesWithoutIt(t *testing.T) {
 		_, _ = w.Write([]byte("%PDF-fake"))
 	}))
 	defer helper.Close()
-	e.app.Exchange().SetPDFHelper(helper.URL)
-	defer e.app.Exchange().SetPDFHelper("")
+	e.app.Exchange().SetOfficeHelper(helper.URL, "")
+	defer e.app.Exchange().SetOfficeHelper("", "")
 	address := "/api/v1/attachments/" + report + "/preview.pdf"
 
 	// Without the password the helper refuses, and the person gets a clear answer, not the helper's.
@@ -38,8 +39,7 @@ func TestThePDFHelperGetsItsPasswordAndRefusesWithoutIt(t *testing.T) {
 		t.Fatalf("a password went out while none was set")
 	}
 
-	e.app.Exchange().SetPDFPassword(password)
-	defer e.app.Exchange().SetPDFPassword("")
+	e.app.Exchange().SetOfficeHelper(helper.URL, password)
 	resp, body := e.do(owner.c, http.MethodGet, address, "")
 	if resp.StatusCode != 200 || body != "%PDF-fake" {
 		t.Fatalf("with the password: %d %q", resp.StatusCode, body)

@@ -203,8 +203,8 @@ func TestAnOfficeFileOpensAsPDFThroughTheHelper(t *testing.T) {
 		_, _ = w.Write([]byte("%PDF-fake"))
 	}))
 	defer helper.Close()
-	e.app.Exchange().SetPDFHelper(helper.URL)
-	defer e.app.Exchange().SetPDFHelper("")
+	e.app.Exchange().SetOfficeHelper(helper.URL, "")
+	defer e.app.Exchange().SetOfficeHelper("", "")
 
 	resp, body := e.do(viewer.c, http.MethodGet, address(report), "")
 	if resp.StatusCode != 200 || body != "%PDF-fake" {
@@ -239,8 +239,8 @@ func TestAHelperThatFailsGivesAClearAnswer(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer helper.Close()
-	e.app.Exchange().SetPDFHelper(helper.URL)
-	defer e.app.Exchange().SetPDFHelper("")
+	e.app.Exchange().SetOfficeHelper(helper.URL, "")
+	defer e.app.Exchange().SetOfficeHelper("", "")
 	if resp, _ := e.do(owner.c, http.MethodGet, "/api/v1/attachments/"+report+"/preview.pdf", ""); resp.StatusCode != 400 {
 		t.Fatalf("%d", resp.StatusCode)
 	}

@@ -20,27 +20,30 @@ import (
 // safeFields keep their values in the audit row: addresses and names of systems. The secrets
 // are recorded only as changed (spec 101).
 var safeFields = settings.SafeFields{"issuer", "client_id", "display_name", "auto_create", "allow_unverified_email",
-	"groups_claim", "url"}
+	"groups_claim", "url", "converter"}
 
 // row is the stored row, the secrets still sealed.
 type row struct {
-	found        bool
-	provider     IdentityProvider
-	clientSecret []byte
-	pdf          PDFHelper
-	pdfPassword  []byte
-	office       Address
-	drawing      Address
-	metrics      Metrics
-	metricsToken []byte
-	updatedAt    time.Time
+	found          bool
+	provider       IdentityProvider
+	clientSecret   []byte
+	pdf            PDFHelper
+	pdfPassword    []byte
+	office         OfficeHelper
+	officePassword []byte
+	drawing        Address
+	metrics        Metrics
+	metricsToken   []byte
+	updatedAt      time.Time
 }
 
-// The row is read with its queries written out, so no SQL is put together at run time.
+// The row is read with its queries written out, so no SQL is put together at run time. The
+// column collabora_url holds the address of the office service, whichever its program
+// (spec 115, D6).
 const (
 	selectRow = `SELECT oidc_issuer, oidc_client_id, oidc_client_secret_sealed, oidc_display_name, oidc_auto_create,
-		oidc_allow_unverified_email, oidc_groups_claim, pdf_url, pdf_password_sealed, collabora_url, drawing_url,
-		metrics_token_sealed, updated_at FROM connections WHERE id`
+		oidc_allow_unverified_email, oidc_groups_claim, pdf_url, pdf_password_sealed, office_converter, collabora_url,
+		office_password_sealed, drawing_url, metrics_token_sealed, updated_at FROM connections WHERE id`
 	selectRowLocked = selectRow + ` FOR UPDATE`
 )
 
@@ -48,8 +51,8 @@ func readRow(ctx context.Context, q db.Querier, query string) (row, error) {
 	var r row
 	p := &r.provider
 	err := q.QueryRow(ctx, query).Scan(&p.Issuer, &p.ClientID, &r.clientSecret, &p.DisplayName, &p.AutoCreate,
-		&p.AllowUnverifiedEmail, &p.GroupsClaim, &r.pdf.URL, &r.pdfPassword, &r.office.URL, &r.drawing.URL,
-		&r.metricsToken, &r.updatedAt)
+		&p.AllowUnverifiedEmail, &p.GroupsClaim, &r.pdf.URL, &r.pdfPassword, &r.office.Converter, &r.office.URL,
+		&r.officePassword, &r.drawing.URL, &r.metricsToken, &r.updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row{}, nil
 	}
@@ -58,6 +61,7 @@ func readRow(ctx context.Context, q db.Querier, query string) (row, error) {
 	}
 	r.found = true
 	p.ClientSecretSet, r.pdf.PasswordSet, r.metrics.TokenSet = r.clientSecret != nil, r.pdfPassword != nil, r.metricsToken != nil
+	r.office.PasswordSet = r.officePassword != nil
 	return r, nil
 }
 
@@ -66,10 +70,10 @@ func writeRow(ctx context.Context, tx pgx.Tx, r row) error {
 	p := r.provider
 	_, err := tx.Exec(ctx, `UPDATE connections SET oidc_issuer = $1, oidc_client_id = $2, oidc_client_secret_sealed = $3,
 		oidc_display_name = $4, oidc_auto_create = $5, oidc_allow_unverified_email = $6, oidc_groups_claim = $7,
-		pdf_url = $8, pdf_password_sealed = $9, collabora_url = $10, drawing_url = $11, metrics_token_sealed = $12,
-		updated_at = now() WHERE id`,
+		pdf_url = $8, pdf_password_sealed = $9, office_converter = $10, collabora_url = $11, office_password_sealed = $12,
+		drawing_url = $13, metrics_token_sealed = $14, updated_at = now() WHERE id`,
 		p.Issuer, p.ClientID, r.clientSecret, p.DisplayName, p.AutoCreate, p.AllowUnverifiedEmail, p.GroupsClaim,
-		r.pdf.URL, r.pdfPassword, r.office.URL, r.drawing.URL, r.metricsToken)
+		r.pdf.URL, r.pdfPassword, r.office.Converter, r.office.URL, r.officePassword, r.drawing.URL, r.metricsToken)
 	return err
 }
 
@@ -85,7 +89,7 @@ func (r row) auditFields(part string) map[string]any {
 	case PartPDF:
 		return map[string]any{"url": r.pdf.URL, "password": r.pdfPassword}
 	case PartOffice:
-		return map[string]any{"url": r.office.URL}
+		return map[string]any{"converter": r.office.Converter, "url": r.office.URL, "password": r.officePassword}
 	case PartDrawing:
 		return map[string]any{"url": r.drawing.URL}
 	}
@@ -177,15 +181,29 @@ func (s *Service) SetPDF(ctx context.Context, c identity.Caller, ch PDFChange) (
 	})
 }
 
-// SetOffice stores the office service. An empty address leaves office files to the PDF helper.
-func (s *Service) SetOffice(ctx context.Context, c identity.Caller, ch AddressChange) (View, error) {
+// SetOffice stores the office service: its program, its address and, for the office helper, its
+// password. Collabora takes no password, so choosing it removes one. An empty address leaves
+// office files a download (spec 115, D6).
+func (s *Service) SetOffice(ctx context.Context, c identity.Caller, ch OfficeChange) (View, error) {
 	address, err := s.checkHelper(ch.URL)
 	if err != nil {
 		return View{}, err
 	}
+	if err := checkOffice(ch); err != nil {
+		return View{}, err
+	}
 	return s.change(ctx, c, PartOffice, func(r *row) error {
-		r.office = Address{URL: address}
-		return nil
+		converter := ch.Converter
+		if converter == "" {
+			converter = ConverterCollabora
+		}
+		if converter == ConverterCollabora {
+			r.officePassword, r.office = nil, OfficeHelper{Converter: converter, URL: address}
+			return nil
+		}
+		sealed, err := settings.NewSealed(s.o.Sealer, r.officePassword, ch.Password, OfficePasswordContext)
+		r.officePassword, r.office = sealed, OfficeHelper{Converter: converter, URL: address, PasswordSet: sealed != nil}
+		return err
 	})
 }
 

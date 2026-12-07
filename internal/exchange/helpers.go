@@ -14,11 +14,17 @@ const HelperTimeout = pdfTimeout
 // helpers, http.DefaultClient.
 type Helpers struct {
 	PDFURL string
-	// PDFPassword is sent to the PDF helper, never to Collabora. Empty = none.
+	// PDFPassword is sent to the PDF helper, never to an office service. Empty = none.
 	PDFPassword string
-	// CollaboraURL is an office service. Empty = none.
+	// CollaboraURL is Collabora, an office service. Empty = none.
 	CollaboraURL string
-	PDFClient    *http.Client
+	// OfficeURL is the office helper, the other office service: the office half of the helper
+	// image (spec 115, D4). Office files go to Collabora or to it, never to the PDF helper.
+	OfficeURL string
+	// OfficePassword is sent to the office helper only. Empty = none.
+	OfficePassword string
+	PDFClient      *http.Client
+	// OfficeClient reaches the office service in force, Collabora or the office helper.
 	OfficeClient *http.Client
 }
 
@@ -33,6 +39,21 @@ func (s *Service) inForce() Helpers { return *s.helpers.Load() }
 func (s *Service) SetPDFHelper(url string) {
 	h := s.inForce()
 	h.PDFURL = url
+	s.UseHelpers(h)
+}
+
+// SetOfficeHelper points to the office helper and sets what it asks for. Tests use it to fit a
+// fake one.
+func (s *Service) SetOfficeHelper(url, password string) {
+	h := s.inForce()
+	h.OfficeURL, h.OfficePassword = url, password
+	s.UseHelpers(h)
+}
+
+// SetCollabora points to Collabora. Tests use it to try the real one.
+func (s *Service) SetCollabora(url string) {
+	h := s.inForce()
+	h.CollaboraURL = url
 	s.UseHelpers(h)
 }
 
@@ -61,8 +82,16 @@ func (h Helpers) askPDF(req *http.Request) (*http.Response, error) {
 	return clientOr(h.PDFClient).Do(req) //nolint:gosec // G704: see above
 }
 
-// askOffice sends a request to the office service of h. Collabora checks the host of the
-// caller instead (post_allow), so it gets no password.
-func (h Helpers) askOffice(req *http.Request) (*http.Response, error) {
+// askCollabora sends a request to Collabora. It checks the address of the caller instead
+// (post_allow), so it gets no password.
+func (h Helpers) askCollabora(req *http.Request) (*http.Response, error) {
+	return clientOr(h.OfficeClient).Do(req) //nolint:gosec // G704: as askPDF
+}
+
+// askOfficeHelper sends a request to the office helper, with its own password when one is set.
+func (h Helpers) askOfficeHelper(req *http.Request) (*http.Response, error) {
+	if h.OfficePassword != "" {
+		req.SetBasicAuth(helperUser, h.OfficePassword)
+	}
 	return clientOr(h.OfficeClient).Do(req) //nolint:gosec // G704: as askPDF
 }

@@ -27,14 +27,15 @@ type officeRoute struct {
 	ask            func(*http.Request) (*http.Response, error)
 }
 
-// officeHelper is who turns an office file into a PDF: Collabora when an administrator
-// configured it (ADR-026), or else the LibreOffice of the PDF helper.
+// officeHelper is who turns an office file into a PDF: Collabora (ADR-026) or the office
+// helper, whichever is set. Never the PDF helper: an office file comes from anyone who may
+// upload, and must not share a container with the exports of others (SEC-513, spec 115, D4).
 func (h Helpers) officeHelper() (officeRoute, bool) {
 	if h.CollaboraURL != "" {
-		return officeRoute{strings.TrimRight(h.CollaboraURL, "/") + collaboraConvertPath, collaboraField, h.askOffice}, true
+		return officeRoute{strings.TrimRight(h.CollaboraURL, "/") + collaboraConvertPath, collaboraField, h.askCollabora}, true
 	}
-	if h.PDFURL != "" {
-		return officeRoute{strings.TrimRight(h.PDFURL, "/") + libreOfficeConvertPath, libreOfficeField, h.askPDF}, true
+	if h.OfficeURL != "" {
+		return officeRoute{strings.TrimRight(h.OfficeURL, "/") + libreOfficeConvertPath, libreOfficeField, h.askOfficeHelper}, true
 	}
 	return officeRoute{}, false
 }

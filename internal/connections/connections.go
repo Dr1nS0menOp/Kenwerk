@@ -32,6 +32,14 @@ const (
 	PartMetrics          = "metrics"
 )
 
+// The programs of the office service (spec 115, D6).
+const (
+	// ConverterCollabora is Collabora, which takes no password.
+	ConverterCollabora = "collabora"
+	// ConverterLibreOffice is the office helper: the office half of Kenwerk's helper image.
+	ConverterLibreOffice = "libreoffice"
+)
+
 // ActionChanged is the audit and outbox event of a change of one part (spec 101, D8).
 const ActionChanged = "connection.changed"
 
@@ -42,13 +50,14 @@ const (
 	SourceNone        = "none"
 )
 
-// The purposes the three secrets are sealed for, which bind each to its column.
+// The purposes the secrets are sealed for, which bind each to its column.
 //
 //nolint:gosec // G101: these name what a value is sealed for; they are no credentials.
 const (
-	ClientSecretContext = "identity provider client secret"
-	PDFPasswordContext  = "pdf helper password"
-	MetricsTokenContext = "metrics token"
+	ClientSecretContext   = "identity provider client secret"
+	PDFPasswordContext    = "pdf helper password"
+	OfficePasswordContext = "office helper password"
+	MetricsTokenContext   = "metrics token"
 )
 
 // defaultButton is what the login button says when no name is given, as in the environment.
@@ -71,7 +80,15 @@ type PDFHelper struct {
 	PasswordSet bool   `json:"password_set"`
 }
 
-// Address is a service that is only an address: the office service and the drawing service.
+// OfficeHelper is the office service as the administration shows it: its program, its address,
+// and whether the office helper has a password, never the password.
+type OfficeHelper struct {
+	Converter   string `json:"converter"`
+	URL         string `json:"url"`
+	PasswordSet bool   `json:"password_set"`
+}
+
+// Address is a service that is only an address: the drawing service.
 type Address struct {
 	URL string `json:"url"`
 }
@@ -99,6 +116,12 @@ type PDFView struct {
 	Origin
 }
 
+// OfficeView is the office service in force.
+type OfficeView struct {
+	OfficeHelper
+	Origin
+}
+
 // AddressView is an address in force.
 type AddressView struct {
 	Address
@@ -115,7 +138,7 @@ type MetricsView struct {
 type View struct {
 	IdentityProvider IdentityProviderView `json:"identity_provider"`
 	PDF              PDFView              `json:"pdf"`
-	Office           AddressView          `json:"office"`
+	Office           OfficeView           `json:"office"`
 	Drawing          AddressView          `json:"drawing"`
 	Metrics          MetricsView          `json:"metrics"`
 	UpdatedAt        *time.Time           `json:"updated_at"`
@@ -138,7 +161,15 @@ type PDFChange struct {
 	Password settings.SecretChange `json:"password"`
 }
 
-// AddressChange is what a system administrator saves for the office or the drawing service.
+// OfficeChange is what a system administrator saves for the office service. The password is the
+// office helper's; Collabora takes none.
+type OfficeChange struct {
+	Converter string                `json:"converter"`
+	URL       string                `json:"url"`
+	Password  settings.SecretChange `json:"password"`
+}
+
+// AddressChange is what a system administrator saves for the drawing service.
 type AddressChange struct {
 	URL string `json:"url"`
 }
@@ -154,14 +185,17 @@ type Values struct {
 	OIDC config.OIDC
 	// OIDCStored, PDFStored and OfficeStored say the address came from the administration, so
 	// the server reaches it only through internal/outward (spec 101, D4).
-	OIDCStored    bool
-	PDFURL        string
-	PDFPassword   string
-	PDFStored     bool
-	CollaboraURL  string
-	OfficeStored  bool
-	DrawingOrigin string
-	MetricsToken  string
+	OIDCStored  bool
+	PDFURL      string
+	PDFPassword string
+	PDFStored   bool
+	// CollaboraURL or OfficeURL is the office service in force, never both (spec 115, D6).
+	CollaboraURL   string
+	OfficeURL      string
+	OfficePassword string
+	OfficeStored   bool
+	DrawingOrigin  string
+	MetricsToken   string
 }
 
 // Options connect the service to the rest of the installation.
@@ -245,7 +279,7 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	v := View{
 		IdentityProvider: s.providerView(r),
 		PDF:              s.pdfView(r),
-		Office:           s.addressView(PartOffice, r.office, env.CollaboraURL),
+		Office:           s.officeView(r),
 		Drawing:          s.addressView(PartDrawing, r.drawing, env.DrawingOrigin()),
 		Metrics:          s.metricsView(r),
 	}
@@ -271,6 +305,18 @@ func (s *Service) pdfView(r row) PDFView {
 	}
 	e := s.o.Environment
 	return PDFView{PDFHelper: PDFHelper{URL: e.PDFURL, PasswordSet: e.PDFPassword != ""}, Origin: s.origin(PartPDF, true)}
+}
+
+func (s *Service) officeView(r row) OfficeView {
+	if s.locked(PartOffice) == nil {
+		return OfficeView{OfficeHelper: r.office, Origin: s.origin(PartOffice, r.office.URL != "")}
+	}
+	e := s.o.Environment
+	helper := OfficeHelper{Converter: ConverterCollabora, URL: e.CollaboraURL}
+	if e.OfficeURL != "" {
+		helper = OfficeHelper{Converter: ConverterLibreOffice, URL: e.OfficeURL, PasswordSet: e.OfficePassword != ""}
+	}
+	return OfficeView{OfficeHelper: helper, Origin: s.origin(PartOffice, true)}
 }
 
 func (s *Service) addressView(part string, stored Address, environment string) AddressView {
