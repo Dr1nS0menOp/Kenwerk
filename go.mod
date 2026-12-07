@@ -7,6 +7,7 @@ toolchain go1.27.4
 require (
 	authelia.com/provider/oauth2 v0.4.5
 	github.com/boombuler/barcode v1.1.1
+	github.com/cloudflare/circl v1.6.5
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/creachadair/otp v0.5.6
 	github.com/go-webauthn/webauthn v0.18.2

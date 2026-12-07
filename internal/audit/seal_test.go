@@ -5,7 +5,6 @@ package audit_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/csv"
 	"strings"
 	"sync"
@@ -312,7 +311,8 @@ func TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned(t *testing.T) {
 	if err := audit.RecordStandalone(ctx, tdb.Pool, sample("page.waiting_at_prune")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := audit.Prune(ctx, tdb.Pool, time.Now().Add(time.Hour), witnessKey); err != nil {
+	switchOver(t, tdb)
+	if _, err := audit.Prune(ctx, tdb.Pool, time.Now().Add(time.Hour), installationKey); err != nil {
 		t.Fatal(err)
 	}
 	// The prune sealed in its own transaction, so a release that appends straight into the
@@ -321,8 +321,9 @@ func TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned(t *testing.T) {
 		t.Fatalf("waiting after the prune: %d", n)
 	}
 	record(t, tdb, sample("page.updated"))
-	res, err := audit.Check(ctx, tdb.Pool, witnessKey.Public().(ed25519.PublicKey))
-	if err != nil || !res.OK || res.Checked != 3 {
+	res, err := audit.Check(ctx, tdb.Pool, roots)
+	// The record of the switch to SLH-DSA (spec 112) is one more event that is pruned and sealed again.
+	if err != nil || !res.OK || res.Checked != 4 {
 		t.Fatalf("%+v, %v", res, err)
 	}
 }

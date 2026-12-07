@@ -134,6 +134,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     experimental: 'virus_scanner',
     doc: 'operations/virus-scanner.md',
   },
+  { id: 'cryptography', group: 'admin-security', width: 'column', doc: 'operations/cryptography.md' },
   { id: 'instance-permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
   { id: 'permissions', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },
   { id: 'space-defaults', group: 'admin-permissions', width: 'column', doc: ADMIN_GUIDE },

@@ -138,12 +138,14 @@ func chainHead(ctx context.Context, q db.Querier) ([]byte, error) {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("audit: read chain head: %w", err)
 	}
-	start, err := latestAnchor(ctx, q)
-	if err != nil {
-		return nil, err
+	// Only prev_hash: RecordSealed runs before migrations, on the schema of an older release,
+	// which has no column algorithm yet (spec 112).
+	err = q.QueryRow(ctx, "SELECT prev_hash FROM audit_anchors ORDER BY seq DESC LIMIT 1").Scan(&prev)
+	if err == nil {
+		return prev, nil
 	}
-	if start != nil {
-		return start.prevHash, nil
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("audit: read the newest anchor: %w", err)
 	}
 	return genesis, nil
 }

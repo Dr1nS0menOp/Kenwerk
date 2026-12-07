@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -525,18 +524,18 @@ func (s *shellSteps) Record(ctx context.Context, r restore.Restore) error {
 // Verify checks the restored audit chain and that every secret and file opens with the
 // restored keys.
 func (s *shellSteps) Verify(ctx context.Context) error {
-	key, err := signingKey(s.cfg)
+	keyring, err := installationKeys(s.cfg)
 	if err != nil {
 		return err
 	}
-	public, ok := key.Public().(ed25519.PublicKey)
-	if !ok {
-		return errors.New("unexpected key type")
+	roots, err := app.InstallationRoots(keyring)
+	if err != nil {
+		return err
 	}
 	if _, err := audit.SealWaiting(ctx, s.owner); err != nil {
 		return err
 	}
-	res, err := audit.Check(ctx, s.owner, public)
+	res, err := audit.Check(ctx, s.owner, roots)
 	if err != nil {
 		return err
 	}

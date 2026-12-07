@@ -30,7 +30,7 @@ func TestAFileIsSealedAgainUnderTheNewKeyAndStaysTheSame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := storage.NewEncrypted(disk, keyringAt(t, keyPath), notDone)
+	before := storage.NewEncrypted(disk, keyringAt(t, keyPath), singleLayer)
 	body := randomBytes(t, 3*chunk+17)
 	if _, err := before.Put(ctx, "attachments/a", bytes.NewReader(body), int64(len(body))); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestAFileIsSealedAgainUnderTheNewKeyAndStaysTheSame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	after := storage.NewEncrypted(disk, keyringAt(t, keyPath), notDone)
+	after := storage.NewEncrypted(disk, keyringAt(t, keyPath), singleLayer)
 	wrapped, err := after.WrappedKey(ctx, "attachments/a")
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestAFileIsSealedAgainUnderTheNewKeyAndStaysTheSame(t *testing.T) {
 	if err := keys.RetirePrevious(keyPath); err != nil {
 		t.Fatal(err)
 	}
-	retired := storage.NewEncrypted(disk, keyringAt(t, keyPath), notDone)
+	retired := storage.NewEncrypted(disk, keyringAt(t, keyPath), singleLayer)
 	got, err := readAll(t, retired, "attachments/a")
 	if err != nil || !bytes.Equal(got, body) {
 		t.Fatalf("the file must read the same with only the new key: %v", err)
@@ -73,7 +73,7 @@ func TestAFileOfARetiredKeyDoesNotOpenAndIsNotResealed(t *testing.T) {
 	ctx := context.Background()
 	keyPath := filepath.Join(t.TempDir(), "master.key")
 	disk, root, _ := newStores(t)
-	enc := storage.NewEncrypted(disk, keyringAt(t, keyPath), notDone)
+	enc := storage.NewEncrypted(disk, keyringAt(t, keyPath), singleLayer)
 	if _, err := enc.Put(ctx, "attachments/a", bytes.NewReader([]byte("x")), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestAFileOfARetiredKeyDoesNotOpenAndIsNotResealed(t *testing.T) {
 	if err := keys.RetirePrevious(keyPath); err != nil {
 		t.Fatal(err)
 	}
-	only := storage.NewEncrypted(disk, keyringAt(t, keyPath), notDone)
+	only := storage.NewEncrypted(disk, keyringAt(t, keyPath), singleLayer)
 	if _, err := only.Open(ctx, "attachments/a"); !errors.Is(err, storage.ErrUnreadable) {
 		t.Fatalf("a file of a removed key must be unreadable, got %v", err)
 	}

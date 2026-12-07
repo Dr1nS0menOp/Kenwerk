@@ -35,6 +35,14 @@ func keyring(t *testing.T) *keys.Keyring {
 
 func notDone(context.Context) (bool, error) { return false, nil }
 
+// singleLayer is an installation before the switch of spec 112: it writes DFE1 and still reads
+// plain files.
+var singleLayer = storage.EncryptionState{EveryFileEncrypted: notDone, WriteCascade: notDone}
+
+// cascade is an installation after the switch: it writes DFE2.
+var cascade = storage.EncryptionState{EveryFileEncrypted: notDone,
+	WriteCascade: func(context.Context) (bool, error) { return true, nil }}
+
 func newStores(t *testing.T) (*storage.Disk, string, *storage.Encrypted) {
 	t.Helper()
 	root := t.TempDir()
@@ -42,7 +50,7 @@ func newStores(t *testing.T) (*storage.Disk, string, *storage.Encrypted) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return disk, root, storage.NewEncrypted(disk, keyring(t), notDone)
+	return disk, root, storage.NewEncrypted(disk, keyring(t), singleLayer)
 }
 
 func randomBytes(t *testing.T, n int) []byte {
@@ -70,7 +78,7 @@ func TestAWrongKeyFailsBeforeAnyByteIsRead(t *testing.T) {
 	if _, err := enc.Put(ctx, "attachments/a", bytes.NewReader(randomBytes(t, 3*chunk)), 1<<20); err != nil {
 		t.Fatal(err)
 	}
-	other := storage.NewEncrypted(disk, keyring(t), notDone)
+	other := storage.NewEncrypted(disk, keyring(t), singleLayer)
 	if _, err := other.Open(ctx, "attachments/a"); !errors.Is(err, storage.ErrUnreadable) {
 		t.Fatalf("a wrong key must fail at open, got %v", err)
 	}
@@ -139,7 +147,8 @@ func TestPlainFilesAreReadUntilEveryFileIsEncrypted(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := false
-	enc := storage.NewEncrypted(disk, keyring(t), func(context.Context) (bool, error) { return done, nil })
+	enc := storage.NewEncrypted(disk, keyring(t), storage.EncryptionState{
+		EveryFileEncrypted: func(context.Context) (bool, error) { return done, nil }, WriteCascade: notDone})
 	if got, err := readAll(t, enc, "attachments/old"); err != nil || string(got) != "written before" {
 		t.Fatalf("a plain file must still be read: %q %v", got, err)
 	}
@@ -235,7 +244,7 @@ func BenchmarkEncryptedRoundTrip(b *testing.B) {
 	for _, name := range []string{"plain", "encrypted"} {
 		var s storage.Store = disk
 		if name == "encrypted" {
-			s = storage.NewEncrypted(disk, k, notDone)
+			s = storage.NewEncrypted(disk, k, singleLayer)
 		}
 		plain := make([]byte, 8<<20)
 		b.Run(name, func(b *testing.B) {

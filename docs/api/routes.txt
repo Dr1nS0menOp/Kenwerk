@@ -80,6 +80,7 @@ GET /api/v1/admin/bundles/key                                  permission:admini
 GET /api/v1/admin/configuration                                session-only permission:administrator scope:admin:system
 GET /api/v1/admin/connections                                  permission:administrator scope:admin:read
 GET /api/v1/admin/contact                                      permission:administrator scope:admin:read
+GET /api/v1/admin/cryptography                                 permission:administrator scope:admin:read
 GET /api/v1/admin/event-failures                               session-only permission:administrator scope:admin:system
 GET /api/v1/admin/events                                       session-only permission:administrator scope:admin:system
 GET /api/v1/admin/example-space                                permission:administrator scope:admin:read

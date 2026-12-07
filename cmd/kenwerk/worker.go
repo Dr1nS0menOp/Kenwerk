@@ -122,7 +122,7 @@ func cmdWorkerCheckpoint(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil {
 		return err
 	}
-	workerKey, err := worker.CheckpointKey()
+	workerKey, err := worker.CheckpointSigner()
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func cmdWorkerCheckpoint(ctx context.Context, args []string, stdout, stderr io.W
 	if err != nil {
 		return err
 	}
-	installationKey, err := installation.SigningKey()
+	installationKeys, err := app.SwitchKeys(installation)
 	if err != nil {
 		return err
 	}
@@ -147,11 +147,25 @@ func cmdWorkerCheckpoint(ctx context.Context, args []string, stdout, stderr io.W
 		return err
 	}
 	defer owner.Close()
-	cp, signed, err := audit.WorkerCheckpoint(ctx, owner, installationKey, workerKey, checkpointEvery)
+	if wait, err := waitForOlderReleases(ctx, owner); err != nil || wait {
+		return err
+	}
+	cp, signed, err := audit.WorkerCheckpoint(ctx, owner, installationKeys, workerKey, checkpointEvery)
 	if err != nil || !signed {
 		return err
 	}
 	witness := slog.New(slog.NewJSONHandler(stdout, nil))
 	witness.Info(audit.WitnessMessage, cp.WitnessAttrs()...)
 	return nil
+}
+
+// waitForOlderReleases says whether the switch to SLH-DSA must wait: it is not made yet, and a
+// node of a release before spec 112 still runs, which signs with Ed25519 and cannot read
+// SLH-DSA (spec 112, D8). Until then the backup service signs nothing.
+func waitForOlderReleases(ctx context.Context, owner db.Querier) (bool, error) {
+	switched, _, err := audit.Switched(ctx, owner)
+	if err != nil || switched {
+		return false, err
+	}
+	return app.ReleaseBeforePostQuantumRuns(ctx, owner)
 }

@@ -13,11 +13,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/keys"
+	"github.com/kenwerk/kenwerk/internal/signature"
 )
 
 // ADR-039: `audit verify --witness` compares the chain with the checkpoints the
@@ -43,10 +46,7 @@ func TestAuditVerifyComparesTheChainWithTheWitnessLog(t *testing.T) {
 	if _, err := keys.LoadOrCreate(cfg.KeyFile(), true); err != nil {
 		t.Fatal(err)
 	}
-	key, err := signingKey(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := switchedSigner(t, pool, cfg)
 	logPath := filepath.Join(t.TempDir(), "app.log")
 	logFile, err := os.Create(logPath)
 	if err != nil {
@@ -127,10 +127,7 @@ func TestAuditVerifyReportsTheWitnessComparison(t *testing.T) {
 	if _, err := keys.LoadOrCreate(cfg.KeyFile(), true); err != nil {
 		t.Fatal(err)
 	}
-	key, err := signingKey(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := switchedSigner(t, pool, cfg)
 	if _, err := audit.SealWaiting(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
@@ -221,10 +218,7 @@ func TestAuditVerifyReportsAsTheOwnerOfTheTables(t *testing.T) {
 	if _, err := keys.LoadOrCreate(cfg.KeyFile(), true); err != nil {
 		t.Fatal(err)
 	}
-	key, err := signingKey(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := switchedSigner(t, pool, cfg)
 	if err := audit.RecordSealed(ctx, pool, audit.Event{ActorType: audit.ActorSystem, ActorID: "test",
 		Action: "audit.verified", ObjectType: "audit_log", Result: audit.ResultSuccess}); err != nil {
 		t.Fatal(err)
@@ -271,4 +265,22 @@ func TestAuditVerifyRefusesAWitnessLogWithoutCheckpoints(t *testing.T) {
 	if !strings.Contains(errOut.String(), "no audit checkpoints") {
 		t.Fatalf("the refusal says why: %q", errOut.String())
 	}
+}
+
+// switchedSigner makes the installation's switch to SLH-DSA, as the server does once no older
+// release runs, and gives the key that signs from then on (spec 112).
+func switchedSigner(t *testing.T, pool *pgxpool.Pool, cfg config.Config) *signature.Signer {
+	t.Helper()
+	keyring, err := installationKeys(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switchKeys, err := app.SwitchKeys(keyring)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := audit.Switch(context.Background(), pool, switchKeys); err != nil {
+		t.Fatal(err)
+	}
+	return switchKeys.Signer
 }

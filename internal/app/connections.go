@@ -25,7 +25,7 @@ import (
 func (a *App) useConnections(ctx context.Context) {
 	cfg := a.cfg
 	a.connections = connections.NewService(a.pool, connections.Options{Sealer: a.keyring,
-		Outward: outward.Options{AllowPrivate: cfg.OutwardAllowPrivate}, PublicURL: cfg.PublicURL,
+		Outward: a.outwardOptions(), PublicURL: cfg.PublicURL,
 		Environment: cfg, Locks: connectionLocks(cfg, a.startedWith), Apply: a.applyConnections})
 	if err := a.connections.Reload(ctx); err != nil {
 		a.log.Warn("reading the connections of the administration failed; the stored ones wait", "error", err)
@@ -35,7 +35,7 @@ func (a *App) useConnections(ctx context.Context) {
 // applyConnections hands the values in force to the identity provider and the helpers. The
 // drawing service and the metrics token are read where they are used.
 func (a *App) applyConnections(v connections.Values) {
-	fence := outward.Options{AllowPrivate: a.cfg.OutwardAllowPrivate}
+	fence := a.outwardOptions()
 	a.sso.Use(sso.Config{Issuer: v.OIDC.Issuer, ClientID: v.OIDC.ClientID, ClientSecret: v.OIDC.ClientSecret,
 		RedirectURL: a.cfg.PublicOrigin() + "/api/v1/auth/oidc/callback", DisplayName: v.OIDC.DisplayName,
 		AutoCreate: v.OIDC.AutoCreate, AllowUnverifiedEmail: v.OIDC.AllowUnverifiedEmail, GroupsClaim: v.OIDC.GroupsClaim},

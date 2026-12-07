@@ -908,7 +908,7 @@ mutate "anonymising leaves the profile" internal/httpapi/handlers_console.go \
   's.replace("if err := s.deps.People.Forget(r.Context(), id); err != nil {", "if err := error(nil); err != nil {")' $app -run TestAnonymising
 
 mutate "a changed anchor passes" internal/audit/prune.go \
-  's.replace("ed25519.Verify(a.publicKey, anchorMessage(a.seq, a.prevHash), a.signature)", "len(a.signature) >= 0")' $app -run TestPruningLeaves
+  's.replace("a.publicKey.Verify(signature.ContextAnchor, anchorMessage(a.seq, a.prevHash), a.signature)", "len(a.signature) >= 0")' $app -run TestPruningLeaves
 mutate "a damaged chain is pruned" internal/audit/prune.go \
   's.replace("if !check.OK {", "if !check.OK && len(check.Reason) < 0 {")' $app -run TestPruningADamaged
 mutate "jobs run during maintenance" internal/jobs/jobs.go \
@@ -926,7 +926,7 @@ mutate "turning off a factor needs no proof" internal/httpapi/handlers_identity.
 mutate "a typed address reaches the audit log" internal/identity/identity.go \
   's.replace("details[\"address_hash\"] = hex.EncodeToString(sum)", "details[\"address_hash\"] = hex.EncodeToString(sum) + f.email")' $app -run TestAFailedLogin
 mutate "checkpoints are not checked" internal/audit/checkpoint.go \
-  's.replace("res.Checkpoints, err = VerifyCheckpoints(ctx, q, public)", "res.Checkpoints, err = 1, nil")' $app -run TestABadCheckpoint
+  's.replace("res.Checkpoints, err = VerifyCheckpoints(ctx, q, roots)", "res.Checkpoints, err = 1, nil")' $app -run TestABadCheckpoint
 mutate "a damaged log stays out of the console" internal/console/console.go \
   's.replace("\tif damaged {", "\tif damaged && len(out) < 0 {")' $app -run TestABadCheckpoint
 mutate "recovery codes hold 80 bits" internal/identity/factors.go \
@@ -1004,7 +1004,7 @@ mutate "a level out of reach shows its title" internal/sharing/sharing.go \
   's.replace("level := Level{Kind: b.Kind, CanManage: d.Allowed}\n\t\tif d.Allowed {", "level := Level{Kind: b.Kind, CanManage: d.Allowed}\n\t\tif len(b.Kind) > 0 {")' $app -run TestAllowingAccessNamesEveryLevelAndNeedsThemAll
 
 mutate "mail ignores the certificate of the server" internal/mail/smtp.go \
-  's.replace("return &tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12}", "return &tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}")' ./internal/mail/
+  's.replace("return tlsnote.Harden(&tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12})", "return tlsnote.Harden(&tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true})")' ./internal/mail/
 mutate "an unsubscribe token reaches the request log" internal/httpapi/middleware.go \
   's.replace("\"path\", loggedPath(r.URL.Path),", "\"path\", r.URL.Path,")' ./internal/httpapi/
 mutate "the words of a removed version live on in a quote" internal/comments/comments.go \
@@ -1130,7 +1130,7 @@ mutate "restricted pages go along unasked" internal/exchange/export.go \
 mutate "a format that is off still works" internal/exchange/policy.go \
   's.replace("if err != nil || !r.Enabled {", "if err != nil {")' $app -run TestAFormatCanBeTurnedOffOrLimitedToAGroup
 mutate "a bundle with a wrong signature is accepted" internal/exchange/bundlein.go \
-  's.replace("|| !ed25519.Verify(public, raw, sig)", "|| len(sig) == 0")' $app -run TestOneChangedByteStopsABundle
+  's.replace("|| !public.Verify(signature.ContextBundle, raw, sig)", "|| len(sig) == 0")' $app -run TestOneChangedByteStopsABundle
 mutate "a changed file in a bundle is accepted" internal/exchange/bundlein.go \
   's.replace("hex.EncodeToString(sum.Sum(nil)) != e.SHA256", "hex.EncodeToString(sum.Sum(nil)) == \"\"")' $app -run TestOneChangedByteStopsABundle
 mutate "an unknown signer is trusted" internal/exchange/bundlein.go \
@@ -1445,7 +1445,7 @@ mutate "a stored mail password goes over a plain connection" internal/mail/serve
 mutate "a mail server on an inside address is saved" internal/mail/server.go \
   's.replace("inside = !s.stored.Outward.Allows(a)", "inside = !s.stored.Outward.Allows(a) \x26\x26 !a.IsValid()")' ./internal/mail -run TestAMailServerOnAnInsideAddressIsRefused
 mutate "a stored mail server reaches any address" internal/mail/server.go \
-  's.replace(", Dialer: s.stored.Outward.Dialer(smtpTimeout)}", "}")' $app -run TestAStoredServerReachesOnlyAllowedAddresses
+  's.replace(", Dialer: s.stored.Outward.Dialer(smtpTimeout), Notes:", ", Notes:")' $app -run TestAStoredServerReachesOnlyAllowedAddresses
 mutate "another node never reads the mail server again" internal/app/runtime.go \
   's.replace("errors.Join(connectionsErr, a.mail.Reload(ctx))", "errors.Join(connectionsErr, nil)")' $app -run TestAChangedMailServerIsUsedWithoutARestart
 mutate "account mail goes while no mail server is in force" internal/identity/lifecycle.go \
@@ -2062,11 +2062,11 @@ mutate "no witness line is written" internal/app/ops.go \
 mutate "checkpoints are daily again" internal/app/ops.go \
   's.replace("checkpointEvery = 5 * time.Minute", "checkpointEvery = 24 * time.Hour")' $app -run TestTheHeadOfTheChainIsSignedEveryFiveMinutes
 mutate "a quiet instance signs the same head again" internal/audit/checkpoint.go \
-  's.replace("if action == checkpointSignedAction {", "if action == \"\" {")' $app -run TestNothingNewMeansNoNewCheckpoint
+  's.replace("(action == checkpointSignedAction || out.Seq < from)", "(action == \"\" || out.Seq < from)")' $app -run TestNothingNewMeansNoNewCheckpoint
 mutate "a removed tail passes the witness" internal/audit/witness.go \
   's.replace("if c.Seq > head {", "if c.Seq > head && head < 0 {")' $app -run TestTheWitnessLogShowsATailRemovedFromTheDatabase
 mutate "a forged witness line passes" internal/audit/witness.go \
-  's.replace("if !ed25519.Verify(keys.at(c.Seq), checkpointMessage(c.Seq, c.Hash), c.Signature) {", "if !ed25519.Verify(keys.at(c.Seq), checkpointMessage(c.Seq, c.Hash), c.Signature) \x26\x26 false {")' $app -run TestAForgedWitnessLineIsRefused
+  's.replace("if !keys.at(c.Seq).Verify(signature.ContextCheckpoint, checkpointMessage(c.Seq, c.Hash), c.Signature) {", "if !keys.at(c.Seq).Verify(signature.ContextCheckpoint, checkpointMessage(c.Seq, c.Hash), c.Signature) \x26\x26 false {")' $app -run TestAForgedWitnessLineIsRefused
 mutate "a chain that differs from the witness passes" internal/audit/witness.go \
   's.replace("if !bytes.Equal(chain, c.Hash) {", "if len(chain) < 0 {")' ./internal/audit/ -run TestAChainThatDiffersFromTheWitnessIsNamed
 mutate "a broken witness line is skipped" internal/audit/witness.go \
@@ -2319,7 +2319,7 @@ mutate "a witness report of exactly eight days warns" internal/health/health.go 
 mutate "the witness report says OK on a mismatch" cmd/kenwerk/main.go \
   's.replace("return audit.WitnessCheck{OK: compared.OK,", "return audit.WitnessCheck{OK: true,")' ./cmd/kenwerk/ -run TestAuditVerifyReportsTheWitnessComparison
 mutate "the audit area hides an unendorsed key" internal/audit/console.go \
-  's.replace("k.Endorsed = len(public) == ed25519.PublicKeySize \x26\x26 ed25519.Verify(", "k.Endorsed = len(public) == ed25519.PublicKeySize || ed25519.Verify(")' ./internal/audit/ -run TestTheAuditOverviewNamesTheCheckpointAndTheKeys
+  's.replace("Endorsed: k.endorsed(roots, sw),", "Endorsed: true,")' ./internal/audit/ -run TestTheAuditOverviewNamesTheCheckpointAndTheKeys
 mutate "a tracing header is shown" internal/config/console.go \
   's.replace("\t\treturn endpointShown(value)\n\t}\n\treturn \"(set)\"", "\t\treturn endpointShown(value)\n\t}\n\treturn value")' ./internal/config/ -run TestTheTracingVariablesShowWithoutCredentials
 mutate "a tracing endpoint keeps its user and query" internal/config/console.go \
@@ -2460,6 +2460,75 @@ mutate "SIGHUP does not end the wait" cmd/kenwerk/main.go \
   's.replace("\t\tcase <-hup:\n", "\t\tcase <-make(chan os.Signal):\n")' ./cmd/kenwerk/ -run TestAWaitingNodeTriesAgainOnSIGHUP
 mutate "a stopped waiting node reports a failure" cmd/kenwerk/main.go \
   's.replace("if errors.Is(err, context.Canceled) {\n\t\treturn nil", "if false {\n\t\treturn nil")' ./cmd/kenwerk/ -run TestAWaitingNodeStoppedBySIGTERMExitsCleanly
+# Spec 112: post-quantum signatures, files in two layers, and outgoing TLS that names its key
+# exchange.
+mutate "a signature verifies for any purpose" internal/signature/signature.go \
+  's.replace("sig, []byte(context))", "sig, nil)").replace("slhdsa.NewMessage(message), []byte(context))", "slhdsa.NewMessage(message), nil)")' ./internal/signature/ -run TestSignaturesOfOnePurposeDoNotVerifyForAnother
+mutate "a switch holds without the endorsement of the old key" internal/audit/keychain.go \
+  's.replace("\t\tsignature.VerifyEndorsement(roots.Legacy, s.public, s.endorsement) \x26\x26\n", "")' ./internal/audit/ -run TestAMixedChainVerifiesOnlyWithTheRightSwitch
+mutate "an Ed25519 anchor holds after the switch" internal/audit/checkpoint.go \
+  's.replace("a.publicKey.Algorithm == signature.Ed25519 \x26\x26 a.seq != c.sw.anchorSeq", "false")' ./internal/audit/ -run TestAnEd25519AnchorHoldsOnlyFromBeforeTheSwitch
+mutate "an Ed25519 key comes in after the switch" internal/audit/keychain.go \
+  's.replace("if sw != nil \x26\x26 k.from >= sw.from {", "if false {")' ./internal/audit/ -run 'TestAKeyWithoutTheInstallationsEndorsementFails|TestAMixedChainVerifiesOnlyWithTheRightSwitch'
+mutate "a checkpoint is signed before the switch" internal/audit/checkpoint.go \
+  's.replace("\t\tif !switched {\n\t\t\treturn 0, ErrNotSwitched", "\t\tif !switched \x26\x26 false {\n\t\t\treturn 0, ErrNotSwitched")' ./internal/audit/ -run TestNothingIsSignedBeforeTheSwitch
+mutate "a head before the switch is signed" internal/audit/checkpoint.go \
+  's.replace(" || out.Seq < from)", " || out.Seq < from \x26\x26 false)")' ./internal/audit/ -run TestAHeadBeforeTheSwitchIsNotSigned
+mutate "a file of the cascade opens with a wrong commitment" internal/storage/encrypted.go \
+  's.replace("subtle.ConstantTimeCompare(commitment, salt[cascadeSaltSize:]) != 1", "subtle.ConstantTimeCompare(commitment, commitment) != 1")' ./internal/storage/ -run TestTamperingWithEitherLayerOfACascadeFails
+mutate "the key of a file of the cascade is wrapped in one layer" internal/storage/encrypted.go \
+  's.replace("seal, head, saltLen = sealer.SealCascade, cascadeMagic", "seal, head, saltLen = sealer.Seal, cascadeMagic")' ./internal/storage/ -run TestTheKeyOfACascadedFileIsWrappedInBothLayers
+mutate "files move into the cascade before the switch" internal/app/cascade.go \
+  's.replace("\tif err != nil || !written {\n", "\tif err != nil || !written \x26\x26 false {\n")' ./internal/app/ -run TestTheCascadeTaskMovesEveryFileAndResumes
+mutate "the switch does not wait for older nodes" internal/app/ops.go \
+  's.replace("ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older {", "ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older \x26\x26 false {")' ./internal/app/ -run TestTheSwitchWaitsForOlderNodes
+mutate "outgoing TLS leaves its key exchange to Go" internal/tlsnote/tlsnote.go \
+  's.replace("\tout.CurvePreferences = Curves()\n", "")' ./internal/tlsnote/ -run TestTheKeyExchangeOffersMLKEMFirst
+mutate "outgoing TLS keeps a floor below 1.2" internal/tlsnote/tlsnote.go \
+  's.replace("\tif out.MinVersion < minVersion {\n\t\tout.MinVersion = minVersion\n\t}\n", "")' ./internal/tlsnote/ -run TestHardenRaisesTheFloorToTLS12AndKeepsAHigherOne
+mutate "outgoing TLS lowers a floor of 1.3 to 1.2" internal/tlsnote/tlsnote.go \
+  's.replace("\tif out.MinVersion < minVersion {\n", "\tif out.MinVersion != 0 {\n")' ./internal/tlsnote/ -run TestHardenRaisesTheFloorToTLS12AndKeepsAHigherOne
+mutate "a mail server below TLS 1.3 raises no warning" internal/tlsnote/tlsnote.go \
+  's.replace("kind == SMTP \x26\x26 s.BelowTLS13()", "kind == SMTP \x26\x26 false")' ./internal/mail/ -run TestMailOverTLS12IsSentAndWarned
+mutate "an old mail server below TLS 1.3 still counts" internal/tlsnote/tlsnote.go \
+  's.replace("s.BelowTLS13() \x26\x26 now.Sub(s.ObservedAt) < MailWarnFor", "s.BelowTLS13() \x26\x26 now.Sub(s.ObservedAt) < 2*MailWarnFor")' ./internal/tlsnote/ -run TestOnlyARecentMailServerBelowTLS13Counts
+mutate "mail notes nothing of its TLS" internal/mail/smtp.go \
+  's.replace("\tif state, ok := c.TLSConnectionState(); ok {\n\t\ts.Notes.Note(tlsnote.SMTP, s.Config.Host, state)\n\t}\n", "")' ./internal/mail/ -run TestMailOverTLS13RaisesNoWarning
+mutate "the attention list counts mail over TLS 1.3" internal/console/console.go \
+  's.replace("kind = \x27smtp\x27 AND version <> \x27TLS 1.3\x27", "kind = \x27smtp\x27 AND version <> \x27\x27")' ./internal/app/ -run TestTheCryptographyPageShowsWhatIsInUse
+mutate "a mail server below TLS 1.3 is only advice" internal/hardening/hardening.go \
+  's.replace("sub(\"mail_tls13\", !f.MailBelowTLS13, critical)", "sub(\"mail_tls13\", !f.MailBelowTLS13, advisory)")' ./internal/hardening/ -run TestCryptographyNeedsAttentionOnlyForOldMailTLS
+mutate "the security overview does not read the mail servers" internal/app/security_overview.go \
+  's.replace("f.MailBelowTLS13 = tlsnote.MailBelowTLS13(notes, f.Now) > 0", "f.MailBelowTLS13 = tlsnote.MailBelowTLS13(notes, f.Now) > 1")' ./internal/app/ -run TestTheCryptographyPageShowsWhatIsInUse
+mutate "the page Cryptography is open to every member" internal/httpapi/handlers_installation.go \
+  's.replace("\"GET /api/v1/admin/cryptography\", Permission(identity.PermAdministrator)", "\"GET /api/v1/admin/cryptography\", Permission(identity.PermUseProduct)")' ./internal/app/ -run TestTheCryptographyPageIsForAdministratorsAndReachableByAnAssistant
+mutate "the page Cryptography is for a session only" internal/httpapi/handlers_installation.go \
+  's.replace("\"GET /api/v1/admin/cryptography\", Permission(identity.PermAdministrator)", "\"GET /api/v1/admin/cryptography\", SessionOnly(Permission(identity.PermAdministrator))")' ./internal/app/ -run TestTheCryptographyPageIsForAdministratorsAndReachableByAnAssistant
+mutate "a new bundle is checked as Ed25519" internal/exchange/bundlein.go \
+  's.replace("\tif m.Version >= postQuantumSince {\n", "\tif m.Version > postQuantumSince {\n")' ./internal/app/ -run TestABundleIsSignedWithSLHDSA
+mutate "an Ed25519 bundle does not say it is classical" internal/exchange/bundlein.go \
+  's.replace("if b.algorithm == signature.Ed25519 \x26\x26 !slices.Contains(result.Warnings, classicalWarning)", "if false \x26\x26 !slices.Contains(result.Warnings, classicalWarning)")' ./internal/app/ -run TestAnOldEd25519BundleStillImportsAndSaysSo
+mutate "a trusted old fingerprint is not followed" internal/exchange/bundlein.go \
+  's.replace("(r.EndorsedBy != \"\" \x26\x26 strings.EqualFold(fingerprint, r.EndorsedBy))", "false")' ./internal/app/ -run TestATrustedOldFingerprintIsFollowedThroughTheEndorsement
+# Spec 112, D16: every other secret in both layers from the switch on.
+mutate "Seal writes one layer after the switch" internal/keys/keys.go \
+  's.replace("\tif k.SealsInCascade() {\n\t\treturn k.SealCascade(plaintext, context)", "\tif false {\n\t\treturn k.SealCascade(plaintext, context)")' ./internal/keys/ -run TestSealWritesBothLayersOnlyFromTheSwitchOn
+mutate "a secret of one layer counts as sealed as now after the switch" internal/keys/keys.go \
+  's.replace("return k.SealedWithCurrent(sealed) \x26\x26 (Cascaded(sealed) || !k.SealsInCascade())", "return k.SealedWithCurrent(sealed)")' ./internal/app/ -run TestResealAfterTheSwitchMovesSecretsOfOneLayer
+mutate "a node seals both layers before the switch" internal/app/cascade.go \
+  's.replace("\tif err != nil || !switched {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()", "\tif err != nil || !switched \x26\x26 false {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()")' ./internal/app/ -run TestANodeLearnsTheSwitchMadeElsewhere
+mutate "the node that switches seals one layer until its heartbeat" internal/app/ops.go \
+  's.replace("\tif err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {\n\t\treturn err\n\t}\n\t// Then seal", "\t// Then seal")' ./internal/app/ -run TestNewSecretsGetBothLayersOnlyFromTheSwitchOn
+mutate "the task leaves secrets of one layer" internal/app/cascade.go \
+  's.replace("outOfDate: func(sealed []byte) bool { return !keys.Cascaded(sealed) }}", "outOfDate: func(sealed []byte) bool { return false }}")' ./internal/app/ -run TestTheCascadeTaskMovesEverySecretAfterTheSwitch
+mutate "the task seals values of another key" internal/app/cascade.go \
+  's.replace("outOfDate: func(sealed []byte) bool { return !keys.Cascaded(sealed) }}", "outOfDate: func(sealed []byte) bool { return !a.keyring.SealedAsNow(sealed) }}")' ./internal/app/ -run TestTheTaskLeavesAValueOfAnotherKeyAlone
+mutate "the secrets stop moving once the files are done" internal/app/cascade.go \
+  's.replace("\tif err := a.moveSecretsToCascade(ctx, budget); err != nil {\n\t\treturn err\n\t}\n\trun, done, err := a.startCascadeRun(ctx)\n\tif err != nil || done {\n\t\treturn err\n\t}\n", "\trun, done, err := a.startCascadeRun(ctx)\n\tif err != nil || done {\n\t\treturn err\n\t}\n\tif err := a.moveSecretsToCascade(ctx, budget); err != nil {\n\t\treturn err\n\t}\n")' ./internal/app/ -run TestASecretWrittenInOneLayerAfterTheMoveIsMovedByTheNextRun
+mutate "a reseal after the switch takes the outer layer off" internal/app/keyrotation.go \
+  's.replace("\tif err := noteCascadeSwitch(ctx, pool, k); err != nil {\n\t\treturn ResealReport{}, err\n\t}\n", "")' ./internal/app/ -run TestANewKeyAfterTheSwitchKeepsBothLayers
+mutate "the page counts no secret as moved" internal/app/cascade.go \
+  's.replace("secrets_moved = secrets_moved + $1, secrets_left = $2,", "secrets_moved = 0 * $1, secrets_left = $2,")' ./internal/app/ -run TestTheCascadeTaskMovesEverySecretAfterTheSwitch
 # Spec 052, ADR-041: the audit chain is sealed a moment after saving.
 audit=./internal/audit/
 mutate "a save takes the chain lock again" internal/audit/audit.go \
@@ -2473,7 +2542,7 @@ mutate "a long backlog stops after one step" internal/audit/seal.go \
 mutate "waiting events are sealed newest first" internal/audit/seal.go \
   's.replace("payload, salt, data FROM audit_pending ORDER BY pend`", "payload, salt, data FROM audit_pending ORDER BY pend DESC`")' $audit -run TestEventsAreSealedInTheOrderTheyBecameVisible
 mutate "after a prune of everything the chain starts again" internal/audit/seal.go \
-  's.replace("\treturn start.prevHash, nil", "\treturn genesis, nil")' $audit -run TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned
+  's.replace("SELECT prev_hash FROM audit_anchors ORDER BY seq DESC LIMIT 1", "SELECT prev_hash FROM audit_anchors WHERE false")' $audit -run TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned
 mutate "a prune leaves events waiting" internal/audit/prune.go \
   's.replace("\t\t_, err = SealIn(ctx, tx, 0)", "\t\t_ = SealIn")' $audit -run TestTheChainGoesOnFromTheAnchorAfterEverythingWasPruned
 mutate "erasing leaves the part of a waiting event" internal/audit/audit.go \
@@ -2497,7 +2566,7 @@ mutate "a worker seals once a minute" internal/app/ops.go \
 mutate "a stopping worker leaves events behind" internal/app/ops.go \
   's.replace("if err := a.SealAudit(last); err != nil {", "if err := last.Err(); err != nil {")' $app -run TestAStoppingWorkerSealsWhatIsLeft
 mutate "a checkpoint leaves out what waits" internal/app/ops.go \
-  's.replace("// sealer already reached.\n\tif err := a.SealAudit(ctx); err != nil {\n\t\treturn err\n\t}", "// sealer already reached.")' $app -run TestTheWitnessLogShowsATailRemovedFromTheDatabase
+  's.replace("the sealer already reached.\n\tif err := a.SealAudit(ctx); err != nil {\n\t\treturn err\n\t}", "the sealer already reached.")' $app -run TestTheWitnessLogShowsATailRemovedFromTheDatabase
 mutate "a check leaves out what waits" internal/app/ops.go \
   's.replace("func (a *App) CheckAudit(ctx context.Context) (audit.VerifyResult, error) {\n\tif err := a.SealAudit(ctx); err != nil {\n\t\treturn audit.VerifyResult{}, err\n\t}", "func (a *App) CheckAudit(ctx context.Context) (audit.VerifyResult, error) {")' $app -run TestACheckSealsWhatWaitsFirst
 mutate "the health page does not see what waits" internal/app/health.go \
@@ -3425,17 +3494,17 @@ mutate "a short backup key is taken" internal/keys/worker.go \
 mutate "two purposes of the backup key share a MAC key" internal/keys/worker.go \
   's.replace("w.derive(\"mac \"+purpose, sha256.Size)", "w.derive(\"mac\", sha256.Size)")' ./internal/keys/ -run TestTheWorkerKeysAreStableAndApartPerPurpose
 mutate "a checkpoint key without the installation's endorsement passes" internal/audit/keychain.go \
-  's.replace("if len(public) != ed25519.PublicKeySize || !ed25519.Verify(root, keyChangeMessage(e.from, public), endorsement) {", "if len(public) != ed25519.PublicKeySize {")' ./internal/audit/ -run TestAKeyWithoutTheInstallationsEndorsementFails
+  's.replace("\t\tif !k.endorsed(roots, sw) {\n", "\t\tif false {\n")' ./internal/audit/ -run TestAKeyWithoutTheInstallationsEndorsementFails
 mutate "the installation's key still verifies after the change" internal/audit/keychain.go \
   's.replace("\t\tkey = e.public\n", "\t\t_ = e.public\n")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
 mutate "an anchor of a stranger's key passes" internal/audit/checkpoint.go \
-  's.replace("if !keys.knows(start.publicKey) {", "if false {")' ./internal/audit/ -run TestAnAnchorFollowsTheKeysOfTheChain
+  's.replace("if !c.knows(a.publicKey) {", "if false {")' ./internal/audit/ -run TestAnAnchorFollowsTheKeysOfTheChain
 mutate "the database takes a checkpoint of a key no longer in force" internal/db/migrations/0055_worker_keys_and_restore_codes.sql \
   's.replace("IF in_force IS NOT NULL AND in_force <> NEW.public_key THEN", "IF false THEN")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
 mutate "a change of key leaves no record" internal/audit/keychain.go \
   's.replace("ActorID: \"backup\", Action: checkpointKeyChangedAction,", "ActorID: \"backup\", Action: \"audit.other\",")' ./internal/audit/ -run TestCheckpointsVerifyAcrossTheChangeOfKey
 mutate "a change of key lands on a signed position" internal/audit/keychain.go \
-  's.replace("(SELECT COALESCE(max(from_seq), 0) FROM audit_signing_keys)) + 1`", "(SELECT COALESCE(max(from_seq), 0) FROM audit_signing_keys)) + 0`")' ./internal/audit/ -run TestCheckpointsVerifyAcrossTheChangeOfKey
+  's.replace("(SELECT COALESCE(max(from_seq), 0) FROM audit_key_switch)) + 1`", "(SELECT COALESCE(max(from_seq), 0) FROM audit_key_switch)) + 0`")' ./internal/audit/ -run TestAMixedChainVerifiesAcrossTheSwitchAndTheChangeOfKey
 mutate "the backup service signs every round" internal/audit/keychain.go \
   's.replace("return newest == nil || time.Since(*newest) >= every, nil", "return true, nil")' ./internal/audit/ -run TestACheckpointIsDueOnlyAfterItsInterval
 mutate "a wrong code confirms a restore" internal/restore/gate.go \
@@ -3461,7 +3530,7 @@ mutate "a server that does not migrate serves an unmigrated database" internal/a
 mutate "a server without the owner runs contract migrations" internal/app/ops.go \
   's.replace("\tif a.cfg.LeavesMigrations() {\n\t\treturn 0, nil\n\t}\n", "")' $app -run TestContractMigrationsRunInTheBackupServiceAfterTheGrace
 mutate "the server's checkpoint job fails once the backup service signs" internal/app/ops.go \
-  's.replace("if errors.Is(err, audit.ErrKeyNotInForce) {", "if false {")' $app -run TestTheServerStopsSigningOnceTheBackupServiceDoes
+  's.replace("case errors.Is(err, audit.ErrKeyNotInForce):", "case errors.Is(err, audit.ErrKeyNotInForce) \x26\x26 false:")' $app -run TestTheServerStopsSigningOnceTheBackupServiceDoes
 mutate "migrate in the server tries as the application role" cmd/kenwerk/worker.go \
   's.replace("\tcase cfg.LeavesMigrations():\n\t\treturn \"\", errNoOwner\n", "")' ./cmd/kenwerk/ -run TestAContainerWithoutTheOwnerSaysWhereToMigrate
 

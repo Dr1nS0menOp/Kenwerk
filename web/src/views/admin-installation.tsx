@@ -13,6 +13,7 @@ import { Notice } from '../components/notice';
 import { SaveReset } from '../components/save-reset';
 import { useDates } from '../dates';
 import { ConfirmFields, needsConfirmation, type Confirmation } from '../components/confirm-change';
+import { algorithmName } from './admin-cryptography-model';
 
 /** Pages that show what runs read it again as the backup page does. */
 const INSTALLATION_POLL_MS = 15_000;
@@ -295,7 +296,14 @@ export function EventsTab() {
 
 interface AuditArea {
   checkpoint: { seq: number; at: string } | null;
-  keys: { from_seq: number; public_key_start: string; installation: boolean; endorsed: boolean }[];
+  keys: {
+    from_seq: number;
+    public_key_start: string;
+    installation: boolean;
+    endorsed: boolean;
+    algorithm: string;
+    read_only: boolean;
+  }[];
   witness: {
     checked_at: string;
     ok: boolean;
@@ -363,6 +371,7 @@ export function AuditSignatures() {
           <thead>
             <tr>
               <th>{t('installation.colKind')}</th>
+              <th>{t('installation.colAlgorithm')}</th>
               <th>{t('installation.colFrom')}</th>
               <th>{t('installation.colKey')}</th>
               <th>{t('installation.colEndorsed')}</th>
@@ -372,6 +381,10 @@ export function AuditSignatures() {
             {area.keys.map((k) => (
               <tr key={`${k.from_seq}-${k.public_key_start}`}>
                 <td>{k.installation ? t('installation.kindInstallation') : t('installation.kindLater')}</td>
+                <td>
+                  {algorithmName(k.algorithm)}
+                  {k.read_only && <span className="lozenge">{t('cryptography.key_read_only')}</span>}
+                </td>
                 <td>{k.from_seq}</td>
                 <td>
                   <code>{k.public_key_start}</code>

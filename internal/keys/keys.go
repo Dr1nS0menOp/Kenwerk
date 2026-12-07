@@ -16,7 +16,6 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
@@ -26,6 +25,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
+
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 const kekSize = 32
@@ -34,11 +36,17 @@ const kekSize = 32
 const idSize = 8
 
 // The layouts of a sealed value. legacyFormat values carry no key id and come from before
-// keys could be replaced; every key that is loaded is tried on them.
+// keys could be replaced; every key that is loaded is tried on them. cascadeFormat is format
+// sealed once more with XChaCha20-Poly1305 under a key derived from the KEK (spec 112, D14),
+// for the keys of stored files and, from the switch on, every other secret (D16).
 const (
-	legacyFormat = 1
-	format       = 2
+	legacyFormat  = 1
+	format        = 2
+	cascadeFormat = 3
 )
+
+// outerLayerLabel derives the KEK's key of the outer layer, apart from the KEK itself.
+const outerLayerLabel = "kenwerk kek layer xchacha20-poly1305 v1"
 
 // fileMagic starts a key file that keeps a derivation root apart from its KEK. A file of
 // exactly kekSize bytes is the first layout, where the KEK is also the root.
@@ -66,6 +74,12 @@ type Keyring struct {
 	// root derives the fingerprint and signing keys. It stays when the KEK is replaced, so
 	// fingerprints, audit checkpoints and bundles keep their meaning (spec 034, D3).
 	root []byte
+	// cache keeps the SLH-DSA key once derived; nil on a keyring that only names a key.
+	cache *signerCache
+	// cascade is set once the installation switched (spec 112, D16), from which on Seal writes
+	// both layers. It is state while the program runs because Seal has no database to ask, and
+	// it only ever goes from false to true: the switch is never undone.
+	cascade atomic.Bool
 }
 
 func newEntry(kek []byte) (entry, error) {
@@ -85,7 +99,7 @@ func New(kek []byte) (*Keyring, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Keyring{current: e, root: e.kek}, nil
+	return &Keyring{current: e, root: e.kek, cache: &signerCache{}}, nil
 }
 
 // parseFile reads the contents of a key file: the KEK and the root.
@@ -182,7 +196,7 @@ func (k *Keyring) KeyIDs() []string {
 // IDOf names the key a value was sealed with. It reads no secret. ok is false for a value
 // from before key ids, or one that is no sealed value at all.
 func IDOf(sealed []byte) (id string, ok bool) {
-	if len(sealed) < 1+idSize || sealed[0] != format {
+	if len(sealed) < 1+idSize || (sealed[0] != format && sealed[0] != cascadeFormat) {
 		return "", false
 	}
 	return hex.EncodeToString(sealed[1 : 1+idSize]), true
@@ -192,6 +206,20 @@ func IDOf(sealed []byte) (id string, ok bool) {
 func (k *Keyring) SealedWithCurrent(sealed []byte) bool {
 	id, ok := IDOf(sealed)
 	return ok && id == k.KeyID()
+}
+
+// SealInCascadeFromNowOn makes Seal write both layers from now on. Call it once the installation
+// switched (spec 112, D16): before that a node of the release before may run, which cannot read
+// them. It cannot be undone.
+func (k *Keyring) SealInCascadeFromNowOn() { k.cascade.Store(true) }
+
+// SealsInCascade says whether Seal writes both layers.
+func (k *Keyring) SealsInCascade() bool { return k.cascade.Load() }
+
+// SealedAsNow says whether Seal would write a value the same way now: with the current key, and
+// in both layers once Seal writes them. A value that is not needs sealing again.
+func (k *Keyring) SealedAsNow(sealed []byte) bool {
+	return k.SealedWithCurrent(sealed) && (Cascaded(sealed) || !k.SealsInCascade())
 }
 
 func gcm(key []byte) (cipher.AEAD, error) {
@@ -226,8 +254,17 @@ func open(key, sealed, aad []byte) ([]byte, error) {
 }
 
 // Seal encrypts a secret with the current key. context binds it to its purpose (for
-// example "totp:<user id>"), so a sealed value cannot be moved to another row.
+// example "totp:<user id>"), so a sealed value cannot be moved to another row. From
+// SealInCascadeFromNowOn on it seals as SealCascade does; before, in AES-256-GCM alone.
 func (k *Keyring) Seal(plaintext []byte, context string) ([]byte, error) {
+	if k.SealsInCascade() {
+		return k.SealCascade(plaintext, context)
+	}
+	return k.sealOneLayer(plaintext, context)
+}
+
+// sealOneLayer seals in the layout of format: AES-256-GCM under a data key that the KEK wraps.
+func (k *Keyring) sealOneLayer(plaintext []byte, context string) ([]byte, error) {
 	dek := make([]byte, kekSize)
 	if _, err := rand.Read(dek); err != nil {
 		return nil, err
@@ -254,16 +291,15 @@ func (k *Keyring) Open(sealed []byte, context string) ([]byte, error) {
 		return nil, errors.New("keys: unknown format")
 	}
 	switch sealed[0] {
-	case format:
-		if len(sealed) < 2+idSize || len(sealed) < 2+idSize+int(sealed[1+idSize]) {
+	case format, cascadeFormat:
+		if len(sealed) < 2+idSize {
 			return nil, errors.New("keys: unknown format")
 		}
 		e, ok := k.byID(sealed[1 : 1+idSize])
 		if !ok {
 			return nil, ErrNoKey
 		}
-		n := 2 + idSize + int(sealed[1+idSize])
-		return openWith(e.kek, sealed[2+idSize:n], sealed[n:], context)
+		return openNamed(e.kek, sealed, context)
 	case legacyFormat:
 		if len(sealed) < 2+int(sealed[1]) {
 			return nil, errors.New("keys: unknown format")
@@ -283,6 +319,69 @@ func (k *Keyring) Open(sealed []byte, context string) ([]byte, error) {
 		return nil, errors.New("keys: unknown format")
 	}
 }
+
+// openNamed opens a value of format or cascadeFormat with the KEK its key id named.
+func openNamed(kek, sealed []byte, context string) ([]byte, error) {
+	inner := sealed[1+idSize:]
+	if sealed[0] == cascadeFormat {
+		var err error
+		if inner, err = openOuter(kek, inner, context); err != nil {
+			return nil, err
+		}
+	}
+	if len(inner) < 1 || len(inner) < 1+int(inner[0]) {
+		return nil, errors.New("keys: unknown format")
+	}
+	n := 1 + int(inner[0])
+	return openWith(kek, inner[1:n], inner[n:], context)
+}
+
+// SealCascade seals like Seal, then seals that again with XChaCha20-Poly1305 under a key the
+// KEK derives with HKDF. Breaking either cipher alone opens nothing; stored files wrap their
+// keys this way (spec 112, D14), and from the switch on every secret Seal seals (D16). Open
+// reads it.
+func (k *Keyring) SealCascade(plaintext []byte, context string) ([]byte, error) {
+	inner, err := k.sealOneLayer(plaintext, context)
+	if err != nil {
+		return nil, err
+	}
+	outer, err := outerAEAD(k.current.kek)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, outer.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, 1+idSize+len(nonce)+len(inner)+outer.Overhead())
+	out = append(out, cascadeFormat)
+	out = append(out, k.current.id[:]...)
+	out = append(out, nonce...)
+	return outer.Seal(out, nonce, inner[1+idSize:], []byte(context)), nil
+}
+
+func outerAEAD(kek []byte) (cipher.AEAD, error) {
+	key, err := hkdf.Key(sha256.New, kek, nil, outerLayerLabel, chacha20poly1305.KeySize)
+	if err != nil {
+		return nil, err
+	}
+	return chacha20poly1305.NewX(key)
+}
+
+// openOuter takes the outer layer of a cascaded value off, leaving the layout of format.
+func openOuter(kek, sealed []byte, context string) ([]byte, error) {
+	outer, err := outerAEAD(kek)
+	if err != nil {
+		return nil, err
+	}
+	if len(sealed) < outer.NonceSize()+outer.Overhead() {
+		return nil, errors.New("keys: value too short")
+	}
+	return outer.Open(nil, sealed[:outer.NonceSize()], sealed[outer.NonceSize():], []byte(context))
+}
+
+// Cascaded says whether a value was sealed with SealCascade. It reads no secret.
+func Cascaded(sealed []byte) bool { return len(sealed) > 0 && sealed[0] == cascadeFormat }
 
 func openWith(kek, wrapped, body []byte, context string) ([]byte, error) {
 	dek, err := open(kek, wrapped, []byte(context))
@@ -320,13 +419,4 @@ func (k *Keyring) Fingerprint(purpose string, value []byte) ([]byte, error) {
 // another issued.
 func (k *Keyring) AssistantTokenKey() ([]byte, error) {
 	return hkdf.Key(sha256.New, k.root, nil, "kenwerk assistant tokens v1", sha256.Size)
-}
-
-// SigningKey derives the Ed25519 key that signs audit checkpoints.
-func (k *Keyring) SigningKey() (ed25519.PrivateKey, error) {
-	seed, err := hkdf.Key(sha256.New, k.root, nil, "kenwerk audit checkpoint signing v1", ed25519.SeedSize)
-	if err != nil {
-		return nil, err
-	}
-	return ed25519.NewKeyFromSeed(seed), nil
 }

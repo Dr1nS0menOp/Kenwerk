@@ -4,11 +4,13 @@ package app
 
 import (
 	"context"
-	"crypto/ed25519"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/publishing"
 	"github.com/kenwerk/kenwerk/internal/sharing"
@@ -17,14 +19,14 @@ import (
 // AddMigrationForTest makes this binary know one more migration.
 func (a *App) AddMigrationForTest(m db.Migration) { a.migrations = append(a.migrations, m) }
 
-// InstallationKeyForTest is the checkpoint key derived from master.key, which endorses the
-// backup service's key (spec 070).
-func (a *App) InstallationKeyForTest() ed25519.PrivateKey {
-	key, err := a.keyring.SigningKey()
+// InstallationKeysForTest is what the switch to SLH-DSA needs from master.key; its key endorses
+// the backup service's key (spec 070, spec 112).
+func (a *App) InstallationKeysForTest() audit.SwitchKeys {
+	keys, err := SwitchKeys(a.keyring)
 	if err != nil {
 		panic(err)
 	}
-	return key
+	return keys
 }
 
 // SignCheckpointForTest runs the daily job.
@@ -33,12 +35,11 @@ func (a *App) SignCheckpointForTest(ctx context.Context) error { return a.signCh
 // CheckWitnessForTest compares the chain with checkpoints taken from an application log,
 // as `kenwerk audit verify --witness` does.
 func (a *App) CheckWitnessForTest(ctx context.Context, witness []audit.Checkpoint) (audit.WitnessResult, error) {
-	key, err := a.keyring.SigningKey()
+	roots, err := InstallationRoots(a.keyring)
 	if err != nil {
 		return audit.WitnessResult{}, err
 	}
-	public, _ := key.Public().(ed25519.PublicKey)
-	return audit.CompareWitness(ctx, a.pool, public, witness)
+	return audit.CompareWitness(ctx, a.pool, roots, witness)
 }
 
 // RunSealerForTest runs the sealing loop of a worker until ctx ends.
@@ -56,6 +57,17 @@ func (a *App) EncryptStoredFilesForTest(ctx context.Context) error { return a.en
 // EncryptStoredFilesWithinForTest runs the encryption job with a budget of its own.
 func (a *App) EncryptStoredFilesWithinForTest(ctx context.Context, budget time.Duration) error {
 	return a.encryptStoredFilesWithin(ctx, budget)
+}
+
+// MoveToCascadeWithinForTest runs the move of secrets and files into the cascade with a budget
+// of its own.
+func (a *App) MoveToCascadeWithinForTest(ctx context.Context, budget time.Duration) error {
+	return a.moveToCascadeWithin(ctx, budget)
+}
+
+// NoteCascadeSwitchForTest asks, as each node does, whether k seals secrets in both layers.
+func NoteCascadeSwitchForTest(ctx context.Context, pool *pgxpool.Pool, k *keys.Keyring) error {
+	return noteCascadeSwitch(ctx, pool, k)
 }
 
 // RefreshSearchTextForTest runs the pass that brings search entries up to date, with its own
@@ -78,6 +90,7 @@ func (a *App) RefreshSearchTextNowForTest(ctx context.Context) error { return a.
 // replacing it, so a test can change the value meanwhile.
 func ResealWithHookForTest(ctx context.Context, t *KeyTools, hook func(table, column, id string)) (ResealReport, error) {
 	r := resealer{pool: t.Pool, store: t.Store, keyring: t.Keyring, deadline: time.Now().Add(time.Hour),
+		outOfDate:    func(sealed []byte) bool { return !t.Keyring.SealedAsNow(sealed) },
 		beforeUpdate: func(c sealedColumn, id string) { hook(c.table, c.column, id) }}
 	return r.run(ctx)
 }

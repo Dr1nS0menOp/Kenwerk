@@ -40,11 +40,12 @@ func TestTheWorkerKeysAreStableAndApartPerPurpose(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := LoadWorker(path)
-	ka, err := a.CheckpointKey()
+	sa, err := a.CheckpointSigner()
 	if err != nil {
 		t.Fatal(err)
 	}
-	kb, _ := b.CheckpointKey()
+	sb, _ := b.CheckpointSigner()
+	ka, kb := sa.Public(), sb.Public()
 	if !ka.Equal(kb) {
 		t.Fatal("the checkpoint key changes between loads")
 	}
@@ -59,13 +60,13 @@ func TestTheWorkerKeysAreStableAndApartPerPurpose(t *testing.T) {
 		t.Fatal("two messages give the same MAC")
 	}
 	other, _ := LoadWorker(writeBackupKey(t, "another backup key, long enough to be one\n"))
-	ko, _ := other.CheckpointKey()
-	if ko.Equal(ka) || bytes.Equal(other.MAC("restore code", msg), a.MAC("restore code", msg)) {
+	so, _ := other.CheckpointSigner()
+	if so.Public().Equal(ka) || bytes.Equal(other.MAC("restore code", msg), a.MAC("restore code", msg)) {
 		t.Fatal("another backup key gives the same keys")
 	}
 	root, _ := New(bytes.Repeat([]byte{7}, kekSize))
-	installation, _ := root.SigningKey()
-	if installation.Equal(ka) {
+	installation, _ := root.InstallationSigner()
+	if installation.Public().Equal(ka) {
 		t.Fatal("the worker's checkpoint key is the installation's")
 	}
 }

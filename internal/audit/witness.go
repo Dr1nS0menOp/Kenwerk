@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/signature"
 )
 
 // The witness is a copy of every checkpoint in the application log, so it reaches a
@@ -24,8 +25,13 @@ import (
 const (
 	// WitnessMessage is the message of a witness line in the application log.
 	WitnessMessage = "audit checkpoint"
-	// witnessFormat names the shape of a witness line, so a later shape can be told apart.
-	witnessFormat = "audit-checkpoint-1"
+	// witnessPrefix starts the name of every shape of a witness line.
+	witnessPrefix = "audit-checkpoint-"
+	// witnessFormatEd25519 is the shape of every release before spec 112: hex, Ed25519.
+	witnessFormatEd25519 = "audit-checkpoint-1"
+	// witnessFormat names the algorithm and carries signature and key in base64, about 40 KB
+	// for SLH-DSA (spec 112, D10).
+	witnessFormat = "audit-checkpoint-2"
 	// maxWitnessLine is the longest log line read. Other lines in the same log can be long.
 	maxWitnessLine = 1 << 20
 	// witnessBatch is how many checkpoints are looked up in one query.
@@ -33,16 +39,18 @@ const (
 )
 
 // WitnessAttrs are the fields of the witness line for c. They hold no personal data:
-// a position, two hashes and a public key.
+// a position, a hash, a signature and a public key.
 func (c Checkpoint) WitnessAttrs() []any {
 	return []any{"witness", witnessFormat, "seq", c.Seq, "hash", hex.EncodeToString(c.Hash),
-		"signature", hex.EncodeToString(c.Signature), "public_key", hex.EncodeToString(c.PublicKey)}
+		"algorithm", string(c.PublicKey.Algorithm), "signature", base64.StdEncoding.EncodeToString(c.Signature),
+		"public_key", base64.StdEncoding.EncodeToString(c.PublicKey.Key)}
 }
 
 type witnessLine struct {
 	Witness   string `json:"witness"`
 	Seq       int64  `json:"seq"`
 	Hash      string `json:"hash"`
+	Algorithm string `json:"algorithm"`
 	Signature string `json:"signature"`
 	PublicKey string `json:"public_key"`
 }
@@ -58,11 +66,11 @@ func ReadWitness(r io.Reader) ([]Checkpoint, error) {
 	for number := 1; scanner.Scan(); number++ {
 		line := scanner.Bytes()
 		start := bytes.IndexByte(line, '{')
-		if start < 0 || !bytes.Contains(line, []byte(witnessFormat)) {
+		if start < 0 || !bytes.Contains(line, []byte(witnessPrefix)) {
 			continue
 		}
 		var w witnessLine
-		if err := json.Unmarshal(line[start:], &w); err != nil || w.Witness != witnessFormat {
+		if err := json.Unmarshal(line[start:], &w); err != nil || (w.Witness != witnessFormat && w.Witness != witnessFormatEd25519) {
 			return nil, fmt.Errorf("audit: witness line %d cannot be read", number)
 		}
 		c, err := w.checkpoint()
@@ -82,18 +90,25 @@ func (w witnessLine) checkpoint() (Checkpoint, error) {
 	if err != nil {
 		return Checkpoint{}, fmt.Errorf("hash: %w", err)
 	}
-	sig, err := hex.DecodeString(w.Signature)
+	decode, alg := base64.StdEncoding.DecodeString, signature.Algorithm(w.Algorithm)
+	if w.Witness == witnessFormatEd25519 {
+		decode, alg = hex.DecodeString, signature.Ed25519
+	}
+	if _, err := signature.ParseAlgorithm(string(alg)); err != nil {
+		return Checkpoint{}, err
+	}
+	sig, err := decode(w.Signature)
 	if err != nil {
 		return Checkpoint{}, fmt.Errorf("signature: %w", err)
 	}
-	public, err := hex.DecodeString(w.PublicKey)
+	public, err := decode(w.PublicKey)
 	if err != nil {
 		return Checkpoint{}, fmt.Errorf("public key: %w", err)
 	}
 	if w.Seq <= 0 {
 		return Checkpoint{}, fmt.Errorf("position %d", w.Seq)
 	}
-	return Checkpoint{Seq: w.Seq, Hash: hash, Signature: sig, PublicKey: public}, nil
+	return Checkpoint{Seq: w.Seq, Hash: hash, Signature: sig, PublicKey: signature.PublicKey{Algorithm: alg, Key: public}}, nil
 }
 
 // WitnessResult is what a comparison with the witness found.
@@ -109,13 +124,13 @@ type WitnessResult struct {
 
 // CompareWitness checks every checkpoint of the witness against the key in force at its
 // position and against the chain in the database, oldest first, and names the first that
-// disagrees. installation is the public key derived from master.key (spec 070). Run it
-// after Check: it trusts that the chain itself is whole.
-func CompareWitness(ctx context.Context, q db.Querier, installation ed25519.PublicKey, witness []Checkpoint) (WitnessResult, error) {
+// disagrees. roots are the installation's keys, derived from master.key (spec 070, spec 112).
+// Run it after Check: it trusts that the chain itself is whole.
+func CompareWitness(ctx context.Context, q db.Querier, roots Installation, witness []Checkpoint) (WitnessResult, error) {
 	res := WitnessResult{OK: true}
 	sorted := slices.Clone(witness)
 	slices.SortFunc(sorted, func(a, b Checkpoint) int { return cmp.Compare(a.Seq, b.Seq) })
-	keys, err := loadKeyChain(ctx, q, installation)
+	keys, err := loadKeyChain(ctx, q, roots)
 	if err != nil {
 		return res, err
 	}
@@ -141,7 +156,7 @@ func CompareWitness(ctx context.Context, q db.Querier, installation ed25519.Publ
 			return res, err
 		}
 		for _, c := range batch {
-			if !ed25519.Verify(keys.at(c.Seq), checkpointMessage(c.Seq, c.Hash), c.Signature) {
+			if !keys.at(c.Seq).Verify(signature.ContextCheckpoint, checkpointMessage(c.Seq, c.Hash), c.Signature) {
 				return fail(c.Seq, "a checkpoint in the witness log has a bad signature")
 			}
 			if c.Seq <= prunedUpTo {

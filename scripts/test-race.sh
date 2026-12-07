@@ -11,7 +11,11 @@ case "$shards" in
   '' | *[!0-9]* | 0) echo "TEST_SHARDS must be a whole number above zero, not $shards" >&2; exit 2 ;;
 esac
 app=./internal/app
-flags=(-race -count=1 -timeout=45m)
+# circl, the SLH-DSA library (spec 112), is built without the race detector's instrumentation:
+# one signature takes about 57 s instrumented against about 1 s without, which no test budget
+# holds. Its own code shares no memory between goroutines; Kenwerk's code around it is still
+# instrumented, so a race in how Kenwerk calls it is still found.
+flags=(-race '-gcflags=github.com/cloudflare/circl/...=-race=false' -count=1 -timeout=45m)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 

@@ -6,7 +6,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -30,6 +29,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/signature"
 )
 
 // ImportMapping is what a person decides after reading a report.
@@ -58,7 +58,7 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 	if run.State != importReady {
 		return run, apperr.Conflict("import_not_ready", "This import cannot change now.")
 	}
-	if m.Fingerprint != "" && !strings.EqualFold(m.Fingerprint, run.Report.Signer) {
+	if m.Fingerprint != "" && !fingerprintNamesSigner(m.Fingerprint, run.Report) {
 		return run, apperr.Invalid("This fingerprint does not match the signer of the bundle.")
 	}
 	raw, err := json.Marshal(m)
@@ -89,31 +89,54 @@ func mappingOf(run ImportRun) (ImportMapping, error) {
 	return m, nil
 }
 
-// checkBundleTrust decides whether a signer may be believed (D13). Our own key is
-// known. Any other needs a person to have entered its fingerprint.
+// checkBundleTrust decides whether a signer may be believed (D13). Our own keys are
+// known, the one of before spec 112 too. Any other needs a person to have entered its
+// fingerprint, or the fingerprint of the old key that endorsed it (spec 112, D12).
 func (s *Service) checkBundleTrust(ctx context.Context, run ImportRun) error {
 	own, err := s.OwnBundleKey()
 	if err != nil {
 		return err
 	}
-	if run.Report.Signer == own.Fingerprint {
+	if run.Report.Signer == own.Fingerprint || run.Report.Signer == own.PreviousFingerprint {
 		return nil
 	}
 	m, err := mappingOf(run)
 	if err != nil {
 		return err
 	}
-	if m.Fingerprint != "" && strings.EqualFold(m.Fingerprint, run.Report.Signer) {
+	if fingerprintNamesSigner(m.Fingerprint, run.Report) {
 		return nil
 	}
 	return apperr.Conflict("unknown_signer", "Enter the fingerprint of the instance this bundle comes from.")
 }
 
+// fingerprintNamesSigner says whether a fingerprint a person entered is the signer of the
+// bundle, or the old Ed25519 key that endorsed the signer.
+func fingerprintNamesSigner(fingerprint string, r ImportResult) bool {
+	return fingerprint != "" && (strings.EqualFold(fingerprint, r.Signer) ||
+		(r.EndorsedBy != "" && strings.EqualFold(fingerprint, r.EndorsedBy)))
+}
+
 // openedBundle is a bundle whose signature and every file have been checked.
 type openedBundle struct {
-	manifest bundleManifest
-	signer   string
-	files    map[string]*zip.File
+	manifest  bundleManifest
+	signer    string
+	algorithm signature.Algorithm
+	// endorsedBy is the fingerprint of the old Ed25519 key that vouched for the signer, if any.
+	endorsedBy string
+	files      map[string]*zip.File
+}
+
+// classicalWarning is what the report says of a bundle signed with Ed25519 (spec 112, D13).
+const classicalWarning = "This bundle has a classical (Ed25519) signature, from a release before Kenwerk signed bundles post-quantum."
+
+// report puts who signed b, and how, into the report of an import.
+func (b openedBundle) report(result *ImportResult) {
+	result.Kind, result.Signer = KindBundle, b.signer
+	result.SignatureAlgorithm, result.EndorsedBy = b.algorithm, b.endorsedBy
+	if b.algorithm == signature.Ed25519 && !slices.Contains(result.Warnings, classicalWarning) {
+		result.Warnings = append(result.Warnings, classicalWarning)
+	}
 }
 
 func readZipFile(f *zip.File, limit int64) ([]byte, error) {
@@ -150,23 +173,58 @@ func verifyBundle(zr *zip.Reader) (openedBundle, error) {
 	if err != nil {
 		return out, err
 	}
-	sig, err := readZipFile(sf, ed25519.SignatureSize+1)
+	sig, err := readZipFile(sf, signature.Size+1)
 	if err != nil {
 		return out, err
 	}
+	// The manifest is read to learn its version and algorithm; nothing in it is believed until
+	// the signature over these very bytes holds.
 	if err := json.Unmarshal(raw, &out.manifest); err != nil {
 		return out, apperr.Invalid("This bundle cannot be read.")
-	}
-	public, err := base64.StdEncoding.DecodeString(out.manifest.PublicKey)
-	if err != nil || len(public) != ed25519.PublicKeySize || !ed25519.Verify(public, raw, sig) {
-		return out, apperr.Invalid("The signature of this bundle is wrong. It was changed after it was made.")
 	}
 	if out.manifest.Format != bundleFormat ||
 		out.manifest.Version < bundleVersionBeforeSplit || out.manifest.Version > bundleVersion {
 		return out, apperr.Invalid("This version of a bundle cannot be read here.")
 	}
-	out.signer = fingerprintOf(public)
+	public, err := out.manifest.signingKey()
+	if err != nil || !public.Verify(signature.ContextBundle, raw, sig) {
+		return out, apperr.Invalid("The signature of this bundle is wrong. It was changed after it was made.")
+	}
+	out.algorithm, out.signer = public.Algorithm, fingerprintOf(public.Key)
+	out.endorsedBy = out.manifest.endorser(public)
 	return out, checkFiles(out)
+}
+
+// signingKey is the key a manifest names. The version decides the algorithm, so a bundle cannot
+// pass for an older version to be checked with Ed25519 (spec 112, D12 and D13).
+func (m bundleManifest) signingKey() (signature.PublicKey, error) {
+	key, err := base64.StdEncoding.DecodeString(m.PublicKey)
+	if err != nil {
+		return signature.PublicKey{}, err
+	}
+	public := signature.PublicKey{Algorithm: signature.Ed25519, Key: key}
+	if m.Version >= postQuantumSince {
+		public.Algorithm = signature.SLHDSASHAKE256s
+	}
+	if m.SignatureAlgorithm != "" && m.SignatureAlgorithm != string(public.Algorithm) {
+		return signature.PublicKey{}, errors.New("exchange: the manifest names another algorithm than its version")
+	}
+	return public, nil
+}
+
+// endorser is the fingerprint of the Ed25519 key that endorsed public, the key the instance
+// signed with before spec 112, or empty when the manifest names none or it does not hold.
+func (m bundleManifest) endorser(public signature.PublicKey) string {
+	if public.Algorithm == signature.Ed25519 || m.LegacyPublicKey == "" {
+		return ""
+	}
+	legacy, errKey := base64.StdEncoding.DecodeString(m.LegacyPublicKey)
+	endorsement, errSig := base64.StdEncoding.DecodeString(m.Endorsement)
+	if errKey != nil || errSig != nil ||
+		!signature.VerifyEndorsement(signature.PublicKey{Algorithm: signature.Ed25519, Key: legacy}, public, endorsement) {
+		return ""
+	}
+	return fingerprintOf(legacy)
 }
 
 func checkFiles(b openedBundle) error {
@@ -291,7 +349,7 @@ func (s *Service) readBundle(ctx context.Context, run ImportRun, result *ImportR
 	if err != nil {
 		return err
 	}
-	result.Kind, result.Signer = KindBundle, b.signer
+	b.report(result)
 	result.Pages, result.Comments, result.Files = len(content.pages), len(content.comments), len(content.files)
 	depths := map[uuid.UUID]int{}
 	for _, p := range content.pages {
@@ -468,11 +526,11 @@ func (s *Service) writeBundle(ctx context.Context, c identity.Caller, run *Impor
 	if err != nil {
 		return err
 	}
-	run.Report.Signer = b.signer
+	b.report(&run.Report)
 	if err := s.checkBundleTrust(ctx, *run); err != nil {
 		return err
 	}
-	result.Kind, result.Signer = KindBundle, b.signer
+	b.report(result)
 	content, err := b.content()
 	if err != nil {
 		return err
@@ -554,7 +612,7 @@ func (in *bundleImport) write(ctx context.Context, tx pgx.Tx, m ImportMapping) e
 	if err := in.s.pages.InsertImportedControl(ctx, tx, in.spaceID, in.content.control, in.ids.id, people, in.b.manifest.Instance); err != nil {
 		return err
 	}
-	return recordBundle(ctx, tx, in.c, in.b.manifest, in.spaceID, in.b.signer, in.result)
+	return recordBundle(ctx, tx, in.c, in.b, in.spaceID, in.result)
 }
 
 // leftOut gives the pages the marks that left them out of releases where the bundle came from,

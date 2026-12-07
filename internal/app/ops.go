@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,7 +15,9 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
+	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/settings"
+	"github.com/kenwerk/kenwerk/internal/signature"
 	"github.com/kenwerk/kenwerk/internal/tracing"
 	"github.com/kenwerk/kenwerk/internal/version"
 )
@@ -185,15 +186,32 @@ func (a *App) CheckAudit(ctx context.Context) (audit.VerifyResult, error) {
 	if err := a.SealAudit(ctx); err != nil {
 		return audit.VerifyResult{}, err
 	}
-	key, err := a.keyring.SigningKey()
+	roots, err := InstallationRoots(a.keyring)
 	if err != nil {
 		return audit.VerifyResult{}, err
 	}
-	public, ok := key.Public().(ed25519.PublicKey)
-	if !ok {
-		return audit.VerifyResult{}, errors.New("app: unexpected key type")
-	}
-	return audit.Check(ctx, a.pool, public)
+	return audit.Check(ctx, a.pool, roots)
+}
+
+// InstallationRoots are the installation's two public keys, derived from the root of
+// master.key, from which every verification of the audit chain starts (spec 112).
+func InstallationRoots(k *keys.Keyring) (audit.Installation, error) {
+	public, err := k.PublicKeys()
+	return audit.Installation(public), err
+}
+
+// postQuantumMigration is the first migration of spec 112. A node that knows fewer signs with
+// Ed25519 and cannot read SLH-DSA, so nothing switches while one is alive (spec 112, D8).
+const postQuantumMigration = 92
+
+// ReleaseBeforePostQuantumRuns says whether a live node of a release before spec 112 runs. The
+// backup service asks it too, before it makes the switch.
+func ReleaseBeforePostQuantumRuns(ctx context.Context, q db.Querier) (bool, error) {
+	var older bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM nodes
+		WHERE last_seen_at > now() - make_interval(secs => $1) AND max_migration < $2)`,
+		nodeLiveWindow.Seconds(), postQuantumMigration).Scan(&older)
+	return older, err
 }
 
 // verifyAudit raises the alarm when the audit log does not hold. The console shows the
@@ -225,17 +243,29 @@ func resultOf(ok bool) string {
 //
 // Once the backup service signs with a key of its own, this job stops by itself (spec 070).
 func (a *App) signCheckpoint(ctx context.Context) error {
-	key, err := a.keyring.SigningKey()
+	signer, err := a.keyring.InstallationSigner()
 	if err != nil {
 		return err
 	}
-	// First, so the checkpoint covers what happened up to now and not only what the
-	// sealer already reached.
+	if err := a.switchSigning(ctx, signer); err != nil {
+		return err
+	}
+	// The node that made the switch seals secrets in both layers at once; the others learn it
+	// within a heartbeat (spec 112, D16).
+	if err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {
+		return err
+	}
+	// Then seal, so the checkpoint covers what happened up to now, the record of a switch just
+	// made included, and not only what the sealer already reached.
 	if err := a.SealAudit(ctx); err != nil {
 		return err
 	}
-	cp, signed, err := audit.SignCheckpoint(ctx, a.pool, key)
-	if errors.Is(err, audit.ErrKeyNotInForce) {
+	cp, signed, err := audit.SignCheckpoint(ctx, a.pool, signer)
+	switch {
+	case errors.Is(err, audit.ErrNotSwitched):
+		a.log.Debug("audit checkpoints wait for the switch to SLH-DSA")
+		return nil
+	case errors.Is(err, audit.ErrKeyNotInForce):
 		a.log.Debug("the backup service signs the audit checkpoints")
 		return nil
 	}
@@ -244,6 +274,44 @@ func (a *App) signCheckpoint(ctx context.Context) error {
 	}
 	a.witness.Info(audit.WitnessMessage, cp.WitnessAttrs()...)
 	return nil
+}
+
+// switchSigning makes the switch to SLH-DSA once no node of an older release runs (spec 112,
+// D8). Where a backup service brought its own key in, it makes the switch itself (D9).
+func (a *App) switchSigning(ctx context.Context, signer *signature.Signer) error {
+	switched, _, err := audit.Switched(ctx, a.pool)
+	if err != nil || switched {
+		return err
+	}
+	if _, backupSigns, err := audit.KeyInForce(ctx, a.pool); err != nil || backupSigns {
+		return err
+	}
+	if older, err := ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older {
+		return err
+	}
+	keys, err := SwitchKeys(a.keyring)
+	if err != nil {
+		return err
+	}
+	from, done, err := audit.Switch(ctx, a.pool, keys)
+	if err == nil && done {
+		a.log.Info("audit checkpoints are signed with SLH-DSA from now on", "from_seq", from)
+	}
+	return err
+}
+
+// SwitchKeys is what the switch to SLH-DSA needs from the keyring.
+func SwitchKeys(k *keys.Keyring) (audit.SwitchKeys, error) {
+	signer, err := k.InstallationSigner()
+	if err != nil {
+		return audit.SwitchKeys{}, err
+	}
+	legacy, err := k.LegacyInstallationKey()
+	if err != nil {
+		return audit.SwitchKeys{}, err
+	}
+	endorsement, err := k.SwitchEndorsement()
+	return audit.SwitchKeys{Signer: signer, Legacy: legacy, Endorsement: endorsement}, err
 }
 
 // NodeStatus is one row of the admin console's node list.

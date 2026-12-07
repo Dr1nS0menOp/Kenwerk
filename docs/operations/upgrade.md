@@ -163,6 +163,17 @@ A release can read more words from a document than the one before: since spec 08
 - Its state is the one row of `search_state`. Restoring a backup from before this release brings the earlier state back, so the pass runs again, which is right. Going back to the previous release leaves the table unused and the entries with their longer text, which it reads as any text.
 
 You need to do nothing.
+
+## Post-quantum signatures and files (spec 112)
+
+Migration 0092 only adds: a column `algorithm` beside keys, checkpoints and anchors, the table of the switch, the progress of the moves of files and secrets, and the notes of outgoing TLS. Then:
+
+- **The switch is one way.** Once no node of an older release has been alive for a minute, the next checkpoint switches signing from Ed25519 to SLH-DSA-SHAKE-256s; where the backup service signs, it switches when it next runs. From then on new files and secrets are written in two layers, and older ones are moved. A node of the previous release started after that cannot sign checkpoints or read the new files and secrets (second factors, webhooks, the mail server and the connections would fail on it), so **after the switch, roll back only by restoring the backup made before the upgrade.** Administration, Security, Cryptography says whether the switch happened.
+- **Older files move by themselves**, at most 32 MiB a second for one minute in five, and stay readable meanwhile. The page shows how far it got; the audit log records `storage.cascade_all` once every file is in both layers.
+- **Witness lines grow to about 40 KB** (format `audit-checkpoint-2`). Make sure your log pipeline passes lines of at least 64 KB before upgrading ([install.md](install.md#a-copy-of-the-audit-log-outside-the-database)). Older lines are still read.
+- **Bundles** made by this release are signed with SLH-DSA and cannot be imported by an older release. Bundles of older releases still import here; the report says their signature is classical (Ed25519).
+- **Mail over TLS 1.2** still goes, and is listed at the start of the administration.
+
 ## Rolling back
 
 Expand migrations leave the old structure in place, so the previous version runs on a database the new version has migrated. Roll back by starting the previous version.
