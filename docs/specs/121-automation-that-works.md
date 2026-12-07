@@ -395,7 +395,7 @@ Every new condition is a new kind, never a new field on an old kind, so a node o
 ### Values and patterns
 
 - A comparison fills in the placeholders first (PLT-064), as the account sees them; a value of something the account may not see is never filled in (PLT-076).
-- A pattern (PLT-065) runs on Go's `regexp`, which guarantees time linear in its input. It is at most 200 characters after its placeholders are filled in, and it is compiled when the rule is checked, so a bad pattern is a problem beside its field.
+- A pattern (PLT-065) runs on Go's `regexp`, which guarantees time linear in its input. It is at most 200 characters after its placeholders are filled in, its compiled program has at most 1,000 instructions (a counted repeat such as {0,1000} is written out once for each count), and it is compiled when the rule is checked, so a bad pattern is a problem beside its field.
 - The comparisons for numbers and dates, and whether case counts, are the study that PLT-065 asks for, and are written down under "Wave AU6" (D37 to D41).
 
 ## Actions
@@ -525,7 +525,7 @@ The two session-only routes are the one exception to "everything through the API
 | **Privilege escalation through run-as** | AU4, AU8, AU9, AU11 | The holder rules stay, and a sweep lists only what the account may see. A dangerous rule goes on only after the holder's own dry run and confirmation. Body values never choose targets. An unsigned address takes no values. Who may change a rule (PLT-082) never lets a non-holder switch it on as the holder | `TestASweepSeesOnlyWhatItsAccountSees`, `TestOnlyTheHolderSwitchesOnADangerousRule`, `TestADryRunByAnotherDoesNotCount`, `TestAChangeAfterTheDryRunAsksAgain` |
 | **Spec 093's premise** | AU9 | Spec 093 held that an outside caller chooses *when*, never *what*. With body values, a caller with the secret also chooses *words*: titles, comments and messages. Not targets, not addresses, not types. The holder chooses which fields count and where they go, so the decision about the account's rights stays the holder's. This spec records that refinement (ADR-058) | the tests above |
 | **Secrets in logs** | AU9, AU10 | Secrets sealed, shown once, never in an answer after that, never in the audit log (only "secret replaced"), errors or run logs; request logs drop the path of `/hooks/`; bodies are not stored | `TestNoSecretInAuditRunOrError`; the log test of `loggedPath` extended to `/hooks/in/` |
-| **A pattern that stalls the queue** | AU6 | RE2 in linear time, 200 characters, compiled at check | `TestAPatternIsLinearAndBounded` |
+| **A pattern that stalls the queue** | AU6 | RE2 in linear time, 200 characters, at most 1,000 instructions, compiled at check | `TestAPatternIsLinearAndBounded`, `TestAPatternThatCompilesToAHugeProgramIsRefused` |
 | **A query that reads too much** | AU6 | The search as the account, through the search slots, strict parsing | `TestAQueryConditionSeesOnlyWhatItsAccountSees` |
 | **A dangerous step slipped in** | AU8 | One `dangerous` function with a table that must name every type | `TestEveryActionTypeIsSafeOrDangerous` |
 
@@ -807,7 +807,7 @@ The four kinds are new, never a new field on an old kind (rule 1 of spec 091), a
 - **A run** with an unjudged tree is skipped, and its report is the reason. A test says the same as its outcome.
 - **In a *for each* arm** the page is passed over like one that is not seen, and the run notes it once, under the step `<i>.unjudged`, with the first reason.
 - **Placeholders** are the ones a step has (`{page.title}`, `{page.url}`, `{page.author}`, `{page.owner}`, `{rule.name}`), read from the page as the account sees it (PLT-076 is AU7). A value filled into a pattern is escaped (`regexp.QuoteMeta`) before it is, so a title is matched as the letters it is made of (D42).
-- **A pattern** runs on Go's `regexp`, which has no backtracking. It is at most 200 characters after filling, compiled again when the rule runs, and the first value is read up to 10,000 characters. The same rule holds in `compilePattern`, for the check, for a page condition's text rows and for a comparison.
+- **A pattern** runs on Go's `regexp`, which has no backtracking. It is at most 200 characters after filling and compiles to at most 1,000 instructions, must be valid on its own before it is wrapped to match the whole text, and is compiled again when the rule runs, and the first value is read up to 10,000 characters. The same rule holds in `compilePattern`, for the check, for a page condition's text rows and for a comparison.
 - **The person:** the person who caused the run is the actor of the event. When one rule starts another it is the first rule's account (ARC-055), because the event of a step carries the account that did it. A manual run's actor is the person who started it. A schedule and an incoming call have none: *person* with `actor` is then unjudged, and inside an arm of such a rule it is a problem of fit (`person_needs_actor`). A test stands in the person who tests as the actor of an event, and warns (`actor_is_tester`).
 
 ### Reading a query strictly
@@ -822,6 +822,8 @@ The search box reads a query as kindly as it can: a field without a term becomes
 | `empty_field`, `unknown_field` | turns `label:` and `word:x` into plain words |
 | `filter_in_choice`, `filter_negated`, `filter_twice` | `label:`, `space:` and `author:` inside OR or after NOT narrow the whole search anyway; the second of two is dropped |
 | `leading_wildcard` | drops the star |
+| `word_without_letters` | drops a word or a phrase that has no letter or digit, such as `!!!` or `""` |
+| `wildcard_in_quotes` | reads a star or a question mark inside quotes, or in a `title:` field, as no wildcard |
 | `too_many_words`, `too_many_wildcards` | leaves the rest out |
 | `field_not_allowed` | `template:` is not a field of a rule |
 
@@ -983,7 +985,7 @@ Wave AU6 added these, **decided on the product owner's behalf on 2026-12-07, and
 - **D41. A condition that cannot be judged makes the whole tree unjudged,** and *not* never turns it into a yes.
   - The run is skipped with the reason as its report. A test says it as its outcome. An item of a *for each* arm is passed over, with one note for the step.
   - It follows spec 092 D5: a rule that cannot tell does not act.
-- **D42. A value filled into a pattern is read as plain letters,** its length is counted after filling, and the first value is read up to 10,000 characters. A pattern longer than 200 characters after filling is `pattern_too_long`.
+- **D42. A value filled into a pattern is read as plain letters,** its length is counted after filling, and the first value is read up to 10,000 characters. A pattern longer than 200 characters after filling, or one that compiles to more than 1,000 instructions, is `pattern_too_long`.
 - **D43. A page condition offers 13 fields in five sorts** (the study of PLT-067), at most 10 rows, people from 1 to 20 a row, and flags as `yes` or `no`.
   - Not offered: the space and parent (they have conditions), counts, tasks and comments (no step acts on them).
 - **D44. A person condition has one person and a list of people and groups, and no flag to deny it.**

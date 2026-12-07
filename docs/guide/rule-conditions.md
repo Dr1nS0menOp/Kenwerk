@@ -18,7 +18,7 @@ Example: first value `{page.title}`, comparison *contains*, second value `draft`
 
 A pattern describes text in the RE2 syntax. *Has a part that matches the pattern* holds when some part of the first value fits it; *matches the pattern as a whole* holds when all of it does; *does not match the pattern* holds when it does not match as a whole.
 
-- A pattern is at most 200 characters, counted after its values are filled in.
+- A pattern is at most 200 characters, counted after its values are filled in, and may not be so large that it is slow: a repeat such as `{0,1000}` is counted once for every repetition, so a few of them together are refused.
 - It never takes long, however long the text is: this syntax has no backtracking.
 - A value filled into a pattern is read as plain letters, so a title with a dot or a bracket in it never changes what the pattern means.
 - A pattern that cannot be read is a problem beside its field, before the rule can be turned on.

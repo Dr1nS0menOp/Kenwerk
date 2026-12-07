@@ -3627,6 +3627,18 @@ mutate "too many wildcards are left out without a word" internal/search/language
   's.replaceAll("p.note(ReasonTooManyWildcards, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
 mutate "an empty field is a plain word without a word" internal/search/language.go \
   's.replaceAll("p.note(ReasonEmptyField, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
+mutate "what is left after a strict query is read as plain words, seen by the seeds of the fuzz test" internal/search/strict.go \
+  's.replace("if p.at < len(tokens) \x26\x26 p.err == nil {", "if false {")' ./internal/search/ -run '^(FuzzStrictQueryIsEitherRefusedOrReadAsTheBoxReadsIt|TestAStrictQueryMeansWhatTheBoxMeans)$'
+mutate "what the parser refused is read as plain words, seen by the seeds of the fuzz test" internal/search/strict.go \
+  's.replace("if p.err != nil {\n\t\treturn p.err", "if false {\n\t\treturn p.err")' ./internal/search/ -run '^(FuzzStrictQueryIsEitherRefusedOrReadAsTheBoxReadsIt|TestAStrictQueryMeansWhatTheBoxMeans)$'
+mutate "a word with no letters is dropped without a word" internal/search/language.go \
+  's.replaceAll("p.note(ReasonWordWithoutLetters, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
+mutate "a wildcard inside quotes is dropped without a word" internal/search/language.go \
+  's.replaceAll("p.note(ReasonWildcardInQuotes, p.cur)", "_ = p.cur")' ./internal/search/ -run '^TestAStrict'
+mutate "a pattern that compiles to a huge program is run" internal/automation/compare.go \
+  's.replace("if size > maxPatternInstructions {", "if size > maxPatternInstructions \x26\x26 false {")' ./internal/automation/ -run '^TestAPatternThatCompilesToAHugeProgramIsRefused$'
+mutate "a pattern may close the wrapper that makes it match the whole text" internal/automation/compare.go \
+  's.replace("if _, err := syntax.Parse(pattern, syntax.Perl); err != nil {", "if false {")' ./internal/automation/ -run '^TestAPatternCannotBreakOutOfTheWholeTextWrapper$'
 mutate "a query asked about one page lets author: through" internal/search/match.go \
   's.replace("if len(parsed.Authors) > 0 \x26\x26 !q.MayNamePeople {", "if false {")' $app -run '^TestAQuery'
 mutate "a query asked about one page sees a page the person may not" internal/search/match.go \
