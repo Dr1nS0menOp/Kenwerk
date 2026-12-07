@@ -116,19 +116,25 @@ func (s *Server) handleAttention(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if list, err = s.withLeftLongAgo(r, list); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if list, err = s.withSecuritySteps(r, list); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if list, err = s.withQuarantinedFiles(r, list); err != nil {
+	if list, err = s.withCountedItems(r, list); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": list, "unmanaged_spaces": unmanaged, "orphaned_pages": orphaned})
+}
+
+// withCountedItems adds the items that each need a count of their own: accounts that left long
+// ago, the open steps of the security overview, and files in quarantine.
+func (s *Server) withCountedItems(r *http.Request, list []console.Item) ([]console.Item, error) {
+	for _, add := range []func(*http.Request, []console.Item) ([]console.Item, error){
+		s.withLeftLongAgo, s.withSecuritySteps, s.withQuarantinedFiles,
+	} {
+		var err error
+		if list, err = add(r, list); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
 }
 
 // withLeftLongAgo adds the accounts disabled long ago to the attention list: they still hold a
