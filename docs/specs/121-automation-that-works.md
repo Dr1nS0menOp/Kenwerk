@@ -1,7 +1,7 @@
 # 121: Automation that works
 
-Status: draft (study AU, 2026-12-06). Wave AU4 is built (2026-12-07, see "Wave AU4"); the other waves are not
-Phase: after 1.0 unless the product owner moves it (blueprint 08, `05-waves-to-1-0.md`, section 5.5; question Q1); automation stays an experimental part that starts off (ADR-043, ADR-055)
+Status: draft (study AU, 2026-12-06). Waves AU4 (see "Wave AU4") and AU1 are built (2026-12-07); the other waves are not
+Phase: before 1.0, decided by the product owner on 2026-12-07 for every wave AU1 to AU13 (blueprint 08, `05-waves-to-1-0.md`, section 5.4; answers to Q1 and Q2; AU12 still waits for SG5); automation stays an experimental part that starts off (ADR-043, ADR-055)
 Lines: PLT-026, PLT-027, PLT-059, PLT-060, PLT-062 to PLT-069, PLT-071 to PLT-073, PLT-075 to PLT-077, PLT-079, PLT-080, PLT-082 to PLT-086, PLT-088, PLT-105 to PLT-116, PLT-118 to PLT-128, PLT-137, PLT-138, PLT-144 to PLT-146, and the new lines PLT-165 to PLT-184 (blueprint 03, chapter 12)
 Decision record: ADR-058
 
@@ -112,7 +112,7 @@ Blueprint 03 held 1,818 lines (counted again for this study, the same as the sen
 
 ## Every planned line, and where it lands
 
-The product owner's rule for this study: it extends and drops nothing. This table names each line that the roadmap planned for AU1, AU2 and AU3 on `main`, and the wave of this spec that now holds it. None is dropped, deferred past its slot, or decided against. All of them were after 1.0 and stay after 1.0 until the product owner answers Q1.
+The product owner's rule for this study: it extends and drops nothing. This table names each line that the roadmap planned for AU1, AU2 and AU3 on `main`, and the wave of this spec that now holds it. None is dropped, deferred past its slot, or decided against. All of them were after 1.0; on 2026-12-07 the product owner decided that all of them come before 1.0 (D20).
 
 | Line | Status now | Was in | Lands in | Notes |
 |---|---|---|---|---|
@@ -786,7 +786,7 @@ Points 1, 2, 3, 6 and 7 of the feedback settle what is asked: deleting cards, dr
 - **D17. A rule never calls its own instance** through an outgoing step, so no loop runs through the outside.
 - **D18. No connector interface in code until a second connector exists.** The lists group by source now, and the generic webhooks are the first group.
 - **D19. Making a secret stays session-only,** like the incoming address and the rotation of event webhook secrets today. Everything else is open to tokens and MCP.
-- **D20. All AU waves stay after 1.0 and experimental** until the product owner answers Q1 and Q2 (ADR-056, answer 1).
+- **D20. All AU waves, AU1 to AU13, come before 1.0.** Decided by the product owner on 2026-12-07, answering Q1 and Q2; it replaces the first wording of D20, which kept them after 1.0 until those answers. AU12 still waits for SG5. The part still starts experimental and off on a new installation (ADR-043); that is not changed by this decision. Where the waves sit in the order of 5.7 of the roadmap was decided on the product owner's behalf.
 - **D21. The format machinery is built once,** by whichever of AU4, AU6 and stage 7 of spec 091 comes first, under Opus: the format column, the hold while an older release runs, and the frozen previous release in `testdata`, as spec 091 planned for stage 7. The others use it.
 - **D22. Stage 7 of spec 091 (E1) keeps its plan and its place,** and shares the format machinery of D21. PLT-137 turns built only when AU5 and E1 have both landed.
 - **D23. Nothing changes in who a rule runs as.** The holder rules of specs 092 and 093 stay. A sweep, a dry run and a query all read as the account (or as the caller for a test by someone else, spec 092 D4).
@@ -837,8 +837,8 @@ Wave AU4 added these, **decided on the product owner's behalf on 2026-12-07, and
 
 ## Questions for the product owner
 
-1. **Before or after 1.0?** Automation is an experimental part that starts off, so it cannot hold 1.0 back (ADR-043). Recommended: after 1.0, as the roadmap has it. If you want automation to work well in 1.0 even while experimental, the waves that matter most are AU1 (the editor), AU2 (the rule's screen with Runs), AU4, AU5 and AU13 (one rule over a space) and AU8 (the guard for dangerous steps), about 45 hours together.
-2. **Which waves are a must for 1.0, if any?** Recommended: none is a must. If you choose some, take the six of question 1 and leave AU3, AU6, AU7, AU9 to AU12 for after.
+1. **Before or after 1.0?** **Answered by the product owner on 2026-12-07: before 1.0, all the AU waves.** The question as asked: automation is an experimental part that starts off, so it cannot hold 1.0 back (ADR-043). Recommended then: after 1.0, as the roadmap had it. If you want automation to work well in 1.0 even while experimental, the waves that matter most are AU1 (the editor), AU2 (the rule's screen with Runs), AU4, AU5 and AU13 (one rule over a space) and AU8 (the guard for dangerous steps), about 45 hours together.
+2. **Which waves are a must for 1.0, if any?** **Answered by the product owner on 2026-12-07: all of AU1 to AU13; AU12 still waits for SG5.** The question as asked: recommended then: none is a must. If you choose some, take the six of question 1 and leave AU3, AU6, AU7, AU9 to AU12 for after.
 3. **A visible remove button on cards?** Recommended: no, as D7 decided: Delete, the context menu and Remove on a placeholder's list. A button on each card adds a target to every card and a second way to do one thing. Say so if you want one anyway.
 4. **Should the wheel zoom only with Ctrl held?** Recommended: no, as you asked (D5). The cost: on a touchpad, two fingers then zoom too, rather than scroll. If that bothers you, Ctrl with the wheel to zoom is the other choice.
 5. **The numbers of a sweep** (D3): 10,000 pages and 1,000 actions per run. Large enough for your spaces? Recommended: yes, until the measurement of AU13 says otherwise.
