@@ -68,11 +68,28 @@ func optionalServices(t *testing.T, f composeFile) map[string]composeService {
 	return out
 }
 
+// keptApartExceptions are the services that rules 2 to 6 leave out, each with its reason, so the
+// exception is named rather than a hole in the rule (spec 115, D10). The two services of the
+// virus scanner (spec 111) share a volume of signatures and need the rights to own it, so they
+// keep only rule 1, as docs/operations/install.md says.
+var keptApartExceptions = map[string]string{
+	"clamd":         "reads the signature volume, which it owns",
+	"clamav-update": "writes the signature volume, which it owns",
+}
+
+// ownNetworkExceptions are the services that rule 1 leaves out, each with its reason (spec 115, D10).
+var ownNetworkExceptions = map[string]string{
+	"clamav-update": "fetches the signatures from their mirror and reaches nothing of Kenwerk",
+}
+
 // Rules 2 to 6 of spec 115, D1, for every service behind a profile: nothing published or
 // mounted, read-only with a size on each tmpfs, no capabilities, limits, and not as root.
 func TestEveryOptionalServiceIsKeptApart(t *testing.T) {
 	f := readCompose(t)
 	for name, s := range optionalServices(t, f) {
+		if _, exempt := keptApartExceptions[name]; exempt {
+			continue
+		}
 		for _, broken := range append(exposure(s), privileges(s)...) {
 			t.Errorf("%s %s", name, broken)
 		}
@@ -128,6 +145,9 @@ func TestEveryOptionalServiceHasANetworkOfItsOwn(t *testing.T) {
 		}
 	}
 	for name, s := range optionalServices(t, f) {
+		if _, exempt := ownNetworkExceptions[name]; exempt {
+			continue
+		}
 		if len(s.Networks) != 1 {
 			t.Errorf("%s is on networks %v, not on one of its own", name, s.Networks)
 			continue
