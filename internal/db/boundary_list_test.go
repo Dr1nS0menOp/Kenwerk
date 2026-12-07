@@ -230,7 +230,7 @@ var tableOwners = map[string]string{
 	"alert_administrators": "internal/alerts",
 	"ops.restores":         "internal/restore",
 	"ops.nodes":            "internal/restore",
-	"ops.workers":              "internal/worker",
+	"ops.workers":          "internal/worker",
 }
 
 // crossings lists, per module and table, how often a module names a table it does not own.
