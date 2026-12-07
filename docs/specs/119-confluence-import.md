@@ -186,6 +186,7 @@ The decisions of wave CI1b follow (see "Wave CI1b" for the study). Those marked 
 - **D31. A container keeps the rest of the page.** The blocks inside a panel, an expandable section, a column, a page properties block and an excerpt are checked one by one, as the blocks of the page are, so one refused block becomes its words and the container keeps its form.
 - **D32. Sizes.** A parameter value is cut at 2,000 characters before it is used, a page keeps at most 200 macros converted to an include or a list (more stay notes), columns nest to the depth of the document, and the people step holds at most 5,000 mapped accounts and names, and keeps the 50,000 busiest accounts of a backup in memory (an account whose key is longer than 200 bytes is not kept and stays unmatched).
 - **D33. The sample, once more.** CI1b read the sample as written in "A private sample" and ran the importer on it once more, locally, with the counts below the report of the wave.
+- **D34. Answers of 2026-12-07, decided on the product owner's behalf.** (1) A display name stays text only (D19). (2) The address of a Jira site is given by an administrator, as in D24. (3) `tasks-report-macro`, `contentbylabel`, `document-state` and `multiexcerpt` are planned for a small wave, CI1c: they are not dropped, and until then they stay notes that name them. (4) `pagebreak` and `ui-button` have no equal here and stay notes, in a quiet form, never none, so that nothing disappears without a trace. (5) An overdue imported task is marked as told (D27), also for a bundle. (6) Making the report again after a choice, so that the pages that stay closed show before the run, is also CI1c. (7) Reading and setting the choices of an import from Confluence needs an administrator at the route and, once more, in the module: access is denied at both. (8) The heading of the column for a matched person is "Person here".
 
 ## Wave CI1b
 
@@ -246,6 +247,7 @@ Every line of the study and the behaviour of CI1 is still true unless the table 
 | Left out: drafts and the trash; e-mail matching; the descriptor's values | kept | D7 |
 | Behaviours 1 to 8 | kept; behaviour 3 now also lists the people to map | D17 |
 | D1 to D16 | kept; D12 and D13 extended by D18, D20 and D21; D16 changed by D25 | |
+| Macros with no equal yet (`tasks-report-macro`, `contentbylabel`, `document-state`, `multiexcerpt`) | planned, not dropped: wave CI1c | D34 |
 | Threat model rows | kept; rows added below | |
 | Load and memory budget | kept; extended below | |
 | Permissions and audit | kept; two routes added | |
