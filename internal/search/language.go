@@ -129,25 +129,30 @@ func scan(input string) (out []token, unclosed int) {
 			out = append(out, token{kind: tokenPhrase, text: text, at: start})
 			i = next
 		default:
-			text, next := readBare(runes, i)
-			i = next
-			m := fieldPattern.FindStringSubmatch(text)
-			if m == nil {
-				word := wordToken(text)
-				word.at = start
-				out = append(out, word)
-				continue
-			}
-			value, quoted := m[2], false
-			if value == "" && i < len(runes) && runes[i] == '"' {
-				if text, after, closed := readQuoted(runes, i+1); closed {
-					value, i, quoted = text, after, true
-				}
-			}
-			out = append(out, token{kind: tokenField, field: m[1], text: value, quoted: quoted, at: start})
+			var word token
+			word, i = scanBare(runes, i)
+			out = append(out, word)
 		}
 	}
 	return out, unclosed
+}
+
+// scanBare reads a word, or a field with its value, that starts at i, and says where it ends.
+func scanBare(runes []rune, i int) (token, int) {
+	text, next := readBare(runes, i)
+	m := fieldPattern.FindStringSubmatch(text)
+	if m == nil {
+		word := wordToken(text)
+		word.at = i
+		return word, next
+	}
+	value, quoted := m[2], false
+	if value == "" && next < len(runes) && runes[next] == '"' {
+		if quotedText, after, closed := readQuoted(runes, next+1); closed {
+			value, next, quoted = quotedText, after, true
+		}
+	}
+	return token{kind: tokenField, field: m[1], text: value, quoted: quoted, at: i}, next
 }
 
 type parser struct {
@@ -344,6 +349,29 @@ func (p *parser) field(t token) string {
 	return ""
 }
 
+// group reads what follows an opening bracket, up to and including the closing one.
+func (p *parser) group(open token) string {
+	if next, ok := p.next(); ok && next.kind == tokenClose {
+		p.fail(ReasonEmptyGroup, open.at+1)
+		return ""
+	}
+	filters := len(p.filters)
+	inner := p.or()
+	closing, ok := p.next()
+	if !ok || closing.kind != tokenClose {
+		p.fail(ReasonUnclosedBracket, open.at+1)
+		return ""
+	}
+	p.at++
+	if inner == "" {
+		if len(p.filters) == filters {
+			p.note(ReasonEmptyGroup, open.at+1)
+		}
+		return ""
+	}
+	return "(" + inner + ")"
+}
+
 func (p *parser) primary() string {
 	t, ok := p.next()
 	if !ok {
@@ -354,25 +382,7 @@ func (p *parser) primary() string {
 	p.cur = t.at + 1
 	switch t.kind {
 	case tokenOpen:
-		if next, ok := p.next(); ok && next.kind == tokenClose {
-			p.fail(ReasonEmptyGroup, t.at+1)
-			return ""
-		}
-		filters := len(p.filters)
-		inner := p.or()
-		closing, ok := p.next()
-		if !ok || closing.kind != tokenClose {
-			p.fail(ReasonUnclosedBracket, t.at+1)
-			return ""
-		}
-		p.at++
-		if inner == "" {
-			if len(p.filters) == filters {
-				p.note(ReasonEmptyGroup, t.at+1)
-			}
-			return ""
-		}
-		return "(" + inner + ")"
+		return p.group(t)
 	case tokenPhrase:
 		return p.phrase(t.text)
 	case tokenField:

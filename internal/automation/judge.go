@@ -124,6 +124,13 @@ func (j *judging) holds(c Condition) bool {
 		return j.now.Sub(f.createdAt) > time.Duration(c.Days)*24*time.Hour
 	case CondInGroup:
 		return hasID(f.groups, c.Value)
+	}
+	return j.valueCondition(c)
+}
+
+// valueCondition judges the kinds of wave AU6.
+func (j *judging) valueCondition(c Condition) bool {
+	switch c.Kind {
 	case CondCompare:
 		return j.compare(c)
 	case CondPage:

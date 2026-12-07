@@ -12,7 +12,8 @@ import (
 // a pattern, and what they refuse to judge rather than answer by luck.
 
 func TestAValueThatIsNoNumberIsNeverReadAsOne(t *testing.T) {
-	for _, text := range []string{"", "1,5", "1e3", "12 apples", "0x10", "--1", "1.", ".5", "NaN", "Inf", "1_000", "+", strings.Repeat("9", maxNumberDigits+1)} {
+	// The limits are written out here, so a change of the constant is a change of the test.
+	for _, text := range []string{"", "1,5", "1e3", "12 apples", "0x10", "--1", "1.", ".5", "NaN", "Inf", "1_000", "+", strings.Repeat("9", 16), "1." + strings.Repeat("9", 16)} {
 		if n, ok := readNumber(text); ok {
 			t.Errorf("%q was read as the number %v", text, n)
 		}
@@ -25,7 +26,7 @@ func TestAValueThatIsNoNumberIsNeverReadAsOne(t *testing.T) {
 }
 
 func TestAValueThatIsNoDayIsNeverReadAsOne(t *testing.T) {
-	for _, text := range []string{"", "yesterday", "2026-13-01", "2026-02-30", "07-12-2026", "2026-12-07 10:00", strings.Repeat("2", maxDateRunes+1)} {
+	for _, text := range []string{"", "yesterday", "2026-13-01", "2026-02-30", "07-12-2026", "2026-12-07 10:00", strings.Repeat("2", 41), "2026-12-07T09:30:00." + strings.Repeat("0", 25) + "Z"} {
 		if day, ok := readDay(text); ok {
 			t.Errorf("%q was read as the day %v", text, day)
 		}
@@ -212,5 +213,29 @@ func TestTheLengthOfAPatternIsCountedAfterItsValuesAreFilledIn(t *testing.T) {
 	f.values["page.title"] = strings.Repeat(".", maxPatternRunes/2+1)
 	if held, unjudged := c.holds(f, time.Now()); held || unjudged != reasonPatternTooLong {
 		t.Errorf("a filled pattern that grows past the limit when escaped: held %v, unjudged %q", held, unjudged)
+	}
+}
+
+func TestAValueFilledIntoAConditionPatternIsOnlyLetters(t *testing.T) {
+	const title = "a.c|(x"
+	values := map[string]string{"page.title": title}
+	conditions := map[string]func(first string) (*Condition, facts){
+		"a comparison": func(first string) (*Condition, facts) {
+			return &Condition{Kind: CondCompare, First: first, Compare: CmpHasPattern, Second: "^{page.title}$"}, facts{values: values}
+		},
+		"a row of a page condition": func(first string) (*Condition, facts) {
+			row := PageCriterion{Field: FieldTitle, Compare: CmpHasPattern, Value: "^{page.title}$"}
+			return &Condition{Kind: CondPage, Criteria: []PageCriterion{row}}, facts{values: values, title: first}
+		},
+	}
+	for name, build := range conditions {
+		c, f := build("abc")
+		if held, unjudged := c.holds(f, time.Now()); held || unjudged != "" {
+			t.Errorf("%s: a dot in a title acted as any character: held %v, unjudged %q", name, held, unjudged)
+		}
+		c, f = build(title)
+		if held, unjudged := c.holds(f, time.Now()); !held || unjudged != "" {
+			t.Errorf("%s: a title with a bracket in it does not match itself: held %v, unjudged %q", name, held, unjudged)
+		}
 	}
 }

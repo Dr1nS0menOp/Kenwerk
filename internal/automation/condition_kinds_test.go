@@ -52,6 +52,7 @@ var conditionProblemCases = []struct {
 	{"a text row with a pattern that cannot be read", Condition{Kind: CondPage, Criteria: []PageCriterion{{Field: FieldTitle, Compare: CmpMatchesPattern, Value: "["}}}, "pattern_not_valid", "conditions/criterion/0"},
 	{"a person condition that tests nobody", Condition{Kind: CondPerson, People: []uuid.UUID{somePerson}}, "choose_who", ""},
 	{"a person condition without people or groups", Condition{Kind: CondPerson, Who: WhoActor}, "choose_subjects", ""},
+	{"a person condition with too many people", Condition{Kind: CondPerson, Who: WhoOwner, People: make([]uuid.UUID, maxPeoplePerSubject+1)}, "choose_subjects", ""},
 	{"a person condition with too many groups", Condition{Kind: CondPerson, Who: WhoOwner, Groups: make([]uuid.UUID, maxPeoplePerSubject+1)}, "choose_subjects", ""},
 	{"a query without a language", Condition{Kind: CondQuery, Value: "label:x"}, "choose_language", ""},
 	{"a query in a language that does not exist", Condition{Kind: CondQuery, Language: "sql", Value: "label:x"}, "choose_language", ""},

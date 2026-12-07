@@ -78,6 +78,7 @@ func TestAQueryFindsAnArchivedPageToo(t *testing.T) {
 		t.Fatalf("a query about an archived page says %v", got)
 	}
 }
+
 func TestAQueryTheBoxWouldChangeIsAProblemAndNeverAFallback(t *testing.T) {
 	e := newEnv(t)
 	owner, _, space, _ := ruleTeam(t, e)
@@ -315,15 +316,20 @@ func TestTheConditionsOfAU6StayWithinTheirQueryBudget(t *testing.T) {
 	}})
 	grouped := judge("grouped", map[string]any{"kind": "not", "items": []any{map[string]any{"kind": "person", "who": "owner", "groups": []string{staff}}}})
 	asked := judge("asked", queryCondition("label:kept"))
-	t.Logf("queries of one run over 11 pages: has_label %d, conditions on the page %d, a group %d, a query %d", base, free, grouped, asked)
+	twice := judge("twice", map[string]any{"kind": "all", "items": []any{queryCondition("label:kept"), queryCondition("label:kept")}})
+	t.Logf("queries of one run over 11 pages: has_label %d, conditions on the page %d, a group %d, a query %d, the same query twice %d", base, free, grouped, asked, twice)
 	if free > base+runOverheadQueries {
 		t.Fatalf("conditions that read what the page gave cost %d queries more than %d", free-base, base)
 	}
 	if grouped > base+runOverheadQueries+pagesJudged*groupQueriesPerPage {
 		t.Fatalf("a group condition cost %d queries more than %d", grouped-base, base)
 	}
-	if asked > base+pagesJudged*queriesPerQuery {
+	if asked > base+pagesJudged*queriesPerQuery+queriesOncePerRun {
 		t.Fatalf("a query condition cost %d queries more than %d", asked-base, base)
+	}
+	// A query that stands twice in a tree is asked once for each page.
+	if twice > asked+queriesOncePerRun {
+		t.Fatalf("the same query twice cost %d queries more than once, %d", twice-asked, asked)
 	}
 }
 
@@ -335,9 +341,11 @@ const (
 	runOverheadQueries = 100
 	// groupQueriesPerPage is the groups of the people of the page, read in one statement.
 	groupQueriesPerPage = 1
-	// queriesPerQuery is what asking one query about one page may cost: the search itself, inside
-	// the transaction that sets its time limit.
-	queriesPerQuery = 5
+	// queriesPerQuery is what asking one query about one page costs: the transaction that sets the
+	// time limit of the search, the search and its end.
+	queriesPerQuery = 4
+	// queriesOncePerRun is what a run asks once whatever the pages: the right to look at profiles.
+	queriesOncePerRun = 4
 )
 
 func (e *env) matches(user string, q search.MatchQuery) (bool, error) {
@@ -350,7 +358,7 @@ func (e *env) matches(user string, q search.MatchQuery) (bool, error) {
 // rule of permissions is the person's, never the system's.
 func TestAQueryConditionSeesOnlyWhatItsAccountSees(t *testing.T) {
 	e := newEnv(t)
-	owner, reader, space, page := ruleTeam(t, e)
+	owner, reader, _, page := ruleTeam(t, e)
 	owner.ok("POST", "/api/v1/pages/"+page+"/labels", map[string]any{"label": "wanted"})
 	e.settle()
 	pageID := uuid.MustParse(page)
@@ -370,16 +378,36 @@ func TestAQueryConditionSeesOnlyWhatItsAccountSees(t *testing.T) {
 	if found, err := ask(owner, "label:wanted"); err != nil || !found {
 		t.Fatalf("the owner still sees it: %v, %v", found, err)
 	}
-	// A page that does not match its words is not found, and the words of the page are those of the box.
-	if found, _ := ask(owner, "label:other"); found {
+}
+
+func TestAQueryFindsAPageByItsLabelsAndWordsAsTheBoxDoes(t *testing.T) {
+	e := newEnv(t)
+	owner, _, _, page := ruleTeam(t, e)
+	owner.ok("POST", "/api/v1/pages/"+page+"/labels", map[string]any{"label": "wanted"})
+	e.settle()
+	ask := func(text string) bool {
+		found, err := e.matches(owner.id, search.MatchQuery{Text: text, PageID: uuid.MustParse(page), IncludeArchived: true})
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		return found
+	}
+	if ask("label:other") {
 		t.Fatal("a label the page does not have")
 	}
-	if found, _ := ask(owner, "plan AND NOT nothing"); !found {
+	if !ask("plan AND NOT nothing") {
 		t.Fatal("the word plan, without the word nothing")
 	}
-	if found, _ := ask(owner, "plan AND NOT x"); found {
+	if ask("plan AND NOT x") {
 		t.Fatal("the word plan, without the word x, which the page holds")
 	}
+}
+
+func TestAQueryJudgesOnlyThePageItIsAskedAbout(t *testing.T) {
+	e := newEnv(t)
+	owner, _, space, page := ruleTeam(t, e)
+	owner.ok("POST", "/api/v1/pages/"+page+"/labels", map[string]any{"label": "wanted"})
+	pageID := uuid.MustParse(page)
 	// Only the one page that is named is judged, never another that the query would find.
 	other := owner.page(space, nil, "Other", "x")
 	owner.ok("POST", "/api/v1/pages/"+other+"/labels", map[string]any{"label": "wanted"})
@@ -451,4 +479,25 @@ func TestWhenOneRuleStartsAnotherTheActorIsTheAccountOfTheFirst(t *testing.T) {
 
 func onLabelled(actions ...map[string]any) map[string]any {
 	return map[string]any{"trigger": map[string]any{"kind": "page.labelled"}, "actions": actions}
+}
+
+func TestAQueryOfATestRunBySomeoneElseIsAskedAsThem(t *testing.T) {
+	e := newEnv(t)
+	owner, _, space, page := ruleTeam(t, e)
+	keeper := e.user("keeper-asks@example.com", identity.PermUseProduct)
+	e.sql("SELECT rbac_set_exact($1::uuid, 'user', $2::uuid, $3::text[])", space, keeper.id,
+		append(append([]string{}, permissions.Templates[permissions.TemplateViewer]...), permissions.SpaceAutomation))
+	owner.ok("POST", "/api/v1/pages/"+page+"/labels", map[string]any{"label": "wanted"})
+	e.settle()
+	id := keeper.rule(space, "Wanted", withConditions(queryCondition("label:wanted")))
+	// Only the owner may see the page now, and the rule belongs to someone who may not. A test by
+	// the owner reads the page as them, and so must its search: asked as the account of the rule,
+	// it would find nothing.
+	owner.restrict(page, "view", owner.id)
+	if got := testOutcome(keeper, id, page); got != "not_visible" {
+		t.Fatalf("the account of the rule may not see the page: %v", got)
+	}
+	if got := testOutcome(owner, id, page); got != "would_run" {
+		t.Fatalf("the person who tests sees the page, and so does their search: %v", got)
+	}
 }

@@ -278,6 +278,13 @@ func (c Condition) problem(depth int, count *int) fault {
 			return fault{code: "needs_value", message: "This condition needs a value."}
 		}
 		return fault{}
+	}
+	return c.valueConditionProblem()
+}
+
+// valueConditionProblem judges the kinds of wave AU6, and says that anything else is no condition.
+func (c Condition) valueConditionProblem() fault {
+	switch c.Kind {
 	case CondCompare:
 		return c.compareProblem()
 	case CondPage:

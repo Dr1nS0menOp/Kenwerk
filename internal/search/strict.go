@@ -83,10 +83,8 @@ func strictCheck(input string) *SyntaxError {
 	if unclosed > 0 {
 		return &SyntaxError{Reason: ReasonUnclosedQuote, At: unclosed}
 	}
-	for _, t := range tokens {
-		if t.kind == tokenField && t.field == "template" {
-			return &SyntaxError{Reason: ReasonFieldNotAllowed, At: t.at + 1}
-		}
+	if e := forbiddenField(tokens); e != nil {
+		return e
 	}
 	if len(tokens) == 0 {
 		return &SyntaxError{Reason: ReasonEmpty, At: 1}
@@ -102,6 +100,17 @@ func strictCheck(input string) *SyntaxError {
 	}
 	if query == "" && len(out.Labels)+len(out.Spaces)+len(out.Authors) == 0 {
 		return &SyntaxError{Reason: ReasonEmpty, At: 1}
+	}
+	return nil
+}
+
+// forbiddenField reports the first field a rule may not use: template: names a set of templates
+// the person searching may see, which a rule has no way to say.
+func forbiddenField(tokens []token) *SyntaxError {
+	for _, t := range tokens {
+		if t.kind == tokenField && t.field == "template" {
+			return &SyntaxError{Reason: ReasonFieldNotAllowed, At: t.at + 1}
+		}
 	}
 	return nil
 }
