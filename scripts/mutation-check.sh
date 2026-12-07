@@ -1177,7 +1177,7 @@ mutate "a Confluence mapping is read by anyone" internal/exchange/confluence_peo
 mutate "an account is matched to a person who cannot sign in" internal/exchange/confluence_people.go \
   's.replace("if found != len(list) {", "if false {")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
 mutate "a restriction names a person who was made inactive after the mapping" internal/exchange/confluence_people.go \
-  's.replace("\t\t\tif active[to] {\n\t\t\t\tout[account] = to", "\t\t\tif true {\n\t\t\t\tout[account] = to")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
+  's.replace("\t\tif active[to] {\n\t\t\tout[account] = to", "\t\tif true {\n\t\t\tout[account] = to")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
 mutate "a display name carries markup" internal/exchange/confluence_people.go \
   's.replace(" || strings.ContainsAny(name, \"<>\")", "")' ./internal/exchange/ -run TestANameWithMarkupOrWithoutWordsIsRefused
 mutate "a person matched here loses to a display name" internal/exchange/confluence_plan.go \
@@ -1203,7 +1203,7 @@ mutate "a count of the report grows with the backup" internal/exchange/confluenc
 mutate "an imported task that is long overdue sends a reminder" internal/pages/imported.go \
   's.replace("return tasks.SettleOverdue(ctx, tx, in.ID)", "return nil")' $app -run TestAnImportedTaskThatIsOverdueIsNeverRemindedOf
 mutate "a restriction closes no page in the count" internal/exchange/confluence_plan.go \
-  's.replace("\t\t\tp.counts.closedPages++\n", "")' $app -run TestThePeopleStepListsEachAccountWithWhatItTouches
+  's.replace("\t\tp.counts.closedPages++\n", "")' $app -run TestThePeopleStepListsEachAccountWithWhatItTouches
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.
