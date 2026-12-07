@@ -318,7 +318,7 @@ The waves after 1.0 follow in this order. Since the product owner's answer of 20
 | 56 | **PD1** | Sonnet | M | when PT3 has landed |
 | 57 | **AC1** | Sonnet | M | when IP1 has landed |
 | 58 | **AU1** | Sonnet | M | now |
-| 59 | **AU4** | Opus | L | landed 2026-12-07 (spec 121), with migration 0099 |
+| 59 | **AU4** | Opus | L | landed 2026-12-08 (spec 121), with migration 0099 |
 | 60 | **AU3** | Sonnet, Opus review | L | now |
 | 61 | **AU2** | Sonnet, Opus review | M | when AU1 has landed |
 | 62 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |
