@@ -34,7 +34,7 @@ func TestACodeOfAnEmojiBecomesTheEmoji(t *testing.T) {
 	for in, want := range map[string]string{
 		"1f600":                             "\U0001F600",
 		"1F600":                             "\U0001F600",
-		"1f468-200d-1f4bb":                  "\U0001F468‍\U0001F4BB",
+		"1f468-200d-1f4bb":                  "\U0001F468\u200d\U0001F4BB",
 		"\U0001F600":                        "\U0001F600",
 		"110000":                            "",
 		"1f600-110000":                      "",
