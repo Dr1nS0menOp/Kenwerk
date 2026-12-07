@@ -261,7 +261,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 7 | **LV1** | Opus | S | landed | Landed 2026-12-07: spec 114, pages nobody can open told to the people who run the space, the hand-over of pages, and the reminder of accounts disabled long ago (migration 0094) |
 | 8 | **OS1** | Opus | S | landed | Landed 2026-12-07: spec 115, every optional service apart, the helper in two halves, the real Collabora and draw.io tried (migration 0095) |
 | 9 | **DC6** | Opus | L | built | Built 2026-12-06 (spec 116): 15 lines built, the other 10 partly with what is open, without a migration. Lands when its pull request is merged |
-| 10 | **IP1** | Opus | M | when EM1 has landed | Not beside EM1 or AC1: the same account screens |
+| 10 | **IP1** | Opus | M | landed | Landed 2026-12-07: spec 117, signing in only through the identity provider, and back-channel logout (migration 0096) |
 | 11 | **PT1** | Sonnet | M | when HP1 has landed | The first wave for a builder on Sonnet; changes many pictures |
 | 12 | **CS2** | Opus | L | when question 3 is answered |  |
 | 13 | **UP3** | Opus | M | when question 4 of spec 103 is answered | Spec 103 orders UP3 to UP7 |
@@ -341,7 +341,7 @@ The waves after 1.0 follow in this order. Since the product owner's answer of 20
 | 82 | **AU12** | Opus | M | when SG5 has landed |
 | 83 | **DB1** | Opus | L | when SG5 has landed |
 
-**Able to start right away** (33 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU3, AU4, AU6, AU7, AU8, AU10, AU11, PB5, GT6 (the AU waves as re-cut by study AU, spec 121). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1, RL1, HS1, LV1 and OS1 have landed.
+**Able to start right away** (33 waves): EM1, CD1, HD1, RL1, SG2, HS1, LV1, OS1, DC6, AL1, FL1, GP1, SA1, TS1, NT1, TE1, DS1, MA1, TM1, SE1, PX1, IN1, PG1, AU1, AU3, AU4, AU6, AU7, AU8, AU10, AU11, PB5, GT6 (the AU waves as re-cut by study AU, spec 121). Of these, EM1, CD1, HD1, RL1, AL1, FL1 and GP1 had their lines checked against the code on 2026-11-30. Not read line by line among them: SEC-232, SEC-274 and SEC-927, whose open part is a text, and ACC-126 and NAV-154, for which a search by name found nothing built. Since ADR-056 only the waves that count for 1.0 start now, with AV1 among them; CD1, EM1, HD1, RL1, HS1, LV1, OS1 and IP1 have landed.
 
 At every point the order holds one suggest-mode wave and at least two waves that touch neither the editor nor each other, so two builders never wait for one another.
 

@@ -128,7 +128,7 @@ func (s *Service) KeepsABreakGlassAccount(ctx context.Context, tx pgx.Tx, c Call
 
 // ProviderRuleChanged does what turning the rule on or off does, inside the transaction that
 // stores it. Turning it on needs a break-glass account, and ends every session of an account of
-// the provider that did not open through the provider: a session from before migration 0097,
+// the provider that did not open through the provider: a session from before migration 0096,
 // whose way is unknown, counts as such (D13).
 func (s *Service) ProviderRuleChanged(ctx context.Context, tx pgx.Tx, c Caller, on bool) error {
 	if !on {
