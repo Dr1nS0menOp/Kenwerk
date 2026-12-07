@@ -202,6 +202,8 @@ describe('the words of a query that cannot be understood', () => {
       'filter_negated',
       'filter_twice',
       'leading_wildcard',
+      'word_without_letters',
+      'wildcard_in_quotes',
       'too_many_words',
       'too_many_wildcards',
     ];

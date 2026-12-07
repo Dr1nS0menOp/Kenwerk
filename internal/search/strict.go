@@ -42,6 +42,12 @@ const (
 	ReasonFilterTwice = "filter_twice"
 	// ReasonLeadingWildcard: a wildcard at the start of a word, which the box drops.
 	ReasonLeadingWildcard = "leading_wildcard"
+	// ReasonWordWithoutLetters: a word or a phrase with no letter or digit in it, such as !!! or
+	// "", which the box drops.
+	ReasonWordWithoutLetters = "word_without_letters"
+	// ReasonWildcardInQuotes: a * or ? inside quotes, or in a title: field, which the box reads as
+	// the sign it is and not as a wildcard.
+	ReasonWildcardInQuotes = "wildcard_in_quotes"
 	// ReasonTooManyWords: more words than a search takes; the box leaves the rest out.
 	ReasonTooManyWords = "too_many_words"
 	// ReasonTooManyWildcards: more wildcards inside a word than a search checks.

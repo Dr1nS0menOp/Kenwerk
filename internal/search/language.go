@@ -294,7 +294,11 @@ func join(parts []string, operator string) string {
 // into plain words, so `foo:bar` means foo and bar.
 func (p *parser) wordPiece(text string) string {
 	var parts []string
-	for _, piece := range strings.FieldsFunc(text, func(r rune) bool { return !isTermRune(r) && r != '*' && r != '?' }) {
+	pieces := strings.FieldsFunc(text, func(r rune) bool { return !isTermRune(r) && r != '*' && r != '?' })
+	if len(pieces) == 0 {
+		p.note(ReasonWordWithoutLetters, p.cur)
+	}
+	for _, piece := range pieces {
 		trimmed := strings.TrimLeft(piece, "*?")
 		if trimmed != piece {
 			p.note(ReasonLeadingWildcard, p.cur)
@@ -310,9 +314,18 @@ func (p *parser) wordPiece(text string) string {
 	return join(parts, " & ")
 }
 
+// phrase writes the words of quoted text. A wildcard has no meaning there, and a phrase with no
+// word in it asks for nothing, so the strict reading refuses both.
 func (p *parser) phrase(text string) string {
 	var parts []string
-	for _, word := range words(text) {
+	if strings.ContainsAny(text, "*?") {
+		p.note(ReasonWildcardInQuotes, p.cur)
+	}
+	typed := words(text)
+	if len(typed) == 0 {
+		p.note(ReasonWordWithoutLetters, p.cur)
+	}
+	for _, word := range typed {
 		parts = append(parts, p.exactTerm(word))
 	}
 	return join(parts, " <-> ")
@@ -340,11 +353,7 @@ func (p *parser) field(t token) string {
 		before := p.weight
 		p.weight = titleWeight
 		defer func() { p.weight = before }()
-		phrase := p.phrase(value)
-		if phrase == "" {
-			p.note(ReasonEmptyField, p.cur)
-		}
-		return phrase
+		return p.phrase(value)
 	}
 	return ""
 }

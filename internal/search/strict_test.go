@@ -4,7 +4,6 @@ package search
 
 import (
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -20,7 +19,7 @@ func TestAStrictQueryNeverFallsBackToPlainWords(t *testing.T) {
 	}{
 		{"an empty query", "", ReasonEmpty, 1},
 		{"only blanks", "   ", ReasonEmpty, 1},
-		{"only signs", "!!! :: &&", ReasonEmpty, 1},
+		{"only signs", "!!! :: &&", ReasonWordWithoutLetters, 1},
 		{"an unclosed quote", `plan "unfinished`, ReasonUnclosedQuote, 6},
 		{"an unclosed bracket", "label:a AND (plan", ReasonUnclosedBracket, 13},
 		{"a bracket that closes nothing", "plan)", ReasonUnexpectedBracket, 5},
@@ -30,7 +29,14 @@ func TestAStrictQueryNeverFallsBackToPlainWords(t *testing.T) {
 		{"two operators in a row", "plan AND OR budget", ReasonMissingTerm, 10},
 		{"an operator first", "OR plan", ReasonMissingTerm, 1},
 		{"a field without a value", "plan label:", ReasonEmptyField, 6},
-		{"a title field of signs only", "title:!!!", ReasonEmptyField, 1},
+		{"a title field of signs only", "title:!!!", ReasonWordWithoutLetters, 1},
+		{"a word of signs beside a word", "plan !!!", ReasonWordWithoutLetters, 6},
+		{"a word of signs inside brackets", "plan AND (!!!)", ReasonWordWithoutLetters, 11},
+		{"a phrase of signs only", `"!!!" plan`, ReasonWordWithoutLetters, 1},
+		{"a phrase with nothing in it", `plan ""`, ReasonWordWithoutLetters, 6},
+		{"a star inside quotes", `plan "pl*n"`, ReasonWildcardInQuotes, 6},
+		{"a question mark inside quotes", `"open pl?n"`, ReasonWildcardInQuotes, 1},
+		{"a star in a title that is not in quotes", "title:pl*n", ReasonWildcardInQuotes, 1},
 		{"a field that is a typo", "lable:archive", ReasonUnknownField, 1},
 		{"a field in capitals", "Label:archive", ReasonUnknownField, 1},
 		{"the template filter", "template:Meeting", ReasonFieldNotAllowed, 1},
@@ -68,9 +74,33 @@ func TestAStrictQueryMeansWhatTheBoxMeans(t *testing.T) {
 			t.Errorf("%q is refused: %v", input, err)
 			continue
 		}
-		if want := Parse(input, false); !reflect.DeepEqual(got, want) {
-			t.Errorf("%q: strict gives %+v, the box %+v", input, got, want)
+		if fellBack(input, got) {
+			t.Errorf("%q was accepted, but means plain words to the box: %+v", input, got)
 		}
+		if got.TSQuery == "" && len(got.Labels)+len(got.Spaces)+len(got.Authors) == 0 {
+			t.Errorf("%q was accepted and searches for nothing", input)
+		}
+	}
+}
+
+// fellBack says whether the box answered a text with plain words although the text uses the
+// language: the answer for what it cannot read (ORG-032). ParseStrict runs the same parser as the
+// box, so comparing its answer with the box's would compare a call with itself; this asks the
+// question the comparison was meant to ask.
+func fellBack(input string, got Parsed) bool {
+	return got.Plain && !isPlainWords(templateAsWords(tokenize(input)), input)
+}
+
+func TestTheBoxFallsBackToPlainWordsForWhatTheStrictReadingRefuses(t *testing.T) {
+	// The oracle must see a fall back when there is one, or it proves nothing.
+	if got := Parse("plan)", false); !fellBack("plan)", got) {
+		t.Errorf("the box did not fall back for a closing bracket: %+v", got)
+	}
+	if got := Parse("plan", false); fellBack("plan", got) {
+		t.Errorf("plain words are no fall back: %+v", got)
+	}
+	if got := Parse("plan AND budget", false); fellBack("plan AND budget", got) {
+		t.Errorf("a query the box reads is no fall back: %+v", got)
 	}
 }
 
@@ -93,7 +123,12 @@ func TestAStrictErrorSaysWhereItWentWrong(t *testing.T) {
 }
 
 func FuzzStrictQueryIsEitherRefusedOrReadAsTheBoxReadsIt(f *testing.F) {
-	for _, seed := range []string{`"a b" OR (c AND NOT d)`, "title:x label:y", "pl*n ?", "((((", "a\x00b", "label:a OR b"} {
+	seeds := []string{
+		`"a b" OR (c AND NOT d)`, "title:x label:y", "pl*n ?", "((((", "a\x00b", "label:a OR b",
+		// What the box answers with plain words, so a strict reading that lets it through is caught.
+		"plan)", "a ) b", "(a", `a "b`, "plan OR )", "NOT", "plan AND", "label:", `"!!!"`, `"pl*n"`, "!!!", "plan !!!",
+	}
+	for _, seed := range seeds {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
@@ -105,8 +140,8 @@ func FuzzStrictQueryIsEitherRefusedOrReadAsTheBoxReadsIt(f *testing.F) {
 			}
 			return
 		}
-		if want := Parse(input, false); !reflect.DeepEqual(got, want) {
-			t.Fatalf("%q: strict gives %+v, the box %+v", input, got, want)
+		if fellBack(input, got) {
+			t.Fatalf("%q was accepted, but means plain words to the box: %+v", input, got)
 		}
 		if got.TSQuery == "" && len(got.Labels)+len(got.Spaces)+len(got.Authors) == 0 {
 			t.Fatalf("%q was accepted and searches for nothing", input)
