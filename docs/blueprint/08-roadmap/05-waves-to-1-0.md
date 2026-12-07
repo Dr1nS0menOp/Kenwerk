@@ -263,7 +263,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 9 | **DC6** | Opus | L | built | Built 2026-12-06 (spec 116): 15 lines built, the other 10 partly with what is open, without a migration. Lands when its pull request is merged |
 | 10 | **IP1** | Opus | M | landed | Landed 2026-12-07: spec 117, signing in only through the identity provider, and back-channel logout (migration 0096) |
 | 11 | **PT1** | Sonnet | M | when HP1 has landed | The first wave for a builder on Sonnet; changes many pictures |
-| 12 | **CS2** | Opus | L | CS2a landed; CS2b now | Built in two parts (spec 118, D1). CS2a landed 2026-12-06: the worker in Go, what it reports, the Worker section and the hourly events check (migration 0098; 31 lines built, 20 partly). CS2b holds the tasks: `ops.tasks`, the tiers, codes for every third-tier task, cancel, the cleaner and the Configuration page per process (43 lines, listed in spec 118) |
+| 12 | **CS2** | Opus | L | CS2a landed; CS2b now | Built in two parts (spec 118, D1). CS2a landed 2026-12-07: the worker in Go, what it reports, the Worker section and the hourly events check (migration 0097; 31 lines built, 20 partly). CS2b holds the tasks: `ops.tasks`, the tiers, codes for every third-tier task, cancel, the cleaner and the Configuration page per process (43 lines, listed in spec 118) |
 | 13 | **UP3** | Opus | M | when question 4 of spec 103 is answered | Spec 103 orders UP3 to UP7 |
 | 14 | **SG3** | Opus | L | when SG2 has landed and a release holds it (question 4) |  |
 | 15 | **FV1** | Opus | M | when SG2 has landed |  |

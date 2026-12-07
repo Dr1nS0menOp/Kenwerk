@@ -146,7 +146,7 @@ Each decided on the product owner's behalf on 2026-12-06, may be overruled.
 
 ## Data
 
-Migration `0098_worker_reports.sql` (expand): `ops.workers` (id, platform, version, max_migration, started_at, seen_at, log_level, key_fingerprint, capabilities, targets, settings, problem, events_checked_at, events_breach) with checks on every bounded column. In schema `ops`, so a backup holds it without rows and a restore never brings it back (spec 059). The application role keeps `SELECT` only.
+Migration `0097_worker_reports.sql` (expand): `ops.workers` (id, platform, version, max_migration, started_at, seen_at, log_level, key_fingerprint, capabilities, targets, settings, problem, events_checked_at, events_breach) with checks on every bounded column. In schema `ops`, so a backup holds it without rows and a restore never brings it back (spec 059). The application role keeps `SELECT` only.
 
 ## Load budget
 

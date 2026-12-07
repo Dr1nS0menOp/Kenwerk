@@ -25,7 +25,7 @@ func beat(t *testing.T, e *env, platform string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	if _, err := worker.Beat(context.Background(), e.app.Pool(), worker.Report{ID: id, Platform: platform, Version: "v1.0.0",
-		MaxMigration: 98, LogLevel: "info", KeyFingerprint: "0123456789abcdef",
+		MaxMigration: 97, LogLevel: "info", KeyFingerprint: "0123456789abcdef",
 		Capabilities: worker.CapabilitiesOf(worker.Holdings{Owner: true, Key: true}),
 		Targets:      []worker.Target{{Name: "local", Kind: "folder", FreeBytes: 10, TotalBytes: 100}}}); err != nil {
 		t.Fatal(err)

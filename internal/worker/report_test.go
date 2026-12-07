@@ -67,7 +67,7 @@ func appPool(t *testing.T, tdb testutil.TestDB) *pgxpool.Pool {
 }
 
 func report() worker.Report {
-	return worker.Report{ID: uuid.New(), Platform: worker.PlatformCompose, Version: "test", MaxMigration: 98,
+	return worker.Report{ID: uuid.New(), Platform: worker.PlatformCompose, Version: "test", MaxMigration: 97,
 		LogLevel: "info", KeyFingerprint: "0123456789abcdef",
 		Capabilities: worker.CapabilitiesOf(worker.Holdings{Owner: true, Key: true}),
 		Targets:      []worker.Target{{Name: "local", Kind: "folder", FreeBytes: 10, TotalBytes: 100}}}
