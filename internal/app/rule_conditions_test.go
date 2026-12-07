@@ -429,3 +429,26 @@ func TestAQueryTheBoxWouldChangeIsRefusedWithItsPlaceAndNamesNobodyWithoutTheRig
 		t.Fatalf("author: with the right: %v", err)
 	}
 }
+
+func TestWhenOneRuleStartsAnotherTheActorIsTheAccountOfTheFirst(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	// The first rule labels a commented page. The second is told by that label, and holds
+	// only when the person who caused it is the first rule's account, never the commenter.
+	owner.rule(space, "First", onComment(labelStep("first")))
+	second := onLabelled(labelStep("second"))
+	second["conditions"] = map[string]any{"kind": "person", "who": "actor", "people": []string{owner.id}}
+	owner.rule(space, "Second", second)
+	reader.comment(page, "hello")
+	e.settle()
+	if !hasLabel(owner, page, "first") {
+		t.Fatal("the first rule did not run")
+	}
+	if !hasLabel(owner, page, "second") {
+		t.Fatal("the actor of the second rule was not the account of the first")
+	}
+}
+
+func onLabelled(actions ...map[string]any) map[string]any {
+	return map[string]any{"trigger": map[string]any{"kind": "page.labelled"}, "actions": actions}
+}
