@@ -29,12 +29,12 @@ func TestConditionTreesCombine(t *testing.T) {
 		{"an unknown kind never passes", Condition{Kind: "x"}, false},
 	}
 	for _, c := range cases {
-		if got := c.c.holds(f, now); got != c.want {
-			t.Errorf("%s: got %v", c.name, got)
+		if got, unjudged := c.c.holds(f, now); got != c.want || unjudged != "" {
+			t.Errorf("%s: got %v, unjudged %q", c.name, got, unjudged)
 		}
 	}
 	var none *Condition
-	if !none.holds(f, now) {
+	if held, _ := none.holds(f, now); !held {
 		t.Error("no conditions must pass")
 	}
 }

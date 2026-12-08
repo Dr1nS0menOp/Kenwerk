@@ -20,7 +20,7 @@ const (
 // lands in (D35); TestEveryNewKindHasAFormatAboveOne fails until it does.
 var (
 	actionFormats    = map[string]int{ActForEach: 2}
-	conditionFormats = map[string]int{}
+	conditionFormats = map[string]int{CondCompare: 2, CondPage: 2, CondPerson: 2, CondQuery: 2}
 )
 
 // Format works out the format of a definition from what it uses. It is never taken from a

@@ -30,6 +30,7 @@ import {
   type PlacedProblems,
 } from './chain-model';
 import { titleKey, type Names } from './sentences';
+import { freshCondition } from './condition-forms';
 import { StepForm } from './step-forms';
 import type { StepActions } from './use-step-actions';
 import { useProblemWords } from './words';
@@ -200,7 +201,10 @@ function withType(card: Card, id: string): Card {
       return {
         kind: 'condition',
         key: card.key,
-        condition: { kind: id, ...(card.condition.value ? { value: card.condition.value } : {}) },
+        condition: {
+          ...freshCondition(id),
+          ...(card.condition.value ? { value: card.condition.value } : {}),
+        },
       };
   }
 }

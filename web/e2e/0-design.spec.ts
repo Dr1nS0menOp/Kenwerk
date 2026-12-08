@@ -2660,6 +2660,7 @@ test.describe('the look of every kind of screen', () => {
         let chainRuleId = '';
         let warnRuleId = '';
         let groupRuleId = '';
+        let valuesRuleId = '';
 
         // After the picture of the list of rules above, so that picture keeps its one rule.
         test.beforeAll(async ({ browser }) => {
@@ -2700,6 +2701,26 @@ test.describe('the look of every kind of screen', () => {
               ],
             },
             actions: [{ type: 'notify', to: 'owner', text: 'A label needs you.' }],
+          });
+          valuesRuleId = await rule('Check the details', {
+            trigger: { kind: 'page.published' },
+            conditions: {
+              kind: 'all',
+              items: [
+                { kind: 'compare', first: '{page.title}', compare: 'matches_pattern', second: 'Plan [0-9]+' },
+                {
+                  kind: 'page',
+                  criteria: [
+                    { field: 'label', compare: 'not_equals', value: 'archive' },
+                    { field: 'owner', people: [readerId] },
+                    { field: 'changed', compare: 'less', value: '2026-01-01' },
+                  ],
+                },
+                { kind: 'person', who: 'actor', people: [readerId] },
+                { kind: 'query', language: 'search', value: 'label:review AND NOT draft' },
+              ],
+            },
+            actions: [{ type: 'notify', to: 'owner', text: 'Please look at {page.title}.' }],
           });
           await holder.context().close();
         });
@@ -2809,6 +2830,24 @@ test.describe('the look of every kind of screen', () => {
           await page.getByRole('button', { name: /^Then: Add a label/ }).click({ button: 'right' });
           await expect(page.getByRole('menu', { name: 'Menu of Add a label' })).toBeVisible();
           await picture(page, 'rule-chain-menu');
+          await page.context().close();
+        });
+
+        test('RuleScreen: the conditions that compare, look at a page, a person and a search', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, valuesRuleId, /^If: A search/);
+          await picture(page, 'rule-chain-conditions');
+          await checkAccessibility(page);
+          await page.getByRole('button', { name: /^If: Details of the page/ }).click();
+          await expect(page.getByRole('heading', { name: 'Details of the page' })).toBeVisible();
+          await picture(page, 'rule-chain-page-condition');
+          await checkAccessibility(page);
+          await page.getByRole('button', { name: /^If: Compare values/ }).click();
+          await picture(page, 'rule-chain-compare-condition');
+          await page.getByRole('button', { name: /^If: A search/ }).click();
+          await picture(page, 'rule-chain-query-condition');
           await page.context().close();
         });
 

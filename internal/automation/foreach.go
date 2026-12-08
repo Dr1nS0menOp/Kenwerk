@@ -84,7 +84,7 @@ type Criterion struct {
 
 func monthsProblem(months int) fault {
 	if !slices.Contains(inactiveMonths, months) {
-		return fault{"choose_months", "Choose 1, 3, 6 or 12 months."}
+		return fault{code: "choose_months", message: "Choose 1, 3, 6 or 12 months."}
 	}
 	return fault{}
 }
@@ -92,7 +92,7 @@ func monthsProblem(months int) fault {
 // problem judges a set on its own; whether it fits the trigger is judged with the rule.
 func (s *Set) problem() fault {
 	if s == nil {
-		return fault{"choose_set", "Choose the pages this step goes through."}
+		return fault{code: "choose_set", message: "Choose the pages this step goes through."}
 	}
 	switch s.Kind {
 	case SetInactive:
@@ -101,25 +101,25 @@ func (s *Set) problem() fault {
 		return fault{}
 	case SetRelated:
 		if !slices.Contains(relatedKinds, s.Related) {
-			return fault{"choose_related", "Choose how the pages hang together with the page of the trigger."}
+			return fault{code: "choose_related", message: "Choose how the pages hang together with the page of the trigger."}
 		}
 		return fault{}
 	case SetCriteria:
 		return criteriaProblem(s.Criteria)
 	}
-	return fault{"choose_set", "Choose the pages this step goes through."}
+	return fault{code: "choose_set", message: "Choose the pages this step goes through."}
 }
 
 // criteriaProblem judges the rows of a set. Each kind has one row, as each filter of the Content
 // screen has one field, so the rows are always one query.
 func criteriaProblem(rows []Criterion) fault {
 	if len(rows) == 0 {
-		return fault{"needs_criteria", "Add a row of criteria."}
+		return fault{code: "needs_criteria", message: "Add a row of criteria."}
 	}
 	seen := []string{}
 	for _, row := range rows {
 		if slices.Contains(seen, row.Kind) {
-			return fault{"criterion_twice", "Each kind of criterion has one row."}
+			return fault{code: "criterion_twice", message: "Each kind of criterion has one row."}
 		}
 		seen = append(seen, row.Kind)
 		if f := row.problem(); f.code != "" {
@@ -133,21 +133,21 @@ func (c Criterion) problem() fault {
 	switch c.Kind {
 	case CritAuthors, CritOwners:
 		if len(c.People) == 0 || len(c.People) > maxCriterionPeople {
-			return fault{"choose_people", "Choose between 1 and 20 people."}
+			return fault{code: "choose_people", message: "Choose between 1 and 20 people."}
 		}
 	case CritOwnerDisabled:
 	case CritStatus, CritLabel:
 		if strings.TrimSpace(c.Value) == "" {
-			return fault{"needs_value", "This row needs a value."}
+			return fault{code: "needs_value", message: "This row needs a value."}
 		}
 	case CritInactive:
 		return monthsProblem(c.Months)
 	case CritChanged, CritCreated:
 		if _, _, ok := c.days(); !ok {
-			return fault{"give_dates", "Give a first day, a last day or both, as 2026-12-07, the first not after the last."}
+			return fault{code: "give_dates", message: "Give a first day, a last day or both, as 2026-12-07, the first not after the last."}
 		}
 	default:
-		return fault{"not_a_criterion", "That is not a criterion."}
+		return fault{code: "not_a_criterion", message: "That is not a criterion."}
 	}
 	return fault{}
 }
@@ -188,9 +188,15 @@ func (a Action) forEachProblems(i int, t Trigger) []Problem {
 	}
 	if a.When != nil {
 		out = append(out, a.When.conditionProblemsAt(i, whereStep(i)+"/")...)
+		// A schedule and an incoming call have no person who caused them, so a condition that
+		// tests that person could never be judged.
+		if a.When.usesActor() && !t.givesActor() {
+			out = append(out, Problem{Step: i, Where: whereInArm(i, whereConditions), Kind: kindFit, Code: "person_needs_actor",
+				Message: "This condition tests the person who caused the trigger, and this trigger has none. Choose a trigger that has one, or another person."})
+		}
 	}
 	if len(a.Steps) == 0 {
-		out = append(out, fault{"no_steps", "A For each step needs a step inside it."}.at(i, whereInArm(i, "steps")))
+		out = append(out, fault{code: "no_steps", message: "A For each step needs a step inside it."}.at(i, whereInArm(i, "steps")))
 	}
 	for j, inner := range a.Steps {
 		if f := inner.problemInArm(); f.code != "" {
@@ -205,9 +211,9 @@ func (a Action) forEachProblems(i int, t Trigger) []Problem {
 func (a Action) problemInArm() fault {
 	switch a.Type {
 	case ActForEach:
-		return fault{"nested_for_each", "A For each step cannot hold another For each step."}
+		return fault{code: "nested_for_each", message: "A For each step cannot hold another For each step."}
 	case ActFind:
-		return fault{"find_in_for_each", "Find pages cannot go inside a For each step."}
+		return fault{code: "find_in_for_each", message: "Find pages cannot go inside a For each step."}
 	}
 	return a.problem()
 }

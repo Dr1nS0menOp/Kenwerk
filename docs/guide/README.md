@@ -5,6 +5,7 @@ Short guides for the people who use Kenwerk and for its administrators. The help
 | Guide | For |
 |---|---|
 | [Finding things with search](searching.md) | Everyone |
+| [Conditions of a rule: values, patterns, pages, people and searches](rule-conditions.md) | Administrators of a space or of the instance |
 | [Getting help from the administrators](getting-help.md) | Everyone |
 | [The administration](administration.md) | Administrators of the instance |
 | [The settings of a space](space-settings.md) | Administrators of a space |

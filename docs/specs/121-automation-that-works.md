@@ -1,6 +1,6 @@
 # 121: Automation that works
 
-Status: draft (study AU, 2026-12-06). Waves AU4 (see "Wave AU4") and AU1 are built (2026-12-07); the other waves are not
+Status: draft (study AU, 2026-12-06). Waves AU4, AU1 and AU6 are built (2026-12-07; see "Wave AU4" and "Wave AU6"); the other waves are not
 Phase: before 1.0, decided by the product owner on 2026-12-07 for every wave AU1 to AU13 (blueprint 08, `05-waves-to-1-0.md`, section 5.4; answers to Q1 and Q2; AU12 still waits for SG5); automation stays an experimental part that starts off (ADR-043, ADR-055)
 Lines: PLT-026, PLT-027, PLT-059, PLT-060, PLT-062 to PLT-069, PLT-071 to PLT-073, PLT-075 to PLT-077, PLT-079, PLT-080, PLT-082 to PLT-086, PLT-088, PLT-105 to PLT-116, PLT-118 to PLT-128, PLT-137, PLT-138, PLT-144 to PLT-146, and the new lines PLT-165 to PLT-184 (blueprint 03, chapter 12)
 Decision record: ADR-058
@@ -144,9 +144,9 @@ The product owner's rule for this study: it extends and drops nothing. This tabl
 | PLT-059 | new | AU2 | AU11 | New triggers sit with the rule's other details |
 | PLT-060 | new | AU2 | AU11 | |
 | PLT-064 | new | AU2 | AU6 | |
-| PLT-065 | new | AU2 | AU6 | Its own study of numbers and dates happens in AU6 |
+| PLT-065 | new | AU2 | AU6 | Its own study of numbers and dates is done: "Wave AU6" |
 | PLT-066 | new | AU2 | AU6 | |
-| PLT-067 | new | AU2 | AU6 | Its own study of the other fields happens in AU6 |
+| PLT-067 | new | AU2 | AU6 | Its own study of the other fields is done: "Wave AU6" |
 | PLT-068 | new | AU2 | AU6 | |
 | PLT-071 | new | AU2 | AU4 | Its own study of related items happens in AU4 |
 | PLT-072 | new | AU2 | AU4 | Kept for sets that are not a scope; PLT-173 adds the limits of a scope |
@@ -395,8 +395,8 @@ Every new condition is a new kind, never a new field on an old kind, so a node o
 ### Values and patterns
 
 - A comparison fills in the placeholders first (PLT-064), as the account sees them; a value of something the account may not see is never filled in (PLT-076).
-- A pattern (PLT-065) runs on Go's `regexp`, which guarantees time linear in its input. It is at most 200 characters after its placeholders are filled in, and it is compiled when the rule is checked, so a bad pattern is a problem beside its field.
-- The comparisons for numbers and dates, and whether case counts, are the study that PLT-065 asks for, and open wave AU6.
+- A pattern (PLT-065) runs on Go's `regexp`, which guarantees time linear in its input. It is at most 200 characters after its placeholders are filled in, its compiled program has at most 1,000 instructions (a counted repeat such as {0,1000} is written out once for each count), and it is compiled when the rule is checked, so a bad pattern is a problem beside its field.
+- The comparisons for numbers and dates, and whether case counts, are the study that PLT-065 asks for, and are written down under "Wave AU6" (D37 to D41).
 
 ## Actions
 
@@ -525,7 +525,7 @@ The two session-only routes are the one exception to "everything through the API
 | **Privilege escalation through run-as** | AU4, AU8, AU9, AU11 | The holder rules stay, and a sweep lists only what the account may see. A dangerous rule goes on only after the holder's own dry run and confirmation. Body values never choose targets. An unsigned address takes no values. Who may change a rule (PLT-082) never lets a non-holder switch it on as the holder | `TestASweepSeesOnlyWhatItsAccountSees`, `TestOnlyTheHolderSwitchesOnADangerousRule`, `TestADryRunByAnotherDoesNotCount`, `TestAChangeAfterTheDryRunAsksAgain` |
 | **Spec 093's premise** | AU9 | Spec 093 held that an outside caller chooses *when*, never *what*. With body values, a caller with the secret also chooses *words*: titles, comments and messages. Not targets, not addresses, not types. The holder chooses which fields count and where they go, so the decision about the account's rights stays the holder's. This spec records that refinement (ADR-058) | the tests above |
 | **Secrets in logs** | AU9, AU10 | Secrets sealed, shown once, never in an answer after that, never in the audit log (only "secret replaced"), errors or run logs; request logs drop the path of `/hooks/`; bodies are not stored | `TestNoSecretInAuditRunOrError`; the log test of `loggedPath` extended to `/hooks/in/` |
-| **A pattern that stalls the queue** | AU6 | RE2 in linear time, 200 characters, compiled at check | `TestAPatternIsLinearAndBounded` |
+| **A pattern that stalls the queue** | AU6 | RE2 in linear time, 200 characters, at most 1,000 instructions, compiled at check | `TestAPatternIsLinearAndBounded`, `TestAPatternThatCompilesToAHugeProgramIsRefused` |
 | **A query that reads too much** | AU6 | The search as the account, through the search slots, strict parsing | `TestAQueryConditionSeesOnlyWhatItsAccountSees` |
 | **A dangerous step slipped in** | AU8 | One `dangerous` function with a table that must name every type | `TestEveryActionTypeIsSafeOrDangerous` |
 
@@ -737,6 +737,139 @@ Class: background work, as every run.
   - while both releases run, a format-2 save on the new node is held, unless the old node knows the format;
   - after the step back, the old node does not run a format-2 rule that the new node saved.
 
+## Wave AU6: the conditions (built 2026-12-07)
+
+Wave AU6 builds PLT-026, PLT-064 to PLT-069 and the condition types of PLT-146. It uses the format machinery that AU4 built (D21, D33) and adds four kinds to it. The screen of each kind is the form of the chain of cards, under `rule_cards`. The decisions D36 to D47 below were taken in this wave.
+
+### The study of numbers and dates (PLT-065)
+
+PLT-065 says that the comparisons for numbers and dates, and whether case counts, were not known and needed a study. Read on the code of this branch:
+
+- **Every other condition ignores case:** `title_contains`, `text_contains`, `has_status` and `has_label` compare in lower case. So the text comparisons ignore case too, with a setting `match_case` to say otherwise (D37).
+- **Values the engine fills in are text.** A value is a title, an address or a name, or something a person typed. It has no type. A number is therefore a text that is written as one, and the reading must be strict: a number read by luck from `12 apples` would make a rule act on a page it was never meant for.
+- **No locale reaches a rule.** Rules run in the background with no language, so `1,5` is not read as a decimal and `1.000` as one thousand. A number is a sign, digits and one decimal point (D40).
+- **Dates in the engine are UTC.** Schedules run in UTC (`rules2.atHelp`), the criteria of a set are days written `2026-12-07` (D29), and a page's dates are instants. A day is read as one calendar day in UTC (D40).
+
+What follows:
+
+| Question | Answer |
+|---|---|
+| What is a number? | `[+-]?digits` with at most one `.digits`, at most 15 digits on each side. No thousands separator, no exponent, no `NaN`, no `Inf`. |
+| What is a day? | `2026-12-07`, or an instant as `2026-12-07T09:30:00Z` (RFC 3339), which counts as its day in UTC. At most 40 characters. |
+| Which comparisons put values in order? | *is less than*, *is less than or equal to*, *is more than*, *is more than or equal to*: two numbers, or two days. A number and a day, or a value that is neither, cannot be put in order. |
+| Is `1.0` equal to `1`? | In *equals* of a comparison, no: it is text equality, with case ignored unless `match_case`. Order comparisons read both as numbers. On a date field of a page condition, *equals* is the same day. |
+| What if a value cannot be read? | The condition cannot be judged (D41). It is never a no. |
+| Do spaces count? | Both values are trimmed. A pattern is not, because a space in a pattern means a space. |
+| How much of the first value is read? | The first 10,000 characters, so no value costs more than a fixed amount. |
+
+### The study of the other fields of a page (PLT-067)
+
+PLT-067 says a page condition picks a field with its comparison. The fields of a page that a rule can read as the account sees it are in `pages.Detail`: the title, the text, the status, the labels, three dates (made, changed, review), three people (author, owner, last editor) and three flags (archived, restricted, comments closed). Every one is already read by the run for another condition or a value, so a page condition costs no statement of its own. Not offered, and why:
+
+- **The space, the parent and the labels' colours:** the conditions *in a space* and *below a page* already say so, and they push down into a sweep (AU13).
+- **The version, the word count and the view count:** the page's text and views are not in a run's facts, and a count read from a page that is being edited changes under a run.
+- **The tasks and the comments of a page:** a rule has no step that acts on them yet (D27), and counting them is a query per page.
+
+Fields and their comparisons (D43):
+
+| Field | Kind | Comparisons | Value |
+|---|---|---|---|
+| `title`, `text`, `status` | text | the eight for text | text with placeholders; empty only for *equals* and *does not equal* |
+| `label` | labels | the eight for text, on each label | as text; *equals* holds when some label does, *does not equal* when none does; an empty value with equals asks whether the page has no label |
+| `created`, `changed`, `review` | date | equals, does not equal (the same day) and the four that put days in order | a day, or empty with equals to ask whether there is no date; a value with a placeholder is read when the rule runs |
+| `author`, `owner`, `editor` | people | *is one of*, *is none of* (`equals`, `not_equals`) | `people`, 1 to 20 |
+| `archived`, `restricted`, `comments_closed` | flag | `equals`, `not_equals` | `yes` or `no` |
+
+### The format
+
+The four kinds are new, never a new field on an old kind (rule 1 of spec 091), and all four are format 2 (D36):
+
+```json
+{ "kind": "compare", "first": "{page.title}", "compare": "matches_pattern", "second": "Plan [0-9]+", "match_case": true }
+{ "kind": "page", "match_case": false, "criteria": [
+    { "field": "label", "compare": "not_equals", "value": "archive" },
+    { "field": "owner", "people": ["0190…"] },
+    { "field": "changed", "compare": "less", "value": "2026-01-01" } ] }
+{ "kind": "person", "who": "actor", "people": ["0190…"], "groups": ["0190…"] }
+{ "kind": "query", "language": "search", "value": "label:review AND NOT draft" }
+```
+
+- **`compare`:** `first` (required), `compare` (one of the twelve; empty means `equals`), `second`, `match_case`. The twelve are `equals`, `not_equals`, `starts_with`, `contains`, `not_contains`, `has_pattern`, `matches_pattern`, `not_matches_pattern`, `less`, `less_or_equal`, `greater`, `greater_or_equal`.
+- **`page`:** `criteria`, 1 to 10 rows of `field`, `compare`, `value`, `people`, which must all hold; `match_case` is one setting for the text rows.
+- **`person`:** `who` (`actor`, `author`, `owner` or `editor`), and `people` and `groups`, at most 20 of each and at least one in all. It holds when the person is one of the people or in one of the groups. There is no field to deny it: *not* does that (D44).
+- **`query`:** `language` (`search`, the only one) and `value`, at most 1,000 characters (D45).
+- **Where a problem is:** `conditions`, or `condition/<n>` for an item of an *all* group, and for a row of a page condition `…/criterion/<k>`; the screen of cards reads the first two parts, so a problem inside a row shows on the card of its condition.
+- **Codes of problems:** `needs_first`, `choose_comparison`, `needs_second`, `pattern_too_long`, `pattern_not_valid`, `needs_criteria`, `too_many_criteria`, `choose_field`, `choose_people`, `choose_flag`, `give_date`, `needs_value`, `text_too_long`, `choose_who`, `choose_subjects`, `choose_language`, `query_too_long`, `query_not_understood` (with `at`, counted from 1, and `reason`), `too_many_queries` (more than 3 query conditions in a rule) and, for a *for each* arm only, `person_needs_actor`. A pattern is compiled when the rule is checked, with its values still unfilled, which a pattern reads as plain letters.
+
+### Judging
+
+- **Three answers, not two.** A condition holds, does not hold, or cannot be judged. The reasons it cannot are `not_comparable`, `value_missing`, `pattern_too_long`, `pattern_not_valid`, `no_person`, `query_not_understood` and `author_not_allowed`. One condition that cannot be judged makes the whole tree unjudged, whatever *all*, *any* and *not* do around it, so *not* never turns a failure into a yes (D41; spec 092 D5).
+- **A run** with an unjudged tree is skipped, and its report is the reason. A test says the same as its outcome.
+- **In a *for each* arm** the page is passed over like one that is not seen, and the run notes it once, under the step `<i>.unjudged`, with the first reason.
+- **Placeholders** are the ones a step has (`{page.title}`, `{page.url}`, `{page.author}`, `{page.owner}`, `{rule.name}`), read from the page as the account sees it (PLT-076 is AU7). A value filled into a pattern is escaped (`regexp.QuoteMeta`) before it is, so a title is matched as the letters it is made of (D42).
+- **A pattern** runs on Go's `regexp`, which has no backtracking. It is at most 200 characters after filling and compiles to at most 1,000 instructions, must be valid on its own before it is wrapped to match the whole text, and is compiled again when the rule runs, and the first value is read up to 10,000 characters. The same rule holds in `compilePattern`, for the check, for a page condition's text rows and for a comparison.
+- **The person:** the person who caused the run is the actor of the event. When one rule starts another it is the first rule's account (ARC-055), because the event of a step carries the account that did it. A manual run's actor is the person who started it. A schedule and an incoming call have none: *person* with `actor` is then unjudged, and inside an arm of such a rule it is a problem of fit (`person_needs_actor`). A test stands in the person who tests as the actor of an event, and warns (`actor_is_tester`).
+
+### Reading a query strictly
+
+The search box reads a query as kindly as it can: a field without a term becomes a word, a third wildcard is dropped, a filter after OR widens the search. A rule that acts on pages must not do that, so `search.ParseStrict` reads the same text with the same parser and refuses what the box would change, with a reason and the place (counted from 1):
+
+| Reason | What the box does with it |
+|---|---|
+| `empty` | searches for nothing |
+| `unclosed_quote`, `unclosed_bracket`, `unexpected_bracket`, `empty_group` | closes it, or leaves the bracket out |
+| `missing_term` | an operator with nothing after it is left out |
+| `empty_field`, `unknown_field` | turns `label:` and `word:x` into plain words |
+| `filter_in_choice`, `filter_negated`, `filter_twice` | `label:`, `space:` and `author:` inside OR or after NOT narrow the whole search anyway; the second of two is dropped |
+| `leading_wildcard` | drops the star |
+| `word_without_letters` | drops a word or a phrase that has no letter or digit, such as `!!!` or `""` |
+| `wildcard_in_quotes` | reads a star or a question mark inside quotes, or in a `title:` field, as no wildcard |
+| `too_many_words`, `too_many_wildcards` | leaves the rest out |
+| `field_not_allowed` | `template:` is not a field of a rule |
+
+A text that the strict reading accepts means to the box exactly what it means to a rule: `FuzzStrictQueryIsEitherRefusedOrReadAsTheBoxReadsIt` pins it.
+
+### How a query is judged
+
+- **`Matches`** in the search service asks whether one page is among the results of a query for one person. It enters and leaves the search slots as a person searching does, uses `perm_visible_pages` for that page only, as `pickedRows` does, and shares its conditions with the box (`searchConditions`). It does not filter a page of results, because a result list has limits and a page past them would read as not found.
+- **`queryHolds` in the automation service** calls it with the account of the run, or with the caller of a test by someone who does not hold the rule (spec 092 D4). It never calls it as the system, and never for another person. A query the strict reading refuses, or one that names an author while the person may not look at profiles, is unjudged. Any other failure, such as a search that is too busy or too slow, fails the run, as any step's failure does.
+- **Once for each page and query:** a query that stands twice in a tree is asked once.
+
+### Old and new nodes
+
+A node of the previous release reads a rule with one of the four kinds as `not_a_condition`: a problem, never a run. So a rule of the four kinds is of format 2 and is held like a *for each* while an older release runs. `internal/automation/testdata/previous-release.json` is not changed: the tests of the format read the four kinds in the source and the nine new fields (`first`, `compare`, `second`, `match_case`, `criteria`, `who`, `people`, `groups`, `language`) in the type. No migration is needed: the column of AU4 already holds the format. The upgrade guide says what to do after a step back, as it does for a *for each*.
+
+### Load budget
+
+| What | Statements |
+|---|---|
+| A comparison, a page condition and a person condition about an author, owner, last editor or actor | 0 beyond the page the run already read |
+| A person condition with groups | 1, the groups of the people it can test, for a page |
+| A query condition | one search for each page and query: begin, set the time limit, the query, commit; and once in a run the right to look at profiles |
+
+- **Pinned** in `TestTheConditionsOfAU6StayWithinTheirQueryBudget` (`internal/app/rule_conditions_test.go`), on 12 pages: a *for each* with the first three kinds costs what one with a label condition costs, up to a fixed 100 statements to check the people and groups once; a group condition adds at most one statement a page; and a query adds 4 statements a page and a few once in the run, and the same query twice costs no more than once.
+- **The ceiling of a run** is the one of AU4: at most 100 pages judged and 50 actions. A rule holds at most 3 query conditions, so a run does at most 300 searches, each one inside the search service's own slots and time limit, and none runs for a page the account cannot see.
+- **The search statement** touches the one page: `search_documents` and `pages` by page id, `perm_visible_pages` for that id.
+
+### Tests and mutation lines
+
+- **Unit tests** (`internal/automation/compare_test.go`, `condition_kinds_test.go`, `format_test.go`; `internal/search/strict_test.go`):
+  - numbers, days, case, empty values and patterns, including `TestAPatternIsLinearAndBounded`;
+  - every problem of the four kinds;
+  - the three answers, and `not` never turning an unjudged condition into a yes;
+  - the families of a page condition;
+  - the strict parse, with its places and a fuzz test;
+  - the format of the four kinds, the nine new fields, and the previous release.
+- **Integration tests** (`internal/app/rule_conditions_test.go`):
+  - `TestAQueryConditionSeesOnlyWhatItsAccountSees`, and `Matches` for archived pages, authors and refused queries;
+  - a test run by someone else reads as them;
+  - the person and the groups;
+  - an actor with no person;
+  - a *for each* that passes an unjudged page over, once;
+  - the hold while an older release runs;
+  - the load budget.
+- **Mutation lines** in `scripts/mutation-check.sh`, one for each rule that guards access, the format or a limit.
+
 ## Waves
 
 Sizes as blueprint 08, 5.3: S about 3 to 4 hours, M about 6, L about 9. Each wave starts by checking its lines against the code, writes its tests first, and ends with `make check` green and its pictures seen by the product owner. **Sonnet** builds every wave unless it says Opus. Where an Opus review is asked, it covers the named functions and their tests and mutation lines only, not the whole wave.
@@ -834,6 +967,38 @@ Wave AU4 added these, **decided on the product owner's behalf on 2026-12-07, and
 - **D35. The number of a format is given when its wave lands, as a migration's is.**
   - AU4 brings format 2.
   - A wave that adds kinds in a later release than the one that brought format 2 takes the next number. Waves that land in the same release share one.
+Wave AU6 added these, **decided on the product owner's behalf on 2026-12-07, and may be overruled:**
+
+- **D36. The four kinds are format 2, the number AU4 brought (D35).**
+  - They land in the same release as AU4, so they share its number and its hold.
+  - If they land in a later release than the one that brought format 2, they take the next number: a line in `conditionFormats` changes, nothing else.
+- **D37. Text comparisons ignore case, as every other condition does, unless `match_case` is set.**
+  - Both values are trimmed. A pattern is not, and ignores case too (`(?i)`) unless `match_case` is set.
+  - On a page condition, `match_case` is one setting for all its text rows.
+- **D38. An empty second value tests for emptiness, for *equals* and *does not equal* only** (PLT-064).
+  - Every other comparison needs a second value: a problem when the rule is checked, `value_missing` if it is empty when it runs.
+- **D39. *Does not match the pattern* is the denial of *matches as a whole*.** *Has a part that matches* is the only one of the three that reads a pattern as a part of the text; the other two read it against all of it.
+- **D40. Numbers and days are read strictly** (the study of PLT-065, above).
+  - A number is a sign, digits and one decimal point; a day is `2026-12-07` or an instant, taken as its day in UTC.
+  - The four order comparisons put two numbers, or two days, in order, and nothing else.
+  - *Equals* of a comparison is text equality; on a date field it is the same day.
+- **D41. A condition that cannot be judged makes the whole tree unjudged,** and *not* never turns it into a yes.
+  - The run is skipped with the reason as its report. A test says it as its outcome. An item of a *for each* arm is passed over, with one note for the step.
+  - It follows spec 092 D5: a rule that cannot tell does not act.
+- **D42. A value filled into a pattern is read as plain letters,** its length is counted after filling, and the first value is read up to 10,000 characters. A pattern longer than 200 characters after filling, or one that compiles to more than 1,000 instructions, is `pattern_too_long`.
+- **D43. A page condition offers 13 fields in five sorts** (the study of PLT-067), at most 10 rows, people from 1 to 20 a row, and flags as `yes` or `no`.
+  - Not offered: the space and parent (they have conditions), counts, tasks and comments (no step acts on them).
+- **D44. A person condition has one person and a list of people and groups, and no flag to deny it.**
+  - *Not* denies it, as it denies any condition, so there is one way to say it.
+  - The actor of a run started by a rule is that rule's account (ARC-055). A schedule and an incoming call have no actor.
+  - A test stands in the person who tests, and warns (`actor_is_tester`).
+- **D45. A query is stored with its language, `search`,** and nothing else is accepted yet.
+  - At most 1,000 characters, and at most 3 query conditions in a rule, because each costs one search for each page.
+  - Archived pages count; a condition on *Archived* narrows them.
+  - A query the strict reading refuses, or that names an author for an account that may not look at profiles, is not judged; it is never read as plain words, and never read as if the author were absent.
+- **D46. The conditions of the rule itself still need a page from the trigger** (D1). Nothing here pushes a condition into a sweep's query; that is AU13.
+- **D47. A group of conditions on the screen may hold any leaf kind,** so a search or a comparison can sit inside *any* and *not* as it can beside them.
+
 
 ## Questions for the product owner
 

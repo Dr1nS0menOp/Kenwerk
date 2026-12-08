@@ -51,28 +51,52 @@ type Trigger struct {
 
 // The kinds of condition. All, any and not group others.
 const (
-	CondAll      = "all"
-	CondAny      = "any"
-	CondNot      = "not"
-	CondSpace    = "in_space"
-	CondBelow    = "below_page"
-	CondLabel    = "has_label"
-	CondStatus   = "has_status"
-	CondTitle    = "title_contains"
-	CondText     = "text_contains"
-	CondAuthor   = "created_by"
-	CondOlder    = "older_than"
-	CondInGroup  = "member_of"
+	CondAll     = "all"
+	CondAny     = "any"
+	CondNot     = "not"
+	CondSpace   = "in_space"
+	CondBelow   = "below_page"
+	CondLabel   = "has_label"
+	CondStatus  = "has_status"
+	CondTitle   = "title_contains"
+	CondText    = "text_contains"
+	CondAuthor  = "created_by"
+	CondOlder   = "older_than"
+	CondInGroup = "member_of"
+	// The kinds of wave AU6 (spec 121): compare two values, a page with criteria, a person, and a
+	// query in the search language. Each is a kind of its own, never a new field on an old kind, so
+	// the previous release reads it as unknown and runs nothing (see format.go).
+	CondCompare  = "compare"
+	CondPage     = "page"
+	CondPerson   = "person"
+	CondQuery    = "query"
 	maxCondDepth = 5
 	maxCondCount = 50
 )
 
-// Condition is one test, or a group of them.
+// Condition is one test, or a group of them. Value, Days and Items are those of the first kinds;
+// the fields after them are read by the kinds of wave AU6 alone, each by the kind named.
 type Condition struct {
 	Kind  string      `json:"kind"`
 	Value string      `json:"value,omitempty"`
 	Days  int         `json:"days,omitempty"`
 	Items []Condition `json:"items,omitempty"`
+	// First, Compare and Second belong to compare: a required value, one of the comparisons
+	// (empty means equals) and an optional second value. A query keeps its text in Value.
+	First   string `json:"first,omitempty"`
+	Compare string `json:"compare,omitempty"`
+	Second  string `json:"second,omitempty"`
+	// MatchCase makes the text comparisons of compare and page tell capitals from small letters.
+	MatchCase bool `json:"match_case,omitempty"`
+	// Criteria belong to page: rows that must all match.
+	Criteria []PageCriterion `json:"criteria,omitempty"`
+	// Who, People and Groups belong to person: which person is tested, and against whom.
+	Who    string      `json:"who,omitempty"`
+	People []uuid.UUID `json:"people,omitempty"`
+	Groups []uuid.UUID `json:"groups,omitempty"`
+	// Language belongs to query: the language the text was written in. A stored query keeps it,
+	// so the search syntax goes on meaning the same when another language joins (PLT-175).
+	Language string `json:"language,omitempty"`
 }
 
 // The kinds of action.
@@ -157,6 +181,10 @@ type Problem struct {
 	Where   string `json:"where"`
 	Kind    string `json:"kind"`
 	Code    string `json:"code"`
+	// At and Reason say, for a query that cannot be understood, the character where it went wrong
+	// (from 1) and why, as a code the screen translates.
+	At     int    `json:"at,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // The kinds of problem: a value is missing or wrong, or a step does not fit its trigger.
@@ -178,10 +206,18 @@ const (
 // fault is one problem before it knows its place; an empty code is none.
 type fault struct {
 	code, message string
+	// within names the part of a condition the fault is in, such as criterion/2; column and reason
+	// serve a query that cannot be understood: where it went wrong, counted from 1, and why.
+	within string
+	column int
+	reason string
 }
 
 func (f fault) at(step int, where string) Problem {
-	return Problem{Step: step, Where: where, Kind: kindInput, Code: f.code, Message: f.message}
+	if f.within != "" {
+		where += "/" + f.within
+	}
+	return Problem{Step: step, Where: where, Kind: kindInput, Code: f.code, Message: f.message, At: f.column, Reason: f.reason}
 }
 
 func whereStep(i int) string { return "step/" + strconv.Itoa(i) }
@@ -203,7 +239,7 @@ func timeOfDay(at string) (hour, minute int, ok bool) {
 
 func (t Trigger) problems() []Problem {
 	wrong := func(code, message string) []Problem {
-		return []Problem{fault{code, message}.at(stepTrigger, whereTrigger)}
+		return []Problem{fault{code: code, message: message}.at(stepTrigger, whereTrigger)}
 	}
 	switch {
 	case t.Kind == TriggerManual, t.Kind == TriggerIncoming, slices.Contains(eventTriggers, t.Kind):
@@ -222,36 +258,51 @@ func (t Trigger) problems() []Problem {
 func (c Condition) problem(depth int, count *int) fault {
 	*count++
 	if depth > maxCondDepth || *count > maxCondCount {
-		return fault{"too_deep", "These conditions go too deep."}
+		return fault{code: "too_deep", message: "These conditions go too deep."}
 	}
 	switch c.Kind {
 	case CondAll, CondAny, CondNot:
 		return c.groupProblem(depth, count)
 	case CondOlder:
 		if c.Days < 1 {
-			return fault{"give_days", "Give the number of days."}
+			return fault{code: "give_days", message: "Give the number of days."}
 		}
 		return fault{}
 	case CondSpace, CondBelow, CondAuthor, CondInGroup:
 		if _, err := uuid.Parse(c.Value); err != nil {
-			return fault{"choose_subject", "Choose who or what this is about."}
+			return fault{code: "choose_subject", message: "Choose who or what this is about."}
 		}
 		return fault{}
 	case CondLabel, CondStatus, CondTitle, CondText:
 		if strings.TrimSpace(c.Value) == "" {
-			return fault{"needs_value", "This condition needs a value."}
+			return fault{code: "needs_value", message: "This condition needs a value."}
 		}
 		return fault{}
 	}
-	return fault{"not_a_condition", "That is not a condition."}
+	return c.valueConditionProblem()
+}
+
+// valueConditionProblem judges the kinds of wave AU6, and says that anything else is no condition.
+func (c Condition) valueConditionProblem() fault {
+	switch c.Kind {
+	case CondCompare:
+		return c.compareProblem()
+	case CondPage:
+		return c.pageProblem()
+	case CondPerson:
+		return c.personProblem()
+	case CondQuery:
+		return c.queryProblem()
+	}
+	return fault{code: "not_a_condition", message: "That is not a condition."}
 }
 
 func (c Condition) groupProblem(depth int, count *int) fault {
 	if len(c.Items) == 0 {
-		return fault{"group_empty", "A group needs a condition."}
+		return fault{code: "group_empty", message: "A group needs a condition."}
 	}
 	if c.Kind == CondNot && len(c.Items) != 1 {
-		return fault{"not_takes_one", "Not takes one condition."}
+		return fault{code: "not_takes_one", message: "Not takes one condition."}
 	}
 	for _, item := range c.Items {
 		if f := item.problem(depth+1, count); f.code != "" {
@@ -288,7 +339,7 @@ func (a Action) needsRecipient() bool {
 
 func (a Action) problem() fault {
 	if len([]rune(a.Text)) > maxTextRunes || len([]rune(a.Body)) > maxTextRunes {
-		return fault{"text_too_long", "This text is too long."}
+		return fault{code: "text_too_long", message: "This text is too long."}
 	}
 	if a.needsRecipient() {
 		if f := a.recipientProblem(); f.code != "" {
@@ -300,7 +351,7 @@ func (a Action) problem() fault {
 		return fault{}
 	case ActMove:
 		if a.ParentID == nil && a.SpaceID == nil {
-			return fault{"choose_place", "Choose where the page goes."}
+			return fault{code: "choose_place", message: "Choose where the page goes."}
 		}
 	case ActTemplate:
 		return a.templateProblem()
@@ -308,19 +359,19 @@ func (a Action) problem() fault {
 		return a.restrictProblem()
 	case ActAddLabel, ActDropLabel:
 		if strings.TrimSpace(a.Label) == "" {
-			return fault{"give_label", "Give the label."}
+			return fault{code: "give_label", message: "Give the label."}
 		}
 	case ActStatus:
 		if strings.TrimSpace(a.Text) == "" {
-			return fault{"give_status", "Give the status."}
+			return fault{code: "give_status", message: "Give the status."}
 		}
 	case ActOwner:
 		if a.TargetID == nil {
-			return fault{"choose_owner", "Choose the new owner."}
+			return fault{code: "choose_owner", message: "Choose the new owner."}
 		}
 	case ActComment, ActNotify, ActMail, ActTask, ActChat:
 		if strings.TrimSpace(a.Text) == "" {
-			return fault{"write_text", "Write the text."}
+			return fault{code: "write_text", message: "Write the text."}
 		}
 		if a.Type == ActChat {
 			return a.addressProblem()
@@ -328,27 +379,27 @@ func (a Action) problem() fault {
 	case ActWebhook:
 		return a.addressProblem()
 	default:
-		return fault{"not_an_action", "Choose what this step does."}
+		return fault{code: "not_an_action", message: "Choose what this step does."}
 	}
 	return fault{}
 }
 
 func (a Action) templateProblem() fault {
 	if a.TargetID == nil {
-		return fault{"choose_template", "Choose a template."}
+		return fault{code: "choose_template", message: "Choose a template."}
 	}
 	if strings.TrimSpace(a.Title) == "" {
-		return fault{"needs_title", "A new page needs a title."}
+		return fault{code: "needs_title", message: "A new page needs a title."}
 	}
 	return fault{}
 }
 
 func (a Action) restrictProblem() fault {
 	if a.Restricted != "view" && a.Restricted != "edit" {
-		return fault{"choose_restriction", "Choose whether viewing or editing is restricted."}
+		return fault{code: "choose_restriction", message: "Choose whether viewing or editing is restricted."}
 	}
 	if a.TargetID == nil {
-		return fault{"choose_group", "Choose the group that keeps access."}
+		return fault{code: "choose_group", message: "Choose the group that keeps access."}
 	}
 	return fault{}
 }
@@ -359,16 +410,16 @@ func (a Action) recipientProblem() fault {
 		return fault{}
 	case ToUser, ToGroup:
 		if a.TargetID == nil {
-			return fault{"choose_recipient", "Choose who this is for."}
+			return fault{code: "choose_recipient", message: "Choose who this is for."}
 		}
 		return fault{}
 	}
-	return fault{"choose_recipient", "Choose who this is for."}
+	return fault{code: "choose_recipient", message: "Choose who this is for."}
 }
 
 func (a Action) addressProblem() fault {
 	if a.Address == "" {
-		return fault{"choose_host", "Choose an allowed host."}
+		return fault{code: "choose_host", message: "Choose an allowed host."}
 	}
 	return fault{}
 }
@@ -387,6 +438,9 @@ func (d Definition) Problems() []Problem {
 				Message: "Conditions look at a page, and this trigger brings none. Choose a trigger that gives a page, or put them inside a For each step."})
 		}
 	}
+	if d.tooManyQueries() {
+		out = append(out, fault{code: "too_many_queries", message: "A rule holds at most 3 query conditions."}.at(stepConditions, whereConditions))
+	}
 	return append(out, d.stepProblems()...)
 }
 
@@ -395,10 +449,10 @@ func (d Definition) Problems() []Problem {
 func (d Definition) stepProblems() []Problem {
 	out := []Problem{}
 	if len(d.Actions) == 0 {
-		out = append(out, fault{"no_actions", "A rule needs at least one action."}.at(0, whereSteps))
+		out = append(out, fault{code: "no_actions", message: "A rule needs at least one action."}.at(0, whereSteps))
 	}
 	if d.stepCount() > maxActions {
-		out = append(out, fault{"too_many_steps", "A rule holds at most 50 steps, inside For each steps or not."}.at(maxActions, whereSteps))
+		out = append(out, fault{code: "too_many_steps", message: "A rule holds at most 50 steps, inside For each steps or not."}.at(maxActions, whereSteps))
 	}
 	hasPage := d.Trigger.bringsPage()
 	for i, a := range d.Actions {
@@ -441,6 +495,17 @@ func addOnce(list *[]uuid.UUID, id *uuid.UUID) {
 }
 
 func (r *references) addCondition(c Condition) {
+	switch c.Kind {
+	case CondPerson:
+		addAllOnce(&r.people, c.People)
+		addAllOnce(&r.groups, c.Groups)
+		return
+	case CondPage:
+		for _, row := range c.Criteria {
+			addAllOnce(&r.people, row.People)
+		}
+		return
+	}
 	id, err := uuid.Parse(c.Value)
 	if err != nil {
 		return
@@ -454,6 +519,12 @@ func (r *references) addCondition(c Condition) {
 		addOnce(&r.people, &id)
 	case CondInGroup:
 		addOnce(&r.groups, &id)
+	}
+}
+
+func addAllOnce(list *[]uuid.UUID, ids []uuid.UUID) {
+	for k := range ids {
+		addOnce(list, &ids[k])
 	}
 }
 
@@ -546,60 +617,4 @@ func nextRun(t Trigger, now time.Time) time.Time {
 		next = step(next)
 	}
 	return next
-}
-
-// facts are what conditions look at, loaded as the account sees them.
-type facts struct {
-	spaceID   uuid.UUID
-	ancestors []uuid.UUID
-	labels    []string
-	status    string
-	title     string
-	text      string
-	authorID  uuid.UUID
-	createdAt time.Time
-	groups    []uuid.UUID // of the author
-}
-
-func containsFold(text, part string) bool {
-	return strings.Contains(strings.ToLower(text), strings.ToLower(part))
-}
-
-func hasID(list []uuid.UUID, value string) bool {
-	id, err := uuid.Parse(value)
-	return err == nil && slices.Contains(list, id)
-}
-
-// holds evaluates a condition. Nil means no conditions, so everything passes.
-func (c *Condition) holds(f facts, now time.Time) bool {
-	if c == nil {
-		return true
-	}
-	switch c.Kind {
-	case CondAll:
-		return !slices.ContainsFunc(c.Items, func(i Condition) bool { return !i.holds(f, now) })
-	case CondAny:
-		return slices.ContainsFunc(c.Items, func(i Condition) bool { return i.holds(f, now) })
-	case CondNot:
-		return len(c.Items) == 1 && !c.Items[0].holds(f, now)
-	case CondSpace:
-		return c.Value == f.spaceID.String()
-	case CondBelow:
-		return hasID(f.ancestors, c.Value)
-	case CondLabel:
-		return slices.Contains(f.labels, strings.ToLower(strings.TrimSpace(c.Value)))
-	case CondStatus:
-		return strings.EqualFold(c.Value, f.status)
-	case CondTitle:
-		return containsFold(f.title, c.Value)
-	case CondText:
-		return containsFold(f.text, c.Value)
-	case CondAuthor:
-		return c.Value == f.authorID.String()
-	case CondOlder:
-		return now.Sub(f.createdAt) > time.Duration(c.Days)*24*time.Hour
-	case CondInGroup:
-		return hasID(f.groups, c.Value)
-	}
-	return false
 }

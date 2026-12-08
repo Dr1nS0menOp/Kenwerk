@@ -203,10 +203,10 @@ Then `docker compose --profile pdf --profile office up -d --build`. Administrati
 - **The administration:** migration 0095 adds the program of the office service and its password to the stored connections. An address stored before stays Collabora. With two nodes of different releases, a node of the previous release reads an office helper stored in the administration as Collabora, and its previews fail until it is upgraded. With one node there is no overlap.
 - **Helm:** the chart can now run the helpers, with `pdfHelper.enabled` and `officeHelper.enabled`. Their passwords come from the release's secret, under `pdf-password` and `office-password`.
 
-## Rules with a *for each* step (spec 121)
+## Rules with a *for each* step or a new condition (spec 121)
 
-- **During the upgrade:** migration 0099 only adds the column `automation_rules.format`, with the default 1, and may run twice. While a node of the previous release still runs, a rule with a *for each* step cannot be made, changed or taken over (`409 older_release_running`), because that release would drop the steps inside when it saved the rule. Finish the upgrade of every node first; a node that stopped counts after a minute. Every other rule saves as before.
-- **Before going back** to the previous release, switch off the rules of format 2, or remove their *for each* steps. That release shows such a rule as having a problem ("Choose what this step does.") and never runs it; a person who saves it there loses the steps inside. This query lists them: `SELECT id, name, space_id FROM automation_rules WHERE format >= 2;`
+- **During the upgrade:** migration 0099 only adds the column `automation_rules.format`, with the default 1, and may run twice. Wave AU6 adds no migration: the conditions *compare values*, *page*, *person* and *search* are of format 2 as well. While a node of the previous release still runs, a rule with a *for each* step or one of those four conditions cannot be made, changed or taken over (`409 older_release_running`), because that release would drop the steps inside when it saved the rule. Finish the upgrade of every node first; a node that stopped counts after a minute. Every other rule saves as before.
+- **Before going back** to the previous release, switch off the rules of format 2, or remove their *for each* steps and the four conditions. That release shows such a rule as having a problem ("Choose what this step does." or "That is not a condition.") and never runs it; a person who saves it there loses the steps inside. This query lists them: `SELECT id, name, space_id FROM automation_rules WHERE format >= 2;`
 
 ## Rolling back
 

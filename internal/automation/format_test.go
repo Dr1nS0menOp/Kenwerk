@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -54,6 +55,16 @@ var newFields = map[string]string{
 	"action.set":   "only a for_each step reads it, a type the previous release refuses as a problem",
 	"action.when":  "only a for_each step reads it, a type the previous release refuses as a problem",
 	"action.steps": "only a for_each step reads it, a type the previous release refuses as a problem",
+	// The conditions of wave AU6: each field is read by kinds the previous release refuses.
+	"condition.first":      "only a compare condition reads it, a kind the previous release refuses as a problem",
+	"condition.compare":    "only a compare condition reads it, a kind the previous release refuses as a problem",
+	"condition.second":     "only a compare condition reads it, a kind the previous release refuses as a problem",
+	"condition.match_case": "only a compare or page condition reads it, kinds the previous release refuses as a problem",
+	"condition.criteria":   "only a page condition reads it, a kind the previous release refuses as a problem",
+	"condition.who":        "only a person condition reads it, a kind the previous release refuses as a problem",
+	"condition.people":     "only a person condition reads it, a kind the previous release refuses as a problem",
+	"condition.groups":     "only a person condition reads it, a kind the previous release refuses as a problem",
+	"condition.language":   "only a query condition reads it, a kind the previous release refuses as a problem",
 }
 
 // kindsInSource reads the string constants of this package whose names start with prefix, so a
@@ -295,6 +306,88 @@ func TestANewFieldOnAnOldTypeChangesNothing(t *testing.T) {
 		}
 		if got, want := carrying.references(), plain.references(); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s with the fields of for_each names %+v, not %+v", a.Type, got, want)
+		}
+	}
+}
+
+// everyCondition is one ready condition of every kind of this release.
+func everyCondition() []Condition {
+	person, group := uuid.New(), uuid.New()
+	return []Condition{
+		{Kind: CondAll, Items: []Condition{{Kind: CondLabel, Value: "x"}}}, {Kind: CondAny, Items: []Condition{{Kind: CondLabel, Value: "x"}}},
+		{Kind: CondNot, Items: []Condition{{Kind: CondLabel, Value: "x"}}}, {Kind: CondSpace, Value: someGroup.String()},
+		{Kind: CondBelow, Value: someGroup.String()}, {Kind: CondLabel, Value: "x"}, {Kind: CondStatus, Value: "x"},
+		{Kind: CondTitle, Value: "x"}, {Kind: CondText, Value: "x"}, {Kind: CondAuthor, Value: someGroup.String()},
+		{Kind: CondOlder, Days: 3}, {Kind: CondInGroup, Value: someGroup.String()},
+		{Kind: CondCompare, First: "{page.title}", Compare: CmpContains, Second: "draft"},
+		{Kind: CondPage, Criteria: []PageCriterion{{Field: FieldTitle, Value: "x"}}},
+		{Kind: CondPerson, Who: WhoAuthor, People: []uuid.UUID{person}, Groups: []uuid.UUID{group}},
+		{Kind: CondQuery, Language: LanguageSearch, Value: "label:archive"},
+	}
+}
+
+func TestEveryConditionHasAReadyFixture(t *testing.T) {
+	kinds := []string{}
+	for _, c := range everyCondition() {
+		kinds = append(kinds, c.Kind)
+		d := onPublish(Action{Type: ActArchive})
+		d.Conditions = &c
+		if got := d.Problems(); len(got) != 0 {
+			t.Errorf("the fixture of %s is not ready: %+v", c.Kind, got)
+		}
+	}
+	for _, kind := range kindsInSource(t, "Cond") {
+		if !slices.Contains(kinds, kind) {
+			t.Errorf("%s has no fixture in everyCondition", kind)
+		}
+	}
+}
+
+func TestThePreviousReleaseNeverRunsAConditionItCannotRead(t *testing.T) {
+	previous := loadPrevious(t)
+	for _, c := range everyCondition() {
+		d := onPublish(Action{Type: ActArchive})
+		d.Conditions = &c
+		if d.Format() > formatOne {
+			if !unknownToPrevious(previous, d) {
+				t.Errorf("%s is format %d, and the previous release would read it as one it knows", c.Kind, d.Format())
+			}
+			continue
+		}
+		if unknownToPrevious(previous, d) {
+			t.Errorf("%s is format 1, and the previous release does not know it", c.Kind)
+		}
+		if beyond := fieldsBeyond(t, previous, d); len(beyond) > 0 {
+			t.Errorf("%s is format 1, and the previous release would drop %v", c.Kind, beyond)
+		}
+	}
+}
+
+// A kind of the previous release that carries the new fields is judged and read as before, so a
+// field of AU6 is never a second meaning under an old name.
+func TestANewConditionFieldOnAnOldKindChangesNothing(t *testing.T) {
+	previous := loadPrevious(t)
+	person := uuid.New()
+	for _, c := range everyCondition() {
+		if !slices.Contains(previous.Conditions, c.Kind) {
+			continue
+		}
+		with := c
+		with.First, with.Compare, with.Second, with.MatchCase = "x", CmpContains, "y", true
+		with.Criteria = []PageCriterion{{Field: FieldTitle, Value: "x"}}
+		with.Who, with.People, with.Groups, with.Language = WhoOwner, []uuid.UUID{person}, []uuid.UUID{person}, LanguageSearch
+		plain, carrying := onPublish(Action{Type: ActArchive}), onPublish(Action{Type: ActArchive})
+		plain.Conditions, carrying.Conditions = &c, &with
+		if carrying.Format() != formatOne {
+			t.Errorf("%s with the fields of AU6 is format %d", c.Kind, carrying.Format())
+		}
+		if got, want := carrying.Problems(), plain.Problems(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s with the fields of AU6 is judged %+v, not %+v", c.Kind, got, want)
+		}
+		f := facts{labels: []string{"x"}, status: "x", title: "x", text: "x", createdAt: time.Now().Add(-100 * time.Hour)}
+		wantHeld, _ := c.holds(f, time.Now())
+		if gotHeld, _ := with.holds(f, time.Now()); gotHeld != wantHeld {
+			t.Errorf("%s with the fields of AU6 holds %v, not %v", c.Kind, gotHeld, wantHeld)
 		}
 	}
 }
