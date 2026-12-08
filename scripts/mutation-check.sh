@@ -1165,9 +1165,45 @@ mutate "a script in a Confluence body survives" internal/exchange/confluence_sto
 mutate "a Confluence import that goes on writes a page twice" internal/exchange/confluence.go \
   's.replace("if work.done[plan.page.ID] {", "if false {")' $app -run TestAnImportThatStoppedGoesOnWithoutDoubles
 mutate "a Confluence folder that holds pages flattens the tree" internal/exchange/confluence_index.go \
-  's.replace("\tx.adoptParents()\n", "")' ./internal/exchange/ -run TestAFolderThatHoldsPagesComesInAsAPageWithANote
+  's.replace("\tx.adoptParents()\n", "")' ./internal/exchange/ -run 'TestAnItemOfAnotherKindThatHoldsPagesComesInAsAPageWithANote|TestAFolderComesInAsAFolderAlsoWhenNothingHangsBelowIt'
 mutate "a Confluence report counts by any text of the archive" internal/exchange/confluence_storage.go \
-  's.replace("r.out.notes[reportKey(name)]++", "r.out.notes[name]++")' ./internal/exchange/ -run TestTheReportNamesMacrosAndStatesOnlyInTheProductsOwnWords
+  's.replace("countName(r.out.notes, reportKey(name))", "countName(r.out.notes, name)")' ./internal/exchange/ -run TestTheReportNamesMacrosAndStatesOnlyInTheProductsOwnWords
+# The people step and the new tables of wave CI1b (spec 119): an account is a person only when an
+# administrator says so, and a backup cannot grow what is stored.
+mutate "a Confluence mapping is set by anyone" internal/exchange/confluence_people.go \
+  's.replace("\tif err := s.requireAdministrator(ctx, c); err != nil {\n\t\treturn in, err", "\tif false {\n\t\treturn in, nil")' ./internal/exchange/ -run TestChoicesOfAConfluenceImportNeedAnAdministratorInTheModule
+mutate "a Confluence mapping is read by anyone" internal/exchange/confluence_people.go \
+  's.replace("\tif run.Kind == KindConfluence {\n\t\tif err := s.requireAdministrator", "\tif false {\n\t\tif err := s.requireAdministrator")' $app -run TestThePeopleStepIsOnlyForTheMakerOfTheImport
+mutate "an account is matched to a person who cannot sign in" internal/exchange/confluence_people.go \
+  's.replace("if found != len(list) {", "if false {")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
+mutate "a restriction names a person who was made inactive after the mapping" internal/exchange/confluence_people.go \
+  's.replace("\t\t\tif active[to] {\n\t\t\t\tout[account] = to", "\t\t\tif true {\n\t\t\t\tout[account] = to")' $app -run TestOnlyActivePeopleCanBeMatchedToAnAccount
+mutate "a display name carries markup" internal/exchange/confluence_people.go \
+  's.replace(" || strings.ContainsAny(name, \"<>\")", "")' ./internal/exchange/ -run TestANameWithMarkupOrWithoutWordsIsRefused
+mutate "a person matched here loses to a display name" internal/exchange/confluence_plan.go \
+  's.replace("\tif _, isPerson := p.people[account]; isPerson {\n\t\treturn \"\"\n\t}\n", "")' ./internal/exchange/ -run TestAPersonMatchedHereWinsOverAName
+mutate "any number of accounts are matched" internal/exchange/confluence_people.go \
+  's.replace("if len(accounts) > maxMappedAccounts {", "if false {")' ./internal/exchange/ -run TestTooManyNamesAreRefused
+mutate "any number of names are given" internal/exchange/confluence_people.go \
+  's.replace("if len(in) > maxMappedAccounts {", "if false {")' ./internal/exchange/ -run TestTooManyNamesAreRefused
+mutate "the accounts a backup holds are not bounded" internal/exchange/confluence_people.go \
+  's.replace("len(s.by) >= maxTrackedAccounts || ", "")' ./internal/exchange/ -run TestTheAccountsTheListHoldsAreBoundedWhateverTheBackupHolds
+mutate "an account of the backup is listed past the limit" internal/exchange/confluence_people.go \
+  's.replace("if len(all) > maxListedAccounts {", "if false {")' ./internal/exchange/ -run TestTheListOfAccountsIsLimitedAndTheRestIsCounted
+mutate "a Jira site may be any address" internal/exchange/confluence_jira.go \
+  's.replace("(u.Scheme != \"http\" && u.Scheme != \"https\")", "false")' ./internal/exchange/ -run TestOnlyAWebAddressWithoutAUserOrAQueryIsAJiraSite
+mutate "a Jira address may carry a user" internal/exchange/confluence_jira.go \
+  's.replace("if u.User != nil || ", "if ")' ./internal/exchange/ -run TestOnlyAWebAddressWithoutAUserOrAQueryIsAJiraSite
+mutate "any text is taken for a Jira issue key" internal/exchange/confluence_jira.go \
+  's.replace("name == \"jira\" && issueKey.MatchString(key)", "name == \"jira\" && key != \"\"")' ./internal/exchange/ -run TestAJiraKeyThatIsNoKeyIsNeverTakenAsOne
+mutate "a table of the new kind is read without a limit" internal/exchange/confluence_tables.go \
+  's.replace("if e.rows[table] >= maxExtraRows {", "if false {")' ./internal/exchange/ -run TestAValueOfTheNewTablesIsCutAndATableHoldsAtMostSoManyRows
+mutate "a count of the report grows with the backup" internal/exchange/confluence_tables.go \
+  's.replace("if _, known := counts[name]; !known && len(counts) >= maxCountedKeys {", "if false {")' ./internal/exchange/ -run TestPropertiesAreCountedByANameThatCannotGrowTheReport
+mutate "an imported task that is long overdue sends a reminder" internal/pages/imported.go \
+  's.replace("return tasks.SettleOverdue(ctx, tx, in.ID)", "return nil")' $app -run TestAnImportedTaskThatIsOverdueIsNeverRemindedOf
+mutate "a restriction closes no page in the count" internal/exchange/confluence_plan.go \
+  's.replace("\t\t\tp.counts.closedPages++\n", "")' $app -run TestThePeopleStepListsEachAccountWithWhatItTouches
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.
