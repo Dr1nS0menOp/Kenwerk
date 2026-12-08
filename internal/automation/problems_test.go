@@ -3,6 +3,7 @@
 package automation
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -49,7 +50,7 @@ var problemCases = []struct {
 	{"an unknown type", onPublish(Action{Type: "x"}),
 		Problem{Step: 0, Where: "step/0", Kind: kindInput, Code: "not_an_action", Message: "Choose what this step does."}},
 	{"a page step without a page", Definition{Trigger: Trigger{Kind: TriggerIncoming}, Actions: []Action{{Type: ActArchive}}},
-		Problem{Step: 0, Where: "step/0", Kind: kindFit, Code: "needs_page", Message: "This step needs a page. Add a Find pages step before it."}},
+		Problem{Step: 0, Where: "step/0", Kind: kindFit, Code: "needs_page", Message: "This step needs a page. Choose a trigger that gives a page, add a Find pages step before it, or put it inside a For each step."}},
 	{"a restriction with a group", onPublish(Action{Type: ActRestrict, Restricted: "view", TargetID: &someGroup}), Problem{}},
 }
 
@@ -160,14 +161,4 @@ func TestADefinitionNamesWhatItRefersTo(t *testing.T) {
 	}
 }
 
-func sameIDs(a, b []uuid.UUID) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
+func sameIDs(a, b []uuid.UUID) bool { return slices.Equal(a, b) }

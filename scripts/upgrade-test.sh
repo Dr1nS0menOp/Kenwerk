@@ -185,6 +185,34 @@ if switch_events; then
   read_on 8092 "$by_old_switched" old-switched
 fi
 
+# Spec 121 (AU4): a rule in a format the old release cannot read whole waits while that release
+# runs, because it would drop what it does not know when it saves the rule. A rule that stays in
+# format 1 is saved as before, and the old release reads it. A future old release that knows
+# format 2 already saves it at once: the check of the old release says whether it does.
+each_definition='{"trigger":{"kind":"schedule","every":"weekly","at":"09:00"},"actions":[{"type":"for_each","set":{"kind":"inactive","months":12},"steps":[{"type":"add_label","label":"old"}]}]}'
+rule_each="{\"name\":\"Each\",\"enabled\":false,\"definition\":$each_definition}"
+rule_plain='{"name":"Plain","enabled":false,"definition":{"trigger":{"kind":"schedule","every":"weekly","at":"09:00"},"actions":[{"type":"find_pages","older_days":365},{"type":"add_label","label":"old"}]}}'
+save_rule() { # port body: prints the status of the save, and keeps the answer in $work/rule
+  curl -s -m 20 -b "$cookie" -X POST -H 'Content-Type: application/json' -d "$2" \
+    -o "$work/rule" -w '%{http_code}' "http://localhost:$1/api/v1/admin/rules" || echo 000
+}
+echo "3c. a rule of format 2 waits while the old release runs; format 1 crosses both"
+call 8092 PUT /api/v1/admin/experimental '{"on":["automation","rule_cards"]}' >/dev/null
+old_knows_format=
+case $(call 8091 POST /api/v1/admin/rules/check "{\"definition\":$each_definition}" 2>/dev/null || true) in
+  *'"format":2'*) old_knows_format=1 ;;
+esac
+plain=$(call 8092 POST /api/v1/admin/rules "$rule_plain" | field id)
+contains "$(call 8091 GET "/api/v1/rules/$plain")" '"name":"Plain"'
+status=$(save_rule 8092 "$rule_each")
+if [ -n "$old_knows_format" ]; then
+  [ "$status" = 201 ] || { echo "the old release knows format 2, yet the save answered $status: $(cat "$work/rule")" >&2; exit 1; }
+  each=$(field id <"$work/rule")
+else
+  [ "$status" = 409 ] && contains "$(cat "$work/rule")" older_release_running ||
+    { echo "a rule of format 2 beside the old release answered $status: $(cat "$work/rule")" >&2; exit 1; }
+  each=
+fi
 echo "4. the load balancer drops the old node, which then stops gracefully"
 echo 8092 >"$work/ports"
 sleep 1
@@ -214,6 +242,19 @@ if [ -z "$switched_beside_old" ]; then
   by_new_switched=$(write_on 8092 new-switched)
 fi
 
+# A node that stopped counts after a minute; then the rule of format 2 is saved.
+if [ -z "$each" ]; then
+  echo "4c. the old release stopped: a rule of format 2 is saved"
+  for _ in $(seq 1 90); do
+    status=$(save_rule 8092 "$rule_each")
+    [ "$status" = 409 ] || break
+    sleep 1
+  done
+  [ "$status" = 201 ] || { echo "a rule of format 2 after the old release stopped answered $status: $(cat "$work/rule")" >&2; exit 1; }
+  each=$(field id <"$work/rule")
+  stored=$(psql "$url" -tAc "SELECT format FROM automation_rules WHERE id = '$each'")
+  [ "$stored" = 2 ] || { echo "a rule with a For each step was stored as format $stored" >&2; exit 1; }
+fi
 # Every event of the log reached every consumer, and the NATS consumers of the new release
 # finished what they held: then the worker notes the drain, within a minute.
 echo "4b. every event of the log reaches every consumer, and NATS drains"
@@ -257,7 +298,18 @@ fi
 read_on 8091 "$by_old" old
 read_on 8091 "$by_new" new
 read_on 8091 "$by_new_switched" new-switched
-
+# The old release reads a rule of format 2, judges what it does not know a problem, and so never
+# switches it on or runs it.
+if [ -z "$old_knows_format" ]; then
+  rolled=$(call 8091 GET "/api/v1/rules/$each")
+  case $rolled in
+    *'"problems":[]'* | *'"problems":null'*) echo "the old release sees no problem in a rule of format 2: ${rolled:0:300}" >&2; exit 1 ;;
+  esac
+  status=$(curl -s -m 20 -b "$cookie" -X PUT -H 'Content-Type: application/json' -o "$work/rule" -w '%{http_code}' \
+    -d "{\"name\":\"Each\",\"enabled\":true,\"definition\":$each_definition}" "http://localhost:8091/api/v1/rules/$each" || echo 000)
+  [ "$status" != 200 ] || { echo "the old release switched on a rule of format 2" >&2; exit 1; }
+fi
+contains "$(call 8091 GET "/api/v1/rules/$plain")" '"name":"Plain"'
 # The events and jobs both releases left behind went through: none failed, none set aside,
 # and the outbox empties (OPS-070). After the switch, a release that knows it sequences what
 # waits; one from before it publishes to NATS, as before.

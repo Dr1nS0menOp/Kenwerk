@@ -1,6 +1,6 @@
 # 121: Automation that works
 
-Status: draft (study AU, 2026-12-06). Nothing in this spec is built yet
+Status: draft (study AU, 2026-12-06). Wave AU4 is built (2026-12-07, see "Wave AU4"); the other waves are not
 Phase: after 1.0 unless the product owner moves it (blueprint 08, `05-waves-to-1-0.md`, section 5.5; question Q1); automation stays an experimental part that starts off (ADR-043, ADR-055)
 Lines: PLT-026, PLT-027, PLT-059, PLT-060, PLT-062 to PLT-069, PLT-071 to PLT-073, PLT-075 to PLT-077, PLT-079, PLT-080, PLT-082 to PLT-086, PLT-088, PLT-105 to PLT-116, PLT-118 to PLT-128, PLT-137, PLT-138, PLT-144 to PLT-146, and the new lines PLT-165 to PLT-184 (blueprint 03, chapter 12)
 Decision record: ADR-058
@@ -571,6 +571,172 @@ During a rolling upgrade a node of the previous release serves requests beside a
 - **Incoming calls (AU9):** at most 6 statements before a run starts: the network address count, the address, the received count, the seen id, the accepted count, the run. A refused call costs at most 3, and one refused by the network address count costs 1.
 - **Outgoing calls (AU10):** one read of the sealed secret per call, beside the existing check of the allowed host.
 
+## Wave AU4: *for each* and its sets (built 2026-12-07)
+
+Wave AU4 builds the server side of PLT-071 to PLT-073 and PLT-077, and the format machinery of D21. The screen side, the arm on the canvas and *for each* in the add menu, is AU5. Sweeps over a scope (PLT-172 to PLT-174) are AU13. The decisions D25 to D35 below were taken in this wave.
+
+### The study of sets and related items (PLT-071)
+
+PLT-071 lists five ready-made sets and says that which items are related to a page needs its own study. Read on `main` at `73e5efed`:
+
+- **Every step of today's catalogue acts on a page,** on a person (notify, e-mail, watchers, task) through a page, or on the outside (webhook, chat). No step acts on a comment, a file, a task or a watcher by itself. An item of such a kind would have nothing to do in a round until a step that acts on it exists.
+- **What hangs together with a page, as pages:**
+  - its children (`pages.parent_id`);
+  - every page below it (`page_tree`);
+  - the pages it links to and the pages that link to it (`page_links`, which the Content screen already reads for broken links and orphans).
+  - Its parent and its siblings are one page and the children of that one, so they add nothing a person cannot reach with *below* from the right page.
+- **Tasks** (`page_tasks`) have a page, a person, a due date and a text. A round over a task would need the task's text and its person as values and as a recipient. Those are PLT-076 (wave AU7).
+- **The Content screen** (SPC-061) filters on:
+  - owner, including disabled people;
+  - status, label and contributor (someone who wrote a version);
+  - last changed and created;
+  - "not active for 1, 3, 6 or 12 months", which leaves out pages with children unless asked.
+
+  It lists through `perm_listed_pages`, so archived pages, drafts of others and templates never show. The query is `contentSQL` in `internal/pages/content.go`.
+
+So the sets of AU4 are pages only (D27 to D29).
+
+### The format
+
+A *for each* step is a new action type, `for_each`, with three fields that only this type reads:
+
+```json
+{ "type": "for_each",
+  "set":   { "kind": "inactive", "months": 6 },
+  "when":  { "kind": "all", "items": [ { "kind": "has_label", "value": "archive" } ] },
+  "steps": [ { "type": "archive" } ] }
+```
+
+- **`set`**, which items the step goes through:
+
+  | `kind` | Its fields | The pages |
+  |---|---|---|
+  | `inactive` | `months` (1, 3, 6 or 12), `with_parents` | not changed for that long; pages with children left out unless `with_parents` (SPC-061) |
+  | `owner_disabled` | none | whose owner's account is not active |
+  | `related` | `related`: `children`, `below`, `links_to` or `linked_from` | related to the page the trigger gives; needs a trigger that gives one |
+  | `pages_with_tasks` | `overdue` | that hold an open task, or an open task past its date |
+  | `criteria` | `criteria`: one row per kind, so at most 8 | that match every row |
+
+- **Each criteria row** has a `kind` and its value:
+
+  | `kind` | Its fields |
+  |---|---|
+  | `authors` | `people` (1 to 20): wrote a version |
+  | `owners` | `people` (1 to 20) |
+  | `owner_disabled` | none |
+  | `status` | `value` |
+  | `label` | `value` |
+  | `inactive` | `months`, `with_parents` |
+  | `changed` | `from` and/or `until`, as `2026-12-07` |
+  | `created` | `from` and/or `until`, as `2026-12-07` |
+
+- **`when`** is a tree of conditions, the same kinds and limits as the rule's own. It is judged on each item, as the rule's account sees that page. Stage 7 of spec 091 planned `when` for its `check` step, so both use one shape.
+- **`steps`** are the actions done on each item that meets `when`, in order.
+
+**Where a problem is.** `step/<i>/set`, `step/<i>/conditions` or `step/<i>/condition/<n>`, `step/<i>/steps` or `step/<i>/step/<j>`, with `step` the number of the *for each* step. The screen of cards reads the first two parts, so today a problem inside an arm shows on the card of its *for each* step. AU5 can place it on the inner card without a change on the server.
+
+**Limits** (D30, PLT-072):
+
+- a *for each* holds no *for each* and no Find pages;
+- every step counts toward the 50 steps of a rule, inside an arm or not;
+- a set holds at most 100 pages;
+- the 50 actions a run may take count across every round.
+
+### Running
+
+- **The set** is listed once, when the run reaches the step:
+  - as the account of the run: the rule's account, or the caller in a test by someone who does not hold the rule (spec 092 D4);
+  - through `perm_listed_pages` with the token limits (`CredentialSpaces`);
+  - in the rule's space, or in an instance rule's chosen spaces;
+  - published pages of the tree kinds, the oldest change first, at most 100.
+  - The listing lives with the module that owns the tables: `pages.Service.PagesForRule` and `tasks.Service.PagesWithOpenTasks`. Both keep published pages of the tree kinds only, so a blog post with a task is not in the set of pages with tasks.
+- **Each item:**
+  - `when` is judged on the page loaded as the account sees it. A page the account no longer sees, or that is gone since the listing, is passed over.
+  - The inner steps then run with that page, through the module method a person uses, as the account.
+  - Each step is stored under the key `<i>.<j>:<page>` before the next one, so a run tried again after a crash repeats nothing.
+- **A refusal on one item** is that item's alone. The account may not do the step, or no longer sees the page: the step is recorded as skipped (`account_may_not`, `not_visible`), and the run goes on with the next item. Any other failure fails the run, as a step outside an arm does (D31).
+- **At 50 actions** the *for each* stops, records `limit_of_actions` once, and the run goes on after it. Each step after it is then skipped at the limit, as today.
+- **A *for each* gives no page to the steps after it.** A page step after it still needs a trigger that gives a page, or a Find pages step.
+- **A test run** lists the set and judges `when` the same way. Each inner step says what it would do on each page, under the same permission rule.
+
+### What a trigger gives (PLT-077)
+
+- The check answers `gives`: `page`, `post`, `space`, `person` or `none`.
+- A step inside a *for each* has the item's page, so a page step there fits any trigger. Conditions inside an arm do not need a page from the trigger, and the rule's own conditions still do (D1).
+- The English advice of `needs_page` and `conditions_need_page` now names *For each*.
+- The screen's own words for it wait for AU5, which lets a person add the step (D32).
+
+### The format machinery (D21, D33)
+
+- **`Definition.Format()`** works the format out from what a definition uses, through one table per sort of kind: actions and conditions. A kind not in a table is of format 1, and `for_each` is of format 2. AU6 and stage 7 each add one line to it.
+- **Format 1 whenever possible:** a rule without a *for each* stays format 1, byte for byte as before.
+- **`format`** is in the answer of a rule and of the check, and in the audit details of `rule.created`, `rule.changed` and `rule.taken_over`. It is worked out from the definition and never taken from a client.
+- **A save that states a newer format than this release knows** (`format` in the body) is refused whole: `400 format_too_new`. A client of a newer release then never has a rule read here without what this release does not know.
+- **The column `automation_rules.format`** (migration 0099) lets the upgrade guide and support count format-2 rules with one query. Its check is `format >= 1`, so a later format needs no migration of the check.
+- **The hold:** making, changing or taking over a rule with a definition of format 2 is refused with `409 older_release_running` while a node of an older release was seen in the last minute. The test is the one spec 074 uses: a live node with a lower highest migration. The hold rests on the format, not on a part, so it holds with `rule_cards` off too (`features.RefuseFormatWhileOlderReleaseRuns`). Format-1 saves are never held.
+- **The previous release, frozen:** `internal/automation/testdata/previous-release.json` lists every trigger, condition kind, action type and field of `main` at `73e5efed`. The tests in `format_test.go` read the kinds of this release from the source and fail in three cases:
+  - a kind that the previous release lacks is not of a format above 1 (`TestEveryNewKindHasAFormatAboveOne`);
+  - a field that the previous release lacks is not listed with its reason (`TestEveryNewFieldIsListedWithItsReason`);
+  - the previous release would read a ready fixture of a format above 1 without a problem (`TestThePreviousReleaseNeverRunsWhatItCannotRead`).
+
+### Old and new nodes
+
+- **The previous release** decodes `for_each` into its own types, drops `set`, `when` and `steps`, and finds `not_an_action`. It never runs such a rule (`rule_has_problems`). Saving one there would lose the inner steps, which is why no format-2 rule may be saved while such a node runs.
+- **After a step back** to the previous release, a format-2 rule shows "Choose what this step does." and does not run. `docs/operations/upgrade.md` says to switch such rules off, or remove their *for each* steps, before going back.
+- **The migration** only adds the column and its check, and may run twice. The previous release does not read the column, and its inserts get the default 1, which is right for every rule it can make.
+
+### Load budget of a run with a *for each*
+
+Class: background work, as every run.
+
+| What | Statements |
+|---|---|
+| Listing the set | 1 |
+| `when` on one item | the page as the account sees it, its ancestors and the groups of its author, as `factsFor` does today |
+| One inner step | that of the step outside an arm: its values (the page as the account sees it) and its module method |
+| Storing a step | 1, as today |
+
+- **Ceiling of one run:** one listing, at most 100 items judged, and at most 50 actions. No query runs per item for `when` when the arm has none.
+- **Measured** on 12 pages with one label step each: the job of the run sent 565 statements with a *for each*, and 564 with the same step after Find pages. About 47 statements a page come from the label step itself (its permission checks, the change, the audit entry, the event and the stored step), not from the set.
+- **So a run with a *for each* costs what the Find pages rule it replaces costs,** plus the note of how many it found. Its ceiling is that of today's run: 50 actions.
+- **Conditions inside the step are what a *for each* adds.** Judging them loads the page as the account sees it, with its ancestors, labels and the groups of its author: measured at 30 statements a page (925 against 565 over the same 12 pages). They run for every page of the set, up to 100, whether or not a step follows, so the conditions of one run cost at most about 3,000 statements. With 50 actions of about 47 statements each, the worst run is about 5,400 statements, spread over one job. A rule on an event can run that often per event, within the runs an hour of the installation (100 by default, spec 015), the same ceiling a Find pages rule has today; the conditions add up to 100 page loads a run to it. Pushing the conditions into the listing query, as AU13 plans for sweeps, would bring that down.
+- **Pinned in a test** (`TestAForEachStaysWithinItsQueryBudget`, `internal/app/rule_foreach_test.go`): a run with a *for each* may send at most 5 statements more than the same steps after Find pages over the same pages, and its conditions at most 35 statements a page.
+- **The Find pages limits stay:** 100 pages a set, 50 actions a run, 50 steps a rule. Nothing here sweeps a space in batches; that is AU13.
+
+### Tests and mutation lines
+
+- **Unit tests** (`internal/automation/foreach_test.go`, `format_test.go`):
+  - problems of every set and criterion;
+  - the nesting limit, and the count of 50 steps;
+  - the places of inner problems;
+  - a page step that fits inside an arm;
+  - no page given after an arm;
+  - the walker over inner steps;
+  - the format of every kind;
+  - the frozen previous release.
+- **Integration tests** (`internal/app/rule_foreach_test.go`):
+  - a set holds only what the account may see, also in a test by someone else;
+  - an instance rule's set stays in its spaces;
+  - the arm judges each page;
+  - a refusal on one item skips only that item;
+  - the 50 actions across rounds, and at most 100 pages in a set;
+  - the inactive set without and with pages that have children, and the two link sets each their own way;
+  - a retry repeats nothing;
+  - related sets;
+  - pages with tasks;
+  - criteria find what the Content screen finds;
+  - the hold for the older release, for making, changing and taking over a rule, and no hold on switching a rule off;
+  - the format is worked out, not taken;
+  - a save that states a newer format is refused whole;
+  - the migration may run twice;
+  - the audit detail `format`;
+  - the check's `gives` and `format`;
+  - the load budget.
+- **Mutation lines** in `scripts/mutation-check.sh`, one for each rule above that guards access or the format.
+- **The upgrade test** (`scripts/upgrade-test.sh`) gains a step:
+  - while both releases run, a format-2 save on the new node is held, unless the old node knows the format;
+  - after the step back, the old node does not run a format-2 rule that the new node saved.
+
 ## Waves
 
 Sizes as blueprint 08, 5.3: S about 3 to 4 hours, M about 6, L about 9. Each wave starts by checking its lines against the code, writes its tests first, and ends with `make check` green and its pictures seen by the product owner. **Sonnet** builds every wave unless it says Opus. Where an Opus review is asked, it covers the named functions and their tests and mutation lines only, not the whole wave.
@@ -625,6 +791,49 @@ Points 1, 2, 3, 6 and 7 of the feedback settle what is asked: deleting cards, dr
 - **D22. Stage 7 of spec 091 (E1) keeps its plan and its place,** and shares the format machinery of D21. PLT-137 turns built only when AU5 and E1 have both landed.
 - **D23. Nothing changes in who a rule runs as.** The holder rules of specs 092 and 093 stay. A sweep, a dry run and a query all read as the account (or as the caller for a test by someone else, spec 092 D4).
 - **D24. When PLT-082 lets others change a rule, a change by a non-holder switches a rule that is on off,** and only the holder switches it on again (AU11). So the holder's rights never run steps that the holder did not choose, which is what spec 092 closed.
+
+Wave AU4 added these, **decided on the product owner's behalf on 2026-12-07, and may be overruled:**
+
+- **D25. *For each* is a new action type, `for_each`, with `set`, `when` and `steps`.**
+  - Only that type reads the three fields, so the previous release sees an unknown type and runs nothing (spec 091, rule 1).
+  - `when` is the shape stage 7 planned for its `check` step, so one condition step and the arm share it.
+- **D26. Every set lists pages the account may see, through `perm_listed_pages`.**
+  - The sets look in the rule's space, or in an instance rule's chosen spaces, within a token's limits.
+  - They hold published pages of the tree kinds, the oldest change first, at most 100.
+  - Archived pages are left out, as on the Content screen.
+- **D27. Related items are pages:** the children, every page below, the pages it links to, and the pages that link to it.
+  - Comments, files, tasks and watchers wait until a step acts on them. No step does yet, so a round over them would do nothing.
+  - A related set needs a trigger that gives a page. It stays in the rule's space, or in an instance rule's chosen spaces.
+- **D28. The ready-made set of tasks is `pages_with_tasks`:** the pages that hold an open task, optionally only one past its date.
+  - A round over the tasks themselves needs a task's text and person as values and as a recipient, which are PLT-076 (AU7).
+  - That set will be a new kind then, never a new meaning of this one. So PLT-071 stays partly until AU7.
+- **D29. Criteria are the filters of SPC-061, as rows that must all match.**
+  - The rows: authors, owners, owner disabled, status, label, not active for some months, changed between, created between.
+  - One row per kind, as each filter of the Content screen has one field, so a set is always one query; at most 20 people a row.
+  - They are a set of *for each* only. Find pages keeps its three fields (D2): a new field on `find_pages` would be dropped by the previous release, which would then find every page. So PLT-073 stays partly: criteria in a Find pages lookup would need a new type, which is not planned yet.
+- **D30. A *for each* holds no *for each* and no Find pages, in this release.**
+  - A *for each* inside a *for each* turns a run's 100 items into 10,000, beyond the load budget of a run.
+  - A later release may allow it: this release would then see the inner step as a problem and run nothing, so allowing it later is safe.
+  - Every step, inside an arm or not, counts toward the 50 steps of a rule.
+- **D31. A refusal on one item skips that item; any other failure fails the run.**
+  - A step that the account may not do on one item, or a page it no longer sees, is recorded as skipped. The run goes on with the next item, so one page among 100 does not stop the other 99.
+  - Any other failure fails the run, as a step outside an arm does.
+  - A step outside an arm keeps today's behaviour.
+- **D32. What a trigger gives is answered by the server (`gives`), and its English advice names *For each*.**
+  - The screen's translated advice keeps its words until AU5, because advice to add a step that the screen cannot add yet would mislead.
+  - PLT-077 stays partly until AU5.
+- **D33. The format machinery:**
+  - one format table per sort of kind;
+  - `format` worked out, answered and stored in a column whose check is `format >= 1`;
+  - `format_too_new` for a save that states a format newer than this release knows;
+  - the frozen previous release in `testdata`;
+  - and the hold on the format, not on a part. While a node of an older release runs, no new or changed definition of format 2 or above is saved by anyone, also with `rule_cards` off (`features.RefuseFormatWhileOlderReleaseRuns`). A save that keeps the stored definition as it is, such as switching a rule off, writes nothing new and is never held, so a holder can always switch a rule off. The hold asks whether any older node runs, not whether that node knows format 2. That holds a little longer than needed in an upgrade between two releases that both know format 2, which is safe.
+- **D34. *For each* needs no experimental part of its own.**
+  - Automation is one already, and every feature is reachable through the API (PLT-184).
+  - `rule_cards` does not join `partsHeldForOlderReleases`, because the hold is on the format.
+- **D35. The number of a format is given when its wave lands, as a migration's is.**
+  - AU4 brings format 2.
+  - A wave that adds kinds in a later release than the one that brought format 2 takes the next number. Waves that land in the same release share one.
 
 ## Questions for the product owner
 

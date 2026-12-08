@@ -1,0 +1,28 @@
+{
+  "frozen_at": "main at 73e5efed, the code before wave AU4",
+  "triggers": [
+    "page.published", "page.edited", "page.moved", "page.copied", "page.archived", "page.deleted", "page.commented",
+    "page.labelled", "page.status_changed", "page.owner_changed", "blog.published", "blog.commented", "blog.labelled",
+    "attachment.added", "attachment.removed", "task.created", "task.ticked", "person.mentioned",
+    "group.member_added", "group.member_removed", "space.created", "space.archived",
+    "schedule", "manual", "incoming"
+  ],
+  "conditions": [
+    "all", "any", "not", "in_space", "below_page", "has_label", "has_status", "title_contains", "text_contains",
+    "created_by", "older_than", "member_of"
+  ],
+  "actions": [
+    "find_pages", "new_from_template", "copy", "move", "archive", "delete", "restrict", "add_label", "remove_label",
+    "set_status", "set_owner", "add_comment", "add_watcher", "remove_watcher", "notify", "email", "assign_task",
+    "webhook", "chat"
+  ],
+  "fields": {
+    "definition": ["trigger", "conditions", "actions", "spaces"],
+    "trigger": ["kind", "every", "at"],
+    "condition": ["kind", "value", "days", "items"],
+    "action": [
+      "type", "text", "label", "color", "to", "target_id", "space_id", "parent_id", "title", "older_days", "address",
+      "body", "with_text", "restricted"
+    ]
+  }
+}

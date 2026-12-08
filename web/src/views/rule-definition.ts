@@ -30,6 +30,34 @@ export interface RuleAction {
   body?: string;
   with_text?: boolean;
   restricted?: string;
+  /** For a For each step (spec 121, AU4): the pages it goes through. */
+  set?: RuleSet;
+  /** For a For each step: the conditions each page must meet. */
+  when?: Condition;
+  /** For a For each step: the steps done on each page; none of them is a For each step. */
+  steps?: RuleAction[];
+}
+
+/** The pages a For each step goes through (spec 121, D26 to D29). */
+export interface RuleSet {
+  kind: 'inactive' | 'owner_disabled' | 'related' | 'pages_with_tasks' | 'criteria';
+  months?: number;
+  with_parents?: boolean;
+  related?: 'children' | 'below' | 'links_to' | 'linked_from';
+  overdue?: boolean;
+  criteria?: Criterion[];
+}
+
+/** One row of criteria: a filter of the Content screen; every row must match. */
+export interface Criterion {
+  kind: 'authors' | 'owners' | 'owner_disabled' | 'status' | 'label' | 'inactive' | 'changed' | 'created';
+  people?: string[];
+  value?: string;
+  months?: number;
+  with_parents?: boolean;
+  /** A day as 2026-12-07. */
+  from?: string;
+  until?: string;
 }
 
 export interface Definition {
@@ -65,12 +93,19 @@ export interface Rule {
   problems: Problem[];
   /** Whether the person asking holds the rule (spec 092); only the holder changes it. */
   you_hold: boolean;
+  /** The oldest format that holds the definition: 2 once it has a For each step (spec 121). */
+  format: number;
 }
+
+/** What a trigger gives the steps after it (PLT-077). */
+export type TriggerGives = 'page' | 'post' | 'space' | 'person' | 'none';
 
 /** The answer of the check: what a definition still needs, and names the viewer may see. */
 export interface Checked {
   problems: Problem[];
   names: Record<string, string>;
+  format: number;
+  gives: TriggerGives;
 }
 
 export const EVENT_TRIGGERS = [

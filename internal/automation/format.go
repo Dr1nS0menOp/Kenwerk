@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package automation
+
+// The format of a rule (spec 091, "The format of a rule"; spec 121, D21 and D33). During a
+// rolling upgrade a node of the previous release reads the same rows: it drops every field it
+// does not know, and judges an unknown kind as a problem, so it never runs a rule it does not
+// understand. A rule therefore stays in format 1 whenever it can, and a definition that uses a
+// kind of a newer format is saved only once no node of an older release runs.
+
+const (
+	formatOne = 1
+	// formatNewest is the newest format this release knows. An import that says it is newer is
+	// refused whole, rather than read with parts left out.
+	formatNewest = 2
+)
+
+// actionFormats and conditionFormats name, for each kind that format 1 did not have, the format
+// that brought it. A wave that adds a kind adds its line here, with the format of the release it
+// lands in (D35); TestEveryNewKindHasAFormatAboveOne fails until it does.
+var (
+	actionFormats    = map[string]int{ActForEach: 2}
+	conditionFormats = map[string]int{}
+)
+
+// Format works out the format of a definition from what it uses. It is never taken from a
+// client: a client that said format 1 for a For each step would get past the hold.
+func (d Definition) Format() int {
+	format := formatOne
+	d.walkSteps(func(at stepAt) { format = max(format, actionFormats[at.action.Type]) })
+	d.walkConditions(func(c Condition) { format = max(format, conditionFormats[c.Kind]) })
+	return format
+}

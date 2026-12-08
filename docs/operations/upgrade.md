@@ -203,6 +203,11 @@ Then `docker compose --profile pdf --profile office up -d --build`. Administrati
 - **The administration:** migration 0095 adds the program of the office service and its password to the stored connections. An address stored before stays Collabora. With two nodes of different releases, a node of the previous release reads an office helper stored in the administration as Collabora, and its previews fail until it is upgraded. With one node there is no overlap.
 - **Helm:** the chart can now run the helpers, with `pdfHelper.enabled` and `officeHelper.enabled`. Their passwords come from the release's secret, under `pdf-password` and `office-password`.
 
+## Rules with a *for each* step (spec 121)
+
+- **During the upgrade:** migration 0099 only adds the column `automation_rules.format`, with the default 1, and may run twice. While a node of the previous release still runs, a rule with a *for each* step cannot be made, changed or taken over (`409 older_release_running`), because that release would drop the steps inside when it saved the rule. Finish the upgrade of every node first; a node that stopped counts after a minute. Every other rule saves as before.
+- **Before going back** to the previous release, switch off the rules of format 2, or remove their *for each* steps. That release shows such a rule as having a problem ("Choose what this step does.") and never runs it; a person who saves it there loses the steps inside. This query lists them: `SELECT id, name, space_id FROM automation_rules WHERE format >= 2;`
+
 ## Rolling back
 
 Expand migrations leave the old structure in place, so the previous version runs on a database the new version has migrated. Roll back by starting the previous version.
@@ -234,7 +239,7 @@ Administration, Overview, **Upgrades** shows each node with its release, the new
 
 `scripts/upgrade-check.sh <commit>` builds the release at that commit and the one in the checkout, and runs `scripts/upgrade-test.sh` between them. That test starts the old version with traffic, starts the new one on the same database, runs both, stops the old one, and fails on any failed request. It switches the events to PostgreSQL while both run (or once the old one stops, when it is from before the switch), and fails unless every event of the log reaches every consumer, NATS is noted as drained, and `kenwerk events check` passes before and after the rollback.
 
-It also writes across versions: the old version publishes a page, saves a draft, comments and uploads a file; the new one reads all of it, writes its own, and the old one reads that while both run. Then it stops the new one and starts the old one again on the migrated database, as a rollback, which reads everything both wrote. At the end no job may have failed, no event may be set aside and the outbox must be empty, and the audit chain both wrote must hold.
+It also writes across versions: the old version publishes a page, saves a draft, comments and uploads a file; the new one reads all of it, writes its own, and the old one reads that while both run. Then it stops the new one and starts the old one again on the migrated database, as a rollback, which reads everything both wrote. At the end no job may have failed, no event may be set aside and the outbox must be empty, and the audit chain both wrote must hold. For rules, the new version saves a rule of format 1 that the old one reads, is refused a rule of format 2 while the old one runs (unless the old one knows that format), saves it once the old one stopped, and after the rollback the old version shows that rule with a problem and will not switch it on.
 
 CI runs it on every pull request and every push to main, with the target branch or the previous commit of main as release N.
 
