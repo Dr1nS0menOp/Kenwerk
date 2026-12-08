@@ -65,6 +65,12 @@ type ConfluenceReport struct {
 	ParentGaps   map[string]int        `json:"parent_gaps"`
 	Placeholders int                   `json:"placeholders"`
 	Unread       []string              `json:"unread_tables"`
+	// Accounts is the people step: each account of the backup with what it touches. It is in the
+	// report until the run starts; a finished run keeps the counts and drops the list (D21).
+	Accounts []ConfluenceAccount `json:"accounts,omitempty"`
+	People   ConfluencePeople    `json:"people"`
+	// ClosedPages counts the pages that stay closed because a subject could not be matched.
+	ClosedPages int `json:"closed_pages"`
 }
 
 // StartConfluenceImport stores a space backup from Confluence and reads it for the report.
@@ -172,21 +178,6 @@ func (s *Service) readConfluenceSource(ctx context.Context, run ImportRun) (conf
 	return confluenceSource{x: x, budget: budget, done: func() { x.close(); done() }}, nil
 }
 
-// confluencePeople is who the mapping names, by account id, for people who are active here.
-func (s *Service) confluencePeople(ctx context.Context, m ImportMapping) (map[string]uuid.UUID, error) {
-	out := map[string]uuid.UUID{}
-	for account, to := range m.Accounts {
-		var active bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active')`, to).Scan(&active); err != nil {
-			return nil, err
-		}
-		if active {
-			out[account] = to
-		}
-	}
-	return out, nil
-}
-
 // groupsByName lists the groups here by their name in small letters, to match a backup's groups.
 func (s *Service) groupsByName(ctx context.Context) (map[string]uuid.UUID, error) {
 	rows, err := s.pool.Query(ctx, `SELECT lower(name), id FROM groups`)
@@ -219,7 +210,9 @@ func (s *Service) confluencePlanner(ctx context.Context, src confluenceSource, t
 	if err != nil {
 		return nil, err
 	}
-	return newPlanner(src.x, targets, people, groups, importer, s.instanceID, values.MaxUploadBytes()), nil
+	p := newPlanner(src.x, targets, people, groups, importer, s.instanceID, values.MaxUploadBytes())
+	p.names, p.jiraSites = m.Names, m.JiraSites
+	return p, nil
 }
 
 // readConfluence makes the report of a backup. It runs the planner over every page, and
@@ -308,7 +301,7 @@ func authorsOf(x *cfIndex) int {
 	for _, it := range x.items {
 		for _, key := range []string{it.creator, it.modifier} {
 			if key != "" {
-				seen[firstOf(x.accounts[key], key)] = true
+				seen[x.directory.accountOf(key)] = true
 			}
 		}
 	}
@@ -318,6 +311,8 @@ func authorsOf(x *cfIndex) int {
 // finishReport writes the warnings of a report. They hold counts, never text of the space.
 func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, x *cfIndex) {
 	report.Notes = p.counts.notes
+	report.Accounts, report.People = p.accountReport()
+	report.ClosedPages = p.counts.closedPages
 	warn := func(n int, format string) {
 		if n > 0 && len(result.Warnings) < maxWarnings {
 			result.Warnings = append(result.Warnings, fmt.Sprintf(format, n))
@@ -432,6 +427,8 @@ func (s *Service) writeConfluence(ctx context.Context, c identity.Caller, run *I
 	report.Authors = authorsOf(src.x)
 	result.Warnings = []string{}
 	finishReport(result, report, p, src.x)
+	// The run holds the counts of the people, never who they are (D21).
+	report.Accounts = nil
 	return w.finish(ctx, p)
 }
 

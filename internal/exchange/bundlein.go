@@ -39,6 +39,10 @@ type ImportMapping struct {
 	SpaceKey    string                  `json:"space_key"`
 	// Accounts maps the account ids of an export from Confluence to people here (spec 119, D7).
 	Accounts map[string]uuid.UUID `json:"accounts,omitempty"`
+	// Names gives an account of the export a display name instead of a person (spec 119, D19).
+	Names map[string]string `json:"names,omitempty"`
+	// JiraSites gives the address of each Jira site the export names by its server id (spec 119, D24).
+	JiraSites map[string]string `json:"jira_sites,omitempty"`
 }
 
 // StartBundleImport stores a bundle and reads it for the report.
@@ -63,6 +67,11 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 	if m.Fingerprint != "" && !fingerprintNamesSigner(m.Fingerprint, run.Report) {
 		return run, apperr.Invalid("This fingerprint does not match the signer of the bundle.")
 	}
+	if run.Kind == KindConfluence {
+		if m, err = s.confluenceChoices(ctx, c, run, m); err != nil {
+			return run, err
+		}
+	}
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return run, err
@@ -72,7 +81,7 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 			return err
 		}
 		if _, err := audit.Record(ctx, tx, c.Event("import.mapped", "import", id.String(), "", map[string]any{"people": len(m.People),
-			"accounts": len(m.Accounts), "fingerprint": m.Fingerprint != ""})); err != nil {
+			"accounts": len(m.Accounts), "names": len(m.Names), "fingerprint": m.Fingerprint != ""})); err != nil {
 			return err
 		}
 		_, err := outbox.Enqueue(ctx, tx, "import.mapped", map[string]any{"import_id": id})

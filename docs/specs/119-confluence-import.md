@@ -1,6 +1,6 @@
-# 119: Importing a space exported from Confluence (wave CI1)
+# 119: Importing a space exported from Confluence (waves CI1 and CI1b)
 
-Status: built (format 1 of 3; formats 2 and 3 are waves CI2 and CI3)
+Status: built (format 1 of 3; formats 2 and 3 are waves CI2 and CI3). CI1b, the second round on format 1, is built too: see "Wave CI1b" below.
 Phase: 1.0 (moved before 1.0 by the product owner on 2026-12-06, ADR-057)
 Lines: EXC-031, EXC-032 (in part), SEC-354; the roadmap wish "Importing a space exported from Confluence"
 
@@ -50,6 +50,15 @@ What the shape showed, and what this spec relies on:
 - The tables, beyond those of the task: `bandana`, `pagetemplates`, `likes`, `trackbacklinks`, `extrnlnks`, `usercontent_relation`, `content_relation`, `os_propertyentry`, `content_data_classification_mapping`, `templateproperties`, `templateattachments`, `templateattachmentproperties`, `content_permissions`, `spaceroles`, `spacerole_permissions`, `spacerole_assignments`, `space_alias`, `space_owner`, `whiteboardContentIds`, `space_export_counts`, a set of add-on tables for tasks, calendars and the sidebar, and `whiteboards/data/whiteboardExport_1.csv`.
 - `user_mapping` has the columns `user_key`, `username`, `lower_username` and `aaid`, and **no e-mail address**. No other table names people by address.
 
+Wave CI1b used the same sample under the same conditions, with these additions to what was read. Scripts printed only numbers and technical names that match a strict pattern (letters, digits, dots, colons and dashes), never a value, a title, a person or a label:
+
+- the column header of `contentproperties` (`propertyid`, `propertyname`, `stringval`, `longval`, `dateval`, `contentid`), `links` (`linkid`, `destpagetitle`, `lowerdestpagetitle`, `destspacekey`, `lowerdestspacekey`, `contentid`, ...) and `AO_BAF3AA_AOINLINE_TASK` (`assignee_user_key`, `body`, `complete_date`, `complete_user_key`, `content_id`, `create_date`, `creator_user_key`, `due_date`, `global_id`, `id`, `task_status`, `update_date`, `space_id`, `content_visible`, `space_visible`, `page_title`, `uuid`);
+- how often each name of a content property occurs, and how many of the task rows match a task in a text by (`content_id`, `id`): all of them do, by the count of the run;
+- for the macros that CI1b converts, the names of their parameters and which `ac:` and `ri:` elements sit inside a parameter: an `include`, an `excerpt-include`, a `children` and a `pagetree` carry the page they point to as `ac:link` with `ri:page` inside the parameter, and a `view-file` carries a file as `ri:attachment` (sometimes `ri:content-entity`) inside its `name` parameter. The words of such a parameter are empty, which is why CI1 kept them as a bare note;
+- how long the `pluginkey` of the app content is (up to about 100 characters) and how many different ones there are (three).
+
+Nothing of this was copied: the tests of CI1b are written by hand with invented rows.
+
 ### What each part becomes
 
 The last column says where the meaning comes from: **doc** (a public source above), **shape** (the header of the sample, under the exception), or **assumed** (our reading, checked by the counts of the run on the sample and by the dry-run report on every import).
@@ -61,7 +70,7 @@ The last column says where the meaning comes from: **doc** (a public source abov
 | `content`, `contenttype = BLOGPOST`, current | as above | A blog post (`kind = post`) at the top of the tree | doc |
 | `content`, `contenttype = PAGE` or `BLOGPOST`, `prevver` set | `prevver`, `version`, `lastmodifier`, `lastmoddate`, `versioncomment`, `title` | An older version of that page, with its author, date and note, marked imported | doc |
 | `content`, `content_status` other than `current` (drafts, trash) | | Left out, and counted | doc |
-| `content` of any other `contenttype` (such as `FOLDER` or `DATABASE`), current, that holds a page | `contentid`, `title`, `parentid`, `child_position` | A page with its title and a note that says what it was, so the pages below it keep their place; any other row of such a kind is left out, and counted by kind (D16) | doc (the REST API of Confluence Cloud names folders and databases as kinds of content), assumed (how the backup writes them) |
+| `content` of any other `contenttype` (such as `FOLDER` or `DATABASE`), current, that holds a page | `contentid`, `title`, `parentid`, `child_position`, `pluginkey` | A page with its title and a note that says what it was, so the pages below it keep their place; any other row of such a kind is left out, and counted by kind (D16). CI1b: a `FOLDER` becomes a real folder (D25), a `DATABASE` always comes in as a page with a note that its rows are not in the backup, and app content (`CUSTOM`) is counted by `pluginkey` (D25) | doc (the REST API of Confluence Cloud names folders and databases as kinds of content), assumed (how the backup writes them) |
 | `bodycontent` | `contentid`, `body`, `bodytypeid` | The text of the version it belongs to, through the storage-format reader | doc, assumed (`bodytypeid = 2` is the storage format; other types become text) |
 | `content`, `contenttype = COMMENT`, current | `pageid`, `parentcommentid`, `creator`, `creationdate` | A comment on the page, a reply under its parent | doc |
 | `content`, `contenttype = ATTACHMENT`, current | `contentid`, `title` (the file name), `pageid`, `version` | A file of the page, from `attachments/<page>/<file>/<version>` | doc, shape, assumed |
@@ -70,7 +79,10 @@ The last column says where the meaning comes from: **doc** (a public source abov
 | `content_permissions` | `content_id`, `permission_type`, `principal_type`, `principal_id`, `groupname`, `deleted_id` | Also a restriction (D12) | shape, assumed |
 | `content_restriction_states` | `content_id`, `content_restriction_state`, `deleted_id` | A page marked restricted with nobody we can name is closed to the importer (D12) | shape, assumed |
 | `spacepermissions` | `permtype`, `permgroupname`, `permusername`, `permalluserssubject`, `active` | Grants of the space to matched groups and people, at most Editor (D13) | doc, assumed |
-| `user_mapping` | `user_key`, `aaid` | Who wrote what, as an account id to map (D7) | shape |
+| `user_mapping` | `user_key`, `username`, `lower_username`, `aaid` | Who wrote what, as an account id to map (D7). CI1b: the accounts are listed with what each touches, and an administrator maps each (D17 to D21) | shape |
+| `contentproperties` (CI1b) | `propertyname`, `stringval`, `contentid` | `titleEmoji` becomes the emoji of the page, `contentAppearance` the full width of the page; every name is counted in the report (D26) | shape, assumed (what the two properties hold) |
+| `links` (CI1b) | `destpagetitle`, `destspacekey`, `contentid` | Checks the internal links: how many point to a page that does not come along (D26) | shape |
+| `AO_BAF3AA_AOINLINE_TASK` (CI1b) | `content_id`, `id`, `assignee_user_key`, `due_date`, `task_status` | Fills the person and the date of a task that its text does not hold, and its state when the text has none (D26) | shape, assumed (that `id` is the task id of the text, which the run on the sample confirms by counts) |
 | `exportDescriptor.properties` | its presence | The sign that the zip is this format | doc |
 
 The storage format inside each body:
@@ -87,14 +99,14 @@ The storage format inside each body:
 | `ac:task-list`, `ac:task`, `ac:task-status`, `ac:task-body` | A task list, done or not |
 | `ac:emoticon` | Its name in words, such as "(smile)" |
 | `ac:placeholder` | Left out: it is a hint to writers, not text |
-| `ac:layout`, `ac:layout-section`, `ac:layout-cell` | The cells one after the other, top to bottom; columns are left out (assumed: a reader loses the side-by-side form, not the text) |
+| `ac:layout`, `ac:layout-section`, `ac:layout-cell` | The cells one after the other, top to bottom (assumed: a reader loses the side-by-side form, not the text). CI1b: a section of two to five cells becomes columns (D22) |
 | `ac:structured-macro` `info`, `note`, `tip`, `warning`, `panel` | A panel of the matching kind with its body |
 | `ac:structured-macro` `code`, `noformat` | A code block; `language` and `title` kept when the gate allows them |
 | `ac:structured-macro` `expand` | An expandable section with its title |
 | `ac:structured-macro` `status` | A status mark with its words and the nearest colour |
-| `ac:structured-macro` `toc`, `children`, `excerpt-include`, `include`, other macros | A note panel that names the macro, lists its parameters as text and keeps the words of its body (SEC-354, D10) |
+| `ac:structured-macro` `toc`, `children`, `excerpt-include`, `include`, other macros | A note panel that names the macro, lists its parameters as text and keeps the words of its body (SEC-354, D10). CI1b: the macros in the table of D22 become their equal here; every other macro stays this note, now with the page or file it points to |
 | `ac:inline-comment-marker` | Its words; the mark itself is left out (D11) |
-| `time datetime` | Its date as text |
+| `time datetime` | Its date as text. CI1b: a date here is a date mark, so a task has its due date (D26) |
 | `at:` template variables, unknown elements | Their words (SEC-354) |
 
 ### What is left out, and why
@@ -102,7 +114,7 @@ The storage format inside each body:
 - **Formats 2 and 3.** The XML export carries the same objects in one large XML file (`entities.xml`), so it needs a streaming XML reader that feeds the same rows to the same writer: wave **CI2**, size M. The HTML export holds rendered pages without history, authors, comments or restrictions; the existing HTML import already reads a zip of pages, so wave **CI3** (size S) adds its tree file (`index.html`) and its attachment folders. Both are told apart from format 1 today by their content, with a clear message.
 - **Older versions of files.** A file comes in at its current version. Kenwerk's files keep their own versions, but the older ones are rarely needed after a move and would double the work of the largest part of the import. They are counted in the report.
 - **Inline comments as marks in the text.** They come in as page comments, and the report says how many. The anchor in the text is lost, because it points to a place in the storage format that the conversion changes.
-- **Likes, watchers (`notifications`), page templates, whiteboards, calendars, the sidebar, tasks of the task add-on (`AO_BAF3AA_...`; the tasks in the text do come along), views, classification, space roles and aliases.** Either Kenwerk has no equal yet, or it would be personal data of people who are not here. The report names each table it does not read.
+- **Likes, watchers (`notifications`), page templates, whiteboards, calendars, the sidebar, views, classification, space roles and aliases.** Either Kenwerk has no equal yet, or it would be personal data of people who are not here. The report names each table it does not read. (CI1b reads three of the tables CI1 left out: `contentproperties`, `links` and the tasks of the task add-on, `AO_BAF3AA_AOINLINE_TASK`; D26.)
 - **Drafts and the trash.** A draft was never published, and the trash was deleted on purpose.
 - **E-mail matching for this format.** The format holds no addresses (D7).
 - **The descriptor's values.** The importer only checks that it is there.
@@ -136,6 +148,108 @@ The storage format inside each body:
 - **D14. Sizes.** The upload counts against `max_import_mib` (up to 10 GiB). The zip may unpack to five times that, as every import. The archive may hold 200,000 entries. A body larger than 32 MiB becomes a note that says it was too large. A file larger than the upload limit is skipped and counted, not a failure.
 - **D16. A folder keeps its pages in place.** Pages can hang below rows of kinds this importer does not read, such as folders and databases; without those rows, the pages below them would go to the top of the tree. Such a row, when it holds a page, comes in as a page with its title and a note that says what it was (SEC-354: visible, not silently dropped). A folder has nothing more to carry; a database's own content does not come along. Decided on the product owner's behalf on 2026-12-06, may be overruled.
 - **D15. Who sees it.** The report and the progress belong to the person who started the import, as every import.
+
+The decisions of wave CI1b follow (see "Wave CI1b" for the study). Those marked "on the product owner's behalf" were decided in the wave and may be overruled.
+
+- **D17. A people step before the run.** The report lists the accounts of the backup, each with the key the mapping uses, its `user_key`, `username` and `aaid`, and how many pages it wrote or was mentioned on, how many comments it wrote, how many restrictions name it and on how many pages it is mentioned (at most 2,000 accounts, the busiest first; the rest are counted). `GET /api/v1/imports/{id}/mapping` answers the stored choices, and `PUT` stores them. A `PUT` of a Confluence import changes only the parts it sends: `accounts`, `names`, `jira_sites` and `space_key` each replace what was stored when present, and leave it when absent (a client that only changes the key never wipes the people). Only an administrator may read or set it, checked in the module.
+- **D18. A mapped account is a person, everywhere.** `accounts` maps an account to a person here who is active. The person is the author of what the account wrote, the person a mention names (and who gets the task a text gives them), and the subject of a restriction that names the account. A restriction on a mapped account is a real restriction for that person. A mapping to someone who does not exist or is not active is refused when it is set.
+- **D19. A name is not a person.** `names` gives an account a display name instead. A mention of it shows that name as text (`@Name`, never a link, never a person), because the export holds no name of its own (D7). It does not make the account an author (the importer stays the author, D7), and it opens nothing: a restriction on an account with a name only is as unmatched as one with nothing. The name is stored in the text of every version it appears in, which cannot be changed later; it is at most 100 characters, without markup or direction marks. (On the product owner's behalf.)
+- **D20. The key of an account.** The mapping, the counts and the restrictions use one key per account: the `aaid`, else the `username`, else the `user_key`. A restriction names an account by its user key or by its user name, and a mention by its user key or account id; each is resolved to that key through `user_mapping`, also by the lower-case user name. An account that `user_mapping` does not know is listed by the name it was found under.
+- **D21. Unmatched stays closed, and is reported.** A subject that is not mapped is replaced by the importer, as in D12, and the report counts how many pages that closed (`closed_pages`) and, for each account, how many restrictions name it. A page marked restricted with nobody named counts as closed too. No page opens because a subject is unknown. A finished run's report keeps the counts and drops the identifiers of the accounts, so the stored report holds no names (the people step needs them only until the run starts).
+- **D22. Macros that have an equal here become it.** The table below says which, and what each does with its parameters. A macro that is not in it stays the note of D10, now naming the page or file its parameters point to. A macro whose target does not come along (a page outside the backup, a file that is missing) also stays a note. The conversions run in a table of functions, one per name, so adding a macro is one line.
+
+| Macro (names are as the storage format writes them) | Becomes | Parameters used |
+|---|---|---|
+| `expand`, `ui-expand` | An expandable section | `title` |
+| `section` with `column` | Columns of 2 to 5 (more or fewer: the blocks one after the other) | `width` of the first two decides a layout with a sidebar |
+| `ac:layout-section` of 2 to 5 cells | Columns | `ac:type` decides the sidebar |
+| `toc` | A table of contents block | `minLevel`, `maxLevel`, `type` (flat is a line), `outline`, `exclude` |
+| `children` | A list of child pages | `page` (or the page itself), `depth`, `sort`, `reverse` |
+| `pagetree` | The page tree below a page | `root` (a page, `@self` or `@parent`) |
+| `include` | The other page shown here (embedded page) | the page, which is the unnamed parameter |
+| `excerpt` | A named excerpt | `name` when it passes the check of a name, else `excerpt`; `hidden` |
+| `excerpt-include` | The excerpt of another page | the page; `nopanel` leaves the frame out |
+| `view-file` | A file of the page, from the imported attachment | `name` (the file, on its own page or another) |
+| `drawio` | The preview image of the drawing, and the file with its source | `diagramName` |
+| `details` | A page properties block (facts) around the table in its body | `id`, `hidden` |
+| `detailssummary` | A report of page properties | the labels of `label` or of a simple `cql`, `headings`, `id`, `sortBy` |
+| `jira`, `jirachart` | See D24 | `key`, `serverId`, `jqlQuery`, `jql` |
+
+- **D23. The target of a macro is read from the parameter's elements.** The words of a parameter are empty when it holds a link or a file, so the reader takes the `ri:page` (`ri:content-title`, `ri:space-key`), `ri:attachment` (`ri:filename`, and the `ri:page` it may sit on) or `ri:content-entity` (a file by its content id) inside it. A page is matched by title in the backup, as links are. A text that includes itself becomes a link and a note. Loops between pages that include each other are stopped where they are shown, by the server (spec 012, D10), and the import writes them as they are: the test imports a loop and reads it back. A `pagetree` or `children` whose root cannot be found stays a note.
+- **D24. Jira.** A `jira` macro with a `key` that looks like an issue key (letters, digits and underscores, a dash, digits; nothing else is accepted) becomes the key as text in code form, in the line where the macro sat. When an administrator gave the address of its Jira site, it is a link to `<address>/browse/<key>`. The macro names its site by `serverId`, and the report lists each `serverId` with how many macros use it; `jira_sites` maps a `serverId` to an address (http or https, no user, query or fragment, at most 50 sites). A macro with a query (`jqlQuery`, `jql`) or a chart (`jirachart`) shows the query in code form after "Not carried over: jira", because a query cannot run here. The address is the only thing the export does not hold. (On the product owner's behalf: the key and the site are carried, the query is not run.)
+- **D25. Folders, databases and apps.** A `FOLDER` row becomes a real folder here (an entry in the tree without text; D16 had made it a page with a note), also when nothing hangs below it. A `DATABASE` row always comes in as a page that says it was a database and that its rows are not in the backup. A page cannot hold a database that is not there. App content (`contenttype = CUSTOM`) is not in the backup in a form this import reads: it is counted by the `pluginkey` of its row (a technical name of at most 128 characters; any other name is counted as `other`), the report says so in a line, and when such a row holds pages it comes in as a page with a note that names its `pluginkey`. A folder that is the home page of the space is not made a folder.
+- **D26. Three more tables.** `contentproperties`: `titleEmoji` becomes the emoji of the page (a character, or the hexadecimal code of one, checked as every emoji of a page) and `contentAppearance` or `content-appearance-published` with the word `full-width` makes the page full width; every property name is counted in the report (a run of six digits or more in a name counts as `#`, at most 100 names, the rest as `other`). `links`: each link of a page of the space is counted as inside the backup or not (a link to another space is not counted as a problem); the report says how many point outside. `AO_BAF3AA_AOINLINE_TASK`: a task in a text is matched by (`content_id`, `id`) to its row; the person (when mapped) and the date are put in the line of the task only when the text holds none, and `CHECKED` ticks a task whose text has no state. Every row is read defensively: a row with a missing or wrong number is counted and skipped, a value is cut at 1,000 characters, and a table holds at most 500,000 rows of this kind (the rest is counted).
+- **D27. No burst of reminders.** An import writes the tasks of a text as any publish does, but a task whose date has passed at the time of the import is marked as told, so nobody receives a reminder for a task of years ago. Imports send no notice of an assignment or a mention, as before.
+- **D28. The indexes that blocks read.** A page written by an import also fills the indexes a publish fills for page properties and includes (`page_facts`, `page_includes`), or a report of page properties and the list of pages that show a page would be empty after an import. (This also holds for the import of a bundle.)
+- **D29. The report counts macros, apps and properties.** `macros` counts every macro by name, `notes` those that stayed a note, `plugins` the unread rows by `pluginkey`, `properties` the content properties by name, `jira_sites` the Jira sites, and `folders`, `databases`, `closed_pages` and `links` give counts. Every key is a short technical name (D10's rule), and each map holds at most 100 different keys; the rest are counted as `other`, so a crafted backup cannot grow the stored report.
+- **D30. A comment holds only what a comment may hold.** A comment passes the gate of a text, but a body that a comment cannot hold (a table, a panel, a heading, columns) comes in as its words, as a block that the gate refuses does (D10).
+- **D31. A container keeps the rest of the page.** The blocks inside a panel, an expandable section, a column, a page properties block and an excerpt are checked one by one, as the blocks of the page are, so one refused block becomes its words and the container keeps its form.
+- **D32. Sizes.** A parameter value is cut at 2,000 characters before it is used, a page keeps at most 200 macros converted to an include or a list (more stay notes), columns nest to the depth of the document, and the people step holds at most 5,000 mapped accounts and names.
+- **D33. The sample, once more.** CI1b read the sample as written in "A private sample" and ran the importer on it once more, locally, with the counts below the report of the wave.
+
+## Wave CI1b
+
+### Why
+
+The product owner ran CI1 on a real space: 2,948 pages, 14,484 versions, 737 comments, 4,885 files, 2,151 labels and 41 authors. 28,523 macros had become notes (the largest: `jira` 14,464, `view-file` 2,010, `ui-button` 1,714, `details` 1,548, `include` 1,182, `document-state` 1,027, `pagebreak` 998, `tasks-report-macro` 944, `contentbylabel` 569, `drawio` 508, `column` 507). 1,101 restrictions named someone who is not here, so those pages were closed to the importer. 184 folders and other kinds came in as pages with a note, 76 `DATABASE` items and 13 database embeds had nowhere to go, 65,293 items of app content were not imported, and 37 tables were unread. Mentions had no names, and many macros were broken. The product owner asked for: a people step, the macros that have an equal, Jira as links, real folders, the tables with a home here, a clear report for databases and apps, and counts per macro and per `pluginkey`.
+
+### What the study found in the editor
+
+- Kenwerk's document has expandable sections, columns (2 to 5, with sidebar layouts), a table of contents and lists of child pages and of the page tree (dynamic blocks), embedded pages and excerpts (`embedded_page`, `show_excerpt`, `excerpt`), files, images, page properties (`pageFacts`) and their report (`facts_report`), mentions, dates and tasks with a person and a date. It has no block that edits a draw.io diagram from an import: a drawing is a PNG that carries the diagram, which an import of a preview image does not make. So `drawio` brings the preview as an image and the source as a file (D22).
+- The tree has real folders (`pages.kind = folder`), which hold pages and restrictions and have no text of their own. It has no way to import the rows of a database from a backup that does not hold them (D25).
+- A page has an emoji and a full-width switch (page look, spec 009). It has no home for a cover picture, page status or minor-edit flags, so those properties are counted and left (D26).
+- Tasks have a person (the first mention in their line) and a date (the first date mark), and a reminder goes to the person when the date arrives. That is why D27 marks old dates as told.
+- `InsertImported` filled search, links, mentions and tasks, but not the block indexes (D28).
+- The server stops a loop of includes where it shows it (spec 012, D10), so the import does not have to find loops across pages written one at a time.
+- The Jira macros of the sample name their site by `serverId` and by a name, never by an address (D24).
+
+### Tables and counts of the run on the sample (numbers only)
+
+The sample's own counts are in the report of the wave (`docs/reports/2026-12-07-wave-ci1b.md`).
+
+### No line dropped
+
+Every line of the study and the behaviour of CI1 is still true unless the table says so. "Kept" means unchanged, "extended" that CI1b adds to it, "changed" that CI1b replaces part of it.
+
+| Line of CI1 | State | Where |
+|---|---|---|
+| Table `spaces` to a new space | kept | |
+| `content` PAGE current to a published page | kept | |
+| `content` BLOGPOST current to a post | kept | |
+| `content` older versions to versions marked imported | kept | |
+| `content` drafts and trash left out, counted | kept | |
+| `content` other kinds that hold pages: a page with a note (D16) | changed: a folder is a folder, a database always a page with a note, an app row counted by `pluginkey` | D25 |
+| `bodycontent` through the storage reader | extended: targets of macros read | D22, D23 |
+| COMMENT to comments with replies | extended: only what a comment may hold | D30 |
+| ATTACHMENT to files from `attachments/<page>/<file>/<version>` | kept | D9 |
+| `label`, `content_label` to labels | kept | |
+| `content_perm_set`, `content_perm` to restrictions | extended: mapped accounts become persons | D18, D20 |
+| `content_permissions` restrictions | extended: same | D18, D20 |
+| `content_restriction_states` closed to the importer | kept, and reported | D21 |
+| `spacepermissions` grants at most Editor | extended: mapped persons by key or name | D13, D20 |
+| `user_mapping` to accounts | extended: listed with counts, mapped by an administrator | D17 |
+| `exportDescriptor.properties` | kept | |
+| Storage elements `p` to `td`, marks, `a`, `ac:link` (page, attachment, url, user, space), `ac:image`, tasks, emoticon, placeholder | kept; `ri:user` shows a name when D19 gives one | D19 |
+| `ac:layout` cells one after the other | extended: 2 to 5 cells are columns | D22 |
+| Panels `info` `note` `tip` `warning` `panel`, `code`, `noformat`, `status` | kept | |
+| `expand` | extended: also `ui-expand` | D22 |
+| `toc`, `children`, `excerpt-include`, `include` as a note | changed: they become their equal | D22 |
+| Other macros as a note naming the macro | extended: the note names the page or file it points to | D22 |
+| `ac:inline-comment-marker` to words | kept | D11 |
+| `time datetime` to text | changed: a date mark | D26 |
+| `at:` variables, unknown elements to words | kept | |
+| Left out: formats 2 and 3 | kept (CI2, CI3) | |
+| Left out: older versions of files | kept | |
+| Left out: inline comments as marks | kept | |
+| Left out: likes, watchers, templates, whiteboards, calendars, sidebar, views, classification, space roles, aliases | kept | |
+| Left out: tasks of the task add-on | changed: read | D26 |
+| Left out: drafts and the trash; e-mail matching; the descriptor's values | kept | D7 |
+| Behaviours 1 to 8 | kept; behaviour 3 now also lists the people to map | D17 |
+| D1 to D16 | kept; D12 and D13 extended by D18, D20 and D21; D16 changed by D25 | |
+| Threat model rows | kept; rows added below | |
+| Load and memory budget | kept; extended below | |
+| Permissions and audit | kept; two routes added | |
+| Acceptance criteria of CI1 | kept; those of CI1b added | |
 
 ## Threat model
 

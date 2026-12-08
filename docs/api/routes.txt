@@ -164,6 +164,7 @@ GET /api/v1/groups/{id}                                        object:group.mana
 GET /api/v1/header-footer                                      permission:use_product scope:content:read
 GET /api/v1/import-limit                                       authenticated scope:content:read
 GET /api/v1/imports/{id}                                       authenticated scope:content:read
+GET /api/v1/imports/{id}/mapping                               authenticated scope:content:read
 GET /api/v1/invitation-requests                                session-only authenticated scope:people:read
 GET /api/v1/jobs/{id}                                          object:job.owner scope:content:read
 GET /api/v1/labels                                             authenticated scope:content:read

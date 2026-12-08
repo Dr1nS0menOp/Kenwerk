@@ -37,6 +37,8 @@ type storageLinks struct {
 	page   func(title, spaceKey string) (uuid.UUID, bool)
 	file   func(filename, onPageTitle string) (uuid.UUID, bool)
 	person func(userKey, accountID string) (uuid.UUID, bool)
+	// name is the display name an administrator gave an account that is no person here, else "".
+	name func(userKey, accountID string) string
 }
 
 // storageResult is a body turned into a document, with what could only be kept as text.
@@ -532,6 +534,12 @@ func firstChild(n *xnode, names ...string) *xnode {
 func (r *storageReader) mention(user *xnode, marks []document.Mark) []document.Node {
 	if id, ok := r.links.person(user.attr("ri:userkey"), user.attr("ri:account-id")); ok {
 		return []document.Node{{Type: document.TypeMention, Attrs: map[string]any{"id": id.String()}}}
+	}
+	if r.links.name != nil {
+		// A name given by an administrator is text, never a person (spec 119, D19).
+		if name := r.links.name(user.attr("ri:userkey"), user.attr("ri:account-id")); name != "" {
+			return textNodes("@"+name, marks)
+		}
 	}
 	return textNodes(unknownPersonMentioned, marks)
 }

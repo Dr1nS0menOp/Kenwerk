@@ -12,7 +12,11 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
-const maxExchangeBody = 1 << 20
+const (
+	maxExchangeBody = 1 << 20
+	// maxMappingBody holds the choices of the people step: up to 5,000 accounts and names.
+	maxMappingBody = 3 << 20
+)
 
 func (s *Server) registerExchangeRoutes() {
 	r := s.router
@@ -29,6 +33,7 @@ func (s *Server) registerExchangeRoutes() {
 	r.HandleFunc("PUT /api/v1/spaces/{id}/pdf-design", Object("space.administer"), s.handlePDFDesignSet)
 	// An import belongs to the person who started it, and the module decides that too.
 	r.HandleFunc("GET /api/v1/imports/{id}", me, s.handleImportGet)
+	r.HandleFunc("GET /api/v1/imports/{id}/mapping", me, s.handleImportMappingGet)
 	r.HandleFunc("PUT /api/v1/imports/{id}/mapping", me, s.handleImportMapping)
 	r.HandleFunc("POST /api/v1/imports/{id}/run", me, s.handleImportRun)
 	r.HandleFunc("POST /api/v1/imports/{id}/undo", me, s.handleImportUndo)
@@ -167,13 +172,26 @@ func (s *Server) handleImportGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, run)
 }
 
+func (s *Server) handleImportMappingGet(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	m, err := s.deps.Exchange.Mapping(r.Context(), s.caller(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
 func (s *Server) handleImportMapping(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
 		return
 	}
 	var in exchange.ImportMapping
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
+	if decodeJSON(w, r, maxMappingBody, &in) != nil {
 		badBody(w)
 		return
 	}

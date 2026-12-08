@@ -240,6 +240,14 @@ func (s *Service) PagesWithOpenTasks(ctx context.Context, c identity.Caller, q P
 	return out, err
 }
 
+// SettleOverdue marks the open tasks of a page whose date has already passed as told, so the
+// reminder of a task that was written years ago, in another product, never goes out. A task
+// that is due today or later keeps its reminder.
+func SettleOverdue(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `UPDATE page_tasks SET due_notified = true WHERE page_id = $1 AND NOT done AND due_on < current_date`, pageID)
+	return err
+}
+
 // Due is a task whose person must be reminded.
 type Due struct {
 	ID       uuid.UUID

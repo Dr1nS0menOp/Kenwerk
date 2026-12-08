@@ -57,6 +57,7 @@ var idRoutes = map[string]idRoute{
 	"GET /api/v1/exports/{id}":                                {owner: "the maker of the export"},
 	"GET /api/v1/exports/{id}/file":                           {owner: "the maker of the export"},
 	"GET /api/v1/imports/{id}":                                {owner: "the maker of the import"},
+	"GET /api/v1/imports/{id}/mapping":                        {owner: "the maker of the import"},
 	"PUT /api/v1/imports/{id}/mapping":                        {owner: "the maker of the import"},
 	"POST /api/v1/imports/{id}/run":                           {owner: "the maker of the import"},
 	"POST /api/v1/imports/{id}/undo":                          {owner: "the maker of the import"},

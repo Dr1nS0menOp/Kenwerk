@@ -172,6 +172,7 @@ var routeScopes = map[string]string{
 	"GET /api/v1/header-footer":                                 identity.ScopeContentRead,
 	"GET /api/v1/import-limit":                                  identity.ScopeContentRead,
 	"GET /api/v1/imports/{id}":                                  identity.ScopeContentRead,
+	"GET /api/v1/imports/{id}/mapping":                          identity.ScopeContentRead,
 	"GET /api/v1/invitation-requests":                           identity.ScopePeopleRead,
 	"GET /api/v1/jobs/{id}":                                     identity.ScopeContentRead,
 	"GET /api/v1/labels":                                        identity.ScopeContentRead,

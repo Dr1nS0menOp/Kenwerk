@@ -122,7 +122,7 @@ type cfIndex struct {
 	labels       map[int64][]string
 	restrictions map[int64][]cfRestriction
 	grants       []cfGrant
-	accounts     map[string]string
+	directory    *cfDirectory
 	entries      map[int64]map[int64]*zip.File
 	tables       map[string]TableCount
 	unread       []string
@@ -235,7 +235,7 @@ type cfStep struct {
 func readConfluenceIndex(files map[string]*zip.File, root string, budget *unpackBudget, dir string) (*cfIndex, error) {
 	x := &cfIndex{items: map[int64]*cfItem{}, versions: map[int64][]*cfItem{}, comments: map[int64][]*cfItem{},
 		files: map[int64][]*cfItem{}, labels: map[int64][]string{}, restrictions: map[int64][]cfRestriction{},
-		accounts: map[string]string{}, entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
+		directory: newDirectory(), entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
 		budget: budget, interned: map[string]string{}, statuses: map[string]int{},
 		otherKinds: map[string]int{}, parentGaps: map[string]int{}, gone: map[int64]string{}, others: map[int64]*cfItem{}}
 	spool, err := os.CreateTemp(dir, "import-confluence-*")
@@ -299,13 +299,6 @@ func (x *cfIndex) readOne(f *zip.File, table string, read func(tableRow) error) 
 	count, err := readTable(rc, confluenceTableLimits, read)
 	x.tables[table] = count
 	return err
-}
-
-func (x *cfIndex) readUser(r tableRow) error {
-	if key := r.text("user_key"); key != "" {
-		x.accounts[x.intern(key)] = firstOf(r.text("aaid"), r.text("username"))
-	}
-	return nil
 }
 
 func (x *cfIndex) readSpace(r tableRow) error {

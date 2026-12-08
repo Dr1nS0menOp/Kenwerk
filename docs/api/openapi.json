@@ -5710,6 +5710,32 @@
       }
     },
     "/api/v1/imports/{id}/mapping": {
+      "get": {
+        "operationId": "get /api/v1/imports/{id}/mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "imports"
+        ],
+        "x-access": "authenticated scope:content:read",
+        "x-scope": "content:read"
+      },
       "put": {
         "operationId": "put /api/v1/imports/{id}/mapping",
         "parameters": [

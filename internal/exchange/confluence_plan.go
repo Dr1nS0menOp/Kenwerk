@@ -168,7 +168,10 @@ type cfPagePlan struct {
 // cfCounts are what a plan found, for the report. Counts only, never text.
 type cfCounts struct {
 	missingFiles, largeFiles, droppedVersions, badLabels, unmatched, keptAsWords, unreadBodies int
-	notes                                                                                      map[string]int
+	// closedPages counts the pages that stay closed to everyone but the importer because a
+	// subject of a restriction could not be matched (D21).
+	closedPages int
+	notes       map[string]int
 }
 
 // cfPlanner turns the rows of one page into what is written. The report and the run use the
@@ -185,12 +188,18 @@ type cfPlanner struct {
 	counts     cfCounts
 	now        time.Time
 	pageTitles map[int64]string
+	// names are display names given to accounts that are no person here (D19), jiraSites the
+	// address of each Jira site by its server id (D24).
+	names, jiraSites map[string]string
+	// stats counts what each account touches; met is what the page being planned touches.
+	stats *accountStats
+	met   touched
 }
 
 func newPlanner(x *cfIndex, targets map[string]uuid.UUID, people, groups map[string]uuid.UUID, importer, origin uuid.UUID, maxUpload int64) *cfPlanner {
 	p := &cfPlanner{x: x, targets: targets, titles: map[string]int64{}, people: people, groups: groups,
 		importer: importer, origin: origin, maxUpload: maxUpload, counts: cfCounts{notes: map[string]int{}}, now: time.Now().UTC(),
-		pageTitles: map[int64]string{}}
+		pageTitles: map[int64]string{}, stats: newAccountStats(), met: touched{}}
 	for _, it := range x.pages {
 		key := strings.ToLower(strings.TrimSpace(it.title))
 		if _, taken := p.titles[key]; !taken {
@@ -214,18 +223,36 @@ func (p *cfPlanner) target(kind cfKind, id int64) uuid.UUID {
 
 // author is who wrote something here: the person the mapping names, else the importer (D7).
 func (p *cfPlanner) author(userKey string) uuid.UUID {
+	p.met.add(p.account(userKey, ""), metAsAuthor)
 	if id, ok := p.person(userKey, ""); ok {
 		return id
 	}
 	return p.importer
 }
 
+// account is the key of the account that a user key or an account id names (D20).
+func (p *cfPlanner) account(userKey, accountID string) string {
+	return p.x.directory.accountOf(firstOf(accountID, userKey))
+}
+
 func (p *cfPlanner) person(userKey, accountID string) (uuid.UUID, bool) {
-	if accountID == "" {
-		accountID = firstOf(p.x.accounts[userKey], userKey)
-	}
-	id, ok := p.people[accountID]
+	id, ok := p.people[p.account(userKey, accountID)]
 	return id, ok
+}
+
+// nameOf is the display name given to an account that is no person here, else "". A person
+// matched here always wins over a name (D19).
+func (p *cfPlanner) nameOf(userKey, accountID string) string {
+	account := p.account(userKey, accountID)
+	if _, isPerson := p.people[account]; isPerson {
+		return ""
+	}
+	return p.names[account]
+}
+
+// mentioned counts a mention of an account on the page being planned.
+func (p *cfPlanner) mentioned(userKey, accountID string) {
+	p.met.add(p.account(userKey, accountID), metAsMention)
 }
 
 // fileFor finds the file a body points to: by name on the page itself, or on the page named.
@@ -271,8 +298,10 @@ func (p *cfPlanner) links(page *cfItem) storageLinks {
 		},
 		file: func(name, onPage string) (uuid.UUID, bool) { return p.fileFor(page, name, onPage) },
 		person: func(userKey, accountID string) (uuid.UUID, bool) {
+			p.mentioned(userKey, accountID)
 			return p.person(userKey, accountID)
 		},
+		name: p.nameOf,
 	}
 }
 
@@ -318,6 +347,8 @@ func (p *cfPlanner) moment(t time.Time) time.Time {
 // plan reads one page: its versions, files, labels, restrictions and comments.
 func (p *cfPlanner) plan(it *cfItem) (cfPagePlan, error) {
 	out := cfPagePlan{source: it.id}
+	p.met = touched{}
+	defer func() { p.stats.settle(p.met) }()
 	kind := pages.KindPage
 	if it.kind == cfPost {
 		kind = pages.KindPost
@@ -420,7 +451,15 @@ func (p *cfPlanner) labelsOf(it *cfItem) []string {
 func (p *cfPlanner) restrictionsOf(it *cfItem) []cfRestrictionPlan {
 	var out []cfRestrictionPlan
 	seen := map[cfRestrictionPlan]bool{}
+	unmatchedBefore, withoutSubject := p.counts.unmatched, false
+	defer func() {
+		if withoutSubject || p.counts.unmatched > unmatchedBefore {
+			p.counts.closedPages++
+		}
+	}()
 	for _, r := range p.x.restrictions[it.id] {
+		p.countRestriction(r)
+		withoutSubject = withoutSubject || r.group == "" && r.userKey == ""
 		plan := cfRestrictionPlan{kind: r.kind, subjectType: permissions.SubjectUser, subject: p.importer}
 		switch {
 		case r.group != "":
@@ -462,6 +501,7 @@ func (p *cfPlanner) commentsOf(it *cfItem) ([]cfCommentPlan, error) {
 		if err != nil {
 			return nil, err
 		}
+		p.countComment(c.creator)
 		plan := cfCommentPlan{id: p.target(cfComment, c.id), author: p.author(c.creator), body: raw, created: p.moment(c.created)}
 		if root := threadRoot(c, byID); root != c.id {
 			id := p.target(cfComment, root)
