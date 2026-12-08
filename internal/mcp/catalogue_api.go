@@ -123,6 +123,8 @@ type apiRoute struct {
 	Scope  string `json:"scope"`
 	Rule   string `json:"rule"`
 	Asks   bool   `json:"asks"`
+	// AsksWhen says which requests of the route wait for approval, when only some of them do.
+	AsksWhen string `json:"asks_when,omitempty"`
 }
 
 // reachableRoutes reads the server's description and keeps the routes this connection may
@@ -130,9 +132,10 @@ type apiRoute struct {
 func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute, error) {
 	var description struct {
 		Paths map[string]map[string]struct {
-			Scope  string `json:"x-scope"`
-			Access string `json:"x-access"`
-			Asks   bool   `json:"x-ask"`
+			Scope    string `json:"x-scope"`
+			Access   string `json:"x-access"`
+			Asks     bool   `json:"x-ask"`
+			AsksWhen string `json:"x-ask-when"`
 		} `json:"paths"`
 	}
 	if err := s.getInto(ctx, "/api/v1/openapi.json", &description); err != nil {
@@ -141,7 +144,7 @@ func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute
 	var out []apiRoute
 	for p, methods := range description.Paths {
 		for method, op := range methods {
-			r := apiRoute{Method: strings.ToUpper(method), Path: p, Scope: op.Scope, Rule: op.Access, Asks: op.Asks}
+			r := apiRoute{Method: strings.ToUpper(method), Path: p, Scope: op.Scope, Rule: op.Access, Asks: op.Asks, AsksWhen: op.AsksWhen}
 			if r.reachable(held) {
 				out = append(out, r)
 			}

@@ -252,8 +252,8 @@ func TestARedeliveredEventRunsOnce(t *testing.T) {
 func TestARetryDoesNotRepeatFinishedSteps(t *testing.T) {
 	e := newEnv(t)
 	owner, reader, space, page := ruleTeam(t, e)
-	id := owner.rule(space, "Two steps", onComment(map[string]any{"type": "add_comment", "text": "from the rule"},
-		map[string]any{"type": "set_owner", "target_id": reader.id}))
+	id := owner.ruleOn(space, "Two steps", onComment(map[string]any{"type": "add_comment", "text": "from the rule"},
+		map[string]any{"type": "set_owner", "target_id": reader.id}), page)
 	reader.comment(page, "hello")
 	e.settle()
 	// The second step failed: a viewer cannot own a page here, or it passed. Either way
@@ -689,7 +689,7 @@ func TestAPageTheOwnerLostIsNotSent(t *testing.T) {
 
 func TestARuleCallsOutThroughTheAllowedList(t *testing.T) {
 	e, owner, space, page, r := hookTeam(t)
-	owner.rule(space, "Call", onComment(map[string]any{"type": "webhook", "address": r.URL + "/rule", "body": `{"title":"{page.title}"}`}))
+	owner.ruleOn(space, "Call", onComment(map[string]any{"type": "webhook", "address": r.URL + "/rule", "body": `{"title":"{page.title}"}`}), page)
 	owner.comment(page, "hello")
 	e.settle()
 	if len(r.bodies) != 1 || r.bodies[0] != `{"title":"Plan"}` {

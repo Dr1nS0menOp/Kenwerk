@@ -422,6 +422,18 @@
   font-size: var(--text-caption);
 }
 
+/* The word that says a step is dangerous (PLT-177): on its card, and in the list of actions. It is
+   a word with an outline, so the meaning never rests on the colour. */
+.danger-word {
+  display: inline-block;
+  padding-inline: var(--space-1-5);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius);
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+}
+
 .step-lead {
   color: var(--color-muted);
   font-size: var(--text-caption);
@@ -533,6 +545,10 @@
   margin: 0;
   color: var(--color-on-lozenge);
   font-weight: var(--weight-strong);
+}
+
+.summary-danger {
+  margin: 0;
 }
 
 .bordered-word {

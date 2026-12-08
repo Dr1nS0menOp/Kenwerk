@@ -52,6 +52,10 @@ export interface RuleAction {
   body?: string;
   with_text?: boolean;
   restricted?: string;
+  /** Of a review date or the comments of a page: set or clear, close or open. */
+  mode?: string;
+  /** Of a review date: how many days from the run until the page is due for review. */
+  days?: number;
   /** For a For each step (spec 121, AU4): the pages it goes through. */
   set?: RuleSet;
   /** For a For each step: the conditions each page must meet. */
@@ -123,6 +127,23 @@ export interface Rule {
   you_hold: boolean;
   /** The oldest format that holds the definition: 2 once it has a For each step (spec 121). */
   format: number;
+  /** The steps that are hard to undo (spec 121, PLT-177), by place and type. */
+  dangerous_steps: DangerousStep[];
+  /** What the trigger gives the steps; a dry run asks for a page only when it is "page". */
+  gives: TriggerGives;
+  /** What the holder's dry run and the switching on name: the steps, the holder and the account. */
+  definition_hash: string;
+  dry_run_at: string | null;
+  /** Whether a dry run by the holder still counts for switching the rule on (PLT-178). */
+  dry_run_fresh: boolean;
+}
+
+/** One step that is hard to undo: its place in the rule (from 0) and its type. */
+export interface DangerousStep {
+  step: number;
+  /** Its place as a problem names it: step/2, or step/2/step/0 inside a For each step. */
+  where: string;
+  type: string;
 }
 
 /** What a trigger gives the steps after it (PLT-077). */
@@ -146,7 +167,27 @@ export interface Checked {
   gives: TriggerGives;
   /** The values each step or condition that takes words may use, by its place (step/0, condition/1). */
   values: Record<string, RuleValue[]>;
+  dangerous: DangerousStep[];
 }
+
+/** What one dangerous step would touch in a dry run: pages, or runs for a step without a page. */
+export interface Touch extends DangerousStep {
+  pages: number;
+  runs: number;
+}
+
+/** The answer of a test: what would happen, and whether it counts as a dry run (PLT-178). */
+export interface DryRun {
+  outcome: string;
+  steps: { key: string; action: string; state: string; note?: string }[];
+  warnings: string[];
+  hash: string;
+  touches: Touch[];
+  counted: boolean;
+}
+
+/** The words the server answers with when a rule with a dangerous step is switched on too soon. */
+export const SWITCH_ON_ASKS = ['rule_needs_dry_run', 'rule_needs_confirmation'];
 
 export const EVENT_TRIGGERS = [
   'page.published',
@@ -217,7 +258,32 @@ export const ACTIONS = [
   'new_from_template',
   'webhook',
   'chat',
+  'rename',
+  'unarchive',
+  'set_review',
+  'ask_approval',
+  'comments_closed',
 ];
+
+/**
+ * The types of action that are dangerous whatever their settings (spec 121, PLT-177). The server
+ * is the judge (internal/automation/dangerous.go); a test of the server keeps this list equal to
+ * its own. A copy is dangerous only into another space, which only the server's check can say.
+ */
+export const DANGEROUS_ACTIONS = [
+  'delete',
+  'archive',
+  'move',
+  'restrict',
+  'set_owner',
+  'webhook',
+  'chat',
+  'email',
+];
+
+/** The values of `mode` that a step of each type may hold (spec 121, PLT-176). */
+export const REVIEW_MODES = ['set', 'clear'];
+export const COMMENT_MODES = ['close', 'open'];
 
 export const SCHEDULES = ['hourly', 'daily', 'weekly', 'monthly'];
 

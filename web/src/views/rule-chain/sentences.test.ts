@@ -83,6 +83,8 @@ const filledActions: RuleAction[] = ACTIONS.map((type) => ({
   older_days: 3,
   address: 'https://example.com/x',
   restricted: 'view',
+  mode: type === 'set_review' ? 'set' : 'close',
+  days: 30,
 }));
 
 describe('the title of every card', () => {
@@ -175,6 +177,30 @@ describe('the second line of every card', () => {
     for (const who of PERSON_KINDS) {
       expectWhole(cardSentence(condition({ kind: 'person', who, groups: [ID] }), {}));
     }
+  });
+
+  it('is a whole sentence for each way of the review and comment steps', () => {
+    for (const a of [
+      action({ type: 'set_review', mode: 'clear' }),
+      action({ type: 'set_review', mode: 'set', days: 1 }),
+      action({ type: 'comments_closed', mode: 'open' }),
+      action({ type: 'comments_closed', mode: 'close' }),
+      action({ type: 'ask_approval' }),
+      action({ type: 'ask_approval', text: 'Please look' }),
+    ]) {
+      const sentence = cardSentence(a, {});
+      expectWhole(sentence);
+      expect(sentence.tone).toBe('plain');
+    }
+  });
+
+  it('says what is missing for the new page steps', () => {
+    const missing = (a: RuleAction) => cardSentence(action(a), {}).key;
+    expect(missing({ type: 'rename', title: ' ' })).toBe('ruleChain.line.needs_new_title');
+    expect(missing({ type: 'set_review' })).toBe('ruleChain.line.needs_review');
+    expect(missing({ type: 'set_review', mode: 'set' })).toBe('ruleChain.line.needs_review_days');
+    expect(missing({ type: 'set_review', mode: 'set', days: 0 })).toBe('ruleChain.line.needs_review_days');
+    expect(missing({ type: 'comments_closed', mode: 'shut' })).toBe('ruleChain.line.needs_comments');
   });
 
   it('says what is missing for a step not fully set up', () => {
@@ -321,6 +347,10 @@ describe('the words of a problem', () => {
       'query_not_understood',
       'too_many_queries',
       'person_needs_actor',
+      'give_new_title',
+      'choose_review',
+      'give_review_days',
+      'choose_comments',
     ];
     for (const code of codes) expect(words(problemKey(code)), code).toBeTruthy();
   });

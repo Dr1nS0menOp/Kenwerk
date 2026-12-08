@@ -299,9 +299,9 @@ func (a Action) valueFields() []valueField {
 	switch a.Type {
 	case ActAddLabel, ActDropLabel:
 		return []valueField{{fieldLabel, a.Label}}
-	case ActStatus, ActComment, ActNotify, ActMail, ActTask, ActChat:
+	case ActStatus, ActComment, ActNotify, ActMail, ActTask, ActChat, ActAskApproval:
 		return []valueField{{fieldText, a.Text}}
-	case ActTemplate:
+	case ActTemplate, ActRename:
 		return []valueField{{fieldTitle, a.Title}}
 	case ActWebhook:
 		return []valueField{{fieldBody, a.Body}}

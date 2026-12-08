@@ -155,6 +155,9 @@ func (s *Server) handleRuleUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.ruleSwitchOnWaits(w, r, id) {
+		return
+	}
 	var in automation.Input
 	if decodeJSON(w, r, maxSmallBody, &in) != nil {
 		badBody(w)

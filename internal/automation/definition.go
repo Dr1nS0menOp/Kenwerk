@@ -120,6 +120,24 @@ const (
 	ActTask      = "assign_task"
 	ActWebhook   = "webhook"
 	ActChat      = "chat"
+
+	// The page steps of spec 121 (PLT-176). Each goes through the method a person uses.
+	ActRename         = "rename"
+	ActUnarchive      = "unarchive"
+	ActSetReview      = "set_review"
+	ActAskApproval    = "ask_approval"
+	ActCommentsClosed = "comments_closed"
+)
+
+// What a step of set_review and comments_closed does, in its Mode.
+const (
+	ModeSet   = "set"
+	ModeClear = "clear"
+	ModeClose = "close"
+	ModeOpen  = "open"
+
+	// maxReviewDays is as far ahead as a rule sets the next review: ten years.
+	maxReviewDays = 3650
 )
 
 // Who a message or watcher can be.
@@ -152,6 +170,11 @@ type Action struct {
 	Set   *Set       `json:"set,omitempty"`
 	When  *Condition `json:"when,omitempty"`
 	Steps []Action   `json:"steps,omitempty"`
+	// Mode says which way set_review (set or clear) and comments_closed (close or open) go. It
+	// is a word, not a flag, so a step that lost it in a round trip is a problem, never a guess.
+	Mode string `json:"mode,omitempty"`
+	// Days is how many days from the day the rule runs the next review falls (set_review, set).
+	Days int `json:"days,omitempty"`
 }
 
 // Definition is what a rule does.
@@ -383,7 +406,42 @@ func (a Action) problem() fault {
 	case ActWebhook:
 		return a.addressProblem()
 	default:
-		return fault{code: "not_an_action", message: "Choose what this step does."}
+		return a.pageStepProblem()
+	}
+	return fault{}
+}
+
+// pageStepProblem judges the page steps of PLT-176. It is where the cases of problem end, so
+// a type that actionKinds does not know, or knows and no case handles, is refused here: a step
+// can never be switched on that nothing has checked.
+func (a Action) pageStepProblem() fault {
+	switch a.Type {
+	case ActUnarchive, ActAskApproval:
+		return fault{}
+	case ActRename:
+		if strings.TrimSpace(a.Title) == "" {
+			return fault{code: "give_new_title", message: "Give the new title."}
+		}
+		return fault{}
+	case ActSetReview:
+		return a.reviewProblem()
+	case ActCommentsClosed:
+		if a.Mode != ModeClose && a.Mode != ModeOpen {
+			return fault{code: "choose_comments", message: "Choose whether to close or open the comments."}
+		}
+		return fault{}
+	}
+	return fault{code: "not_an_action", message: "Choose what this step does."}
+}
+
+func (a Action) reviewProblem() fault {
+	switch {
+	case a.Mode == ModeClear:
+		return fault{}
+	case a.Mode != ModeSet:
+		return fault{code: "choose_review", message: "Choose whether to set or clear the next review."}
+	case a.Days < 1 || a.Days > maxReviewDays:
+		return fault{code: "give_review_days", message: "Give the days until the next review, from 1 to 3650."}
 	}
 	return fault{}
 }

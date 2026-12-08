@@ -250,7 +250,8 @@ func TestEveryRouteThatAsksHasKenwerksWords(t *testing.T) {
 	}
 	asking := map[string]bool{}
 	for _, r := range e.app.Routes() {
-		if r.Access.Asks() {
+		// A route that asks for some of its requests only needs the same words (spec 121).
+		if r.Access.Asks() || r.Access.AsksWhen() != "" {
 			asking[r.Pattern] = true
 			if strings.TrimSpace(words.Routes[r.Pattern]) == "" {
 				t.Errorf("%s asks, and en.json has no words for it under pendingRoutes", r.Pattern)

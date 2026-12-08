@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { ACTIONS, CONDITION_KINDS, RULE_TEMPLATES, TRIGGERS, type Definition } from '../rule-definition';
+import {
+  ACTIONS,
+  CONDITION_KINDS,
+  DANGEROUS_ACTIONS,
+  RULE_TEMPLATES,
+  TRIGGERS,
+  type Definition,
+} from '../rule-definition';
 import {
   addAfter,
   canonical,
@@ -14,6 +21,7 @@ import {
   mayMove,
   moveAt,
   moveTo,
+  placeDangerous,
   placeOf,
   placeProblems,
   placeholderCount,
@@ -311,6 +319,38 @@ describe('where a problem shows', () => {
   it('keeps a problem without a place for the summary', () => {
     const placed = placeProblems(toChain(rule), [{ step: 0, message: 'm' }]);
     expect(placed.general).toHaveLength(1);
+  });
+});
+
+describe('which cards are dangerous (PLT-177)', () => {
+  it('only names types a rule can have', () => {
+    for (const type of DANGEROUS_ACTIONS) expect(ACTIONS, type).toContain(type);
+  });
+
+  it('marks a step of a type that is always dangerous, and no condition or safe step', () => {
+    // The cards: the trigger, two conditions, Find pages, Add label and Archive.
+    expect(placeDangerous(toChain(rule), [])).toEqual([false, false, false, false, false, true]);
+  });
+
+  it('marks the step the check names, counting saved actions and not placeholders', () => {
+    const { chain } = addAfter(toChain(rule), 4, 'action');
+    const marked = placeDangerous(chain, [{ step: 1, where: 'step/1', type: 'copy' }]);
+    // Add label is saved action 1, and the placeholder before Archive is no action at all.
+    expect(marked).toEqual([false, false, false, false, true, false, true]);
+  });
+
+  it('marks a For each step that holds a dangerous step in its arm', () => {
+    const { chain } = addAfter(toChain(rule), 4, 'action');
+    const marked = placeDangerous(chain, [{ step: 1, where: 'step/1/step/0', type: 'archive' }]);
+    expect(marked).toEqual([false, false, false, false, true, false, true]);
+  });
+
+  it('never marks the trigger or a condition, whatever number the check gives', () => {
+    expect(placeDangerous(toChain(rule), [{ step: 0, where: 'step/0', type: 'copy' }]).slice(0, 3)).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });
 

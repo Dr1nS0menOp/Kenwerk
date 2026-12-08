@@ -330,7 +330,7 @@ func (s *Server) handlePendingApprove(w http.ResponseWriter, r *http.Request) {
 func (s *Server) stillApprovable(r *http.Request, actions []pending.Action) error {
 	for _, a := range actions {
 		route, found := s.router.routeOf(a.Method, a.Path)
-		if !found || route.Pattern != a.Route || !route.Access.Asks() || route.Access.Scope() == identity.ScopeNone {
+		if !found || route.Pattern != a.Route || !route.Access.CanWait() || route.Access.Scope() == identity.ScopeNone {
 			return pending.ErrChanged()
 		}
 		may, err := s.assistantStillMay(r, a)

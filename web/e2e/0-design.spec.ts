@@ -2941,6 +2941,63 @@ test.describe('the look of every kind of screen', () => {
           await picture(page, 'rule-chain-rtl');
           await page.context().close();
         });
+
+        // Dangerous steps (spec 121, wave AU8): said in words on the card, in the list of actions,
+        // and in the dialog that asks the holder to try the rule and confirm before it goes on.
+        async function dangerousRule(page: Page, name: string): Promise<string> {
+          const res = await page.request.post(`/api/v1/spaces/${spaceId}/rules`, {
+            data: {
+              name,
+              enabled: false,
+              definition: {
+                trigger: { kind: 'manual' },
+                actions: [{ type: 'add_label', label: 'old' }, { type: 'archive' }],
+              },
+            },
+          });
+          expect(res.status(), await res.text()).toBe(201);
+          return ((await res.json()) as { id: string }).id;
+        }
+
+        test('RuleScreen: a dangerous step, in words on its card and in the list of actions', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          const id = await dangerousRule(page, 'Archive old drafts');
+          await openRule(page, id, /^Then: Archive the page.*Dangerous/);
+          await page.getByRole('button', { name: /^Then: Archive the page/ }).click();
+          await expect(page.getByText('This step is dangerous', { exact: true })).toBeVisible();
+          await picture(page, 'rule-chain-dangerous');
+          await checkAccessibility(page);
+          await page.getByRole('button', { name: 'Back', exact: true }).click();
+          await expect(page.getByRole('button', { name: /^Archive the page.*Dangerous/ })).toBeVisible();
+          await picture(page, 'rule-chain-actions');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: switching on a rule with a dangerous step, before and after the try', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          const id = await dangerousRule(page, 'Archive old pages');
+          await openRule(page, id, /^Then: Archive the page/);
+          await page.getByRole('button', { name: 'Save and switch on' }).click();
+          const dialog = page.getByRole('dialog', { name: 'Switch on Archive old pages?' });
+          await expect(dialog).toBeVisible();
+          await picture(page, 'rule-switch-on');
+          await checkAccessibility(page);
+          await dialog.getByRole('searchbox', { name: 'A page to try the rule on' }).fill('Coffee rota');
+          await dialog
+            .getByRole('button', { name: /Coffee rota/ })
+            .first()
+            .click();
+          await dialog.getByRole('button', { name: 'Try the rule' }).click();
+          await expect(dialog.getByText('would touch 1 page')).toBeVisible();
+          await picture(page, 'rule-switch-on-tried');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
       });
       test('WebhooksView: the webhooks of a space', async ({ browser }) => {
         const page = await newReaderPage(browser, 'light');

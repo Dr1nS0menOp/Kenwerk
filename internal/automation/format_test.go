@@ -55,6 +55,9 @@ var newFields = map[string]string{
 	"action.set":   "only a for_each step reads it, a type the previous release refuses as a problem",
 	"action.when":  "only a for_each step reads it, a type the previous release refuses as a problem",
 	"action.steps": "only a for_each step reads it, a type the previous release refuses as a problem",
+	// The page steps of wave AU8: each field is read by types the previous release refuses.
+	"action.mode": "only a set_review or comments_closed step reads it, types the previous release refuses as a problem",
+	"action.days": "only a set_review step reads it, a type the previous release refuses as a problem",
 	// The conditions of wave AU6: each field is read by kinds the previous release refuses.
 	"condition.first":      "only a compare condition reads it, a kind the previous release refuses as a problem",
 	"condition.compare":    "only a compare condition reads it, a kind the previous release refuses as a problem",
@@ -200,6 +203,8 @@ func everyStep() []Action {
 		{Type: ActWatch, To: ToOwner}, {Type: ActUnwatch, To: ToGroup, TargetID: &group}, {Type: ActNotify, To: ToAuthor, Text: "x"},
 		{Type: ActMail, To: ToUser, TargetID: &person, Text: "x"}, {Type: ActTask, To: ToOwner, Text: "x"},
 		{Type: ActWebhook, Address: "https://example.com/x", Body: "{}"}, {Type: ActChat, Address: "https://example.com/x", Text: "x"},
+		{Type: ActRename, Title: "x"}, {Type: ActUnarchive}, {Type: ActSetReview, Mode: ModeSet, Days: 30},
+		{Type: ActAskApproval}, {Type: ActCommentsClosed, Mode: ModeClose},
 		{Type: ActForEach, Set: &Set{Kind: SetInactive, Months: 6}, When: &when, Steps: []Action{{Type: ActArchive}}},
 	}
 }

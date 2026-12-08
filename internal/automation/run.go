@@ -498,6 +498,14 @@ type TestResult struct {
 	// Warnings say what a person should think about, such as a rule that writes into
 	// a page others can read (GAP-016).
 	Warnings []string `json:"warnings"`
+	// Hash is what a confirmation names (PLT-178): the steps and who holds the rule.
+	Hash string `json:"hash"`
+	// Touches says, for each dangerous step, how many pages the test would act on.
+	Touches []Touch `json:"touches"`
+	// Counted says that this test is the dry run of a person who holds the rule, which the guard
+	// accepts for a day. A test by an assistant, a script or a service account is never counted.
+	// A test of someone else, or one that stopped at a condition, is never counted.
+	Counted bool `json:"counted"`
 }
 
 // Test says what a rule would do for a page, and changes nothing. It reads pages as the
@@ -505,7 +513,7 @@ type TestResult struct {
 // must not answer with the rights of someone else (spec 092 D4).
 func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pageID *uuid.UUID) (TestResult, error) {
 	rule, err := s.Get(ctx, c, id)
-	out := TestResult{Steps: []Step{}, Warnings: []string{}}
+	out := TestResult{Steps: []Step{}, Warnings: []string{}, Touches: []Touch{}}
 	if err != nil {
 		return out, err
 	}
@@ -555,7 +563,12 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 	if writes {
 		out.Warnings = append(out.Warnings, "writes_into_page")
 	}
-	return out, nil
+	out.Hash, out.Touches = rule.DefinitionHash, touchesOf(rule.Definition, rule.SpaceID, r.steps)
+	if held {
+		// Only a person holding the rule counts (recordDryRun says who): the test read as the account that will run the steps.
+		out.Counted, err = s.recordDryRun(ctx, c, rule, out.Touches)
+	}
+	return out, err
 }
 
 // RunRow is one line of the log, as the person looking may see it.

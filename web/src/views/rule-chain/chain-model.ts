@@ -4,7 +4,15 @@
 //
 // Today's model holds the trigger, then the conditions, then the actions (E1): a condition
 // never follows an action, so conditions move among conditions and actions among actions.
-import type { Condition, Definition, Problem, RuleAction, Trigger } from '../rule-definition';
+import {
+  DANGEROUS_ACTIONS,
+  type Condition,
+  type DangerousStep,
+  type Definition,
+  type Problem,
+  type RuleAction,
+  type Trigger,
+} from '../rule-definition';
 
 export type Card =
   | { kind: 'trigger'; key: string; trigger: Trigger }
@@ -344,6 +352,20 @@ export function stepNumber(chain: Chain, index: number): number | null {
 /** The card of the step the server numbers, if there is one. */
 export function stepCard(chain: Chain, number: number): Card | undefined {
   return stepCards(chain)[number];
+}
+
+/**
+ * Which cards are dangerous steps (spec 121, PLT-177): those of a type that is always dangerous,
+ * at once, and those the server's check names, such as a copy into another space. The check
+ * numbers the saved actions without placeholders, so the cards are counted the same way. A step\n * inside the arm of a For each step is named by the number of that step, so its card is marked.
+ */
+export function placeDangerous(chain: Chain, dangerous: DangerousStep[]): boolean[] {
+  let saved = -1;
+  return chain.cards.map((card) => {
+    if (card.kind !== 'action' || isPlaceholder(card)) return false;
+    saved += 1;
+    return DANGEROUS_ACTIONS.includes(card.action.type) || dangerous.some((d) => d.step === saved);
+  });
 }
 
 /** Problems on each card, and those of the rule as a whole, from the server's `where`. */

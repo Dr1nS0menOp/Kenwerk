@@ -21,6 +21,7 @@ import { HookAddress, ScopePart } from '../rules';
 import { isGroup, setCard, stepNumber, toDefinition, type Card, type Chain } from './chain-model';
 import { cardSentence, type Names } from './sentences';
 import type { Offered } from './value-picker';
+import { PageStepFields } from './step-forms-pages';
 import { useProblemWords, useSentence } from './words';
 import {
   freshCondition,
@@ -58,6 +59,10 @@ const FIELD_OF_CODE: Record<string, string> = {
   pattern_not_valid: 'second',
   query_too_long: 'value',
   query_not_understood: 'value',
+  give_new_title: 'title',
+  choose_review: 'mode',
+  give_review_days: 'days',
+  choose_comments: 'mode',
 };
 
 interface FormProps {
@@ -565,6 +570,28 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
       {['archive', 'delete', 'copy'].includes(action.type) && (
         <p className="muted">{t('ruleChain.nothingToSet')}</p>
       )}
+      {action.type === 'rename' && (
+        <TextWithValues
+          label={required(t('ruleChain.field.newTitle'))}
+          name={t('ruleChain.field.newTitle')}
+          value={action.title ?? ''}
+          error={errorOf('title')}
+          onChange={(title) => set({ title })}
+          {...forValues}
+        />
+      )}
+      {action.type === 'ask_approval' && (
+        <TextWithValues
+          label={t('ruleChain.field.approvalMessage')}
+          name={t('ruleChain.field.approvalMessage')}
+          value={action.text ?? ''}
+          error={errorOf('text')}
+          long
+          onChange={(text) => set({ text })}
+          {...forValues}
+        />
+      )}
+      <PageStepFields action={action} set={set} errorOf={errorOf} required={required} />
       {action.type === 'move' && (
         <>
           {action.parent_id && <p>{t('ruleChain.belowName', { name: nameOf(action.parent_id, 'page') })}</p>}

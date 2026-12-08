@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+// Switching on a rule that has a dangerous step (spec 121, PLT-178): the holder tries the steps
+// first, sees what each dangerous one would touch, and confirms. The server is the judge: it
+// refuses a switching on without a fresh try of the same steps by the holder, and without this
+// confirmation, whatever this dialog does.
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useMutation } from '@tanstack/react-query';
+import { api } from '../api';
+import { Notice } from '../components/notice';
+import { PagePicker } from '../components/picker';
+import { Dialog, ErrorNote } from '../components/ui';
+import { type DangerousStep, type DryRun, type Rule, type Touch } from './rule-definition';
+
+/** The line for one dangerous step: its place and what it is, then what the try would touch. */
+function TouchLine({ step, touch }: { step: DangerousStep; touch: Touch | undefined }) {
+  const { t } = useTranslation();
+  const what = t(`rules2.action_${step.type}`);
+  let touched = t('switchOn.touchedNothing');
+  if (touch && touch.pages > 0) touched = t('switchOn.touchedPages', { count: touch.pages });
+  else if (touch && touch.runs > 0) touched = t('switchOn.touchedRuns', { count: touch.runs });
+  return (
+    <li>
+      {t('switchOn.step', { place: step.step + 1, what })}
+      {': '}
+      <strong>{touched}</strong>
+    </li>
+  );
+}
+
+/** What the holder sees and does once the rule can be tried: the page, the try, its result. */
+function TryIt({ rule, onTried }: { rule: Rule; onTried: (result: DryRun) => void }) {
+  const { t } = useTranslation();
+  const [pageId, setPageId] = useState('');
+  const needsPage = rule.gives === 'page';
+  const run = useMutation({
+    mutationFn: () => api.post<DryRun>(`/rules/${rule.id}/test`, { page_id: pageId || null }),
+    onSuccess: onTried,
+  });
+  return (
+    <>
+      {needsPage && (
+        <PagePicker
+          label={t('switchOn.page')}
+          help={t('switchOn.pageHelp')}
+          value={pageId}
+          onChange={setPageId}
+        />
+      )}
+      <div className="row">
+        <button
+          type="button"
+          disabled={run.isPending || (needsPage && pageId === '')}
+          onClick={() => run.mutate()}
+        >
+          {run.data ? t('switchOn.tryAgain') : t('switchOn.try')}
+        </button>
+        {needsPage && pageId === '' && <span className="muted">{t('switchOn.choosePageFirst')}</span>}
+      </div>
+      <ErrorNote error={run.error} />
+    </>
+  );
+}
+
+/** The result of the try: why it does not count, or what each dangerous step would touch. */
+function TryResult({ rule, result }: { rule: Rule; result: DryRun }) {
+  const { t } = useTranslation();
+  if (!result.counted) {
+    return (
+      <Notice kind="warning" title={t('switchOn.doesNotCount')}>
+        <p>{t(`rules2.outcome_${result.outcome}`, { defaultValue: result.outcome })}</p>
+        <p>{t('switchOn.doesNotCountWhy')}</p>
+      </Notice>
+    );
+  }
+  return (
+    <section aria-label={t('switchOn.resultTitle')}>
+      <h3>{t('switchOn.resultTitle')}</h3>
+      <ul className="plain-list">
+        {rule.dangerous_steps.map((step) => (
+          <TouchLine key={step.step} step={step} touch={result.touches.find((x) => x.step === step.step)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Asks the holder to try a rule with dangerous steps, then to confirm switching it on. */
+export function SwitchOnDialog({
+  rule,
+  onClose,
+  onDone,
+}: {
+  rule: Rule;
+  onClose: () => void;
+  onDone: (rule: Rule) => void;
+}) {
+  const { t } = useTranslation();
+  const [result, setResult] = useState<DryRun | null>(null);
+  const confirm = useMutation({
+    mutationFn: (hash: string) =>
+      api.put<Rule>(`/rules/${rule.id}`, {
+        name: rule.name,
+        enabled: true,
+        definition: rule.definition,
+        confirm_dangerous: hash,
+      }),
+    onSuccess: onDone,
+  });
+  const confirmed = result !== null && result.counted && result.hash === rule.definition_hash;
+  return (
+    <Dialog title={t('switchOn.title', { name: rule.name })} onClose={onClose}>
+      <Notice kind="warning" title={t('switchOn.dangerTitle', { count: rule.dangerous_steps.length })}>
+        <p>{t('switchOn.dangerNote')}</p>
+        <ul className="plain-list">
+          {rule.dangerous_steps.map((step) => (
+            <li key={step.step}>
+              {t('switchOn.step', { place: step.step + 1, what: t(`rules2.action_${step.type}`) })}
+            </li>
+          ))}
+        </ul>
+      </Notice>
+      {rule.you_hold ? (
+        <>
+          <p>{t('switchOn.howItGoes')}</p>
+          {rule.dry_run_fresh && <p className="muted">{t('switchOn.alreadyTried')}</p>}
+          <TryIt rule={rule} onTried={setResult} />
+          {result && <TryResult rule={rule} result={result} />}
+        </>
+      ) : (
+        <p>{t('switchOn.holderOnly', { name: rule.owner_name })}</p>
+      )}
+      <ErrorNote error={confirm.error} />
+      {!confirmed && rule.you_hold && <p className="muted">{t('switchOn.confirmWaits')}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="quiet" onClick={onClose}>
+          {t('common.cancel')}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!confirmed || confirm.isPending}
+          onClick={() => result && confirm.mutate(result.hash)}
+        >
+          {t('switchOn.confirm')}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
