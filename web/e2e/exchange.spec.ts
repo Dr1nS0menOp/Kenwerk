@@ -167,11 +167,18 @@ test('a space backup from Confluence comes in as a new space, after its report',
 test('an account of a Confluence backup gets a name or a person before the import runs', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   const key = `CP${Date.now().toString(36).toUpperCase()}`;
+  const group = `Readers ${key}`;
+  const made = await page.request.post('/api/v1/admin/groups', { data: { name: group } });
+  expect(made.ok(), await made.text()).toBeTruthy();
   await page.goto('/admin/import-space');
+  const uploaded = page.waitForResponse(
+    (r) => r.url().includes('/api/v1/admin/confluence-imports') && r.request().method() === 'POST',
+  );
   await page
     .locator('label.file-picker', { hasText: 'Choose a space backup' })
     .locator('input')
-    .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup(key) });
+    .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup(key, group) });
+  const runId = ((await (await uploaded).json()) as { id: string }).id;
   const table = page.getByRole('table', { name: 'Accounts in this backup' });
   await expect(table.getByRole('rowheader', { name: 'invented.user' })).toBeVisible();
   await expect(
@@ -194,6 +201,20 @@ test('an account of a Confluence backup gets a name or a person before the impor
   await expect(
     page.getByText('Accounts: 1. Matched to a person: 1. Given a name: 0. Not matched: 0.'),
   ).toBeVisible();
+  // A group is offered by its name and matched only when it is confirmed; a group nobody made
+  // here has nothing to confirm and stays closed.
+  const groups = page.getByRole('table', { name: 'Groups in this backup' });
+  await expect(groups.getByRole('rowheader', { name: group })).toBeVisible();
+  await expect(groups.getByText('No group of this name here')).toBeVisible();
+  const confirm = groups.getByRole('checkbox', { name: `Use the group ${group}` });
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(confirm).toBeChecked();
+  const mapping = await page.request.get(`/api/v1/imports/${runId}/mapping`);
+  expect(((await mapping.json()) as { groups?: Record<string, string> }).groups).toEqual({
+    [group.toLowerCase()]: (await made.json()).id,
+  });
 });
 
 test('a public site goes through a preview, and works by keyboard without the wiki', async ({ page }) => {

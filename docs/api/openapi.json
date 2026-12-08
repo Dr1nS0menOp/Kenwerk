@@ -5733,8 +5733,8 @@
         "tags": [
           "imports"
         ],
-        "x-access": "authenticated scope:content:read",
-        "x-scope": "content:read"
+        "x-access": "permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
       },
       "put": {
         "operationId": "put /api/v1/imports/{id}/mapping",
@@ -5759,8 +5759,9 @@
         "tags": [
           "imports"
         ],
-        "x-access": "authenticated scope:content:write",
-        "x-scope": "content:write"
+        "x-access": "permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
       }
     },
     "/api/v1/imports/{id}/run": {
@@ -5787,7 +5788,8 @@
         "tags": [
           "imports"
         ],
-        "x-access": "authenticated scope:content:write",
+        "x-access": "authenticated scope:content:write ask",
+        "x-ask": true,
         "x-scope": "content:write"
       }
     },

@@ -4,7 +4,13 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { api, type ConfluenceAccount, type ConfluenceMapping, type ImportRun } from '../api';
+import {
+  api,
+  type ConfluenceAccount,
+  type ConfluenceGroup,
+  type ConfluenceMapping,
+  type ImportRun,
+} from '../api';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { SubjectPicker } from '../components/picker';
 import { TableBox } from '../components/table-box';
@@ -23,12 +29,20 @@ interface Choices {
   people: Record<string, PickedPerson>;
   names: Record<string, string>;
   sites: Record<string, string>;
+  /** The group here that holds each group of the backup, by the name of the group in small letters. */
+  groups: Record<string, string>;
 }
 
 function choicesOf(stored: ConfluenceMapping): Choices {
   const people: Record<string, PickedPerson> = {};
   for (const [account, id] of Object.entries(stored.accounts ?? {})) people[account] = { id, name: '' };
-  return { key: stored.space_key, people, names: stored.names ?? {}, sites: stored.jira_sites ?? {} };
+  return {
+    key: stored.space_key,
+    people,
+    names: stored.names ?? {},
+    sites: stored.jira_sites ?? {},
+    groups: stored.groups ?? {},
+  };
 }
 
 /** The name an account goes by in the table: its username, else its key, else its identifier. */
@@ -130,7 +144,7 @@ function AccountTable({
               <th scope="col">{t('exchange.accountPages')}</th>
               <th scope="col">{t('exchange.accountComments')}</th>
               <th scope="col">{t('exchange.accountRestrictions')}</th>
-              <th scope="col">{t('exchange.matchedTo')}</th>
+              <th scope="col">{t('exchange.personHere')}</th>
               <th scope="col">{t('exchange.displayName')}</th>
             </tr>
           </thead>
@@ -147,6 +161,98 @@ function AccountTable({
         </button>
       )}
     </>
+  );
+}
+
+function GroupRow({
+  group,
+  choices,
+  onChange,
+}: {
+  group: ConfluenceGroup;
+  choices: Choices;
+  onChange: (next: Choices) => void;
+}) {
+  const { t } = useTranslation();
+  const chosen = choices.groups[group.key];
+  const offered = group.suggested;
+  return (
+    <tr>
+      <th scope="row">{group.name}</th>
+      <td>{group.restrictions}</td>
+      <td>{group.grants}</td>
+      <td>
+        {offered && (!chosen || chosen === offered.id) ? (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={chosen === offered.id}
+              onChange={(e) =>
+                onChange({
+                  ...choices,
+                  groups: e.target.checked
+                    ? { ...choices.groups, [group.key]: offered.id }
+                    : without(choices.groups, group.key),
+                })
+              }
+            />
+            {t('exchange.useGroup', { name: offered.name })}
+          </label>
+        ) : chosen ? (
+          <div className="row">
+            <span>{t('exchange.groupChosenBefore')}</span>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => onChange({ ...choices, groups: without(choices.groups, group.key) })}
+            >
+              {t('exchange.changePerson')}
+            </button>
+          </div>
+        ) : (
+          <span className="muted">{t('exchange.noGroupHere')}</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function GroupTable({
+  groups,
+  more,
+  choices,
+  onChange,
+}: {
+  groups: ConfluenceGroup[];
+  more: number;
+  choices: Choices;
+  onChange: (next: Choices) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <fieldset>
+      <legend>{t('exchange.groups')}</legend>
+      <p className="muted">{t('exchange.groupsHelp')}</p>
+      <TableBox>
+        <table className="accounts">
+          <caption className="visually-hidden">{t('exchange.groups')}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t('exchange.group')}</th>
+              <th scope="col">{t('exchange.accountRestrictions')}</th>
+              <th scope="col">{t('exchange.groupAccess')}</th>
+              <th scope="col">{t('exchange.groupHere')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <GroupRow key={g.key} group={g} choices={choices} onChange={onChange} />
+            ))}
+          </tbody>
+        </table>
+      </TableBox>
+      {more > 0 && <p className="muted">{t('exchange.groupsMore', { count: more })}</p>}
+    </fieldset>
   );
 }
 
@@ -211,12 +317,14 @@ function ChoicesForm({
         accounts,
         names: choices.names,
         jira_sites: choices.sites,
+        groups: choices.groups,
       });
     },
     onSuccess: onDone,
   });
   const report = run.report.confluence;
   const accounts = report?.accounts ?? [];
+  const groups = report?.groups ?? [];
   const people = report?.people;
   // The report was made before any choice, so the counts of the choices come from the choices.
   const mapped = Object.keys(choices.people).length;
@@ -247,6 +355,9 @@ function ChoicesForm({
         </p>
       )}
       {accounts.length > 0 && <AccountTable accounts={accounts} choices={choices} onChange={setChoices} />}
+      {groups.length > 0 && (
+        <GroupTable groups={groups} more={people?.groups_more ?? 0} choices={choices} onChange={setChoices} />
+      )}
       <JiraSites counts={report?.jira_sites ?? {}} choices={choices} onChange={setChoices} />
       <button type="submit" className="quiet" disabled={save.isPending}>
         {t('common.save')}

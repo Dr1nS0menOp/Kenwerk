@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -22,52 +23,83 @@ const (
 	maxMappedAccounts   = 5000
 	maxAccountKeyBytes  = 200
 	maxDisplayNameRunes = 100
-	maxShownIdentity    = maxAccountKeyBytes
 )
 
 // cfIdentity is how the backup names one account.
 type cfIdentity struct{ userKey, username, aaid string }
 
 // cfDirectory knows the accounts of user_mapping, and tells which account a name belongs to. An
-// account is known by one key: its account id, else its user name, else its user key (D20).
+// account is known by one key: its account id, else its user name, else its user key (D20). The
+// three kinds of name are kept apart, so a user name that equals the account id of another person
+// never names that person.
 type cfDirectory struct {
-	byKey  map[string]string
+	byUserKey map[string]string
+	// byAAID and byName hold the user key of the row that a name in small letters belongs to, or
+	// "" when two rows claim it, so that nobody is named by a name that is not theirs alone.
+	byAAID map[string]string
 	byName map[string]string
 	known  map[string]cfIdentity
 }
 
 func newDirectory() *cfDirectory {
-	return &cfDirectory{byKey: map[string]string{}, byName: map[string]string{}, known: map[string]cfIdentity{}}
+	return &cfDirectory{byUserKey: map[string]string{}, byAAID: map[string]string{}, byName: map[string]string{}, known: map[string]cfIdentity{}}
 }
 
 // add reads one row of user_mapping. A row without a user key names nobody the rest of the
-// backup can point at, so it is left out.
+// backup can point at, and a user key seen before keeps its first row, so both are left out.
 func (d *cfDirectory) add(userKey, username, lowerName, aaid string) {
-	if userKey == "" {
+	if _, seen := d.byUserKey[userKey]; seen || userKey == "" {
 		return
 	}
-	account := firstOf(aaid, username, userKey)
-	d.byKey[userKey] = account
-	d.known[account] = cfIdentity{userKey: userKey, username: username, aaid: aaid}
-	for _, name := range []string{username, lowerName, aaid} {
-		if name != "" {
-			d.byName[strings.ToLower(name)] = userKey
-		}
+	account := d.freeAccount(aaid, username, userKey)
+	if account == "" {
+		return
 	}
+	d.byUserKey[userKey] = account
+	d.known[account] = cfIdentity{userKey: userKey, username: username, aaid: aaid}
+	claim(d.byAAID, aaid, userKey)
+	claim(d.byName, username, userKey)
+	claim(d.byName, lowerName, userKey)
 }
 
-// accountOf is the key of the account that a user key, an account id or a user name names. A
-// name the directory does not know is its own key, so an account that user_mapping lacks is still
-// listed and still mapped under the name it was found by.
+// freeAccount is the first of the keys an account may go by that no other account has.
+func (d *cfDirectory) freeAccount(keys ...string) string {
+	for _, key := range keys {
+		if _, taken := d.known[key]; key != "" && !taken {
+			return key
+		}
+	}
+	return ""
+}
+
+// claim says that a name belongs to a row, and that it belongs to nobody once two rows claim it.
+func claim(names map[string]string, name, userKey string) {
+	if name == "" {
+		return
+	}
+	lower := strings.ToLower(name)
+	if holder, taken := names[lower]; taken && holder != userKey {
+		names[lower] = ""
+		return
+	}
+	names[lower] = userKey
+}
+
+// accountOf is the key of the account that a user key, an account id or a user name names, in
+// that order. A name the directory does not know, or that two people share, is its own key, so an
+// account that user_mapping lacks is still listed and still mapped under the name it was found by.
 func (d *cfDirectory) accountOf(name string) string {
 	if name == "" {
 		return ""
 	}
-	if account, ok := d.byKey[name]; ok {
+	if account, ok := d.byUserKey[name]; ok {
 		return account
 	}
-	if key, ok := d.byName[strings.ToLower(name)]; ok {
-		return d.byKey[key]
+	lower := strings.ToLower(name)
+	for _, names := range []map[string]string{d.byAAID, d.byName} {
+		if key := names[lower]; key != "" {
+			return d.byUserKey[key]
+		}
 	}
 	return name
 }
@@ -80,22 +112,34 @@ func (d *cfDirectory) identityOf(account string) cfIdentity {
 	return cfIdentity{}
 }
 
+// readUser reads one row of user_mapping. At most maxDirectoryRows rows are kept, and a name that
+// is too long to be an account's key is dropped, not cut.
 func (x *cfIndex) readUser(r tableRow) error {
-	x.directory.add(x.intern(r.text("user_key")), r.text("username"), r.text("lower_username"), r.text("aaid"))
+	if !x.extras.room(tableUsers, maxDirectoryRows) {
+		return nil
+	}
+	x.directory.add(x.who(r, "user_key"), x.who(r, "username"), x.who(r, "lower_username"), x.who(r, "aaid"))
 	return nil
 }
 
 // accountCounts is what one account touches in the backup.
 type accountCounts struct{ pages, comments, restrictions, mentions int }
 
-// accountStats counts, for each account, what it touches. It stops tracking new accounts past
-// a limit, so a crafted backup with endless accounts cannot grow it (D32).
+// accountStats counts, for each account, what it touches. It tracks the first maxTrackedAccounts
+// accounts it meets, in the order it meets them, and counts each of the others once, up to as many
+// again, so a crafted backup with endless accounts cannot grow it (D32). Past that the number of
+// accounts left out is a lower bound.
 type accountStats struct {
-	by   map[string]*accountCounts
-	over int
+	by     map[string]*accountCounts
+	missed map[string]struct{}
 }
 
-func newAccountStats() *accountStats { return &accountStats{by: map[string]*accountCounts{}} }
+func newAccountStats() *accountStats {
+	return &accountStats{by: map[string]*accountCounts{}, missed: map[string]struct{}{}}
+}
+
+// over is how many accounts were met and are not tracked.
+func (s *accountStats) over() int { return len(s.missed) }
 
 func (s *accountStats) of(account string) *accountCounts {
 	if account == "" {
@@ -104,14 +148,22 @@ func (s *accountStats) of(account string) *accountCounts {
 	if c, ok := s.by[account]; ok {
 		return c
 	}
-	// An account whose key is too long to show is not listed, so no key in the list is ever cut.
-	if len(s.by) >= maxTrackedAccounts || len(account) > maxAccountKeyBytes {
-		s.over++
+	if !listable(account) || len(s.by) >= maxTrackedAccounts {
+		if len(s.missed) < maxTrackedAccounts {
+			s.missed[strings.Clone(account)] = struct{}{}
+		}
 		return nil
 	}
 	c := &accountCounts{}
-	s.by[account] = c
+	s.by[strings.Clone(account)] = c
 	return c
+}
+
+// listable says whether an account has a key that a list can show and a mapping can name: text,
+// and no longer than a key may be. A key that is not is never cut, as a cut key could be the key
+// of another account.
+func listable(account string) bool {
+	return len(account) <= maxAccountKeyBytes && utf8.ValidString(account)
 }
 
 // Which part of a page an account was met in, so a page counts once for each (D17).
@@ -184,11 +236,11 @@ type ConfluencePeople struct {
 	Unmatched int `json:"unmatched"`
 	// More is how many accounts the list does not show.
 	More int `json:"more"`
-}
-
-// shown cuts what an account says of itself to a length a list may show.
-func shown(s string) string {
-	return string(cutRunes([]rune(strings.ToValidUTF8(s, "")), maxShownIdentity))
+	// Groups counts the groups of the backup that restrict a page or hold access, and how many of
+	// them an administrator confirmed; GroupsMore is how many the list does not show (D35).
+	Groups          int `json:"groups"`
+	GroupsConfirmed int `json:"groups_confirmed"`
+	GroupsMore      int `json:"groups_more"`
 }
 
 // accountReport lists the accounts the planner met, the busiest first, and counts all of them.
@@ -199,8 +251,8 @@ func (p *cfPlanner) accountReport() ([]ConfluenceAccount, ConfluencePeople) {
 		_, mapped := p.people[account]
 		_, named := p.names[account]
 		id := p.x.directory.identityOf(account)
-		all = append(all, ConfluenceAccount{Account: shown(account), UserKey: shown(id.userKey), Username: shown(id.username),
-			AAID: shown(id.aaid), Pages: c.pages, Comments: c.comments, Restrictions: c.restrictions, Mentions: c.mentions,
+		all = append(all, ConfluenceAccount{Account: account, UserKey: id.userKey, Username: id.username,
+			AAID: id.aaid, Pages: c.pages, Comments: c.comments, Restrictions: c.restrictions, Mentions: c.mentions,
 			Mapped: mapped, Named: named && !mapped})
 		people.Accounts++
 		switch {
@@ -212,7 +264,7 @@ func (p *cfPlanner) accountReport() ([]ConfluenceAccount, ConfluencePeople) {
 			people.Unmatched++
 		}
 	}
-	people.More = p.stats.over
+	people.More = p.stats.over()
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i].Pages+all[i].Comments+all[i].Restrictions+all[i].Mentions, all[j].Pages+all[j].Comments+all[j].Restrictions+all[j].Mentions
 		return a > b || a == b && all[i].Account < all[j].Account
@@ -224,19 +276,23 @@ func (p *cfPlanner) accountReport() ([]ConfluenceAccount, ConfluencePeople) {
 	return all, people
 }
 
-// cleanDisplayName is a name as a mention may show it: words, no markup characters, no marks of
-// direction, at most maxDisplayNameRunes.
+// cleanDisplayName is a name as a mention may show it: at least one letter, no markup characters,
+// no characters that are not seen (controls, separators of lines, and other format characters
+// such as a zero-width space or a byte order mark), no marks of direction, at most
+// maxDisplayNameRunes.
 func cleanDisplayName(raw string) (string, bool) {
 	name := strings.TrimSpace(plaintext.WithoutDirectionMarks(raw))
-	if name == "" || len([]rune(name)) > maxDisplayNameRunes || strings.ContainsAny(name, "<>") {
+	if name == "" || utf8.RuneCountInString(name) > maxDisplayNameRunes || strings.ContainsAny(name, "<>") {
 		return "", false
 	}
+	hasLetter := false
 	for _, r := range name {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co) {
 			return "", false
 		}
+		hasLetter = hasLetter || unicode.IsLetter(r)
 	}
-	return name, true
+	return name, hasLetter
 }
 
 // knownAccounts is the set of accounts the report of a run lists, or nil when the report lists
@@ -256,10 +312,10 @@ func knownAccounts(run ImportRun) map[string]bool {
 // lists. No list means no check, as for a run that failed before it was read.
 func checkAccountKeys(known map[string]bool, keys []string) error {
 	for _, key := range keys {
-		if key == "" || len(key) > maxAccountKeyBytes {
+		if key == "" || !listable(key) {
 			return apperr.Invalid("An account of the backup has a name of 1 to 200 characters.")
 		}
-		if known != nil && !known[shown(key)] {
+		if known != nil && !known[key] {
 			return apperr.Invalid("That account is not in this backup.")
 		}
 	}
@@ -358,21 +414,14 @@ func (s *Service) confluencePeople(ctx context.Context, m ImportMapping) (map[st
 	return out, nil
 }
 
-// confluenceChoices is what is stored when an administrator sets the choices of an import from
-// Confluence: what was sent, checked, over what was stored (D17).
-func (s *Service) confluenceChoices(ctx context.Context, c identity.Caller, run ImportRun, in ImportMapping) (ImportMapping, error) {
+// checkedChoices is what an administrator sends as the choices of an import from Confluence, once
+// it is checked. Anyone else is refused. The checked choices are put over what is stored when
+// they are written, with the run locked (D17).
+func (s *Service) checkedChoices(ctx context.Context, c identity.Caller, run ImportRun, in ImportMapping) (ImportMapping, error) {
 	if err := s.requireAdministrator(ctx, c); err != nil {
 		return in, err
 	}
-	stored, err := mappingOf(run)
-	if err != nil {
-		return in, err
-	}
-	checked, err := s.checkConfluenceMapping(ctx, run, in)
-	if err != nil {
-		return in, err
-	}
-	return mergeConfluenceMapping(stored, checked), nil
+	return s.checkConfluenceMapping(ctx, run, in)
 }
 
 // checkConfluenceMapping checks what an administrator sends for an import from Confluence and
@@ -398,6 +447,13 @@ func (s *Service) checkConfluenceMapping(ctx context.Context, run ImportRun, in 
 		}
 		in.JiraSites = sites
 	}
+	if in.Groups != nil {
+		groups, err := s.checkGroups(ctx, knownGroups(run), in.Groups)
+		if err != nil {
+			return in, err
+		}
+		in.Groups = groups
+	}
 	return in, nil
 }
 
@@ -412,6 +468,9 @@ func mergeConfluenceMapping(stored, in ImportMapping) ImportMapping {
 	}
 	if in.JiraSites != nil {
 		stored.JiraSites = in.JiraSites
+	}
+	if in.Groups != nil {
+		stored.Groups = in.Groups
 	}
 	if strings.TrimSpace(in.SpaceKey) != "" {
 		stored.SpaceKey = in.SpaceKey

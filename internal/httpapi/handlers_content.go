@@ -157,6 +157,16 @@ func badBody(w http.ResponseWriter) {
 	writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid.")
 }
 
+// badOrLargeBody answers a body that could not be read: 413 when it was past the limit of its
+// route, 400 when it is not valid.
+func badOrLargeBody(w http.ResponseWriter, err error) {
+	if errors.Is(err, errBodyTooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "The request body is larger than this route takes.")
+		return
+	}
+	badBody(w)
+}
+
 func optionalID(s string) (uuid.UUID, error) {
 	if s == "" {
 		return uuid.Nil, nil

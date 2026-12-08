@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // confluenceColumns are the columns of the tables of a space backup from Confluence in CSV
@@ -173,9 +174,15 @@ func (b *ConfluenceBackup) Grant(permission, group, userKey string, everyone boo
 		"permgroupname": group, "permusername": userKey, "permalluserssubject": all, "active": "t"})
 }
 
-// Person adds a person's key and account id.
+// Person adds a person's key and account id, which is also the username.
 func (b *ConfluenceBackup) Person(key, account string) {
-	b.Add("user_mapping", map[string]string{"user_key": key, "username": account, "lower_username": account, "aaid": account})
+	b.PersonNamed(key, account, account)
+}
+
+// PersonNamed adds a person's key with a username and an account id that differ. An account id
+// may be empty, as in an export of a server that has no such ids.
+func (b *ConfluenceBackup) PersonNamed(key, username, account string) {
+	b.Add("user_mapping", map[string]string{"user_key": key, "username": username, "lower_username": strings.ToLower(username), "aaid": account})
 }
 
 // Property adds a content property of a page.

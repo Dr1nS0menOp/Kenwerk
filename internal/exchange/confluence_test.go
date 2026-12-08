@@ -215,10 +215,11 @@ func TestARowLargerThanTheLimitStopsTheTable(t *testing.T) {
 	}
 }
 
-func TestATableWithMoreRowsThanAllowedIsRefused(t *testing.T) {
+func TestRowsPastTheLimitOfATableAreCountedAndStayOutWithoutFailingTheImport(t *testing.T) {
 	limits := tableLimits{rowBytes: maxConfluenceRowBytes, rows: 2}
-	if _, _, err := readText(t, "a\n1\n2\n3\n", limits); !isKind(err, apperr.KindTooLarge) {
-		t.Fatalf("three rows past a limit of two: %v", err)
+	count, firsts, err := readText(t, "a\n1\n2\n3\n4\n", limits)
+	if err != nil || count.Rows != 2 || count.Over != 2 || count.Skipped != 0 || strings.Join(firsts, " ") != "1 2" {
+		t.Fatalf("four rows at a limit of two: %+v %v %v", count, firsts, err)
 	}
 	if count, _, err := readText(t, "a\n1\n2\n", limits); err != nil || count.Rows != 2 {
 		t.Fatalf("two rows at a limit of two: %+v %v", count, err)

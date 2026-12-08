@@ -1032,6 +1032,11 @@ table.accounts td input {
   inline-size: 8rem;
 }
 
+/* A box to tick, as in groups: the width of a field would push its label away. */
+table.accounts td input[type='checkbox'] {
+  inline-size: 1rem;
+}
+
 table.accounts th,
 table.accounts td {
   padding-inline: var(--space-2);

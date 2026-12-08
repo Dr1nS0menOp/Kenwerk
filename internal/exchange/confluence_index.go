@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 )
@@ -165,14 +166,30 @@ func (x *cfIndex) close() {
 	}
 }
 
-// intern keeps one copy of each person's key, which repeats on every row.
+// intern keeps one copy of each person's key, which repeats on every row. The copy is a string
+// of its own, so that it does not hold the row it was first read from.
 func (x *cfIndex) intern(s string) string {
 	if v, ok := x.interned[s]; ok {
 		return v
 	}
-	x.interned[s] = s
-	return s
+	v := strings.Clone(s)
+	x.interned[v] = v
+	return v
 }
+
+// who is the key of the person a column of a row names, kept once however often it repeats. A key
+// that is longer than a key may be, or is no text, names nobody: it is never cut, as a cut key
+// could be another person's (D32).
+func (x *cfIndex) who(r tableRow, column string) string {
+	key := r.text(column)
+	if len(key) > maxAccountKeyBytes || !utf8.ValidString(key) {
+		return ""
+	}
+	return x.intern(key)
+}
+
+// groupName is the name of a group a column of a row names, cut and kept once.
+func (x *cfIndex) groupName(r tableRow, column string) string { return x.intern(cell(r.text(column))) }
 
 // tableFile finds a table, whatever its ending, below the folder the descriptor is in.
 func tableFile(files map[string]*zip.File, root, name string) *zip.File {
@@ -316,6 +333,7 @@ func (x *cfIndex) readOne(f *zip.File, table string, read func(tableRow) error) 
 	defer func() { _ = rc.Close() }()
 	count, err := readTable(rc, confluenceTableLimits, read)
 	count.Skipped += x.extras.skipped[table]
+	count.Over += x.extras.over[table]
 	x.tables[table] = count
 	return err
 }
@@ -367,8 +385,8 @@ func (x *cfIndex) keepAsParent(r tableRow, id int64, rawKind string) {
 	if x.inOtherSpace(r) {
 		return
 	}
-	it := &cfItem{id: id, kind: cfPage, title: r.text("title"), placeholder: strings.ToLower(kindName(rawKind)),
-		creator: x.intern(r.text("creator")), modifier: x.intern(r.text("lastmodifier"))}
+	it := &cfItem{id: id, kind: cfPage, title: cell(r.text("title")), placeholder: strings.ToLower(kindName(rawKind)),
+		creator: x.who(r, "creator"), modifier: x.who(r, "lastmodifier")}
 	it.position, _ = r.smallNumber("child_position")
 	it.parent, _ = r.number("parentid")
 	it.created, _ = r.moment("creationdate")
@@ -465,9 +483,9 @@ func (x *cfIndex) dropReason(r tableRow, kind cfKind, previous int64) string {
 
 // itemOf reads the fields of a row of content that the import uses.
 func (x *cfIndex) itemOf(r tableRow, id int64, kind cfKind, previous int64) *cfItem {
-	it := &cfItem{id: id, kind: kind, previous: previous, title: r.text("title"),
-		creator: x.intern(r.text("creator")), modifier: x.intern(r.text("lastmodifier"))}
-	it.note = string(cutRunes([]rune(r.text("versioncomment")), maxVersionNote))
+	it := &cfItem{id: id, kind: kind, previous: previous, title: cell(r.text("title")),
+		creator: x.who(r, "creator"), modifier: x.who(r, "lastmodifier")}
+	it.note = string(cutRunes([]rune(cell(r.text("versioncomment"))), maxVersionNote))
 	it.version, _ = r.smallNumber("version")
 	it.position, _ = r.smallNumber("child_position")
 	it.parent, _ = r.number("parentid")
@@ -548,7 +566,7 @@ func readLabelName(names map[int64]string) func(tableRow) error {
 	return func(r tableRow) error {
 		id, ok := r.number("labelid")
 		if ok && strings.EqualFold(firstOf(r.text("namespace"), globalLabels), globalLabels) {
-			names[id] = r.text("name")
+			names[id] = cell(r.text("name"))
 		}
 		return nil
 	}
@@ -601,7 +619,7 @@ func (x *cfIndex) permReader(sets map[int64]cfPermSet) func(tableRow) error {
 		if !known {
 			return nil
 		}
-		x.addRestriction(s.content, cfRestriction{kind: s.kind, userKey: r.text("username"), group: r.text("groupname")})
+		x.addRestriction(s.content, cfRestriction{kind: s.kind, userKey: x.who(r, "username"), group: x.groupName(r, "groupname")})
 		return nil
 	}
 }
@@ -622,9 +640,9 @@ func (x *cfIndex) readPermission(r tableRow) error {
 	if !ok || strings.TrimSpace(r.text("deleted_id")) != "" && r.text("deleted_id") != "0" {
 		return nil
 	}
-	rule := cfRestriction{kind: restrictionKind(r.text("permission_type")), group: r.text("groupname")}
+	rule := cfRestriction{kind: restrictionKind(r.text("permission_type")), group: x.groupName(r, "groupname")}
 	if strings.Contains(strings.ToLower(r.text("principal_type")), "user") {
-		rule.userKey = r.text("principal_id")
+		rule.userKey = x.who(r, "principal_id")
 	}
 	x.addRestriction(content, rule)
 	return nil
@@ -647,8 +665,8 @@ func (x *cfIndex) readSpacePermission(r tableRow) error {
 	if active := strings.ToLower(strings.TrimSpace(r.text("active"))); active == "f" || active == "false" || active == "0" {
 		return nil
 	}
-	x.grants = append(x.grants, cfGrant{permission: strings.ToUpper(r.text("permtype")), group: r.text("permgroupname"),
-		userKey: r.text("permusername"), everyone: strings.TrimSpace(r.text("permalluserssubject")) != ""})
+	x.grants = append(x.grants, cfGrant{permission: strings.ToUpper(cell(r.text("permtype"))), group: x.groupName(r, "permgroupname"),
+		userKey: x.who(r, "permusername"), everyone: strings.TrimSpace(r.text("permalluserssubject")) != ""})
 	return nil
 }
 

@@ -42,7 +42,11 @@ func writeErrorFields(w http.ResponseWriter, status int, code, message string, f
 	writeJSON(w, status, b)
 }
 
-var errBadJSON = errors.New("invalid JSON body")
+var (
+	errBadJSON = errors.New("invalid JSON body")
+	// errBodyTooLarge is a body past the limit of its route, which a client may answer by sending less.
+	errBodyTooLarge = errors.New("JSON body too large")
+)
 
 // decodeJSON reads exactly one JSON object with known fields only.
 func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) error {
@@ -52,6 +56,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any)
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return errBodyTooLarge
+		}
 		return errBadJSON
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {

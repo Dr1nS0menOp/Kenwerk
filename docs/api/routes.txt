@@ -164,7 +164,7 @@ GET /api/v1/groups/{id}                                        object:group.mana
 GET /api/v1/header-footer                                      permission:use_product scope:content:read
 GET /api/v1/import-limit                                       authenticated scope:content:read
 GET /api/v1/imports/{id}                                       authenticated scope:content:read
-GET /api/v1/imports/{id}/mapping                               authenticated scope:content:read
+GET /api/v1/imports/{id}/mapping                               permission:administrator scope:admin:read
 GET /api/v1/invitation-requests                                session-only authenticated scope:people:read
 GET /api/v1/jobs/{id}                                          object:job.owner scope:content:read
 GET /api/v1/labels                                             authenticated scope:content:read
@@ -447,7 +447,7 @@ POST /api/v1/comments/{id}/undo-delete                         authenticated sco
 POST /api/v1/contact                                           permission:use_product scope:account:write
 POST /api/v1/csp-reports                                       public
 POST /api/v1/exports                                           object:space.export scope:content:export ask
-POST /api/v1/imports/{id}/run                                  authenticated scope:content:write
+POST /api/v1/imports/{id}/run                                  authenticated scope:content:write ask
 POST /api/v1/imports/{id}/undo                                 authenticated scope:content:write
 POST /api/v1/invitation-requests/{id}/approve                  session-only authenticated scope:content:share ask
 POST /api/v1/invitation-requests/{id}/refuse                   session-only authenticated scope:content:share ask
@@ -624,7 +624,7 @@ PUT /api/v1/admin/workflow-templates/{id}                      session-only perm
 PUT /api/v1/approvals/{id}/answer                              authenticated scope:content:write
 PUT /api/v1/comments/{id}/reactions/{emoji}                    object:page.view scope:content:write
 PUT /api/v1/groups/{id}/members/{user}                         object:group.manage_members scope:content:share
-PUT /api/v1/imports/{id}/mapping                               authenticated scope:content:write
+PUT /api/v1/imports/{id}/mapping                               permission:administrator scope:admin:write ask
 PUT /api/v1/me/absence                                         session-only authenticated scope:account:write
 PUT /api/v1/me/favourites/order                                authenticated scope:account:write
 PUT /api/v1/me/notification-settings                           authenticated scope:account:write

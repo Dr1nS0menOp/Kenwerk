@@ -229,7 +229,40 @@ func (s *Service) Import(ctx context.Context, c identity.Caller, id uuid.UUID) (
 	for _, t := range touched {
 		run.Touched = append(run.Touched, t.title)
 	}
-	return run, nil
+	return run, s.listAccountsForAdministrators(ctx, c, &run)
+}
+
+// listAccountsForAdministrators keeps the list of who the accounts of a backup are on a run only
+// when the caller is an administrator now: it names people who may not be here, and an
+// administrator who was made an ordinary person since must not read it (spec 119, D21).
+func (s *Service) listAccountsForAdministrators(ctx context.Context, c identity.Caller, run *ImportRun) error {
+	if run.Report.Confluence == nil || len(run.Report.Confluence.Accounts)+len(run.Report.Confluence.Groups) == 0 {
+		return nil
+	}
+	ok, err := s.administers(ctx, c)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		// A copy of the report, so that nothing shared is changed.
+		report := *run.Report.Confluence
+		report.forgetWho()
+		run.Report.Confluence = &report
+	}
+	return nil
+}
+
+// WithoutPeople is the run without the lists that say who the accounts and the groups of a backup
+// are, for a credential that may not read Administration (spec 119, D21). The run itself is not
+// changed.
+func (r ImportRun) WithoutPeople() ImportRun {
+	if r.Report.Confluence == nil {
+		return r
+	}
+	report := *r.Report.Confluence
+	report.forgetWho()
+	r.Report.Confluence = &report
+	return r
 }
 
 // RunImport carries out an import after its report.
@@ -498,6 +531,11 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 	if a, ok := apperr.As(cause); ok {
 		result.Reason = a.Message
 	}
+	// The list of who the accounts of a backup are is for the form of the people step, so it
+	// stays on a run only while the run waits for its choices (D21).
+	if state != importReady && result.Confluence != nil {
+		result.Confluence.forgetWho()
+	}
 	raw, err := json.Marshal(result)
 	if err != nil {
 		s.log.Error("recording an import failed", "error", err, "import", run.ID)
@@ -505,7 +543,10 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 	}
 	object := spaceText(run.SpaceID)
 	err = pgx.BeginFunc(finish, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(finish, `UPDATE import_runs SET state = $2, report = $3, finished_at = now() WHERE id = $1`, run.ID, state, raw); err != nil {
+		// A run that is done needs its choices no more, and they say who people were (D21). One that
+		// failed keeps them, so that it can go on where it stopped, until it is purged.
+		if _, err := tx.Exec(finish, `UPDATE import_runs SET state = $2, report = $3, finished_at = now(),
+			people_map = CASE WHEN $2 = $4 THEN '{}'::jsonb ELSE people_map END WHERE id = $1`, run.ID, state, raw, importDone); err != nil {
 			return err
 		}
 		action := "import.finished"
@@ -541,7 +582,9 @@ func (s *Service) PurgeImports(ctx context.Context) error {
 		if err := s.store.Delete(ctx, run.objectKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
 			return err
 		}
-		if _, err := s.pool.Exec(ctx, `UPDATE import_runs SET state = $2, object_key = '' WHERE id = $1`, run.ID, importFailed); err != nil {
+		// Nobody can take the run up again, so the choices and the list of accounts go with its upload (D21).
+		if _, err := s.pool.Exec(ctx, `UPDATE import_runs SET state = $2, object_key = '', people_map = '{}',
+			report = report #- '{confluence,accounts}' #- '{confluence,groups}' WHERE id = $1`, run.ID, importFailed); err != nil {
 			return err
 		}
 	}

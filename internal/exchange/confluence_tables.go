@@ -22,8 +22,11 @@ const (
 
 	// maxExtraRows is how many rows of one of these tables are kept; the rest are counted.
 	maxExtraRows = 500_000
-	// maxCellRunes is how long a value of one of these tables may be.
-	maxCellRunes = 1000
+	// maxDirectoryRows is how many rows of user_mapping are kept. A row holds up to four names of
+	// 200 bytes, so the directory stays within about 100 MB.
+	maxDirectoryRows = 100_000
+	// maxCellBytes is how long a value of one of these tables may be, in bytes.
+	maxCellBytes = 1000
 	// maxCountedKeys is how many different names a count of the report holds; every other name
 	// is counted as "other", so a crafted backup cannot grow the stored report.
 	maxCountedKeys = 100
@@ -81,26 +84,34 @@ type cfExtras struct {
 	links      ConfluenceLinks
 	titles     map[string]bool
 	rows       map[string]int
-	skipped    map[string]int
+	// skipped counts the rows of a table that could not be read, over those past its limit.
+	skipped, over map[string]int
 }
 
 func newExtras() cfExtras {
 	return cfExtras{looks: map[int64]cfLook{}, properties: map[string]int{}, inline: map[cfTaskKey]cfInlineTask{},
-		rows: map[string]int{}, skipped: map[string]int{}}
+		rows: map[string]int{}, skipped: map[string]int{}, over: map[string]int{}}
 }
 
-// room says whether a table may keep one more row, and counts the row as skipped when it may not.
-func (e *cfExtras) room(table string) bool {
-	if e.rows[table] >= maxExtraRows {
-		e.skipped[table]++
+// room says whether a table may keep one more row, and counts the row as over the limit when it
+// may not.
+func (e *cfExtras) room(table string, limit int) bool {
+	if e.rows[table] >= limit {
+		e.over[table]++
 		return false
 	}
 	e.rows[table]++
 	return true
 }
 
-// cell cuts a value of these tables to a length the import works with.
-func cell(s string) string { return string(cutRunes([]rune(strings.ToValidUTF8(s, "")), maxCellRunes)) }
+// cell cuts a value of these tables to a length the import works with, at a character boundary,
+// and copies it, so that a value kept does not hold the row it came from.
+func cell(s string) string {
+	if len(s) > maxCellBytes {
+		s = s[:maxCellBytes]
+	}
+	return strings.Clone(strings.ToValidUTF8(s, ""))
+}
 
 // digitRun is a long number in the name of a property, such as an id.
 var digitRun = regexp.MustCompile(`[0-9]{6,}`)
@@ -112,7 +123,7 @@ func technicalName(raw string, longest int) string {
 	if name == "" || len(name) > longest || strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:#-") != "" {
 		return otherName
 	}
-	return name
+	return strings.Clone(name)
 }
 
 // countName adds one to a name in a count that holds at most maxCountedKeys names.
@@ -143,10 +154,10 @@ func addCounts(into, from map[string]int) {
 }
 
 func (x *cfIndex) readProperty(r tableRow) error {
-	if !x.extras.room(tableProperties) {
+	if !x.extras.room(tableProperties, maxExtraRows) {
 		return nil
 	}
-	name := strings.TrimSpace(r.text("propertyname"))
+	name := strings.TrimSpace(cell(r.text("propertyname")))
 	countName(x.extras.properties, technicalName(digitRun.ReplaceAllString(name, "#"), maxReportKey))
 	page, ok := r.number("contentid")
 	if !ok {
@@ -192,7 +203,7 @@ func emojiOf(value string) string {
 }
 
 func (x *cfIndex) readLink(r tableRow) error {
-	if !x.extras.room(tableLinks) {
+	if !x.extras.room(tableLinks, maxExtraRows) {
 		return nil
 	}
 	from, ok := r.number("contentid")
@@ -203,13 +214,13 @@ func (x *cfIndex) readLink(r tableRow) error {
 	if it := x.items[from]; it == nil || it.previous != 0 || !it.kind.holdsPage() {
 		return nil
 	}
-	space := strings.TrimSpace(r.text("destspacekey"))
+	space := strings.TrimSpace(cell(r.text("destspacekey")))
 	if space != "" && !strings.EqualFold(space, x.space.key) {
 		x.extras.links.OtherSpace++
 		return nil
 	}
 	x.extras.links.Checked++
-	if !x.hasTitle(r.text("destpagetitle")) {
+	if !x.hasTitle(cell(r.text("destpagetitle"))) {
 		x.extras.links.Missing++
 	}
 	return nil
@@ -301,7 +312,7 @@ func appendInline(line *document.Node, n document.Node) {
 }
 
 func (x *cfIndex) readInlineTask(r tableRow) error {
-	if !x.extras.room(tableInlineTasks) {
+	if !x.extras.room(tableInlineTasks, maxExtraRows) {
 		return nil
 	}
 	page, okPage := r.number("content_id")
@@ -310,8 +321,8 @@ func (x *cfIndex) readInlineTask(r tableRow) error {
 		x.extras.skipped[tableInlineTasks]++
 		return nil
 	}
-	row := cfInlineTask{assignee: x.intern(cell(r.text("assignee_user_key"))),
-		checked: strings.EqualFold(strings.TrimSpace(r.text("task_status")), "CHECKED")}
+	row := cfInlineTask{assignee: x.who(r, "assignee_user_key"),
+		checked: strings.EqualFold(strings.TrimSpace(cell(r.text("task_status"))), "CHECKED")}
 	if due, ok := r.moment("due_date"); ok && due.Year() >= firstTaskYear && due.Year() <= lastTaskYear {
 		row.due = due.Format(time.DateOnly)
 	}

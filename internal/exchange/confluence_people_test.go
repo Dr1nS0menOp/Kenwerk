@@ -182,8 +182,12 @@ func TestTheListOfAccountsIsLimitedAndTheRestIsCounted(t *testing.T) {
 
 func TestAnAccountWithATooLongKeyIsNotListedAndStaysUnmapped(t *testing.T) {
 	stats := newAccountStats()
-	if c := stats.of(strings.Repeat("k", maxAccountKeyBytes+1)); c != nil || stats.over != 1 {
-		t.Fatalf("a key that cannot be shown was tracked: %v, over %d", c, stats.over)
+	long := strings.Repeat("k", maxAccountKeyBytes+1)
+	if c := stats.of(long); c != nil || stats.over() != 1 {
+		t.Fatalf("a key that cannot be shown was tracked: %v, over %d", c, stats.over())
+	}
+	if stats.of(long); stats.over() != 1 {
+		t.Fatalf("the same account was counted twice: %d", stats.over())
 	}
 	if c := stats.of(""); c != nil {
 		t.Fatal("nobody was tracked")
@@ -195,8 +199,20 @@ func TestTheAccountsTheListHoldsAreBoundedWhateverTheBackupHolds(t *testing.T) {
 	for i := range maxTrackedAccounts + 3 {
 		stats.of("k" + strconv.Itoa(i))
 	}
-	if len(stats.by) != maxTrackedAccounts || stats.over != 3 {
-		t.Fatalf("%d tracked, %d over", len(stats.by), stats.over)
+	if len(stats.by) != maxTrackedAccounts || stats.over() != 3 {
+		t.Fatalf("%d tracked, %d over", len(stats.by), stats.over())
+	}
+	// An account that is met again after the list was full still counts once.
+	stats.of("k" + strconv.Itoa(maxTrackedAccounts))
+	if stats.over() != 3 {
+		t.Fatalf("an account met twice was counted twice: %d", stats.over())
+	}
+	// Past as many again the accounts left out are no longer counted, so the count is a lower bound.
+	for i := range 2 * maxTrackedAccounts {
+		stats.of("l" + strconv.Itoa(i))
+	}
+	if stats.over() != maxTrackedAccounts {
+		t.Fatalf("the accounts left out are not bounded: %d", stats.over())
 	}
 }
 
@@ -214,15 +230,16 @@ func TestANameWithMarkupOrWithoutWordsIsRefused(t *testing.T) {
 }
 
 func TestAnAccountThatIsNotInTheBackupIsRefusedWhenTheReportListsAccounts(t *testing.T) {
-	known := map[string]bool{"acc": true}
+	// The keys that are refused for their form are in the report, so only their form refuses them.
+	tooLong := strings.Repeat("k", maxAccountKeyBytes+1)
+	known := map[string]bool{"acc": true, "": true, tooLong: true, "a\xffb": true}
 	if _, err := cleanAccountNames(known, map[string]string{"other": "Ada"}); !isKind(err, apperr.KindInvalid) {
 		t.Fatalf("an unknown account was named: %v", err)
 	}
-	if err := checkAccountKeys(known, []string{""}); !isKind(err, apperr.KindInvalid) {
-		t.Fatalf("an empty account: %v", err)
-	}
-	if err := checkAccountKeys(known, []string{strings.Repeat("k", maxAccountKeyBytes+1)}); !isKind(err, apperr.KindInvalid) {
-		t.Fatalf("a long account: %v", err)
+	for name, key := range map[string]string{"an empty account": "", "a long account": tooLong, "an account that is no text": "a\xffb"} {
+		if err := checkAccountKeys(known, []string{key}); !isKind(err, apperr.KindInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	if err := checkAccountKeys(nil, []string{"anything"}); err != nil {
 		t.Fatalf("a run without a list cannot check names: %v", err)

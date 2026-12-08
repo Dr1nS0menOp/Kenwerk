@@ -124,6 +124,10 @@ func (r tableRow) text(column string) string {
 	return r.values[i]
 }
 
+// keep is the value of a column as a copy of its own. A value that stays in memory after its row
+// is read must be one: a substring of the record would hold the whole row, which may be 64 MiB.
+func (r tableRow) keep(column string) string { return strings.Clone(r.text(column)) }
+
 // number is the value of a column as a whole number, and false when it is empty or no number.
 func (r tableRow) number(column string) (int64, bool) {
 	v := strings.TrimSpace(r.text(column))
@@ -179,14 +183,17 @@ func (r tableRow) moment(column string) (time.Time, bool) {
 
 // TableCount is what reading one table found, for the report. It holds counts only.
 type TableCount struct {
-	Rows    int  `json:"rows"`
-	Skipped int  `json:"skipped"`
+	Rows    int `json:"rows"`
+	Skipped int `json:"skipped"`
+	// Over counts the rows past the limit of rows a table keeps, which stay out and are no failure.
+	Over    int  `json:"over,omitempty"`
 	Stopped bool `json:"stopped,omitempty"`
 }
 
 // readTable reads a table row by row. A row with the wrong number of fields is counted and
-// skipped; a broken row stops the table, which is counted too, and is no failure of the
-// import. Only the budget, the size of a row and the number of rows end the import.
+// skipped, and so is a row past the limit of rows; a broken row stops the table, which is
+// counted too. None of these is a failure of the import: only the budget and the size of a row
+// end it.
 func readTable(r io.Reader, limits tableLimits, each func(tableRow) error) (TableCount, error) {
 	var count TableCount
 	guard := &rowGuard{r: r, limit: limits.rowBytes}
@@ -218,10 +225,11 @@ func readTable(r io.Reader, limits tableLimits, each func(tableRow) error) (Tabl
 			count.Skipped++
 			continue
 		}
-		count.Rows++
-		if count.Rows > limits.rows {
-			return count, apperr.TooLarge("A table of this export has more rows than allowed.")
+		if count.Rows >= limits.rows {
+			count.Over++
+			continue
 		}
+		count.Rows++
 		if err := each(tableRow{values: record, columns: columns}); err != nil {
 			return count, err
 		}

@@ -49,6 +49,10 @@ var approvalRoutes = map[string]bool{
 	"GET /api/v1/spaces/{id}/export.zip":                true,
 	"GET /api/v1/spaces/{id}/auditor-export":            true,
 	"POST /api/v1/me/export":                            true,
+	// The choices of an import of a Confluence backup decide who may read what it makes, and the
+	// run makes the space (spec 119, D36).
+	"PUT /api/v1/imports/{id}/mapping": true,
+	"POST /api/v1/imports/{id}/run":    true,
 	// The address is what the person logs in with (spec 108, D10).
 	"POST /api/v1/me/email":                         true,
 	"POST /api/v1/me/email/proposal/accept":         true,

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -126,15 +127,23 @@ func TestRowsOfTheNewTablesThatAreBrokenAreCountedAndNeverFailTheImport(t *testi
 }
 
 func TestAValueOfTheNewTablesIsCutAndATableHoldsAtMostSoManyRows(t *testing.T) {
-	if got := cell(strings.Repeat("é", maxCellRunes+50)); len([]rune(got)) != maxCellRunes {
-		t.Fatalf("%d characters", len([]rune(got)))
+	// The cut is by bytes, and never in the middle of a character.
+	got := cell(strings.Repeat("é", maxCellBytes))
+	if len(got) != maxCellBytes || !utf8.ValidString(got) || got != strings.Repeat("é", maxCellBytes/2) {
+		t.Fatalf("%d bytes", len(got))
+	}
+	if got := cell(strings.Repeat("a", maxCellBytes-1) + "é"); len(got) != maxCellBytes-1 {
+		t.Fatalf("a character that does not fit was cut in two: %d bytes", len(got))
+	}
+	if got := cell("a\xffb"); got != "ab" {
+		t.Fatalf("bytes that are no text stayed: %q", got)
 	}
 	e := newExtras()
 	e.rows[tableLinks] = maxExtraRows
-	if e.room(tableLinks) || e.skipped[tableLinks] != 1 {
-		t.Fatalf("a table past its limit still takes rows: %+v", e.skipped)
+	if e.room(tableLinks, maxExtraRows) || e.over[tableLinks] != 1 || e.skipped[tableLinks] != 0 {
+		t.Fatalf("a table past its limit still takes rows: %+v", e.over)
 	}
-	if !e.room(tableProperties) {
+	if !e.room(tableProperties, maxExtraRows) {
 		t.Fatal("another table lost its room")
 	}
 }

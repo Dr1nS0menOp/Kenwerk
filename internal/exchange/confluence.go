@@ -69,6 +69,10 @@ type ConfluenceReport struct {
 	// report until the run starts; a finished run keeps the counts and drops the list (D21).
 	Accounts []ConfluenceAccount `json:"accounts,omitempty"`
 	People   ConfluencePeople    `json:"people"`
+	// Groups are the groups of the backup that restrict a page or hold access to the space, each
+	// with the group here of the same name as a suggestion that nothing is granted by until an
+	// administrator confirms it. Like Accounts, the list is dropped when the run starts (D35).
+	Groups []ConfluenceGroup `json:"groups,omitempty"`
 	// ClosedPages counts the pages that stay closed because a subject could not be matched.
 	ClosedPages int `json:"closed_pages"`
 	// Properties counts the content properties by name, Links the links of the pages (D26, D29).
@@ -99,11 +103,18 @@ func (s *Service) StartConfluenceImport(ctx context.Context, c identity.Caller, 
 	return s.storeImport(ctx, c, run, JobKindImportRead, body)
 }
 
-func (s *Service) requireAdministrator(ctx context.Context, c identity.Caller) error {
-	if s.isAdministrator == nil {
-		return apperr.Forbidden()
+// administers says whether the caller is an administrator now. Without a way to tell, nobody is.
+func (s *Service) administers(ctx context.Context, c identity.Caller) (bool, error) {
+	if s.isAdministrator == nil || c.UserID == uuid.Nil {
+		return false, nil
 	}
-	ok, err := s.isAdministrator(ctx, c.UserID)
+	return s.isAdministrator(ctx, c.UserID)
+}
+
+// requireAdministrator refuses everyone who is not an administrator now. The route says so too,
+// and the credential's scope is checked there, as a module sees only the person.
+func (s *Service) requireAdministrator(ctx context.Context, c identity.Caller) error {
+	ok, err := s.administers(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -191,31 +202,12 @@ func (s *Service) readConfluenceSource(ctx context.Context, run ImportRun) (conf
 	return confluenceSource{x: x, budget: budget, done: func() { x.close(); done() }}, nil
 }
 
-// groupsByName lists the groups here by their name in small letters, to match a backup's groups.
-func (s *Service) groupsByName(ctx context.Context) (map[string]uuid.UUID, error) {
-	rows, err := s.pool.Query(ctx, `SELECT lower(name), id FROM groups`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]uuid.UUID{}
-	for rows.Next() {
-		var name string
-		var id uuid.UUID
-		if err := rows.Scan(&name, &id); err != nil {
-			return nil, err
-		}
-		out[name] = id
-	}
-	return out, rows.Err()
-}
-
 func (s *Service) confluencePlanner(ctx context.Context, src confluenceSource, targets map[string]uuid.UUID, m ImportMapping, importer uuid.UUID) (*cfPlanner, error) {
 	people, err := s.confluencePeople(ctx, m)
 	if err != nil {
 		return nil, err
 	}
-	groups, err := s.groupsByName(ctx)
+	groups, err := s.confirmedGroups(ctx, m)
 	if err != nil {
 		return nil, err
 	}
@@ -237,11 +229,28 @@ func (s *Service) readConfluence(ctx context.Context, j jobs.Job, run ImportRun)
 	if err != nil {
 		s.endImport(ctx, c, run, result, importFailed, err)
 		s.forgetUpload(ctx, run)
-		return result, err
+		return withoutAccounts(result), err
 	}
 	s.endImport(ctx, c, run, result, importReady, nil)
-	return result, nil
+	return withoutAccounts(result), nil
 }
+
+// withoutAccounts is the result of a job: the report with its counts, but not the list of who
+// the accounts of the backup are. That list belongs to the run, where only an administrator reads
+// it, and not to the record of the job, which others may see and which stays longer (D21).
+func withoutAccounts(result *ImportResult) *ImportResult {
+	if result.Confluence == nil {
+		return result
+	}
+	copied, report := *result, *result.Confluence
+	report.forgetWho()
+	copied.Confluence = &report
+	return &copied
+}
+
+// forgetWho drops the lists that say who the accounts and the groups of a backup are, and keeps
+// their counts (D21).
+func (r *ConfluenceReport) forgetWho() { r.Accounts, r.Groups = nil, nil }
 
 func (s *Service) inspectConfluence(ctx context.Context, run ImportRun, result *ImportResult) error {
 	result.Kind = KindConfluence
@@ -256,6 +265,9 @@ func (s *Service) inspectConfluence(ctx context.Context, run ImportRun, result *
 	}
 	p, err := s.confluencePlanner(ctx, src, map[string]uuid.UUID{}, m, run.createdBy)
 	if err != nil {
+		return err
+	}
+	if p.suggest, err = s.groupsByName(ctx); err != nil {
 		return err
 	}
 	report := newConfluenceReport(src.x)
@@ -325,6 +337,7 @@ func authorsOf(x *cfIndex) int {
 func fillCounts(report *ConfluenceReport, p *cfPlanner, x *cfIndex) {
 	report.Notes = p.counts.notes
 	report.Accounts, report.People = p.accountReport()
+	report.Groups = p.groupReport(&report.People)
 	report.ClosedPages = p.counts.closedPages
 	report.Properties, report.Links = x.extras.properties, x.extras.links
 	report.Macros, report.JiraSites = p.counts.macros, p.counts.servers
@@ -357,7 +370,8 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	warn(x.extras.links.Missing, "%d links point to a page that does not come along.")
 	warn(sumOf(p.counts.notes), "%d macros have no equal here, and come in as a note that names them.")
 	for _, count := range x.tables {
-		warn(count.Skipped, "%d rows of a table had the wrong number of fields, and stay out.")
+		warn(count.Skipped, "%d rows of a table could not be read, and stay out.")
+		warn(count.Over, "%d rows of a table are past the number of rows a table keeps, and stay out.")
 		if count.Stopped && len(result.Warnings) < maxWarnings {
 			result.Warnings = append(result.Warnings, "A table of this export could not be read to its end.")
 		}
@@ -448,7 +462,7 @@ func (s *Service) writeConfluence(ctx context.Context, c identity.Caller, run *I
 	result.Warnings = []string{}
 	finishReport(result, report, p, src.x)
 	// The run holds the counts of the people, never who they are (D21).
-	report.Accounts = nil
+	report.forgetWho()
 	return w.finish(ctx, p)
 }
 

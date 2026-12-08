@@ -1801,11 +1801,37 @@ export interface ConfluenceAccount {
   named: boolean;
 }
 
+/**
+ * A group of a Confluence backup that restricts a page or holds access to the space. The group
+ * here with the same name is only offered; nothing goes to it until an administrator confirms it
+ * (spec 119, D35).
+ */
+export interface ConfluenceGroup {
+  /** The name of the group in small letters, which a confirmation names. */
+  key: string;
+  name: string;
+  restrictions: number;
+  grants: number;
+  suggested?: { id: string; name: string };
+  confirmed: boolean;
+}
+
 export interface ConfluenceReport {
   space: { key: string; name: string };
   /** The people step; it is gone from a run that has started. */
   accounts?: ConfluenceAccount[];
-  people: { accounts: number; mapped: number; named: number; unmatched: number; more: number };
+  /** The groups of the people step; gone from a run that has started, like the accounts. */
+  groups?: ConfluenceGroup[];
+  people: {
+    accounts: number;
+    mapped: number;
+    named: number;
+    unmatched: number;
+    more: number;
+    groups: number;
+    groups_confirmed: number;
+    groups_more: number;
+  };
   closed_pages: number;
   /** The Jira sites the macros name, by server id, with how many macros each has. */
   jira_sites: Record<string, number>;
@@ -1821,6 +1847,8 @@ export interface ConfluenceMapping {
   accounts?: Record<string, string>;
   names?: Record<string, string>;
   jira_sites?: Record<string, string>;
+  /** The group here that holds each confirmed group of the backup, by its name in small letters. */
+  groups?: Record<string, string>;
 }
 
 export interface PublicLink {

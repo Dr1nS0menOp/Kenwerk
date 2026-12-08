@@ -1185,7 +1185,7 @@ mutate "any number of accounts are matched" internal/exchange/confluence_people.
 mutate "any number of names are given" internal/exchange/confluence_people.go \
   's.replace("if len(in) > maxMappedAccounts {", "if false {")' ./internal/exchange/ -run TestTooManyNamesAreRefused
 mutate "the accounts a backup holds are not bounded" internal/exchange/confluence_people.go \
-  's.replace("len(s.by) >= maxTrackedAccounts || ", "")' ./internal/exchange/ -run TestTheAccountsTheListHoldsAreBoundedWhateverTheBackupHolds
+  's.replace(" || len(s.by) >= maxTrackedAccounts {", " {")' ./internal/exchange/ -run TestTheAccountsTheListHoldsAreBoundedWhateverTheBackupHolds
 mutate "an account of the backup is listed past the limit" internal/exchange/confluence_people.go \
   's.replace("if len(all) > maxListedAccounts {", "if false {")' ./internal/exchange/ -run TestTheListOfAccountsIsLimitedAndTheRestIsCounted
 mutate "a Jira site may be any address" internal/exchange/confluence_jira.go \
@@ -1195,13 +1195,123 @@ mutate "a Jira address may carry a user" internal/exchange/confluence_jira.go \
 mutate "any text is taken for a Jira issue key" internal/exchange/confluence_jira.go \
   's.replace("name == \"jira\" && issueKey.MatchString(key)", "name == \"jira\" && key != \"\"")' ./internal/exchange/ -run TestAJiraKeyThatIsNoKeyIsNeverTakenAsOne
 mutate "a table of the new kind is read without a limit" internal/exchange/confluence_tables.go \
-  's.replace("if e.rows[table] >= maxExtraRows {", "if false {")' ./internal/exchange/ -run TestAValueOfTheNewTablesIsCutAndATableHoldsAtMostSoManyRows
+  's.replace("if e.rows[table] >= limit {", "if false {")' ./internal/exchange/ -run TestAValueOfTheNewTablesIsCutAndATableHoldsAtMostSoManyRows
 mutate "a count of the report grows with the backup" internal/exchange/confluence_tables.go \
   's.replace("if _, known := counts[name]; !known && len(counts) >= maxCountedKeys {", "if false {")' ./internal/exchange/ -run TestPropertiesAreCountedByANameThatCannotGrowTheReport
 mutate "an imported task that is long overdue sends a reminder" internal/pages/imported.go \
   's.replace("return tasks.SettleOverdue(ctx, tx, in.ID)", "return nil")' $app -run TestAnImportedTaskThatIsOverdueIsNeverRemindedOf
 mutate "a restriction closes no page in the count" internal/exchange/confluence_plan.go \
   's.replace("\t\tp.counts.closedPages++\n", "")' ./internal/exchange/ -run TestAnUnmappedAccountClosesThePageToTheImporterAndIsCounted
+# The review of wave CI1b (spec 119, D32 to D36): what a backup cannot grow, who an account is,
+# which group holds what, and who may set the choices.
+mutate "a property row past the limit is kept" internal/exchange/confluence_tables.go \
+  's.replace("if !x.extras.room(tableProperties, maxExtraRows) {", "if false {")' ./internal/exchange/ -run TestARowOfThePropertiesTableThatIsPastItsLimitKeepsNothing
+mutate "a link row past the limit is counted" internal/exchange/confluence_tables.go \
+  's.replace("if !x.extras.room(tableLinks, maxExtraRows) {", "if false {")' ./internal/exchange/ -run TestARowOfTheLinksTableThatIsPastItsLimitIsNotCounted
+mutate "a task row past the limit is kept" internal/exchange/confluence_tables.go \
+  's.replace("if !x.extras.room(tableInlineTasks, maxExtraRows) {", "if false {")' ./internal/exchange/ -run TestARowOfTheTaskTableThatIsPastItsLimitIsNotKept
+mutate "the name of a property is not cut" internal/exchange/confluence_tables.go \
+  's.replace("strings.TrimSpace(cell(r.text(\"propertyname\")))", "strings.TrimSpace(r.text(\"propertyname\"))")' ./internal/exchange/ -run TestAValueAndANameOfThePropertiesTableAreCut
+mutate "the space of a link is not cut" internal/exchange/confluence_tables.go \
+  's.replace("strings.TrimSpace(cell(r.text(\"destspacekey\")))", "strings.TrimSpace(r.text(\"destspacekey\"))")' ./internal/exchange/ -run TestTheSpaceOfALinkIsCut
+mutate "the status of a task is not cut" internal/exchange/confluence_tables.go \
+  's.replace("strings.TrimSpace(cell(r.text(\"task_status\")))", "strings.TrimSpace(r.text(\"task_status\"))")' ./internal/exchange/ -run TestTheStatusOfATaskIsCutAndItsAssigneeNeverIs
+mutate "a cell is not cut at its limit" internal/exchange/confluence_tables.go \
+  's.replace("if len(s) > maxCellBytes {", "if false {")' ./internal/exchange/ -run 'TestAValueOfTheNewTablesIsCutAndATableHoldsAtMostSoManyRows|TestAValueAndANameOfThePropertiesTableAreCut'
+mutate "a row past the limit of a table fails the import" internal/exchange/confluence_csv.go \
+  's.replace("count.Over++", "count.Skipped++")' ./internal/exchange/ -run TestRowsPastTheLimitOfATableAreCountedAndStayOutWithoutFailingTheImport
+mutate "a key that is no text or too long names someone" internal/exchange/confluence_index.go \
+  's.replace("if len(key) > maxAccountKeyBytes || !utf8.ValidString(key) {", "if false && (len(key) > maxAccountKeyBytes || !utf8.ValidString(key)) {")' ./internal/exchange/ -run TestAKeyThatIsNoTextOrTooLongNamesNobody
+mutate "the directory of user_mapping grows without a limit" internal/exchange/confluence_people.go \
+  's.replace("x.extras.room(tableUsers, maxDirectoryRows)", "true")' ./internal/exchange/ -run TestTheDirectoryOfUserMappingKeepsAtMostSoManyRowsAndNamesNothingTooLong
+mutate "a user key met again replaces its first row" internal/exchange/confluence_people.go \
+  's.replace("if _, seen := d.byUserKey[userKey]; seen || userKey == \"\" {", "if userKey == \"\" {")' ./internal/exchange/ -run TestARepeatedUserKeyKeepsItsFirstRow
+mutate "a name two people share names one of them" internal/exchange/confluence_people.go \
+  's.replace("\t\tnames[lower] = \"\"\n\t\treturn\n", "\t\treturn\n")' ./internal/exchange/ -run TestANameThatTwoPeopleShareNamesNeitherOfThem
+mutate "an account that is no text is listed" internal/exchange/confluence_people.go \
+  's.replace("if !listable(account) || len(s.by)", "if len(s.by)")' ./internal/exchange/ -run TestAnAccountThatIsNoTextIsNeverListedAndNeverTakenForAnother
+mutate "the accounts left out count each meeting" internal/exchange/confluence_people.go \
+  's.replace("s.missed[strings.Clone(account)] = struct{}{}", "s.missed[strings.Clone(account)+string(rune(len(s.missed)))] = struct{}{}")' ./internal/exchange/ -run 'TestTheAccountsTheListHoldsAreBoundedWhateverTheBackupHolds|TestTheListOfAccountsIsLimitedAndTheRestIsCounted'
+mutate "the accounts left out are not bounded" internal/exchange/confluence_people.go \
+  's.replace("if len(s.missed) < maxTrackedAccounts {", "if true {")' ./internal/exchange/ -run TestTheAccountsTheListHoldsAreBoundedWhateverTheBackupHolds
+mutate "a direction mark stays in a display name" internal/exchange/confluence_people.go \
+  's.replace("strings.TrimSpace(plaintext.WithoutDirectionMarks(raw))", "strings.TrimSpace(func(r string) string { _ = plaintext.WithoutDirectionMarks(r); return r }(raw))")' ./internal/exchange/ -run TestMarksOfDirectionAreStrippedFromANameAndNothingElseIsChanged
+mutate "a control character stays in a display name" internal/exchange/confluence_people.go \
+  's.replace("unicode.IsControl(r) || ", "")' ./internal/exchange/ -run TestANameWithNothingToSeeOrNoLetterIsRefused
+mutate "an invisible character stays in a display name" internal/exchange/confluence_people.go \
+  's.replace("unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co)", "false")' ./internal/exchange/ -run TestANameWithNothingToSeeOrNoLetterIsRefused
+mutate "a display name without a letter is taken" internal/exchange/confluence_people.go \
+  's.replace("hasLetter = hasLetter || unicode.IsLetter(r)", "hasLetter = true")' ./internal/exchange/ -run TestANameWithNothingToSeeOrNoLetterIsRefused
+mutate "an account that is not in the backup is taken" internal/exchange/confluence_people.go \
+  's.replace("if known != nil && !known[key] {", "if false {")' ./internal/exchange/ -run TestAnAccountOfTheBackupIsRefusedWithASentenceThatSaysSo
+mutate "an account key that is too long is taken" internal/exchange/confluence_people.go \
+  's.replace("if key == \"\" || !listable(key) {", "if key == \"\" {")' ./internal/exchange/ -run TestAnAccountThatIsNotInTheBackupIsRefusedWhenTheReportListsAccounts
+mutate "a person and a name both apply to one account" internal/exchange/confluence_plan.go \
+  's.replace("if _, isPerson := p.people[account]; isPerson {", "if false {")' ./internal/exchange/ -run TestAPersonMatchedHereNeverGetsAGivenNameToo
+mutate "a restriction of an unmatched user is dropped" internal/exchange/confluence_plan.go \
+  's.replace("plan.subject = id\n\t\t\t} else {\n\t\t\t\tp.counts.unmatched++\n\t\t\t}", "plan.subject = id\n\t\t\t} else {\n\t\t\t\tcontinue\n\t\t\t}")' ./internal/exchange/ -run TestAnAccountOfAUserAloneIsClosedToTheImporterAndCounted
+mutate "a group is confirmed that does not exist" internal/exchange/confluence_groups.go \
+  's.replace("\t\tif exist[id] {\n\t\t\tout[strings.ToLower(key)] = id", "\t\tif exist[id] || true {\n\t\t\tout[strings.ToLower(key)] = id")' $app -run TestAConfirmedGroupThatIsGoneBeforeTheRunGetsNothingAndItsPageStaysClosed
+mutate "a group that does not exist can be confirmed" internal/exchange/confluence_groups.go \
+  's.replace("\t\tif !exist[id] {\n\t\t\treturn nil, apperr.Invalid", "\t\tif !exist[id] && false {\n\t\t\treturn nil, apperr.Invalid")' $app -run TestAnUnknownOrMissingGroupCannotBeConfirmed
+mutate "a group that is not in the backup can be confirmed" internal/exchange/confluence_groups.go \
+  's.replace("if known != nil && !known[key] {", "if false {")' ./internal/exchange/ -run TestGroupsConfirmedAreCheckedBeforeAnyLookup
+mutate "a group name of any length can be confirmed" internal/exchange/confluence_groups.go \
+  's.replace("len(key) > maxCellBytes || ", "")' ./internal/exchange/ -run TestGroupsConfirmedAreCheckedBeforeAnyLookup
+mutate "any number of groups are confirmed" internal/exchange/confluence_groups.go \
+  's.replace("if len(in) > maxMappedGroups {", "if false {")' ./internal/exchange/ -run TestTooManyGroupsAreRefused
+mutate "a group is offered that nobody made here" internal/exchange/confluence_groups.go \
+  's.replace("if here, ok := p.suggest[key]; ok {", "if here, ok := p.suggest[key]; ok || true {")' $app -run TestAGroupOfTheBackupIsOfferedByItsNameAndNeverMatchedBySayingSo
+mutate "a group is shown as confirmed when it is not" internal/exchange/confluence_groups.go \
+  's.replace("_, row.Confirmed = p.groups[key]", "row.Confirmed = true")' ./internal/exchange/ -run TestTheGroupsOfTheReport
+mutate "the restrictions of a group are not counted" internal/exchange/confluence_plan.go \
+  's.replace("\t\t\tp.countGroupRestriction(r.group)\n", "")' ./internal/exchange/ -run TestTheGroupsOfTheReport
+mutate "a grant that gives nothing is counted for a group" internal/exchange/confluence_groups.go \
+  's.replace("if _, grants := spaceTemplates[g.permission]; g.group == \"\" || g.everyone || !grants {", "if g.group == \"\" || g.everyone {")' ./internal/exchange/ -run TestTheGroupsOfTheReport
+mutate "the groups a backup names are not bounded" internal/exchange/confluence_groups.go \
+  's.replace("if len(p.groupUse) >= maxTrackedGroups {", "if false {")' ./internal/exchange/ -run TestTheGroupsAnUnconfirmedRestrictionNamesAreBoundedWhateverTheBackupHolds
+mutate "the list of groups is not limited" internal/exchange/confluence_groups.go \
+  's.replace("if len(list) > maxListedGroups {", "if false {")' ./internal/exchange/ -run TestTheListOfGroupsIsLimitedAndTheRestIsCounted
+mutate "the choices of groups are lost when only the key changes" internal/exchange/confluence_people.go \
+  's.replace("if in.Groups != nil {\n\t\tstored.Groups = in.Groups", "if false {\n\t\tstored.Groups = in.Groups")' $app -run TestChoicesOfGroupsStayWhenOnlyTheKeyChangesAndGoWhenCleared
+mutate "the choices of a run that has started are written" internal/exchange/bundlein.go \
+  's.replace("if !mappable(locked) {", "if false {")' $app -run TestTheChoicesAreReadAgainWithTheRunLocked
+mutate "the choices are read again without the run locked" internal/exchange/bundlein.go \
+  's.replace(" AND created_by = $2 FOR UPDATE`", " AND created_by = $2`")' $app -run TestTheChoicesAreReadAgainWithTheRunLocked
+mutate "a finished run keeps who its people were" internal/exchange/import.go \
+  's.replace("people_map = CASE WHEN $2 = $4 THEN \x27{}\x27::jsonb ELSE people_map END", "people_map = people_map")' $app -run TestAFinishedRunKeepsTheCountsOfThePeopleAndNotWhoTheyAre
+mutate "a run that failed loses its choices" internal/exchange/import.go \
+  's.replace("CASE WHEN $2 = $4 THEN", "CASE WHEN true THEN")' $app -run TestTheChoicesOfARunThatStoppedStayToGoOnAndThoseOfAnAbandonedRunGo
+mutate "an abandoned run keeps who its people were" internal/exchange/import.go \
+  's.replace("object_key = \x27\x27, people_map = \x27{}\x27,", "object_key = \x27\x27,")' $app -run TestTheChoicesOfARunThatStoppedStayToGoOnAndThoseOfAnAbandonedRunGo
+mutate "an abandoned run keeps the list of its accounts" internal/exchange/import.go \
+  's.replace(" #- \x27{confluence,accounts}\x27 #- \x27{confluence,groups}\x27", "")' $app -run TestTheChoicesOfARunThatStoppedStayToGoOnAndThoseOfAnAbandonedRunGo
+mutate "the result of the read job lists the accounts" internal/exchange/confluence.go \
+  's.replaceAll("return withoutAccounts(result)", "return result")' $app -run TestWhoTheAccountsAreIsKeptOutOfJobsAndAwayFromWhoMayNotReadIt
+mutate "a person who is no administrator now reads the accounts" internal/exchange/import.go \
+  's.replace("if !ok {\n\t\t// A copy of the report", "if !ok && false {\n\t\t// A copy of the report")' $app -run TestWhoTheAccountsAreIsKeptOutOfJobsAndAwayFromWhoMayNotReadIt
+mutate "a token without admin:read reads the accounts" internal/httpapi/handlers_exchange.go \
+  's.replace("p.ViaToken && !slices.Contains(p.Scopes, identity.ScopeAdminRead) {", "p.ViaToken && !slices.Contains(p.Scopes, identity.ScopeAdminRead) && false {")' $app -run TestWhoTheAccountsAreIsKeptOutOfJobsAndAwayFromWhoMayNotReadIt
+mutate "the choices of an import are read without an administrator at the route" internal/httpapi/handlers_exchange.go \
+  's.replace("GET /api/v1/imports/{id}/mapping\", admin,", "GET /api/v1/imports/{id}/mapping\", me,")' $app -run TestTheChoicesOfAnImportNeedAnAdministratorAtTheRoute
+mutate "the choices of an import are set without an administrator at the route" internal/httpapi/handlers_exchange.go \
+  's.replace("PUT /api/v1/imports/{id}/mapping\", admin,", "PUT /api/v1/imports/{id}/mapping\", me,")' $app -run TestTheChoicesOfAnImportNeedAnAdministratorAtTheRoute
+mutate "the choices are set with a scope of content" internal/httpapi/scopes.go \
+  's.replace(/("PUT \/api\/v1\/imports\/\{id\}\/mapping":\s+)identity\.ScopeAdminWrite/, "$1identity.ScopeContentWrite")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
+mutate "the choices are read with a scope of content" internal/httpapi/scopes.go \
+  's.replace(/("GET \/api\/v1\/imports\/\{id\}\/mapping":\s+)identity\.ScopeAdminRead/, "$1identity.ScopeContentRead")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
+mutate "an assistant sets the choices without asking" internal/httpapi/approvals.go \
+  's.replace("\t\"PUT /api/v1/imports/{id}/mapping\": true,\n", "")' $app -run TestAnAssistantAsksBeforeItSetsTheChoicesOrRunsAConfluenceImport
+mutate "an assistant runs an import without asking" internal/httpapi/approvals.go \
+  's.replace("\t\"POST /api/v1/imports/{id}/run\":    true,\n", "")' $app -run TestAnAssistantAsksBeforeItSetsTheChoicesOrRunsAConfluenceImport
+mutate "a token that holds no administration scope runs a backup" internal/httpapi/handlers_exchange.go \
+  's.replace("if run.Kind != exchange.KindConfluence && run.Kind != exchange.KindBundle {", "if run.Kind != exchange.KindBundle || true {")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
+mutate "a token needs an administration scope to run any import" internal/httpapi/handlers_exchange.go \
+  's.replace("if run.Kind != exchange.KindConfluence && run.Kind != exchange.KindBundle {", "if run.Kind != exchange.KindBundle && false {")' $app -run TestAnEditorsTokenStillRunsAMarkdownImport
+mutate "a token runs a backup whatever it holds" internal/httpapi/handlers_exchange.go \
+  's.replace("if !p.ViaToken || slices.Contains(p.Scopes, identity.ScopeAdminWrite) {", "if true {")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
+mutate "a body past the limit is answered as invalid" internal/httpapi/json.go \
+  's.replace("return errBodyTooLarge", "return errBadJSON")' $app -run TestAMappingPastTheBodyLimitIsTooLargeNotInvalid
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.

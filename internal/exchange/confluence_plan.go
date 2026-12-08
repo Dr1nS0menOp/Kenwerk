@@ -214,12 +214,16 @@ type cfPlanner struct {
 	// stats counts what each account touches; met is what the page being planned touches.
 	stats *accountStats
 	met   touched
+	// groupUse counts what each group of the backup restricts, by its name in small letters;
+	// suggest are the groups here, by the same, which the report offers and nothing uses (D35).
+	groupUse map[string]*groupUse
+	suggest  map[string]HereGroup
 }
 
 func newPlanner(x *cfIndex, targets map[string]uuid.UUID, people, groups map[string]uuid.UUID, importer, origin uuid.UUID, maxUpload int64) *cfPlanner {
 	p := &cfPlanner{x: x, targets: targets, titles: map[string]int64{}, people: people, groups: groups,
 		importer: importer, origin: origin, maxUpload: maxUpload, counts: cfCounts{notes: map[string]int{}, macros: map[string]int{}, servers: map[string]int{}}, now: time.Now().UTC(),
-		pageTitles: map[int64]string{}, stats: newAccountStats(), met: touched{}}
+		pageTitles: map[int64]string{}, stats: newAccountStats(), met: touched{}, groupUse: map[string]*groupUse{}}
 	for _, it := range x.pages {
 		key := strings.ToLower(strings.TrimSpace(it.title))
 		if _, taken := p.titles[key]; !taken {
@@ -507,6 +511,7 @@ func (p *cfPlanner) restrictionsOf(it *cfItem) []cfRestrictionPlan {
 		plan := cfRestrictionPlan{kind: r.kind, subjectType: permissions.SubjectUser, subject: p.importer}
 		switch {
 		case r.group != "":
+			p.countGroupRestriction(r.group)
 			if id, ok := p.groups[strings.ToLower(r.group)]; ok {
 				plan.subjectType, plan.subject = permissions.SubjectGroup, id
 			} else {

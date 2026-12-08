@@ -52,9 +52,17 @@ export function writeZip(files: Record<string, string>): Buffer {
   return Buffer.concat([...locals, directory, end]);
 }
 
-/** An invented space backup from Confluence in CSV form: one space with two pages (spec 119). */
-export function syntheticBackup(key: string): Buffer {
+/**
+ * An invented space backup from Confluence in CSV form: one space with two pages, of which the
+ * child is restricted to a group, and two groups that hold access to the space (spec 119).
+ */
+export function syntheticBackup(key: string, group = 'Invented readers'): Buffer {
   return writeZip({
+    'content_perm_set.csv.gz': 'id,cont_perm_type,content_id\n31,View,12\n',
+    'content_perm.csv.gz': `id,cp_type,username,groupname,cps_id\n32,View,,${group},31\n`,
+    'spacepermissions.csv.gz':
+      'permid,spaceid,permtype,permgroupname,permusername,permalluserssubject,active\n' +
+      `41,1,VIEWSPACE,${group},,,t\n42,1,VIEWSPACE,Invented outsiders,,,t\n`,
     'exportDescriptor.properties.gz': '# synthetic\n',
     'spaces.csv.gz': `spaceid,spacename,spacekey,homepage\n1,Invented space,${key},11\n`,
     'content.csv.gz':

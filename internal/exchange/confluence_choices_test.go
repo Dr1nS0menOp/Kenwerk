@@ -33,12 +33,12 @@ func TestChoicesOfAConfluenceImportNeedAnAdministratorInTheModule(t *testing.T) 
 	} {
 		s := &Service{isAdministrator: check}
 		in := ImportMapping{Names: map[string]string{"acc": "Ada"}}
-		if _, err := s.confluenceChoices(context.Background(), identity.Caller{UserID: uuid.New()}, ImportRun{Kind: KindConfluence}, in); err == nil {
+		if _, err := s.checkedChoices(context.Background(), identity.Caller{UserID: uuid.New()}, ImportRun{Kind: KindConfluence}, in); err == nil {
 			t.Errorf("%s set the choices of an import", name)
 		}
 	}
 	s := &Service{isAdministrator: func(context.Context, uuid.UUID) (bool, error) { return false, nil }}
-	_, err := s.confluenceChoices(context.Background(), identity.Caller{}, ImportRun{Kind: KindConfluence}, ImportMapping{})
+	_, err := s.checkedChoices(context.Background(), identity.Caller{}, ImportRun{Kind: KindConfluence}, ImportMapping{})
 	if !isKind(err, apperr.KindForbidden) {
 		t.Fatalf("%v", err)
 	}

@@ -4842,6 +4842,17 @@
     "mappedPerson": "A person you chose before",
     "showAllAccounts": "Show all {{count}} accounts",
     "peopleCounts": "Accounts: {{accounts}}. Matched to a person: {{mapped}}. Given a name: {{named}}. Not matched: {{unmatched}}.",
+    "personHere": "Person here",
+    "groups": "Groups in this backup",
+    "groupsHelp": "A group that you confirm holds the restrictions and the access to the space that the backup gives it here, at most as Editor. A group that you do not confirm gets nothing, even with the same name, and a page restricted to it stays closed.",
+    "group": "Group",
+    "groupAccess": "Access to the space",
+    "groupHere": "Group here",
+    "useGroup": "Use the group {{name}}",
+    "groupChosenBefore": "A group you chose before",
+    "noGroupHere": "No group of this name here",
+    "groupsMore_one": "{{count}} more group is not shown, and stays closed.",
+    "groupsMore_other": "{{count}} more groups are not shown, and stay closed.",
     "closedPages_one": "Without a match, {{count}} page stays closed to you because of an account.",
     "closedPages_other": "Without a match, {{count}} pages stay closed to you because of their accounts.",
     "jiraSites": "Jira sites",
@@ -5944,7 +5955,9 @@
     "POST /api/v1/me/email/proposal/accept": "Accept the e-mail address an administrator proposed",
     "POST /api/v1/invitation-requests/{id}/approve": "Let in a person who asked to be invited",
     "POST /api/v1/invitation-requests/{id}/refuse": "Turn away a person who asked to be invited",
-    "POST /api/v1/spaces/{id}/orphaned-pages/{page}/recover": "Open a restricted page that nobody is left to open"
+    "POST /api/v1/spaces/{id}/orphaned-pages/{page}/recover": "Open a restricted page that nobody is left to open",
+    "PUT /api/v1/imports/{id}/mapping": "Decide who the people and groups of an import are",
+    "POST /api/v1/imports/{id}/run": "Carry out an import"
   },
   "orphaned": {
     "title_one": "A restricted page has nobody left who can open it",
