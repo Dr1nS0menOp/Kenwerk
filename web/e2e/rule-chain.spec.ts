@@ -15,22 +15,9 @@ import {
   test,
   unique,
 } from './helpers';
+import { card, makeRule, said, threeActions, type Definition } from './rule-chain-helpers';
 
 const MANAGER = ['space.view', 'space.automation'];
-
-interface Definition {
-  trigger: { kind: string; every?: string; at?: string };
-  conditions?: unknown;
-  actions: Record<string, unknown>[];
-}
-
-async function makeRule(page: Page, spaceId: string, name: string, definition: Definition, enabled = false) {
-  const res = await page.request.post(`/api/v1/spaces/${spaceId}/rules`, {
-    data: { name, enabled, definition },
-  });
-  expect(res.status(), await res.text()).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
 
 async function asPerson(browser: Browser, email: string): Promise<Page> {
   const context = await browser.newContext({ baseURL: 'http://localhost:8080' });
@@ -38,22 +25,6 @@ async function asPerson(browser: Browser, email: string): Promise<Page> {
   await login(page, email, PASSWORD);
   return page;
 }
-
-/** The card of a step, by the words its name starts with. */
-const card = (page: Page, name: string | RegExp) =>
-  page.getByRole('list', { name: 'Steps of the rule' }).getByRole('button', { name, exact: false });
-
-/** What the live region last said. */
-const said = (page: Page) => page.locator('.rule-screen > [role="status"]');
-
-const threeActions: Definition = {
-  trigger: { kind: 'page.published' },
-  actions: [
-    { type: 'add_label', label: 'one' },
-    { type: 'add_label', label: 'two' },
-    { type: 'add_label', label: 'three' },
-  ],
-};
 
 test.describe('rules as a chain of cards', () => {
   test('a new rule is built from the keyboard, saved off while it needs input, and then on', async ({
@@ -163,7 +134,8 @@ test.describe('rules as a chain of cards', () => {
     await expect(card(page, /Adds the label one/)).toHaveCount(2);
     await page.getByRole('button', { name: 'Remove this step' }).click();
     await expect(card(page, /Adds the label one/)).toHaveCount(1);
-    await page.getByRole('button', { name: 'Undo' }).click();
+    // The toast's own button; the header's two buttons are "Undo the last change" and "Redo the change".
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(card(page, /Adds the label one/)).toHaveCount(2);
     await expect(page.getByText('Changes not saved')).toBeVisible();
   });
@@ -320,13 +292,15 @@ test.describe('rules as a chain of cards', () => {
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
     await checkAccessibility(page);
     const zoomOut = page.getByRole('button', { name: 'Zoom out' });
-    await zoomOut.click();
-    await zoomOut.click();
-    await expect(page.getByText('50%')).toBeVisible();
+    for (let i = 0; i < 8; i++) await zoomOut.click();
+    await expect(page.getByText('20%')).toBeVisible();
     await expect(zoomOut).toBeDisabled();
-    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+    // The controls shrink with the picture, so the check of their size runs at 150 percent, as before.
+    for (let i = 0; i < 13; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
     await expect(page.getByText('150%')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
     await checkAccessibility(page);
+    for (let i = 0; i < 5; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.getByText('200%')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
   });
 });

@@ -15,7 +15,7 @@ import { IconChevronRight } from './icons';
 
 const SUB_ARROW_SIZE = 16;
 
-const ENABLED_ITEMS = '[role^=menuitem]:not(:disabled)';
+export const ENABLED_ITEMS = '[role^=menuitem]:not(:disabled)';
 const FLOATING_GAP_PX = 4;
 const ENOUGH_MENU_ROOM_PX = 320;
 /** How far a sub-menu that has no room beside its menu moves in, so both stay readable. */
@@ -62,7 +62,7 @@ export function entryMoved(placed: ScreenBox, now: ScreenBox): boolean {
 }
 
 /** The entries of one list, without those of a sub-menu inside it. */
-function itemsOf(list: Element | null): HTMLElement[] {
+export function itemsOf(list: Element | null): HTMLElement[] {
   if (!list) return [];
   return Array.from(list.querySelectorAll<HTMLElement>(ENABLED_ITEMS)).filter(
     (item) => item.closest('[role=menu]') === list,
@@ -134,7 +134,7 @@ function keepOnScreen(list: HTMLElement, button: HTMLElement) {
 }
 
 /** The item a key leads to: arrows, Home, End, or the next item that starts with a letter. */
-function itemForKey(key: string, items: HTMLElement[], at: number): HTMLElement | undefined {
+export function itemForKey(key: string, items: HTMLElement[], at: number): HTMLElement | undefined {
   if (key === 'ArrowDown') return items[(at + 1) % items.length];
   if (key === 'ArrowUp') return items[(at - 1 + items.length) % items.length];
   if (key === 'Home') return items[0];

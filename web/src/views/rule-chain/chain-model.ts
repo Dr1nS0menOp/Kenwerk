@@ -232,6 +232,90 @@ export function moveAt(chain: Chain, index: number, delta: -1 | 1): { chain: Cha
   return { chain: { ...chain, cards }, index: index + delta };
 }
 
+/** Why a dragged step may not land at a place; each is said in words, never by colour alone. */
+export type DropRefusal = 'trigger_stays' | 'above_trigger' | 'wrong_group' | 'nowhere';
+
+/** The order the cards must keep: the trigger, then the conditions, then the actions (E1). */
+function rank(card: Card): number {
+  switch (family(card)) {
+    case 'trigger':
+      return 0;
+    case 'condition':
+      return 1;
+    default:
+      return 2;
+  }
+}
+
+/** Where a card lands when it is put into a slot, which is the gap before the card of that number. */
+export function landingIndex(from: number, slot: number): number {
+  return slot > from ? slot - 1 : slot;
+}
+
+/**
+ * Whether a step may be put into a slot, counted from 0 as the gap before the card of that
+ * number (so the last slot is after the last card). Null means it may; the same place counts.
+ */
+export function dropRefusal(chain: Chain, from: number, slot: number): DropRefusal | null {
+  const card = chain.cards[from];
+  if (!card || card.kind === 'trigger') return 'trigger_stays';
+  if (!Number.isInteger(slot) || slot < 0 || slot > chain.cards.length) return 'nowhere';
+  if (slot === 0) return 'above_trigger';
+  const rest = chain.cards.filter((_, i) => i !== from);
+  rest.splice(landingIndex(from, slot), 0, card);
+  const ranks = rest.map(rank);
+  return ranks.every((r, i) => i === 0 || (ranks[i - 1] ?? 0) <= r) ? null : 'wrong_group';
+}
+
+/** Puts a step into a slot, or leaves the chain as it is when it may not go there. */
+export function moveTo(chain: Chain, from: number, slot: number): { chain: Chain; index: number } {
+  const to = landingIndex(from, slot);
+  if (dropRefusal(chain, from, slot) !== null || to === from) return { chain, index: from };
+  const cards = [...chain.cards];
+  const [card] = cards.splice(from, 1);
+  if (card) cards.splice(to, 0, card);
+  return { chain: { ...chain, cards }, index: to };
+}
+
+/**
+ * The slot under a pointer, from where the middles of the cards are on the screen, top to
+ * bottom: the slot is the number of cards whose middle lies above the pointer.
+ */
+export function dropSlot(middles: number[], pointer: number): number {
+  return middles.filter((middle) => middle < pointer).length;
+}
+
+/** What one step of the history changed, said by the card it concerns. */
+export type Change = { kind: 'added' | 'removed' | 'moved' | 'changed'; card: Card } | { kind: 'none' };
+
+function keysOf(chain: Chain): string[] {
+  return chain.cards.map((card) => card.key);
+}
+
+/** The card that, taken out of both lists, leaves the same order: the one that was moved. */
+function movedCard(before: Chain, after: Chain): Card | undefined {
+  return after.cards.find((card) => {
+    const without = (chain: Chain) => keysOf(chain).filter((key) => key !== card.key);
+    return without(before).join() === without(after).join();
+  });
+}
+
+/** What changed from one state of the chain to the next, for the words Undo and Redo say. */
+export function changeBetween(before: Chain, after: Chain): Change {
+  const was = new Set(keysOf(before));
+  const now = new Set(keysOf(after));
+  const added = after.cards.find((card) => !was.has(card.key));
+  if (added) return { kind: 'added', card: added };
+  const removed = before.cards.find((card) => !now.has(card.key));
+  if (removed) return { kind: 'removed', card: removed };
+  if (keysOf(before).join() !== keysOf(after).join()) {
+    const moved = movedCard(before, after);
+    return moved ? { kind: 'moved', card: moved } : { kind: 'none' };
+  }
+  const changed = after.cards.find((card, i) => JSON.stringify(card) !== JSON.stringify(before.cards[i]));
+  return changed ? { kind: 'changed', card: changed } : { kind: 'none' };
+}
+
 /** The place of a step among the steps of its kind, from 1, and how many there are. */
 export function placeOf(chain: Chain, index: number): { place: number; of: number } {
   const card = chain.cards[index];

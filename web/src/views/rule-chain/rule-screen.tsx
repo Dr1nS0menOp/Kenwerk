@@ -16,7 +16,6 @@ import { useDelayed } from '../../components/quick-search';
 import { SplitButton } from '../../components/split-button';
 import { useToast } from '../../components/toast';
 import { ConfirmDialog, Dialog, ErrorNote, Loading } from '../../components/ui';
-import { DEFAULT_ZOOM, type Zoom } from '../../components/zoom-control';
 import { guardLeaving, navigate } from '../../router';
 import { AdminFrame } from '../admin';
 import {
@@ -29,7 +28,7 @@ import {
 } from '../rule-definition';
 import { RuleView, RunLog, TestRun } from '../rules';
 import { SpaceToolFrame } from '../space-settings-frame';
-import { Canvas } from './chain';
+import { Canvas, focusCard } from './chain';
 import {
   canonical,
   emptyChain,
@@ -41,6 +40,9 @@ import {
   type Chain,
 } from './chain-model';
 import { Panel } from './panel';
+import { HistoryButtons, useHistoryKeys, useHistorySteps } from './history-steps';
+import { useDraft } from './use-draft';
+import { useStepActions } from './use-step-actions';
 
 /** How long the screen waits after the last change before it asks the server to check (point 27). */
 const CHECK_PAUSE_MS = 400;
@@ -208,11 +210,11 @@ function RuleEditor({
   const { t } = useTranslation();
   const client = useQueryClient();
   const toast = useToast();
-  const [chain, setChain] = useState(start);
-  const [name, setName] = useState(startName);
+  const history = useDraft({ chain: start, name: startName });
+  const { chain, name } = history.draft;
+  const { setChain, setName } = history;
   // A new rule opens with its trigger placeholder selected (PLT-136).
   const [selected, setSelected] = useState<number | null>(saved ? null : 0);
-  const [zoom, setZoom] = useState<Zoom>(DEFAULT_ZOOM);
   const [said, setSaid] = useState('');
   const [leaving, setLeaving] = useState<string | null>(null);
   const [asking, setAsking] = useState<'takeOver' | 'delete' | 'test' | 'log' | null>(null);
@@ -238,6 +240,35 @@ function RuleEditor({
     (card, i) => isPlaceholder(card) || (placed.byCard[i] ?? []).length > 0,
   ).length;
   const hasTrigger = definition.trigger.kind !== '';
+
+  // A card is focused once it is drawn: after a removal or a drag, and when a menu closes. The
+  // first request of a change wins, so a menu that closes after Remove does not take it back.
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusKey === null) return;
+    focusCard(focusKey);
+    setFocusKey(null);
+  }, [focusKey]);
+  const focusOn = (key: string) => setFocusKey((now) => now ?? key);
+
+  const { undoDraft, redoDraft } = useHistorySteps({
+    history,
+    selected,
+    chain,
+    onSelect: setSelected,
+    onSay: setSaid,
+  });
+  const actions = useStepActions({
+    chain,
+    setChain,
+    currentDraft: history.current,
+    selected,
+    onSelect: setSelected,
+    onSay: setSaid,
+    onFocus: focusOn,
+    onUndo: undoDraft,
+  });
+  useHistoryKeys({ blocked: leaving !== null || asking !== null, undo: undoDraft, redo: redoDraft });
 
   const afterSave = (rule: Rule) => {
     client.setQueryData(['rule', rule.id], rule);
@@ -326,7 +357,7 @@ function RuleEditor({
   const state: SaveState = !saved ? 'new' : dirty ? 'changed' : savedOff ? 'savedOff' : 'saved';
   const failure = save.error ?? turnOff.error ?? copy.error ?? remove.error;
   return (
-    <div className="rule-screen">
+    <div className="rule-screen" onBlur={history.endTyping}>
       <header className="rule-strip">
         <button type="button" className="boxed" onClick={() => navigate(place.listAddress)}>
           <IconArrowBack size={18} />
@@ -349,6 +380,12 @@ function RuleEditor({
         </span>
         <span className="lozenge">{t('adminFrame.experimental')}</span>
         <span className="rule-strip-end">
+          <HistoryButtons
+            canUndo={history.canUndo}
+            canRedo={history.canRedo}
+            onUndo={undoDraft}
+            onRedo={redoDraft}
+          />
           <SplitButton
             label={t('ruleChain.saveOn')}
             onClick={() => saveWith(true)}
@@ -385,11 +422,11 @@ function RuleEditor({
           names={names}
           problems={placed.byCard}
           selected={selected}
-          zoom={zoom}
-          onZoom={setZoom}
+          actions={actions}
           onChange={setChain}
           onSelect={setSelected}
           onSay={setSaid}
+          onFocus={focusOn}
         />
         <Panel
           chain={chain}
@@ -406,6 +443,7 @@ function RuleEditor({
           onSelect={setSelected}
           onSay={setSaid}
           onCheck={() => void check.refetch()}
+          actions={actions}
         />
       </div>
       {leaving !== null && (

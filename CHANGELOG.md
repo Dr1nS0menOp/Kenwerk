@@ -3,6 +3,12 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: editing the chain of a rule, remove, drag, zoom and undo (spec 121, wave AU1)
+- A step is removed from its card with Delete or Backspace, and from the menu of the card (a right click, the menu key or Shift F10). A placeholder's list of types has Remove in its heading row, so a placeholder can always be taken away. The trigger stays (PLT-085, PLT-165)
+- A card is dragged to another place with a mouse, a pen or a finger (a finger lifts it by pressing and holding). A line shows where it will land; a place where it may not go says why, and Escape puts the card back. Move up, Move down and Alt with an arrow key still do the same (PLT-166)
+- The mouse wheel over the canvas, and a pinch on a touch screen or touchpad, zoom around the pointer from 20 to 200 percent in steps of 10. Fit shows the whole chain. Control with plus, minus or 0 zooms from the keyboard while the canvas has the focus (PLT-167)
+- Undo and Redo, as two buttons in the header strip and as Ctrl Z, Ctrl Shift Z and Ctrl Y, keep the last 100 changes of the draft in the browser and say in words what they did. Typing in one field is one change. In a text field the keys stay the field's own (PLT-168)
+- Upgrade impact: none. The browser only: no migration, route, permission or rule format changes.
 ### Added: *for each* in rules, and the format of a rule (spec 121, wave AU4)
 - A rule can hold a **For each** step, through the API for now: it goes through a set of pages, judges its own conditions on each page as the rule's account sees it, and does the steps inside it on each page that meets them. The rule then goes on with the steps after it. The screen to add it comes with wave AU5 (PLT-071, PLT-072)
 - The sets: pages not changed for 1, 3, 6 or 12 months (without pages that have children, unless asked); pages whose owner is not active; the children, the pages below, the pages linked to or the pages that link to the page of the trigger; pages with an open task, or one past its date; and pages by criteria, the filters of the Content screen, so a set and that screen find the same pages (PLT-073)
