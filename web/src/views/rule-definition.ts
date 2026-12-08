@@ -136,6 +136,23 @@ export interface Rule {
   dry_run_at: string | null;
   /** Whether a dry run by the holder still counts for switching the rule on (PLT-178). */
   dry_run_fresh: boolean;
+  updated_at: string;
+  /** The labels of the rule: none until rules have labels (PLT-084). */
+  labels: string[];
+  /** What the rule is for: empty until rules have a description (PLT-079). */
+  description: string;
+  /** The space a rule of a space acts in; null for a rule of the instance. */
+  space: RulePlace | null;
+  /** A rule of the instance shown in the list of a space: the person reads it there and changes nothing. */
+  read_only: boolean;
+}
+
+/** The space a rule of a space belongs to, as the list names it. */
+export interface RulePlace {
+  key: string;
+  name: string;
+  icon: string;
+  has_icon: boolean;
 }
 
 /** One step that is hard to undo: its place in the rule (from 0) and its type. */
@@ -383,6 +400,12 @@ export const RULE_TEMPLATES: { key: string; definition: Definition }[] = [
     },
   },
 ];
+
+/** What a new rule starts as, while rules are still made in the form (a trigger and one step to fill in). */
+export const EMPTY_RULE: Definition = {
+  trigger: { kind: 'page.published' },
+  actions: [{ type: 'add_label', label: '' }],
+};
 
 /** The address of the list of rules of a space, or of the instance. */
 export function ruleListPath(spaceId: string | null): string {

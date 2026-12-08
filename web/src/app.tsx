@@ -64,6 +64,7 @@ import { TemplateSettingsView } from './views/template-settings';
 import { UnsubscribeView } from './views/unsubscribe';
 import { PageInsightsView, SpaceInsightsView } from './views/insights';
 import { RulesView } from './views/rules';
+import { tabNamed } from './views/automation/automation-model';
 import { NewRuleChainView, RuleScreen } from './views/rule-chain/rule-screen';
 import { WebhooksView } from './views/webhooks';
 import { HomeFrame } from './components/home-frame';
@@ -401,6 +402,9 @@ function Routes({ me }: { me: Me }) {
   if (match('/admin/automation/new', pathname)) {
     return <NewRuleChainView spaceKey={null} template={searchParams.get('template')} />;
   }
+  if ((m = match('/admin/automation/:tab', pathname)) && tabNamed(m.tab)) {
+    return <AdminView tab="automation" automationTab={tabNamed(m.tab) ?? 'rules'} me={me} />;
+  }
   if ((m = match('/admin/:tab', pathname))) return <AdminView tab={m.tab ?? 'summary'} me={me} />;
   if ((m = match('/spaces/:key', pathname))) return <SpaceHome spaceKey={m.key ?? ''} />;
   if ((m = match('/spaces/:key/overview', pathname))) return <SpaceOverviewView spaceKey={m.key ?? ''} />;
@@ -410,6 +414,9 @@ function Routes({ me }: { me: Me }) {
   if ((m = match('/spaces/:key/settings/automation', pathname))) return <RulesView spaceKey={m.key ?? ''} />;
   if ((m = match('/spaces/:key/settings/automation/new', pathname))) {
     return <NewRuleChainView spaceKey={m.key ?? ''} template={searchParams.get('template')} />;
+  }
+  if ((m = match('/spaces/:key/settings/automation/:tab', pathname)) && tabNamed(m.tab)) {
+    return <RulesView spaceKey={m.key ?? ''} tab={tabNamed(m.tab) ?? 'rules'} />;
   }
   if ((m = match('/spaces/:key/settings/webhooks', pathname))) return <WebhooksView spaceKey={m.key ?? ''} />;
   if ((m = match('/spaces/:key/insights', pathname))) return <SpaceInsightsView spaceKey={m.key ?? ''} />;

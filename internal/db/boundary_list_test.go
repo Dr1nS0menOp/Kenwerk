@@ -289,15 +289,21 @@ var crossings = map[crossing]int{
 	{"internal/attachments", "users"}:             6,
 
 	// automation: a rule matches pages, labels, groups and grants, and its runs name people. A person
-	// condition reads the groups of the few people it tests in one statement (spec 121, AU6).
+	// condition reads the groups of the few people it tests in one statement (spec 121, AU6). The
+	// list of rules names the space a rule acts in (key, name and icon), and the owner of a rule
+	// shows in it and in the usage figures: display columns joined in one query each; the run log names
+	// the pages of one answer in a single query through the visible pages, and for a credential limited
+	// to some spaces it reads the space of the page of a run of an instance rule, so such a credential
+	// learns nothing of other spaces; the rules a person holds are told apart from the service accounts
+	// they lent with one query for the whole list (spec 121, AU3).
 	{"internal/automation", "group_members"}: 3,
 	{"internal/automation", "groups"}:        1,
 	{"internal/automation", "page_labels"}:   1,
 	{"internal/automation", "page_tree"}:     1,
-	{"internal/automation", "pages"}:         9,
+	{"internal/automation", "pages"}:         11,
 	{"internal/automation", "space_grants"}:  1,
-	{"internal/automation", "spaces"}:        2,
-	{"internal/automation", "users"}:         5,
+	{"internal/automation", "spaces"}:        3,
+	{"internal/automation", "users"}:         8,
 
 	// backups: a failed backup is mailed to every active administrator.
 	{"internal/backups", "users"}: 1,

@@ -14,11 +14,12 @@ import { Menu, MenuItem } from './menu';
 import { useListAddress } from './list-address';
 import {
   anythingSet,
+  chosenValue,
   filterWords,
-  isFilterSet,
   moreLineShown,
   paramsOf,
   rowParams,
+  showsValue,
   type ToolFilter,
 } from './tool-row-model';
 
@@ -126,11 +127,14 @@ function ButtonFace({ icon, words }: { icon: ReactNode; words: string }) {
   );
 }
 
-/** A filter of fixed values: a menu of radio entries, Any first, which applies at once and closes. */
+/**
+ * A filter of fixed values: a menu of radio entries, Any first, which applies at once and closes.
+ * A filter that holds a value by default has no Any: choosing the default takes the parameter away.
+ */
 function ChoiceFilter({ filter }: { filter: Extract<ToolFilter, { kind: 'choice' }> }) {
   const { t } = useTranslation();
   const { params, set } = useListAddress();
-  const value = params.get(filter.param) ?? '';
+  const value = chosenValue(filter, params);
   const words = filterWords(filter, params, (name, chosen) =>
     t('toolRow.setFilter', { name, value: chosen }),
   );
@@ -138,18 +142,20 @@ function ChoiceFilter({ filter }: { filter: Extract<ToolFilter, { kind: 'choice'
     <Menu
       label={words}
       align="start"
-      className={value ? 'filter-button is-set' : 'filter-button'}
+      className={showsValue(filter, params) ? 'filter-button is-set' : 'filter-button'}
       trigger={<ButtonFace icon={filter.icon} words={words} />}
     >
-      <MenuItem role="menuitemradio" aria-checked={!value} onClick={() => set(filter.param, '')}>
-        {t('toolRow.any')}
-      </MenuItem>
+      {filter.fallback === undefined && (
+        <MenuItem role="menuitemradio" aria-checked={!value} onClick={() => set(filter.param, '')}>
+          {t('toolRow.any')}
+        </MenuItem>
+      )}
       {filter.options.map((o) => (
         <MenuItem
           key={o.value}
           role="menuitemradio"
           aria-checked={value === o.value}
-          onClick={() => set(filter.param, o.value)}
+          onClick={() => set(filter.param, o.value === filter.fallback ? '' : o.value)}
         >
           {o.label}
         </MenuItem>
@@ -169,7 +175,7 @@ function FieldFilter({ filter }: { filter: Extract<ToolFilter, { kind: 'field' }
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
-  const set = isFilterSet(filter, params);
+  const set = showsValue(filter, params);
   const words = filterWords(filter, params, (name, value) => t('toolRow.setFilter', { name, value }));
 
   useEffect(() => {

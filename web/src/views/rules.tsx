@@ -3,21 +3,18 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type Space } from '../api';
-import { useCapabilities } from '../capabilities';
-import { ExperimentalOff } from '../components/experimental-off';
 import { Frame, spaceByKeyQuery } from '../components/frame';
-import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
-import { ConfirmButton, Dialog, ErrorNote, Field, FilePicker, Loading, RelativeTime } from '../components/ui';
-import { Link, navigate } from '../router';
-import { TableBox } from '../components/table-box';
-import { EmptyState } from '../components/empty-state';
+import { SettingsSection } from '../components/settings-section';
+import { SpaceToolFrame } from './space-settings-frame';
+import { entryIntroKey, spaceEntryAt } from './space-sections';
+import { ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
 import { SwitchOnDialog } from './switch-on';
+import { AutomationScreen } from './automation/automation-screen';
+import type { AutomationTab } from './automation/automation-model';
 import {
-  RULE_TEMPLATES,
   SCHEDULES,
   SWITCH_ON_ASKS,
   TRIGGERS,
-  ruleListPath,
   type Condition,
   type Definition,
   type Problem,
@@ -70,11 +67,6 @@ const RECIPIENTS = ['owner', 'author'];
 const TRIGGER_STEP = -1;
 const CONDITION_STEP = -2;
 
-const emptyDefinition: Definition = {
-  trigger: { kind: 'page.published' },
-  actions: [{ type: 'add_label', label: '' }],
-};
-
 /** Moves a step, for those who do not drag (WCAG 2.5.7). */
 export function moveStep<T>(list: T[], from: number, to: number): T[] {
   if (to < 0 || to >= list.length) return list;
@@ -84,229 +76,8 @@ export function moveStep<T>(list: T[], from: number, to: number): T[] {
   return next;
 }
 
-function saveExport(rule: Rule) {
-  const link = document.createElement('a');
-  const raw = JSON.stringify({ name: rule.name, definition: rule.definition }, null, 2);
-  link.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-  link.download = `${rule.name}.json`;
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
-
-function RuleRow({ rule, spaceId }: { rule: Rule; spaceId: string | null }) {
-  const { t } = useTranslation();
-  const client = useQueryClient();
-  const refresh = () => client.invalidateQueries({ queryKey: ['rules', spaceId] });
-  // A rule with a dangerous step is switched on in a dialog that asks for a try first (PLT-178).
-  const [switching, setSwitching] = useState(false);
-  const toggle = useMutation({
-    mutationFn: () =>
-      api.put(`/rules/${rule.id}`, { name: rule.name, enabled: !rule.enabled, definition: rule.definition }),
-    onSettled: refresh,
-  });
-  const turnOn = () => (rule.dangerous_steps.length > 0 ? setSwitching(true) : toggle.mutate());
-  const copy = useMutation({
-    mutationFn: () =>
-      api.post(ruleListPath(spaceId), {
-        name: t('rules2.copyName', { name: rule.name }),
-        enabled: false,
-        definition: rule.definition,
-      }),
-    onSettled: refresh,
-  });
-  const remove = useMutation({ mutationFn: () => api.del(`/rules/${rule.id}`), onSettled: refresh });
-  return (
-    <tr>
-      <td>
-        <Link href={`/rules/${rule.id}`}>{rule.name}</Link>
-      </td>
-      <td>{t(`rules2.trigger_${rule.definition.trigger.kind.replace('.', '_')}`)}</td>
-      <td>
-        {rule.paused_at ? (
-          <span className="lozenge">{t('rules2.paused')}</span>
-        ) : rule.enabled ? (
-          t('rules2.on')
-        ) : (
-          t('rules2.off')
-        )}
-      </td>
-      <td>{rule.last_run_at ? <RelativeTime value={rule.last_run_at} /> : t('rules2.never')}</td>
-      <td>{rule.owner_name}</td>
-      <td>
-        <span className="row">
-          <button type="button" className="ghost" onClick={() => (rule.enabled ? toggle.mutate() : turnOn())}>
-            {rule.enabled ? t('rules2.turnOff') : t('rules2.turnOn')}
-          </button>
-          <button type="button" className="ghost" onClick={() => copy.mutate()}>
-            {t('rules2.copy')}
-          </button>
-          <button type="button" className="ghost" onClick={() => saveExport(rule)}>
-            {t('rules2.export')}
-          </button>
-          <ConfirmButton
-            label={t('common.delete')}
-            message={t('rules2.deleteConfirm', { name: rule.name })}
-            className="ghost"
-            onConfirm={() => remove.mutate()}
-          />
-        </span>
-        <ErrorNote error={toggle.error ?? copy.error ?? remove.error} />
-        {switching && (
-          <SwitchOnDialog
-            rule={rule}
-            onClose={() => setSwitching(false)}
-            onDone={() => {
-              setSwitching(false);
-              void refresh();
-            }}
-          />
-        )}
-      </td>
-    </tr>
-  );
-}
-
-function NewRule({ spaceId, newAddress }: { spaceId: string | null; newAddress: string }) {
-  const { t } = useTranslation();
-  const cards = useCapabilities().rule_cards;
-  const [open, setOpen] = useState(false);
-  const make = useMutation({
-    mutationFn: (v: { name: string; definition: Definition }) =>
-      api.post<Rule>(ruleListPath(spaceId), { name: v.name, enabled: false, definition: v.definition }),
-    onSuccess: (rule) => navigate(`/rules/${rule.id}`),
-  });
-  return (
-    <>
-      <button type="button" className="primary" onClick={() => setOpen(true)}>
-        {t('rules2.new')}
-      </button>
-      {open && (
-        <Dialog title={t('rules2.new')} onClose={() => setOpen(false)}>
-          <ErrorNote error={make.error} />
-          <ul className="plain-list">
-            <li>
-              <button
-                type="button"
-                className="ghost"
-                onClick={() =>
-                  cards
-                    ? navigate(newAddress)
-                    : make.mutate({ name: t('rules2.newName'), definition: emptyDefinition })
-                }
-              >
-                {t('rules2.fromEmpty')}
-              </button>
-            </li>
-            {RULE_TEMPLATES.map((template) => (
-              <li key={template.key}>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() =>
-                    cards
-                      ? navigate(`${newAddress}?template=${template.key}`)
-                      : make.mutate({
-                          name: t(`rules2.template_${template.key}`),
-                          definition: template.definition,
-                        })
-                  }
-                >
-                  {t(`rules2.template_${template.key}`)}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Dialog>
-      )}
-    </>
-  );
-}
-
-function ImportRule({ spaceId }: { spaceId: string | null }) {
-  const { t } = useTranslation();
-  const client = useQueryClient();
-  const load = useMutation({
-    mutationFn: async (file: File) => {
-      const parsed = JSON.parse(await file.text()) as { name: string; definition: Definition };
-      return api.post(ruleListPath(spaceId), {
-        name: parsed.name,
-        enabled: false,
-        definition: parsed.definition,
-      });
-    },
-    onSettled: () => client.invalidateQueries({ queryKey: ['rules', spaceId] }),
-  });
-  return (
-    <>
-      <FilePicker label={t('rules2.import')} accept="application/json" onPick={(file) => load.mutate(file)} />
-      <ErrorNote error={load.error} />
-    </>
-  );
-}
-
-/** The rules of a space, or of the instance, while automation is on (spec 069). */
-export function RuleList({ spaceId, newAddress }: { spaceId: string | null; newAddress: string }) {
-  const capabilities = useCapabilities();
-  if (!capabilities.automation) return <ExperimentalOff />;
-  return <RuleTable spaceId={spaceId} newAddress={newAddress} />;
-}
-
-function RuleTable({ spaceId, newAddress }: { spaceId: string | null; newAddress: string }) {
-  const { t } = useTranslation();
-  const q = useQuery({
-    queryKey: ['rules', spaceId],
-    queryFn: () => api.get<{ rules: Rule[] }>(ruleListPath(spaceId)),
-  });
-  const isEmpty = q.data?.rules.length === 0;
-  return (
-    <>
-      {/* While there is no rule, the empty block holds the one button that makes the first (NAV-173). */}
-      {q.data && !isEmpty && (
-        <div className="row">
-          <NewRule spaceId={spaceId} newAddress={newAddress} />
-          <ImportRule spaceId={spaceId} />
-        </div>
-      )}
-      <ErrorNote error={q.error} />
-      {q.isPending && <Loading />}
-      {isEmpty && (
-        <>
-          <EmptyState
-            title={t('rules2.emptyTitle')}
-            action={<NewRule spaceId={spaceId} newAddress={newAddress} />}
-          >
-            {t('rules2.none')}
-          </EmptyState>
-          <ImportRule spaceId={spaceId} />
-        </>
-      )}
-      {(q.data?.rules.length ?? 0) > 0 && (
-        <TableBox>
-          <table>
-            <thead>
-              <tr>
-                <th>{t('common.name')}</th>
-                <th>{t('rules2.when')}</th>
-                <th>{t('rules2.state')}</th>
-                <th>{t('rules2.lastRun')}</th>
-                <th>{t('rules2.owner')}</th>
-                <th>{t('rules2.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {q.data?.rules.map((r) => (
-                <RuleRow key={r.id} rule={r} spaceId={spaceId} />
-              ))}
-            </tbody>
-          </table>
-        </TableBox>
-      )}
-    </>
-  );
-}
-
-/** Space settings, Automation. */
-export function RulesView({ spaceKey }: { spaceKey: string }) {
+/** Space settings, Automation: the screen of spec 121 in the settings of a space. */
+export function RulesView({ spaceKey, tab = 'rules' }: { spaceKey: string; tab?: AutomationTab }) {
   const { t } = useTranslation();
   const q = useQuery(spaceByKeyQuery(spaceKey));
   if (q.error) {
@@ -319,9 +90,13 @@ export function RulesView({ spaceKey }: { spaceKey: string }) {
   if (!q.data) return <Loading />;
   return (
     <SpaceToolFrame space={q.data} entry="automation">
-      <h1>{t('rules2.title')}</h1>
-      <EntryIntro id="automation" />
-      <RuleList spaceId={q.data.id} newAddress={`/spaces/${q.data.key}/settings/automation/new`} />
+      <SettingsSection
+        title={t('rules2.title')}
+        intro={t(entryIntroKey('automation'))}
+        doc={spaceEntryAt('automation')?.doc}
+      >
+        <AutomationScreen where={{ kind: 'space', space: q.data }} tab={tab} />
+      </SettingsSection>
     </SpaceToolFrame>
   );
 }

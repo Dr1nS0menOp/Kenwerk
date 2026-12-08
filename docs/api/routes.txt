@@ -76,6 +76,7 @@ GET /api/v1/admin/audit-events/export                          session-only perm
 GET /api/v1/admin/audit-events/verify                          session-only permission:administrator scope:admin:audit
 GET /api/v1/admin/audit-overview                               session-only permission:administrator scope:admin:audit
 GET /api/v1/admin/automation                                   permission:administrator scope:admin:read
+GET /api/v1/admin/automation/usage                             permission:administrator scope:admin:read
 GET /api/v1/admin/backups                                      session-only permission:administrator scope:admin:system
 GET /api/v1/admin/bundles/key                                  permission:administrator scope:admin:read
 GET /api/v1/admin/configuration                                session-only permission:administrator scope:admin:system
@@ -113,6 +114,7 @@ GET /api/v1/admin/reports/largest                              session-only perm
 GET /api/v1/admin/role-assignments                             session-only permission:administrator scope:admin:read
 GET /api/v1/admin/roles/{id}/holders                           permission:administrator scope:admin:read
 GET /api/v1/admin/rules                                        permission:administrator scope:admin:read
+GET /api/v1/admin/runs                                         permission:administrator scope:admin:read
 GET /api/v1/admin/scim-tokens                                  session-only permission:administrator scope:admin:read
 GET /api/v1/admin/security-overview                            permission:administrator scope:admin:read
 GET /api/v1/admin/sessions/count                               session-only permission:administrator scope:admin:read
@@ -271,6 +273,7 @@ GET /api/v1/spaces/{id}/approvals-digest                       object:space.view
 GET /api/v1/spaces/{id}/archive                                object:space.view scope:content:read
 GET /api/v1/spaces/{id}/audit                                  object:space.audit scope:content:read
 GET /api/v1/spaces/{id}/auditor-export                         object:space.audit scope:content:export ask
+GET /api/v1/spaces/{id}/automation/usage                       object:space.automation scope:content:read
 GET /api/v1/spaces/{id}/categories                             object:space.view scope:content:read
 GET /api/v1/spaces/{id}/content                                object:space.administer scope:content:read
 GET /api/v1/spaces/{id}/control-reports/{kind}                 object:space.audit scope:content:read
@@ -304,6 +307,7 @@ GET /api/v1/spaces/{id}/releases/history                       object:space.rele
 GET /api/v1/spaces/{id}/releases/{run}                         object:space.release scope:content:read
 GET /api/v1/spaces/{id}/role-assignments                       object:space.manage_access scope:content:read
 GET /api/v1/spaces/{id}/rules                                  object:space.automation scope:content:read
+GET /api/v1/spaces/{id}/runs                                   object:space.automation scope:content:read
 GET /api/v1/spaces/{id}/shortcuts                              object:space.view scope:content:read
 GET /api/v1/spaces/{id}/signature-meanings                     object:space.view scope:content:read
 GET /api/v1/spaces/{id}/sites                                  object:site.publish scope:content:read
@@ -390,6 +394,7 @@ POST /api/v1/admin/roles                                       session-only perm
 POST /api/v1/admin/roles/{id}/preview                          session-only permission:administrator scope:admin:write
 POST /api/v1/admin/rules                                       session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/rules/check                                 session-only permission:administrator scope:admin:read
+POST /api/v1/admin/rules/import                                session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/scim-tokens                                 sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/scim-tokens/{id}/rotate                     sensitive permission:administrator scope:admin:write ask
 POST /api/v1/admin/service-accounts                            session-only permission:administrator scope:admin:write ask
@@ -549,6 +554,7 @@ POST /api/v1/spaces/{id}/releases/{run}/start                  object:space.rele
 POST /api/v1/spaces/{id}/role-assignments/preview              object:space.manage_access scope:spaces:manage
 POST /api/v1/spaces/{id}/rules                                 object:space.automation scope:spaces:manage
 POST /api/v1/spaces/{id}/rules/check                           object:space.automation scope:content:read
+POST /api/v1/spaces/{id}/rules/import                          object:space.automation scope:spaces:manage
 POST /api/v1/spaces/{id}/signature-meanings                    object:space.workflows scope:spaces:manage
 POST /api/v1/spaces/{id}/sites                                 object:site.publish scope:content:share ask
 POST /api/v1/spaces/{id}/templates                             object:space.templates scope:spaces:manage

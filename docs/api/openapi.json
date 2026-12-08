@@ -572,6 +572,25 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/automation/usage": {
+      "get": {
+        "operationId": "get /api/v1/admin/automation/usage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
+      }
+    },
     "/api/v1/admin/backups": {
       "get": {
         "operationId": "get /api/v1/admin/backups",
@@ -2527,6 +2546,45 @@
           "admin"
         ],
         "x-access": "session-only permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
+      }
+    },
+    "/api/v1/admin/rules/import": {
+      "post": {
+        "operationId": "post /api/v1/admin/rules/import",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
+    "/api/v1/admin/runs": {
+      "get": {
+        "operationId": "get /api/v1/admin/runs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin:read",
         "x-scope": "admin:read"
       }
     },
@@ -11842,6 +11900,34 @@
         "x-scope": "content:export"
       }
     },
+    "/api/v1/spaces/{id}/automation/usage": {
+      "get": {
+        "operationId": "get /api/v1/spaces/{id}/automation/usage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "spaces"
+        ],
+        "x-access": "object:space.automation scope:content:read",
+        "x-scope": "content:read"
+      }
+    },
     "/api/v1/spaces/{id}/bundles": {
       "post": {
         "operationId": "post /api/v1/spaces/{id}/bundles",
@@ -13960,6 +14046,62 @@
     "/api/v1/spaces/{id}/rules/check": {
       "post": {
         "operationId": "post /api/v1/spaces/{id}/rules/check",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "spaces"
+        ],
+        "x-access": "object:space.automation scope:content:read",
+        "x-scope": "content:read"
+      }
+    },
+    "/api/v1/spaces/{id}/rules/import": {
+      "post": {
+        "operationId": "post /api/v1/spaces/{id}/rules/import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "spaces"
+        ],
+        "x-access": "object:space.automation scope:spaces:manage",
+        "x-scope": "spaces:manage"
+      }
+    },
+    "/api/v1/spaces/{id}/runs": {
+      "get": {
+        "operationId": "get /api/v1/spaces/{id}/runs",
         "parameters": [
           {
             "in": "path",

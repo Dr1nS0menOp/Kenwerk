@@ -2617,6 +2617,13 @@ test.describe('the look of every kind of screen', () => {
       let ruleId = '';
       let spaceKey = '';
 
+      async function administratorPage(browser: Browser): Promise<Page> {
+        const context = await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme: 'light' });
+        const page = await context.newPage();
+        await login(page, ADMIN.email, ADMIN.password);
+        return page;
+      }
+
       test.beforeAll(async ({ browser }) => {
         const setup = await (await browser.newContext({ baseURL: 'http://localhost:8080' })).newPage();
         await login(setup, ADMIN.email, ADMIN.password);
@@ -2672,9 +2679,131 @@ test.describe('the look of every kind of screen', () => {
         const page = await newReaderPage(browser, 'light');
         await page.goto(`/spaces/${spaceKey}/settings/automation`);
         await expect(page.getByRole('link', { name: 'Label new pages' })).toBeVisible();
-        await picture(page, 'rules', [page.locator('table')]);
+        await picture(page, 'rules', [page.locator('time')]);
         await checkAccessibility(page);
         await page.context().close();
+      });
+
+      test('RulesView: a rule of the instance in the list of a space, only read', async ({ browser }) => {
+        const admin = await administratorPage(browser);
+        const made = await admin.request.post('/api/v1/admin/rules', {
+          data: {
+            name: 'Tidy every space',
+            enabled: false,
+            definition: {
+              trigger: { kind: 'page.published' },
+              actions: [{ type: 'add_label', label: 'tidy' }],
+            },
+          },
+        });
+        expect(made.status(), await made.text()).toBe(201);
+        const instanceRuleId = ((await made.json()) as { id: string }).id;
+        try {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/spaces/${spaceKey}/settings/automation`);
+          await expect(page.getByText('Tidy every space', { exact: true })).toBeVisible();
+          await picture(page, 'rules-instance', [page.locator('time')]);
+          await checkAccessibility(page);
+          await page.context().close();
+        } finally {
+          await admin.request.delete(`/api/v1/rules/${instanceRuleId}`);
+          await admin.context().close();
+        }
+      });
+
+      // One page published after the rule exists gives the run log and the usage one run to show; the
+      // pictures wait until it is done, as a run just begun has no step to show.
+      test.describe('the run log, the templates and the usage', () => {
+        const runCells =
+          '.run-table tbody td:nth-child(2), .run-table tbody td:nth-child(3), .run-table tbody td:nth-child(6)';
+        // The time, the number and the length of a run differ from one run of the pictures to the next
+        // (the numbers come from one sequence), and so would the width of their columns behind the mask.
+        const fixRunCells = async (page: Page) => {
+          const cell = (n: number) => page.locator(`.run-table > tbody > tr.run-row > td:nth-child(${n})`);
+          await fixText(cell(2), 'Dec 1, 2026, 10:00 AM');
+          await fixText(cell(3), '#1');
+          await fixText(cell(6), '1 s');
+        };
+
+        test.beforeAll(async ({ browser }) => {
+          const setup = await administratorPage(browser);
+          await publishedPage(setup, spaceId, 'Rota changed', 'x');
+          await expect
+            .poll(
+              async () => {
+                const res = await setup.request.get(`/api/v1/spaces/${spaceId}/runs?status=done`);
+                return ((await res.json()) as { runs: unknown[] }).runs.length;
+              },
+              { timeout: 30_000 },
+            )
+            .toBeGreaterThan(0);
+          await setup.context().close();
+        });
+
+        test('RulesView: the run log of a space', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/spaces/${spaceKey}/settings/automation/runs`);
+          await expect(page.getByRole('link', { name: 'Label new pages' })).toBeVisible();
+          await fixRunCells(page);
+          await picture(page, 'automation-runs', [page.locator(runCells)]);
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RulesView: a run opened to its steps, and what the statuses mean', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/spaces/${spaceKey}/settings/automation/runs`);
+          await page
+            .getByRole('button', { name: /Show the steps of run/ })
+            .first()
+            .click();
+          await expect(page.getByRole('table', { name: /Steps of run/ })).toBeVisible();
+          await page.getByText('What the statuses mean').click();
+          await fixRunCells(page);
+          await picture(page, 'automation-run-open', [
+            page.locator(runCells),
+            page.locator('.run-steps-table td'),
+          ]);
+          await page.context().close();
+        });
+
+        test('RulesView: the library of templates', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/spaces/${spaceKey}/settings/automation/templates`);
+          await expect(page.getByRole('heading', { name: 'Start from a template', level: 2 })).toBeVisible();
+          await picture(page, 'automation-templates');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RulesView: the library of templates in the dark', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'dark');
+          await page.goto(`/spaces/${spaceKey}/settings/automation/templates`);
+          await expect(page.getByRole('heading', { name: 'Start from a template', level: 2 })).toBeVisible();
+          await picture(page, 'automation-templates-dark');
+          await page.context().close();
+        });
+
+        test('RulesView: the usage of the rules, with the explanation of a figure', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/spaces/${spaceKey}/settings/automation/usage`);
+          await expect(page.getByRole('link', { name: 'Label new pages' })).toBeVisible();
+          await page.getByRole('button', { name: 'About the steps that ran' }).focus();
+          await expect(page.getByRole('tooltip')).toBeVisible();
+          await picture(page, 'automation-usage', [page.locator('.tab-controls .muted')]);
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('AdminView: the automation of an instance', async ({ browser }) => {
+          const page = await administratorPage(browser);
+          await page.goto('/admin/automation');
+          await expect(page.getByRole('heading', { name: 'Automation', level: 1 })).toBeVisible();
+          await expect(page.getByRole('link', { name: 'Label new pages' })).toBeVisible();
+          await picture(page, 'admin-automation', [page.locator('time')]);
+          await checkAccessibility(page);
+          await page.context().close();
+        });
       });
 
       test('RuleView: one rule', async ({ browser }) => {

@@ -16,6 +16,7 @@ import './design/blocks.css';
 import './design/organise.css';
 import './design/together.css';
 import './design/chain.css';
+import './design/automation.css';
 
 const client = new QueryClient({
   defaultOptions: {

@@ -3,6 +3,8 @@
 package app_test
 
 import (
+	"fmt"
+	"maps"
 	"net/url"
 	"testing"
 
@@ -31,6 +33,13 @@ var queryBudgets = map[string]int64{
 	// Spec 089: the installation's header and footer ride along with every page view, so warm
 	// they cost only the access checks of the route; the node's copy answers the rest.
 	"the header and footer": 3,
+	// Spec 121, wave AU3: the Automation screen. The list reads the rules of the space and
+	// those of the instance, then the access checks; the run log reads one page of runs, the
+	// count, and the titles of the pages it names; the usage reads the limit, the first day of the
+	// log, the ranking and the peaks. None grows with the number of rules or runs.
+	"the rules list": 6,
+	"the run log":    7,
+	"the usage":      8,
 }
 
 // queriesOf counts the queries of one request. Background work can add queries in the same
@@ -50,6 +59,30 @@ func queriesOf(t *testing.T, e *env, u *user, path string) int64 {
 	return lowest
 }
 
+// logAutomation gives the space a log of ten rules and a full page of runs about twelve different
+// pages, so what the Automation screen asks for each rule and each page shows in the count.
+func logAutomation(e *env, owner *user, space, parent string) {
+	var pages []string
+	for i := range 12 {
+		pages = append(pages, owner.page(space, parent, fmt.Sprintf("Budget logged %d", i), "x"))
+	}
+	for i := range 10 {
+		rule := owner.rule(space, fmt.Sprintf("Budget rule %d", i), onComment(map[string]any{"type": "add_label", "label": "x"}))
+		for j := range 6 {
+			e.logRun(runRow{rule: rule, state: "done", page: pages[(i+j)%len(pages)]})
+		}
+	}
+}
+
+// automationScreens names the routes of the Automation screen that the budgets above hold.
+func automationScreens(space string) map[string]string {
+	return map[string]string{
+		"the rules list": "/api/v1/spaces/" + space + "/rules",
+		"the run log":    "/api/v1/spaces/" + space + "/runs",
+		"the usage":      "/api/v1/spaces/" + space + "/automation/usage",
+	}
+}
+
 func TestTheMainScreensStayWithinTheirQueryBudget(t *testing.T) {
 	e := newEnv(t)
 	owner := e.user("budget@example.com", identity.PermUseProduct, identity.PermCreateSpace)
@@ -62,6 +95,7 @@ func TestTheMainScreensStayWithinTheirQueryBudget(t *testing.T) {
 	refused := owner.page(asking, nil, "Budget refused", "x")
 	stranger := e.user("budget-stranger@example.com", identity.PermUseProduct)
 	owner.publish(tasks, "Budget tasks", 1, taskDoc(map[string]any{"checked": false}, "Write the plan"))
+	logAutomation(e, owner, space, parent)
 
 	paths := map[string]string{
 		"open a page":      "/api/v1/pages/" + page,
@@ -75,6 +109,7 @@ func TestTheMainScreensStayWithinTheirQueryBudget(t *testing.T) {
 		// No header or footer is written: the cost of the route is the same either way.
 		"the header and footer": "/api/v1/header-footer",
 	}
+	maps.Copy(paths, automationScreens(space))
 	for screen, path := range paths {
 		who := owner
 		if screen == "a page refused" {

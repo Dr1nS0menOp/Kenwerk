@@ -25,7 +25,8 @@ import { useDates } from '../dates';
 import { exampleActions, type ExampleState } from '../example-space';
 import { useCapabilities } from '../capabilities';
 import { AnalyticsTab, InsightsTab, OutgoingTab } from './admin-platform';
-import { RuleList } from './rules';
+import { AutomationScreen } from './automation/automation-screen';
+import type { AutomationTab } from './automation/automation-model';
 import { WebhookList } from './webhooks';
 import { OrganisingTab, SpaceDefaultsTab, TemplatesTab } from './admin-organising';
 import { CareTab } from './admin-care';
@@ -1527,7 +1528,7 @@ function SystemTab({ me }: { me: Me }) {
 }
 
 /** The content of one section, by its id. Every part calls the routes it called before the move. */
-function SectionContent({ id, me }: { id: string; me: Me }) {
+function SectionContent({ id, me, automationTab }: { id: string; me: Me; automationTab: AutomationTab }) {
   switch (id) {
     case 'summary':
       return <SummaryTab />;
@@ -1550,7 +1551,7 @@ function SectionContent({ id, me }: { id: string; me: Me }) {
     case 'configuration':
       return <ConfigurationTab />;
     case 'automation':
-      return <RuleList spaceId={null} newAddress="/admin/automation/new" />;
+      return <AutomationScreen where={{ kind: 'admin' }} tab={automationTab} />;
     case 'spaces':
       return <SpacesTab />;
     case 'announcements':
@@ -1618,7 +1619,15 @@ function SectionContent({ id, me }: { id: string; me: Me }) {
   }
 }
 
-export function AdminView({ tab, me }: { tab: string; me: Me }) {
+export function AdminView({
+  tab,
+  me,
+  automationTab = 'rules',
+}: {
+  tab: string;
+  me: Me;
+  automationTab?: AutomationTab;
+}) {
   const { t } = useTranslation();
   const section = adminSection(tab);
   // The server refuses every route of the administration to anyone else; this only spares a
@@ -1638,7 +1647,7 @@ export function AdminView({ tab, me }: { tab: string; me: Me }) {
         doc={section.doc}
         notices={<HealthBand />}
       >
-        <SectionContent id={section.id} me={me} />
+        <SectionContent id={section.id} me={me} automationTab={automationTab} />
       </SettingsSection>
     </AdminFrame>
   );
