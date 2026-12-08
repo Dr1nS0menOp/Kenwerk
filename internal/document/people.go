@@ -254,6 +254,10 @@ func checkComment(n Node, depth int) error {
 	return nil
 }
 
+// FitsComment reports whether a document holds only what a comment may hold: the nodes and
+// marks of a comment, no more. An import that cannot say so keeps the words of a body instead.
+func FitsComment(n Node) bool { return checkComment(n, 0) == nil }
+
 // IsBlank reports whether a document says nothing at all.
 func IsBlank(n Node) bool {
 	blank := true

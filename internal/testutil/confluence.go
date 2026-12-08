@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // confluenceColumns are the columns of the tables of a space backup from Confluence in CSV
@@ -29,8 +30,14 @@ var confluenceColumns = map[string][]string{
 	"content_restriction_states": {"content_id", "content_restriction_state", "creationdate", "lastmodificationdate", "creator", "creator_aaid", "lastmodifier", "lastmodifier_aaid", "row_id", "deleted_id"},
 	"spacepermissions": {"permid", "spaceid", "permtype", "permgroupname", "externalgroupid", "permusername", "permalluserssubject",
 		"creator", "creationdate", "lastmodifier", "lastmoddate", "active"},
-	"user_mapping": {"user_key", "username", "lower_username", "aaid"},
-	"likes":        {"id", "contentid", "username", "creationdate", "sequencenum", "liked"},
+	"user_mapping":      {"user_key", "username", "lower_username", "aaid"},
+	"likes":             {"id", "contentid", "username", "creationdate", "sequencenum", "liked"},
+	"contentproperties": {"propertyid", "propertyname", "stringval", "longval", "dateval", "contentid"},
+	"links": {"linkid", "destpagetitle", "lowerdestpagetitle", "destspacekey", "lowerdestspacekey", "contentid", "creator",
+		"creationdate", "lastmodifier", "lastmoddate"},
+	"AO_BAF3AA_AOINLINE_TASK": {"assignee_user_key", "body", "complete_date", "complete_user_key", "content_id", "create_date",
+		"creator_user_key", "due_date", "global_id", "id", "task_status", "update_date", "space_id", "content_visible", "space_visible",
+		"page_title", "uuid"},
 }
 
 // The space every synthetic backup holds.
@@ -167,9 +174,31 @@ func (b *ConfluenceBackup) Grant(permission, group, userKey string, everyone boo
 		"permgroupname": group, "permusername": userKey, "permalluserssubject": all, "active": "t"})
 }
 
-// Person adds a person's key and account id.
+// Person adds a person's key and account id, which is also the username.
 func (b *ConfluenceBackup) Person(key, account string) {
-	b.Add("user_mapping", map[string]string{"user_key": key, "username": account, "lower_username": account, "aaid": account})
+	b.PersonNamed(key, account, account)
+}
+
+// PersonNamed adds a person's key with a username and an account id that differ. An account id
+// may be empty, as in an export of a server that has no such ids.
+func (b *ConfluenceBackup) PersonNamed(key, username, account string) {
+	b.Add("user_mapping", map[string]string{"user_key": key, "username": username, "lower_username": strings.ToLower(username), "aaid": account})
+}
+
+// Property adds a content property of a page.
+func (b *ConfluenceBackup) Property(content int64, name, value string) {
+	b.Add("contentproperties", map[string]string{"propertyid": itoa(b.id()), "propertyname": name, "stringval": value, "contentid": itoa(content)})
+}
+
+// Link adds a link of a page to the page with a title, in a space when one is given.
+func (b *ConfluenceBackup) Link(content int64, title, space string) {
+	b.Add("links", map[string]string{"linkid": itoa(b.id()), "destpagetitle": title, "destspacekey": space, "contentid": itoa(content)})
+}
+
+// InlineTask adds a row of the task add-on: the number of a task on a page, and what the table says of it.
+func (b *ConfluenceBackup) InlineTask(page, number int64, assignee, due, status string) {
+	b.Add("AO_BAF3AA_AOINLINE_TASK", map[string]string{"content_id": itoa(page), "id": itoa(number), "assignee_user_key": assignee,
+		"due_date": due, "task_status": status})
 }
 
 // Table renders one table as CSV text with its header.

@@ -212,7 +212,8 @@ func TestSpaceAccessGoesToMatchedGroupsAtMostEditor(t *testing.T) {
 	if !warned {
 		t.Fatalf("a grant to everyone is not named: %v", run["report"])
 	}
-	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "OPENSYN"})
+	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "OPENSYN",
+		"groups": map[string]any{"readers": readers, "writers": writers}})
 	if done := admin.carryOut(id); done["state"] != "done" {
 		t.Fatalf("%+v", done)
 	}

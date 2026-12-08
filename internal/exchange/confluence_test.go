@@ -16,6 +16,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
@@ -214,10 +215,11 @@ func TestARowLargerThanTheLimitStopsTheTable(t *testing.T) {
 	}
 }
 
-func TestATableWithMoreRowsThanAllowedIsRefused(t *testing.T) {
+func TestRowsPastTheLimitOfATableAreCountedAndStayOutWithoutFailingTheImport(t *testing.T) {
 	limits := tableLimits{rowBytes: maxConfluenceRowBytes, rows: 2}
-	if _, _, err := readText(t, "a\n1\n2\n3\n", limits); !isKind(err, apperr.KindTooLarge) {
-		t.Fatalf("three rows past a limit of two: %v", err)
+	count, firsts, err := readText(t, "a\n1\n2\n3\n4\n", limits)
+	if err != nil || count.Rows != 2 || count.Over != 2 || count.Skipped != 0 || strings.Join(firsts, " ") != "1 2" {
+		t.Fatalf("four rows at a limit of two: %+v %v %v", count, firsts, err)
 	}
 	if count, _, err := readText(t, "a\n1\n2\n", limits); err != nil || count.Rows != 2 {
 		t.Fatalf("two rows at a limit of two: %+v %v", count, err)
@@ -291,7 +293,7 @@ func TestAMissingParentPutsThePageAtTheTop(t *testing.T) {
 func TestTheReportCountsWhyAParentStayedOutAndWhichKindsItSkips(t *testing.T) {
 	b := testutil.NewConfluenceBackup()
 	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
-	b.Add("content", map[string]string{"contentid": "900", "contenttype": "FOLDER", "title": "A folder", "content_status": "current"})
+	b.Add("content", map[string]string{"contentid": "900", "contenttype": "WHITEBOARD", "title": "A board", "content_status": "current"})
 	b.Add("content", map[string]string{"contentid": "901", "contenttype": "Not-a-word!", "content_status": "current"})
 	b.Add("content", map[string]string{"contentid": "902", "contenttype": "PAGE", "title": "A draft", "content_status": "draft"})
 	b.Page("In a folder", 900, 0, "u1", "<p>a</p>")
@@ -302,7 +304,7 @@ func TestTheReportCountsWhyAParentStayedOutAndWhichKindsItSkips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if x.otherKinds["FOLDER"] != 1 || x.otherKinds["OTHER"] != 1 {
+	if x.otherKinds["WHITEBOARD"] != 1 || x.otherKinds["OTHER"] != 1 {
 		t.Fatalf("other kinds: %v", x.otherKinds)
 	}
 	if x.parentGaps[goneStatus] != 1 || x.parentGaps[goneAbsent] != 1 || x.parentGaps[goneKind] != 0 || x.orphans != 2 {
@@ -319,45 +321,133 @@ func parentsOf(x *cfIndex) map[int64]int64 {
 	return out
 }
 
-func TestAFolderThatHoldsPagesComesInAsAPageWithANote(t *testing.T) {
-	b := testutil.NewConfluenceBackup()
-	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
+// nestedFolders is a backup with a folder inside a folder inside the home page, an empty folder
+// and a page below a folder that is a draft.
+func nestedFolders() (b *testutil.ConfluenceBackup, home, inner int64) {
+	b = testutil.NewConfluenceBackup()
+	home = b.Page("Home", 0, 0, "u1", "<p>x</p>")
 	b.Add("content", map[string]string{"contentid": "900", "contenttype": "FOLDER", "title": "Outer", "content_status": "current", "parentid": itoa64(home)})
 	b.Add("content", map[string]string{"contentid": "901", "contenttype": "FOLDER", "title": "Inner", "content_status": "current", "parentid": "900"})
 	b.Add("content", map[string]string{"contentid": "902", "contenttype": "FOLDER", "title": "Empty", "content_status": "current"})
 	b.Add("content", map[string]string{"contentid": "903", "contenttype": "FOLDER", "title": "Gone", "content_status": "draft"})
-	inner := b.Page("Inside", 901, 0, "u1", "<p>a</p>")
+	inner = b.Page("Inside", 901, 0, "u1", "<p>a</p>")
 	b.Page("Under a draft folder", 903, 0, "u1", "<p>b</p>")
-	x, p := plannerOf(t, b, nil, nil)
-	parents := parentsOf(x)
-	want := map[int64]int64{900: home, 901: 900, inner: 901}
-	for id, parent := range want {
-		if got, ok := parents[id]; !ok || got != parent {
-			t.Fatalf("page %d hangs below %d, want %d", id, got, parent)
-		}
-	}
-	if _, ok := parents[902]; ok {
-		t.Fatal("a folder that holds no page came in")
-	}
-	if x.placeholders != 2 || x.orphans != 1 || x.parentGaps[goneKind] != 1 {
-		t.Fatalf("placeholders %d, orphans %d, gaps %v", x.placeholders, x.orphans, x.parentGaps)
-	}
-	wantPlaceholder(t, p, x.items[900], "Outer")
+	return b, home, inner
 }
 
-// wantPlaceholder fails the test unless a placeholder page has its title and one version
-// with the note that says what it was.
-func wantPlaceholder(t *testing.T, p *cfPlanner, it *cfItem, title string) {
-	t.Helper()
-	plan, err := p.plan(it)
+func TestAFolderComesInAsAFolderAlsoWhenNothingHangsBelowIt(t *testing.T) {
+	b, home, inner := nestedFolders()
+	x, _ := plannerOf(t, b, nil, nil)
+	parents := parentsOf(x)
+	want := map[int64]int64{900: home, 901: 900, inner: 901, 902: 0}
+	for id, parent := range want {
+		if got, ok := parents[id]; !ok || got != parent {
+			t.Fatalf("page %d hangs below %d (known: %v), want %d", id, got, ok, parent)
+		}
+	}
+	if x.folders != 3 || x.placeholders != 0 || x.orphans != 1 || x.parentGaps[goneStatus] != 1 {
+		t.Fatalf("folders %d, placeholders %d, orphans %d, gaps %v", x.folders, x.placeholders, x.orphans, x.parentGaps)
+	}
+}
+
+func TestAFolderIsPublishedWithOneEmptyVersion(t *testing.T) {
+	b, _, _ := nestedFolders()
+	x, p := plannerOf(t, b, nil, nil)
+	plan, err := p.plan(x.items[900])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.page.Versions) != 1 || plan.page.Title != title {
-		t.Fatalf("%d versions, title %q", len(plan.page.Versions), plan.page.Title)
+	if plan.page.Kind != pages.KindFolder || len(plan.page.Versions) != 1 || plan.page.Title != "Outer" || !document.IsBlank(mustNormalize(t, plan.page.Versions[0].Document)) {
+		t.Fatalf("%+v", plan.page)
 	}
-	if raw := string(plan.page.Versions[0].Document); !strings.Contains(raw, "this was a folder") {
+}
+
+func mustNormalize(t *testing.T, raw []byte) document.Node {
+	t.Helper()
+	doc, err := document.Normalize(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func TestAnItemOfAnotherKindThatHoldsPagesComesInAsAPageWithANote(t *testing.T) {
+	b := testutil.NewConfluenceBackup()
+	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
+	b.Add("content", map[string]string{"contentid": "910", "contenttype": "WHITEBOARD", "title": "Board", "content_status": "current", "parentid": itoa64(home)})
+	b.Add("content", map[string]string{"contentid": "911", "contenttype": "WHITEBOARD", "title": "Empty board", "content_status": "current"})
+	inside := b.Page("Inside", 910, 0, "u1", "<p>a</p>")
+	x, p := plannerOf(t, b, nil, nil)
+	if parents := parentsOf(x); parents[910] != home || parents[inside] != 910 || len(parents) != 3 {
+		t.Fatalf("parents %v", parents)
+	}
+	if x.placeholders != 1 {
+		t.Fatalf("placeholders %d", x.placeholders)
+	}
+	plan, err := p.plan(x.items[910])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := string(plan.page.Versions[0].Document); plan.page.Kind != pages.KindPage || !strings.Contains(raw, "this was a whiteboard") {
 		t.Fatalf("no note: %s", raw)
+	}
+}
+
+func TestADatabaseAlwaysComesInAsAPageThatSaysItsRowsAreNotThere(t *testing.T) {
+	b := testutil.NewConfluenceBackup()
+	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
+	b.Add("content", map[string]string{"contentid": "920", "contenttype": "DATABASE", "title": "Table", "content_status": "current", "parentid": itoa64(home)})
+	b.Add("content", map[string]string{"contentid": "921", "contenttype": "DATABASE", "title": "Old", "content_status": "draft"})
+	x, p := plannerOf(t, b, nil, nil)
+	if x.databases != 1 || parentsOf(x)[920] != home {
+		t.Fatalf("databases %d, parents %v", x.databases, parentsOf(x))
+	}
+	plan, err := p.plan(x.items[920])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := string(plan.page.Versions[0].Document); !strings.Contains(raw, "this was a database") || !strings.Contains(raw, "not in the backup") {
+		t.Fatalf("no note: %s", raw)
+	}
+}
+
+func TestContentOfAppsIsCountedByAppAndOnlyHoldersOfPagesComeIn(t *testing.T) {
+	b := testutil.NewConfluenceBackup()
+	home := b.Page("Home", 0, 0, "u1", "<p>x</p>")
+	for i, key := range []string{"com.example.app:thing", "com.example.app:thing", "native-embed:database", strings.Repeat("k", maxPluginKey+1), "bad key!"} {
+		b.Add("content", map[string]string{"contentid": strconv.Itoa(930 + i), "contenttype": "CUSTOM", "pluginkey": key, "content_status": "current"})
+	}
+	b.Add("content", map[string]string{"contentid": "940", "contenttype": "CUSTOM", "pluginkey": "com.example.holder:thing", "title": "Holder", "content_status": "current", "parentid": itoa64(home)})
+	b.Add("content", map[string]string{"contentid": "941", "contenttype": "CUSTOM", "pluginkey": "com.example.app:thing", "content_status": "draft"})
+	b.Page("Inside", 940, 0, "u1", "<p>a</p>")
+	x, p := plannerOf(t, b, nil, nil)
+	want := map[string]int{"com.example.app:thing": 2, "native-embed:database": 1, "com.example.holder:thing": 1, otherName: 2}
+	if len(x.plugins) != len(want) || x.plugins["com.example.app:thing"] != 2 || x.plugins[otherName] != 2 || x.plugins["com.example.holder:thing"] != 1 {
+		t.Fatalf("plugins %v", x.plugins)
+	}
+	if x.placeholders != 1 {
+		t.Fatalf("placeholders %d", x.placeholders)
+	}
+	plan, err := p.plan(x.items[940])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := string(plan.page.Versions[0].Document); !strings.Contains(raw, "content of the app com.example.holder:thing") {
+		t.Fatalf("no note: %s", raw)
+	}
+}
+
+func TestTheNamesOfAppsInTheReportAreCappedAndNeverText(t *testing.T) {
+	b := testutil.NewConfluenceBackup()
+	for i := range maxCountedKeys + 25 {
+		b.Add("content", map[string]string{"contentid": strconv.Itoa(1000 + i), "contenttype": "CUSTOM", "pluginkey": "app-" + strconv.Itoa(i), "content_status": "current"})
+	}
+	x, err := indexOf(t, b, 1<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(x.plugins) != maxCountedKeys+1 || x.plugins[otherName] != 25 {
+		t.Fatalf("%d names, other %d", len(x.plugins), x.plugins[otherName])
 	}
 }
 
@@ -577,17 +667,17 @@ func mustPassGate(t *testing.T, doc document.Node) string {
 }
 
 func TestAnUnknownMacroStaysVisibleAsText(t *testing.T) {
-	got := readStorage(`<ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">ABC-1</ac:parameter>` +
+	got := readStorage(`<ac:structured-macro ac:name="document-state"><ac:parameter ac:name="key">ABC-1</ac:parameter>` +
 		`<ac:rich-text-body><p>inside words</p></ac:rich-text-body></ac:structured-macro>` +
 		`<p>before <strong><ac:structured-macro ac:name="mystery-inline"/></strong> after</p>`)
 	raw := mustPassGate(t, got.doc)
 	text := document.Text(got.doc)
-	for _, want := range []string{"Not carried over: jira", "key: ABC-1", "inside words", "[Not carried over: mystery-inline]", "after"} {
+	for _, want := range []string{"Not carried over: document-state", "key: ABC-1", "inside words", "[Not carried over: mystery-inline]", "after"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %q", want, text)
 		}
 	}
-	if got.notes["jira"] != 1 || got.notes["mystery-inline"] != 1 || !strings.Contains(raw, `"panel"`) {
+	if got.notes["document-state"] != 1 || got.notes["mystery-inline"] != 1 || !strings.Contains(raw, `"panel"`) {
 		t.Fatalf("notes %v\n%s", got.notes, raw)
 	}
 }

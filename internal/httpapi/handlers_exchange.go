@@ -5,14 +5,25 @@ package httpapi
 import (
 	"io"
 	"net/http"
+	"slices"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/exchange"
 	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
-const maxExchangeBody = 1 << 20
+const (
+	maxExchangeBody = 1 << 20
+	// maxMappingBody holds the choices of the people step at their largest (spec 119, D35):
+	//   5,000 accounts  at 200 bytes of key, 36 of person and 20 of syntax: 1.3 MB
+	//   5,000 names     at 200 bytes of key, 400 of name (100 characters) and 10 of syntax: 3.1 MB
+	//   2,000 groups    at 1,000 bytes of key, 36 of group and 20 of syntax: 2.1 MB
+	// which is 6.5 MB, and the sites of Jira and the people of a bundle are small beside that.
+	maxMappingBody = 8 << 20
+)
 
 func (s *Server) registerExchangeRoutes() {
 	r := s.router
@@ -29,7 +40,13 @@ func (s *Server) registerExchangeRoutes() {
 	r.HandleFunc("PUT /api/v1/spaces/{id}/pdf-design", Object("space.administer"), s.handlePDFDesignSet)
 	// An import belongs to the person who started it, and the module decides that too.
 	r.HandleFunc("GET /api/v1/imports/{id}", me, s.handleImportGet)
-	r.HandleFunc("PUT /api/v1/imports/{id}/mapping", me, s.handleImportMapping)
+	// The choices decide who may read what the import makes, so they need an administrator, an
+	// administration scope, and for an assistant the person's approval (spec 119, D36). The
+	// module checks the administrator again.
+	r.HandleFunc("GET /api/v1/imports/{id}/mapping", admin, s.handleImportMappingGet)
+	r.HandleFunc("PUT /api/v1/imports/{id}/mapping", admin, s.handleImportMapping)
+	// Every kind of import runs here, so the route keeps the scope of writing content; a backup
+	// from Confluence and a bundle also need an administration scope (handleImportRun).
 	r.HandleFunc("POST /api/v1/imports/{id}/run", me, s.handleImportRun)
 	r.HandleFunc("POST /api/v1/imports/{id}/undo", me, s.handleImportUndo)
 	r.HandleFunc("POST /api/v1/pages/{id}/import-word", Object("page.edit"), s.handleImportWord)
@@ -164,7 +181,20 @@ func (s *Server) handleImportGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, run)
+	writeJSON(w, http.StatusOK, runFor(r, run))
+}
+
+func (s *Server) handleImportMappingGet(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	m, err := s.deps.Exchange.Mapping(r.Context(), s.caller(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
 }
 
 func (s *Server) handleImportMapping(w http.ResponseWriter, r *http.Request) {
@@ -173,8 +203,8 @@ func (s *Server) handleImportMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in exchange.ImportMapping
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if err := decodeJSON(w, r, maxMappingBody, &in); err != nil {
+		badOrLargeBody(w, err)
 		return
 	}
 	run, err := s.deps.Exchange.SetMapping(r.Context(), s.caller(r), id, in)
@@ -182,7 +212,7 @@ func (s *Server) handleImportMapping(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, run)
+	writeJSON(w, http.StatusOK, runFor(r, run))
 }
 
 func (s *Server) handleImportRun(w http.ResponseWriter, r *http.Request) {
@@ -190,12 +220,44 @@ func (s *Server) handleImportRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.mayRunWithToken(w, r, id) {
+		return
+	}
 	run, err := s.deps.Exchange.RunImport(r.Context(), s.caller(r), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, run)
+	writeJSON(w, http.StatusAccepted, runFor(r, run))
+}
+
+// runFor is a run as a credential may read it: a token without admin:read does not learn who the
+// accounts and the groups of a backup are, whoever its person is (spec 119, D21).
+func runFor(r *http.Request, run exchange.ImportRun) exchange.ImportRun {
+	if p := PrincipalFrom(r.Context()); p.ViaToken && !slices.Contains(p.Scopes, identity.ScopeAdminRead) {
+		return run.WithoutPeople()
+	}
+	return run
+}
+
+// mayRunWithToken lets a credential run an import. A backup from Confluence and a bundle make
+// spaces and access, so a token that runs one also holds admin:write, which the route table
+// cannot say because the same route runs every other kind of import. The module checks the
+// administrator and cannot see a scope. It answers the request when it refuses.
+func (s *Server) mayRunWithToken(w http.ResponseWriter, r *http.Request, id uuid.UUID) bool {
+	p := PrincipalFrom(r.Context())
+	if !p.ViaToken || slices.Contains(p.Scopes, identity.ScopeAdminWrite) {
+		return true
+	}
+	run, err := s.deps.Exchange.Import(r.Context(), s.caller(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return false
+	}
+	if run.Kind != exchange.KindConfluence && run.Kind != exchange.KindBundle {
+		return true
+	}
+	return s.refuseToken(w, r, p, identity.ScopeAdminWrite, "token_scope", "This token does not have the scope "+identity.ScopeAdminWrite+".")
 }
 
 func (s *Server) handleImportUndo(w http.ResponseWriter, r *http.Request) {

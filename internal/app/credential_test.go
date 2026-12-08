@@ -263,6 +263,14 @@ func TestTheWriteScopeNoLongerCoversWhatReachesOutside(t *testing.T) {
 	}
 }
 
+// administrationBeyondItsPath are routes of an area of content that decide who may read what
+// an import makes, so they hold an administration scope (spec 119, D36). This list is the one
+// place the rule below gives way, and a route is added to it only with that reason.
+var administrationBeyondItsPath = map[string]bool{
+	"GET /api/v1/imports/{id}/mapping": true,
+	"PUT /api/v1/imports/{id}/mapping": true,
+}
+
 // TestEveryRouteBelowAdministrationNeedsAnAdministrationScope keeps content scopes out of
 // Administration and the other way round.
 func TestEveryRouteBelowAdministrationNeedsAnAdministrationScope(t *testing.T) {
@@ -270,7 +278,7 @@ func TestEveryRouteBelowAdministrationNeedsAnAdministrationScope(t *testing.T) {
 	for _, r := range e.app.Routes() {
 		_, path, _ := strings.Cut(r.Pattern, " ")
 		scope := r.Access.Scope()
-		if scope == "" || scope == "none" {
+		if scope == "" || scope == "none" || administrationBeyondItsPath[r.Pattern] {
 			continue
 		}
 		if strings.HasPrefix(path, "/api/v1/admin/") != strings.HasPrefix(scope, "admin:") {

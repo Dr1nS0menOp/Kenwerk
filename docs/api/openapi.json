@@ -5710,6 +5710,32 @@
       }
     },
     "/api/v1/imports/{id}/mapping": {
+      "get": {
+        "operationId": "get /api/v1/imports/{id}/mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "imports"
+        ],
+        "x-access": "permission:administrator scope:admin:read",
+        "x-scope": "admin:read"
+      },
       "put": {
         "operationId": "put /api/v1/imports/{id}/mapping",
         "parameters": [
@@ -5733,8 +5759,9 @@
         "tags": [
           "imports"
         ],
-        "x-access": "authenticated scope:content:write",
-        "x-scope": "content:write"
+        "x-access": "permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
       }
     },
     "/api/v1/imports/{id}/run": {
@@ -5761,7 +5788,8 @@
         "tags": [
           "imports"
         ],
-        "x-access": "authenticated scope:content:write",
+        "x-access": "authenticated scope:content:write ask",
+        "x-ask": true,
         "x-scope": "content:write"
       }
     },

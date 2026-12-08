@@ -369,11 +369,12 @@ var crossings = map[crossing]int{
 	// exchange: an export reads a whole space, and an import restores one in a single
 	// transaction (spec 032). The import from Confluence writes each page with its labels,
 	// restrictions and comments in one transaction, makes its space, and checks whether a job of
-	// the run is still alive before it lets the run go on (spec 119).
+	// the run is still alive before it lets the run go on, lists the groups here by name to offer them
+	// for the groups of a backup, and checks that a group an administrator confirmed exists (spec 119).
 	{"internal/exchange", "attachment_versions"}: 1,
 	{"internal/exchange", "comments"}:            5,
 	{"internal/exchange", "group_members"}:       1,
-	{"internal/exchange", "groups"}:              3,
+	{"internal/exchange", "groups"}:              4,
 	{"internal/exchange", "jobs"}:                2,
 	{"internal/exchange", "page_labels"}:         3,
 	{"internal/exchange", "page_restrictions"}:   5,

@@ -25,6 +25,7 @@ import { TableBox } from '../components/table-box';
 import { Notice } from '../components/notice';
 import { differs, SaveReset } from '../components/save-reset';
 import { pageTitle } from '../page-name';
+import { ConfluenceChoices } from './confluence-choices';
 
 const POLL_MS = 1500;
 const ENDED = ['done', 'failed', 'expired'];
@@ -507,32 +508,6 @@ function PeopleTable({ run, onDone }: { run: ImportRun; onDone: () => void }) {
   );
 }
 
-/** The key of the space an import from Confluence makes, and who its people become (spec 119). */
-function SpaceKeyForm({ run, onDone }: { run: ImportRun; onDone: () => void }) {
-  const { t } = useTranslation();
-  const [key, setKey] = useState('');
-  const save = useMutation({
-    mutationFn: () => api.put<ImportRun>(`/imports/${run.id}/mapping`, { space_key: key }),
-    onSuccess: onDone,
-  });
-  return (
-    <form
-      onSubmit={(e: FormEvent) => {
-        e.preventDefault();
-        save.mutate();
-      }}
-    >
-      <ErrorNote error={save.error} />
-      <p className="muted">{t('exchange.confluencePeople')}</p>
-      <Field label={t('exchange.spaceKey')} help={t('exchange.spaceKeyHelp')}>
-        <input value={key} onChange={(e) => setKey(e.target.value)} />
-      </Field>
-      <button type="submit" className="quiet" disabled={save.isPending || key.trim() === ''}>
-        {t('common.save')}
-      </button>
-    </form>
-  );
-}
 function useImport(id: string | null) {
   return useQuery({
     queryKey: ['import', id],
@@ -616,7 +591,7 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
       )}
       <ReportTree run={data} />
       {data.kind === 'bundle' && data.state === 'ready' && <PeopleTable run={data} onDone={refresh} />}
-      {mayChooseKey && <SpaceKeyForm run={data} onDone={refresh} />}
+      {mayChooseKey && <ConfluenceChoices run={data} onDone={refresh} />}
       {(data.state === 'ready' || mayGoOn) && (
         <p>
           <button type="button" className="primary" disabled={run.isPending} onClick={() => run.mutate()}>

@@ -39,6 +39,14 @@ type ImportMapping struct {
 	SpaceKey    string                  `json:"space_key"`
 	// Accounts maps the account ids of an export from Confluence to people here (spec 119, D7).
 	Accounts map[string]uuid.UUID `json:"accounts,omitempty"`
+	// Names gives an account of the export a display name instead of a person (spec 119, D19).
+	Names map[string]string `json:"names,omitempty"`
+	// JiraSites gives the address of each Jira site the export names by its server id (spec 119, D24).
+	JiraSites map[string]string `json:"jira_sites,omitempty"`
+	// Groups confirms, for a group of the export by its name in small letters, the group here that
+	// holds its restrictions and its access to the space. A group that is not confirmed is closed
+	// (spec 119, D35).
+	Groups map[string]uuid.UUID `json:"groups,omitempty"`
 }
 
 // StartBundleImport stores a bundle and reads it for the report.
@@ -63,21 +71,53 @@ func (s *Service) SetMapping(ctx context.Context, c identity.Caller, id uuid.UUI
 	if m.Fingerprint != "" && !fingerprintNamesSigner(m.Fingerprint, run.Report) {
 		return run, apperr.Invalid("This fingerprint does not match the signer of the bundle.")
 	}
+	if run.Kind == KindConfluence {
+		if m, err = s.checkedChoices(ctx, c, run, m); err != nil {
+			return run, err
+		}
+	}
+	return run, s.writeMapping(ctx, c, id, m)
+}
+
+// writeMapping reads the run again with its row locked and writes the choices over what is
+// stored. Between the first read and now the run may have started, and the choices of a run that
+// has started are final (spec 119, D17).
+func (s *Service) writeMapping(ctx context.Context, c identity.Caller, id uuid.UUID, m ImportMapping) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		locked, err := scanImport(tx.QueryRow(ctx, `SELECT `+importColumns+` FROM import_runs WHERE id = $1 AND created_by = $2 FOR UPDATE`, id, c.UserID))
+		if err != nil {
+			return err
+		}
+		if !mappable(locked) {
+			return apperr.Conflict("import_not_ready", "This import cannot change now.")
+		}
+		stored := m
+		if locked.Kind == KindConfluence {
+			current, err := mappingOf(locked)
+			if err != nil {
+				return err
+			}
+			stored = mergeConfluenceMapping(current, m)
+		}
+		return storeMapping(ctx, tx, c, id, stored)
+	})
+}
+
+// storeMapping writes the choices of a run, and says that it did, with counts and no names.
+func storeMapping(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, m ImportMapping) error {
 	raw, err := json.Marshal(m)
 	if err != nil {
-		return run, err
-	}
-	return run, pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE import_runs SET people_map = $2 WHERE id = $1`, id, raw); err != nil {
-			return err
-		}
-		if _, err := audit.Record(ctx, tx, c.Event("import.mapped", "import", id.String(), "", map[string]any{"people": len(m.People),
-			"accounts": len(m.Accounts), "fingerprint": m.Fingerprint != ""})); err != nil {
-			return err
-		}
-		_, err := outbox.Enqueue(ctx, tx, "import.mapped", map[string]any{"import_id": id})
 		return err
-	})
+	}
+	if _, err := tx.Exec(ctx, `UPDATE import_runs SET people_map = $2 WHERE id = $1`, id, raw); err != nil {
+		return err
+	}
+	if _, err := audit.Record(ctx, tx, c.Event("import.mapped", "import", id.String(), "", map[string]any{"people": len(m.People),
+		"accounts": len(m.Accounts), "names": len(m.Names), "groups": len(m.Groups), "fingerprint": m.Fingerprint != ""})); err != nil {
+		return err
+	}
+	_, err = outbox.Enqueue(ctx, tx, "import.mapped", map[string]any{"import_id": id})
+	return err
 }
 
 // mappable says whether the choices of a run may still change: when its report is ready, or

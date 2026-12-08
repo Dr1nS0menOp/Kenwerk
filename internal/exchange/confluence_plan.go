@@ -28,7 +28,25 @@ const (
 	// placeholderNote is the text of a page made for a folder or another kind of content that
 	// held pages.
 	placeholderNote = "In Confluence, this was a %s. Only its title and the pages below it come along."
+	// databaseNote is the text of the page that stands for a database, whose rows are not in a
+	// space backup; appNote that of a page that stands for content of an app, named by its key.
+	databaseNote = "In Confluence, this was a database. Its rows are not in the backup, so only its title and the pages below it come along."
+	appNote      = "In Confluence, this was content of the app %s. It is not in the backup in a form that can be read here, so only its title and the pages below it come along."
+	// emptyComment stands for a comment that holds nothing a comment can hold, such as a drawing.
+	emptyComment = "(This comment held nothing that can be shown here.)"
 )
+
+// placeholderText is what a page says that stands for content this import does not read: a
+// database, content of an app, or another kind of content that held pages (D25).
+func placeholderText(it *cfItem) string {
+	switch it.placeholder {
+	case "database":
+		return databaseNote
+	case "custom":
+		return fmt.Sprintf(appNote, it.plugin)
+	}
+	return fmt.Sprintf(placeholderNote, it.placeholder)
+}
 
 // sourceKey names a row of the backup in import_sources: its kind and its id.
 func sourceKey(kind cfKind, id int64) string {
@@ -168,7 +186,12 @@ type cfPagePlan struct {
 // cfCounts are what a plan found, for the report. Counts only, never text.
 type cfCounts struct {
 	missingFiles, largeFiles, droppedVersions, badLabels, unmatched, keptAsWords, unreadBodies int
-	notes                                                                                      map[string]int
+	// closedPages counts the pages that stay closed to everyone but the importer because a
+	// subject of a restriction could not be matched (D21).
+	closedPages int
+	// notes counts the macros that stayed a note, macros every macro, servers the Jira sites
+	// that macros name; each by name.
+	notes, macros, servers map[string]int
 }
 
 // cfPlanner turns the rows of one page into what is written. The report and the run use the
@@ -185,12 +208,22 @@ type cfPlanner struct {
 	counts     cfCounts
 	now        time.Time
 	pageTitles map[int64]string
+	// names are display names given to accounts that are no person here (D19), jiraSites the
+	// address of each Jira site by its server id (D24).
+	names, jiraSites map[string]string
+	// stats counts what each account touches; met is what the page being planned touches.
+	stats *accountStats
+	met   touched
+	// groupUse counts what each group of the backup restricts, by its name in small letters;
+	// suggest are the groups here, by the same, which the report offers and nothing uses (D35).
+	groupUse map[string]*groupUse
+	suggest  map[string]HereGroup
 }
 
 func newPlanner(x *cfIndex, targets map[string]uuid.UUID, people, groups map[string]uuid.UUID, importer, origin uuid.UUID, maxUpload int64) *cfPlanner {
 	p := &cfPlanner{x: x, targets: targets, titles: map[string]int64{}, people: people, groups: groups,
-		importer: importer, origin: origin, maxUpload: maxUpload, counts: cfCounts{notes: map[string]int{}}, now: time.Now().UTC(),
-		pageTitles: map[int64]string{}}
+		importer: importer, origin: origin, maxUpload: maxUpload, counts: cfCounts{notes: map[string]int{}, macros: map[string]int{}, servers: map[string]int{}}, now: time.Now().UTC(),
+		pageTitles: map[int64]string{}, stats: newAccountStats(), met: touched{}, groupUse: map[string]*groupUse{}}
 	for _, it := range x.pages {
 		key := strings.ToLower(strings.TrimSpace(it.title))
 		if _, taken := p.titles[key]; !taken {
@@ -214,18 +247,36 @@ func (p *cfPlanner) target(kind cfKind, id int64) uuid.UUID {
 
 // author is who wrote something here: the person the mapping names, else the importer (D7).
 func (p *cfPlanner) author(userKey string) uuid.UUID {
+	p.met.add(p.account(userKey, ""), metAsAuthor)
 	if id, ok := p.person(userKey, ""); ok {
 		return id
 	}
 	return p.importer
 }
 
+// account is the key of the account that a user key or an account id names (D20).
+func (p *cfPlanner) account(userKey, accountID string) string {
+	return p.x.directory.accountOf(firstOf(accountID, userKey))
+}
+
 func (p *cfPlanner) person(userKey, accountID string) (uuid.UUID, bool) {
-	if accountID == "" {
-		accountID = firstOf(p.x.accounts[userKey], userKey)
-	}
-	id, ok := p.people[accountID]
+	id, ok := p.people[p.account(userKey, accountID)]
 	return id, ok
+}
+
+// nameOf is the display name given to an account that is no person here, else "". A person
+// matched here always wins over a name (D19).
+func (p *cfPlanner) nameOf(userKey, accountID string) string {
+	account := p.account(userKey, accountID)
+	if _, isPerson := p.people[account]; isPerson {
+		return ""
+	}
+	return p.names[account]
+}
+
+// mentioned counts a mention of an account on the page being planned.
+func (p *cfPlanner) mentioned(userKey, accountID string) {
+	p.met.add(p.account(userKey, accountID), metAsMention)
 }
 
 // fileFor finds the file a body points to: by name on the page itself, or on the page named.
@@ -271,15 +322,32 @@ func (p *cfPlanner) links(page *cfItem) storageLinks {
 		},
 		file: func(name, onPage string) (uuid.UUID, bool) { return p.fileFor(page, name, onPage) },
 		person: func(userKey, accountID string) (uuid.UUID, bool) {
+			p.mentioned(userKey, accountID)
 			return p.person(userKey, accountID)
+		},
+		name: p.nameOf,
+		task: func(number string) (taskExtra, bool) { return p.taskExtra(page, number) },
+		self: func() uuid.UUID { return p.target(cfPage, page.id) },
+		parent: func() (uuid.UUID, bool) {
+			if page.parent == 0 {
+				return uuid.Nil, false
+			}
+			return p.target(cfPage, page.parent), true
+		},
+		jira: func(serverID string) (string, bool) {
+			site, ok := p.jiraSites[serverID]
+			return site, ok
 		},
 	}
 }
 
 // documentOf turns the body of one row into a document that passes the gate.
 func (p *cfPlanner) documentOf(page, it *cfItem) (document.Node, error) {
+	if it.kind == cfFolder {
+		return document.Empty(), nil
+	}
 	if it.placeholder != "" {
-		return noteOf(fmt.Sprintf(placeholderNote, it.placeholder)), nil
+		return noteOf(placeholderText(it)), nil
 	}
 	if it.body.tooLarge {
 		return noteOf(bodyTooLarge), nil
@@ -293,19 +361,27 @@ func (p *cfPlanner) documentOf(page, it *cfItem) (document.Node, error) {
 		return textDocument(body), nil
 	}
 	got := storageToDocument(body, p.links(page))
-	for name, n := range got.notes {
-		p.counts.notes[name] += n
-	}
-	p.counts.keptAsWords += got.kept
-	if got.unread {
-		p.counts.unreadBodies++
-	}
+	p.countText(page, it, got)
 	var warnings []string
 	doc := checked(got.doc, &warnings)
 	if len(warnings) > 0 {
 		p.counts.keptAsWords++
 	}
 	return doc, nil
+}
+
+// countText adds what the reader found in one text to the counts of the run. The report counts
+// what the space holds now: its current texts and its comments, not each older version again.
+func (p *cfPlanner) countText(page, it *cfItem, got storageResult) {
+	if it == page || it.kind == cfComment {
+		addCounts(p.counts.notes, got.notes)
+		addCounts(p.counts.macros, got.macros)
+		addCounts(p.counts.servers, got.servers)
+	}
+	p.counts.keptAsWords += got.kept
+	if got.unread {
+		p.counts.unreadBodies++
+	}
 }
 
 func (p *cfPlanner) moment(t time.Time) time.Time {
@@ -318,9 +394,14 @@ func (p *cfPlanner) moment(t time.Time) time.Time {
 // plan reads one page: its versions, files, labels, restrictions and comments.
 func (p *cfPlanner) plan(it *cfItem) (cfPagePlan, error) {
 	out := cfPagePlan{source: it.id}
+	p.met = touched{}
+	defer func() { p.stats.settle(p.met) }()
 	kind := pages.KindPage
-	if it.kind == cfPost {
+	switch it.kind {
+	case cfPost:
 		kind = pages.KindPost
+	case cfFolder:
+		kind = pages.KindFolder
 	}
 	var parent *uuid.UUID
 	if it.parent != 0 {
@@ -331,8 +412,10 @@ func (p *cfPlanner) plan(it *cfItem) (cfPagePlan, error) {
 	if err != nil {
 		return out, err
 	}
+	look := p.x.extras.looks[it.id]
 	out.page = pages.ImportedPage{ID: p.target(cfPage, it.id), Origin: p.origin, ParentID: parent, Position: it.position,
-		Title: titleOr(it.title), Kind: kind, CreatedBy: p.author(it.creator), CreatedAt: p.moment(it.created), Versions: versions}
+		Title: titleOr(it.title), Kind: kind, CreatedBy: p.author(it.creator), CreatedAt: p.moment(it.created), Versions: versions,
+		Emoji: look.emoji, FullWidth: look.fullWidth()}
 	out.files = p.filesOf(it)
 	out.labels = p.labelsOf(it)
 	out.restrictions = p.restrictionsOf(it)
@@ -420,10 +503,15 @@ func (p *cfPlanner) labelsOf(it *cfItem) []string {
 func (p *cfPlanner) restrictionsOf(it *cfItem) []cfRestrictionPlan {
 	var out []cfRestrictionPlan
 	seen := map[cfRestrictionPlan]bool{}
+	unmatchedBefore, withoutSubject := p.counts.unmatched, false
+	defer p.countClosedPage(unmatchedBefore, &withoutSubject)
 	for _, r := range p.x.restrictions[it.id] {
+		p.countRestriction(r)
+		withoutSubject = withoutSubject || r.group == "" && r.userKey == ""
 		plan := cfRestrictionPlan{kind: r.kind, subjectType: permissions.SubjectUser, subject: p.importer}
 		switch {
 		case r.group != "":
+			p.countGroupRestriction(r.group)
 			if id, ok := p.groups[strings.ToLower(r.group)]; ok {
 				plan.subjectType, plan.subject = permissions.SubjectGroup, id
 			} else {
@@ -444,6 +532,14 @@ func (p *cfPlanner) restrictionsOf(it *cfItem) []cfRestrictionPlan {
 	return out
 }
 
+// countClosedPage counts a page as closed when one of its restrictions named nobody, or someone
+// who did not match, since unmatchedBefore (D21).
+func (p *cfPlanner) countClosedPage(unmatchedBefore int, withoutSubject *bool) {
+	if *withoutSubject || p.counts.unmatched > unmatchedBefore {
+		p.counts.closedPages++
+	}
+}
+
 // commentsOf lists the comments of a page. A reply hangs under the first comment of its thread,
 // as replies do here.
 func (p *cfPlanner) commentsOf(it *cfItem) ([]cfCommentPlan, error) {
@@ -458,10 +554,12 @@ func (p *cfPlanner) commentsOf(it *cfItem) ([]cfCommentPlan, error) {
 		if err != nil {
 			return nil, err
 		}
+		doc = commentFit(doc)
 		raw, err := document.Marshal(doc)
 		if err != nil {
 			return nil, err
 		}
+		p.countComment(c.creator)
 		plan := cfCommentPlan{id: p.target(cfComment, c.id), author: p.author(c.creator), body: raw, created: p.moment(c.created)}
 		if root := threadRoot(c, byID); root != c.id {
 			id := p.target(cfComment, root)
@@ -473,6 +571,19 @@ func (p *cfPlanner) commentsOf(it *cfItem) ([]cfCommentPlan, error) {
 	// when the dates of the export say otherwise.
 	sort.SliceStable(out, func(i, j int) bool { return out[i].parent == nil && out[j].parent != nil })
 	return out, nil
+}
+
+// commentFit keeps a body that a comment can hold as it is, and otherwise keeps its words, so a
+// comment that holds a table or a date never fails the page that it is on (D30).
+func commentFit(doc document.Node) document.Node {
+	if document.FitsComment(doc) {
+		return doc
+	}
+	words := textDocument(document.Text(doc))
+	if len(words.Content) == 0 {
+		return textDocument(emptyComment)
+	}
+	return words
 }
 
 // threadRoot follows replies up to the first comment of the thread on the same page. A loop

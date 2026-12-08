@@ -29,6 +29,7 @@ import {
   openRestrictions,
   rulesAsTheForm,
 } from './helpers';
+import { syntheticBackup } from './zip';
 
 const READER = { email: 'anna.visser@example.com', name: 'Anna Visser' };
 const NARROW_SCREEN = { width: 420, height: 800 };
@@ -1479,6 +1480,38 @@ test.describe('the look of every kind of screen', () => {
     await picture(page, 'admin-import-space', [fingerprint]);
   });
 
+  test('ImportSpaceTab: the people and the Jira sites of a Confluence backup, before it runs', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    // A group here with the name of the group of the backup, so that it is offered; a second run
+    // finds it made already, which is as good.
+    await page.request.post('/api/v1/admin/groups', { data: { name: 'Invented readers' } });
+    await page.goto('/admin/import-space');
+    await page
+      .locator('label.file-picker', { hasText: 'Choose a space backup' })
+      .locator('input')
+      .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup('PEOPLE') });
+    await expect(page.getByRole('table', { name: 'Accounts in this backup' })).toBeVisible();
+    // The people step sits below the report: the picture is of the step, not of the top of the page.
+    // The bar above the page covers the first 56 px, so the part scrolls a little below it.
+    await page.getByText('An account that you match to a person here').evaluate((intro) => {
+      intro.style.scrollMarginTop = '80px';
+      intro.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    await picture(page, 'admin-import-confluence-people', [
+      page.getByText(/The fingerprint of this instance: \S/),
+    ]);
+    // The groups come after the accounts: a group is offered by its name and confirmed here.
+    await expect(page.getByRole('table', { name: 'Groups in this backup' })).toBeVisible();
+    await page.getByRole('group', { name: 'Groups in this backup' }).evaluate((groups) => {
+      groups.style.scrollMarginTop = '80px';
+      groups.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    await picture(page, 'admin-import-confluence-groups', [
+      page.getByText(/The fingerprint of this instance: \S/),
+    ]);
+  });
   test('the rules and the look of an instance', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     await page.goto('/admin/look');

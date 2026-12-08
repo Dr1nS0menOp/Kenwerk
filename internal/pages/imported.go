@@ -43,6 +43,10 @@ type ImportedPage struct {
 	// Current is the version readers saw, which on a controlled page can be older than the
 	// newest (spec 064, DOC-532). Zero, as in bundles before version 7, means the newest.
 	Current int `json:"current_version,omitempty"`
+	// Emoji and FullWidth are how the page looks (spec 009), for an import from another product
+	// that knows both. An emoji that is not one is left out.
+	Emoji     string `json:"emoji,omitempty"`
+	FullWidth bool   `json:"full_width,omitempty"`
 }
 
 // BundleVersions reads every version of a page, for a bundle.
@@ -75,10 +79,16 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 	if !isKnownKind(kind) {
 		kind = KindPage
 	}
+	// A look that is not an emoji is left out: it must not cost the page.
+	emoji, err := cleanEmoji(in.Emoji)
+	if err != nil {
+		emoji = ""
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO pages (id, origin_instance_id, space_id, parent_id, position, title, status, current_version,
-			created_by, updated_by, owner_id, kind, created_at, updated_at, published_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 'published', $7, $8, $9, $8, $10, $11, $12, $11)`,
-		in.ID, in.Origin, spaceID, in.ParentID, in.Position, last.Title, last.Number, in.CreatedBy, last.AuthorID, kind, in.CreatedAt, last.CreatedAt); err != nil {
+			created_by, updated_by, owner_id, kind, created_at, updated_at, published_at, emoji, full_width)
+		VALUES ($1, $2, $3, $4, $5, $6, 'published', $7, $8, $9, $8, $10, $11, $12, $11, $13, $14)`,
+		in.ID, in.Origin, spaceID, in.ParentID, in.Position, last.Title, last.Number, in.CreatedBy, last.AuthorID, kind, in.CreatedAt, last.CreatedAt,
+		emoji, in.FullWidth); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO page_tree (ancestor_id, descendant_id, depth)
@@ -121,11 +131,18 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 	if err := syncLinks(ctx, tx, in.ID, current); err != nil {
 		return err
 	}
+	// The reports of page properties and the list of pages that show a page read these (spec 119, D28).
+	if err := syncBlocks(ctx, tx, in.ID, current); err != nil {
+		return err
+	}
 	if _, _, err := syncMentions(ctx, tx, in.ID, current); err != nil {
 		return err
 	}
-	_, err := tasks.Sync(ctx, tx, in.ID, spaceID, last.AuthorID, current)
-	return err
+	if _, err := tasks.Sync(ctx, tx, in.ID, spaceID, last.AuthorID, current); err != nil {
+		return err
+	}
+	// A date that has passed is history here, not a reminder for a person (spec 119, D27).
+	return tasks.SettleOverdue(ctx, tx, in.ID)
 }
 
 func isKnownKind(kind string) bool {
