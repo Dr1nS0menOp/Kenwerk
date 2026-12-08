@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { nextSort, sortStateOf, withoutParams, withParam, type SortRule } from './list-address';
 import {
   anythingSet,
+  chosenValue,
   filterWords,
   isFilterSet,
+  showsValue,
   moreLineShown,
   rowParams,
   type ToolFilter,
@@ -48,6 +50,42 @@ describe('a filter of the tool row', () => {
   it('is set when any of its parameters holds something', () => {
     expect(isFilterSet(time, new URLSearchParams('since=x'))).toBe(true);
     expect(isFilterSet(time, new URLSearchParams('since='))).toBe(false);
+  });
+});
+
+describe('a filter that holds a value by default (PLT-115, PLT-119)', () => {
+  const period: ToolFilter = {
+    kind: 'choice',
+    param: 'period',
+    label: 'Period',
+    icon: null,
+    place: 'row',
+    fallback: '30',
+    options: [
+      { value: '7', label: 'Last 7 days' },
+      { value: '30', label: 'Last 30 days' },
+    ],
+  };
+  const when: ToolFilter = { ...time, fallbackText: 'Last 30 days' };
+  it('says its default value while the address holds none, and the chosen one after', () => {
+    expect(filterWords(period, new URLSearchParams(), words)).toBe('Period: Last 30 days');
+    expect(filterWords(period, new URLSearchParams('period=7'), words)).toBe('Period: Last 7 days');
+    expect(filterWords(when, new URLSearchParams(), words)).toBe('Time: Last 30 days');
+    expect(filterWords(when, new URLSearchParams('since=x'), words)).toBe('Time: From 1 November');
+  });
+  it('shows a value, and so is drawn as set, without being set in the address', () => {
+    expect(chosenValue(period, new URLSearchParams())).toBe('30');
+    expect(chosenValue(period, new URLSearchParams('period=7'))).toBe('7');
+    expect(chosenValue(role, new URLSearchParams())).toBe('');
+    expect(showsValue(period, new URLSearchParams())).toBe(true);
+    expect(showsValue(when, new URLSearchParams())).toBe(true);
+    expect(showsValue(role, new URLSearchParams())).toBe(false);
+    expect(isFilterSet(period, new URLSearchParams())).toBe(false);
+  });
+  it('gives Reset nothing to do while only the default shows', () => {
+    const keys = rowParams('q', [period], null);
+    expect(anythingSet(new URLSearchParams(), keys)).toBe(false);
+    expect(anythingSet(new URLSearchParams('period=7'), keys)).toBe(true);
   });
 });
 

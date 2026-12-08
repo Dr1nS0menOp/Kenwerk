@@ -1,0 +1,271 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * The Automation screen (spec 121): the sub-heading of each tab, the table of rules, the table of
+ * runs that the Runs tab of one rule shares, the cards of the library of templates and the figures
+ * of the Usage tab. Only the names of tokens.css are used.
+ */
+
+/* The sub-heading of a tab: its name at the start of the line, its controls at the end (PLT-108). */
+.tab-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block: var(--space-5) var(--space-3);
+}
+
+.tab-head h2 {
+  margin: 0;
+  font-size: var(--text-section);
+}
+
+.tab-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The table of rules (PLT-110 to PLT-116). */
+.rules-table .rule-name,
+.ranking-table .rule-name {
+  font-weight: var(--weight-strong);
+}
+
+.place {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.switch-cell {
+  min-inline-size: var(--size-tile);
+}
+
+.switch-reason {
+  display: block;
+  font-size: var(--text-caption);
+}
+
+/* A rule of the instance, shown in a space only to be read: quieter than the rules that can be changed. */
+.rules-table tr.is-read-only > * {
+  background: var(--color-side);
+  color: var(--color-muted);
+}
+
+/* An explanation button: its text shows on hover and on focus, and Escape puts it away (WCAG 1.4.13). */
+.explain {
+  position: relative;
+  display: inline-flex;
+  margin-inline-start: var(--space-1-5);
+  vertical-align: middle;
+}
+
+.explain-text {
+  display: none;
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: var(--layer-menu);
+  inline-size: max-content;
+  max-inline-size: var(--size-menu);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  font-weight: var(--weight-regular);
+}
+
+.explain:hover .explain-text,
+.explain:focus-within .explain-text {
+  display: block;
+}
+
+.explain.dismissed .explain-text {
+  display: none;
+}
+
+/* The table of runs (PLT-118 to PLT-120). */
+.run-table .run-open {
+  inline-size: var(--size-table-cell);
+}
+
+.run-table tr.run-row.is-open > * {
+  background: var(--color-side);
+}
+
+.run-table tr.run-steps > td {
+  padding-inline-start: var(--space-8);
+  background: var(--color-side);
+}
+
+.run-steps-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-small);
+}
+
+.run-steps-table th,
+.run-steps-table td {
+  padding: var(--space-1-5) var(--space-3);
+  text-align: start;
+  vertical-align: top;
+}
+
+.run-steps-table th {
+  color: var(--color-muted);
+  font-weight: var(--weight-strong);
+}
+
+.run-status-help {
+  margin-block-start: var(--space-4);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.run-status-help summary {
+  cursor: pointer;
+}
+
+.run-status-help dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1-5) var(--space-4);
+  margin-block: var(--space-2) 0;
+}
+
+.run-status-help dd {
+  margin: 0;
+}
+
+/* The rule a filter holds, found by typing a few letters of its name. */
+.rule-choices {
+  max-block-size: var(--size-menu);
+  overflow-y: auto;
+}
+
+/* The library of templates (PLT-121 to PLT-124): a tinted band, then sections of equal cards. */
+.template-band {
+  margin-block: var(--space-4);
+  padding: var(--space-6);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-tint);
+}
+
+.template-band h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-heading);
+}
+
+.template-band p {
+  margin: 0;
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--size-card), 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+
+.template-grid li {
+  display: flex;
+}
+
+.template-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.template-card:hover {
+  background: var(--color-subtle);
+}
+
+.card-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.card-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--size-badge);
+  block-size: var(--size-badge);
+  border-radius: var(--radius-card);
+  background: var(--color-tint-2);
+  color: var(--color-on-tint);
+}
+
+.card-tile.action {
+  background: var(--color-tint-1);
+}
+
+.card-title {
+  color: var(--color-strong);
+  font-weight: var(--weight-strong);
+}
+
+/* The figures of the Usage tab (PLT-125 to PLT-128): a framed tile, and a framed card of the ranking. */
+.tiles.framed {
+  margin-block-end: var(--space-5);
+}
+
+.tiles.framed div {
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.ranking-card {
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+.ranking-card h3 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-section);
+}
+
+.ranking-empty {
+  margin: 0;
+  padding-block: var(--space-8);
+  text-align: center;
+}
+
+/* A figure on its way is a pale bar, so the screen keeps its shape while it loads (PLT-128). */
+.pale-bar {
+  display: inline-block;
+  inline-size: var(--size-table-numbers);
+  block-size: var(--size-table-cell);
+  border-radius: var(--radius);
+  background: var(--color-subtle);
+}
+
+.ranking-pending {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ranking-pending .pale-bar {
+  inline-size: 100%;
+}

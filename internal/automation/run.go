@@ -30,6 +30,15 @@ type Step struct {
 	State  string     `json:"state"`
 	Note   string     `json:"note,omitempty"`
 	PageID *uuid.UUID `json:"page_id,omitempty"`
+	// TookMs is how long the step took, for the run log (PLT-118). A step stored before this field
+	// existed has none, so the log shows no time for it rather than a false one.
+	TookMs *int64 `json:"took_ms,omitempty"`
+}
+
+// since is the time from a start to now, as a step stores it.
+func (s *Service) since(start time.Time) *int64 {
+	took := s.now().Sub(start).Milliseconds()
+	return &took
 }
 
 // The states of a step.
@@ -355,10 +364,11 @@ func (s *Service) runSteps(ctx context.Context, r *run) error {
 	for i, a := range r.rule.Definition.Actions {
 		switch a.Type {
 		case ActFind:
+			begun := s.now()
 			if err := s.find(ctx, r, a); err != nil {
 				return err
 			}
-			r.note(Step{Key: strconv.Itoa(i), Action: a.Type, State: stepDone, Note: strconv.Itoa(len(r.found)) + " found"})
+			r.note(Step{Key: strconv.Itoa(i), Action: a.Type, State: stepDone, Note: strconv.Itoa(len(r.found)) + " found", TookMs: s.since(begun)})
 			continue
 		case ActForEach:
 			// Once, at its place: its pages go to the steps inside it, never to those after it.
@@ -443,7 +453,9 @@ func (s *Service) oneStep(ctx context.Context, r *run, index int, a Action, page
 // that says how it went.
 func (s *Service) doStep(ctx context.Context, r *run, key string, a Action, page *uuid.UUID) (Step, error) {
 	st := Step{Key: key, Action: a.Type, State: stepDone, PageID: page}
+	begun := s.now()
 	note, err := s.act(ctx, r, a, page)
+	st.TookMs = s.since(begun)
 	switch {
 	case err == nil && r.dry:
 		st.State, st.Note = stepWould, note

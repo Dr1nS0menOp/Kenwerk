@@ -33,8 +33,7 @@ test.describe('rules as a chain of cards', () => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Chain');
     await page.goto(`/spaces/${space.key}/settings/automation`);
-    await page.getByRole('button', { name: 'New rule' }).click();
-    await page.getByRole('button', { name: 'Start from empty' }).click();
+    await page.getByRole('button', { name: 'Create rule', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/spaces/${space.key}/settings/automation/new$`));
 
     // The trigger's placeholder is selected, and the list of triggers has the focus.

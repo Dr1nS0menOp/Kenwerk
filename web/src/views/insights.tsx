@@ -13,10 +13,7 @@ import { TableBox } from '../components/table-box';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { Link } from '../router';
 import { pageTitle } from '../page-name';
-
-const DAY_MS = 86_400_000;
-const PERIODS = ['7', '30', '90', 'year'] as const;
-type Period = (typeof PERIODS)[number];
+import { PERIODS, periodQuery, type Period } from './period';
 
 interface Day {
   day: string;
@@ -70,18 +67,7 @@ interface PersonRow {
   views: number;
 }
 
-function dateOnly(at: Date): string {
-  return at.toISOString().slice(0, 10);
-}
-
-/** The query of a period. Empty dates mean the last 30 days to the server. */
-export function periodQuery(period: Period, now: Date): string {
-  const from =
-    period === 'year'
-      ? new Date(Date.UTC(now.getUTCFullYear(), 0, 1))
-      : new Date(now.getTime() - (Number(period) - 1) * DAY_MS);
-  return `from=${dateOnly(from)}&to=${dateOnly(now)}`;
-}
+export { periodQuery };
 
 function PeriodChoice({ value, onChange }: { value: Period; onChange: (next: Period) => void }) {
   const { t } = useTranslation();

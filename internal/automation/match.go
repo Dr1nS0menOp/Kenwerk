@@ -199,7 +199,7 @@ func (s *Service) start(ctx context.Context, r Rule, event uuid.UUID, rc runCont
 				VALUES ($1, $2, $3, 'skipped', $4, $5, now()) ON CONFLICT (rule_id, event_id) DO NOTHING`, ids.New(), r.ID, event, raw, note)
 			return err
 		}
-		over, err := s.overLimit(ctx, tx, r)
+		over, err := s.overLimit(ctx, tx, r, paused{event: event, context: raw})
 		if err != nil || over {
 			return err
 		}
@@ -214,9 +214,16 @@ func (s *Service) start(ctx context.Context, r Rule, event uuid.UUID, rc runCont
 	})
 }
 
+// paused is the event that found a rule at its limit, so the run log can say why it did nothing.
+type paused struct {
+	event   uuid.UUID
+	context []byte
+}
+
 // overLimit pauses a rule at its limit and tells the owner. Runs that were skipped
-// did nothing, so they do not count.
-func (s *Service) overLimit(ctx context.Context, tx pgx.Tx, r Rule) (bool, error) {
+// did nothing, so they do not count, and the one that finds the rule at its limit is
+// recorded as skipped, so the run log shows the pause (PLT-120).
+func (s *Service) overLimit(ctx context.Context, tx pgx.Tx, r Rule, at paused) (bool, error) {
 	limit, err := runsPerHour(ctx, tx)
 	if err != nil {
 		return false, err
@@ -230,6 +237,11 @@ func (s *Service) overLimit(ctx context.Context, tx pgx.Tx, r Rule) (bool, error
 		return false, nil
 	}
 	if _, err := tx.Exec(ctx, "UPDATE automation_rules SET paused_at = now() WHERE id = $1", r.ID); err != nil {
+		return true, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO automation_runs (id, rule_id, event_id, state, context, report, finished_at)
+		VALUES ($1, $2, $3, 'skipped', $4, $5, now()) ON CONFLICT (rule_id, event_id) DO NOTHING`,
+		ids.New(), r.ID, at.event, at.context, reportPaused); err != nil {
 		return true, err
 	}
 	if err := s.recordSystem(ctx, tx, "rule.paused", r, map[string]any{"limit": limit}); err != nil {

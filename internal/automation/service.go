@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,7 +112,17 @@ type Rule struct {
 	Format int `json:"format"`
 	// YouHold says whether the person asking holds the rule (spec 092), so a screen offers a
 	// take-over rather than a save that fails. The server decides either way.
-	YouHold bool `json:"you_hold"`
+	YouHold   bool      `json:"you_hold"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// Labels and Description are the places the Automation screen reserves for what wave AU11
+	// gives a rule (PLT-079, PLT-084): until then they are empty, and their columns stay blank.
+	Labels      []string `json:"labels"`
+	Description string   `json:"description"`
+	// Space names the space of a rule of a space, for the list of rules, which only fills it in.
+	Space *RulePlace `json:"space"`
+	// ReadOnly marks a rule of the instance in the list of a space (PLT-116): its row is cut down
+	// to what the list shows, and the person asking cannot open or change it.
+	ReadOnly bool `json:"read_only"`
 	// Gives says what the trigger gives the steps (the same word as the check), so the dialog of a
 	// dry run asks for a page to try on only when there is one.
 	Gives string `json:"gives"`
@@ -129,6 +140,14 @@ type Rule struct {
 	dryRunAt    *time.Time
 	dryRunHash  string
 	dryRunBy    uuid.UUID
+}
+
+// RulePlace is the space a rule acts in, as the list of rules shows it: its badge and name.
+type RulePlace struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Icon    string `json:"icon"`
+	HasIcon bool   `json:"has_icon"`
 }
 
 // Input is what a person sends to make or change a rule.
@@ -154,19 +173,29 @@ func errHeld() error {
 	return apperr.Conflict("rule_held", "This rule acts as someone else, so only they can change it. You can switch it off, or take it over.")
 }
 
-const ruleColumns = `r.id, r.space_id, r.name, r.enabled, r.definition, r.owner_id, COALESCE(o.display_name, ''), r.account_id,
+const ruleFields = `r.id, r.space_id, r.name, r.enabled, r.definition, r.owner_id, COALESCE(o.display_name, ''), r.account_id,
 	r.paused_at, r.next_run_at, r.told_at,
 	(SELECT max(x.created_at) FROM automation_runs x WHERE x.rule_id = r.id),
 	COALESCE((SELECT x.state FROM automation_runs x WHERE x.rule_id = r.id ORDER BY x.created_at DESC LIMIT 1), ''),
-	EXISTS (SELECT 1 FROM automation_hooks h WHERE h.rule_id = r.id),
-	r.dry_run_at, COALESCE(r.dry_run_hash, ''), COALESCE(r.dry_run_by, '00000000-0000-0000-0000-000000000000'::uuid)
+	EXISTS (SELECT 1 FROM automation_hooks h WHERE h.rule_id = r.id), r.updated_at,
+	r.dry_run_at, COALESCE(r.dry_run_hash, ''), COALESCE(r.dry_run_by, '00000000-0000-0000-0000-000000000000'::uuid)`
+
+const ruleColumns = ruleFields + `
 	FROM automation_rules r LEFT JOIN users o ON o.id = r.owner_id `
 
 func scanRule(row pgx.Row) (Rule, error) {
-	var r Rule
+	return scanRuleWith(row)
+}
+
+// scanRuleWith reads the columns of ruleFields, and then any more that the query selects after
+// them into extra.
+func scanRuleWith(row pgx.Row, extra ...any) (Rule, error) {
+	r := Rule{Labels: []string{}}
 	var definition []byte
-	err := row.Scan(&r.ID, &r.SpaceID, &r.Name, &r.Enabled, &definition, &r.OwnerID, &r.OwnerName, &r.AccountID,
-		&r.PausedAt, &r.nextRunAt, &r.toldAt, &r.LastRunAt, &r.LastState, &r.HasHook, &r.dryRunAt, &r.dryRunHash, &r.dryRunBy)
+	dest := append([]any{&r.ID, &r.SpaceID, &r.Name, &r.Enabled, &definition, &r.OwnerID, &r.OwnerName, &r.AccountID,
+		&r.PausedAt, &r.nextRunAt, &r.toldAt, &r.LastRunAt, &r.LastState, &r.HasHook, &r.UpdatedAt,
+		&r.dryRunAt, &r.dryRunHash, &r.dryRunBy}, extra...)
+	err := row.Scan(dest...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, apperr.NotFound()
 	}
@@ -199,54 +228,115 @@ func (s *Service) mayManage(ctx context.Context, c identity.Caller, spaceID *uui
 }
 
 func (s *Service) withProblems(ctx context.Context, r Rule) (Rule, error) {
-	r.Problems = append(r.Definition.Problems(), r.Definition.valueProblems(r.SpaceID != nil)...)
-	gone, err := s.goneThings(ctx, r)
-	r.Problems = append(r.Problems, gone...)
-	return r, err
+	gone, err := s.goneThings(ctx, []Rule{r})
+	if err != nil {
+		return r, err
+	}
+	r.Problems = problemsOf(r, gone[0])
+	return r, nil
 }
 
-// goneThings finds groups and hosts a rule still names, so it shows on the rule and
-// stops it from running (H5).
-func (s *Service) goneThings(ctx context.Context, r Rule) ([]Problem, error) {
-	out := []Problem{}
-	var failed error
-	// Every step, inside a For each step or not, through the one walk that goes no deeper than a
-	// rule may go.
-	r.Definition.walkSteps(func(at stepAt) {
-		if failed != nil {
-			return
-		}
-		var gone []Problem
-		gone, failed = s.goneFrom(ctx, at)
-		out = append(out, gone...)
-	})
-	return out, failed
+// problemsOf joins what a rule still lacks: in its definition, in the values its steps use, and
+// the things it names that are gone. A rule is switched on only when none is left (PLT-078).
+func problemsOf(r Rule, gone []Problem) []Problem {
+	out := append(r.Definition.Problems(), r.Definition.valueProblems(r.SpaceID != nil)...)
+	return append(out, gone...)
 }
 
-// goneFrom finds a host or a group that one step still names and that is gone.
-func (s *Service) goneFrom(ctx context.Context, at stepAt) ([]Problem, error) {
-	a := at.action
-	out := []Problem{}
-	if a.Type == ActWebhook || a.Type == ActChat {
-		if _, err := s.Outward.Target(ctx, a.Address); err != nil {
-			e, ok := apperr.As(err)
-			if !ok {
-				return nil, err
-			}
-			out = append(out, fault{code: "host_not_allowed", message: e.Message}.at(at.index, at.where))
-		}
-	}
-	if a.To != ToGroup && a.Type != ActRestrict || a.TargetID == nil {
-		return out, nil
-	}
-	var found bool
-	if err := s.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM groups WHERE id = $1)", *a.TargetID).Scan(&found); err != nil {
+// namesGroup says whether a step points at a group by its id.
+func (a Action) namesGroup() bool {
+	return (a.To == ToGroup || a.Type == ActRestrict) && a.TargetID != nil
+}
+
+// goneThings finds groups and hosts the rules still name, so each shows on its rule and stops it
+// from running (H5). It answers for all the rules in two queries at most, however many there are,
+// and gives each rule its own list, in the order of the rules.
+func (s *Service) goneThings(ctx context.Context, rules []Rule) ([][]Problem, error) {
+	addresses, groups := namedThings(rules)
+	refused, err := s.Outward.Refusals(ctx, addresses)
+	if err != nil {
 		return nil, err
 	}
-	if !found {
+	existing, err := s.existingGroups(ctx, groups)
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]Problem, len(rules))
+	for n, r := range rules {
+		if out[n], err = goneOn(r.Definition, refused, existing); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// namesHost says whether a step sends something to an address.
+func (a Action) namesHost() bool { return a.Type == ActWebhook || a.Type == ActChat }
+
+// namedThings collects the addresses and the groups the steps of the rules point at.
+func namedThings(rules []Rule) ([]string, []uuid.UUID) {
+	var addresses []string
+	var groups []uuid.UUID
+	for _, r := range rules {
+		// Every step, inside a For each step or not, through the one walk that goes no deeper than a
+		// rule may go.
+		r.Definition.walkSteps(func(at stepAt) {
+			if at.action.namesHost() {
+				addresses = append(addresses, at.action.Address)
+			}
+			if at.action.namesGroup() {
+				groups = append(groups, *at.action.TargetID)
+			}
+		})
+	}
+	return addresses, groups
+}
+
+// goneOn gives the problems of the steps of one definition: an address that is refused, a group
+// that is gone.
+func goneOn(d Definition, refused map[string]error, existing map[uuid.UUID]bool) ([]Problem, error) {
+	problems := []Problem{}
+	var failed error
+	d.walkSteps(func(at stepAt) {
+		found, err := goneFrom(at, refused, existing)
+		problems = append(problems, found...)
+		failed = errors.Join(failed, err)
+	})
+	return problems, failed
+}
+
+// goneFrom finds a host or a group that one step still names and that is refused or gone.
+func goneFrom(at stepAt, refused map[string]error, existing map[uuid.UUID]bool) ([]Problem, error) {
+	a := at.action
+	out := []Problem{}
+	if cause, bad := refused[a.Address]; bad && a.namesHost() {
+		e, ok := apperr.As(cause)
+		if !ok {
+			return nil, cause
+		}
+		out = append(out, fault{code: "host_not_allowed", message: e.Message}.at(at.index, at.where))
+	}
+	if a.namesGroup() && !existing[*a.TargetID] {
 		out = append(out, fault{code: "group_gone", message: "This group no longer exists."}.at(at.index, at.where))
 	}
 	return out, nil
+}
+
+// existingGroups says which of these groups still exist, with one query.
+func (s *Service) existingGroups(ctx context.Context, groups []uuid.UUID) (map[uuid.UUID]bool, error) {
+	existing := map[uuid.UUID]bool{}
+	if len(groups) == 0 {
+		return existing, nil
+	}
+	rows, err := s.Pool.Query(ctx, "SELECT id FROM groups WHERE id = ANY ($1)", groups)
+	if err != nil {
+		return nil, err
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	for _, id := range found {
+		existing[id] = true
+	}
+	return existing, err
 }
 
 // Get returns a rule for someone who may manage it.
@@ -264,39 +354,33 @@ func (s *Service) Get(ctx context.Context, c identity.Caller, id uuid.UUID) (Rul
 // forViewer adds what the person asking needs to see of a rule: its problems, and whether
 // they hold it.
 func (s *Service) forViewer(ctx context.Context, c identity.Caller, r Rule) (Rule, error) {
-	r, err := s.withProblems(ctx, r)
-	if err != nil {
-		return r, err
-	}
-	if r, err = s.withGuard(r); err != nil {
-		return r, err
-	}
-	r.YouHold, err = s.holds(ctx, c, r)
-	return r, err
+	list := []Rule{r}
+	err := s.forViewers(ctx, c, list)
+	return list[0], err
 }
 
-// List gives the rules of a space, or of the instance when spaceID is nil.
-func (s *Service) List(ctx context.Context, c identity.Caller, spaceID *uuid.UUID) ([]Rule, error) {
-	if err := s.mayManage(ctx, c, spaceID); err != nil {
-		return nil, err
-	}
-	rows, err := s.Pool.Query(ctx, "SELECT "+ruleColumns+`WHERE r.space_id IS NOT DISTINCT FROM $1 ORDER BY r.name LIMIT $2`, spaceID, maxRulesListed)
+// forViewers does that for a list of rules in place, in a number of queries that does not grow
+// with the rules: the list of a space shows hundreds of them. Each rule also gets what the guard of
+// PLT-178 needs a client to know (withGuard): its dangerous steps, the hash a confirmation must
+// name and whether the holder's dry run still counts. A rule the guard cannot work out is an error,
+// never a rule that looks safe.
+func (s *Service) forViewers(ctx context.Context, c identity.Caller, rules []Rule) error {
+	gone, err := s.goneThings(ctx, rules)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Rule, error) { return scanRule(row) })
+	held, err := s.holdsAll(ctx, c, rules)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out := make([]Rule, 0, len(list))
-	for _, r := range list {
-		v, err := s.forViewer(ctx, c, r)
-		if err != nil {
-			return nil, err
+	for i := range rules {
+		rules[i].Problems = problemsOf(rules[i], gone[i])
+		if rules[i], err = s.withGuard(rules[i]); err != nil {
+			return err
 		}
-		out = append(out, v)
+		rules[i].YouHold = held[i]
 	}
-	return out, nil
+	return nil
 }
 
 // Manual lists the rules someone can start by hand on a page, for the More menu.
@@ -370,13 +454,48 @@ func (s *Service) isServiceAccount(ctx context.Context, account uuid.UUID) (bool
 // its account, so only its holder chooses them (spec 092). Both columns are compared,
 // so an owner never holds a rule that acts as another person.
 func (s *Service) holds(ctx context.Context, c identity.Caller, r Rule) (bool, error) {
-	if c.UserID == r.AccountID {
-		return true, nil
+	held, err := s.holdsAll(ctx, c, []Rule{r})
+	return held[0], err
+}
+
+// holdsAll says that of each rule of a list, with at most two queries however long it is: whether
+// the caller may lend a service account, and which of the accounts are service accounts.
+func (s *Service) holdsAll(ctx context.Context, c identity.Caller, rules []Rule) ([]bool, error) {
+	held := make([]bool, len(rules))
+	var lent []int
+	for i, r := range rules {
+		switch {
+		case c.UserID == r.AccountID:
+			held[i] = true
+		case c.UserID == r.OwnerID:
+			lent = append(lent, i)
+		}
 	}
-	if c.UserID != r.OwnerID {
-		return false, nil
+	if len(lent) == 0 {
+		return held, nil
 	}
-	return s.mayLend(ctx, c, r.AccountID)
+	isAdmin, err := s.Identity.HasGlobalPermission(ctx, c.UserID, identity.PermAdministrator)
+	if err != nil || !isAdmin {
+		return held, err
+	}
+	accounts := make([]uuid.UUID, 0, len(lent))
+	for _, i := range lent {
+		accounts = append(accounts, rules[i].AccountID)
+	}
+	service, err := s.serviceAccounts(ctx, accounts)
+	for _, i := range lent {
+		held[i] = slices.Contains(service, rules[i].AccountID)
+	}
+	return held, err
+}
+
+// serviceAccounts picks the service accounts out of these accounts, with one query.
+func (s *Service) serviceAccounts(ctx context.Context, accounts []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := s.Pool.Query(ctx, "SELECT id FROM users WHERE id = ANY ($1) AND type = $2", accounts, identity.TypeService)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
 func cleanName(name string) (string, error) {
@@ -502,48 +621,157 @@ func (s *Service) scheduleFrom(d Definition) *time.Time {
 	return &next
 }
 
-// Create adds a rule. A rule with open problems is stored, and stays off.
-func (s *Service) Create(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, in Input) (Rule, error) {
-	if err := s.mayManage(ctx, c, spaceID); err != nil {
-		return Rule{}, err
-	}
+// newRule is a rule that has passed every check and waits to be stored.
+type newRule struct {
+	rule Rule
+	raw  []byte
+}
+
+// prepare checks a rule that someone who may manage rules there wants to add, and gives it its
+// id, its owner and the account it acts as. A rule with open problems may be stored, and stays off.
+func (s *Service) prepare(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, in Input) (newRule, error) {
 	name, err := cleanName(in.Name)
 	if err != nil {
-		return Rule{}, err
+		return newRule{}, err
 	}
 	if err := s.admit(ctx, in, nil); err != nil {
-		return Rule{}, err
+		return newRule{}, err
 	}
 	account, err := s.account(ctx, c, in)
 	if err != nil {
-		return Rule{}, err
+		return newRule{}, err
 	}
 	if err := s.checkSpaces(ctx, spaceID, &in.Definition); err != nil {
-		return Rule{}, err
+		return newRule{}, err
 	}
 	r := Rule{ID: ids.New(), SpaceID: spaceID, Name: name, Enabled: in.Enabled, Definition: in.Definition, OwnerID: c.UserID, AccountID: account}
 	if r.Enabled {
 		// A rule that does not exist yet has no dry run, so one with a dangerous step is made off.
 		if _, err := s.mayEnable(ctx, enabling{caller: c, rule: r, confirm: in.ConfirmDangerous}); err != nil {
-			return r, err
+			return newRule{}, err
 		}
 	}
 	raw, err := json.Marshal(in.Definition)
+	return newRule{rule: r, raw: raw}, err
+}
+
+// insert stores a checked rule, and records that it was made, in the transaction of the caller.
+func (s *Service) insert(ctx context.Context, tx pgx.Tx, c identity.Caller, n newRule) error {
+	r := n.rule
+	if _, err := tx.Exec(ctx, `INSERT INTO automation_rules (id, space_id, name, enabled, definition, trigger, owner_id, account_id, next_run_at, format)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, r.ID, r.SpaceID, r.Name, r.Enabled, n.raw, r.Definition.Trigger.Kind,
+		r.OwnerID, r.AccountID, s.scheduleFrom(r.Definition), r.Definition.Format()); err != nil {
+		return err
+	}
+	return s.recordChange(ctx, tx, c, "rule.created", r)
+}
+
+// Create adds a rule. A rule with open problems is stored, and stays off.
+func (s *Service) Create(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, in Input) (Rule, error) {
+	if err := s.mayManage(ctx, c, spaceID); err != nil {
+		return Rule{}, err
+	}
+	made, err := s.prepare(ctx, c, spaceID, in)
 	if err != nil {
-		return r, err
+		return Rule{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error { return s.insert(ctx, tx, c, made) })
+	if err != nil {
+		return made.rule, err
+	}
+	return s.Get(ctx, c, made.rule.ID)
+}
+
+// maxImportedRules bounds a file of rules that is taken in one go.
+const maxImportedRules = 100
+
+// Import adds a list of rules, each switched off and acting as the caller, as one: every one is
+// checked before any is stored, and they are stored in one transaction, so a list that holds a
+// rule that cannot be added adds none (PLT-106). The error names the rule that failed.
+func (s *Service) Import(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, list []Input) ([]Rule, error) {
+	if err := s.mayManage(ctx, c, spaceID); err != nil {
+		return nil, err
+	}
+	if len(list) == 0 || len(list) > maxImportedRules {
+		return nil, apperr.Invalid("Import between 1 and 100 rules at a time.")
+	}
+	checked, err := s.prepareAll(ctx, c, spaceID, list)
+	if err != nil {
+		return nil, err
 	}
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO automation_rules (id, space_id, name, enabled, definition, trigger, owner_id, account_id, next_run_at, format)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, r.ID, r.SpaceID, r.Name, r.Enabled, raw, in.Definition.Trigger.Kind,
-			r.OwnerID, r.AccountID, s.scheduleFrom(in.Definition), in.Definition.Format()); err != nil {
-			return err
+		for _, made := range checked {
+			if err := s.insert(ctx, tx, c, made); err != nil {
+				return err
+			}
 		}
-		return s.recordChange(ctx, tx, c, "rule.created", r)
+		return nil
 	})
 	if err != nil {
-		return r, err
+		return nil, err
 	}
-	return s.Get(ctx, c, r.ID)
+	return s.imported(ctx, c, checked), nil
+}
+
+// imported gives the rules of an import that was committed, as the caller sees them. The rules are
+// stored whatever happens here, so a rule that cannot be read back is no reason to tell the client
+// that the import failed: it would import them all again. Then the answer is made from the rules
+// as they were prepared, which holds their ids.
+func (s *Service) imported(ctx context.Context, c identity.Caller, checked []newRule) []Rule {
+	prepared := make([]Rule, len(checked))
+	read := make([]Rule, len(checked))
+	for i, made := range checked {
+		prepared[i] = s.asPrepared(made.rule)
+	}
+	for i, made := range checked {
+		r, err := s.load(ctx, s.Pool, made.rule.ID)
+		if err != nil {
+			return prepared
+		}
+		read[i] = r
+	}
+	if err := s.forViewers(ctx, c, read); err != nil {
+		return prepared
+	}
+	return read
+}
+
+// asPrepared is a rule as it was prepared, told with lists where a list belongs and with the steps
+// that need a try and a confirmation, so a client that gets it can still not switch it on blindly.
+func (s *Service) asPrepared(r Rule) Rule {
+	r.Problems, r.Labels = []Problem{}, []string{}
+	if guarded, err := s.withGuard(r); err == nil {
+		return guarded
+	}
+	// The hash could not be made: the steps are named without it, and the server refuses to switch
+	// the rule on without the hash in any case.
+	r.Dangerous = r.Definition.dangerousSteps(r.SpaceID)
+	return r
+}
+
+// prepareAll checks every rule of an imported list, each as one that is off and acts as the caller.
+func (s *Service) prepareAll(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, list []Input) ([]newRule, error) {
+	checked := make([]newRule, 0, len(list))
+	for i, in := range list {
+		in.Enabled, in.AccountID, in.TakeOver = false, nil, false
+		made, err := s.prepare(ctx, c, spaceID, in)
+		if err != nil {
+			return nil, inRule(i, in.Name, err)
+		}
+		checked = append(checked, made)
+	}
+	return checked, nil
+}
+
+// inRule says which rule of an imported list was refused, in the words of the refusal.
+func inRule(index int, name string, err error) error {
+	refused, ok := apperr.As(err)
+	if !ok {
+		return err
+	}
+	named := *refused
+	named.Message = "Rule " + strconv.Itoa(index+1) + " (" + strings.TrimSpace(name) + "): " + refused.Message
+	return &named
 }
 
 // Update changes a rule. Saving a rule ends a pause: the person looked at it. Only its

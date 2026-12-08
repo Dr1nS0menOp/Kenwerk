@@ -1428,7 +1428,7 @@ mutate "a placeholder that does not exist is no problem" internal/automation/val
 mutate "a value that nothing gives at that step is no problem" internal/automation/values.go \
   's.replace("case !look.canUse(v, s.action):", "case !look.canUse(v, s.action) \x26\x26 len(name) < 0:")' $app -run TestAValueNothingGivesAtThatStepIsAProblemToo
 mutate "a rule on with a placeholder that does not exist still runs" internal/automation/service.go \
-  's.replace("r.Problems = append(r.Definition.Problems(), r.Definition.valueProblems(r.SpaceID != nil)...)", "r.Problems = r.Definition.Problems()")' $app -run TestARuleThatWasOnWithAValueThatDoesNotExistStopsAndSaysSo
+  's.replace("out := append(r.Definition.Problems(), r.Definition.valueProblems(r.SpaceID != nil)...)", "out := r.Definition.Problems()")' $app -run TestARuleThatWasOnWithAValueThatDoesNotExistStopsAndSaysSo
 mutate "a long text is not cut" internal/automation/values.go \
   's.replace("if len(runes) <= maxValueRunes {", "if len(runes) <= maxValueRunes*100 {")' $app -run TestAValueIsCutAtAThousandWords
 mutate "a task is read by an account that may not see its page" internal/tasks/rule.go \
@@ -3716,7 +3716,7 @@ mutate "ending the other sessions leaves the connections" internal/httpapi/handl
 mutate "someone who does not hold a rule changes it" internal/automation/service.go \
   's.replace("\tcase held:\n\t\treturn s.change(", "\tcase held || true:\n\t\treturn s.change(")' $app -run '^TestSomeoneWhoDoesNotHoldARuleCannotChangeWhatItDoes$'
 mutate "an owner holds a rule after losing the right to lend its account" internal/automation/service.go \
-  's.replace("\treturn s.mayLend(ctx, c, r.AccountID)\n", "\treturn true, nil\n")' $app -run '^TestTheAdministratorWhoChoseAServiceAccountHoldsTheRule$'
+  's.replace("if err != nil || !isAdmin {\n\t\treturn held, err", "if err != nil || (!isAdmin \x26\x26 false) {\n\t\treturn held, err")' $app -run '^TestTheAdministratorWhoChoseAServiceAccountHoldsTheRule$'
 mutate "someone who does not hold a rule switches it on" internal/automation/service.go \
   's.replace("if in.Enabled || !same || name != r.Name || otherAccount {", "if !same || name != r.Name || otherAccount {")' $app -run '^TestSomeoneWhoDoesNotHoldARuleCanSwitchItOffAndDeleteIt$'
 mutate "someone who does not hold a rule renames it" internal/automation/service.go \
@@ -3765,7 +3765,7 @@ mutate "a rule without a trigger is stored" internal/automation/service.go \
 mutate "a rule that is not ready is switched on" internal/automation/service.go \
   's.replace("\tif len(checked.Problems) == 0 {\n\t\treturn nil\n\t}\n\tfields", "\tif true {\n\t\treturn nil\n\t}\n\tfields")' $app -run '^TestSwitchingOnARuleThatIsNotReadyNamesItsProblems$'
 mutate "a rule tells someone else they hold it" internal/automation/service.go \
-  's.replace("r.YouHold, err = s.holds(ctx, c, r)", "r.YouHold, err = true, nil")' $app -run '^TestARuleSaysWhoHoldsIt$'
+  's.replace("rules[i].YouHold = held[i]", "rules[i].YouHold = held[i] || true")' $app -run '^TestARuleSaysWhoHoldsIt$'
 mutate "the items of an all group share one problem" internal/automation/definition.go \
   's.replace("if c.Kind != CondAll || len(c.Items) == 0 {", "if true {")' ./internal/automation/ -run '^TestEachItemOfAnAllTreeHasItsOwnProblem$'
 # Spec 121, wave AU4: the For each step, its sets, and the format of a rule.
@@ -3790,7 +3790,7 @@ mutate "switching off a rule of format 2 is held while an older release runs" in
 mutate "a rule of a newer format is read without what it does not know" internal/automation/service.go \
   's.replace("if in.Format > formatNewest {", "if false {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
 mutate "the format of a rule is taken from the client" internal/automation/service.go \
-  's.replace("s.scheduleFrom(in.Definition), in.Definition.Format()); err != nil {", "s.scheduleFrom(in.Definition), max(in.Format, 1)); err != nil {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
+  's.replace("s.scheduleFrom(r.Definition), r.Definition.Format()); err != nil {", "s.scheduleFrom(r.Definition), 1); err != nil {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
 mutate "a For each step is of format 1" internal/automation/format.go \
   's.replace("actionFormats = map[string]int{ActForEach: 2,", "actionFormats = map[string]int{ActForEach: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 mutate "a For each step holds a For each step" internal/automation/foreach.go \
@@ -5259,6 +5259,87 @@ mutate "a dangerous step inside a For each needs no try" internal/automation/dan
   's.replace("if at.action.dangerous(ruleSpace) || d.inSweep(at) {", "if !at.inArm \x26\x26 (at.action.dangerous(ruleSpace) || d.inSweep(at)) {")' $app -run '^TestADangerousStepInsideAForEachAsksLikeOneAtTheTop$'
 mutate "the page steps of AU8 are of format 1" internal/automation/format.go \
   's.replace("ActRename: 2, ActUnarchive: 2, ActSetReview: 2, ActAskApproval: 2,", "ActRename: 1, ActUnarchive: 1, ActSetReview: 1, ActAskApproval: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+# The Automation screen (spec 121, wave AU3): whose runs and rules the lists show, and what of a
+# rule or a page a person who may not manage it or see it is told.
+mutate "the run log of a space reads the runs of every space" internal/automation/runlog.go \
+  's.replace("`WHERE r.space_id = $1`", "`WHERE r.space_id = $1 OR true`")' $app -run '^TestARunOfARuleTheViewerMayNotManageStaysOut$'
+mutate "the run log of the administration reads every rule" internal/automation/runlog.go \
+  's.replace("WHERE (r.space_id IN (SELECT ps.space_id FROM perm_spaces($1::uuid,", "WHERE (true OR r.space_id IN (SELECT ps.space_id FROM perm_spaces($1::uuid,")' $app -run '^TestTheRunLogOfTheAdministrationHoldsInstanceRulesAndRulesOfSpacesItManages$'
+mutate "the run log names a page the reader may not see" internal/automation/runlog.go \
+  's.replace("if found, ok := titles[**id]; ok {", "if found, ok := titles[**id]; ok || true {")' $app -run '^TestAPageTheViewerMayNotSeeIsNotNamedInTheRunLog$'
+mutate "a page the log did not ask the title of keeps its id" internal/automation/runlog.go \
+  's.replace("*hidden, *id = true, nil", "*hidden = true")' $app -run '^TestNoIdOfAPageSurvivesInTheRunLogPastTheOnesItAsksTheTitlesOf$'
+mutate "the run log turns the page one run too far" internal/automation/runlog.go \
+  's.replace("(x.created_at, x.id) < ($%[1]d", "(x.created_at, x.id) <= ($%[1]d")' $app -run '^TestTheRunLogGivesFiftyRowsAPageAndSaysHowManyThereAre$'
+mutate "runs that share a moment are not told apart" internal/automation/runlog.go \
+  's.replace("ORDER BY x.created_at DESC, x.id DESC LIMIT", "ORDER BY x.created_at DESC LIMIT")' $app -run '^TestRunsThatShareAMomentAreTurnedThroughOnceEach$'
+mutate "a credential limited to spaces reads the runs of every space" internal/automation/runlog.go \
+  's.replace("args: []any{c.UserID, permissions.CredentialSpaces(ctx)}", "args: []any{c.UserID, nil}")' $app -run '^TestACredentialLimitedToSpacesReadsNoRunOfAnotherSpace$'
+mutate "a page outside the limit of a credential is named in the log" internal/automation/runlog.go \
+  's.replace("c.UserID, ids, permissions.CredentialSpaces(ctx))", "c.UserID, ids, nil)")' $app -run '^TestALimitedCredentialIsToldNoPageOutsideItsSpacesAndNoLogOfAnotherSpace$'
+mutate "a limited credential reads the runs of an instance rule on pages of other spaces" internal/automation/runlog.go \
+  's.replace("AND ($2::uuid[] IS NULL", "AND (true")' $app -run '^TestACredentialLimitedToSpacesReadsNoRunOfAnotherSpace$'
+mutate "a pause leaves no run in the log" internal/automation/match.go \
+  's.replace("ids.New(), r.ID, at.event, at.context, reportPaused); err != nil {", "ids.New(), r.ID, at.event, at.context, \"\"); err != nil {")' $app -run '^TestARulePausedAtItsLimitLeavesARunThatSaysSo$'
+mutate "a space's list shows an instance rule in full" internal/automation/rulelist.go \
+  's.replace("actions = append(actions, Action{Type: a.Type})", "actions = append(actions, a)")' $app -run '^TestTheListOfASpaceShowsTheRulesOfTheInstanceThatActThereAndOnlyReadsThem$'
+mutate "a space's list shows an instance rule that acts elsewhere" internal/automation/rulelist.go \
+  's.replace("= 0 OR r.definition->\x27spaces\x27 ? {1}::text)", "= 0 OR true)")' $app -run '^(TestTheListOfASpaceShowsTheRulesOfTheInstanceThatActThereAndOnlyReadsThem|TestAnInstanceRuleThatNamesTheSpaceActsThereAndOneThatNamesOthersDoesNot)$'
+mutate "a space's list names the owner of an instance rule to anyone" internal/automation/rulelist.go \
+  's.replace("r.readOnly(slices.Contains(visible, r.OwnerID))", "r.readOnly(slices.Contains(visible, r.OwnerID) || true)")' $app -run '^TestTheListOfASpaceNamesTheOwnerOfAnInstanceRuleOnlyToWhoMaySeeThem$'
+mutate "the list of the administration shows the rules of every space" internal/automation/rulelist.go \
+  's.replace("OR r.space_id IN (SELECT ps.space_id FROM perm_spaces({1}, {2}, {3}) ps)", "OR true")' $app -run '^TestTheAdministrationListNamesWhereEachRuleActs$'
+mutate "the list ignores where a rule acts" internal/automation/rulelist.go \
+  's.replace("q.add(`r.space_id IS NOT NULL`)", "q.add(`true`)")' $app -run '^TestTheListFiltersByNameOwnerActionTriggerAndPlace$'
+mutate "the list cannot tell that it was cut" internal/automation/rulelist.go \
+  's.replace("\" ORDER BY r.name LIMIT \"+strconv.Itoa(maxRulesListed+1)", "\" ORDER BY r.name LIMIT \"+strconv.Itoa(maxRulesListed)")' $app -run '^TestTheListCapsWhatMatchesAndSaysSoWithoutHidingARuleThatWasAskedFor$'
+mutate "the list holds more rules than its cap" internal/automation/rulelist.go \
+  's.replace("found = found[:min(len(found), maxRulesListed)]", "found = found[:len(found)]")' $app -run '^TestTheListCapsWhatMatchesAndSaysSoWithoutHidingARuleThatWasAskedFor$'
+mutate "the list does not turn round" internal/automation/rulelist.go \
+  's.replace("\t\tif reverse {\n\t\t\tc = -c\n\t\t}\n", "")' $app -run '^TestTheListSortsByEveryColumnAndTheColumnsGiveDifferentOrders$'
+mutate "the list orders by the owner as it does by the trigger" internal/automation/rulelist.go \
+  's.replace("return compareText(a.OwnerName, b.OwnerName)", "return strings.Compare(a.Definition.Trigger.Kind, b.Definition.Trigger.Kind)")' $app -run '^TestTheListSortsByEveryColumnAndTheColumnsGiveDifferentOrders$'
+mutate "a group that exists is said to be gone" internal/automation/service.go \
+  's.replace("SELECT id FROM groups WHERE id = ANY ($1)", "SELECT id FROM groups WHERE id = ANY ($1) AND false")' $app -run '^TestTheListOfRulesCostsTheSameQueriesWhateverTheRules$'
+mutate "a rule is held by whoever lent no account" internal/automation/service.go \
+  's.replace("held[i] = slices.Contains(service, rules[i].AccountID)", "held[i] = !slices.Contains(service, rules[i].AccountID)")' $app -run '^TestTheListOfRulesCostsTheSameQueriesWhateverTheRules$'
+mutate "a host nobody allowed is let through" internal/outward/outward.go \
+  's.replace("if !slices.Contains(known, host) {", "if !slices.Contains(known, host) \x26\x26 false {")' $app -run '^TestTheListOfRulesCostsTheSameQueriesWhateverTheRules$'
+mutate "an import takes the rules that pass and leaves out the rest" internal/automation/service.go \
+  's.replace("return nil, inRule(i, in.Name, err)", "_ = inRule(i, in.Name, err)\n\t\t\tcontinue")' $app -run '^TestAnImportAddsEveryRuleOrNone$'
+mutate "an import switches rules on" internal/automation/service.go \
+  's.replace("in.Enabled, in.AccountID, in.TakeOver = false, nil, false", "in.AccountID, in.TakeOver = nil, false")' $app -run '^TestAnImportMakesRulesThatAreOffAndActAsWhoImportedThem$'
+mutate "an import takes a list of any length" internal/automation/service.go \
+  's.replace("len(list) > maxImportedRules", "len(list) > 1000")' $app -run '^TestOnlyWhoManageRulesImportThemAndASizeIsEnforced$'
+mutate_web "a rule only read in a list can be switched" src/views/automation/automation-model.ts \
+  's.replace("if (rule.read_only) return { on, enabled: false, reason: \x27read_only\x27 };", "")' src/views/automation/automation-model.test.ts
+mutate_web "a rule held by someone else can be turned on" src/views/automation/automation-model.ts \
+  's.replace("if (!rule.you_hold) return", "if (false) return")' src/views/automation/automation-model.test.ts
+mutate_web "a rule that needs fixing can be turned on" src/views/automation/automation-model.ts \
+  's.replace("if (rule.problems.length > 0)", "if (rule.problems.length > 99)")' src/views/automation/automation-model.test.ts
+mutate_web "a rule is not marked near its limit until it is over four fifths" src/views/automation/usage-model.ts \
+  's.replace("peak >= limit * NEAR_LIMIT_SHARE", "peak > limit * NEAR_LIMIT_SHARE")' src/views/automation/usage-model.test.ts
+mutate_web "a rule at its limit is not marked as reached" src/views/automation/usage-model.ts \
+  's.replace("if (peak >= limit) return \x27reached\x27;", "if (peak > limit) return \x27reached\x27;")' src/views/automation/usage-model.test.ts
+mutate_web "a code of a step that has no words is shown" src/views/automation/run-types.ts \
+  's.replace("return known ? { key: known } : null;", "return known ? { key: known } : { key: \x27gone\x27 };")' src/views/automation/run-types.test.ts
+# The guard for dangerous steps on the rows and the imports of the Automation screen (wave AU3 on AU8).
+mutate "a row of the list does not say which steps need a try" internal/automation/service.go \
+  's.replace("if rules[i], err = s.withGuard(rules[i]); err != nil {", "if _, err = s.withGuard(rules[i]); err != nil {")' $app -run '^TestSwitchingOnADangerousRuleFromTheListNeedsATryAndAConfirmation$'
+mutate "the answer of an import leaves out the steps that need a try" internal/automation/service.go \
+  's.replace("if guarded, err := s.withGuard(r); err == nil {", "if guarded, err := s.withGuard(r); err == nil \x26\x26 false {")' ./internal/automation/ -run '^TestAnImportThatCannotBeReadBackStillAnswersWithTheRulesItMade$'
+mutate "the owner filter of a space finds rules whose owner the reader may not see" internal/automation/rulelist.go \
+  's.replace("AND (r.space_id IS NOT NULL OR EXISTS", "AND (true OR EXISTS")' $app -run '^TestTheOwnerFilterOfASpaceNeverShowsWhoOwnsAnInstanceRuleToWhoMayNotSeeThem$'
+mutate "the filter takes a name of any length" internal/httpapi/handlers_automation_screen.go \
+  's.replace("utf8.RuneCountInString(out.Name) > maxFilterNameRunes", "utf8.RuneCountInString(out.Name) > 100000")' $httpapi -run '^TestTheRuleFilterRefusesWhatItDoesNotKnow$'
+mutate "the filter takes a step that does not exist" internal/automation/rulelist.go \
+  's.replace("return judged || kind == ActForEach", "return judged || true")' $httpapi -run '^TestTheRuleFilterRefusesWhatItDoesNotKnow$'
+mutate "the filter takes a trigger that does not exist" internal/automation/rulelist.go \
+  's.replace("|| slices.Contains(eventTriggers, kind)", "|| true")' $httpapi -run '^TestTheRuleFilterRefusesWhatItDoesNotKnow$'
+mutate_web "the switch of the list never asks for a try first" src/views/automation/automation-model.ts \
+  's.replace("return !switchState(rule).on \x26\x26 (rule.dangerous_steps ?? []).length > 0;", "return false;")' src/views/automation/automation-model.test.ts
+mutate_web "the switch of the list asks for a try of a rule that is on" src/views/automation/automation-model.ts \
+  's.replace("return !switchState(rule).on \x26\x26", "return true \x26\x26")' src/views/automation/automation-model.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

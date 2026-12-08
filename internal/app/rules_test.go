@@ -213,8 +213,12 @@ func TestALimitPausesARuleAndTellsItsOwner(t *testing.T) {
 	if rule["paused_at"] == nil {
 		t.Fatal("the rule did not pause")
 	}
-	if got := e.count("SELECT count(*) FROM automation_runs WHERE rule_id = $1", id); got != 2 {
+	// The third event finds the rule at its limit: it starts nothing, and the log says why.
+	if got := e.count("SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND state <> 'skipped'", id); got != 2 {
 		t.Fatalf("%d runs", got)
+	}
+	if got := e.count("SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND report = 'paused_at_limit'", id); got != 1 {
+		t.Fatalf("%d runs record the pause", got)
 	}
 	if e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule'", owner.id) != 1 {
 		t.Fatal("the owner was not told")

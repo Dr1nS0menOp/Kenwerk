@@ -272,8 +272,12 @@ func TestAToolCallOverHTTPCostsLittleMoreThanItsAPICall(t *testing.T) {
 	}
 	overhead := median(viaMCP) - median(viaAPI)
 	t.Logf("median of %d: API %v, /mcp %v, overhead %v", rounds, median(viaAPI), median(viaMCP), overhead)
-	// The race detector slows everything several times; the bound catches a real regression.
-	if overhead > 100*time.Millisecond {
-		t.Fatalf("a tool call over /mcp costs %v more than its API call", overhead)
+	// The bound catches a real regression; under -race in the loaded suite it needs more room.
+	bound := 100 * time.Millisecond
+	if raceDetector {
+		bound = 250 * time.Millisecond
+	}
+	if overhead > bound {
+		t.Fatalf("a tool call over /mcp costs %v more than its API call (bound %v)", overhead, bound)
 	}
 }

@@ -32,8 +32,7 @@ test.describe('rules', () => {
     const space = await newSpace(page, 'Rules');
     const target = await publishedPage(page, space.id, 'Plan', 'x');
     await page.goto(`/spaces/${space.key}/settings/automation`);
-    await page.getByRole('button', { name: 'New rule' }).click();
-    await page.getByRole('button', { name: 'Start from empty' }).click();
+    await page.getByRole('button', { name: 'Create rule', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'When', exact: true })).toBeVisible();
 
     await page.getByLabel('Name').fill('Tag commented pages');
@@ -83,8 +82,7 @@ test.describe('rules', () => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Broken');
     await page.goto(`/spaces/${space.key}/settings/automation`);
-    await page.getByRole('button', { name: 'New rule' }).click();
-    await page.getByRole('button', { name: 'Start from empty' }).click();
+    await page.getByRole('button', { name: 'Create rule', exact: true }).click();
     await expect(page.getByText('Give the label.').first()).toBeVisible();
     await page.getByLabel('This rule is on').check();
     await page.getByRole('button', { name: 'Save' }).click();

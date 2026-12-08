@@ -39,8 +39,8 @@ func (s *Service) Check(ctx context.Context, c identity.Caller, spaceID *uuid.UU
 	if err := s.mayManage(ctx, c, spaceID); err != nil {
 		return Checked{}, err
 	}
-	problems := append(d.Problems(), d.valueProblems(spaceID != nil)...)
-	gone, err := s.goneThings(ctx, Rule{SpaceID: spaceID, Definition: d})
+	checked := Rule{SpaceID: spaceID, Definition: d}
+	gone, err := s.goneThings(ctx, []Rule{checked})
 	if err != nil {
 		return Checked{}, err
 	}
@@ -48,7 +48,7 @@ func (s *Service) Check(ctx context.Context, c identity.Caller, spaceID *uuid.UU
 	if err != nil {
 		return Checked{}, err
 	}
-	return Checked{Problems: append(problems, gone...), Names: names, Format: d.Format(), Gives: d.Trigger.gives(),
+	return Checked{Problems: problemsOf(checked, gone[0]), Names: names, Format: d.Format(), Gives: d.Trigger.gives(),
 		Values: d.valuesByStep(spaceID != nil), Dangerous: d.dangerousSteps(spaceID)}, nil
 }
 

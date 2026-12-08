@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -136,9 +137,48 @@ func (s *Service) Target(ctx context.Context, address string) (*url.URL, error) 
 		return nil, err
 	}
 	if !allowed {
-		return nil, apperr.Invalid("An administrator must allow this host first, under Outgoing calls.")
+		return nil, errHostNotAllowed()
 	}
 	return u, nil
+}
+
+func errHostNotAllowed() error {
+	return apperr.Invalid("An administrator must allow this host first, under Outgoing calls.")
+}
+
+// Refusals checks many addresses at once, as Target checks one, with one query for all their
+// hosts. It returns the error of each address that must not be called; an address that is not in
+// the answer may be.
+func (s *Service) Refusals(ctx context.Context, addresses []string) (map[string]error, error) {
+	refused := map[string]error{}
+	hostOf := map[string]string{}
+	hosts := []string{}
+	for _, address := range addresses {
+		u, err := s.parseTarget(address)
+		if err != nil {
+			refused[address] = err
+			continue
+		}
+		hostOf[address] = strings.ToLower(u.Hostname())
+		hosts = append(hosts, hostOf[address])
+	}
+	if len(hosts) == 0 {
+		return refused, nil
+	}
+	rows, err := s.pool.Query(ctx, "SELECT host FROM outgoing_hosts WHERE host = ANY ($1)", hosts)
+	if err != nil {
+		return nil, err
+	}
+	known, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	for address, host := range hostOf {
+		if !slices.Contains(known, host) {
+			refused[address] = errHostNotAllowed()
+		}
+	}
+	return refused, nil
 }
 
 // parseTarget checks the form of an address: https on its normal port, no user in it.

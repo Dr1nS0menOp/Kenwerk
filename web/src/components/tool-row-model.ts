@@ -22,6 +22,8 @@ export type ToolFilter =
       icon: ReactNode;
       place: FilterPlace;
       options: ChoiceOption[];
+      /** The value that holds while the address names none, such as the last 30 days (PLT-119). */
+      fallback?: string;
     }
   | {
       kind: 'field';
@@ -32,6 +34,8 @@ export type ToolFilter =
       /** The value in words, such as a person's name or a range of days. */
       valueText: string;
       field: ReactNode;
+      /** The value in words that holds while the address names none of its parameters. */
+      fallbackText?: string;
     };
 
 /** A filter of fixed values, each named in words. */
@@ -42,6 +46,7 @@ export function choiceFilter<Value extends string | number>({
   place,
   values,
   name,
+  fallback,
 }: {
   param: string;
   label: string;
@@ -49,6 +54,7 @@ export function choiceFilter<Value extends string | number>({
   place: FilterPlace;
   values: readonly Value[];
   name: (value: Value) => string;
+  fallback?: Value;
 }): ToolFilter {
   return {
     kind: 'choice',
@@ -57,6 +63,7 @@ export function choiceFilter<Value extends string | number>({
     icon,
     place,
     options: values.map((v) => ({ value: String(v), label: name(v) })),
+    fallback: fallback === undefined ? undefined : String(fallback),
   };
 }
 
@@ -68,20 +75,33 @@ export function isFilterSet(filter: ToolFilter, params: URLSearchParams): boolea
   return paramsOf(filter).some((key) => Boolean(params.get(key)));
 }
 
-/** The value of a set filter in words: the chosen option's name, or what the field says. */
+/** The value a choice holds: the address's, else its default, else none. */
+export function chosenValue(filter: ToolFilter, params: URLSearchParams): string {
+  if (filter.kind === 'field') return '';
+  return params.get(filter.param) || (filter.fallback ?? '');
+}
+
+/** Whether a filter shows a value: one in the address, or one it holds by default. */
+export function showsValue(filter: ToolFilter, params: URLSearchParams): boolean {
+  if (isFilterSet(filter, params)) return true;
+  return filter.kind === 'field' ? Boolean(filter.fallbackText) : Boolean(filter.fallback);
+}
+
+/** The value of a filter in words: the chosen option's name, or what the field says. */
 function valueWords(filter: ToolFilter, params: URLSearchParams): string {
-  if (filter.kind === 'field') return filter.valueText;
-  const value = params.get(filter.param) ?? '';
+  if (filter.kind === 'field')
+    return isFilterSet(filter, params) ? filter.valueText : (filter.fallbackText ?? '');
+  const value = chosenValue(filter, params);
   return filter.options.find((o) => o.value === value)?.label ?? value;
 }
 
-/** What a filter's button says: its name, and once set its value in words (ADM-103). */
+/** What a filter's button says: its name, and while it shows a value that value in words (ADM-103). */
 export function filterWords(
   filter: ToolFilter,
   params: URLSearchParams,
   setWords: (name: string, value: string) => string,
 ): string {
-  if (!isFilterSet(filter, params)) return filter.label;
+  if (!showsValue(filter, params)) return filter.label;
   return setWords(filter.label, valueWords(filter, params));
 }
 

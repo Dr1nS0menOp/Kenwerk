@@ -110,8 +110,7 @@ test.describe('removing a step', () => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Placeholder');
     await page.goto(`/spaces/${space.key}/settings/automation`);
-    await page.getByRole('button', { name: 'New rule' }).click();
-    await page.getByRole('button', { name: 'Start from empty' }).click();
+    await page.getByRole('button', { name: 'Create rule', exact: true }).click();
     await page.getByRole('searchbox', { name: 'Search the triggers' }).fill('publ');
     await page.getByRole('button', { name: 'Page published', exact: true }).click();
     await page.getByRole('button', { name: 'Add a step after step 1' }).click();

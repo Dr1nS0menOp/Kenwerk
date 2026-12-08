@@ -62,15 +62,21 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("POST /api/v1/webhooks/{id}/rotate", SessionOnly(manage), s.handleWebhookRotate)
 	r.HandleFunc("GET /api/v1/admin/webhooks", admin, s.handleInstanceWebhooks)
 	r.HandleFunc("POST /api/v1/admin/webhooks", admin, s.handleInstanceWebhookCreate)
+	s.registerAutomationScreenRoutes()
 }
 
 func (s *Server) writeRules(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
-	list, err := s.deps.Automation.List(r.Context(), s.caller(r), spaceID)
+	filter, err := parseRuleFilter(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	list, err := s.deps.Automation.List(r.Context(), s.caller(r), spaceID, filter)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rules": list})
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (s *Server) createRule(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
