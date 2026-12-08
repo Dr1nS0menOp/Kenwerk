@@ -218,6 +218,9 @@ function ChoicesForm({
   const report = run.report.confluence;
   const accounts = report?.accounts ?? [];
   const people = report?.people;
+  // The report was made before any choice, so the counts of the choices come from the choices.
+  const mapped = Object.keys(choices.people).length;
+  const named = Object.keys(choices.names).filter((account) => !(account in choices.people)).length;
   return (
     <form
       onSubmit={(e: FormEvent) => {
@@ -234,9 +237,9 @@ function ChoicesForm({
         <p role="status">
           {t('exchange.peopleCounts', {
             accounts: people.accounts,
-            mapped: people.mapped,
-            named: people.named,
-            unmatched: people.unmatched,
+            mapped,
+            named,
+            unmatched: people.accounts - mapped - named,
           })}
           {report &&
             report.closed_pages > 0 &&
