@@ -22,6 +22,10 @@ base=${base%/*}
 url="$base/$db?sslmode=disable"
 pids=()
 stop_all() {
+  # The traffic loop runs until the stop file exists. Without it here, a failure before step 4
+  # leaves the loop running and the wait below never returns.
+  if [ -n "${work:-}" ] && [ -d "$work" ]; then touch "$work/stop"; fi
+  if [ -n "${traffic_pid:-}" ]; then kill "$traffic_pid" 2>/dev/null || true; fi
   for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null || true; done
   wait 2>/dev/null || true
   psql "$KENWERK_TEST_DATABASE_URL" -q -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" || true
@@ -185,10 +189,12 @@ if switch_events; then
   read_on 8092 "$by_old_switched" old-switched
 fi
 
-# Spec 121 (AU4): a rule in a format the old release cannot read whole waits while that release
-# runs, because it would drop what it does not know when it saves the rule. A rule that stays in
-# format 1 is saved as before, and the old release reads it. A future old release that knows
-# format 2 already saves it at once: the check of the old release says whether it does.
+# Spec 121 (AU4): a rule of format 2 waits while a node of an older release runs, because that
+# release may drop what it does not know when it saves the rule. A node is older when it knows
+# fewer migrations, so the rule waits exactly when this upgrade migrated; even an old release that
+# knows format 2 may not know every step of it. Without a new migration it is saved at once. A
+# rule that stays in format 1 is saved as before, and the old release reads it. The check of the
+# old release says whether it knows format 2, for the rollback in step 5.
 each_definition='{"trigger":{"kind":"schedule","every":"weekly","at":"09:00"},"actions":[{"type":"for_each","set":{"kind":"inactive","months":12},"steps":[{"type":"add_label","label":"old"}]}]}'
 rule_each="{\"name\":\"Each\",\"enabled\":false,\"definition\":$each_definition}"
 rule_plain='{"name":"Plain","enabled":false,"definition":{"trigger":{"kind":"schedule","every":"weekly","at":"09:00"},"actions":[{"type":"find_pages","older_days":365},{"type":"add_label","label":"old"}]}}'
@@ -205,8 +211,8 @@ esac
 plain=$(call 8092 POST /api/v1/admin/rules "$rule_plain" | field id)
 contains "$(call 8091 GET "/api/v1/rules/$plain")" '"name":"Plain"'
 status=$(save_rule 8092 "$rule_each")
-if [ -n "$old_knows_format" ]; then
-  [ "$status" = 201 ] || { echo "the old release knows format 2, yet the save answered $status: $(cat "$work/rule")" >&2; exit 1; }
+if [ "$after" = "$before" ]; then
+  [ "$status" = 201 ] || { echo "no node is older, yet the save answered $status: $(cat "$work/rule")" >&2; exit 1; }
   each=$(field id <"$work/rule")
 else
   [ "$status" = 409 ] && contains "$(cat "$work/rule")" older_release_running ||

@@ -19,7 +19,8 @@ const (
 // that brought it. A wave that adds a kind adds its line here, with the format of the release it
 // lands in (D35); TestEveryNewKindHasAFormatAboveOne fails until it does.
 var (
-	actionFormats    = map[string]int{ActForEach: 2}
+	actionFormats = map[string]int{ActForEach: 2, ActRename: 2, ActUnarchive: 2, ActSetReview: 2, ActAskApproval: 2,
+		ActCommentsClosed: 2}
 	conditionFormats = map[string]int{CondCompare: 2, CondPage: 2, CondPerson: 2, CondQuery: 2}
 )
 

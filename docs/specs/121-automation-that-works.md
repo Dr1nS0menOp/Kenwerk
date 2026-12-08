@@ -436,7 +436,7 @@ Every new condition is a new kind, never a new field on an old kind, so a node o
 
 - **`dangerous(Definition)`** is one pure function with a table test that lists every action type, so a new type cannot be added without a choice. Its answer is part of the check, so the screen shows the word on the card and in the list, and the summary says "2 dangerous steps".
 - **Switching on a rule with a dangerous step needs three things:**
-  1. A dry run by the holder of this definition (its hash) in the last 24 hours, stored on the rule as `dry_run_at` and `dry_run_hash`.
+  1. A dry run by the holder of this definition (its hash), made by a person and not by an assistant or a script (D82), in the last 24 hours, stored on the rule as `dry_run_at`, `dry_run_hash` and `dry_run_by`.
   2. In the request, `confirm_dangerous` with that hash.
   3. The holder as caller.
   Without them the answer is `409 rule_needs_dry_run` or `409 rule_needs_confirmation`, and the rule stays off. A change to the steps changes the hash, so it asks again. Switching off never asks.
@@ -1039,6 +1039,29 @@ Wave AU6 added these, **decided on the product owner's behalf on 2026-12-07, and
 - **D66. Answers of the product owner to the open questions of the wave,** given on 2026-12-07: `{page.text}` is not cut; the newest label is acceptable for 1.0; the owner of a rule is told once a day, and only when a step was skipped for a value on every run of that day (to build in a later wave, with the failure notices of AU11).
 - **D67. Conditions have the same picker and the same list as steps.** The check answers the values of the conditions of the rule under conditions, and those of a *for each* step under step/<n>/conditions: the values a condition reads from the page and the rule, which are the page's title, address, author and owner and the name of the rule, marked inCondition in the catalogue, and a test keeps that mark equal to what the condition reads. The screen keeps no list for them either (D5 of spec 091). A condition judges no placeholder: one that stays as typed is compared as typed, as wave AU6 built it.
 - **D68. A step inside a *for each* step is judged at its place inside it,** with the page of each item whatever the trigger gives, and no pages found by a lookup. The check walks the steps of a rule through walkSteps, as everything that looks at its steps does, so a value in an arm is a problem beside its field with the place step/<n>/step/<m>, and the picker lists, for that place, the page of the item under the heading of the *for each* step.
+Decisions of wave AU8. They were taken on the product owner's behalf on 2026-12-07 where the spec left the question open, and they may be renumbered when other waves land their own.
+
+- **D69. A dry run counts only when it is the holder's own test of this rule, ends in `would_run`, and the rule has a dangerous step.** A test that ends in `skipped` or `failed` shows nothing of what the steps would do, so it is no basis for a confirmation. The record, its audit entry `rule.dry_run` and its outbox event are written in one transaction.
+- **D70. The hash covers the definition, the holder and the account.** Changing who holds the rule or which account it runs as changes what the steps do, so it asks again. A take-over clears the stored dry run.
+- **D71. A dry run counts for strictly less than 24 hours.** A time in the future does not count.
+- **D72. The guard asks when a rule ends up on and was off, or its hash changed.** A rule that is on and unchanged (a rename, a new description) is not asked, which keeps D12. A rule made switched on with a dangerous step is refused with `rule_needs_dry_run`, because it cannot have been tried yet.
+- **D73. A copy is dangerous only into another space.** In its own space it is safe. A rule of the instance has no space, so any space it names counts as another.
+- **D74. An action type that is not in the one table is dangerous and a problem (`not_an_action`).** No entry means no trust. The table is the only list of types.
+- **D75. The five page steps take their settings in two new fields, `mode` and `days`.** `set_review` has `mode` set or clear and `days` from 1 to 3650, and sets the date to today (UTC) plus `days`. `comments_closed` has `mode` close or open. A node that does not know the fields drops them when it saves the rule, and the rule then fails its check instead of doing something else.
+- **D76. A step that has nothing to do is skipped, not failed.** `unarchive` skips a page that is not archived (`not_archived`) or that has an archived page above it (`parent_archived`: it is not brought back while a page above it is archived). `ask_approval` skips in a space without fixed approvers (`no_approvers`), on a page that follows a workflow (`controlled`) and on a page that was never published (`nothing_to_approve`).
+- **D77. `ask_approval` asks about the published text and uses the fixed approvers of the space.** A draft of the account is not shown to anyone by a rule.
+- **D78. For an assistant the guard answers first.** A request that the guard would refuse gets its `409` and is never kept. Only a request that would pass it becomes a pending action, and the replay after approval runs the guard again as the person, so a dry run that ended meanwhile refuses the approval. A script token is held to the guard and needs no approval.
+- **D79. The client keeps a list of the always-dangerous types for the word on the card and in the list, and two tests tie it to the table of the server.** A copy into another space is marked only by the check of the server.
+- **D80. A dry run needs a saved rule, so the screen saves the rule switched off and then opens the dialog.** A rule that was not saved before stays off, with a message, until its holder switches it on again.
+- **D81. The hook for AU13 is `Definition.inSweep`.** It says no for every step now. When AU13 lands, it says yes for a step inside a *for each* over a scope, and `dangerousSteps` then counts a page step there as dangerous.
+
+Changes after the review of wave AU8, decided on the product owner's behalf on 2026-12-08, and open to renumbering like the ones above.
+
+- **D82. Only a person may make the try that counts.** A test made with an assistant's token, through a connection of an app (a grant), by a request replayed after an approval, or as a service account is shown but never counts and stores nothing. The check is in `recordDryRun`, so no caller can skip it, and the rule keeps who made the try (`dry_run_by`), which must be its holder. The answer to a switch-on after such a test is `rule_needs_dry_run`, and never a pending action. A person's own script token counts, because it is the person.
+- **D83. An assistant's request is judged in the order of the save.** The name and the trigger are checked first, then who holds the rule, then the guard. A holder who sends `take_over` is still the holder, so the request waits for approval like any other switch-on.
+- **D84. Ending a pause on a dangerous rule counts as switching it on.** A rule that stopped itself is not "already on": saving it needs a fresh try by a person and a confirmation, and an assistant's request waits for approval.
+- **D85. A body that cannot be read or parsed is answered, never passed on:** too large gives 413 and one that does not parse gives 400, as the save does.
+- **D86. The dialog always asks for a new try,** even when the rule has a fresh one, because the counts of an earlier try are not kept (accepted by the product owner; spec line "the dialog shows the counts of a fresh try" is read this way).
 
 ## Questions for the product owner
 

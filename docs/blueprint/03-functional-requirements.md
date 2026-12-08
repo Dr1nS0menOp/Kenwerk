@@ -42,6 +42,8 @@ In total 1818 requirements, counted on 2026-11-30: 1117 built, 124 partly, 27 on
 
 Wave AU7 built PLT-075 and PLT-076 (spec 121): the value picker and the values of every kind. That is one line from partly to built and one from new to built, so of the 1838 lines 1119 are built, 124 partly and 364 new (counted from the sentence above, not again from the code).
 
+Wave AU8 (spec 121) built PLT-027, which was partly, and PLT-176 to PLT-178, which were new: four more built, one less partly and three less new, so of the 1838 lines 1123 are built, 123 partly and 361 new (counted from the sentence above).
+
 ## Words we use
 
 | Word | Means |

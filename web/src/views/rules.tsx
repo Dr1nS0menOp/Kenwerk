@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type Space } from '../api';
+import { api, ApiError, type Space } from '../api';
 import { useCapabilities } from '../capabilities';
 import { ExperimentalOff } from '../components/experimental-off';
 import { Frame, spaceByKeyQuery } from '../components/frame';
@@ -11,9 +11,11 @@ import { ConfirmButton, Dialog, ErrorNote, Field, FilePicker, Loading, RelativeT
 import { Link, navigate } from '../router';
 import { TableBox } from '../components/table-box';
 import { EmptyState } from '../components/empty-state';
+import { SwitchOnDialog } from './switch-on';
 import {
   RULE_TEMPLATES,
   SCHEDULES,
+  SWITCH_ON_ASKS,
   TRIGGERS,
   ruleListPath,
   type Condition,
@@ -95,11 +97,14 @@ function RuleRow({ rule, spaceId }: { rule: Rule; spaceId: string | null }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ['rules', spaceId] });
+  // A rule with a dangerous step is switched on in a dialog that asks for a try first (PLT-178).
+  const [switching, setSwitching] = useState(false);
   const toggle = useMutation({
     mutationFn: () =>
       api.put(`/rules/${rule.id}`, { name: rule.name, enabled: !rule.enabled, definition: rule.definition }),
     onSettled: refresh,
   });
+  const turnOn = () => (rule.dangerous_steps.length > 0 ? setSwitching(true) : toggle.mutate());
   const copy = useMutation({
     mutationFn: () =>
       api.post(ruleListPath(spaceId), {
@@ -129,7 +134,7 @@ function RuleRow({ rule, spaceId }: { rule: Rule; spaceId: string | null }) {
       <td>{rule.owner_name}</td>
       <td>
         <span className="row">
-          <button type="button" className="ghost" onClick={() => toggle.mutate()}>
+          <button type="button" className="ghost" onClick={() => (rule.enabled ? toggle.mutate() : turnOn())}>
             {rule.enabled ? t('rules2.turnOff') : t('rules2.turnOn')}
           </button>
           <button type="button" className="ghost" onClick={() => copy.mutate()}>
@@ -146,6 +151,16 @@ function RuleRow({ rule, spaceId }: { rule: Rule; spaceId: string | null }) {
           />
         </span>
         <ErrorNote error={toggle.error ?? copy.error ?? remove.error} />
+        {switching && (
+          <SwitchOnDialog
+            rule={rule}
+            onClose={() => setSwitching(false)}
+            onDone={() => {
+              setSwitching(false);
+              void refresh();
+            }}
+          />
+        )}
       </td>
     </tr>
   );
@@ -755,12 +770,36 @@ function RuleForm({ rule }: { rule: Rule }) {
     setEnabled(rule.enabled);
     setDefinition(rule.definition);
   }, [rule]);
+  // The saved rule that waits for its holder to try its dangerous steps and confirm (PLT-178).
+  const [switching, setSwitching] = useState<Rule | null>(null);
   const save = useMutation({
-    mutationFn: () => api.put(`/rules/${rule.id}`, { name, enabled, definition }),
+    mutationFn: async () => {
+      try {
+        return await api.put<Rule>(`/rules/${rule.id}`, { name, enabled, definition });
+      } catch (err) {
+        // The server will not switch it on yet: the rule is saved off, and the holder is asked.
+        if (enabled && err instanceof ApiError && SWITCH_ON_ASKS.includes(err.code ?? '')) {
+          return api.put<Rule>(`/rules/${rule.id}`, { name, enabled: false, definition });
+        }
+        throw err;
+      }
+    },
+    onSuccess: (saved) => {
+      if (enabled && !saved.enabled && saved.problems.length === 0 && saved.dangerous_steps.length > 0) {
+        setSwitching(saved);
+      }
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ['rule', rule.id] }),
   });
   return (
     <>
+      {switching && (
+        <SwitchOnDialog
+          rule={switching}
+          onClose={() => setSwitching(null)}
+          onDone={() => setSwitching(null)}
+        />
+      )}
       <h1>{rule.name}</h1>
       {rule.paused_at && <p className="note">{t('rules2.pausedHelp')}</p>}
       {rule.problems.length > 0 && (

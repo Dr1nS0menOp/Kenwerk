@@ -3614,7 +3614,7 @@ mutate "approving a change of Administration needs no second factor" internal/ht
 mutate "an action of an ended credential is approved" internal/pending/pending.go \
   's.replace("\tif !ok {\n\t\treturn ErrChanged()\n", "\tif _ = ok; false {\n\t\treturn ErrChanged()\n")' $app -run '^TestAnActionOfARevokedTokenIsNeverApproved$'
 mutate "an approved action is not checked against the router" internal/httpapi/handlers_pending.go \
-  's.replace("if !found || route.Pattern != a.Route || !route.Access.Asks() || route.Access.Scope() == identity.ScopeNone {", "if _ = route; !found {")' $app -run '^TestAPendingActionCannotBecomeANeverRoute$'
+  's.replace("if !found || route.Pattern != a.Route || !route.Access.CanWait() || route.Access.Scope() == identity.ScopeNone {", "if _ = route; !found {")' $app -run '^TestAPendingActionCannotBecomeANeverRoute$'
 mutate "approving ignores that administration through assistants was turned off" internal/httpapi/handlers_pending.go \
   's.replace("\t\treturn section.AdministrationAllowed(), nil\n", "\t\treturn true, nil\n")' $app -run '^TestAdministrationThroughAssistantsIsOffUntilAConfirmedChange$'
 mutate "an action runs twice" internal/pending/pending.go \
@@ -3792,7 +3792,7 @@ mutate "a rule of a newer format is read without what it does not know" internal
 mutate "the format of a rule is taken from the client" internal/automation/service.go \
   's.replace("s.scheduleFrom(in.Definition), in.Definition.Format()); err != nil {", "s.scheduleFrom(in.Definition), max(in.Format, 1)); err != nil {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
 mutate "a For each step is of format 1" internal/automation/format.go \
-  's.replace("actionFormats    = map[string]int{ActForEach: 2}", "actionFormats    = map[string]int{ActForEach: 1}")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+  's.replace("actionFormats = map[string]int{ActForEach: 2,", "actionFormats = map[string]int{ActForEach: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 mutate "a For each step holds a For each step" internal/automation/foreach.go \
   's.replace("case ActForEach:\n\t\treturn fault{code: \"nested_for_each\"", "case \"\":\n\t\treturn fault{code: \"nested_for_each\"")' ./internal/automation/ -run '^TestAForEachHoldsNoForEach$'
 mutate "Find pages goes inside a For each step" internal/automation/foreach.go \
@@ -5152,6 +5152,113 @@ mutate "what a tool said has no bound" cmd/kenwerk/restore.go \
   's.replace("if len(msg) > maxToolSaid {", "if false {")' ./cmd/kenwerk/ -run '^TestWhatAToolSaidIsBounded$'
 mutate "gpg stops before its integrity check when the reader is done" cmd/kenwerk/restore.go \
   's.replace("\" || exit; cat >/dev/null; }\"", "\" || exit; }\"")' ./cmd/kenwerk/ -run '^TestAToolThatStopsReadingEarlyLetsGpgFinish$'
+
+# Spec 121, wave AU8: page steps, dangerous steps and the dry run.
+mutate "an action type nobody judged is safe" internal/automation/dangerous.go \
+  's.replace("\tcase safeStep:\n\t\treturn false", "\tcase safeStep, 0:\n\t\treturn false")' ./internal/automation/ -run '^TestATypeNobodyJudgedIsDangerous$'
+mutate "a copy into another space is safe" internal/automation/dangerous.go \
+  's.replace("return ruleSpace == nil || *a.SpaceID != *ruleSpace", "return false")' ./internal/automation/ -run '^TestACopyIsDangerousOnlyIntoAnotherSpace$'
+mutate "a dry run of other steps counts" internal/automation/guard.go \
+  's.replace("if r.dryRunAt == nil || r.dryRunHash != hash || r.dryRunBy != r.OwnerID {", "if r.dryRunAt == nil || r.dryRunBy != r.OwnerID {")' ./internal/automation/ -run '^TestOnlyADryRunOfTheSameStepsWithinADayCounts$'
+mutate "a dry run older than a day counts" internal/automation/guard.go \
+  's.replace("return age >= 0 \x26\x26 age < dryRunLifetime", "return age >= 0")' ./internal/automation/ -run '^TestOnlyADryRunOfTheSameStepsWithinADayCounts$'
+mutate "a dry run from the future counts" internal/automation/guard.go \
+  's.replace("return age >= 0 \x26\x26 age < dryRunLifetime", "return age < dryRunLifetime")' ./internal/automation/ -run '^TestOnlyADryRunOfTheSameStepsWithinADayCounts$'
+mutate "the hash of a confirmation ignores the account" internal/automation/dangerous.go \
+  's.replace("}{d, d.Format(), owner, account})", "}{d, d.Format(), owner, uuid.Nil})")' ./internal/automation/ -run '^TestAConfirmationNamesTheStepsAndWhoHoldsTheRule$'
+mutate "the hash of a confirmation ignores the holder" internal/automation/dangerous.go \
+  's.replace("}{d, d.Format(), owner, account})", "}{d, d.Format(), uuid.Nil, account})")' ./internal/automation/ -run '^TestAConfirmationNamesTheStepsAndWhoHoldsTheRule$'
+mutate "a dangerous rule goes on without a dry run" internal/automation/guard.go \
+  's.replace("if !e.rule.hasFreshDryRun(so.hash, s.now()) {", "if false {")' $app -run '^TestADangerousRuleNeedsADryRunBeforeItIsSwitchedOn$'
+mutate "a dangerous rule goes on without a confirmation" internal/automation/guard.go \
+  's.replace("if e.confirm != so.hash {", "if false {")' $app -run '^TestADryRunAloneIsNotAConfirmation$'
+mutate "a dangerous rule that is on is not asked again when its steps change" internal/automation/guard.go \
+  's.replace("if err != nil || before == hash {", "if err != nil || before != \"\" {")' $app -run '^TestChangingTheStepsOfADangerousRuleThatIsOnAsksAgain$'
+mutate "a dangerous rule that is on is asked again for a rename" internal/automation/guard.go \
+  's.replace("if err != nil || before == hash {", "if err != nil || before == \"\" {")' $app -run '^TestARuleThatWasOnBeforeTheGuardKeepsRunningAndIsNotAskedToStay$'
+mutate "a test by someone who does not hold the rule counts" internal/automation/run.go \
+  's.replace("if held {\n\t\t// Only a person holding", "if true {\n\t\t// Only a person holding")' $app -run '^TestADryRunByAnotherDoesNotCount$'
+mutate "a take-over keeps the dry run of the previous holder" internal/automation/service.go \
+  's.replace(", dry_run_at = NULL, dry_run_hash = NULL", "")' $app -run '^TestATakeOverEndsTheDryRunOfThePreviousHolder$'
+mutate "a script token waits for approval to switch on a rule" internal/httpapi/handlers_rule_approval.go \
+  's.replace("if p == nil || !p.ViaToken || !p.Assistant {", "if p == nil || !p.ViaToken {")' $app -run '^TestAScriptTokenIsHeldToTheGuardButNeedsNoApproval$'
+mutate "an assistant switches on a dangerous rule without approval" internal/httpapi/handlers_rule_approval.go \
+  's.replace("\tif !waits {\n", "\tif !waits || true {\n")' $app -run '^TestAnAssistantsSwitchOnOfATestedRuleWaitsForTheHolderAndIsAudited$'
+mutate "an assistant is asked to approve a switch-on the guard refused" internal/automation/guard.go \
+  's.replace("return len(so.steps) > 0, err", "return len(so.steps) > 0, nil")' $app -run '^TestAnAssistantIsRefusedAsAnyoneUntilTheDangerousRuleWasTried$'
+mutate "a rule renames a page to its own text" internal/automation/actions_page.go \
+  's.replace("s.Pages.Rename(ctx, c, page, expand(a.Title, values))", "s.Pages.Rename(ctx, c, page, a.Title)")' $app -run '^TestARuleRenamesAPageAndTheTitleMayHoldValues$'
+mutate "a review date counts from the day after" internal/automation/actions_page.go \
+  's.replace("AddDate(0, 0, a.Days)", "AddDate(0, 0, a.Days+1)")' $app -run '^TestARuleSetsTheReviewDateDaysAheadAndClearsIt$'
+mutate "a step that clears the review sets one" internal/automation/actions_page.go \
+  's.replace("if a.Mode != ModeSet {", "if a.Mode == \"\" {")' $app -run '^TestARuleSetsTheReviewDateDaysAheadAndClearsIt$'
+mutate "a step that opens the comments closes them" internal/automation/actions_page.go \
+  's.replace("a.Mode == ModeClose)", "a.Mode != ModeClose)")' $app -run '^TestARuleClosesAndOpensTheCommentsOfAPage$'
+mutate "a page under an archived page is brought back" internal/automation/actions_page.go \
+  's.replace("\"not_archived\", \"parent_archived\")", "\"not_archived\")")' $app -run '^TestARuleLeavesAPageInTheArchiveWhileThePageAboveItIsThere$'
+mutate "a space without approvers fails the step to ask" internal/automation/actions_page.go \
+  's.replace("\"controlled\", \"no_approvers\", \"nothing_to_approve\")", "\"controlled\", \"nothing_to_approve\")")' $app -run '^TestARuleThatAsksForApprovalInASpaceWithoutApproversSkipsTheStep$'
+mutate "a rule asks the approvers about a draft" internal/pages/approvals.go \
+  's.replace("RoundInput{UserIDs: people, Message: message, Published: true}", "RoundInput{UserIDs: people, Message: message}")' $app -run '^TestARuleAsksTheFixedApproversOfTheSpaceAboutThePublishedTextNotADraft$'
+mutate "a review further than ten years ahead is accepted" internal/automation/definition.go \
+  's.replace("maxReviewDays = 3650", "maxReviewDays = 36500")' $app -run '^TestTheCheckSaysWhatEachNewStepStillNeeds$'
+mutate "a review in no days is accepted" internal/automation/definition.go \
+  's.replace("case a.Days < 1 || a.Days > maxReviewDays:", "case a.Days < 0 || a.Days > maxReviewDays:")' $app -run '^TestTheCheckSaysWhatEachNewStepStillNeeds$'
+mutate "a step to rename may have no title" internal/automation/definition.go \
+  's.replace("return fault{code: \"give_new_title\", message: \"Give the new title.\"}", "return fault{}")' $app -run '^TestTheCheckSaysWhatEachNewStepStillNeeds$'
+mutate "a step of an unknown type is an action" internal/automation/definition.go \
+  's.replace("\t}\n\treturn fault{code: \"not_an_action\", message: \"Choose what this step does.\"}\n}", "\t}\n\treturn fault{}\n}")' $app -run '^TestTheCheckSaysWhatEachNewStepStillNeeds$'
+mutate "the check names no dangerous step" internal/automation/dangerous.go \
+  's.replace("if at.action.dangerous(ruleSpace) || d.inSweep(at) {", "if false \x26\x26 (at.action.dangerous(ruleSpace) || d.inSweep(at)) {")' $app -run '^TestTheCheckNamesTheDangerousStepsByPlace$'
+mutate "the check counts the steps from one" internal/automation/dangerous.go \
+  's.replace("DangerousStep{Step: at.index, Where: at.where, Type: at.action.Type}", "DangerousStep{Step: at.index + 1, Where: at.where, Type: at.action.Type}")' $app -run '^TestTheCheckNamesTheDangerousStepsByPlace$'
+mutate_web "a dangerous card is not marked" src/views/rule-chain/chain-model.ts \
+  's.replace("DANGEROUS_ACTIONS.includes(", "[].includes(")' src/views/rule-chain/chain-model.test.ts
+mutate "an assistant's switch-on with take_over skips the approval" internal/automation/guard.go \
+  's.replace("if err != nil || !held || !in.Enabled {", "if err != nil || !held || in.TakeOver || !in.Enabled {")' $app -run '^TestAnAssistantThatHoldsTheRuleCannotSkipApprovalWithTakeOver$'
+mutate "a request the save would refuse for its name waits for approval" internal/automation/guard.go \
+  's.replace("name, err := cleanName(in.Name)\n\tif err != nil {\n\t\treturn false, err\n\t}\n\tif err := s.checkSpaces", "name, err := in.Name, error(nil)\n\tif err != nil {\n\t\treturn false, err\n\t}\n\tif err := s.checkSpaces")' $app -run '^TestARequestTheSaveWouldRefuseIsNeverKeptForApproval$'
+mutate "a request the save would refuse for its trigger waits for approval" internal/automation/guard.go \
+  's.replace("if err := requireTrigger(in.Definition); err != nil {\n\t\treturn false, err", "if err := requireTrigger(in.Definition); err != nil \x26\x26 false {\n\t\treturn false, err")' $app -run '^TestARequestTheSaveWouldRefuseIsNeverKeptForApproval$'
+mutate "an assistant's try counts" internal/automation/guard.go \
+  's.replace("|| !triedByAPerson(c.Meta.Via) {", "{")' $app -run '^TestAnAssistantsTryDoesNotCountAndStoresNothing$'
+mutate "a service account's try counts" internal/automation/guard.go \
+  's.replace("if service, err := s.isServiceAccount(ctx, c.UserID); err != nil || service {", "if service, err := s.isServiceAccount(ctx, c.UserID); err != nil \x26\x26 service {")' $app -run '^TestAServiceAccountsTryDoesNotCount$'
+mutate "the try of an assistant token is taken for a person's" internal/automation/guard.go \
+  's.replace("return !via.Assistant \x26\x26 via.Kind", "return via.Kind")' ./internal/automation/ -run '^TestOnlyAPersonsOwnTryCounts$'
+mutate "the try of an app connected through a grant counts" internal/automation/guard.go \
+  's.replace("via.Kind != audit.ViaGrant \x26\x26 ", "")' ./internal/automation/ -run '^TestOnlyAPersonsOwnTryCounts$'
+mutate "the try of a replayed request counts" internal/automation/guard.go \
+  's.replace("via.PendingActionID == \"\" \x26\x26 ", "")' ./internal/automation/ -run '^TestOnlyAPersonsOwnTryCounts$'
+mutate "the try of a request a person approved counts" internal/automation/guard.go \
+  's.replace(" \x26\x26 via.ApprovedBy == \"\"", "")' ./internal/automation/ -run '^TestOnlyAPersonsOwnTryCounts$'
+mutate "a try made by someone else than the holder counts" internal/automation/guard.go \
+  's.replace(" || r.dryRunBy != r.OwnerID {", " {")' ./internal/automation/ -run '^TestOnlyADryRunOfTheSameStepsWithinADayCounts$'
+mutate "a try of a rule that changed holder under it is kept" internal/automation/guard.go \
+  's.replace("WHERE id = $1 AND owner_id = $4 AND account_id = $5", "WHERE id = $1 AND $4::uuid IS NOT NULL AND account_id = $5")' $app -run '^TestATryThatLostTheRuleToATakeOverWhileItRanDoesNotCount$'
+mutate "a try of a rule that changed account under it is kept" internal/automation/guard.go \
+  's.replace("WHERE id = $1 AND owner_id = $4 AND account_id = $5", "WHERE id = $1 AND owner_id = $4 AND $5::uuid IS NOT NULL")' $app -run '^TestATryThatLostTheRuleToATakeOverWhileItRanDoesNotCount$'
+mutate "a try made this very moment does not count" internal/automation/guard.go \
+  's.replace("return age >= 0 \x26\x26 age < dryRunLifetime", "return age > 0 \x26\x26 age < dryRunLifetime")' ./internal/automation/ -run '^TestOnlyADryRunOfTheSameStepsWithinADayCounts$'
+mutate "a try exactly a day old counts" internal/automation/guard.go \
+  's.replace("return age >= 0 \x26\x26 age < dryRunLifetime", "return age >= 0 \x26\x26 age <= dryRunLifetime")' ./internal/automation/ -run '^TestOnlyADryRunOfTheSameStepsWithinADayCounts$'
+mutate "ending the pause of a dangerous rule asks nothing" internal/automation/guard.go \
+  's.replace("e.was.Enabled \x26\x26 e.was.PausedAt == nil {", "e.was.Enabled {")' $app -run '^TestAPausedDangerousRuleNeedsATryAndApprovalToStartAgain$'
+mutate "a body that is too large is answered as a bad one" internal/httpapi/handlers_rule_approval.go \
+  's.replace("if errors.As(err, \x26tooLarge) {", "if errors.As(err, \x26tooLarge) \x26\x26 err == nil {")' $app -run '^TestABodyThatIsBrokenOrTooLargeIsAnsweredAndNeverPassedOn$'
+# Spec 121, wave AU8 after the rebase: the guard covers the arm of a For each step, the conditions and the format.
+mutate "a dangerous step inside a For each is not listed" internal/automation/dangerous.go \
+  's.replace("if at.action.dangerous(ruleSpace) || d.inSweep(at) {", "if !at.inArm \x26\x26 (at.action.dangerous(ruleSpace) || d.inSweep(at)) {")' ./internal/automation/ -run '^TestADangerousStepInsideAForEachIsListedAtItsPlace$'
+mutate "a step of an arm is counted at the For each step" internal/automation/guard.go \
+  's.replace("return whereInArm(i, \"step/\"+strconv.Itoa(j))", "return whereInArm(i, \"step/\"+strconv.Itoa(j+1))")' ./internal/automation/ -run '^TestADryRunCountsTheStepsInsideAForEachAtTheirPlace$'
+mutate "the hash leaves out the conditions" internal/automation/dangerous.go \
+  's.replace("}{d, d.Format(), owner, account})", "}{Definition{Trigger: d.Trigger, Actions: d.Actions}, d.Format(), owner, account})")' ./internal/automation/ -run '^TestTheGuardHashCoversTheConditionsAndTheArm$'
+mutate "a rule does not say what its trigger gives" internal/automation/guard.go \
+  's.replace("r.Gives = r.Definition.Trigger.gives()", "r.Gives = \"\"")' $app -run '^TestADangerousRuleCannotBeMadeSwitchedOn$'
+mutate "a dangerous step inside a For each needs no try" internal/automation/dangerous.go \
+  's.replace("if at.action.dangerous(ruleSpace) || d.inSweep(at) {", "if !at.inArm \x26\x26 (at.action.dangerous(ruleSpace) || d.inSweep(at)) {")' $app -run '^TestADangerousStepInsideAForEachAsksLikeOneAtTheTop$'
+mutate "the page steps of AU8 are of format 1" internal/automation/format.go \
+  's.replace("ActRename: 2, ActUnarchive: 2, ActSetReview: 2, ActAskApproval: 2,", "ActRename: 1, ActUnarchive: 1, ActSetReview: 1, ActAskApproval: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

@@ -189,6 +189,31 @@ function placedSentence(a: RuleAction, names: Names): Sentence {
   }
 }
 
+/** The steps that change a page's title, review date, approval or comments (spec 121, PLT-176). */
+function pageStepSentence(a: RuleAction): Sentence {
+  switch (a.type) {
+    case 'rename':
+      return filled(a.title) ? line('action_rename', 'plain', { title: a.title ?? '' }) : needs('new_title');
+    case 'unarchive':
+      return line('action_unarchive', 'plain');
+    case 'ask_approval':
+      return filled(a.text)
+        ? line('action_ask_approval_text', 'plain', { text: a.text ?? '' })
+        : line('action_ask_approval', 'plain');
+    case 'set_review':
+      if (a.mode === 'clear') return line('action_review_clear', 'plain');
+      if (a.mode !== 'set') return needs('review');
+      return (a.days ?? 0) >= 1
+        ? line('action_review_set', 'plain', { count: a.days ?? 0 })
+        : needs('review_days');
+    case 'comments_closed':
+      if (a.mode !== 'close' && a.mode !== 'open') return needs('comments');
+      return line(`action_comments_${a.mode}`, 'plain');
+    default:
+      return needs('action');
+  }
+}
+
 function actionSentence(a: RuleAction, names: Names): Sentence {
   if (RECIPIENT_STEPS.includes(a.type)) {
     const who = recipient(a, names);
@@ -225,7 +250,7 @@ function actionSentence(a: RuleAction, names: Names): Sentence {
         ? line('action_chat', 'plain', { address: a.address ?? '', text: a.text ?? '' })
         : needs('text');
     default:
-      return needs('action');
+      return pageStepSentence(a);
   }
 }
 

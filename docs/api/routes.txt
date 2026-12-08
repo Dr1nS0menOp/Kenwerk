@@ -650,7 +650,7 @@ PUT /api/v1/pages/{id}/verification                            object:page.edit 
 PUT /api/v1/pages/{id}/watch                                   object:page.view scope:content:write
 PUT /api/v1/pages/{id}/watchers/{user}                         object:page.watchers scope:content:write
 PUT /api/v1/pages/{id}/workflow                                object:page.workflow scope:content:write
-PUT /api/v1/rules/{id}                                         object:space.automation scope:spaces:manage
+PUT /api/v1/rules/{id}                                         object:space.automation scope:spaces:manage ask-when
 PUT /api/v1/sites/{id}/pages                                   object:site.publish scope:content:share ask
 PUT /api/v1/spaces/{id}/access-answer                          object:space.administer scope:spaces:manage
 PUT /api/v1/spaces/{id}/approvals                              object:space.approvals scope:spaces:manage

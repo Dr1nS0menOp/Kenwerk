@@ -59,6 +59,7 @@ interface StepCardProps {
   chain: Chain;
   names: Names;
   problems: Problem[];
+  dangerous: boolean;
   selected: boolean;
   lifted: boolean;
   drag: ReturnType<typeof useCardDrag>;
@@ -83,6 +84,7 @@ function StepCard({
   chain,
   names,
   problems,
+  dangerous,
   selected,
   lifted,
   drag,
@@ -139,6 +141,7 @@ function StepCard({
             {title}
             <span className="visually-hidden">{'. '}</span>
           </span>
+          {dangerous && <span className="danger-word">{t('ruleChain.dangerous')}</span>}
           {count > 0 && (
             <span className="step-warning" aria-hidden="true">
               <IconPanelWarning size={SMALL_ICON_SIZE} />
@@ -234,6 +237,7 @@ export function Canvas({
   chain,
   names,
   problems,
+  dangerous,
   selected,
   actions,
   onChange,
@@ -244,6 +248,8 @@ export function Canvas({
   chain: Chain;
   names: Names;
   problems: Problem[][];
+  /** Which cards are dangerous steps, by their place in the chain. */
+  dangerous: boolean[];
   selected: number | null;
   actions: StepActions;
   onChange: (chain: Chain) => void;
@@ -321,6 +327,7 @@ export function Canvas({
                 chain={chain}
                 names={names}
                 problems={problems[i] ?? []}
+                dangerous={dangerous[i] ?? false}
                 selected={selected === i}
                 lifted={lifted === i}
                 drag={drag}

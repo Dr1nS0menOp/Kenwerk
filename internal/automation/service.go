@@ -111,9 +111,24 @@ type Rule struct {
 	Format int `json:"format"`
 	// YouHold says whether the person asking holds the rule (spec 092), so a screen offers a
 	// take-over rather than a save that fails. The server decides either way.
-	YouHold   bool `json:"you_hold"`
-	nextRunAt *time.Time
-	toldAt    *time.Time
+	YouHold bool `json:"you_hold"`
+	// Gives says what the trigger gives the steps (the same word as the check), so the dialog of a
+	// dry run asks for a page to try on only when there is one.
+	Gives string `json:"gives"`
+	// Dangerous names the steps that need the holder's dry run and a confirmation before the
+	// rule goes on (PLT-177, PLT-178).
+	Dangerous []DangerousStep `json:"dangerous_steps"`
+	// DefinitionHash is what a confirmation must name: the steps and who holds the rule.
+	DefinitionHash string `json:"definition_hash"`
+	// DryRunAt is when the holder last tested these very steps; empty when they tested others.
+	DryRunAt *time.Time `json:"dry_run_at"`
+	// DryRunFresh says whether that test still counts for switching the rule on.
+	DryRunFresh bool `json:"dry_run_fresh"`
+	nextRunAt   *time.Time
+	toldAt      *time.Time
+	dryRunAt    *time.Time
+	dryRunHash  string
+	dryRunBy    uuid.UUID
 }
 
 // Input is what a person sends to make or change a rule.
@@ -128,6 +143,9 @@ type Input struct {
 	// Format is the format the client wrote the rule in, if it says: one newer than this release
 	// knows is refused rather than read without what it does not know (spec 121, D32).
 	Format int `json:"format,omitempty"`
+	// ConfirmDangerous is the definition_hash of the steps the holder confirms, to switch on a
+	// rule with a dangerous step (PLT-178). It is read only when the rule goes on.
+	ConfirmDangerous string `json:"confirm_dangerous"`
 }
 
 // errHeld answers someone who may manage a rule but does not hold it, and tries to
@@ -140,14 +158,15 @@ const ruleColumns = `r.id, r.space_id, r.name, r.enabled, r.definition, r.owner_
 	r.paused_at, r.next_run_at, r.told_at,
 	(SELECT max(x.created_at) FROM automation_runs x WHERE x.rule_id = r.id),
 	COALESCE((SELECT x.state FROM automation_runs x WHERE x.rule_id = r.id ORDER BY x.created_at DESC LIMIT 1), ''),
-	EXISTS (SELECT 1 FROM automation_hooks h WHERE h.rule_id = r.id)
+	EXISTS (SELECT 1 FROM automation_hooks h WHERE h.rule_id = r.id),
+	r.dry_run_at, COALESCE(r.dry_run_hash, ''), COALESCE(r.dry_run_by, '00000000-0000-0000-0000-000000000000'::uuid)
 	FROM automation_rules r LEFT JOIN users o ON o.id = r.owner_id `
 
 func scanRule(row pgx.Row) (Rule, error) {
 	var r Rule
 	var definition []byte
 	err := row.Scan(&r.ID, &r.SpaceID, &r.Name, &r.Enabled, &definition, &r.OwnerID, &r.OwnerName, &r.AccountID,
-		&r.PausedAt, &r.nextRunAt, &r.toldAt, &r.LastRunAt, &r.LastState, &r.HasHook)
+		&r.PausedAt, &r.nextRunAt, &r.toldAt, &r.LastRunAt, &r.LastState, &r.HasHook, &r.dryRunAt, &r.dryRunHash, &r.dryRunBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, apperr.NotFound()
 	}
@@ -249,6 +268,9 @@ func (s *Service) forViewer(ctx context.Context, c identity.Caller, r Rule) (Rul
 	if err != nil {
 		return r, err
 	}
+	if r, err = s.withGuard(r); err != nil {
+		return r, err
+	}
 	r.YouHold, err = s.holds(ctx, c, r)
 	return r, err
 }
@@ -326,8 +348,14 @@ func (s *Service) mayLend(ctx context.Context, c identity.Caller, account uuid.U
 	if err != nil || !isAdmin {
 		return false, err
 	}
+	return s.isServiceAccount(ctx, account)
+}
+
+// isServiceAccount says whether an account is a service account. An account that does not
+// exist is not one.
+func (s *Service) isServiceAccount(ctx context.Context, account uuid.UUID) (bool, error) {
 	var kind string
-	err = s.Pool.QueryRow(ctx, "SELECT type FROM users WHERE id = $1", account).Scan(&kind)
+	err := s.Pool.QueryRow(ctx, "SELECT type FROM users WHERE id = $1", account).Scan(&kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -384,9 +412,23 @@ func (s *Service) checkSpaces(ctx context.Context, spaceID *uuid.UUID, d *Defini
 	return nil
 }
 
-// mayEnable refuses to switch on a rule that still has problems, and names each, so the
+// mayEnable decides whether a rule may be left on: it has no problems left (PLT-078), and
+// every dangerous step it newly puts to work has the holder's own fresh dry run and a
+// confirmation (PLT-178). It answers with what the guard found, for the audit event.
+func (s *Service) mayEnable(ctx context.Context, e enabling) (switchOn, error) {
+	if err := s.ruleReady(ctx, e.rule); err != nil {
+		return switchOn{}, err
+	}
+	so, err := e.switchOn()
+	if err != nil || len(so.steps) == 0 {
+		return so, err
+	}
+	return so, s.requireDryRun(ctx, e, so)
+}
+
+// ruleReady refuses to switch on a rule that still has problems, and names each, so the
 // screen can show them on their cards (spec 091, PLT-078).
-func (s *Service) mayEnable(ctx context.Context, r Rule) error {
+func (s *Service) ruleReady(ctx context.Context, r Rule) error {
 	checked, err := s.withProblems(ctx, r)
 	if err != nil {
 		return err
@@ -481,7 +523,8 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, spaceID *uuid.U
 	}
 	r := Rule{ID: ids.New(), SpaceID: spaceID, Name: name, Enabled: in.Enabled, Definition: in.Definition, OwnerID: c.UserID, AccountID: account}
 	if r.Enabled {
-		if err := s.mayEnable(ctx, r); err != nil {
+		// A rule that does not exist yet has no dry run, so one with a dangerous step is made off.
+		if _, err := s.mayEnable(ctx, enabling{caller: c, rule: r, confirm: in.ConfirmDangerous}); err != nil {
 			return r, err
 		}
 	}
@@ -542,17 +585,15 @@ func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name st
 	if err := s.admit(ctx, in, &r.Definition); err != nil {
 		return r, err
 	}
-	account := r.AccountID
-	if in.AccountID != nil {
-		var err error
-		if account, err = s.account(ctx, c, in); err != nil {
-			return r, err
-		}
+	account, err := s.accountFor(ctx, c, r, in)
+	if err != nil {
+		return r, err
 	}
 	read := r
 	r.Name, r.Enabled, r.Definition, r.AccountID = name, in.Enabled, in.Definition, account
+	var guarded switchOn
 	if r.Enabled {
-		if err := s.mayEnable(ctx, r); err != nil {
+		if guarded, err = s.mayEnable(ctx, enabling{caller: c, rule: r, was: &read, confirm: in.ConfirmDangerous}); err != nil {
 			return r, err
 		}
 	}
@@ -570,12 +611,34 @@ func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name st
 		if tag.RowsAffected() == 0 {
 			return errMoved()
 		}
-		return s.recordChange(ctx, tx, c, "rule.changed", r)
+		return s.recordWith(ctx, tx, c, "rule.changed", r, changeDetails(r, guarded))
 	})
 	if err != nil {
 		return r, err
 	}
 	return s.Get(ctx, c, r.ID)
+}
+
+// accountFor is the account a change of a rule gives it: the one it has, or the one the
+// request asks for, when the caller may lend it.
+func (s *Service) accountFor(ctx context.Context, c identity.Caller, r Rule, in Input) (uuid.UUID, error) {
+	if in.AccountID == nil {
+		return r.AccountID, nil
+	}
+	return s.account(ctx, c, in)
+}
+
+// changeDetails are the details of rule.changed. A change that switched dangerous steps on
+// says so, with the hash that was confirmed and when the dry run was made (PLT-178): never
+// a title, a body or a secret.
+func changeDetails(r Rule, guarded switchOn) map[string]any {
+	details := map[string]any{"name": r.Name, "enabled": r.Enabled}
+	if len(guarded.steps) > 0 {
+		details["confirmed_dangerous"] = true
+		details["hash"] = guarded.hash
+		details["dry_run_at"] = r.dryRunAt
+	}
+	return details
 }
 
 // switchOff lets someone who may manage a rule, but does not hold it, switch it off
@@ -637,7 +700,8 @@ func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name 
 	r.Name, r.Enabled, r.Definition, r.OwnerID, r.AccountID = name, false, in.Definition, c.UserID, account
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE automation_rules SET name = $2, enabled = false, definition = $3, trigger = $4, owner_id = $5,
-			account_id = $6, next_run_at = $7, paused_at = NULL, updated_at = now(), format = $10 WHERE id = $1 AND owner_id = $8 AND account_id = $9`,
+			account_id = $6, next_run_at = $7, paused_at = NULL, dry_run_at = NULL, dry_run_hash = NULL, dry_run_by = NULL, updated_at = now(), format = $10
+			WHERE id = $1 AND owner_id = $8 AND account_id = $9`,
 			r.ID, r.Name, raw, in.Definition.Trigger.Kind, r.OwnerID, r.AccountID, s.scheduleFrom(in.Definition), previous.OwnerID, previous.AccountID,
 			in.Definition.Format())
 		if err != nil {

@@ -30,6 +30,17 @@ Two things are kept apart on purpose. A value that does not exist, such as `{pag
 | `{rule.name}` | The name of the rule | always |
 
 When an event names several people, the value is the first one it names. The text of a page, `{page.text}`, is given only to a step that asks for it.
+A rule can rename a page, bring an archived page back, set or clear the next review, ask the fixed
+approvers of the space to approve the published text, and close or open the comments. A step that
+has nothing to do, such as bringing back a page that is not archived, is skipped and says why.
+
+Some steps can do harm that is hard to undo: delete, archive, move, restrict, change owner, call a
+webhook, send a chat message or mail, and copy into another space. Their cards say **Dangerous**.
+To switch on a rule with such a step, its holder first tries it on a page, reads what each
+dangerous step would do, and confirms. A try counts for a day and only for the steps as they were
+tried: change a step, and the rule asks again. A rule that is already on is not asked again unless
+its steps change. An assistant that switches such a rule on waits until its person approves it.
+
 ### People
 
 Who holds which role in this space. A role decides what someone may do here.

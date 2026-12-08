@@ -14,6 +14,7 @@ import { Field } from '../../components/ui';
 import {
   ACTIONS,
   CONDITION_KINDS,
+  DANGEROUS_ACTIONS,
   ENGINE_TRIGGERS,
   EVENT_TRIGGERS,
   INSTANCE_ONLY_TRIGGERS,
@@ -53,6 +54,8 @@ export interface PanelProps {
   problems: PlacedProblems;
   /** The values the server's check offers each step. */
   offered: Offered;
+  /** Which cards are dangerous steps, by their place in the chain. */
+  dangerous: boolean[];
   needInput: number;
   fromTemplate: boolean;
   selected: number | null;
@@ -98,6 +101,7 @@ function Summary({
   needInput,
   fromTemplate,
   problems,
+  dangerous,
   place,
   onName,
   onSelect,
@@ -109,6 +113,7 @@ function Summary({
   const ownerId = saved?.owner_id ?? me?.user.id ?? '';
   const owner = useQuery({ ...personQuery(ownerId), enabled: ownerId !== '' }).data;
   const tiles = chain.cards.filter((card) => card.kind === 'trigger' || card.kind === 'action');
+  const dangerousCount = dangerous.filter(Boolean).length;
   return (
     <div className="chain-summary">
       <div className="summary-tiles" aria-hidden="true">
@@ -121,6 +126,12 @@ function Summary({
       <h2 className="summary-name">{name || t('rules2.newName')}</h2>
       {fromTemplate && <span className="bordered-word">{t('ruleChain.fromTemplate')}</span>}
       {needInput > 0 && <p className="summary-needs">{t('ruleChain.needInput', { count: needInput })}</p>}
+      {dangerousCount > 0 && (
+        <p className="summary-danger">
+          <span className="danger-word">{t('ruleChain.dangerous')}</span>{' '}
+          {t('ruleChain.dangerousCount', { count: dangerousCount })}
+        </p>
+      )}
       {problems.general.map((p) => (
         <p key={`${p.where ?? ''}-${p.code ?? p.message}`} className="field-error">
           {words(p)}
@@ -167,10 +178,14 @@ function StepPanel(props: PanelProps & { card: Card; index: number }) {
 interface TypeRow {
   id: string;
   label: string;
+  /** An action that is dangerous whatever its settings, said in words (PLT-177). */
+  danger?: boolean;
 }
 
-function rowsOf(ids: string[], label: (id: string) => string): TypeRow[] {
-  return ids.map((id) => ({ id, label: label(id) })).sort((a, b) => a.label.localeCompare(b.label));
+function rowsOf(ids: string[], label: (id: string) => string, danger: string[] = []): TypeRow[] {
+  return ids
+    .map((id) => ({ id, label: label(id), danger: danger.includes(id) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 type TriggerGroup = 'all' | 'engine' | 'kenwerk';
@@ -255,7 +270,7 @@ function TypeList({
     sections = [
       {
         id: 'actions',
-        rows: found(rowsOf(ACTIONS, (id) => t(`ruleChain.title.action_${id}`))),
+        rows: found(rowsOf(ACTIONS, (id) => t(`ruleChain.title.action_${id}`), DANGEROUS_ACTIONS)),
         counted: false,
       },
     ];
@@ -340,6 +355,7 @@ function TypeList({
                         <KindIcon card={card} size={ICON_SIZE - 2} />
                       </span>
                       {row.label}
+                      {row.danger && <span className="danger-word">{t('ruleChain.dangerous')}</span>}
                     </button>
                   </li>
                 );
@@ -366,6 +382,7 @@ function StepSettings({
   problems,
   actions,
   offered,
+  dangerous,
   onChange,
   onSelect,
   onSay,
@@ -437,6 +454,11 @@ function StepSettings({
       <p className="muted">
         {t(`ruleChain.about_${kindWord}`)} <GuideLink path={RULES_GUIDE}>{t('ruleChain.help')}</GuideLink>
       </p>
+      {dangerous[index] && (
+        <Notice kind="warning" title={t('ruleChain.dangerousTitle')}>
+          <p>{t('ruleChain.dangerousNote')}</p>
+        </Notice>
+      )}
       {fit.map((p) => (
         <Notice key={`${p.where ?? ''}-${p.code ?? ''}`} kind="warning" title={t('ruleChain.mayNotFit')}>
           <p>{words(p)}</p>

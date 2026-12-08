@@ -84,7 +84,7 @@ func (s *Service) onPage(ctx context.Context, r *run, a Action, page uuid.UUID, 
 	case ActTask:
 		return s.assignTask(ctx, r, a, page, values)
 	default:
-		return "unknown_action", nil
+		return s.pageStep(ctx, r, a, page, values)
 	}
 	return "", err
 }
@@ -331,9 +331,10 @@ func (s *Service) preview(ctx context.Context, r *run, a Action, page *uuid.UUID
 
 func previewPermission(kind string) string {
 	switch kind {
-	case ActMove, ActAddLabel, ActDropLabel, ActStatus, ActOwner, ActTask:
+	case ActMove, ActAddLabel, ActDropLabel, ActStatus, ActOwner, ActTask,
+		ActRename, ActSetReview, ActAskApproval, ActCommentsClosed:
 		return permissions.PageEdit
-	case ActArchive:
+	case ActArchive, ActUnarchive:
 		return permissions.PageArchive
 	case ActDelete:
 		return permissions.ActionPageDelete

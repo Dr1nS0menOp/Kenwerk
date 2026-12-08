@@ -127,6 +127,9 @@ type RoundInput struct {
 	UserIDs []uuid.UUID
 	Message string
 	DueOn   string
+	// Published asks about the published page, never about the asker's own draft. A rule asks
+	// this way: nobody has written a draft for it, and its account's draft is not its to show.
+	Published bool
 }
 
 func (in RoundInput) validate() error {
@@ -147,7 +150,11 @@ func (in RoundInput) validate() error {
 // insertRound writes the round and closes the one before it. A new round replaces
 // an open one, so a page has at most one question open.
 func (s *Service) insertRound(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, in RoundInput) (uuid.UUID, error) {
-	title, doc, err := frozenText(ctx, tx, p, c.UserID)
+	drafter := c.UserID
+	if in.Published {
+		drafter = uuid.Nil // no draft belongs to nobody
+	}
+	title, doc, err := frozenText(ctx, tx, p, drafter)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -210,6 +217,29 @@ func (s *Service) AskApproval(ctx context.Context, c identity.Caller, id uuid.UU
 		return err
 	})
 	return round, cannotSee, err
+}
+
+// AskSpaceApprovers asks the fixed approvers of the page's space to approve it, as the
+// approval rule of the space says, for someone who may edit the page (spec 121, PLT-176). It
+// answers the same as AskApproval. A space without fixed approvers is a conflict, so a rule
+// never asks nobody. The text is the published page, not the asker's draft.
+func (s *Service) AskSpaceApprovers(ctx context.Context, c identity.Caller, id uuid.UUID, message string) (uuid.UUID, []uuid.UUID, error) {
+	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
+		return uuid.Nil, nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT a.user_id FROM space_approvers a JOIN pages p ON p.space_id = a.space_id
+		WHERE p.id = $1 ORDER BY a.user_id LIMIT $2`, id, maxApprovers)
+	if err != nil {
+		return uuid.Nil, nil, err
+	}
+	people, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return uuid.Nil, nil, err
+	}
+	if len(people) == 0 {
+		return uuid.Nil, nil, apperr.Conflict("no_approvers", "The space of this page has no fixed approvers to ask.")
+	}
+	return s.AskApproval(ctx, c, id, RoundInput{UserIDs: people, Message: message, Published: true})
 }
 
 // mayReadRound: someone named in a round may read its frozen copy when they hold

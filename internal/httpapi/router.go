@@ -41,6 +41,11 @@ type Access struct {
 	// ask puts the route in the approval class: a credential that must ask gets a pending action
 	// the person approves, not the route (spec 096, wave MC5).
 	ask bool
+	// askWhen names the request that makes a route ask, for a route that asks only for some of
+	// its requests, such as switching on a rule with a dangerous step. The handler decides, once
+	// it has read the request, and then makes the pending action. It is empty for every other
+	// route (spec 121, PLT-184).
+	askWhen string
 }
 
 // Public routes need no session. Every use must carry a comment explaining why.
@@ -99,6 +104,9 @@ func (a Access) String() string {
 	if a.ask {
 		rule += " ask"
 	}
+	if a.askWhen != "" {
+		rule += " ask-when"
+	}
 	return rule
 }
 
@@ -107,6 +115,14 @@ func (a Access) Scope() string { return a.scope }
 
 // Asks says whether the route is in the approval class (spec 096, wave MC5).
 func (a Access) Asks() bool { return a.ask }
+
+// AsksWhen says in words which requests of a route make it ask, or "" when it never asks for some
+// requests only. A pending action may be made for it, and approved, as for a route that asks.
+func (a Access) AsksWhen() string { return a.askWhen }
+
+// CanWait says whether a request to the route may become a pending action: the route always
+// asks, or asks for some requests.
+func (a Access) CanWait() bool { return a.ask || a.askWhen != "" }
 
 func (a Access) base() string {
 	switch a.kind {
@@ -158,6 +174,7 @@ func (r *Router) Handle(pattern string, a Access, h http.Handler) {
 	a = withAdministrationRule(pattern, a)
 	a = r.withScope(pattern, a)
 	a.ask = asks(pattern, a.scope)
+	a.askWhen = askWhen[pattern]
 	r.routes = append(r.routes, Route{Pattern: pattern, Access: a})
 	r.mux.Handle(pattern, namedSpan(pattern, r.enforce(a, h)))
 }

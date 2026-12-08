@@ -40,6 +40,13 @@ func (s *Server) askApproval(w http.ResponseWriter, r *http.Request, a Access, p
 	if !s.tokenMayGoOn(w, r, a, p) || !s.administrationMayBeAsked(w, r, p) || !s.holdsPermission(w, r, a, p) {
 		return
 	}
+	s.createPending(w, r, p)
+}
+
+// createPending turns the request, as it stands, into a pending action and answers with it. The
+// checks of the credential have been made: by askApproval for a route that asks, or by the
+// router before a handler that asks for some of its requests only (askWhen).
+func (s *Server) createPending(w http.ResponseWriter, r *http.Request, p *identity.Principal) {
 	body, ok := askedBody(w, r)
 	if !ok {
 		return

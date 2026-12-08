@@ -27,6 +27,9 @@ type Checked struct {
 	// its place such as step/2 or condition/0 (spec 121, PLT-075). The screen lists them in its
 	// picker and keeps no list of its own.
 	Values map[string][]Value `json:"values"`
+	// Dangerous says which steps need a dry run and a confirmation before the rule goes on
+	// (PLT-177), so a card and the list of steps say so in words.
+	Dangerous []DangerousStep `json:"dangerous"`
 }
 
 // Check judges a definition for a rule of a space, or of the instance when spaceID is nil,
@@ -46,7 +49,7 @@ func (s *Service) Check(ctx context.Context, c identity.Caller, spaceID *uuid.UU
 		return Checked{}, err
 	}
 	return Checked{Problems: append(problems, gone...), Names: names, Format: d.Format(), Gives: d.Trigger.gives(),
-		Values: d.valuesByStep(spaceID != nil)}, nil
+		Values: d.valuesByStep(spaceID != nil), Dangerous: d.dangerousSteps(spaceID)}, nil
 }
 
 // namesFor names what a definition refers to, each through the module that owns it and as

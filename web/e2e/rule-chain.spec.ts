@@ -305,6 +305,110 @@ test.describe('rules as a chain of cards', () => {
     await member.context().close();
   });
 
+  test('a rule with a dangerous step is switched on only after its holder tried it and confirmed', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Danger');
+    const title = unique('Archive me');
+    await publishedPage(page, space.id, title, 'x');
+    const id = await makeRule(page, space.id, 'Archive by hand', {
+      trigger: { kind: 'manual' },
+      actions: [{ type: 'add_label', label: 'old' }, { type: 'archive' }],
+    });
+    await page.goto(`/rules/${id}`);
+
+    // The dangerous step says so in words on its card, and its panel says why it matters.
+    await expect(card(page, /^Then: Archive the page.*Dangerous/)).toBeVisible();
+    await expect(card(page, /^Then: Add a label.*Dangerous/)).toHaveCount(0);
+    await card(page, /^Then: Archive the page/).click();
+    await expect(page.getByText('This step is dangerous', { exact: true })).toBeVisible();
+
+    // Saving it on asks for a try first, and keeps the rule off until then.
+    await page.getByRole('button', { name: 'Save and switch on' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Switch on Archive by hand?' });
+    await expect(dialog).toBeVisible();
+    const confirm = dialog.getByRole('button', { name: /^I have seen what it would do/ });
+    await expect(confirm).toBeDisabled();
+    await checkAccessibility(page);
+    expect(
+      ((await (await page.request.get(`/api/v1/rules/${id}`)).json()) as { enabled: boolean }).enabled,
+    ).toBe(false);
+
+    // The try names the pages it would touch, and only then can the holder confirm.
+    await dialog.getByRole('searchbox', { name: 'A page to try the rule on' }).fill(title);
+    await dialog.getByRole('button', { name: title }).click();
+    await dialog.getByRole('button', { name: 'Try the rule' }).click();
+    const result = dialog.getByRole('region', { name: 'What the dangerous steps would do' });
+    await expect(result.getByText('Step 2: Archive the page')).toBeVisible();
+    await expect(result.getByText('would touch 1 page')).toBeVisible();
+    await checkAccessibility(page);
+    await confirm.click();
+    await expect(page.getByText('On, Saved')).toBeVisible();
+    expect(
+      ((await (await page.request.get(`/api/v1/rules/${id}`)).json()) as { enabled: boolean }).enabled,
+    ).toBe(true);
+
+    // Changing a step asks again: the rule is saved off, and the dialog opens.
+    await card(page, /^Then: Add a label/).click();
+    await page.getByRole('textbox', { name: 'Label * (required)' }).fill('older');
+    await page.getByRole('button', { name: 'Save and switch on' }).click();
+    await expect(page.getByRole('dialog', { name: 'Switch on Archive by hand?' })).toBeVisible();
+    expect(
+      ((await (await page.request.get(`/api/v1/rules/${id}`)).json()) as { enabled: boolean }).enabled,
+    ).toBe(false);
+  });
+
+  test('a rule of safe steps is switched on at once, with no dialog', async ({ page }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Safe');
+    const id = await makeRule(page, space.id, 'Safe by hand', {
+      trigger: { kind: 'manual' },
+      actions: [{ type: 'rename', title: 'Seen: {page.title}' }],
+    });
+    await page.goto(`/rules/${id}`);
+    await expect(card(page, /^Then: Rename the page.*Renames the page to Seen/)).toBeVisible();
+    await expect(page.getByText('Dangerous', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save and switch on' }).click();
+    await expect(page.getByText('On, Saved')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('the five page steps are offered, set up and saved', async ({ page }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Steps');
+    const id = await makeRule(page, space.id, 'Steps', {
+      trigger: { kind: 'manual' },
+      actions: [{ type: 'add_label', label: 'x' }],
+    });
+    await page.goto(`/rules/${id}`);
+    await page.getByRole('button', { name: /^Then: Add a label/ }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    for (const name of [
+      'Rename the page',
+      'Bring the page back',
+      'Set or clear the review date',
+      'Ask for approval',
+      'Close or open comments',
+    ]) {
+      await expect(page.getByRole('button', { name })).toBeVisible();
+    }
+    // Words say which types are dangerous, in the list itself.
+    await expect(page.getByRole('button', { name: /^Archive the page.*Dangerous/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Rename the page.*Dangerous/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Set or clear the review date' }).click();
+    await expect(page.getByText('Choose whether to set or clear the review date')).toBeVisible();
+    await page.getByLabel('Review date * (required)').selectOption('set');
+    await page.getByLabel('Days from the day the rule runs * (required)').fill('30');
+    await expect(card(page, /Sets the review date 30 days after the day it runs/)).toBeVisible();
+    await page.getByRole('button', { name: 'Save and switch on' }).click();
+    await expect(page.getByText('On, Saved')).toBeVisible();
+    const saved = (await (await page.request.get(`/api/v1/rules/${id}`)).json()) as {
+      definition: { actions: { type: string; mode?: string; days?: number }[] };
+    };
+    expect(saved.definition.actions[0]).toMatchObject({ type: 'set_review', mode: 'set', days: 30 });
+  });
+
   test('the screen works at 360 pixels, right to left, and zoomed', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Narrow');

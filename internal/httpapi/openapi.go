@@ -39,6 +39,10 @@ func operation(method, path string, a Access) map[string]any {
 		// The route runs only when a person approves it (spec 096, wave MC5); describe_api reads it.
 		op["x-ask"] = true
 	}
+	if a.AsksWhen() != "" {
+		// Only some requests wait for a person: say which, for an assistant that calls the route.
+		op["x-ask-when"] = a.AsksWhen()
+	}
 	return op
 }
 

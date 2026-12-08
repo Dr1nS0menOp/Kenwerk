@@ -62,6 +62,15 @@ var approvalRoutes = map[string]bool{
 	"POST /api/v1/spaces/{id}/orphaned-pages/{page}/recover": true,
 }
 
+// askWhen are the routes that ask for some of their requests only, with the words that say which.
+// The handler reads the request and decides (the router cannot: it never reads a body), and an
+// assistant's request that asks becomes a pending action as for a route in approvalRoutes. A
+// script's token never asks here: the guard of the module already needs the holder's own dry
+// run and confirmation of it. A test holds every line to a route and to its words (spec 121).
+var askWhen = map[string]string{
+	"PUT /api/v1/rules/{id}": "a rule with a dangerous step is switched on",
+}
+
 // approvalExempt are changes of Administration that change nothing, so asking a person to
 // approve them helps nobody (D64). They stay session-only.
 var approvalExempt = map[string]bool{

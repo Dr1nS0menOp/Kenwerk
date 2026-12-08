@@ -20,6 +20,7 @@ import { guardLeaving, navigate } from '../../router';
 import { AdminFrame } from '../admin';
 import {
   RULE_TEMPLATES,
+  SWITCH_ON_ASKS,
   ruleCheckPath,
   ruleListPath,
   type Checked,
@@ -28,11 +29,13 @@ import {
 } from '../rule-definition';
 import { RuleView, RunLog, TestRun } from '../rules';
 import { SpaceToolFrame } from '../space-settings-frame';
+import { SwitchOnDialog } from '../switch-on';
 import { Canvas, focusCard } from './chain';
 import {
   canonical,
   emptyChain,
   isPlaceholder,
+  placeDangerous,
   placeholderCount,
   placeProblems,
   toChain,
@@ -155,6 +158,11 @@ function RuleFrame({
   );
 }
 
+/** Whether the server refused to switch a rule on until its dangerous steps are tried and confirmed. */
+function askedBeforeSwitchingOn(err: ApiError): boolean {
+  return err.code === 'rule_not_ready' || SWITCH_ON_ASKS.includes(err.code ?? '');
+}
+
 /** What the header says about saving (PLT-130). */
 type SaveState = 'saved' | 'new' | 'changed' | 'savedOff';
 
@@ -218,6 +226,8 @@ function RuleEditor({
   const [said, setSaid] = useState('');
   const [leaving, setLeaving] = useState<string | null>(null);
   const [asking, setAsking] = useState<'takeOver' | 'delete' | 'test' | 'log' | null>(null);
+  // The saved rule that waits for its holder to try its dangerous steps and confirm (PLT-178).
+  const [switching, setSwitching] = useState<Rule | null>(null);
 
   const definition = toDefinition(chain);
   const raw = canonical(definition);
@@ -237,6 +247,7 @@ function RuleEditor({
   // The values are those of the last check, so a step that was just added has none until it answers.
   const offered = { byStep: check.data?.values ?? {}, checking: checkedRaw !== raw || check.isFetching };
   const placed = placeProblems(chain, problems);
+  const dangerous = placeDangerous(chain, check.data?.dangerous ?? []);
   const placeholders = placeholderCount(chain);
   const needInput = chain.cards.filter(
     (card, i) => isPlaceholder(card) || (placed.byCard[i] ?? []).length > 0,
@@ -290,15 +301,21 @@ function RuleEditor({
         return await send(body);
       } catch (err) {
         // The server is the judge: a rule it will not switch on is saved off, and says why (D6).
-        if (err instanceof ApiError && err.code === 'rule_not_ready' && body.enabled) {
+        // A rule with a dangerous step is also saved off, and the holder is asked to try it (PLT-178).
+        if (err instanceof ApiError && body.enabled && askedBeforeSwitchingOn(err)) {
           return send({ ...body, enabled: false });
         }
         throw err;
       }
     },
-    onSuccess: (rule) => {
+    onSuccess: (rule, body) => {
       setSaid(rule.enabled ? t('ruleChain.saidOn') : t('ruleChain.saidOff'));
       afterSave(rule);
+      if (!body.enabled || rule.enabled || rule.problems.length > 0 || rule.dangerous_steps.length === 0)
+        return;
+      // A new rule has no screen of its own until it is saved, so its holder is told to ask again.
+      if (saved) setSwitching(rule);
+      else toast({ message: t('ruleChain.dangerousSavedOff') });
     },
   });
 
@@ -423,6 +440,7 @@ function RuleEditor({
           chain={chain}
           names={names}
           problems={placed.byCard}
+          dangerous={dangerous}
           selected={selected}
           actions={actions}
           onChange={setChain}
@@ -438,6 +456,7 @@ function RuleEditor({
           names={names}
           problems={placed}
           offered={offered}
+          dangerous={dangerous}
           needInput={needInput}
           fromTemplate={fromTemplate && !saved}
           selected={selected}
@@ -459,6 +478,17 @@ function RuleEditor({
             navigate(leaving);
           }}
           onClose={() => setLeaving(null)}
+        />
+      )}
+      {switching && (
+        <SwitchOnDialog
+          rule={switching}
+          onClose={() => setSwitching(null)}
+          onDone={(rule) => {
+            setSwitching(null);
+            setSaid(t('ruleChain.saidOn'));
+            afterSave(rule);
+          }}
         />
       )}
       {asking === 'takeOver' && saved && (

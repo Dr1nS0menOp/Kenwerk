@@ -10666,7 +10666,8 @@
         "tags": [
           "rules"
         ],
-        "x-access": "object:space.automation scope:spaces:manage",
+        "x-access": "object:space.automation scope:spaces:manage ask-when",
+        "x-ask-when": "a rule with a dangerous step is switched on",
         "x-scope": "spaces:manage"
       }
     },
