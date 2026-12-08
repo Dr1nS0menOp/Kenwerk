@@ -308,16 +308,63 @@ func (s *shellSteps) shell(ctx context.Context, script string, env map[string]st
 		cmd.Stdout = io.Discard
 	}
 	if err := cmd.Run(); err != nil {
-		// The last lines of what the tool said, without the database address.
-		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-		msg := strings.Join(lines[max(0, len(lines)-3):], " / ")
-		msg = strings.ReplaceAll(msg, s.ownerURL, "<database>")
-		return fmt.Errorf("%w: %s", err, msg)
+		return fmt.Errorf("%w: %s", err, toolSaid(s.withoutAddress(stderr.String())))
 	}
 	return nil
 }
 
+// withoutAddress replaces the owner's address in what a tool said, with and without its
+// password, since psql names the address it was given in some errors.
+func (s *shellSteps) withoutAddress(said string) string {
+	if s.ownerURL == "" {
+		return said
+	}
+	address, _ := passwordApart(s.ownerURL)
+	return strings.ReplaceAll(strings.ReplaceAll(said, s.ownerURL, "<database>"), address, "<database>")
+}
+
+// maxToolSaid bounds what an error keeps of a tool's messages, so a chatty tool cannot fill
+// the log or the console.
+const maxToolSaid = 2000
+
+// gpgBrokenPipe marks the lines gpg writes when the tool it feeds stops reading: they only
+// follow the error of that tool.
+var gpgBrokenPipe = regexp.MustCompile(`^gpg: .*Broken pipe$`)
+
+// toolSaid keeps the last lines a failed step wrote to its standard error, at most
+// maxToolSaid bytes. gpg's broken pipe is left out when another tool said something, so the
+// error names the tool that stopped, such as psql, rather than gpg.
+func toolSaid(stderr string) string {
+	var lines, pipes []string
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case gpgBrokenPipe.MatchString(line):
+			pipes = append(pipes, line)
+		default:
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		lines = pipes
+	}
+	msg := strings.Join(lines[max(0, len(lines)-6):], " / ")
+	if len(msg) > maxToolSaid {
+		msg = strings.ToValidUTF8("…"+msg[len(msg)-maxToolSaid+len("…"):], "")
+	}
+	return msg
+}
+
 const decrypt = `gpg --batch --quiet --no-symkey-cache --pinentry-mode loopback --passphrase-file "$KEY" --decrypt`
+
+// drained wraps the tool that reads what gpg decrypts: when the tool is done, the rest of the
+// stream is read to its end. gpg checks the integrity of a backup only at its end, so a tool
+// that stops early, as pg_restore does once it has what its list asks for and tar at the end of
+// its archive, would leave gpg with a broken pipe and the check undone. With the rest read,
+// gpg must finish and exit 0, and a failure of the tool still fails the step: shell's set -e
+// does that already, and the explicit exit keeps it so without set -e.
+func drained(reader string) string { return "{ " + reader + " || exit; cat >/dev/null; }" }
 
 // Check refuses a restore that could not put the master key back, then compares every part with
 // SHA256SUMS and proves the key opens the backup.
@@ -394,7 +441,7 @@ func (s *shellSteps) NewestMigration(ctx context.Context, name string) (int, err
 		return 0, err
 	}
 	var out bytes.Buffer
-	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | pg_restore --data-only --table=schema_migrations --file=-`,
+	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | `+drained(`pg_restore --data-only --table=schema_migrations --file=-`),
 		map[string]string{"DIR": dir}, &out); err != nil {
 		return 0, err
 	}
@@ -455,7 +502,7 @@ func (s *shellSteps) RestoreDatabase(ctx context.Context, name string) error {
 		return err
 	}
 	var list bytes.Buffer
-	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | pg_restore --list`, map[string]string{"DIR": dir}, &list); err != nil {
+	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | `+drained(`pg_restore --list`), map[string]string{"DIR": dir}, &list); err != nil {
 		return err
 	}
 	kept, err := os.CreateTemp("", "restore-list-*")
@@ -474,7 +521,7 @@ func (s *shellSteps) RestoreDatabase(ctx context.Context, name string) error {
 	// so a table a newer release added cannot linger, and a failure leaves the database
 	// exactly as it was. The schema ops stays, because it is neither dropped nor restored.
 	return s.shell(ctx, `{ printf 'DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\nGRANT USAGE ON SCHEMA public TO PUBLIC;\n'; `+
-		decrypt+` "$DIR/database.dump.gpg" | pg_restore --use-list="$LIST" --file=-; } | `+
+		decrypt+` "$DIR/database.dump.gpg" | `+drained(`pg_restore --use-list="$LIST" --file=-`)+`; } | `+
 		`psql --dbname="$OWNER_URL" --no-psqlrc --quiet -v ON_ERROR_STOP=1 --single-transaction >/dev/null`,
 		ownerEnv(map[string]string{"DIR": dir, "LIST": kept.Name()}, s.ownerURL), nil)
 }
@@ -547,7 +594,7 @@ find "$DATA" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 printf '%s' "$OWNER" >"$DATA/$MARK"
 staging="$DATA/.restoring-files"
 mkdir "$staging"
-`+decrypt+` "$DIR/files.tar.gz.gpg" | tar -C "$staging" --no-same-owner -xzf -
+`+decrypt+` "$DIR/files.tar.gz.gpg" | `+drained(`tar -C "$staging" --no-same-owner -xzf -`)+`
 find "$staging" -mindepth 1 -maxdepth 1 -exec mv -t "$DATA" -- {} +
 rmdir "$staging"
 # A backup of an installation without files has no objects folder, which the check after the

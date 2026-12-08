@@ -3,9 +3,9 @@
 # Tests the files and scripts of the .deb and .rpm (spec 120) on Debian 13 with systemd, laid
 # out as nfpm lays them out: a first install starts nothing; an upgrade of an installation
 # of the layout before keeps its server, which migrates, and says how to move; after the
-# steps of "Moving to the worker" in docs/operations/upgrade.md the worker does its work and
-# writes the code of a restore asked for by the server's user to its journal; a removal stops
-# both services. CI's release job builds and installs the real packages. Run
+# steps of "Moving to the worker" in docs/operations/upgrade.md the worker does its work,
+# writes the code of a restore asked for by the server's user to its journal, and restores a
+# backup over the installation; a removal stops both services. CI's release job builds and installs the real packages. Run
 # by scripts/deploy-check.sh; see systemd-box.sh for what it needs.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -15,7 +15,8 @@ start_box
 docker cp deploy/. "$box:/root/deploy"
 # shellcheck disable=SC2016 # the shell in the container expands it
 in_box sh -e -c '
-  apt-get install -y -qq postgresql gnupg >/dev/null 2>&1
+  apt-get install -y -qq postgresql gnupg dbus >/dev/null 2>&1
+  systemctl start dbus
   for _ in $(seq 1 60); do runuser -u postgres -- pg_isready -q && break; sleep 1; done
   install -m 0755 /root/kenwerk /usr/bin/kenwerk
   for unit in kenwerk kenwerk-worker; do
@@ -71,10 +72,13 @@ KENWERK_BACKUP_SECRETS_DIR=/etc/kenwerk
 ENV
   sed -i "/^KENWERK_MIGRATE_DATABASE_URL=/d" /etc/kenwerk/kenwerk.env
   echo KENWERK_MIGRATE_ON_START=false >>/etc/kenwerk/kenwerk.env
+  runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -c "GRANT pg_signal_backend TO kenwerk_owner"
   systemctl restart kenwerk
   systemctl enable -q --now kenwerk-worker'
 check_worker
 check_restore_code
+forget_restore_requests
+check_restore
 
 in_box sh /root/deploy/packaging/preremove.sh remove
 for unit in kenwerk kenwerk-worker; do

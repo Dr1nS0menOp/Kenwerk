@@ -34,9 +34,12 @@ id kenwerk >/dev/null 2>&1 || useradd --system --home-dir /var/lib/kenwerk --she
 id kenwerk-worker >/dev/null 2>&1 ||
   useradd --system --home-dir /var/lib/kenwerk-backups --shell /usr/sbin/nologin kenwerk-worker
 
+# pg_signal_backend lets the worker, as the owner, end the server's sessions before a restore
+# makes the tables again, as the superuser of Compose may; it ends no superuser's session.
 su postgres -c psql <<SQL
 CREATE ROLE kenwerk_owner LOGIN PASSWORD '$owner';
 CREATE ROLE kenwerk_app LOGIN PASSWORD '$app';
+GRANT pg_signal_backend TO kenwerk_owner;
 CREATE DATABASE kenwerk OWNER kenwerk_owner;
 SQL
 

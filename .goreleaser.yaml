@@ -77,13 +77,14 @@ nfpms:
     mtime: "{{ .CommitDate }}"
     # The worker runs pg_dump and gpg for every backup (spec 120): the PostgreSQL client and
     # GnuPG, under the names of each kind of package. On Fedora, postgresql is the client.
+    # D-Bus lets systemd-run run a command as the worker, as the console's restore commands do.
     recommends:
       - postgresql
     overrides:
       deb:
-        recommends: [postgresql, postgresql-client, gnupg]
+        recommends: [postgresql, postgresql-client, gnupg, dbus]
       rpm:
-        recommends: [postgresql, gnupg2]
+        recommends: [postgresql, gnupg2, dbus]
     contents:
       - src: build/package/kenwerk.service
         dst: /usr/lib/systemd/system/kenwerk.service

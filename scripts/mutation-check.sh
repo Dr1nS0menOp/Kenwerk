@@ -4998,7 +4998,16 @@ mutate "the first backup does not wait for the server's master.key" cmd/kenwerk/
   's.replace("\t\treturn false, nil\n\t}\n\treturn false, fmt.Errorf(\"the server\x27s master.key", "\t\treturn true, nil\n\t}\n\treturn false, fmt.Errorf(\"the server\x27s master.key")' ./cmd/kenwerk/ -run '^TestTheFirstBackupWaitsForTheServersMasterKey$'
 mutate "the restore commands ignore the worker's folders" cmd/kenwerk/restore.go \
   's.replace("workerSetting(lookup, settingBackupDir, defaultBackupDir)", "defaultBackupDir")' ./cmd/kenwerk/ -run '^TestTheRestoreCommandsTakeTheWorkersFolders$'
-if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+mutate "the LXC owner cannot end the server's sessions" deploy/install-lxc.sh \
+  's.replace("GRANT pg_signal_backend TO kenwerk_owner;\n", "")' $app -run '^TestTheLXCOwnerMayEndTheServersSessions$'
+mutate "a failed step names gpg's broken pipe beside psql" cmd/kenwerk/restore.go \
+  's.replace("\tif len(lines) == 0 {\n\t\tlines = pipes\n\t}\n", "\tlines = append(lines, pipes...)\n")' ./cmd/kenwerk/ -run '^TestAFailedStepNamesWhatTheRestoreToolSaid$'
+mutate "a failed step keeps the address without its password" cmd/kenwerk/restore.go \
+  's.replace("s.ownerURL, \"<database>\"), address, \"<database>\")", "s.ownerURL, \"<database>\"), address+\"\\x00\", \"<database>\")")' ./cmd/kenwerk/ -run '^TestAFailedStepNamesWhatTheRestoreToolSaid$'
+mutate "what a tool said has no bound" cmd/kenwerk/restore.go \
+  's.replace("if len(msg) > maxToolSaid {", "if false {")' ./cmd/kenwerk/ -run '^TestWhatAToolSaidIsBounded$'
+mutate "gpg stops before its integrity check when the reader is done" cmd/kenwerk/restore.go \
+  's.replace("\" || exit; cat >/dev/null; }\"", "\" || exit; }\"")' ./cmd/kenwerk/ -run '^TestAToolThatStopsReadingEarlyLetsGpgFinish$'if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then

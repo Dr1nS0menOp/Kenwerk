@@ -31,7 +31,8 @@ Since spec 120 the worker runs on every platform, not only on Compose. A new ins
 1. Make the backup key: `head -c 32 /dev/urandom | base64 >/etc/kenwerk-backup/backup.key`, then `chgrp kenwerk-worker` and `chmod 640` it. Copy it to a password safe.
 2. Write `/etc/kenwerk/worker.env` with `umask 077`, holding `KENWERK_WORKER_PLATFORM=systemd`, `KENWERK_DATA_DIR=/var/lib/kenwerk`, the server's `KENWERK_DATABASE_URL`, its `KENWERK_MIGRATE_DATABASE_URL`, `KENWERK_BACKUP_DIR=/var/lib/kenwerk-backups`, `KENWERK_BACKUP_KEY_FILE=/etc/kenwerk-backup/backup.key` and `KENWERK_BACKUP_SECRETS_DIR=/etc/kenwerk`.
 3. In `/etc/kenwerk/kenwerk.env`, remove `KENWERK_MIGRATE_DATABASE_URL` and add `KENWERK_MIGRATE_ON_START=false`. With a configuration file, remove `migrate_database_url` from it instead.
-4. `systemctl restart kenwerk && systemctl enable --now kenwerk-worker`. Within a minute the worker makes its first backup and shows on Overview, Worker.
+4. Give the owner of the tables `pg_signal_backend`, as the superuser of PostgreSQL: `su postgres -c "psql -c 'GRANT pg_signal_backend TO kenwerk_owner'"` (with your own name of the owner). A restore from the console ends the server's sessions with it before it makes the tables again; without it the restore stops and the server waits until you restore by hand.
+5. `systemctl restart kenwerk && systemctl enable --now kenwerk-worker`. Within a minute the worker makes its first backup and shows on Overview, Worker.
 
 `scripts/deploy-check.sh packages` runs these steps on Debian 13 with systemd.
 

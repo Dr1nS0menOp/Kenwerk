@@ -63,6 +63,18 @@ func TestOnlyTheWorkerHoldsTheOwnerUnderSystemd(t *testing.T) {
 	}
 }
 
+// The worker ends the server's sessions before a restore makes the tables again; under
+// systemd the owner is no superuser, so the script grants it pg_signal_backend, and only that.
+func TestTheLXCOwnerMayEndTheServersSessions(t *testing.T) {
+	script := readDeploy(t, "install-lxc.sh")
+	if !regexp.MustCompile(`(?m)^GRANT pg_signal_backend TO kenwerk_owner;$`).MatchString(script) {
+		t.Error("the owner of the tables cannot end the server's sessions, so a restore from the console stops")
+	}
+	if regexp.MustCompile(`(?im)^(CREATE|ALTER) ROLE kenwerk_owner .*\b(SUPERUSER|CREATEROLE)\b`).MatchString(script) {
+		t.Error("the script gives the owner more than pg_signal_backend")
+	}
+}
+
 // The server's unit reads only its own environment and holds no capability (spec 120, D6).
 func TestTheServersUnitHoldsNoOwnerUnderSystemd(t *testing.T) {
 	unit := readDeploy(t, "systemd/kenwerk.service")

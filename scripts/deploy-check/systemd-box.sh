@@ -86,7 +86,8 @@ check_worker() {
 
 # check_restore_code asks for a restore as the server's user, who cannot read the backup key,
 # and checks that the worker writes its confirmation code to its journal. A day allows one
-# restore, so each machine checks either this or a whole restore.
+# restore, so a box that checks a whole restore after this clears the request first
+# (forget_restore_requests).
 check_restore_code() {
   local backup out
   backup=$(sql "SELECT name FROM backup_runs WHERE ok ORDER BY name DESC LIMIT 1")
@@ -98,6 +99,29 @@ check_restore_code() {
   # shellcheck disable=SC2329 # wait_until calls it by name
   code_shown() { in_box journalctl -u kenwerk-worker --no-pager | grep -q 'enter this confirmation code in the console'; }
   wait_until 120 code_shown || fail "no confirmation code in the worker's journal"
+}
+
+# forget_restore_requests removes the restores asked for on this test box, as the superuser,
+# so the limit of one a day leaves room for a whole restore after check_restore_code.
+forget_restore_requests() { sql "DELETE FROM ops.restores" >/dev/null; }
+
+# check_restore restores the newest backup over the installation with the worker's own
+# command, as the console's way back shows it under systemd (spec 120, D14), and checks that
+# the server serves again with its files. It needs the owner of the tables to hold
+# pg_signal_backend, or the worker cannot end the server's sessions.
+check_restore() {
+  local backup out
+  backup=$(in_box sh -c 'cd /var/lib/kenwerk-backups && ls -d kenwerk-*' | tail -n 1)
+  out=$(in_box systemd-run --wait --pipe -q -p EnvironmentFile=/etc/kenwerk/worker.env \
+    kenwerk backup restore-request --name "$backup" --confirm Kenwerk 2>&1) || fail "the worker's restore request failed: $out"
+  grep -q 'asked for and confirmed' <<<"$out" || fail "the worker's request was not confirmed by the key: $out"
+  # shellcheck disable=SC2329 # wait_until calls it by name
+  restored() { in_box journalctl -u kenwerk-worker --no-pager | grep -q '"msg":"restored"'; }
+  wait_until 240 restored || fail "the worker did not restore: $(in_box journalctl -u kenwerk-worker -n 40 --no-pager)"
+  wait_until 120 serves || fail "the server does not serve after the restore"
+  [ "$(in_box stat -c %U:%a /var/lib/kenwerk/master.key)" = kenwerk:600 ] ||
+    fail "master.key does not belong to the server's user after the restore: $(in_box stat -c %U:%a /var/lib/kenwerk/master.key)"
+  [ -z "$(in_box find /var/lib/kenwerk ! -user kenwerk)" ] || fail "restored files do not belong to the server's user"
 }
 
 # finish prints the result of the check named $1.
