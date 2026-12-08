@@ -5007,7 +5007,8 @@ mutate "a failed step keeps the address without its password" cmd/kenwerk/restor
 mutate "what a tool said has no bound" cmd/kenwerk/restore.go \
   's.replace("if len(msg) > maxToolSaid {", "if false {")' ./cmd/kenwerk/ -run '^TestWhatAToolSaidIsBounded$'
 mutate "gpg stops before its integrity check when the reader is done" cmd/kenwerk/restore.go \
-  's.replace("\" || exit; cat >/dev/null; }\"", "\" || exit; }\"")' ./cmd/kenwerk/ -run '^TestAToolThatStopsReadingEarlyLetsGpgFinish$'if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+  's.replace("\" || exit; cat >/dev/null; }\"", "\" || exit; }\"")' ./cmd/kenwerk/ -run '^TestAToolThatStopsReadingEarlyLetsGpgFinish$'
+if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then
