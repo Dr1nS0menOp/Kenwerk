@@ -63,3 +63,22 @@ spec:
     requests:
       storage: {{ .Values.persistence.size }}
 {{- end }}
+{{- $backupVolume := dig "persistence" dict (.Values.backup | default dict) }}
+{{- if not $backupVolume.existingClaim }}
+---
+# The backups of the worker (spec 120, D5): mounted only into its container.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-backups
+  labels:
+    {{- include "kenwerk.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ $backupVolume.accessMode | default "ReadWriteOnce" }}]
+  {{- with $backupVolume.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $backupVolume.size | default "20Gi" }}
+{{- end }}

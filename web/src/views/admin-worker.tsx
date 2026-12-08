@@ -142,7 +142,8 @@ function NoWorker() {
       <p>{t('worker.none')}</p>
       <ul>
         <li>{t('worker.noneCompose')}</li>
-        <li>{t('worker.noneOthers')}</li>
+        <li>{t('worker.noneKubernetes')}</li>
+        <li>{t('worker.noneSystemd')}</li>
       </ul>
     </Notice>
   );

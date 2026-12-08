@@ -17,9 +17,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,8 +40,8 @@ import (
 // worker checks the backup, stops every node, makes a safety backup with its shell script,
 // and then restores here, as the owner of the tables, with gpg, pg_restore and tar.
 
-// appUID is the user the server runs as in its image (distroless nonroot): the restored
-// data folder is handed to it.
+// appUID is the user the server runs as in its image (distroless nonroot). A restore that a
+// release before spec 120 left halfway marked no owner; its files go to this user.
 const appUID = "65532:65532"
 
 // restoringMark stands in the data folder while its files are being restored.
@@ -50,12 +52,58 @@ type restoreFlags struct {
 	dir, key *string
 }
 
-func addRestoreFlags(fs *flag.FlagSet) restoreFlags {
+// addRestoreFlags adds the worker's folders as flags. Without a flag they are the worker's
+// settings, read through lookup, and else the paths of Compose's backup service (spec 120, D15).
+func addRestoreFlags(fs *flag.FlagSet, lookup config.LookupFunc) restoreFlags {
 	return restoreFlags{
-		dir: fs.String("dir", "/backups", "the folder that holds the backups"),
-		key: fs.String("key", "/key/backup.key", "the key that opens the backups"),
+		dir: fs.String("dir", workerSetting(lookup, settingBackupDir, defaultBackupDir), "the folder that holds the backups"),
+		key: fs.String("key", workerSetting(lookup, settingBackupKeyFile, defaultBackupKey), "the key that opens the backups"),
 	}
 }
+
+// workerSetting is the worker's setting KENWERK_<name>, or fallback when it is not set.
+func workerSetting(lookup config.LookupFunc, name, fallback string) string {
+	if v, ok := lookup("KENWERK_" + name); ok && v != "" {
+		return v
+	}
+	return fallback
+}
+
+// masterKeyInDataFolder says whether master.key is the data folder's own, the one a restore
+// puts back. On Kubernetes it comes from a Secret instead (spec 120, D11).
+func masterKeyInDataFolder(cfg config.Config) bool {
+	return filepath.Clean(cfg.KeyFile()) == filepath.Join(filepath.Clean(cfg.DataDir), "master.key")
+}
+
+// restoredOwner is the user:group the restored files go to: the owner of the data folder's
+// master.key, which the server wrote, or, while a restore stopped after emptying the folder,
+// the owner its mark kept. An empty mark comes from a release before spec 120, which handed the
+// files to the user of the image (spec 120, D12).
+func restoredOwner(data string) (string, error) {
+	info, err := os.Stat(filepath.Join(data, "master.key"))
+	if err == nil {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return "", errors.New("restore: the owner of master.key cannot be read")
+		}
+		return fmt.Sprintf("%d:%d", st.Uid, st.Gid), nil
+	}
+	mark, err := os.ReadFile(filepath.Join(data, restoringMark)) // #nosec G304 -- the mark this worker wrote in the data folder.
+	if err != nil {
+		return "", fmt.Errorf("restore: %s holds no master.key, so it is not emptied", data)
+	}
+	owner := strings.TrimSpace(string(mark))
+	switch {
+	case owner == "":
+		return appUID, nil
+	case !ownerPattern.MatchString(owner):
+		return "", fmt.Errorf("restore: the mark of the restore under way names no owner: %q", owner)
+	}
+	return owner, nil
+}
+
+// ownerPattern is a user and group by number, as chown takes them.
+var ownerPattern = regexp.MustCompile(`^[0-9]{1,10}:[0-9]{1,10}$`)
 
 // openRunner connects as the owner of the tables and builds the runner with the real steps.
 func openRunner(ctx context.Context, f restoreFlags, log *slog.Logger) (restore.Runner, func(), error) {
@@ -95,7 +143,7 @@ func parseRequest(s string) (uuid.UUID, error) {
 func cmdBackupRestorePrepare(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("backup restore-prepare", flag.ContinueOnError)
 	request := fs.String("request", "", "the restore the worker was handed")
-	f := addRestoreFlags(fs)
+	f := addRestoreFlags(fs, os.LookupEnv)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -120,7 +168,7 @@ func cmdBackupRestoreRun(ctx context.Context, args []string, stdout io.Writer) e
 	fs := flag.NewFlagSet("backup restore-run", flag.ContinueOnError)
 	request := fs.String("request", "", "the restore the worker was handed")
 	safety := fs.String("safety", "", "the safety backup just made")
-	f := addRestoreFlags(fs)
+	f := addRestoreFlags(fs, os.LookupEnv)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -145,7 +193,7 @@ func cmdBackupRestoreAbort(ctx context.Context, args []string, stdout io.Writer)
 	fs := flag.NewFlagSet("backup restore-abort", flag.ContinueOnError)
 	request := fs.String("request", "", "the restore the worker was handed")
 	step := fs.String("step", "", "what failed")
-	f := addRestoreFlags(fs)
+	f := addRestoreFlags(fs, os.LookupEnv)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -167,7 +215,7 @@ func cmdBackupRestoreAbort(ctx context.Context, args []string, stdout io.Writer)
 // changed something.
 func cmdBackupRestoreWayBack(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("backup restore-way-back", flag.ContinueOnError)
-	f := addRestoreFlags(fs)
+	f := addRestoreFlags(fs, os.LookupEnv)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -193,7 +241,8 @@ func cmdBackupRestoreRequest(ctx context.Context, args []string, stdout io.Write
 	fs := flag.NewFlagSet("backup restore-request", flag.ContinueOnError)
 	name := fs.String("name", "", "the backup to restore, such as kenwerk-20261111T071618Z")
 	confirm := fs.String("confirm", "", "the name of this installation, to confirm")
-	keyPath := fs.String("key", defaultBackupKey, "the backup key; when it can be read, the request needs no code")
+	keyPath := fs.String("key", workerSetting(os.LookupEnv, settingBackupKeyFile, defaultBackupKey),
+		"the backup key; when it can be read, the request needs no code")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -219,7 +268,7 @@ func cmdBackupRestoreRequest(ctx context.Context, args []string, stdout io.Write
 		return nil
 	}
 	fmt.Fprintf(stdout, "restore %s of %s asked for; within a minute the backup service writes a confirmation code to "+
-		"its log (docker compose logs backup): enter it in the console\n", rs.ID, rs.BackupName)
+		"its log (docker compose logs backup, journalctl -u kenwerk-worker, or the container backup on Kubernetes): enter it in the console\n", rs.ID, rs.BackupName)
 	return nil
 }
 
@@ -259,44 +308,80 @@ func (s *shellSteps) shell(ctx context.Context, script string, env map[string]st
 		cmd.Stdout = io.Discard
 	}
 	if err := cmd.Run(); err != nil {
-		// The last lines of what the tool said, without the database address.
-		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-		msg := strings.Join(lines[max(0, len(lines)-3):], " / ")
-		msg = strings.ReplaceAll(msg, s.ownerURL, "<database>")
-		return fmt.Errorf("%w: %s", err, msg)
+		return fmt.Errorf("%w: %s", err, toolSaid(s.withoutAddress(stderr.String())))
 	}
 	return nil
 }
 
+// withoutAddress replaces the owner's address in what a tool said, with and without its
+// password, since psql names the address it was given in some errors.
+func (s *shellSteps) withoutAddress(said string) string {
+	if s.ownerURL == "" {
+		return said
+	}
+	address, _ := passwordApart(s.ownerURL)
+	return strings.ReplaceAll(strings.ReplaceAll(said, s.ownerURL, "<database>"), address, "<database>")
+}
+
+// maxToolSaid bounds what an error keeps of a tool's messages, so a chatty tool cannot fill
+// the log or the console.
+const maxToolSaid = 2000
+
+// gpgBrokenPipe marks the lines gpg writes when the tool it feeds stops reading: they only
+// follow the error of that tool.
+var gpgBrokenPipe = regexp.MustCompile(`^gpg: .*Broken pipe$`)
+
+// toolSaid keeps the last lines a failed step wrote to its standard error, at most
+// maxToolSaid bytes. gpg's broken pipe is left out when another tool said something, so the
+// error names the tool that stopped, such as psql, rather than gpg.
+func toolSaid(stderr string) string {
+	var lines, pipes []string
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case gpgBrokenPipe.MatchString(line):
+			pipes = append(pipes, line)
+		default:
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		lines = pipes
+	}
+	msg := strings.Join(lines[max(0, len(lines)-6):], " / ")
+	if len(msg) > maxToolSaid {
+		msg = strings.ToValidUTF8("…"+msg[len(msg)-maxToolSaid+len("…"):], "")
+	}
+	return msg
+}
+
 const decrypt = `gpg --batch --quiet --no-symkey-cache --pinentry-mode loopback --passphrase-file "$KEY" --decrypt`
 
-// Check compares every part with SHA256SUMS and proves the key opens the backup.
+// drained wraps the tool that reads what gpg decrypts: when the tool is done, the rest of the
+// stream is read to its end. gpg checks the integrity of a backup only at its end, so a tool
+// that stops early, as pg_restore does once it has what its list asks for and tar at the end of
+// its archive, would leave gpg with a broken pipe and the check undone. With the rest read,
+// gpg must finish and exit 0, and a failure of the tool still fails the step: shell's set -e
+// does that already, and the explicit exit keeps it so without set -e.
+func drained(reader string) string { return "{ " + reader + " || exit; cat >/dev/null; }" }
+
+// Check refuses a restore that could not put the master key back, then compares every part with
+// SHA256SUMS and proves the key opens the backup.
 func (s *shellSteps) Check(ctx context.Context, name string) error {
+	if !masterKeyInDataFolder(s.cfg) {
+		// The database would be restored, and the files step would then fail: refuse while
+		// every node still serves (spec 120, D11).
+		return errors.New("restore: master.key is not in the data folder but comes from elsewhere, such as a " +
+			"Kubernetes Secret, so the console cannot put it back; restore by command as docs/operations/backup-restore.md says")
+	}
 	dir, err := s.backup(name)
 	if err != nil {
 		return err
 	}
-	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	seen, err := checkSums(dir)
 	if err != nil {
-		return fmt.Errorf("restore: the backup has no SHA256SUMS: %w", err)
-	}
-	seen := 0
-	for line := range strings.Lines(string(sums)) {
-		want, file, ok := strings.Cut(strings.TrimSpace(line), "  ")
-		if !ok {
-			continue
-		}
-		if file != filepath.Base(file) {
-			return fmt.Errorf("restore: SHA256SUMS names %q outside the backup", file)
-		}
-		got, err := fileSHA256(filepath.Join(dir, file))
-		if err != nil {
-			return err
-		}
-		if got != want {
-			return fmt.Errorf("restore: %s does not match its checksum", file)
-		}
-		seen++
+		return err
 	}
 	for _, part := range []string{"database.dump.gpg", "files.tar.gz.gpg", "master.key.gpg"} {
 		if _, err := os.Stat(filepath.Join(dir, part)); err != nil {
@@ -309,6 +394,33 @@ func (s *shellSteps) Check(ctx context.Context, name string) error {
 	return s.shell(ctx, decrypt+` "$DIR/master.key.gpg" >/dev/null`, map[string]string{"DIR": dir}, nil)
 }
 
+// checkSums compares every file SHA256SUMS lists in the backup dir with its checksum, and says
+// how many it compared.
+func checkSums(dir string) (int, error) {
+	sums, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if err != nil {
+		return 0, fmt.Errorf("restore: the backup has no SHA256SUMS: %w", err)
+	}
+	seen := 0
+	for line := range strings.Lines(string(sums)) {
+		want, file, ok := strings.Cut(strings.TrimSpace(line), "  ")
+		if !ok {
+			continue
+		}
+		if file != filepath.Base(file) {
+			return 0, fmt.Errorf("restore: SHA256SUMS names %q outside the backup", file)
+		}
+		got, err := fileSHA256(filepath.Join(dir, file))
+		if err != nil {
+			return 0, err
+		}
+		if got != want {
+			return 0, fmt.Errorf("restore: %s does not match its checksum", file)
+		}
+		seen++
+	}
+	return seen, nil
+}
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -329,7 +441,7 @@ func (s *shellSteps) NewestMigration(ctx context.Context, name string) (int, err
 		return 0, err
 	}
 	var out bytes.Buffer
-	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | pg_restore --data-only --table=schema_migrations --file=-`,
+	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | `+drained(`pg_restore --data-only --table=schema_migrations --file=-`),
 		map[string]string{"DIR": dir}, &out); err != nil {
 		return 0, err
 	}
@@ -390,7 +502,7 @@ func (s *shellSteps) RestoreDatabase(ctx context.Context, name string) error {
 		return err
 	}
 	var list bytes.Buffer
-	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | pg_restore --list`, map[string]string{"DIR": dir}, &list); err != nil {
+	if err := s.shell(ctx, decrypt+` "$DIR/database.dump.gpg" | `+drained(`pg_restore --list`), map[string]string{"DIR": dir}, &list); err != nil {
 		return err
 	}
 	kept, err := os.CreateTemp("", "restore-list-*")
@@ -409,7 +521,7 @@ func (s *shellSteps) RestoreDatabase(ctx context.Context, name string) error {
 	// so a table a newer release added cannot linger, and a failure leaves the database
 	// exactly as it was. The schema ops stays, because it is neither dropped nor restored.
 	return s.shell(ctx, `{ printf 'DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\nGRANT USAGE ON SCHEMA public TO PUBLIC;\n'; `+
-		decrypt+` "$DIR/database.dump.gpg" | pg_restore --use-list="$LIST" --file=-; } | `+
+		decrypt+` "$DIR/database.dump.gpg" | `+drained(`pg_restore --use-list="$LIST" --file=-`)+`; } | `+
 		`psql --dbname="$OWNER_URL" --no-psqlrc --quiet -v ON_ERROR_STOP=1 --single-transaction >/dev/null`,
 		ownerEnv(map[string]string{"DIR": dir, "LIST": kept.Name()}, s.ownerURL), nil)
 }
@@ -471,21 +583,23 @@ func (s *shellSteps) RestoreFiles(ctx context.Context, name string) error {
 	if !filepath.IsAbs(data) || filepath.Clean(data) == "/" {
 		return fmt.Errorf("restore: the data folder must be an absolute path, not %q", data)
 	}
-	// A restore that stopped in this step leaves its mark, so the way back may empty the
-	// folder again although its master.key is gone.
-	_, keyErr := os.Stat(filepath.Join(data, "master.key"))
-	_, markErr := os.Stat(filepath.Join(data, restoringMark))
-	if keyErr != nil && markErr != nil {
-		return fmt.Errorf("restore: %s holds no master.key, so it is not emptied", data)
+	// A restore that stopped in this step leaves its mark, with the owner, so the way back may
+	// empty the folder again although its master.key is gone.
+	owner, err := restoredOwner(data)
+	if err != nil {
+		return err
 	}
 	return s.shell(ctx, `
 find "$DATA" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-: >"$DATA/$MARK"
+printf '%s' "$OWNER" >"$DATA/$MARK"
 staging="$DATA/.restoring-files"
 mkdir "$staging"
-`+decrypt+` "$DIR/files.tar.gz.gpg" | tar -C "$staging" --no-same-owner -xzf -
+`+decrypt+` "$DIR/files.tar.gz.gpg" | `+drained(`tar -C "$staging" --no-same-owner -xzf -`)+`
 find "$staging" -mindepth 1 -maxdepth 1 -exec mv -t "$DATA" -- {} +
 rmdir "$staging"
+# A backup of an installation without files has no objects folder, which the check after the
+# restore would then make as the worker's: make it here, so it goes to the server's user too.
+mkdir -p "$DATA/objects"
 for extra in next previous; do
   if [ -f "$DIR/master.key.$extra.gpg" ]; then
     `+decrypt+` "$DIR/master.key.$extra.gpg" >"$DATA/master.key.$extra"
@@ -496,7 +610,7 @@ done
 chmod 600 "$DATA/master.key"
 chown -R "$OWNER" "$DATA"
 rm -f "$DATA/$MARK"
-`, map[string]string{"DIR": dir, "DATA": data, "OWNER": appUID, "MARK": restoringMark}, nil)
+`, map[string]string{"DIR": dir, "DATA": data, "OWNER": owner, "MARK": restoringMark}, nil)
 }
 
 // Migrate brings the restored database up to this release, as the owner, and gives the

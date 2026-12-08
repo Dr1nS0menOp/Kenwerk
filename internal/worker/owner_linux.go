@@ -14,6 +14,15 @@ import (
 // handOver gives dir and everything in it to the owner of target, the backup folder, so the
 // operator who owns that folder restores from it with scripts/restore.sh.
 func handOver(dir, target string) error {
+	return handOverAs(dir, target, os.Geteuid())
+}
+
+// handOverAs is handOver for a worker running as the user euid. Only root can give files away:
+// a worker of its own user, as on Kubernetes, keeps its backups as its own (spec 120, D13).
+func handOverAs(dir, target string, euid int) error {
+	if euid != 0 {
+		return nil
+	}
 	info, err := os.Stat(target)
 	if err != nil {
 		return err
@@ -23,8 +32,8 @@ func handOver(dir, target string) error {
 		return errors.New("the owner of the backup folder cannot be read")
 	}
 	uid, gid := int(st.Uid), int(st.Gid)
-	if uid == os.Geteuid() && gid == os.Getegid() {
-		return nil // already ours, as on a package's own folder
+	if uid == euid && gid == os.Getegid() {
+		return nil // already ours
 	}
 	// Through a root, so a link placed inside the folder cannot lead the walk outside it.
 	root, err := os.OpenRoot(dir)

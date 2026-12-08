@@ -168,6 +168,20 @@ func (d *workerDuties) SchemaReady(ctx context.Context) (bool, error) {
 	return ready, err
 }
 
+// keyWritten says whether the server wrote master.key. It writes the key, and the folders of its
+// files, only once the worker has migrated, so a backup made before then would lack them and its
+// restore would leave the server no folder it can write (spec 120, D8).
+func (d *workerDuties) keyWritten() (bool, error) {
+	_, err := os.Stat(d.cfg.KeyFile())
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, os.ErrNotExist):
+		return false, nil
+	}
+	return false, fmt.Errorf("the server's master.key cannot be read: %w", err)
+}
+
 // Checkpoint signs the head of the audit chain when it is due; nothing without the key or the
 // owner.
 func (d *workerDuties) Checkpoint(ctx context.Context) error {
@@ -184,12 +198,12 @@ func (d *workerDuties) Checkpoint(ctx context.Context) error {
 // report is what the worker says about itself this round.
 func (d *workerDuties) report() worker.Report {
 	f := d.setup.folders
-	problem := worker.SetupProblem(f)
+	problem := worker.SetupProblem(f, d.setup.platform)
+	holds := worker.Holdings{Owner: d.owner != nil, Key: problem == "", MasterKeyElsewhere: !masterKeyInDataFolder(d.cfg)}
 	r := worker.Report{ID: d.id, Platform: d.setup.platform, Version: version.Version,
 		MaxMigration: d.migs[len(d.migs)-1].Version, LogLevel: settings.LevelName(d.level.Level()),
-		KeyFingerprint: worker.KeyFingerprint(f.Key),
-		Capabilities:   worker.CapabilitiesOf(worker.Holdings{Owner: d.owner != nil, Key: problem == ""}),
-		Targets:        worker.LocalTarget(f.Target), Problem: problem}
+		KeyFingerprint: worker.KeyFingerprint(f.Key), Capabilities: worker.CapabilitiesOf(holds),
+		Targets: worker.LocalTarget(f.Target), Problem: problem}
 	if d.owner == nil {
 		r.Problem = "this worker holds no owner of the tables, so it cannot migrate, back up or restore"
 	}
@@ -242,6 +256,11 @@ func (d *workerDuties) followLogLevel(ctx context.Context, now time.Time) error 
 
 // Next asks the console what to do now.
 func (d *workerDuties) Next(ctx context.Context) (worker.Order, error) {
+	// Until the server wrote master.key the console is not asked, so a backup it wants waits
+	// and is not recorded as failed; the worker still migrates, signs and reports.
+	if written, err := d.keyWritten(); err != nil || !written {
+		return worker.Order{Kind: worker.OrderWait, Wait: worker.RoundAtMost}, err
+	}
 	f := d.setup.folders
 	a, err := askNext(ctx, d.backups, d.app, workerGate(f.Key, io.Discard), f.Held, backups.Defaults{
 		Interval: d.setup.interval, Keep: d.setup.keep, KeyFingerprint: worker.KeyFingerprint(f.Key)})
@@ -292,8 +311,8 @@ func (d *workerDuties) Restore(ctx context.Context, id, backup string) error {
 		return err
 	}
 	if err := r.Run(ctx, request, safety); err != nil {
-		return fmt.Errorf("the restore stopped and every node waits; the way back is `kenwerk-backup way-back` "+
-			"(docs/operations/backup-restore.md): %w", err)
+		return fmt.Errorf("the restore stopped and every node waits; the way back is in the console's restore "+
+			"section and in docs/operations/backup-restore.md: %w", err)
 	}
 	d.log.Info("restored", "backup", backup, "safety_backup", safety)
 	return nil
@@ -323,5 +342,8 @@ func (d *workerDuties) CheckEvents(ctx context.Context) error {
 
 // DueIn is how long until a backup is due by the worker's own interval.
 func (d *workerDuties) DueIn(context.Context) (time.Duration, error) {
+	if written, err := d.keyWritten(); err != nil || !written {
+		return worker.RoundAtMost, err
+	}
 	return worker.DueIn(d.setup.folders.Target, d.setup.interval, time.Now())
 }

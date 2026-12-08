@@ -6,7 +6,7 @@ output "public_url" {
 }
 
 output "secret_name" {
-  description = "The Secret with both database addresses and master.key. Copy master-key to a password safe."
+  description = "The Secret with both database addresses, master.key and the backup key. Copy master-key and backup-key to a password safe."
   value       = kubernetes_secret_v1.kenwerk.metadata[0].name
 }
 

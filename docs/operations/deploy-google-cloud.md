@@ -9,7 +9,7 @@ Written for: someone with a Google Cloud project and a domain who wants Kenwerk 
 `deploy/terraform/examples/google-cloud`, with OpenTofu or Terraform:
 
 - **A private network**, and **Cloud SQL for PostgreSQL 16** on a private address only, TLS only, with daily backups kept 7 and point-in-time recovery for 7 days.
-- **A GKE Autopilot cluster**, and in it, through the module of [deploy-kubernetes.md](deploy-kubernetes.md), the **Helm chart** with one pod: a first step that makes the database role of the application (`kenwerk-backup app-role`), then the server, which migrates as the owner, as the chart always does.
+- **A GKE Autopilot cluster**, and in it, through the module of [deploy-kubernetes.md](deploy-kubernetes.md), the **Helm chart** with one pod: a first step that makes the database role of the application (`kenwerk-backup app-role`), then the server, with only the application role, and beside it the worker, which alone holds the owner, migrates, signs the audit checkpoints and backs up (spec 120).
 - **Google's load balancer** on a global address, a **Google-managed certificate** for your domain, and http redirected to https.
 
 Cloud Run is not used yet: it has no step that runs before the server, and its volumes do not suit the embedded queue.
@@ -34,10 +34,11 @@ It takes 15 to 25 minutes. Then:
 
 ## Secrets and the state
 
-OpenTofu generates the owner's and the application's passwords and `master.key`, and keeps them in the Secret and **in the state file**. Treat the state as a secret: keep it in an encrypted bucket, or use OpenTofu's state encryption. Copy `master.key` to a password safe:
+OpenTofu generates the owner's and the application's passwords, `master.key` and the backup key, and keeps them in the Secret and **in the state file**. Treat the state as a secret: keep it in an encrypted bucket, or use OpenTofu's state encryption. Copy `master.key` to a password safe:
 
 ```sh
 kubectl -n kenwerk get secret kenwerk -o jsonpath='{.data.master-key}' > master.key.base64
+kubectl -n kenwerk get secret kenwerk -o jsonpath='{.data.backup-key}' | base64 -d > backup.key
 ```
 
 The database is reached with `sslmode=verify-ca` and the instance's own CA, which the example reads from Cloud SQL.
@@ -45,13 +46,9 @@ The database is reached with `sslmode=verify-ca` and the instance's own CA, whic
 ## Backups
 
 - Cloud SQL backs up daily and restores to any minute of the last 7 days.
-- Stored files are on the pod's persistent disk: snapshot it (a VolumeSnapshot, or the disk in Compute Engine).
-- **An upgrade waits for a recent noted backup** (ADR-040). Before one, make an on-demand backup, then note it:
-
-  ```sh
-  gcloud sql backups create --instance kenwerk
-  kubectl -n kenwerk exec deploy/kenwerk -- kenwerk backup note
-  ```
+- The worker makes Kenwerk's own encrypted backup every 4 hours, keeping 42, on the volume `kenwerk-backups`, and notes it, so an upgrade finds a recent backup (ADR-040). Administration, Backups shows them. Snapshot that disk to elsewhere, and keep the backup key apart from it.
+- Stored files are on the pod's persistent disk: snapshot it too (a VolumeSnapshot, or the disk in Compute Engine).
+- A restore of Kenwerk's own backup is by hand on Kubernetes, as [deploy-kubernetes.md](deploy-kubernetes.md#backups-and-upgrades) says.
 
 ## Mail and other settings
 

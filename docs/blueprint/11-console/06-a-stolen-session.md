@@ -42,4 +42,4 @@ The table "What each control holds against" of `docs/security/threat-model.md` k
 | Audit retention and prune | Holds | Holds: lowering is tier 3 and waits seven days | Holds | Holds: the prune runs only with the code | No: as today, the witness shows it |
 | Key replacement | Holds | Holds: retire is tier 3 | Holds | Partly: it can start a change, not retire a key | No |
 
-None of these rows lowers what an existing row holds. The "Accepted for now" line on Helm, the LXC script and the packages goes away when wave CS6 gives each its worker.
+None of these rows lowers what an existing row holds. The "Accepted for now" line on Helm, the LXC script and the packages went away when wave CS6 gave each its worker (spec 120); what stays is an installation from before that has not moved.

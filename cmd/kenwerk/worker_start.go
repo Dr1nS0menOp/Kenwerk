@@ -96,6 +96,7 @@ func (d *workerDuties) newBackuper() *worker.Backuper {
 				OK: r.OK, SizeBytes: r.SizeBytes, Message: message})
 		},
 		HeldFloor: func() (int, error) { return backups.HeldKeep(d.setup.folders.Held) },
+		Platform:  d.setup.platform,
 	}
 }
 

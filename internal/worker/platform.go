@@ -44,17 +44,24 @@ type Holdings struct {
 	// Key says the backup key can be read and the backup folder is in order: a folder, and not
 	// the key's own.
 	Key bool
+	// MasterKeyElsewhere says the installation's master.key is not the data folder's own, as
+	// when it comes from a Kubernetes Secret: a restore could not put it back.
+	MasterKeyElsewhere bool
 }
 
 // CapabilitiesOf lists what a worker that holds h can do (spec 118, D6). Without the backup key
-// it makes no backup, restores nothing and signs no checkpoint (CSL-433, CSL-904).
+// it makes no backup, restores nothing and signs no checkpoint (CSL-433, CSL-904); with the
+// master key outside the data folder it restores nothing (spec 120, D11).
 func CapabilitiesOf(h Holdings) []string {
 	out := []string{CapabilityEventsCheck}
 	if h.Owner {
 		out = append(out, CapabilityMigrate)
 	}
 	if h.Key && h.Owner {
-		out = append(out, CapabilityBackup, CapabilityRestore, CapabilityCheckpoint)
+		out = append(out, CapabilityBackup, CapabilityCheckpoint)
+		if !h.MasterKeyElsewhere {
+			out = append(out, CapabilityRestore)
+		}
 	}
 	slices.Sort(out)
 	return out

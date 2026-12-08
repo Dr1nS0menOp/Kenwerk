@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +104,29 @@ func TestTheCodeLineIsWrittenAtEveryLevel(t *testing.T) {
 	}
 	if got := (nextAnswer{what: "wait", wait: time.Minute, keep: 3}).line(); got != "wait 60 3" {
 		t.Fatalf("backup next prints %q", got)
+	}
+}
+
+// The worker backs up only once the server wrote master.key: the server writes it, and the
+// folders of its files, only once the worker has migrated, and a backup made before that lacks
+// them. Until then neither the console's order nor the worker's own interval starts a backup,
+// and nothing is recorded as failed (spec 120, D8).
+func TestTheFirstBackupWaitsForTheServersMasterKey(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	d := &workerDuties{cfg: config.Config{DataDir: data},
+		setup: workerSetup{interval: time.Hour, folders: worker.Folders{Target: t.TempDir()}}}
+	if order, err := d.Next(ctx); err != nil || order.Kind != worker.OrderWait || order.Wait != worker.RoundAtMost {
+		t.Fatalf("the console was asked without master.key: %+v %v", order, err)
+	}
+	if due, err := d.DueIn(ctx); err != nil || due != worker.RoundAtMost {
+		t.Fatalf("a backup on the own interval is due without master.key: %v %v", due, err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "master.key"), []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := d.DueIn(ctx); err != nil || due != 0 {
+		t.Fatalf("the first backup is not due once master.key is there: %v %v", due, err)
 	}
 }
 

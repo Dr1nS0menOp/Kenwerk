@@ -158,22 +158,22 @@ Security decides far more than those two: it is why the backup rule, outgoing ca
 
 ## 3.7 Platforms
 
-- **CSL-320** · partly · What each class C and S area needs from the platform, and what it does where it cannot: Partly built in wave CS2a; spec 118 says what stays open and for which wave.
+- **CSL-320** · partly · What each class C and S area needs from the platform, and what it does where it cannot: Partly built in wave CS2a; spec 118 says what stays open and for which wave. The worker on every platform, the owner, the backup target and the commands of each platform are built in wave CS6 (spec 120).
 
 | Area | Compose | Kubernetes | LXC and packages |
 |---|---|---|---|
-| Worker | The backup service (built) | A Deployment of one pod, `kenwerk worker run` (CSL-421) | A second unit, `kenwerk-worker.service` (CSL-422) |
-| Owner of the tables | Worker only (built) | Worker only, once the chart has the worker; until then the server holds it | Worker only, once the unit exists; until then the server holds it |
-| Backup target | Host folder (built); S3 later | A volume claim of the worker; S3 later | A folder of the worker's user; S3 later |
+| Worker | The backup service (built) | `kenwerk worker run` in a container `backup`: in the server's pod in mode `single`, a Deployment `<release>-backup` of one pod in mode `split` (CSL-421, built) | A second unit, `kenwerk-worker.service` (CSL-422, built) |
+| Owner of the tables | Worker only (built) | Worker only (built) | Worker only (built); an installation from before keeps it in the server until the operator moves |
+| Backup target | Host folder (built); S3 later | A volume claim of the worker (built); S3 later | A folder of the worker's user (built); S3 later |
 | Back up now, schedule, keep | Worker | Worker | Worker |
-| Restore over the live installation | Worker (built) | Worker; the app's pods stay up and wait, no right to scale (spec 058, 3.2) | Worker |
+| Restore over the live installation | Worker (built) | **By hand**: `master.key` comes from the Secret, which the worker cannot write, so it does not offer a restore (spec 120, D11) | Worker (built) |
 | Restore test | Scratch database (CSL-510) | The same | The same |
 | Audit prune | Worker | Worker | Worker |
 | Key steps | Worker writes in the data volume | **Shown with commands**: the key comes from a Secret, which only the cluster's operator may write (CSL-556) | Worker writes in the key's folder, when it is the worker's group's to write |
 | Contract migrations now | Worker | Worker (or a pre-upgrade Job, when the chart has one) | Worker |
 | Log level, disk thresholds, events switch | Server, through the database | The same | The same |
-| Codes in the worker's log | `docker compose logs backup` | `kubectl logs deploy/kenwerk-worker` | `journalctl -u kenwerk-worker` |
+| Codes in the worker's log | `docker compose logs backup` | `kubectl logs deploy/<release> -c backup`, or `deploy/<release>-backup` in mode `split` | `journalctl -u kenwerk-worker` |
 | Start-up configuration | Server and worker each report theirs | The same | The same |
 
-- **CSL-321** · partly · Without any worker, the console offers no class C item that needs one: each area says that no worker has reported, names the platform's way to add one, and shows the command. *Why:* a button that does nothing for ever is worse than none. *Proof:* an e2e test with no worker row. Partly built in wave CS2a; spec 118 says what stays open and for which wave.
+- **CSL-321** · partly · Without any worker, the console offers no class C item that needs one: each area says that no worker has reported, names the platform's way to add one, and shows the command. *Why:* a button that does nothing for ever is worse than none. *Proof:* an e2e test with no worker row. Partly built in wave CS2a; spec 118 says what stays open and for which wave. Wave CS6 names the way to add a worker on every platform, and shows the commands of the worker's platform in the backup section (spec 120).
 - **CSL-322** · later · Where a platform has an outside service that does the work better, such as a managed database's own backups or a cluster's backup operator, the worker may report that the target is managed elsewhere, and the console shows only its last result. Not in spec 075.

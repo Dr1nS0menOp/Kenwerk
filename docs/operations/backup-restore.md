@@ -63,6 +63,24 @@ The service starts its first backup once the tables exist, and then whenever the
 
 **Copy `./backups` off this machine**, every day: to another disk, another building, or S3-compatible storage. A backup on the same disk is gone with the disk. Copy the key to a different place than the backups.
 
+## systemd: LXC and the packages
+
+The same worker runs as the service `kenwerk-worker` (spec 120), set up by `deploy/install-lxc.sh` or by hand after a package, as [install.md](install.md#packages-deb-and-rpm) says. It runs as the user `kenwerk-worker`, with only the rights to read the server's files and to hand restored files back (`CAP_DAC_OVERRIDE`, `CAP_CHOWN`), and reads `/etc/kenwerk/worker.env`, which only root can read.
+
+| | |
+|---|---|
+| Backups | `/var/lib/kenwerk-backups`, the worker's own folder |
+| Backup key | `/etc/kenwerk-backup/backup.key` (0640, `root:kenwerk-worker`) |
+| Secrets in each backup | `/etc/kenwerk`, with both `.env` files |
+| Log and codes | `journalctl -u kenwerk-worker` |
+| A command as the worker | `sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/kenwerk/worker.env kenwerk backup ...`, which needs D-Bus (`apt install dbus`; the LXC script installs it) |
+
+A restore runs from the console as on Compose: the console shows the commands of this platform. The way back after a restore that stopped halfway is `sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/kenwerk/worker.env kenwerk backup restore-way-back`. Restored files go back to the owner of `master.key`, the user `kenwerk`. Copy `/var/lib/kenwerk-backups` off the machine.
+
+## Kubernetes
+
+The chart runs the same worker in a container `backup` and backs up into the volume claim `<release>-backups` ([deploy-kubernetes.md](deploy-kubernetes.md#backups-and-upgrades)). `master.key` comes from the Secret there, so the console does not restore: restore by hand, as that page says.
+
 ## Docker Compose: the script
 
 Where backups are run from cron or another scheduler instead, the script does the same:

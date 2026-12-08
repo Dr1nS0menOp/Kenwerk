@@ -5,6 +5,7 @@ package worker_test
 import (
 	"context"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +279,36 @@ func TestCapabilitiesFollowWhatTheWorkerHolds(t *testing.T) {
 	for _, c := range cases {
 		if got := strings.Join(worker.CapabilitiesOf(c.h), " "); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.h, got, c.want)
+		}
+	}
+}
+
+// A restore puts the backup's master.key back into the data folder. Where the key comes from
+// elsewhere, such as a Kubernetes Secret, the worker cannot restore, so it does not offer to; it
+// still backs up and signs (spec 120, D11).
+func TestNoRestoreWhereTheKeyIsNotInTheDataFolder(t *testing.T) {
+	h := worker.Holdings{Owner: true, Key: true, MasterKeyElsewhere: true}
+	if got := strings.Join(worker.CapabilitiesOf(h), " "); got != "backup checkpoint events_check migrate" {
+		t.Fatalf("a worker whose key lives in a Secret can: %q", got)
+	}
+}
+
+// The sentence about a missing key says what to do on the worker's own platform: the script of
+// Compose exists only beside compose.yaml (spec 120, D14).
+func TestTheMissingKeySentenceNamesThePlatform(t *testing.T) {
+	f := worker.Folders{Target: t.TempDir(), Key: filepath.Join(t.TempDir(), "backup.key")}
+	for platform, want := range map[string]string{
+		worker.PlatformCompose:    "scripts/setup-secrets.sh",
+		worker.PlatformUnknown:    "scripts/setup-secrets.sh",
+		worker.PlatformKubernetes: "backup-key",
+		worker.PlatformSystemd:    "/etc/kenwerk/worker.env",
+	} {
+		got := worker.SetupProblem(f, platform)
+		if !strings.HasPrefix(got, "no backup key") || !strings.Contains(got, want) {
+			t.Errorf("%s: %q does not name %q", platform, got, want)
+		}
+		if platform != worker.PlatformCompose && platform != worker.PlatformUnknown && strings.Contains(got, "setup-secrets") {
+			t.Errorf("%s is told to run the script of Compose: %q", platform, got)
 		}
 	}
 }

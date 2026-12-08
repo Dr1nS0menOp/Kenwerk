@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Restores a backup onto a clean Docker Compose installation. Run it from the folder
 # with compose.yaml:  bash scripts/restore.sh /path/to/backup /path/to/backup.key
-# Every later stage of a pipe here reads all of its input, so pipefail is safe.
+# Every later stage of a pipe here reads all of its input, through drained where the tool
+# itself may stop early, so pipefail is safe.
 set -euo pipefail
 src=${1:?usage: restore.sh <backup folder> <key file>}
 key=${2:?usage: restore.sh <backup folder> <key file>}
@@ -13,20 +14,29 @@ decrypt() {
   gpg --batch --quiet --no-symkey-cache --pinentry-mode loopback --passphrase-file "$key" --decrypt "$src/$1"
 }
 
+# drained runs a command that reads what gpg decrypts, then reads the rest of the stream. gpg
+# checks the integrity of a backup only at its end, and pg_restore and tar may stop reading
+# before it: without the rest read, gpg would fail on a broken pipe with the check undone.
+# A failure of the command still fails the pipe.
+drained() {
+  "$@" || return
+  cat >/dev/null
+}
+
 # A wrong key stops here, before anything has changed.
 decrypt master.key.gpg >/dev/null
 
 mkdir -p secrets
-decrypt secrets.tar.gpg | tar -C secrets -xf -
+decrypt secrets.tar.gpg | drained tar -C secrets -xf -
 chmod 644 secrets/*.txt
 
 docker compose up -d --wait postgres
-decrypt database.dump.gpg | docker compose exec -T postgres pg_restore -U kenwerk_owner -d kenwerk --clean --if-exists --exit-on-error
+decrypt database.dump.gpg | drained docker compose exec -T postgres pg_restore -U kenwerk_owner -d kenwerk --clean --if-exists --exit-on-error
 
 # Create the volume, without starting the server yet.
 docker compose create kenwerk
 volume=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/kenwerk"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq kenwerk)")
-decrypt files.tar.gz.gpg | docker run --rm -i -v "$volume:/data" busybox tar -C /data -xzf -
+decrypt files.tar.gz.gpg | drained docker run --rm -i -v "$volume:/data" busybox tar -C /data -xzf -
 for extra in next previous; do
   if [ -f "$src/master.key.$extra.gpg" ]; then
     decrypt "master.key.$extra.gpg" | docker run --rm -i -v "$volume:/data" busybox \

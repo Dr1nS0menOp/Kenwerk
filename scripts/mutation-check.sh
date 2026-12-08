@@ -2822,7 +2822,7 @@ mutate "a restore makes the schema ops again" cmd/kenwerk/restore.go \
 mutate "the last migration in a dump counts, not the newest" cmd/kenwerk/restore.go \
   's.replace("newest = max(newest, v)", "newest = v")' ./cmd/kenwerk/ -run TestTheNewestMigrationIsReadFromTheDump
 mutate "the files step empties any folder" cmd/kenwerk/restore.go \
-  's.replace("if keyErr != nil \x26\x26 markErr != nil {", "if keyErr != nil \x26\x26 markErr != nil \x26\x26 false {")' ./cmd/kenwerk/ -run TestTheFilesStepEmptiesOnlyADataFolder
+  's.replace("return \"\", fmt.Errorf(\"restore: %s holds no master.key, so it is not emptied\", data)", "return appUID, nil")' ./cmd/kenwerk/ -run TestTheFilesStepEmptiesOnlyADataFolder
 mutate "a backup name may hold a backslash" cmd/kenwerk/restore.go \
   's.replace("strings.ContainsAny(name, `/\\`)", "false")' ./cmd/kenwerk/ -run TestABackupNameStaysInTheBackupFolder
 
@@ -4974,6 +4974,40 @@ mutate_web "Fit puts a chain that fits exactly one step lower" src/components/zo
   's.replace("Math.floor((percent + FIT_ROUNDING) / ZOOM_STEP)", "Math.floor(percent / ZOOM_STEP)")' src/components/zoom.test.ts
 mutate_web "Fit measures a zoomed chain as if it were at 100 percent" src/components/zoom.ts \
   's.replace("const natural = { width: chain.width / unit, height: chain.height / unit };", "const natural = chain;")' src/components/zoom.test.ts
+
+# Spec 120, wave CS6: the worker on Kubernetes, LXC and the packages.
+mutate "the LXC server holds the owner of the tables" deploy/install-lxc.sh \
+  's.replace("KENWERK_MIGRATE_ON_START=false\nENV\nchgrp kenwerk", "KENWERK_MIGRATE_DATABASE_URL=postgres://kenwerk_owner:$owner@$database\nENV\nchgrp kenwerk")' $app -run '^TestOnlyTheWorkerHoldsTheOwnerUnderSystemd$'
+mutate "the server's unit reads the worker's file" deploy/systemd/kenwerk.service \
+  's.replace("EnvironmentFile=/etc/kenwerk/kenwerk.env\n", "EnvironmentFile=/etc/kenwerk/kenwerk.env\nEnvironmentFile=/etc/kenwerk/worker.env\n")' $app -run '^TestTheServersUnitHoldsNoOwnerUnderSystemd$'
+mutate "the package turns the worker on by itself" deploy/packaging/postinstall.sh \
+  's.replace("systemctl try-restart kenwerk-worker.service", "systemctl enable --now kenwerk-worker.service")' $app -run '^TestThePackageNeverStartsTheWorkerByItself$'
+mutate "the chart's server mounts the owner of the tables" deploy/helm/kenwerk/templates/_helpers.tpl \
+  's.replace("            - { key: master-key, path: master-key }\n", "            - { key: master-key, path: master-key }\n            - { key: migrate-database-url, path: migrate-database-url }\n")' $app -run '^TestOnlyTheWorkerHoldsTheOwnerOnKubernetes$'
+mutate "a worker that is not root gives its backups away" internal/worker/owner_linux.go \
+  's.replace("\tif euid != 0 {\n\t\treturn nil\n\t}\n", "")' $worker -run '^(TestAWorkerThatIsNotRootKeepsItsBackup|TestAWorkerThatIsNotRootLeavesABackupInRootsFolderAlone)$'
+mutate "a worker whose master.key comes from a Secret offers a restore" internal/worker/platform.go \
+  's.replace("if !h.MasterKeyElsewhere {", "if true {")' $worker -run '^TestNoRestoreWhereTheKeyIsNotInTheDataFolder$'
+mutate "the missing key names Compose on every platform" internal/worker/backup.go \
+  's.replace("if advice, ok := missingKey[platform]; ok {", "if advice, ok := missingKey[platform]; ok \x26\x26 false {")' $worker -run '^TestTheMissingKeySentenceNamesThePlatform$'
+mutate "a restore starts where it cannot put master.key back" cmd/kenwerk/restore.go \
+  's.replace("if !masterKeyInDataFolder(s.cfg) {", "if false {")' ./cmd/kenwerk/ -run '^TestTheCheckRefusesARestoreThatCouldNotPutTheKeyBack$'
+mutate "restored files go to the user of the image" cmd/kenwerk/restore.go \
+  's.replace("return fmt.Sprintf(\"%d:%d\", st.Uid, st.Gid), nil", "_ = st\n\t\treturn appUID, nil")' ./cmd/kenwerk/ -run '^TestRestoredFilesGoToTheServersUser$'
+mutate "the first backup does not wait for the server's master.key" cmd/kenwerk/worker_run.go \
+  's.replace("\t\treturn false, nil\n\t}\n\treturn false, fmt.Errorf(\"the server\x27s master.key", "\t\treturn true, nil\n\t}\n\treturn false, fmt.Errorf(\"the server\x27s master.key")' ./cmd/kenwerk/ -run '^TestTheFirstBackupWaitsForTheServersMasterKey$'
+mutate "the restore commands ignore the worker's folders" cmd/kenwerk/restore.go \
+  's.replace("workerSetting(lookup, settingBackupDir, defaultBackupDir)", "defaultBackupDir")' ./cmd/kenwerk/ -run '^TestTheRestoreCommandsTakeTheWorkersFolders$'
+mutate "the LXC owner cannot end the server's sessions" deploy/install-lxc.sh \
+  's.replace("GRANT pg_signal_backend TO kenwerk_owner;\n", "")' $app -run '^TestTheLXCOwnerMayEndTheServersSessions$'
+mutate "a failed step names gpg's broken pipe beside psql" cmd/kenwerk/restore.go \
+  's.replace("\tif len(lines) == 0 {\n\t\tlines = pipes\n\t}\n", "\tlines = append(lines, pipes...)\n")' ./cmd/kenwerk/ -run '^TestAFailedStepNamesWhatTheRestoreToolSaid$'
+mutate "a failed step keeps the address without its password" cmd/kenwerk/restore.go \
+  's.replace("s.ownerURL, \"<database>\"), address, \"<database>\")", "s.ownerURL, \"<database>\"), address+\"\\x00\", \"<database>\")")' ./cmd/kenwerk/ -run '^TestAFailedStepNamesWhatTheRestoreToolSaid$'
+mutate "what a tool said has no bound" cmd/kenwerk/restore.go \
+  's.replace("if len(msg) > maxToolSaid {", "if false {")' ./cmd/kenwerk/ -run '^TestWhatAToolSaidIsBounded$'
+mutate "gpg stops before its integrity check when the reader is done" cmd/kenwerk/restore.go \
+  's.replace("\" || exit; cat >/dev/null; }\"", "\" || exit; }\"")' ./cmd/kenwerk/ -run '^TestAToolThatStopsReadingEarlyLetsGpgFinish$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

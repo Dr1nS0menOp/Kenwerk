@@ -18,6 +18,13 @@ resource "random_bytes" "master_key" {
   length = 32
 }
 
+# The backup key, 32 random bytes as base64 text, as scripts/setup-secrets.sh makes it. Only the
+# chart's worker gets it: it encrypts the backups and signs the audit checkpoints (spec 120).
+# Back it up apart from the backups: without it no backup can be restored.
+resource "random_bytes" "backup_key" {
+  length = 32
+}
+
 locals {
   database = var.database
   # A socket folder goes in the query, as libpq and pgx both read it.
@@ -76,6 +83,7 @@ resource "kubernetes_secret_v1" "kenwerk" {
     {
       "database-url"         = local.app_url
       "migrate-database-url" = local.owner_url
+      "backup-key"           = random_bytes.backup_key.base64
     },
     local.database.ca_certificate != "" ? { "database-ca.pem" = local.database.ca_certificate } : {},
   )
