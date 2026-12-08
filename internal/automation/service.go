@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -58,19 +59,20 @@ const (
 
 // Deps are the modules a rule acts through.
 type Deps struct {
-	Pool      *pgxpool.Pool
-	Perms     *permissions.Service
-	Identity  *identity.Service
-	Pages     *pages.Service
-	Spaces    *spaces.Service
-	Tasks     *tasks.Service
-	Comments  *comments.Service
-	Watches   *watches.Service
-	Templates *templates.Service
-	Notify    *notify.Service
-	Jobs      *jobs.Service
-	Features  *features.Service
-	Outward   *outward.Service
+	Pool        *pgxpool.Pool
+	Perms       *permissions.Service
+	Identity    *identity.Service
+	Pages       *pages.Service
+	Spaces      *spaces.Service
+	Tasks       *tasks.Service
+	Comments    *comments.Service
+	Watches     *watches.Service
+	Attachments *attachments.Service
+	Templates   *templates.Service
+	Notify      *notify.Service
+	Jobs        *jobs.Service
+	Features    *features.Service
+	Outward     *outward.Service
 	// Search judges the query condition, as the account of the run (spec 121, PLT-069).
 	Search *search.Service
 	Origin string
@@ -178,7 +180,7 @@ func (s *Service) mayManage(ctx context.Context, c identity.Caller, spaceID *uui
 }
 
 func (s *Service) withProblems(ctx context.Context, r Rule) (Rule, error) {
-	r.Problems = r.Definition.Problems()
+	r.Problems = append(r.Definition.Problems(), r.Definition.valueProblems(r.SpaceID != nil)...)
 	gone, err := s.goneThings(ctx, r)
 	r.Problems = append(r.Problems, gone...)
 	return r, err

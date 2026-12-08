@@ -33,6 +33,7 @@ import { titleKey, type Names } from './sentences';
 import { freshCondition } from './condition-forms';
 import { StepForm } from './step-forms';
 import type { StepActions } from './use-step-actions';
+import type { Offered } from './value-picker';
 import { useProblemWords } from './words';
 
 const ICON_SIZE = 18;
@@ -50,6 +51,8 @@ export interface PanelProps {
   name: string;
   names: Names;
   problems: PlacedProblems;
+  /** The values the server's check offers each step. */
+  offered: Offered;
   needInput: number;
   fromTemplate: boolean;
   selected: number | null;
@@ -362,6 +365,7 @@ function StepSettings({
   names,
   problems,
   actions,
+  offered,
   onChange,
   onSelect,
   onSay,
@@ -447,6 +451,7 @@ function StepSettings({
         saved={saved}
         names={names}
         problems={mine}
+        offered={offered}
         onChange={onChange}
         onSay={onSay}
       />

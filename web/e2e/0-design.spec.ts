@@ -2772,9 +2772,49 @@ test.describe('the look of every kind of screen', () => {
           await page.getByRole('button', { name: /^Then: Notify/ }).click();
           await page.getByRole('textbox', { name: 'Text * (required)' }).fill('');
           await expect(page.getByText('Write the text.').first()).toBeVisible();
-          await page.getByRole('button', { name: 'Put a value into Text * (required)' }).click();
-          await expect(page.getByRole('menuitem', { name: 'The title of the page found' })).toBeVisible();
+          await page.getByRole('button', { name: 'Put a value into Text' }).click();
+          await expect(page.getByRole('button', { name: /The title of the page found/ })).toBeVisible();
           await picture(page, 'rule-chain-step');
+          await page.context().close();
+        });
+
+        // The picker of values (spec 121): narrowed by a search and a kind, and in the dark.
+        test('RuleScreen: the value picker narrowed by a search and a kind', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, chainRuleId, /Tells the owner: Please look at/);
+          await page.getByRole('button', { name: /^Then: Notify/ }).click();
+          await page.getByRole('button', { name: 'Put a value into Text' }).click();
+          const values = page.getByRole('region', { name: 'Put a value into Text' });
+          await expect(values.getByRole('group', { name: 'Step 1: Find pages' })).toBeVisible();
+          await values.getByRole('button', { name: 'Page', exact: true }).click();
+          await values.getByRole('searchbox', { name: 'Search the values' }).fill('title');
+          await expect(values.getByRole('button', { name: /The title of the page found/ })).toBeVisible();
+          await expect(values.getByRole('button', { name: /The name of the space/ })).toHaveCount(0);
+          await picture(page, 'rule-chain-values');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: the value picker in the dark and right to left', async ({ browser }) => {
+          const dark = await newReaderPage(browser, 'dark');
+          await openRule(dark, chainRuleId, /Tells the owner: Please look at/);
+          await dark.getByRole('button', { name: /^Then: Notify/ }).click();
+          await dark.getByRole('button', { name: 'Put a value into Text' }).click();
+          await expect(dark.getByRole('button', { name: /The title of the page found/ })).toBeVisible();
+          await picture(dark, 'rule-chain-values-dark');
+          await dark.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+          await picture(dark, 'rule-chain-values-rtl');
+          await dark.context().close();
+        });
+
+        test('RuleScreen: a value that does not exist is a problem beside its field', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, chainRuleId, /Tells the owner: Please look at/);
+          await page.getByRole('button', { name: /^Then: Notify/ }).click();
+          await page.getByRole('textbox', { name: 'Text * (required)' }).fill('Please look at {page.titel}.');
+          await expect(page.getByText('The value {page.titel} does not exist.').first()).toBeVisible();
+          await picture(page, 'rule-chain-value-problem');
+          await checkAccessibility(page);
           await page.context().close();
         });
 

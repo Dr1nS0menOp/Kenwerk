@@ -100,6 +100,9 @@ export interface Problem {
   /** For a query that cannot be understood: the character where it went wrong, from 1, and why. */
   at?: number;
   reason?: string;
+  /** The text of the step the problem is about, and the value in it: for a value that is not right. */
+  field?: string;
+  value?: string;
 }
 
 export interface Rule {
@@ -126,11 +129,23 @@ export interface Rule {
 export type TriggerGives = 'page' | 'post' | 'space' | 'person' | 'none';
 
 /** The answer of the check: what a definition still needs, and names the viewer may see. */
+/** A value a step may write into its texts, as the server's check offers it (spec 121). */
+export interface RuleValue {
+  /** What goes between the braces, such as page.title. */
+  name: string;
+  /** What the value is about: page, comment, task, and so on. */
+  kind: string;
+  /** What gives it: the trigger, the rule, or the place of a step such as step/1. */
+  from: string;
+}
+
 export interface Checked {
   problems: Problem[];
   names: Record<string, string>;
   format: number;
   gives: TriggerGives;
+  /** The values each step or condition that takes words may use, by its place (step/0, condition/1). */
+  values: Record<string, RuleValue[]>;
 }
 
 export const EVENT_TRIGGERS = [
@@ -263,19 +278,6 @@ export const PERSON_KINDS = ['actor', 'author', 'owner', 'editor'];
 
 /** The language of a query condition, the only one so far. */
 export const QUERY_LANGUAGE = 'search';
-
-/** The values a text may hold, filled in when the rule runs (D13 of spec 015). */
-export const TRIGGER_VALUES = ['{page.title}', '{page.url}', '{page.author}', '{page.owner}'];
-export const FOUND_VALUES = ['{found.title}'];
-export const RULE_VALUES = ['{rule.name}'];
-
-/** Whether a run that starts with this trigger has a page (spec 092, D5). */
-export function triggerBringsPage(kind: string): boolean {
-  return (
-    kind === 'manual' ||
-    (EVENT_TRIGGERS.includes(kind) && !kind.startsWith('group.') && !kind.startsWith('space.'))
-  );
-}
 
 /** Ready-made rules (PLT-033): people want a start more than an empty form. */
 export const RULE_TEMPLATES: { key: string; definition: Definition }[] = [

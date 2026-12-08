@@ -4,6 +4,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,6 +33,21 @@ func labelsOf(ctx context.Context, q db.Querier, pageID uuid.UUID) ([]string, er
 		out = []string{}
 	}
 	return out, err
+}
+
+// NewestLabel gives the label put on a page last, to an account that may read the page. The rules of
+// automation use it for {label.name}: an event holds ids and never words, so the label is read when a
+// step needs it. Ties of one moment go to the later name in the alphabet, so the answer is stable.
+func (s *Service) NewestLabel(ctx context.Context, c identity.Caller, pageID uuid.UUID) (string, error) {
+	if err := s.requireReadable(ctx, c, pageID); err != nil {
+		return "", err
+	}
+	var label string
+	err := s.pool.QueryRow(ctx, "SELECT label FROM page_labels WHERE page_id = $1 ORDER BY created_at DESC, label DESC LIMIT 1", pageID).Scan(&label)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.NotFound()
+	}
+	return label, err
 }
 
 // addLabel puts a label on a page inside tx. The caller has checked the rights to edit; an

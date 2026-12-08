@@ -5,8 +5,8 @@ package automation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"maps"
 	"strings"
 
 	"github.com/google/uuid"
@@ -21,27 +21,6 @@ import (
 	"github.com/kenwerk/kenwerk/internal/templates"
 )
 
-// values are the placeholders of a step, read as the account sees the page. Nothing
-// here is an expression: a person picks them from a list (D13).
-func (s *Service) values(ctx context.Context, r *run, a Action, page *uuid.UUID) (map[string]string, error) {
-	out := map[string]string{"rule.name": r.rule.Name}
-	if page == nil {
-		return out, nil
-	}
-	d, err := s.Pages.Get(ctx, r.caller, *page)
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(out, pageValues(s.Origin, d))
-	out["found.title"] = d.Title
-	if a.WithText {
-		if out["page.text"], err = plainText(d.Document); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
 func comment(text string) (json.RawMessage, error) {
 	return json.Marshal(map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph",
 		"content": []any{map[string]any{"type": "text", "text": text}}}}})
@@ -51,7 +30,11 @@ func comment(text string) (json.RawMessage, error) {
 // for the log: on a real run a note means the step was skipped. Every change goes
 // through the method a person would use, with the account as caller (D10).
 func (s *Service) act(ctx context.Context, r *run, a Action, page *uuid.UUID) (string, error) {
-	values, err := s.values(ctx, r, a, page)
+	values, audience, err := s.values(ctx, r, a, page)
+	if errors.Is(err, errNoValue) || audience.editorsOnly && !isMessage(a.Type) {
+		// A word kept for editors may only be told to editors, which only a message can make sure of.
+		return noteValueNotAvailable, nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +45,7 @@ func (s *Service) act(ctx context.Context, r *run, a Action, page *uuid.UUID) (s
 	case ActWebhook, ActChat:
 		return "", s.callOut(ctx, a, values)
 	case ActNotify, ActMail:
-		return s.message(ctx, r, a, page, values)
+		return s.message(ctx, r, a, sending{page: page, values: values, audience: audience})
 	case ActTemplate:
 		return "", s.fromTemplate(ctx, r, a, values)
 	}
@@ -182,10 +165,24 @@ func (s *Service) watchers(ctx context.Context, r *run, a Action, page uuid.UUID
 	return "", nil
 }
 
+// isMessage says whether an action tells people something, which is the one kind that can keep a
+// word from those who may not read it.
+func isMessage(action string) bool { return action == ActNotify || action == ActMail }
+
+// sending is what a message says, and about what: the page it hangs on, the words that were filled
+// in, and who may be told them.
+type sending struct {
+	page     *uuid.UUID
+	values   map[string]string
+	audience valueAudience
+}
+
 // mayReceive holds a message back from anyone who cannot see every page it refers
-// to (GAP-016): the page of the step and the page that started the run.
-func (s *Service) mayReceive(ctx context.Context, r *run, person uuid.UUID, page *uuid.UUID) (bool, error) {
-	for _, id := range []*uuid.UUID{page, r.context.PageID} {
+// to (GAP-016): the page of the step and the page that started the run. It holds back as well
+// what only some may read: a word of a comment kept for editors goes to those who may edit the
+// page, and the name of a person to those who may see that person (spec 121, D58).
+func (s *Service) mayReceive(ctx context.Context, r *run, person uuid.UUID, m sending) (bool, error) {
+	for _, id := range []*uuid.UUID{m.page, r.context.PageID} {
 		if id == nil {
 			continue
 		}
@@ -194,12 +191,34 @@ func (s *Service) mayReceive(ctx context.Context, r *run, person uuid.UUID, page
 			return false, err
 		}
 	}
+	return s.mayHearWords(ctx, person, m)
+}
+
+// mayHearWords says whether a person may be told the words of a message, which is more than seeing
+// the pages it hangs on: see mayReceive.
+func (s *Service) mayHearWords(ctx context.Context, person uuid.UUID, m sending) (bool, error) {
+	if m.audience.editorsOnly {
+		d, err := s.Perms.CheckPage(ctx, s.Pool, person, *m.page, permissions.PageEdit, uuid.Nil)
+		if err != nil || !d.Allowed {
+			return false, err
+		}
+	}
+	for _, named := range m.audience.named {
+		if named == person {
+			continue
+		}
+		seen, err := s.Perms.CheckPerson(ctx, s.Pool, person, named)
+		if err != nil || !seen {
+			return false, err
+		}
+	}
 	return true, nil
 }
 
 // message sends a notification or a mail. E-mail only ever goes to people on the
 // instance, through the mail queue, and a message always hangs on a page.
-func (s *Service) message(ctx context.Context, r *run, a Action, page *uuid.UUID, values map[string]string) (string, error) {
+func (s *Service) message(ctx context.Context, r *run, a Action, m sending) (string, error) {
+	page, values := m.page, m.values
 	if page == nil {
 		return "no_page", nil
 	}
@@ -213,7 +232,7 @@ func (s *Service) message(ctx context.Context, r *run, a Action, page *uuid.UUID
 	}
 	sent := 0
 	for _, person := range people {
-		allowed, err := s.mayReceive(ctx, r, person, page)
+		allowed, err := s.mayReceive(ctx, r, person, m)
 		if err != nil {
 			return "", err
 		}

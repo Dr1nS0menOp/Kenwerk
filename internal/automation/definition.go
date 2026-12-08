@@ -185,6 +185,10 @@ type Problem struct {
 	// (from 1) and why, as a code the screen translates.
 	At     int    `json:"at,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Field and Value say which text of the step a problem with a value is in and which value it is,
+	// so the screen puts it beside that field (spec 121, PLT-076).
+	Field string `json:"field,omitempty"`
+	Value string `json:"value,omitempty"`
 }
 
 // The kinds of problem: a value is missing or wrong, or a step does not fit its trigger.

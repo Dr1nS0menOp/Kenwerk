@@ -14,9 +14,17 @@ import (
 // pageValues are the placeholders that name the page, read as the account sees it. A step's values
 // and a comparison's are the same ones, so a person learns one list (PLT-075).
 func pageValues(origin string, d pages.Detail) map[string]string {
-	return map[string]string{
-		"page.title": d.Title, "page.url": origin + d.Address, "page.author": d.CreatedByName, "page.owner": d.OwnerName,
-	}
+	out := pageHeadValues(origin, d.Title, d.Address)
+	out["page.author"], out["page.owner"] = d.CreatedByName, d.OwnerName
+	return out
+}
+
+// pageHeadValues are the two values that name a page to anyone who may see it: its title and its
+// address. The step that writes values and the condition that compares them read them here, so
+// there is one place that says what they are. The people of a page are named elsewhere, by the rule
+// of the directory of people.
+func pageHeadValues(origin, title, address string) map[string]string {
+	return map[string]string{"page.title": title, "page.url": origin + address}
 }
 
 // usesGroups says whether a person condition in the tree tests against groups, which is the one

@@ -19,8 +19,9 @@ import {
   type PageCriterion,
   type Problem,
 } from '../rule-definition';
+import type { Chain } from './chain-model';
 import type { Names } from './sentences';
-import { TextWithValues, useRequired } from './value-fields';
+import { TextWithValues, useRequired, type PlaceValues } from './value-fields';
 import { useProblemWords } from './words';
 
 const SEARCH_GUIDE = 'guide/searching.md';
@@ -42,8 +43,9 @@ interface FieldsProps {
   condition: Condition;
   names: Names;
   problems: Problem[];
-  /** The values of the run that a text may take, such as the title of the page. */
-  values: string[];
+  chain: Chain;
+  /** The values of the run that a text may take, such as the title of the page, as the check offers them. */
+  offered: PlaceValues;
   /** The words of the field a problem belongs to, if it has one (PLT-149). */
   errorOf: (field: string) => string | undefined;
   onSet: (next: Condition) => void;
@@ -90,7 +92,7 @@ function MatchCase({ condition, onSet }: Pick<FieldsProps, 'condition' | 'onSet'
   );
 }
 
-function CompareFields({ condition, values, errorOf, onSet, onSay }: FieldsProps) {
+function CompareFields({ condition, chain, offered, errorOf, onSet, onSay }: FieldsProps) {
   const { t } = useTranslation();
   const required = useRequired();
   const how = condition.compare || 'equals';
@@ -98,9 +100,11 @@ function CompareFields({ condition, values, errorOf, onSet, onSay }: FieldsProps
     <>
       <TextWithValues
         label={required(t('ruleChain.field.first'))}
+        name={t('ruleChain.field.first')}
         value={condition.first ?? ''}
         error={errorOf('first') ?? errorOf('text')}
-        values={values}
+        chain={chain}
+        offered={offered}
         onChange={(first) => onSet({ ...condition, first })}
         onSay={onSay}
       />
@@ -115,9 +119,11 @@ function CompareFields({ condition, values, errorOf, onSet, onSay }: FieldsProps
       </Field>
       <TextWithValues
         label={t('ruleChain.field.second')}
+        name={t('ruleChain.field.second')}
         value={condition.second ?? ''}
         error={errorOf('second')}
-        values={values}
+        chain={chain}
+        offered={offered}
         onChange={(second) => onSet({ ...condition, second })}
         onSay={onSay}
       />
@@ -143,7 +149,7 @@ function rowProblems(problems: Problem[], row: number): Problem[] {
   return problems.filter((p) => (p.where ?? '').endsWith(`criterion/${row}`));
 }
 
-function PageFields({ condition, names, problems, values, onSet, onSay }: FieldsProps) {
+function PageFields({ condition, names, problems, chain, offered, onSet, onSay }: FieldsProps) {
   const { t } = useTranslation();
   const rows = condition.criteria ?? [];
   const setRows = (criteria: PageCriterion[]) => onSet({ ...condition, criteria });
@@ -163,7 +169,8 @@ function PageFields({ condition, names, problems, values, onSet, onSay }: Fields
                 row={row}
                 number={i + 1}
                 names={names}
-                values={values}
+                chain={chain}
+                offered={offered}
                 problems={rowProblems(problems, i)}
                 onSet={(next) => setRow(i, next)}
                 onSay={onSay}
@@ -221,7 +228,8 @@ interface RowProps {
   row: PageCriterion;
   number: number;
   names: Names;
-  values: string[];
+  chain: Chain;
+  offered: PlaceValues;
   problems: Problem[];
   onSet: (next: PageCriterion) => void;
   onSay: (words: string) => void;
@@ -234,7 +242,7 @@ function howKey(family: string | undefined, kind: string): string {
     : `ruleChain.compare.${kind}`;
 }
 
-function CriterionFields({ row, number, names, values, problems, onSet, onSay }: RowProps) {
+function CriterionFields({ row, number, names, chain, offered, problems, onSet, onSay }: RowProps) {
   const { t } = useTranslation();
   const family = PAGE_FIELDS[row.field];
   const comparisons = comparisonsOfField(row.field);
@@ -270,7 +278,15 @@ function CriterionFields({ row, number, names, values, problems, onSet, onSay }:
           </select>
         </Field>
       )}
-      <CriterionValue row={row} number={number} names={names} values={values} onSet={onSet} onSay={onSay} />
+      <CriterionValue
+        row={row}
+        number={number}
+        names={names}
+        chain={chain}
+        offered={offered}
+        onSet={onSet}
+        onSay={onSay}
+      />
       {problem && <p className="field-error">{words(problem)}</p>}
     </>
   );
@@ -280,10 +296,11 @@ function CriterionValue({
   row,
   number,
   names,
-  values,
+  chain,
+  offered,
   onSet,
   onSay,
-}: Pick<RowProps, 'row' | 'number' | 'names' | 'values' | 'onSet' | 'onSay'>) {
+}: Pick<RowProps, 'row' | 'number' | 'names' | 'chain' | 'offered' | 'onSet' | 'onSay'>) {
   const { t } = useTranslation();
   switch (PAGE_FIELDS[row.field]) {
     case 'people':
@@ -310,8 +327,10 @@ function CriterionValue({
         <>
           <TextWithValues
             label={t('ruleChain.criterionValue', { number })}
+            name={t('ruleChain.criterionValue', { number })}
             value={row.value ?? ''}
-            values={values}
+            chain={chain}
+            offered={offered}
             onChange={(value) => onSet({ ...row, value })}
             onSay={onSay}
           />
@@ -324,8 +343,10 @@ function CriterionValue({
       return (
         <TextWithValues
           label={t('ruleChain.criterionValue', { number })}
+          name={t('ruleChain.criterionValue', { number })}
           value={row.value ?? ''}
-          values={values}
+          chain={chain}
+          offered={offered}
           onChange={(value) => onSet({ ...row, value })}
           onSay={onSay}
         />

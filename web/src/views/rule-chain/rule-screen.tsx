@@ -234,6 +234,8 @@ function RuleEditor({
   });
   const problems = check.data?.problems ?? [];
   const names = check.data?.names ?? {};
+  // The values are those of the last check, so a step that was just added has none until it answers.
+  const offered = { byStep: check.data?.values ?? {}, checking: checkedRaw !== raw || check.isFetching };
   const placed = placeProblems(chain, problems);
   const placeholders = placeholderCount(chain);
   const needInput = chain.cards.filter(
@@ -435,6 +437,7 @@ function RuleEditor({
           name={name}
           names={names}
           problems={placed}
+          offered={offered}
           needInput={needInput}
           fromTemplate={fromTemplate && !saved}
           selected={selected}

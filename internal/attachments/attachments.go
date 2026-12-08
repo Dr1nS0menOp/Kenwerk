@@ -359,7 +359,7 @@ func (s *Service) addVersion(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 		"page_id": a.PageID, "filename": a.Filename, "version": a.Version, "size": in.size, "content_type": in.contentType})); err != nil {
 		return err
 	}
-	if _, err := outbox.Enqueue(ctx, tx, "attachment.uploaded", map[string]any{"attachment_id": a.ID, "page_id": a.PageID, "space_id": a.SpaceID}); err != nil {
+	if _, err := outbox.Enqueue(ctx, tx, "attachment.uploaded", map[string]any{"attachment_id": a.ID, "page_id": a.PageID, "space_id": a.SpaceID, "actor_id": c.UserID}); err != nil {
 		return err
 	}
 	action := eventVersion
@@ -626,7 +626,7 @@ func (s *Service) trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, a 
 		map[string]any{"page_id": a.PageID, "filename": a.Filename})); err != nil {
 		return err
 	}
-	if _, err := outbox.Enqueue(ctx, tx, "attachment.trashed", map[string]any{"attachment_id": a.ID, "page_id": a.PageID}); err != nil {
+	if _, err := outbox.Enqueue(ctx, tx, "attachment.trashed", map[string]any{"attachment_id": a.ID, "page_id": a.PageID, "space_id": a.SpaceID, "actor_id": c.UserID}); err != nil {
 		return err
 	}
 	return addEvent(ctx, tx, c, a.PageID, a.ID, a.Filename, eventRemoved)

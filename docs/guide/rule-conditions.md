@@ -8,6 +8,8 @@ A condition that cannot tell whether it holds makes the whole rule do nothing, a
 
 The condition *Compare values* takes a first value, a comparison and a second value. Each value is text you type, a value of the run such as the title of the page, or both. The values are filled in first, as the rule's account sees the page: a value of something the account may not see stays empty.
 
+Beside each of these texts is a button, *Put a value into* the field. It opens a card that lists the values a condition can read: the title, address, author and owner of the page, and the name of the rule. Search it by words, choose one, and its placeholder is put where your cursor was. The card lists only what the server will accept for that place, so a value that cannot be given is not offered.
+
 - **Text comparisons:** equals, does not equal, starts with, contains, does not contain, and the three that take a pattern. Capital and small letters count as the same, unless you tick *Capital and small letters differ*. Spaces at both ends of a value are left out.
 - **Empty second value:** with *equals* it asks whether the first value is empty; with *does not equal* it asks whether it is not. The other comparisons need a second value.
 - **Numbers and days:** *is less than*, *is less than or equal to*, *is more than* and *is more than or equal to* put two numbers in order, or two days. A number is digits with an optional sign and one decimal point, such as 12 or -3.5, with at most 15 digits on each side of the point. A day is written 2026-12-07, or with a time as 2026-12-07T09:30:00Z, and is compared by its day in UTC. If one of the values is neither, or one is a number and the other a day, the rule cannot tell, does nothing, and says so in the log.

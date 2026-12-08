@@ -329,6 +329,23 @@ export function afterFind(chain: Chain, index: number): boolean {
   return chain.cards.slice(0, index).some((c) => c.kind === 'action' && c.action.type === 'find_pages');
 }
 
+/** The cards the server counts as steps: actions whose type is chosen, in order. */
+function stepCards(chain: Chain): Card[] {
+  return chain.cards.filter((card) => card.kind === 'action' && !isPlaceholder(card));
+}
+
+/** The number the server gives a card as a step (step/<number>), or null for a card that is no step. */
+export function stepNumber(chain: Chain, index: number): number | null {
+  const card = chain.cards[index];
+  const at = card ? stepCards(chain).indexOf(card) : -1;
+  return at < 0 ? null : at;
+}
+
+/** The card of the step the server numbers, if there is one. */
+export function stepCard(chain: Chain, number: number): Card | undefined {
+  return stepCards(chain)[number];
+}
+
 /** Problems on each card, and those of the rule as a whole, from the server's `where`. */
 export interface PlacedProblems {
   byCard: Problem[][];

@@ -245,6 +245,7 @@ GET /api/v1/people/{id}/pages                                  authenticated sco
 GET /api/v1/people/{id}/picture                                authenticated scope:people:read
 GET /api/v1/posts                                              authenticated scope:content:read
 GET /api/v1/roles                                              authenticated scope:content:read
+GET /api/v1/rule-values                                        authenticated scope:content:read
 GET /api/v1/rules/{id}                                         object:space.automation scope:content:read
 GET /api/v1/rules/{id}/runs                                    object:space.automation scope:content:read
 GET /api/v1/same-title                                         authenticated scope:content:read

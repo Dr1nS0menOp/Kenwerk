@@ -1269,6 +1269,64 @@ mutate "a CSV cell goes unguarded" internal/csvout/csvout.go \
   's.replace("safe[i] = Cell(c)", "safe[i] = c")' ./internal/csvout/ -run TestRowsAreGuardedAndQuoted
 mutate "a message reaches someone who cannot see the page" internal/automation/actions.go \
   's.replace("if !allowed {\n\t\t\tcontinue", "if !allowed && len(people) < 0 {\n\t\t\tcontinue")' $app -run TestAMessageReachesNobodyWhoCannotSeeEveryPageItRefersTo
+# Values of a rule (spec 121, wave AU7): a value of something the account may not see is never filled in,
+# and a placeholder that does not exist is a problem beside its field, not a blank.
+mutate "an editors-only comment is read by an account that may not edit" internal/comments/rule.go \
+  's.replace("if err := s.visible(ctx, s.pool, c, v); err != nil {", "if err := s.visible(ctx, s.pool, c, v); err != nil \x26\x26 len(v.Body) < 0 {")' $app -run TestAnEditorsOnlyCommentIsNeverFilledInForAnAccountThatMayNotEdit
+mutate "a person is named to an account that may not see them" internal/automation/values_load.go \
+  's.replace("\tif !seen {\n\t\treturn \"\", \"\", errNoValue", "\tif !seen \x26\x26 len(l.used) < 0 {\n\t\treturn \"\", \"\", errNoValue")' $app -run TestAPersonIsNamedOnlyToAnAccountThatMaySeeThem
+mutate "a refusal of a module fails the step instead of leaving the value out" internal/automation/values_load.go \
+  's.replace("ok \x26\x26 (e.Code == apperr.NotFound().Code || e.Code == apperr.Forbidden().Code) {", "ok \x26\x26 len(e.Code) < 0 {")' $app -run TestAnEditorsOnlyCommentIsNeverFilledInForAnAccountThatMayNotEdit
+mutate "a step with a value left out still runs" internal/automation/actions.go \
+  's.replace("if errors.Is(err, errNoValue) ||", "if errors.Is(err, errNoValue) \x26\x26 len(a.Type) < 0 ||")' $app -run TestAnEditorsOnlyCommentIsNeverFilledInForAnAccountThatMayNotEdit
+mutate "a placeholder that does not exist is no problem" internal/automation/values.go \
+  's.replace("case !exists:", "case !exists \x26\x26 len(name) < 0:")' $app -run TestAValueThatDoesNotExistIsAProblemBesideItsField
+mutate "a value that nothing gives at that step is no problem" internal/automation/values.go \
+  's.replace("case !look.canUse(v, s.action):", "case !look.canUse(v, s.action) \x26\x26 len(name) < 0:")' $app -run TestAValueNothingGivesAtThatStepIsAProblemToo
+mutate "a rule on with a placeholder that does not exist still runs" internal/automation/service.go \
+  's.replace("r.Problems = append(r.Definition.Problems(), r.Definition.valueProblems(r.SpaceID != nil)...)", "r.Problems = r.Definition.Problems()")' $app -run TestARuleThatWasOnWithAValueThatDoesNotExistStopsAndSaysSo
+mutate "a long text is not cut" internal/automation/values.go \
+  's.replace("if len(runes) <= maxValueRunes {", "if len(runes) <= maxValueRunes*100 {")' $app -run TestAValueIsCutAtAThousandWords
+mutate "a task is read by an account that may not see its page" internal/tasks/rule.go \
+  's.replace("\t\tJOIN perm_visible_pages($2, $3) vis", "\t\tLEFT JOIN perm_visible_pages($2, $3) vis")' $app -run TestTheReadersOfARuleGiveNothingToAnAccountThatMayNotSeeTheThing
+mutate "a file is read by an account that may not see its page" internal/attachments/rule.go \
+  's.replace("return s.viewable(ctx, c, id)", "return Attachment{}, nil")' $app -run TestTheReadersOfARuleGiveNothingToAnAccountThatMayNotSeeTheThing
+mutate "a space is read by an account that may not see it" internal/spaces/rule.go \
+  's.replace("permissions.SpaceView); err != nil {", "permissions.SpaceView); err != nil \x26\x26 id == uuid.Nil {")' $app -run TestTheReadersOfARuleGiveNothingToAnAccountThatMayNotSeeTheThing
+mutate "the newest label is read by an account that may not see the page" internal/pages/labels.go \
+  's.replace("if err := s.requireReadable(ctx, c, pageID); err != nil {", "if err := s.requireReadable(ctx, c, pageID); err != nil \x26\x26 pageID == uuid.Nil {")' $app -run TestTheReadersOfARuleGiveNothingToAnAccountThatMayNotSeeTheThing
+mutate "a page is read by an account that may not see it" internal/pages/rule.go \
+  's.replace("if err := s.requireReadable(ctx, c, id); err != nil {\n\t\treturn RuleView{}, err", "if err := s.requireReadable(ctx, c, id); err != nil \x26\x26 id == uuid.Nil {\n\t\treturn RuleView{}, err")' $app -run TestTheReadersOfARuleGiveNothingToAnAccountThatMayNotSeeTheThing
+mutate "the text of a page is read by an account that may not see it" internal/pages/rule.go \
+  's.replace("if err := s.requireReadable(ctx, c, id); err != nil {\n\t\treturn nil, err", "if err := s.requireReadable(ctx, c, id); err != nil \x26\x26 id == uuid.Nil {\n\t\treturn nil, err")' $app -run TestTheReadersOfARuleGiveNothingToAnAccountThatMayNotSeeTheThing
+mutate "a comment in the trash is given to a rule" internal/comments/rule.go \
+  's.replace("if v.trashed || v.purged {", "if v.purged {")' $app -run TestACommentThatWasRemovedIsNotGivenToARule
+mutate "a comment that was purged is given to a rule" internal/comments/rule.go \
+  's.replace("if v.trashed || v.purged {", "if v.trashed {")' $app -run TestACommentThatWasRemovedIsNotGivenToARule
+mutate "a word for editors goes to someone who may not edit" internal/automation/actions.go \
+  's.replace("if m.audience.editorsOnly {", "if m.audience.editorsOnly \x26\x26 len(m.values) < 0 {")' $app -run TestAnEditorsOnlyWordIsSentOnlyToThoseWhoMayEdit
+mutate "a word for editors goes into a comment" internal/automation/actions.go \
+  's.replace("|| audience.editorsOnly \x26\x26 !isMessage(a.Type) {", "|| audience.editorsOnly \x26\x26 !isMessage(a.Type) \x26\x26 len(a.Type) < 0 {")' $app -run TestAnEditorsOnlyWordNeverGoesIntoAComment
+mutate "a person is named in a message to someone who may not see them" internal/automation/actions.go \
+  's.replace("if err != nil || !seen {", "if err != nil || !seen \x26\x26 len(m.values) < 0 {")' $app -run TestAPersonIsNamedInAMessageOnlyToThoseWhoMaySeeThem
+mutate "the label after a lookup is the label of the page found" internal/automation/values_load.go \
+  's.replace("labelled := l.r.context.PageID", "labelled := l.page")' $app -run TestTheLabelAfterALookupIsTheLabelOfThePageThatWasLabelled
+mutate "a value outside a text of a webhook body is no problem" internal/automation/values.go \
+  's.replace("if !inText[m[0]] \x26\x26", "if !inText[m[0]] \x26\x26 len(name) < 0 \x26\x26")' ./internal/automation/ -run TestAValueOutsideATextOfAWebhookBodyIsAProblem
+# One picker, one source (spec 121 D67, D68): the conditions are offered the values they read, and a step
+# inside a For each step is judged at its place inside it, with the page of each item.
+mutate "a condition is offered every value of a step" internal/automation/values.go \
+  's.replace("d.conditionOutlook(-1, inSpace).values(true)", "d.conditionOutlook(-1, inSpace).values(false)")' ./internal/automation/ -run TestTheConditionsOfARuleAreOfferedTheValuesTheTriggerAndTheRuleGive
+mutate "a step inside a For each step is not offered the page of the item" internal/automation/values.go \
+  's.replace("have: d.baseSubjects(inSpace) | subjectPage, item: whereStep(s.index)}", "have: d.baseSubjects(inSpace), item: whereStep(s.index)}")' ./internal/automation/ -run TestTheStepsOfAForEachStepAreOfferedThePageOfEachItem
+mutate "the page of an item is said to come from the trigger" internal/automation/values.go \
+  's.replace("case v.needs == subjectPage \x26\x26 o.item != \"\":", "case v.needs == subjectPage \x26\x26 len(o.item) < 0:")' ./internal/automation/ -run TestTheStepsOfAForEachStepAreOfferedThePageOfEachItem
+mutate "the conditions of a For each step have no list of values" internal/automation/values.go \
+  's.replace("if s.action.Type == ActForEach \x26\x26 !s.inArm {", "if false {")' ./internal/automation/ -run TestTheStepsOfAForEachStepAreOfferedThePageOfEachItem
+mutate "a problem inside a For each step is placed at the For each step" internal/automation/values.go \
+  's.replace("p := Problem{Step: s.index, Where: s.where, Kind: kindInput, Field: field, Value: name}", "p := Problem{Step: s.index, Where: whereStep(s.index), Kind: kindInput, Field: field, Value: name}")' ./internal/automation/ -run TestAValueInsideAForEachStepIsJudgedAtItsPlaceInside
+mutate "a value inside a For each step is not judged" internal/automation/values.go \
+  's.replace("\td.walkSteps(func(s stepAt) {\n\t\tlook := d.outlookAt(s, inSpace)", "\td.walkSteps(func(s stepAt) {\n\t\tif s.inArm {\n\t\t\treturn\n\t\t}\n\t\tlook := d.outlookAt(s, inSpace)")' ./internal/automation/ -run TestAValueInsideAForEachStepIsJudgedAtItsPlaceInside
 mutate "a call skips the list of hosts" internal/outward/outward.go \
   's.replace("if !allowed {", "if !allowed && len(address) < 0 {")' $app -run TestARuleCallsOutThroughTheAllowedList
 mutate "an event about a lost page is sent" internal/webhooks/webhooks.go \
