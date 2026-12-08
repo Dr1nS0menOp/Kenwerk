@@ -290,7 +290,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 33 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |  |
 | 34 | **AU13** | Opus | L | when AU4 and AU5 have landed |  |
 | 35 | **AU6** | Sonnet, Opus review | L | landed | Landed 2026-12-08 (spec 121): the conditions compare, page, person and query, of format 2; no migration |
-| 36 | **AU7** | Sonnet, Opus review | M | now |  |
+| 36 | **AU7** | Sonnet, Opus review | M | landed | Landed 2026-12-08 (spec 121): the values of a rule, with a picker, also in conditions; no migration |
 | 37 | **AU8** | Sonnet, Opus review | L | now |  |
 | 38 | **AU9** | Opus | L | when AU2 and AU7 have landed |  |
 | 39 | **AU10** | Sonnet, Opus review | M | now |  |
