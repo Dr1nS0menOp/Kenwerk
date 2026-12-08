@@ -9,11 +9,7 @@ import { IconClose, IconPlus } from '../../components/icons';
 import { PagePicker, SubjectPicker } from '../../components/picker';
 import { Field } from '../../components/ui';
 import {
-  FOUND_VALUES,
-  RULE_VALUES,
   SCHEDULES,
-  TRIGGER_VALUES,
-  triggerBringsPage,
   type Condition,
   type Definition,
   type Problem,
@@ -22,8 +18,9 @@ import {
   type Trigger,
 } from '../rule-definition';
 import { HookAddress, ScopePart } from '../rules';
-import { afterFind, isGroup, setCard, toDefinition, type Card, type Chain } from './chain-model';
+import { isGroup, setCard, stepNumber, toDefinition, type Card, type Chain } from './chain-model';
 import { cardSentence, type Names } from './sentences';
+import type { Offered } from './value-picker';
 import { useProblemWords, useSentence } from './words';
 import {
   freshCondition,
@@ -31,7 +28,7 @@ import {
   NewConditionFields,
   problemsWithoutAPlace,
 } from './condition-forms';
-import { TextWithValues, useRequired } from './value-fields';
+import { conditionValues, TextWithValues, useRequired, type PlaceValues } from './value-fields';
 
 /** Which field a problem belongs to, so its words sit beside that field (PLT-149). */
 const FIELD_OF_CODE: Record<string, string> = {
@@ -71,22 +68,29 @@ interface FormProps {
   saved: Rule | null;
   names: Names;
   problems: Problem[];
+  offered: Offered;
   onChange: (next: SetStateAction<Chain>) => void;
   onSay: (words: string) => void;
 }
 
+/** The field a problem sits beside: the one the server names (a value that is not right), or the one its code belongs to. */
+function fieldOf(p: Problem): string | undefined {
+  return p.field ?? (p.code ? FIELD_OF_CODE[p.code] : undefined);
+}
+
+/** The words of every problem of a field, one after the other. */
 function useFieldError(problems: Problem[]) {
   const words = useProblemWords();
   return (field: string) => {
-    const found = problems.find((p) => p.kind !== 'fit' && p.code && FIELD_OF_CODE[p.code] === field);
-    return found ? words(found) : undefined;
+    const found = problems.filter((p) => p.kind !== 'fit' && fieldOf(p) === field);
+    return found.length > 0 ? found.map(words).join(' ') : undefined;
   };
 }
 
 /** The problems of a step that belong to no field, shown above its form. */
 function OtherProblems({ problems }: { problems: Problem[] }) {
   const words = useProblemWords();
-  const rest = problems.filter((p) => p.kind !== 'fit' && !(p.code && FIELD_OF_CODE[p.code]));
+  const rest = problems.filter((p) => p.kind !== 'fit' && !fieldOf(p));
   return (
     <>
       {rest.map((p) => (
@@ -96,16 +100,6 @@ function OtherProblems({ problems }: { problems: Problem[] }) {
       ))}
     </>
   );
-}
-
-function valuesFor(chain: Chain, index: number): string[] {
-  const first = chain.cards[0];
-  const trigger = first?.kind === 'trigger' ? first.trigger.kind : '';
-  return [
-    ...(triggerBringsPage(trigger) ? TRIGGER_VALUES : []),
-    ...(afterFind(chain, index) ? FOUND_VALUES : []),
-    ...RULE_VALUES,
-  ];
 }
 
 function TriggerForm({
@@ -179,7 +173,8 @@ interface LeafProps {
   condition: Condition;
   names: Names;
   problems: Problem[];
-  values: string[];
+  chain: Chain;
+  offered: PlaceValues;
   errorOf: (field: string) => string | undefined;
   onSet: (next: Condition) => void;
   onSay: (words: string) => void;
@@ -286,6 +281,7 @@ function ConditionForm({
   index,
   names,
   problems,
+  offered,
   onChange,
   onSay,
 }: FormProps & { card: Extract<Card, { kind: 'condition' }> }) {
@@ -298,7 +294,8 @@ function ConditionForm({
         condition={card.condition}
         names={names}
         problems={problems}
-        values={valuesFor(chain, index)}
+        chain={chain}
+        offered={conditionValues(offered)}
         errorOf={errorOf}
         onSet={set}
         onSay={onSay}
@@ -329,6 +326,7 @@ function GroupForm({
   index,
   names,
   problems,
+  offered,
   onChange,
   onSay,
 }: FormProps & { card: Extract<Card, { kind: 'group' }> }) {
@@ -380,7 +378,8 @@ function GroupForm({
                   condition={item}
                   names={names}
                   problems={problems}
-                  values={valuesFor(chain, index)}
+                  chain={chain}
+                  offered={conditionValues(offered)}
                   errorOf={errorOf}
                   onSet={(next) => setItem(i, next)}
                   onSay={onSay}
@@ -416,14 +415,23 @@ const RECIPIENT_STEPS = ['notify', 'email', 'assign_task', 'add_watcher', 'remov
 const TEXT_STEPS = ['add_comment', 'notify', 'email', 'assign_task', 'chat'];
 
 function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }> }) {
-  const { chain, card, index, names, place, problems, onChange, onSay } = props;
+  const { chain, card, index, names, place, problems, offered, onChange, onSay } = props;
   const { t } = useTranslation();
   const errorOf = useFieldError(problems);
   const required = useRequired();
   const action = card.action;
   const set = (part: Partial<RuleAction>) =>
     onChange((c) => setCard(c, index, { ...card, action: { ...action, ...part } }));
-  const values = valuesFor(chain, index);
+  // The values this step may use, as the check says for the step of this card.
+  const step = stepNumber(chain, index);
+  const forValues = {
+    chain,
+    offered: {
+      values: step === null ? undefined : offered.byStep[`step/${step}`],
+      checking: offered.checking,
+    },
+    onSay,
+  };
   const spaces = useQuery({
     queryKey: ['spaces'],
     queryFn: () => api.get<{ spaces: Space[] }>('/spaces'),
@@ -462,22 +470,24 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
         </>
       )}
       {(action.type === 'add_label' || action.type === 'remove_label') && (
-        <Field label={required(t('rules2.label'))} error={errorOf('label')}>
-          <input
-            value={action.label ?? ''}
-            aria-invalid={!!errorOf('label')}
-            onChange={(e) => set({ label: e.target.value })}
-          />
-        </Field>
+        <TextWithValues
+          label={required(t('rules2.label'))}
+          name={t('rules2.label')}
+          value={action.label ?? ''}
+          error={errorOf('label')}
+          onChange={(label) => set({ label })}
+          {...forValues}
+        />
       )}
       {action.type === 'set_status' && (
-        <Field label={required(t('ruleChain.field.status'))} error={errorOf('text')}>
-          <input
-            value={action.text ?? ''}
-            aria-invalid={!!errorOf('text')}
-            onChange={(e) => set({ text: e.target.value })}
-          />
-        </Field>
+        <TextWithValues
+          label={required(t('ruleChain.field.status'))}
+          name={t('ruleChain.field.status')}
+          value={action.text ?? ''}
+          error={errorOf('text')}
+          onChange={(text) => set({ text })}
+          {...forValues}
+        />
       )}
       {RECIPIENT_STEPS.includes(action.type) && (
         <>
@@ -528,11 +538,12 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
         <>
           <TextWithValues
             label={t('rules2.body')}
+            name={t('rules2.body')}
             value={action.body ?? ''}
+            error={errorOf('body')}
             long
-            values={values}
             onChange={(body) => set({ body })}
-            onSay={onSay}
+            {...forValues}
           />
           <details className="explain">
             <summary>{t('ruleChain.howItWorks')}</summary>
@@ -543,12 +554,12 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
       {TEXT_STEPS.includes(action.type) && (
         <TextWithValues
           label={required(t('rules2.text'))}
+          name={t('rules2.text')}
           value={action.text ?? ''}
           error={errorOf('text')}
           long
-          values={values}
           onChange={(text) => set({ text })}
-          onSay={onSay}
+          {...forValues}
         />
       )}
       {['archive', 'delete', 'copy'].includes(action.type) && (
@@ -627,11 +638,11 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
           </Field>
           <TextWithValues
             label={required(t('ruleChain.field.title'))}
+            name={t('ruleChain.field.title')}
             value={action.title ?? ''}
             error={errorOf('title')}
-            values={values}
             onChange={(title) => set({ title })}
-            onSay={onSay}
+            {...forValues}
           />
         </>
       )}

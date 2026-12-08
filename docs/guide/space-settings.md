@@ -8,6 +8,28 @@ The settings of a space open from the space menu, for the people whose role in t
 
 Rules that act on the pages of this space when something happens.
 
+#### Values in a rule
+
+A text in a step can hold values, written between braces, such as `{page.title}`. The rule fills them in when it runs. Next to each text there is a button, Put a value into the field: it opens a list of the values that step may use, with a search, a filter by kind, and the values grouped under what gives them (the trigger, a Find pages step before it, or the rule). A value is only a word between braces: there are no functions, and a value that holds braces is never filled in a second time.
+
+Two things are kept apart on purpose. A value that does not exist, such as `{page.titel}`, is a problem shown beside its field, and the rule cannot be switched on until it is fixed. A value that exists but is about something the account of the rule may not see, such as a comment for editors only when the account may not edit, or the name of a person the account may not see (one it shares no space with, when it may not view profiles), is never filled in: the step is skipped, and the log says that a value was not available, without saying what it was. A text of a value is cut at 1,000 characters.
+
+| Value | What it holds | Given when the trigger is about |
+|---|---|---|
+| `{starter.name}` | The name of the person who started this | a page, a comment, a file, a task or a space |
+| `{starter.profile}` | The address of that person's profile | the same |
+| `{space.name}`, `{space.key}`, `{space.url}` | The name, key and address of the space | any rule of a space, or an event with a space |
+| `{page.title}`, `{page.url}`, `{page.author}`, `{page.owner}` | The title, address, author and owner of the page | a page, or a manual start |
+| `{page.status}`, `{page.labels}` | The status of the page, and its labels separated by commas | the same |
+| `{comment.text}`, `{comment.author}`, `{comment.words}`, `{comment.url}` | The words of the comment, its author, the words of the page it is about (empty for a comment on the page itself), and its address | a comment |
+| `{task.text}`, `{task.person}`, `{task.due}`, `{task.state}` | The words of the task, the person it is for, the day it is due, and open or done | a task ticked |
+| `{attachment.name}`, `{attachment.type}`, `{attachment.size}`, `{attachment.url}` | The name, type, size and address of the file | a file added (a file removed gives none: it is in the trash) |
+| `{label.name}` | The label put on the page last | a label added |
+| `{person.name}`, `{person.profile}` | The name of the person, and the address of their profile | a person mentioned, a task given, a new owner |
+| `{found.title}`, `{found.url}`, `{found.author}`, `{found.owner}` | The same of the page a Find pages step found | a step after a Find pages step |
+| `{rule.name}` | The name of the rule | always |
+
+When an event names several people, the value is the first one it names. The text of a page, `{page.text}`, is given only to a step that asks for it.
 ### People
 
 Who holds which role in this space. A role decides what someone may do here.

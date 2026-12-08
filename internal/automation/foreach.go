@@ -223,6 +223,8 @@ type stepAt struct {
 	index  int
 	where  string
 	action Action
+	// inArm says the step is inside a For each step, which is the step at index.
+	inArm bool
 }
 
 // walkSteps calls see for each step at the top and each step of an arm, in order. A rule holds no
@@ -235,7 +237,7 @@ func (d Definition) walkSteps(see func(stepAt)) {
 			continue
 		}
 		for j, inner := range a.Steps {
-			see(stepAt{index: i, where: whereInArm(i, "step/"+strconv.Itoa(j)), action: inner})
+			see(stepAt{index: i, where: whereInArm(i, "step/"+strconv.Itoa(j)), action: inner, inArm: true})
 		}
 	}
 }

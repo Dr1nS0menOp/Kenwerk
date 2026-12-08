@@ -72,11 +72,38 @@ test.describe('rules as a chain of cards', () => {
     await page.getByLabel('For * (required)').selectOption('owner');
     const text = page.getByRole('textbox', { name: 'Text * (required)' });
     await text.fill('See ');
-    await page.getByRole('button', { name: 'Put a value into Text * (required)' }).click();
-    await page.getByRole('menuitem', { name: 'The title of the page' }).click();
+    await page.getByRole('button', { name: 'Put a value into Text' }).click();
+    // The card names its field, searches, groups under what gives the values, and filters by kind.
+    const values = page.getByRole('region', { name: 'Put a value into Text' });
+    const search = values.getByRole('searchbox', { name: 'Search the values' });
+    await expect(search).toBeFocused();
+    await expect(values.getByRole('group', { name: 'When: Page published' })).toBeVisible();
+    await expect(values.getByRole('group', { name: 'This rule' })).toBeVisible();
+    await checkAccessibility(page);
+    await search.fill('owner');
+    await expect(values.getByRole('button', { name: /The title of the page/ })).toHaveCount(0);
+    await expect(values.getByRole('button', { name: /The owner of the page/ })).toBeVisible();
+    await search.fill('');
+    await values.getByRole('button', { name: 'Space', exact: true }).click();
+    await expect(values.getByRole('button', { name: /The name of the space/ })).toBeVisible();
+    await expect(values.getByRole('button', { name: /The title of the page/ })).toHaveCount(0);
+    await values.getByRole('button', { name: 'All', exact: true }).click();
+    // Escape closes the card and keeps the focus at its button.
+    await page.keyboard.press('Escape');
+    await expect(values).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Put a value into Text' })).toBeFocused();
+    await page.getByRole('button', { name: 'Put a value into Text' }).click();
+    await values.getByRole('button', { name: /The title of the page/ }).click();
     await expect(text).toHaveValue('See {page.title}');
     await expect(text).toBeFocused();
-    await expect(said(page)).toHaveText('The title of the page was put into Text * (required).');
+    await expect(said(page)).toHaveText('The title of the page was put into Text.');
+
+    // A value that does not exist is a problem beside its field, never a silent blank.
+    await text.fill('See {page.titel}');
+    await expect(page.getByText('The value {page.titel} does not exist.')).toBeVisible();
+    await expect(card(page, /^Then: Notify.*1 problem/)).toBeVisible();
+    await text.fill('See {page.title}');
+    await expect(page.getByText('The value {page.titel} does not exist.')).toHaveCount(0);
 
     // Escape in the panel gives the focus back to the card.
     await page.keyboard.press('Escape');
@@ -332,6 +359,17 @@ test.describe('rules as a chain of cards', () => {
     await expect(page.getByText('This pattern cannot be read.')).toBeVisible();
     await second.fill('Plan [0-9]+');
     await expect(page.getByText('This pattern cannot be read.')).toHaveCount(0);
+
+    // A condition has the same picker as a step, with the values the check offers its place: the
+    // page and the rule, and nothing a condition does not read.
+    await page.getByRole('button', { name: 'Put a value into Second value' }).click();
+    const values = page.getByRole('region', { name: 'Put a value into Second value' });
+    await expect(values.getByRole('group', { name: 'When: Page published' })).toBeVisible();
+    await expect(values.getByRole('button', { name: /The owner of the page/ })).toBeVisible();
+    await expect(values.getByRole('button', { name: /The status of the page/ })).toHaveCount(0);
+    await values.getByRole('button', { name: /The title of the page/ }).click();
+    await expect(second).toHaveValue('Plan [0-9]+{page.title}');
+    await second.fill('Plan [0-9]+');
     await card(page, /^If: A search/).click();
     const query = page.getByRole('textbox', { name: 'The search * (required)' });
     await query.fill('label:');

@@ -23,6 +23,10 @@ type Checked struct {
 	// Gives says what the trigger gives the steps after it: page, post, space, person or none
 	// (PLT-077), so the screen offers the steps that fit.
 	Gives string `json:"gives"`
+	// Values holds, for each step or condition that takes values, the ones it is offered, keyed by
+	// its place such as step/2 or condition/0 (spec 121, PLT-075). The screen lists them in its
+	// picker and keeps no list of its own.
+	Values map[string][]Value `json:"values"`
 }
 
 // Check judges a definition for a rule of a space, or of the instance when spaceID is nil,
@@ -32,7 +36,7 @@ func (s *Service) Check(ctx context.Context, c identity.Caller, spaceID *uuid.UU
 	if err := s.mayManage(ctx, c, spaceID); err != nil {
 		return Checked{}, err
 	}
-	problems := d.Problems()
+	problems := append(d.Problems(), d.valueProblems(spaceID != nil)...)
 	gone, err := s.goneThings(ctx, Rule{SpaceID: spaceID, Definition: d})
 	if err != nil {
 		return Checked{}, err
@@ -41,7 +45,8 @@ func (s *Service) Check(ctx context.Context, c identity.Caller, spaceID *uuid.UU
 	if err != nil {
 		return Checked{}, err
 	}
-	return Checked{Problems: append(problems, gone...), Names: names, Format: d.Format(), Gives: d.Trigger.gives()}, nil
+	return Checked{Problems: append(problems, gone...), Names: names, Format: d.Format(), Gives: d.Trigger.gives(),
+		Values: d.valuesByStep(spaceID != nil)}, nil
 }
 
 // namesFor names what a definition refers to, each through the module that owns it and as

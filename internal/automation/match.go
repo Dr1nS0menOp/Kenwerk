@@ -29,6 +29,12 @@ type runContext struct {
 	ActorID *uuid.UUID  `json:"actor_id,omitempty"`
 	Chain   []uuid.UUID `json:"chain,omitempty"`
 	Trigger string      `json:"trigger"`
+	// What the event is about besides the page, for the values of a step (spec 121). Ids only:
+	// the words are read when a step needs them, as the account of the rule sees them.
+	CommentID    *uuid.UUID `json:"comment_id,omitempty"`
+	TaskID       *uuid.UUID `json:"task_id,omitempty"`
+	AttachmentID *uuid.UUID `json:"attachment_id,omitempty"`
+	PersonID     *uuid.UUID `json:"person_id,omitempty"`
 }
 
 var eventsToTriggers = map[string][]string{
@@ -140,6 +146,7 @@ func (s *Service) matchTrigger(ctx context.Context, trigger string, event uuid.U
 	}
 	rc := runContext{PageID: uuidField(payload, "page_id"), SpaceID: space, ActorID: uuidField(payload, "actor_id"),
 		Chain: chainOf(payload), Trigger: trigger}
+	rc.takeSubjects(payload)
 	for _, r := range rules {
 		if r.SpaceID != nil && slices.Contains(instanceOnlyTriggers, trigger) {
 			continue

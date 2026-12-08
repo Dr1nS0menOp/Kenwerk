@@ -23,6 +23,7 @@ export function useProblemWords() {
     p.code
       ? t(problemKey(p.code), {
           defaultValue: p.message,
+          value: p.value ? `{${p.value}}` : '',
           at: p.at ?? 0,
           // A query that cannot be understood says why, in words, and where.
           reason: p.reason ? t(`ruleChain.queryReason.${p.reason}`, { defaultValue: p.reason }) : '',

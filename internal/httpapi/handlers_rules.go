@@ -32,6 +32,8 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("POST /api/v1/spaces/{id}/rules", manage, on(s.handleSpaceRuleCreate))
 	r.HandleFunc("POST /api/v1/spaces/{id}/rules/check", manage, cards(s.handleSpaceRuleCheck))
 	r.HandleFunc("POST /api/v1/admin/rules/check", admin, cards(s.handleInstanceRuleCheck))
+	// Which values a step may write, for the help and for those who write rules through the API (spec 121).
+	r.HandleFunc("GET /api/v1/rule-values", Authenticated(), on(s.handleRuleValues))
 	r.HandleFunc("GET /api/v1/rules/{id}", manage, on(s.handleRule))
 	r.HandleFunc("PUT /api/v1/rules/{id}", manage, on(s.handleRuleUpdate))
 	r.HandleFunc("DELETE /api/v1/rules/{id}", manage, on(s.handleRuleDelete))
@@ -113,6 +115,12 @@ func (s *Server) checkRule(w http.ResponseWriter, r *http.Request, spaceID *uuid
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// handleRuleValues lists every value of the catalogue. It names no content: it says which placeholders
+// exist, so it is open to anyone who is signed in.
+func (s *Server) handleRuleValues(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"values": automation.Catalogue()})
 }
 
 func (s *Server) handleSpaceRuleCheck(w http.ResponseWriter, r *http.Request) {

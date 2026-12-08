@@ -228,6 +228,7 @@ Use these. Reuse beats a new variant.
 | A space | `SpaceBadge`, which shows its animal |
 | Choosing the icon of a space | `AnimalChoice` |
 | A person or group in a form | `SubjectPicker`, which shows people on focus |
+| A value in a text of a rule | `TextWithValues` in `views/rule-chain/value-fields.tsx` (steps and conditions alike), with `ValueButton` and `ValueCard` in `views/rule-chain/value-picker.tsx`: a card beside the field with a search, the kinds as pressed buttons and the values grouped under what gives them; Escape closes it (spec 121, PLT-075) |
 | A page or space someone may not see | `PageRefused` or `SpaceRefused` in `components/no-access.tsx`: not found, or the centred `.no-access` block the space chose (spec 094) |
 | A comparison of versions | `DiffDocument` |
 | A status | `.lozenge` |

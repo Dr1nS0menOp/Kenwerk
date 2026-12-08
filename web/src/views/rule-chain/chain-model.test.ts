@@ -20,6 +20,8 @@ import {
   removeAt,
   restoreAt,
   setCard,
+  stepCard,
+  stepNumber,
   toChain,
   toDefinition,
 } from './chain-model';
@@ -468,5 +470,25 @@ describe('what a change of the chain was', () => {
   it('is nothing for two states that are the same', () => {
     expect(changeBetween(chain, chain)).toEqual({ kind: 'none' });
     expect(changeBetween(chain, { ...chain, cards: [...chain.cards] })).toEqual({ kind: 'none' });
+  });
+});
+
+describe('the number of a step, as the server counts it', () => {
+  it('counts the actions that are saved, from 0, and leaves the trigger and conditions out', () => {
+    const chain = toChain(rule);
+    expect(chain.cards.map((_, i) => stepNumber(chain, i))).toEqual([null, null, null, 0, 1, 2]);
+  });
+
+  it('does not count a step whose type is not chosen yet, as the server never saw it', () => {
+    const made = addAfter(toChain(rule), 3, 'action').chain;
+    expect(made.cards.map((_, i) => stepNumber(made, i))).toEqual([null, null, null, 0, null, 1, 2]);
+  });
+
+  it('finds the step of a number, and none for a number that is not there', () => {
+    const chain = toChain(rule);
+    const second = stepCard(chain, 1);
+    expect(second?.kind === 'action' ? second.action.type : '').toBe('add_label');
+    expect(stepCard(chain, 3)).toBeUndefined();
+    expect(stepCard(chain, -1)).toBeUndefined();
   });
 });
