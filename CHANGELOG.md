@@ -3,6 +3,9 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Security: the service for editing together runs on a Node with OpenSSL 3.5.10
+- The image of the service for editing together (`collab`) moves to the new digest of `gcr.io/distroless/nodejs26-debian13:nonroot`: Node 26.15.0, which embeds OpenSSL 3.5.10 (released 2026-12-01), on Debian's libssl 3.5.10. The previous base ran a Node with OpenSSL 3.5.9
+- Upgrade impact: none to do. No migration, route, setting or rule changed; pull the new `collab` image as for any release
 ### Added: the Automation screen with Rules, Run log, Templates and Usage (spec 121, wave AU3)
 - Automation in the settings of a space and in the administration is one screen with four tabs that each have an address: Rules, Run log, Templates and Usage. The head has Create rule (a split button: empty, or from a template) and More with Import and Export all rules; an administrator in a space also finds a link to the automation of the instance (PLT-105 to PLT-108)
 - Rules is a table that sorts by every column, with a row of filters (name, where it acts, owner, trigger, action, label) held in the address, a switch that turns a rule on or off at once and says in words why it cannot be pressed, and a menu of copy, export and delete. In a space it also lists the rules of the instance that act there, only to be read: no link, no switch and no menu (PLT-110 to PLT-116). The labels column and the description wait until rules have them

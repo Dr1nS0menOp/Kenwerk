@@ -215,7 +215,7 @@ The product owner's rule (2026-11-23): what matters for security is kept maintai
 | `postgres:16` (database, backup image; PostgreSQL 16.16) | digest `3950ad7c3148` | 2026-11-23 | PostgreSQL |
 | `clamav/clamav:1.5.5` (the optional virus scanner of compose.yaml and the Helm chart, spec 111) | digest `cc5dfc094ba3` | 2026-11-30 | GPL-2.0 (a separate program) |
 | `node:26-trixie-slim` (web build stage, the stage that installs the packages of `collab`, and the development toolbox; Node 26.13.1, the active LTS, Debian 13) | digest `615a27817f7b` | 2026-11-24 | MIT (Node.js) |
-| `gcr.io/distroless/nodejs26-debian13:nonroot` (runtime of `collab`; Node 26.13.1, Debian 13, no shell and no npm). Replaced `node:22-slim` on Debian 12 in wave DR1, approved by the product owner on 2026-11-24 | digest `856db4bb580b` | 2026-12-05 | MIT (Node.js; Debian packages: various) |
+| `gcr.io/distroless/nodejs26-debian13:nonroot` (runtime of `collab`; Node 26.15.0 with OpenSSL 3.5.10, Debian 13, no shell and no npm). Replaced `node:22-slim` on Debian 12 in wave DR1, approved by the product owner on 2026-11-24 | digest `98f3e5580981` | 2026-12-10 | MIT (Node.js; Debian packages: various) |
 | Grype, through `anchore/scan-action` 7.4.3 | 0.122.1 | 2026-11-18 | Apache-2.0 (Grype), MIT (action) |
 | ZAP (`ghcr.io/zaproxy/zaproxy:stable`) | 2.17.0, digest `9624669db72f` | 2025-12-15; image built 2026-11-03 | Apache-2.0 |
 | `actions/setup-go` | 7.1.0 | 2026-11-17 | MIT |
