@@ -2718,12 +2718,15 @@ test.describe('the look of every kind of screen', () => {
           '.run-table tbody td:nth-child(2), .run-table tbody td:nth-child(3), .run-table tbody td:nth-child(6)';
         // The time, the number and the length of a run differ from one run of the pictures to the next
         // (the numbers come from one sequence), and so would the width of their columns behind the mask.
-        const fixRunCells = async (page: Page) => {
+        const fixRunCells = async (page: Page, took = 6) => {
           const cell = (n: number) => page.locator(`.run-table > tbody > tr.run-row > td:nth-child(${n})`);
           await fixText(cell(2), 'Dec 1, 2026, 10:00 AM');
           await fixText(cell(3), '#1');
-          await fixText(cell(6), '1 s');
+          await fixText(cell(took), '1 s');
         };
+        // The runs of one rule have no column for the rule, so the length of a run is the fifth.
+        const ruleRunCells =
+          '.run-table tbody td:nth-child(2), .run-table tbody td:nth-child(3), .run-table tbody td:nth-child(5)';
 
         test.beforeAll(async ({ browser }) => {
           const setup = await administratorPage(browser);
@@ -2764,6 +2767,41 @@ test.describe('the look of every kind of screen', () => {
             page.locator(runCells),
             page.locator('.run-steps-table td'),
           ]);
+          await page.context().close();
+        });
+
+        test('RuleScreen: the runs of one rule', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/rules/${ruleId}/runs`);
+          await expect(page.getByRole('heading', { name: 'Runs of this rule', level: 2 })).toBeVisible();
+          await expect(page.getByRole('table', { name: 'Runs of this rule, newest first' })).toBeVisible();
+          await fixRunCells(page, 5);
+          await picture(page, 'rule-runs', [page.locator(ruleRunCells), page.locator('time')]);
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: a run of one rule opened, with the pages of a step', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/rules/${ruleId}/runs`);
+          await page
+            .getByRole('button', { name: /Show the steps of run/ })
+            .first()
+            .click();
+          const steps = page.getByRole('table', { name: /Steps of run/ });
+          await expect(steps).toBeVisible();
+          await steps
+            .getByRole('button', { name: /Show each page/ })
+            .first()
+            .click();
+          await expect(steps.getByText('Rota changed')).toBeVisible();
+          await fixRunCells(page, 5);
+          await picture(page, 'rule-runs-open', [
+            page.locator(ruleRunCells),
+            page.locator('.run-steps-table td:nth-child(5)'),
+            page.locator('time'),
+          ]);
+          await checkAccessibility(page);
           await page.context().close();
         });
 
@@ -2823,6 +2861,7 @@ test.describe('the look of every kind of screen', () => {
         let warnRuleId = '';
         let groupRuleId = '';
         let valuesRuleId = '';
+        let incomingRuleId = '';
 
         // After the picture of the list of rules above, so that picture keeps its one rule.
         test.beforeAll(async ({ browser }) => {
@@ -2884,6 +2923,10 @@ test.describe('the look of every kind of screen', () => {
             },
             actions: [{ type: 'notify', to: 'owner', text: 'Please look at {page.title}.' }],
           });
+          incomingRuleId = await rule('Take in a call', {
+            trigger: { kind: 'incoming' },
+            actions: [{ type: 'find_pages' }, { type: 'add_label', label: 'called' }],
+          });
           await holder.context().close();
         });
 
@@ -2924,6 +2967,25 @@ test.describe('the look of every kind of screen', () => {
           const page = await newReaderPage(browser, 'light');
           await openRule(page, chainRuleId, /Tells the owner: Please look at/);
           await picture(page, 'rule-chain');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: the settings of a saved rule', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, chainRuleId, /Tells the owner: Please look at/);
+          await page.getByRole('tab', { name: 'Settings' }).click();
+          await expect(page.getByRole('heading', { name: 'Settings', level: 2 })).toBeVisible();
+          await picture(page, 'rule-settings');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: the settings of a rule that takes calls from outside', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/rules/${incomingRuleId}/settings`);
+          await expect(page.getByRole('heading', { name: 'Incoming webhook' })).toBeVisible();
+          await picture(page, 'rule-settings-incoming');
           await checkAccessibility(page);
           await page.context().close();
         });

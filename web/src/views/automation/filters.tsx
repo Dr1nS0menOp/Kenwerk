@@ -197,6 +197,23 @@ export function useRunFilters(where: Where): ToolFilter[] {
   ];
 }
 
+/** The filters of the runs of one rule (PLT-170): the period and the status. The rule is the screen itself. */
+export function useRuleRunFilters(): ToolFilter[] {
+  const { t } = useTranslation();
+  const period = usePeriodFilter();
+  return [
+    period,
+    choiceFilter({
+      param: 'status',
+      label: t('automation.status'),
+      icon: <IconStatus size={FILTER_ICON} />,
+      place: 'row',
+      values: RUN_STATUSES,
+      name: (status) => t(`automation.status_${status}`),
+    }),
+  ];
+}
+
 /** The filters of the list of rules, in the order of PLT-115: where it acts, owner, action, trigger, label. */
 export function useRuleListFilters(where: Where, labels: string[]): ToolFilter[] {
   const { t } = useTranslation();

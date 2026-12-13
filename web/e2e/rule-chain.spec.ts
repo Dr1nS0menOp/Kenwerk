@@ -182,7 +182,7 @@ test.describe('rules as a chain of cards', () => {
     await checkAccessibility(page);
   });
 
-  test('More exports, tests, shows the log, and deletes after asking', async ({ page }) => {
+  test('More exports and deletes after asking, and the Runs tab tests', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'More');
     const id = await makeRule(page, space.id, 'Exported', threeActions);
@@ -198,14 +198,17 @@ test.describe('rules as a chain of cards', () => {
       definition: Definition;
     };
     expect(saved.definition.actions).toHaveLength(3);
+    // Test this rule and the run log moved to the Runs tab (spec 121, D10): the header's More has neither.
     await more.click();
+    await expect(page.getByRole('menuitem', { name: 'Test this rule' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Run log' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Runs' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).last().click();
     await page.getByRole('menuitem', { name: 'Test this rule' }).click();
     await expect(page.getByRole('dialog', { name: 'Test this rule' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await more.click();
-    await page.getByRole('menuitem', { name: 'Run log' }).click();
-    await expect(page.getByRole('dialog', { name: 'Run log' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Rule' }).click();
     await more.click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
@@ -244,10 +247,11 @@ test.describe('rules as a chain of cards', () => {
     const keeper = await asPerson(browser, email);
     await keeper.goto(`/rules/${id}`);
     await expect(keeper.getByText(/This rule acts as .*to change it, take it over/)).toBeVisible();
-    await card(keeper, /^When: Incoming webhook/).click();
+    // The incoming address is a setting of the rule, on its Settings tab (spec 121, PLT-171).
+    await keeper.getByRole('tab', { name: 'Settings' }).click();
     await expect(keeper.getByText('Only the person this rule acts as can make its address.')).toBeVisible();
     await expect(keeper.getByRole('button', { name: /Make/ })).toHaveCount(0);
-    await keeper.getByRole('button', { name: 'Next' }).click();
+    await keeper.getByRole('tab', { name: 'Rule' }).click();
     await keeper.getByLabel('Name * (required)').fill('Mine now');
     await keeper.getByRole('button', { name: 'Save and switch on' }).click();
     const dialog = keeper.getByRole('dialog', { name: 'Take over this rule?' });

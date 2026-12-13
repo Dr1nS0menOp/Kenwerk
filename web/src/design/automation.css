@@ -121,6 +121,14 @@
   font-weight: var(--weight-strong);
 }
 
+/* The pages one step of a run acted on, opened under the step (PLT-170). */
+.run-step-pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-1-5);
+}
+
 .run-status-help {
   margin-block-start: var(--space-4);
   color: var(--color-muted);

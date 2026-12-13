@@ -80,6 +80,19 @@ export function runsQuery(params: URLSearchParams, now: Date, cursor?: string): 
   return out.toString();
 }
 
+/**
+ * The query of a page of the runs of one rule: the status, the period and a cursor. The rule is in
+ * the address of the route, so the other parameters of the run log do not apply (PLT-170).
+ */
+export function ruleRunsQuery(params: URLSearchParams, now: Date, cursor?: string): string {
+  const out = new URLSearchParams(queryOf(params, ['status']));
+  const days = periodOfAddress(params, now);
+  out.set('since', days.from);
+  out.set('until', days.to);
+  if (cursor) out.set('cursor', cursor);
+  return out.toString();
+}
+
 /** The query of the usage figures: whole days, both included. */
 export function usageQuery(params: URLSearchParams, now: Date): string {
   const days = periodOfAddress(params, now);

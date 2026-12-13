@@ -10814,6 +10814,86 @@
         "x-scope": "content:read"
       }
     },
+    "/api/v1/rules/{id}/runs/{run}": {
+      "get": {
+        "operationId": "get /api/v1/rules/{id}/runs/{run}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "rules"
+        ],
+        "x-access": "object:space.automation scope:content:read",
+        "x-scope": "content:read"
+      }
+    },
+    "/api/v1/rules/{id}/runs/{run}/steps/{key}/pages": {
+      "get": {
+        "operationId": "get /api/v1/rules/{id}/runs/{run}/steps/{key}/pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "rules"
+        ],
+        "x-access": "object:space.automation scope:content:read",
+        "x-scope": "content:read"
+      }
+    },
     "/api/v1/rules/{id}/test": {
       "post": {
         "operationId": "post /api/v1/rules/{id}/test",

@@ -143,12 +143,20 @@ func (q RunQuery) scope(ctx context.Context, c identity.Caller) runScope {
 
 // LoggedStep is a step of a run, with the page it acted on named for the person reading.
 type LoggedStep struct {
-	// Index is the number of the action in the rule, from 0. The stored key of a step also holds
-	// the id of its page, which the reader may not be allowed to know.
-	Index  int    `json:"index"`
+	// Index is the number of the action in the rule, from 0; for a step inside the arm of another it
+	// is the outer step. The stored key of a step also holds the id of its page, which the reader
+	// may not be allowed to know.
+	Index int `json:"index"`
+	// Place names the step as the Runs tab of a rule asks for its pages: "2", or "3.1" for step 1
+	// inside step 3.
+	Place  string `json:"place,omitempty"`
 	Action string `json:"action"`
 	State  string `json:"state"`
 	Note   string `json:"note,omitempty"`
+	// Count and Pages are there on a step told by the Runs tab of a rule, which gathers the lines of
+	// one place, state and note into one: how many lines, and how many of them named a page.
+	Count int `json:"count,omitempty"`
+	Pages int `json:"pages,omitempty"`
 	// PageID and PageTitle are there only when the reader may see the page; PageHidden says that
 	// the step names a page the reader may not see, or that is gone.
 	PageID     *uuid.UUID `json:"page_id,omitempty"`
@@ -301,7 +309,7 @@ func scanLoggedRun(row pgx.CollectableRow) (LoggedRun, error) {
 	}
 	v.Steps = make([]LoggedStep, 0, len(steps))
 	for _, st := range steps {
-		v.Steps = append(v.Steps, LoggedStep{Index: actionIndex(st.Key), Action: st.Action, State: st.State, Note: st.Note, PageID: st.PageID, TookMs: st.TookMs})
+		v.Steps = append(v.Steps, LoggedStep{Index: actionIndex(st.Key), Place: placeOfKey(st.Key), Action: st.Action, State: st.State, Note: st.Note, PageID: st.PageID, TookMs: st.TookMs})
 	}
 	if v.FinishedAt != nil {
 		took := v.FinishedAt.Sub(v.CreatedAt).Milliseconds()
@@ -310,9 +318,10 @@ func scanLoggedRun(row pgx.CollectableRow) (LoggedRun, error) {
 	return v, nil
 }
 
-// actionIndex is the number of the action a step key names: "2" or "2:<page>".
+// actionIndex is the number of the action a step key names: "2", "2:<page>", or for a step inside
+// the arm of step 3, "3.1:<page>", which names step 3.
 func actionIndex(key string) int {
-	number, _, _ := strings.Cut(key, ":")
+	number, _, _ := strings.Cut(placeOfKey(key), ".")
 	index, err := strconv.Atoi(number)
 	if err != nil {
 		return 0

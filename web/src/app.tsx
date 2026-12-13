@@ -66,6 +66,7 @@ import { PageInsightsView, SpaceInsightsView } from './views/insights';
 import { RulesView } from './views/rules';
 import { tabNamed } from './views/automation/automation-model';
 import { NewRuleChainView, RuleScreen } from './views/rule-chain/rule-screen';
+import { ruleTabNamed } from './views/rule-chain/rule-tabs';
 import { WebhooksView } from './views/webhooks';
 import { HomeFrame } from './components/home-frame';
 
@@ -420,7 +421,10 @@ function Routes({ me }: { me: Me }) {
   }
   if ((m = match('/spaces/:key/settings/webhooks', pathname))) return <WebhooksView spaceKey={m.key ?? ''} />;
   if ((m = match('/spaces/:key/insights', pathname))) return <SpaceInsightsView spaceKey={m.key ?? ''} />;
-  if ((m = match('/rules/:id', pathname))) return <RuleScreen ruleId={m.id ?? ''} />;
+  if ((m = match('/rules/:id', pathname))) return <RuleScreen ruleId={m.id ?? ''} tab="rule" />;
+  if ((m = match('/rules/:id/:tab', pathname)) && ruleTabNamed(m.tab)) {
+    return <RuleScreen ruleId={m.id ?? ''} tab={ruleTabNamed(m.tab) ?? 'rule'} />;
+  }
   if ((m = match('/spaces/:key/trash', pathname))) return <TrashView spaceKey={m.key ?? ''} />;
   if ((m = match('/spaces/:key/sites', pathname))) return <SitesView spaceKey={m.key ?? ''} />;
   if ((m = match('/exports/:id', pathname))) return <ExportView id={m.id ?? ''} />;

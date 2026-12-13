@@ -5400,6 +5400,70 @@ mutate_web "an upload refused by a proxy is shown as a lost connection" src/uplo
   's.replace("error.status === PAYLOAD_TOO_LARGE", "error.status === 0")' src/upload-failure.test.ts
 mutate_web "a refusal that Kenwerk worded is taken for a proxy's" src/upload-failure.ts \
   's.replace("error.code === \x27error\x27", "error.code !== \x27\x27")' src/upload-failure.test.ts
+# The Runs tab of a rule (spec 121, wave AU2): who reads the runs of one rule, that no run, cursor or
+# place of another rule reaches them, and that no page id or title leaves to someone who may not see it.
+mutate "the runs of a rule read the runs of every rule" internal/automation/ruleruns.go \
+  's.replace("WHERE x.rule_id = $1", "WHERE (x.rule_id = $1 OR true)")' $app -run '^(TestTheCursorOfAnotherRulesLogOnlyTurnsThroughThisRulesRuns|TestARulesRunsAreFilteredByStatusAndPeriodAndTurnedFiftyAtATime)$'
+mutate "a run is found under the address of another rule" internal/automation/ruleruns.go \
+  's.replace("WHERE x.rule_id = $1 AND x.id = $2", "WHERE (x.rule_id = $1 OR true) AND x.id = $2")' $app -run '^TestARunIsNotFoundUnderTheAddressOfAnotherRule$'
+mutate "someone who does not manage a rule reads its runs" internal/automation/ruleruns.go \
+  's.replace("return s.mayManage(ctx, c, spaceID)", "return nil")' $app -run '^TestOnlyWhoManageARuleReadItsRuns$'
+mutate "a run names its page to someone who may not see it and keeps the id" internal/automation/ruleruns.go \
+  's.replace("run.PageHidden, run.PageID = true, nil", "run.PageHidden = true")' $app -run '^TestARunsPageIsNamedOnlyAsTheViewerMaySeeIt$'
+mutate "a page of a step keeps its id when the reader may not see it" internal/automation/ruleruns.go \
+  's.replace("st.PageHidden, st.PageID = true, nil", "st.PageHidden = true")' $app -run '^(TestARunsPageIsNamedOnlyAsTheViewerMaySeeIt|TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone)$'
+mutate "the steps of an open run keep the ids of their pages" internal/automation/ruleruns.go \
+  's.replace("out = append(out, LoggedStep{Index: st.Index, Place: st.Place,", "out = append(out, LoggedStep{PageID: st.PageID, Index: st.Index, Place: st.Place,")' $app -run '^TestAnOpenRunTellsEachStepWithCountsAndNoPage$'
+mutate "the runs of a rule turn the page on a run it already gave" internal/automation/ruleruns.go \
+  's.replace("last := out.Runs[runsPerPage-1]", "last := out.Runs[runsPerPage-2]")' $app -run '^(TestARulesRunsAreFilteredByStatusAndPeriodAndTurnedFiftyAtATime|TestTheCursorOfAnotherRulesLogOnlyTurnsThroughThisRulesRuns)$'
+mutate "the runs of a rule turn the page back onto the last run it gave" internal/automation/ruleruns.go \
+  's.replace("(x.created_at, x.id) < ($5, $6::uuid)", "(x.created_at, x.id) <= ($5, $6::uuid)")' $app -run '^TestARulesRunsAreFilteredByStatusAndPeriodAndTurnedFiftyAtATime$'
+mutate "the runs of a rule do not count the first page" internal/automation/ruleruns.go \
+  's.replace("if after == nil {", "if after != nil {")' $app -run '^TestARulesRunsAreFilteredByStatusAndPeriodAndTurnedFiftyAtATime$'
+mutate "the runs of a rule take a status that does not exist" internal/automation/ruleruns.go \
+  's.replace("if q.Status != \"\" \x26\x26 !slices.Contains(RunStatuses, q.Status) {", "if false {")' $app -run '^TestARulesRunsAreFilteredByStatusAndPeriodAndTurnedFiftyAtATime$'
+mutate "the pages of a step say there is another page when there is none" internal/automation/ruleruns.go \
+  's.replace("if offset+runsPerPage < len(named) {", "if offset+runsPerPage <= len(named) {")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
+mutate "the pages of a step begin at the start on every page" internal/automation/ruleruns.go \
+  's.replace("out.Pages = named[offset:min(offset+runsPerPage, len(named))]", "out.Pages = named[:min(offset+runsPerPage, len(named))]")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
+mutate "a place the run never had gives an empty list instead of not found" internal/automation/ruleruns.go \
+  's.replace("if !slices.ContainsFunc(run.Steps", "if false \x26\x26 !slices.ContainsFunc(run.Steps")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
+mutate "the pages of a step hold the pages of the other steps" internal/automation/ruleruns.go \
+  's.replace("st.Place != place || st.PageID == nil", "st.PageID == nil")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestTheStepsOfAnArmAreToldByTheirPlaceInIt)$'
+mutate "the pages of a step hold a line that acted on no page" internal/automation/ruleruns.go \
+  's.replace("st.Place != place || st.PageID == nil", "st.Place != place")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestTheStepsOfAnArmAreToldByTheirPlaceInIt)$'
+mutate "any text is the place of a step" internal/automation/ruleruns.go \
+  's.replace("return placePattern.MatchString(place)", "return true")' ./internal/automation/ -run '^TestAPlaceIsValidOnlyAsOneOrTwoNumbers$'
+mutate "a number of any length is part of a place" internal/automation/ruleruns.go \
+  's.replace("len(text) > maxRunPlaceDigits", "len(text) > 99")' ./internal/automation/ -run '^TestPlaceOfKeyKeepsTheNumbersOfAStepAndNeverAPage$'
+mutate "the notes of a step in an arm belong to the outer step only" internal/automation/ruleruns.go \
+  's.replace("if len(parts) > 1 \x26\x26 isPlaceNumber(parts[1]) {", "if len(parts) > 1 {")' ./internal/automation/ -run '^TestPlaceOfKeyKeepsTheNumbersOfAStepAndNeverAPage$'
+mutate "the steps of an arm are told before the step that holds them" internal/automation/ruleruns.go \
+  's.replace("return cmp.Or(cmp.Compare(ao, bo), cmp.Compare(ai, bi))", "return cmp.Or(cmp.Compare(ao, bo), cmp.Compare(ai, ai)+cmp.Compare(bi, bi))")' ./internal/automation/ -run '^TestStepsAreTalliedByPlaceStateAndNoteInTheOrderOfTheirPlaces$'
+mutate "the steps of a run that ended differently are told as one line" internal/automation/ruleruns.go \
+  's.replace("key := group{st.Place, st.State, st.Note}", "key := group{st.Place, \"\", st.Note}")' ./internal/automation/ -run '^TestStepsAreTalliedByPlaceStateAndNoteInTheOrderOfTheirPlaces$'
+mutate "the time of a tallied step is not the sum of its lines" internal/automation/ruleruns.go \
+  's.replace("total += *line.TookMs", "total = *line.TookMs")' ./internal/automation/ -run '^TestTheTimeOfATalliedStepIsTheSumOfItsLines$'
+mutate "a step in an arm has the index of no step" internal/automation/runlog.go \
+  's.replace("number, _, _ := strings.Cut(placeOfKey(key), \".\")", "number := key")' ./internal/automation/ -run '^TestTheIndexOfAStepInAnArmIsThatOfItsOuterStep$'
+mutate_web "a move to another tab of the rule asks to leave" src/views/rule-chain/rule-tabs.ts \
+  's.replace("return RULE_TABS.some((tab) => path === ruleTabAddress(ruleId, tab));", "return false;")' src/views/rule-chain/rule-tabs.test.ts
+mutate_web "a move to another rule stays on the screen" src/views/rule-chain/rule-tabs.ts \
+  's.replace("return RULE_TABS.some((tab) => path === ruleTabAddress(ruleId, tab));", "return RULE_TABS.some((tab) => path.endsWith(ruleTabAddress(\x27\x27, tab)));")' src/views/rule-chain/rule-tabs.test.ts
+mutate_web "a filter in the address of a tab asks to leave" src/views/rule-chain/rule-tabs.ts \
+  's.replace("to.split(/[?#]/, 1)[0] ?? \x27\x27", "to")' src/views/rule-chain/rule-tabs.test.ts
+mutate_web "the first tab of a rule has an address of its own" src/views/rule-chain/rule-tabs.ts \
+  's.replace("return named \x26\x26 named !== \x27rule\x27 ? named : null;", "return named ?? null;")' src/views/rule-chain/rule-tabs.test.ts
+mutate_web "a step is numbered from zero in a run" src/views/automation/run-types.ts \
+  's.replace("String(Number(part) + 1)", "part")' src/views/automation/run-types.test.ts
+mutate_web "the button to show each page repeats on every line of a step" src/views/automation/run-types.ts \
+  's.replace("const first = step.place !== undefined \x26\x26 !shown.has(step.place);", "const first = step.place !== undefined;")' src/views/automation/run-types.test.ts
+mutate_web "the button to show each page counts a line as a page" src/views/automation/run-types.ts \
+  's.replace("(step.pages ?? 0)", "1")' src/views/automation/run-types.test.ts
+mutate_web "the runs of a rule ask for the first page again" src/views/automation/automation-model.ts \
+  's.replace("if (cursor) out.set(\x27cursor\x27, cursor);", "")' src/views/automation/automation-model.test.ts
+mutate_web "the runs of a rule ignore the status in the address" src/views/automation/automation-model.ts \
+  's.replace("new URLSearchParams(queryOf(params, [\x27status\x27]))", "new URLSearchParams()")' src/views/automation/automation-model.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

@@ -11,14 +11,12 @@ import { Field } from '../../components/ui';
 import {
   SCHEDULES,
   type Condition,
-  type Definition,
   type Problem,
   type Rule,
   type RuleAction,
   type Trigger,
 } from '../rule-definition';
-import { HookAddress, ScopePart } from '../rules';
-import { isGroup, setCard, stepNumber, toDefinition, type Card, type Chain } from './chain-model';
+import { isGroup, setCard, stepNumber, type Card, type Chain } from './chain-model';
 import { cardSentence, type Names } from './sentences';
 import type { Offered } from './value-picker';
 import { PageStepFields } from './step-forms-pages';
@@ -107,14 +105,7 @@ function OtherProblems({ problems }: { problems: Problem[] }) {
   );
 }
 
-function TriggerForm({
-  chain,
-  card,
-  place,
-  saved,
-  problems,
-  onChange,
-}: FormProps & { card: Extract<Card, { kind: 'trigger' }> }) {
+function TriggerForm({ card, problems, onChange }: FormProps & { card: Extract<Card, { kind: 'trigger' }> }) {
   const { t } = useTranslation();
   const errorOf = useFieldError(problems);
   const required = useRequired();
@@ -148,26 +139,6 @@ function TriggerForm({
           </details>
         </>
       )}
-      {place.spaceId === null && (
-        <ScopePart
-          definition={toDefinition(chain)}
-          onChange={(next: Definition) => onChange((c) => ({ ...c, spaces: next.spaces }))}
-        />
-      )}
-      <div className="details-row">
-        <span className="details-label">{t('ruleChain.actsAs')}</span>
-        <span>
-          {saved ? t('ruleChain.actsAsAccount', { name: saved.owner_name }) : t('ruleChain.actsAsYou')}
-        </span>
-      </div>
-      {trigger.kind === 'incoming' &&
-        (!saved ? (
-          <p className="muted">{t('ruleChain.hookAfterSave')}</p>
-        ) : saved.you_hold ? (
-          <HookAddress rule={saved} />
-        ) : (
-          <p className="muted">{t('ruleChain.hookHolderOnly')}</p>
-        ))}
     </>
   );
 }

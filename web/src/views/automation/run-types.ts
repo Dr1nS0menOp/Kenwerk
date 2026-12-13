@@ -4,6 +4,8 @@
 
 export interface LoggedStep {
   index: number;
+  /** Where the step stands: "2", or "3.1" for step 1 inside step 3; the pages of a step are asked by it. */
+  place?: string;
   action: string;
   state: string;
   note?: string;
@@ -12,6 +14,9 @@ export interface LoggedStep {
   /** The page is one the reader may not see: its title and id are left out. */
   page_hidden?: boolean;
   took_ms?: number;
+  /** On a step told by the Runs tab of a rule: how many lines it gathers, and how many named a page. */
+  count?: number;
+  pages?: number;
 }
 
 export interface LoggedRun {
@@ -39,6 +44,14 @@ export interface RunLogPage {
   total: number;
   /** The total stopped counting at its cap: there are more runs than it says. */
   total_capped: boolean;
+  /** What to ask for the page after this one, or empty. */
+  next: string;
+}
+
+/** A page of the pages one step of a run acted on, as `GET /rules/{id}/runs/{run}/steps/{place}/pages` gives it. */
+export interface RunStepPagesPage {
+  pages: LoggedStep[];
+  total: number;
   /** What to ask for the page after this one, or empty. */
   next: string;
 }
@@ -83,4 +96,42 @@ export function stepNote(note: string | undefined): StepNote | null {
   if (found?.[1]) return { key: 'found', count: Number(found[1]) };
   const known = KNOWN_NOTES.find((k) => k === note);
   return known ? { key: known } : null;
+}
+
+/** A line of the table of a run's steps, and what is to show beside it. */
+export interface StepLine {
+  step: LoggedStep;
+  /** The number the reader sees: from 1, and "4.2" for the second step inside the fourth. */
+  label: string;
+  /** How many pages the step's place acted on, on the first line of that place and when it told counts. */
+  showPages: number;
+}
+
+/** The number a person reads for the place of a step: places count from 0, people from 1. */
+export function placeLabel(place: string): string {
+  return place
+    .split('.')
+    .map((part) => String(Number(part) + 1))
+    .join('.');
+}
+
+/**
+ * The lines of a run's steps. A step that was told with counts (the Runs tab of a rule) offers
+ * "Show each page" once for its place, on the first line of the place, for all the pages of every
+ * line of it; a step as the run log of the screen tells it has no counts and offers nothing.
+ */
+export function stepLines(steps: readonly LoggedStep[]): StepLine[] {
+  const pagesOfPlace = new Map<string, number>();
+  for (const step of steps) {
+    if (step.count !== undefined && step.place) {
+      pagesOfPlace.set(step.place, (pagesOfPlace.get(step.place) ?? 0) + (step.pages ?? 0));
+    }
+  }
+  const shown = new Set<string>();
+  return steps.map((step) => {
+    const label = step.place ? placeLabel(step.place) : String(step.index + 1);
+    const first = step.place !== undefined && !shown.has(step.place);
+    if (step.place) shown.add(step.place);
+    return { step, label, showPages: first && step.place ? (pagesOfPlace.get(step.place) ?? 0) : 0 };
+  });
 }

@@ -251,6 +251,8 @@ GET /api/v1/roles                                              authenticated sco
 GET /api/v1/rule-values                                        authenticated scope:content:read
 GET /api/v1/rules/{id}                                         object:space.automation scope:content:read
 GET /api/v1/rules/{id}/runs                                    object:space.automation scope:content:read
+GET /api/v1/rules/{id}/runs/{run}                              object:space.automation scope:content:read
+GET /api/v1/rules/{id}/runs/{run}/steps/{key}/pages            object:space.automation scope:content:read
 GET /api/v1/same-title                                         authenticated scope:content:read
 GET /api/v1/saved-blocks                                       authenticated scope:content:read
 GET /api/v1/search                                             object:page.view scope:content:read

@@ -10,6 +10,7 @@ import { IconCopy, IconMoveDown, IconMoveUp, IconSearch, IconTrash } from '../..
 import { Menu, MenuItem } from '../../components/menu';
 import { Notice } from '../../components/notice';
 import { personQuery, PersonPicture } from '../../components/person';
+import { Link } from '../../router';
 import { Field } from '../../components/ui';
 import {
   ACTIONS,
@@ -32,6 +33,8 @@ import {
 } from './chain-model';
 import { titleKey, type Names } from './sentences';
 import { freshCondition } from './condition-forms';
+import { ActingFields } from './rule-acting';
+import { ruleTabAddress } from './rule-tabs';
 import { StepForm } from './step-forms';
 import type { StepActions } from './use-step-actions';
 import type { Offered } from './value-picker';
@@ -104,6 +107,7 @@ function Summary({
   dangerous,
   place,
   onName,
+  onChange,
   onSelect,
 }: PanelProps) {
   const { t } = useTranslation();
@@ -155,6 +159,14 @@ function Summary({
           <span className="details-label">{t('ruleChain.livesIn')}</span>
           <span>{place.spaceId ? t('ruleChain.thisSpace') : t('ruleChain.theInstance')}</span>
         </div>
+        {saved ? (
+          <p className="muted">
+            {t('ruleChain.settingsHold')}{' '}
+            <Link href={ruleTabAddress(saved.id, 'settings')}>{t('ruleChain.openSettings')}</Link>
+          </p>
+        ) : (
+          <ActingFields chain={chain} onChange={onChange} spaceId={place.spaceId} saved={null} />
+        )}
         <p className="muted">{t('ruleChain.triggerHolds')}</p>
         <div className="row">
           <button type="button" onClick={() => onSelect(0)}>
