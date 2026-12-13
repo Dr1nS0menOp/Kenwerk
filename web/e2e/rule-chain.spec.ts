@@ -425,7 +425,8 @@ test.describe('rules as a chain of cards', () => {
     for (let i = 0; i < 8; i++) await zoomOut.click();
     await expect(page.getByText('20%')).toBeVisible();
     await expect(zoomOut).toBeDisabled();
-    // The controls shrink with the picture, so the check of their size runs at 150 percent, as before.
+    // This is the page with the right-to-left layout at 150 percent; the size of the targets at every step
+    // of the zoom, from 40 to 200 percent, is checked in rule-chain-editing.spec.ts.
     for (let i = 0; i < 13; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
     await expect(page.getByText('150%')).toBeVisible();
     await checkAccessibility(page);

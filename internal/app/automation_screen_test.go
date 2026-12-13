@@ -234,6 +234,10 @@ func TestTheRunLogFiltersByNumberTriggerActionAndPeriod(t *testing.T) {
 	only(url.Values{"run": {number}}, recent)
 	w.manager.want(400, "GET", path+"?run=abc", nil)
 	w.manager.want(400, "GET", path+"?since=yesterday", nil)
+	// A word that is no trigger and no step is refused, as the list of rules refuses it, and not
+	// answered with an empty log that looks like a rule that never ran.
+	w.manager.want(400, "GET", path+"?trigger=page.exploded", nil)
+	w.manager.want(400, "GET", path+"?action=format_disk", nil)
 }
 
 // turnThroughTheLog reads a log page by page, by the cursor each page gives, and says which runs

@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Proves the rules of spec 115, D1, on the running optional services of compose.yaml.
 
-Starts pdf, office and collab under a project name of its own, with a stand-in for the app and
-one for the database, and proves from inside each helper:
+Starts pdf, office, collab and the virus scanner (clamd, and its updater clamav-update) under a
+project name of its own, with a stand-in for the app and one for the database, and proves from
+inside each helper (the updater has a way out by design, so it is checked apart, D10):
   - it reaches the app, and not the database, another helper, or any address outside;
   - its root is read-only, and its scratch folder writable;
   - it holds no capability, cannot gain one, and does not run as root;
   - it has limits on memory, processes and CPU, and a size on each scratch folder;
   - its network is internal, and only the app shares it.
+And that no network of a helper lies within the addresses the app believes about a client by default
+(KENWERK_TRUSTED_PROXIES of compose.yaml, SEC-012), so a helper cannot claim a client's address.
 And from the app's side, that each half of Gotenberg refuses the other's route (D4). A control
 from the app's stand-in, which has a way out, shows the probe can see one. Everything it
 started is removed at the end.
@@ -15,11 +18,12 @@ started is removed at the end.
     python3 -I scripts/deploy-check/optional-services-live.py --python-image IMAGE
     python3 -I scripts/deploy-check/optional-services-live.py --python-image IMAGE --doctored
 
-With --doctored it runs a copy of compose.yaml that breaks three rules, and passes only when it
+With --doctored it runs a copy of compose.yaml that breaks six rules, and passes only when it
 catches each of them.
 """
 
 import argparse
+import ipaddress
 import json
 import os
 import secrets
@@ -28,7 +32,13 @@ import sys
 import tempfile
 import time
 
-HELPERS = {"pdf": 3000, "office": 3000, "collab": 1234}
+HELPERS = {"pdf": 3000, "office": 3000, "collab": 1234, "clamd": 3310}
+# The updater of the virus scanner is not a helper the app calls: it fetches signatures, so it is
+# on a network with a way out, shared with nobody (spec 115, D10).
+UPDATER = "clamav-update"
+UPDATER_NETWORK = "signatures"
+# The one volume each of the two may mount, and whether it may write it (spec 115, D10).
+SIGNATURES = {"clamd": ("/var/lib/clamav", False), UPDATER: ("/var/lib/clamav", True)}
 APP_PORT = 8080
 DB_PORT = 5432
 OUTSIDE = ("1.1.1.1", 443)
@@ -47,6 +57,15 @@ DOCTORINGS = {
         "      GOTENBERG_API_BASIC_AUTH_PASSWORD: ${KENWERK_OFFICE_PASSWORD:-}\n",
     ),
     "collab: keeps capabilities": ("    cap_drop: [ALL]\n    mem_limit: 512m\n", "    mem_limit: 512m\n"),
+    "clamd: writes the signatures": ("      - clamav:/var/lib/clamav:ro\n", "      - clamav:/var/lib/clamav\n"),
+    "clamav-update: root is writable": (
+        "      - clamav:/var/lib/clamav\n    healthcheck:\n      disable: true\n    read_only: true\n",
+        "      - clamav:/var/lib/clamav\n    healthcheck:\n      disable: true\n",
+    ),
+    "trusted proxies: a helper network is trusted": (
+        "::1/128,${KENWERK_NETWORK_SUBNET:-172.16.239.0/24}}",
+        "::1/128,172.16.0.0/12}",
+    ),
 }
 
 # Runs inside a container that shares a helper's network and processes. It never fails: it
@@ -108,6 +127,9 @@ class Check:
 
     def compose(self, *args: str) -> str:
         env = dict(os.environ)
+        # The defaults of compose.yaml are what the check is about, so a value of the host cannot hide them.
+        for name in ("KENWERK_TRUSTED_PROXIES", "KENWERK_NETWORK_SUBNET"):
+            env.pop(name, None)
         env.update(
             KENWERK_PDF_IMAGE=env.get("KENWERK_PDF_IMAGE", PDF_IMAGE),
             KENWERK_PDF_PASSWORD=self.passwords["pdf"],
@@ -116,11 +138,11 @@ class Check:
         )
         command = ["docker", "compose", "-p", self.project, "-f", self.compose_file]
         command += ["--project-directory", os.getcwd(), "--env-file", self.env_file.name]
-        command += ["--profile", "pdf", "--profile", "office", "--profile", "collab", *args]
+        command += ["--profile", "pdf", "--profile", "office", "--profile", "collab", "--profile", "scanner", *args]
         return run(command, env=env)
 
     def network(self, service: str) -> str:
-        return f"{self.project}_{service}"
+        return f"{self.project}_{UPDATER_NETWORK if service == UPDATER else service}"
 
     def standin(self, name: str) -> str:
         return f"{self.project}-{name}-standin"
@@ -152,7 +174,7 @@ def start(check: Check) -> None:
     # pdf and office are two halves of one image: built once, as two builds of the same name
     # at the same time can collide.
     check.compose("build", "pdf", "collab")
-    check.compose("up", "-d", "--quiet-pull", *HELPERS)
+    check.compose("up", "-d", "--quiet-pull", *HELPERS, UPDATER)
     outside = check.network("outside")
     run(["docker", "network", "create", outside])
     serve = ["python3", "-I", "-m", "http.server"]
@@ -205,13 +227,45 @@ def check_settings(check: Check, service: str, container: dict) -> None:
     tmpfs = host.get("Tmpfs") or {}
     if not tmpfs or any("size=" not in options for options in tmpfs.values()):
         check.fail(f"{service}: a scratch folder has no size")
-    if container.get("Mounts"):
-        check.fail(f"{service}: mounts a volume")
+    check_mounts(check, service, container.get("Mounts") or [])
     if any(host.get("PortBindings") or {}):
         check.fail(f"{service}: publishes a port")
     networks = set(container["NetworkSettings"]["Networks"])
     if networks != {check.network(service)}:
         check.fail(f"{service}: is on networks {sorted(networks)}")
+
+
+def check_mounts(check: Check, service: str, mounts: list[dict]) -> None:
+    """No volume, but the signatures of the virus scanner: written by its updater only (D10)."""
+    allowed = SIGNATURES.get(service)
+    if allowed is None:
+        if mounts:
+            check.fail(f"{service}: mounts a volume")
+        return
+    if len(mounts) != 1 or mounts[0]["Destination"] != allowed[0]:
+        check.fail(f"{service}: mounts something else than the signatures")
+    elif mounts[0]["RW"] and not allowed[1]:
+        check.fail(f"{service}: writes the signatures")
+    elif not mounts[0]["RW"] and allowed[1]:
+        check.fail(f"{service}: cannot write the signatures")
+
+
+def check_updater(check: Check) -> None:
+    """The updater is on a network of its own with nobody else on it, as the clamav user."""
+    container_id = check.compose("ps", "-q", UPDATER).strip()
+    container = inspect("container", container_id)
+    check_settings(check, UPDATER, container)
+    network = inspect("network", check.network(UPDATER))
+    if set(network.get("Containers") or {}) != {container_id}:
+        check.fail(f"{UPDATER}: its network has other members")
+    seen = probe(check, container_id, {"reach": [["kenwerk", APP_PORT], ["postgres", DB_PORT]], "status": True})
+    for target, reached in seen["reach"].items():
+        if reached:
+            check.fail(f"{UPDATER}: reaches {target}")
+    status = seen["status"]
+    if int(status["CapEff"].strip(), 16) != 0 or status["Uid"].split()[0] == "0":
+        check.fail(f"{UPDATER}: holds capabilities or runs as root")
+    check_writes(check, UPDATER, container_id)
 
 
 def check_network(check: Check, service: str, container_id: str) -> None:
@@ -281,6 +335,30 @@ def check_halves(check: Check) -> None:
         check.fail("the office helper takes the PDF helper's password")
 
 
+def default_trust(check: Check) -> list:
+    """The ranges the app believes a client address from, with KENWERK_TRUSTED_PROXIES left empty."""
+    config = json.loads(check.compose("config", "--format", "json"))
+    value = config["services"]["kenwerk"]["environment"]["KENWERK_TRUSTED_PROXIES"]
+    return [ipaddress.ip_network(part) for part in value.split(",")]
+
+
+def check_trust(check: Check) -> None:
+    """No network of a helper is inside what the app believes about a client's address (SEC-012).
+
+    The networks are the ones Docker really made, so this fails when a helper could land in a range
+    the app trusts, as it could when the default was all of 172.16.0.0/12.
+    """
+    trusted = default_trust(check)
+    for service in (*HELPERS, UPDATER):
+        config = inspect("network", check.network(service))["IPAM"]["Config"]
+        for entry in config:
+            subnet = ipaddress.ip_network(entry["Subnet"])
+            for net in trusted:
+                if subnet.version == net.version and subnet.overlaps(net):
+                    print(f"  {service}: its network {subnet} lies within the trusted {net}", file=sys.stderr)
+                    check.fail("trusted proxies: a helper network is trusted")
+
+
 def check_control(check: Check) -> None:
     """The app's stand-in has a way out: if the probe cannot see it, it proves nothing."""
     db_ip = inspect("container", check.standin("db"))["NetworkSettings"]["Networks"][check.network("outside")]["IPAddress"]
@@ -305,6 +383,8 @@ def check_all(check: Check) -> None:
         others = {other: ip for other, ip in ips.items() if other != service}
         check_reach(check, service, container_id, others)
         check_writes(check, service, container_id)
+    check_updater(check)
+    check_trust(check)
     check_halves(check)
 
 

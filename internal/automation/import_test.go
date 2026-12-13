@@ -3,7 +3,12 @@
 package automation
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +17,48 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
+
+// An import that was stored and cannot be read back is recorded once, with the ids of its rules
+// and nothing the rules say: the person who imported it gets an answer, and the operator a line.
+func TestAnImportThatCannotBeReadBackIsRecordedOnceWithTheIdsOfItsRules(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgres://nobody@localhost:1/none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	var logged bytes.Buffer
+	s := &Service{Deps: Deps{Pool: pool, Log: slog.New(slog.NewJSONHandler(&logged, nil))}, now: time.Now}
+	checked := []newRule{
+		{rule: Rule{ID: uuid.New(), Name: "Quarterly payroll"}},
+		{rule: Rule{ID: uuid.New(), Name: "Second"}},
+	}
+	s.imported(context.Background(), identity.Caller{UserID: uuid.New()}, checked)
+
+	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+	if len(lines) != 1 || lines[0] == "" {
+		t.Fatalf("%d lines were recorded, want one:\n%s", len(lines), logged.String())
+	}
+	var entry struct {
+		Level string   `json:"level"`
+		Rules []string `json:"rules"`
+		Error string   `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Level != "ERROR" || entry.Error == "" {
+		t.Errorf("recorded as %q with error %q", entry.Level, entry.Error)
+	}
+	want := []string{checked[0].rule.ID.String(), checked[1].rule.ID.String()}
+	if !slices.Equal(entry.Rules, want) {
+		t.Errorf("recorded rules %v, want %v", entry.Rules, want)
+	}
+	for _, name := range []string{"Quarterly payroll", "Second"} {
+		if strings.Contains(lines[0], name) {
+			t.Errorf("the record names the rule %q", name)
+		}
+	}
+}
 
 // A closed pool stands for a database that fails after the import was committed.
 func TestAnImportThatCannotBeReadBackStillAnswersWithTheRulesItMade(t *testing.T) {

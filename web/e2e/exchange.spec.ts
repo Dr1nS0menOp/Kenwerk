@@ -144,6 +144,69 @@ test('an upload over the import limit says so with both sizes, before it is sent
   }
 });
 
+test.describe('a space backup from Confluence over the import limit', () => {
+  const CHOOSE = { hasText: 'Choose a space backup' };
+  const TWO_MIB = { name: 'large.zip', mimeType: 'application/zip', buffer: Buffer.alloc(2 * 1024 * 1024) };
+
+  const withLimit = async (page: Page, limit: number, body: () => Promise<void>) => {
+    const policy = (value: number) =>
+      page.request.put('/api/v1/admin/export-policy', {
+        data: { rules: [], limits: { max_export_mib: 100, max_import_mib: value } },
+      });
+    expect((await policy(limit)).status()).toBe(204);
+    try {
+      await body();
+    } finally {
+      expect((await policy(100)).status()).toBe(204);
+    }
+  };
+
+  test('is refused in the browser, with both sizes', async ({ page }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    await withLimit(page, 1, async () => {
+      await page.goto('/admin/import-space');
+      await page.locator('label.file-picker', CHOOSE).locator('input').setInputFiles(TWO_MIB);
+      await expect(page.getByRole('alert')).toContainText(
+        'This file is 2.0 MiB, and an import takes at most 1.0 MiB.',
+      );
+    });
+  });
+
+  test('is refused by the server in its own words when the browser did not know the limit', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    await withLimit(page, 1, async () => {
+      // The browser is told a limit that is no longer true, as a page left open while an
+      // administrator lowers the limit would be, so the server is the one to refuse.
+      await page.route('**/api/v1/import-limit', (route) => route.fulfill({ json: { max_import_mib: 100 } }));
+      await page.goto('/admin/import-space');
+      await page.locator('label.file-picker', CHOOSE).locator('input').setInputFiles(TWO_MIB);
+      await expect(page.getByRole('alert')).toContainText('The upload is larger than the limit of 1 MiB.');
+    });
+  });
+});
+
+test('an upload that something in front of the server refuses for size says so in words', async ({
+  page,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'Refused early');
+  // A reverse proxy with a limit of its own answers 413 with no words, as HTTP/2 does with no status text.
+  await page.route('**/api/v1/spaces/*/imports*', (route) =>
+    route.fulfill({ status: 413, contentType: 'text/plain', body: '' }),
+  );
+  await page.goto(`/spaces/${space.key}/settings?section=import`);
+  await page
+    .locator('label.file-picker', { hasText: 'Import' })
+    .locator('input')
+    .setInputFiles({ name: 'small.zip', mimeType: 'application/zip', buffer: Buffer.alloc(1024) });
+  await expect(page.getByRole('alert')).toContainText(
+    'The upload was refused because the file is too large.',
+  );
+  await checkAccessibility(page);
+});
+
 test('a space backup from Confluence comes in as a new space, after its report', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   const key = `CF${Date.now().toString(36).toUpperCase()}`;

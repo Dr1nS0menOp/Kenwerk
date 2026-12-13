@@ -398,10 +398,10 @@ func cmdMigrate(ctx context.Context, args []string, stdout io.Writer) error {
 	if *withoutBackup {
 		override = app.WithoutBackupOnce
 	}
-	if err := checkBackupBeforeMigrating(ctx, cfg, migs, override, log); err != nil {
-		return err
-	}
-	rep, err := migrateDatabase(ctx, cfg, migs, db.Options{IncludeContract: *contract, Log: log})
+	// The backup check runs under the migration lock, so a database another node is making
+	// is never taken for one that needs a backup.
+	check := func(ctx context.Context) error { return checkBackupBeforeMigrating(ctx, cfg, migs, override, log) }
+	rep, err := migrateDatabase(ctx, cfg, migs, db.Options{IncludeContract: *contract, Log: log, Check: check})
 	if err != nil {
 		return err
 	}

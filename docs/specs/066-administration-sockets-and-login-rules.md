@@ -65,8 +65,8 @@ An administrator runs accounts and groups. An account or group that holds `syste
 
 **What is built.**
 
-- `compose.yaml` passes it on. Left empty, it is `127.0.0.0/8,::1/128,172.16.0.0/12`.
-- That default fits the port Compose publishes on `127.0.0.1`. A proxy on the same machine reaches the app through Docker's gateway, and a proxy in the same Compose project from its own network. Docker takes both from `172.16.0.0/12`. Nothing else can reach a port on `127.0.0.1`, so nobody else can claim an address.
+- `compose.yaml` passes it on. Left empty, it is `127.0.0.0/8,::1/128` and the range of the Compose project's own network, `172.16.239.0/24` (wave FX17; before it, the whole of `172.16.0.0/12`, see D5).
+- That default fits the port Compose publishes on `127.0.0.1`. A proxy on the same machine reaches the app through the gateway of that network, and a proxy in the same Compose project from that network. Nothing else can reach a port on `127.0.0.1`, so nobody else can claim an address. The helper networks (collab, pdf, office, clamd) keep Docker's own ranges and are not trusted.
 - With `KENWERK_BIND=0.0.0.0` the operator sets the proxy's own address: other machines in that range could then reach the port.
 - `.env.example` and the install guide say so.
 - System health warns (`proxy_not_trusted`) when every login of the last day came from one private or loopback address, and more than one person logged in. That address is the proxy, not yet trusted. A shared public address, such as an office line, does not warn.
@@ -114,13 +114,15 @@ An administrator runs accounts and groups. An account or group that holds `syste
 - **D2:** count sockets per session, after the checks of spec 067, rather than per person. A person in two browsers has two logins and gets two allowances, and a socket that is refused anyway never holds a place.
 - **D3:** taking a system administrator out of a group counts as acting on them; adding them to an ordinary group does not. Adding only gives, and refusing it would stop administrators from building ordinary groups.
 - **D4:** the reset link with mail off is shown once in the answer and in the console, not stored readably and not shown again. A new link ends the old one.
-- **D5:** the Compose default trusts `172.16.0.0/12` and not `192.168.0.0/16`. Docker takes its networks from the first range unless that runs out, and a local network more often uses the second. An installation on another range sets its own.
+- **D5:** the Compose default trusts `172.16.0.0/12` and not `192.168.0.0/16`. Docker takes its networks from the first range unless that runs out, and a local network more often uses the second. An installation on another range sets its own. **Replaced by D8 (wave FX17).**
+- **D8 (decided on the product owner's behalf on 2026-12-13, wave FX17):** the default trusts the loopback and the Compose project's own network, which `compose.yaml` pins to `172.16.239.0/24`; `KENWERK_NETWORK_SUBNET` changes it. Trusting all of `172.16.0.0/12` let a helper container on any other Docker network (the editing service, a PDF or office helper, the scanner, or any other container on the host) claim any client address with `X-Forwarded-For`, which the login limits and the audit log believe. `172.16.0.0/16` is outside what Docker hands out on its own (it starts at `172.17.0.0/16`), and `172.16.239.0/24` is an unusual block in it. The cost: two installations on one host, or a network already on that range, set `KENWERK_NETWORK_SUBNET`; and `docker compose up` after the upgrade recreates the default network and the containers on it, which a `docker compose pull && up -d` does anyway. An explicit `KENWERK_TRUSTED_PROXIES` is never touched.
 - **D6:** the wrong-code limit reuses the per-account login limiter (10 in 15 minutes) under its own key, rather than a new limiter with its own numbers.
 - **D7:** the restore page does not list which administrators and grants the backup brings back. The backup is encrypted, and only the backup worker holds the key. Reading it would mean decrypting and restoring it into a scratch database first, which is not cheap. The page says that a restore brings back every account and permission.
 
 ## Upgrade
 
 - Nothing to do for an installation with its proxy on the same machine or in the same Compose project: the new default trusts it, and login limits and the audit log get the address of each person. Take the new `compose.yaml` with the release.
+- From wave FX17: the default no longer trusts the whole of `172.16.0.0/12`. A proxy on another Docker network than the project's own must be named in `KENWERK_TRUSTED_PROXIES`, by that network's range, or every login counts as one address. `docker compose up` recreates the project's network with the pinned range, so the containers restart once; a host whose network already uses `172.16.239.0/24` sets `KENWERK_NETWORK_SUBNET` first.
 - With `KENWERK_BIND=0.0.0.0`, set `KENWERK_TRUSTED_PROXIES` to the proxy's address. A value set in `.env` before this release was not passed on by `compose.yaml`, and now is.
 - Administrators without `system_administrator` can no longer start a restore, nor act on accounts and groups that hold it.
 - Scripts that called the reset-password route with a password must read the link from the answer instead.

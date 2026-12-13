@@ -1894,7 +1894,7 @@ mutate "a helper takes all the memory" compose.yaml \
 mutate "a helper starts processes without end" compose.yaml \
   's.replace("    pids_limit: 512\n", "")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
 mutate "a helper takes every CPU" compose.yaml \
-  's.replace("    cpus: \"1\"\n\n# One network", "\n# One network")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+  's.replace("    cpus: \"1\"\n\nnetworks:\n", "\nnetworks:\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
 mutate "a scratch folder of a helper has no size" compose.yaml \
   's.replace("\"/tmp:size=64m\"", "\"/tmp\"")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
 mutate "the office helper runs as the export half" compose.yaml \
@@ -2305,7 +2305,7 @@ mutate "a queue that does not answer does not stop an upgrade" internal/app/upgr
 mutate "an old backup does not stop an upgrade" internal/app/upgrade.go \
   's.replace("case now.Sub(f.lastBackup) > maxAge:", "case false:")' $app -run TestTheChecksBeforeAnUpgradeSayWhyTheyRefuse
 mutate "the checks are skipped before migrating" internal/app/upgrade.go \
-  's.replace("if err := a.checkBeforeUpgrade(ctx, owner); err != nil {", "if err := error(nil); err != nil {")' $app -run TestAnUpgradeWithoutTheBackupTheOperatorAskedForIsRefusedBeforeMigrating
+  's.replace("Check: func(ctx context.Context) error { return a.checkBeforeUpgrade(ctx, owner) }", "Check: func(ctx context.Context) error { return error(nil) }")' $app -run TestAnUpgradeWithoutTheBackupTheOperatorAskedForIsRefusedBeforeMigrating
 mutate "the backup the operator asked for is never read" internal/app/upgrade.go \
   's.replace("} else if err := readBackupFacts(ctx, owner, &facts); err != nil {", "} else if false {")' $app -run TestAnUpgradeLeavesAMarkerNamingTheLastBackup
 mutate "an upgrade leaves no marker" internal/app/upgrade.go \
@@ -3065,7 +3065,7 @@ mutate "a role that does not own the database stops the migration" internal/db/m
 
 # Spec 065: a database restored into a fresh one gets the defaults of 0050 again.
 mutate "applying the session settings again does nothing" internal/db/session_settings.go \
-  's.replace("_, err := q.Exec(ctx, SessionSettingsSQL)", "_, err := q.Exec(ctx, \"SELECT 1\")")' ./internal/db/ -run TestTheSessionSettingsComeBackOnADatabaseThatLostThem
+  's.replace("_, err := tx.Exec(ctx, SessionSettingsSQL)", "_, err := tx.Exec(ctx, \"SELECT 1\")")' ./internal/db/ -run TestTheSessionSettingsComeBackOnADatabaseThatLostThem
 mutate "a node on a restored database leaves the settings lost" internal/app/upgrade.go \
   's.replace("though it is recorded.\n\t\treturn db.ApplySessionSettings(ctx, owner)", "though it is recorded.\n\t\treturn nil")' $app -run TestANodeStartingOnARestoredDatabaseSetsTheSessionSettingsAgain
 mutate "migrate leaves the settings lost" cmd/kenwerk/main.go \
@@ -5340,6 +5340,50 @@ mutate_web "the switch of the list never asks for a try first" src/views/automat
   's.replace("return !switchState(rule).on \x26\x26 (rule.dangerous_steps ?? []).length > 0;", "return false;")' src/views/automation/automation-model.test.ts
 mutate_web "the switch of the list asks for a try of a rule that is on" src/views/automation/automation-model.ts \
   's.replace("return !switchState(rule).on \x26\x26", "return true \x26\x26")' src/views/automation/automation-model.test.ts
+# The small fix wave (FX17): the migration race, the trusted proxies, the stop of the backup service,
+# the scanner services, the filters of the run log, the log of an import and the upload refused for size.
+mutate "a migration run takes no check under its lock" internal/db/migrate.go \
+  's.replace("\tif opts.Check != nil {\n", "\tif opts.Check != nil \x26\x26 false {\n")' ./internal/db/ -run '^TestAMigrationRunStopsWhereItsCheckRefuses$'
+mutate "the check before an upgrade runs outside the migration lock" internal/app/upgrade.go \
+  's.replace("\t\topts := db.Options{Log: a.log, Check: func(ctx context.Context) error { return a.checkBeforeUpgrade(ctx, owner) }}\n", "\t\tif err := a.checkBeforeUpgrade(ctx, owner); err != nil {\n\t\t\treturn err\n\t\t}\n\t\topts := db.Options{Log: a.log}\n")' $app -run '^TestANodeStartingWhileAnotherMigratesAFreshDatabaseNeedsNoBackup$'
+mutate "the session settings are written outside the migration lock" internal/db/session_settings.go \
+  's.replace("if err := pollLock(ctx, tx, \"SELECT pg_try_advisory_xact_lock($1)\"); err != nil {", "if err := error(nil); err != nil {")' ./internal/db/ -run '^TestNodesApplyingTheSessionSettingsTogetherAllSucceed$'
+mutate "the run log takes a trigger that does not exist" internal/automation/runlog.go \
+  's.replace("if q.Trigger != \"\" \x26\x26 !KnownTrigger(q.Trigger) {", "if q.Trigger != \"\" \x26\x26 !KnownTrigger(q.Trigger) \x26\x26 false {")' ./internal/automation/ -run '^TestARunQueryRefusesATriggerOrStepThatDoesNotExist$'
+mutate "the run log takes a step that does not exist" internal/automation/runlog.go \
+  's.replace("if q.Action != \"\" \x26\x26 !KnownAction(q.Action) {", "if q.Action != \"\" \x26\x26 !KnownAction(q.Action) \x26\x26 false {")' ./internal/automation/ -run '^TestARunQueryRefusesATriggerOrStepThatDoesNotExist$'
+mutate "an import that cannot be read back is not recorded" internal/automation/service.go \
+  's.replace("func (s *Service) logger() *slog.Logger {\n\tif s.Log == nil {", "func (s *Service) logger() *slog.Logger {\n\tif true {")' ./internal/automation/ -run '^TestAnImportThatCannotBeReadBackIsRecordedOnceWithTheIdsOfItsRules$'
+mutate "the record of an import names no rule" internal/automation/service.go \
+  's.replace("\t\t\"rules\", ruleIDs, \"error\", err)", "\t\t\"error\", err)")' ./internal/automation/ -run '^TestAnImportThatCannotBeReadBackIsRecordedOnceWithTheIdsOfItsRules$'
+mutate "a default trust takes in every network of Docker" compose.yaml \
+  's.replace("::1/128,${KENWERK_NETWORK_SUBNET:-172.16.239.0/24}}", "::1/128,172.16.0.0/12}")' $app -run '^TestTheDefaultTrustedProxiesAreTheLoopbackAndTheAppsOwnNetworkOnly$'
+mutate "the network of the app is left to Docker" compose.yaml \
+  's.replace("        - subnet: ${KENWERK_NETWORK_SUBNET:-172.16.239.0/24}\n", "        - subnet: ${KENWERK_NETWORK_SUBNET:-172.20.0.0/24}\n")' $app -run '^(TestTheAppsNetworkIsPinnedOutsideWhatDockerGivesTheHelpers|TestTheDefaultTrustedProxiesAreTheLoopbackAndTheAppsOwnNetworkOnly)$'
+mutate "the backup service is cut at ten seconds" compose.yaml \
+  's.replace("    stop_grace_period: 30m\n", "")' $app -run '^TestComposeLetsTheBackupServiceFinishARunningBackup$'
+mutate "a worker pod is cut at thirty seconds" deploy/helm/kenwerk/templates/_helpers.tpl \
+  's.replace("terminationGracePeriodSeconds: 1800", "terminationGracePeriodSeconds: 30")' $app -run '^TestTheChartLetsAWorkerPodFinishARunningBackup$'
+mutate "the scanner writes the signatures" compose.yaml \
+  's.replace("      - clamav:/var/lib/clamav:ro\n", "      - clamav:/var/lib/clamav\n")' $app -run '^TestOnlyTheUpdaterWritesTheSignatures$'
+mutate "the scanner runs as root" compose.yaml \
+  's.replace("    user: \"100:101\"\n    entrypoint:\n      - sh\n", "    entrypoint:\n      - sh\n")' $app -run '^TestTheScannerServicesRunAsTheClamavUser$'
+mutate "the scanner writes to its root" compose.yaml \
+  's.replace("    read_only: true\n    # clamd writes a stream", "    # clamd writes a stream")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "the updater keeps its capabilities" compose.yaml \
+  's.replace("    cap_drop: [ALL]\n    mem_limit: 2g\n    pids_limit: 64\n", "    mem_limit: 2g\n    pids_limit: 64\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "the updater takes all the memory" compose.yaml \
+  's.replace("    mem_limit: 2g\n    pids_limit: 64\n", "    pids_limit: 64\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
+mutate "the backup service migrates without asking for a backup" internal/app/tend.go \
+  's.replace("db.Options{Log: o.Log, Check: check}", "db.Options{Log: o.Log, Check: func(context.Context) error { _ = check; return nil }}")' $app -run '^TestTheBackupServiceWaitsForABackupBeforeAnUpgrade$'
+mutate "the backup service asks for a backup before it holds the migration lock" internal/app/tend.go \
+  's.replace("\t\tcheck := func(ctx context.Context) error {\n\t\t\treturn CheckBackupBeforeMigrating(ctx, owner, migs, o.BackupMaxAge, BackupRequired, o.Log)\n\t\t}\n\t\tif rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check}, o.AppRole); err != nil {", "\t\tif err = CheckBackupBeforeMigrating(ctx, owner, migs, o.BackupMaxAge, BackupRequired, o.Log); err != nil {\n\t\t\treturn rep, err\n\t\t}\n\t\tif rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log}, o.AppRole); err != nil {")' $app -run '^TestTheWorkerTendingAFreshDatabaseWhileAnotherMigratesItNeedsNoBackup$'
+mutate "kenwerk migrate upgrades without asking for a backup" cmd/kenwerk/main.go \
+  's.replace("db.Options{IncludeContract: *contract, Log: log, Check: check}", "db.Options{IncludeContract: *contract, Log: log, Check: func(context.Context) error { _ = check; return nil }}")' ./cmd/kenwerk/ -run '^TestMigrateRefusesAnUpgradeWithoutABackupAndGoesOnWhenToldTo$'
+mutate_web "an upload refused by a proxy is shown as a lost connection" src/upload-failure.ts \
+  's.replace("error.status === PAYLOAD_TOO_LARGE", "error.status === 0")' src/upload-failure.test.ts
+mutate_web "a refusal that Kenwerk worded is taken for a proxy's" src/upload-failure.ts \
+  's.replace("error.code === \x27error\x27", "error.code !== \x27\x27")' src/upload-failure.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

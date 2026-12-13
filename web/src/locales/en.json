@@ -5040,6 +5040,8 @@
     "goOn": "Go on with the import",
     "importProgress": "{{done}} of {{total}} pages imported",
     "overLimit": "This file is {{size}}, and an import takes at most {{limit}}. An administrator can raise the limit under Export and publishing.",
+    "refusedForSize": "The upload was refused because the file is too large. Kenwerk takes an import of up to {{limit}}, so something between you and Kenwerk, such as a reverse proxy, allows less. Ask whoever runs the server to raise its limit.",
+    "refusedForSizeUnknown": "The upload was refused because the file is too large. Something between you and Kenwerk, such as a reverse proxy, allows less than an import needs. Ask whoever runs the server to raise its limit.",
     "uploadLost": "The upload did not reach the server. Check the connection and try again.",
     "uploading": "Uploading",
     "uploadingShare": "Uploading: {{percent}}%",

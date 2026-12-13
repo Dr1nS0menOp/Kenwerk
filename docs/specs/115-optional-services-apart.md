@@ -168,6 +168,8 @@ A taken-over office helper sees the office files opened after the takeover, unti
 
   AV1 decides the details. Whichever lands second fits the other.
 
+  **Landed in wave FX17 (decided on the product owner's behalf on 2026-12-13).** Both scanner services run read-only as the user `clamav` (100:101) with no capabilities and with limits (`clamd` 4 GiB, 128 processes, 2 CPUs, `/tmp` of 1 GiB; `clamav-update` 2 GiB, 64 processes, 1 CPU, tmpfs for `/tmp` and `/var/log/clamav`). The updater starts through the image's `/init-unprivileged`, and `clamd` through a command of its own that writes its configuration to `/tmp`, because the image's `/init` needs root. The exceptions that stay are named, each with its reason, in `internal/app/optional_services_test.go`: rule 1 for `clamav-update` and the volume `clamav` (`volumeExceptions`), writable in the updater and read-only in the scanner. `scripts/deploy-check/optional-services-live.py` proves from inside the running containers that the scanner cannot write the signatures, that the updater has no write access outside its volume and tmpfs, and that both run as `clamav`.
+
 - **D11. Limits.**
 
   | Service | Memory | Processes | CPU | tmpfs |

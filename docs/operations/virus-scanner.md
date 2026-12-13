@@ -42,7 +42,14 @@ Every `docker compose` command after this needs `--profile scanner` as well, or 
 `COMPOSE_PROFILES=scanner` in `.env`.
 
 ClamAV needs about 1.5 GiB of memory for its signatures, twice that for a moment while it loads
-new ones.
+new ones. `compose.yaml` gives `clamd` 4 GiB, of which its scratch folder `/tmp` (1 GiB, where a
+file or an archive is unpacked while it is scanned) counts, and `clamav-update` 2 GiB, which holds
+the test of a new signature file. Both run as the user `clamav`, with a read-only root, without
+capabilities and with limits on processes and CPU, like the other helpers (spec 115, D10). The two
+that remain are named in the tests: `clamav-update` reaches the internet, and the volume of
+signatures is shared, written by `clamav-update` and mounted read-only in `clamd`. `clamd` starts
+through a short command of its own, because the image's own start needs root; it applies the
+`CLAMD_CONF_` settings to a copy of the configuration in `/tmp`.
 
 ## Your own scanner
 

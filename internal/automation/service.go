@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,6 +78,8 @@ type Deps struct {
 	// Search judges the query condition, as the account of the run (spec 121, PLT-069).
 	Search *search.Service
 	Origin string
+	// Log records what a request cannot tell its caller. Nil records nothing.
+	Log *slog.Logger
 }
 
 // Service keeps rules and runs them.
@@ -718,22 +721,45 @@ func (s *Service) Import(ctx context.Context, c identity.Caller, spaceID *uuid.U
 // that the import failed: it would import them all again. Then the answer is made from the rules
 // as they were prepared, which holds their ids.
 func (s *Service) imported(ctx context.Context, c identity.Caller, checked []newRule) []Rule {
+	read, err := s.readBack(ctx, c, checked)
+	if err == nil {
+		return read
+	}
+	// Recorded here, once, with the ids and never the names or steps of the rules: the caller
+	// is not told, so this is where an operator finds out.
+	ruleIDs := make([]uuid.UUID, len(checked))
 	prepared := make([]Rule, len(checked))
-	read := make([]Rule, len(checked))
 	for i, made := range checked {
+		ruleIDs[i] = made.rule.ID
 		prepared[i] = s.asPrepared(made.rule)
 	}
+	s.logger().Error("an import was stored, but its rules could not be read back; the answer holds them as prepared",
+		"rules", ruleIDs, "error", err)
+	return prepared
+}
+
+// readBack gives the rules of a stored import as the caller sees them.
+func (s *Service) readBack(ctx context.Context, c identity.Caller, checked []newRule) ([]Rule, error) {
+	read := make([]Rule, len(checked))
 	for i, made := range checked {
 		r, err := s.load(ctx, s.Pool, made.rule.ID)
 		if err != nil {
-			return prepared
+			return nil, err
 		}
 		read[i] = r
 	}
 	if err := s.forViewers(ctx, c, read); err != nil {
-		return prepared
+		return nil, err
 	}
-	return read
+	return read, nil
+}
+
+// logger is the log of the service, or one that records nothing where it was given none.
+func (s *Service) logger() *slog.Logger {
+	if s.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return s.Log
 }
 
 // asPrepared is a rule as it was prepared, told with lists where a list belongs and with the steps

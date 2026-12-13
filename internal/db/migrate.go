@@ -211,6 +211,11 @@ type Options struct {
 	// StatementTimeout replaces DefaultStatementTimeout for migrations without a header of
 	// their own. Zero means the default.
 	StatementTimeout time.Duration
+	// Check runs once this run holds the migration lock and before it applies anything, so it
+	// sees the database as no other node is changing it: a node that starts while another
+	// migrates a fresh database would else take the half-made schema for an installation to
+	// upgrade. Its error ends the run, returned as it is.
+	Check func(ctx context.Context) error
 }
 
 // Report says what a run did.
@@ -259,6 +264,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, migs []Migration, opts Opt
 	}
 	if err := CheckCompatible(ctx, conn, migs); err != nil {
 		return rep, err
+	}
+	if opts.Check != nil {
+		if err := opts.Check(ctx); err != nil {
+			return rep, err
+		}
 	}
 	applied, err := appliedChecksums(ctx, conn)
 	if err != nil {

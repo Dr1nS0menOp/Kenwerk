@@ -392,6 +392,11 @@ metadata:
     kubectl.kubernetes.io/default-container: kenwerk
   {{- end }}
 spec:
+  {{- if .worker }}
+  # A backup that began is finished before the worker stops (spec 118, D20): wait as the systemd
+  # unit does, 30 minutes, not the 30 seconds of Kubernetes.
+  terminationGracePeriodSeconds: 1800
+  {{- end }}
   securityContext:
     runAsNonRoot: true
     runAsUser: 65532

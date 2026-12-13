@@ -120,10 +120,10 @@ func (a *App) prepareSchema(ctx context.Context) error {
 		return a.waitForMigrations(ctx)
 	}
 	return a.asOwner(ctx, func(owner *pgxpool.Pool) error {
-		if err := a.checkBeforeUpgrade(ctx, owner); err != nil {
-			return err
-		}
-		if _, err := db.Migrate(ctx, owner, a.migrations, db.Options{Log: a.log}); err != nil {
+		// The checks run under the migration lock: before it, a node that starts while another
+		// migrates a fresh database sees a half-made schema and takes it for an upgrade.
+		opts := db.Options{Log: a.log, Check: func(ctx context.Context) error { return a.checkBeforeUpgrade(ctx, owner) }}
+		if _, err := db.Migrate(ctx, owner, a.migrations, opts); err != nil {
 			return err
 		}
 		// A database restored into a fresh one lost what 0050 set, though it is recorded.

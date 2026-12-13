@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
@@ -286,8 +288,15 @@ func TestAStepThatNeedsAReasonKeepsItInTheAudit(t *testing.T) {
 func TestPruningKeepsTheRecordsOfDocumentControl(t *testing.T) {
 	e := newEnv(t)
 	w := newControlWorld(e, "DMN")
-	w.author.page(w.space, w.home, "Ordinary first", "text")
-	e.seal()
+	// The ordinary entry is stamped an hour back by hand. Comparing with the oldest entry the
+	// run itself made left the outcome to the order of about fifteen stamps from the wall
+	// clock, which a stepped or coarse clock on a busy runner can swap.
+	ordinaryAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
+	if err := audit.RecordStandalone(context.Background(), e.app.Pool(), audit.Event{OccurredAt: ordinaryAt,
+		ActorType: audit.ActorSystem, ActorID: "test", Action: "page.created", ObjectType: "page",
+		ObjectID: "ordinary-first", Result: audit.ResultSuccess}); err != nil {
+		t.Fatal(err)
+	}
 	page := w.controlled("Controlled later", "text")
 	w.approve(page)
 	e.seal()
@@ -295,13 +304,16 @@ func TestPruningKeepsTheRecordsOfDocumentControl(t *testing.T) {
 	if err != nil || kept == nil {
 		t.Fatalf("%v %v", kept, err)
 	}
-	first := e.scalar("SELECT to_char(min(occurred_at), 'YYYY-MM-DD HH24:MI:SS.US') FROM audit_events WHERE object_id = $1", page)
-	if got := kept.UTC().Format("2006-01-02 15:04:05.000000"); got > first {
-		t.Fatalf("the prune would remove control entries: keeps from %s, the page's first entry is %s", got, first)
+	// Both sides are moments, not text in the time zone of a session.
+	var first time.Time
+	if err := e.app.Pool().QueryRow(context.Background(), "SELECT min(occurred_at) FROM audit_events WHERE object_id = $1", page).Scan(&first); err != nil {
+		t.Fatal(err)
 	}
-	ordinary := e.scalar("SELECT to_char(min(occurred_at), 'YYYY-MM-DD HH24:MI:SS.US') FROM audit_events")
-	if got := kept.UTC().Format("2006-01-02 15:04:05.000000"); got <= ordinary {
-		t.Fatalf("the prune keeps everything, also what came before any control: %s", got)
+	if kept.After(first) {
+		t.Fatalf("the prune would remove control entries: keeps from %s, the page's first entry is %s", kept.UTC(), first.UTC())
+	}
+	if !kept.After(ordinaryAt) {
+		t.Fatalf("the prune keeps everything, also what came before any control: keeps from %s, the ordinary entry is %s", kept.UTC(), ordinaryAt)
 	}
 }
 

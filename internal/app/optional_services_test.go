@@ -30,6 +30,8 @@ type composeService struct {
 	PidsLimit   int               `yaml:"pids_limit"`
 	CPUs        string            `yaml:"cpus"`
 	Environment map[string]string `yaml:"environment"`
+	// StopGracePeriod is how long Compose waits after SIGTERM before it kills the service.
+	StopGracePeriod string `yaml:"stop_grace_period"`
 }
 
 // composeFile is compose.yaml as the rules read it.
@@ -37,6 +39,11 @@ type composeFile struct {
 	Services map[string]composeService `yaml:"services"`
 	Networks map[string]struct {
 		Internal bool `yaml:"internal"`
+		IPAM     struct {
+			Config []struct {
+				Subnet string `yaml:"subnet"`
+			} `yaml:"config"`
+		} `yaml:"ipam"`
 	} `yaml:"networks"`
 }
 
@@ -68,42 +75,70 @@ func optionalServices(t *testing.T, f composeFile) map[string]composeService {
 	return out
 }
 
-// keptApartExceptions are the services that rules 2 to 6 leave out, each with its reason, so the
-// exception is named rather than a hole in the rule (spec 115, D10). The two services of the
-// virus scanner (spec 111) share a volume of signatures and need the rights to own it, so they
-// keep only rule 1, as docs/operations/install.md says.
-var keptApartExceptions = map[string]string{
-	"clamd":         "reads the signature volume, which it owns",
-	"clamav-update": "writes the signature volume, which it owns",
-}
-
 // ownNetworkExceptions are the services that rule 1 leaves out, each with its reason (spec 115, D10).
 var ownNetworkExceptions = map[string]string{
 	"clamav-update": "fetches the signatures from their mirror and reaches nothing of Kenwerk",
 }
 
+// volumeExceptions are the one volume that rule 2 lets a service mount, each with its reason, so
+// the exception is named rather than a hole in the rule (spec 115, D10). The two services of the
+// virus scanner (spec 111) share the volume of signatures: the updater writes it, which is its
+// job, and the scanner, which reads hostile files, only reads it.
+var volumeExceptions = map[string]struct{ mount, reason string }{
+	"clamd":         {"clamav:/var/lib/clamav:ro", "reads the signatures, and cannot write them"},
+	"clamav-update": {"clamav:/var/lib/clamav", "writes the signatures, which is its job"},
+}
+
 // Rules 2 to 6 of spec 115, D1, for every service behind a profile: nothing published or
-// mounted, read-only with a size on each tmpfs, no capabilities, limits, and not as root.
+// mounted but the exceptions above, read-only with a size on each tmpfs, no capabilities,
+// limits, and not as root.
 func TestEveryOptionalServiceIsKeptApart(t *testing.T) {
 	f := readCompose(t)
 	for name, s := range optionalServices(t, f) {
-		if _, exempt := keptApartExceptions[name]; exempt {
-			continue
-		}
-		for _, broken := range append(exposure(s), privileges(s)...) {
+		for _, broken := range append(exposure(name, s), privileges(s)...) {
 			t.Errorf("%s %s", name, broken)
 		}
 	}
 }
 
+// Of every service that mounts the volume of signatures, only the updater may write it.
+func TestOnlyTheUpdaterWritesTheSignatures(t *testing.T) {
+	f := readCompose(t)
+	for name, s := range f.Services {
+		for _, volume := range s.Volumes {
+			if !strings.HasPrefix(volume, "clamav:") {
+				continue
+			}
+			if writes := !strings.HasSuffix(volume, ":ro"); writes != (name == "clamav-update") {
+				t.Errorf("%s mounts %s: writes %v", name, volume, writes)
+			}
+		}
+	}
+}
+
+// Both services of the virus scanner name their user, so no start script of the image can put
+// them back to root: the image's clamav user, 100:101.
+func TestTheScannerServicesRunAsTheClamavUser(t *testing.T) {
+	f := readCompose(t)
+	for _, name := range []string{"clamd", "clamav-update"} {
+		if got := f.Services[name].User; got != "100:101" {
+			t.Errorf("%s runs as %q, not the clamav user 100:101", name, got)
+		}
+	}
+}
+
 // exposure is what of rules 2 and 3 one service breaks: what it shows and what it may write.
-func exposure(s composeService) []string {
+func exposure(name string, s composeService) []string {
 	var broken []string
 	if len(s.Ports) > 0 || s.NetworkMode != "" {
 		broken = append(broken, fmt.Sprintf("is reachable from outside its network: ports %v, network_mode %q", s.Ports, s.NetworkMode))
 	}
-	if len(s.Volumes) > 0 || len(s.Secrets) > 0 {
-		broken = append(broken, fmt.Sprintf("mounts volumes %v or secrets %v", s.Volumes, s.Secrets))
+	allowed := []string{}
+	if exception, ok := volumeExceptions[name]; ok {
+		allowed = append(allowed, exception.mount)
+	}
+	if !slices.Equal(s.Volumes, allowed) || len(s.Secrets) > 0 {
+		broken = append(broken, fmt.Sprintf("mounts volumes %v, which are not %v, or secrets %v", s.Volumes, allowed, s.Secrets))
 	}
 	if !s.ReadOnly {
 		broken = append(broken, "does not run read-only")
