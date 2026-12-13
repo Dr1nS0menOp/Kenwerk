@@ -190,12 +190,7 @@ func TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone(t *testing.T) {
 	for i := range 60 {
 		page := w.manager.page(w.space, nil, fmt.Sprintf("Sweep %02d", i), "x")
 		lines = append(lines, fmt.Sprintf(`{"key":"1:%s","action":"archive","state":"done","page_id":%q}`, page, page))
-		if i < 50 {
-			// Step 2 acted on exactly one page's worth of fifty, so no page follows.
-			lines = append(lines, fmt.Sprintf(`{"key":"2:%s","action":"add_label","state":"done","page_id":%q}`, page, page))
-		}
 	}
-	lines = append(lines, `{"key":"3","action":"notify","state":"done"}`)
 	run := e.logRun(runRow{rule: rule, state: "done", steps: "[" + strings.Join(lines, ",") + "]"})
 
 	path := runsPath(rule, "/", run, "/steps/1/pages")
@@ -214,7 +209,22 @@ func TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone(t *testing.T) {
 			t.Fatalf("row %d is %v", i, title)
 		}
 	}
-	exactly := get(w.manager, runsPath(rule, "/", run, "/steps/2/pages"), nil)
+}
+
+func TestAStepWithExactlyFiftyPagesHasNoNextAndOtherStepsAreToldApart(t *testing.T) {
+	e := newEnv(t)
+	w := newAutomationWorld(t, e)
+	rule := tagRule(w, "Tag")
+	var lines []string
+	for i := range 50 {
+		page := w.manager.page(w.space, nil, fmt.Sprintf("Sweep %02d", i), "x")
+		lines = append(lines, fmt.Sprintf(`{"key":"2:%s","action":"add_label","state":"done","page_id":%q}`, page, page))
+	}
+	lines = append(lines, `{"key":"3","action":"notify","state":"done"}`)
+	run := e.logRun(runRow{rule: rule, state: "done", steps: "[" + strings.Join(lines, ",") + "]"})
+
+	path := runsPath(rule, "/", run, "/steps/2/pages")
+	exactly := get(w.manager, path, nil)
 	if len(exactly["pages"].([]any)) != 50 || exactly["total"].(float64) != 50 || exactly["next"] != "" {
 		t.Fatalf("a step with exactly fifty pages: %v", exactly)
 	}

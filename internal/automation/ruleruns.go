@@ -141,14 +141,10 @@ func (s *Service) RunPages(ctx context.Context, c identity.Caller, ruleID, runID
 	if err != nil {
 		return RunStepPages{}, err
 	}
-	run, err := s.ruleRun(ctx, ruleID, runID)
+	named, err := s.pageLinesOfStep(ctx, ruleID, runID, place)
 	if err != nil {
 		return RunStepPages{}, err
 	}
-	if !slices.ContainsFunc(run.Steps, func(st LoggedStep) bool { return st.Place == place }) {
-		return RunStepPages{}, apperr.NotFound()
-	}
-	named := slices.DeleteFunc(run.Steps, func(st LoggedStep) bool { return st.Place != place || st.PageID == nil })
 	// The end itself is an empty page; past it is a cursor this run never gave, and would overflow below.
 	if offset > len(named) {
 		return RunStepPages{}, apperr.Invalid(badStepPagesCursor)
@@ -167,6 +163,19 @@ func (s *Service) RunPages(ctx context.Context, c identity.Caller, ruleID, runID
 	}
 	out.Pages = shown[0].Steps
 	return out, nil
+}
+
+// pageLinesOfStep reads the stored lines of one step of a run that name a page, in the order they
+// were done. A step the run never had is not found; a step without pages has none.
+func (s *Service) pageLinesOfStep(ctx context.Context, ruleID, runID uuid.UUID, place string) ([]LoggedStep, error) {
+	run, err := s.ruleRun(ctx, ruleID, runID)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(run.Steps, func(st LoggedStep) bool { return st.Place == place }) {
+		return nil, apperr.NotFound()
+	}
+	return slices.DeleteFunc(run.Steps, func(st LoggedStep) bool { return st.Place != place || st.PageID == nil }), nil
 }
 
 // parseOffset reads where a page of a step's pages begins: a whole number, nothing for the start.

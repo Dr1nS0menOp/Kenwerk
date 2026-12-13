@@ -5429,15 +5429,15 @@ mutate "the runs of a rule do not count the first page" internal/automation/rule
 mutate "the runs of a rule take a status that does not exist" internal/automation/ruleruns.go \
   's.replace("if q.Status != \"\" \x26\x26 !slices.Contains(RunStatuses, q.Status) {", "if false {")' $app -run '^TestARulesRunsAreFilteredByStatusAndPeriodAndTurnedFiftyAtATime$'
 mutate "the pages of a step say there is another page when there is none" internal/automation/ruleruns.go \
-  's.replace("if len(named)-offset > runsPerPage {", "if len(named)-offset >= runsPerPage {")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
+  's.replace("if len(named)-offset > runsPerPage {", "if len(named)-offset >= runsPerPage {")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestAStepWithExactlyFiftyPagesHasNoNextAndOtherStepsAreToldApart)$'
 mutate "the pages of a step begin at the start on every page" internal/automation/ruleruns.go \
   's.replace("out.Pages = named[offset:min(offset+runsPerPage, len(named))]", "out.Pages = named[:min(offset+runsPerPage, len(named))]")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
 mutate "a place the run never had gives an empty list instead of not found" internal/automation/ruleruns.go \
-  's.replace("if !slices.ContainsFunc(run.Steps", "if false \x26\x26 !slices.ContainsFunc(run.Steps")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
+  's.replace("if !slices.ContainsFunc(run.Steps", "if false \x26\x26 !slices.ContainsFunc(run.Steps")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestAStepWithExactlyFiftyPagesHasNoNextAndOtherStepsAreToldApart)$'
 mutate "the pages of a step hold the pages of the other steps" internal/automation/ruleruns.go \
-  's.replace("st.Place != place || st.PageID == nil", "st.PageID == nil")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestTheStepsOfAnArmAreToldByTheirPlaceInIt)$'
+  's.replace("st.Place != place || st.PageID == nil", "st.PageID == nil")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestAStepWithExactlyFiftyPagesHasNoNextAndOtherStepsAreToldApart|TestTheStepsOfAnArmAreToldByTheirPlaceInIt)$'
 mutate "the pages of a step hold a line that acted on no page" internal/automation/ruleruns.go \
-  's.replace("st.Place != place || st.PageID == nil", "st.Place != place")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestTheStepsOfAnArmAreToldByTheirPlaceInIt)$'
+  's.replace("st.Place != place || st.PageID == nil", "st.Place != place")' $app -run '^(TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone|TestAStepWithExactlyFiftyPagesHasNoNextAndOtherStepsAreToldApart|TestTheStepsOfAnArmAreToldByTheirPlaceInIt)$'
 mutate "any text is the place of a step" internal/automation/ruleruns.go \
   's.replace("return placePattern.MatchString(place)", "return true")' ./internal/automation/ -run '^TestAPlaceIsValidOnlyAsOneOrTwoNumbers$'
 mutate "a number of any length is part of a place" internal/automation/ruleruns.go \
