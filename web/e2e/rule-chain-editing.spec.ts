@@ -394,6 +394,9 @@ test.describe('zooming the canvas', () => {
         .getByRole('button', { name: /Add a step after step/ })
         .last()
         .scrollIntoViewIfNeeded();
+      // The saved rule's row of tabs makes the screen taller than the window, so that scroll moved the
+      // page too, and the bar at the top then covered the first card. The page goes back to the top.
+      await page.evaluate(() => window.scrollTo(0, 0));
       await checkAccessibility(page);
     }
   });
