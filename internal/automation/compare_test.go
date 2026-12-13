@@ -175,8 +175,8 @@ func TestAPatternThatCompilesToAHugeProgramIsRefused(t *testing.T) {
 		if reason != reasonPatternTooLong {
 			t.Errorf("%.20s...: reason %q, want %q", pattern, reason, reasonPatternTooLong)
 		}
-		if took := time.Since(started); took > 250*time.Millisecond {
-			t.Errorf("%.20s... took %v to be judged", pattern, took)
+		if took := time.Since(started); took > hugePatternBudget {
+			t.Errorf("%.20s... took %v to be judged, budget %v", pattern, took, hugePatternBudget)
 		}
 	}
 	for _, pattern := range []string{`\d{4}-\d{2}-\d{2}`, `[a-z]{1,50}`, `(?:ab){1,100}`} {

@@ -1260,6 +1260,30 @@ func TestDigestGroupsNewThingsAndStaysAwayWhenThereAreNone(t *testing.T) {
 	}
 }
 
+// tamperedWithin changes one character in the middle of the last path segment, to a
+// different one every time. Swapping the last characters for fixed ones left the token
+// as it was whenever it already ended that way, and the trailing base64 character of a
+// token can hold bits that do not count, so the middle is the safe place.
+func tamperedWithin(path string) string {
+	slash := strings.LastIndex(path, "/")
+	token := []byte(path[slash+1:])
+	middle := len(token) / 2
+	if token[middle] == 'A' {
+		token[middle] = 'B'
+	} else {
+		token[middle] = 'A'
+	}
+	return path[:slash+1] + string(token)
+}
+
+func TestTamperedWithinAlwaysChangesTheToken(t *testing.T) {
+	for _, path := range []string{"/api/v1/mail/unsubscribe/abcdxx", "/api/v1/mail/unsubscribe/AAAAAA", "/api/v1/mail/unsubscribe/xyzAxyz"} {
+		if tamperedWithin(path) == path {
+			t.Errorf("%s was not changed", path)
+		}
+	}
+}
+
 func TestUnsubscribeNeedsNoSessionAndCannotBeForged(t *testing.T) {
 	e := newEnv(t)
 	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
@@ -1288,7 +1312,7 @@ func TestUnsubscribeNeedsNoSessionAndCannotBeForged(t *testing.T) {
 	if mentionChannel() != "app_mail" {
 		t.Fatal("a GET changed something")
 	}
-	if resp, _ := e.do(anon, "POST", path[:len(path)-2]+"xx", "List-Unsubscribe=One-Click", "Content-Type", "application/x-www-form-urlencoded"); resp.StatusCode != 200 {
+	if resp, _ := e.do(anon, "POST", tamperedWithin(path), "List-Unsubscribe=One-Click", "Content-Type", "application/x-www-form-urlencoded"); resp.StatusCode != 200 {
 		t.Fatalf("a bad token gets the same plain answer: %d", resp.StatusCode)
 	}
 	if mentionChannel() != "app_mail" {

@@ -4,6 +4,7 @@
 import { pagePath } from '../addresses';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
@@ -25,6 +26,7 @@ import { TableBox } from '../components/table-box';
 import { Notice } from '../components/notice';
 import { differs, SaveReset } from '../components/save-reset';
 import { pageTitle } from '../page-name';
+import { uploadFailureKind } from '../upload-failure';
 import { ConfluenceChoices } from './confluence-choices';
 
 const POLL_MS = 1500;
@@ -631,6 +633,22 @@ function useImportLimit() {
   });
 }
 
+/** The failure of an upload in Kenwerk's words: what the browser or a proxy said is never shown as it is. */
+function uploadFailure(error: unknown, limitMiB: number | undefined, t: TFunction): unknown {
+  switch (uploadFailureKind(error)) {
+    case 'too-large':
+      return new Error(
+        limitMiB === undefined
+          ? t('exchange.refusedForSizeUnknown')
+          : t('exchange.refusedForSize', { limit: formatSize(limitMiB * MIB) }),
+      );
+    case 'lost':
+      return new Error(t('exchange.uploadLost'));
+    case 'other':
+      return error;
+  }
+}
+
 /**
  * Picks a file for an import and uploads it with its progress. A file over the limit is refused
  * at once with both sizes, and an upload the connection loses says so: never a silent nothing
@@ -665,8 +683,7 @@ function ImportUpload({
     setTooLarge('');
     upload.mutate(file);
   };
-  // A lost connection reaches the browser as a TypeError, whose words are the browser's own.
-  const failure = upload.error instanceof TypeError ? new Error(t('exchange.uploadLost')) : upload.error;
+  const failure = uploadFailure(upload.error, limit.data?.max_import_mib, t);
   return (
     <>
       {upload.isPending ? (

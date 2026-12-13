@@ -372,15 +372,30 @@ test.describe('zooming the canvas', () => {
     await page.keyboard.press('Control+0');
     await expect(zoomValue(page)).toHaveText('100%');
 
-    // Down to 50 percent the add buttons still meet the size of a target (WCAG 2.5.8); below it they shrink with the picture.
-    for (let i = 0; i < 5; i++) await page.keyboard.press('Control+Minus');
-    await expect(zoomValue(page)).toHaveText('50%');
-    await checkAccessibility(page);
-    await page.keyboard.press('Control+0');
-
     await card(page, /Adds the label one/).focus();
     await page.keyboard.press('Control+Minus');
     await expect(zoomValue(page)).toHaveText('100%');
+  });
+
+  // The editor offers 20 to 200 percent. From 40 up, every target meets the size of one (WCAG 2.5.8).
+  // Below it the whole picture shrinks with the zoom, as a map does: the cards are a few pixels high
+  // and cannot be pressed with any precision, so 20 and 30 percent are for looking at the shape of a
+  // chain, and Fit or Control 0 are one press away. They are left out of the check on purpose.
+  test('the targets of the canvas keep their size at every zoom from 40 to 200 percent', async ({ page }) => {
+    await openRule(page, 'Target sizes');
+    await canvasOf(page).focus();
+    for (let zoom = 40; zoom <= 200; zoom += 10) {
+      await page.keyboard.press('Control+0');
+      const key = zoom < 100 ? 'Control+Minus' : 'Control+Equal';
+      for (let i = 0; i < Math.abs(zoom - 100) / 10; i++) await page.keyboard.press(key);
+      await expect(zoomValue(page)).toHaveText(`${zoom}%`);
+      // A button that has scrolled half out of the canvas is not whole to a pointer, and axe says so.
+      await page
+        .getByRole('button', { name: /Add a step after step/ })
+        .last()
+        .scrollIntoViewIfNeeded();
+      await checkAccessibility(page);
+    }
   });
 
   test('the empty part of the canvas is dragged to move the picture', async ({ page }) => {

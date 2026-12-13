@@ -114,6 +114,12 @@ func (q RunQuery) validate() error {
 	if q.Status != "" && !slices.Contains(RunStatuses, q.Status) {
 		return apperr.Invalid("The status of a run is one of " + strings.Join(RunStatuses, ", ") + ".")
 	}
+	if q.Trigger != "" && !KnownTrigger(q.Trigger) {
+		return apperr.Invalid("That is not a kind of trigger.")
+	}
+	if q.Action != "" && !KnownAction(q.Action) {
+		return apperr.Invalid("That is not a type of step.")
+	}
 	if q.Number < 0 {
 		return apperr.Invalid("A run number is a whole number.")
 	}

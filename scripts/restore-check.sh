@@ -24,7 +24,7 @@ tell_console() {
   local args=(backup restore-checked --name "$(basename "$newest")" --seconds "${1:-0}")
   [ -z "${2:-}" ] || args+=(--failed "$2")
   # The throw-away project's settings must not reach the live installation's Compose.
-  if (unset COMPOSE_PROJECT_NAME KENWERK_PORT KENWERK_PUBLIC_URL KENWERK_IMAGE
+  if (unset COMPOSE_PROJECT_NAME KENWERK_PORT KENWERK_PUBLIC_URL KENWERK_IMAGE KENWERK_NETWORK_SUBNET
     cd "$src" && { docker compose exec -T kenwerk kenwerk "${args[@]}" ||
     docker compose run --rm --no-deps -T kenwerk "${args[@]}"; }) >/dev/null 2>&1; then
     return 0
@@ -57,6 +57,9 @@ cp "$src/compose.yaml" "$work/"
 cp -r "$src/scripts" "$src/deploy" "$work/"
 cd "$work"
 export COMPOSE_PROJECT_NAME=$project KENWERK_PORT=$port KENWERK_PUBLIC_URL=http://localhost:$port KENWERK_IMAGE=$image
+# The live installation holds the pinned range of compose.yaml for its own network, and Docker
+# refuses a second network in the same range, so the throw-away project takes another one.
+export KENWERK_NETWORK_SUBNET=172.16.238.0/24
 
 start=$(date +%s)
 if ! bash scripts/restore.sh "$newest" "$key" >restore.log 2>&1; then

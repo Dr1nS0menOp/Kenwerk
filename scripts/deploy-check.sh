@@ -39,7 +39,7 @@ PYTHON_IMAGE=python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98
 # The same PostgreSQL as compose.yaml, which is also the base of the backup image.
 POSTGRES_IMAGE=postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
 # The Go of the Dockerfile, which builds the binary the LXC and package checks install.
-GO_IMAGE=golang:1.27@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf
+GO_IMAGE=golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 # The Kubernetes release whose schemas the chart's objects must match.
 KUBERNETES_VERSION=1.33.0
 

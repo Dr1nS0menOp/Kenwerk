@@ -141,7 +141,8 @@ func withClientIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := peerAddr(r.RemoteAddr)
 			if ip.IsValid() && isTrusted(ip) {
-				hops := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+				// Every line counts: a proxy may append its own line after the one a client sent.
+				hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 				for i := len(hops) - 1; i >= 0; i-- {
 					a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
 					if err != nil {

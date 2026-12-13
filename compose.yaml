@@ -61,11 +61,11 @@ services:
       KENWERK_PUBLIC_URL: ${KENWERK_PUBLIC_URL:-}
       # Who may say, in X-Forwarded-For, which address a request came from. The default
       # fits the port below on 127.0.0.1: a proxy on this machine reaches the app through
-      # Docker's gateway, and one in this Compose project from its own network, both in
-      # 172.16.0.0/12, where Docker takes its networks from. Nobody else can reach the port.
+      # the gateway of the network at the foot of this file, and one in this Compose project
+      # from that network too. No helper is on it, so none can claim an address.
       # With KENWERK_BIND=0.0.0.0, set this to the address of the proxy alone, or anyone
-      # on such a network could pass any address (docs/operations/install.md).
-      KENWERK_TRUSTED_PROXIES: ${KENWERK_TRUSTED_PROXIES:-127.0.0.0/8,::1/128,172.16.0.0/12}
+      # on its network could pass any address (docs/operations/install.md).
+      KENWERK_TRUSTED_PROXIES: ${KENWERK_TRUSTED_PROXIES:-127.0.0.0/8,::1/128,${KENWERK_NETWORK_SUBNET:-172.16.239.0/24}}
       # The application connects as a role that does not own the tables, so it cannot
       # disable the audit log's protection. It holds no other: the backup service below
       # migrates as the owner, and this node waits on its page until that is done (spec 070).
@@ -152,6 +152,10 @@ services:
       KENWERK_UPGRADE_BACKUP_MAX_AGE: ${KENWERK_UPGRADE_BACKUP_MAX_AGE:-}
       KENWERK_CONTRACT_GRACE: ${KENWERK_CONTRACT_GRACE:-}
     secrets: [database_url, migrate_database_url]
+    # A backup or a restore that began is finished before the worker stops (spec 118, D20), so
+    # Compose waits for it, up to the 30 minutes of the systemd unit. Without this it kills the
+    # service after 10 seconds, in the middle of a backup. An idle service stops at once.
+    stop_grace_period: 30m
     volumes:
       - data:/data
       - ./secrets:/secrets:ro
@@ -205,26 +209,51 @@ services:
     # A network of its own, with a way out: it reaches the mirrors of ClamAV, never the app or
     # the database.
     networks: [signatures]
+    # The clamav user, with the image's start script for that (the other one starts as root to
+    # own the volume, which a volume of this image already is). It is the one service that
+    # writes the volume (spec 115, D10); its scratch folders are the only other place it writes.
+    user: "100:101"
+    entrypoint: ["/init-unprivileged"]
     environment:
       CLAMAV_NO_CLAMD: "true"
       # Twelve checks a day for new signatures.
       FRESHCLAM_CHECKS: "12"
     volumes:
       - clamav:/var/lib/clamav
-    # The image's start script owns the volume, then runs freshclam as the clamav user.
     healthcheck:
       disable: true
+    read_only: true
+    # freshclam tests a new database by loading it, which takes about 1 GiB of memory for the
+    # largest (hence the limit below); it unpacks in the volume, so these folders stay small.
+    tmpfs: ["/tmp:size=64m,uid=100,gid=101", "/var/log/clamav:size=16m,uid=100,gid=101"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    mem_limit: 2g
+    pids_limit: 64
+    cpus: "1"
 
   clamd:
     image: *clamav
     profiles: [scanner]
     restart: unless-stopped
     networks: [clamd]
+    # The image's start script is not used: it writes its configuration into /etc/clamav and
+    # owns the volume, so it needs root and a root it can write. This one writes the same
+    # settings (CLAMD_CONF_<Name>) into a copy in /tmp, logs to the container's log, and starts
+    # clamd as the clamav user. The signatures are mounted read-only (spec 115, D10).
+    user: "100:101"
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        cp /etc/clamav/clamd.conf /tmp/clamd.conf
+        sed -i '/^LogFile /d' /tmp/clamd.conf
+        env | grep '^CLAMD_CONF_' | while IFS='=' read -r key value; do
+          sed -i "/^$${key#CLAMD_CONF_} /d" /tmp/clamd.conf
+          echo "$${key#CLAMD_CONF_} $$value" >> /tmp/clamd.conf
+        done
+        exec clamd --foreground --config-file=/tmp/clamd.conf
     environment:
-      CLAMAV_NO_FRESHCLAMD: "true"
       CLAMD_CONF_TCPSocket: "3310"
       # The same limits as the server's, so a file the server sends is one clamd reads whole;
       # a file past them waits as too large to scan (spec 111, D18).
@@ -233,10 +262,16 @@ services:
       CLAMD_CONF_MaxScanSize: ${KENWERK_VIRUS_SCANNER_MAX_SCAN_MIB:-400}M
       CLAMD_CONF_AlertExceedsMax: "yes"
     volumes:
-      - clamav:/var/lib/clamav
+      - clamav:/var/lib/clamav:ro
+    read_only: true
+    # clamd writes a stream and what it unpacks here, which counts against the memory below.
+    tmpfs: ["/tmp:size=1g"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    # About 1.5 GiB of signatures, twice that while it loads new ones, and the scratch folder.
+    mem_limit: 4g
+    pids_limit: 128
+    cpus: "2"
 
   # The helper that opens office files as a PDF, for previews. The same image, as its office
   # half, which refuses HTML: office files come from anyone who may upload, so they never share a
@@ -260,8 +295,16 @@ services:
     pids_limit: 256
     cpus: "1"
 
-# One network for each helper, without a way out, which only the app shares (spec 115, D3).
 networks:
+  # The network of the app, the database and the backup service, and the one the published
+  # port and a proxy of this project reach the app from. Its subnet is pinned, outside the
+  # ranges Docker hands to other networks, so the app can trust it and nothing else (SEC-012).
+  # If it clashes with a network of yours, set KENWERK_NETWORK_SUBNET to a free /24.
+  default:
+    ipam:
+      config:
+        - subnet: ${KENWERK_NETWORK_SUBNET:-172.16.239.0/24}
+  # One network for each helper, without a way out, which only the app shares (spec 115, D3).
   collab:
     internal: true
   pdf:

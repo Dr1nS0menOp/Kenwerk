@@ -40,6 +40,12 @@ Since spec 120 the worker runs on every platform, not only on Compose. A new ins
 
 With one node, Compose stops the old container and starts the new one, so people wait a few seconds. Zero downtime needs two or more nodes behind a load balancer, replaced one at a time.
 
+### The network and the stop of Compose (wave FX17)
+
+- **The network of the project is pinned.** `compose.yaml` now gives the default network of the project the range `172.16.239.0/24` (change it with `KENWERK_NETWORK_SUBNET` in `.env`), and `KENWERK_TRUSTED_PROXIES`, when empty, trusts only the loopback and that range, in place of all of `172.16.0.0/12`. Run `docker compose down` before the `up` of the new release (it keeps the volumes, so your data and keys stay): a changed range of an existing network is something only a recent Compose (tried with 2.40) recreates by itself, and an older one stops with an error about the network that is in use. Either way the network and the containers on it are made again once, so everything restarts. **Act if** your proxy is on another Docker network (it then no longer gets its clients' addresses believed, and every login counts as one address until you add that network's range to `KENWERK_TRUSTED_PROXIES`), if the range already exists on the host, or if two Kenwerk installations share a host (give each its own `KENWERK_NETWORK_SUBNET`). A value you set in `KENWERK_TRUSTED_PROXIES` is never changed.
+- **A running backup is no longer cut at ten seconds.** The backup service has `stop_grace_period: 30m`: a stop, `down`, or the `up` of a new release waits for a backup or restore that is running, up to 30 minutes, and is quick when none runs. In a `compose.yaml` of your own, add the line to the backup service.
+- **The scanner services run read-only as `clamav`** (profile `scanner`). The first start after the upgrade may take a minute longer while `clamd` loads the signatures; its volume `clamav` is kept.
+
 ## What happens
 
 1. The new version starts and first checks that it may migrate (below). Then it applies **expand** migrations. They only add things, so the running version keeps working. In Compose the backup service does this, within a minute, and the server waits on its page until it is done (spec 070); elsewhere the node itself does.

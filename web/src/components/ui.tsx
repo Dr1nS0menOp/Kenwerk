@@ -21,7 +21,13 @@ export function ErrorNote({ error }: { error: unknown }) {
   const { t } = useTranslation();
   if (!error) return null;
   const notFound = error instanceof ApiError && error.status === 404;
-  const text = notFound ? t('app.notFound') : error instanceof Error ? error.message : t('app.error');
+  // A refusal over HTTP/2 from something in front of the server has no words at all: an empty notice
+  // would say nothing, so the general words stand in.
+  const text = notFound
+    ? t('app.notFound')
+    : error instanceof Error && error.message
+      ? error.message
+      : t('app.error');
   // Every failure looks the same: an error notice, which is an alert (NAV-150).
   return <Notice kind="error">{text}</Notice>;
 }
