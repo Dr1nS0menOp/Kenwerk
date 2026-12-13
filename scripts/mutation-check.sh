@@ -5414,6 +5414,8 @@ mutate "a credential limited to spaces manages a rule of the instance" internal/
   's.replace("if spaceID == nil \x26\x26 permissions.CredentialSpaces(ctx) != nil {", "if false {")' $app -run '^TestACredentialLimitedToSpacesReadsAndChangesNoRuleOfTheInstance$'
 mutate "the administration is shut to a credential limited to spaces" internal/automation/service.go \
   's.replace("if spaceID != nil {\n\t\treturn s.Perms.RequireSpace(ctx, s.Pool, c.UserID, *spaceID, permissions.SpaceAutomation)\n\t}\n\tallowed", "if spaceID != nil {\n\t\treturn s.Perms.RequireSpace(ctx, s.Pool, c.UserID, *spaceID, permissions.SpaceAutomation)\n\t}\n\tif permissions.CredentialSpaces(ctx) != nil {\n\t\treturn apperr.Forbidden()\n\t}\n\tallowed")' $app -run '^TestACredentialLimitedToSpacesReadsNoRunOfAnotherSpace$'
+mutate "the administration lists the rules of the instance to a credential limited to spaces" internal/automation/rulelist.go \
+  's.replace("(r.space_id IS NULL AND {3}::uuid[] IS NULL) OR r.space_id IN", "r.space_id IS NULL OR r.space_id IN")' $app -run '^TestTheAdministrationsListOfRulesHoldsNoRuleOfTheInstanceForACredentialLimitedToSpaces$'
 mutate "a cursor past the end of the pages of a step is taken" internal/automation/ruleruns.go \
   's.replace("if offset > len(named) {", "if offset > len(named)+1<<40 {")' $app -run '^TestACursorPastTheEndOfTheStepsPagesIsRefusedAndNeverGivesANegativeNext$'
 mutate "a cursor one past the end of the pages of a step is taken" internal/automation/ruleruns.go \

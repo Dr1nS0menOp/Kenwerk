@@ -96,6 +96,31 @@ func newLimitedWorld(t *testing.T) limitedWorld {
 	}
 }
 
+// The administration's list is shut to a limited token at the door, so this asks the service itself:
+// the list must hold back the rules of the instance, which lie in no space of the credential, and
+// keep the rules of the spaces it has.
+func TestTheAdministrationsListOfRulesHoldsNoRuleOfTheInstanceForACredentialLimitedToSpaces(t *testing.T) {
+	w := newLimitedWorld(t)
+	namesIn := func(ctx context.Context) []string {
+		list, err := w.service.List(ctx, w.caller, nil, automation.RuleFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, rule := range list.Rules {
+			names = append(names, rule.Name)
+		}
+		slices.Sort(names)
+		return names
+	}
+	if all := namesIn(context.Background()); !slices.Equal(all, []string{"Everywhere", "Inside rule", "Outside rule"}) {
+		t.Fatalf("without a limit the administration lists %v", all)
+	}
+	if kept := namesIn(w.limited); !slices.Equal(kept, []string{"Inside rule"}) {
+		t.Errorf("a credential limited to one space lists %v, want only the rule of that space", kept)
+	}
+}
+
 func TestACredentialLimitedToSpacesReadsNoRunOfAnotherSpace(t *testing.T) {
 	w := newLimitedWorld(t)
 	everything, err := w.service.RunLog(context.Background(), w.caller, automation.RunQuery{})
