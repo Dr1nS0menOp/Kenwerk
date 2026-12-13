@@ -3,6 +3,9 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Security: Go 1.27.5 and golang.org/x/net 0.64.0
+- Six advisories of the Go standard library and `golang.org/x/net`, which the build reaches, are closed: GO-2026-7037 and GO-2026-7049 (`net/http`), GO-2026-7038 (`encoding/json`) and GO-2026-7039 (`mime/multipart`), all fixed in Go 1.27.5, and GO-2026-7051 and GO-2026-7052 (`net/http` and its HTTP/2 code, which `golang.org/x/net` has too), fixed in Go 1.27.5 and `golang.org/x/net` 0.64.0. The toolchain is `go1.27.5`, the `golang:1.27` image of the build and of the development toolbox is pinned by the digest of that release, and `golang.org/x/net` is 0.64.0, which asks for `golang.org/x/crypto` 0.60.0
+- Upgrade impact: none to do. No migration, route or setting changed; pull the new image as for any release. `make vuln` is clean again
 ### Security: the service for editing together runs on a Node with OpenSSL 3.5.10
 - The image of the service for editing together (`collab`) moves to the new digest of `gcr.io/distroless/nodejs26-debian13:nonroot`: Node 26.15.0, which embeds OpenSSL 3.5.10 (released 2026-12-01), on Debian's libssl 3.5.10. The previous base ran a Node with OpenSSL 3.5.9
 - Upgrade impact: none to do. No migration, route, setting or rule changed; pull the new `collab` image as for any release

@@ -13,14 +13,14 @@ Every direct dependency is listed with its licence and the reason it exists. Lic
 | `jackc/pgx/v5` 5.13.0 | MIT | PostgreSQL driver. Brings its pool `jackc/puddle/v2` 2.2.4 (MIT) | Blueprint 04 |
 | `nats-io/nats.go` 1.56.0, `nats-server/v2` 2.15.3 | Apache-2.0 | Message queue, embedded for small installs. Brings `nats-io/jwt/v2` 2.8.3, `nats-io/nkeys` 0.4.17 (Apache-2.0) and `klauspost/compress` 1.20.5 (BSD-3, Apache-2.0 and MIT for its parts) | Blueprint 04 |
 | `google/uuid` 1.6.0 | BSD-3 | UUIDv7 ids, and the name-based v5 ids of five places. An exception to the base rule: see Exceptions below | Blueprint 05 |
-| `golang.org/x/crypto` 0.59.0 | BSD-3 | Argon2id password hashing; XChaCha20-Poly1305, the outer layer of stored files and of the keys that seal them (spec 112, D14) | Blueprint 06; spec 112 |
+| `golang.org/x/crypto` 0.60.0 | BSD-3 | Argon2id password hashing; XChaCha20-Poly1305, the outer layer of stored files and of the keys that seal them (spec 112, D14) | Blueprint 06; spec 112 |
 | `cloudflare/circl` 1.6.5, only `sign/slhdsa` | BSD-3, read from its `LICENSE` | SLH-DSA-SHAKE-256s (FIPS 205) for every signature Kenwerk makes (spec 112, D1, D2). Go has no SLH-DSA, and a hash-based signature scheme must not be hand-written. Judged on 2026-12-05 against the base rule of 2026-11-23: release v1.6.5 of 2026-08-05 (and v1.6.4, v1.6.3 within the year); Cloudflare's research team, two main authors with 389 and 157 commits and ten more contributors; a dependency of `ProtonMail/go-crypto`, which go-git and many others use, while `sign/slhdsa` itself is young; four advisories since 2023, each fixed in a release, none in `sign/slhdsa`; its own test runs the NIST ACVP vectors of every parameter set. Kenwerk adds a known-answer test with an ACVP key-generation vector and a pinned key. Something better: Go's standard library has ML-DSA but no SLH-DSA, and the product owner chose SLH-DSA for resting on a hash function alone. What it requires, `golang.org/x/crypto` and `golang.org/x/sys`, is already here. Verdict: accepted. Built without the race detector's instrumentation in `scripts/test-race.sh` (spec 112, D24) | The product owner, 2026-12-05 (spec 112) |
 | `coreos/go-oidc`, `golang.org/x/oauth2` 0.38.0 | Apache-2.0, BSD-3 | OIDC login. Token verification must not be hand-written. Brings `go-jose/go-jose/v4` 4.1.9 (Apache-2.0, with BSD-3 for its JSON package) | Blueprint 04 |
 | `go-webauthn/webauthn` | BSD-3 | Passkeys. Far too intricate to write ourselves. Brings `fxamacker/cbor/v2` 2.10.0 (MIT) and `tinylib/msgp` 1.6.5 with `philhofer/fwd` 1.2.1 (MIT) | Blueprint 04 |
 | `creachadair/otp` 0.5.6 | BSD-3, read from its `LICENSE` | TOTP codes by RFC 6238 (`internal/identity/totp.go`). Only its root package, which needs nothing but the standard library: its `otpauth` package would bring `creachadair/wirepb`, which has no release, so the `otpauth://` address for the QR code is a few lines of URL building of our own, with no cryptography in it. Replaced `pquerna/otp` (no commit since 2025-08, nobody active) in wave DA3; seeds enrolled before keep working. An exception to the base rule: see Exceptions below | The product owner, 2026-11-24 |
 | `boombuler/barcode` 1.1.1 | MIT | The QR code for enrolling an authenticator app. Came with `pquerna/otp` before; direct since wave DA3, as `creachadair/otp` draws no QR codes | The product owner, 2026-11-04 and 2026-11-24 |
 | `yuin/goldmark` | MIT | Markdown parser, no dependencies of its own | The product owner, 2026-11-04 |
-| `golang.org/x/net/html` 0.63.0 | BSD-3 | HTML import. Parsing hostile HTML must not be hand-written. | The product owner, ADR-026 |
+| `golang.org/x/net/html` 0.64.0 | BSD-3 | HTML import. Parsing hostile HTML must not be hand-written. | The product owner, ADR-026 |
 | `go.yaml.in/yaml/v3` 3.0.6 | MIT and Apache-2.0, read from its `LICENSE` and `NOTICE` | The configuration file (spec 056). Parsing YAML must not be hand-written. The maintained successor of the archived `gopkg.in/yaml.v3`; it needs no other module, and was already in the build through a test library | The product owner, ADR-040; spec 048 D4 |
 | `go.opentelemetry.io/otel`, `otel/trace`, `otel/sdk`, `otel/exporters/otlp/otlptrace/otlptracehttp` 1.47.0 | Apache-2.0, read from each module's `LICENSE` | Traces over OTLP (spec 060), off by default. The official SDK: the wire format and batching must not be hand-written. No contrib modules (`otelhttp`, `otelpgx`): the middleware, query tracer and NATS headers are our own few lines, so no attribute is added that spec 060 D6 forbids. They bring `go.opentelemetry.io/otel/metric`, `otel/log`, `otel/exporters/otlp/otlptrace`, `go.opentelemetry.io/auto/sdk` 1.2.2 (Apache-2.0), `go.opentelemetry.io/proto/otlp` 1.11.1 (Apache-2.0), `google.golang.org/protobuf` (BSD-3), `google.golang.org/grpc` 1.85.0 and `google.golang.org/genproto/googleapis/api` and `/rpc` of 2026-11-23 (Apache-2.0), `grpc-ecosystem/grpc-gateway/v2` 2.34.0 (BSD-3), `go-logr/logr` and `go-logr/stdr` (Apache-2.0), `cenkalti/backoff/v5` (MIT), `cespare/xxhash/v2` (MIT): the OTLP protocol package links its gRPC stubs even for HTTP. Each licence read from the module's own file | The product owner, ADR-040; spec 048 D5 |
 | `modelcontextprotocol/go-sdk` 1.8.0 | MIT for its existing code, Apache-2.0 for new contributions, read from its `LICENSE` | The Model Context Protocol for `kenwerk mcp` (spec 096, wave MC3): the official SDK, which speaks revision 2026-07-28 and the older ones. The protocol's framing, versions and life cycle are not ours to keep up with by hand. It brings `google/jsonschema-go` 0.4.3 (MIT), which also checks the arguments of every tool against its schema, `yosida95/uritemplate/v3` (BSD-3), and `segmentio/encoding` and `segmentio/asm` (MIT); and it links `golang-jwt/jwt/v5` (MIT), which was already in the module graph, for its OAuth helpers. Each licence read from the module's own file | The product owner, 2026-11-22 (spec 096, question 2) |
@@ -170,9 +170,9 @@ The product owner's rule (2026-11-23): what matters for security is kept maintai
 
 | Dependency | Version | Released | Licence |
 |---|---|---|---|
-| `golang.org/x/crypto` | 0.59.0 | 2026-11-11 | BSD-3 |
+| `golang.org/x/crypto` | 0.60.0 | 2026-12-04 | BSD-3 |
 | `cloudflare/circl` | 1.6.5 | 2026-08-05 | BSD-3 |
-| `golang.org/x/net` | 0.63.0 | 2026-11-17 | BSD-3 |
+| `golang.org/x/net` | 0.64.0 | 2026-12-08 | BSD-3 |
 | `golang.org/x/oauth2` | 0.38.0 | 2026-11-06 | BSD-3 |
 | `golang.org/x/text` | 0.44.0 | 2026-11-09 | BSD-3 |
 | `golang.org/x/sys` | 0.50.0 | 2026-11-06 | BSD-3 |
@@ -209,8 +209,8 @@ The product owner's rule (2026-11-23): what matters for security is kept maintai
 | `highlight.js` | 11.12.0 | 2026-08-12 | BSD-3 |
 | `eslint` (development only) | 10.15.0 | 2026-11-13 | MIT |
 | `typescript-eslint` (development only) | 8.74.0 | 2026-11-23 | MIT |
-| Go toolchain (`toolchain` in `go.mod`; `go` 1.27.0) | 1.27.4 | 2026-11-10 | BSD-3 (Go) |
-| `golang:1.27` (build stage and development toolbox; Go 1.27.4, Debian 13) | digest `205c7636d74e` | 2026-11-24 | BSD-3 (Go) |
+| Go toolchain (`toolchain` in `go.mod`; `go` 1.27.0) | 1.27.5 | 2026-12-04 | BSD-3 (Go) |
+| `golang:1.27` (build stage and development toolbox; Go 1.27.5, Debian 13) | digest `69a66737734b` | 2026-12-13 | BSD-3 (Go) |
 | `gcr.io/distroless/static-debian13:nonroot` (runtime of `kenwerk`) | digest `8ce6dd87e982` | 2026-11-24 | Apache-2.0 (Debian packages: various) |
 | `postgres:16` (database, backup image; PostgreSQL 16.16) | digest `3950ad7c3148` | 2026-11-23 | PostgreSQL |
 | `clamav/clamav:1.5.5` (the optional virus scanner of compose.yaml and the Helm chart, spec 111) | digest `cc5dfc094ba3` | 2026-11-30 | GPL-2.0 (a separate program) |
