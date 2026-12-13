@@ -41,13 +41,12 @@ var queryBudgets = map[string]int64{
 	"the rules list": 6,
 	"the run log":    7,
 	"the usage":      8,
-	// Spec 121, wave AU2: the Runs tab of a rule. Each run names its own page and each page of a
-	// step is named through the same access check as any page (about three queries a page, once
-	// per distinct page), so the cost grows with the pages a response names (fifty runs or fifty
-	// steps at most), never with the rules, the runs of other rules or the pages a step did not touch.
-	"the runs of a rule":  25,
+	// Spec 121, wave AU2: the Runs tab of a rule. The pages an answer names, fifty at most, are
+	// named in one query through the permission functions, so the cost is flat: it does not grow
+	// with the pages, the rules or the runs of other rules. The log holds fifty distinct pages.
+	"the runs of a rule":  8,
 	"one run of a rule":   6,
-	"the pages of a step": 42,
+	"the pages of a step": 7,
 }
 
 // queriesOf counts the queries of one request. Background work can add queries in the same
@@ -67,21 +66,23 @@ func queriesOf(t *testing.T, e *env, u *user, path string) int64 {
 	return lowest
 }
 
-// logAutomation gives the space a log of ten rules and a full page of runs about twelve different
-// pages, so what the Automation screen asks for each rule and each page shows in the count. It
-// answers the first rule and a run of it that acted on all twelve pages in one step.
+// logAutomation gives the space a log of ten rules and runs about fifty different pages, so what the
+// Automation screen asks for each rule and each page shows in the count. It answers the first rule,
+// which has a full page of fifty runs each on a page of its own, and a run of it that acted on all
+// fifty pages in one step.
 func logAutomation(e *env, owner *user, space, parent string) (rule, run string) {
 	var pages []string
-	for i := range 12 {
+	for i := range 50 {
 		pages = append(pages, owner.page(space, parent, fmt.Sprintf("Budget logged %d", i), "x"))
 	}
 	for i := range 10 {
 		made := owner.rule(space, fmt.Sprintf("Budget rule %d", i), onComment(map[string]any{"type": "add_label", "label": "x"}))
-		for j := range 6 {
-			e.logRun(runRow{rule: made, state: "done", page: pages[(i+j)%len(pages)]})
-		}
+		runs := 6
 		if i == 0 {
-			rule = made
+			rule, runs = made, len(pages)
+		}
+		for j := range runs {
+			e.logRun(runRow{rule: made, state: "done", page: pages[(i+j)%len(pages)]})
 		}
 	}
 	var steps []string

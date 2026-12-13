@@ -582,16 +582,3 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 	}
 	return out, err
 }
-
-// titleFor answers nil for a page this person may not see, or that is gone.
-func (s *Service) titleFor(ctx context.Context, c identity.Caller, pageID uuid.UUID) *string {
-	d, err := s.Perms.CheckPage(ctx, s.Pool, c.UserID, pageID, permissions.ActionPageView, uuid.Nil)
-	if err != nil || !d.Allowed {
-		return nil
-	}
-	var title string
-	if err := s.Pool.QueryRow(ctx, "SELECT title FROM pages WHERE id = $1", pageID).Scan(&title); err != nil {
-		return nil
-	}
-	return &title
-}

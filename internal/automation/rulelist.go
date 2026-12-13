@@ -164,7 +164,7 @@ func (f RuleFilter) where(ctx context.Context, c identity.Caller, spaceID *uuid.
 // they only read: such a row is cut down to what the list shows. In the administration they are
 // the rules of the instance and those of the spaces the person manages.
 func (s *Service) List(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, f RuleFilter) (RuleList, error) {
-	if err := s.mayManage(ctx, c, spaceID); err != nil {
+	if err := s.mayManageNarrowed(ctx, c, spaceID); err != nil {
 		return RuleList{}, err
 	}
 	place, err := f.place(spaceID != nil)

@@ -5408,10 +5408,16 @@ mutate "a run is found under the address of another rule" internal/automation/ru
   's.replace("WHERE x.rule_id = $1 AND x.id = $2", "WHERE (x.rule_id = $1 OR true) AND x.id = $2")' $app -run '^TestARunIsNotFoundUnderTheAddressOfAnotherRule$'
 mutate "someone who does not manage a rule reads its runs" internal/automation/ruleruns.go \
   's.replace("return s.mayManage(ctx, c, spaceID)", "return nil")' $app -run '^TestOnlyWhoManageARuleReadItsRuns$'
-mutate "a run names its page to someone who may not see it and keeps the id" internal/automation/ruleruns.go \
-  's.replace("run.PageHidden, run.PageID = true, nil", "run.PageHidden = true")' $app -run '^TestARunsPageIsNamedOnlyAsTheViewerMaySeeIt$'
-mutate "a page of a step keeps its id when the reader may not see it" internal/automation/ruleruns.go \
-  's.replace("st.PageHidden, st.PageID = true, nil", "st.PageHidden = true")' $app -run '^(TestARunsPageIsNamedOnlyAsTheViewerMaySeeIt|TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone)$'
+mutate "a run of a rule keeps the id of a page its reader may not see" internal/automation/runlog.go \
+  's.replace("*hidden, *id = true, nil", "*hidden = true")' $app -run '^(TestARunsPageIsNamedOnlyAsTheViewerMaySeeIt|TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone)$'
+mutate "a credential limited to spaces manages a rule of the instance" internal/automation/service.go \
+  's.replace("if spaceID == nil \x26\x26 permissions.CredentialSpaces(ctx) != nil {", "if false {")' $app -run '^TestACredentialLimitedToSpacesReadsAndChangesNoRuleOfTheInstance$'
+mutate "the administration is shut to a credential limited to spaces" internal/automation/service.go \
+  's.replace("if spaceID != nil {\n\t\treturn s.Perms.RequireSpace(ctx, s.Pool, c.UserID, *spaceID, permissions.SpaceAutomation)\n\t}\n\tallowed", "if spaceID != nil {\n\t\treturn s.Perms.RequireSpace(ctx, s.Pool, c.UserID, *spaceID, permissions.SpaceAutomation)\n\t}\n\tif permissions.CredentialSpaces(ctx) != nil {\n\t\treturn apperr.Forbidden()\n\t}\n\tallowed")' $app -run '^TestACredentialLimitedToSpacesReadsNoRunOfAnotherSpace$'
+mutate "a cursor past the end of the pages of a step is taken" internal/automation/ruleruns.go \
+  's.replace("if offset > len(named) {", "if offset > len(named)+1<<40 {")' $app -run '^TestACursorPastTheEndOfTheStepsPagesIsRefusedAndNeverGivesANegativeNext$'
+mutate "a cursor one past the end of the pages of a step is taken" internal/automation/ruleruns.go \
+  's.replace("if offset > len(named) {", "if offset > len(named)+1 {")' $app -run '^TestACursorPastTheEndOfTheStepsPagesIsRefusedAndNeverGivesANegativeNext$'
 mutate "the steps of an open run keep the ids of their pages" internal/automation/ruleruns.go \
   's.replace("out = append(out, LoggedStep{Index: st.Index, Place: st.Place,", "out = append(out, LoggedStep{PageID: st.PageID, Index: st.Index, Place: st.Place,")' $app -run '^TestAnOpenRunTellsEachStepWithCountsAndNoPage$'
 mutate "the runs of a rule turn the page on a run it already gave" internal/automation/ruleruns.go \
@@ -5423,7 +5429,7 @@ mutate "the runs of a rule do not count the first page" internal/automation/rule
 mutate "the runs of a rule take a status that does not exist" internal/automation/ruleruns.go \
   's.replace("if q.Status != \"\" \x26\x26 !slices.Contains(RunStatuses, q.Status) {", "if false {")' $app -run '^TestARulesRunsAreFilteredByStatusAndPeriodAndTurnedFiftyAtATime$'
 mutate "the pages of a step say there is another page when there is none" internal/automation/ruleruns.go \
-  's.replace("if offset+runsPerPage < len(named) {", "if offset+runsPerPage <= len(named) {")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
+  's.replace("if len(named)-offset > runsPerPage {", "if len(named)-offset >= runsPerPage {")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
 mutate "the pages of a step begin at the start on every page" internal/automation/ruleruns.go \
   's.replace("out.Pages = named[offset:min(offset+runsPerPage, len(named))]", "out.Pages = named[:min(offset+runsPerPage, len(named))]")' $app -run '^TestThePagesOfOneStepComeFiftyAtATimeInTheOrderTheyWereDone$'
 mutate "a place the run never had gives an empty list instead of not found" internal/automation/ruleruns.go \

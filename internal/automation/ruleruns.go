@@ -101,9 +101,8 @@ func (s *Service) Runs(ctx context.Context, c identity.Caller, ruleID uuid.UUID,
 		last := out.Runs[runsPerPage-1]
 		out.Next = runCursor{At: last.CreatedAt, ID: last.ID}.encode()
 	}
-	titles := s.titlesAsSeenBy(c)
-	for i := range out.Runs {
-		titles.tell(ctx, &out.Runs[i])
+	if err := s.tellRuns(ctx, c, out.Runs); err != nil {
+		return RunLog{}, err
 	}
 	if after == nil {
 		out.Total, out.TotalCapped, err = s.countRuleRuns(ctx, ruleID, q)
@@ -121,8 +120,11 @@ func (s *Service) Run(ctx context.Context, c identity.Caller, ruleID, runID uuid
 	if err != nil {
 		return LoggedRun{}, err
 	}
-	s.titlesAsSeenBy(c).tell(ctx, &run)
-	return run, nil
+	told := []LoggedRun{run}
+	if err := s.tellRuns(ctx, c, told); err != nil {
+		return LoggedRun{}, err
+	}
+	return told[0], nil
 }
 
 // RunPages reads the pages that one step of a run acted on, by the place of the step ("2", or "3.1"
@@ -147,17 +149,23 @@ func (s *Service) RunPages(ctx context.Context, c identity.Caller, ruleID, runID
 		return RunStepPages{}, apperr.NotFound()
 	}
 	named := slices.DeleteFunc(run.Steps, func(st LoggedStep) bool { return st.Place != place || st.PageID == nil })
+	// The end itself is an empty page; past it is a cursor this run never gave, and would overflow below.
+	if offset > len(named) {
+		return RunStepPages{}, apperr.Invalid(badStepPagesCursor)
+	}
 	out := RunStepPages{Pages: []LoggedStep{}, Total: len(named)}
 	if offset < len(named) {
 		out.Pages = named[offset:min(offset+runsPerPage, len(named))]
 	}
-	if offset+runsPerPage < len(named) {
+	if len(named)-offset > runsPerPage {
 		out.Next = strconv.Itoa(offset + runsPerPage)
 	}
-	titles := s.titlesAsSeenBy(c)
-	for i := range out.Pages {
-		titles.nameStep(ctx, &out.Pages[i])
+	// The steps of a run that holds only these lines are named the way the lines of any run are.
+	shown := []LoggedRun{{Steps: out.Pages}}
+	if err := s.nameThePages(ctx, c, shown); err != nil {
+		return RunStepPages{}, err
 	}
+	out.Pages = shown[0].Steps
 	return out, nil
 }
 
@@ -168,10 +176,13 @@ func parseOffset(cursor string) (int, error) {
 	}
 	offset, err := strconv.Atoi(cursor)
 	if err != nil || offset < 0 {
-		return 0, apperr.Invalid("That page of the pages of a step is not one this run gave.")
+		return 0, apperr.Invalid(badStepPagesCursor)
 	}
 	return offset, nil
 }
+
+// badStepPagesCursor is what a cursor of the pages of a step is told when it is not one a run gave.
+const badStepPagesCursor = "That page of the pages of a step is not one this run gave."
 
 // ruleRunsAfter reads one run more than a page holds, newest first, from the run the cursor names
 // on (none: from the newest), so the caller can tell whether another page follows.
@@ -224,46 +235,15 @@ func (s *Service) countRuleRuns(ctx context.Context, ruleID uuid.UUID, q RuleRun
 	return n, false, err
 }
 
-// pageTitles names pages for one reader, asking titleFor once for each page.
-type pageTitles struct {
-	s     *Service
-	c     identity.Caller
-	known map[uuid.UUID]*string
-}
-
-func (s *Service) titlesAsSeenBy(c identity.Caller) *pageTitles {
-	return &pageTitles{s: s, c: c, known: map[uuid.UUID]*string{}}
-}
-
-// of is the title of a page as this reader may see it, nil for one they may not see or that is gone.
-func (p *pageTitles) of(ctx context.Context, id uuid.UUID) *string {
-	if title, asked := p.known[id]; asked {
-		return title
+// tellRuns turns runs as they were stored into the runs a reader is told: their steps told by
+// place, so none holds the id of a page, and the page of each run named, in one query for all of
+// them, as the reader may see it (nameThePages). A failed query is returned, never read as a page
+// the reader may not see.
+func (s *Service) tellRuns(ctx context.Context, c identity.Caller, runs []LoggedRun) error {
+	for i := range runs {
+		runs[i].Steps = tally(runs[i].Steps)
 	}
-	title := p.s.titleFor(ctx, p.c, id)
-	p.known[id] = title
-	return title
-}
-
-// nameStep gives a step its page's title, or says the page is hidden and drops its id.
-func (p *pageTitles) nameStep(ctx context.Context, st *LoggedStep) {
-	if st.PageID == nil {
-		return
-	}
-	if st.PageTitle = p.of(ctx, *st.PageID); st.PageTitle == nil {
-		st.PageHidden, st.PageID = true, nil
-	}
-}
-
-// tell turns a run as it was stored into the run the reader is told: its own page named, and its
-// steps told by their place, so none of them holds the id of a page.
-func (p *pageTitles) tell(ctx context.Context, run *LoggedRun) {
-	if run.PageID != nil {
-		if run.PageTitle = p.of(ctx, *run.PageID); run.PageTitle == nil {
-			run.PageHidden, run.PageID = true, nil
-		}
-	}
-	run.Steps = tally(run.Steps)
+	return s.nameThePages(ctx, c, runs)
 }
 
 // placeOfKey is the place of the step a stored key belongs to: "2" for "2" and "2:<page>", and

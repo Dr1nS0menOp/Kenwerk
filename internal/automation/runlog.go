@@ -229,7 +229,7 @@ func parseRunCursor(raw string) (*runCursor, error) {
 // RunLog reads a page of the runs of the rules the caller may manage, newest first. A page is
 // named only as the caller may see it, and a rule the caller may not manage never shows.
 func (s *Service) RunLog(ctx context.Context, c identity.Caller, q RunQuery) (RunLog, error) {
-	if err := s.mayManage(ctx, c, q.SpaceID); err != nil {
+	if err := s.mayManageNarrowed(ctx, c, q.SpaceID); err != nil {
 		return RunLog{}, err
 	}
 	if err := q.validate(); err != nil {

@@ -58,7 +58,7 @@ const usageDay = "2006-01-02"
 
 // Usage counts the runs and the steps that ran, for the rules the caller may manage, in a period.
 func (s *Service) Usage(ctx context.Context, c identity.Caller, q UsageQuery) (Usage, error) {
-	if err := s.mayManage(ctx, c, q.SpaceID); err != nil {
+	if err := s.mayManageNarrowed(ctx, c, q.SpaceID); err != nil {
 		return Usage{}, err
 	}
 	if q.To.Before(q.From) {
