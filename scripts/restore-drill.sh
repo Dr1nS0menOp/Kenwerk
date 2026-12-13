@@ -11,6 +11,9 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 port=18095
 export KENWERK_PORT=$port KENWERK_PUBLIC_URL=http://localhost:$port
+# A range of its own, so the drill runs beside an installation that holds the pinned range of
+# compose.yaml, and beside restore-check.sh, which takes 172.16.238.0/24.
+export KENWERK_NETWORK_SUBNET=172.16.237.0/24
 # Images of its own: kenwerk:local is the image a real installation on this Docker runs,
 # and the drill must never replace it.
 export KENWERK_IMAGE=kenwerk:drill-$$ KENWERK_BACKUP_IMAGE=kenwerk-backup:drill-$$

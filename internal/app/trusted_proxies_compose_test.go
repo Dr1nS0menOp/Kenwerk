@@ -91,6 +91,25 @@ func TestTheAppsNetworkIsPinnedOutsideWhatDockerGivesTheHelpers(t *testing.T) {
 	}
 }
 
+// The gateway of the app's network is trusted with the rest of it, and whatever reaches the
+// published port through Docker's own proxy or NAT arrives from that gateway. So the port may
+// be published on this machine only, by default: with KENWERK_BIND=0.0.0.0 the operator must set
+// KENWERK_TRUSTED_PROXIES as well, which install.md and .env.example say (wave FX17).
+func TestThePortIsPublishedOnThisMachineOnlyWhileTheAppsNetworkIsTrusted(t *testing.T) {
+	f := readCompose(t)
+	ports := f.Services["kenwerk"].Ports
+	if len(ports) == 0 {
+		t.Fatal("the app publishes no port, so the test would prove nothing")
+	}
+	for _, port := range ports {
+		host, _, _ := strings.Cut(composeDefault(t, port), ":")
+		address, err := netip.ParseAddr(host)
+		if err != nil || !address.IsLoopback() {
+			t.Errorf("the port %q is published beyond this machine by default, while the network of the app is trusted", port)
+		}
+	}
+}
+
 // Only the app's network (and so the machine's proxy) is trusted, so the app must be on it:
 // the published port reaches the app from that network's gateway.
 func TestTheAppIsOnTheNetworkItTrusts(t *testing.T) {

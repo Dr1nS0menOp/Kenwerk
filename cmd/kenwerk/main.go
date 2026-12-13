@@ -400,28 +400,15 @@ func cmdMigrate(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	// The backup check runs under the migration lock, so a database another node is making
 	// is never taken for one that needs a backup.
-	check := func(ctx context.Context) error { return checkBackupBeforeMigrating(ctx, cfg, migs, override, log) }
+	check := func(ctx context.Context, conn db.Conn) error {
+		return app.CheckBackupBeforeMigrating(ctx, conn, migs, cfg.UpgradeBackupMaxAge, override, log)
+	}
 	rep, err := migrateDatabase(ctx, cfg, migs, db.Options{IncludeContract: *contract, Log: log, Check: check})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "applied %d migration(s); %d contract migration(s) pending\n", len(rep.Applied), len(rep.PendingContract))
 	return nil
-}
-
-// checkBackupBeforeMigrating runs the backup part of the checks before an upgrade as the
-// owner of the tables, the role that migrates.
-func checkBackupBeforeMigrating(ctx context.Context, cfg config.Config, migs []db.Migration, override app.BackupOverride, log *slog.Logger) error {
-	url, err := ownerURL(cfg)
-	if err != nil {
-		return err
-	}
-	pool, err := db.Open(ctx, url)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	return app.CheckBackupBeforeMigrating(ctx, pool, migs, cfg.UpgradeBackupMaxAge, override, log)
 }
 
 // migrateDatabase applies migrations, as the owner of the tables when one is

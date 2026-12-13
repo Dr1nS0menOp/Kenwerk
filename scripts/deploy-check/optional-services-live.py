@@ -10,7 +10,8 @@ inside each helper (the updater has a way out by design, so it is checked apart,
   - it has limits on memory, processes and CPU, and a size on each scratch folder;
   - its network is internal, and only the app shares it.
 And that no network of a helper lies within the addresses the app believes about a client by default
-(KENWERK_TRUSTED_PROXIES of compose.yaml, SEC-012), so a helper cannot claim a client's address.
+(KENWERK_TRUSTED_PROXIES of compose.yaml, SEC-012), so a helper cannot claim a client's address, and that
+the app's port is published on this machine only while that trust holds the app's own network.
 And from the app's side, that each half of Gotenberg refuses the other's route (D4). A control
 from the app's stand-in, which has a way out, shows the probe can see one. Everything it
 started is removed at the end.
@@ -18,7 +19,7 @@ started is removed at the end.
     python3 -I scripts/deploy-check/optional-services-live.py --python-image IMAGE
     python3 -I scripts/deploy-check/optional-services-live.py --python-image IMAGE --doctored
 
-With --doctored it runs a copy of compose.yaml that breaks six rules, and passes only when it
+With --doctored it runs a copy of compose.yaml that breaks seven rules, and passes only when it
 catches each of them.
 """
 
@@ -65,6 +66,10 @@ DOCTORINGS = {
     "trusted proxies: a helper network is trusted": (
         "::1/128,${KENWERK_NETWORK_SUBNET:-172.16.239.0/24}}",
         "::1/128,172.16.0.0/12}",
+    ),
+    "trusted proxies: the port is published beyond this machine": (
+        'ports: ["${KENWERK_BIND:-127.0.0.1}:',
+        'ports: ["${KENWERK_BIND:-0.0.0.0}:',
     ),
 }
 
@@ -359,6 +364,25 @@ def check_trust(check: Check) -> None:
                     check.fail("trusted proxies: a helper network is trusted")
 
 
+def check_bind(check: Check) -> None:
+    """The port of the app is published on this machine only while the app's network is trusted.
+
+    Whatever reaches a published port through Docker's proxy or NAT arrives from the gateway of
+    the app's network, which that trust includes, so a port open to other machines would let any
+    of them name its own address. An operator who opens it sets the trusted proxies too (install.md).
+    """
+    config = json.loads(check.compose("config", "--format", "json"))
+    beyond = [
+        port
+        for port in config["services"]["kenwerk"].get("ports", [])
+        if not ipaddress.ip_address(port.get("host_ip") or "0.0.0.0").is_loopback
+    ]
+    wide = [net for net in default_trust(check) if not net.is_loopback]
+    if beyond and wide:
+        print(f"  kenwerk: published on {beyond} while {[str(n) for n in wide]} is trusted", file=sys.stderr)
+        check.fail("trusted proxies: the port is published beyond this machine")
+
+
 def check_control(check: Check) -> None:
     """The app's stand-in has a way out: if the probe cannot see it, it proves nothing."""
     db_ip = inspect("container", check.standin("db"))["NetworkSettings"]["Networks"][check.network("outside")]["IPAddress"]
@@ -385,6 +409,7 @@ def check_all(check: Check) -> None:
         check_writes(check, service, container_id)
     check_updater(check)
     check_trust(check)
+    check_bind(check)
     check_halves(check)
 
 

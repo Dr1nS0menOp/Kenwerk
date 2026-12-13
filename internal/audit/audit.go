@@ -23,7 +23,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/csvout"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -288,23 +287,30 @@ func prepare(e Event) (prepared, error) {
 // RecordStandalone records an event in its own transaction. Use it only for
 // events that do not belong to a data change (failed logins, denied access,
 // read-only admin actions).
-func RecordStandalone(ctx context.Context, pool *pgxpool.Pool, e Event) error {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+func RecordStandalone(ctx context.Context, from Beginner, e Event) error {
+	return pgx.BeginFunc(ctx, from, func(tx pgx.Tx) error {
 		_, err := Record(ctx, tx, e)
 		return err
 	})
+}
+
+// Beginner starts a transaction on a pool or on one connection of it.
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
 // RecordSealed appends an event straight to the chain in its own transaction, under the
 // lock of the chain, as every event was before ADR-041. It is for the rare events written
 // before migrations run, when a database of an older release has no audit_pending yet:
 // the marker of an upgrade and the note of a backup. Never use it on the path of a save.
-func RecordSealed(ctx context.Context, pool *pgxpool.Pool, e Event) error {
+// Give it the connection that holds the migration lock when it runs under that lock, so it asks
+// the pool for no second connection.
+func RecordSealed(ctx context.Context, from Beginner, e Event) error {
 	p, err := prepare(e)
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, from, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", chainLockKey); err != nil {
 			return fmt.Errorf("audit: lock chain: %w", err)
 		}

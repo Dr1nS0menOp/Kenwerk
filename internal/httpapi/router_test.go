@@ -97,6 +97,36 @@ func TestClientIPTrustsOnlyConfiguredProxies(t *testing.T) {
 	}
 }
 
+// A proxy that appends its own X-Forwarded-For line, as HAProxy does, leaves the line the client
+// sent first; reading only that line would believe the client's forgery.
+func TestClientIPReadsEveryLineOfXForwardedFor(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	var got string
+	h := withClientIP(trusted)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = ClientIPFrom(r.Context()) }))
+
+	cases := []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"a forged line first, the proxy's own line after it", []string{"6.6.6.6", "198.51.100.7"}, "198.51.100.7"},
+		{"a forged line first, then a line with two hops", []string{"6.6.6.6", "198.51.100.7, 10.0.0.9"}, "198.51.100.7"},
+		{"one line with a forged hop and a second line of the proxy", []string{"6.6.6.6, 5.5.5.5", "198.51.100.7"}, "198.51.100.7"},
+		{"a second line that holds only a trusted hop", []string{"198.51.100.7", "10.0.0.9"}, "198.51.100.7"},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.RemoteAddr = "10.0.0.5:5000"
+		for _, line := range c.lines {
+			req.Header.Add("X-Forwarded-For", line)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if got != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 func TestATokenInAPathStaysOutOfTheRequestLog(t *testing.T) {
 	var written bytes.Buffer
 	handler := withLogAndRecover(slog.New(slog.NewJSONHandler(&written, nil)))(http.NotFoundHandler())

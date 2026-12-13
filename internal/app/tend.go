@@ -44,8 +44,8 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 	if st.PendingExpand > 0 {
 		// The check runs under the migration lock: before it, a worker that starts while a node
 		// migrates a fresh database sees a half-made schema and takes it for an upgrade.
-		check := func(ctx context.Context) error {
-			return CheckBackupBeforeMigrating(ctx, owner, migs, o.BackupMaxAge, BackupRequired, o.Log)
+		check := func(ctx context.Context, conn db.Conn) error {
+			return CheckBackupBeforeMigrating(ctx, conn, migs, o.BackupMaxAge, BackupRequired, o.Log)
 		}
 		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check}, o.AppRole); err != nil {
 			return rep, err

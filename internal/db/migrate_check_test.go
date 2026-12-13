@@ -27,7 +27,7 @@ func TestAMigrationRunStopsWhereItsCheckRefuses(t *testing.T) {
 	tdb := testutil.EmptyDatabase(t)
 	refusal := errors.New("not yet")
 	rep, err := db.Migrate(context.Background(), tdb.Pool, oneMigration(t), db.Options{
-		Check: func(context.Context) error { return refusal }})
+		Check: func(context.Context, db.Conn) error { return refusal }})
 	if !errors.Is(err, refusal) || len(rep.Applied) != 0 {
 		t.Fatalf("applied %d, error %v", len(rep.Applied), err)
 	}
@@ -43,7 +43,7 @@ func TestAMigrationCheckRunsUnderTheMigrationLock(t *testing.T) {
 	tdb := testutil.EmptyDatabase(t)
 	ctx := context.Background()
 	var heldByAnother bool
-	_, err := db.Migrate(ctx, tdb.Pool, oneMigration(t), db.Options{Check: func(ctx context.Context) error {
+	_, err := db.Migrate(ctx, tdb.Pool, oneMigration(t), db.Options{Check: func(ctx context.Context, _ db.Conn) error {
 		return tdb.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks
 			WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid())`).Scan(&heldByAnother)
 	}})

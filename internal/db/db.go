@@ -25,6 +25,13 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// Conn is one session of the database: queries, and transactions that run on that same session.
+// *pgxpool.Conn and *pgxpool.Pool satisfy it.
+type Conn interface {
+	Querier
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // Open creates a connection pool and checks that the database answers.
 // Pool size can be tuned in the URL (pool_max_conns=...); in HA setups put
 // PgBouncer in front of PostgreSQL.

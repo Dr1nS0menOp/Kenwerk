@@ -122,7 +122,7 @@ func (a *App) prepareSchema(ctx context.Context) error {
 	return a.asOwner(ctx, func(owner *pgxpool.Pool) error {
 		// The checks run under the migration lock: before it, a node that starts while another
 		// migrates a fresh database sees a half-made schema and takes it for an upgrade.
-		opts := db.Options{Log: a.log, Check: func(ctx context.Context) error { return a.checkBeforeUpgrade(ctx, owner) }}
+		opts := db.Options{Log: a.log, Check: a.checkBeforeUpgrade}
 		if _, err := db.Migrate(ctx, owner, a.migrations, opts); err != nil {
 			return err
 		}
@@ -143,7 +143,7 @@ func (a *App) waitForMigrations(ctx context.Context) error {
 		return nil
 	}
 	var problems []UpgradeProblem
-	if st.Newest > 0 {
+	if !st.FreshInstall() {
 		var facts upgradeFacts
 		if err := readBackupFacts(ctx, a.pool, &facts); err != nil {
 			return err
@@ -256,9 +256,10 @@ func waivesFirstUpgrade(f upgradeFacts, maxAge time.Duration) bool {
 
 // checkBeforeUpgrade runs before this node migrates (blueprint 07, rule 4). It only looks
 // when there is something to migrate, so a restart without a new release never waits for
-// it. On a database that holds data it leaves a marker in the audit log.
-func (a *App) checkBeforeUpgrade(ctx context.Context, owner *pgxpool.Pool) error {
-	st, err := db.Status(ctx, owner, a.migrations)
+// it. On a database that holds data it leaves a marker in the audit log. It runs on conn, the
+// connection that holds the migration lock (db.Options.Check).
+func (a *App) checkBeforeUpgrade(ctx context.Context, conn db.Conn) error {
+	st, err := db.Status(ctx, conn, a.migrations)
 	if err != nil {
 		return fmt.Errorf("app: read the state of the database: %w", err)
 	}
@@ -273,15 +274,16 @@ func (a *App) checkBeforeUpgrade(ctx context.Context, owner *pgxpool.Pool) error
 	if facts.freeBytes, facts.freeKnown, err = freeSpace(a.cfg.DataDir); err != nil {
 		return fmt.Errorf("app: read the free space of the data folder: %w", err)
 	}
-	if facts.trigrams, err = trigramState(ctx, owner); err != nil {
+	if facts.trigrams, err = trigramState(ctx, conn); err != nil {
 		return err
 	}
-	// A new install has nothing to back up, and no audit log yet.
-	isNewInstall := st.Newest == 0
+	// A new install has nothing to back up, and no audit log yet. One whose first migration run
+	// stopped partway is still one.
+	isNewInstall := st.FreshInstall()
 	maxAge := a.cfg.UpgradeBackupMaxAge
 	if isNewInstall {
 		maxAge = 0
-	} else if err := readBackupFacts(ctx, owner, &facts); err != nil {
+	} else if err := readBackupFacts(ctx, conn, &facts); err != nil {
 		return err
 	}
 	if problems := upgradeProblems(facts, time.Now(), maxAge); len(problems) > 0 {
@@ -295,37 +297,38 @@ func (a *App) checkBeforeUpgrade(ctx context.Context, owner *pgxpool.Pool) error
 			"last_backup_noted", !facts.lastBackup.IsZero())
 	}
 	if waivesFirstUpgrade(facts, maxAge) {
-		if err := recordWaiver(ctx, owner, a.log, "node", waiverFirstUpgrade); err != nil {
+		if err := recordWaiver(ctx, conn, a.log, "node", waiverFirstUpgrade); err != nil {
 			return err
 		}
 	}
-	return markUpgrade(ctx, owner, st, facts.lastBackup, a.maxMigration())
+	return markUpgrade(ctx, conn, st, facts.lastBackup, a.maxMigration())
 }
 
 // CheckBackupBeforeMigrating is the backup part of the checks before an upgrade, for
 // kenwerk migrate. It used to check nothing, which made it a silent way around the
 // backup rule (spec 054). The other checks need the node's queue and data folder, so they
-// stay with the node. On a database that holds data it leaves the upgrade marker.
-func CheckBackupBeforeMigrating(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, maxAge time.Duration,
+// stay with the node. On a database that holds data it leaves the upgrade marker. It runs on
+// conn, the connection that holds the migration lock (db.Options.Check).
+func CheckBackupBeforeMigrating(ctx context.Context, conn db.Conn, migs []db.Migration, maxAge time.Duration,
 	override BackupOverride, log *slog.Logger) error {
-	st, err := db.Status(ctx, owner, migs)
+	st, err := db.Status(ctx, conn, migs)
 	if err != nil {
 		return fmt.Errorf("app: read the state of the database: %w", err)
 	}
-	if st.PendingExpand == 0 || st.Newest == 0 {
+	if st.PendingExpand == 0 || st.FreshInstall() {
 		return nil
 	}
 	var facts upgradeFacts
-	if err := readBackupFacts(ctx, owner, &facts); err != nil {
+	if err := readBackupFacts(ctx, conn, &facts); err != nil {
 		return err
 	}
 	switch {
 	case override == WithoutBackupOnce:
-		if err := recordWaiver(ctx, owner, log, "cli", waiverOperator); err != nil {
+		if err := recordWaiver(ctx, conn, log, "cli", waiverOperator); err != nil {
 			return err
 		}
 	case waivesFirstUpgrade(facts, maxAge):
-		if err := recordWaiver(ctx, owner, log, "cli", waiverFirstUpgrade); err != nil {
+		if err := recordWaiver(ctx, conn, log, "cli", waiverFirstUpgrade); err != nil {
 			return err
 		}
 	default:
@@ -333,7 +336,7 @@ func CheckBackupBeforeMigrating(ctx context.Context, owner *pgxpool.Pool, migs [
 			return &UpgradeRefused{Problems: []UpgradeProblem{p}}
 		}
 	}
-	return markUpgrade(ctx, owner, st, facts.lastBackup, migs[len(migs)-1].Version)
+	return markUpgrade(ctx, conn, st, facts.lastBackup, migs[len(migs)-1].Version)
 }
 
 // readBackupFacts reads when the last backup was noted, and whether an upgrade already went
@@ -353,7 +356,7 @@ func readBackupFacts(ctx context.Context, q db.Querier, f *upgradeFacts) error {
 }
 
 // recordWaiver writes that an upgrade goes on without a recent backup, and says so loudly.
-func recordWaiver(ctx context.Context, owner *pgxpool.Pool, log *slog.Logger, actor, reason string) error {
+func recordWaiver(ctx context.Context, owner audit.Beginner, log *slog.Logger, actor, reason string) error {
 	log.Warn("UPGRADING WITHOUT A RECENT BACKUP: make backups before the next upgrade, which will refuse without one",
 		"reason", reason)
 	// Straight into the chain, as markUpgrade: this runs before migrating, and the next
@@ -378,7 +381,7 @@ func lastBackup(ctx context.Context, q db.Querier) (time.Time, error) {
 
 // markUpgrade records where the database stood before it is migrated to toMigration, and
 // which backup holds that state.
-func markUpgrade(ctx context.Context, owner *pgxpool.Pool, st db.SchemaStatus, backupAt time.Time, toMigration int) error {
+func markUpgrade(ctx context.Context, owner audit.Beginner, st db.SchemaStatus, backupAt time.Time, toMigration int) error {
 	details := map[string]any{"from_migration": st.Newest, "to_migration": toMigration, "version": version.Version}
 	if !backupAt.IsZero() {
 		details["backup_noted_at"] = backupAt.UTC().Format(time.RFC3339)

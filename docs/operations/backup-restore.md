@@ -218,7 +218,7 @@ A backup that was never restored is a hope. The best-known outages of the last d
 bash scripts/restore-check.sh ./backups ./backup-key/backup.key
 ```
 
-It restores the newest backup into a throw-away Compose project on port 18097 (`KENWERK_RESTORE_CHECK_PORT`), verifies the audit chain and that every key opens, counts pages, files and people, prints how long it took, and removes the project. It tells the console the result, which shows it under Backups and mails the administrators when it failed. It exits with an error when anything fails. Run it from a timer that tells a person when it fails, for example with systemd:
+It restores the newest backup into a throw-away Compose project on port 18097 (`KENWERK_RESTORE_CHECK_PORT`) and on its own network range, `172.16.238.0/24`, beside the pinned range of the live project, verifies the audit chain and that every key opens, counts pages, files and people, prints how long it took, and removes the project. It tells the console the result, which shows it under Backups and mails the administrators when it failed. It exits with an error when anything fails. Run it from a timer that tells a person when it fails, for example with systemd:
 
 ```ini
 # /etc/systemd/system/kenwerk-restore-check.service

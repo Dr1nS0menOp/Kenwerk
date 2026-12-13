@@ -69,7 +69,13 @@ type SchemaStatus struct {
 	Newest          int // the highest migration applied, also one of a newer release; 0 = none yet
 	PendingExpand   int // expand migrations of this release not applied yet
 	PendingContract int // contract migrations of this release not applied yet
+	// InstallUnfinished is true when the first migration run of the database stopped partway.
+	InstallUnfinished bool
 }
+
+// FreshInstall is true for a database that holds nothing to back up: none was migrated yet, or
+// the first migration run of it did not finish.
+func (s SchemaStatus) FreshInstall() bool { return s.Newest == 0 || s.InstallUnfinished }
 
 // Status reads how far the database is. A database without migrations is not an error.
 func Status(ctx context.Context, q Querier, migs []Migration) (SchemaStatus, error) {
@@ -81,6 +87,9 @@ func Status(ctx context.Context, q Querier, migs []Migration) (SchemaStatus, err
 	applied := map[int]string{}
 	if exists {
 		if applied, err = appliedChecksums(ctx, q); err != nil {
+			return st, err
+		}
+		if st.InstallUnfinished, err = installUnfinished(ctx, q); err != nil {
 			return st, err
 		}
 	}
