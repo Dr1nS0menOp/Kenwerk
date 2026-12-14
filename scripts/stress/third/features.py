@@ -448,7 +448,7 @@ def parse():
     ap.add_argument("--base", required=True)
     ap.add_argument("--admin-email", required=True)
     ap.add_argument("--seed", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default="", help="the result file; without it, features-<step>-<time>.json in $STRESS_OUT")
     sub = ap.add_subparsers(dest="step", required=True)
     sub.add_parser("parts").add_argument("parts", nargs="+")
     p = sub.add_parser("automation")
@@ -483,7 +483,14 @@ def parse():
     p.add_argument("--wait", type=int, default=300)
     sub.add_parser("crypto")
     sub.add_parser("overview")
-    return ap.parse_args()
+    args = ap.parse_args()
+    if not args.out:
+        args.out = os.path.join(os.environ.get("STRESS_OUT", "."), f"features-{args.step}-{time.strftime('%H%M%S')}.json")
+    # The result file would overwrite a file the load tool reads later (the tokens, the hook address).
+    for name in ("tokens_file", "hooks_file", "secrets_file", "file"):
+        if getattr(args, name, "") and os.path.abspath(getattr(args, name)) == os.path.abspath(args.out):
+            ap.error(f"--out must not be the same file as the file of this step ({name})")
+    return args
 
 
 def main():

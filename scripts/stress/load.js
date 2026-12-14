@@ -20,7 +20,7 @@
 //   UPLOAD_RATE=n n uploads a second, for the virus scanner, from people who may change pages
 //   BANNER=1      every simulated person asks for the header and footer once a minute (spec 089)
 //   KIND_TASK=1   one search in ten looks for tasks (spec 086)
-//   LOGIN_SPREAD=s  the first sign-in of each person comes after a random wait of up to s seconds
+//   LOGIN_SPREAD=s  the first sign-in of each person comes after a random wait of up to s seconds (default 20)
 import http from "k6/http";
 import { check, sleep } from "k6";
 import { Counter } from "k6/metrics";
@@ -150,6 +150,10 @@ export const options = {
     // Tokens, the incoming address of a rule, uploads for the scanner, the banner (stress test 3).
     "http_req_duration{route:apitoken}": ["p(95)<1000"],
     "http_req_duration{route:mcp}": ["p(95)<1000"],
+    "http_req_duration{route:apitoken,call:page}": ["p(95)<1000"],
+    "http_req_duration{route:apitoken,call:search}": ["p(95)<1000"],
+    "http_req_duration{route:mcp,call:get_page}": ["p(95)<1000"],
+    "http_req_duration{route:mcp,call:search}": ["p(95)<1000"],
     "http_req_duration{route:hook}": ["p(95)<1000"],
     "http_req_duration{route:scanupload}": ["p(95)<2000"],
     "http_req_duration{route:banner}": ["p(95)<500"],
@@ -189,13 +193,13 @@ function get(path, route, keepBody) {
   return r;
 }
 
-// login signs one simulated person in. A person's first sign-in waits a random while (LOGIN_SPREAD),
+// login signs one simulated person in. A person's first sign-in waits a random while (LOGIN_SPREAD, 20 seconds unless set; 0 signs everyone in at once),
 // as people arrive one by one; a refusal for busy or for a limit is tried again after a pause, as a
 // person would press the button again, and each refusal is counted.
 function login() {
   const n = (exec.vu.idInTest - 1) % seed.people;
   const email = `person${String(n).padStart(5, "0")}@example.test`;
-  const spread = Number(__ENV.LOGIN_SPREAD || 0);
+  const spread = Number(__ENV.LOGIN_SPREAD || 20);
   if (spread > 0) sleep(Math.random() * spread);
   for (let attempt = 0; attempt < 6; attempt++) {
     const r = http.post(`${base}/api/v1/auth/login`, JSON.stringify({ email, password }), Object.assign({ tags: { route: "login", name: "login" } }, json));
@@ -309,8 +313,10 @@ function uploading() {
 const mcpMeta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28",
   "io.modelcontextprotocol/clientInfo": { name: "k6", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
 
-function tokenGet(token, path) {
-  const r = http.get(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` }, tags: { route: "apitoken", name: "apitoken" } });
+// call names the read inside a route, so a read by token can be set beside the same read by session
+// (the budget of F6 is a difference of medians between the two).
+function tokenGet(token, path, call) {
+  const r = http.get(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` }, tags: { route: "apitoken", name: "apitoken", call } });
   if (r.status === 503) busy.add(1, { route: "apitoken" });
   if (r.status === 429) limited.add(1, { route: "apitoken" });
   check(r, { "api with a token answered": (x) => x.status === 200 || x.status === 503 });
@@ -318,23 +324,24 @@ function tokenGet(token, path) {
 
 function mcpCall(token, tool, args) {
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args, _meta: mcpMeta } });
-  const r = http.post(`${base}/mcp`, body, { responseType: "text", tags: { route: "mcp", name: "mcp" }, headers: {
+  const r = http.post(`${base}/mcp`, body, { responseType: "text", tags: { route: "mcp", name: "mcp", call: tool }, headers: {
     Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream",
     "Mcp-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": tool } });
   if (r.status === 503) busy.add(1, { route: "mcp" });
   if (r.status === 429) limited.add(1, { route: "mcp" });
-  check(r, { "mcp answered": (x) => x.status === 503 || (x.status === 200 && !x.body.includes('"error"')) });
+  // A tool that fails answers 200 with isError, so the body is read.
+  check(r, { "mcp answered": (x) => x.status === 503 || (x.status === 200 && !x.body.includes('"error"') && !x.body.includes('"isError":true')) });
 }
 
 export function tokenTraffic() {
-  const pair = tokenList[(exec.vu.idInScenario - 1) % tokenList.length];
+  const pair = tokenList[(exec.vu.idInTest - 1) % tokenList.length];
   const page = pick(seed.readable_pages);
   const word = pick(seed.common_words);
   const roll = Math.random();
-  if (roll < 0.15) tokenGet(pair.api, `/api/v1/pages/${page}`);
-  else if (roll < 0.25) tokenGet(pair.api, `/api/v1/search?q=${encodeURIComponent(word)}`);
-  else if (roll < 0.3) tokenGet(pair.api, "/api/v1/me/recent");
-  else if (roll < 0.35) tokenGet(pair.api, "/api/v1/feed");
+  if (roll < 0.15) tokenGet(pair.api, `/api/v1/pages/${page}`, "page");
+  else if (roll < 0.25) tokenGet(pair.api, `/api/v1/search?q=${encodeURIComponent(word)}`, "search");
+  else if (roll < 0.3) tokenGet(pair.api, "/api/v1/me/recent", "recent");
+  else if (roll < 0.35) tokenGet(pair.api, "/api/v1/feed", "feed");
   else if (roll < 0.7) mcpCall(pair.mcp, "get_page", { page_id: page });
   else if (roll < 0.85) mcpCall(pair.mcp, "search", { query: word });
   else if (roll < 0.95) mcpCall(pair.mcp, "recent_pages", {});

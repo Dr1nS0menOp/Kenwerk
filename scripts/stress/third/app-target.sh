@@ -32,8 +32,10 @@ run_kenwerk() {
 }
 
 # moment gives the time a label of marks.csv stands for, or its argument when it is a time.
+# "now" is the present time, for a count that has no mark of its own.
 moment() {
   case $1 in
+    now) date -u +%Y-%m-%dT%H:%M:%SZ ;;
     *[!a-z0-9-]*) printf '%s\n' "$1" ;;
     *)
       found=$(grep "^$1," "$marks" 2>/dev/null | tail -1 | cut -d, -f2)
