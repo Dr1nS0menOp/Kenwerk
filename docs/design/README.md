@@ -395,6 +395,7 @@ UI text is English, in sentence case, through `web/src/locales/en.json`. Name th
 - Dark mode follows the operating system, or a person's choice in Preferences. A token holds both colours in `light-dark()`, so nothing needs a dark variant of its own.
 - Only logical properties, so a right-to-left language needs no new styles. Icons with a direction are mirrored in `layout.css`. Code stays left-to-right.
 - Below 50rem the top bar wraps, the sticky bars let go, and the sidebar starts hidden.
+- The page keeps `--size-topbar` clear above whatever is scrolled into view (`scroll-padding-block-start` on `html`, `base.css`), so a link to a heading, a focused field or a search hit never ends up behind the sticky top bar. Below 50rem the bar scrolls away and the padding is 0. A part scrolled to by hand adds its own `scroll-margin` on top of that.
 - Motion is short and stops with `prefers-reduced-motion`.
 
 ## Fonts

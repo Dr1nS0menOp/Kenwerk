@@ -1744,6 +1744,10 @@ a.byline-part:hover {
 }
 
 @media (max-width: 50rem) {
+  html {
+    scroll-padding-block-start: 0;
+  }
+
   .top {
     position: static;
     display: flex;

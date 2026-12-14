@@ -65,6 +65,37 @@ test('the top bar holds the sidebar button and the name, then search and Create,
   await expect(page).toHaveURL(/\/admin\/summary$/);
 });
 
+/** Puts an element far down the page and scrolls it to the top the way a link to an anchor does. */
+async function topOfScrolledTo(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const spacer = document.createElement('div');
+    spacer.style.blockSize = '3000px';
+    const target = document.createElement('div');
+    target.id = 'scroll-padding-probe';
+    target.textContent = 'probe';
+    document.body.append(spacer, target);
+    target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    return Math.round(target.getBoundingClientRect().top);
+  });
+}
+
+test('a part scrolled into view stops below the sticky top bar, and at the top where the bar scrolls away', async ({
+  page,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, unique('Scroll'));
+  await page.goto(`/pages/${space.home_page_id}`);
+  await expect(page.getByRole('banner')).toBeVisible();
+  const barHeight = await page
+    .getByRole('banner')
+    .evaluate((bar) => Math.round(bar.getBoundingClientRect().height));
+  expect(await topOfScrolledTo(page)).toBe(barHeight);
+
+  await page.setViewportSize(PHONE);
+  await expect(page.getByRole('banner')).toBeVisible();
+  expect(await topOfScrolledTo(page)).toBe(0);
+});
+
 test('someone who may not use the administration has no settings button', async ({ page }) => {
   await freshMember(page);
   await expect(page.getByRole('banner').getByRole('link', { name: 'Administration' })).toHaveCount(0);

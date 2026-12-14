@@ -1497,9 +1497,9 @@ test.describe('the look of every kind of screen', () => {
       .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup('PEOPLE') });
     await expect(page.getByRole('table', { name: 'Accounts in this backup' })).toBeVisible();
     // The people step sits below the report: the picture is of the step, not of the top of the page.
-    // The bar above the page covers the first 56 px, so the part scrolls a little below it.
+    // The page keeps the first 56 px clear for the bar above it (scroll-padding), so the part scrolls\n    // 24 px further, to 80 px from the top.
     await page.getByText('An account that you match to a person here').evaluate((intro) => {
-      intro.style.scrollMarginTop = '80px';
+      intro.style.scrollMarginTop = '24px';
       intro.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
     await picture(page, 'admin-import-confluence-people', [
@@ -1508,7 +1508,7 @@ test.describe('the look of every kind of screen', () => {
     // The groups come after the accounts: a group is offered by its name and confirmed here.
     await expect(page.getByRole('table', { name: 'Groups in this backup' })).toBeVisible();
     await page.getByRole('group', { name: 'Groups in this backup' }).evaluate((groups) => {
-      groups.style.scrollMarginTop = '80px';
+      groups.style.scrollMarginTop = '24px';
       groups.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
     await picture(page, 'admin-import-confluence-groups', [
