@@ -72,6 +72,7 @@ Every setting of [install.md](install.md) is an environment variable of the `ken
 - The backup service writes an encrypted backup every 4 hours to EFS and notes it, so upgrades find a recent backup. Administration, Backups shows them.
 - RDS restores the database to any minute of its retention, into a new instance. AWS Backup restores EFS.
 - To restore one of Kenwerk's own backups, copy the backup and the key to a machine with Docker and follow [backup-restore.md](backup-restore.md).
+- **A backup that is running when the task is replaced is cut after 120 seconds.** The backup service finishes a backup that began before it stops, and Compose gives it 30 minutes ([upgrade.md](upgrade.md)). Fargate lets a container take 120 seconds at most to stop (`StopTimeout` of the container, which the template sets to that maximum), so a longer backup is cut and the next one is made on schedule. A cut backup is removed by the next one and was never noted, so an upgrade does not count it. Update the stack at a quiet time, a few minutes after a backup ended (Administration, Backups).
 - `aws ecs execute-command` runs `kenwerk` commands in the task, such as `kenwerk setup-code`.
 
 ## Upgrade

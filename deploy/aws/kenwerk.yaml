@@ -436,6 +436,10 @@ Resources:
         - Name: backup
           Image: !Sub ${ImageRegistry}/kenwerk-backup:${KenwerkVersion}
           Essential: true
+          # The worker finishes a backup that began before it stops (spec 118, D20), which compose.yaml
+          # allows 30 minutes. Fargate allows a container 120 seconds at most: a backup still running when
+          # a task is replaced is cut, and the next one is made on schedule (docs/operations/deploy-aws.md).
+          StopTimeout: 120
           DependsOn:
             - { ContainerName: prepare, Condition: SUCCESS }
           Environment:
