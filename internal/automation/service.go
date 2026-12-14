@@ -136,7 +136,7 @@ type Rule struct {
 	// it, or its holder let managers change it. The screen offers a take-over only when it is false.
 	YouMayChange bool `json:"you_may_change"`
 	// ChangedByOtherAt is when someone other than the holder last changed the rule, until the holder
-	// confirms its steps and switches it on (spec 121, D125). A screen opens the rule rather than
+	// confirms its steps and switches it on (spec 121, D134). A screen opens the rule rather than
 	// switching it on from the list.
 	ChangedByOtherAt *time.Time `json:"changed_by_other_at"`
 	// Space names the space of a rule of a space, for the list of rules, which only fills it in.
@@ -1115,7 +1115,7 @@ func endWhatThePreviousHolderKnows(ctx context.Context, tx pgx.Tx, ruleID uuid.U
 // everyone who manages automation change it (PLT-082). The change never lends the holder's rights
 // to what the holder did not choose, so the rule is left off whatever was asked (D24): only the
 // holder switches it on again, after looking at the new steps: the change marks the rule, and while the
-// mark is set the holder's switch-on needs a confirmation of all its steps (D125). The account, the owner
+// mark is set the holder's switch-on needs a confirmation of all its steps (D134). The account, the owner
 // and the choices that are the holder's stay as they are, and the holder is told.
 func (s *Service) changeAsManager(ctx context.Context, c identity.Caller, r Rule, name string, in Input) (Rule, error) {
 	if err := r.refuseAskForMoreThanAManagerMay(in); err != nil {
@@ -1212,7 +1212,7 @@ func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name 
 	previous := r
 	r.Name, r.Enabled, r.Definition, r.OwnerID, r.AccountID = name, false, in.Definition, c.UserID, account
 	// Who may change the rule and what a failure tells are the holder's choices, so the new holder
-	// starts from the defaults, and keeps what the request names (spec 121, D126).
+	// starts from the defaults, and keeps what the request names (spec 121, D135).
 	r.WhoMayChange, r.FailureNotice = ChangeOwnerOnly, NoticeFirst
 	details, err := r.applyDetails(in)
 	if err != nil {

@@ -3331,7 +3331,7 @@ test.describe('the look of every kind of screen', () => {
         });
 
         // A rule that someone else changed asks its holder to look at its steps before it goes on
-        // (spec 121, D125). The change itself is shown as if made, so that no notice for the reader
+        // (spec 121, D134). The change itself is shown as if made, so that no notice for the reader
         // alters the bell of the pictures that follow; rule-chain.spec.ts makes it for real.
         test('RuleScreen: switching on a rule someone else changed, with its steps to look at', async ({
           browser,

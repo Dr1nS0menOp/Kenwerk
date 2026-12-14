@@ -118,7 +118,7 @@ function ChangedByOther({ rule }: { rule: Rule }) {
 
 /**
  * Asks the holder to try a rule with dangerous steps, then to confirm switching it on. A rule that
- * someone else changed also asks the holder to look at all its steps and confirm them (spec 121, D125);
+ * someone else changed also asks the holder to look at all its steps and confirm them (spec 121, D134);
  * with no dangerous step there is nothing to try, so the confirmation is the whole of it.
  */
 export function SwitchOnDialog({

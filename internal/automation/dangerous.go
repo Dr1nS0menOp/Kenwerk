@@ -112,7 +112,7 @@ func (d Definition) dangerousSteps(ruleSpace *uuid.UUID) []DangerousStep {
 }
 
 // allSteps names every step of the rule, dangerous or not: what the holder of a rule that someone
-// else changed confirms before it runs again (spec 121, D125).
+// else changed confirms before it runs again (spec 121, D134).
 func (d Definition) allSteps() []DangerousStep {
 	out := []DangerousStep{}
 	d.walkSteps(func(at stepAt) {

@@ -218,7 +218,7 @@ func (s *Service) failedBefore(ctx context.Context, tx pgx.Tx, r *run) (bool, er
 // tellOwner leaves a notification with the owner of the rule. It hangs on a page when there is
 // one: the given one, or the home page of the space. A rule of the instance, or a page that went
 // away, gives none, and the notice has no page: it is in the person's list and points at the rule
-// (spec 121, D127).
+// (spec 121, D136).
 func (s *Service) tellOwner(ctx context.Context, tx pgx.Tx, r Rule, what string, pageID *uuid.UUID) error {
 	row := notify.Row{UserID: r.OwnerID, Type: notify.TypeRule, Reason: what, NoCheck: true,
 		Event: uuid.NewSHA1(r.ID, []byte(what+s.now().Format(time.RFC3339))),

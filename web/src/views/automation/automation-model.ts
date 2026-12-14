@@ -133,7 +133,7 @@ export function switchState(rule: Rule): SwitchState {
  * Whether pressing the switch of a rule must first ask the holder to confirm: it does when the press
  * would put a dangerous step to work, which is switching a rule on and starting one again after a pause
  * (PLT-178), and when someone else changed the rule since its holder last switched it on, so the holder
- * looks at its steps first (spec 121, D125). Turning a rule off asks nothing. The server judges either way.
+ * looks at its steps first (spec 121, D134). Turning a rule off asks nothing. The server judges either way.
  */
 export function needsConfirmingFirst(rule: Rule): boolean {
   const asks = (rule.dangerous_steps ?? []).length > 0 || rule.changed_by_other_at !== null;

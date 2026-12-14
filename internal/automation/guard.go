@@ -46,7 +46,7 @@ type switchOn struct {
 	hash  string
 	steps []DangerousStep
 	// review says that someone else changed the rule since its holder last switched it on, so the
-	// holder confirms all its steps, dangerous or not (spec 121, D125).
+	// holder confirms all its steps, dangerous or not (spec 121, D134).
 	review bool
 }
 
@@ -150,7 +150,7 @@ const (
 
 // seenByAPerson says whether a person stands behind a request: it is their own, or it was made by
 // an assistant or an app and a person approved it in Kenwerk. The holder's confirmation of a rule
-// that someone else changed counts only from a person (spec 121, D125).
+// that someone else changed counts only from a person (spec 121, D134).
 func seenByAPerson(via *audit.Via) bool {
 	if triedByAPerson(via) {
 		return true
@@ -183,7 +183,7 @@ func (s *Service) requireDryRun(ctx context.Context, e enabling, so switchOn) er
 
 // NeedsApproval says whether this request would switch on a rule with a dangerous step, or one that
 // someone else changed, so that a request of an assistant must wait for a person to approve it
-// (PLT-184, ADR-053, spec 121 D125). It
+// (PLT-184, ADR-053, spec 121 D134). It
 // runs the guard the save runs, so a request the save would refuse is refused here and
 // never becomes a pending action. Someone who does not hold the rule is not asked: the save
 // refuses them.

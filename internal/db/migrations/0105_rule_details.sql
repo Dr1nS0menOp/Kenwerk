@@ -13,7 +13,7 @@
 --                  a day (D66); the daily task tells at most once a day.
 --   changed_by_other_at  when someone other than the holder last changed the rule (PLT-082). While it
 --                  is set, switching the rule on needs a confirmation of all its steps by its holder,
---                  and the switch-on clears it (spec 121, D125).
+--                  and the switch-on clears it (spec 121, D134).
 -- Every column has a default and the checks are NOT VALID, so the rows already there need no
 -- rewrite. The previous release inserts and updates rules without naming these columns: its rules
 -- keep their defaults, it enforces "only the holder changes a rule" whatever who_may_change says,

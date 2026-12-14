@@ -18,7 +18,7 @@ import (
 )
 
 // A rule that someone else changed is looked at by its holder before it runs again (spec 121,
-// PLT-082, D24, D125): the change leaves a mark, and while it is set the holder switches the rule on
+// PLT-082, D24, D134): the change leaves a mark, and while it is set the holder switches the rule on
 // only with a confirmation that names the hash of all its steps, from a person.
 
 // changedByAManager makes a rule its holder opened to managers and a manager then changed: it is off
