@@ -357,7 +357,14 @@ def poll_import(admin, run_id, wanted, limit_s, samples):
     """Reads the import until its state is one of wanted, noting done and total every few seconds."""
     deadline = time.time() + limit_s
     while time.time() < deadline:
-        run = ok_json(admin, "GET", f"/api/v1/imports/{run_id}")
+        status, _, text = timed(admin, "GET", f"/api/v1/imports/{run_id}")
+        if status in (429, 503):
+            # A busy server turns a read away; the import goes on, so ask again.
+            time.sleep(3)
+            continue
+        if status != 200:
+            raise RuntimeError(f"reading the import answered {status}: {text[:300]}")
+        run = json.loads(text)
         state = run.get("state") or (run.get("run") or {}).get("state")
         report_ = run.get("report") or (run.get("run") or {}).get("report") or {}
         samples.append({"t": round(time.time(), 1), "state": state, "done": report_.get("done"), "total": report_.get("total")})

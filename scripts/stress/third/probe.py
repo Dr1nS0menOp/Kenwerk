@@ -167,7 +167,11 @@ def step_control(a, admin, seed, password):
 def wait_for_run(admin, draft, run, limit_s):
     """Polls a run until it ends or limit_s passes; the run goes on in the worker after that."""
     while True:
-        view = ok_json(admin, "GET", f"/api/v1/spaces/{draft}/releases/{run}")
+        status, _, text = timed(admin, "GET", f"/api/v1/spaces/{draft}/releases/{run}")
+        if status not in (200, 429, 503):
+            raise RuntimeError(f"reading the run answered {status}: {text[:300]}")
+        # A busy server turns a read away; the run goes on, so ask again.
+        view = json.loads(text) if status == 200 else {"status": "busy"}
         if view["status"] in RUN_ENDS or limit_s <= 0:
             return view
         time.sleep(2)
@@ -224,7 +228,8 @@ def guided_template(admin, space, name, pages):
                                                                         "labels": ["set"], "document": field})["id"]
     text = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Part of a set made under load."}]}]}
     for i in range(pages - 1):
-        ok_json(admin, "POST", f"/api/v1/templates/{tpl}/entries", {"name": f"Page {i}", "parent": "root", "labels": ["set"], "document": text})
+        entry = {"name": f"Page {i}", "parent": "root", "labels": ["set"], "document": text}
+        ok_json(admin, "POST", f"/api/v1/templates/{tpl}/entries", entry)
     return tpl
 
 
