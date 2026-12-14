@@ -3329,6 +3329,48 @@ test.describe('the look of every kind of screen', () => {
           await checkAccessibility(page);
           await page.context().close();
         });
+
+        // A rule that someone else changed asks its holder to look at its steps before it goes on
+        // (spec 121, D125). The change itself is shown as if made, so that no notice for the reader
+        // alters the bell of the pictures that follow; rule-chain.spec.ts makes it for real.
+        test('RuleScreen: switching on a rule someone else changed, with its steps to look at', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          const made = await page.request.post(`/api/v1/spaces/${spaceId}/rules`, {
+            data: {
+              name: 'Tidy new pages',
+              enabled: false,
+              definition: {
+                trigger: { kind: 'manual' },
+                actions: [
+                  { type: 'add_label', label: 'new' },
+                  { type: 'rename', title: 'Seen: {page.title}' },
+                ],
+              },
+            },
+          });
+          expect(made.status(), await made.text()).toBe(201);
+          const id = ((await made.json()) as { id: string }).id;
+          await page.route(`**/api/v1/rules/${id}`, async (route) => {
+            const wantsOn = route.request().method() === 'PUT' && route.request().postDataJSON().enabled;
+            if (wantsOn) {
+              return route.fulfill({
+                status: 409,
+                json: { error: { code: 'rule_needs_review', message: 'Someone else changed this rule.' } },
+              });
+            }
+            const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+            return route.fulfill({ json: { ...real, changed_by_other_at: '2026-11-01T10:00:00Z' } });
+          });
+          await openRule(page, id, /^Then: Rename the page/);
+          await page.getByRole('button', { name: 'Save and switch on' }).click();
+          const dialog = page.getByRole('dialog', { name: 'Switch on Tidy new pages?' });
+          await expect(dialog.getByText('Someone else changed this rule')).toBeVisible();
+          await picture(page, 'rule-switch-on-changed', [page.locator('.bell-number')]);
+          await checkAccessibility(page);
+          await page.context().close();
+        });
       });
       test('WebhooksView: the webhooks of a space', async ({ browser }) => {
         const page = await newReaderPage(browser, 'light');

@@ -364,6 +364,61 @@ test.describe('rules as a chain of cards', () => {
     await keeper.context().close();
   });
 
+  test('a rule someone else changed goes on only after its holder looked at its steps (PLT-082)', async ({
+    browser,
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Looked at');
+    const email = `${unique('keeper')}@example.com`;
+    const keeperId = await createUser(browser, email);
+    await grant(page, space.id, { type: 'user', id: keeperId }, MANAGER);
+    const made = await page.request.post(`/api/v1/spaces/${space.id}/rules`, {
+      data: {
+        name: 'Tidy by hand',
+        enabled: false,
+        who_may_change: 'managers',
+        definition: { trigger: { kind: 'manual' }, actions: [{ type: 'add_label', label: 'x' }] },
+      },
+    });
+    expect(made.status(), await made.text()).toBe(201);
+    const id = ((await made.json()) as { id: string }).id;
+    const keeper = await asPerson(browser, email);
+    const changed = await keeper.request.put(`/api/v1/rules/${id}`, {
+      data: {
+        name: 'Tidy by hand',
+        enabled: false,
+        definition: {
+          trigger: { kind: 'manual' },
+          actions: [
+            { type: 'add_label', label: 'x' },
+            { type: 'rename', title: 'Seen: {page.title}' },
+          ],
+        },
+      },
+    });
+    expect(changed.status(), await changed.text()).toBe(200);
+    await keeper.context().close();
+
+    // The holder is asked to look at every step, not only at the one that is dangerous.
+    await page.goto(`/rules/${id}`);
+    await page.getByRole('button', { name: 'Save and switch on' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Switch on Tidy by hand?' });
+    await expect(dialog.getByText('Someone else changed this rule')).toBeVisible();
+    await expect(dialog.getByText('Step 2: Rename the page')).toBeVisible();
+    await checkAccessibility(page);
+    const ruleNow = async () =>
+      (await (await page.request.get(`/api/v1/rules/${id}`)).json()) as {
+        enabled: boolean;
+        changed_by_other_at: string | null;
+      };
+    expect((await ruleNow()).enabled).toBe(false);
+
+    await dialog.getByRole('button', { name: /^I have looked at the steps/ }).click();
+    await expect(page.getByText('On, Saved')).toBeVisible();
+    expect(await ruleNow()).toMatchObject({ enabled: true, changed_by_other_at: null });
+  });
+
   test('a card never names a page its viewer may not see', async ({ browser, page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Secrets');
