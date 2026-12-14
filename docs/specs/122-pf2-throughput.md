@@ -1,0 +1,639 @@
+# 122: PF2, throughput and latency after stress test 3
+
+Status: draft. This is a study and a plan; nothing here is built yet.
+Phase: blueprint 04, "Carrying the load" (ARC-233 to ARC-239). This spec follows specs 031, 061 and 068, and comes before stress test 4.
+
+## Problem
+
+Stress test 3 (`docs/reports/2026-12-14-stress-test-3.md`, branch `stress-3`) ran on main `ea8314d`, on the 8-vCPU test server with the seeded data of 5,000 people. Beta L1 holds with room to spare. Eight marks were missed, and this spec covers those eight:
+
+| | Miss | Measured | Mark |
+|---|---|---|---|
+| M1 | Rules on edits, and the incoming address | At 13.7 runs a second a run took 63 s at p50 and 133 s at p95. Notifications lag p50 rose to 9.6 to 24 s and p95 to 17 to 56 s while rules were busy. The incoming address answered at p95 982 ms | Run ends within 5 s at p95 at 4 runs a second; incoming p95 100 ms |
+| M2 | Notifications consumer lag | p95 9.8 s at 19.5 events a second. With a transaction held open (B5) p95 was 207 s. The sequencer was 594 ms in B3, but 62 s in B5 | p95 1 s at four times the model (spec 068, D9) |
+| M3 | The "recent" feed | 2.8 s for a member and 4.7 s for a watcher of every page, during B5 | 150 ms |
+| M4 | Search at L2 (200 people) | 24% of requests answered 503, mostly search and quick search. Page, draft and publish stayed at 0% | Beta L2 holds, as designed; the miss is capacity at the model |
+| M5 | Whole-space release | 13.6 pages a second | 50 pages a second (spec 073) |
+| M6 | An import beside the people | Page p95 353 ms, publish p95 803 ms | 300 ms and 500 ms |
+| M7 | The pool | 20 of 20 connections acquired in every series at 20 events a second | Background work never takes the connections saving needs (stress test 3, F3) |
+| M8 | `/mcp` search | 11 ms more than the API call | 10 ms |
+
+Out of scope, because wave FX19 is fixing them now: webhook delivery, readiness, leases, stuck runs, the stop grace of PostgreSQL and backup consistency. Where this design touches them, it says so (see "Working beside FX19").
+
+The load-budget rule (ARC-238, ADR-036) asks for room for four times the database work of the model of 5,000 people. This spec gives every budget at the model and at four times. It claims nothing for 5,000 people that has not been measured.
+
+## How this study was made
+
+- **Code.** Every cause is read from main `ea8314d`, the build stress test 3 measured, which is also the base of this branch. Citations are `path:line` under `internal/`.
+- **The test's own files.** The runbook, `load.js`, `event-lag.sql` and `hold-open.sql` are on branch `stress-3`. They show what each series loaded and how each lag was counted.
+- **Plan shapes, not timings.** The dump of the seeded data that spec 061 used is not available to this study. The plans below come from a throw-away PostgreSQL 16 holding the generated data of `scripts/stress/bench-data.sql` (5,000 people, 60,000 pages, 120,000 versions), plus rows added for each question. Generated data is too even to give real timings (spec 061, "Why"), so these runs show only which plan PostgreSQL picks and how much it reads. Every timing that matters goes on the list for stress test 4. They were run with `plan_cache_mode = force_custom_plan` and `jit = off`, as the pool sets them (`db/db.go:54`, `:58`). `bench-data.sql` leaves `pages.current_version` at 0, a column added after the script was written (spec 064), so the study set it to the newest version first.
+- **The machine.** PostgreSQL CPU is the limit on the test server: 4.3 cores at L1, 6.2 at 20 events a second, 6.9 at L2, of 8. Any fix that only moves waiting from one queue to another inside the same 8 cores does not count as a fix here.
+
+## What the misses share
+
+Four causes run through most of the eight misses.
+
+1. **One pool for everything, with shares for requests only.** The pool holds 20 connections (`db/db.go:40`). Admission divides those 20 among requests: saving all 20, reading 15, search and reports 5 (`httpapi/admission.go:118`). Background work takes connections from the same pool with no share and no gate. That covers 4 job slots, 16 consumer lanes and 4 retry loops on the event path, the sequencer, the audit sealer, mail and 48 periodic tasks (`app/app.go:610-642`, `:835-908`). Background acquires also wait without a limit (`db/db.go:195-197`). So the reserve that admission keeps for saving can be taken by background work, and `/readyz` says busy whenever all 20 are taken, whoever holds them (`app/app.go:560`). No metric shows how long anyone waits for a connection.
+2. **Work done one item at a time, one statement at a time.** Several hot paths run many small statements per item, each on its own acquire, many as separate commits:
+   - a notification costs 9 statements per recipient;
+   - a release costs 46 to 65 statements per page;
+   - a rule run costs about 50.
+
+   Each statement is planned again, because of `force_custom_plan`. Under load the fixed cost per statement (acquire, round trip, planning, commit) is what limits throughput.
+3. **Shared FIFO queues without classes.** Rules, page copies and template sets share the same four job slots with imports, exports and releases (`jobs/jobs.go:283-295`). The four lanes of a consumer handle one event at a time, in order (`events/consumer.go:143`).
+4. **Stress test 3 mixed causes together in places.** B5 held a transaction open while a 5,253-page release ran (runbook 1:28 to 1:41), so the lags of B5 belong to both. The F1 step meant to make 4 runs a second made 13.7. `event-lag.sql` counts lag from the start of the transaction that wrote the event. For a release that writes its events inside long transactions, that start can be a minute before the commit.
+
+The design below works on all four causes, and stress test 4 separates what test 3 mixed together.
+
+---
+
+## M1: rule runs wait for a job slot, and the incoming address is slow
+
+### Cause
+
+- **Slots.** One worker runs 3 general slots plus 1 slot for short jobs only (`jobs/jobs.go:285`, `:288-295`). This is a constant: no setting changes it. `automation.run` is a short kind. Imports (`markdown_import`, `import_read`), exports, `release.run`, `publishing.start`, `release.verify` and `site_build` are long kinds and may take the 3 general slots. Every slot takes the oldest queued job of the kinds it accepts (`jobs/jobs.go:208-224`). So while two imports and a release run, every rule run of the installation goes through one slot.
+- **One job per run.** The consumer starts one `automation.run` job for each matched rule (`automation/match.go:180-215`). The job of a run with a label and a notice costs about 50 statements (the model of spec 121) on separate acquires, outside any transaction (`automation/run.go:87-143`). Its steps save progress after each step (`automation/run.go:417`).
+- **Uncached reads at every start.** Each start reads:
+  - the experimental switch, the space's feature and the runs cap from `settings` and `space_features`, uncached (`automation/match.go:167-176`, `automation/service.go:1087-1096`);
+  - the cap itself, `SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND created_at > now() - interval '1 hour' AND state <> 'skipped'` (`automation/match.go:232-233`). The test set the cap to 10,000 runs an hour, so this count reads up to 10,000 rows per start. On generated data it read 7,200 rows (1 ms quiet, `automation_runs_rule_idx` filtered on the heap).
+- **The claim.** On generated data with 2,000 queued runs and 30,000 finished jobs, the claim reads the partial index `jobs_queued_idx` (`db/migrations/0004_attachments_trash_search.sql:80`) as a bitmap of 32,002 entries, fetches 2,002 rows and sorts them all to take one: 517 buffers per claim. Its cost grows with the length of the queue.
+- **Two gauges scan the table.** The gauge of `/metrics` counts failed jobs of 7 days with a sequential scan of `jobs` (`app/gauges.go:47`); health facts run the same count. At one run a second, 30 days of finished runs are about 2.6 million rows, and the scan covers all of them.
+- **Service rate.** The report supports two readings, and they disagree:
+  - Runs done over the whole of F1: 2,629 plus 299 in about 300 s, about 9.8 a second over 4 slots, so about 0.4 s per run.
+  - The peak queue: 2,144 waiting within 180 s of arrivals at 13.7 a second (2,466 made), which allows about 1.8 a second, about 2.2 s per run.
+
+  The "done" counts were read after the backlog drained, so the first reading may count runs that finished after the step. Stress test 4 measures job duration and queue length directly. Either reading fails 13.7 a second. With the long kinds holding 3 slots, even the 4 a second of the model at four times needs one slot to finish a run in 0.25 s.
+- **The step's rate.** The F1 step set rules on 6 of 30 writable spaces and expected a fifth of the edits. The writer picks from `writable_pages` evenly (`load.js:286`), and the seeded space sizes fall off as 1/rank^0.8. So the 6 spaces chosen likely hold far more than a fifth of the writable pages, which would explain 13.7 a second instead of 4. This is not checked; stress test 4 chooses the spaces by their measured share (see "Stress test 4").
+- **The incoming address** (`httpapi/handlers_rules.go:53`, `automation/match.go:302-319`):
+  - It is admitted as a save, because it is a POST.
+  - It runs 7 to 9 statements: the token lookup, the rule load with two subqueries over `automation_runs` (`automation/service.go:182-190`), three to five uncached settings reads, and the start transaction with the cap count.
+  - It waits on nothing of the job queue. Its p95 of 982 ms came beside a queue of 2,000 to 3,000 runs, with the pool at 20 of 20 and page p95 at 2.1 s. So acquire waits and the count, both shared with everything else, are the likely cause. Stress test 4 checks this with the pool's wait metric (PF2a).
+- **Notifications lag while rules run.** A label step writes `page.labelled` (7.3 a second in F1) and a notice step delivers a notification through the same path as M2. So the rules add events and recipients to the notifications lanes, which are already the slowest consumer (M2).
+
+### Options
+
+| Option | Gain | Cost or risk |
+|---|---|---|
+| A. More general slots, or a setting for them | Simple | Moves the wait into PostgreSQL at 6+ cores; long jobs can still take every slot |
+| B. Job lanes by class: `rules` (automation), `short` (copies, template sets), `long` (imports, exports, releases, site builds), each with its own slots | A rule never waits behind an import; each class can be sized | A change to `jobs.go`, which FX19 changes now |
+| C. A run claims and runs several queued runs of rules in one job (up to 20, or 2 s of work) | Amortises claim, acquires and commit; shorter queue | A failing run must not fail its batch; each run keeps its own state |
+| D. Run cheap rules inline in the `automation` consumer | No queue | Ties the consumer's lag to run time; the Runs tab and retries depend on the job model |
+| E. Cheaper runs: settings and feature reads once per run from a cache keyed by the settings generation; the cap from an index that holds `state` (or a partial index without skipped runs), counted only up to the cap; a lighter rule load for a run | Fewer statements on every start and every hook | One migration (an index), expand-only |
+| F. Indexes for the gauges: a partial index on failed jobs, so the count of 7 days reads only those | The scrape costs a few rows | One migration |
+
+### Recommendation
+
+B, C and E together, plus F.
+
+- **Lanes** (B): `rules` gets 4 slots, `short` 1 and `long` 2. That is 7 per node in all, set as constants until stress test 4 shows the right sizes depend on the machine (D3).
+- **Batched claims** (C): a slot of the `rules` lane claims up to 20 queued runs at once with `FOR UPDATE SKIP LOCKED` and runs them in turn. A run that fails is recorded as failed alone, as today.
+- **Cheaper starts** (E): the settings and feature reads come from the cache, and the cap is counted from the index, stopping at the cap (`LIMIT cap`).
+- **Gauge indexes** (F).
+
+D is not chosen, because the Runs tab, the retry of a run and the guard against a long chain all rest on a run being a job of its own.
+
+### Load budget
+
+Model: 1 run a second (spec 121). Four times: 4 a second. The class is background work, in the work pool of M7.
+
+| | Budget | Today |
+|---|---|---|
+| Statements of a start (per matched rule) | at most 4, one transaction | 7 to 9 |
+| Statements of a run with a label and a notice | at most 30 | about 50 |
+| Database time of such a run, on the dump in development | at most 15 ms | not measured |
+| Job claim | at most 50 buffers with 2,000 queued | 517 |
+| Run ends, from the event, p95 | 5 s at 4 a second, with two imports and a release in the long lane | 133 s at 13.7 a second |
+| Incoming address p95 | 100 ms at 4 calls a second beside 4 runs a second | 982 ms |
+| Database share of rules at four times | 4 × 15 ms = 60 ms a second, under 1% of the cores | |
+
+### Proof in stress test 4
+
+- **F1 at 4 runs a second.** The rule spaces are chosen so the step really makes 4 (see "Stress test 4"). Record:
+  - run duration per kind, and queue wait per kind (PF2a);
+  - run end p95;
+  - the `automation` lag from `sequenced_at`;
+  - the people's budgets.
+- **F1 at 16 a second, past four times.** No mark; the knee is the result.
+- **F1 beside F4 (two imports) and a release.** The mark of 5 s at 4 a second must still hold.
+- **F2.** Incoming p95 with the pool's acquire wait beside it.
+
+---
+
+## M2: the notifications consumer falls behind
+
+### Cause
+
+- **The lane loop.** Each of the 4 lanes reads up to 100 events (`events/consumer.go:23`, `:128-129`) and runs the handler on each in turn (`events/consumer.go:143`). Events of one page share a lane (`events/sequencer.go:41-42`). At 19.5 events a second, each lane carries about 5 a second, so an event must be handled in 200 ms or the lane falls behind.
+- **The handler of `page.published`.** `onPublished` (`notify/fanout.go:213-255`) runs these steps:
+  1. It watches the page for its author: `user_preferences`, then an insert into `watches` (`notify/fanout.go:154-163`).
+  2. It reads the watchers (`watches/watches.go:231-235`).
+  3. It calls `Deliver` once per recipient (`notify/notify.go:124-170`), which:
+     - reads the preferences;
+     - checks the page with `CheckPage` (`notify/notify.go:101-120`, `permissions/service.go:227`), which runs 7 queries, because the worker has no permission memo (`httpapi/admission.go:201` sets it for reads only);
+     - inserts one notification row;
+     - for the mail channel, reads the settings and upserts `mail_queue`.
+
+  Every statement takes its own connection and commits on its own with `synchronous_commit` on. Only the cursor commit is asynchronous (`events/consumer.go:174-202`).
+
+  In all, an event costs about 5 + 9N + 2M statements and about N + 2 synchronous commits, where N is the recipients and M those on mail. Stress test 3 counted 2.2 notifications per event on average and 8 at most, so about 25 statements a mean event, and up to about 90.
+- **Under load.** At 19.5 events a second the pool was at 20 of 20, PostgreSQL at 6.2 cores, and page p95 at 1.3 s. Each of the 25 statements waits for a connection and for CPU. At 8 ms each, an event takes the 200 ms a lane has. That matches a lane that keeps up at 5 events a second (p95 619 ms) and falls behind at 20 (p95 9.8 s). The webhooks consumer writes one statement per event (`webhooks/webhooks.go:288-309`) and kept p95 at 1.5 s on the same lanes and pool.
+- **Fan-out.** Spec 068 (6.4, 7.6) measured one `page.published` to 1,000 watchers at 5.0 to 5.6 s on one lane: 180 to 200 notifications a second.
+- **B5 mixed two things.** During B5 the sequencer itself had p50 11.6 s and p95 62 s. The release of S0000 ran inside B5:
+  - It makes every twin of a first release in one transaction (`publishing/runexec.go:291-295`, `makeTwins` at `:410`). Each twin writes `page.created` with the `created_at` of that transaction's start (`outbox.Enqueue` takes the column default `now()`, `db/migrations/0001_init.sql:94`).
+  - Events by type in B5 show 6.947 `page.created` a second over 780 s, about 5,400, against 5,253 pages released.
+  - The batches of 250 pages after it ran about 18 s each.
+
+  So most of the sequencer's B5 lag, and a part of the 207 s of notifications, is the age of the release's own transactions, not the held snapshot. Stress test 4 separates the two (B5 without a release, and a release alone).
+
+### Options
+
+| Option | Gain | Cost or risk |
+|---|---|---|
+| A. More lanes | Wider | A migration and every cursor at the head first (spec 068, D5); the cost per event stays |
+| B. One transaction per event for all its deliveries | One commit instead of N + 2 | A failure retries the whole event, which is already safe (`ON CONFLICT (user_id, source_event) DO NOTHING`, `notify/notify.go:154-158`) |
+| C. One set-based check of all recipients through `perm_page_readers` (`db/migrations/0073_reading_joins.sql:40-70`), which is the rule of `perm_visible_pages` asked for one page and many people, held equal to `permissions.Evaluate` by the matrix test | From 7N queries to 1. On generated data: 2.1 ms for 8 people (215 buffers), 22 ms for 1,000 (16,650 buffers), where the per-person check took 5 s for 1,000 (spec 068) | Covers `page.view`; a delivery that needs edit or review rights keeps `CheckPage` |
+| D. Preferences of all recipients in one read; the rows in one multi-row insert; mail queued in one upsert per event | From 2N + M to 3 | |
+| E. A permission memo for the worker, per event | Halves the per-person queries | Still N round trips |
+| F. Handle events of different pages of one batch at once | Wider without a migration | Order per page must hold; more connections at once |
+
+### Recommendation
+
+B, C and D. An event of any size then costs about 8 statements:
+
+1. preferences;
+2. the watchers;
+3. the readers among them;
+4. the auto-watch;
+5. the insert;
+6. mail;
+7. and 8. begin and commit.
+
+That is one synchronous commit, and the time grows with the number of rows, not with round trips. `CheckPage` stays for the rare deliveries that need edit or review rights.
+
+A, E and F are not needed if the budget below holds. A stays the next step if stress test 4 shows a lane at its limit.
+
+The lag mark of D9 is measured from `sequenced_at` for consumers, as well as from `created_at`, so a long writer transaction no longer counts as consumer lag (D8).
+
+### Load budget
+
+Model: 5 events a second, mean 2.2 recipients, 8 at most. Four times: 20 a second. A fan-out of 1,000 watchers is the worst case of one event. The class is background work, in the events pool of M7.
+
+| | Budget | Today |
+|---|---|---|
+| Statements per `page.published` | at most 10, whatever the number of recipients | 5 + 9N + 2M |
+| Synchronous commits per event | 1 | N + 2 |
+| Database time per event of 8 recipients, on the dump | at most 10 ms | not measured |
+| Event to 1,000 watchers | at most 0.5 s | 5.0 to 5.6 s |
+| Lag p95 from `sequenced_at`, at 20 a second beside 50 people | under 1 s | 9.8 s (from `created_at`) |
+| Database share at four times | 20 × 10 ms = 200 ms a second, about 2.5% of the cores | |
+
+### Proof in stress test 4
+
+- B3 at 5 and 20 a second, lag per consumer from `created_at` and from `sequenced_at`.
+- B2 on the server: one space with 1,000 watchers.
+- B5 without a release.
+- A release alone at 20 events a second.
+- F1 at 4 runs a second, with the notifications lag beside it.
+- `TestEventsOnRealData` again on the dump in development (spec 068 B1 and B2), whose B2 stage must show the 0.5 s.
+
+---
+
+## M3: the "recent" feed under load
+
+### Cause
+
+The query is `changesSQL` with `changesTail` (`feed/feed.go:93-103`, `:165-189`). Spec 061 made it walk the versions newest first through `page_versions_recent_idx` (`db/migrations/0007_collaboration.sql:156`) and stop after 20 pages, with the visible set built once as a hash (`feed/feed.go:78-80`). On the dump it took 43 ms for a member and 35 ms for a watcher.
+
+The study found four likely causes, none yet measured on the server:
+
+1. **The plan can lose its newest-first walk.**
+   - What happened on generated data: PostgreSQL did not walk newest first. It read every visible version through `page_versions_page_id_number_key` (92,937 rows), anti-joined them against `release_run_pages_twin` with a merge join, and sorted them for the top 20. That took 1,042,009 buffers and 460 ms on a quiet database.
+   - The guard: the same query with its candidate versions bounded to the 2,000 newest (`(SELECT * FROM page_versions ORDER BY created_at DESC LIMIT 2000) v`) read 30,363 buffers and took 35 ms. The real-data test that guards the plan (`feed/realdata_plan_test.go:43-48`) forbids `Seq Scan on page_versions` but would not catch this full index scan.
+   - The test also passes seven arguments where both queries now take eight (`feed/realdata_plan_test.go:33`, `:131`; `feed/feed.go:256-258`), so it cannot run as written. It skips without `KENWERK_REALDATA_URL`, so `make check` never showed this.
+   - What the server held by the end of the window: 191,709 versions, 12,000 imported pages and a release's 5,253 rows in `release_run_pages`. Any of these can change the estimates that pick between the two shapes. A full walk at 191,709 versions, under the load that made page p95 rise fourteen times at 20 events a second, is of the order of the 2.8 s and 4.7 s measured.
+2. **A held snapshot and repeated publishes of the same pages.**
+   - On generated data, 3,000 publishes on 100 pages under a held REPEATABLE READ snapshot:
+     - raised the full walk to 1,270,603 buffers (529 ms);
+     - raised the bounded walk from 30,363 to 152,381 buffers (46 ms). Its newest 2,000 versions were now those of the 100 hot pages, and each page row carried versions that could not be pruned.
+   - The updates of `pages` were not HOT (4 of 122,697, on a freshly loaded table whose pages were full). The trigger on `pages` (`db/migrations/0028_search_pages.sql:35`) rewrites `search_pages` without HOT on every publish, and `search_documents` is written twice per publish (`search/search.go:60`, `:70`).
+   - The writer of stress test 3 picks from about 6,000 writable pages, not 100, so this effect was smaller there than here.
+   - The feed probe ran about one minute after the snapshot was taken (runbook 1:29), so little had piled up yet.
+3. **Load alone.** At 20 events a second without a held transaction (B3), page p95 was already 1.3 s, against 97 ms at L1. The feed route was not probed in B3, so its share of the 2.8 s is unknown.
+4. **Planning.** With `force_custom_plan`, planning the feed took 5.5 to 9 ms per call on generated data. The cost is small, but it is paid on every call.
+
+For the watcher, "for you" builds every watched page as a candidate (`feed/feed.go:129-152`), so its cost grows with the number of watched pages by design (233 ms on the dump, 3.9 s on the server). "Recent" does not depend on watches. The watcher's 4.7 s against the member's 2.8 s fits a larger visible set read by a full walk.
+
+### Options
+
+| Option | Gain | Cost or risk |
+|---|---|---|
+| A. A bounded window of the newest versions (as search does with its 2,000 newest rows, `search/words.go:142`), widened step by step when it finds fewer than the page asks for | The walk cannot become a full read, whatever the estimates; 35 to 46 ms on generated data | A person who sees few of the newest pages needs a second, wider step; the step must give exactly the rows the unbounded query gives |
+| B. Pin the plan with planner settings per statement (`SET LOCAL enable_mergejoin = off` and similar) | Small change | Fragile across PostgreSQL versions; hides the cause |
+| C. A table of the newest version per page (one row per page, updated on publish) | The feed reads one row per page | A write on every publish; another place that must follow the rule of spec 064 |
+| D. Cache the feed per person for a few seconds | Fewer queries | Stale items, memory per person; does not fix the cost of one call |
+
+### Recommendation
+
+A, with the fallback of search, plus two changes to the real-data test:
+
+- **Arguments.** Repair the argument count.
+- **Plan shape.** Assert the shape that matters: a `Limit` above `page_versions_recent_idx`, and no full index scan of `page_versions`.
+
+`TestTheFeedGivesWhatTheFormerQueryGave` already compares the rows of every tab with an earlier form. It gains a case where the window is too small, so the fallback runs, and a case with 3,000 publishes on a few pages under a held snapshot.
+
+### Load budget
+
+The class is reading. The model is part of the 130 reads a second of `limits.md`. A feed is asked on each visit to the start screen.
+
+| | Budget | Today |
+|---|---|---|
+| Versions read by "recent" for 20 items | at most 2,000 in the first step, then at most the widening steps | all visible versions on the full-walk plan |
+| "Recent", member and watcher, on the dump in development | at most 50 ms (the budget is 150 ms; the rest is room for four times) | 43 / 35 ms |
+| "Recent" on the server at 20 events a second, and under a held snapshot of 13 minutes | at most 150 ms (median of seven, as the probe) | 2.8 / 4.7 s |
+| "For you", watcher of every page, on the server under the same load | at most 500 ms | 3.9 s |
+
+### Proof in stress test 4
+
+- **Probes with plans.** The feed probe runs at L1 alone, at 20 events a second (B3), and again 10 minutes into B5, so the snapshot has had time to hold rows back.
+- **Plans are captured.** `auto_explain` runs on the server with `log_min_duration` 500 ms, `log_analyze` and `log_buffers`, for the window. The plan of every slow feed is then in the log.
+- **The dump.** `TestTheFeedIsFastOnRealData` and the repaired plan test run on the dump, restored from the data of stress test 4.
+
+---
+
+## M4: search turned away at L2
+
+### Cause
+
+- **The gates.** Search and quick search are in the heavy class (`httpapi/admission.go:38-44`). At a pool of 20, that class has 5 places, 10 may wait, and the patience is 1 s (`httpapi/admission.go:124`). Search keeps a share of its own, also 5 with 1 s (`search/search.go:37-39`, `:215-217`, `:222-240`).
+- **What a quick search costs.** It runs 15 to 25 statements in 6 to 8 acquires, one after another (`httpapi/handlers_reading.go:318-353`):
+  - the search transaction, with its settings and tiers;
+  - breadcrumbs;
+  - files, with the file read `fileRows` (`attachments/attachments.go:181-194`), whose `perm_unpinned_files` part covers every file of the person;
+  - spaces;
+  - people;
+  - one upsert of `search_terms` per search (`analytics/analytics.go:308`).
+- **What the gates can carry.** At L1 a quick search took 134 ms at p50, so 5 places carry at most about 37 a second. The costliest statements at L2 were the search over `search_pages` (mean 113 ms) and the file read (mean 66 ms). So a quick search costs PostgreSQL of the order of 100 ms of a core, and the server was at 6.9 of 8 cores.
+- **What the model asks.** 40 searches while typing and 10 result pages a second (`docs/operations/limits.md`), so 50 a second, and 200 at four times. At 100 ms each that is 5 cores at the model and 20 at four times.
+- **What follows.** Widening the gate cannot reach that on 8 vCPUs; it would turn reading away instead. The 24% at L2 is the gate doing what spec 031 and beta L2 ask, and the miss is the cost of one search. Beta L2 holds.
+- **`/mcp`.** A tool call over `/mcp` is admitted once, as a save, because the outer request is a POST (`httpapi/handlers_mcp.go:36`). Its inner search runs through a chain without admission (`httpapi/server.go:259`), so only search's own share counts it, not the heavy class.
+
+### Options
+
+| Option | Gain | Cost or risk |
+|---|---|---|
+| A. A larger heavy share | More searches answered | Reading pays at 6.9 cores |
+| B. Fewer statements per quick search: the visible spaces and hidden pages of a person kept in the node's memory per permission generation (the memo of ARC-197 already does this for user facts); files, spaces and people in one statement or one round trip | From 15 to 25 statements to about 6, from 6 to 8 acquires to 2 | The generation check must stay as it is (ARC-228) |
+| C. A cheaper file read: the files of the pages already found visible, and `perm_unpinned_files` asked only of the picked files | The costliest statement of L1 | The rule stays `perm_listed_pages`; the matrix test holds it |
+| D. `search_terms` counted in memory and written once a minute per node | One write fewer per keystroke | Counts of a node that dies are lost for that minute; analytics is optional |
+| E. The inner calls of `/mcp` take the class of their route | Search over `/mcp` is counted where it belongs | |
+| F. A standby for search (ARC-229) | Search off the primary's cores | Several machines; not beta |
+
+### Recommendation
+
+B, C, D and E, and measure. A is not chosen. F stays where blueprint 04 puts it.
+
+This spec does not claim four times the model of search at 5,000 people on the test server. The budget is per search, and the claim stays that of beta (D9).
+
+### Load budget
+
+The class is search and reports. Model: 50 searches a second. Four times: 200.
+
+| | Budget | Today |
+|---|---|---|
+| Statements of a quick search | at most 8, in at most 2 acquires | 15 to 25, in 6 to 8 |
+| Database time of a quick search, common word, on the dump | at most 15 ms | not measured on the dump; about 100 ms on the server under load |
+| Writes per keystroke | 0 | 1 |
+| L2 (200 people) on the server | search busy at most 10%; page, draft and publish busy 0% | 24.1%; 0% |
+| What four times would need | 200 × 15 ms = 3 cores, beside reading: to be measured, not claimed | |
+
+### Proof in stress test 4
+
+- **L2 again.** Record busy per route (page, draft, publish, search, quick search), which stress test 3 kept for three routes only. Also record the statements of a quick search from `pg_stat_statements` mapped to the route.
+- **The dump.** `TestSearchOnRealData`, plus a new measurement of the quick box on the dump.
+
+---
+
+## M5: whole-space release at 13.6 pages a second
+
+### Cause
+
+- **Transactions.**
+  - A run of more than 1,000 pages first makes every twin in one transaction (`publishing/runexec.go:269-295`, `:410-465`), about 12 statements a page.
+  - It then writes batches of 250 pages, each batch in one transaction, with no pause between batches (`publishing/runexec.go:296-325`; limits at `publishing/limits.go:36-40`).
+- **Statements per page.** A changed page costs about 46 statements in its batch, and a page released for the first time about 53, plus its twin (`writeRunPage`, `publishing/runexec.go:678-717`). These are the reads of the plan, `WriteTwin` through `appendVersion` and `makeCurrent` (29 statements, `pages/pages.go:455-605`), the page pair, the files, and three audit records and two outbox events (`publishing/release.go:1127-1155`).
+- **The arithmetic.** S0000 was a first release: 5,253 pages from 11:39:11 to 11:45:38. With about 65 statements a page, that is one statement every 1.1 ms on one connection, and 73 ms a page.
+- **Measured elsewhere.** Development measured 27 pages a second (PB2), and the default `PerPage` of 30 ms implies about 33. The mark of 50 was not met anywhere, so the fix is fewer round trips per page, not tuning.
+- **Side effects of these transactions:**
+  - The twin transaction is itself a long transaction. It gives its 5,253 `page.created` events one `created_at`, which is the B5 lag of M2.
+  - A batch holds the rows of the run, the pair and the published space for its whole length, about 18 s (`publishing/runexec.go:215-249`, `pages/pages.go:199`).
+  - A batch takes a second connection for the trash retention setting while it holds the first (`settings/settings.go:229-231` from `attachments/released.go:181`, `pages/release_bulk.go:32`).
+  - A job may run one hour (`jobs/jobs.go:77`), and a release has no hand-over. Its largest allowed size, 50,000 pages, at 13.6 a second takes about 61 minutes.
+
+### Options
+
+| Option | Gain | Cost or risk |
+|---|---|---|
+| A. Set-based writes per batch: the facts of all pages of a batch in a few reads; versions, pages, search documents, pairs, audit and outbox written with `INSERT ... SELECT FROM unnest(...)` and `UPDATE ... FROM unnest(...)` | From about 50 statements a page to about 15 per batch plus rows | The largest change; `appendVersion` and `makeCurrent` gain a bulk form that must keep every rule of the single form (control, tasks, mentions, links) |
+| B. Send each page's statements in one pipeline (`pgx.Batch`) | Fewer round trips, little change to the code paths | Server work per statement stays; reads that decide later writes cannot be pipelined |
+| C. The search index of released pages filled after the batch, by the existing indexing path | Smaller batch transactions | Search finds a released page a few seconds later |
+| D. Twins in batches too, with the run's state as it is for page batches | No long twin transaction; events age normally | The twin step must be resumable like the page step |
+| E. Hand the run over to a fresh job past 40 minutes, as the import does (`exchange/confluence.go:39`) | Largest runs finish | |
+| F. Lower the mark | | The mark is the product owner's (spec 073) |
+
+### Recommendation
+
+A first for the "make" and "change" paths, which carry nearly all the pages of a large release, keeping the single form for the rare actions. Then D and E. The second connection taken inside a batch goes away. C is held back unless A alone misses the mark. F only if A, D and E together reach less than 50 a second in development (D5).
+
+### Load budget
+
+Model: a whole-space release is rare: a few a month, the largest 50,000 pages (spec 073). The class is background work, in the work pool. A run uses one connection.
+
+| | Budget | Today |
+|---|---|---|
+| Round trips per page, amortised over a batch | at most 15 | 46 to 65 |
+| Pages a second, development, on the dump | at least 60 | 27 |
+| Pages a second, server, beside 50 people | at least 50, with the people's budgets holding | 13.6 (in B5, beside 20 events a second) |
+| Longest transaction of a run | at most 5 s | about 18 s a batch; the twin step longer |
+| Connections held at once | 1 | up to 2 |
+
+### Proof in stress test 4
+
+- The release probe of S0000, run apart from B5, beside 50 people. The probe now retries on 503, so it measures the release screen and the preview as well.
+- The same release inside B5, to compare.
+- Development: the measurement of PB2 on the dump.
+
+---
+
+## M6: an import slows the people
+
+### Cause
+
+- **How an import writes.** The Confluence import writes one transaction per page, one page after another, on one connection with no pause (`exchange/confluence.go:673-699`). About 11 pages a second for each of the two imports.
+- **What a page costs.** About 18 statements, plus versions, files, labels, restrictions and comments. There is no audit record and no event per page.
+- **No shared lock.** Nothing in the code makes a publish wait for a lock the import holds.
+- **What it shares with the people:**
+  - **Database CPU.** Two imports run about 22 write transactions a second, beside the people.
+  - **Index upkeep.** Every page and version goes into `search_documents`, a GIN index over the whole body, and into `search_pages` (two GIN indexes).
+  - **Write amplification from labels.** Each label inserted fires `search_labels_sync` (`db/migrations/0028_search_pages.sql:46-55`), which rewrites the page's whole `search_documents` row once per label, after the page was indexed.
+  - **The scanner.** It scanned the 6,092 imported files one at a time. Each verdict is its own transaction with audit and outbox (`attachments/scanning.go`), so 6,092 more events through the consumers. clamd runs on the same machine, at 968 MiB.
+  - **Commits.** Publish suffered more than reading (803 ms against 353 ms). That points at the commit and WAL path: a publish waits for its own synchronous commit behind the imports' commits on the same disk. The first stress test measured about 160 synced writes a second on that server's disks. Stress test 3 kept no iowait or WAL figures, so this is a candidate, not a finding.
+
+### Options
+
+| Option | Gain | Cost or risk |
+|---|---|---|
+| A. The import in the work pool of M7, with a size of its own | Never takes a request's connection | The database CPU stays shared |
+| B. Pacing: before each page, the import yields while the people's admission gates have waiters or the people's pool waits, which are numbers in memory | The import slows when people are busy and runs at full speed otherwise | Its speed under load is no longer fixed; the CI1b mark of 10 pages a second must hold beside 50 people |
+| C. Labels of a page written in one statement, and its search names computed once at the end of the page | Fewer rewrites of the GIN row | A trigger change, or the import bypassing it in a way the matrix of search must cover |
+| D. The scanner paced like the import | Fewer events and transactions per second | Files wait longer for a verdict (mark: 60 s at 1 a second) |
+| E. Operating-system priority for background backends | | PostgreSQL has no per-session CPU priority; renicing backends is unsafe with locks held |
+| F. A CPU limit for clamd in Compose | The scanner cannot take the cores of PostgreSQL | An operator setting; the scanner's mark must hold |
+
+### Recommendation
+
+A and B (in PF2c), and C. D and F wait until stress test 4 shows the scanner's share. E is not done.
+
+### Load budget
+
+Model: one import of 10,000 pages a month (stress test 3, assumed). Four times: two at once, as F4 ran. The class is background work.
+
+| | Budget | Today |
+|---|---|---|
+| People during two imports, page p95 / publish p95 | 300 ms / 500 ms | 353 / 803 ms |
+| Import speed in all, beside 50 people | at least 10 pages a second | 21.8 |
+| Import speed alone | at least 20 pages a second | 21.8 (two at once) |
+| Rewrites of a page's `search_documents` row per page imported | 1 | 1 + labels |
+| Connections of the imports | from the work pool only | from the shared pool |
+
+### Proof in stress test 4
+
+- **F4 again.** Two imports beside 50 people, then the same with the scanner off. Record:
+  - CPU per container;
+  - iowait;
+  - `pg_stat_wal` (WAL bytes, syncs and sync time a second);
+  - commits a second;
+  - the import's pacing (time yielded).
+
+---
+
+## M7: the pool
+
+### Cause
+
+See "What the misses share", item 1. The 20 of 20 in every series at 20 events a second says the pool was full, not who held it or who waited. Admission assumes requests own all 20. Background loops take them ungated, and the 10 s acquire limit applies to requests only.
+
+On 8 vCPUs, a larger pool adds contention, not capacity. PostgreSQL runs about as many statements at once as it has cores, and the rest wait for CPU instead of for a connection.
+
+### Options
+
+| Option | Gain | Cost or risk |
+|---|---|---|
+| A. A larger pool | Fewer acquire waits | More backends contending for 8 cores; the reserve of saving is still not protected |
+| B. Pools by work class: `requests` (the 20 of today, with admission as it is), `work` (job lanes, imports, releases, periodic tasks), `events` (sequencer, consumer lanes, retries) | Background can never take a request's connection; each pool's wait shows what waits | Three pools to size; `max_connections` must hold their sum |
+| C. One pool, with a gate per background class | One pool | The gate must be honoured by every background caller, including periodic tasks, or it is no gate |
+| D. PgBouncer | Many nodes | Not one node; transaction mode already supported (spec 062) |
+
+### Recommendation
+
+B.
+
+- **Sizes** on one node: `requests` 20, `work` 6 and `events` 6. That is 32 in all, plus the listening connection. Each pool can be set in the URL of its own, as `pool_max_conns` is today, with these as defaults.
+- **Readiness.** It looks at the `requests` pool only. This touches readiness, which FX19 is changing, so PF2c lands after FX19 and uses its readiness.
+- **Metrics.** The pool's acquire wait (pgxpool's `AcquireDuration`, `EmptyAcquireCount`) is exported per pool first, in PF2a, so the sizes come from measurement.
+
+### Load budget
+
+| | Budget |
+|---|---|
+| A request's acquire wait, p95, at L1 with 20 events a second and two imports | at most 2 ms |
+| Connections of background work at once | at most `work` + `events` (12) |
+| `max_connections` needed | 32 + listen + operators' sessions; the default of 100 holds |
+
+### Proof in stress test 4
+
+The acquire wait of each pool in every series, beside the series' people p95. `/readyz` busy samples during B3 at 20 events a second, which were 8 of 24 in stress test 3, read with FX19's readiness.
+
+---
+
+## M8: `/mcp` search 11 ms over the API call
+
+### Cause
+
+- **Inside the noise.** In the same table of stress test 3, the token call of search came out 16 ms faster than the session call, so a difference of a few milliseconds between medians cannot be told from noise. The miss by 1 ms is not shown to be real.
+- **Cost the code adds** per message (`httpapi/handlers_mcp.go:51-90`):
+  - a new MCP server, with every allowed tool and its schema registered (`httpapi/handlers_mcp.go:78`);
+  - two to three uncached settings reads (`httpapi/credentials.go:106`, and the mode at `httpapi/handlers_mcp.go:51-77`);
+  - the result decoded, walked for secrets, encoded with indentation, and carried twice, as text and as structured content (`mcp/results.go:40-85`, `mcp/server.go:179`).
+
+### Options and recommendation
+
+- **Catalogue once.** Build the tool catalogue and its schemas once per process, and filter them per token.
+- **Settings once.** Read each setting once per message.
+- **One encoding.** Encode the result once.
+- **Admission.** The inner call takes the class of its route (M4, E).
+
+None of these changes behaviour. The proof is a paired measurement, because the mark is small.
+
+### Load budget
+
+| | Budget | Today |
+|---|---|---|
+| `/mcp` tool call over its API call, median of paired differences | at most 10 ms, aim 5 ms | +11 ms (difference of medians) |
+| Settings reads per message | at most 1 | 2 to 3 |
+
+### Proof in stress test 4
+
+F6 with a paired probe: the same search by API and by `/mcp` in turn, from one token, at least 1,000 pairs, with the median and the 95% interval of the differences.
+
+---
+
+## Load budget, all items
+
+Model: 5,000 people, 10% active (500), 5 events a second, 1 run a second, 50 searches a second. Four times is the headroom of ARC-238.
+
+| Item | Class | At the model | At four times | Mark in stress test 4 |
+|---|---|---|---|---|
+| M1 rule run (label and notice) | work | 1 run/s, ≤ 30 statements, ≤ 15 ms DB | 4 runs/s, 60 ms DB a second | run end p95 ≤ 5 s at 4/s, beside two imports and a release |
+| M1 incoming address | saving | 1/s, ≤ 6 statements | 4/s | p95 ≤ 100 ms |
+| M2 notifications | events | 5 events/s, ≤ 10 statements, 1 commit each | 20/s, 200 ms DB a second | lag p95 < 1 s from `sequenced_at` |
+| M3 recent feed | reading | ≤ 2,000 versions read | the same | ≤ 150 ms on the server at 20 events/s and in B5 |
+| M4 quick search | search | 50/s, ≤ 8 statements, ≤ 15 ms DB | 200/s: 3 cores, measured, not claimed | L2 search busy ≤ 10%, reading busy 0% |
+| M5 release | work | rare, ≤ 15 round trips a page | | ≥ 50 pages/s beside 50 people |
+| M6 import | work | 1 a month | 2 at once | people's L1 budgets hold; ≥ 10 pages/s in all |
+| M7 pools | all | requests 20, work 6, events 6 | | request acquire wait p95 ≤ 2 ms |
+| M8 `/mcp` | as its route | ≤ 1 settings read a message | | paired median ≤ 10 ms |
+
+## Behaviour
+
+Nothing changes for a person:
+
+- Notifications reach the same people, by the same rule.
+- The feed shows the same items.
+- Search finds the same results.
+- A release and an import write the same data.
+- A rule runs as before, sooner.
+
+These things change when the work is heavy:
+
+- A rule waits only for other rules.
+- An import slows down while people are busy, instead of slowing them.
+- Notifications arrive within a second instead of minutes.
+
+## Permissions and audit
+
+The rule does not change. The notifications fan-out asks `perm_page_readers`, which the matrix test already holds equal to `permissions.Evaluate` (`permissions/matrix_test.go:953-1020`). PF2b adds the case where a recipient may not see the page and must receive nothing, for every reason the matrix covers.
+
+The quick search memo keeps the permission generation check of ARC-228. The bulk forms of the release write the same audit events and outbox events as the single forms, in the same transaction as their change.
+
+No new route.
+
+## Waves
+
+Sizes:
+
+- **S:** a few days, under about 500 changed lines with tests.
+- **M:** about a week.
+- **L:** more than a week.
+
+Models follow the project's rule: Sonnet for normal code, Opus for concurrency and transaction boundaries. Where a mostly-Sonnet wave has a part that touches the permission rule, Opus reviews that part only.
+
+| Order | Wave | What | Size | Model | Needs |
+|---|---|---|---|---|---|
+| 1 | **PF2a** | Measuring first. In the app: the acquire wait per pool; lag per consumer from `sequenced_at` as well as `created_at`; job queue wait and duration per kind. In the scripts of stress test 4: rule spaces chosen by their share of writable pages; `event-lag.sql` from `sequenced_at`; `auto_explain` and `track_planning`; per-container CPU, iowait and `pg_stat_wal` in `monitor.sh`; busy per route for every route; the paired `/mcp` probe; B5 without a release, and a release alone. The real-data plan test repaired (eight arguments, the plan shape of M3) | S | Sonnet | nothing |
+| 2 | **PF2b** | Notifications: one transaction per event, `perm_page_readers` for `page.view`, preferences, rows and mail in one statement each | M | Sonnet builds; Opus reviews the replacement of `mayHear` | PF2a |
+| 2 | **PF2e** | The feed's bounded walk with its fallback; tests of rows equal to the former query, the small window and the held snapshot | S | Sonnet | PF2a |
+| 2 | **PF2f** | Quick search: the memo of visible spaces and hidden pages, fewer acquires, the cheaper file read, `search_terms` in memory; `/mcp` catalogue once, settings once, one encoding, the inner call in its class | M | Sonnet builds; Opus reviews the memo's generation check | PF2a |
+| 2 | **PF2g** | The release: set-based "make" and "change" per batch, twins in batches, hand-over past 40 minutes, no second connection in a batch | L | Opus | PF2a |
+| 3 | **PF2c** | Pools by work class; job lanes `rules`, `short`, `long`; batched claims of rule runs; pacing of background work on the people's gates; readiness on the requests pool | L | Opus | FX19 landed (it changes `jobs/jobs.go`, `automation/run.go` and readiness), PF2a |
+| 4 | **PF2d** | Cheaper rule runs: cached settings and features; the cap from an index, bounded by the cap; a lighter rule load; the incoming address at ≤ 6 statements; partial indexes for the gauges. Its migrations take placeholder numbers above FX19's 0106 | M | Sonnet | PF2c |
+| 4 | **PF2h** | The import: labels in one statement and search names once per page; pacing through PF2c's hook | S | Sonnet | PF2c |
+| 5 | **Stress test 4** | Every proof above, on the test server, with the runbook updated by PF2a | | | all |
+
+PF2b, PF2e, PF2f and PF2g touch separate packages and can run side by side. PF2c is the one wave whose order is fixed by another: it must land after FX19.
+
+## Working beside FX19
+
+FX19 changes the job leases, adds a heartbeat to running jobs (migration 0105), adds an index of running jobs (0106), and changes `jobs/jobs.go`, `jobs/periodic.go`, `automation/run.go` and readiness. This design:
+
+- builds its job lanes and batched claims (PF2c) on FX19's leases and heartbeat, after it lands. A batched claim renews the heartbeat of every run it holds;
+- puts readiness on the `requests` pool by changing what FX19's readiness reads, not how it decides;
+- leaves webhook delivery, stuck runs, the stop grace and backups to FX19;
+- numbers its migrations above 0106.
+
+## Stress test 4
+
+These are the numbers stress test 3 did not give, and stress test 4 must give them before any mark of this spec is called met:
+
+1. **F1 at its planned rate.** The rule spaces are chosen so their writable pages are a fifth of all writable pages (4 runs a second), and the runs made per second are checked in the first minute.
+2. **Lag from `sequenced_at`** per consumer, beside the lag from `created_at`, and per event type.
+3. **B5 without a release.** Then a release alone at 20 events a second.
+4. **Pools.** The acquire wait per pool, every series.
+5. **Jobs.** Queue wait and duration per kind; queue length every 10 s.
+6. **Plans.** `auto_explain` plans of every feed or search over 500 ms. `pg_stat_statements` with `track_planning`, so the share of planning is known.
+7. **The machine.** CPU per container, iowait, `pg_stat_wal`, commits a second, in every series, and in F4 apart.
+8. **Busy per route** for every route at L2.
+9. **The feed probe** at L1, B3 at 20 events a second, and 10 minutes into B5.
+10. **B2 on the server:** 1,000 watchers of one space.
+11. **The paired `/mcp` probe.**
+12. **The release** of S0000 outside B5, with the screen and preview probes.
+13. **F4 twice:** with the scanner on and with it off.
+14. **The dump.** A dump of the seeded data after the window, kept off the repository, so the real-data tests (`scripts/stress/real-data.sh`) run on it in development.
+
+## Acceptance criteria
+
+- [ ] PF2a: each pool's acquire wait is a metric; consumer lag from `sequenced_at` is a gauge; job wait and duration per kind are metrics; the real-data plan test runs with eight arguments and fails on a full index scan of `page_versions`.
+- [ ] PF2b: a `page.published` to N recipients runs at most 10 statements and 1 synchronous commit, whatever N; nobody who may not see the page is notified, for every reason in the matrix; 1,000 watchers in at most 0.5 s on the dump.
+- [ ] PF2c: no background loop takes a connection of the `requests` pool, which a test proves with every loop running and the `work` and `events` pools full; a rule run never waits for a long job; an import yields while the people's gates have waiters.
+- [ ] PF2d: a start costs at most 4 statements, a rule run with a label and a notice at most 30, the incoming address at most 6; the gauges read no finished job.
+- [ ] PF2e: "recent" reads at most 2,000 versions in its first step, and gives the rows of the former query in every test, also when the window is too small.
+- [ ] PF2f: a quick search runs at most 8 statements in at most 2 acquires; the memo is dropped when the permission generation moves; a search over `/mcp` counts in the search class.
+- [ ] PF2g: a release of 2,000 pages in development runs at least 60 pages a second; no transaction of a run lasts over 5 s; a run of 50,000 pages finishes through hand-overs; the audit and outbox events of each page are those of the single form.
+- [ ] PF2h: an imported page rewrites its search document once.
+- [ ] Stress test 4 shows each mark of "Load budget, all items", or names the one that missed.
+
+## How the product owner tests it
+
+Nothing new is on screen. In the stress test report:
+
+- the run of a rule ends within seconds while imports run;
+- notifications arrive within a second at four times the model;
+- the start screen opens within its budget while the server is busy;
+- search turns away fewer people at 200 active;
+- a release of a large space runs at 50 pages a second;
+- people do not notice an import.
+
+## Decisions
+
+Each decided on the product owner's behalf on 2026-12-14; each may be overruled.
+
+| | Decision |
+|---|---|
+| D1 | Background work gets pools of its own (`work`, `events`) instead of a larger shared pool. On 8 vCPUs a larger pool adds contention, and only separate pools keep the reserve of saving |
+| D2 | Notifications check their recipients with `perm_page_readers` and write all of one event in one transaction. The rule is the existing one, held by the matrix test |
+| D3 | Job slots become lanes by class (`rules` 4, `short` 1, `long` 2), as constants. A setting comes only if stress test 4 shows the sizes depend on the machine |
+| D4 | The feed walks a bounded window of the newest versions, widened as search does, instead of relying on the planner to keep a newest-first walk |
+| D5 | The release keeps its mark of 50 pages a second. If PF2g reaches less than 60 in development, the mark goes back to the product owner with the measurement |
+| D6 | An import is kept apart from people by pacing on the people's admission gates and by the `work` pool, not by priority in the operating system |
+| D7 | `/mcp` builds its tool catalogue once per process, and its inner calls take the class of their route |
+| D8 | Consumer lag is measured from `sequenced_at` as well as from `created_at`. D9 of spec 068 (1 s at p95) applies to the first; a long writer transaction is the writer's lag, not the consumer's |
+| D9 | Four times the model of search at 5,000 people is not claimed on the 8-vCPU test server; the budget is per search, and the claim stays that of beta (ADR-043) |
+| D10 | Stress test 4 places the rules by measured share of writes, so F1 tests 4 runs a second; 16 a second runs as a separate step with no mark |
+
+## Not proven
+
+- **Every cause above that rests on the server's plans** (M3), the server's commits (M6), or the split of B5 (M2) is a candidate until stress test 4 measures it.
+- **The plan shapes here come from generated data.** They show what PostgreSQL may choose and how much each shape reads, not what it chose on the server.
+- **Whether three pools of 20, 6 and 6 are the right sizes.** PF2a's metrics decide.
+- **Whether four lanes per consumer are enough at four times the model** once a notification is cheap. The B2 measurement of stress test 4 decides.
+- **Search at four times the model**, on any machine.
+
+## Provenance
+
+Own design, from the measurements of stress test 3 and the code of main `ea8314d`. PostgreSQL 16 documentation, read on 2026-12-14:
+
+- "Routine Vacuuming" and "Heap-Only Tuples": what a held snapshot keeps from vacuum, and when an update can be HOT;
+- "auto_explain";
+- "pg_stat_statements" (`track_planning`);
+- "The Cumulative Statistics System" (`pg_stat_wal`).
+
+The pgx v5 documentation of `pgxpool.Stat` (acquire duration and empty acquires) and of `pgx.Batch`.
