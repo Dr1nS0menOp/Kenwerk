@@ -10,6 +10,7 @@ import { Field } from '../../components/ui';
 import type { Rule } from '../rule-definition';
 import type { Chain } from './chain-model';
 import { ActingFields } from './rule-acting';
+import { SigningSecret, callsAnotherSystem } from './signing-secret';
 
 export function RuleSettingsTab({
   saved,
@@ -43,6 +44,7 @@ export function RuleSettingsTab({
         <span className="muted">{t('ruleChain.ownerTold')}</span>
       </div>
       <ActingFields chain={chain} onChange={onChange} spaceId={saved.space_id} saved={saved} />
+      {saved.you_hold && callsAnotherSystem(saved.definition.actions) && <SigningSecret rule={saved} />}
     </section>
   );
 }

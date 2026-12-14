@@ -15,7 +15,7 @@ export function callsAnotherSystem(actions: RuleAction[]): boolean {
   );
 }
 
-/** The row of the details card: only the holder of a saved rule that makes calls sees it. */
+/** The row of the Settings tab: only the holder of a saved rule that makes calls sees it. */
 export function SigningSecret({ rule }: { rule: Rule }) {
   const { t } = useTranslation();
   const [secret, setSecret] = useState<string | null>(null);

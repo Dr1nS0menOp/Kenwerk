@@ -242,12 +242,14 @@ test.describe('rules as a chain of cards', () => {
     ).toHaveCount(0);
     await checkAccessibility(page);
 
-    // A saved rule that makes calls has a secret its holder replaces, and sees once.
+    // A saved rule that makes calls has a secret its holder replaces, and sees once, in its Settings.
     const id = await makeRule(page, space.id, 'Calls out', {
       trigger: { kind: 'page.published' },
       actions: [{ type: 'webhook', address: 'https://hooks.example.com/x', body: '{}' }],
     });
     await page.goto(`/rules/${id}`);
+    await expect(page.getByRole('button', { name: 'Replace', exact: true })).toHaveCount(0);
+    await page.goto(`/rules/${id}/settings`);
     await page.getByRole('button', { name: 'Replace', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'The signing secret of this rule' });
     await expect(dialog.locator('code')).toHaveText(/^whsec_[A-Za-z0-9+/_-]{40,}=*$/);
