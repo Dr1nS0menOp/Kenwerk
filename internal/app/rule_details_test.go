@@ -151,6 +151,9 @@ func TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit(t *testing.T) {
 		e.count(`SELECT count(*) FROM notifications WHERE data::text LIKE '%left the team%'`) != 0 {
 		t.Fatal("the reason went somewhere but the audit log")
 	}
+	if e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule' AND data->>'what' = 'taken_over'", owner.id) != 1 {
+		t.Fatal("the previous holder was not told")
+	}
 	// The holder needs no reason for what they do with their own rule.
 	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": true, "definition": tag, "take_over": true})
 }
@@ -171,7 +174,8 @@ func TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails(t *testing.T) {
 	owner, _, space, _ := ruleTeam(t, e)
 	second := secondManager(t, e, space, owner)
 	id := owner.rule(space, "Tag", tagDefinition("x"))
-	second.want(409, "PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", true, tagDefinition("x")), map[string]any{"description": "mine"}))
+	// Not switched on, so only the choice of who may change the rule keeps the second manager out.
+	second.want(409, "PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, tagDefinition("x")), map[string]any{"description": "mine"}))
 	if got := second.ok("GET", "/api/v1/rules/"+id, nil); got["you_may_change"] != false || got["you_hold"] != false {
 		t.Fatalf("the second manager is told %v", got)
 	}
@@ -189,7 +193,7 @@ func TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder(t *
 	if e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule' AND data->>'what' = 'changed_by_other'", owner.id) != 1 {
 		t.Fatal("the holder was not told")
 	}
-	if e.count(`SELECT count(*) FROM audit_entries WHERE action = 'rule.changed' AND actor_id = $1 AND payload::text LIKE '%"changed":["definition","enabled","description"]%'`, second.id) != 1 {
+	if e.count(`SELECT count(*) FROM audit_entries WHERE action = 'rule.changed' AND actor_id = $1 AND payload::text LIKE '%"changed":["definition","enabled","description"]%' AND payload::text LIKE '%"by_other_than_holder":true%'`, second.id) != 1 {
 		t.Fatal("the audit does not say who changed what")
 	}
 }
@@ -287,6 +291,9 @@ func TestEveryFailureIsToldAtMostOnceAnHour(t *testing.T) {
 	e, reader, id, page := failingRule(t, "every")
 	owner := ruleOwner(e, id)
 	failOnce(e, reader, page)
+	// A second later, so only the hour keeps the second failure from being told, not the one second a
+	// notice is keyed by.
+	time.Sleep(1100 * time.Millisecond)
 	failOnce(e, reader, page)
 	if got := failureNotices(e, owner); got != 1 {
 		t.Fatalf("%d notices for two failures within the hour", got)
@@ -341,6 +348,9 @@ func skipNotices(e *env, owner string) int {
 func TestTheOwnerIsToldOnceADayOfAStepSkippedForAValueOnEveryRun(t *testing.T) {
 	e, owner, id := ruleWithRuns(t, "first", skippedSteps, skippedSteps)
 	tellOwnersOfSkippedValues(e)
+	// A second later, so only the day keeps the second notice from being told, not the one second a
+	// notice is keyed by.
+	time.Sleep(1100 * time.Millisecond)
 	tellOwnersOfSkippedValues(e)
 	if got := skipNotices(e, owner); got != 1 {
 		t.Fatalf("%d notices in a day", got)

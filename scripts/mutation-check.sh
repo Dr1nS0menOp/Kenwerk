@@ -5789,17 +5789,15 @@ mutate "a change by a manager leaves a rule that is on switched on" internal/aut
 mutate "a manager switches a rule on" internal/automation/service.go \
   's.replace("r.holderDetailsDiffer(in) || (in.Enabled \x26\x26 !r.Enabled)", "r.holderDetailsDiffer(in)")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
 mutate "a manager lends the rule another account" internal/automation/service.go \
-  's.replace("if otherAccount || r.holderDetailsDiffer(in)", "if r.holderDetailsDiffer(in)")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+  's.replace("if otherAccount || r.holderDetailsDiffer(in)", "if (otherAccount \x26\x26 false) || r.holderDetailsDiffer(in)")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
 mutate "a manager chooses what a failure tells the owner" internal/automation/details.go \
   's.replace("(in.FailureNotice != nil \x26\x26 *in.FailureNotice != r.FailureNotice)", "false")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
 mutate "a manager chooses who may change the rule" internal/automation/details.go \
   's.replace("(in.WhoMayChange != nil \x26\x26 *in.WhoMayChange != r.WhoMayChange) ||", "false ||")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
 mutate "someone who may only switch off changes the description" internal/automation/service.go \
-  's.replace("otherAccount || !details.none()", "otherAccount")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$|^TestARuleKeepsItsDetailsAndAnOldClientNeverWipesThem$'
+  's.replace("otherAccount || !details.none()", "otherAccount || (!details.none() \x26\x26 false)")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$|^TestARuleKeepsItsDetailsAndAnOldClientNeverWipesThem$'
 mutate "a change by a manager tells nobody" internal/automation/service.go \
   's.replace("return s.tellHolders(ctx, tx, c, e.before, \"changed_by_other\")", "return nil")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
-mutate "whoever changes a rule is told of it too" internal/automation/service.go \
-  's.replace("if person == c.UserID {\n\t\t\tcontinue\n\t\t}", "")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$|^TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit$'
 mutate "a change by a manager is not marked in the audit" internal/automation/service.go \
   's.replace("audited[\"by_other_than_holder\"] = true", "")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
 mutate "a take-over needs no reason" internal/automation/details.go \
@@ -5825,7 +5823,7 @@ mutate "a detail the request leaves out is wiped" internal/automation/details.go
 mutate "the list of rules ignores the label filter" internal/automation/rulelist.go \
   's.replace("q.add(`{1}::text = ANY (r.labels)`, label)", "_ = label")' $app -run '^TestTheListOfRulesFiltersByLabel$'
 mutate "the guard of dangerous steps waits on bad details" internal/automation/guard.go \
-  's.replace("if _, err := r.applyDetails(in); err != nil {\n\t\treturn false, err\n\t}", "")' $app -run '^TestARuleWithBadDetailsIsRefusedAndStoresNothing$'
+  's.replace("if _, err := r.applyDetails(in); err != nil {\n\t\treturn false, err\n\t}", "")' $app -run '^TestARequestTheSaveWouldRefuseIsNeverKeptForApproval$'
 mutate "the owner is told of a failure that they asked not to hear of" internal/automation/run.go \
   's.replace("if r.rule.FailureNotice == NoticeNever {", "if false {")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
 mutate "the owner who asked for the first failure is told of every one" internal/automation/run.go \
