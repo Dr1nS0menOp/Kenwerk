@@ -1402,7 +1402,7 @@ mutate "a chain runs on" internal/automation/match.go \
 mutate "a redirect is followed" internal/outward/outward.go \
   's.replace("CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },", "")' ./internal/outward/ -run TestARedirectIsNotFollowed
 mutate "a private address is allowed" internal/outward/outward.go \
-  's.replace("{ return o.AllowPrivate || isPublic(a) }", "{ return o.AllowPrivate || a.IsValid() }")' ./internal/outward/ -run TestAConnectionToAPrivateAddressIsRefusedAtConnectTime
+  's.replace("return o.AllowPrivate || isPublic(a)", "return o.AllowPrivate || a.IsValid()")' ./internal/outward/ -run TestAConnectionToAPrivateAddressIsRefusedAtConnectTime
 mutate "a delivery goes unsigned" internal/webhooks/webhooks.go \
   's.replace("\"webhook-signature\": signature", "\"webhook-signature\": \"\"+signature[:0]")' $app -run TestAWebhookIsSignedAndHoldsNoText
 mutate "a hook token is not checked" internal/automation/match.go \
@@ -5472,6 +5472,65 @@ mutate_web "the runs of a rule ask for the first page again" src/views/automatio
   's.replace("if (cursor) out.set(\x27cursor\x27, cursor);", "")' src/views/automation/automation-model.test.ts
 mutate_web "the runs of a rule ignore the status in the address" src/views/automation/automation-model.ts \
   's.replace("new URLSearchParams(queryOf(params, [\x27status\x27]))", "new URLSearchParams()")' src/views/automation/automation-model.test.ts
+# Spec 121, wave AU10: signed outgoing calls and the refusal of the installation's own origin.
+mutate "a call to the installation itself is let through" internal/outward/outward.go \
+  's.replace("if s.isOwnOrUnclear(u) {", "if false \x26\x26 s.isOwnOrUnclear(u) {")' ./internal/outward/ -run '^(TestACallToTheInstanceItselfIsRefused|TestTheCheckOfManyAddressesRefusesTheOwnAddressToo)$'
+mutate "an installation that does not know its own host lets every address through" internal/outward/outward.go \
+  's.replace("if err != nil || s.ownHost == \"\" {", "if err != nil {")' ./internal/outward/ -run '^TestAServiceWithoutAnOwnHostRefusesEveryAddress$'
+mutate "a host that cannot be put in the one form is let through" internal/outward/outward.go \
+  's.replace("if err != nil || s.ownHost == \"\" {", "_ = err\n\tif s.ownHost == \"\" {")' ./internal/outward/ -run '^TestAHostThatCannotBeReadIsRefusedLikeTheOwnOne$'
+mutate "the own host with a dot at its end is another host" internal/outward/outward.go \
+  's.replace("strings.TrimSuffix(strings.ToLower(host), \".\")", "strings.ToLower(host)")' ./internal/outward/ -run '^TestACallToTheInstanceItselfIsRefused$'
+mutate "the own address in the mapped form is another address" internal/outward/outward.go \
+  's.replace("return a.Unmap().String(), nil", "return a.String(), nil")' ./internal/outward/ -run '^TestTheOwnAddressIsKnownInItsMappedFormToo$'
+mutate "the own name in other letters is another name" internal/outward/outward.go \
+  's.replace("return idna.Lookup.ToASCII(host)", "return idna.Lookup.ToUnicode(host)")' ./internal/outward/ -run '^TestTheOwnAddressIsKnownInEveryWritingOfAnInternationalName$'
+mutate "a call goes out without its signature" internal/automation/outgoing.go \
+  's.replace("\"webhook-signature\": strings.Join(signatures, \" \"),", "\"webhook-signature\": strings.Join(signatures[:0], \" \"),")' $app -run '^TestACallOfARuleIsSignedWithItsSecret$'
+mutate "the secret that was replaced does not sign beside the new one" internal/automation/outgoing.go \
+  's.replace("return append(secrets, rawOld), nil", "return append(secrets, rawOld[:0]), nil")' $app -run '^TestAReplacedSecretSignsBesideTheNewOneForADay$'
+mutate "a call goes out unsigned when its secret cannot be read" internal/automation/outgoing.go \
+  's.replace("secrets, err := s.signingSecrets(ctx, r.rule.ID)\n\tif err != nil {\n\t\treturn err\n\t}", "secrets, _ := s.signingSecrets(ctx, r.rule.ID)")' $app -run '^TestACallIsNeverSentUnsignedWhenItsSecretCannotBeOpened$'
+mutate "a replaced secret signs after its day" internal/automation/outgoing.go \
+  's.replace("if old == nil || oldUntil == nil || !s.now().Before(*oldUntil) {", "if old == nil || oldUntil == nil {")' $app -run '^TestAReplacedSecretSignsBesideTheNewOneForADay$'
+mutate "a secret sealed for one rule opens for another" internal/automation/outgoing.go \
+  's.replace("return \"automation-rule-secret:\" + ruleID", "return \"automation-rule-secret\"")' $app -run '^TestASecretCopiedToAnotherRuleSignsNoCallOfThatRule$'
+mutate "a replaced secret is never forgotten" internal/automation/outgoing.go \
+  's.replace("WHERE old_until < now()", "WHERE false")' $app -run '^TestTheDailyTaskForgetsAReplacedSecretOnlyAfterItsDay$'
+mutate "a failed call keeps the address in its error" internal/automation/outgoing.go \
+  's.replace("return apperr.Conflict(\"call_failed\", \"The other server could not be reached.\")", "return err")' ./internal/automation/ -run '^TestAFailedCallNeverCarriesItsAddress$'
+mutate "a call that failed because its run ended is called a failure of the other server" internal/automation/outgoing.go \
+  's.replace("if ctx.Err() != nil {\n\t\treturn ctx.Err()\n\t}", "")' ./internal/automation/ -run '^TestAFailureOfOurOwnKeepsItsWordsAndTheEndOfTheContextIsTheContexts$'
+mutate "a call id changes with every try" internal/automation/outgoing.go \
+  's.replace("uuid.NewSHA1(runID, []byte(stepKey)).String()", "uuid.New().String()")' ./internal/automation/ -run '^TestACallIdDependsOnlyOnTheRunAndTheStep$'
+mutate "anyone who manages a rule replaces its secret" internal/automation/outgoing.go \
+  's.replace("if err := s.requireHolder(ctx, c, r); err != nil {", "if err := s.requireHolder(ctx, c, r); err != nil \x26\x26 false {")' $app -run '^TestOnlyTheHolderReplacesTheSecretOfARule$'
+mutate "a take-over leaves the secret of the previous holder" internal/automation/service.go \
+  's.replace("\"DELETE FROM automation_secrets WHERE rule_id = $1\"", "\"DELETE FROM automation_secrets WHERE rule_id = $1 AND false\"")' $app -run '^TestATakeOverEndsTheSecretOfTheCalls$'
+mutate "the secret of a rule can be made by a token" internal/httpapi/handlers_rules.go \
+  's.replace("SessionOnly(manage), on(s.handleRuleSecret)", "manage, on(s.handleRuleSecret)")' $app -run '^TestTheSecretsOfAutomationAreSessionOnlyAndGoThroughApproval$'
+mutate "a replacement of the secret does not lock the row of the rule" internal/automation/outgoing.go \
+  's.replace("FOR UPDATE`, id, r.OwnerID", "`, id, r.OwnerID")' $app -run '^TestAReplacementThatLostTheRaceToATakeOverWritesNoSecret$'
+mutate "a replacement of the secret after a take-over is not refused" internal/automation/outgoing.go \
+  's.replace("if errors.Is(err, pgx.ErrNoRows) {\n\t\t\treturn errMoved()\n\t\t}", "")' $app -run '^TestAReplacementThatLostTheRaceToATakeOverWritesNoSecret$'
+mutate "the loopback is reached when private addresses are allowed" internal/outward/outward.go \
+  's.replace("if o.RefuseLoopback \x26\x26 isLoopbackOrUnspecified(a) {", "if false \x26\x26 isLoopbackOrUnspecified(a) {")' ./internal/outward/ -run '^(TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays|TestAConnectionToTheLoopbackIsRefusedAtConnectTimeWhenItIsAskedFor)$'
+mutate "options that did not ask for it refuse the loopback too" internal/outward/outward.go \
+  's.replace("if o.RefuseLoopback \x26\x26 isLoopbackOrUnspecified(a) {", "if isLoopbackOrUnspecified(a) {")' ./internal/outward/ -run '^TestOptionsThatDoNotRefuseTheLoopbackStillReachIt$'
+mutate "the calls of rules may reach the loopback" internal/app/app.go \
+  's.replace("o.RefuseLoopback = !a.cfg.OutwardAllowLoopbackInTests", "o.RefuseLoopback = false")' $app -run '^TestARuleNeverCallsTheLoopbackWhenPrivateAddressesAreAllowed$'
+mutate "the unspecified address is reached" internal/outward/outward.go \
+  's.replace("return a.IsLoopback() || a.IsUnspecified()", "return a.IsLoopback()")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
+mutate "a loopback address in the mapped form is reached" internal/outward/outward.go \
+  's.replace("func isLoopbackOrUnspecified(a netip.Addr) bool {\n\ta = a.Unmap()\n", "func isLoopbackOrUnspecified(a netip.Addr) bool {\n")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
+mutate "a name below localhost is not the machine" internal/outward/outward.go \
+  's.replace("host == \"localhost\" || strings.HasSuffix(host, \".localhost\")", "host == \"localhost\"")' ./internal/outward/ -run '^TestTheNamesAndLiteralsOfTheLoopbackAreRefusedWhenPrivateIsAllowed$'
+mutate "the names of the loopback are not refused before a call" internal/outward/outward.go \
+  's.replace("(s.options.RefuseLoopback \x26\x26 isLoopbackHost(host))", "(false \x26\x26 isLoopbackHost(host))")' ./internal/outward/ -run '^TestTheNamesAndLiteralsOfTheLoopbackAreRefusedWhenPrivateIsAllowed$'
+mutate_web "the trigger of an incoming call is listed in two groups" src/views/rule-definition.ts \
+  's.replace("export const ENGINE_TRIGGERS = [\x27schedule\x27];", "export const ENGINE_TRIGGERS = [\x27schedule\x27, \x27incoming\x27];")' src/views/rule-chain/signing-secret.test.ts
+mutate_web "a call inside a For each step is not found to need a secret" src/views/rule-chain/signing-secret.tsx \
+  's.replace("|| callsAnotherSystem(action.steps ?? [])", "|| false")' src/views/rule-chain/signing-secret.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

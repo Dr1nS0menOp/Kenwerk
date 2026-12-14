@@ -19,9 +19,11 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/net/idna"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -45,6 +47,13 @@ type Options struct {
 	AllowPrivate bool
 	// TLSNotes keeps what each call's TLS negotiated (spec 112, D19); nil notes nothing.
 	TLSNotes *tlsnote.Book
+	// PublicURL is the address of this installation. A service made without it refuses every
+	// address, because it cannot tell which host is its own (spec 121, D17).
+	PublicURL *url.URL
+	// RefuseLoopback makes the options refuse the machine itself (localhost, names below it, loopback
+	// and unspecified addresses), whatever AllowPrivate says. The calls of rules use it (spec 121,
+	// D110); the mail server and the connections keep their way of reaching a relay on this machine.
+	RefuseLoopback bool
 }
 
 // Service keeps the list of allowed hosts and makes calls.
@@ -52,11 +61,80 @@ type Service struct {
 	pool    *pgxpool.Pool
 	options Options
 	client  *http.Client
+	// ownHost is the host of this installation in the form canonicalHost gives; empty when it is
+	// not known, and then no address passes.
+	ownHost string
 }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool, o Options) *Service {
-	return &Service{pool: pool, options: o, client: newClient(o)}
+	s := &Service{pool: pool, options: o, client: newClient(o)}
+	if o.PublicURL != nil {
+		// A host that cannot be put in the one form leaves ownHost empty: the service then refuses
+		// everything, which is the safe way to fail.
+		s.ownHost, _ = canonicalHost(o.PublicURL.Hostname())
+	}
+	return s
+}
+
+// canonicalHost puts a host in the one form that every spelling of it shares: lower case, without
+// the dot that ends a complete name, in ASCII (punycode) when it holds letters of other scripts,
+// and an address without its IPv4-mapped form. net/http converts a name the same way when it
+// connects, so two spellings that reach one host are one here.
+func canonicalHost(host string) (string, error) {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.Unmap().String(), nil
+	}
+	if isASCII(host) {
+		return host, nil
+	}
+	return idna.Lookup.ToASCII(host)
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// errOwnOrigin refuses a call to the installation itself, so no call can loop back into it through
+// the outside (spec 121, D17).
+func errOwnOrigin() error {
+	return apperr.Invalid("Calls cannot go to this installation itself, or to this machine.")
+}
+
+// isOwnOrUnclear says whether an address is the installation's own, whatever its scheme and port:
+// the host is what the installation is reached by, and a port or a scheme is no reason to trust it.
+// A host that cannot be put in canonical form, or an installation that does not know its own host,
+// counts as own, so every doubt ends in a refusal. The machine itself (localhost, a name below it, a
+// loopback or unspecified address) counts as own too, whatever AllowPrivate says.
+func (s *Service) isOwnOrUnclear(u *url.URL) bool {
+	host, err := canonicalHost(u.Hostname())
+	if err != nil || s.ownHost == "" {
+		return true
+	}
+	return host == s.ownHost || (s.options.RefuseLoopback && isLoopbackHost(host))
+}
+
+// isLoopbackHost says whether a host in canonical form is this machine: the name localhost, a name
+// below it, or a loopback or unspecified address. The address check at connect time refuses the
+// addresses as well; the names are refused here too so a setting for private networks, which a name
+// like localhost would pass for a host that an administrator allowed, never reaches the machine.
+func isLoopbackHost(host string) bool {
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && isLoopbackOrUnspecified(a)
+}
+
+func isLoopbackOrUnspecified(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsLoopback() || a.IsUnspecified()
 }
 
 // isPublic refuses every kind of address that is not on the open internet.
@@ -85,8 +163,14 @@ func isSharedOrReserved(a netip.Addr) bool {
 	return false
 }
 
-// Allows reports whether these options let a connection reach a.
-func (o Options) Allows(a netip.Addr) bool { return o.AllowPrivate || isPublic(a) }
+// Allows reports whether these options let a connection reach a. Options that refuse the loopback
+// never reach the machine itself (loopback and unspecified addresses), whatever AllowPrivate says.
+func (o Options) Allows(a netip.Addr) bool {
+	if o.RefuseLoopback && isLoopbackOrUnspecified(a) {
+		return false
+	}
+	return o.AllowPrivate || isPublic(a)
+}
 
 // Dialer connects only to an address these options allow. It checks the address at the
 // moment of connecting: a name that changes between a check and the call gains nothing,
@@ -187,13 +271,26 @@ func (s *Service) parseTarget(address string) (*url.URL, error) {
 	if err != nil || u.Hostname() == "" || u.User != nil {
 		return nil, apperr.Invalid("That is not an address.")
 	}
-	if u.Scheme != "https" && !(s.options.AllowPrivate && u.Scheme == "http") {
-		return nil, apperr.Invalid("Calls go over https.")
+	if err := s.checkSchemeAndPort(u); err != nil {
+		return nil, err
 	}
-	if port := u.Port(); port != "" && port != "443" && !s.options.AllowPrivate {
-		return nil, apperr.Invalid("Calls go to the normal https port.")
+	// Here, and not in Target, so that Refusals, which never calls Target, holds it as well.
+	if s.isOwnOrUnclear(u) {
+		return nil, errOwnOrigin()
 	}
 	return u, nil
+}
+
+// checkSchemeAndPort holds a call to https on its normal port; private addresses may use http and
+// any port.
+func (s *Service) checkSchemeAndPort(u *url.URL) error {
+	if u.Scheme != "https" && !(s.options.AllowPrivate && u.Scheme == "http") {
+		return apperr.Invalid("Calls go over https.")
+	}
+	if port := u.Port(); port != "" && port != "443" && !s.options.AllowPrivate {
+		return apperr.Invalid("Calls go to the normal https port.")
+	}
+	return nil
 }
 
 func (s *Service) allowed(ctx context.Context, host string) (bool, error) {

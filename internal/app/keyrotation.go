@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/automation"
 	"github.com/kenwerk/kenwerk/internal/connections"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/keys"
@@ -59,6 +60,15 @@ var sealedColumns = []sealedColumn{
 		readPage: `SELECT id::text, old_secret FROM webhook_endpoints
 			WHERE old_secret IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
 		reseal: `UPDATE webhook_endpoints SET old_secret = $2 WHERE id::text = $1 AND old_secret = $3`},
+	// The signing secret of the calls a rule sends is sealed for its rule (spec 121, PLT-182).
+	{table: "automation_secrets", column: "secret", id: "rule_id", context: func(id string) (string, error) { return automation.SecretContext(id), nil },
+		readPage: `SELECT rule_id::text, secret FROM automation_secrets
+			WHERE secret IS NOT NULL AND rule_id::text > $1 ORDER BY rule_id::text LIMIT $2`,
+		reseal: `UPDATE automation_secrets SET secret = $2 WHERE rule_id::text = $1 AND secret = $3`},
+	{table: "automation_secrets", column: "old_secret", id: "rule_id", context: func(id string) (string, error) { return automation.SecretContext(id), nil },
+		readPage: `SELECT rule_id::text, old_secret FROM automation_secrets
+			WHERE old_secret IS NOT NULL AND rule_id::text > $1 ORDER BY rule_id::text LIMIT $2`,
+		reseal: `UPDATE automation_secrets SET old_secret = $2 WHERE rule_id::text = $1 AND old_secret = $3`},
 	{table: "mail_queue", column: "sealed", id: "id", context: fixedContext(accountMailContext),
 		readPage: `SELECT id::text, sealed FROM mail_queue
 			WHERE sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,

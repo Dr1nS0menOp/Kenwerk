@@ -235,7 +235,14 @@ export const EVENT_TRIGGERS = [
 export const INSTANCE_ONLY_TRIGGERS = ['group.member_added', 'group.member_removed', 'space.created'];
 
 /** The triggers of the rule engine itself, as against the events of pages and people. */
-export const ENGINE_TRIGGERS = ['schedule', 'incoming'];
+export const ENGINE_TRIGGERS = ['schedule'];
+
+/**
+ * What belongs to the group "Webhooks" (PLT-145): the one trigger that another system starts, and
+ * the two steps that call another system. Wave AU9's signed address joins the same trigger.
+ */
+export const WEBHOOK_TRIGGERS = ['incoming'];
+export const WEBHOOK_ACTIONS = ['webhook', 'chat'];
 
 export const TRIGGERS = [...EVENT_TRIGGERS, 'schedule', 'manual', 'incoming'];
 

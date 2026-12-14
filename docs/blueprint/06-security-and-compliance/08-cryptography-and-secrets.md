@@ -23,6 +23,7 @@ ASVS 11.1.2 asks for an inventory, and ASVS 11.1.4 for one that covers what a qu
 | ID tokens | Signature checked through `go-oidc` | The provider's public keys | Memory | Classical: the identity provider decides | built |
 | Unsubscribe tokens | Sealed with the keyring | KEK | In the link | Holds | built |
 | Webhook signatures | HMAC-SHA-256 | Secret per endpoint, sealed | `webhook_endpoints` | Holds | built |
+| Signatures of the calls of a rule | HMAC-SHA-256 (Standard Webhooks), `webhooks.Sign` | Secret per rule, sealed, replaceable with a day of overlap | `automation_secrets` | Holds | built (spec 121, AU10) |
 | Analytics in counts mode | HMAC with a salt per day | Salt, deleted daily | Memory or a table | Holds | built |
 | Outgoing TLS (mail, identity provider, webhooks, helpers, PostgreSQL) | TLS 1.3 first, 1.2 allowed; key exchange X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, then X25519, P-256, P-384, named explicitly | The other server's certificate | What was negotiated per server: `tls_observations` | Hybrid ML-KEM: holds where the other side offers it; TLS 1.2 mail is listed | built (spec 112) |
 | Incoming TLS | Ends at the reverse proxy; the guide prescribes TLS 1.3 with X25519MLKEM768 | The proxy's certificate | The proxy | Holds when the proxy is set as the guide says | the operator's (SEC-728) |

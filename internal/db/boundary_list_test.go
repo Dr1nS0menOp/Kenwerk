@@ -206,6 +206,7 @@ var tableOwners = map[string]string{
 	"automation_rules":   "internal/automation",
 	"automation_runs":    "internal/automation",
 	"automation_hooks":   "internal/automation",
+	"automation_secrets": "internal/automation",
 	"outgoing_hosts":     "internal/outward",
 	"tls_observations":   "internal/tlsnote",
 	"webhook_endpoints":  "internal/webhooks",
@@ -261,6 +262,7 @@ var crossings = map[crossing]int{
 	// key rotation and the checks at start), which spans the tables of many modules.
 	{"internal/app", "audit_events"}:          3,
 	{"internal/app", "audit_pending"}:         2,
+	{"internal/app", "automation_secrets"}:    4,
 	{"internal/app", "backup_requests"}:       1,
 	{"internal/app", "backup_restore_checks"}: 2,
 	{"internal/app", "backup_runs"}:           2,

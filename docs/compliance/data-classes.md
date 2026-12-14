@@ -185,6 +185,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `webhook_deliveries` | O | |
 | `automation_rules` | C, P | C: `name`, `definition`. P: `owner_id`, `account_id` |
 | `automation_runs` | C | `context`, `steps`, `report` |
+| `automation_secrets` | S | `secret`, `old_secret`: the signing secrets of the outgoing calls of a rule, sealed with the rule's id (spec 121, AU10) |
 | `automation_hooks` | S | `token_hash` |
 | `outgoing_hosts` | O | `added_by` is P |
 | `outbox_events`, `event_log`, `event_cursors`, `event_head`, `event_retries`, `event_transport` | O | Ids and small fields, never text (SEC-009) |

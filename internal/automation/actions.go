@@ -29,7 +29,8 @@ func comment(text string) (json.RawMessage, error) {
 // act does one action, or says what it would do in a test run. The answer is a note
 // for the log: on a real run a note means the step was skipped. Every change goes
 // through the method a person would use, with the account as caller (D10).
-func (s *Service) act(ctx context.Context, r *run, a Action, page *uuid.UUID) (string, error) {
+func (s *Service) act(ctx context.Context, r *run, d doing) (string, error) {
+	a, page := d.action, d.page
 	values, audience, err := s.values(ctx, r, a, page)
 	if errors.Is(err, errNoValue) || audience.editorsOnly && !isMessage(a.Type) {
 		// A word kept for editors may only be told to editors, which only a message can make sure of.
@@ -43,7 +44,7 @@ func (s *Service) act(ctx context.Context, r *run, a Action, page *uuid.UUID) (s
 	}
 	switch a.Type {
 	case ActWebhook, ActChat:
-		return "", s.callOut(ctx, a, values)
+		return "", s.callOut(ctx, r, d, values)
 	case ActNotify, ActMail:
 		return s.message(ctx, r, a, sending{page: page, values: values, audience: audience})
 	case ActTemplate:
@@ -278,32 +279,6 @@ func (s *Service) assignTask(ctx context.Context, r *run, a Action, page uuid.UU
 	}
 	_, err = s.Pages.Publish(ctx, r.caller, page, pages.PublishInput{Title: d.Title, Document: raw, BaseVersion: d.CurrentVersion, Summary: "Task from a rule"})
 	return "", err
-}
-
-// callOut sends through the one outward client. The host must be on the list when the
-// call is made, not only when the rule was saved.
-func (s *Service) callOut(ctx context.Context, a Action, values map[string]string) error {
-	body := a.Body
-	if a.Type == ActChat {
-		raw, err := json.Marshal(map[string]string{"text": expand(a.Text, values)})
-		if err != nil {
-			return err
-		}
-		body = string(raw)
-	} else {
-		var err error
-		if body, err = expandJSON(body, values); err != nil {
-			return apperr.Invalid("The body of this call is not JSON.")
-		}
-	}
-	answer, err := s.Outward.Post(ctx, a.Address, []byte(body), nil)
-	if err != nil {
-		return err
-	}
-	if answer.Status < 200 || answer.Status >= 300 {
-		return apperr.Conflict("call_refused", "The other server said no.")
-	}
-	return nil
 }
 
 // preview says what a step would do, using the same permission rule the real step

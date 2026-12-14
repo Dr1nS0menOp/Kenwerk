@@ -40,6 +40,7 @@ var approvalRoutes = map[string]bool{
 	"PATCH /api/v1/webhooks/{id}":                       true,
 	"POST /api/v1/webhooks/{id}/rotate":                 true,
 	"POST /api/v1/rules/{id}/hook":                      true,
+	"POST /api/v1/rules/{id}/secret":                    true,
 	"DELETE /api/v1/spaces/{id}":                        true,
 	"DELETE /api/v1/trash/{id}":                         true,
 	"POST /api/v1/spaces/{id}/trash/bulk":               true,
@@ -89,6 +90,7 @@ var secretRoutes = map[string]bool{
 	"POST /api/v1/spaces/{id}/webhooks":               true,
 	"POST /api/v1/webhooks/{id}/rotate":               true,
 	"POST /api/v1/rules/{id}/hook":                    true,
+	"POST /api/v1/rules/{id}/secret":                  true,
 	// An invitation or a reset link signs a person up or in, and a public link opens a page to
 	// anyone who holds it.
 	"POST /api/v1/admin/invitations":               true,

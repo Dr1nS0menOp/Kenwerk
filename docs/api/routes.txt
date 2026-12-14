@@ -518,6 +518,7 @@ POST /api/v1/pending-actions/{id}/approve                      sensitive authent
 POST /api/v1/pending-actions/{id}/refuse                       session-only authenticated scope:none
 POST /api/v1/rules/{id}/hook                                   session-only object:space.automation scope:spaces:manage ask
 POST /api/v1/rules/{id}/run                                    object:page.view scope:content:write
+POST /api/v1/rules/{id}/secret                                 session-only object:space.automation scope:spaces:manage ask
 POST /api/v1/rules/{id}/test                                   object:space.automation scope:spaces:manage
 POST /api/v1/saved-blocks                                      authenticated scope:content:write
 POST /api/v1/setup                                             public

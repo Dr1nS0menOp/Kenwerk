@@ -8,8 +8,188 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"testing"
 )
+
+// ownService is a service for an installation at address, which needs no database: an address
+// that is refused for being the installation's own is refused before the list of hosts is read.
+func ownService(t *testing.T, address string, allowPrivate bool) *Service {
+	t.Helper()
+	public, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewService(nil, Options{AllowPrivate: allowPrivate, PublicURL: public})
+}
+
+// Loopback and unspecified addresses are the machine itself, and for the calls of rules no setting
+// for private networks opens them: an installation that may call its own network still never lets a
+// rule call itself. Options that do not ask for the refusal keep the way mail reaches a local relay.
+func TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays(t *testing.T) {
+	o := Options{AllowPrivate: true, RefuseLoopback: true}
+	for _, s := range []string{"127.0.0.1", "127.1.2.3", "::1", "0.0.0.0", "::", "::ffff:127.0.0.1", "::ffff:0.0.0.0"} {
+		if o.Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was allowed", s)
+		}
+	}
+	for _, s := range []string{"10.1.2.3", "192.168.1.1", "8.8.8.8"} {
+		if !o.Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused although private addresses are allowed", s)
+		}
+	}
+}
+
+// The refusal is asked for, never assumed: mail and the connections reach a relay on this machine
+// as before.
+func TestOptionsThatDoNotRefuseTheLoopbackStillReachIt(t *testing.T) {
+	o := Options{AllowPrivate: true}
+	for _, s := range []string{"127.0.0.1", "::1", "0.0.0.0"} {
+		if !o.Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused by options that do not refuse the loopback", s)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer srv.Close()
+	resp, err := newClient(o).Get(srv.URL)
+	if err != nil {
+		t.Fatalf("a relay on this machine was refused: %v", err)
+	}
+	_ = resp.Body.Close()
+}
+
+func TestAConnectionToTheLoopbackIsRefusedAtConnectTimeWhenItIsAskedFor(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the call got through") }))
+	defer srv.Close()
+	resp, err := newClient(Options{AllowPrivate: true, RefuseLoopback: true}).Get(srv.URL)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("the loopback address was reached")
+	}
+	if !errors.Is(err, ErrRefused) {
+		t.Fatalf("wrong error: %v", err)
+	}
+}
+
+// The name of the machine is refused before it is looked up, in every writing of it.
+func TestTheNamesAndLiteralsOfTheLoopbackAreRefusedWhenPrivateIsAllowed(t *testing.T) {
+	public, err := url.Parse("https://wiki.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewService(nil, Options{AllowPrivate: true, RefuseLoopback: true, PublicURL: public})
+	for _, address := range []string{
+		"https://localhost/x", "https://LOCALHOST./x", "https://api.localhost/x", "http://localhost:8080/x",
+		"https://127.0.0.1/x", "https://127.1.2.3/x", "https://[::1]/x", "https://0.0.0.0/x", "https://[::]/x",
+		"https://[::ffff:127.0.0.1]/x",
+	} {
+		if _, err := s.parseTarget(address); err == nil || err.Error() != errOwnOrigin().Error() {
+			t.Errorf("%s: got %v, want the refusal of the machine itself", address, err)
+		}
+	}
+	if _, err := s.parseTarget("https://10.1.2.3/x"); err != nil {
+		t.Errorf("a private address was refused although private addresses are allowed: %v", err)
+	}
+}
+
+// The installation's own address, in every spelling that reaches it, is never called, whatever the
+// scheme and the port (spec 121, D17). Refusals first.
+func TestACallToTheInstanceItselfIsRefused(t *testing.T) {
+	s := ownService(t, "https://wiki.example.com", true)
+	for _, address := range []string{
+		"https://wiki.example.com/hooks/abc",
+		"https://WIKI.Example.COM/hooks/abc",
+		"https://wiki.example.com./hooks/abc",
+		"https://wiki.example.com:443/hooks/abc",
+		"https://wiki.example.com:8443/hooks/abc",
+		"http://wiki.example.com/hooks/abc",
+		"https://wiki.example.com?x=1",
+	} {
+		_, err := s.Target(context.Background(), address)
+		if err == nil || err.Error() != errOwnOrigin().Error() {
+			t.Errorf("%s: got %v, want the refusal of the instance's own address", address, err)
+		}
+	}
+}
+
+func TestTheOwnAddressIsKnownInEveryWritingOfAnInternationalName(t *testing.T) {
+	s := ownService(t, "https://xn--mnchen-3ya.example", false)
+	for _, address := range []string{"https://münchen.example/x", "https://MÜNCHEN.example/x", "https://xn--mnchen-3ya.example/x"} {
+		if _, err := s.Target(context.Background(), address); err == nil || err.Error() != errOwnOrigin().Error() {
+			t.Errorf("%s was not refused as the instance's own: %v", address, err)
+		}
+	}
+	unicode := ownService(t, "https://münchen.example", false)
+	if _, err := unicode.Target(context.Background(), "https://xn--mnchen-3ya.example/x"); err == nil || err.Error() != errOwnOrigin().Error() {
+		t.Errorf("the punycode form of an instance written with letters was not refused: %v", err)
+	}
+}
+
+// An address that is written in the mapped form of IPv6 is the same address as its IPv4 form.
+func TestTheOwnAddressIsKnownInItsMappedFormToo(t *testing.T) {
+	for _, own := range []string{"https://[::ffff:203.0.113.5]", "https://203.0.113.5"} {
+		s := ownService(t, own, false)
+		for _, address := range []string{"https://203.0.113.5/x", "https://[::ffff:203.0.113.5]/x"} {
+			if _, err := s.parseTarget(address); err == nil || err.Error() != errOwnOrigin().Error() {
+				t.Errorf("%s was not refused as the own address %s: %v", address, own, err)
+			}
+		}
+	}
+}
+
+// A host that cannot be put in the one form cannot be compared with the own one, so it is refused
+// like the own one: a doubt never lets a call through.
+func TestAHostThatCannotBeReadIsRefusedLikeTheOwnOne(t *testing.T) {
+	s := ownService(t, "https://wiki.example.com", false)
+	if _, err := s.parseTarget("https://a\u200db.example/x"); err == nil || err.Error() != errOwnOrigin().Error() {
+		t.Fatalf("an address that cannot be read passed the check of the own origin: %v", err)
+	}
+}
+
+func TestAnAddressInAnotherFormIsNotTakenForTheInstance(t *testing.T) {
+	s := ownService(t, "https://wiki.example.com", false)
+	for _, address := range []string{"https://hooks.example.com/x", "https://example.com/x", "https://wiki.example.com.evil.test/x", "https://xwiki.example.com/x"} {
+		if _, err := s.parseTarget(address); err != nil {
+			t.Errorf("%s was refused: %v", address, err)
+		}
+	}
+}
+
+// A service that does not know its own host cannot tell what is its own, so it calls nothing.
+func TestAServiceWithoutAnOwnHostRefusesEveryAddress(t *testing.T) {
+	s := NewService(nil, Options{})
+	if _, err := s.parseTarget("https://hooks.example.com/x"); err == nil {
+		t.Fatal("an address passed a service that does not know its own host")
+	}
+}
+
+// The check list of many addresses holds the same rule as the check of one: the screen shows the
+// refusal on the step before the rule is switched on.
+func TestTheCheckOfManyAddressesRefusesTheOwnAddressToo(t *testing.T) {
+	s := ownService(t, "https://wiki.example.com", false)
+	own := "https://wiki.example.com/hooks/abc"
+	refused, err := s.Refusals(context.Background(), []string{own})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := refused[own]; !ok || got.Error() != errOwnOrigin().Error() {
+		t.Fatalf("the own address was not refused: %v", refused)
+	}
+}
+
+// The call itself checks again: a stored address that became the installation's own is not called.
+func TestARuleCannotCallItsOwnInstanceWhenItCalls(t *testing.T) {
+	reached := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer srv.Close()
+	s := ownService(t, srv.URL, true)
+	if _, err := s.Post(context.Background(), srv.URL+"/hooks/in/x", []byte("{}"), nil); err == nil {
+		t.Fatal("a call to the instance itself was made")
+	}
+	if reached {
+		t.Fatal("the instance's own address was reached")
+	}
+}
 
 func TestOnlyPublicAddressesPass(t *testing.T) {
 	refused := []string{"127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
@@ -30,13 +210,16 @@ func TestAConnectionToAPrivateAddressIsRefusedAtConnectTime(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the call got through") }))
 	defer srv.Close()
 	c := newClient(Options{})
-	resp, err := c.Get(srv.URL)
-	if err == nil {
-		_ = resp.Body.Close()
-		t.Fatal("a private address was reached")
-	}
-	if !errors.Is(err, ErrRefused) {
-		t.Fatalf("wrong error: %v", err)
+	// The server of the test is on the loopback; 10.1.2.3 is private without being the machine itself.
+	for _, address := range []string{srv.URL, "http://10.1.2.3:9/"} {
+		resp, err := c.Get(address)
+		if err == nil {
+			_ = resp.Body.Close()
+			t.Fatalf("%s: a private address was reached", address)
+		}
+		if !errors.Is(err, ErrRefused) {
+			t.Fatalf("%s: wrong error: %v", address, err)
+		}
 	}
 }
 

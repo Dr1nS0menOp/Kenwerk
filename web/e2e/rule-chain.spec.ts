@@ -216,6 +216,47 @@ test.describe('rules as a chain of cards', () => {
     expect((await page.request.get(`/api/v1/rules/${id}`)).status()).toBe(404);
   });
 
+  test('calls to other systems are grouped as Webhooks, and the holder replaces the signing secret', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Calls');
+    await page.goto(`/spaces/${space.key}/settings/automation/new`);
+    await expect(page.getByRole('heading', { name: 'When does this rule run?' })).toBeFocused();
+    const webhooks = page.getByRole('region', { name: 'Webhooks' });
+    await expect(webhooks.getByRole('button', { name: 'Incoming webhook' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'The rule engine' }).getByRole('button', { name: 'Incoming webhook' }),
+    ).toHaveCount(0);
+    await page
+      .getByRole('region', { name: 'Kenwerk' })
+      .getByRole('button', { name: 'Page published', exact: true })
+      .click();
+
+    await page.getByRole('button', { name: 'Add a step after step 1' }).click();
+    await page.getByRole('menuitem', { name: 'Action' }).click();
+    await expect(webhooks.getByRole('button', { name: 'Call a webhook' })).toBeVisible();
+    await expect(webhooks.getByRole('button', { name: 'Post to a chat' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Kenwerk' }).getByRole('button', { name: 'Call a webhook' }),
+    ).toHaveCount(0);
+    await checkAccessibility(page);
+
+    // A saved rule that makes calls has a secret its holder replaces, and sees once.
+    const id = await makeRule(page, space.id, 'Calls out', {
+      trigger: { kind: 'page.published' },
+      actions: [{ type: 'webhook', address: 'https://hooks.example.com/x', body: '{}' }],
+    });
+    await page.goto(`/rules/${id}`);
+    await page.getByRole('button', { name: 'Replace', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'The signing secret of this rule' });
+    await expect(dialog.locator('code')).toHaveText(/^whsec_[A-Za-z0-9+/_-]{40,}=*$/);
+    await checkAccessibility(page);
+    // The dialog has a Close icon and a Close button; the button is the one that says it in words.
+    await dialog.locator('button.primary', { hasText: 'Close' }).click();
+    await expect(dialog).toHaveCount(0);
+  });
+
   test('leaving with changes asks first', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Leave');

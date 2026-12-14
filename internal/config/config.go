@@ -73,6 +73,10 @@ type Config struct {
 	// OutwardAllowPrivate lets outgoing calls reach private addresses and plain http,
 	// for an instance whose outside systems live on its own network.
 	OutwardAllowPrivate bool
+	// OutwardAllowLoopbackInTests lets the calls of rules reach this machine's own loopback address,
+	// which they never do otherwise, for tests that run a receiver of their own there. Load never
+	// sets it and no setting or variable names it, so no installation has it (spec 121, D110).
+	OutwardAllowLoopbackInTests bool
 	// CollabURL and CollabToken point at the service for editing together. Empty
 	// means it is not installed, and pages keep private drafts.
 	CollabURL   string
