@@ -1,6 +1,6 @@
 # Stress test 3: events through PostgreSQL, a hard reset, beta L1 and L2, and the features of waves AU, CI, AV, PQ, MC and TK
 
-Date: 2026-12-14, about two hours of measuring, on the test server of the [first](2026-11-10-stress-test.md) and [second](2026-11-12-stress-test-2.md) tests. The plan and the commands: `scripts/stress/third/RUNBOOK.md`. This file is the plan first and the report after the run: the budgets are fixed before the numbers are written in.
+Date: 2026-12-14, about two hours of measuring (10:18 to 11:59 UTC), on the test server of the [first](2026-11-10-stress-test.md) and [second](2026-11-12-stress-test-2.md) tests. The plan and the commands: `scripts/stress/third/RUNBOOK.md`. The budgets in this file were fixed before the numbers were written in.
 
 Written for: the people who build and run Kenwerk, and the product owner, who decides on NATS (spec 068) and on the beta (`docs/beta-criteria.md`).
 
@@ -37,15 +37,17 @@ The rename of the product (spec 095) breaks the upgrade the plan of 2026-11-15 b
 |---|---|
 | App machine | 8 vCPUs, 32 GB, a disk of 150 GB and a docker disk of 200 GB; PostgreSQL 16 by Compose with `compose.stress.yaml` |
 | Load machine | 4 vCPUs, 8 GB; k6 v2.3.0, Node, Python |
-| Host | 12 cores, 82 GB; the machines of the test share the host with other virtual machines, which are paused for the window |
-| Build | main `ea8314d` and the sha written here after the run |
+| Host | 12 cores, 82 GB; the machines of the test share the host with other virtual machines, which were paused for the window |
+| Build | main `ea8314d`, a fresh install. No newer commit existed on main when the window began, so FX18, AU5 and AU11 are not in this build |
+| Scripts | the commit of the branch that holds this report |
 | Migrations | applied by the `backup` service on a fresh database |
-| Data at the start (`measure.sh preflight`) | people, spaces, pages, versions, files, notifications, database size |
+| Data at the start | 5,001 accounts (5,000 people and one administrator), 301 spaces, about 60,450 pages, 12,145 files, 24,780 notifications. At the end: 191,709 versions, 33,864 comments, 78,316 pages (12,000 of them imported), a database of 2.9 GB |
 | Disk cache of the app machine in Proxmox | Default (no cache): `qm config` shows no cache option |
-| `ANALYZE` | seconds |
-| Events | NATS until the switch at; drained at |
-| Parts switched on | `automation`, `header_footer`, `security_overview`, `virus_scanner` |
-| Limits per person | the defaults (1,200 a minute, 120 heavy a minute) |
+| `ANALYZE` | run before the window; its time was not kept |
+| Events | NATS until the switch to PostgreSQL at 10:20:26; NATS drained at 10:25:11 |
+| Parts switched on | `automation`, `header_footer`, `security_overview`, `virus_scanner`; `guided_templates` from 11:36 for the template sets |
+| Limits per person | the defaults (1,200 a minute, 120 heavy a minute). No 429 answer in any series |
+| Backup | the schedule was set to once a day so that no backup ran inside the window; backup and restore are not part of this test |
 
 ## The models and the budgets
 
@@ -79,56 +81,66 @@ Not run, and why:
 
 ## Results in short
 
+"Holds" means every mark of the row holds. "Missed" names the mark. All numbers come from one node of 8 vCPUs.
+
 | Question | Mark | Result |
 |---|---|---|
-| G2: B3 and B5 on the server | lag p95 under 1 s at four times the model; queue under 2% of database time | |
-| G2: the drain | `nats_drained_at` set | |
-| G3: hard reset under load | every row of `g3-check.sh` holds | |
-| Beta L1 at 50 people | busy under 1% for reading and saving; page p95 at most 300 ms; publish p95 at most 500 ms; no wrong answer | |
-| Beta L2 at 200 people | nothing lost or wrong; no save failed; search turned away before reading; recovery by itself | |
-| F1 rules on edits | see the budget | |
-| F2 signed calls | | |
-| F3 scheduled rules | | |
-| F4 imports | | |
-| F5 scanner | | |
-| F6 tokens and `/mcp` | | |
-| F7 editing together | | |
-| F8 everything at once | | |
-| PQ1 | | |
-| Events by type for EV3 | | |
+| G2: B3 on the server | lag p95 under 1 s at four times the model; queue under 2% of database time | **Sequencer holds** (p95 594 ms at 19.5 events a second). **Notifications missed** (p95 9.8 s, max 14.5 s) and **webhooks missed** (p95 1.5 s) at 19.5 a second. At 5.4 a second all three hold (p95 below 620 ms). Queue share 0.53% of database time (both rates together): holds |
+| G2: B5, a transaction held open 13 minutes | none written; the lag is the result | Sequencer lag p50 11.6 s, p95 62 s; notifications p95 207 s; webhooks p95 232 s. Everything caught up by the end (all cursors at the head one minute after the transaction ended) |
+| G2: the drain | `nats_drained_at` set | Holds: drained 4 min 45 s after the switch |
+| G3: hard reset under load | every row of `g3-check.sh` holds | **Two rows missed** as the script counts them, and a third mark ("no file of the scanner stuck") missed by a wait of 28.5 minutes: the save-event row (215 pages, all of them pages under document control, which that row must not count: 0 once they are left out, as `ledger.sql` now does) and F1 (2 runs of rules still `running`). No acknowledged publish lost. See G3 |
+| Beta L1 at 50 people | busy under 1% for reading and saving; page p95 at most 300 ms; publish p95 at most 500 ms; no wrong answer | Holds: busy 0, page p95 97 ms, publish p95 187 ms, checks 100% |
+| Beta L2 at 200 people | nothing lost or wrong; no save failed; search turned away before reading; recovery by itself | Holds: 24.1% of requests answered 503, all of them search and quick search (6,984); no read, draft or publish was turned away; checks 100% |
+| F1 rules on edits | run ends within 5 s at p95; lag of `automation` under 1 s; the people's budgets hold | **Missed on every mark.** No run failed. A run took 63 s at p50 and 133 s at p95 from the event to its end; the lag of `automation` p95 was 1.6 s; the people's page p95 was 3.0 s |
+| F2 signed calls | 0 refused; incoming p95 under 100 ms | Signatures hold: 320 calls, 0 refused. **Incoming p95 missed** (982 ms), beside a queue of unfinished runs from F1 |
+| F3 scheduled rules | every run within 15 minutes; none fails; the people's budgets hold | Holds: 100 of 100 done, last run 141 s after the burst; page p95 271 ms, publish p95 380 ms |
+| F4 imports | both `done` with the file's counts; at least 10 pages a second in all; memory under 256 MiB; people's budgets hold | Counts, speed (21.8 a second) and memory (137 MiB) hold. **People's budgets missed**: page p95 353 ms, publish p95 803 ms |
+| F5 scanner | oldest file at most 60 s; empty within 5 minutes; upload p95 under 2 s | Holds: oldest 4 s and 5 s, empty at the end, upload p95 262 and 279 ms; test file rejected in 4.2 s, clean file passed in 3.2 s |
+| F6 tokens and `/mcp` | no error or 429; at most 10 ms more than a session; at most 10 ms more over `/mcp` | Token calls hold (+4 ms and -16 ms). `/mcp` `get_page` +7 ms holds; **`/mcp` search +11 ms misses by 1 ms**. No 429; 14 answers 503 (0.12%) |
+| F7 editing together | every editor joins; a change within 1 s at p95; the people's budgets hold | Holds: 100 of 100 joined, 0 problems, p95 6 ms, max 71 ms. Stores a second were not measured |
+| F8 everything at once | nothing lost or wrong; recovery within 3 minutes | No wrong answer (checks 100%), no 429, `/readyz` back at once. Results: page p95 3.5 s, 13.4% of requests answered 503 (page 13.1%). The import of the plan's F8 step did not run (tool fault, see F8) |
+| PQ1 | sealing lag under 10 minutes; every checkpoint signed with the new algorithm; `audit verify` holds | Holds: lag at most 39 s (during B5), 19 checkpoints in the window, `audit verify` OK in 12 s over 376,397 events |
+| Events by type for EV3 | | See the table. Peak: 35 events a second in B5; people alone about 0.75 a second at 50 and 2.9 at 200 |
 
 ## Beta L1 and L2
 
 Each level 4 minutes, `SCENARIO=level`, events through PostgreSQL, every landed feature on and the rules off. "Busy" is the share answered 503 by the order of work of spec 031.
 
-| Active people | Requests a second | Busy, page | Busy, draft | Busy, publish | Page p50 / p95 | Publish p50 / p95 | Search busy | 429 answers | Checks passed | PostgreSQL CPU, peak |
+| Active people | Requests a second | Busy, page | Busy, draft | Busy, publish | Page p50 / p95 | Publish p50 / p95 | Search busy | 429 answers | Checks passed | PostgreSQL CPU, peak (cores) |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 50, second test | 12 | 30% (all routes) | | | 484 ms / 3.0 s | 107 ms / 2.0 s | | | | 8.0 |
-| 50, this test | | | | | | | | | | |
+| 50, this test | 30.7 | 0% (1,206) | 0% (73) | 0% (73) | 25 / 97 ms | 59 / 187 ms | 0 | 0 | 100% (7,528) | 4.3 |
 | 200, first test | 115 | 48% (all routes) | | | 35 / 340 ms | 63 / 142 ms | | | | 7.8 |
-| 200, this test | | | | | | | | | | |
+| 200, this test | 116.6 | 0% (4,559) | 0% (261) | 0% (261) | 40 / 122 ms | 85 / 218 ms | search and quick search answered 503 in 6,984 requests (24.1% of all) | 0 | 100% (28,687) | 6.9 |
 
-Other routes at each level (p50 / p95):
+Other routes at each level (p50 / p95, milliseconds):
 
 | Route | 50 people | 200 people |
 |---|---|---|
-| Tree | | |
-| Feed | | |
-| Bell (poll) | | |
-| Quick search | | |
-| Search | | |
-| Comment | | |
-| Draft | | |
-| Upload | | |
-| Banner (header and footer) | | |
+| Tree | 88 / 191 | 128 / 324 |
+| Feed | 173 / 218 | 262 / 408 |
+| Bell (poll) | 27 / 41 | 47 / 95 |
+| Quick search | 134 / 286 | 3 / 795 (turned away) |
+| Search | 131 / 247 | 3 / 738 (turned away) |
+| Comment | 33 / 122 | 43 / 128 |
+| Draft | 20 / 34 | 27 / 64 |
+| Upload | 136 / 204 | 166 / 381 |
+| Banner (header and footer) | 5 / 29 | 11 / 45 |
+| Sign-in | 87 / 176 | 130 / 259 |
 
-After 200: `/readyz` back to 200 after s; consumers caught up after s; `events check`:
+After 200: `/readyz` was 200 in the first sample after the end (one sample of the 31 during L2 answered 503); the consumers were at the head within a second of the end (every cursor 0 behind in `queue-l2.txt`); `events check` holds.
 
-The costliest statements (`statements-l1.txt`, `statements-l2.txt`):
+The costliest statements (`statements-l1.txt`, `statements-l2.txt`; the first is the read of files of readable pages):
 
 | Statement | Mean at 50 | Calls at 50 | Mean at 200 | Calls at 200 |
 |---|---|---|---|---|
-| | | | | |
+| Files of readable pages (a `WITH picked` read of `attachments`) | 48.8 ms | 1,556 | 66.3 ms | 2,685 |
+| Pages of the feed, with space and stage (`SELECT p.id, p.space_id, s.key ...`) | 11.8 ms | 3,251 | 16.6 ms | 5,517 |
+| Search over `search_pages` | 89.0 ms | 365 | 113.4 ms | 632 |
+| The pages a person watches (`WITH candidates AS ... watches`) | 144.3 ms | 167 | 213.9 ms | 626 |
+| The tree of a space (`SELECT p.id, p.parent_id, p.position ...`) | 75.8 ms | 234 | 109.0 ms | 883 |
+
+The events queue is 0.12% of database time at both levels.
 
 ## G2: events through PostgreSQL on the server (spec 068, B3 and B5)
 
@@ -136,189 +148,229 @@ The costliest statements (`statements-l1.txt`, `statements-l2.txt`):
 
 | Extra events a second | Events a second in all | Page p95 | Publish p95 | Lag p50 / p95, sequencer | Notifications | Webhooks | Gauge lag max, automation / collab | Queue share of database time |
 |---|---|---|---|---|---|---|---|---|
-| 0 (L1) | | | | | | | | |
-| 5 (the model) | | | | | | | | |
-| 20 (four times) | | | | | | | | |
+| 0 (L1) | 0.75 | 97 ms | 187 ms | 258 / 515 ms | 312 / 590 ms | 297 / 571 ms | 0 / 0 s | 0.12% |
+| 5 (the model) | 5.4 | 121 ms | 114 ms | 296 / 527 ms | 359 / 619 ms | 327 / 561 ms | 0 / 0 s | 0.53% (both rates together) |
+| 20 (four times) | 19.5 | 1,334 ms | 1,515 ms | 325 / 594 ms | 621 / **9,797 ms** (max 14.5 s) | 436 / **1,457 ms** (max 4.4 s) | 3 / 3 s | |
 
-Pass marks of spec 068 (3.4): lag p95 under 1 s at four times the model; the queue under 2% of database time at the model. Lag here runs from the start of the transaction that wrote an event (`event-lag.sql`).
+At 20 events a second the k6 summary shows 0.24% of requests answered 503 (30), the event writer's own page route p95 1.6 s, 119 virtual users at the most, PostgreSQL at 6.2 cores at the peak, the gauge of acquired database connections of the app at 20 (the highest value it showed in any series, reached first here), and `/readyz` answering 503 in 8 of the 24 samples. The people's budgets (page p95 300 ms, publish p95 500 ms) are met at 5 events a second and missed at 20.
+
+Pass marks of spec 068 (3.4): lag p95 under 1 s at four times the model; the queue under 2% of database time at the model. Lag here runs from the start of the transaction that wrote an event (`event-lag.sql`). The sequencer holds at four times; the consumers of notifications and webhooks do not.
 
 ### B5: the bad cases
 
 | Case | Under | Result |
 |---|---|---|
-| A transaction held open for 13 minutes | 20 events a second, and the probes of the waves | dead rows of `outbox_events` at the start, at the end, one minute after; lag p95 |
-| PostgreSQL restarted (`break.sh pg-restart`) | 50 people, 20 events a second, rules, scanner | back in s; failed checks; events lost (G3 rows) |
+| A transaction held open for 13 minutes (11:36:37 to 11:49:37) | 20 events a second, and the probes of the waves | Dead rows of `outbox_events`: 4,528 at the start, 0 one minute after the end. Lag p50 / p95: sequencer 11.6 s / 62 s (max 63 s); notifications 75 s / 207 s; webhooks 147 s / 232 s. Events waiting in the outbox peaked at 1,296, unsealed audit events at 2,834. All cursors were at the head at the end. `/readyz` answered 503 for about 5 minutes (11:39:53 to 11:45:00) |
+| PostgreSQL restarted (`break.sh pg-restart`, 11:52:10) | 50 people, 20 events a second, rules, scanner | Back in 13 s; no event lost (G3 rows) |
 | A worker stopped for an hour | | not run: it does not fit in the window |
 
 ### The drain
 
 | | |
 |---|---|
-| Switched at | |
-| `events status` at the switch, after L2, at the end | |
-| `nats_drained_at` | |
+| Switched at | 10:20:26 (`events switch postgres`), after a 1-minute smoke on NATS at 20 people (page p95 90 ms, no failure) |
+| `events status` at the switch, after L2, at the end | "NATS not drained yet" at the switch; "drained at 10:25:11, release without NATS may be installed" after L1 and at the end |
+| `nats_drained_at` | 2026-12-14 10:25:11 UTC |
 
 ## The features at four times their model (F series)
 
-Each series ran beside 50 people (the mix of L1) with the real limits per person. "People" columns are those of the k6 summary of the series; the first row of each table is L1 for comparison.
+Each series ran beside 50 people (the mix of L1) with the real limits per person. "People" columns are those of the k6 summary of the series; the first row of each table is L1 for comparison. The event writer of F1 and F2 (20 events a second) added virtual users, up to 145 in all.
 
 ### F1: rules on edits
 
-| Step | Runs a second | Runs done / failed / skipped | Run took p50 / p95 / max | Lag of `automation`, p95 | Notifications made | Page p95 | Publish p95 | Busy |
+The rules label the edited page and notify. The rules were on 6 of 30 spaces for 3 minutes, then on all 30 for 2 minutes.
+
+| Step | Runs a second (done) | Runs done / failed / skipped; unfinished at the end | Run took p50 / p95 / max, from the event | Lag of `automation` (run begins), p95 | Lag of notifications p50 / p95 | Page p95 | Publish p95 | Busy, page |
 |---|---|---|---|---|---|---|---|---|
-| L1, no rules | | | | | | | | |
-| 6 spaces (4 a second) | | | | | | | | |
-| 30 spaces (20 a second) | | | | | | | | |
+| L1, no rules | | | | | 312 / 590 ms | 97 ms | 187 ms | 0% |
+| 6 spaces | 13.7 | 2,629 / 0 / 0; 1,768 | 63 / 133 / 134 s | 1.6 s | 9.6 / 17.4 s | 2,990 ms | 1,599 ms | 2.27% |
+| 30 spaces | 2.2 | 299 / 0 / 137 (switched off at the end); 1,724 | 116 / 118 / 118 s | 8.2 s | 24.3 / 55.7 s | 3,437 ms | 918 ms | 7.40% |
+
+Once a run starts it is short: the jobs ran at most 7.2 s (first part) and 0.3 s (second part); the time is the wait for a free job slot (4 slots). No rule was paused by the runs cap. Up to 2,144 runs were queued at once in the first part and 3,227 in F2. The rules were switched off at the end of each series, and the queued runs of switched-off rules ended `skipped` (8,017 in the window, including the 7,813 left by F8, which were gone about 2.5 minutes after the load ended). The queue left by F1 made F2 and the start of F3 slower; those two rows are not clean.
+
+The `automation` consumer's own lag was p95 1.6 s at "4 a second" (6 spaces) and 8.2 s at all 30 spaces; the mark of 1 s is missed, as are the marks on the end of a run and on the people.
 
 ### F2: signed calls and the incoming address
 
 | What | Calls | Valid signature | Refused | Run took p95 | Note |
 |---|---|---|---|---|---|
-| Signed call of a rule on edits | | | | | |
-| Incoming address, then a signed call | | | | | |
-| Incoming address alone: answer p95 | | | | | |
+| Signed call of a rule on edits | 138 | 138 | 0 | 154.6 s | the wait was the queue left by F1 |
+| Incoming address, then a signed call | 182 | 182 | 0 | 141.9 s | same |
+| Incoming address alone: answer p50 / p95 | route `hook` | | | 68 ms / 982 ms | budget p95 100 ms missed; beside the queue of F1; page p95 2.1 s and publish p95 905 ms in the same series |
+
+The ledger outside the database (`rule-calls.csv`) counts 320 calls, every one with a valid HMAC.
 
 ### F3: 100 scheduled rules at once
 
 | What | Result |
 |---|---|
-| Runs started / done / failed | |
-| Time from the nudge to the last run | |
-| Statements of the burst, from `statements-f3.txt` | |
-| Page p95 and publish p95 in the minute before, during and after | |
-| Jobs queued, highest (`kenwerk_jobs_queued`) | |
+| Runs started / done / failed | 100 / 100 / 0 |
+| Time from the nudge (10:45:46) to the last run | 141 s (run took p50 60 s, p95 135 s, max 141 s); one run alone ran at most 18.5 s |
+| Statements of the burst | not separated: `statements-f.txt` covers F1 to F8 as one file |
+| Page p95 and publish p95 in the series | 271 ms and 380 ms (budgets 300 and 500 ms hold); busy 0 |
+| Jobs queued, highest (`kenwerk_jobs_queued`) | 1,913 (the sweeps came on top of unfinished runs of F2) |
 
 ### F4: two imports of 6,000 pages at once
 
 | | Import 1 | Import 2 |
 |---|---|---|
-| Upload and read (the dry run) | | |
-| The run | | |
-| Pages a second | | |
-| Pages, versions, files, comments in the file / in the space | | |
-| Memory of the app, highest | | |
-| Events and notifications made | | |
-| People: page p95 / publish p95 / busy during | | |
+| Upload and read | 15 s | 15 s |
+| The run | about 552 s (`done`) | about 552 s (`done`) |
+| Pages a second | 10.9 | 10.9 (21.8 in all) |
+| Pages, versions, files, comments in the file / in the space | 6,000 / 16,219 / about 3,030 / about 1,510, equal | 6,000 / 16,287 / about 3,030 / about 1,510, equal |
+| Memory of the app, highest | 137 MiB over the whole series (budget 256 MiB) | |
+| Events and notifications made | no event or notice per page: `import.started`, `read` and `mapped` 2 each; 6,092 `attachment.scan_passed` (the scanner worked the imported files; at most 1,197 files waiting, oldest 119 s, empty at the end); 1,233 notifications, all from the people's own saves | |
+| People: page p95 / publish p95 / busy during | 353 ms / 803 ms / 0% (1 answer of 503) | |
 
 ### F5: the scanner
 
 | Rate | Uploads | Oldest file waiting, max | Queue empty after the end | Upload p95 | Test file | Clean file |
 |---|---|---|---|---|---|---|
-| 1 a second | | | | | | |
-| 2 a second | | | | | | |
+| 1 a second | 4 minutes | 4 s (6 files waiting at the most) | yes | 262 ms (p50 105) | rejected in 4.2 s | passed in 3.2 s |
+| 2 a second | 2 minutes | 5 s (11 files waiting at the most) | yes, empty at the end | 279 ms (p50 99) | | |
+
+People: page p95 78 and 86 ms, publish p95 146 and 52 ms, busy 0. The scanner's own capacity was about 6.3 files a second in a dry run.
 
 ### F6: tokens and `/mcp`
 
-| Route | Calls | p50 / p95 | Errors | 429 | Same read by session, p50 |
-|---|---|---|---|---|---|
-| API with a script token | | | | | |
-| `/mcp` tool call | | | | | |
+200 script tokens and 200 assistant tokens, 3 minutes. 977 `token.used` audit events.
+
+| Route | p50 / p95 | Errors | 429 | Same read by session, p50 |
+|---|---|---|---|---|
+| API with a script token, page | 34 / 93 ms | 0.12% (14 answers 503 over all routes) | 0 | 30 ms |
+| API with a script token, search | 147 / 353 ms | | 0 | 163 ms |
+| `/mcp` tool call, `get_page` | 41 / 147 ms | | 0 | API call 34 ms |
+| `/mcp` tool call, search | 158 / 314 ms | | 0 | API call 147 ms |
+
+People: page p95 70 ms, publish p95 106 ms, busy 0.
 
 ### F7: editing together
 
 | Editors | Pages | Joined | Refused | Changes seen | Latency p50 / p95 / max | Stores a second | Problems |
 |---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| 100 | 25 | 100 | 0 | 16,827 (5,721 typed) over 180 s | 3 / 6 / 71 ms | not measured | 0 |
+
+Beside the editors: page p95 53 ms, publish p95 124 ms, busy 0.
 
 ### F8: everything at once
 
-| Page p95 | Publish p95 | Busy, page / draft / publish | 429 | Checks passed | Recovery | Lag of each consumer, max |
+8 minutes: 50 people, 20 events a second, rules on 30 spaces, signed calls, scanner uploads, 200 + 200 tokens, 100 editors, the scheduled rules. 408 virtual users at the most.
+
+| Page p95 | Publish p95 | Busy, page / draft / publish | 429 | Checks passed | Recovery | Lag of each consumer, max (gauge) |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 3,540 ms (p50 654) | 2,562 ms | 13.1% / 1.4% / 0% | 0 | 100% (42,938) | `/readyz` was 200 at the first sample after the end; it had answered 503 during the whole series | automation 16 s, notifications 360 s, webhooks 6 s, collab 1 s |
+
+The collab editors in F8: 100 joined, 0 problems, latency p50 4 ms, p95 12 ms, max 3,382 ms, 39,800 changes seen. Rule runs unfinished at the end: 7,813, ended `skipped` about 2.5 minutes after the load ended, when the rules were switched off. 3,676 jobs of rules failed during the window (995 at the end of F2 and 2,681 at the end of F8): jobs still queued when the rules of the signed calls were removed, which removes their runs with them; the failed jobs show as "the job failed" and count in `kenwerk_jobs_failed_7d`. The step of F8 that maps and runs a third import did not run: the tool fell over on a 503 answer (fixed in the scripts afterwards), so the plan's single import beside F8 is not measured; F4 measured two.
 
 ## G3: the hard reset (spec 068)
 
-| Step | Time | |
+| Step | Time (UTC) | |
 |---|---|---|
-| G3 load began (`g3-start`) | | 50 people, 20 events a second, rules, the scanner, `ACKS=1` |
-| PostgreSQL restarted | | |
-| Reset in Proxmox | | |
-| Login prompt | | |
-| `/readyz` 200 | | |
-| Consumers at the head | | |
+| G3 load began (`g3-start`) | 11:51:09 | 50 people, 20 events a second, rules, the scanner, `ACKS=1` |
+| PostgreSQL restarted | 11:52:10 | back at 11:52:23 (13 s) |
+| Reset in Proxmox | 11:53:38 | `qm reset` of the app machine, in the middle of the load |
+| Login prompt | 11:54:07 | the machine answered ssh 27 s after the reset |
+| `/readyz` 200 | 11:56:44 | 3 min 6 s after the reset; PostgreSQL's crash recovery came first |
+| Consumers at the head | at or before 11:59:21 | zero events behind at the first check of `g3-check.sh` |
 
-PostgreSQL's crash recovery, from its log:
+PostgreSQL's crash recovery, from its log: the log of the first minutes holds only "the database system is not yet accepting connections / consistent recovery state has not been reached yet" lines; it was ready for connections about 3 minutes after the reset. The load tool saw 26,438 requests in 488 s, 60.4% of them failed (5,001 answered 503 and the rest were refused connections while the machine was down), 70 sign-ins failed, and 2,581 publishes were acknowledged on 2,282 pages.
 
 `g3-check.sh`:
 
 | Rule | Breaches |
 |---|---|
-| L1 a gap between positions | |
-| L1 head is not the last position | |
-| L2 a cursor past the head | |
-| L2 a retry without its event below the cursor | |
-| L3 an event waiting over a minute | |
-| L4 an event without its delivery row | |
-| L4 the witness is missing or switched off | |
-| G3 a page with fewer new versions than acknowledged publishes | |
-| G3 a page with fewer save events than acknowledged publishes | |
-| G3 a save event some consumer has not passed | |
-| G3 a save event still waiting for a retry | |
-| G3 a save event without its delivery row | |
-| G3 failures recorded since the window began | |
-| F1 a run of a rule still queued or running two minutes after the app was ready | |
-| F2 a job of a rule queued over two minutes after the app was ready | |
-| F3 a file the scanner holds without its attachment | |
-| `kenwerk events check` | |
-| `kenwerk audit verify`, and its time | |
+| L1 a gap between positions | 0 |
+| L1 head is not the last position | 0 |
+| L2 a cursor past the head | 0 |
+| L2 a retry without its event below the cursor | 0 |
+| L3 an event waiting over a minute | 0 |
+| L4 an event without its delivery row | 0 |
+| L4 the witness is missing or switched off | 0 |
+| G3 a page with fewer new versions than acknowledged publishes | 0 |
+| G3 a page with fewer save events than acknowledged publishes | **215** as the script counts; **0** on the pages not under document control (see below) |
+| G3 a save event some consumer has not passed | 0 |
+| G3 a save event still waiting for a retry | 0 |
+| G3 a save event without its delivery row | 0 |
+| G3 failures recorded since the window began | 0 |
+| F1 a run of a rule still queued or running two minutes after the app was ready | **2** (both still `running` at 12:10) |
+| F2 a job of a rule queued over two minutes after the app was ready | 0 |
+| F3 a file the scanner holds without its attachment | 0 |
+| `kenwerk events check` | holds: no gap, no cursor past a lost event, nothing waiting long |
+| `kenwerk audit verify`, and its time | OK, 12 s, 376,397 events and 40 signed checkpoints |
 
-Acknowledged publishes: of pages. Deliveries received by the receiver on the load machine, a ledger outside the database: in the window, against delivery rows.
+Row 9 is a fault of the test, not a lost event. Before G3 the test put a tenth of the pages under document control (`measure.sh control`, 7,260 pages); a save of a controlled page creates a version and makes no `page.published` event. The 246 acknowledged publishes without an event are all on controlled pages (272 acknowledged publishes were on controlled pages). On the pages not under control, the 2,309 acknowledged publishes have exactly 2,309 `page.published` events. `ledger.sql` now leaves controlled pages out of that row; the same check re-run on the data of the window at 12:14 reads 0 for the row, with every other row unchanged (F1 still 2).
+
+Acknowledged publishes: 2,581 on 2,282 pages; all 2,581 have their version. The receiver on the load machine, a ledger outside the database, holds one line for each delivery it got, 4,868 at 12:06; the same number is `delivered` in `webhook_deliveries`. Deliveries reach the endpoint at a flat 250 every 5 minutes through the whole window (50 a minute); the other 64,020 rows were `waiting` when the window ended (see "What this means").
+
+After the reset, facts at the end of G3: 52 files waiting for the scanner and 1 rejected; 4 jobs of rules `running`; 2,570 runs of rules since the window began, 0 failed.
+
+Watched afterwards, on the idle machine:
+
+- The scanner did not scan between the reset and 12:22:09, 28 min 31 s after the reset. At 12:22:09 it scanned the 52 waiting files in one go (52 `attachment.scan_passed`); none was lost. The mark "no file of the scanner is stuck" is missed by that wait.
+- Delivery of webhooks resumed as soon as the app was ready (deliveries to the receiver went on in the 11:55 to 12:00 minutes).
+- The 2 runs of rules and the 4 jobs that were `running` at the reset were still `running` at 12:22, 29 minutes after the reset, with no sign of progress; they are the 2 breaches of the F1 row. No run was queued behind them.
 
 ## Post-quantum signatures and the audit chain (PQ1)
 
 | | |
 |---|---|
-| Algorithm of the checkpoints, before and after (`crypto-start.json`, `crypto-end.json`) | |
-| Checkpoints made in the window; expected about one in five minutes | |
-| Sealing lag, highest (`monitor.seal`) | |
-| Unsealed audit events, highest | |
-| Audit events in all at the end; `audit verify` time | |
-| Upload p95 against the second test | |
+| Algorithm of the checkpoints, before and after (`crypto-start.json`) | `slh-dsa-shake-256s` (FIPS 205, category 5, signature 29,792 bytes) from sequence 2 on; the installation's first key is `ed25519` for sequence 1. The checkpoints of the window were signed with `slh-dsa-shake-256s` |
+| Checkpoints made in the window; expected about one in five minutes | 19 between 10:21 and 11:56 (one about every 5.1 minutes) |
+| Sealing lag, highest (`monitor.seal`) | 39 s in B5 (the open transaction); 3 s or less elsewhere |
+| Unsealed audit events, highest | 2,834 (B5); 73 (F6); 47 (F8) |
+| Audit events in all at the end; `audit verify` time | 376,401 at 12:07; 376,397 verified in 12 s |
+| Upload p95 against the second test | 204 ms in L1 and 183 ms beside the scanner; the second test is not compared: another build and machine |
+
+The budget holds: lag far under 10 minutes, every checkpoint signed with the new algorithm, `audit verify` OK.
 
 ## Events by type (spec 068, 1.4 and 5.4)
 
-Counted with `measure.sh events`, from `outbox_events` and `event_log`, so each event once. The model of spec 068 assumed about 5 a second at 5,000 people, 10% active.
+Counted with `measure.sh events`, from `outbox_events` and `event_log`, so each event once. The model of spec 068 assumed about 5 a second at 5,000 people, 10% active. Events a second; B3 counts the 5 and the 20 a second runs together; F1 counts F1 and its 30-space part together.
 
-| Type | L1 (50) a second | L2 (200) a second | B3 at 20 | F1 at 20 | F8 | G3 | Notifications per event, mean / most |
-|---|---|---|---|---|---|---|---|
-| `page.published` | | | | | | | |
-| `page.working_changed` | | | | | | | |
-| `page.labelled` | | | | | | | |
-| `comment.created` | | | | | | | |
-| `auth.login_succeeded` | | | | | | | |
-| `attachment.uploaded` | | | | | | | |
-| `import.*`, `space.imported` | | | | | | | |
-| other types | | | | | | | |
-| **All** | | | | | | | |
+| Type | L1 (50) | L2 (200) | B3 (5 and 20) | F1 | F8 | G3 (11:51 to 11:59) | B5 | Notifications per event, mean / most (B3) |
+|---|---|---|---|---|---|---|---|---|
+| `page.published` | 0.291 | 1.032 | 11.872 | 17.313 | 15.719 | 4.746 | 20.948 | 2.19 / 8 |
+| `page.working_changed` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | |
+| `page.labelled` | 0 | 0 | 0 | 7.301 | 6.273 | 1.561 | 0.592 | 0 |
+| `comment.created` | 0.207 | 0.719 | 0.133 | 0.117 | 0.108 | 0.063 | | 2.06 / 6 |
+| `auth.login_succeeded` | 0.199 | 0.791 | 0.471 | 0.856 | 0.550 | 0.220 | 0.132 | 0 |
+| `attachment.uploaded` | 0.028 | 0.186 | 0.021 | 0.028 | 0.916 | 0.224 | | 0 |
+| `import.*`, `space.imported` | | | | | 0.004 (2) | | | |
+| other types | `attachment.scan_passed` 0.028 | `attachment.scan_passed` 0.186 | `attachment.scan_passed` 0.021 | `rule.*` 0.19, `attachment.scan_passed` 0.028 | `token.used` 4.776, `rule.*` 0.29, `attachment.scan_passed` 0.916 | `attachment.scan_passed` 0.118, `rule.secret_replaced` | `page.created` 6.947, `page.released` 6.224, `template.*` 0.16 | |
+| **All** | 0.753 | 2.913 | 12.518 | 25.831 | 29.552 | 15.1 | 35.007 | 2.10 / 8 |
 
-What this says for the decision on NATS:
+A person generates much less than the model's "5 events a second for 500 active": 50 active people made 0.75 events a second and 200 made 2.9, about 0.015 events a second per active person, so 500 active people would make about 7 a second on the same mix. The 20 a second of B3 is four times the model, and also about three times what the people-only mix gives at 500 active.
+
+What this says for the decision on NATS: through PostgreSQL the sequencer kept its lag p95 under 600 ms at 19.5 events a second on one 8-vCPU node, with the queue at 0.53% of database time at 5 a second. The consumers of notifications and webhooks are the ones that lag at four times the model (p95 9.8 s and 1.5 s), and an open transaction of 13 minutes pushes every consumer's lag to minutes without losing an event. The sequencer alone does not decide against PostgreSQL; the consumers' budgets are what to look at. The decision is the product owner's.
 
 ## The waves since the second test
 
-Single-person measurements by `probe.py`, while the event writer ran at 20 a second and the transaction of B5 was open. Median of seven after one warm-up; the dump's numbers are from `docs/operations/limits.md`.
+Single-person measurements by `probe.py`, while the event writer ran at 20 a second and the transaction of B5 was open (11:36 to 11:50). Median of seven after one warm-up; the dump's numbers are from `docs/operations/limits.md`. The server answered `/readyz` 503 during part of this time, so these are numbers under load, not of a quiet server.
 
 ### The feed and quick search (PF, DC1)
 
 | Request | Budget | On the dump | Member, server | Watcher of every page, server |
 |---|---|---|---|---|
-| Feed, recent | 150 ms | 43 / 35 ms | | |
-| Feed, for you | 500 ms | 73 / 390 ms | | |
-| Feed, popular | 250 ms | 187 / 107 ms | | |
-| Quick search, common word | | 42 to 73 ms | | |
-| Quick search, mid word | | | | |
-| Search, common word | | 28 to 69 ms | | |
+| Feed, recent | 150 ms | 43 / 35 ms | 2,772 ms | 4,722 ms |
+| Feed, for you | 500 ms | 73 / 390 ms | 232 ms | 3,876 ms |
+| Feed, popular | 250 ms | 187 / 107 ms | 366 ms | 433 ms |
+| Quick search, common word | | 42 to 73 ms | 337 ms (max 1,099) | |
+| Quick search, mid word | | | 324 ms (max 1,357) | |
+| Search, common word | | 28 to 69 ms | 143 ms (max 163) | |
 
 ### Document control reads (spec 064)
 
-A tenth of the pages under control by `measure.sh control`, as on the dump. Budget: a controlled read at most 5 ms over an ordinary one.
+A tenth of the pages under control by `measure.sh control` (5,811 approved, 1,099 draft, 350 obsolete), as on the dump. Budget: a controlled read at most 5 ms over an ordinary one.
 
 | Request | On the dump | Reader, server | Author, server |
 |---|---|---|---|
-| Open an ordinary page | 6.4 to 8.1 ms | | |
-| Open a controlled page | 8.0 to 10.5 ms | | |
-| Tree of the space | 17 to 19 ms | | |
-| Files of the space | 81 to 134 ms | | |
-| Search, common word | 51 to 69 ms | | |
+| Open an ordinary page | 6.4 to 8.1 ms | 57.6 ms | 46.0 ms |
+| Open a controlled page | 8.0 to 10.5 ms | 36.4 ms | 46.0 ms |
+| Tree of the space | 17 to 19 ms | 59.1 ms | |
+| Files of the space | 81 to 134 ms | 341 ms (max 1,285) | |
+| Search, common word | 51 to 69 ms | 175.8 ms | |
+
+The controlled read costs no more than the ordinary one (the budget holds); the absolute numbers are those of a loaded server.
 
 ### Publishing runs (spec 073)
 
@@ -326,11 +378,11 @@ S0000, the largest space, paired with a new published space and released whole.
 
 | What | Budget | Development toolbox (PB2) | Server |
 |---|---|---|---|
-| Release screen | 100 ms at 5,000 pages | 61 to 107 ms | |
-| Preview of the whole space | 2 s per 1,000 pages | 150 to 190 ms at 2,001 | |
-| Pages and batches | | 2,001 in 9 batches | |
-| The run | at least 50 pages a second | 27 a second | |
-| Second preview, nothing to do | 2 s | 25 ms | |
+| Release screen | 100 ms at 5,000 pages | 61 to 107 ms | not measured (the probe fell over on a 503) |
+| Preview of the whole space | 2 s per 1,000 pages | 150 to 190 ms at 2,001 | not measured |
+| Pages and batches | | 2,001 in 9 batches | 5,253 pages |
+| The run | at least 50 pages a second | 27 a second | 13.6 a second (5,253 pages from 11:39:11 to 11:45:38 by the job table, under 20 events a second and the open transaction); the mark is missed |
+| Second preview, nothing to do | 2 s | 25 ms | not measured |
 
 ### Guided template sets (spec 074)
 
@@ -338,40 +390,45 @@ In S0010.
 
 | What | Budget | Development toolbox (GT1) | Server |
 |---|---|---|---|
-| Dry run, 10 pages | 150 ms | | |
-| Set of 10 pages, p95 of 20 | 300 ms | | |
-| Dry run, 100 pages | 1 s | | |
-| Set of 100 pages, in the background | 3 s | | |
+| Dry run, 10 pages | 150 ms | | 2,343 ms (the first call) |
+| Set of 10 pages, p95 of 20 | 300 ms | | 2,507 ms (median 1,382) |
+| Dry run, 100 pages | 1 s | | 34 ms |
+| Set of 100 pages, in the background | 3 s | | 5.3 s (state `done`) |
 
 ### The security overview and the banner
 
 | Request | Budget | Server |
 |---|---|---|
-| Security overview, cold | not measured at 5,000 accounts | |
-| Security overview, warm | 20 ms | |
-| Header and footer, warm | no statement beyond the session check | |
+| Security overview, cold | not measured at 5,000 accounts | 99 ms |
+| Security overview, warm | 20 ms | 4.7 ms (holds) |
+| Attention list | | 43.6 ms |
+| Header and footer, warm | no statement beyond the session check | 3.8 ms; 2.7 ms median of 20 reads. The count of statements per request was not taken |
 
 ## What this means
 
-- G2:
-- G3:
-- L1:
-- L2:
-- The features (F1 to F8):
-- PQ1:
-- The waves:
-- For `limits.md`:
+- G2: through PostgreSQL the events keep up at the model (5.4 a second) and the queue takes 0.53% of database time. At four times, the sequencer holds (p95 594 ms) and the notifications and webhooks consumers do not (p95 9.8 s and 1.5 s). The people feel it: page p95 1.3 s and publish p95 1.5 s at 20 events a second, against 121 ms and 114 ms at 5. A transaction held for 13 minutes delays every consumer by up to four minutes and loses nothing.
+- G3: the hard reset lost no acknowledged publish. The two rows that read BREACH are a ledger that counted controlled pages (fixed in `ledger.sql`; 0 on a re-run) and 2 runs of rules still `running` after the reset. After the reset the scanner started 28.5 minutes late and 2 runs of rules stayed `running` (see the end of the G3 section).
+- L1: holds on every mark with room: page p95 97 ms against 300, publish p95 187 ms against 500.
+- L2: holds; the app turns away search and quick search (24% of requests) and keeps reading, drafting and publishing at 0% busy, and recovers by itself.
+- The features (F1 to F8): F3, F5, F7, the signatures of F2, the token calls of F6 and the data of F4 hold their marks. F1 does not: a run waits about a minute to two minutes for a job slot when rules fire on 20 events a second, the people's page p95 rises to 3 s, and the backlog spills into the series after it. The incoming address answers p95 982 ms beside that backlog. F4 holds the import marks and misses the people's (page p95 353 ms, publish p95 803 ms). F8 is a load past the point where the app answers 13% of the reads with 503; it holds nothing wrong and recovers at once.
+- `/readyz`: it answered 503 for 153 samples of 8 s (about 20 minutes of the 94) from B3 at 20 events a second on, all of F8 and 5 minutes of B5; each time it was 200 again at the next sample after the load ended.
+- PQ1: holds.
+- The waves: the document-control read costs nothing extra; the feed's "recent" and the watcher's feed are far over their budgets on this server under load (2.8 s and 4.7 s against 150 ms); the whole-space release ran at 13.6 pages a second against a mark of 50; the template-set probes are over their marks; the security overview is far under its mark.
+- For `limits.md`: 50 people on one node of 8 vCPUs: 30.7 requests a second, page p95 97 ms. 200 people: 116.6 requests a second, 24% of them turned away (search), PostgreSQL at 6.9 cores. 20 events a second: the gauge of acquired database connections reaches 20, and it did in every series that ran with 20 events a second. Imports: 6,000 pages in about 9 minutes each, two at once, memory 137 MiB. Scanner: about 6 files a second. Webhook delivery to one endpoint: 50 a minute.
 
 ## What this run could not prove
 
 - A power cut: a VM reset is a crash of the guest; what the host had cached survives it.
 - A worker stopped for an hour (B5): not in the window.
 - LISTEN across a failover and through HAProxy (B4): one node only.
-- The soak of 24 hours (L3), the restore of 10 GB (U5).
+- The soak of 24 hours (L3), the restore of 10 GB (U5), backups under load.
 - Real browsers; real editors with a real keyboard; a real Confluence export (only generated data was used).
 - Suggest mode, the signed incoming address, sweeps over a scope: not built.
 - An upgrade from an older release: the rename makes every installation from before start fresh.
 - Many addresses: every simulated person comes from one address, so limits per address were not looked for.
+- The release run, the import beside F8 and the release screen on the server: the probes fell over on a 503 answer; the scripts retry now, and the release run is measured only by the job table.
+- F2 and the start of F3 on a clean queue: the queue left by F1 made them slower.
+- The reset test beyond 30 minutes: the 2 runs of rules still `running` at 29 minutes were not watched to their end.
 
 ## Files
 
