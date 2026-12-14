@@ -6,19 +6,21 @@
 #   measure.sh mark <label>              note the moment, in $STRESS_OUT/marks.csv
 #   measure.sh events <from> <to>        events by type between two marks or times
 #   measure.sh lag <from> <to>           lag of the events through PostgreSQL
+#   measure.sh features <from> <to>      runs of rules, jobs, scanner, imports, checkpoints
+#   measure.sh nudge-schedules           ask for every hourly stress rule now (the top of an hour)
 #   measure.sh queue                     cursors, retries, dead rows, open transactions
 #   measure.sh statements [reset]        costliest statements; reset empties them after
 #   measure.sh preflight                 migration, nodes, sizes, PostgreSQL settings
 #   measure.sh control                   a tenth of the pages under document control, once
 #   measure.sh hold-open <seconds>       one transaction held open that long (B5)
 #   measure.sh analyze                   fresh planner statistics, timed
-#   measure.sh diffluence <args>         the diffluence command in the app's container
+#   measure.sh kenwerk <args>         the kenwerk command in the app's container
 set -u
 # shellcheck source=app-target.sh
 . "$(dirname "$0")/app-target.sh"
 
 usage() {
-  sed -n '3,15p' "$0" >&2
+  sed -n '3,17p' "$0" >&2
   exit 2
 }
 
@@ -43,6 +45,19 @@ case $command in
     echo "$command from $from to $to"
     run_psql -v from="$from" -v to="$to" < "$sql"
     ;;
+  features)
+    [ $# -eq 2 ] || usage
+    from=$(moment "$1") || exit 1
+    to=$(moment "$2") || exit 1
+    echo "features from $from to $to"
+    run_psql -v from="$from" -v to="$to" < "$stress_dir/features.sql"
+    ;;
+  nudge-schedules)
+    # The tick that starts a scheduled rule looks for next_run_at in the past; an hourly rule would
+    # wait for the top of the hour. This asks for them now, as the top of an hour would, so the
+    # burst falls inside the window. Direct SQL: no route does it, and the test says so.
+    printf "UPDATE automation_rules SET next_run_at = now() - interval '1 minute' WHERE enabled AND next_run_at IS NOT NULL AND name LIKE 'stress sweep%%';\n" | run_psql
+    ;;
   queue) run_psql < "$stress_dir/queue-state.sql" ;;
   statements)
     reset=0
@@ -61,6 +76,6 @@ case $command in
     printf 'ANALYZE;\n' | run_psql || exit 1
     echo "ANALYZE took $(($(date +%s) - started)) s"
     ;;
-  diffluence) run_diffluence "$@" ;;
+  kenwerk) run_kenwerk "$@" ;;
   *) usage ;;
 esac

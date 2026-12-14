@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # The checks after the hard-reset test of spec 068 (G3), on the app machine once the app is
 # ready again. It waits until every consumer has reached the head, then runs
-# `diffluence events check` (L1 to L3), `events status`, the ledger (ledger.sql: L1 to L4,
+# `kenwerk events check` (L1 to L3), `events status`, the ledger (ledger.sql: L1 to L4,
 # and every publish the load tool saw acknowledged has its version, its event, and its
-# event handled by every consumer) and `diffluence audit verify`. It exits 1 on any breach.
+# event handled by every consumer) and `kenwerk audit verify`. It exits 1 on any breach.
 #   g3-check.sh <acks.csv> <since> <witness id>
 # acks.csv comes from acks.py on the load machine; since is a mark or a time; the witness id
 # is the one probe.py witness printed.
@@ -37,8 +37,8 @@ done
 echo "$(date +%T) behind the head: $behind"
 
 failed=0
-run_diffluence events check || failed=1
-run_diffluence events status || failed=1
+run_kenwerk events check || failed=1
+run_kenwerk events status || failed=1
 
 ledger=$({
   printf '\\set ON_ERROR_STOP on\n'
@@ -51,7 +51,13 @@ ledger=$({
 printf '%s\n' "$ledger"
 case $ledger in *BREACH*) failed=1 ;; esac
 
-run_diffluence audit verify || failed=1
+features=$(run_psql -v since="$since" < "$stress_dir/features-check.sql") || failed=1
+printf '%s\n' "$features"
+case $features in *BREACH*) failed=1 ;; esac
+
+started=$(date +%s)
+run_kenwerk audit verify || failed=1
+echo "audit verify took $(($(date +%s) - started)) s"
 if [ "$failed" -ne 0 ]; then
   echo "G3: a check failed; keep the machine as it is and every file of the run"
   exit 1

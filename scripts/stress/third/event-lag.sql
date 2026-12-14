@@ -4,7 +4,7 @@
 -- created_at, so a slow save counts too) to its position in the log (the sequencer), and to
 -- the rows two consumers write for it, the first notification
 -- (notifications) and the delivery row (webhooks, with the witness endpoint). Automation and
--- collab leave no row per event; their lag is the gauge diffluence_event_lag_seconds,
+-- collab leave no row per event; their lag is the gauge kenwerk_event_lag_seconds,
 -- which monitor.sh samples.
 --   psql -v from=2026-11-15T10:00:00Z -v to=2026-11-15T10:04:00Z < event-lag.sql
 \set ON_ERROR_STOP on

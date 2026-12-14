@@ -12,6 +12,7 @@ echo "time,us,sy,wa,id,disk_util" > "$out.machine"
 echo "time,active,idle,idle_in_tx,waiting" > "$out.db"
 echo "time,readyz" > "$out.ready"
 echo "time,gauge,value" > "$out.events"
+echo "time,files_waiting,oldest_file_waiting_s,runs_queued,runs_running" > "$out.features"
 while true; do
   t=$(date +%s)
   # The file is the operator's own; only docker needs sudo.
@@ -30,6 +31,14 @@ while true; do
   metrics=$(curl -s --max-time 5 -H "Authorization: Bearer $token" http://127.0.0.1:8080/metrics)
   lag=$(printf '%s\n' "$metrics" | awk '/^kenwerk_audit_sealing_lag_seconds /{print $2}')
   echo "$t,${lag:-}" >> "$out.seal"
-  printf '%s\n' "$metrics" | awk -v t="$t" '/^kenwerk_(events_waiting|event_lag_seconds|event_retries|event_failures)[ {]/{print t","$1","$2}' >> "$out.events"
+  printf '%s\n' "$metrics" | awk -v t="$t" '/^kenwerk_(events_waiting|event_lag_seconds|event_retries|event_failures|jobs_queued|jobs_failed_7d|audit_unsealed_events|outbox_unpublished|db_pool_acquired_connections)[ {]/{print t","$1","$2}' >> "$out.events"
+  # The queues of the features of stress test 3: files waiting for the scanner and the age of the
+  # oldest, runs of rules waiting and running, and the jobs waiting by kind.
+  sudo docker compose exec -T postgres psql -U kenwerk_owner -d kenwerk -tAc \
+    "SELECT $t,
+            (SELECT count(*) FROM file_quarantine WHERE state = 'pending'),
+            COALESCE((SELECT extract(epoch FROM now() - min(queued_at)) FROM file_quarantine WHERE state = 'pending'), 0)::int,
+            (SELECT count(*) FROM automation_runs WHERE state = 'queued'),
+            (SELECT count(*) FROM automation_runs WHERE state = 'running')" | tr '|' ',' >> "$out.features"
   sleep 3
 done

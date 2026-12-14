@@ -13,6 +13,6 @@ The scripts of the stress test in `docs/reports/2026-11-10-stress-test.md`. Run 
 | `monitor.sh` | the app machine | Samples CPU, memory, disk, database connections, `/readyz`, the audit sealer and the event gauges every few seconds |
 | `break.sh` | the app machine | Restarts PostgreSQL, kills the app, fills the disk, checks the audit chain |
 | `slow-clients.py`, `huge-page.py` | the load machine | Slow connections, and a page just under the size limit |
-| `third/` | both | The third test (events through PostgreSQL, the hard reset, beta L1 and L2): `third/RUNBOOK.md` |
+| `third/` | both | The third test (events through PostgreSQL, the hard reset, beta L1 and L2, and the features of automation, the import, the scanner, tokens and editing together): `third/RUNBOOK.md`. Editing together needs `npm install --no-save @hocuspocus/provider@4.9.0 yjs@13.6.33` beside `third/collab-load.mjs`; nothing of it is a dependency of the repository |
 
 The app's public address must be a host name, not an IP address: passkeys need a domain. Put the name in `/etc/hosts` on both machines when there is no DNS.

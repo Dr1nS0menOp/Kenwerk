@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=bash
-# How the scripts of stress test 3 reach PostgreSQL and the diffluence command on the app
+# How the scripts of stress test 3 reach PostgreSQL and the kenwerk command on the app
 # machine, sourced by measure.sh and g3-check.sh. On the app machine the defaults are those of
-# app-vm.sh: the Compose project in ~/Diffluence. STRESS_PSQL and STRESS_DIFFLUENCE replace
+# app-vm.sh: the Compose project in ~/Kenwerk. STRESS_PSQL and STRESS_KENWERK replace
 # them, as whole commands, to run the scripts against another database, such as the
 # development containers.
 
@@ -18,16 +18,16 @@ run_psql() {
     # shellcheck disable=SC2086
     $STRESS_PSQL -X -q "$@"
   else
-    (cd ~/Diffluence && sudo docker compose exec -T postgres psql -X -q -U diffluence_owner -d diffluence "$@")
+    (cd ~/Kenwerk && sudo docker compose exec -T postgres psql -X -q -U kenwerk_owner -d kenwerk "$@")
   fi
 }
 
-run_diffluence() {
-  if [ -n "${STRESS_DIFFLUENCE:-}" ]; then
+run_kenwerk() {
+  if [ -n "${STRESS_KENWERK:-}" ]; then
     # shellcheck disable=SC2086
-    $STRESS_DIFFLUENCE "$@" < /dev/null
+    $STRESS_KENWERK "$@" < /dev/null
   else
-    (cd ~/Diffluence && sudo docker compose exec -T diffluence diffluence "$@" < /dev/null)
+    (cd ~/Kenwerk && sudo docker compose exec -T kenwerk kenwerk "$@" < /dev/null)
   fi
 }
 
