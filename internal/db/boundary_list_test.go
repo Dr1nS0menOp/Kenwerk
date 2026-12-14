@@ -452,8 +452,10 @@ var crossings = map[crossing]int{
 	{"internal/pages", "page_restrictions"}: 8,
 	// The move from today's approvals reads the rule of the space (spec 064, DOC-1101). A page
 	// reads the key of its space for its address in the query it runs anyway (spec 094), and so does the
-	// lean read of a page for a rule (spec 121, D64), which does not run Get.
-	{"internal/pages", "spaces"}:      32,
+	// lean read of a page for a rule (spec 121, D64), which does not run Get. The twins of a release
+	// made and published set by set read the title alignment and the review period of their space
+	// in the statement that writes them, as makeTwin and makeCurrent do for one (spec 122, PF2g).
+	{"internal/pages", "spaces"}:      34,
 	{"internal/pages", "trash_items"}: 1,
 	// The control history and the auditor's export name the author of each version (DOC-1010).
 	// Delegation, absence, reminders, reports and the reading list name and check active

@@ -520,49 +520,87 @@ type planInput struct {
 
 // planPageWith works out the release of one page from what the caller read already.
 func (s *Service) planPageWith(ctx context.Context, q db.Querier, in planInput) (plan, error) {
-	p, src, runTwins := in.pair, in.src, in.runTwins
-	pl := plan{pair: p, src: src, number: in.number, draft: in.draft, draftOldKeys: in.draftOldKeys, published: in.published}
+	p, src := in.pair, in.src
+	var rd planReads
 	var err error
-	if pl.existing, err = loadPagePair(ctx, q, p.ID, src.ID); err != nil {
-		return pl, err
+	if rd.existing, err = loadPagePair(ctx, q, p.ID, src.ID); err != nil {
+		return plan{}, err
 	}
-	if pl.version, err = pages.VersionForRelease(ctx, q, src.ID, in.number); err != nil {
-		return pl, err
+	if rd.version, err = pages.VersionForRelease(ctx, q, src.ID, in.number); err != nil {
+		return plan{}, err
 	}
-
-	if pl.twins, err = twinsOf(ctx, q, p.ID, append(slices.Clone(src.Ancestors), referencedPages(pl.version.Doc)...)); err != nil {
-		return pl, err
+	if rd.twins, err = twinsOf(ctx, q, p.ID, append(slices.Clone(src.Ancestors), referencedPages(rd.version.Doc)...)); err != nil {
+		return plan{}, err
 	}
-	for draft, twin := range runTwins {
-		if _, ok := pl.twins[draft]; !ok {
-			pl.twins[draft] = twin
+	if rd.targets, err = pages.ReleaseTargets(ctx, q, append(referencedPages(rd.version.Doc), src.ID)); err != nil {
+		return plan{}, err
+	}
+	if rd.pins, err = attachments.ReleasePinsOf(ctx, q, src.ID, in.number); err != nil {
+		return plan{}, err
+	}
+	if rd.files, err = attachments.SourcesForRelease(ctx, q, shownFiles(src, rd.version)); err != nil {
+		return plan{}, err
+	}
+	if rd.existing != nil {
+		if rd.copies, err = copiesOf(ctx, q, []uuid.UUID{rd.existing.Twin}); err != nil {
+			return plan{}, err
 		}
 	}
-	if made, ok := runTwins[src.ID]; ok && pl.existing == nil {
+	return assemblePlan(in, rd), nil
+}
+
+// planReads is what working out the release of one page reads: the page pair, the version, the
+// twins of its ancestors and of the pages it names, those pages, the files it shows with their
+// pins, and the copies its twin holds.
+type planReads struct {
+	existing *pagePair
+	version  pages.ReleasedVersion
+	twins    map[uuid.UUID]uuid.UUID
+	targets  map[uuid.UUID]pages.LinkTarget
+	pins     map[uuid.UUID]attachments.ReleasePin
+	files    map[uuid.UUID]attachments.ReleaseSource
+	// copies are the file pairs of twins, by twin and draft file.
+	copies map[uuid.UUID]map[uuid.UUID]fileStep
+}
+
+// assemblePlan works out the release of one page from what was read for it.
+func assemblePlan(in planInput, rd planReads) plan {
+	p, src := in.pair, in.src
+	pl := plan{pair: p, src: src, number: in.number, draft: in.draft, draftOldKeys: in.draftOldKeys, published: in.published,
+		existing: rd.existing, version: rd.version, twins: rd.twins, targets: rd.targets}
+	// Only the twins of the ancestors and of the pages the document names are looked up, so
+	// only those of the run are added: a run of many pages adds a few to each page, not all.
+	for _, draft := range append(slices.Clone(src.Ancestors), referencedPages(pl.version.Doc)...) {
+		if twin, ok := in.runTwins[draft]; ok {
+			if _, known := pl.twins[draft]; !known {
+				pl.twins[draft] = twin
+			}
+		}
+	}
+	if made, ok := in.runTwins[src.ID]; ok && pl.existing == nil {
 		pl.made = &made
 	}
 	pl.place = placeTwin(src.Ancestors, pl.twins)
 	pl.aspects, pl.action = pl.diff()
 	pl.unarchive = slices.Contains(pl.aspects, aspectArchive)
-	if pl.targets, err = pages.ReleaseTargets(ctx, q, append(referencedPages(pl.version.Doc), src.ID)); err != nil {
-		return pl, err
+	var copies map[uuid.UUID]fileStep
+	if pl.existing != nil {
+		copies = rd.copies[pl.existing.Twin]
 	}
-	shown := document.FilesShown(pl.version.Doc)
-	if src.HeaderAttachmentID != nil && !slices.Contains(shown, *src.HeaderAttachmentID) {
-		shown = append(shown, *src.HeaderAttachmentID)
-	}
-	pins, err := attachments.ReleasePinsOf(ctx, q, src.ID, in.number)
-	if err != nil {
-		return pl, err
-	}
-	pl.files, pl.foreign, err = filesOf(ctx, q, p.Draft, pl.existing, shown, pins)
-	if err != nil {
-		return pl, err
-	}
+	pl.files, pl.foreign = fileSteps(p.Draft, shownFiles(src, pl.version), rd.files, copies, rd.pins)
 	if pl.action == actionNone && slices.ContainsFunc(pl.files, fileStep.needed) {
 		pl.action = actionUpdate // a new version of a file shown, and nothing else (PUB-320)
 	}
-	return pl, nil
+	return pl
+}
+
+// shownFiles are the files a released version shows: those of its document and the header.
+func shownFiles(src pages.ReleaseSource, v pages.ReleasedVersion) []uuid.UUID {
+	shown := document.FilesShown(v.Doc)
+	if src.HeaderAttachmentID != nil && !slices.Contains(shown, *src.HeaderAttachmentID) {
+		shown = append(shown, *src.HeaderAttachmentID)
+	}
+	return shown
 }
 
 // diff compares the version to release and the draft page now with the last release.
@@ -637,36 +675,11 @@ func referencedPages(doc document.Node) []uuid.UUID {
 	return out
 }
 
-// filesOf works out the files a release copies: those of the draft space that the document
+// fileSteps works out the files a release copies: those of the draft space that the document
 // shows, with what their twin holds already. Files of other spaces stay as they are. A file
 // the released version pinned goes at its pinned version, never a newer one under review.
-func filesOf(ctx context.Context, q db.Querier, draftSpace uuid.UUID, existing *pagePair, shown []uuid.UUID,
-	pins map[uuid.UUID]attachments.ReleasePin) ([]fileStep, map[uuid.UUID]bool, error) {
-	sources, err := attachments.SourcesForRelease(ctx, q, shown)
-	if err != nil {
-		return nil, nil, err
-	}
-	copies := map[uuid.UUID]fileStep{}
-	if existing != nil {
-		rows, err := q.Query(ctx, `SELECT draft_attachment_id, copy_attachment_id, copied_version FROM file_pairs WHERE twin_page_id = $1`, existing.Twin)
-		if err != nil {
-			return nil, nil, err
-		}
-		for rows.Next() {
-			var f fileStep
-			var to uuid.UUID
-			if err := rows.Scan(&f.from, &to, &f.copied); err != nil {
-				rows.Close()
-				return nil, nil, err
-			}
-			f.copy = &to
-			copies[f.from] = f
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, nil, err
-		}
-	}
+func fileSteps(draftSpace uuid.UUID, shown []uuid.UUID, sources map[uuid.UUID]attachments.ReleaseSource, copies map[uuid.UUID]fileStep,
+	pins map[uuid.UUID]attachments.ReleasePin) ([]fileStep, map[uuid.UUID]bool) {
 	var steps []fileStep
 	foreign := map[uuid.UUID]bool{}
 	for _, id := range shown {
@@ -685,7 +698,34 @@ func filesOf(ctx context.Context, q db.Querier, draftSpace uuid.UUID, existing *
 		}
 		steps = append(steps, step)
 	}
-	return steps, foreign, nil
+	return steps, foreign
+}
+
+// copiesOf reads the file pairs of twins: which copy each holds of a draft file, at which
+// version.
+func copiesOf(ctx context.Context, q db.Querier, twins []uuid.UUID) (map[uuid.UUID]map[uuid.UUID]fileStep, error) {
+	out := map[uuid.UUID]map[uuid.UUID]fileStep{}
+	if len(twins) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT twin_page_id, draft_attachment_id, copy_attachment_id, copied_version FROM file_pairs WHERE twin_page_id = ANY($1)`, twins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var twin, to uuid.UUID
+		var f fileStep
+		if err := rows.Scan(&twin, &f.from, &to, &f.copied); err != nil {
+			return nil, err
+		}
+		f.copy = &to
+		if out[twin] == nil {
+			out[twin] = map[uuid.UUID]fileStep{}
+		}
+		out[twin][f.from] = f
+	}
+	return out, rows.Err()
 }
 
 // Preview works out the release of one page and keeps it for an hour, with the version it
@@ -964,28 +1004,9 @@ func (s *Service) writePage(ctx context.Context, tx pgx.Tx, c identity.Caller, p
 		files[f.from], pl.files[i].copy, pl.files[i].copied = copied, &copied, version
 		out.filesCopied++
 	}
-	res := rewrite(pl.version.Doc, pl.rewriteInput(files))
-	raw, err := document.Marshal(res.doc)
+	write, res, err := twinWriteOf(*pl, *twin, files, w)
 	if err != nil {
 		return out, err
-	}
-	// A released document passes the same gate as any version (PUB-534).
-	doc, err := document.Normalize(raw)
-	if err != nil {
-		return out, fmt.Errorf("publishing: a released document did not pass the gate: %w", err)
-	}
-	// The look and the labels are written when the twin is new or they changed (PUB-303, PUB-304).
-	write := pages.TwinWrite{ID: *twin, Parent: pl.place.Parent, Look: pl.src.Look, Labels: pl.src.Labels,
-		Same: pl.action != actionMake && !slices.Contains(pl.aspects, "look") && !slices.Contains(pl.aspects, "labels")}
-	write.Look.HeaderAttachmentID = nil
-	if h := pl.src.HeaderAttachmentID; h != nil {
-		if copied, ok := files[*h]; ok {
-			write.Look.HeaderAttachmentID = &copied
-		}
-	}
-	if pl.action == actionMake || pl.action == actionChange {
-		// The releaser is the author and the note the summary, never the draft's (PUB-1408).
-		write.Version = &pages.TwinVersion{Title: twinTitle(*pl), Doc: doc, Summary: w.note, Silent: w.silent, Run: w.bulk}
 	}
 	twinPage, err := s.pages.WriteTwin(ctx, tx, c, write)
 	if err != nil {
@@ -1001,6 +1022,35 @@ func (s *Service) writePage(ctx context.Context, tx pgx.Tx, c identity.Caller, p
 		return out, err
 	}
 	return out, s.keepFiles(ctx, tx, c, *pl)
+}
+
+// twinWriteOf is what a release writes onto a twin: the document rewritten for the published
+// space, with the copies of its files, and the look and the labels when they change.
+func twinWriteOf(pl plan, twin uuid.UUID, files map[uuid.UUID]uuid.UUID, w pageWrite) (pages.TwinWrite, rewritten, error) {
+	res := rewrite(pl.version.Doc, pl.rewriteInput(files))
+	raw, err := document.Marshal(res.doc)
+	if err != nil {
+		return pages.TwinWrite{}, res, err
+	}
+	// A released document passes the same gate as any version (PUB-534).
+	doc, err := document.Normalize(raw)
+	if err != nil {
+		return pages.TwinWrite{}, res, fmt.Errorf("publishing: a released document did not pass the gate: %w", err)
+	}
+	// The look and the labels are written when the twin is new or they changed (PUB-303, PUB-304).
+	write := pages.TwinWrite{ID: twin, Parent: pl.place.Parent, Look: pl.src.Look, Labels: pl.src.Labels,
+		Same: pl.action != actionMake && !slices.Contains(pl.aspects, "look") && !slices.Contains(pl.aspects, "labels")}
+	write.Look.HeaderAttachmentID = nil
+	if h := pl.src.HeaderAttachmentID; h != nil {
+		if copied, ok := files[*h]; ok {
+			write.Look.HeaderAttachmentID = &copied
+		}
+	}
+	if pl.action == actionMake || pl.action == actionChange {
+		// The releaser is the author and the note the summary, never the draft's (PUB-1408).
+		write.Version = &pages.TwinVersion{Title: twinTitle(pl), Doc: doc, Summary: w.note, Silent: w.silent, Run: w.bulk}
+	}
+	return write, res, nil
 }
 
 // makeTwin makes the twin of a draft page. A twin a run of the system makes has no person as its
@@ -1130,6 +1180,22 @@ func (s *Service) recordPage(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 		r.runID, pl.src.ID, r.twin, r.twinVersion, r.outcome, r.links, r.hash); err != nil {
 		return err
 	}
+	events, sent := pageRecordEvents(c, pl, r)
+	for _, e := range events {
+		if _, err := audit.Record(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	if sent == nil {
+		return nil
+	}
+	_, err := outbox.Enqueue(ctx, tx, sent.Type, sent.Payload)
+	return err
+}
+
+// pageRecordEvents is the audit of what a run did to one page, in the draft space with both
+// sides and in the published space with the twin only, and the event of a twin released.
+func pageRecordEvents(c identity.Caller, pl plan, r pageRecord) ([]audit.Event, *outbox.Event) {
 	details := map[string]any{"pair_id": pl.pair.ID, "page_id": pl.src.ID, "version": pl.number, "content_hash": pl.version.Hash,
 		"action": pl.action, "aspects": pl.aspects, "placed_higher": pl.place.Higher, "note": r.note, "silent": r.silent, "outcome": r.outcome,
 		"run_id": r.runID}
@@ -1139,19 +1205,14 @@ func (s *Service) recordPage(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 	if r.causedBy != nil {
 		details["caused_by"] = *r.causedBy
 	}
-	if _, err := audit.Record(ctx, tx, c.Event("release.page", "page", pl.src.ID.String(), pl.pair.Draft.String(), details)); err != nil {
-		return err
-	}
+	events := []audit.Event{c.Event("release.page", "page", pl.src.ID.String(), pl.pair.Draft.String(), details)}
 	if r.twin == nil {
-		return nil
+		return events, nil
 	}
-	if _, err := audit.Record(ctx, tx, c.Event("page.released", "page", r.twin.String(), pl.published.ID.String(),
-		map[string]any{"run_id": r.runID, "version": r.twinVersion, "content_hash": r.twinHash, "note": r.note})); err != nil {
-		return err
-	}
-	_, err := outbox.Enqueue(ctx, tx, "page.released", map[string]any{"page_id": *r.twin, "space_id": pl.published.ID, "version": r.twinVersion,
-		"run_id": r.runID, "actor_id": c.UserID})
-	return err
+	events = append(events, c.Event("page.released", "page", r.twin.String(), pl.published.ID.String(),
+		map[string]any{"run_id": r.runID, "version": r.twinVersion, "content_hash": r.twinHash, "note": r.note}))
+	return events, &outbox.Event{Type: "page.released", Payload: map[string]any{"page_id": *r.twin, "space_id": pl.published.ID,
+		"version": r.twinVersion, "run_id": r.runID, "actor_id": c.UserID}}
 }
 
 func boolCount(b bool) int {
