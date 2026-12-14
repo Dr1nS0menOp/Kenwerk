@@ -64,10 +64,16 @@ type Item struct {
 // Service reads feeds.
 type Service struct {
 	pool *pgxpool.Pool
+	// window is how many of the newest versions "recent" reads in its first step. The
+	// tests make it small, to reach the wider steps with little data.
+	window int
+	// betweenReads is called by tests between the two reads of a step, to change the data
+	// there.
+	betweenReads func(context.Context)
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, window: firstWindow} }
 
 // visible asks whether the page of a row may be seen. As a plain IN or EXISTS, PostgreSQL
 // inlines the rule and works out the person's spaces again for every candidate, 6 ms each,
@@ -89,18 +95,85 @@ func readable(version string) string {
 // One row per page: its newest version that was not silent. A silent version reached
 // nobody, so it does not show here either. The versions are read newest first, and each
 // is asked whether it is the newest of its page and whether its page is visible, so a
-// page of twenty items reads about twenty versions (spec 050).
-var changesSQL = `WITH changes AS (
+// page of twenty items reads about twenty versions (spec 050). changesSQL reads every
+// version; boundedChangesSQL reads only a window of the newest (spec 122, D4), and is the
+// one the feed asks first; pagesChangesSQL reads the newest version of each page the reader
+// may see, for a reader who sees few (recent.go).
+var (
+	changesSQL        = changesOver(`page_versions v`, "$8")
+	boundedChangesSQL = changesOver(newestVersions, "$8")
+	pagesChangesSQL   = changesOver(pageVersions, feedSpaces("$2", "$8"))
+)
+
+// newestVersions is the window of the versions the first steps of "recent" read: the
+// newest $9, no newer than the cursor. A limit inside the statement keeps the walk from
+// turning into a full read whatever the planner believes about the table, which it did on
+// the server (spec 122, M3). The test of the plan holds it. Only v is windowed: whether a
+// newer version of the same page exists is still asked of the whole table.
+const newestVersions = `(SELECT page_id, author_id, number, silent, created_at FROM page_versions
+			WHERE created_at <= COALESCE($3::timestamptz, 'infinity') ORDER BY created_at DESC LIMIT $9) v`
+
+// pageVersions is the newest version of each page of the spaces the reader may view, that is
+// not silent and that readers have: the versions the recent feed holds, read by page instead of
+// by time. Its cost follows the pages of those spaces, and does not depend on how many versions
+// other spaces wrote, which is what the walk of the newest versions does for a reader who sees
+// next to nothing of them (spec 122, D14). Pages that are not published are left to the end of
+// the query, which reads published pages only.
+//
+// This source lists the pages of the spaces a person may view and nothing else, so it relies on
+// one fact: what a person may see of pages never reaches beyond the spaces that perm_spaces says
+// they may view.
+// Page restrictions, drafts and controlled pages only take pages away, and the visible filter of
+// changesOver still does that. A rule that shows a person a page of a space they may not view
+// (a page shared directly) would be missed here, and the read by pages would differ from the whole
+// feed: the mix of the tests holds a page restricted to its author, a guest, and a page of
+// another space restricted to the guest, so TestTheReadByPagesIsTheWholeFeedWhateverItsLimitAndSpace
+// fails on such a rule.
+var pageVersions = `(SELECT n.page_id, n.author_id, n.number, n.silent, n.created_at FROM pages sp
+			CROSS JOIN LATERAL (SELECT i.page_id, i.author_id, i.number, i.silent, i.created_at FROM page_versions i
+				WHERE i.page_id = sp.id AND NOT i.silent AND i.number <= sp.current_version
+				ORDER BY i.number DESC LIMIT 1) n
+			WHERE sp.space_id IN (` + viewableSpaces("$1", feedSpaces("$2", "$8")) + `)) v`
+
+// viewableSpaces are the spaces a person, the parameter user, may view within the spaces of a
+// credential, allowed.
+func viewableSpaces(user, allowed string) string {
+	return `SELECT ps.space_id FROM perm_spaces(` + user + `, 'space.view', ` + allowed + `) ps`
+}
+
+// feedSpaces is the spaces whose pages a feed asks about, for a feed of the space parameter
+// space, which may be NULL, within the credential parameter, which may be NULL too: every space
+// of the credential for a feed of every space; the space, if the credential allows it, for a feed
+// of one; and none if it does not. It is never NULL for a feed of one space, which would allow
+// all. With it the set of visible pages holds the pages of that space, not of every space the
+// person reads, which a person of 50,000 pages pays 30 to 90 ms to build (spec 122, D14).
+func feedSpaces(space, credential string) string {
+	return `(CASE WHEN ` + space + `::uuid IS NULL THEN ` + credential + `::uuid[]
+			WHEN ` + credential + `::uuid[] IS NULL THEN ARRAY[` + space + `]::uuid[]
+			ELSE ARRAY(SELECT s FROM unnest(` + credential + `::uuid[]) s WHERE s = ` + space + `) END)`
+}
+
+// pagesOfReaderSQL counts, up to $4, the pages of the spaces a feed asks about: $1 is the
+// person, $2 the space or NULL, $3 the credential or NULL.
+var pagesOfReaderSQL = `SELECT count(*) FROM (SELECT 1 FROM pages sp
+	WHERE sp.space_id IN (` + viewableSpaces("$1", feedSpaces("$2", "$3")) + `) LIMIT $4) counted`
+
+// changesOver is the recent feed over the versions of source, a table or window named v. The
+// versions are asked whether their page is visible among the pages of the spaces of the
+// credential, spaces.
+func changesOver(source, spaces string) string {
+	return `WITH changes AS (
 		SELECT v.page_id, v.author_id, v.created_at AS at,
 			CASE WHEN v.number = 1 THEN 'created' ELSE 'changed' END AS kind, NULL::text AS note, 0 AS pages
-		FROM page_versions v
+		FROM ` + source + `
 		WHERE NOT v.silent AND ` + readable("v") + `
 		  AND NOT EXISTS (SELECT 1 FROM page_versions n WHERE n.page_id = v.page_id AND n.number > v.number AND NOT n.silent
 			AND ` + readable("n") + `)
-		  AND ` + visible("v.page_id", "$8") + `
+		  AND ` + visible("v.page_id", spaces) + `
 		  AND NOT ` + byRun("v") + `
 		UNION ALL ` + runItems + `
 	)` + changesTail
+}
 
 // byRun asks whether a run of a release of many pages wrote a version. Such a run is one item
 // of its own, so its pages do not show one by one (spec 073, PUB-810). The start of a draft space
@@ -162,11 +235,15 @@ func approvedByAPerson(page string) string {
 // changesTail turns changes into items, and applies the space, the cursor and, for
 // "for you", who made the change and why the person sees it. Whether an item was approved is
 // asked outside, of the rows of this page of the feed only; a release run stays what it is.
+// The name of the author is asked of those rows too: as a join PostgreSQL planned a scan of all
+// users for each of a space's pages, 2,383 users for each of 189 pages on the generated data of
+// 5,000 users, where the page of the feed has twenty rows (spec 122, D14).
 var changesTail = `
 	SELECT f.page_id, f.title, f.emoji, f.key, f.name, f.excerpt, f.author,
 		CASE WHEN f.kind <> 'released' AND ` + approvedByAPerson("f.page_id") + ` THEN 'approved' ELSE f.kind END, f.at, f.reactions, f.comments,
 		f.pages
-	FROM (SELECT c.page_id, p.title, p.emoji, s.key, s.name, COALESCE(c.note, left(d.body, $5), '') AS excerpt, COALESCE(u.display_name, '') AS author,
+	FROM (SELECT c.page_id, p.title, p.emoji, s.key, s.name, COALESCE(c.note, left(d.body, $5), '') AS excerpt,
+			COALESCE((SELECT u.display_name FROM users u WHERE u.id = c.author_id), '') AS author,
 		c.kind, c.at,
 		(SELECT count(*) FROM reactions r WHERE r.target_type = 'page' AND r.target_id = c.page_id) AS reactions,
 		(SELECT count(*) FROM comments m WHERE m.page_id = c.page_id AND m.trash_item_id IS NULL AND NOT m.purged AND NOT m.editors_only) AS comments,
@@ -175,7 +252,6 @@ var changesTail = `
 	JOIN pages p ON p.id = c.page_id AND p.status = 'published'
 	JOIN spaces s ON s.id = p.space_id AND s.status = 'active'
 	LEFT JOIN search_documents d ON d.page_id = c.page_id
-	LEFT JOIN users u ON u.id = c.author_id
 	WHERE ($2::uuid IS NULL OR p.space_id = $2) AND (c.kind <> 'released' OR c.pages > 0)
 	  AND ($3::timestamptz IS NULL OR c.at < $3 OR (c.at = $3 AND $7::uuid IS NOT NULL AND c.page_id > $7))
 	  AND (NOT $6 OR (c.author_id <> $1 AND (
@@ -230,6 +306,39 @@ func scan(r pgx.CollectableRow) (Item, error) {
 	return v, err
 }
 
+// changesArgs are the eight arguments of the queries over changesTail: "recent" and "for
+// you". One list serves the service and the tests, since a copy in a test once fell a
+// number short (spec 122).
+type changesArgs struct {
+	UserID   uuid.UUID
+	Space    *uuid.UUID
+	Before   *time.Time
+	BeforeID *uuid.UUID
+	Limit    int
+	ForYou   bool
+	// Spaces are the spaces the credential is limited to, nil for every space (spec 096).
+	Spaces []uuid.UUID
+}
+
+// list is the arguments in the order of $1 to $8.
+func (a changesArgs) list() []any {
+	return []any{a.UserID, a.Space, a.Before, a.Limit, excerptChars, a.ForYou, a.BeforeID, a.Spaces}
+}
+
+// collect runs one feed query and reads its items.
+func (s *Service) collect(ctx context.Context, query string, args ...any) ([]Item, error) {
+	return collectFrom(ctx, s.pool, query, args...)
+}
+
+// collectFrom runs one feed query on a connection or in a transaction, and reads its items.
+func collectFrom(ctx context.Context, q readOnce, query string, args ...any) ([]Item, error) {
+	rows, err := q.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scan)
+}
+
 // List returns one part of a feed.
 func (s *Service) List(ctx context.Context, c identity.Caller, q Query) ([]Item, error) {
 	if q.Tab == "" {
@@ -247,24 +356,25 @@ func (s *Service) List(ctx context.Context, c identity.Caller, q Query) ([]Item,
 	if !q.Before.IsZero() {
 		before = &q.Before
 	}
-	var rows pgx.Rows
+	args := changesArgs{UserID: c.UserID, Space: space, Before: before, BeforeID: beforeID, Limit: limit,
+		ForYou: q.Tab == TabForYou, Spaces: permissions.CredentialSpaces(ctx)}
+	var out []Item
 	var err error
 	switch q.Tab {
 	case TabPopular:
-		rows, err = s.pool.Query(ctx, popularSQL, c.UserID, space, limit, popularDays, excerptChars, permissions.CredentialSpaces(ctx))
+		out, err = s.collect(ctx, popularSQL, c.UserID, space, limit, popularDays, excerptChars, args.Spaces)
 	case TabForYou:
-		rows, err = s.pool.Query(ctx, forYouSQL, c.UserID, space, before, limit, excerptChars, true, beforeID, permissions.CredentialSpaces(ctx))
+		out, err = s.collect(ctx, forYouSQL, args.list()...)
 	default:
-		rows, err = s.pool.Query(ctx, changesSQL, c.UserID, space, before, limit, excerptChars, false, beforeID, permissions.CredentialSpaces(ctx))
+		out, _, err = s.walkRecent(ctx, args)
 	}
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, scan)
 	if out == nil {
 		out = []Item{}
 	}
-	return out, err
+	return out, nil
 }
 
 // idOrNil is nil for no id, which the queries read as no filter.

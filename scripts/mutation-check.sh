@@ -2558,7 +2558,7 @@ mutate "a request on a full pool is not told busy" internal/httpapi/server.go \
 mutate "the feed shows an older version of a page" internal/feed/feed.go \
   's.replace("AND NOT EXISTS (SELECT 1 FROM page_versions n WHERE n.page_id = v.page_id AND n.number > v.number AND NOT n.silent", "AND NOT EXISTS (SELECT 1 FROM page_versions n WHERE false")' $app -run TestTheFeedGivesWhatTheFormerQueryGave
 mutate "the feed shows pages the reader may not see" internal/feed/feed.go \
-  's.replace("AND ` + visible(\"v.page_id\", \"$8\") + `", "AND ($8::uuid[] IS NULL OR true)")' $app -run TestTheFeedGivesWhatTheFormerQueryGave
+  's.replace("AND ` + visible(\"v.page_id\", spaces) + `", "AND ($8::uuid[] IS NULL OR true)")' $app -run TestTheFeedGivesWhatTheFormerQueryGave
 mutate "popular leaves out pages with only reactions" internal/feed/feed.go \
   's.replace("WHERE r.target_type = \x27page\x27 AND r.created_at", "WHERE r.target_type = \x27none\x27 AND r.created_at")' $app -run TestTheFeedGivesWhatTheFormerQueryGave
 mutate "popular shows pages the reader may not see" internal/feed/feed.go \
@@ -5732,6 +5732,53 @@ mutate "the Container Apps JSON is cut at thirty seconds" deploy/azure/azuredepl
   's.replace("\"terminationGracePeriodSeconds\": 600", "\"terminationGracePeriodSeconds\": 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
 mutate "the event webhooks may reach the machine itself" internal/app/app.go \
   's.replace("a.identity, outward.NewService(a.pool, a.ruleCallOptions()), a.keyring, a.notify)", "a.identity, a.outward, a.keyring, a.notify)")' $app -run '^(TestAnEventWebhookCannotBeMadeForThisMachineWhenPrivateAddressesAreAllowed|TestAnEventWebhookStoredForThisMachineIsNotDelivered)$'
+# Spec 122, wave PF2e: "recent" reads a window of the newest versions, and widens it only when the
+# window cannot give the first items of the whole feed.
+mutate "the first step of recent reads every version" internal/feed/feed.go \
+  's.replace("ORDER BY created_at DESC LIMIT $9) v", "ORDER BY created_at DESC LIMIT $9 + 100000000) v")' ./internal/feed/ -run '^TestTheFirstStepOfRecentStaysInItsWindowOnManyVersions$'
+mutate "a window that cannot fill the page is taken as the whole feed" internal/feed/recent.go \
+  's.replace("return len(items) == a.Limit \x26\x26 items[len(items)-1].At.After(floor), nil", "return true, nil")' ./internal/feed/ -run '^TestRecentWidensWhenTheNewestVersionsAreOfPagesTheReaderCannotSee$'
+mutate "versions of one moment settle a page of the feed" internal/feed/recent.go \
+  's.replace("items[len(items)-1].At.After(floor)", "!items[len(items)-1].At.Before(floor)")' ./internal/feed/ -run '^TestRecentDoesNotSettleOnVersionsOfOneMoment$'
+mutate "the cursor is left out of the window of recent" internal/feed/feed.go \
+  's.replace("created_at <= COALESCE($3::timestamptz, \x27infinity\x27) ORDER BY created_at DESC LIMIT $9) v", "true ORDER BY created_at DESC LIMIT $9) v")' ./internal/feed/ -run '^TestRecentReadsDeepPagesFromItsFirstStep$'
+mutate "the end of the window ignores the cursor" internal/feed/recent.go \
+  's.replace("WHERE created_at <= COALESCE($1::timestamptz, \x27infinity\x27) ORDER BY created_at DESC OFFSET", "WHERE true ORDER BY created_at DESC OFFSET")' ./internal/feed/ -run '^TestRecentReadsDeepPagesFromItsFirstStep$'
+mutate "a window that holds every version is not known to" internal/feed/recent.go \
+  's.replace("if errors.Is(err, pgx.ErrNoRows) {\n\t\treturn true, nil", "if errors.Is(err, pgx.ErrNoRows) {\n\t\treturn false, nil")' ./internal/feed/ -run '^TestRecentReadsDeepPagesFromItsFirstStep$'
+mutate "recent never reads every version when its windows fail" internal/feed/recent.go \
+  's.replace("items, err := s.collect(ctx, query, a.list()...)\n\treturn items, boundedSteps + 1, err", "_ = query\n\treturn nil, boundedSteps + 1, nil")' ./internal/feed/ -run '^TestRecentWidensWhenTheNewestVersionsAreOfPagesTheReaderCannotSee$'
+mutate "recent does not widen its window" internal/feed/recent.go \
+  's.replace("window *= widenFactor", "window *= 1")' ./internal/feed/ -run '^TestRecentWidensWhenTheNewestVersionsAreOfPagesTheReaderCannotSee$'
+# Fixes after the review of PF2e (spec 122, D13 and D14): one snapshot for the two reads of a
+# step, no items for a page of none, no widening of a window that holds little, and the pages of
+# one space read by page.
+mutate "the two reads of a step see different snapshots" internal/feed/recent.go \
+  's.replace("IsoLevel: pgx.RepeatableRead", "IsoLevel: pgx.ReadCommitted")' ./internal/feed/ -run '^TestRecentAnswersFromOneSnapshotWhateverIsPurgedBetweenItsReads$'
+mutate "recent asked for no items reads anyway" internal/feed/recent.go \
+  's.replace("if a.Limit < 1 {", "if a.Limit < 1 \x26\x26 false {")' ./internal/feed/ -run '^TestRecentAskedForNoItemsGivesNoneWithoutFailing$'
+mutate "a window that holds little is widened" internal/feed/recent.go \
+  's.replace("if len(items)*widenFactor < a.Limit {", "if false {")' ./internal/feed/ -run '^TestRecentDoesNotWidenAWindowThatHoldsLittleOfWhatTheReaderSees$'
+mutate "a window that holds a tenth of a page is not widened" internal/feed/recent.go \
+  's.replace("if len(items)*widenFactor < a.Limit {", "if len(items)*widenFactor <= a.Limit {")' ./internal/feed/ -run '^TestRecentDoesNotWidenAWindowThatHoldsLittleOfWhatTheReaderSees$'
+mutate "a small space is not read by its pages" internal/feed/recent.go \
+  's.replace("\t\tif fits {", "\t\tif fits \x26\x26 false {")' ./internal/feed/ -run '^TestRecentOfASmallSpaceIsReadByItsPagesAtOnce$'
+mutate "a space of a window of pages is taken as larger" internal/feed/recent.go \
+  's.replace("return pages <= s.window, nil", "return pages < s.window, nil")' ./internal/feed/ -run '^TestRecentOfASmallSpaceIsReadByItsPagesAtOnce$'
+mutate "a reader of many pages is read by their pages" internal/feed/recent.go \
+  's.replace("return pages <= s.window, nil", "return true, nil")' ./internal/feed/ -run '^TestTheLastStepOfRecentReadsTheVersionsOfTheReadersPagesOnlyWhenTheyAreFew$'
+mutate "the last step of a space reads every version" internal/feed/recent.go \
+  's.replace("if a.Space != nil {\n\t\treturn pagesChangesSQL, nil\n\t}", "if a.Space != nil {\n\t\treturn changesSQL, nil\n\t}")' ./internal/feed/ -run '^TestTheLastStepOfRecentReadsTheVersionsOfTheReadersPagesOnlyWhenTheyAreFew$'
+mutate "the last step of a reader of a few pages reads every version" internal/feed/recent.go \
+  's.replace("\tif fits {\n\t\treturn pagesChangesSQL, nil", "\tif fits \x26\x26 false {\n\t\treturn pagesChangesSQL, nil")' ./internal/feed/ -run '^TestTheLastStepOfRecentReadsTheVersionsOfTheReadersPagesOnlyWhenTheyAreFew$'
+mutate "the feed of a space shows a version readers do not have" internal/feed/feed.go \
+  's.replace("AND NOT i.silent AND i.number <= sp.current_version", "AND NOT i.silent")' ./internal/feed/ -run '^TestTheReadByPagesIsTheWholeFeedWhateverItsLimitAndSpace$'
+mutate "the feed of a space shows a silent version" internal/feed/feed.go \
+  's.replace("WHERE i.page_id = sp.id AND NOT i.silent AND", "WHERE i.page_id = sp.id AND")' ./internal/feed/ -run '^TestTheReadByPagesIsTheWholeFeedWhateverItsLimitAndSpace$'
+mutate "the feed leaves out who made a change" internal/feed/feed.go \
+  's.replace("COALESCE((SELECT u.display_name FROM users u WHERE u.id = c.author_id), \x27\x27) AS author", "\x27\x27 AS author")' ./internal/feed/ -run '^TestRecentNamesTheAuthorOfEachItemFromEveryStep$'
+mutate "the feed of a space ignores the spaces of the credential" internal/feed/feed.go \
+  's.replace("ELSE ARRAY(SELECT s FROM unnest(` + credential + `::uuid[]) s WHERE s = ` + space + `) END)", "ELSE ARRAY[` + space + `]::uuid[] END)")' ./internal/feed/ -run '^TestTheReadByPagesIsTheWholeFeedWhateverItsLimitAndSpace$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

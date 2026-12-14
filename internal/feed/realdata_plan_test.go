@@ -11,16 +11,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 )
 
-// TestTheFeedKeepsItsHashOnRealData is DOC-1301: with document control on a tenth of the
-// pages, the recent feed still builds the visible set once, as a hash, and still walks the
-// versions through their index rather than reading them all. It runs only against a restored dump of the seeded data
-// (scripts/stress/real-data.sh) after the pages are put under control.
+// TestTheFeedKeepsItsHashOnRealData is DOC-1301 and spec 122, M3: with document control on a
+// tenth of the pages, the first step of the recent feed still builds the visible set once, as
+// a hash, and reads the newest versions of its window through their index under a Limit, never
+// more than the window and never the whole table. It runs only against a restored dump of the
+// seeded data (scripts/stress/real-data.sh) after the pages are put under control.
 func TestTheFeedKeepsItsHashOnRealData(t *testing.T) {
 	pool, controlled := controlledRealData(t)
 	ctx := context.Background()
@@ -30,21 +30,10 @@ func TestTheFeedKeepsItsHashOnRealData(t *testing.T) {
 		ORDER BY (SELECT count(*) FROM group_members gm WHERE gm.user_id = u.id) DESC, u.id LIMIT 1`).Scan(&member); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := pool.Query(ctx, "EXPLAIN (ANALYZE, COSTS OFF) "+changesSQL, member, nil, nil, defaultItems, excerptChars, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan := strings.Join(lines, "\n")
-	t.Logf("%d controlled pages; the recent feed of the member:\n%s", controlled, plan)
-	if !strings.Contains(plan, "hashed SubPlan") && !strings.Contains(plan, "Hash") {
+	plan := checkWindowedPlan(t, pool, changesArgs{UserID: member, Limit: defaultItems}, firstWindow, buffersPerWindowedVersion)
+	t.Logf("%d controlled pages; the first step of the recent feed of the member read %d buffers", controlled, plan.buffers())
+	if !plan.anywhere(buildsHash) {
 		t.Error("the visible set is no longer built once as a hash")
-	}
-	if strings.Contains(plan, "Seq Scan on page_versions") {
-		t.Error("the versions are read whole, not newest first through their index")
 	}
 	compareWithFormerFeed(t, pool, member)
 }
@@ -91,7 +80,8 @@ func formerSQL(query string) string {
 
 // compareWithFormerFeed times the recent and "for you" feeds against their former queries,
 // alternating, so the cost of document control shows at one moment on one machine. Spec 064
-// allows the budgets of spec 061 plus a tenth.
+// allows the budgets of spec 061 plus a tenth. The recent feed is timed as the service reads
+// it, by windows, against the former query that reads every version.
 func compareWithFormerFeed(t *testing.T, pool *pgxpool.Pool, member uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
@@ -99,42 +89,60 @@ func compareWithFormerFeed(t *testing.T, pool *pgxpool.Pool, member uuid.UUID) {
 	if err := pool.QueryRow(ctx, "SELECT user_id FROM watches GROUP BY 1 ORDER BY count(*) DESC LIMIT 1").Scan(&watcher); err != nil {
 		t.Fatal(err)
 	}
+	service := &Service{pool: pool, window: firstWindow}
+	forYou := func(ctx context.Context, a changesArgs) error {
+		_, err := service.collect(ctx, forYouSQL, a.list()...)
+		return err
+	}
+	recent := func(ctx context.Context, a changesArgs) error {
+		_, _, err := service.walkRecent(ctx, a)
+		return err
+	}
 	for _, c := range []struct {
 		name   string
-		query  string
+		former string
 		forYou bool
 		budget time.Duration
-	}{{"recent", changesSQL, false, 150 * time.Millisecond}, {"for you", forYouSQL, true, 500 * time.Millisecond}} {
-		if former := formerSQL(c.query); former == c.query || strings.Contains(former, "current_version") {
+		now    func(context.Context, changesArgs) error
+	}{{"recent", changesSQL, false, 150 * time.Millisecond, recent}, {"for you", forYouSQL, true, 500 * time.Millisecond, forYou}} {
+		if former := formerSQL(c.former); former == c.former || strings.Contains(former, "current_version") {
 			t.Fatalf("the former %s query could not be rebuilt", c.name)
 		}
+		former := func(ctx context.Context, a changesArgs) error {
+			_, err := service.collect(ctx, formerSQL(c.former), a.list()...)
+			return err
+		}
 		for who, id := range map[string]uuid.UUID{"member": member, "watcher": watcher} {
-			var now, before []time.Duration
-			for range 5 {
-				before = append(before, timeFeed(t, pool, formerSQL(c.query), id, c.forYou))
-				now = append(now, timeFeed(t, pool, c.query, id, c.forYou))
-			}
-			slices.Sort(now)
-			slices.Sort(before)
-			t.Logf("%-7s %-7s before %v, now %v", c.name, who, before[2].Round(time.Millisecond), now[2].Round(time.Millisecond))
-			if now[2] > c.budget+c.budget/10 {
-				t.Errorf("%s, %s: %v now, %v before, over the budget of %v plus a tenth", c.name, who, now[2], before[2], c.budget)
+			a := changesArgs{UserID: id, Limit: defaultItems, ForYou: c.forYou}
+			before, now := alternate(t, a, former, c.now)
+			t.Logf("%-7s %-7s before %v, now %v", c.name, who, before.Round(time.Millisecond), now.Round(time.Millisecond))
+			if now > c.budget+c.budget/10 {
+				t.Errorf("%s, %s: %v now, %v before, over the budget of %v plus a tenth", c.name, who, now, before, c.budget)
 			}
 		}
 	}
 }
 
-// timeFeed runs one feed query for a person and says how long it took.
-func timeFeed(t *testing.T, pool *pgxpool.Pool, query string, who uuid.UUID, forYou bool) time.Duration {
+// alternate reads a feed five times each the former way and the new way, one after the other,
+// and gives the median time of each.
+func alternate(t *testing.T, a changesArgs, former, now func(context.Context, changesArgs) error) (time.Duration, time.Duration) {
+	t.Helper()
+	var before, after []time.Duration
+	for range 5 {
+		before = append(before, timeFeed(t, a, former))
+		after = append(after, timeFeed(t, a, now))
+	}
+	slices.Sort(before)
+	slices.Sort(after)
+	return before[2], after[2]
+}
+
+// timeFeed says how long one read of a feed took.
+func timeFeed(t *testing.T, a changesArgs, read func(context.Context, changesArgs) error) time.Duration {
 	t.Helper()
 	started := time.Now()
-	rows, err := pool.Query(context.Background(), query, who, nil, nil, defaultItems, excerptChars, forYou, nil)
-	if err != nil {
+	if err := read(context.Background(), a); err != nil {
 		t.Fatal(err)
-	}
-	rows.Close()
-	if rows.Err() != nil {
-		t.Fatal(rows.Err())
 	}
 	return time.Since(started)
 }

@@ -177,6 +177,31 @@ Through the whole application, the median of seven requests (`TestDocumentContro
 
 The tree of the largest space took 17 ms, search on a common word 28 ms, and the recent feed 28 ms. An approval that makes a working version current, with search, links and tasks, took 12.1 ms as the median of seven, 15.8 ms at most. Spec 064 allows a controlled read 5 ms more than an ordinary one, and a step 20 ms. The visible set is still built once per query as a hash, and the hidden pages are looked up by key: as a join, PostgreSQL first read all 60,385 pages for it.
 
+### The recent feed by windows (spec 122, wave PF2e)
+
+Stress test 3 showed the recent feed take 2.8 s for a member and 4.7 s for a watcher of every page, when PostgreSQL left the newest-first walk for a read of every visible version. The feed now reads the newest 2,000 versions first, no newer than the cursor, then the newest 20,000, then every version as before, and takes the first step that gives the first items of the whole feed (D11 of the spec). The load budget is a count that does not depend on the machine:
+
+| | Budget | Measured |
+|---|---|---|
+| Versions read by the first step | at most 2,000 (the walk of `page_versions_recent_idx` under a Limit) | 2,000 |
+| Buffers of the first step | at most 30 for each version of the window, 100 while a snapshot holds rows back | 9 on 6,000 generated versions; 18 to 20 on the generated data of 60,000 pages with a tenth under control; 70 under a held snapshot |
+| Time of the first step in development | at most 50 ms on the dump (budget 150 ms) | not measured on the dump; 48 to 60 ms on the generated data, against 250 to 560 ms for the query that reads every version, which on that data had already left its walk. A feed of one space of 200 pages is read by its pages: 14 to 21 ms (D14) |
+
+The two reads of a step see one snapshot (D13). A reader who sees little, or a space that is quiet, does not walk the three steps (D14). A window ten times wider is skipped when the narrower one holds under a tenth of a page. A space of no more pages than a window is read by its pages in one statement; a larger space ends with that read, not with every version; a feed of every space ends with it for a reader of no more pages than a window. On the generated data (20 items, median of nine, the machine shared with other builds, so the figures move by a third from run to run); every space of that data has 200 pages, so a space larger than a window has not been measured on it:
+
+| Reader and feed | Query of before | Now |
+|---|---|---|
+| A member, a quiet space (200 pages, the newest of its versions 60 days older than all others) | 373 ms | 15 ms |
+| A member, a space of 200 pages | 386 ms | 21 ms |
+| A guest of the quiet space, that space | 81 ms | 35 ms |
+| A guest of the quiet space, every space (sees 191 pages) | 137 ms | 73 ms |
+| A member, every space | 590 ms | 51 ms |
+| A guest of 15 old spaces (3,000 pages), every space | 161 ms | **227 ms** |
+
+The last row is slower than before by the first window: the set of visible pages is built a second time, about 30 ms, for a reader whose newest 2,000 versions hold nothing of what they see and who sees more pages than a window. The query of before reads every version and grows with the table; this extra does not. Before D14 every fall-through to the last step was slower than before (a quiet space cost the member 852 ms against 475 ms).
+
+`TestTheFirstStepOfRecentStaysInItsWindowOnManyVersions`, `TestTheLastStepOfRecentOfOneSpaceReadsTheVersionsOfItsPagesOnly` and `TestRecentStaysInItsBudgetWhileASnapshotHoldsBackRows` hold the plan in every `make check`; `TestTheFeedKeepsItsHashOnRealData` holds it on the dump. The generated data is `scripts/stress/bench-data.sql`, not the dump of a server: **the stress test has not been repeated on the server with this change.**
+
 ### The content around controlled pages on the real data set (spec 064, wave DC3)
 
 Measured on 14 November 2026 on the same dump, with the same tenth of the pages under control, 80% of them approved by a person, and their files pinned. Other builds ran beside it: the load of the machine was 11 to 13. The feed was measured with the queries of main and of this wave in turn, under that same load.
