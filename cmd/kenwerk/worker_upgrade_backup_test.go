@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -205,6 +206,41 @@ func TestOnlyARefusalForABackupAloneIsMarkedForABackup(t *testing.T) {
 		if errors.Is(waitingForABackup(err), worker.ErrBackupBeforeUpgrade) {
 			t.Errorf("%s is marked for a backup", name)
 		}
+	}
+}
+
+// The steps of a round before the migration lock, taking a connection and reading the state of the
+// database, last no longer than a quick duty may: a pool whose connections went silent would else
+// hold every round after it, and with the rounds the backups.
+func TestARoundDoesNotWaitForEverForAConnectionToTheDatabase(t *testing.T) {
+	w := newBehindWorker(t)
+	if w.d.setupAtMost() != worker.DutyAtMost {
+		t.Fatalf("the steps before the lock may take %s, want %s", w.d.setupAtMost(), worker.DutyAtMost)
+	}
+	w.d.setupLimit = 300 * time.Millisecond
+	cfg := w.tdb.Pool.Config().Copy()
+	cfg.MaxConns, cfg.MinConns = 1, 0
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	held, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(held.Release)
+	w.d.owner = pool
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	started := time.Now()
+	err = w.d.Migrate(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("a round without a connection: %v (the test's own limit passed: %v)", err, ctx.Err() != nil)
+	}
+	if took := time.Since(started); took > 10*time.Second {
+		t.Fatalf("the round gave up after %s, want about 300ms", took)
 	}
 }
 

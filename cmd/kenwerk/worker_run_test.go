@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -44,6 +46,22 @@ func TestAWrongWorkerSettingRefusesTheStart(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s=%s: %v", env[0], env[1], err)
 		}
+	}
+}
+
+// The safety backup of a restore that exists but could not be reported does not stop the restore:
+// it was good before the report was added to the way back, and stopping now would leave every
+// node waiting for a restore that began. Any other failure of it stops the restore.
+func TestARestoreGoesOnWithASafetyBackupThatWasNotReported(t *testing.T) {
+	if err := failedSafetyBackup(fmt.Errorf("%w: down", worker.ErrNotReported)); err != nil {
+		t.Fatalf("a safety backup that was only not reported stops the restore: %v", err)
+	}
+	broken := &worker.StepError{Step: "dumping the database", Err: errors.New("no space")}
+	if err := failedSafetyBackup(broken); !errors.Is(err, broken) {
+		t.Fatalf("a safety backup that failed does not stop the restore: %v", err)
+	}
+	if err := failedSafetyBackup(nil); err != nil {
+		t.Fatalf("no error became %v", err)
 	}
 }
 

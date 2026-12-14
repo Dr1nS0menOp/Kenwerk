@@ -24,7 +24,11 @@ type TendOptions struct {
 	// LockWait is how long a round waits for the migration lock; zero waits for as long as the
 	// context lasts (db.Options.LockWait).
 	LockWait time.Duration
-	Log      *slog.Logger
+	// SetupAtMost is how long the reads before the lock may take, each of them: the state of the
+	// database, and what a migration run does before it waits for the lock (db.Options.SetupAtMost).
+	// Zero lasts as long as the context.
+	SetupAtMost time.Duration
+	Log         *slog.Logger
 }
 
 // TendReport says how many migrations a round applied.
@@ -40,7 +44,7 @@ type TendReport struct {
 // worker did. A refused upgrade is an *UpgradeRefused, and nothing changed.
 func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o TendOptions) (TendReport, error) {
 	var rep TendReport
-	st, err := db.Status(ctx, owner, migs)
+	st, err := statusWithin(ctx, owner, migs, o.SetupAtMost)
 	if err != nil {
 		return rep, fmt.Errorf("app: read the state of the database: %w", err)
 	}
@@ -50,18 +54,40 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 		check := func(ctx context.Context, conn db.Conn) error {
 			return CheckBackupBeforeMigrating(ctx, conn, migs, o.BackupMaxAge, BackupRequired, o.Log)
 		}
-		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check, LockWait: o.LockWait}, o.AppRole); err != nil {
+		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}, o.AppRole); err != nil {
 			return rep, err
 		}
 	}
-	pending, due, err := contractDue(ctx, owner, migs, o.ContractGrace)
+	pending, due, err := contractDueWithin(ctx, owner, migs, o)
 	if err != nil || !due {
 		return rep, err
 	}
-	if rep.Contract, err = migrateAsOwner(ctx, owner, migs, db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait}, o.AppRole); err != nil {
+	if rep.Contract, err = migrateAsOwner(ctx, owner, migs, db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}, o.AppRole); err != nil {
 		return rep, err
 	}
 	return rep, recordContracts(ctx, owner, "backup", pending)
+}
+
+// limited is ctx ended by limit; without a limit it is ctx itself.
+func limited(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if limit <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, limit)
+}
+
+// statusWithin reads the state of the database in at most limit.
+func statusWithin(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, limit time.Duration) (db.SchemaStatus, error) {
+	ctx, cancel := limited(ctx, limit)
+	defer cancel()
+	return db.Status(ctx, owner, migs)
+}
+
+// contractDueWithin asks what contract migrations are due in at most o.SetupAtMost.
+func contractDueWithin(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o TendOptions) ([]db.Migration, bool, error) {
+	ctx, cancel := limited(ctx, o.SetupAtMost)
+	defer cancel()
+	return contractDue(ctx, owner, migs, o.ContractGrace)
 }
 
 // migrateAsOwner applies migrations, sets the session defaults again, and gives the

@@ -146,9 +146,16 @@ type workerDuties struct {
 	settingsSent bool
 	// lockWait is how long a round waits for the migration lock; zero is worker.RoundAtMost. Tests set it.
 	lockWait time.Duration
+	// setupLimit is how long the steps of a round before the migration lock may take; zero is
+	// worker.DutyAtMost. Tests set it.
+	setupLimit time.Duration
 }
 
 var _ worker.Duties = (*workerDuties)(nil)
+
+// setupAtMost is how long taking a connection and reading the state of the database may take before
+// a round waits for the migration lock: as long as any other quick duty of the round.
+func (d *workerDuties) setupAtMost() time.Duration { return cmp.Or(d.setupLimit, worker.DutyAtMost) }
 
 // Migrate applies the migrations of this release as the owner, and contract migrations after
 // their grace. A worker without the owner leaves them to the process that holds it. An upgrade
@@ -164,6 +171,7 @@ func (d *workerDuties) Migrate(ctx context.Context) error {
 	}
 	// A round never waits for the lock longer than a round lasts: the backup of the round comes after.
 	o.LockWait = cmp.Or(d.lockWait, worker.RoundAtMost)
+	o.SetupAtMost = d.setupAtMost()
 	rep, err := app.TendSchema(ctx, d.owner, d.migs, o)
 	if err != nil {
 		return waitingForABackup(err)
@@ -328,7 +336,7 @@ func (d *workerDuties) Restore(ctx context.Context, id, backup string) error {
 	}
 	// A restore keeps every backup until it is done: the one it restores may be the oldest.
 	safety, err := d.backuper.Attempt(ctx, backups.ReasonRequest, 0, false)
-	if err != nil {
+	if err = failedSafetyBackup(err); err != nil {
 		step := "failed while making the safety backup"
 		var stepErr *worker.StepError
 		if errors.As(err, &stepErr) {
@@ -345,6 +353,16 @@ func (d *workerDuties) Restore(ctx context.Context, id, backup string) error {
 	}
 	d.log.Info("restored", "backup", backup, "safety_backup", safety)
 	return nil
+}
+
+// failedSafetyBackup is err unless the safety backup was made and only the report to the console
+// failed: that backup is whole, and the restore goes on with it, as it did before the loop learned
+// to tell the two apart.
+func failedSafetyBackup(err error) error {
+	if errors.Is(err, worker.ErrNotReported) {
+		return nil
+	}
+	return err
 }
 
 // CheckEvents runs the ledger rules of the event log and notes the result in the worker's row;

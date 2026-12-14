@@ -85,7 +85,7 @@ Once the cause is fixed it migrates by itself within a minute. `docker compose k
 | PostgreSQL | The server is older than PostgreSQL 16. Also for `kenwerk migrate` |
 | Free space | The data folder has less than 512 MiB free |
 | Queue | NATS does not answer |
-| Backup | No backup was noted in the last 24 hours, or within `KENWERK_UPGRADE_BACKUP_MAX_AGE` when that is set, such as `48h`. Also for `kenwerk migrate`. The first upgrade of an installation that never noted a backup goes on once, below (ADR-040, ADR-042) |
+| Backup | No backup was noted in the last 24 hours, or within `KENWERK_UPGRADE_BACKUP_MAX_AGE` when that is set, such as `48h` (at least `5m`, or `off`). Also for `kenwerk migrate`. The first upgrade of an installation that never noted a backup goes on once, below (ADR-040, ADR-042) |
 | Newer database | A newer release has already run a contract migration. Also for a node with `KENWERK_MIGRATE_ON_START=false`. This one stops the node, as the database is beyond what it can read |
 | Migrations elsewhere | A node with `KENWERK_MIGRATE_ON_START=false` finds migrations of its release not run yet. It waits with the kind `migrations` and looks again every 5 seconds, until the backup service or `kenwerk migrate` ran them (spec 070). It names the backup too when that is what the migration waits for |
 

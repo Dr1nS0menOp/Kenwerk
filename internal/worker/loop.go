@@ -106,6 +106,9 @@ type Loop struct {
 
 	retryAt  time.Time
 	eventsAt time.Time
+	// unreportedUntil is when the console's order for a backup is followed again after a backup
+	// that the console was not told of.
+	unreportedUntil time.Time
 	// upgradeBackupRetryAt is when a backup that an upgrade waits for may be tried again after it
 	// failed.
 	upgradeBackupRetryAt time.Time
@@ -174,14 +177,27 @@ func (l *Loop) migrate(ctx context.Context) error {
 		return err
 	}
 	l.Log.Info("the upgrade waits for a recent backup: making one of the database as it is, and migrating after it", "reason", err)
-	if backupErr := l.backup(ctx, "schedule", l.Keep); backupErr != nil {
-		l.upgradeBackupRetryAt = now.Add(l.Interval)
+	backupErr := l.backup(ctx, "schedule", l.Keep)
+	// After any backup, not only a failed one: when the check still refuses a backup that was made
+	// and noted, another one would be made every round for nothing.
+	l.upgradeBackupRetryAt = now.Add(l.waitAfterBackup())
+	if backupErr != nil && !errors.Is(backupErr, ErrNotReported) {
 		l.Log.Warn("the backup before the upgrade failed; the next try is after the interval",
 			"interval", l.Interval.String(), "error", backupErr)
 		return err
 	}
-	return l.Duties.Migrate(ctx)
+	err = l.Duties.Migrate(ctx)
+	if errors.Is(err, ErrBackupBeforeUpgrade) {
+		l.Log.Error("the check before the upgrade does not see the noted backup: check that the worker and the "+
+			"server use the same database, and that KENWERK_UPGRADE_BACKUP_MAX_AGE is not shorter than a backup takes",
+			"next_try", l.waitAfterBackup().String(), "reason", err)
+	}
+	return err
 }
+
+// waitAfterBackup is how long a duty that depends on a backup waits before it makes another: a
+// whole interval, and never less than a round.
+func (l *Loop) waitAfterBackup() time.Duration { return max(l.Interval, RoundAtMost) }
 
 // backup makes one backup to its end. A backup that began is finished also when the worker is
 // asked to stop: one cut short helps nobody (spec 118, D20). BackupAtMost ends one that hangs.
@@ -217,14 +233,32 @@ func (l *Loop) act(ctx context.Context) time.Duration {
 		l.Say(order.Line)
 		return 0
 	case OrderBackup:
-		// A failed backup is recorded, mailed and shown by the console, and tried again on
-		// schedule.
-		if err := l.backup(ctx, order.Reason, order.Keep); err != nil {
-			l.Log.Warn("the backup failed", "error", err)
-		}
-		return 0
+		return l.backupAsked(ctx, order)
 	}
 	return min(max(order.Wait, 0), RoundAtMost)
+}
+
+// backupAsked makes the backup the console asked for. A failed backup is recorded, mailed and
+// shown by the console, and tried again on schedule. A backup that was made but not reported is
+// not: the console does not know of it and would say "now" again at once, round after round, and
+// every one would dump the database while the pruning wore away the older backups. So the worker
+// waits a whole interval, a round at a time, and says why.
+func (l *Loop) backupAsked(ctx context.Context, order Order) time.Duration {
+	now := l.Now()
+	if now.Before(l.unreportedUntil) {
+		return min(l.unreportedUntil.Sub(now), RoundAtMost)
+	}
+	err := l.backup(ctx, order.Reason, order.Keep)
+	switch {
+	case errors.Is(err, ErrNotReported):
+		l.unreportedUntil = now.Add(l.waitAfterBackup())
+		l.Log.Warn("a backup was made but the console was not told: no other backup is made before the interval has passed",
+			"interval", l.waitAfterBackup().String(), "error", err)
+		return RoundAtMost
+	case err != nil:
+		l.Log.Warn("the backup failed", "error", err)
+	}
+	return 0
 }
 
 // onOwnInterval backs up when the worker's own interval has passed since the newest backup in
@@ -243,7 +277,9 @@ func (l *Loop) onOwnInterval(ctx context.Context) time.Duration {
 	if due > 0 {
 		return min(due, RoundAtMost)
 	}
-	if err := l.backup(ctx, "schedule", l.Keep); err != nil {
+	// A backup the console was not told of is no failure here: the console cannot answer anyway,
+	// and the folder shows the backup to the next DueIn.
+	if err := l.backup(ctx, "schedule", l.Keep); err != nil && !errors.Is(err, ErrNotReported) {
 		l.Log.Warn("the backup failed; the next try is after the interval", "interval", l.Interval.String(), "error", err)
 		l.retryAt = now.Add(l.Interval)
 	}

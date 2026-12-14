@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/testutil"
@@ -129,6 +130,47 @@ func TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay(t *testing.T) {
 	}
 	if _, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{LockWait: time.Second}); err != nil {
 		t.Fatalf("a run after the lock was released: %v", err)
+	}
+}
+
+// onlyConnection is a pool of the same database with one connection, which the test holds: a
+// run that needs a connection has none to get.
+func onlyConnection(t *testing.T, tdb testutil.TestDB) *pgxpool.Pool {
+	t.Helper()
+	cfg := tdb.Pool.Config().Copy()
+	cfg.MaxConns, cfg.MinConns = 1, 0
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	held, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(held.Release)
+	return pool
+}
+
+// A run that may spend only so long on what comes before the lock, taking a connection and asking
+// the server what it is, gives up when no connection comes: a pool whose connections all went
+// silent would else hold the worker's rounds, and with them the backups, for good.
+func TestARunThatCannotGetAConnectionGivesUpAfterItsSetupTime(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := onlyConnection(t, tdb)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	started := time.Now()
+	_, err = db.Migrate(ctx, pool, migs, db.Options{SetupAtMost: 300 * time.Millisecond})
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("a run without a connection: %v (the test's own limit passed: %v)", err, ctx.Err() != nil)
+	}
+	if took := time.Since(started); took < 300*time.Millisecond || took > 10*time.Second {
+		t.Fatalf("the run gave up after %s, want about 300ms", took)
 	}
 }
 

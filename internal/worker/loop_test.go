@@ -31,6 +31,10 @@ type duties struct {
 	backupsMade int
 	// hang names the duties that wait for their context to end.
 	hang map[string]bool
+	// notReported makes a backup succeed but come back as one the console was not told of.
+	notReported bool
+	// refuseAlways makes Migrate refuse for want of a backup also after one was made and noted.
+	refuseAlways bool
 }
 
 func (d *duties) step(name string) error {
@@ -45,7 +49,7 @@ func (d *duties) Migrate(context.Context) error {
 	if err := d.step("migrate"); err != nil {
 		return err
 	}
-	if d.refuseUntilBackup && d.backupsMade == 0 {
+	if d.refuseAlways || (d.refuseUntilBackup && d.backupsMade == 0) {
 		return fmt.Errorf("%w: the last backup is too old", worker.ErrBackupBeforeUpgrade)
 	}
 	return nil
@@ -97,6 +101,9 @@ func (d *duties) Backup(ctx context.Context, reason string, keep int) error {
 		return err
 	}
 	d.backupsMade++
+	if d.notReported {
+		return fmt.Errorf("%w: the console did not answer", worker.ErrNotReported)
+	}
 	return nil
 }
 
@@ -274,6 +281,35 @@ func TestAnUpgradeThatWaitsForABackupGetsOneFromTheWorkerAtOnce(t *testing.T) {
 	}
 }
 
+// A backup for an upgrade that was made and noted but not reported is a backup: the upgrade goes on
+// with it in the same round, and the log does not call it a failure.
+func TestAnUpgradeBackupTheConsoleWasNotToldOfLetsTheUpgradeGoOn(t *testing.T) {
+	d := &duties{ready: true, refuseUntilBackup: true, notReported: true, dbNow: time.Now(),
+		order: worker.Order{Kind: worker.OrderWait, Wait: 3 * time.Hour}}
+	l, log, _ := loop(d)
+	l.Round(context.Background())
+	if got := strings.Join(d.did, " "); !strings.HasPrefix(got, "migrate backup migrate ready") {
+		t.Fatalf("the round did not back up and then migrate: %s", got)
+	}
+	if strings.Contains(log.String(), "the backup before the upgrade failed") || strings.Contains(log.String(), "did not run") {
+		t.Fatalf("a backup that was made is reported as a failure: %s", log.String())
+	}
+}
+
+// While the console cannot answer, a backup it was not told of is no failure either: the worker's
+// own interval counts from the backup in its folder, which is there.
+func TestABackupOnTheWorkersOwnIntervalThatCouldNotBeReportedIsNoFailure(t *testing.T) {
+	d := &duties{ready: true, notReported: true, fail: map[string]bool{"next": true}}
+	l, log, _ := loop(d)
+	l.Round(context.Background())
+	if len(d.backups) != 1 {
+		t.Fatalf("backups: %v", d.backups)
+	}
+	if strings.Contains(log.String(), "the backup failed") {
+		t.Fatalf("a backup that was made is reported as a failure: %s", log.String())
+	}
+}
+
 // A backup that fails is not tried again every minute: each try dumps the database and tells the
 // administrators. It is tried again after the worker's interval, as a failed scheduled backup is.
 func TestAFailedBackupBeforeAnUpgradeWaitsAWholeInterval(t *testing.T) {
@@ -295,6 +331,62 @@ func TestAFailedBackupBeforeAnUpgradeWaitsAWholeInterval(t *testing.T) {
 	l.Round(context.Background())
 	if len(d.backups) != 2 || d.backupsMade != 1 {
 		t.Fatalf("after the interval: %v, %d made", d.backups, d.backupsMade)
+	}
+}
+
+// A backup that was made and the console was not told of (the console's table lacks a column of a
+// newer release, say) leaves the console saying "now" at the next round, and the worker would dump
+// the database again at once, round after round, while the pruning to the newest few wore away the
+// history. The worker waits a whole interval, and says why.
+func TestABackupTheConsoleWasNotToldOfIsNotMadeAgainAtOnce(t *testing.T) {
+	d := &duties{ready: true, notReported: true, dbNow: time.Now(),
+		order: worker.Order{Kind: worker.OrderBackup, Reason: "schedule", Keep: 42}}
+	l, log, _ := loop(d)
+	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	l.Now = func() time.Time { return clock }
+	if wait := l.Round(context.Background()); wait != worker.RoundAtMost {
+		t.Fatalf("the round after a backup nobody was told of waits %s, not a round", wait)
+	}
+	l.Round(context.Background())
+	if len(d.backups) != 1 {
+		t.Fatalf("the backup was made %d times within the interval", len(d.backups))
+	}
+	if !strings.Contains(log.String(), "the console was not told") {
+		t.Fatalf("the log does not say why: %s", log.String())
+	}
+	clock = clock.Add(l.Interval + time.Second)
+	l.Round(context.Background())
+	if len(d.backups) != 2 {
+		t.Fatalf("after the interval: %v", d.backups)
+	}
+}
+
+// The backup that an upgrade waits for is made once per interval also when the check still
+// refuses after it was made and noted: the check then looks at another database than the worker
+// notes in, or its age is shorter than a backup can be. Backing up every minute would help
+// nobody and fill the folder.
+func TestAnUpgradeThatStillWaitsAfterItsBackupBacksUpOnlyOncePerInterval(t *testing.T) {
+	d := &duties{ready: true, refuseAlways: true, dbNow: time.Now(),
+		order: worker.Order{Kind: worker.OrderWait, Wait: time.Hour}}
+	l, log, _ := loop(d)
+	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	l.Now = func() time.Time { return clock }
+	l.Round(context.Background())
+	l.Round(context.Background())
+	if len(d.backups) != 1 {
+		t.Fatalf("the backup was made %d times within the interval", len(d.backups))
+	}
+	var said bool
+	for _, line := range strings.Split(log.String(), "\n") {
+		said = said || (strings.Contains(line, "level=ERROR") && strings.Contains(line, "does not see the noted backup"))
+	}
+	if !said {
+		t.Fatalf("the log does not say, as an error, that the check does not see the backup: %s", log.String())
+	}
+	clock = clock.Add(l.Interval + time.Second)
+	l.Round(context.Background())
+	if len(d.backups) != 2 {
+		t.Fatalf("after the interval: %v", d.backups)
 	}
 }
 
