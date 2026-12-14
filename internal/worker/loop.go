@@ -8,6 +8,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/backups"
 )
 
 // The loop of the worker (CSL-420): every round, at most a minute apart and at once after a
@@ -242,10 +244,12 @@ func (l *Loop) act(ctx context.Context) time.Duration {
 // shown by the console, and tried again on schedule. A backup that was made but not reported is
 // not: the console does not know of it and would say "now" again at once, round after round, and
 // every one would dump the database while the pruning wore away the older backups. So the worker
-// waits a whole interval, a round at a time, and says why.
+// waits a whole interval, a round at a time, and says why. The wait is for scheduled orders only: an
+// administrator's request is already claimed, and the console shows it as being made until a
+// backup is reported for it.
 func (l *Loop) backupAsked(ctx context.Context, order Order) time.Duration {
 	now := l.Now()
-	if now.Before(l.unreportedUntil) {
+	if order.Reason != backups.ReasonRequest && now.Before(l.unreportedUntil) {
 		return min(l.unreportedUntil.Sub(now), RoundAtMost)
 	}
 	err := l.backup(ctx, order.Reason, order.Keep)

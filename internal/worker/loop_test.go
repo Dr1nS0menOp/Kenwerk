@@ -308,6 +308,24 @@ func TestAnUpgradeBackupTheConsoleWasNotToldOfIsNotFollowedByAnotherAtTheConsole
 	}
 }
 
+// The hold is for the console's scheduled orders only. An administrator's "back up now" has been
+// claimed by the console when the worker asks, and the console says "being made" until it is
+// reported: dropping it would leave that false for hours.
+func TestABackupAnAdministratorAskedForIsMadeDuringTheHoldAfterABackupNobodyWasToldOf(t *testing.T) {
+	d := &duties{ready: true, notReported: true, dbNow: time.Now(),
+		order: worker.Order{Kind: worker.OrderBackup, Reason: "schedule", Keep: 42}}
+	l, _, _ := loop(d)
+	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	l.Now = func() time.Time { return clock }
+	l.Round(context.Background())
+	d.order = worker.Order{Kind: worker.OrderBackup, Reason: "request", Keep: 42}
+	clock = clock.Add(time.Second)
+	l.Round(context.Background())
+	if len(d.backups) != 2 || d.backups[1] != "request" {
+		t.Fatalf("the request made during the hold was dropped: %v", d.backups)
+	}
+}
+
 // An interval shorter than a round does not shorten the wait: the console is asked again every
 // round, and a wait of seconds would be no wait.
 func TestTheWaitAfterABackupNobodyWasToldOfIsNeverShorterThanARound(t *testing.T) {

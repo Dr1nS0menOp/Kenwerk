@@ -5572,7 +5572,9 @@ mutate "the Container Apps replica is cut at thirty seconds" deploy/azure/main.b
 mutate "a backup that could not be reported is called a success" internal/worker/backup.go \
   's.replace("\tif rerr != nil {\n\t\t// The backup is whole and noted;", "\tif false {\n\t\t// The backup is whole and noted;")' ./internal/worker/ -run '^TestABackupThatCannotBeReportedSaysSo$'
 mutate "the worker backs up again at once after a backup nobody was told of" internal/worker/loop.go \
-  's.replace("if now.Before(l.unreportedUntil) {", "if false {")' ./internal/worker/ -run '^TestABackupTheConsoleWasNotToldOfIsNotMadeAgainAtOnce$'
+  's.replace("order.Reason != backups.ReasonRequest && now.Before(l.unreportedUntil) {", "order.Reason != backups.ReasonRequest && false {")' ./internal/worker/ -run '^TestABackupTheConsoleWasNotToldOfIsNotMadeAgainAtOnce$'
+mutate "a request of an administrator waits for the hold after a backup nobody was told of" internal/worker/loop.go \
+  's.replace("order.Reason != backups.ReasonRequest && now.Before(l.unreportedUntil) {", "(order.Reason != backups.ReasonRequest || true) && now.Before(l.unreportedUntil) {")' ./internal/worker/ -run '^TestABackupAnAdministratorAskedForIsMadeDuringTheHoldAfterABackupNobodyWasToldOf$'
 mutate "the worker waits no time after a backup nobody was told of" internal/worker/loop.go \
   's.replace("l.unreportedUntil = now.Add(l.waitAfterBackup())", "l.unreportedUntil = now")' ./internal/worker/ -run '^TestABackupTheConsoleWasNotToldOfIsNotMadeAgainAtOnce$'
 mutate "the round after a backup nobody was told of is at once" internal/worker/loop.go \
