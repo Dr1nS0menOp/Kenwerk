@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The details of a rule, who may change it, the reason of a take-over, and what a failure tells the
@@ -369,5 +371,64 @@ func TestNothingIsToldOfSkippedValuesToAnOwnerWhoWantsNoNoticesOrForARuleThatNev
 	tellOwnersOfSkippedValues(e)
 	if got := skipNotices(e, owner); got != 0 {
 		t.Fatalf("%d notices for a rule without runs", got)
+	}
+}
+
+// heldRuleUpdate starts a change of a rule's row and leaves it uncommitted, as it is between its own
+// update and its commit: another connection that writes the row waits for it.
+func heldRuleUpdate(t *testing.T, e *env, ruleID, set string, args ...any) pgx.Tx {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := e.app.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	if _, err := tx.Exec(ctx, "UPDATE automation_rules SET "+set+" WHERE id = $1", append([]any{ruleID}, args...)...); err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+// A change by a manager that read the rule just before it changed hands, or just before its holder
+// closed it to managers, must write nothing: the write checks the row again (PLT-082, D24). The other
+// change is held back, uncommitted, so the manager's request has been through its checks by then and
+// waits for the row.
+func TestAChangeByAManagerThatLostARaceWritesNothing(t *testing.T) {
+	for name, handsOver := range map[string]bool{
+		"the rule changed hands":                     true,
+		"its holder closed it to managers meanwhile": false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, owner, second, id := openedToManagers(t)
+			var hold pgx.Tx
+			if handsOver {
+				hold = heldRuleUpdate(t, e, id, "owner_id = $2, account_id = $2", second.id)
+			} else {
+				hold = heldRuleUpdate(t, e, id, "who_may_change = 'owner'")
+			}
+			answer := make(chan secretAnswer, 1)
+			go func() {
+				status, out := second.do("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, tagDefinition("y")),
+					map[string]any{"description": "written after the race was lost"}))
+				answer <- secretAnswer{status, out}
+			}()
+			got := answerOrLockWait(e, answer)
+			if err := hold.Commit(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got == nil {
+				a := <-answer
+				got = &a
+			}
+			if got.status != 409 || errorCode(t, got.out) != "rule_changed" {
+				t.Fatalf("a change that lost the race: %d %s", got.status, got.out)
+			}
+			if e.count("SELECT count(*) FROM automation_rules WHERE id = $1 AND description = ''", id) != 1 ||
+				e.count("SELECT count(*) FROM audit_entries WHERE action = 'rule.changed' AND actor_id = $1", second.id) != 0 ||
+				e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND data->>'what' = 'changed_by_other'", owner.id) != 0 {
+				t.Fatal("the change that lost the race left a trace")
+			}
+		})
 	}
 }

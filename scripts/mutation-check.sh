@@ -5850,6 +5850,12 @@ mutate "a reopened task does not start a rule" internal/automation/match.go \
   's.replace("\"task.reopened\":      {\"task.reopened\", \"task.changed\"},", "")' ./internal/automation/ -run '^TestEventsSortToTriggers$'
 mutate "a file on a blog post is told as a file on a page" internal/automation/match.go \
   's.replace("if kind == \"post\" {", "if false {")' $app -run '^TestFilesAreToldApartByTheKindOfPageTheyAreOn$'
+mutate "a change by a manager that lost the race to a close of the rule is written" internal/automation/service.go \
+  's.replace("AND account_id = $10 AND who_may_change = $11`", "AND account_id = $10 AND ($11::text IS NOT NULL)`")' $app -run '^TestAChangeByAManagerThatLostARaceWritesNothing$'
+mutate "a change by a manager that lost the race to a take-over is written" internal/automation/service.go \
+  's.replace("WHERE id = $1 AND owner_id = $9 AND account_id = $10 AND who_may_change = $11`", "WHERE id = $1 AND ($9::uuid IS NOT NULL) AND ($10::uuid IS NOT NULL) AND who_may_change = $11`")' $app -run '^TestAChangeByAManagerThatLostARaceWritesNothing$'
+mutate "a change by a manager that lost the race is not told as one" internal/automation/service.go \
+  's.replace("if tag.RowsAffected() == 0 {\n\t\t\treturn errMoved()\n\t\t}\n\t\taudited :=", "_ = tag\n\t\taudited :=")' $app -run '^TestAChangeByAManagerThatLostARaceWritesNothing$'
 # Wave AU11, the frontend: the details of a rule.
 mutate_web "the labels of a rule are kept twice" src/views/rule-chain/rule-details.ts \
   's.replace("return [...new Set(cleaned)].sort();", "return cleaned.sort();")' src/views/rule-chain/rule-details.test.ts
