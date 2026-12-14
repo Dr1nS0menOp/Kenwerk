@@ -65,7 +65,10 @@ test('the top bar holds the sidebar button and the name, then search and Create,
   await expect(page).toHaveURL(/\/admin\/summary$/);
 });
 
-/** Puts an element far down the page and scrolls it to the top the way a link to an anchor does. */
+/**
+ * Puts an element far down the page and scrolls it to the top the way a link to an anchor does.
+ * Room follows the element, or the page ends first and the element rests at the foot of the window.
+ */
 async function topOfScrolledTo(page: Page): Promise<number> {
   return page.evaluate(() => {
     const spacer = document.createElement('div');
@@ -73,7 +76,9 @@ async function topOfScrolledTo(page: Page): Promise<number> {
     const target = document.createElement('div');
     target.id = 'scroll-padding-probe';
     target.textContent = 'probe';
-    document.body.append(spacer, target);
+    const room = document.createElement('div');
+    room.style.blockSize = '3000px';
+    document.body.append(spacer, target, room);
     target.scrollIntoView({ block: 'start', behavior: 'instant' });
     return Math.round(target.getBoundingClientRect().top);
   });
