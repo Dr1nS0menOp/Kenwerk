@@ -398,9 +398,10 @@ var crossings = map[crossing]int{
 	{"internal/feed", "follows"}:   2,
 	{"internal/feed", "page_tree"}: 2,
 	// page_versions: the window of the newest versions that "recent" reads first, and the query
-	// for where that window ends (spec 122, D4).
-	{"internal/feed", "page_versions"}:    5,
-	{"internal/feed", "pages"}:            5,
+	// for where that window ends (spec 122, D4), and the newest version of each page of one space,
+	// with the count of the pages of a space, for the feed of a space that is quiet (spec 122, D14).
+	{"internal/feed", "page_versions"}:    6,
+	{"internal/feed", "pages"}:            7,
 	{"internal/feed", "reactions"}:        2,
 	{"internal/feed", "search_documents"}: 2,
 	{"internal/feed", "spaces"}:           3,

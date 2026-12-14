@@ -159,15 +159,42 @@ func TestRecentWidensWhenTheNewestVersionsAreOfPagesTheReaderCannotSee(t *testin
 		t.Errorf("the first part came from step %d, want %d: the whole table, as 300 hidden versions fill two windows", steps[0], boundedSteps+1)
 	}
 
-	// With 25 hidden versions the second window, of 100, holds twenty items.
+	// Three open versions are among the newest ten, and 25 hidden ones follow: the second window,
+	// of 100, holds twenty items, as the three of the first predict it can.
 	small := newWorld(t, 10)
 	reader, author = small.person("reader"), small.person("author")
 	open, closed = small.space("OPEN", true), small.space("SHUT", false)
 	small.pages(pageSet{Space: open, Author: author, Title: "Old open", Count: 90, Versions: 1, First: epoch, Step: time.Minute})
 	small.pages(pageSet{Space: closed, Author: author, Title: "Newer shut", Count: 25, Versions: 1, First: epoch.Add(24 * time.Hour), Step: time.Minute})
+	small.pages(pageSet{Space: open, Author: author, Title: "Newest open", Count: 3, Versions: 1, First: epoch.Add(48 * time.Hour), Step: time.Minute})
 	_, steps = small.sameFeed(changesArgs{UserID: reader, Limit: 20})
 	if steps[0] != 2 {
 		t.Errorf("the first part came from step %d, want 2", steps[0])
+	}
+}
+
+// A window that holds next to nothing of what the reader sees is not widened: a window ten
+// times as wide would hold ten times next to nothing, and the reader would pay for a read
+// that cannot fill a page before the read of every version they need anyway (spec 122, D14).
+func TestRecentDoesNotWidenAWindowThatHoldsLittleOfWhatTheReaderSees(t *testing.T) {
+	for name, c := range map[string]struct{ seen, step int }{
+		"one in ten widens a page of ten": {seen: 1, step: 2},
+		"under that it does not":          {seen: 0, step: boundedSteps + 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, 10)
+			reader, author := w.person("reader"), w.person("author")
+			open, closed := w.space("OPEN", true), w.space("SHUT", false)
+			w.pages(pageSet{Space: open, Author: author, Title: "Old open", Count: 90, Versions: 1, First: epoch, Step: time.Minute})
+			w.pages(pageSet{Space: closed, Author: author, Title: "Newer shut", Count: 25, Versions: 1, First: epoch.Add(24 * time.Hour), Step: time.Minute})
+			if c.seen > 0 {
+				w.pages(pageSet{Space: open, Author: author, Title: "Newest open", Count: c.seen, Versions: 1, First: epoch.Add(48 * time.Hour), Step: time.Minute})
+			}
+			_, steps := w.sameFeed(changesArgs{UserID: reader, Limit: 10})
+			if steps[0] != c.step {
+				t.Errorf("the first part came from step %d, want %d", steps[0], c.step)
+			}
+		})
 	}
 }
 
@@ -176,12 +203,42 @@ func TestRecentOfOneSpaceWidensWhenOtherSpacesAreNewer(t *testing.T) {
 	w := newWorld(t, 10)
 	reader, author := w.person("reader"), w.person("author")
 	quiet, busy := w.space("QUIET", true), w.space("BUSY", true)
-	w.pages(pageSet{Space: quiet, Author: author, Title: "Quiet", Count: 8, Versions: 1, First: epoch, Step: time.Minute})
+	// More pages than a window, so the space starts with the window; the window holds none of
+	// them, and the feed ends in the read of the pages of the space.
+	w.pages(pageSet{Space: quiet, Author: author, Title: "Quiet", Count: 12, Versions: 1, First: epoch, Step: time.Minute})
 	w.pages(pageSet{Space: busy, Author: author, Title: "Busy", Count: 60, Versions: 1, First: epoch.Add(time.Hour), Step: time.Minute})
 
 	items, steps := w.sameFeed(changesArgs{UserID: reader, Space: &quiet, Limit: 20})
-	if len(items) != 8 || steps[0] == 1 {
-		t.Errorf("%d items from step %d, want the 8 pages of the quiet space from a wider step", len(items), steps[0])
+	if len(items) != 12 || steps[0] != boundedSteps+1 {
+		t.Errorf("%d items from step %d, want the 12 pages of the quiet space from the last step", len(items), steps[0])
+	}
+}
+
+// A space with no more pages than a window has versions is read by its pages at once: that read
+// costs what a window does, is the whole answer, and needs no second read to settle. A larger
+// space starts with the window (spec 122, D14).
+func TestRecentOfASmallSpaceIsReadByItsPagesAtOnce(t *testing.T) {
+	for name, c := range map[string]struct{ pages, step int }{
+		"as many pages as a window":     {pages: 10, step: boundedSteps + 1},
+		"one page more than a window":   {pages: 11, step: 1},
+		"far fewer pages than a window": {pages: 3, step: boundedSteps + 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, 10)
+			reader, author := w.person("reader"), w.person("author")
+			mine, other := w.space("MINE", true), w.space("OTHER", true)
+			// The pages of the space are the newest, so its first window can settle a page.
+			w.pages(pageSet{Space: mine, Author: author, Title: "Mine", Count: c.pages, Versions: 2, First: epoch.Add(24 * time.Hour), Step: time.Minute})
+			w.pages(pageSet{Space: other, Author: author, Title: "Other", Count: 30, Versions: 2, First: epoch, Step: time.Minute})
+
+			items, steps := w.sameFeed(changesArgs{UserID: reader, Space: &mine, Limit: min(c.pages, 4)})
+			if len(items) != c.pages {
+				t.Fatalf("%d items, want the %d pages", len(items), c.pages)
+			}
+			if steps[0] != c.step {
+				t.Errorf("the first part came from step %d, want %d", steps[0], c.step)
+			}
+		})
 	}
 }
 
@@ -245,6 +302,63 @@ func TestRecentShowsAPublishedAgainPageOnceAsItsNewestVersion(t *testing.T) {
 	}
 }
 
+// A purge between the two reads of a step lowers the end of the window, and the step settles
+// on items that were not the first of the feed. Both reads see one snapshot, so a purge shows
+// in the next step, never in the middle of one (spec 122, D13). The versions of one moment
+// make the case that matters: the window holds a few of them, in no order a reader can rely on.
+func TestRecentAnswersFromOneSnapshotWhateverIsPurgedBetweenItsReads(t *testing.T) {
+	for _, c := range []struct{ name, purge string }{
+		{"a purge that leaves more than a window", `DELETE FROM page_versions WHERE page_id IN
+			(SELECT page_id FROM page_versions WHERE title LIKE 'Tied %' ORDER BY page_id OFFSET 5)`},
+		{"a purge that leaves less than a window", `DELETE FROM page_versions WHERE title NOT LIKE 'Top %'`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, 10)
+			reader, author := w.person("reader"), w.person("author")
+			open := w.space("OPEN", true)
+			w.pages(pageSet{Space: open, Author: author, Title: "Top", Count: 3, Versions: 1, First: epoch.Add(48 * time.Hour), Step: time.Minute})
+			w.pages(pageSet{Space: open, Author: author, Title: "Tied", Count: 30, Versions: 1, First: epoch.Add(24 * time.Hour), Step: 0})
+			w.pages(pageSet{Space: open, Author: author, Title: "Old", Count: 20, Versions: 1, First: epoch, Step: time.Minute})
+			a := changesArgs{UserID: reader, Limit: 5}
+
+			purged := false
+			w.service.betweenReads = func(context.Context) {
+				if !purged {
+					purged = true
+					w.exec(c.purge)
+				}
+			}
+			got, _, err := w.service.walkRecent(context.Background(), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !purged {
+				t.Fatal("the purge did not run between two reads")
+			}
+			want, err := w.service.collect(context.Background(), changesSQL, a.list()...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(keys(got), keys(want)) {
+				t.Errorf("the feed after the purge is not the whole feed\n got  %v\n want %v", keys(got), keys(want))
+			}
+		})
+	}
+}
+
+// No page is asked for: nothing is read, and nothing can settle.
+func TestRecentAskedForNoItemsGivesNoneWithoutFailing(t *testing.T) {
+	w := newWorld(t, 10)
+	reader, author := w.person("reader"), w.person("author")
+	w.pages(pageSet{Space: w.space("OPEN", true), Author: author, Title: "Page", Count: 30, Versions: 1, First: epoch, Step: time.Minute})
+	for _, limit := range []int{0, -1} {
+		items, _, err := w.service.walkRecent(context.Background(), changesArgs{UserID: reader, Limit: limit})
+		if err != nil || len(items) != 0 {
+			t.Errorf("limit %d gave %d items, %v", limit, len(items), err)
+		}
+	}
+}
+
 // A failed step is an error, never the items of the steps before it.
 func TestRecentReportsAFailedRead(t *testing.T) {
 	w := newWorld(t, 10)
@@ -294,6 +408,102 @@ func TestTheFirstStepOfRecentStaysInItsWindowOnManyVersions(t *testing.T) {
 	items, step, err := w.service.walkRecent(context.Background(), a)
 	if err != nil || len(items) != defaultItems || step != 1 {
 		t.Errorf("%d items from step %d, %v: want a full page from the first", len(items), step, err)
+	}
+}
+
+// Each item names who made the change, whichever step gave it: the name is read of the rows of
+// the page of the feed only, not joined to the candidates (spec 122, D14).
+func TestRecentNamesTheAuthorOfEachItemFromEveryStep(t *testing.T) {
+	w := newWorld(t, 10)
+	reader, author := w.person("reader"), w.person("author")
+	open, other := w.space("OPEN", true), w.space("OTHER", true)
+	w.pages(pageSet{Space: open, Author: author, Title: "Open", Count: 12, Versions: 1, First: epoch.Add(time.Hour), Step: time.Minute})
+	w.pages(pageSet{Space: other, Author: author, Title: "Other", Count: 40, Versions: 1, First: epoch, Step: time.Minute})
+	for name, a := range map[string]changesArgs{
+		"the first window":  {UserID: reader, Limit: 5},
+		"the read by pages": {UserID: reader, Space: &other, Limit: 5},
+		"every version":     {UserID: reader, Limit: 50},
+	} {
+		items, _, err := w.service.walkRecent(context.Background(), a)
+		if err != nil || len(items) == 0 {
+			t.Fatalf("%s: %d items, %v", name, len(items), err)
+		}
+		for _, item := range items {
+			if item.AuthorName != "author@example.test" {
+				t.Errorf("%s: the author of %q is %q", name, item.Title, item.AuthorName)
+			}
+		}
+	}
+}
+
+// A reader who sees few pages, or a feed of one space, gets the last step from the pages they
+// can see when the windows cannot fill a page, not from a walk of every version other readers'
+// pages wrote: the cost of that walk grows with the table, the cost of a few pages does not
+// (spec 122, D14). The check sees the walk in the plan of the query that reads every version, so
+// it is known to see what it forbids. A reader who sees more pages than a window keeps that walk.
+func TestTheLastStepOfRecentReadsTheVersionsOfTheReadersPagesOnlyWhenTheyAreFew(t *testing.T) {
+	const window, quietPages = 100, 20
+	for name, c := range map[string]struct {
+		busyIsOpen, ofQuiet bool
+		byPages             bool
+	}{
+		"the feed of one space":            {busyIsOpen: true, ofQuiet: true, byPages: true},
+		"every space of a reader of a few": {busyIsOpen: false, byPages: true},
+		"every space of a reader of many":  {busyIsOpen: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, window)
+			reader, author := w.person("reader"), w.person("author")
+			quiet, busy := w.space("QUIET", true), w.space("BUSY", c.busyIsOpen)
+			w.pages(pageSet{Space: quiet, Author: author, Title: "Quiet", Count: quietPages, Versions: 2, First: epoch, Step: time.Second})
+			// More versions than the two windows hold: 3,000 against 1,000.
+			w.pages(pageSet{Space: busy, Author: author, Title: "Busy", Count: 15 * window, Versions: 2, First: epoch.Add(24 * time.Hour), Step: time.Second})
+			a := changesArgs{UserID: reader, Limit: defaultItems}
+			if c.ofQuiet {
+				a.Space = &quiet
+			}
+
+			query, err := w.service.lastStepSQL(context.Background(), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if readsEveryVersion := query == changesSQL; readsEveryVersion == c.byPages {
+				t.Fatalf("the last step reads every version: %v, want it read by pages: %v", readsEveryVersion, c.byPages)
+			}
+			if c.byPages {
+				w.checkByPages(a, query, quietPages)
+			}
+		})
+	}
+}
+
+// checkByPages fails the test when the query of the last step reads more than the pages of the
+// reader, or when the check would not see the walk of every version for them.
+func (w *world) checkByPages(a changesArgs, query string, pages int) {
+	w.t.Helper()
+	ctx := context.Background()
+	plan, err := explain(ctx, w.pool, query, a.list()...)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for _, violation := range versionsByPageViolations(plan, pages, buffersPerPageOfASpace) {
+		w.t.Error(violation)
+	}
+	w.t.Logf("the last step of %d pages read %d buffers", pages, plan.buffers())
+
+	whole, err := explain(ctx, w.pool, changesSQL, a.list()...)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	violations := versionsByPageViolations(whole, pages, buffersPerPageOfASpace)
+	if len(violations) == 0 {
+		w.t.Error("the check finds nothing wrong with the walk of every version")
+	}
+	w.t.Logf("the walk of every version read %d buffers and breaks the budget in %d ways", whole.buffers(), len(violations))
+
+	items, steps := w.sameFeed(a)
+	if len(items) != pages || steps[0] != boundedSteps+1 {
+		w.t.Errorf("%d items from step %d, want the %d pages from the last step", len(items), steps[0], pages)
 	}
 }
 

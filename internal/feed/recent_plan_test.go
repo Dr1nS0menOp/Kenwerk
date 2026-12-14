@@ -34,6 +34,17 @@ const (
 	buffersPerWindowedVersionHeld = 100
 )
 
+// The budget of the last step of the feed of one space, which asks each page of the space for
+// its newest version and whether it may be seen, in buffers: the visible set of the space,
+// built once, and for each page a few. The plan of the test, of 20 pages among 3,000 others,
+// read 432 or 1,912, as PostgreSQL planned the visible set before or after it had statistics
+// of the small tables of permissions; 1,480 of the larger number are that set. The budget leaves
+// room for both and not for a walk of the versions of other spaces, which read 23,047.
+const (
+	buffersOfTheVisibleSetOfASpace = 2500
+	buffersPerPageOfASpace         = 40
+)
+
 // planNode is the part of a plan of EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) that the checks read.
 type planNode struct {
 	NodeType     string     `json:"Node Type"`
@@ -91,6 +102,23 @@ func windowViolations(root planNode, window int, perVersion int64) []string {
 	}
 	if ceiling := int64(window) * perVersion; root.buffers() > ceiling {
 		out = append(out, fmt.Sprintf("%d buffers, over %d for a window of %d versions", root.buffers(), ceiling, window))
+	}
+	return out
+}
+
+// versionsByPageViolations lists how a plan of the feed of one space of pages pages reads
+// more than the pages of the space: by walking the newest versions of the table, by reading
+// the table whole, or by touching more than the visible set and perPage buffers for each page.
+func versionsByPageViolations(root planNode, pages int, perPage int64) []string {
+	var out []string
+	if root.anywhere(func(n planNode) bool { return n.IndexName == recentIndex }) {
+		out = append(out, "the versions are walked newest first through "+recentIndex)
+	}
+	if root.anywhere(func(n planNode) bool { return n.RelationName == "page_versions" && n.NodeType == "Seq Scan" }) {
+		out = append(out, "page_versions is read whole by a Seq Scan")
+	}
+	if ceiling := buffersOfTheVisibleSetOfASpace + int64(pages)*perPage; root.buffers() > ceiling {
+		out = append(out, fmt.Sprintf("%d buffers, over %d for %d pages", root.buffers(), ceiling, pages))
 	}
 	return out
 }
