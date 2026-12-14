@@ -3112,7 +3112,11 @@ test.describe('the look of every kind of screen', () => {
           await openRule(page, chainRuleId, /Tells the owner: Please look at/);
           for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom out' }).click();
           await expect(page.getByText('60%')).toBeVisible();
-          await picture(page, 'rule-chain-zoomed');
+          // This picture shows the zoomed canvas. The list of the settings sidebar is masked: at
+          // fractional row heights the browser rounds some rows one pixel apart from one run to the
+          // next, and that alone moved the same 2,820 pixels in AU2, FX17 and FX18. Many other
+          // pictures cover the sidebar and keep it.
+          await picture(page, 'rule-chain-zoomed', [page.locator('nav.settings-nav')]);
           await page.getByRole('button', { name: /^Then: Add a label/ }).click({ button: 'right' });
           await expect(page.getByRole('menu', { name: 'Menu of Add a label' })).toBeVisible();
           await picture(page, 'rule-chain-menu');

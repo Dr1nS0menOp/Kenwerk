@@ -165,7 +165,10 @@ test('a reviewer answers in the panel, and readers never see the review comments
   const dialog = other.getByRole('dialog', { name: 'Approve' });
   await expect(dialog.getByLabel('Comment')).toBeFocused();
   await other.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  // The native dialog closes at once and leaves the accessibility tree, but the panel only forgets
+  // that it is answering when the close event arrives, a later task. Pressing Enter in between
+  // finds the state unchanged and opens nothing, so wait until the dialog is gone from the page.
+  await expect(other.locator('dialog[aria-label="Approve"]')).toHaveCount(0);
   await expect(approve).toBeFocused();
   await other.keyboard.press('Enter');
   await expect(dialog.getByLabel('Comment')).toBeFocused();
