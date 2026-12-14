@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kenwerk/kenwerk/internal/pending"
 )
 
 func text(s string) *string { return &s }
@@ -99,15 +101,15 @@ func TestOnlyTheHoldersChoicesAreHolderDetails(t *testing.T) {
 }
 
 func TestAReasonIsNeededAndShortAndTrimmed(t *testing.T) {
-	bad := []string{"", " \n\t ", strings.Repeat("a", maxReasonRunes+1),
+	bad := []string{"", " \n\t ", strings.Repeat("a", pending.MaxReason+1),
 		"a\x00b", "a\nb", "a\rb", "a\x1bb", "a\u202eb", "a\u2066b", "a\xffb"}
 	for _, reason := range bad {
 		if _, err := cleanReason(reason); err == nil {
 			t.Errorf("%q was accepted", reason)
 		}
 	}
-	got, err := cleanReason("  " + strings.Repeat("é", maxReasonRunes) + " ")
-	if err != nil || len([]rune(got)) != maxReasonRunes {
+	got, err := cleanReason("  " + strings.Repeat("é", pending.MaxReason) + " ")
+	if err != nil || len([]rune(got)) != pending.MaxReason {
 		t.Fatalf("the longest reason: %d runes, %v", len([]rune(got)), err)
 	}
 }

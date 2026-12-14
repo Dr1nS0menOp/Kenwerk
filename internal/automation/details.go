@@ -39,7 +39,6 @@ const (
 	maxDescriptionRunes = 1000
 	maxRuleLabels       = 20
 	maxTemplateKeyRunes = 40
-	maxReasonRunes      = pending.MaxReason
 )
 
 // templateKey is what a template is called: letters and digits, starting with a letter, as the

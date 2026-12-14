@@ -1136,7 +1136,7 @@ mutate "added text in a mail is not escaped" internal/document/changes.go \
 mutate "a mail shows changes without the setting" internal/notify/render.go \
   's.replace("if !allowed || (i.Type != TypePageChanged \x26\x26 i.Type != TypeVersionApproved) || from \x3c 1 {", "if (i.Type != TypePageChanged \x26\x26 i.Type != TypeVersionApproved) || from \x3c 1 {")' $app -run TestAMailShowsNoChanges
 mutate "a mail of changes reads through access" internal/notify/list.go \
-  's.replace("JOIN (SELECT page_id FROM perm_visible_pages($1, ` + spaces + `) UNION SELECT page_id FROM perm_review_pages($1, ` + spaces + `)\n\t\tUNION SELECT page_id FROM perm_template_notice_pages($1, ` + spaces + `)) v ON v.page_id = n.page_id\n\tJOIN pages p", "JOIN (SELECT $1::uuid AS u) v ON true\n\tJOIN pages p")' $app -run TestAMailAboutAChangeGoesNowhere
+  's.replace("AND (n.page_id IS NULL OR v.page_id IS NOT NULL)", "AND true")' $app -run TestAMailAboutAChangeGoesNowhere
 
 mutate "a move leaves comments behind" internal/pages/move.go \
   's.replace("var tablesWithSpace = []string{\"comments\", ", "var tablesWithSpace = []string{")' $app -run TestAMoveTakesEveryRowOfTheBranchAlong
@@ -1590,7 +1590,7 @@ mutate "the requester never hears the answer" internal/sharing/invitations.go \
 mutate "the console shows the page title" internal/sharing/invitations.go \
   's.replace("SELECT r.id, r.email, u.display_name, r.space_id, sp.name, r.note, r.created_at\n\t\tFROM invitation_requests r\n\t\tJOIN users u ON u.id = r.requester_id", "SELECT r.id, r.email, u.display_name, r.space_id, sp.name, r.note || (SELECT title FROM pages WHERE id = r.page_id), r.created_at\n\t\tFROM invitation_requests r\n\t\tJOIN users u ON u.id = r.requester_id")' $app -run TestTheConsoleShowsTheSpaceAndNeverThePage
 mutate "two answers on a page share a line" internal/notify/notify.go \
-  's.replace("if r.Type == TypeInvitationAnswer {", "if r.Type == \"\" {")' $app -run TestTheRequesterHearsTheAnswerAndTheReason
+  's.replace("if r.Type == TypeInvitationAnswer || r.PageID == uuid.Nil {", "if r.Type == \"\" || r.PageID == uuid.Nil {")' $app -run TestTheRequesterHearsTheAnswerAndTheReason
 mutate "link facts show a hidden page" internal/pages/links.go \
   's.replace("JOIN perm_visible_pages($1, $3) v ON v.page_id = p.id\n\t\tJOIN spaces sp", "JOIN perm_visible_pages($1, $3) v ON true\n\t\tJOIN spaces sp")' $app -run TestLinkFactsLeaveOutWhatTheReaderMayNotSee
 mutate "a placeholder leads to a page the reader may not see" internal/pages/links.go \
@@ -3257,7 +3257,7 @@ mutate "a working change reaches a watcher who may only read" internal/notify/fa
 mutate "a mail shows a reader a version nobody approved" internal/notify/render.go \
   's.replace("\tif err != nil || (reader \x26\x26 (i.Type != TypeVersionApproved || newest \x3e current)) {", "\tif err != nil || (reader \x26\x26 newest \x3e current \x26\x26 false) {")' $app -run TestEveryNotificationKindForAReaderHoldsNoWorkingText
 mutate "a notice for editors stays with someone who lost the right" internal/notify/list.go \
-  's.replace("\tWHERE n.user_id = $1 AND n.hidden_at IS NULL\n\t  AND (NOT n.needs_edit OR", "\tWHERE n.user_id = $1 AND n.hidden_at IS NULL\n\t  AND (true OR")' $app -run TestWatchersWhoAreReadersHearOnlyOfApprovedVersions
+  's.replace("v.page_id IS NOT NULL)\n\t  AND (NOT n.needs_edit OR", "v.page_id IS NOT NULL)\n\t  AND (true OR")' $app -run TestWatchersWhoAreReadersHearOnlyOfApprovedVersions
 mutate "a held mention is told twice" internal/notify/fanout.go \
   's.replace("\t\tif !d.Allowed \x26\x26 !slices.Contains(out, person) {", "\t\tif (d.Allowed || !d.Allowed) \x26\x26 !slices.Contains(out, person) {")' $app -run TestAMentionInAWorkingVersionWaitsForTheApproval
 mutate "the feed hides an approval" internal/feed/feed.go \
@@ -5250,13 +5250,13 @@ mutate "the hash of a confirmation ignores the account" internal/automation/dang
 mutate "the hash of a confirmation ignores the holder" internal/automation/dangerous.go \
   's.replace("}{d, d.Format(), owner, account})", "}{d, d.Format(), uuid.Nil, account})")' ./internal/automation/ -run '^TestAConfirmationNamesTheStepsAndWhoHoldsTheRule$'
 mutate "a dangerous rule goes on without a dry run" internal/automation/guard.go \
-  's.replace("if !e.rule.hasFreshDryRun(so.hash, s.now()) {", "if false {")' $app -run '^TestADangerousRuleNeedsADryRunBeforeItIsSwitchedOn$'
+  's.replace("if len(so.steps) > 0 \x26\x26 !e.rule.hasFreshDryRun(so.hash, s.now()) {", "if false {")' $app -run '^TestADangerousRuleNeedsADryRunBeforeItIsSwitchedOn$'
 mutate "a dangerous rule goes on without a confirmation" internal/automation/guard.go \
   's.replace("if e.confirm != so.hash {", "if false {")' $app -run '^TestADryRunAloneIsNotAConfirmation$'
 mutate "a dangerous rule that is on is not asked again when its steps change" internal/automation/guard.go \
-  's.replace("if err != nil || before == hash {", "if err != nil || before != \"\" {")' $app -run '^TestChangingTheStepsOfADangerousRuleThatIsOnAsksAgain$'
+  's.replace("return before == hash, nil", "return before != \"\", nil")' $app -run '^TestChangingTheStepsOfADangerousRuleThatIsOnAsksAgain$'
 mutate "a dangerous rule that is on is asked again for a rename" internal/automation/guard.go \
-  's.replace("if err != nil || before == hash {", "if err != nil || before == \"\" {")' $app -run '^TestARuleThatWasOnBeforeTheGuardKeepsRunningAndIsNotAskedToStay$'
+  's.replace("return before == hash, nil", "return before == \"\", nil")' $app -run '^TestARuleThatWasOnBeforeTheGuardKeepsRunningAndIsNotAskedToStay$'
 mutate "a test by someone who does not hold the rule counts" internal/automation/run.go \
   's.replace("if held {\n\t\t// Only a person holding", "if true {\n\t\t// Only a person holding")' $app -run '^TestADryRunByAnotherDoesNotCount$'
 mutate "a take-over keeps the dry run of the previous holder" internal/automation/service.go \
@@ -5266,7 +5266,7 @@ mutate "a script token waits for approval to switch on a rule" internal/httpapi/
 mutate "an assistant switches on a dangerous rule without approval" internal/httpapi/handlers_rule_approval.go \
   's.replace("\tif !waits {\n", "\tif !waits || true {\n")' $app -run '^TestAnAssistantsSwitchOnOfATestedRuleWaitsForTheHolderAndIsAudited$'
 mutate "an assistant is asked to approve a switch-on the guard refused" internal/automation/guard.go \
-  's.replace("return len(so.steps) > 0, err", "return len(so.steps) > 0, nil")' $app -run '^TestAnAssistantIsRefusedAsAnyoneUntilTheDangerousRuleWasTried$'
+  's.replace("return so.asks(), err", "return so.asks(), nil")' $app -run '^TestAnAssistantIsRefusedAsAnyoneUntilTheDangerousRuleWasTried$'
 mutate "a rule renames a page to its own text" internal/automation/actions_page.go \
   's.replace("s.Pages.Rename(ctx, c, page, expand(a.Title, values))", "s.Pages.Rename(ctx, c, page, a.Title)")' $app -run '^TestARuleRenamesAPageAndTheTitleMayHoldValues$'
 mutate "a review date counts from the day after" internal/automation/actions_page.go \
@@ -5324,7 +5324,7 @@ mutate "a try made this very moment does not count" internal/automation/guard.go
 mutate "a try exactly a day old counts" internal/automation/guard.go \
   's.replace("return age >= 0 \x26\x26 age < dryRunLifetime", "return age >= 0 \x26\x26 age <= dryRunLifetime")' ./internal/automation/ -run '^TestOnlyADryRunOfTheSameStepsWithinADayCounts$'
 mutate "ending the pause of a dangerous rule asks nothing" internal/automation/guard.go \
-  's.replace("e.was.Enabled \x26\x26 e.was.PausedAt == nil {", "e.was.Enabled {")' $app -run '^TestAPausedDangerousRuleNeedsATryAndApprovalToStartAgain$'
+  's.replace("if e.was == nil || !e.was.Enabled || e.was.PausedAt != nil {", "if e.was == nil || !e.was.Enabled {")' $app -run '^TestAPausedDangerousRuleNeedsATryAndApprovalToStartAgain$'
 mutate "a body that is too large is answered as a bad one" internal/httpapi/handlers_rule_approval.go \
   's.replace("if errors.As(err, \x26tooLarge) {", "if errors.As(err, \x26tooLarge) \x26\x26 err == nil {")' $app -run '^TestABodyThatIsBrokenOrTooLargeIsAnsweredAndNeverPassedOn$'
 # Spec 121, wave AU8 after the rebase: the guard covers the arm of a For each step, the conditions and the format.
@@ -5418,9 +5418,9 @@ mutate "the filter takes a step that does not exist" internal/automation/rulelis
 mutate "the filter takes a trigger that does not exist" internal/automation/rulelist.go \
   's.replace("|| slices.Contains(eventTriggers, kind)", "|| true")' $httpapi -run '^TestTheRuleFilterRefusesWhatItDoesNotKnow$'
 mutate_web "the switch of the list never asks for a try first" src/views/automation/automation-model.ts \
-  's.replace("return !switchState(rule).on \x26\x26 (rule.dangerous_steps ?? []).length > 0;", "return false;")' src/views/automation/automation-model.test.ts
+  's.replace("return !switchState(rule).on \x26\x26 asks;", "return false;")' src/views/automation/automation-model.test.ts
 mutate_web "the switch of the list asks for a try of a rule that is on" src/views/automation/automation-model.ts \
-  's.replace("return !switchState(rule).on \x26\x26", "return true \x26\x26")' src/views/automation/automation-model.test.ts
+  's.replace("return !switchState(rule).on \x26\x26 asks;", "return true \x26\x26 asks;")' src/views/automation/automation-model.test.ts
 # The small fix wave (FX17): the migration race, the trusted proxies, the stop of the backup service,
 # the scanner services, the filters of the run log, the log of an import and the upload refused for size.
 mutate "a migration run takes no check under its lock" internal/db/migrate.go \
@@ -5801,9 +5801,9 @@ mutate "a change by a manager tells nobody" internal/automation/service.go \
 mutate "a change by a manager is not marked in the audit" internal/automation/service.go \
   's.replace("audited[\"by_other_than_holder\"] = true", "")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
 mutate "a take-over needs no reason" internal/automation/details.go \
-  's.replace("if reason == \"\" || utf8.RuneCountInString(reason) > maxReasonRunes {", "if utf8.RuneCountInString(reason) > maxReasonRunes {")' ./internal/automation/ -run '^TestAReasonIsNeededAndShortAndTrimmed$'
-mutate "a reason can be any length" internal/automation/details.go \
-  's.replace("if reason == \"\" || utf8.RuneCountInString(reason) > maxReasonRunes {", "if reason == \"\" {")' ./internal/automation/ -run '^TestAReasonIsNeededAndShortAndTrimmed$'
+  's.replace("if err != nil || reason == \"\" || holdsUnsafeCharacter(reason, \"\") {", "if err != nil || holdsUnsafeCharacter(reason, \"\") {")' ./internal/automation/ -run '^TestAReasonIsNeededAndShortAndTrimmed$'
+mutate "a reason can be any length" internal/pending/pending.go \
+  's.replace("|| utf8.RuneCountInString(reason) > MaxReason ||", "||")' ./internal/automation/ -run '^TestAReasonIsNeededAndShortAndTrimmed$'
 mutate "the reason of a take-over is not kept" internal/automation/service.go \
   's.replace("\"reason\": reason})", "})")' $app -run '^TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit$'
 mutate "a take-over does not tell the previous holder" internal/automation/service.go \
@@ -5825,9 +5825,9 @@ mutate "the list of rules ignores the label filter" internal/automation/rulelist
 mutate "the guard of dangerous steps waits on bad details" internal/automation/guard.go \
   's.replace("if _, err := r.applyDetails(in); err != nil {\n\t\treturn false, err\n\t}", "")' $app -run '^TestARequestTheSaveWouldRefuseIsNeverKeptForApproval$'
 mutate "the owner is told of a failure that they asked not to hear of" internal/automation/run.go \
-  's.replace("if r.rule.FailureNotice == NoticeNever {", "if false {")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
+  's.replace("case NoticeNever:\n\t\treturn false, nil", "case NoticeNever:\n\t\treturn true, nil")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
 mutate "the owner who asked for the first failure is told of every one" internal/automation/run.go \
-  's.replace("if r.rule.FailureNotice != NoticeEvery {", "if false {")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
+  's.replace("case NoticeEvery:", "case NoticeEvery, NoticeFirst:")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
 mutate "the owner who asked for every failure is told more than once an hour" internal/automation/run.go \
   's.replace("(told_at IS NULL OR told_at <= $3)", "(told_at IS NULL OR told_at <= $3 OR true)")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
 mutate "a failure after a failure is a first failure" internal/automation/run.go \
@@ -5880,15 +5880,15 @@ mutate "a reason with a control character or a mark that turns text round is kep
 mutate "a description with a control character is kept" internal/automation/details.go \
   's.replace("if holdsUnsafeCharacter(text, \"\\n\\r\\t\") {", "if false {")' $app -run '^TestADescriptionHoldsNoControlCharacterButMayHaveLines$'
 mutate "text that turns the direction of reading is not refused" internal/automation/details.go \
-  's.replace("if !utf8.ValidString(text) || plaintext.WithoutDirectionMarks(text) != text {", "if !utf8.ValidString(text) {")' $app -run '^(TestATakeOverReasonIsOneLineOfPlainText|TestADescriptionHoldsNoControlCharacterButMayHaveLines)$'
+  's.replace("if !utf8.ValidString(text) || plaintext.WithoutDirectionMarks(text) != text {", "if !utf8.ValidString(text) || plaintext.WithoutDirectionMarks(text) != text \x26\x26 false {")' $app -run '^(TestATakeOverReasonIsOneLineOfPlainText|TestADescriptionHoldsNoControlCharacterButMayHaveLines)$'
 mutate "a failure after a run that went well waits for the hour" internal/automation/run.go \
   's.replace("\tfailedBefore, err := s.failedBefore(ctx, tx, r)\n\treturn !failedBefore, err", "\tfailedBefore, err := s.failedBefore(ctx, tx, r)\n\tif err != nil || failedBefore {\n\t\treturn false, err\n\t}\n\ttag, err := tx.Exec(ctx, `UPDATE automation_rules SET told_at = $2 WHERE id = $1 AND (told_at IS NULL OR told_at <= $3)`,\n\t\tr.rule.ID, s.now(), s.now().Add(-failureNoticeSpacer))\n\treturn tag.RowsAffected() == 1, err")' $app -run '^TestAFailureAfterARecoveryIsToldAtOnceWhateverTheHourSaysForEvery$'
 mutate "a failure that was told before is told again for first" internal/automation/run.go \
   's.replace("\treturn !failedBefore, err", "\t_ = failedBefore\n\treturn true, err")' $app -run '^(TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell)$'
 mutate "a rule that cannot be told stops the pass of skipped values" internal/automation/skipnotice.go \
-  's.replace("failed = append(failed, fmt.Errorf(\"rule %s: %w\", id, err))", "return err")' $app -run '^TestARuleThatCannotBeToldOfSkippedValuesDoesNotStopTheOthers$'
+  's.replace("failed = append(failed, fmt.Errorf(\"rule %s: %w\", id, err))", "_ = fmt.Errorf(\"rule %s: %w\", id, err)\n\t\t\treturn err")' $app -run '^TestARuleThatCannotBeToldOfSkippedValuesDoesNotStopTheOthers$'
 mutate "the pass of skipped values hides the rule it could not tell" internal/automation/skipnotice.go \
-  's.replace("return errors.Join(failed...)", "return nil")' $app -run '^TestARuleThatCannotBeToldOfSkippedValuesDoesNotStopTheOthers$'
+  's.replace("return errors.Join(failed...)", "_ = errors.Join(failed...)\n\treturn nil")' $app -run '^TestARuleThatCannotBeToldOfSkippedValuesDoesNotStopTheOthers$'
 mutate "the holder of an instance rule is told nothing" internal/automation/run.go \
   's.replace("\treturn s.Notify.Deliver(ctx, tx, row)\n}\n\n// pageOfNotice", "\tif row.PageID == uuid.Nil {\n\t\treturn nil\n\t}\n\treturn s.Notify.Deliver(ctx, tx, row)\n}\n\n// pageOfNotice")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
 mutate "a notice without a page is not in the list" internal/notify/list.go \
@@ -5911,7 +5911,8 @@ mutate_web "a rule that someone else changed is switched on from the list at onc
 mutate_web "a notice about a rule without a page points at a page" src/components/notifications.tsx \
   's.replace("if (n.type === \x27rule\x27 \x26\x26 !n.address \x26\x26 n.data.rule_id) return", "if (false) return")' src/components/together.test.ts
 mutate_web "the steps a holder confirms leave out the steps of an arm" src/views/switch-on.tsx \
-  's.replace("...(action.steps ?? []).map(", "...[].map(")' src/views/switch-on.test.tsif [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+  's.replace("...(action.steps ?? []).map(", "...[].map(")' src/views/switch-on.test.ts
+if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then
