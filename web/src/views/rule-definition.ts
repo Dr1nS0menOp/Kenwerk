@@ -86,6 +86,47 @@ export interface Criterion {
   until?: string;
 }
 
+/** The type of a step that holds steps (spec 121, AU4). It is no entry of ACTIONS: its types are its sets. */
+export const FOR_EACH = 'for_each';
+
+/** The sets of a For each step, as the types it is offered by (PLT-146). */
+export const FOR_EACH_SETS: RuleSet['kind'][] = [
+  'inactive',
+  'owner_disabled',
+  'related',
+  'pages_with_tasks',
+  'criteria',
+];
+
+/** How the pages of a related set hang together with the page of the trigger (D27). */
+export const RELATED_KINDS: NonNullable<RuleSet['related']>[] = [
+  'children',
+  'below',
+  'links_to',
+  'linked_from',
+];
+
+/** The choices of "not active for", in months, as the Content screen offers them. */
+export const INACTIVE_MONTHS = [1, 3, 6, 12];
+
+/** The kinds of row of criteria, one row of each kind at most (D29). */
+export const CRITERION_KINDS: Criterion['kind'][] = [
+  'authors',
+  'owners',
+  'owner_disabled',
+  'status',
+  'label',
+  'inactive',
+  'changed',
+  'created',
+];
+
+/** The people one row of criteria may name, as the server allows (D29). */
+export const CRITERION_PEOPLE_MAX = 20;
+
+/** The actions an arm may not hold: Find pages would make one run go through many sets (D30). */
+export const ARM_FORBIDDEN_ACTIONS = ['find_pages'];
+
 export interface Definition {
   trigger: Trigger;
   conditions?: Condition;

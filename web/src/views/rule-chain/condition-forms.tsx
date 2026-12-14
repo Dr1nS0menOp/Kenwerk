@@ -34,11 +34,6 @@ const QUERY_GUIDE = 'guide/rule-conditions.md#a-search';
 /** The kinds this file makes the settings of. */
 export const NEW_CONDITION_KINDS = ['compare', 'page', 'person', 'query'];
 
-/** A condition just chosen: its kind, and what its kind needs to start from. */
-export function freshCondition(kind: string): Condition {
-  return kind === 'query' ? { kind, language: QUERY_LANGUAGE } : { kind };
-}
-
 interface FieldsProps {
   condition: Condition;
   names: Names;

@@ -10,15 +10,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScreenPoint } from '../../components/context-menu';
+import { placeOf, type Card, type Chain, type Depth } from './chain-model';
 import {
+  armAbove,
   dropRefusal,
   dropSlot,
   moveTo,
-  placeOf,
-  type Card,
-  type Chain,
+  slotDepth,
+  type Beside,
   type DropRefusal,
-} from './chain-model';
+} from './chain-moves';
 import { titleKey } from './sentences';
 
 const DRAG_START_PX = 5;
@@ -35,8 +36,13 @@ const DRAG_CLICK_MS = 400;
 export interface Drop {
   from: number;
   slot: number;
+  /** Whether the card would join the arm of the For each step above the slot, or stay on the main line. */
+  depth: Depth;
   refusal: DropRefusal | null;
 }
+
+/** Where a lifted card would land: the slot, whether inside an arm, and why not if it may not. */
+type Aim = Pick<Drop, 'slot' | 'depth' | 'refusal'>;
 
 interface Session {
   pointerId: number;
@@ -46,6 +52,7 @@ interface Session {
   start: ScreenPoint;
   last: ScreenPoint;
   slot: number;
+  depth: Depth;
   lifted: boolean;
   moved: boolean;
   /** Escape was pressed: the card is back, and the rest of the press does nothing. */
@@ -60,7 +67,7 @@ interface Options {
   canvas: RefObject<HTMLElement | null>;
   list: RefObject<HTMLElement | null>;
   ghost: RefObject<HTMLElement | null>;
-  onDrop: (from: number, slot: number) => void;
+  onDrop: (from: number, slot: number, depth: Depth) => void;
   onSay: (words: string) => void;
   onMenu: (index: number, at: ScreenPoint) => void;
 }
@@ -72,6 +79,19 @@ function slotUnder(list: HTMLElement | null, y: number): number {
     return box.top + box.height / 2;
   });
   return dropSlot(middles, y);
+}
+
+/**
+ * Whether the pointer is over the arm of the For each step that the card above a slot belongs to,
+ * judged from the side the arm is indented from. Only the gaps that end an arm need it.
+ */
+function besideAt(list: HTMLElement | null, chain: Chain, from: number, slot: number, x: number): Beside {
+  const arm = armAbove(chain, from, slot);
+  const head = arm ? list?.querySelector<HTMLElement>(`[data-arm-box="${arm}"]`) : null;
+  if (!list || !head) return 'line';
+  const box = head.getBoundingClientRect();
+  const inArm = getComputedStyle(list).direction === 'rtl' ? x <= box.right : x >= box.left;
+  return inArm ? 'arm' : 'line';
 }
 
 function isInside(element: HTMLElement | null, at: ScreenPoint): boolean {
@@ -115,28 +135,37 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
   const say = (words: string) => latest.current.onSay(words);
   const titleOf = (card: Card | undefined) => (card ? latest.current.t(titleKey(card)) : '');
 
-  const wordsFor = (s: Session, refusal: DropRefusal | null, slot: number): string => {
+  const wordsFor = (index: number, aim: Aim): string => {
     const { chain: now } = latest.current;
-    const title = titleOf(now.cards[s.index]);
-    if (refusal) return latest.current.t(`ruleChain.drop_${refusal}`, { title });
-    const moved = moveTo(now, s.index, slot);
+    const title = titleOf(now.cards[index]);
+    if (aim.refusal) return latest.current.t(`ruleChain.drop_${aim.refusal}`, { title });
+    const moved = moveTo(now, index, aim.slot, aim.depth);
     const { place, of } = placeOf(moved.chain, moved.index);
-    return latest.current.t('ruleChain.dropAt', { title, place, of });
+    const key = aim.depth === 'arm' ? 'ruleChain.dropIntoArm' : 'ruleChain.dropAt';
+    return latest.current.t(key, { title, place, of });
+  };
+
+  /** Where a card put down at a point of the screen would land, and whether it may. */
+  const aimAt = (index: number, at: ScreenPoint): Aim => {
+    const { chain: now } = latest.current;
+    const slot = slotUnder(list.current, at.y);
+    const depth = slotDepth(now, index, slot, besideAt(list.current, now, index, slot, at.x));
+    return { slot, depth, refusal: dropRefusal(now, index, slot, depth) };
   };
 
   /** Follows the pointer: the copy of the card, the slot under it, and the line that shows it. */
   const follow = (s: Session) => {
     placeGhost(ghost.current, s.last);
-    const slot = slotUnder(list.current, s.last.y);
-    const refusal = dropRefusal(latest.current.chain, s.index, slot);
+    const aim = aimAt(s.index, s.last);
     setDrop((before) =>
-      before && before.slot === slot && before.refusal === refusal
+      before && before.slot === aim.slot && before.depth === aim.depth && before.refusal === aim.refusal
         ? before
-        : { from: s.index, slot, refusal },
+        : { from: s.index, ...aim },
     );
-    if (slot !== s.slot) {
-      s.slot = slot;
-      say(wordsFor(s, refusal, slot));
+    if (aim.slot !== s.slot || aim.depth !== s.depth) {
+      s.slot = aim.slot;
+      s.depth = aim.depth;
+      say(wordsFor(s.index, aim));
     }
   };
 
@@ -196,8 +225,7 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
     if (!s || e.pointerId !== s.pointerId) return;
     const at = { x: e.clientX, y: e.clientY };
     const { lifted, cancelled, moved, index } = s;
-    const slot = slotUnder(list.current, at.y);
-    const refusal = dropRefusal(latest.current.chain, index, slot);
+    const { slot, depth, refusal } = aimAt(index, at);
     const gone = e.type === 'pointercancel';
     finish(s);
     if (!lifted) return;
@@ -207,7 +235,7 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
     if (!moved && s.pointerType === 'touch' && !gone) latest.current.onMenu(index, at);
     else if (gone || refusal || !isInside(canvas.current, at)) {
       say(latest.current.t('ruleChain.droppedBack', { title: titleOf(latest.current.chain.cards[index]) }));
-    } else latest.current.onDrop(index, slot);
+    } else latest.current.onDrop(index, slot, depth);
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -237,6 +265,7 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
       start: at,
       last: at,
       slot: -1,
+      depth: 'top',
       lifted: false,
       moved: false,
       cancelled: false,

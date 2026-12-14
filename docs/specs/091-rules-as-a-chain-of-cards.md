@@ -90,8 +90,8 @@ Status now, and after this wave. Lines of section 12.4 that the screen shows kee
 | PLT-134 | new | built | |
 | PLT-135 | new | built | |
 | PLT-136 | new | built | |
-| PLT-137 | new | partly | Condition and action; *for each* waits for PLT-071 |
-| PLT-138 | new | not this wave | Nothing holds steps until *for each* or if / else exists; the arm is drawn by their wave |
+| PLT-137 | new | partly | Condition and action; *for each* waits for PLT-071 (built on the screen in spec 121, wave AU5, 2026-12-14; the condition after an action still waits for stage 7) |
+| PLT-138 | new | not this wave | Nothing holds steps until *for each* or if / else exists; the arm is drawn by their wave (the arm of *for each* is built in spec 121, wave AU5; if / else is later) |
 | PLT-139 | new | built | Move up and Move down in the step's heading row, and Alt with an arrow key on a card (D11) |
 | PLT-140 | new | built | 50 to 150 percent in steps of 25 (D12) |
 | PLT-141 | new | built | |

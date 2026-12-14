@@ -1,29 +1,42 @@
 // SPDX-License-Identifier: Apache-2.0
 // A rule as a chain of cards (spec 091), apart from how it looks: a definition becomes cards
-// and back, and steps are added, copied, removed and moved. Pure, so every rule is tested.
+// and back, and steps are added, copied and removed. Pure, so every rule is tested. Where a step
+// may go, and moving it, is in chain-moves.ts.
 //
 // Today's model holds the trigger, then the conditions, then the actions (E1): a condition
 // never follows an action, so conditions move among conditions and actions among actions.
+//
+// A For each step (spec 121, wave AU5) is an action card followed by the cards of its arm: its
+// conditions, then its steps. The list stays flat, so a card is still found by its place in it;
+// each card of an arm names the For each card that holds it (`arm`).
 import {
   DANGEROUS_ACTIONS,
+  FOR_EACH,
   type Condition,
   type DangerousStep,
   type Definition,
   type Problem,
   type RuleAction,
+  type RuleSet,
   type Trigger,
 } from '../rule-definition';
 
 export type Card =
   | { kind: 'trigger'; key: string; trigger: Trigger }
-  | { kind: 'condition'; key: string; condition: Condition }
-  | { kind: 'group'; key: string; condition: Condition }
-  | { kind: 'action'; key: string; action: RuleAction };
+  | { kind: 'condition'; key: string; condition: Condition; arm?: string }
+  | { kind: 'group'; key: string; condition: Condition; arm?: string }
+  | { kind: 'action'; key: string; action: RuleAction; arm?: string };
 
 export type CardKind = Card['kind'];
 
 /** What a step added after another can be. A group is made from a condition's settings. */
-export type AddKind = 'condition' | 'action';
+export type AddKind = 'condition' | 'for_each' | 'action';
+
+/** Where a step goes: on the main line, or inside the arm of a For each step. */
+export type Depth = 'top' | 'arm';
+
+/** How the conditions of a rule, or of an arm, are stored: as an all group of cards, or as one tree. */
+export type ConditionRoot = 'all' | 'single';
 
 export interface Chain {
   cards: Card[];
@@ -31,7 +44,9 @@ export interface Chain {
    * How the conditions are stored: as an all group of the cards, or as the one tree a card
    * holds, as another client may have saved it. Kept, so cards and back give the same rule.
    */
-  conditionRoot: 'all' | 'single';
+  conditionRoot: ConditionRoot;
+  /** The same for the conditions (`when`) of each For each step, by the key of its card. */
+  armRoots: Record<string, ConditionRoot>;
   spaces?: string[];
   /** The number of the next card made, so every card keeps its key while the chain changes. */
   nextKey: number;
@@ -43,41 +58,112 @@ export function isGroup(condition: Condition): boolean {
   return GROUP_KINDS.includes(condition.kind);
 }
 
+/** The key of the For each card that holds a card, if it is in an arm. */
+export function armOf(card: Card): string | undefined {
+  return card.kind === 'trigger' ? undefined : card.arm;
+}
+
+/** Whether a card is inside the arm of a For each step. */
+export function isInArm(card: Card): boolean {
+  return armOf(card) !== undefined;
+}
+
+/** Whether a card is a For each step on the main line, even one whose set is not chosen yet. */
+export function isForEach(card: Card): boolean {
+  return card.kind === 'action' && card.action.type === FOR_EACH && card.arm === undefined;
+}
+
+export function depthOf(card: Card): Depth {
+  return isInArm(card) ? 'arm' : 'top';
+}
+
 /** A card whose type is not chosen yet. It is never saved (point 32). */
 export function isPlaceholder(card: Card): boolean {
   switch (card.kind) {
     case 'trigger':
       return card.trigger.kind === '';
     case 'action':
-      return card.action.type === '';
+      // A For each step has the sets as its types, so it has none until a set is chosen.
+      return card.action.type === '' || (card.action.type === FOR_EACH && !card.action.set?.kind);
     default:
       return card.condition.kind === '';
   }
 }
 
-function conditionCard(condition: Condition, key: string): Card {
-  return isGroup(condition) ? { kind: 'group', key, condition } : { kind: 'condition', key, condition };
+/** The family of a card: a group is a condition. */
+export function family(card: Card): 'trigger' | 'condition' | 'action' {
+  return card.kind === 'group' ? 'condition' : card.kind;
 }
 
-/** The cards of a definition: the trigger, each condition, each action, in that order. */
-export function toChain(definition: Definition): Chain {
-  const conditions = definition.conditions;
-  let conditionCards: Condition[] = [];
-  let conditionRoot: Chain['conditionRoot'] = 'all';
-  if (conditions && conditions.kind === 'all' && (conditions.items ?? []).length > 0) {
-    conditionCards = conditions.items ?? [];
-  } else if (conditions) {
-    conditionCards = [conditions];
-    conditionRoot = 'single';
+/** The index after the last card of the step at an index: the step itself and, for a For each step, its arm. */
+export function blockEnd(chain: Chain, index: number): number {
+  const card = chain.cards[index];
+  if (!card || !isForEach(card)) return index + 1;
+  const stop = chain.cards.findIndex((c, i) => i > index && armOf(c) !== card.key);
+  return stop < 0 ? chain.cards.length : stop;
+}
+
+/** The cards of the step at an index, with its arm. */
+export function blockAt(chain: Chain, index: number): Card[] {
+  return chain.cards.slice(index, blockEnd(chain, index));
+}
+
+function conditionCard(condition: Condition, key: string, arm: string | undefined): Card {
+  const kind = isGroup(condition) ? 'group' : 'condition';
+  return arm === undefined ? { kind, key, condition } : { kind, key, condition, arm };
+}
+
+/** The cards of a tree of conditions: one for each item of an all group, or one for any other tree. */
+function conditionCards(
+  tree: Condition | undefined,
+  key: () => string,
+  arm: string | undefined,
+): { cards: Card[]; root: ConditionRoot } {
+  if (!tree) return { cards: [], root: 'all' };
+  if (tree.kind === 'all' && (tree.items ?? []).length > 0) {
+    return { cards: (tree.items ?? []).map((c) => conditionCard(c, key(), arm)), root: 'all' };
   }
+  return { cards: [conditionCard(tree, key(), arm)], root: 'single' };
+}
+
+/** A For each step without the conditions and steps of its arm, which the cards after it hold. */
+function withoutInside(action: RuleAction): RuleAction {
+  const rest = { ...action };
+  delete rest.when;
+  delete rest.steps;
+  return rest;
+}
+
+/** The cards of an action: itself and, for a For each step, its conditions and its steps. */
+function actionCards(action: RuleAction, key: () => string, armRoots: Record<string, ConditionRoot>): Card[] {
+  const own = key();
+  if (action.type !== FOR_EACH) return [{ kind: 'action', key: own, action }];
+  const when = conditionCards(action.when, key, own);
+  armRoots[own] = when.root;
+  const steps = (action.steps ?? []).map((step): Card => ({
+    kind: 'action',
+    key: key(),
+    action: step,
+    arm: own,
+  }));
+  return [{ kind: 'action', key: own, action: withoutInside(action) }, ...when.cards, ...steps];
+}
+
+/** The cards of a definition: the trigger, each condition, each action (a For each step with its arm), in that order. */
+export function toChain(definition: Definition): Chain {
   let next = 0;
   const key = () => `card-${next++}`;
-  const cards: Card[] = [
-    { kind: 'trigger', key: key(), trigger: definition.trigger },
-    ...conditionCards.map((c) => conditionCard(c, key())),
-    ...definition.actions.map((action): Card => ({ kind: 'action', key: key(), action })),
-  ];
-  return { cards, conditionRoot, spaces: definition.spaces, nextKey: next };
+  const trigger: Card = { kind: 'trigger', key: key(), trigger: definition.trigger };
+  const conditions = conditionCards(definition.conditions, key, undefined);
+  const armRoots: Record<string, ConditionRoot> = {};
+  const actions = definition.actions.flatMap((action) => actionCards(action, key, armRoots));
+  return {
+    cards: [trigger, ...conditions.cards, ...actions],
+    conditionRoot: conditions.root,
+    armRoots,
+    spaces: definition.spaces,
+    nextKey: next,
+  };
 }
 
 /** A new rule: only the trigger's placeholder, which the screen selects (PLT-136). */
@@ -85,18 +171,26 @@ export function emptyChain(): Chain {
   return {
     cards: [{ kind: 'trigger', key: 'card-0', trigger: { kind: '' } }],
     conditionRoot: 'all',
+    armRoots: {},
     nextKey: 1,
   };
 }
 
-function savedConditions(chain: Chain): Condition[] {
-  return chain.cards.flatMap((card) =>
+/** The tree the saved conditions make: the one tree a client saved, or an all group of them. */
+function conditionTree(conditions: Condition[], root: ConditionRoot): Condition | undefined {
+  const [only] = conditions;
+  if (only && conditions.length === 1 && root === 'single') return only;
+  return conditions.length > 0 ? { kind: 'all', items: conditions } : undefined;
+}
+
+function savedConditions(cards: Card[]): Condition[] {
+  return cards.flatMap((card) =>
     (card.kind === 'condition' || card.kind === 'group') && !isPlaceholder(card) ? [card.condition] : [],
   );
 }
 
-function savedActions(chain: Chain): RuleAction[] {
-  return chain.cards.flatMap((card) => (card.kind === 'action' && !isPlaceholder(card) ? [card.action] : []));
+function savedActions(cards: Card[]): RuleAction[] {
+  return cards.flatMap((card) => (card.kind === 'action' && !isPlaceholder(card) ? [card.action] : []));
 }
 
 function triggerOf(chain: Chain): Trigger {
@@ -104,16 +198,33 @@ function triggerOf(chain: Chain): Trigger {
   return first?.kind === 'trigger' ? first.trigger : { kind: '' };
 }
 
+/** The For each step at an index as a rule stores it: its set, its conditions and its steps. */
+function forEachAction(chain: Chain, index: number, card: Extract<Card, { kind: 'action' }>): RuleAction {
+  const arm = blockAt(chain, index).slice(1);
+  const action: RuleAction = { ...card.action };
+  const when = conditionTree(savedConditions(arm), chain.armRoots[card.key] ?? 'all');
+  const steps = savedActions(arm);
+  if (when) action.when = when;
+  if (steps.length > 0) action.steps = steps;
+  return action;
+}
+
+/** The actions at the top, in order: a placeholder is left out, with its arm, which it cannot have. */
+function topActions(chain: Chain): RuleAction[] {
+  const out: RuleAction[] = [];
+  chain.cards.forEach((card, i) => {
+    if (card.kind !== 'action' || isInArm(card) || isPlaceholder(card)) return;
+    out.push(isForEach(card) ? forEachAction(chain, i, card) : card.action);
+  });
+  return out;
+}
+
 /** The definition the cards stand for, without placeholders. */
 export function toDefinition(chain: Chain): Definition {
-  const conditions = savedConditions(chain);
-  const definition: Definition = { trigger: triggerOf(chain), actions: savedActions(chain) };
-  const [only] = conditions;
-  if (only && conditions.length === 1 && chain.conditionRoot === 'single') {
-    definition.conditions = only;
-  } else if (conditions.length > 0) {
-    definition.conditions = { kind: 'all', items: conditions };
-  }
+  const top = chain.cards.filter((card) => !isInArm(card));
+  const conditions = conditionTree(savedConditions(top), chain.conditionRoot);
+  const definition: Definition = { trigger: triggerOf(chain), actions: topActions(chain) };
+  if (conditions) definition.conditions = conditions;
   if (chain.spaces !== undefined) definition.spaces = chain.spaces;
   return definition;
 }
@@ -149,42 +260,104 @@ export function placeholderCount(chain: Chain): number {
   return chain.cards.filter(isPlaceholder).length;
 }
 
-function firstActionIndex(chain: Chain): number {
-  const i = chain.cards.findIndex((card) => card.kind === 'action');
-  return i < 0 ? chain.cards.length : i;
-}
-
 /**
- * The kinds a step added right after this card may be. Nothing follows a placeholder; an action
- * may follow the trigger or a condition only where the actions start.
+ * Whether cards stand in an order a rule can have, or why not: the trigger first, then the
+ * conditions, then the actions; the cards of an arm follow their For each step, its conditions
+ * before its steps. A For each step may be anywhere among the actions (E1).
  */
-export function kindsAfter(chain: Chain, index: number): AddKind[] {
+export function orderRefusal(cards: Card[]): 'above_trigger' | 'wrong_group' | null {
+  let phase = 0;
+  let open: string | undefined;
+  let armStarted = false;
+  for (const [i, card] of cards.entries()) {
+    if (i === 0) {
+      if (card.kind !== 'trigger') return 'above_trigger';
+      continue;
+    }
+    if (card.kind === 'trigger') return 'wrong_group';
+    const arm = armOf(card);
+    if (arm !== undefined) {
+      const isCondition = family(card) === 'condition';
+      if (arm !== open || (isCondition && armStarted)) return 'wrong_group';
+      armStarted = armStarted || !isCondition;
+      continue;
+    }
+    const rank = family(card) === 'condition' ? 1 : 2;
+    if (rank < phase) return 'wrong_group';
+    phase = rank;
+    open = isForEach(card) ? card.key : undefined;
+    armStarted = false;
+  }
+  return null;
+}
+
+/** Where a step added after the card at an index goes, and the arm it joins: null when no such place exists. */
+function insertion(
+  chain: Chain,
+  index: number,
+  depth: Depth,
+): { at: number; arm: string | undefined } | null {
   const card = chain.cards[index];
-  if (!card || isPlaceholder(card)) return [];
-  if (card.kind === 'action') return ['action'];
-  return index === firstActionIndex(chain) - 1 ? ['condition', 'action'] : ['condition'];
+  if (!card) return null;
+  if (depth === 'arm') {
+    const arm = isForEach(card) ? card.key : armOf(card);
+    return arm === undefined ? null : { at: index + 1, arm };
+  }
+  // On the main line a step goes after the whole block, so after the last card of an arm only.
+  const at = blockEnd(chain, index);
+  return isInArm(card) && at !== index + 1 ? null : { at, arm: undefined };
 }
 
-function withKey(chain: Chain, make: (key: string) => Card): { chain: Chain; card: Card } {
-  const card = make(`card-${chain.nextKey}`);
-  return { chain: { ...chain, nextKey: chain.nextKey + 1 }, card };
+function placeholderFor(kind: AddKind, key: string, arm: string | undefined): Card {
+  const inArm = arm === undefined ? {} : { arm };
+  switch (kind) {
+    case 'condition':
+      return { kind: 'condition', key, condition: { kind: '' }, ...inArm };
+    case 'for_each':
+      return { kind: 'action', key, action: { type: FOR_EACH } };
+    default:
+      return { kind: 'action', key, action: { type: '' }, ...inArm };
+  }
 }
 
-function insertAt(chain: Chain, index: number, card: Card): Chain {
+function insertAt(chain: Chain, index: number, ...added: Card[]): Chain {
   const cards = [...chain.cards];
-  cards.splice(index, 0, card);
+  cards.splice(index, 0, ...added);
   return { ...chain, cards };
 }
 
-/** Puts a placeholder of a kind right after a card. Returns the chain unchanged if it may not go there. */
-export function addAfter(chain: Chain, index: number, kind: AddKind): { chain: Chain; index: number } {
-  if (!kindsAfter(chain, index).includes(kind)) return { chain, index };
-  const made = withKey(chain, (key) =>
-    kind === 'action'
-      ? { kind: 'action', key, action: { type: '' } }
-      : { kind: 'condition', key, condition: { kind: '' } },
+const ADD_KINDS: AddKind[] = ['condition', 'for_each', 'action'];
+
+/**
+ * The kinds a step added right after this card may be. Nothing follows a placeholder, and an
+ * action may follow the trigger or a condition only where the actions start. Inside an arm there
+ * is no For each step (D30). After a For each step, `arm` is its first place inside and `top`
+ * the place below it.
+ */
+export function kindsAfter(chain: Chain, index: number, depth: Depth = 'top'): AddKind[] {
+  const card = chain.cards[index];
+  const place = insertion(chain, index, depth);
+  if (!card || !place || isPlaceholder(card)) return [];
+  const before = chain.cards[place.at - 1];
+  if (before && isPlaceholder(before)) return [];
+  return ADD_KINDS.filter(
+    (kind) =>
+      !(kind === 'for_each' && depth === 'arm') &&
+      orderRefusal(insertAt(chain, place.at, placeholderFor(kind, 'probe', place.arm)).cards) === null,
   );
-  return { chain: insertAt(made.chain, index + 1, made.card), index: index + 1 };
+}
+
+/** Puts a placeholder of a kind right after a card. Returns the chain unchanged if it may not go there. */
+export function addAfter(
+  chain: Chain,
+  index: number,
+  kind: AddKind,
+  depth: Depth = 'top',
+): { chain: Chain; index: number } {
+  const place = insertion(chain, index, depth);
+  if (!place || !kindsAfter(chain, index, depth).includes(kind)) return { chain, index };
+  const card = placeholderFor(kind, `card-${chain.nextKey}`, place.arm);
+  return { chain: { ...insertAt(chain, place.at, card), nextKey: chain.nextKey + 1 }, index: place.at };
 }
 
 /** Replaces the card at an index, keeping its key. */
@@ -192,16 +365,22 @@ export function setCard(chain: Chain, index: number, card: Card): Chain {
   return { ...chain, cards: chain.cards.map((c, i) => (i === index ? card : c)) };
 }
 
-/** Takes a step away. The trigger cannot be removed: it is changed instead. */
+/** Takes a step away, with its arm if it has one. The trigger cannot be removed: it is changed instead. */
 export function removeAt(chain: Chain, index: number): Chain {
   const card = chain.cards[index];
   if (!card || card.kind === 'trigger') return chain;
-  return { ...chain, cards: chain.cards.filter((_, i) => i !== index) };
+  const end = blockEnd(chain, index);
+  return { ...chain, cards: chain.cards.filter((_, i) => i < index || i >= end) };
 }
 
-/** Puts a removed card back where it was, for Undo. */
-export function restoreAt(chain: Chain, index: number, card: Card): Chain {
-  return insertAt(chain, Math.min(index, chain.cards.length), card);
+/**
+ * Puts a removed step back where it was, with its arm, for Undo. When the chain changed since, so
+ * that the place no longer is one (the For each step it was in is gone), nothing is put back: a
+ * step must never come back outside the order a rule can have.
+ */
+export function restoreAt(chain: Chain, index: number, cards: Card[]): Chain {
+  const restored = insertAt(chain, Math.min(index, chain.cards.length), ...cards);
+  return orderRefusal(restored.cards) === null ? restored : chain;
 }
 
 /** Whether a step can be copied: not the trigger, and not a placeholder. */
@@ -210,87 +389,36 @@ export function mayCopy(chain: Chain, index: number): boolean {
   return card !== undefined && card.kind !== 'trigger' && !isPlaceholder(card);
 }
 
-/** Puts a copy with the same settings right after a step. */
+/** Puts a copy with the same settings right after a step; a For each step is copied with its arm. */
 export function copyAt(chain: Chain, index: number): { chain: Chain; index: number } {
   const card = chain.cards[index];
   if (!card || !mayCopy(chain, index)) return { chain, index };
-  const made = withKey(chain, (key) => structuredClone({ ...card, key }));
-  return { chain: insertAt(made.chain, index + 1, made.card), index: index + 1 };
+  const block = blockAt(chain, index);
+  let next = chain.nextKey;
+  const keys = new Map(block.map((c) => [c.key, `card-${next++}`]));
+  const copies = block.map((c): Card => {
+    const copy = structuredClone({ ...c, key: keys.get(c.key) ?? c.key });
+    const arm = armOf(c);
+    // A card of the copied arm joins the new arm; a card copied alone stays in its own arm.
+    return arm !== undefined && copy.kind !== 'trigger' ? { ...copy, arm: keys.get(arm) ?? arm } : copy;
+  });
+  const armRoots = { ...chain.armRoots };
+  const root = chain.armRoots[card.key];
+  const copiedKey = keys.get(card.key);
+  if (root && copiedKey) armRoots[copiedKey] = root;
+  // The copy follows the block of the step: a step of an arm is its own block, so its copy stays in the arm.
+  const at = blockEnd(chain, index);
+  return { chain: { ...insertAt(chain, at, ...copies), armRoots, nextKey: next }, index: at };
 }
 
-function family(card: Card): 'trigger' | 'condition' | 'action' {
-  return card.kind === 'group' ? 'condition' : card.kind;
-}
-
-/** Whether a step can move one place up (-1) or down (+1): among the steps of its own kind. */
-export function mayMove(chain: Chain, index: number, delta: -1 | 1): boolean {
+/** The place of a step among the steps of its kind and arm, from 1, and how many there are. */
+export function placeOf(chain: Chain, index: number): { place: number; of: number } {
   const card = chain.cards[index];
-  const other = chain.cards[index + delta];
-  return (
-    card !== undefined && other !== undefined && card.kind !== 'trigger' && family(card) === family(other)
+  if (!card) return { place: 0, of: 0 };
+  const same = chain.cards.flatMap((c, i) =>
+    family(c) === family(card) && armOf(c) === armOf(card) ? [i] : [],
   );
-}
-
-/** Moves a step one place, or leaves the chain as it is when it cannot move there. */
-export function moveAt(chain: Chain, index: number, delta: -1 | 1): { chain: Chain; index: number } {
-  if (!mayMove(chain, index, delta)) return { chain, index };
-  const cards = [...chain.cards];
-  const [card] = cards.splice(index, 1);
-  if (card) cards.splice(index + delta, 0, card);
-  return { chain: { ...chain, cards }, index: index + delta };
-}
-
-/** Why a dragged step may not land at a place; each is said in words, never by colour alone. */
-export type DropRefusal = 'trigger_stays' | 'above_trigger' | 'wrong_group' | 'nowhere';
-
-/** The order the cards must keep: the trigger, then the conditions, then the actions (E1). */
-function rank(card: Card): number {
-  switch (family(card)) {
-    case 'trigger':
-      return 0;
-    case 'condition':
-      return 1;
-    default:
-      return 2;
-  }
-}
-
-/** Where a card lands when it is put into a slot, which is the gap before the card of that number. */
-export function landingIndex(from: number, slot: number): number {
-  return slot > from ? slot - 1 : slot;
-}
-
-/**
- * Whether a step may be put into a slot, counted from 0 as the gap before the card of that
- * number (so the last slot is after the last card). Null means it may; the same place counts.
- */
-export function dropRefusal(chain: Chain, from: number, slot: number): DropRefusal | null {
-  const card = chain.cards[from];
-  if (!card || card.kind === 'trigger') return 'trigger_stays';
-  if (!Number.isInteger(slot) || slot < 0 || slot > chain.cards.length) return 'nowhere';
-  if (slot === 0) return 'above_trigger';
-  const rest = chain.cards.filter((_, i) => i !== from);
-  rest.splice(landingIndex(from, slot), 0, card);
-  const ranks = rest.map(rank);
-  return ranks.every((r, i) => i === 0 || (ranks[i - 1] ?? 0) <= r) ? null : 'wrong_group';
-}
-
-/** Puts a step into a slot, or leaves the chain as it is when it may not go there. */
-export function moveTo(chain: Chain, from: number, slot: number): { chain: Chain; index: number } {
-  const to = landingIndex(from, slot);
-  if (dropRefusal(chain, from, slot) !== null || to === from) return { chain, index: from };
-  const cards = [...chain.cards];
-  const [card] = cards.splice(from, 1);
-  if (card) cards.splice(to, 0, card);
-  return { chain: { ...chain, cards }, index: to };
-}
-
-/**
- * The slot under a pointer, from where the middles of the cards are on the screen, top to
- * bottom: the slot is the number of cards whose middle lies above the pointer.
- */
-export function dropSlot(middles: number[], pointer: number): number {
-  return middles.filter((middle) => middle < pointer).length;
+  return { place: same.indexOf(index) + 1, of: same.length };
 }
 
 /** What one step of the history changed, said by the card it concerns. */
@@ -308,6 +436,14 @@ function movedCard(before: Chain, after: Chain): Card | undefined {
   });
 }
 
+/** A card that stands in another arm than before, in the same order: it went into an arm or out of one. */
+function crossedCard(before: Chain, after: Chain): Card | undefined {
+  return after.cards.find((card, i) => {
+    const was = before.cards[i];
+    return was !== undefined && armOf(card) !== armOf(was);
+  });
+}
+
 /** What changed from one state of the chain to the next, for the words Undo and Redo say. */
 export function changeBetween(before: Chain, after: Chain): Change {
   const was = new Set(keysOf(before));
@@ -320,16 +456,10 @@ export function changeBetween(before: Chain, after: Chain): Change {
     const moved = movedCard(before, after);
     return moved ? { kind: 'moved', card: moved } : { kind: 'none' };
   }
+  const crossed = crossedCard(before, after);
+  if (crossed) return { kind: 'moved', card: crossed };
   const changed = after.cards.find((card, i) => JSON.stringify(card) !== JSON.stringify(before.cards[i]));
   return changed ? { kind: 'changed', card: changed } : { kind: 'none' };
-}
-
-/** The place of a step among the steps of its kind, from 1, and how many there are. */
-export function placeOf(chain: Chain, index: number): { place: number; of: number } {
-  const card = chain.cards[index];
-  if (!card) return { place: 0, of: 0 };
-  const same = chain.cards.flatMap((c, i) => (family(c) === family(card) ? [i] : []));
-  return { place: same.indexOf(index) + 1, of: same.length };
 }
 
 /** Whether a page step after this card acts on the pages a Find pages step found. */
@@ -337,9 +467,9 @@ export function afterFind(chain: Chain, index: number): boolean {
   return chain.cards.slice(0, index).some((c) => c.kind === 'action' && c.action.type === 'find_pages');
 }
 
-/** The cards the server counts as steps: actions whose type is chosen, in order. */
+/** The cards the server counts as steps at the top: actions whose type is chosen, in order. */
 function stepCards(chain: Chain): Card[] {
-  return chain.cards.filter((card) => card.kind === 'action' && !isPlaceholder(card));
+  return chain.cards.filter((card) => card.kind === 'action' && !isInArm(card) && !isPlaceholder(card));
 }
 
 /** The number the server gives a card as a step (step/<number>), or null for a card that is no step. */
@@ -354,17 +484,54 @@ export function stepCard(chain: Chain, number: number): Card | undefined {
   return stepCards(chain)[number];
 }
 
+/** The indexes of the saved cards of a family, at the top or in the arm of the For each step at an index. */
+function savedIndexes(chain: Chain, family_: 'condition' | 'action', arm: string | undefined): number[] {
+  return chain.cards.flatMap((card, i) =>
+    family(card) === family_ && armOf(card) === arm && !isPlaceholder(card) ? [i] : [],
+  );
+}
+
+/** The place the server names a step or an arm condition by: step/2, step/2/step/0 or step/2/condition/1. */
+export function whereOf(chain: Chain, index: number): string | null {
+  const card = chain.cards[index];
+  if (!card || isPlaceholder(card) || card.kind === 'trigger') return null;
+  const arm = armOf(card);
+  const owner = arm === undefined ? -1 : chain.cards.findIndex((c) => c.key === arm);
+  const outer = stepNumber(chain, owner);
+  if (arm === undefined) return card.kind === 'action' ? `step/${stepNumber(chain, index) ?? -1}` : null;
+  if (outer === null) return null;
+  const place = savedIndexes(chain, family(card) === 'condition' ? 'condition' : 'action', arm).indexOf(
+    index,
+  );
+  return `step/${outer}/${family(card) === 'condition' ? 'condition' : 'step'}/${place}`;
+}
+
+/** The place the check lists the values a card may use under: step/2, step/2/step/0, conditions or step/2/conditions. */
+export function valuesPlace(chain: Chain, index: number): string | null {
+  const card = chain.cards[index];
+  if (!card || card.kind === 'trigger') return null;
+  if (family(card) === 'action') return whereOf(chain, index);
+  const arm = armOf(card);
+  if (arm === undefined) return 'conditions';
+  const outer = stepNumber(
+    chain,
+    chain.cards.findIndex((c) => c.key === arm),
+  );
+  return outer === null ? null : `step/${outer}/conditions`;
+}
+
 /**
  * Which cards are dangerous steps (spec 121, PLT-177): those of a type that is always dangerous,
- * at once, and those the server's check names, such as a copy into another space. The check
- * numbers the saved actions without placeholders, so the cards are counted the same way. A step\n * inside the arm of a For each step is named by the number of that step, so its card is marked.
+ * at once, and those the server's check names by place, such as a copy into another space. A step
+ * inside the arm of a For each step is named by its own place, so its own card is marked and the
+ * For each card is not.
  */
 export function placeDangerous(chain: Chain, dangerous: DangerousStep[]): boolean[] {
-  let saved = -1;
-  return chain.cards.map((card) => {
+  const named = new Set(dangerous.map((d) => d.where));
+  return chain.cards.map((card, i) => {
     if (card.kind !== 'action' || isPlaceholder(card)) return false;
-    saved += 1;
-    return DANGEROUS_ACTIONS.includes(card.action.type) || dangerous.some((d) => d.step === saved);
+    const where = whereOf(chain, i);
+    return DANGEROUS_ACTIONS.includes(card.action.type) || (where !== null && named.has(where));
   });
 }
 
@@ -374,6 +541,40 @@ export interface PlacedProblems {
   general: Problem[];
 }
 
+/** The cards a problem of a place belongs to, as indexes. */
+function targetsOf(chain: Chain, where: string): (number | undefined)[] {
+  const [part, number, inner, innerNumber] = where.split('/');
+  const at = Number(number);
+  const conditions = savedIndexes(chain, 'condition', undefined);
+  const owner = stepCards(chain)[at];
+  const ownerIndex = owner ? chain.cards.indexOf(owner) : undefined;
+  const arm = owner && isForEach(owner) ? owner.key : undefined;
+  switch (part) {
+    case 'trigger':
+      return [0];
+    case 'conditions':
+      return conditions;
+    case 'condition':
+      return [conditions[at]];
+    case 'step':
+      break;
+    default:
+      return [];
+  }
+  const inArm = (kind: 'condition' | 'action') => (arm === undefined ? [] : savedIndexes(chain, kind, arm));
+  const inside = Number(innerNumber);
+  // A place inside an arm that holds no such card is shown on the card of its For each step.
+  const found =
+    inner === 'conditions'
+      ? inArm('condition')
+      : inner === 'condition'
+        ? [inArm('condition')[inside]]
+        : inner === 'step'
+          ? [inArm('action')[inside]]
+          : [];
+  return found.some((i) => i !== undefined) ? found : [ownerIndex];
+}
+
 /**
  * Puts each problem on its card. A condition or step number counts saved cards only, because
  * the check saw the definition without placeholders.
@@ -381,26 +582,15 @@ export interface PlacedProblems {
 export function placeProblems(chain: Chain, problems: Problem[]): PlacedProblems {
   const byCard: Problem[][] = chain.cards.map(() => []);
   const general: Problem[] = [];
-  const saved = (kind: 'condition' | 'action') =>
-    chain.cards.flatMap((card, i) => (family(card) === kind && !isPlaceholder(card) ? [i] : []));
-  const conditionCards = saved('condition');
-  const actionCards = saved('action');
   for (const problem of problems) {
-    const [where, number] = (problem.where ?? '').split('/');
-    const at = Number(number);
-    const targets =
-      where === 'trigger'
-        ? [0]
-        : where === 'conditions'
-          ? conditionCards
-          : where === 'condition'
-            ? [conditionCards[at]]
-            : where === 'step'
-              ? [actionCards[at]]
-              : [];
-    const found = targets.filter((i): i is number => i !== undefined);
+    const found = targetsOf(chain, problem.where ?? '').filter((i): i is number => i !== undefined);
     if (found.length === 0) general.push(problem);
     for (const i of found) byCard[i]?.push(problem);
   }
   return { byCard, general };
+}
+
+/** The set a For each step just given a type starts from: what its kind needs to be a set at all. */
+export function freshSet(kind: RuleSet['kind']): RuleSet {
+  return kind === 'inactive' ? { kind, months: 6 } : { kind };
 }

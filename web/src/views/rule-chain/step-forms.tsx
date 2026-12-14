@@ -16,17 +16,14 @@ import {
   type RuleAction,
   type Trigger,
 } from '../rule-definition';
-import { isGroup, setCard, stepNumber, type Card, type Chain } from './chain-model';
+import { freshCondition } from './chain-types';
+import { isForEach, isGroup, setCard, valuesPlace, type Card, type Chain } from './chain-model';
 import { cardSentence, type Names } from './sentences';
 import type { Offered } from './value-picker';
 import { PageStepFields } from './step-forms-pages';
+import { SET_CODES, SetFields } from './set-forms';
 import { useProblemWords, useSentence } from './words';
-import {
-  freshCondition,
-  NEW_CONDITION_KINDS,
-  NewConditionFields,
-  problemsWithoutAPlace,
-} from './condition-forms';
+import { NEW_CONDITION_KINDS, NewConditionFields, problemsWithoutAPlace } from './condition-forms';
 import { conditionValues, TextWithValues, useRequired, type PlaceValues } from './value-fields';
 
 /** Which field a problem belongs to, so its words sit beside that field (PLT-149). */
@@ -271,7 +268,7 @@ function ConditionForm({
         names={names}
         problems={problems}
         chain={chain}
-        offered={conditionValues(offered)}
+        offered={conditionValues(offered, valuesPlace(chain, index))}
         errorOf={errorOf}
         onSet={set}
         onSay={onSay}
@@ -355,7 +352,7 @@ function GroupForm({
                   names={names}
                   problems={problems}
                   chain={chain}
-                  offered={conditionValues(offered)}
+                  offered={conditionValues(offered, valuesPlace(chain, index))}
                   errorOf={errorOf}
                   onSet={(next) => setItem(i, next)}
                   onSay={onSay}
@@ -399,11 +396,11 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
   const set = (part: Partial<RuleAction>) =>
     onChange((c) => setCard(c, index, { ...card, action: { ...action, ...part } }));
   // The values this step may use, as the check says for the step of this card.
-  const step = stepNumber(chain, index);
+  const valuesAt = valuesPlace(chain, index);
   const forValues = {
     chain,
     offered: {
-      values: step === null ? undefined : offered.byStep[`step/${step}`],
+      values: valuesAt === null ? undefined : offered.byStep[valuesAt],
       checking: offered.checking,
     },
     onSay,
@@ -648,6 +645,43 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
   );
 }
 
+/** The form of a For each step: the pages it goes through; its conditions and steps are cards of its arm. */
+function ForEachForm({
+  card,
+  index,
+  names,
+  problems,
+  onChange,
+}: FormProps & { card: Extract<Card, { kind: 'action' }> }) {
+  const { t } = useTranslation();
+  const words = useProblemWords();
+  const set = card.action.set;
+  const others = problems.filter((p) => p.kind !== 'fit' && !SET_CODES.includes(p.code ?? ''));
+  return (
+    <>
+      {others.map((p) => (
+        <p key={`-${p.code ?? p.message}`} className="field-error">
+          {words(p)}
+        </p>
+      ))}
+      {set && (
+        <SetFields
+          set={set}
+          names={names}
+          problems={problems}
+          onSet={(next) =>
+            onChange((c) => setCard(c, index, { ...card, action: { ...card.action, set: next } }))
+          }
+        />
+      )}
+      <details className="explain">
+        <summary>{t('ruleChain.howItWorks')}</summary>
+        <p>{t('ruleChain.forEach.explain')}</p>
+      </details>
+    </>
+  );
+}
+
 /** The form of the selected step, by its kind. */
 export function StepForm(props: FormProps) {
   const { card } = props;
@@ -659,6 +693,6 @@ export function StepForm(props: FormProps) {
     case 'group':
       return <GroupForm {...props} card={card} />;
     default:
-      return <ActionForm {...props} card={card} />;
+      return isForEach(card) ? <ForEachForm {...props} card={card} /> : <ActionForm {...props} card={card} />;
   }
 }

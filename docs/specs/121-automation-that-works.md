@@ -1,6 +1,6 @@
 # 121: Automation that works
 
-Status: draft (study AU, 2026-12-06). Waves AU4, AU1 and AU6 are built (2026-12-07; see "Wave AU4" and "Wave AU6"), and so is wave AU3, the Automation screen (PLT-105 to PLT-116 and PLT-118 to PLT-128), and wave AU2, the rule's own screen with its tabs (PLT-169 to PLT-171; see "Wave AU2"); wave AU10, signed outgoing calls and the refusal of the instance's own origin (PLT-145, PLT-182, PLT-184), is built (2026-12-13; see "Outgoing calls (wave AU10)"); the other waves are not
+Status: draft (study AU, 2026-12-06). Waves AU4, AU1 and AU6 are built (2026-12-07; see "Wave AU4" and "Wave AU6"), and so is wave AU3, the Automation screen (PLT-105 to PLT-116 and PLT-118 to PLT-128), and wave AU2, the rule's own screen with its tabs (PLT-169 to PLT-171; see "Wave AU2"); wave AU10, signed outgoing calls and the refusal of the instance's own origin (PLT-145, PLT-182, PLT-184), is built (2026-12-13; see "Outgoing calls (wave AU10)"); wave AU5, *for each* on the screen (the arm, the kind in the add menu, dragging into and out of an arm; PLT-138, and PLT-137 in part), is built (2026-12-14; see "Wave AU5"); the other waves are not
 Phase: before 1.0, decided by the product owner on 2026-12-07 for every wave AU1 to AU13 (blueprint 08, `05-waves-to-1-0.md`, section 5.4; answers to Q1 and Q2; AU12 still waits for SG5); automation stays an experimental part that starts off (ADR-043, ADR-055)
 Lines: PLT-026, PLT-027, PLT-059, PLT-060, PLT-062 to PLT-069, PLT-071 to PLT-073, PLT-075 to PLT-077, PLT-079, PLT-080, PLT-082 to PLT-086, PLT-088, PLT-105 to PLT-116, PLT-118 to PLT-128, PLT-137, PLT-138, PLT-144 to PLT-146, and the new lines PLT-165 to PLT-184 (blueprint 03, chapter 12)
 Decision record: ADR-058
@@ -154,11 +154,11 @@ The product owner's rule for this study: it extends and drops nothing. This tabl
 | PLT-075 | partly | AU2 | AU7 | |
 | PLT-076 | new | AU2 | AU7 | |
 | PLT-077 | partly | AU2 | AU4 | |
-| PLT-137 | partly | AU2 | AU5 | Built once AU5 and stage 7 of spec 091 (E1) have both landed |
-| PLT-138 | new | AU2 | AU5 | |
+| PLT-137 | partly | AU2 | AU5 | Built once AU5 and stage 7 of spec 091 (E1) have both landed. AU5 landed on 2026-12-14 with Condition, *For each* and Action in the add menu; E1 has not, so the line stays partly (a condition after an action) |
+| PLT-138 | new | AU2 | AU5 | AU5 built the arm of a *for each* step; the if / else block (PLT-070) is later, so the line is partly |
 | PLT-144 | partly | AU2 | AU11 | Its open part is the template mark and the details (PLT-079 to PLT-082) |
 | PLT-145 | partly | AU2 | AU10 | Connector groups arrive in AU10; the groups of apps stay open until apps exist (PLT-098), as today |
-| PLT-146 | partly | AU2 | AU6 | The *for each* types arrive in AU5, the condition types in AU6 |
+| PLT-146 | partly | AU2 | AU6 | The *for each* types arrived in AU5, the condition types in AU6; the if / else block (PLT-070) and the AI condition (PLT-104) are not built, so the line stays partly |
 | PLT-062 | new | AU3 | AU12 | Still waits for SG5: it adds a kind of block |
 | PLT-063 | new | AU3 | AU12 | |
 | PLT-079 | partly | AU3 | AU11 | |
@@ -633,7 +633,7 @@ A *for each* step is a new action type, `for_each`, with three fields that only 
 - **`when`** is a tree of conditions, the same kinds and limits as the rule's own. It is judged on each item, as the rule's account sees that page. Stage 7 of spec 091 planned `when` for its `check` step, so both use one shape.
 - **`steps`** are the actions done on each item that meets `when`, in order.
 
-**Where a problem is.** `step/<i>/set`, `step/<i>/conditions` or `step/<i>/condition/<n>`, `step/<i>/steps` or `step/<i>/step/<j>`, with `step` the number of the *for each* step. The screen of cards reads the first two parts, so today a problem inside an arm shows on the card of its *for each* step. AU5 can place it on the inner card without a change on the server.
+**Where a problem is.** `step/<i>/set`, `step/<i>/conditions` or `step/<i>/condition/<n>`, `step/<i>/steps` or `step/<i>/step/<j>`, with `step` the number of the *for each* step. The screen of cards reads the first two parts, so before AU5 a problem inside an arm showed on the card of its *for each* step. AU5 places it on the inner card without a change on the server (`placeProblems`); a place in an arm that holds no such card, such as `step/<i>/steps` of an empty arm, still shows on the *for each* card.
 
 **Limits** (D30, PLT-072):
 
@@ -664,7 +664,7 @@ A *for each* step is a new action type, `for_each`, with three fields that only 
 - The check answers `gives`: `page`, `post`, `space`, `person` or `none`.
 - A step inside a *for each* has the item's page, so a page step there fits any trigger. Conditions inside an arm do not need a page from the trigger, and the rule's own conditions still do (D1).
 - The English advice of `needs_page` and `conditions_need_page` now names *For each*.
-- The screen's own words for it wait for AU5, which lets a person add the step (D32).
+- The screen's own words for it came with AU5, which lets a person add the step (D32): the advice now says "put the conditions inside a For each step" and "put it inside a For each step", and a set that starts from the page of the trigger has its own advice.
 
 ### The format machinery (D21, D33)
 
@@ -879,6 +879,19 @@ Built by wave AU2 for PLT-169 to PLT-171. The decisions, D87 to D97, are under D
 - **The Settings tab.** Name, owner, where the rule acts, the account it acts as, and the incoming address of a rule with that trigger (PLT-171). The trigger's settings now hold the trigger only. Fields of later waves show once those waves have landed.
 - **The routes** are in the table of routes, with the scope `content:read`. Only someone who manages the rule reads its runs. The tests are in `internal/app/rule_runs_test.go`, `internal/automation/ruleruns_test.go` and `web/e2e/rule-tabs.spec.ts`, and the mutation lines in `scripts/mutation-check.sh` are under "The Runs tab of a rule".
 
+## Wave AU5: *for each* on the screen (built 2026-12-14)
+
+Built by wave AU5 for PLT-138, and for PLT-137 in part. It changes the browser only: the server of AU4 judges every result through its check, so no route, migration or format changed. The decisions, D125 to D133, are under Decisions. They were **decided on the product owner's behalf on 2026-12-14, and may be overruled**.
+
+- **The add menu** offers Condition, *For each* and Action where a step of that kind may stand. A *for each* step may stand where an action may, on the main line only; inside an arm the menu offers Condition and Action, and after a placeholder nothing, as before. The new card is a placeholder until a set is chosen.
+- **The sets are the types** (PLT-146). The list in the panel for a *for each* step holds its five sets, in alphabetical order. The settings of a set have the fields its kind needs: months and with-parents for inactive pages; how the pages relate to the trigger's page; only overdue tasks; and for criteria, one row for each kind of the Content screen (at most eight rows, people from the people field, at most 20 for a row). What is missing is said beside its field, from the server's check.
+- **The arm** is drawn as PLT-138 asks: an indented part off the main line, a rail along its start with a rounded corner, a tag in fixed-width capitals ("For each") and an add button at its head. Its conditions come first, then its steps. The arm does not rejoin; below its last step the main line goes on with its own add button. An empty arm says so beside its tag.
+- **Dragging** puts a card into an arm or out of one. Most gaps allow one place; at the end of an arm, and in an empty arm, both the arm and the main line fit, and the pointer decides: over the arm's indent it joins the arm. The line that shows where the card lands is indented for an arm. A *for each* step is lifted with its arm and cannot go into an arm; Find pages cannot go into one (D30); both say why in words.
+- **Move up and Move down** (and Alt with an arrow key) cross the border of an arm one place at a time, so dragging is never the only way (WCAG 2.5.7). The live region says that a step moved into or out of a *for each* step.
+- **Remove, Copy and Undo** treat a *for each* step with its arm as one: removing takes both, Undo of the toast puts both back, and a copy has its own arm. A step of an arm is removed and copied alone. Undo puts nothing back into an arm whose *for each* step has gone since.
+- **Problems** inside an arm show on the inner card. The values a step or a condition in an arm may use are those the check lists under its place (`step/2/step/0`, `step/2/conditions`), and the picker heads the page of each item "Each page of step 2".
+- **What is not here.** PLT-137 stays partly: stage 7 of spec 091 (E1) has not landed, so a condition still cannot follow an action on the main line. PLT-138 is partly: an if / else block (PLT-070) is later and has no arm yet. PLT-071 stays partly (the set of the tasks themselves), PLT-073 stays partly (criteria in a Find pages lookup), and PLT-146 stays partly (if / else, the AI condition).
+- **Tests.** `chain-model.test.ts`, `chain-moves.test.ts`, `chain-types.test.ts` and `sentences.test.ts` hold the logic; `web/e2e/rule-for-each.spec.ts` the screen; the mutation lines are under "Spec 121, wave AU5: the arm of a For each step on the screen" in `scripts/mutation-check.sh`.
 ## Values (wave AU7)
 
 Built by wave AU7 for PLT-075 and PLT-076. The decisions of the wave, D48 to D68, are under Decisions. They were **decided on the product owner's behalf on 2026-12-07, and may be overruled**.
@@ -999,8 +1012,8 @@ Wave AU4 added these, **decided on the product owner's behalf on 2026-12-07, and
   - Any other failure fails the run, as a step outside an arm does.
   - A step outside an arm keeps today's behaviour.
 - **D32. What a trigger gives is answered by the server (`gives`), and its English advice names *For each*.**
-  - The screen's translated advice keeps its words until AU5, because advice to add a step that the screen cannot add yet would mislead.
-  - PLT-077 stays partly until AU5.
+  - The screen's translated advice kept its words until AU5, because advice to add a step that the screen cannot add yet would mislead. Wave AU5 changed them on 2026-12-14: `needs_page`, `conditions_need_page`, `too_many_steps` and the advice under a card that may not fit now name *For each*.
+  - PLT-077 is built since AU5.
 - **D33. The format machinery:**
   - one format table per sort of kind;
   - `format` worked out, answered and stored in a column whose check is `format >= 1`;
@@ -1125,6 +1138,16 @@ Decisions of wave AU10. They were decided on the product owner's behalf on 2026-
 - **D109. A replacement of the secret takes the lock of the rule's row and checks the holder again inside its transaction.** The holder is checked before the transaction, so a take-over that lands in between would otherwise let the replacement write a new secret after the take-over deleted the old one, and hand it to the previous holder. A take-over takes the same row lock, so the two cannot interleave, and the replacement that lost answers `409 rule_changed`.
 - **D110. A rule never calls the machine itself, whatever `KENWERK_OUTWARD_ALLOW_PRIVATE` says.** The calls of rules are made by a service of their own, whose options have `RefuseLoopback` (`App.ruleCallOptions`): loopback and unspecified addresses (`127.0.0.0/8`, `::1`, `0.0.0.0`, `::`, also written as mapped addresses), all of `0.0.0.0/8` and `::/96`, and every address of the network interfaces that the server process sees (read when first needed and again every minute; when they cannot be read at all, nothing is called and the log says why) are refused at connect time, and `localhost`, names below it and such literals are refused before a call by the own-origin check, since a name like `localhost` could otherwise pass for a host an administrator allowed. The refusal is asked for, so it fails closed for rules by default and nothing else changes: the mail relay and the connections keep their way (a relay on `127.0.0.1` works with the private setting on). Only a test, through `Config.OutwardAllowLoopbackInTests`, which no setting or variable names, lets a rule call a receiver on this machine. Revised on 2026-12-13 after the first form, which refused the loopback for every outgoing call, would have broken local mail relays. The event webhooks of the administration use the same options since wave FX18 (decided on the product owner's behalf on 2026-12-14): an event webhook is a call out like a rule's, and it too could reach a service on this machine that only the machine's own processes are meant to reach. The two ranges and the interface addresses were added in wave FX18 (decided on the product owner's behalf on 2026-12-14).
 
+- **D125. The chain keeps a flat list of cards, and the cards of an arm carry the key of their *for each* card.** Selection, Undo, the check's places and the order of the page all stay by index, and the saved rule is built from the list (`toDefinition`) as AU4 defined it, so no server change is needed. Where a card may stand is one rule (`orderRefusal`): the trigger, the conditions, then the actions; the cards of an arm follow their *for each* card, conditions before steps. Adding, dragging and Move up and Move down all ask it, so they cannot disagree.
+- **D126. PLT-137 stays partly after AU5, because stage 7 of spec 091 (E1) has not landed.** There is no `check` step and no `rule-chain-check` in the code. AU5 builds the kind *for each* in the add menu and leaves the condition after an action to E1. The line turns built when E1 has landed.
+- **D127. PLT-138 is partly, PLT-077 is built.** The arm of a *for each* step is built; an if / else block (PLT-070) is later and nothing holds steps in it yet. PLT-077 had only the screen's words open (D32), and they are done. PLT-071, PLT-073 and PLT-146 keep their status, each with its open part named.
+- **D128. A *for each* step with no set chosen is a placeholder.** The sets are its types, as PLT-146 says, so it is saved only once a set is chosen, like any other placeholder; a placeholder *for each* has no arm and nothing follows it. Choosing a set later keeps the steps of its arm.
+- **D129. The pointer decides the depth only where two fit.** At the end of an arm, or in an empty arm, both the arm and the main line are allowed; the pointer's side of the arm's indent decides (the mirror image from right to left). Everywhere else the place allows one depth. Move up and Move down step through every place a drag reaches, arm before line, so a keyboard reaches what a pointer does.
+- **D130. An arm holds no *for each* and no Find pages, and the screen says why.** It follows D30. The add menu leaves *for each* out inside an arm, the list of actions leaves Find pages out, and a drop that would break either is refused with its own sentence (`drop_for_each_in_arm`, `drop_find_in_arm`).
+- **D131. A problem that no inner card holds shows on the *for each* card.** `step/<i>/steps` of an empty arm, and a place with a number past the cards, name no card, so the card of the arm's owner takes them. A problem of a set shows beside the field of that set in the settings.
+- **D132. A *for each* step is removed, copied and moved with its arm; a step of an arm alone.** Undo of a removal puts the whole block back, and puts nothing back when the arm it came from has been removed since, so the chain never holds an order a rule cannot have.
+- **D133. The tag and the empty arm are words.** The tag of the arm is the kind's name in capitals by style only, an empty arm says "Nothing inside yet. Add a step to its arm.", and a screen reader hears "Inside the For each step" before the title of every inner card. No colour carries the meaning.
+
 ## Questions for the product owner
 
 1. **Before or after 1.0?** **Answered by the product owner on 2026-12-07: before 1.0, all the AU waves.** The question as asked: automation is an experimental part that starts off, so it cannot hold 1.0 back (ADR-043). Recommended then: after 1.0, as the roadmap had it. If you want automation to work well in 1.0 even while experimental, the waves that matter most are AU1 (the editor), AU2 (the rule's screen with Runs), AU4, AU5 and AU13 (one rule over a space) and AU8 (the guard for dangerous steps), about 45 hours together.
@@ -1143,6 +1166,7 @@ Decisions of wave AU10. They were decided on the product owner's behalf on 2026-
 - [ ] Every line of the table "Every planned line, and where it lands" is in the lines of exactly one wave in the roadmap, and nothing that works today stops working: Find pages, the incoming addresses already handed out, the form while `rule_cards` is off, and the holder rules.
 - [x] AU1: a placeholder, a condition and an action can be removed from the keyboard and by Remove on a placeholder's list; a card can be dragged with a mouse and on a touch screen, and Escape cancels; the wheel and a pinch zoom around the pointer between 20 and 200 percent, and Fit shows the whole chain; Undo and Redo reverse and repeat every change; axe finds nothing from 50 to 150 percent, with a menu open and while a card is dragged.
 - [x] AU2: a saved rule has the tabs Rule, Runs and Settings, each with its own address; the Runs tab shows each step of a run, and never a title the viewer may not see.
+- [x] AU5: a *for each* step can be added from the add menu, takes one of its five sets with the fields of that set, and holds conditions and steps in an arm drawn off the main line; a card can be dragged and moved with Move up and Move down into and out of the arm, never a *for each* or Find pages into it; a problem inside an arm shows on the inner card; the rule saves and reloads as the server judged it; axe finds nothing at 360 pixels, from right to left and at 20 and 200 percent.
 - [ ] AU4 and AU13: the rule "on a schedule, for each page of this space, if it has the label *archive*, archive it" archives every visible page with that label, over several runs if needed, never acts twice on a page after a crash, and never sees a page its account cannot.
 - [ ] AU7: every field that takes values has the picker, with a search, a filter by kind and groups under what gives them; a placeholder that does not exist is a problem beside its field and the rule cannot be switched on; a value of something the account of the rule may not see (a comment for editors, the name of a person without the permission to view profiles) is never filled in and the step is skipped without saying what it was.
 - [ ] AU8: a rule with a dangerous step cannot be switched on without its holder's fresh dry run and confirmation, through the screen, the API or MCP.

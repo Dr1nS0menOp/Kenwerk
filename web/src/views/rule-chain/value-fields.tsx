@@ -22,9 +22,9 @@ export interface PlaceValues {
   checking: boolean;
 }
 
-/** The values the check offers the conditions of the rule, which share one list. */
-export function conditionValues(offered: Offered): PlaceValues {
-  return { values: offered.byStep.conditions, checking: offered.checking };
+/** The values the check offers the conditions at a place, which share one list: those of the rule or of an arm. */
+export function conditionValues(offered: Offered, place: string | null): PlaceValues {
+  return { values: place === null ? undefined : offered.byStep[place], checking: offered.checking };
 }
 
 /**

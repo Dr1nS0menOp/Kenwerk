@@ -3925,8 +3925,10 @@ mutate "the format of a rule ignores its conditions" internal/automation/format.
   's.replace("\td.walkConditions(func(c Condition) { format = max(format, conditionFormats[c.Kind]) })\n", "")' $app -run '^TestARuleOfTheNewConditionsWaitsWhileAnOlderReleaseRuns$'
 mutate_web "a placeholder action is saved" src/views/rule-chain/chain-model.ts \
   's.replace("card.kind === \x27action\x27 \x26\x26 !isPlaceholder(card) ? [card.action]", "card.kind === \x27action\x27 ? [card.action]")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a placeholder action at the top is saved" src/views/rule-chain/chain-model.ts \
+  's.replace("isInArm(card) || isPlaceholder(card)) return;", "isInArm(card)) return;")' src/views/rule-chain/chain-model.test.ts
 mutate_web "a condition moves among the actions" src/views/rule-chain/chain-model.ts \
-  's.replace("card.kind !== \x27trigger\x27 \x26\x26 family(card) === family(other)", "card.kind !== \x27trigger\x27")' src/views/rule-chain/chain-model.test.ts
+  's.replace("const rank = family(card) === \x27condition\x27 ? 1 : 2;", "const rank = 2;")' src/views/rule-chain/chain-moves.test.ts
 mutate_web "a card shows the id of what its viewer may not see" src/views/rule-chain/sentences.ts \
   's.replace("return name ?? { key: `ruleChain.unseen.${unseen}` };", "return name ?? id ?? { key: `ruleChain.unseen.${unseen}` };")' src/views/rule-chain/sentences.test.ts
 # Spec 070: migrations, checkpoint signing and restore orders in the backup service.
@@ -5062,20 +5064,61 @@ mutate "a token reads the workers" internal/httpapi/handlers_installation.go \
 mutate "the worker ignores a log level for itself" cmd/kenwerk/worker_run.go \
   's.replace("rt.Log.LevelFor(d.id.String(), now)", "rt.Log.LevelFor(\"\", now)")' ./cmd/kenwerk/ -run '^TestTheWorkerFollowsTheLogLevelForAWhile$'
 # Wave AU1 (spec 121): dragging a step, the history behind Undo and Redo, and zooming the canvas.
-mutate_web "a step dropped lower lands one place too late" src/views/rule-chain/chain-model.ts \
-  's.replace("return slot > from ? slot - 1 : slot;", "return slot;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a step dropped lower lands one place too late" src/views/rule-chain/chain-moves.ts \
+  's.replace("slot - size : Math.min(slot, from)", "slot : Math.min(slot, from)")' src/views/rule-chain/chain-moves.test.ts
 mutate_web "a step may be dropped above the trigger" src/views/rule-chain/chain-model.ts \
-  's.replace("if (slot === 0) return \x27above_trigger\x27;", "")' src/views/rule-chain/chain-model.test.ts
-mutate_web "the trigger may be dragged" src/views/rule-chain/chain-model.ts \
-  's.replace("if (!card || card.kind === \x27trigger\x27) return \x27trigger_stays\x27;", "if (!card) return \x27trigger_stays\x27;")' src/views/rule-chain/chain-model.test.ts
+  's.replace("if (card.kind !== \x27trigger\x27) return \x27above_trigger\x27;", "")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "the trigger may be dragged" src/views/rule-chain/chain-moves.ts \
+  's.replace("if (!card || card.kind === \x27trigger\x27) return \x27trigger_stays\x27;\n  if (!Number.isInteger(slot)", "if (!card) return \x27trigger_stays\x27;\n  if (!Number.isInteger(slot)")' src/views/rule-chain/chain-moves.test.ts
 mutate_web "a condition may be dropped among the actions" src/views/rule-chain/chain-model.ts \
-  's.replace("return ranks.every((r, i) => i === 0 || (ranks[i - 1] ?? 0) <= r) ? null : \x27wrong_group\x27;", "return null;")' src/views/rule-chain/chain-model.test.ts
-mutate_web "a place after the last card is no place" src/views/rule-chain/chain-model.ts \
-  's.replace("slot < 0 || slot > chain.cards.length) return \x27nowhere\x27;", "slot < 0) return \x27nowhere\x27;")' src/views/rule-chain/chain-model.test.ts
-mutate_web "dropping a step where it was counts as a move" src/views/rule-chain/chain-model.ts \
-  's.replace("if (dropRefusal(chain, from, slot) !== null || to === from) return", "if (dropRefusal(chain, from, slot) !== null) return")' src/views/rule-chain/chain-model.test.ts
-mutate_web "the slot under the pointer counts the card it is in the middle of" src/views/rule-chain/chain-model.ts \
-  's.replace("middle < pointer", "middle <= pointer")' src/views/rule-chain/chain-model.test.ts
+  's.replace("if (rank < phase) return \x27wrong_group\x27;", "")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "a place after the last card is no place" src/views/rule-chain/chain-moves.ts \
+  's.replace("slot < 0 || slot > chain.cards.length) return \x27nowhere\x27;", "slot < 0) return \x27nowhere\x27;")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "dropping a step where it was counts as a move" src/views/rule-chain/chain-moves.ts \
+  's.replace("if (arrangementId(arranged.cards) === arrangementId(chain.cards)) return", "if (false) return")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "the slot under the pointer counts the card it is in the middle of" src/views/rule-chain/chain-moves.ts \
+  's.replace("middle < pointer", "middle <= pointer")' src/views/rule-chain/chain-moves.test.ts
+# Spec 121, wave AU5: the arm of a For each step on the screen (PLT-137, PLT-138).
+mutate_web "a step may be dropped into an arm with no For each step above it" src/views/rule-chain/chain-moves.ts \
+  's.replace("if (arm === undefined) return \x27wrong_group\x27;", "")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "a For each step may be dropped into an arm" src/views/rule-chain/chain-moves.ts \
+  's.replace("if (isForEach(card)) return \x27for_each_in_arm\x27;", "")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "Find pages may be dropped into an arm" src/views/rule-chain/chain-moves.ts \
+  's.replace("ARM_FORBIDDEN_ACTIONS.includes(card.action.type)", "false")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "a For each step is moved without its arm" src/views/rule-chain/chain-model.ts \
+  's.replace("const stop = chain.cards.findIndex((c, i) => i > index \x26\x26 armOf(c) !== card.key);", "const stop = index + 1;")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "the arm a step would join counts the step itself" src/views/rule-chain/chain-moves.ts \
+  's.replace("return armBefore(rest, landingIndex(from, slot, size));", "return armBefore(chain.cards, slot);")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "the pointer at the end of an arm does not choose between the arm and the line" src/views/rule-chain/chain-moves.ts \
+  's.replace("return beside === \x27arm\x27 ? \x27arm\x27 : \x27top\x27;", "return \x27top\x27;")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "Move down cannot take a step out of an arm" src/views/rule-chain/chain-moves.ts \
+  's.replace("const DEPTHS: Depth[] = [\x27arm\x27, \x27top\x27];", "const DEPTHS: Depth[] = [\x27top\x27];")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "a step that is put into an arm does not join it" src/views/rule-chain/chain-moves.ts \
+  's.replace("(i === 0 ? inArm(c, arm) : c)", "c")' src/views/rule-chain/chain-moves.test.ts
+mutate_web "a step of an arm is saved among the conditions of the rule" src/views/rule-chain/chain-model.ts \
+  's.replace("const top = chain.cards.filter((card) => !isInArm(card));", "const top = chain.cards;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a For each step may be added inside an arm" src/views/rule-chain/chain-model.ts \
+  's.replace("!(kind === \x27for_each\x27 \x26\x26 depth === \x27arm\x27) \x26\x26", "")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a step added below a For each step goes into its arm" src/views/rule-chain/chain-model.ts \
+  's.replace("const at = blockEnd(chain, index);\n  return isInArm", "const at = index + 1;\n  return isInArm")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a copy of a For each step joins the arm of the original" src/views/rule-chain/chain-model.ts \
+  's.replace("{ ...copy, arm: keys.get(arm) ?? arm }", "{ ...copy, arm }")' src/views/rule-chain/chain-model.test.ts
+mutate_web "Undo puts a step back where no rule can have it" src/views/rule-chain/chain-model.ts \
+  's.replace("return orderRefusal(restored.cards) === null ? restored : chain;", "return restored;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a problem of a step in an arm is shown on another step" src/views/rule-chain/chain-model.ts \
+  's.replace("? [inArm(\x27action\x27)[inside]]", "? [inArm(\x27action\x27)[0]]")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a problem of an arm with no such card is lost" src/views/rule-chain/chain-model.ts \
+  's.replace("return found.some((i) => i !== undefined) ? found : [ownerIndex];", "return found;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "a step of an arm is named by its place at the top" src/views/rule-chain/chain-model.ts \
+  's.replace("/${place}`;", "/0`;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "the values of a condition in an arm are those of the rule" src/views/rule-chain/chain-model.ts \
+  's.replace("if (arm === undefined) return \x27conditions\x27;", "return \x27conditions\x27;")' src/views/rule-chain/chain-model.test.ts
+mutate_web "choosing a type takes a step out of its arm" src/views/rule-chain/chain-types.ts \
+  's.replace("return arm === undefined || made.kind === \x27trigger\x27 ? made : { ...made, arm };", "return made;")' src/views/rule-chain/chain-types.test.ts
+mutate_web "a set of pages not changed for no months is complete" src/views/rule-chain/sentences.ts \
+  's.replace("if (!INACTIVE_MONTHS.includes(months)) return needs(\x27months\x27);", "")' src/views/rule-chain/sentences.test.ts
+mutate_web "a For each step acts on the pages a Find pages step found" src/views/rule-chain/sentences.ts \
+  's.replace("[\x27find_pages\x27, \x27for_each\x27,", "[\x27find_pages\x27,")' src/views/rule-chain/sentences.test.ts
 mutate_web "Undo does not say that a step was added" src/views/rule-chain/chain-model.ts \
   's.replace("if (added) return { kind: \x27added\x27, card: added };", "")' src/views/rule-chain/chain-model.test.ts
 mutate_web "Undo does not say that a step was removed" src/views/rule-chain/chain-model.ts \

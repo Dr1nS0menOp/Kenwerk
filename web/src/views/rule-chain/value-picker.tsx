@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { IconClose, IconPlus } from '../../components/icons';
 import { Field } from '../../components/ui';
 import type { RuleValue } from '../rule-definition';
-import { stepCard, type Chain } from './chain-model';
+import { isForEach, stepCard, type Chain } from './chain-model';
 import { titleKey } from './sentences';
 import { filterValues, groupValues, kindsOf, valueKey, type ValueFilter } from './values';
 
@@ -38,7 +38,9 @@ function useHeadings(chain: Chain) {
     if (from.startsWith('step/')) {
       const number = Number(from.slice('step/'.length));
       const card = stepCard(chain, number);
-      return t('ruleChain.values.fromStep', { number: number + 1, title: card ? t(titleKey(card)) : '' });
+      // Inside a For each step the page is that of each item it goes through, not one a step found.
+      const key = card && isForEach(card) ? 'ruleChain.values.fromItem' : 'ruleChain.values.fromStep';
+      return t(key, { number: number + 1, title: card ? t(titleKey(card)) : '' });
     }
     return t('ruleChain.values.fromFound');
   };

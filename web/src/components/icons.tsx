@@ -271,6 +271,8 @@ export const IconZoomOut = line('M10.5 17.5a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20
 /** The kinds of a rule's step (PLT-135): a condition is a fork in the way, an action a play mark. */
 export const IconCondition = line('M12 21v-7M12 14L6 8M12 14l6-6M6 12V8h4M14 8h4v4');
 export const IconAction = line('M7 4l12 8-12 8z');
+/** A For each step: a list that is gone through row by row, an arrow along it (PLT-138). */
+export const IconForEach = line('M4 6h9M4 12h9M4 18h9M17 5v11M14.5 13.5L17 16l2.5-2.5');
 /** Announcements to everyone on the instance. */
 export const IconMegaphone = line('M4 10v4h3l7 4V6l-7 4zM17 9a4 4 0 0 1 0 6M7 14l1 5h3l-1-4');
 /** Service accounts, which act with a token. */
