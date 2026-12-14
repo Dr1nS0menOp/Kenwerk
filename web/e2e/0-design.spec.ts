@@ -2951,8 +2951,9 @@ test.describe('the look of every kind of screen', () => {
             trigger: { kind: 'incoming' },
             actions: [{ type: 'find_pages' }, { type: 'add_label', label: 'called' }],
           });
+          // A trigger that gives a page, so the step after the arm fits it and the picture shows no problem.
           forEachRuleId = await rule('Tidy old pages', {
-            trigger: { kind: 'schedule', every: 'weekly', at: '07:00' },
+            trigger: { kind: 'page.published' },
             actions: [
               {
                 type: 'for_each',
