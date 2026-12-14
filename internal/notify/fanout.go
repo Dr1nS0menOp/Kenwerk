@@ -199,6 +199,8 @@ func (s *Service) groupMembers(ctx context.Context, q db.Querier, groups []uuid.
 	if err != nil || !values.GroupMentions {
 		return nil, err
 	}
+	// A group named twice is the same group: its members count once against the limit.
+	groups = distinct(groups)
 	rows, err := q.Query(ctx, `SELECT g.id, m.user_id FROM unnest($1::uuid[]) AS g (id)
 		CROSS JOIN LATERAL (SELECT user_id FROM group_members WHERE group_id = g.id LIMIT $2) m`, groups, maxGroupMembers+1)
 	if err != nil {
@@ -217,7 +219,7 @@ func (s *Service) groupMembers(ctx context.Context, q db.Querier, groups []uuid.
 		return nil, err
 	}
 	out := []uuid.UUID{}
-	for _, group := range slices.Compact(slices.Clone(groups)) {
+	for _, group := range groups {
 		if len(members[group]) <= maxGroupMembers {
 			out = append(out, members[group]...)
 		}
@@ -277,10 +279,7 @@ func (s *Service) onPublished(ctx context.Context, event uuid.UUID, p payload) e
 		if p.SetID != nil {
 			// A page of a template set: its watchers hear of the set once (TPL-720), and a person
 			// it mentions gets one notification for the whole set (TPL-721).
-			if err := s.DeliverAll(ctx, q, rows); err != nil {
-				return err
-			}
-			return s.tellSetMentions(ctx, q, base, p)
+			return s.tellSetMentions(ctx, q, base, p, rows)
 		}
 		more, err := s.mentionsThenWatchers(ctx, q, base, p, TypePageChanged, map[string]any{"version": p.Version})
 		if err != nil {

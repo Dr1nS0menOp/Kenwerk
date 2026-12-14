@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/mail"
@@ -107,10 +108,11 @@ func (s *Service) mayHearAll(ctx context.Context, q db.Querier, rows []Row) ([]b
 			heard[i] = true
 		case asksOnePerson(r) || limited:
 			may, err := s.mayHear(ctx, q, r)
-			if err != nil {
+			// A page that is gone has no one to tell, as with the readers of a plain row.
+			if err != nil && !apperr.IsNotFound(err) {
 				return nil, err
 			}
-			heard[i] = may
+			heard[i] = err == nil && may
 		default:
 			plain = append(plain, i)
 		}

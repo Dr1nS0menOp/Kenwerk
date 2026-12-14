@@ -35,6 +35,10 @@ func rowVariant(i int, r Row) Row {
 		r.NeedsEdit = true
 	case i%11 == 5:
 		r.NoCheck = true
+	case i%13 == 8:
+		r.NeedsReview = true
+	case i%17 == 9:
+		r.AboutTemplate = true
 	}
 	return r
 }
@@ -172,51 +176,150 @@ type notSeenCase struct {
 	heard []worldPerson
 }
 
+// cast is the people the fixed cases ask about. Each has one thing that sets them apart.
+type cast struct {
+	member, member2, guest worldPerson // member2 is in group A as well
+	disabled, expired      worldPerson // members whose account is disabled, or ended an hour ago
+	noProduct              worldPerson // a member who does not hold use_product
+	author                 worldPerson // a member who may edit in the space
+}
+
+func (w *world) newCast() cast {
+	return cast{
+		member:    w.addPerson("member", "active", "direct", 0),
+		member2:   w.addPerson("member", "active", "direct", 1),
+		guest:     w.addPerson("guest", "active", "direct", 0),
+		disabled:  w.addPerson("member", "disabled", "direct", 0),
+		expired:   w.addPerson("member", "ended", "direct", 0),
+		noProduct: w.addPerson("member", "active", "none", 0),
+		author:    w.addPerson("member", "active", "direct", 0),
+	}
+}
+
+func (c cast) everyone() []worldPerson {
+	return []worldPerson{c.member, c.member2, c.guest, c.disabled, c.expired, c.noProduct, c.author}
+}
+
+// addPageUnder writes a published page below another one, which makes the restrictions of the
+// parent its own.
+func (w *world) addPageUnder(space, parent uuid.UUID) uuid.UUID {
+	w.t.Helper()
+	id := ids.New()
+	w.exec(`INSERT INTO pages (id, origin_instance_id, space_id, parent_id, title, status, created_by, updated_by, kind)
+		VALUES ($1, $2, $3, $4, 't', 'published', $5, $5, 'page')`, id, w.inst, space, parent, w.other)
+	w.exec("INSERT INTO page_tree (ancestor_id, descendant_id, depth) VALUES ($1, $1, 0)", id)
+	w.exec(`INSERT INTO page_tree (ancestor_id, descendant_id, depth)
+		SELECT ancestor_id, $2, depth + 1 FROM page_tree WHERE descendant_id = $1`, parent, id)
+	w.pages = append(w.pages, id)
+	return id
+}
+
 // notSeenCases builds one page for every reason of the matrix that keeps a person from a page,
-// beside one nothing keeps them from. member is a member of the space, member2 is a member of
-// group A as well.
-func (w *world) notSeenCases(member, member2 worldPerson) []notSeenCase {
-	viewers := map[holder][]string{{"all_members", uuid.Nil}: {permissions.SpaceView}}
+// beside one nothing keeps them from. The people of the space are the members, and the author may
+// edit.
+func (w *world) notSeenCases(c cast) []notSeenCase {
+	viewers := map[holder][]string{
+		{"all_members", uuid.Nil}: {permissions.SpaceView},
+		{"user", c.author.id}:     {permissions.SpaceView, permissions.PageEdit},
+	}
 	space := w.addSpace("active", viewers)
+	published := func() uuid.UUID { return w.addRandomPageIn(space, "published", "page") }
 	restricted := func(who holder) uuid.UUID {
-		p := w.addRandomPageIn(space, "published", "page")
+		p := published()
 		w.restrictTo(p, "view", who)
 		return p
 	}
-	neverApproved := w.addRandomPageIn(space, "published", "page")
-	w.control(neverApproved, "draft")
+	controlled := func(state string) uuid.UUID {
+		p := published()
+		w.control(p, state)
+		return p
+	}
+	parent := restricted(holder{"user", c.member.id})
+	open := []worldPerson{c.member, c.member2, c.author}
 	return []notSeenCase{
-		{"nothing in the way", w.addRandomPageIn(space, "published", "page"), []worldPerson{member, member2}},
-		{"a restriction on the page", restricted(holder{"user", member.id}), []worldPerson{member}},
-		{"a restriction through a group", restricted(holder{"group", w.groupA}), []worldPerson{member2}},
+		{"nothing in the way", published(), open},
+		{"a restriction on the page", restricted(holder{"user", c.member.id}), []worldPerson{c.member}},
+		{"a restriction through a group", restricted(holder{"group", w.groupA}), []worldPerson{c.member2}},
+		{"a restriction inherited from an ancestor", w.addPageUnder(space, parent), []worldPerson{c.member}},
 		{"a draft of somebody else", w.addRandomPageIn(space, "draft", "page"), nil},
 		{"a page in the trash", w.addRandomPageIn(space, "trashed", "page"), nil},
 		{"a template", w.addRandomPageIn(space, "published", "template"), nil},
 		{"a space in the trash", w.addRandomPageIn(w.addSpace("trashed", viewers), "published", "page"), nil},
 		{"a space without a grant", w.addRandomPageIn(w.addSpace("active", nil), "published", "page"), nil},
-		{"a page that was never approved", neverApproved, nil},
+		{"a page that was never approved, seen by its authors", controlled("draft"), []worldPerson{c.author}},
+		{"a page that is approved", controlled("approved"), open},
+		{"an obsolete page, seen by its authors", controlled("obsolete"), []worldPerson{c.author}},
 	}
 }
 
-// Nobody who may not see a page hears of it, for every way of not seeing it. Each case is one
-// reason of the matrix, on a page the same person sees without it.
+// Nobody who may not see a page hears of it, for every way of not seeing it: a restriction on the
+// page or on one of its ancestors, a trashed page or space, a page never approved, an account that
+// is disabled or has ended, a person without the right to use the product. Each case is one
+// reason of the matrix, on a page the same people see without it.
 func TestNobodyWhoMayNotSeeAPageIsToldOfIt(t *testing.T) {
 	w := newBareWorld(t, 9)
-	member := w.addPerson("member", "active", "direct", 0)
-	member2 := w.addPerson("member", "active", "direct", 1)
-	guest := w.addPerson("guest", "active", "direct", 0)
-	for _, c := range w.notSeenCases(member, member2) {
-		t.Run(c.name, func(t *testing.T) {
-			rows := []Row{{UserID: member.id, PageID: c.page}, {UserID: member2.id, PageID: c.page}, {UserID: guest.id, PageID: c.page}}
+	c := w.newCast()
+	for _, one := range w.notSeenCases(c) {
+		t.Run(one.name, func(t *testing.T) {
+			var rows []Row
+			for _, p := range c.everyone() {
+				rows = append(rows, Row{UserID: p.id, PageID: one.page})
+			}
 			got, err := w.svc.mayHearAll(context.Background(), w.pool, rows)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []bool{slices.Contains(c.heard, member), slices.Contains(c.heard, member2), false}
-			if !slices.Equal(got, want) {
-				t.Fatalf("heard %v, want %v (member, member of group A, guest)", got, want)
+			for i, p := range c.everyone() {
+				if want := slices.Contains(one.heard, p); got[i] != want {
+					t.Errorf("%s: heard %v, want %v", w.labelOf(p.id), got[i], want)
+				}
+				if alone, err := w.svc.mayHear(context.Background(), w.pool, rows[i]); err != nil || alone != got[i] {
+					t.Errorf("%s: the set says %v, the rule for one person says %v (%v)", w.labelOf(p.id), got[i], alone, err)
+				}
 			}
 		})
+	}
+}
+
+// A person who is asked to review a page that readers do not see, and the owner of a template, hear
+// of what concerns them in the same call as people who only ask to view, and the others do not.
+func TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre(t *testing.T) {
+	w := newBareWorld(t, 11)
+	c := w.newCast()
+	space := w.addSpace("active", map[holder][]string{{"all_members", uuid.Nil}: {permissions.SpaceView}})
+	draft := w.addRandomPageIn(space, "draft", "page")
+	w.control(draft, "draft")
+	w.askToReview(draft, "draft", c.member.id, c.guest.id)
+	template := w.addRandomPageIn(space, "published", "template")
+	w.makeTemplate(template, space, c.member2.id)
+	cases := []struct {
+		name string
+		row  Row
+		want bool
+	}{
+		{"a reviewer is asked to review", Row{UserID: c.member.id, PageID: draft, NeedsReview: true}, true},
+		{"the reviewer may not view it", Row{UserID: c.member.id, PageID: draft}, false},
+		{"a guest asked to review hears nothing", Row{UserID: c.guest.id, PageID: draft, NeedsReview: true}, false},
+		{"somebody who is not asked hears nothing", Row{UserID: c.member2.id, PageID: draft, NeedsReview: true}, false},
+		{"the owner of a template hears of it", Row{UserID: c.member2.id, PageID: template, AboutTemplate: true}, true},
+		{"the owner may not view the page of a template", Row{UserID: c.member2.id, PageID: template}, false},
+		{"somebody else hears nothing of a template", Row{UserID: c.member.id, PageID: template, AboutTemplate: true}, false},
+	}
+	rows := make([]Row, len(cases))
+	for i, one := range cases {
+		rows[i] = one.row
+	}
+	got, err := w.svc.mayHearAll(context.Background(), w.pool, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, one := range cases {
+		if got[i] != one.want {
+			t.Errorf("%s: heard %v, want %v", one.name, got[i], one.want)
+		}
+		if alone, err := w.svc.mayHear(context.Background(), w.pool, one.row); err != nil || alone != got[i] {
+			t.Errorf("%s: the set says %v, the rule for one person says %v (%v)", one.name, got[i], alone, err)
+		}
 	}
 }
 
@@ -225,9 +328,26 @@ func TestNobodyWhoMayNotSeeAPageIsToldOfIt(t *testing.T) {
 func TestAPageThatIsGoneTellsNobody(t *testing.T) {
 	w := newBareWorld(t, 10)
 	member := w.addPerson("member", "active", "direct", 0)
-	got, err := w.svc.mayHearAll(context.Background(), w.pool, []Row{{UserID: member.id, PageID: ids.New()}})
-	if err != nil || !slices.Equal(got, []bool{false}) {
-		t.Fatalf("heard %v, err %v", got, err)
+	gone := ids.New()
+	for _, c := range []struct {
+		name string
+		row  Row
+	}{
+		{"a row that asks to view", Row{}},
+		{"a row that asks to edit", Row{NeedsEdit: true}},
+		{"a row that asks to review", Row{NeedsReview: true}},
+		{"a row about a template", Row{AboutTemplate: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.row.UserID, c.row.PageID, c.row.Type, c.row.Reason, c.row.Event = member.id, gone, TypePageChanged, ReasonWatching, ids.New()
+			got, err := w.svc.mayHearAll(context.Background(), w.pool, []Row{c.row})
+			if err != nil || !slices.Equal(got, []bool{false}) {
+				t.Fatalf("heard %v, err %v", got, err)
+			}
+			if err := w.svc.DeliverAll(context.Background(), w.pool, []Row{c.row}); err != nil {
+				t.Fatalf("the event of a page that is gone failed: %v", err)
+			}
+		})
 	}
 }
 
@@ -261,28 +381,48 @@ func TestDeliverAllStoresWhatDeliverStoresRowAfterRow(t *testing.T) {
 		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
 			w := newWorld(t, seed, 10)
 			w.givePeoplePreferences()
-			ctx := context.Background()
-			var stored int
-			for round := range 60 {
-				rows := w.randomEvent()
-				one := w.outcome(func(tx pgx.Tx) error {
-					for _, r := range rows {
-						if err := w.svc.Deliver(ctx, tx, r); err != nil {
-							return err
-						}
-					}
-					return nil
-				})
-				all := w.outcome(func(tx pgx.Tx) error { return w.svc.DeliverAll(ctx, tx, rows) })
-				if one != all {
-					t.Fatalf("seed %d round %d: Deliver row after row stored\n%s\nDeliverAll stored\n%s", seed, round, one, all)
-				}
-				stored += strings.Count(one, "\n")
-			}
-			if stored < 150 {
-				t.Fatalf("only %d lines stored over the rounds: the rounds prove too little", stored)
-			}
+			w.compareStoring(fmt.Sprintf("seed %d", seed), 60, w.randomEvent)
 		})
+	}
+}
+
+// One call can hold the rows of several events about several pages, as the handlers of a set or of
+// a release make them, and the same people in more than one of them.
+func TestDeliverAllStoresWhatDeliverStoresForMixedPagesAndEvents(t *testing.T) {
+	for _, seed := range seedsOfTheWorld[1:] {
+		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+			w := newWorld(t, seed, 10)
+			w.givePeoplePreferences()
+			w.compareStoring(fmt.Sprintf("seed %d", seed), 40, w.randomMixedEvents)
+		})
+	}
+}
+
+// compareStoring stores the rows that next gives, once with Deliver row after row and once with
+// DeliverAll, each in a transaction that is never committed, and wants the same lines both times.
+func (w *world) compareStoring(name string, rounds int, next func() []Row) {
+	w.t.Helper()
+	ctx := context.Background()
+	var stored int
+	for round := range rounds {
+		rows := next()
+		one := w.outcome(func(tx pgx.Tx) error {
+			for _, r := range rows {
+				if err := w.svc.Deliver(ctx, tx, r); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		all := w.outcome(func(tx pgx.Tx) error { return w.svc.DeliverAll(ctx, tx, rows) })
+		if one != all {
+			w.t.Fatalf("%s round %d: Deliver row after row stored\n%s\nDeliverAll stored\n%s", name, round, one, all)
+		}
+		stored += strings.Count(one, "\n")
+	}
+	// Rounds where nobody is told prove nothing.
+	if stored < 150 {
+		w.t.Fatalf("only %d lines stored over the rounds: the rounds prove too little", stored)
 	}
 }
 
@@ -309,15 +449,32 @@ func (w *world) givePeoplePreferences() {
 // randomEvent is the rows of one event on one page: three groups of people in the order the
 // handlers tell them, each with its own type and reason, and some people in more than one group.
 func (w *world) randomEvent() []Row {
-	page := w.pageManyMayRead()
-	space := w.spaceOf(page)
+	return w.randomEventOn(w.pageManyMayRead(), w.anyPerson().id)
+}
+
+// randomMixedEvents are the rows of two to four events about different pages, with the same
+// people in more than one of them, in one list.
+func (w *world) randomMixedEvents() []Row {
 	actor := w.anyPerson().id
+	var rows []Row
+	for range 2 + w.rng.IntN(3) {
+		page := w.pageManyMayRead()
+		if w.chance(3) {
+			page = w.pages[w.rng.IntN(len(w.pages))]
+		}
+		rows = append(rows, w.randomEventOn(page, actor)...)
+	}
+	return rows
+}
+
+func (w *world) randomEventOn(page, actor uuid.UUID) []Row {
+	space := w.spaceOf(page)
 	event := ids.New()
 	kinds := []struct{ kind, reason string }{{TypeTaskAssigned, ReasonAssigned}, {TypeMention, ReasonMentioned}, {TypePageChanged, ReasonWatching}}
 	var rows []Row
 	for _, k := range kinds {
 		base := Row{Type: k.kind, Reason: k.reason, ActorID: actor, PageID: page, SpaceID: space, Event: event,
-			NeedsEdit: w.chance(6), ForceMail: w.chance(8)}
+			NeedsEdit: w.chance(6), NeedsReview: w.chance(10), AboutTemplate: w.chance(15), ForceMail: w.chance(8)}
 		if w.chance(2) {
 			base.Data = map[string]any{"version": 3}
 		}

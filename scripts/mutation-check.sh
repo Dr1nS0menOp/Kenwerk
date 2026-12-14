@@ -997,6 +997,16 @@ mutate "an event is stored one statement at a time" internal/notify/fanout.go \
   's.replace("return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return work(tx) })", "return work(s.pool)")' ./internal/notify/ -run '^(TestAPublishedPageCostsTheSameForEveryNumberOfPeople|TestAnEventThatFailsLeavesNothingBehind)$'
 mutate "an event reaches people one question at a time" internal/notify/deliver.go \
   's.replace("case asksOnePerson(r) || limited:", "case asksOnePerson(r) || limited || true:")' ./internal/notify/ -run '^(TestAPublishedPageCostsTheSameForEveryNumberOfPeople|TestAThousandWatchersAreToldInOneEvent)$'
+mutate "the people of a page of a set are told in two calls" internal/notify/templates.go \
+  's.replace("if err := s.DeliverAll(ctx, q, slices.Concat(rows, mentioned)); err != nil {", "if err := s.DeliverAll(ctx, q, rows); err != nil || s.DeliverAll(ctx, q, mentioned) != nil {")' ./internal/notify/ -run '^TestAPageOfASetQueuesTheMailOfAssignedAndMentionedInOneOrder$'
+mutate "an event about a page that is gone fails for a row that needs more than viewing" internal/notify/deliver.go \
+  's.replace("if err != nil \x26\x26 !apperr.IsNotFound(err) {", "if err != nil \x26\x26 !(apperr.IsNotFound(err) \x26\x26 len(rows) < 0) {")' ./internal/notify/ -run '^TestAPageThatIsGoneTellsNobody$'
+mutate "a group named twice counts its members twice" internal/notify/fanout.go \
+  's.replace("groups = distinct(groups)", "groups = slices.Clone(groups)")' ./internal/notify/ -run '^TestAGroupNamedTwiceIsExpandedOnceAndKeepsItsLimit$'
+mutate "a row that asks for a review is asked as a reading" internal/notify/deliver.go \
+  's.replace("return r.AboutTemplate || r.NeedsEdit || r.NeedsReview", "return r.AboutTemplate || r.NeedsEdit")' ./internal/notify/ -run '^TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre$'
+mutate "a row about a template is asked as a reading" internal/notify/deliver.go \
+  's.replace("return r.AboutTemplate || r.NeedsEdit || r.NeedsReview", "return r.NeedsEdit || r.NeedsReview")' ./internal/notify/ -run '^TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre$'
 mutate "a forged unsubscribe token works" internal/notify/unsubscribe.go \
   's.replace("raw, err := s.options.Keyring.Open(sealed, tokenContext)\n\tif err != nil {\n\t\treturn apperr.NotFound()\n\t}", "raw, err := s.options.Keyring.Open(sealed, tokenContext)\n\tif err != nil {\n\t\traw = sealed\n\t}")' $app -run TestUnsubscribeNeedsNoSessionAndCannotBeForged
 mutate "mail goes out without TLS" internal/mail/smtp.go \

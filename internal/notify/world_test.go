@@ -229,6 +229,10 @@ func (w *world) addRandomPage(space uuid.UUID, parent *uuid.UUID) uuid.UUID {
 		control := []string{"draft", "approved", "obsolete"}[w.rng.IntN(3)]
 		w.exec(`INSERT INTO page_control (page_id, workflow_id, workflow_version, state_id, state_kind, approved_version, governed_by)
 			VALUES ($1, $2, 1, $3, $3, CASE WHEN $3 = 'draft' THEN NULL ELSE 1 END, 'page')`, id, w.workflow, control)
+		w.addReviewers(id, control)
+	}
+	if kind == "template" {
+		w.addTemplate(id, space)
 	}
 	for _, kind := range []string{"view", "view", "edit"} {
 		if !w.chance(3) {
@@ -242,6 +246,51 @@ func (w *world) addRandomPage(space uuid.UUID, parent *uuid.UUID) uuid.UUID {
 	}
 	w.pages = append(w.pages, id)
 	return id
+}
+
+// addReviewers asks one or two people, at random, to review a controlled page in the state it is
+// in. Some pages have no round.
+func (w *world) addReviewers(page uuid.UUID, state string) {
+	w.t.Helper()
+	if len(w.people) == 0 || w.chance(2) {
+		return
+	}
+	reviewers := []uuid.UUID{w.anyPerson().id}
+	if w.chance(2) {
+		reviewers = append(reviewers, w.anyPerson().id)
+	}
+	w.askToReview(page, state, reviewers...)
+}
+
+// askToReview opens a round of review on a controlled page, in the state it is in, and asks the
+// people to review it.
+func (w *world) askToReview(page uuid.UUID, state string, reviewers ...uuid.UUID) {
+	w.t.Helper()
+	round := ids.New()
+	w.exec(`INSERT INTO workflow_rounds (id, page_id, workflow_id, workflow_version, version_number, status, review_stage)
+		VALUES ($1, $2, $3, 1, 1, 'open', 1)`, round, page, w.workflow)
+	for _, user := range reviewers {
+		w.exec(`INSERT INTO workflow_reviewers (round_id, stage, state_id, user_id, source_type)
+			VALUES ($1, 1, $2, $3, 'added') ON CONFLICT DO NOTHING`, round, state, user)
+	}
+}
+
+// addTemplate makes the page the page of a template of its space, owned by somebody at random.
+func (w *world) addTemplate(page, space uuid.UUID) {
+	w.t.Helper()
+	owner := w.other
+	if len(w.people) > 0 && w.chance(2) {
+		owner = w.anyPerson().id
+	}
+	w.makeTemplate(page, space, owner)
+}
+
+// makeTemplate makes the page the page of a template of the space, owned by the person.
+func (w *world) makeTemplate(page, space, owner uuid.UUID) {
+	w.t.Helper()
+	id := ids.New()
+	w.exec(`INSERT INTO templates (id, page_id, space_id, name, created_by, owner_id) VALUES ($1, $2, $3, $5, $4, $4)`,
+		id, page, space, owner, id.String())
 }
 
 // spaceOf reads the space of a page.

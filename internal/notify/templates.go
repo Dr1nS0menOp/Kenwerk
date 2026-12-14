@@ -108,8 +108,9 @@ func (s *Service) pagesSeen(ctx context.Context, person uuid.UUID, list []uuid.U
 
 // tellSetMentions tells each person a published page of a set mentions, once for the whole
 // set: the first page makes the row, and each later page that mentions them, and that they may
-// see, is added to its list (TPL-721).
-func (s *Service) tellSetMentions(ctx context.Context, q db.Querier, base Row, p payload) error {
+// see, is added to its list (TPL-721). The rows given go in the same call, so that the mail of
+// all the people of the page is written in one order, whoever it is for.
+func (s *Service) tellSetMentions(ctx context.Context, q db.Querier, base Row, p payload, rows []Row) error {
 	members, err := s.groupMembers(ctx, q, p.MentionedGroups)
 	if err != nil {
 		return err
@@ -117,15 +118,15 @@ func (s *Service) tellSetMentions(ctx context.Context, q db.Querier, base Row, p
 	event := uuid.NewSHA1(*p.SetID, []byte("mentions"))
 	base.Event = event
 	base.Data = map[string]any{"set_id": *p.SetID, "pages": []string{p.PageID.String()}}
-	rows := rowsFor(distinct(slices.Concat(p.Mentions, members)), base, TypeMention, ReasonMentioned)
-	heard, err := s.mayHearAll(ctx, q, rows)
+	mentioned := rowsFor(distinct(slices.Concat(p.Mentions, members)), base, TypeMention, ReasonMentioned)
+	heard, err := s.mayHearAll(ctx, q, mentioned)
 	if err != nil {
 		return err
 	}
-	if err := s.DeliverAll(ctx, q, rows); err != nil {
+	if err := s.DeliverAll(ctx, q, slices.Concat(rows, mentioned)); err != nil {
 		return err
 	}
-	return addPageToSetMentions(ctx, q, event, p.PageID, peopleWhoHear(rows, heard))
+	return addPageToSetMentions(ctx, q, event, p.PageID, peopleWhoHear(mentioned, heard))
 }
 
 // distinct lists each person once, in the order they first appear.
