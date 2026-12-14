@@ -307,25 +307,22 @@ func TestRecentShowsAPublishedAgainPageOnceAsItsNewestVersion(t *testing.T) {
 // in the next step, never in the middle of one (spec 122, D13). The versions of one moment
 // make the case that matters: the window holds a few of them, in no order a reader can rely on.
 func TestRecentAnswersFromOneSnapshotWhateverIsPurgedBetweenItsReads(t *testing.T) {
-	for _, c := range []struct{ name, purge string }{
-		{"a purge that leaves more than a window", `DELETE FROM page_versions WHERE page_id IN
-			(SELECT page_id FROM page_versions WHERE title LIKE 'Tied %' ORDER BY page_id OFFSET 5)`},
-		{"a purge that leaves less than a window", `DELETE FROM page_versions WHERE title NOT LIKE 'Top %'`},
+	for _, c := range []struct {
+		name  string
+		purge func(w *world, a changesArgs)
+	}{
+		{"a purge that leaves more than a window", purgeTheTiedItemsOfTheFirstRead},
+		{"a purge that leaves less than a window", func(w *world, _ changesArgs) {
+			w.exec(`DELETE FROM page_versions WHERE title NOT LIKE 'Top %'`)
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := newWorld(t, 10)
-			reader, author := w.person("reader"), w.person("author")
-			open := w.space("OPEN", true)
-			w.pages(pageSet{Space: open, Author: author, Title: "Top", Count: 3, Versions: 1, First: epoch.Add(48 * time.Hour), Step: time.Minute})
-			w.pages(pageSet{Space: open, Author: author, Title: "Tied", Count: 30, Versions: 1, First: epoch.Add(24 * time.Hour), Step: 0})
-			w.pages(pageSet{Space: open, Author: author, Title: "Old", Count: 20, Versions: 1, First: epoch, Step: time.Minute})
-			a := changesArgs{UserID: reader, Limit: 5}
-
+			w, a := newWorldOfATie(t)
 			purged := false
 			w.service.betweenReads = func(context.Context) {
 				if !purged {
 					purged = true
-					w.exec(c.purge)
+					c.purge(w, a)
 				}
 			}
 			got, _, err := w.service.walkRecent(context.Background(), a)
@@ -344,6 +341,47 @@ func TestRecentAnswersFromOneSnapshotWhateverIsPurgedBetweenItsReads(t *testing.
 			}
 		})
 	}
+}
+
+// newWorldOfATie is a world with three pages newest, thirty written at one moment before them,
+// and twenty older, with a window of ten and a page of five: the window holds the three and seven
+// of the tie.
+func newWorldOfATie(t *testing.T) (*world, changesArgs) {
+	t.Helper()
+	w := newWorld(t, 10)
+	reader, author := w.person("reader"), w.person("author")
+	open := w.space("OPEN", true)
+	w.pages(pageSet{Space: open, Author: author, Title: "Top", Count: 3, Versions: 1, First: epoch.Add(48 * time.Hour), Step: time.Minute})
+	w.pages(pageSet{Space: open, Author: author, Title: "Tied", Count: 30, Versions: 1, First: epoch.Add(24 * time.Hour), Step: 0})
+	w.pages(pageSet{Space: open, Author: author, Title: "Old", Count: 20, Versions: 1, First: epoch, Step: time.Minute})
+	return w, changesArgs{UserID: reader, Limit: 5}
+}
+
+// purgeTheTiedItemsOfTheFirstRead deletes the versions of the tied pages the first read of a
+// step gave as items, and every other tied version but four. The window cuts the tie in no order
+// a test can state, so the pages purged are those the read gave, not a guess at them: whichever
+// two of the thirty tied pages are items, they are gone, and four others stay, fewer than the
+// window holds, so the end of the window falls below the tie. A step that took the end of the
+// window from a later snapshot would settle on items that no longer exist, every time.
+func purgeTheTiedItemsOfTheFirstRead(w *world, a changesArgs) {
+	w.t.Helper()
+	const firstWindowOfTheTest, tiedVersionsKept = 10, 4
+	first, err := w.service.collect(context.Background(), boundedChangesSQL, append(a.list(), firstWindowOfTheTest)...)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var given []uuid.UUID
+	for _, item := range first {
+		if strings.HasPrefix(item.Title, "Tied ") {
+			given = append(given, item.PageID)
+		}
+	}
+	if len(given) == 0 {
+		w.t.Fatal("the first read gave no tied page, so the purge would prove nothing")
+	}
+	w.exec(`DELETE FROM page_versions WHERE title LIKE 'Tied %' AND page_id <> ALL(ARRAY(
+			SELECT page_id FROM page_versions WHERE title LIKE 'Tied %' AND page_id <> ALL($1::uuid[])
+			ORDER BY page_id LIMIT $2))`, given, tiedVersionsKept)
 }
 
 // No page is asked for: nothing is read, and nothing can settle.

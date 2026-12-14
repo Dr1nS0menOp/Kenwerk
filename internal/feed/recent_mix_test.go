@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,15 +74,28 @@ const (
 	unitHidden    = "a page of a space the reader cannot see"
 	unitHome      = "the home page of the published space"
 	unitRun       = "a release run"
+	// unitRestricted is a page of the open space that only its author may view: a restriction
+	// takes a page away from a person who may view the space.
+	unitRestricted = "a page of the open space restricted to its author"
+	// unitShared is a page of a space the guest may not view, with a restriction that names the
+	// guest. A restriction only narrows who sees a page, so the guest sees nothing of it; a rule
+	// of sharing a page directly would show it.
+	unitShared = "a page of another space, restricted to the guest"
 )
 
 // mixPlan is the order in which the world writes its units, oldest first.
 func mixPlan() []mixUnit {
 	plan := []mixUnit{{kind: unitHome, versions: 1}}
-	runs := map[int]mixUnit{
+	// after maps the index of a plain unit to the unit written right after it.
+	after := map[int]mixUnit{
 		15: {kind: unitRun, versions: 6, pages: 6, scope: "space"},
 		25: {kind: unitRun, versions: 3, pages: 3, scope: "branch"},
 		30: {kind: unitRun, versions: 2, pages: 2, scope: "page"},
+		// Far from the newest versions, whose ties the arrangements place.
+		10: {kind: unitRestricted, versions: 2},
+		14: {kind: unitShared, versions: 2},
+		22: {kind: unitRestricted, versions: 1},
+		28: {kind: unitShared, versions: 1},
 	}
 	for i := range 40 {
 		switch i % 8 {
@@ -96,8 +110,8 @@ func mixPlan() []mixUnit {
 		case 7:
 			plan = append(plan, mixUnit{kind: unitHidden, versions: 1})
 		}
-		if run, ok := runs[i]; ok {
-			plan = append(plan, run)
+		if extra, ok := after[i]; ok {
+			plan = append(plan, extra)
 		}
 	}
 	return plan
@@ -106,7 +120,7 @@ func mixPlan() []mixUnit {
 // mix is a world that holds every kind of item the recent feed filters.
 type mix struct {
 	*world
-	reader, author           uuid.UUID
+	reader, author, guest    uuid.UUID
 	open, elsewhere, hidden  uuid.UUID
 	published, draft         uuid.UUID
 	arrangement              string
@@ -121,6 +135,7 @@ func newMix(t *testing.T, arrangement string) *mix {
 	m.reader, m.author = m.person("reader"), m.person("author")
 	m.open, m.elsewhere = m.space("OPEN", true), m.space("ELSE", true)
 	m.hidden, m.published, m.draft = m.space("SHUT", false), m.space("PUB", true), m.space("DRAFT", false)
+	m.guest = m.guestOf(m.open, m.published)
 	m.workflow, m.pair = uuid.New(), uuid.New()
 	m.exec(`INSERT INTO workflows (id, space_id, name, created_by) VALUES ($1, $2, 'Review', $3)`, m.workflow, m.open, m.author)
 	m.exec(`INSERT INTO space_pairs (id, draft_space_id, published_space_id, created_by) VALUES ($1, $2, $3, $4)`,
@@ -187,9 +202,43 @@ func (m *mix) write(index int, u mixUnit) {
 			VALUES ($1, $2, 1, 'approved', 'approved', $3, $4, 'space')`, id, m.workflow, u.versions-1, m.author)
 	case unitHidden:
 		m.page(m.hidden, title, m.nextVersions(u.versions, false), u.versions)
+	case unitRestricted:
+		id := m.page(m.open, restrictedTitle(index), m.nextVersions(u.versions, false), u.versions)
+		m.restrictView(id, m.author)
+	case unitShared:
+		id := m.page(m.elsewhere, sharedTitle(index), m.nextVersions(u.versions, false), u.versions)
+		m.restrictView(id, m.guest)
 	case unitRun:
 		m.release(title, u)
 	}
+}
+
+// The titles of the pages nobody reads in the feed, which the tests look for.
+const (
+	restrictedPrefix = "Restricted "
+	sharedPrefix     = "Shared "
+)
+
+func restrictedTitle(index int) string { return fmt.Sprintf("%s%02d", restrictedPrefix, index) }
+func sharedTitle(index int) string     { return fmt.Sprintf("%s%02d", sharedPrefix, index) }
+
+// restrictView lets only the person see the page, of those who may view its space. The rule
+// reads the restriction through the tree of pages, in which every page is its own ancestor.
+func (m *mix) restrictView(page, person uuid.UUID) {
+	m.t.Helper()
+	m.exec(`INSERT INTO page_tree (ancestor_id, descendant_id, depth) VALUES ($1, $1, 0)`, page)
+	m.exec(`INSERT INTO page_restrictions (page_id, kind, subject_type, subject_id) VALUES ($1, 'view', 'user', $2)`, page, person)
+}
+
+// guestOf is a guest who may view the spaces, and no other.
+func (m *mix) guestOf(spaces ...uuid.UUID) uuid.UUID {
+	m.t.Helper()
+	guest := m.person("guest")
+	m.exec(`UPDATE users SET type = 'guest' WHERE id = $1`, guest)
+	for _, space := range spaces {
+		m.exec(`INSERT INTO space_grants (space_id, subject_type, subject_id, permission) VALUES ($1, 'user', $2, 'space.view')`, space, guest)
+	}
+	return guest
 }
 
 // release writes the pages a run of a release made in the published space, and the run.
@@ -213,7 +262,12 @@ func (m *mix) release(title string, u mixUnit) {
 
 // args are the arguments of a read of the reader's feed.
 func (m *mix) args(limit int, space *uuid.UUID, credential []uuid.UUID) changesArgs {
-	return changesArgs{UserID: m.reader, Limit: limit, Space: space, Spaces: credential}
+	return m.argsOf(m.reader, limit, space, credential)
+}
+
+// argsOf are the arguments of a read of the feed of a person.
+func (m *mix) argsOf(person uuid.UUID, limit int, space *uuid.UUID, credential []uuid.UUID) changesArgs {
+	return changesArgs{UserID: person, Limit: limit, Space: space, Spaces: credential}
 }
 
 // The mix has every kind of item in the feed of the reader: if one went missing, the tests
@@ -230,7 +284,11 @@ func TestTheMixHoldsEveryKindOfItemOfTheRecentFeed(t *testing.T) {
 		if item.SpaceKey == "SHUT" {
 			t.Errorf("%s is of a space the reader cannot see", item.Title)
 		}
+		if isOfARestrictedPage(item) {
+			t.Errorf("%s is a page the reader may not view", item.Title)
+		}
 	}
+	m.checkWhatTheGuestSees(t)
 	for _, kind := range []string{"created", "changed", "approved", "released"} {
 		if kinds[kind] == 0 {
 			t.Errorf("no item of kind %q in %v", kind, kinds)
@@ -238,6 +296,31 @@ func TestTheMixHoldsEveryKindOfItemOfTheRecentFeed(t *testing.T) {
 	}
 	if kinds["released"] != 2 {
 		t.Errorf("%d released items, want the runs of scope space and branch, not the run of one page", kinds["released"])
+	}
+}
+
+// isOfARestrictedPage says whether an item is of a page that neither reader of the mix may view.
+func isOfARestrictedPage(item Item) bool {
+	return strings.HasPrefix(item.Title, restrictedPrefix) || strings.HasPrefix(item.Title, sharedPrefix)
+}
+
+// checkWhatTheGuestSees fails the test when the feed of the guest holds an item of a space the
+// guest has no grant on, or of a restricted page, or none of the two spaces the guest may view.
+func (m *mix) checkWhatTheGuestSees(t *testing.T) {
+	t.Helper()
+	items, err := m.service.collect(context.Background(), changesSQL, m.argsOf(m.guest, 200, nil, nil).list()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaces := map[string]int{}
+	for _, item := range items {
+		spaces[item.SpaceKey]++
+		if isOfARestrictedPage(item) {
+			t.Errorf("%s is a page the guest may not view", item.Title)
+		}
+	}
+	if spaces["OPEN"] == 0 || spaces["PUB"] == 0 || len(spaces) != 2 {
+		t.Errorf("the guest sees %v, want items of OPEN and PUB and of no other space", spaces)
 	}
 }
 
@@ -266,21 +349,23 @@ func TestTheReadByPagesIsTheWholeFeedWhateverItsLimitAndSpace(t *testing.T) {
 	for _, arrangement := range allMoments {
 		t.Run(arrangement, func(t *testing.T) {
 			m := newMix(t, arrangement)
-			for _, limit := range []int{1, 3, 20, 200} {
-				for _, space := range []*uuid.UUID{nil, &m.open, &m.published, &m.elsewhere} {
-					for _, credential := range [][]uuid.UUID{nil, {m.open, m.published}, {m.elsewhere}} {
-						a := m.args(limit, space, credential)
-						want, err := m.service.collect(ctx, changesSQL, a.list()...)
-						if err != nil {
-							t.Fatal(err)
-						}
-						got, err := m.service.collect(ctx, pagesChangesSQL, a.list()...)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if !slices.Equal(keys(got), keys(want)) {
-							t.Errorf("limit %d, space %s, credential of %d spaces: the read by pages is not the whole feed\n got  %v\n want %v",
-								limit, m.spaceName(space), len(credential), keys(got), keys(want))
+			for name, person := range map[string]uuid.UUID{"member": m.reader, "guest": m.guest} {
+				for _, limit := range []int{1, 3, 20, 200} {
+					for _, space := range []*uuid.UUID{nil, &m.open, &m.published, &m.elsewhere} {
+						for _, credential := range [][]uuid.UUID{nil, {m.open, m.published}, {m.elsewhere}} {
+							a := m.argsOf(person, limit, space, credential)
+							want, err := m.service.collect(ctx, changesSQL, a.list()...)
+							if err != nil {
+								t.Fatal(err)
+							}
+							got, err := m.service.collect(ctx, pagesChangesSQL, a.list()...)
+							if err != nil {
+								t.Fatal(err)
+							}
+							if !slices.Equal(keys(got), keys(want)) {
+								t.Errorf("%s, limit %d, space %s, credential of %d spaces: the read by pages is not the whole feed\n got  %v\n want %v",
+									name, limit, m.spaceName(space), len(credential), keys(got), keys(want))
+							}
 						}
 					}
 				}
@@ -311,6 +396,14 @@ func TestRecentIsTheWholeFeedWhateverItsItemsLimitsAndTies(t *testing.T) {
 							m.sameFeed(m.args(limit, space, credential))
 						})
 					}
+				}
+			}
+			for _, limit := range []int{3, 20} {
+				for _, space := range []*uuid.UUID{nil, &m.open, &m.elsewhere} {
+					t.Run(fmt.Sprintf("a guest, limit %d, space %s", limit, m.spaceName(space)), func(t *testing.T) {
+						m.t = t
+						m.sameFeed(m.argsOf(m.guest, limit, space, nil))
+					})
 				}
 			}
 			t.Run("a cursor with a time and no page", func(t *testing.T) {

@@ -119,6 +119,15 @@ const newestVersions = `(SELECT page_id, author_id, number, silent, created_at F
 // other spaces wrote, which is what the walk of the newest versions does for a reader who sees
 // next to nothing of them (spec 122, D14). Pages that are not published are left to the end of
 // the query, which reads published pages only.
+//
+// This source lists the pages of the spaces a person may view and nothing else, so it relies on
+// one fact: what a person may see of pages never reaches beyond perm_spaces(user, 'space.view').
+// Page restrictions, drafts and controlled pages only take pages away, and the visible filter of
+// changesOver still does that. A rule that shows a person a page of a space they may not view
+// (a page shared directly) would be missed here, and the read by pages would differ from the whole
+// feed: the mix of the tests holds a page restricted to its author, a guest, and a page of
+// another space restricted to the guest, so TestTheReadByPagesIsTheWholeFeedWhateverItsLimitAndSpace
+// fails on such a rule.
 var pageVersions = `(SELECT n.page_id, n.author_id, n.number, n.silent, n.created_at FROM pages sp
 			CROSS JOIN LATERAL (SELECT i.page_id, i.author_id, i.number, i.silent, i.created_at FROM page_versions i
 				WHERE i.page_id = sp.id AND NOT i.silent AND i.number <= sp.current_version
