@@ -31,6 +31,10 @@ GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 10;
 SELECT u.state, count(*) AS runs, min(u.created_at) AS oldest
 FROM automation_runs u WHERE u.state IN ('queued', 'running') GROUP BY 1;
 
+\echo == rules the runs cap paused (a paused rule runs nothing, silently)
+SELECT count(*) AS paused_rules, count(*) FILTER (WHERE paused_at >= :'from') AS paused_since_start
+FROM automation_rules WHERE paused_at IS NOT NULL;
+
 \echo == jobs by kind
 SELECT kind, status, count(*) AS jobs,
        round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM (coalesce(started_at, now()) - created_at))))::numeric, 2) AS waited_p95_s,

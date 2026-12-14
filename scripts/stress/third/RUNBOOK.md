@@ -106,7 +106,7 @@ Times are minutes from the go. "Mark x" is `M mark x`; the marks are the windows
 | 1:48 | app | Back in: wait for `/readyz` 200 (every service, including the profiles, comes back by itself; a `docker compose up -d` before PostgreSQL has finished its crash recovery only fails), then `nohup bash ~/stress/monitor.sh "$STRESS_OUT/monitor-after" >/dev/null 2>&1 &`. `sudo docker compose logs --since 10m postgres | tail -30` shows the crash recovery | `after-reset.txt` |
 | 1:50 | load | The G3 run ends. `python3 -I ~/stress/third/acks.py "$STRESS_OUT/g3-console.log" "$STRESS_OUT/acks.csv"`, then copy `acks.csv` to the app machine | `acks.csv` |
 | 1:51 | app | **Mark `g3-end`**. `bash ~/stress/third/g3-check.sh "$STRESS_OUT/acks.csv" g3-start <witness id>`: it waits up to 3 minutes for the consumers, then every row must read "holds" | `g3-check.txt` |
-| 1:56 | both | `M events g3-start g3-end`, `M lag g3-start g3-end`, `M features g3-start now`, `M statements`, `M kenwerk events status`; `F crypto`; stop `monitor.sh` and `receiver.py`; copy both `$STRESS_OUT` folders off | everything |
+| 1:56 | both | After the reset the tasks that hold a lease of 30 minutes (the scanner, the delivery of webhooks) start again only when it ends, so the deliveries to the witness, and the comparison of `received.csv` with the events, are complete about 30 minutes after the reset: keep the machines until then and write the comparison down. `M events g3-start g3-end`, `M lag g3-start g3-end`, `M features g3-start now`, `M statements`, `M kenwerk events status`; `F crypto`; stop `monitor.sh` and `receiver.py`; copy both `$STRESS_OUT` folders off | everything |
 | **2:00** | | End. Stop VMs only after the report is written | |
 
 ### What is measured where
