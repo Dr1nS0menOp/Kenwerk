@@ -496,6 +496,7 @@ var routeScopes = map[string]string{
 	"POST /api/v1/pending-actions/{id}/refuse":                  identity.ScopeNone,
 	"POST /api/v1/rules/{id}/hook":                              identity.ScopeSpacesManage,
 	"POST /api/v1/rules/{id}/run":                               identity.ScopeContentWrite,
+	"POST /api/v1/rules/{id}/secret":                            identity.ScopeSpacesManage,
 	"POST /api/v1/rules/{id}/test":                              identity.ScopeSpacesManage,
 	"POST /api/v1/saved-blocks":                                 identity.ScopeContentWrite,
 	"POST /api/v1/signing/confirm":                              identity.ScopeNone,

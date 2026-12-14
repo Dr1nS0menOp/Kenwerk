@@ -19,6 +19,8 @@ import {
   ENGINE_TRIGGERS,
   EVENT_TRIGGERS,
   INSTANCE_ONLY_TRIGGERS,
+  WEBHOOK_ACTIONS,
+  WEBHOOK_TRIGGERS,
   type Rule,
 } from '../rule-definition';
 import { focusCard, KindIcon } from './chain';
@@ -200,11 +202,12 @@ function rowsOf(ids: string[], label: (id: string) => string, danger: string[] =
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-type TriggerGroup = 'all' | 'engine' | 'kenwerk';
+const TRIGGER_GROUPS = ['engine', 'webhooks', 'kenwerk'] as const;
+type TriggerGroup = 'all' | (typeof TRIGGER_GROUPS)[number];
 
-function triggerGroups(spaceId: string | null): { engine: string[]; kenwerk: string[] } {
+function triggerGroups(spaceId: string | null): Record<(typeof TRIGGER_GROUPS)[number], string[]> {
   const events = spaceId ? EVENT_TRIGGERS.filter((k) => !INSTANCE_ONLY_TRIGGERS.includes(k)) : EVENT_TRIGGERS;
-  return { engine: ENGINE_TRIGGERS, kenwerk: [...events, 'manual'] };
+  return { engine: ENGINE_TRIGGERS, webhooks: WEBHOOK_TRIGGERS, kenwerk: [...events, 'manual'] };
 }
 
 /** The type a card has: its trigger, condition kind or action type. */
@@ -268,8 +271,7 @@ function TypeList({
       ...(search === '' && group === 'all'
         ? [{ id: 'suggested', title: t('ruleChain.suggested'), rows: suggested, counted: false }]
         : []),
-      ...(['engine', 'kenwerk'] as const)
-        .filter((id) => group === 'all' || group === id)
+      ...TRIGGER_GROUPS.filter((id) => group === 'all' || group === id)
         .map((id) => ({
           id,
           title: t(`ruleChain.group_${id}`),
@@ -279,13 +281,19 @@ function TypeList({
         .sort((a, b) => a.title.localeCompare(b.title)),
     ];
   } else if (card.kind === 'action') {
+    // The calls to another system are grouped as the triggers are (PLT-145).
+    const label = (id: string) => t(`ruleChain.title.action_${id}`);
     sections = [
-      {
-        id: 'actions',
-        rows: found(rowsOf(ACTIONS, (id) => t(`ruleChain.title.action_${id}`), DANGEROUS_ACTIONS)),
+      { id: 'kenwerk', ids: ACTIONS.filter((id) => !WEBHOOK_ACTIONS.includes(id)) },
+      { id: 'webhooks', ids: WEBHOOK_ACTIONS },
+    ]
+      .map(({ id, ids }) => ({
+        id,
+        title: t(`ruleChain.group_${id}`),
+        rows: found(rowsOf(ids, label, DANGEROUS_ACTIONS)),
         counted: false,
-      },
-    ];
+      }))
+      .filter((section) => section.rows.length > 0);
   } else {
     const kinds = [...CONDITION_KINDS, 'any'];
     sections = [
@@ -329,7 +337,7 @@ function TypeList({
               className="filter-button"
               trigger={<span>{t(`ruleChain.filter_${group}`)}</span>}
             >
-              {(['all', 'engine', 'kenwerk'] as const).map((id) => (
+              {(['all', ...TRIGGER_GROUPS] as const).map((id) => (
                 <MenuItem
                   key={id}
                   role="menuitemradio"

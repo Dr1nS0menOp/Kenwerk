@@ -440,14 +440,15 @@ func countPlain(t *testing.T, files []string) int {
 // below as not stored.
 func TestEverySealedColumnIsKnown(t *testing.T) {
 	known := map[string]string{ //nolint:gosec // G101: file paths and the columns they seal, no credentials
-		"identity/factors.go":   "totp_credentials.secret_sealed",
-		"webhooks/webhooks.go":  "webhook_endpoints.secret and old_secret",
-		"app/account_mail.go":   "mail_queue.sealed",
-		"mail/server.go":        "mail_server.password_sealed",
-		"settings/secret.go":    "seals for its callers: the three sealed columns of connections",
-		"notify/unsubscribe.go": "not stored: the token is in a mail, and stops working once its key is retired",
-		"storage/encrypted.go":  "stored files, which CheckKeys and ResealKeys walk",
-		"app/keyrotation.go":    "seals the places above again with a new key",
+		"identity/factors.go":    "totp_credentials.secret_sealed",
+		"webhooks/webhooks.go":   "webhook_endpoints.secret and old_secret",
+		"automation/outgoing.go": "automation_secrets.secret and old_secret",
+		"app/account_mail.go":    "mail_queue.sealed",
+		"mail/server.go":         "mail_server.password_sealed",
+		"settings/secret.go":     "seals for its callers: the three sealed columns of connections",
+		"notify/unsubscribe.go":  "not stored: the token is in a mail, and stops working once its key is retired",
+		"storage/encrypted.go":   "stored files, which CheckKeys and ResealKeys walk",
+		"app/keyrotation.go":     "seals the places above again with a new key",
 	}
 	seal := regexp.MustCompile(`\.Seal\(`)
 	root := filepath.Join("..")

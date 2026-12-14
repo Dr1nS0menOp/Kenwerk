@@ -29,6 +29,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/jobs"
+	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/notify"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/outward"
@@ -77,7 +78,9 @@ type Deps struct {
 	Outward     *outward.Service
 	// Search judges the query condition, as the account of the run (spec 121, PLT-069).
 	Search *search.Service
-	Origin string
+	// Keyring seals the signing secrets of the calls a rule sends (spec 121, PLT-182).
+	Keyring *keys.Keyring
+	Origin  string
 	// Log records what a request cannot tell its caller. Nil records nothing.
 	Log *slog.Logger
 }
@@ -946,6 +949,16 @@ func sameDefinition(a, b Definition) (bool, error) {
 	return bytes.Equal(rawA, rawB), nil
 }
 
+// endWhatThePreviousHolderKnows ends the incoming address of a rule and its signing secret: the
+// previous holder knows both, and the next call makes a new secret.
+func endWhatThePreviousHolderKnows(ctx context.Context, tx pgx.Tx, ruleID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM automation_hooks WHERE rule_id = $1", ruleID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "DELETE FROM automation_secrets WHERE rule_id = $1", ruleID)
+	return err
+}
+
 // takeOver makes a rule act as the caller, who may manage it but did not hold it
 // (spec 092 D3). It starts off, so nothing runs before its new holder switches it on,
 // and its incoming address ends, because the previous holder knows it.
@@ -975,7 +988,7 @@ func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name 
 		if tag.RowsAffected() == 0 {
 			return errMoved()
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM automation_hooks WHERE rule_id = $1", r.ID); err != nil {
+		if err := endWhatThePreviousHolderKnows(ctx, tx, r.ID); err != nil {
 			return err
 		}
 		if err := s.recordWith(ctx, tx, c, "rule.taken_over", r, map[string]any{"name": r.Name, "format": r.Definition.Format(),

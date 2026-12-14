@@ -571,7 +571,7 @@ func newReceiver(t *testing.T) *receiver {
 
 func hookTeam(t *testing.T) (*env, *user, string, string, *receiver) {
 	t.Helper()
-	e := newEnvWith(t, func(c *config.Config) { c.OutwardAllowPrivate = true })
+	e := newEnvWith(t, func(c *config.Config) { c.OutwardAllowPrivate, c.OutwardAllowLoopbackInTests = true, true })
 	owner, _, space, page := ruleTeam(t, e)
 	r := newReceiver(t)
 	owner.ok("PUT", "/api/v1/admin/outgoing-hosts", map[string]any{"hosts": []string{"127.0.0.1"}})

@@ -10894,6 +10894,35 @@
         "x-scope": "content:read"
       }
     },
+    "/api/v1/rules/{id}/secret": {
+      "post": {
+        "operationId": "post /api/v1/rules/{id}/secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "rules"
+        ],
+        "x-access": "session-only object:space.automation scope:spaces:manage ask",
+        "x-ask": true,
+        "x-scope": "spaces:manage"
+      }
+    },
     "/api/v1/rules/{id}/test": {
       "post": {
         "operationId": "post /api/v1/rules/{id}/test",

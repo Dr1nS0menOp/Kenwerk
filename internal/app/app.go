@@ -291,7 +291,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.outward = outward.NewService(a.pool, a.outwardOptions())
 	a.automation = automation.NewService(automation.Deps{Pool: a.pool, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
 		Tasks: a.tasks, Comments: a.comments, Attachments: a.attach, Watches: a.watches, Templates: a.templates, Notify: a.notify, Jobs: a.jobs, Features: a.features,
-		Outward: a.outward, Search: a.search, Origin: cfg.PublicOrigin(), Log: a.log})
+		Outward: outward.NewService(a.pool, a.ruleCallOptions()), Search: a.search, Keyring: a.keyring, Origin: cfg.PublicOrigin(), Log: a.log})
 	a.webhooks = webhooks.NewService(a.pool, a.perms, a.identity, a.outward, a.keyring, a.notify)
 	a.collab = collab.NewService(a.pool, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
 		InstanceID: a.instanceID, Parts: a.features})
@@ -439,7 +439,17 @@ func mailSender(cfg config.Config, notes *tlsnote.Book) mail.Sender {
 
 // outwardOptions is what every outgoing call may reach, and where its TLS is noted (spec 112).
 func (a *App) outwardOptions() outward.Options {
-	return outward.Options{AllowPrivate: a.cfg.OutwardAllowPrivate, TLSNotes: a.tlsNotes}
+	return outward.Options{AllowPrivate: a.cfg.OutwardAllowPrivate, TLSNotes: a.tlsNotes, PublicURL: a.cfg.PublicURL}
+}
+
+// ruleCallOptions is what the calls of rules may reach: what every outgoing call may, and never the
+// machine itself, whatever the setting for private addresses says. Mail and the connections keep
+// reaching a relay on this machine (spec 121, D110). Only a test, through a configuration field that
+// nothing loads, lets a rule call a receiver on this machine.
+func (a *App) ruleCallOptions() outward.Options {
+	o := a.outwardOptions()
+	o.RefuseLoopback = !a.cfg.OutwardAllowLoopbackInTests
+	return o
 }
 
 // listID names the mail of this instance for filters (RFC 2919).
@@ -831,6 +841,7 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-event-failures", Every: 24 * time.Hour, Run: a.failures.Purge},
 		{Name: "run-schedules", Every: time.Minute, Run: a.automation.RunSchedules},
 		{Name: "purge-rule-runs", Every: 24 * time.Hour, Run: a.automation.PurgeRuns},
+		{Name: "forget-replaced-rule-secrets", Every: 24 * time.Hour, Run: a.automation.PurgeSecrets},
 		{Name: "deliver-webhooks", Every: time.Minute, Run: a.webhooks.DeliverDue},
 		{Name: "purge-webhook-log", Every: 24 * time.Hour, Run: a.webhooks.PurgeLog},
 		{Name: "purge-trash", Every: time.Hour, Run: func(ctx context.Context) error {

@@ -454,7 +454,7 @@ func (s *Service) oneStep(ctx context.Context, r *run, index int, a Action, page
 func (s *Service) doStep(ctx context.Context, r *run, key string, a Action, page *uuid.UUID) (Step, error) {
 	st := Step{Key: key, Action: a.Type, State: stepDone, PageID: page}
 	begun := s.now()
-	note, err := s.act(ctx, r, a, page)
+	note, err := s.act(ctx, r, doing{key: key, action: a, page: page})
 	st.TookMs = s.since(begun)
 	switch {
 	case err == nil && r.dry:

@@ -16,6 +16,7 @@ Since spec 032, `master.key` protects every stored file as well as TOTP seeds, w
 |---|---|---|
 | TOTP seeds | `totp_credentials.secret_sealed` | `totp:<user id>` |
 | Webhook secrets | `webhook_endpoints.secret` and `old_secret` | `webhook-secret` |
+| Signing secrets of rules (spec 121, AU10) | `automation_secrets.secret` and `old_secret` | `automation-rule-secret:<rule id>` |
 | Account mail | `mail_queue.sealed` | `account mail` |
 | Stored files | the header of each file | `storage-file:<object key>` |
 | Unsubscribe links | not stored: the token is in a mail | `mail-unsubscribe` |

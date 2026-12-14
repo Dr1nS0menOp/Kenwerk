@@ -39,7 +39,7 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("DELETE /api/v1/rules/{id}", manage, on(s.handleRuleDelete))
 	r.HandleFunc("POST /api/v1/rules/{id}/test", manage, on(s.handleRuleTest))
 	s.registerRuleRunRoutes(manage, on)
-	r.HandleFunc("POST /api/v1/rules/{id}/hook", SessionOnly(manage), on(s.handleRuleHook))
+	s.registerRuleSecretRoutes(manage, on)
 	// The module decides: page.view for a rule with a manual trigger, otherwise its holder.
 	r.HandleFunc("POST /api/v1/rules/{id}/run", Object(permissions.ActionPageView), on(s.handleRuleRun))
 	r.HandleFunc("GET /api/v1/pages/{id}/rules", Object(permissions.ActionPageView), s.handlePageRules)
@@ -220,6 +220,29 @@ func (s *Server) handleRuleHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"address": s.deps.Config.PublicOrigin() + "/hooks/" + token})
+}
+
+// registerRuleSecretRoutes registers the two secrets of a rule that only a person's session makes: the
+// address of its incoming webhook and the key that signs its calls (spec 121, PLT-182).
+func (s *Server) registerRuleSecretRoutes(manage Access, on func(http.HandlerFunc) http.HandlerFunc) {
+	s.router.HandleFunc("POST /api/v1/rules/{id}/hook", SessionOnly(manage), on(s.handleRuleHook))
+	s.router.HandleFunc("POST /api/v1/rules/{id}/secret", SessionOnly(manage), on(s.handleRuleSecret))
+}
+
+// handleRuleSecret makes the secret that signs the calls a rule sends (spec 121, PLT-182). It is shown
+// once, to a person: an assistant asks for it through the approval class, and the secret shows on the
+// approval page.
+func (s *Server) handleRuleSecret(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	secret, err := s.deps.Automation.ReplaceSecret(r.Context(), s.caller(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"secret": secret})
 }
 
 func (s *Server) handleRuleRun(w http.ResponseWriter, r *http.Request) {
