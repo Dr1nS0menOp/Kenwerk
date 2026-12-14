@@ -88,10 +88,10 @@ Not run, and why:
 | G2: B3 on the server | lag p95 under 1 s at four times the model; queue under 2% of database time | **Sequencer holds** (p95 594 ms at 19.5 events a second). **Notifications missed** (p95 9.8 s, max 14.5 s) and **webhooks missed** (p95 1.5 s) at 19.5 a second. At 5.4 a second all three hold (p95 below 620 ms). Queue share 0.53% of database time (both rates together): holds |
 | G2: B5, a transaction held open 13 minutes | none written; the lag is the result | Sequencer lag p50 11.6 s, p95 62 s; notifications p95 207 s; webhooks p95 232 s. Everything caught up by the end (all cursors at the head one minute after the transaction ended) |
 | G2: the drain | `nats_drained_at` set | Holds: drained 4 min 45 s after the switch |
-| G3: hard reset under load | every row of `g3-check.sh` holds | **Two rows missed** as the script counts them, and a third mark ("no file of the scanner stuck") missed by a wait of 28.5 minutes: the save-event row (215 pages, all of them pages under document control, which that row must not count: 0 once they are left out, as `ledger.sql` now does) and F1 (2 runs of rules still `running`). No acknowledged publish lost. See G3 |
+| G3: unclean PostgreSQL shutdown under load, then a hard reset during its recovery | every row of `g3-check.sh` holds | **Two rows missed** as the script counts them, and a third mark ("no file of the scanner stuck") missed by a wait of 28.5 minutes: the save-event row (215 pages, all of them pages under document control, which that row must not count: 0 once they are left out, as `ledger.sql` now does) and F1 (2 runs of rules still `running`). No acknowledged publish lost, but every one was acknowledged before the PostgreSQL restart, so a reset of a serving machine is not tested. See G3 |
 | Beta L1 at 50 people | busy under 1% for reading and saving; page p95 at most 300 ms; publish p95 at most 500 ms; no wrong answer | Holds: busy 0, page p95 97 ms, publish p95 187 ms, checks 100% |
-| Beta L2 at 200 people | nothing lost or wrong; no save failed; search turned away before reading; recovery by itself | Holds: 24.1% of requests answered 503, all of them search and quick search (6,984); no read, draft or publish was turned away; checks 100% |
-| F1 rules on edits | run ends within 5 s at p95; lag of `automation` under 1 s; the people's budgets hold | **Missed on every mark.** No run failed. A run took 63 s at p50 and 133 s at p95 from the event to its end; the lag of `automation` p95 was 1.6 s; the people's page p95 was 3.0 s |
+| Beta L2 at 200 people | nothing lost or wrong; no save failed; search turned away before reading; recovery by itself | Holds: 24.1% of requests answered 503 (6,984), mostly search and quick search (their medians are 3 ms, the time of a turned-away request); page, draft and publish 0; checks 100% |
+| F1 rules on edits | run ends within 5 s at p95; lag of `automation` under 1 s; the people's budgets hold | **Missed at the rate that ran.** The "4 a second" step made 13.7 runs a second, three times the plan, so the marks at 4 a second were not tested at their rate. At 13.7 a second no run failed, but a run took 63 s at p50 and 133 s at p95 from the event to its end, the lag of `automation` was p95 1.6 s and the people's page p95 was 3.0 s |
 | F2 signed calls | 0 refused; incoming p95 under 100 ms | Signatures hold: 320 calls, 0 refused. **Incoming p95 missed** (982 ms), beside a queue of unfinished runs from F1 |
 | F3 scheduled rules | every run within 15 minutes; none fails; the people's budgets hold | Holds: 100 of 100 done, last run 141 s after the burst; page p95 271 ms, publish p95 380 ms |
 | F4 imports | both `done` with the file's counts; at least 10 pages a second in all; memory under 256 MiB; people's budgets hold | Counts, speed (21.8 a second) and memory (137 MiB) hold. **People's budgets missed**: page p95 353 ms, publish p95 803 ms |
@@ -111,7 +111,7 @@ Each level 4 minutes, `SCENARIO=level`, events through PostgreSQL, every landed 
 | 50, second test | 12 | 30% (all routes) | | | 484 ms / 3.0 s | 107 ms / 2.0 s | | | | 8.0 |
 | 50, this test | 30.7 | 0% (1,206) | 0% (73) | 0% (73) | 25 / 97 ms | 59 / 187 ms | 0 | 0 | 100% (7,528) | 4.3 |
 | 200, first test | 115 | 48% (all routes) | | | 35 / 340 ms | 63 / 142 ms | | | | 7.8 |
-| 200, this test | 116.6 | 0% (4,559) | 0% (261) | 0% (261) | 40 / 122 ms | 85 / 218 ms | search and quick search answered 503 in 6,984 requests (24.1% of all) | 0 | 100% (28,687) | 6.9 |
+| 200, this test | 116.6 | 0% (4,559) | 0% (261) | 0% (261) | 40 / 122 ms | 85 / 218 ms | 6,984 answers 503 in all (24.1%), mostly search and quick search; the count by route was kept for page, draft and publish only | 0 | 100% (28,687) | 6.9 |
 
 Other routes at each level (p50 / p95, milliseconds):
 
@@ -161,7 +161,7 @@ Pass marks of spec 068 (3.4): lag p95 under 1 s at four times the model; the que
 | Case | Under | Result |
 |---|---|---|
 | A transaction held open for 13 minutes (11:36:37 to 11:49:37) | 20 events a second, and the probes of the waves | Dead rows of `outbox_events`: 4,528 at the start, 0 one minute after the end. Lag p50 / p95: sequencer 11.6 s / 62 s (max 63 s); notifications 75 s / 207 s; webhooks 147 s / 232 s. Events waiting in the outbox peaked at 1,296, unsealed audit events at 2,834. All cursors were at the head at the end. `/readyz` answered 503 for about 5 minutes (11:39:53 to 11:45:00) |
-| PostgreSQL restarted (`break.sh pg-restart`, 11:52:10) | 50 people, 20 events a second, rules, scanner | Back in 13 s; no event lost (G3 rows) |
+| PostgreSQL restarted (`break.sh pg-restart`, 11:52:10) | 50 people, 20 events a second, rules, scanner | The container was back in 13 s, but its shutdown was cut off, so PostgreSQL went into crash recovery and served nothing for at least the 78 s until the reset (see G3). No event lost (G3 rows) |
 | A worker stopped for an hour | | not run: it does not fit in the window |
 
 ### The drain
@@ -178,15 +178,15 @@ Each series ran beside 50 people (the mix of L1) with the real limits per person
 
 ### F1: rules on edits
 
-The rules label the edited page and notify. The rules were on 6 of 30 spaces for 3 minutes, then on all 30 for 2 minutes.
+The rules label the edited page and notify. The rules were on 6 of 30 spaces for 3 minutes, then on all 30 for 2 minutes. The plan expected about 4 runs a second from the first step and 20 from the second; the steps made 13.7 and 16.1 a second. The reason is not examined here (the events of the load tool may fall on those 6 spaces more than one time in five, and a publish may start more than one run), so the first step is a test at three times the planned rate and the second at about four fifths of it.
 
-| Step | Runs a second (done) | Runs done / failed / skipped; unfinished at the end | Run took p50 / p95 / max, from the event | Lag of `automation` (run begins), p95 | Lag of notifications p50 / p95 | Page p95 | Publish p95 | Busy, page |
+| Step | Runs made a second | Runs done / failed / skipped; unfinished when counted | Run took p50 / p95 / max, from the event | Lag of `automation` (run begins), p95 | Lag of notifications p50 / p95 | Page p95 | Publish p95 | Busy, page |
 |---|---|---|---|---|---|---|---|---|
 | L1, no rules | | | | | 312 / 590 ms | 97 ms | 187 ms | 0% |
-| 6 spaces | 13.7 | 2,629 / 0 / 0; 1,768 | 63 / 133 / 134 s | 1.6 s | 9.6 / 17.4 s | 2,990 ms | 1,599 ms | 2.27% |
-| 30 spaces | 2.2 | 299 / 0 / 137 (switched off at the end); 1,724 | 116 / 118 / 118 s | 8.2 s | 24.3 / 55.7 s | 3,437 ms | 918 ms | 7.40% |
+| 6 spaces (planned 4 a second) | 13.7 | 2,629 / 0 / 0; 0 | 63 / 133 / 134 s | 1.6 s | 9.6 / 17.4 s | 2,990 ms | 1,599 ms | 2.27% |
+| 30 spaces (planned 20 a second) | 16.1 (2,160 runs) | 299 / 0 / 137 (queued runs ended `skipped` when the rules were switched off); 1,724 still queued | 116 / 118 / 118 s (of the 299 that ended) | 8.2 s | 24.3 / 55.7 s | 3,437 ms | 918 ms | 7.40% |
 
-Once a run starts it is short: the jobs ran at most 7.2 s (first part) and 0.3 s (second part); the time is the wait for a free job slot (4 slots). No rule was paused by the runs cap. Up to 2,144 runs were queued at once in the first part and 3,227 in F2. The rules were switched off at the end of each series, and the queued runs of switched-off rules ended `skipped` (8,017 in the window, including the 7,813 left by F8, which were gone about 2.5 minutes after the load ended). The queue left by F1 made F2 and the start of F3 slower; those two rows are not clean.
+Once a run starts it is short: the jobs ran at most 7.2 s (first part) and 0.3 s (second part); the time is the wait for a free job slot (4 slots). No rule was paused by the runs cap. Up to 2,144 runs were queued at once in the first part and 3,227 in F2. The rules were switched off at the end of each series, and the queued runs of switched-off rules ended `skipped` (8,017 in the window). The queue left by F1 made F2 and the start of F3 slower; those two rows are not clean.
 
 The `automation` consumer's own lag was p95 1.6 s at "4 a second" (6 spaces) and 8.2 s at all 30 spaces; the mark of 1 s is missed, as are the marks on the end of a run and on the people.
 
@@ -218,7 +218,7 @@ The ledger outside the database (`rule-calls.csv`) counts 320 calls, every one w
 | The run | about 552 s (`done`) | about 552 s (`done`) |
 | Pages a second | 10.9 | 10.9 (21.8 in all) |
 | Pages, versions, files, comments in the file / in the space | 6,000 / 16,219 / about 3,030 / about 1,510, equal | 6,000 / 16,287 / about 3,030 / about 1,510, equal |
-| Memory of the app, highest | 137 MiB over the whole series (budget 256 MiB) | |
+| Memory of the app, highest | 137 MiB over the whole series in the app container, which runs the import jobs (budget 256 MiB); the backup worker 13 MiB, PostgreSQL 3.0 GB, the virus scanner 968 MiB | |
 | Events and notifications made | no event or notice per page: `import.started`, `read` and `mapped` 2 each; 6,092 `attachment.scan_passed` (the scanner worked the imported files; at most 1,197 files waiting, oldest 119 s, empty at the end); 1,233 notifications, all from the people's own saves | |
 | People: page p95 / publish p95 / busy during | 353 ms / 803 ms / 0% (1 answer of 503) | |
 
@@ -260,20 +260,21 @@ Beside the editors: page p95 53 ms, publish p95 124 ms, busy 0.
 |---|---|---|---|---|---|---|
 | 3,540 ms (p50 654) | 2,562 ms | 13.1% / 1.4% / 0% | 0 | 100% (42,938) | `/readyz` was 200 at the first sample after the end; it had answered 503 during the whole series | automation 16 s, notifications 360 s, webhooks 6 s, collab 1 s |
 
-The collab editors in F8: 100 joined, 0 problems, latency p50 4 ms, p95 12 ms, max 3,382 ms, 39,800 changes seen. Rule runs unfinished at the end: 7,813, ended `skipped` about 2.5 minutes after the load ended, when the rules were switched off. 3,676 jobs of rules failed during the window (995 at the end of F2 and 2,681 at the end of F8): jobs still queued when the rules of the signed calls were removed, which removes their runs with them; the failed jobs show as "the job failed" and count in `kenwerk_jobs_failed_7d`. The step of F8 that maps and runs a third import did not run: the tool fell over on a 503 answer (fixed in the scripts afterwards), so the plan's single import beside F8 is not measured; F4 measured two.
+The collab editors in F8: 100 joined, 0 problems, latency p50 4 ms, p95 12 ms, max 3,382 ms, 39,800 changes seen. Rule runs unfinished at the end: 7,813. About 5,100 ended `skipped` when the rules were switched off, and about 2,700 went with the removed rules of the signed calls (their jobs failed, below); none was left after about 2.5 minutes. 3,676 jobs of rules failed during the window (995 at the end of F2 and 2,681 at the end of F8): jobs still queued when the rules of the signed calls were removed, which removes their runs with them; the failed jobs show as "the job failed" and count in `kenwerk_jobs_failed_7d`. The step of F8 that maps and runs a third import did not run: the tool fell over on a 503 answer (fixed in the scripts afterwards), so the plan's single import beside F8 is not measured; F4 measured two.
 
 ## G3: the hard reset (spec 068)
 
 | Step | Time (UTC) | |
 |---|---|---|
 | G3 load began (`g3-start`) | 11:51:09 | 50 people, 20 events a second, rules, the scanner, `ACKS=1` |
-| PostgreSQL restarted | 11:52:10 | back at 11:52:23 (13 s) |
-| Reset in Proxmox | 11:53:38 | `qm reset` of the app machine, in the middle of the load |
+| PostgreSQL restarted (`docker compose restart`) | 11:52:10 | fast shutdown at 11:52:11, the container started again at 11:52:23. The shutdown did not finish ("database system was interrupted; last known up at 11:51:46"), so PostgreSQL began crash recovery and answered "the database system is starting up" for as long as the log shows, until the reset |
+| Last publish acknowledged | 11:52:20 | 200 acknowledged in the 10 s before 11:52:00, 119 before 11:52:10, 16 before 11:52:20, none after |
+| Reset in Proxmox | 11:53:38 (the machine's own journal ends at 11:53:31) | `qm reset` of the app machine, 78 s after the PostgreSQL restart, while PostgreSQL was still in crash recovery: the app logged 4,226 failed session lookups and 15 "database unreachable" readiness checks in that time |
 | Login prompt | 11:54:07 | the machine answered ssh 27 s after the reset |
-| `/readyz` 200 | 11:56:44 | 3 min 6 s after the reset; PostgreSQL's crash recovery came first |
+| `/readyz` 200 | 11:56:44 | 3 min 6 s after the reset, 4 min 20 s after the PostgreSQL restart; crash recovery came first |
 | Consumers at the head | at or before 11:59:21 | zero events behind at the first check of `g3-check.sh` |
 
-PostgreSQL's crash recovery, from its log: the log of the first minutes holds only "the database system is not yet accepting connections / consistent recovery state has not been reached yet" lines; it was ready for connections about 3 minutes after the reset. The load tool saw 26,438 requests in 488 s, 60.4% of them failed (5,001 answered 503 and the rest were refused connections while the machine was down), 70 sign-ins failed, and 2,581 publishes were acknowledged on 2,282 pages.
+So the test did two faults in a row: PostgreSQL was shut down uncleanly under load, and the machine was reset while PostgreSQL was recovering from that. It did not reset a machine that was serving: every publish acknowledged (2,581, on 2,282 pages) was acknowledged before 11:52:20, and PostgreSQL was down or recovering for the 78 s before the reset. The first fault is a test of PostgreSQL's own recovery; the second adds a reset in the middle of it. A reset of a serving machine, with acknowledged work still in cache, was not tested. The load tool saw 26,438 requests in 488 s, 60.4% of them failed (5,001 answered 503 and the rest were refused connections while the machine was down), and 70 sign-ins failed.
 
 `g3-check.sh`:
 
@@ -292,7 +293,7 @@ PostgreSQL's crash recovery, from its log: the log of the first minutes holds on
 | G3 a save event still waiting for a retry | 0 |
 | G3 a save event without its delivery row | 0 |
 | G3 failures recorded since the window began | 0 |
-| F1 a run of a rule still queued or running two minutes after the app was ready | **2** (both still `running` at 12:10) |
+| F1 a run of a rule still queued or running two minutes after the app was ready | **2** (both still `running` at 12:22) |
 | F2 a job of a rule queued over two minutes after the app was ready | 0 |
 | F3 a file the scanner holds without its attachment | 0 |
 | `kenwerk events check` | holds: no gap, no cursor past a lost event, nothing waiting long |
@@ -300,15 +301,17 @@ PostgreSQL's crash recovery, from its log: the log of the first minutes holds on
 
 Row 9 is a fault of the test, not a lost event. Before G3 the test put a tenth of the pages under document control (`measure.sh control`, 7,260 pages); a save of a controlled page creates a version and makes no `page.published` event. The 246 acknowledged publishes without an event are all on controlled pages (272 acknowledged publishes were on controlled pages). On the pages not under control, the 2,309 acknowledged publishes have exactly 2,309 `page.published` events. `ledger.sql` now leaves controlled pages out of that row; the same check re-run on the data of the window at 12:14 reads 0 for the row, with every other row unchanged (F1 still 2).
 
-Acknowledged publishes: 2,581 on 2,282 pages; all 2,581 have their version. The receiver on the load machine, a ledger outside the database, holds one line for each delivery it got, 4,868 at 12:06; the same number is `delivered` in `webhook_deliveries`. Deliveries reach the endpoint at a flat 250 every 5 minutes through the whole window (50 a minute); the other 64,020 rows were `waiting` when the window ended (see "What this means").
+Acknowledged publishes: 2,581 on 2,282 pages; all 2,581 have their version.
 
-After the reset, facts at the end of G3: 52 files waiting for the scanner and 1 rejected; 4 jobs of rules `running`; 2,570 runs of rules since the window began, 0 failed.
+The second ledger, outside the database, did not check G3. The receiver on the load machine holds one line for each delivery it got (4,868 at 12:06, 5,618 at 12:22), and the same number is `delivered` in `webhook_deliveries`. But deliveries to the endpoint go at a flat 250 every 5 minutes (50 a minute) through the whole window, and 64,020 rows were still `waiting` at the end, so the deliveries of the G3 events had not been sent when the check ran. The events of G3 are checked through the database ledger only.
+
+At the end of G3: 52 files waiting for the scanner and 1 rejected; 4 jobs of rules `running`; 2,570 runs of rules since the window began, 0 failed.
 
 Watched afterwards, on the idle machine:
 
-- The scanner did not scan between the reset and 12:22:09, 28 min 31 s after the reset. At 12:22:09 it scanned the 52 waiting files in one go (52 `attachment.scan_passed`); none was lost. The mark "no file of the scanner is stuck" is missed by that wait.
+- The scanner did not scan between 11:52:11 (its last verdict) and 12:22:09, 30 minutes later, 28 min 31 s after the reset. At 12:22:09 it scanned the 52 waiting files in one go (52 `attachment.scan_passed`); none was lost. The mark "no file of the scanner is stuck" is missed by that wait. Its periodic task had taken its turn at 11:52:06, four seconds before the PostgreSQL restart.
 - Delivery of webhooks resumed as soon as the app was ready (deliveries to the receiver went on in the 11:55 to 12:00 minutes).
-- The 2 runs of rules and the 4 jobs that were `running` at the reset were still `running` at 12:22, 29 minutes after the reset, with no sign of progress; they are the 2 breaches of the F1 row. No run was queued behind them.
+- The 4 jobs that were `running` had started between 11:52:08 and 11:52:10, in the second before PostgreSQL's shutdown. Two runs of rules and the four jobs were still `running` at 12:22, 30 minutes after the PostgreSQL restart, with no sign of progress; the two runs are the 2 breaches of the F1 row. No run was queued behind them. Whether the reset or the PostgreSQL restart left them there was not separated: the test did the two faults in a row.
 
 ## Post-quantum signatures and the audit chain (PQ1)
 
@@ -337,9 +340,9 @@ Counted with `measure.sh events`, from `outbox_events` and `event_log`, so each 
 | `attachment.uploaded` | 0.028 | 0.186 | 0.021 | 0.028 | 0.916 | 0.224 | | 0 |
 | `import.*`, `space.imported` | | | | | 0.004 (2) | | | |
 | other types | `attachment.scan_passed` 0.028 | `attachment.scan_passed` 0.186 | `attachment.scan_passed` 0.021 | `rule.*` 0.19, `attachment.scan_passed` 0.028 | `token.used` 4.776, `rule.*` 0.29, `attachment.scan_passed` 0.916 | `attachment.scan_passed` 0.118, `rule.secret_replaced` | `page.created` 6.947, `page.released` 6.224, `template.*` 0.16 | |
-| **All** | 0.753 | 2.913 | 12.518 | 25.831 | 29.552 | 15.1 | 35.007 | 2.10 / 8 |
+| **All** | 0.753 | 2.913 | 12.518 | 25.831 | 29.552 | 6.9 | 35.007 | 2.10 / 8 |
 
-A person generates much less than the model's "5 events a second for 500 active": 50 active people made 0.75 events a second and 200 made 2.9, about 0.015 events a second per active person, so 500 active people would make about 7 a second on the same mix. The 20 a second of B3 is four times the model, and also about three times what the people-only mix gives at 500 active.
+What the people alone make fits the model: 50 active people made 0.75 events a second and 200 made 2.9. Take away the sign-ins, which happen once at the start of a series (50 and 200), and it is 0.55 and 2.1 a second, about 0.011 events a second per active person, so 500 active people would make about 5.5 a second on this mix. That is the model's 5, and the 20 a second of B3 is about four times it. The G3 column is short of the 20 a second the writer was meant to make because the machine was down for most of the series.
 
 What this says for the decision on NATS: through PostgreSQL the sequencer kept its lag p95 under 600 ms at 19.5 events a second on one 8-vCPU node, with the queue at 0.53% of database time at 5 a second. The consumers of notifications and webhooks are the ones that lag at four times the model (p95 9.8 s and 1.5 s), and an open transaction of 13 minutes pushes every consumer's lag to minutes without losing an event. The sequencer alone does not decide against PostgreSQL; the consumers' budgets are what to look at. The decision is the product owner's.
 
@@ -407,18 +410,19 @@ In S0010.
 ## What this means
 
 - G2: through PostgreSQL the events keep up at the model (5.4 a second) and the queue takes 0.53% of database time. At four times, the sequencer holds (p95 594 ms) and the notifications and webhooks consumers do not (p95 9.8 s and 1.5 s). The people feel it: page p95 1.3 s and publish p95 1.5 s at 20 events a second, against 121 ms and 114 ms at 5. A transaction held for 13 minutes delays every consumer by up to four minutes and loses nothing.
-- G3: the hard reset lost no acknowledged publish. The two rows that read BREACH are a ledger that counted controlled pages (fixed in `ledger.sql`; 0 on a re-run) and 2 runs of rules still `running` after the reset. After the reset the scanner started 28.5 minutes late and 2 runs of rules stayed `running` (see the end of the G3 section).
+- G3: an unclean PostgreSQL shutdown and a reset during its recovery lost no acknowledged publish (all were acknowledged before the shutdown, so a reset of a serving machine remains untested). The two rows that read BREACH are a ledger that counted controlled pages (fixed in `ledger.sql`; 0 on a re-run) and 2 runs of rules still `running` after the reset. Around the faults the scanner started 28.5 minutes after the reset and 2 runs of rules stayed `running` (see the end of the G3 section).
 - L1: holds on every mark with room: page p95 97 ms against 300, publish p95 187 ms against 500.
-- L2: holds; the app turns away search and quick search (24% of requests) and keeps reading, drafting and publishing at 0% busy, and recovers by itself.
-- The features (F1 to F8): F3, F5, F7, the signatures of F2, the token calls of F6 and the data of F4 hold their marks. F1 does not: a run waits about a minute to two minutes for a job slot when rules fire on 20 events a second, the people's page p95 rises to 3 s, and the backlog spills into the series after it. The incoming address answers p95 982 ms beside that backlog. F4 holds the import marks and misses the people's (page p95 353 ms, publish p95 803 ms). F8 is a load past the point where the app answers 13% of the reads with 503; it holds nothing wrong and recovers at once.
+- L2: holds; the app turns away mostly search and quick search (24% of requests) and keeps reading, drafting and publishing at 0% busy, and recovers by itself.
+- The features (F1 to F8): F3, F5, F7, the signatures of F2, the token calls of F6 and the data of F4 hold their marks. F1 does not: at 13.7 runs a second (three times the plan) a run waits a minute to two minutes for one of the 4 job slots, the people's page p95 rises to 3 s, and the backlog spills into the series after it; the plan's 4 a second was not tested at its rate. The incoming address answers p95 982 ms beside that backlog. F4 holds the import marks and misses the people's (page p95 353 ms, publish p95 803 ms). F8 is a load past the point where the app answers 13% of the reads with 503; it holds nothing wrong and recovers at once.
 - `/readyz`: it answered 503 for 153 samples of 8 s (about 20 minutes of the 94) from B3 at 20 events a second on, all of F8 and 5 minutes of B5; each time it was 200 again at the next sample after the load ended.
 - PQ1: holds.
 - The waves: the document-control read costs nothing extra; the feed's "recent" and the watcher's feed are far over their budgets on this server under load (2.8 s and 4.7 s against 150 ms); the whole-space release ran at 13.6 pages a second against a mark of 50; the template-set probes are over their marks; the security overview is far under its mark.
-- For `limits.md`: 50 people on one node of 8 vCPUs: 30.7 requests a second, page p95 97 ms. 200 people: 116.6 requests a second, 24% of them turned away (search), PostgreSQL at 6.9 cores. 20 events a second: the gauge of acquired database connections reaches 20, and it did in every series that ran with 20 events a second. Imports: 6,000 pages in about 9 minutes each, two at once, memory 137 MiB. Scanner: about 6 files a second. Webhook delivery to one endpoint: 50 a minute.
+- For `limits.md`: 50 people on one node of 8 vCPUs: 30.7 requests a second, page p95 97 ms. 200 people: 116.6 requests a second, 24% of them turned away (search), PostgreSQL at 6.9 cores. 20 events a second: the gauge of acquired database connections reaches 20, and it did in every series that ran with 20 events a second. Imports: 6,000 pages in about 9 minutes each, two at once, memory 137 MiB. Scanner: about 6 files a second. Webhook delivery, for the installation as a whole and not per endpoint: 50 a minute, so with one endpoint that takes every type, 64,000 deliveries were waiting at the end of the window. Memory at the peak of the window: PostgreSQL 3.6 GB, the virus scanner 969 MiB, the app 240 MiB, the editing service 163 MiB.
 
 ## What this run could not prove
 
-- A power cut: a VM reset is a crash of the guest; what the host had cached survives it.
+- A power cut: a VM reset is a crash of the guest; what the host had cached survives it. And this reset came 78 s after PostgreSQL had been shut down uncleanly, so no reset of a serving machine with acknowledged work in cache was tested.
+- The second ledger of G3 (what the receiver got against the events): deliveries are 64,000 rows behind, so the receiver could not be compared with the events of G3.
 - A worker stopped for an hour (B5): not in the window.
 - LISTEN across a failover and through HAProxy (B4): one node only.
 - The soak of 24 hours (L3), the restore of 10 GB (U5), backups under load.
