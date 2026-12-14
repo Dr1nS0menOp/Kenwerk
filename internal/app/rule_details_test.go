@@ -175,7 +175,10 @@ func TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails(t *testing.T) {
 	second := secondManager(t, e, space, owner)
 	id := owner.rule(space, "Tag", tagDefinition("x"))
 	// Not switched on, so only the choice of who may change the rule keeps the second manager out.
-	second.want(409, "PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, tagDefinition("x")), map[string]any{"description": "mine"}))
+	status, out := second.do("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, tagDefinition("x")), map[string]any{"description": "mine"}))
+	if status != 409 || errorCode(t, out) != "rule_held" {
+		t.Fatalf("a manager changing a rule its holder kept to itself: %d %s", status, out)
+	}
 	if got := second.ok("GET", "/api/v1/rules/"+id, nil); got["you_may_change"] != false || got["you_hold"] != false {
 		t.Fatalf("the second manager is told %v", got)
 	}
