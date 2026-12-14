@@ -19,7 +19,7 @@ The plan of the third test was prepared on main `950b50f`. Since then about 130 
 | AV1 (111) | Uploads through a virus scanner (clamd), files wait for a verdict | Uploads at one and two a second, a test file and a clean file | F5 |
 | PQ1 (112) | SLH-DSA signatures on audit checkpoints, files in two layers, ML-KEM in TLS | Observed across the whole window: the sealing lag, the checkpoints, `audit verify` | PQ1 row |
 | MC2 to MC5b, TK1 (096, 102) | Tokens with scopes, `/mcp`, connected apps, approvals | 200 script tokens and 200 assistant tokens calling the API and `/mcp` | F6 |
-| SG2 (105) | The stored form of suggest mode | **Suggest mode is not reachable** (SG3 is not built). Only the one more read of every draft save is in the code, and the draft route of L1 and L2 carries it | none |
+| SG2 (105) | The stored form of suggest mode | **Suggest mode is not reachable** (SG3 is not built). The draft route of L1 and L2 is measured as it is, with the part off | none |
 | the editing service, spec 106 | Shared drafts, stores of the whole document | 100 people typing in 25 shared drafts | F7 |
 | HF1 (089) | The header and footer of the installation: one request per open tab a minute | `BANNER=1` in every series | all |
 | SO1 (088) | The security overview reads every account and live token | One administrator's cold and warm read on 5,000 accounts | after F8 |
@@ -73,7 +73,7 @@ Every series runs beside 50 people reading, searching and saving (the mix of L1)
 
 Not run, and why:
 
-- **Suggest mode**: not reachable before SG3. Its load budget says "nothing here was measured" and gives SG3 the pass marks (the store of a shared draft within a tenth of its cost without the part). The one extra read of every draft save, which the code makes even with the part off, is in the draft route of every series.
+- **Suggest mode**: not reachable before SG3. Its load budget says "nothing here was measured" and gives SG3 the pass marks (the store of a shared draft within a tenth of its cost without the part). The draft route of every series is measured with the part off.
 - **A signed incoming address (AU9)** and **sweeps over a scope (AU13)**: not built.
 - **Real browsers**: the load is made of requests.
 
@@ -256,8 +256,8 @@ PostgreSQL's crash recovery, from its log:
 | G3 a save event still waiting for a retry | |
 | G3 a save event without its delivery row | |
 | G3 failures recorded since the window began | |
-| F1 a run of a rule still queued or running ten minutes after it began | |
-| F2 a job of a rule queued over ten minutes | |
+| F1 a run of a rule still queued or running two minutes after the app was ready | |
+| F2 a job of a rule queued over two minutes after the app was ready | |
 | F3 a file the scanner holds without its attachment | |
 | `kenwerk events check` | |
 | `kenwerk audit verify`, and its time | |
