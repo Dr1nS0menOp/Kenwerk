@@ -6,6 +6,7 @@ import {
   placeChoices,
   rulesQuery,
   runCountLine,
+  ruleRunsQuery,
   runsQuery,
   switchState,
   tabAddress,
@@ -121,6 +122,13 @@ describe('the period of a tab', () => {
 });
 
 describe('the queries the tabs send', () => {
+  it('asks for the runs of one rule by status and period only, and a page after another by its cursor', () => {
+    expect(
+      ruleRunsQuery(params('status=failed&rule=r2&run=4&trigger=schedule&action=archive&period=7'), now),
+    ).toBe('status=failed&since=2026-12-01&until=2026-12-07');
+    expect(ruleRunsQuery(params(''), now, 'abc')).toBe('since=2026-11-08&until=2026-12-07&cursor=abc');
+  });
+
   it('sends the rule filters that are set and nothing else', () => {
     expect(rulesQuery(params('q=tag&owner=u1&place=instance&sort=-changed&cursor=zzz&period=7'))).toBe(
       'q=tag&place=instance&owner=u1&sort=-changed',

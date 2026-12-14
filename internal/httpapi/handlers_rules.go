@@ -38,7 +38,7 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("PUT /api/v1/rules/{id}", manage, on(s.handleRuleUpdate))
 	r.HandleFunc("DELETE /api/v1/rules/{id}", manage, on(s.handleRuleDelete))
 	r.HandleFunc("POST /api/v1/rules/{id}/test", manage, on(s.handleRuleTest))
-	r.HandleFunc("GET /api/v1/rules/{id}/runs", manage, on(s.handleRuleRuns))
+	s.registerRuleRunRoutes(manage, on)
 	r.HandleFunc("POST /api/v1/rules/{id}/hook", SessionOnly(manage), on(s.handleRuleHook))
 	// The module decides: page.view for a rule with a manual trigger, otherwise its holder.
 	r.HandleFunc("POST /api/v1/rules/{id}/run", Object(permissions.ActionPageView), on(s.handleRuleRun))
@@ -207,19 +207,6 @@ func (s *Server) handleRuleTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) handleRuleRuns(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "id")
-	if !ok {
-		return
-	}
-	list, err := s.deps.Automation.Runs(r.Context(), s.caller(r), id)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": list})
 }
 
 func (s *Server) handleRuleHook(w http.ResponseWriter, r *http.Request) {

@@ -133,7 +133,8 @@ func (f RuleFilter) where(ctx context.Context, c identity.Caller, spaceID *uuid.
 	if spaceID != nil {
 		q.add(`(r.space_id = {1} OR (r.space_id IS NULL AND `+reachesSQL+`))`, *spaceID)
 	} else {
-		q.add(`(r.space_id IS NULL OR r.space_id IN (SELECT ps.space_id FROM perm_spaces({1}, {2}, {3}) ps))`,
+		// A rule of the instance lies in no space, so a credential limited to some spaces ({3}) lists none.
+		q.add(`((r.space_id IS NULL AND {3}::uuid[] IS NULL) OR r.space_id IN (SELECT ps.space_id FROM perm_spaces({1}, {2}, {3}) ps))`,
 			c.UserID, permissions.SpaceAutomation, permissions.CredentialSpaces(ctx))
 	}
 	if f.Name != "" {
@@ -164,7 +165,7 @@ func (f RuleFilter) where(ctx context.Context, c identity.Caller, spaceID *uuid.
 // they only read: such a row is cut down to what the list shows. In the administration they are
 // the rules of the instance and those of the spaces the person manages.
 func (s *Service) List(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, f RuleFilter) (RuleList, error) {
-	if err := s.mayManage(ctx, c, spaceID); err != nil {
+	if err := s.mayManageNarrowed(ctx, c, spaceID); err != nil {
 		return RuleList{}, err
 	}
 	place, err := f.place(spaceID != nil)

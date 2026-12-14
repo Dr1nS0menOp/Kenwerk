@@ -3,6 +3,16 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Security: a token limited to some spaces no longer reads or changes the rules of the instance
+- A token limited to some spaces, also one of an administrator, could read, change and delete the rules of the instance, which belong to no space, and read their runs. It is now refused for all of them, and cannot make one. The three lists of the administration (rules, run log and usage) still show such a token only what lies in its spaces
+- Upgrade impact: none to do. A script that used a limited token on a rule of the instance now gets 403 and needs a token without a limit
+### Added: the screen of a rule has the tabs Rule, Runs and Settings (spec 121, wave AU2)
+- A saved rule has three tabs under its header, each with its own address: Rule (the chain, as before), Runs (`/rules/{id}/runs`) and Settings (`/rules/{id}/settings`). The changes you have made stay while you move between the tabs, and nothing asks; only leaving the screen asks. A rule that is not saved yet has no tabs (PLT-169)
+- Runs is the table of the Run log, for this rule: the filters for the status and the period, a line with how many runs show, and More for the next 50. An opened run lists its steps by place with how many pages each outcome had, and Show each page lists the pages of a step 50 at a time, each named only as the person may see it. Test this rule moved here from the header's More, and the old Run log dialog is gone (PLT-170)
+- Settings holds the name, the owner, where the rule acts, the account it acts as and the incoming address. The settings of the trigger now hold the trigger only (PLT-171)
+- API: `GET /api/v1/rules/{id}/runs` now answers like the run log (`runs`, `total`, `total_capped`, `next`) and takes `status`, `since`, `until` and `cursor`; its steps are told by place with counts and no longer carry the id of a page. `GET /api/v1/rules/{id}/runs/{run}` and `GET /api/v1/rules/{id}/runs/{run}/steps/{place}/pages` are new. Only someone who manages the rule reads them
+- A step inside a branch of a step now counts under the step that holds it, in the Run log too, where it was counted under the wrong step
+- Upgrade impact: none to do. No migration, setting or dependency changed. New design pictures: the runs of a rule, an opened run with its pages, and the settings of a rule (also one that takes calls from outside); the pictures of a saved rule changed because of the row of tabs
 ### Security: Go 1.27.5 and golang.org/x/net 0.64.0
 - Six advisories of the Go standard library and `golang.org/x/net`, which the build reaches, are closed: GO-2026-7037 and GO-2026-7049 (`net/http`), GO-2026-7038 (`encoding/json`) and GO-2026-7039 (`mime/multipart`), all fixed in Go 1.27.5, and GO-2026-7051 and GO-2026-7052 (`net/http` and its HTTP/2 code, which `golang.org/x/net` has too), fixed in Go 1.27.5 and `golang.org/x/net` 0.64.0. The toolchain is `go1.27.5`, the `golang:1.27` image of the build and of the development toolbox is pinned by the digest of that release, and `golang.org/x/net` is 0.64.0, which asks for `golang.org/x/crypto` 0.60.0
 - Upgrade impact: none to do. No migration, route or setting changed; pull the new image as for any release. `make vuln` is clean again

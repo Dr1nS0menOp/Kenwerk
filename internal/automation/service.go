@@ -215,8 +215,20 @@ func (s *Service) load(ctx context.Context, q db.Querier, id uuid.UUID) (Rule, e
 }
 
 // mayManage is the rule on rules: automation on the space (spec 036), or administrator
-// for an instance rule (spec 015, H5).
+// for an instance rule (spec 015, H5). A rule of the instance belongs to no space, so a
+// credential limited to some spaces never manages one, whoever it belongs to: reading, changing
+// and deleting one are refused, as is making one (D96).
 func (s *Service) mayManage(ctx context.Context, c identity.Caller, spaceID *uuid.UUID) error {
+	if spaceID == nil && permissions.CredentialSpaces(ctx) != nil {
+		return apperr.Forbidden()
+	}
+	return s.mayManageNarrowed(ctx, c, spaceID)
+}
+
+// mayManageNarrowed is mayManage for the three lists of the administration, which are narrowed by
+// the credential's spaces in their own queries (AU3): a limited credential reads from them only what
+// lies in its spaces, so the administration's door stays open to it.
+func (s *Service) mayManageNarrowed(ctx context.Context, c identity.Caller, spaceID *uuid.UUID) error {
 	if spaceID != nil {
 		return s.Perms.RequireSpace(ctx, s.Pool, c.UserID, *spaceID, permissions.SpaceAutomation)
 	}
@@ -229,7 +241,6 @@ func (s *Service) mayManage(ctx context.Context, c identity.Caller, spaceID *uui
 	}
 	return nil
 }
-
 func (s *Service) withProblems(ctx context.Context, r Rule) (Rule, error) {
 	gone, err := s.goneThings(ctx, []Rule{r})
 	if err != nil {

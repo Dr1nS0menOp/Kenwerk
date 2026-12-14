@@ -57,6 +57,29 @@
   margin-inline-start: auto;
 }
 
+/* A saved rule has tabs under its strip (PLT-169): the line under them is the one that shows. */
+.rule-screen.with-tabs {
+  gap: var(--space-2);
+}
+
+.rule-screen.with-tabs .rule-strip {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+/* The Settings tab (PLT-171): the settings form of the design standard, one column. */
+.rule-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-inline-size: var(--size-reading);
+}
+
+.rule-settings h2 {
+  margin: 0;
+  font-size: var(--text-section);
+}
+
 /* A boxed button: the way back and More, framed so they read as buttons beside the strip. */
 .boxed {
   display: inline-flex;

@@ -4366,6 +4366,10 @@
     "whatHappened": "What happened",
     "page": "Page",
     "pageHidden": "A page you may not see",
+    "stepCounted": "{{state}}: {{count}}",
+    "showEachPage": "Show each page",
+    "showEachPageOf": "of step {{step}}",
+    "noPagesOfStep": "This step acted on no page.",
     "noSteps": "No steps were recorded.",
     "step_done": "Done",
     "step_skipped": "Skipped",
@@ -6574,6 +6578,15 @@
     "draftSpace": "This is the draft space of a pair. It always stays hidden from readers, so it answers Not found.",
     "askOff": "An administrator turned requests for access off for every space, so No access, and ask for it answers as No access."
   },
+  "ruleRuns": {
+    "title": "Runs of this rule",
+    "caption": "Runs of this rule, newest first",
+    "noRuns": "No run of this rule fits these filters in this period.",
+    "savedRunsOnly": "This tab shows the runs of the saved rule. Your changes are not saved yet, so no run here has used them."
+  },
+  "ruleSettings": {
+    "title": "Settings"
+  },
   "ruleChain": {
     "back": "Back to the rules",
     "on": "On",
@@ -6594,7 +6607,6 @@
     "copied": "A copy of the rule was made, switched off.",
     "openCopy": "Open the copy",
     "test": "Test this rule",
-    "log": "Run log",
     "testAsAccount": "The test reads pages as the account this rule acts as, and changes nothing.",
     "testAsYou": "The test reads pages as you, because the rule acts as someone else, and changes nothing.",
     "discardDraft": "Discard this rule? It was never saved.",
@@ -6664,7 +6676,14 @@
     "livesIn": "Kept in",
     "thisSpace": "This space",
     "theInstance": "The whole instance",
-    "triggerHolds": "Where the rule acts, the account it acts as and when it runs are in the settings of its trigger.",
+    "triggerHolds": "When the rule runs is in the settings of its trigger.",
+    "settingsHold": "Where the rule acts, the account it acts as and its incoming address are on the Settings tab.",
+    "openSettings": "Open the settings",
+    "tabsLabel": "Parts of this rule",
+    "tab_rule": "Rule",
+    "tab_runs": "Runs",
+    "tab_settings": "Settings",
+    "actsIn": "Acts in",
     "openTrigger": "Open the trigger's settings",
     "help": "Help",
     "suggested": "Suggestions",

@@ -10,7 +10,15 @@ import { TableBox, TableEmpty } from '../../components/table-box';
 import { useDates } from '../../dates';
 import { Link } from '../../router';
 import { tookParts, type Took } from './automation-model';
-import { RUN_STATUSES, stepNote, type LoggedRun, type LoggedStep } from './run-types';
+import { RunStepPages } from './run-step-pages';
+import {
+  RUN_STATUSES,
+  stepLines,
+  stepNote,
+  type LoggedRun,
+  type LoggedStep,
+  type StepLine,
+} from './run-types';
 
 const MARK_SIZE = 16;
 
@@ -42,27 +50,59 @@ function useRunWords(): { open: (run: LoggedRun) => string; stepsOf: (run: Logge
   };
 }
 
-function StepRow({ step }: { step: LoggedStep }) {
+/** What happened at a step: its state, how many lines it gathers when it was told with counts, and why. */
+function StepOutcome({ step }: { step: LoggedStep }) {
+  const { t } = useTranslation();
+  const note = stepNote(step.note);
+  const state = t(`automation.step_${step.state}`, { defaultValue: step.state });
+  return (
+    <>
+      {step.count !== undefined && step.count > 1
+        ? t('automation.stepCounted', { state, count: step.count })
+        : state}
+      {note && (
+        <span className="muted">
+          {' '}
+          {note.key === 'found'
+            ? t('automation.note_found', { count: note.count })
+            : t(`automation.note_${note.key}`)}
+        </span>
+      )}
+    </>
+  );
+}
+
+function StepRow({
+  line,
+  opened,
+  onShowPages,
+}: {
+  line: StepLine;
+  opened: boolean;
+  onShowPages: () => void;
+}) {
   const { t } = useTranslation();
   const tookWords = useTookWords();
-  const note = stepNote(step.note);
+  const { step } = line;
   return (
     <tr>
-      <td>{step.index + 1}</td>
+      <td>{line.label}</td>
       <td>{t(`rules2.action_${step.action}`, { defaultValue: step.action })}</td>
       <td>
-        {t(`automation.step_${step.state}`, { defaultValue: step.state })}
-        {note && (
-          <span className="muted">
-            {' '}
-            {note.key === 'found'
-              ? t('automation.note_found', { count: note.count })
-              : t(`automation.note_${note.key}`)}
-          </span>
-        )}
+        <StepOutcome step={step} />
       </td>
       <td>
-        {step.page_hidden ? (
+        {line.showPages > 0 ? (
+          <button
+            type="button"
+            aria-expanded={opened}
+            aria-controls={`step-pages-${step.place}`}
+            onClick={onShowPages}
+          >
+            {t('automation.showEachPage')}
+            <span className="visually-hidden"> {t('automation.showEachPageOf', { step: line.label })}</span>
+          </button>
+        ) : step.page_hidden ? (
           <span className="muted">{t('automation.pageHidden')}</span>
         ) : (
           (step.page_title ?? '')
@@ -77,6 +117,7 @@ function StepRow({ step }: { step: LoggedStep }) {
 function Steps({ run }: { run: LoggedRun }) {
   const { t } = useTranslation();
   const words = useRunWords();
+  const [shown, setShown] = useState<string | null>(null);
   if (run.steps.length === 0) {
     return <p className="muted">{run.page_hidden ? t('automation.pageHidden') : t('automation.noSteps')}</p>;
   }
@@ -93,14 +134,26 @@ function Steps({ run }: { run: LoggedRun }) {
         </tr>
       </thead>
       <tbody>
-        {run.steps.map((step, i) => (
-          <StepRow key={`${step.index}-${i}`} step={step} />
+        {stepLines(run.steps).map((line, i) => (
+          <Fragment key={`${line.step.place ?? line.step.index}-${i}`}>
+            <StepRow
+              line={line}
+              opened={shown !== null && shown === line.step.place}
+              onShowPages={() => setShown(shown === line.step.place ? null : (line.step.place ?? null))}
+            />
+            {shown !== null && shown === line.step.place && line.showPages > 0 && (
+              <tr id={`step-pages-${shown}`}>
+                <td colSpan={5}>
+                  <RunStepPages run={run} place={shown} />
+                </td>
+              </tr>
+            )}
+          </Fragment>
         ))}
       </tbody>
     </table>
   );
 }
-
 function RunRow({
   run,
   showRule,

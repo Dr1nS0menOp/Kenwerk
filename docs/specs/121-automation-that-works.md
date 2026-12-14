@@ -1,6 +1,6 @@
 # 121: Automation that works
 
-Status: draft (study AU, 2026-12-06). Waves AU4, AU1 and AU6 are built (2026-12-07; see "Wave AU4" and "Wave AU6"), and so is wave AU3, the Automation screen (PLT-105 to PLT-116 and PLT-118 to PLT-128); the other waves are not
+Status: draft (study AU, 2026-12-06). Waves AU4, AU1 and AU6 are built (2026-12-07; see "Wave AU4" and "Wave AU6"), and so is wave AU3, the Automation screen (PLT-105 to PLT-116 and PLT-118 to PLT-128), and wave AU2, the rule's own screen with its tabs (PLT-169 to PLT-171; see "Wave AU2"); the other waves are not
 Phase: before 1.0, decided by the product owner on 2026-12-07 for every wave AU1 to AU13 (blueprint 08, `05-waves-to-1-0.md`, section 5.4; answers to Q1 and Q2; AU12 still waits for SG5); automation stays an experimental part that starts off (ADR-043, ADR-055)
 Lines: PLT-026, PLT-027, PLT-059, PLT-060, PLT-062 to PLT-069, PLT-071 to PLT-073, PLT-075 to PLT-077, PLT-079, PLT-080, PLT-082 to PLT-086, PLT-088, PLT-105 to PLT-116, PLT-118 to PLT-128, PLT-137, PLT-138, PLT-144 to PLT-146, and the new lines PLT-165 to PLT-184 (blueprint 03, chapter 12)
 Decision record: ADR-058
@@ -500,7 +500,7 @@ Paths are relative to `/api/v1`. Every route goes through `httpapi.Router` with 
 
 | What | Route | Rule | Scope | Wave |
 |---|---|---|---|---|
-| Runs of a rule, with filters and paging | `GET /rules/{id}/runs?state=&since=&until=&cursor=` | `object:space.automation` | `content:read` | AU2 |
+| Runs of a rule, with filters and paging | `GET /rules/{id}/runs?status=&since=&until=&cursor=` | `object:space.automation` | `content:read` | AU2 |
 | One run with every step | `GET /rules/{id}/runs/{run}` | `object:space.automation` | `content:read` | AU2 |
 | The pages of one step of a run | `GET /rules/{id}/runs/{run}/steps/{key}/pages` | `object:space.automation` | `content:read` | AU2 |
 | Runs of every rule the caller may manage | `GET /spaces/{id}/runs`, `GET /admin/runs` | `object:space.automation`, `permission:administrator` | `content:read`, `admin:read` | AU3 |
@@ -564,7 +564,7 @@ During a rolling upgrade a node of the previous release serves requests beside a
 ## Load budget, all waves
 
 - **The editor (AU1, AU5):** nothing on the server beyond spec 091's check, at most one call per 400 milliseconds of typing. Undo, drag and zoom are in the browser.
-- **The Runs tab (AU2):** one indexed query on `automation_runs` by rule and time (the index exists), 50 rows a page, plus `titleFor` for each run's page, at most 50 permission checks. Budget: `rule runs` at the session and permission statements plus 2 plus one per row with a page, in `query_budget_test.go`.
+- **The Runs tab (AU2):** one indexed query on `automation_runs` by rule and time (the index exists), 50 rows a page, plus `titleFor` for each run's page, at most 50 permission checks. Built: the three routes are held in `query_budget_test.go` at 8 statements for a page of runs, 6 for one run and 7 for a page of a step's pages, with fifty distinct pages in the log: the pages of an answer are named in one query (D91).
 - **The Automation screen's Run log (AU3):** one query joined with the rules the caller may manage, 50 rows a page. Its budget is written by AU3.
 - **Sweeps (AU13):** see "Load budget of a sweep".
 - **Conditions (AU6):** a query condition costs one search as the account, through the search slots; a comparison costs nothing on the database beyond its values.
@@ -870,6 +870,15 @@ A node of the previous release reads a rule with one of the four kinds as `not_a
   - the load budget.
 - **Mutation lines** in `scripts/mutation-check.sh`, one for each rule that guards access, the format or a limit.
 
+## Wave AU2: the rule's own screen (built 2026-12-13)
+
+Built by wave AU2 for PLT-169 to PLT-171. The decisions, D87 to D97, are under Decisions. They were **decided on the product owner's behalf on 2026-12-13, and may be overruled**.
+
+- **The tabs.** A saved rule at `/rules/{id}` has the tabs Rule, Runs (`/rules/{id}/runs`) and Settings (`/rules/{id}/settings`); a rule that is not saved yet has no tab row. The draft, its Undo history and the header strip belong to the screen, so moving between the tabs asks nothing and loses nothing; leaving the screen still asks. An address under a rule that names no tab is not found. With `rule_cards` off the form shows at every rule address, as before.
+- **The Runs tab.** The run table of the Automation screen (AU3), fixed to this rule: no column for the rule, the filters for the status and the period, a line with how many runs show, and More for 50 more. Test this rule moved here from the header's More (D10), and the run log left the header's More, as the tab replaces it. An open row lists the steps by place with a count for each outcome, and Show each page opens the pages of a place, 50 at a time, each named as the viewer may see it or marked as a page they may not see.
+- **The Settings tab.** Name, owner, where the rule acts, the account it acts as, and the incoming address of a rule with that trigger (PLT-171). The trigger's settings now hold the trigger only. Fields of later waves show once those waves have landed.
+- **The routes** are in the table of routes, with the scope `content:read`. Only someone who manages the rule reads its runs. The tests are in `internal/app/rule_runs_test.go`, `internal/automation/ruleruns_test.go` and `web/e2e/rule-tabs.spec.ts`, and the mutation lines in `scripts/mutation-check.sh` are under "The Runs tab of a rule".
+
 ## Values (wave AU7)
 
 Built by wave AU7 for PLT-075 and PLT-076. The decisions of the wave, D48 to D68, are under Decisions. They were **decided on the product owner's behalf on 2026-12-07, and may be overruled**.
@@ -1063,6 +1072,22 @@ Changes after the review of wave AU8, decided on the product owner's behalf on 2
 - **D85. A body that cannot be read or parsed is answered, never passed on:** too large gives 413 and one that does not parse gives 400, as the save does.
 - **D86. The dialog always asks for a new try,** even when the rule has a fresh one, because the counts of an earlier try are not kept (accepted by the product owner; spec line "the dialog shows the counts of a fresh try" is read this way).
 
+Decisions of wave AU2, decided on the product owner's behalf on 2026-12-13, and open to renumbering like the ones above.
+
+- **D87. The filter of the Runs route is `status`, as in the Automation screen's run log,** not `state` as the first table of routes had it. One word for one concept; the values are the same.
+- **D88. A run tells its steps by place, with counts, and never holds the id of a page.** The place of a step is the part of its stored key before the colon: `2`, or `3.1` for step 1 inside step 3. `GET /rules/{id}/runs` and `GET /rules/{id}/runs/{run}` give one line for each place, state and note, with `count` (lines) and `pages` (lines that named a page) and the time taken added up. A step that ran for a thousand pages is one line. The pages of a place come only from the third route, in the order they were done.
+- **D89. The `{key}` of the pages route is the place,** written as one or two numbers of at most three digits each. Another text is a 400; a place the run has no step of is a 404, so the route cannot be used to find what a run did not do.
+- **D90. The cursor of the pages of a step is a count of lines to skip,** a whole number, because the pages of a step are a list inside one stored run and not rows of a table. A cursor that is not a whole number from 0 up is a 400.
+- **D91. The pages of an answer are named in one query, the way the Automation screen's run log names them (`nameThePages`).** The first build asked `titleFor` for each page, about three statements a page and 156 for a page of 50 pages; after the review of the wave all three routes use the batch way, through `perm_visible_pages` with the credential's space limit, so the cost is flat: 8, 6 and 7 statements for the runs of a rule, one run and the pages of a step, with fifty distinct pages in the log (`query_budget_test.go`). At 50 to a page the cap of 500 titles is never reached. A failed query is returned as an error and is never read as a page the reader may not see. `titleFor` is gone, as nothing else used it.
+- **D92. Only a manager of the rule reads its runs,** as for the rule itself: a manager of its space, or an administrator for a rule of the instance. Everyone else is refused. Every query holds the rule's id, so a cursor or a run id of another rule reaches nothing.
+- **D93. The answer of the runs route is the run log's:** `runs`, `total`, `total_capped` and `next`, with `total` counted on the first page only. The old plain list is gone; the old form of the screen reads the same fields it did before (`state`, `report`, `page_title`, `steps`).
+- **D94. The Rule tab's details keep what a rule that is not saved has no Settings tab for.** A new rule shows where it acts and the account in its details; a saved rule shows a link to the Settings tab there instead.
+- **D95. The step number of a step inside an arm is that of the step that holds it.** AU3 gave steps with a key such as `3.1:<page>` or `3.limit` the number 0; they now count under their outer step, in the run log and in the Runs tab.
+
+Changes after the review of wave AU2, decided on the product owner's behalf on 2026-12-13, and open to renumbering like the ones above.
+
+- **D96. A credential limited to some spaces never manages a rule of the instance.** A rule of the instance belongs to no space, so such a credential has none to show for it, and `mayManage` refuses it when the rule has no space, even when the person behind it is an administrator. This closes a gap that the runs routes shared with reading, changing and deleting a rule of the instance (`GET`, `PUT` and `DELETE /rules/{id}`), and also making one. The three lists of the administration (rules, run log and usage) keep their door open to such a credential, as wave AU3 built them: their queries narrow what they read to the credential's spaces (`mayManageNarrowed`). The list of rules does so too: in the administration it keeps a rule of the instance only for a credential that is not limited. The scope `content:read` of the runs routes stays, because the rule of the instance is now refused first.
+- **D97. A cursor past the end of the pages of a step is a 400.** The end itself is an empty page. A cursor larger than the number of pages no longer gives a negative `next`; the next cursor is computed from what is left, so it cannot overflow.
 ## Questions for the product owner
 
 1. **Before or after 1.0?** **Answered by the product owner on 2026-12-07: before 1.0, all the AU waves.** The question as asked: automation is an experimental part that starts off, so it cannot hold 1.0 back (ADR-043). Recommended then: after 1.0, as the roadmap had it. If you want automation to work well in 1.0 even while experimental, the waves that matter most are AU1 (the editor), AU2 (the rule's screen with Runs), AU4, AU5 and AU13 (one rule over a space) and AU8 (the guard for dangerous steps), about 45 hours together.
@@ -1080,7 +1105,7 @@ Changes after the review of wave AU8, decided on the product owner's behalf on 2
 
 - [ ] Every line of the table "Every planned line, and where it lands" is in the lines of exactly one wave in the roadmap, and nothing that works today stops working: Find pages, the incoming addresses already handed out, the form while `rule_cards` is off, and the holder rules.
 - [x] AU1: a placeholder, a condition and an action can be removed from the keyboard and by Remove on a placeholder's list; a card can be dragged with a mouse and on a touch screen, and Escape cancels; the wheel and a pinch zoom around the pointer between 20 and 200 percent, and Fit shows the whole chain; Undo and Redo reverse and repeat every change; axe finds nothing from 50 to 150 percent, with a menu open and while a card is dragged.
-- [ ] AU2: a saved rule has the tabs Rule, Runs and Settings, each with its own address; the Runs tab shows each step of a run, and never a title the viewer may not see.
+- [x] AU2: a saved rule has the tabs Rule, Runs and Settings, each with its own address; the Runs tab shows each step of a run, and never a title the viewer may not see.
 - [ ] AU4 and AU13: the rule "on a schedule, for each page of this space, if it has the label *archive*, archive it" archives every visible page with that label, over several runs if needed, never acts twice on a page after a crash, and never sees a page its account cannot.
 - [ ] AU7: every field that takes values has the picker, with a search, a filter by kind and groups under what gives them; a placeholder that does not exist is a problem beside its field and the rule cannot be switched on; a value of something the account of the rule may not see (a comment for editors, the name of a person without the permission to view profiles) is never filled in and the step is skipped without saying what it was.
 - [ ] AU8: a rule with a dangerous step cannot be switched on without its holder's fresh dry run and confirmation, through the screen, the API or MCP.

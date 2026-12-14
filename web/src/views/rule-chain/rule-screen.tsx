@@ -14,6 +14,7 @@ import { Menu, MenuItem, MenuSeparator } from '../../components/menu';
 import { Notice } from '../../components/notice';
 import { useDelayed } from '../../components/quick-search';
 import { SplitButton } from '../../components/split-button';
+import { Tabs } from '../../components/tabs';
 import { useToast } from '../../components/toast';
 import { ConfirmDialog, Dialog, ErrorNote, Loading } from '../../components/ui';
 import { guardLeaving, navigate } from '../../router';
@@ -27,7 +28,7 @@ import {
   type Definition,
   type Rule,
 } from '../rule-definition';
-import { RuleView, RunLog, TestRun } from '../rules';
+import { RuleView, TestRun } from '../rules';
 import { SpaceToolFrame } from '../space-settings-frame';
 import { SwitchOnDialog } from '../switch-on';
 import { Canvas, focusCard } from './chain';
@@ -43,12 +44,18 @@ import {
   type Chain,
 } from './chain-model';
 import { Panel } from './panel';
+import { RULE_TABS, ruleTabAddress, staysOnRule, type RuleTab } from './rule-tabs';
+import { RuleRunsTab } from './rule-runs-tab';
+import { RuleSettingsTab } from './rule-settings-tab';
 import { HistoryButtons, useHistoryKeys, useHistorySteps } from './history-steps';
 import { useDraft } from './use-draft';
 import { useStepActions } from './use-step-actions';
 
 /** How long the screen waits after the last change before it asks the server to check (point 27). */
 const CHECK_PAUSE_MS = 400;
+
+/** The element that shows the content of the chosen tab of a saved rule. */
+const TAB_PANEL_ID = 'rule-tab-panel';
 
 /** Where a rule is kept: its space, or the instance. */
 interface Place {
@@ -58,14 +65,15 @@ interface Place {
 }
 
 /** A rule, as the form or as cards, whichever the installation has on (D1). */
-export function RuleScreen({ ruleId }: { ruleId: string }) {
+export function RuleScreen({ ruleId, tab }: { ruleId: string; tab: RuleTab }) {
   const capabilities = useKnownCapabilities();
   if (!capabilities) return <Loading />;
+  // The tabs belong to the cards (PLT-169): the form has one screen, whatever the address says.
   if (!capabilities.rule_cards) return <RuleView ruleId={ruleId} />;
-  return <SavedRuleChain ruleId={ruleId} />;
+  return <SavedRuleChain ruleId={ruleId} tab={tab} />;
 }
 
-function SavedRuleChain({ ruleId }: { ruleId: string }) {
+function SavedRuleChain({ ruleId, tab }: { ruleId: string; tab: RuleTab }) {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: ['rule', ruleId], queryFn: () => api.get<Rule>(`/rules/${ruleId}`) });
   // Someone who may not manage a rule learns nothing of it, not even that it exists.
@@ -86,6 +94,7 @@ function SavedRuleChain({ ruleId }: { ruleId: string }) {
           key={rule.id}
           place={place}
           saved={rule}
+          tab={tab}
           start={toChain(rule.definition)}
           startName={rule.name}
         />
@@ -166,12 +175,14 @@ function askedBeforeSwitchingOn(err: ApiError): boolean {
 /** What the header says about saving (PLT-130). */
 type SaveState = 'saved' | 'new' | 'changed' | 'savedOff';
 
-function useLeaveGuard(dirty: boolean, onBlocked: (to: string) => void) {
+/** Asks before leaving with changes. The tabs of a saved rule are not leaving: the draft belongs to the screen. */
+function useLeaveGuard(dirty: boolean, ruleId: string | null, onBlocked: (to: string) => void) {
   const blocked = useRef(onBlocked);
   blocked.current = onBlocked;
   useEffect(() => {
     if (!dirty) return;
     guardLeaving((to) => {
+      if (ruleId && staysOnRule(to, ruleId)) return true;
       blocked.current(to);
       return false;
     });
@@ -182,7 +193,7 @@ function useLeaveGuard(dirty: boolean, onBlocked: (to: string) => void) {
       guardLeaving(null);
       window.removeEventListener('beforeunload', warn);
     };
-  }, [dirty]);
+  }, [dirty, ruleId]);
 }
 
 function download(name: string, definition: Definition) {
@@ -205,12 +216,15 @@ interface SaveBody {
 function RuleEditor({
   place,
   saved,
+  tab = 'rule',
   start,
   startName,
   fromTemplate = false,
 }: {
   place: Place;
   saved: Rule | null;
+  /** The tab of a saved rule; a rule not saved yet has only Rule. */
+  tab?: RuleTab;
   start: Chain;
   startName: string;
   fromTemplate?: boolean;
@@ -225,14 +239,14 @@ function RuleEditor({
   const [selected, setSelected] = useState<number | null>(saved ? null : 0);
   const [said, setSaid] = useState('');
   const [leaving, setLeaving] = useState<string | null>(null);
-  const [asking, setAsking] = useState<'takeOver' | 'delete' | 'test' | 'log' | null>(null);
+  const [asking, setAsking] = useState<'takeOver' | 'delete' | 'test' | null>(null);
   // The saved rule that waits for its holder to try its dangerous steps and confirm (PLT-178).
   const [switching, setSwitching] = useState<Rule | null>(null);
 
   const definition = toDefinition(chain);
   const raw = canonical(definition);
   const dirty = !saved || raw !== canonical(saved.definition) || name !== saved.name;
-  useLeaveGuard(dirty, setLeaving);
+  useLeaveGuard(dirty, saved?.id ?? null, setLeaving);
 
   const checkedRaw = useDelayed(raw, CHECK_PAUSE_MS);
   const check = useQuery({
@@ -376,7 +390,7 @@ function RuleEditor({
   const state: SaveState = !saved ? 'new' : dirty ? 'changed' : savedOff ? 'savedOff' : 'saved';
   const failure = save.error ?? turnOff.error ?? copy.error ?? remove.error;
   return (
-    <div className="rule-screen" onBlur={history.endTyping}>
+    <div className={saved ? 'rule-screen with-tabs' : 'rule-screen'} onBlur={history.endTyping}>
       <header className="rule-strip">
         <button type="button" className="boxed" onClick={() => navigate(place.listAddress)}>
           <IconArrowBack size={18} />
@@ -420,13 +434,21 @@ function RuleEditor({
             <MenuItem onClick={() => download(saved?.name ?? name, saved?.definition ?? definition)}>
               {t('rules2.export')}
             </MenuItem>
-            {saved && <MenuItem onClick={() => setAsking('test')}>{t('ruleChain.test')}</MenuItem>}
-            {saved && <MenuItem onClick={() => setAsking('log')}>{t('ruleChain.log')}</MenuItem>}
             <MenuSeparator />
             <MenuItem onClick={() => setAsking('delete')}>{t('common.delete')}</MenuItem>
           </Menu>
         </span>
       </header>
+      {saved && (
+        <Tabs
+          label={t('ruleChain.tabsLabel')}
+          panel={TAB_PANEL_ID}
+          tabs={RULE_TABS}
+          current={tab}
+          name={(name) => t(`ruleChain.tab_${name}`)}
+          onChange={(next) => navigate(ruleTabAddress(saved.id, next))}
+        />
+      )}
       <div className="visually-hidden" role="status">
         {said}
       </div>
@@ -435,39 +457,53 @@ function RuleEditor({
         <Notice kind="info">{t('ruleChain.heldBy', { name: saved.owner_name })}</Notice>
       )}
       {check.isError && <p className="muted">{t('ruleChain.checkStale')}</p>}
-      <div className="rule-body">
-        <Canvas
-          chain={chain}
-          names={names}
-          problems={placed.byCard}
-          dangerous={dangerous}
-          selected={selected}
-          actions={actions}
-          onChange={setChain}
-          onSelect={setSelected}
-          onSay={setSaid}
-          onFocus={focusOn}
-        />
-        <Panel
-          chain={chain}
-          place={place}
-          saved={saved}
-          name={name}
-          names={names}
-          problems={placed}
-          offered={offered}
-          dangerous={dangerous}
-          needInput={needInput}
-          fromTemplate={fromTemplate && !saved}
-          selected={selected}
-          onName={setName}
-          onChange={setChain}
-          onSelect={setSelected}
-          onSay={setSaid}
-          onCheck={() => void check.refetch()}
-          actions={actions}
-        />
-      </div>
+      <div
+        id={TAB_PANEL_ID}
+        role={saved ? 'tabpanel' : undefined}
+        aria-labelledby={saved ? `${TAB_PANEL_ID}-tab-${tab}` : undefined}
+      >
+        {saved && tab === 'runs' && (
+          <RuleRunsTab ruleId={saved.id} changed={dirty} onTest={() => setAsking('test')} />
+        )}
+        {saved && tab === 'settings' && (
+          <RuleSettingsTab saved={saved} chain={chain} name={name} onName={setName} onChange={setChain} />
+        )}
+        {(!saved || tab === 'rule') && (
+          <div className="rule-body">
+            <Canvas
+              chain={chain}
+              names={names}
+              problems={placed.byCard}
+              dangerous={dangerous}
+              selected={selected}
+              actions={actions}
+              onChange={setChain}
+              onSelect={setSelected}
+              onSay={setSaid}
+              onFocus={focusOn}
+            />
+            <Panel
+              chain={chain}
+              place={place}
+              saved={saved}
+              name={name}
+              names={names}
+              problems={placed}
+              offered={offered}
+              dangerous={dangerous}
+              needInput={needInput}
+              fromTemplate={fromTemplate && !saved}
+              selected={selected}
+              onName={setName}
+              onChange={setChain}
+              onSelect={setSelected}
+              onSay={setSaid}
+              onCheck={() => void check.refetch()}
+              actions={actions}
+            />
+          </div>
+        )}
+      </div>{' '}
       {leaving !== null && (
         <ConfirmDialog
           title={t('ruleChain.leaveTitle')}
@@ -517,11 +553,6 @@ function RuleEditor({
         <Dialog title={t('ruleChain.test')} onClose={() => setAsking(null)}>
           <p className="muted">{saved.you_hold ? t('ruleChain.testAsAccount') : t('ruleChain.testAsYou')}</p>
           <TestRun rule={saved} />
-        </Dialog>
-      )}
-      {asking === 'log' && saved && (
-        <Dialog title={t('ruleChain.log')} onClose={() => setAsking(null)}>
-          <RunLog rule={saved} />
         </Dialog>
       )}
     </div>
