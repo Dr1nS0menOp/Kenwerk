@@ -117,7 +117,10 @@ async function scrollPartlyUnderTheBar(page: Page, selector: string, barHeight: 
       room.style.blockSize = '3000px';
       document.body.append(room);
       const { height } = field.getBoundingClientRect();
-      window.scrollBy({ top: field.getBoundingClientRect().top - (bar + free - height), behavior: 'instant' });
+      window.scrollBy({
+        top: field.getBoundingClientRect().top - (bar + free - height),
+        behavior: 'instant',
+      });
       const { top, bottom } = field.getBoundingClientRect();
       return { top: Math.round(top), bottom: Math.round(bottom) };
     },
