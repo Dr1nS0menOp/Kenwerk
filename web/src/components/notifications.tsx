@@ -123,6 +123,9 @@ export function useNotificationSentence() {
     ) {
       return t(`notifications.schedule_failed_${n.data.failure}`, { name, page });
     }
+    if (n.type === 'rule' && n.data.what) {
+      return t(`notifications.rule_${n.data.what}`, { rule: n.data.rule, page });
+    }
     const words = t(`notifications.type_${n.type}`, { name, page, file: n.data.filename });
     // One mention for a whole set of pages says how many more of them mention the person (TPL-721).
     if (n.type === 'mention' && Array.isArray(n.data.pages) && n.data.pages.length > 1) {

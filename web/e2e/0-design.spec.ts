@@ -3043,6 +3043,29 @@ test.describe('the look of every kind of screen', () => {
           await page.context().close();
         });
 
+        test('RuleScreen: the question before someone else takes a rule over, with its reason', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          // The reader holds this rule, so the page is shown as if somebody else did.
+          await page.route(`**/api/v1/rules/${chainRuleId}`, async (route) => {
+            if (route.request().method() !== 'GET') return route.continue();
+            const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+            return route.fulfill({
+              json: { ...real, you_hold: false, you_may_change: false, owner_name: 'Sam Holder' },
+            });
+          });
+          await openRule(page, chainRuleId, /Tells the owner: Please look at/);
+          await page.getByRole('button', { name: 'More', exact: true }).click();
+          await page.getByRole('menuitem', { name: 'Take over' }).click();
+          const dialog = page.getByRole('dialog', { name: 'Take over this rule?' });
+          await expect(dialog).toBeVisible();
+          await dialog.getByRole('textbox').fill('The owner is on leave until January.');
+          await picture(page, 'rule-take-over');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
         test('RuleScreen: a step with a missing value and the value picker', async ({ browser }) => {
           const page = await newReaderPage(browser, 'light');
           await openRule(page, chainRuleId, /Tells the owner: Please look at/);

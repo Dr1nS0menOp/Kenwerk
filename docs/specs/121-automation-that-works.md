@@ -1,6 +1,6 @@
 # 121: Automation that works
 
-Status: draft (study AU, 2026-12-06). Waves AU4, AU1 and AU6 are built (2026-12-07; see "Wave AU4" and "Wave AU6"), and so is wave AU3, the Automation screen (PLT-105 to PLT-116 and PLT-118 to PLT-128), and wave AU2, the rule's own screen with its tabs (PLT-169 to PLT-171; see "Wave AU2"); wave AU10, signed outgoing calls and the refusal of the instance's own origin (PLT-145, PLT-182, PLT-184), is built (2026-12-13; see "Outgoing calls (wave AU10)"); wave AU5, *for each* on the screen (the arm, the kind in the add menu, dragging into and out of an arm; PLT-138, and PLT-137 in part), is built (2026-12-14; see "Wave AU5"); the other waves are not
+Status: draft (study AU, 2026-12-06). Waves AU4, AU1 and AU6 are built (2026-12-07; see "Wave AU4" and "Wave AU6"), and so is wave AU3, the Automation screen (PLT-105 to PLT-116 and PLT-118 to PLT-128), and wave AU2, the rule's own screen with its tabs (PLT-169 to PLT-171; see "Wave AU2"); wave AU10, signed outgoing calls and the refusal of the instance's own origin (PLT-145, PLT-182, PLT-184), is built (2026-12-13; see "Outgoing calls (wave AU10)"); wave AU5, *for each* on the screen (the arm, the kind in the add menu, dragging into and out of an arm; PLT-138, and PLT-137 in part), is built (2026-12-14; see "Wave AU5"), and so is wave AU11, the rule's details, who may change it, the take-over with a reason, labels, new triggers and templates (PLT-059, PLT-060, PLT-079, PLT-080, PLT-082 to PLT-084, PLT-086, PLT-088, PLT-144; 2026-12-14; see "Details and triggers (wave AU11)"); the other waves are not
 Phase: before 1.0, decided by the product owner on 2026-12-07 for every wave AU1 to AU13 (blueprint 08, `05-waves-to-1-0.md`, section 5.4; answers to Q1 and Q2; AU12 still waits for SG5); automation stays an experimental part that starts off (ADR-043, ADR-055)
 Lines: PLT-026, PLT-027, PLT-059, PLT-060, PLT-062 to PLT-069, PLT-071 to PLT-073, PLT-075 to PLT-077, PLT-079, PLT-080, PLT-082 to PLT-086, PLT-088, PLT-105 to PLT-116, PLT-118 to PLT-128, PLT-137, PLT-138, PLT-144 to PLT-146, and the new lines PLT-165 to PLT-184 (blueprint 03, chapter 12)
 Decision record: ADR-058
@@ -929,6 +929,31 @@ Built by wave AU10 for PLT-145, PLT-182 and PLT-184. The decisions of the wave, 
 
 **Old and new nodes side by side.** The migration only adds a table. An older node sends the calls of a rule unsigned and does not know the secret, until the upgrade is done (spec 034's reseal covers the new columns on the new node).
 
+## Details and triggers (wave AU11)
+
+Built by wave AU11 for PLT-059, PLT-060, PLT-079, PLT-080, PLT-082, PLT-083, PLT-084, PLT-086, PLT-088 and PLT-144. The decisions of the wave, D111 to D124, are under Decisions. They were **decided on the product owner's behalf on 2026-12-14, and may be overruled**, and the numbers may change when other waves land their own.
+
+**The details.** A rule has a description (at most 1,000 characters), labels (at most 20, each cleaned the way `labels.Clean` writes one, once each, sorted), who may change it (`owner` or `managers`) and what a failed run tells its owner (`first`, `every` or `never`). The fields are in the Settings tab of the saved rule and in the details card of a new one, they are fields of `Input` and of `Rule` in the API (`description`, `labels`, `who_may_change`, `failure_notice`, `from_template`, `you_may_change`), and the migration `0105_rule_details.sql` only adds columns. A request that does not name a field keeps it, so an older client never wipes a description.
+
+**Who may change a rule (PLT-082, D24).** `Service.Update` sends a request to one of four ways: the holder's `change`, the `take_over` of PLT-083 (`takeOver`), a change by someone who manages automation where the holder chose `managers` (`changeAsManager`), and otherwise `switchOff`, the change that only switches a rule off. `changeAsManager` always writes the rule off, never touches the account or the holder's own choices (who may change, the failure notice), refuses to switch a rule on, keeps a pause, and tells the holder and the account. A request that changes nothing writes nothing.
+
+**Take-over with a reason (PLT-083).** `take_over_reason` is required with `take_over`, trimmed, 1 to 500 characters (`cleanReason`). It is kept in the audit entry `rule.taken_over` and nowhere else: not in the outbox event, not in the notices. The rule starts off, as spec 092 D3 decided.
+
+**Audit.** `rule.changed` holds the names of the fields that changed (`name`, `definition`, `description`, `labels`, `enabled` and so on), never their text, and `by_other_than_holder` when a manager made the change. `rule.labels_changed` holds the labels and what was `added` and `removed`; it is also written when a rule is made with labels.
+
+**Failure notices (PLT-080).** `never` tells nothing. `every` tells at most once an hour, kept by a conditional update, so two nodes tell once. `first` tells when the failed run is the first after a run that went well (done or failed, the earlier one counts). Only the notice that a run failed is governed; the notices of a pause, a stop, a take-over and a change by someone else are always told.
+
+**The daily notice of D66.** The periodic task `tell-owners-of-skipped-values` runs every hour. A rule qualifies when it had a run that finished in the last 24 hours and every such run skipped a step for `value_not_available`. The owner is told once, kept by a conditional update of `skip_told_at`, at most 500 rules a pass; `never` silences it. The notice says only that a step was skipped, never what the value was.
+
+**New triggers (PLT-059, PLT-060).** `database.created`, `folder.created`, `task.changed`, `task.reopened`, `attachment.added_page`, `attachment.added_post`, `attachment.removed_page` and `attachment.removed_post`. A rule that uses one is format 2, so an older node, which would not know it, runs nothing (spec 121 D21). The older `attachment.added`, `attachment.removed` and `task.ticked` stay valid and are not offered. A task trigger is chosen as one entry, "A task", with the choice ticked, reopened or either.
+
+**Labels in the list (PLT-084).** The list of rules filters by a label with an exact match, and the labels column shows them.
+
+**Templates (PLT-086, PLT-088, PLT-144).** Six templates join the library: `newOwner`, `archiveInactive`, `replaceLabel`, `ownerOnMove`, `restrictOnMove` and `labelByPeople`. Each says in one line which steps wait for a choice. `newOwner` uses the *for each* card, and so it needs the card of wave AU5 on the canvas to be edited as cards. A rule started from a template carries `from_template`, and the details show the mark "From a template" for as long as it is set.
+
+**Load budget.** The columns are read with the row, so a rule costs no more statements than before. The label filter is one array test on the row. The daily notice is one query over the runs of the last 24 hours and at most 500 conditional updates an hour. The attachment trigger reads one page's kind for each attachment event.
+
+**Old and new nodes side by side.** The migration is expand only. An older node does not read the new columns, ignores them on write, and runs no rule with a format 2 trigger.
 ## Waves
 
 Sizes as blueprint 08, 5.3: S about 3 to 4 hours, M about 6, L about 9. Each wave starts by checking its lines against the code, writes its tests first, and ends with `make check` green and its pictures seen by the product owner. **Sonnet** builds every wave unless it says Opus. Where an Opus review is asked, it covers the named functions and their tests and mutation lines only, not the whole wave.
@@ -1148,6 +1173,22 @@ Decisions of wave AU10. They were decided on the product owner's behalf on 2026-
 - **D132. A *for each* step is removed, copied and moved with its arm; a step of an arm alone.** Undo of a removal puts the whole block back, and puts nothing back when the arm it came from has been removed since, so the chain never holds an order a rule cannot have.
 - **D133. The tag and the empty arm are words.** The tag of the arm is the kind's name in capitals by style only, an empty arm says "Nothing inside yet. Add a step to its arm.", and a screen reader hears "Inside the For each step" before the title of every inner card. No colour carries the meaning.
 
+Decisions of wave AU11. They were decided on the product owner's behalf on 2026-12-14 where the spec left the question open, and they may be renumbered when other waves land their own.
+
+- **D111. The description and the labels are cleaned on the server.** The description is trimmed and at most 1,000 characters; the labels go through `labels.Clean`, once each, sorted, at most 20, and are stored as `text[]`. A field that is not named in a request keeps its value (a pointer in `Input`), so an old client never wipes the details.
+- **D112. Who may change is `owner` or `managers`, the failure notice `first`, `every` or `never`;** the defaults are `owner` and `first`. The two are the holder's: someone else who changes them is refused with 409. `from_template` is a key of at most 40 letters and digits, set when the rule is made and never changed.
+- **D113. Any manager may take over a rule, as before, and gives a reason.** PLT-083 asks only for the reason: 1 to 500 characters, trimmed, kept in the audit entry `rule.taken_over` (key `reason`, as other reasons in the audit are kept), and not in the outbox event or the notices.
+- **D114. A change by a manager is always a change to off.** `changeAsManager` writes `enabled = false` whatever the request says, refuses to switch a rule on, refuses another account or another holder's choice, keeps a pause, and writes only name, definition, description and labels, under a guard that the rule is still the same owner, account and `managers`; a rule that moved under it gives 409 `rule_changed`.
+- **D115. The audit holds names of fields, never their text.** `rule.changed` has `changed`, and `by_other_than_holder` for a manager's change; `rule.labels_changed` has `labels`, `added` and `removed`, because a label is a name an administrator may want to see, and is also written when a rule is made with labels.
+- **D116. The failure notice governs only the notice that a run failed.** `first` is the first failure after a finished run that did not fail; `every` is at most once an hour, kept by a conditional update with its rows checked; the other notices are always told.
+- **D117. The daily notice of D66 is a periodic task that runs every hour.** A rule qualifies when every run that finished in the last 24 hours skipped a step with `value_not_available`; it is told once a day by a conditional update, at most 500 rules a pass, and `never` silences it.
+- **D118. The new task triggers are `task.changed` (either) and `task.reopened`;** `task.done` also gives `task.changed`. The old `task.ticked` stays, and the old `attachment.added` and `attachment.removed` stay valid and are not offered.
+- **D119. An attachment trigger knows if the page is a page or a blog post** by reading its kind once when the event is handled, and `folder.created` and `database.created` come from the kind in the payload of `page.created`.
+- **D120. A rule with a trigger of a new kind is format 2.** The table of formats covers triggers as well as steps, so a node that does not know the trigger never runs the rule (D21).
+- **D121. The list filters by label with an exact match** on the cleaned label; a label that cannot be written matches nothing.
+- **D122. The template mark shows whenever the rule has a `from_template`,** not only until the first save; this replaces spec 091 D13.
+- **D123. The template `newOwner` uses the *for each* card of wave AU5,** and works as JSON on the API before the card lands.
+- **D124. A person who may change but does not hold a rule sees the holder's choices, and cannot change them.** `you_may_change` is true for the holder and for everyone who manages automation where the holder chose `managers`.
 ## Questions for the product owner
 
 1. **Before or after 1.0?** **Answered by the product owner on 2026-12-07: before 1.0, all the AU waves.** The question as asked: automation is an experimental part that starts off, so it cannot hold 1.0 back (ADR-043). Recommended then: after 1.0, as the roadmap had it. If you want automation to work well in 1.0 even while experimental, the waves that matter most are AU1 (the editor), AU2 (the rule's screen with Runs), AU4, AU5 and AU13 (one rule over a space) and AU8 (the guard for dangerous steps), about 45 hours together.
@@ -1172,6 +1213,7 @@ Decisions of wave AU10. They were decided on the product owner's behalf on 2026-
 - [ ] AU8: a rule with a dangerous step cannot be switched on without its holder's fresh dry run and confirmation, through the screen, the API or MCP.
 - [ ] AU9: an unsigned, wrongly signed, late, repeated, too large or too frequent call starts nothing and pauses nothing; a body value never chooses what a step acts on.
 - [x] AU10: an outgoing call is signed, never reaches the instance's own address or a non-public one, and leaves no secret or body in any log.
+- [x] AU11: a rule has a description, labels, who may change it and a failure notice; a take-over needs a reason that only the audit log keeps; a change by a manager the holder allowed leaves the rule off and tells the holder; a run that fails tells its owner as the rule says; the new triggers start rules and an older node runs none of them.
 - [ ] Each wave's mutation lines are in `scripts/mutation-check.sh`, and each wave's routes are in `docs/api/routes.txt` with their scope.
 
 ## How the product owner tests it

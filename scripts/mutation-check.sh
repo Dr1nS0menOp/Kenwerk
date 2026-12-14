@@ -5779,7 +5779,86 @@ mutate "the feed leaves out who made a change" internal/feed/feed.go \
   's.replace("COALESCE((SELECT u.display_name FROM users u WHERE u.id = c.author_id), \x27\x27) AS author", "\x27\x27 AS author")' ./internal/feed/ -run '^TestRecentNamesTheAuthorOfEachItemFromEveryStep$'
 mutate "the feed of a space ignores the spaces of the credential" internal/feed/feed.go \
   's.replace("ELSE ARRAY(SELECT s FROM unnest(` + credential + `::uuid[]) s WHERE s = ` + space + `) END)", "ELSE ARRAY[` + space + `]::uuid[] END)")' ./internal/feed/ -run '^TestTheReadByPagesIsTheWholeFeedWhateverItsLimitAndSpace$'
-if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+# Spec 121, wave AU11: details, who may change a rule, the take-over with a reason, failure notices, new triggers.
+mutate "a manager cannot change a rule its holder opened to managers" internal/automation/service.go \
+  's.replace("case r.mayBeChangedByManagers():", "case false \x26\x26 r.mayBeChangedByManagers():")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "any manager changes a rule its holder kept to itself" internal/automation/service.go \
+  's.replace("case r.mayBeChangedByManagers():", "case true:")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "a change by a manager leaves a rule that is on switched on" internal/automation/service.go \
+  's.replace("SET name = $2, enabled = false, definition = $3, trigger = $4, next_run_at = $5,\n\t\t\tupdated_at", "SET name = $2, definition = $3, trigger = $4, next_run_at = $5,\n\t\t\tupdated_at")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "a manager switches a rule on" internal/automation/service.go \
+  's.replace("r.holderDetailsDiffer(in) || (in.Enabled \x26\x26 !r.Enabled)", "r.holderDetailsDiffer(in)")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "a manager lends the rule another account" internal/automation/service.go \
+  's.replace("if otherAccount || r.holderDetailsDiffer(in)", "if r.holderDetailsDiffer(in)")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "a manager chooses what a failure tells the owner" internal/automation/details.go \
+  's.replace("(in.FailureNotice != nil \x26\x26 *in.FailureNotice != r.FailureNotice)", "false")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "a manager chooses who may change the rule" internal/automation/details.go \
+  's.replace("(in.WhoMayChange != nil \x26\x26 *in.WhoMayChange != r.WhoMayChange) ||", "false ||")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "someone who may only switch off changes the description" internal/automation/service.go \
+  's.replace("otherAccount || !details.none()", "otherAccount")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$|^TestARuleKeepsItsDetailsAndAnOldClientNeverWipesThem$'
+mutate "a change by a manager tells nobody" internal/automation/service.go \
+  's.replace("return s.tellHolders(ctx, tx, c, e.before, \"changed_by_other\")", "return nil")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "whoever changes a rule is told of it too" internal/automation/service.go \
+  's.replace("if person == c.UserID {\n\t\t\tcontinue\n\t\t}", "")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$|^TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit$'
+mutate "a change by a manager is not marked in the audit" internal/automation/service.go \
+  's.replace("audited[\"by_other_than_holder\"] = true", "")' $app -run '^(TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails|TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder|TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses|TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain)$'
+mutate "a take-over needs no reason" internal/automation/details.go \
+  's.replace("if reason == \"\" || utf8.RuneCountInString(reason) > maxReasonRunes {", "if utf8.RuneCountInString(reason) > maxReasonRunes {")' ./internal/automation/ -run '^TestAReasonIsNeededAndShortAndTrimmed$'
+mutate "a reason can be any length" internal/automation/details.go \
+  's.replace("if reason == \"\" || utf8.RuneCountInString(reason) > maxReasonRunes {", "if reason == \"\" {")' ./internal/automation/ -run '^TestAReasonIsNeededAndShortAndTrimmed$'
+mutate "the reason of a take-over is not kept" internal/automation/service.go \
+  's.replace("\"reason\": reason})", "})")' $app -run '^TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit$'
+mutate "a take-over does not tell the previous holder" internal/automation/service.go \
+  's.replace("return s.tellHolders(ctx, tx, c, previous, \"taken_over\")", "return nil")' $app -run '^TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit$'
+mutate "a change of labels is not audited" internal/automation/service.go \
+  's.replace("if !details.has(\"labels\") {", "if true {")' $app -run '^TestTheLabelsAndChangesOfARuleAreAudited$'
+mutate "a rule changes with no field named in the audit" internal/automation/service.go \
+  's.replace("return append(changed, details.fields...), nil", "return changed, nil")' $app -run '^TestTheLabelsAndChangesOfARuleAreAudited$'
+mutate "a label twice in a rule is kept twice" internal/automation/details.go \
+  's.replace("out = slices.Compact(out)", "")' ./internal/automation/ -run '^TestLabelsAreCleanedSortedOnceEachAndTheChangeNamesWhatCameAndWent$'
+mutate "a rule may have any number of labels" internal/automation/details.go \
+  's.replace("len(out) > maxRuleLabels", "len(out) > maxRuleLabels+1000")' ./internal/automation/ -run '^TestBadDetailsAreRefusedAndLeaveTheRuleAlone$'
+mutate "a description may be any length" internal/automation/details.go \
+  's.replace("utf8.RuneCountInString(text) > maxDescriptionRunes", "utf8.RuneCountInString(text) > maxDescriptionRunes+1000")' ./internal/automation/ -run '^(TestBadDetailsAreRefusedAndLeaveTheRuleAlone|TestADescriptionOfExactlyTheLongestLengthIsKept)$'
+mutate "a detail the request leaves out is wiped" internal/automation/details.go \
+  's.replace("if in.Description == nil {\n\t\treturn nil\n\t}", "if in.Description == nil {\n\t\tin.Description = new(string)\n\t}")' ./internal/automation/ -run '^TestADetailTheRequestLeavesOutStaysAsItIs$'
+mutate "the list of rules ignores the label filter" internal/automation/rulelist.go \
+  's.replace("q.add(`{1}::text = ANY (r.labels)`, label)", "_ = label")' $app -run '^TestTheListOfRulesFiltersByLabel$'
+mutate "the guard of dangerous steps waits on bad details" internal/automation/guard.go \
+  's.replace("if _, err := r.applyDetails(in); err != nil {\n\t\treturn false, err\n\t}", "")' $app -run '^TestARuleWithBadDetailsIsRefusedAndStoresNothing$'
+mutate "the owner is told of a failure that they asked not to hear of" internal/automation/run.go \
+  's.replace("if r.rule.FailureNotice == NoticeNever {", "if false {")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
+mutate "the owner who asked for the first failure is told of every one" internal/automation/run.go \
+  's.replace("if r.rule.FailureNotice != NoticeEvery {", "if false {")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
+mutate "the owner who asked for every failure is told more than once an hour" internal/automation/run.go \
+  's.replace("(told_at IS NULL OR told_at <= $3)", "(told_at IS NULL OR told_at <= $3 OR true)")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
+mutate "a failure after a failure is a first failure" internal/automation/run.go \
+  's.replace("return state == \"failed\", err", "return false, err")' $app -run '^(TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing|TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell|TestEveryFailureIsToldAtMostOnceAnHour)$'
+mutate "the owner of a rule is told of skipped values on a day when some runs did not skip" internal/automation/skipnotice.go \
+  's.replace("AND NOT EXISTS (SELECT 1 FROM automation_runs x WHERE x.rule_id", "AND NOT EXISTS (SELECT 1 FROM automation_runs x WHERE false AND x.rule_id")' $app -run '^(TestTheOwnerIsToldOnceADayOfAStepSkippedForAValueOnEveryRun|TestNothingIsToldOfSkippedValuesWhenOneRunOfTheDayWentWhole|TestNothingIsToldOfSkippedValuesToAnOwnerWhoWantsNoNoticesOrForARuleThatNeverRan)$'
+mutate "the owner is told of skipped values again within the day" internal/automation/skipnotice.go \
+  's.replace("(skip_told_at IS NULL OR skip_told_at <= $3)", "(skip_told_at IS NULL OR skip_told_at <= $3 OR true)")' $app -run '^(TestTheOwnerIsToldOnceADayOfAStepSkippedForAValueOnEveryRun|TestNothingIsToldOfSkippedValuesWhenOneRunOfTheDayWentWhole|TestNothingIsToldOfSkippedValuesToAnOwnerWhoWantsNoNoticesOrForARuleThatNeverRan)$'
+mutate "an owner who wants no failure notices is told of skipped values" internal/automation/skipnotice.go \
+  's.replace("r.failure_notice <> $4", "(r.failure_notice <> $4 OR true)")' $app -run '^(TestTheOwnerIsToldOnceADayOfAStepSkippedForAValueOnEveryRun|TestNothingIsToldOfSkippedValuesWhenOneRunOfTheDayWentWhole|TestNothingIsToldOfSkippedValuesToAnOwnerWhoWantsNoNoticesOrForARuleThatNeverRan)$'
+mutate "a rule with a new trigger is of format 1" internal/automation/format.go \
+  's.replace("format := max(formatOne, triggerFormats[d.Trigger.Kind])", "format := formatOne")' ./internal/automation/ -run '^(TestEveryNewTriggerHasAFormatAboveOne|TestARuleWithANewTriggerIsFormatTwoSoAnOldNodeRunsNothing)$'
+mutate "a database made is not told apart from a page" internal/automation/match.go \
+  's.replace("return []string{\"database.created\"}", "return nil")' $app -run '^TestADatabaseAndAFolderEachStartTheirOwnRule$'
+mutate "a folder made is not told apart from a page" internal/automation/match.go \
+  's.replace("return []string{\"folder.created\"}", "return nil")' $app -run '^TestADatabaseAndAFolderEachStartTheirOwnRule$'
+mutate "a reopened task does not start a rule" internal/automation/match.go \
+  's.replace("\"task.reopened\":      {\"task.reopened\", \"task.changed\"},", "")' ./internal/automation/ -run '^TestEventsSortToTriggers$'
+mutate "a file on a blog post is told as a file on a page" internal/automation/match.go \
+  's.replace("if kind == \"post\" {", "if false {")' $app -run '^TestFilesAreToldApartByTheKindOfPageTheyAreOn$'
+# Wave AU11, the frontend: the details of a rule.
+mutate_web "the labels of a rule are kept twice" src/views/rule-chain/rule-details.ts \
+  's.replace("return [...new Set(cleaned)].sort();", "return cleaned.sort();")' src/views/rule-chain/rule-details.test.ts
+mutate_web "someone who does not hold a rule sends what only its holder chooses" src/views/rule-chain/rule-details.ts \
+  's.replace("if (saved \x26\x26 !saved.you_hold) return body;", "")' src/views/rule-chain/rule-details.test.ts
+mutate_web "a rule that was not changed is marked as changed" src/views/rule-chain/rule-details.ts \
+  's.replace("a.description.trim() === b.description.trim()", "a.description === b.description")' src/views/rule-chain/rule-details.test.ts
+mutate_web "the former triggers are offered again" src/views/rule-definition.ts \
+  's.replace("EVENT_TRIGGERS.filter((kind) => !FORMER_TRIGGERS.includes(kind))", "EVENT_TRIGGERS")' src/views/rule-chain/rule-details.test.tsif [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then

@@ -299,6 +299,9 @@ test.describe('rules as a chain of cards', () => {
     await keeper.getByRole('button', { name: 'Save and switch on' }).click();
     const dialog = keeper.getByRole('dialog', { name: 'Take over this rule?' });
     await expect(dialog).toBeVisible();
+    // The reason is needed (PLT-083): the button waits for it.
+    await expect(dialog.getByRole('button', { name: 'Take over and save' })).toBeDisabled();
+    await dialog.getByRole('textbox').fill('The owner is away');
     await dialog.getByRole('button', { name: 'Take over and save' }).click();
     // A take-over always starts off (spec 092, D3).
     await expect(keeper.getByText('Off, Saved')).toBeVisible();
@@ -308,6 +311,56 @@ test.describe('rules as a chain of cards', () => {
       you_hold: boolean;
     };
     expect(rule).toMatchObject({ account_id: keeperId, enabled: false, you_hold: true });
+    await keeper.context().close();
+  });
+
+  test('a manager changes a rule whose holder let managers change it, and it stays off with the holder (PLT-082)', async ({
+    browser,
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Open');
+    const email = `${unique('keeper')}@example.com`;
+    const keeperId = await createUser(browser, email);
+    await grant(page, space.id, { type: 'user', id: keeperId }, MANAGER);
+    const made = await page.request.post(`/api/v1/spaces/${space.id}/rules`, {
+      data: {
+        name: 'Open to managers',
+        enabled: false,
+        who_may_change: 'managers',
+        definition: {
+          trigger: { kind: 'incoming' },
+          actions: [{ type: 'find_pages' }, { type: 'add_label', label: 'x' }],
+        },
+      },
+    });
+    expect(made.status(), await made.text()).toBe(201);
+    const id = ((await made.json()) as { id: string }).id;
+    const keeper = await asPerson(browser, email);
+    await keeper.goto(`/rules/${id}/settings`);
+    await expect(
+      keeper.getByText(/This rule acts as .*let everyone who manages automation change it/),
+    ).toBeVisible();
+    // The holder's choices are shown but not offered to someone else.
+    await expect(keeper.getByRole('radio', { name: /Only its owner/ })).toBeDisabled();
+    await keeper.getByLabel('Description').fill('Kept tidy by a manager');
+    await keeper.getByRole('tab', { name: 'Rule' }).click();
+    await keeper.getByRole('button', { name: 'Save and switch on' }).click();
+    await expect(keeper.getByText('Off, Saved')).toBeVisible();
+    const rule = (await (await keeper.request.get(`/api/v1/rules/${id}`)).json()) as {
+      description: string;
+      account_id: string;
+      enabled: boolean;
+      you_hold: boolean;
+      you_may_change: boolean;
+    };
+    expect(rule).toMatchObject({
+      description: 'Kept tidy by a manager',
+      enabled: false,
+      you_hold: false,
+      you_may_change: true,
+    });
+    expect(rule.account_id).not.toBe(keeperId);
     await keeper.context().close();
   });
 

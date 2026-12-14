@@ -1562,6 +1562,9 @@ export interface Notification {
     ready?: boolean;
     /** Why a scheduled publish did not go out (spec 106, D10). */
     failure?: 'version_conflict' | 'published' | 'refused';
+    /** For a message of a rule about itself: its name, and what happened to it (spec 121, wave AU11). */
+    rule?: string;
+    what?: 'failed' | 'paused' | 'stopped' | 'taken_over' | 'changed_by_other' | 'skipped_values';
   };
 }
 

@@ -18,9 +18,10 @@ import {
   CONDITION_KINDS,
   DANGEROUS_ACTIONS,
   ENGINE_TRIGGERS,
-  EVENT_TRIGGERS,
   FOR_EACH_SETS,
   INSTANCE_ONLY_TRIGGERS,
+  OFFERED_EVENT_TRIGGERS,
+  TASK_TRIGGERS,
   WEBHOOK_ACTIONS,
   WEBHOOK_TRIGGERS,
   type Problem,
@@ -41,6 +42,8 @@ import { mayMove } from './chain-moves';
 import { typeOf, withType } from './chain-types';
 import { lookOf, titleKey, wordKind, type Names } from './sentences';
 import { ActingFields } from './rule-acting';
+import type { RuleDetails } from './rule-details';
+import { RuleDetailsFields } from './rule-details-fields';
 import { ruleTabAddress } from './rule-tabs';
 import { StepForm } from './step-forms';
 import type { StepActions } from './use-step-actions';
@@ -68,8 +71,10 @@ export interface PanelProps {
   dangerous: boolean[];
   needInput: number;
   fromTemplate: boolean;
+  details: RuleDetails;
   selected: number | null;
   onName: (name: string) => void;
+  onDetails: (details: RuleDetails) => void;
   onChange: (next: SetStateAction<Chain>) => void;
   onSelect: (index: number | null) => void;
   onSay: (words: string) => void;
@@ -113,7 +118,9 @@ function Summary({
   problems,
   dangerous,
   place,
+  details,
   onName,
+  onDetails,
   onChange,
   onSelect,
 }: PanelProps) {
@@ -156,6 +163,12 @@ function Summary({
         <Field label={t('ruleChain.nameRequired')}>
           <input value={name} required aria-required="true" onChange={(e) => onName(e.target.value)} />
         </Field>
+        <RuleDetailsFields
+          details={details}
+          onChange={onDetails}
+          mayDescribe={saved?.you_may_change ?? true}
+          mayChooseHow={saved?.you_hold ?? true}
+        />
         <div className="details-row">
           <span className="details-label">{t('ruleChain.owner')}</span>
           <span className="details-owner">
@@ -213,8 +226,15 @@ const TRIGGER_GROUPS = ['engine', 'webhooks', 'kenwerk'] as const;
 type TriggerGroup = 'all' | (typeof TRIGGER_GROUPS)[number];
 
 function triggerGroups(spaceId: string | null): Record<(typeof TRIGGER_GROUPS)[number], string[]> {
-  const events = spaceId ? EVENT_TRIGGERS.filter((k) => !INSTANCE_ONLY_TRIGGERS.includes(k)) : EVENT_TRIGGERS;
+  const events = spaceId
+    ? OFFERED_EVENT_TRIGGERS.filter((k) => !INSTANCE_ONLY_TRIGGERS.includes(k))
+    : OFFERED_EVENT_TRIGGERS;
   return { engine: ENGINE_TRIGGERS, webhooks: WEBHOOK_TRIGGERS, kenwerk: [...events, 'manual'] };
+}
+
+/** The row of the list a type stands under: a task ticked, reopened or changed are one row (PLT-060). */
+function rowOf(type: string): string {
+  return TASK_TRIGGERS.includes(type) ? 'task.changed' : type;
 }
 
 function TypeList({
@@ -348,7 +368,7 @@ function TypeList({
             )}
             <ul className="plain-list">
               {section.rows.map((row) => {
-                const current = !isPlaceholder(card) && typeOf(card) === row.id;
+                const current = !isPlaceholder(card) && rowOf(typeOf(card)) === row.id;
                 return (
                   <li key={row.id}>
                     <button

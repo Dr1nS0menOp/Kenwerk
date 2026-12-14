@@ -873,7 +873,8 @@ func inRule(index int, name string, err error) error {
 }
 
 // Update changes a rule. Saving a rule ends a pause: the person looked at it. Only its
-// holder changes it; someone else may switch it off, or take it over (spec 092).
+// holder changes it; someone else may switch it off, take it over with a reason (spec 092,
+// PLT-083), or, when the holder let managers change it, change it and leave it off (PLT-082).
 func (s *Service) Update(ctx context.Context, c identity.Caller, id uuid.UUID, in Input) (Rule, error) {
 	r, err := s.Get(ctx, c, id)
 	if err != nil {
@@ -910,6 +911,15 @@ func errMoved() error {
 	return apperr.Conflict("rule_changed", "Someone else changed this rule. Open it again.")
 }
 
+// ruleEdit is what a write of a rule needs: the rule as it was read and as it is to be, and what the
+// change was, for the audit.
+type ruleEdit struct {
+	before, after Rule
+	guarded       switchOn
+	changed       []string
+	details       detailChange
+}
+
 // change saves a rule for its holder. The row must still have the owner and account
 // that were read, so a take-over in between is never undone.
 func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name string, in Input) (Rule, error) {
@@ -926,13 +936,7 @@ func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name st
 	if err != nil {
 		return r, err
 	}
-	var guarded switchOn
-	if r.Enabled {
-		if guarded, err = s.mayEnable(ctx, enabling{caller: c, rule: r, was: &read, confirm: in.ConfirmDangerous}); err != nil {
-			return r, err
-		}
-	}
-	raw, err := json.Marshal(in.Definition)
+	guarded, err := s.guardChange(ctx, c, read, r, in)
 	if err != nil {
 		return r, err
 	}
@@ -940,11 +944,32 @@ func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name st
 	if err != nil {
 		return r, err
 	}
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	if err := s.writeChange(ctx, c, ruleEdit{before: read, after: r, guarded: guarded, changed: changed, details: details}); err != nil {
+		return r, err
+	}
+	return s.Get(ctx, c, r.ID)
+}
+
+// guardChange asks the guard of dangerous steps when a change leaves the rule on.
+func (s *Service) guardChange(ctx context.Context, c identity.Caller, read, r Rule, in Input) (switchOn, error) {
+	if !r.Enabled {
+		return switchOn{}, nil
+	}
+	return s.mayEnable(ctx, enabling{caller: c, rule: r, was: &read, confirm: in.ConfirmDangerous})
+}
+
+// writeChange stores the change of a holder with its audit entries, in one transaction.
+func (s *Service) writeChange(ctx context.Context, c identity.Caller, e ruleEdit) error {
+	r := e.after
+	raw, err := json.Marshal(r.Definition)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE automation_rules SET name = $2, enabled = $3, definition = $4, trigger = $5, account_id = $6,
 			next_run_at = $7, paused_at = NULL, updated_at = now(), format = $10, description = $11, labels = $12,
 			who_may_change = $13, failure_notice = $14 WHERE id = $1 AND owner_id = $8 AND account_id = $9`, r.ID, r.Name, r.Enabled, raw,
-			in.Definition.Trigger.Kind, r.AccountID, s.scheduleFrom(in.Definition), read.OwnerID, read.AccountID, in.Definition.Format(),
+			r.Definition.Trigger.Kind, r.AccountID, s.scheduleFrom(r.Definition), e.before.OwnerID, e.before.AccountID, r.Definition.Format(),
 			r.Description, r.Labels, r.WhoMayChange, r.FailureNotice)
 		if err != nil {
 			return err
@@ -952,15 +977,11 @@ func (s *Service) change(ctx context.Context, c identity.Caller, r Rule, name st
 		if tag.RowsAffected() == 0 {
 			return errMoved()
 		}
-		if err := s.recordWith(ctx, tx, c, "rule.changed", r, changeDetails(r, guarded, changed)); err != nil {
+		if err := s.recordWith(ctx, tx, c, "rule.changed", r, changeDetails(r, e.guarded, e.changed)); err != nil {
 			return err
 		}
-		return s.recordLabelsIfChanged(ctx, tx, c, r, details)
+		return s.recordLabelsIfChanged(ctx, tx, c, r, e.details)
 	})
-	if err != nil {
-		return r, err
-	}
-	return s.Get(ctx, c, r.ID)
 }
 
 // changedFields names what a save changed of a rule, for the audit event: the names of the fields,
@@ -1019,23 +1040,13 @@ func changeDetails(r Rule, guarded switchOn, changed []string) map[string]any {
 // switchOff lets someone who may manage a rule, but does not hold it, switch it off
 // at once (PLT-083). Anything else would choose what the holder's rights are used for.
 func (s *Service) switchOff(ctx context.Context, c identity.Caller, r Rule, name string, in Input) (Rule, error) {
-	same, err := sameDefinition(r.Definition, in.Definition)
-	if err != nil {
+	if err := r.refuseAskForMoreThanSwitchingOff(name, in); err != nil {
 		return r, err
-	}
-	otherAccount := in.AccountID != nil && *in.AccountID != r.AccountID
-	probe := r
-	details, err := probe.applyDetails(in)
-	if err != nil {
-		return r, err
-	}
-	if in.Enabled || !same || name != r.Name || otherAccount || !details.none() {
-		return r, errHeld()
 	}
 	if !r.Enabled {
 		return r, nil
 	}
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "UPDATE automation_rules SET enabled = false, updated_at = now() WHERE id = $1", r.ID); err != nil {
 			return err
 		}
@@ -1046,6 +1057,24 @@ func (s *Service) switchOff(ctx context.Context, c identity.Caller, r Rule, name
 		return r, err
 	}
 	return s.Get(ctx, c, r.ID)
+}
+
+// refuseAskForMoreThanSwitchingOff refuses a request that changes anything of a rule but its
+// switch: the name, the steps, the account, the description or the labels, or that switches it on.
+func (r Rule) refuseAskForMoreThanSwitchingOff(name string, in Input) error {
+	same, err := sameDefinition(r.Definition, in.Definition)
+	if err != nil {
+		return err
+	}
+	otherAccount := in.AccountID != nil && *in.AccountID != r.AccountID
+	details, err := r.applyDetails(in)
+	if err != nil {
+		return err
+	}
+	if in.Enabled || !same || name != r.Name || otherAccount || !details.none() {
+		return errHeld()
+	}
+	return nil
 }
 
 // sameDefinition compares two definitions as they are stored.
@@ -1077,9 +1106,8 @@ func endWhatThePreviousHolderKnows(ctx context.Context, tx pgx.Tx, ruleID uuid.U
 // holder switches it on again, after looking at the new steps. The account, the owner and the
 // choices that are the holder's stay as they are, and the holder is told.
 func (s *Service) changeAsManager(ctx context.Context, c identity.Caller, r Rule, name string, in Input) (Rule, error) {
-	otherAccount := in.AccountID != nil && *in.AccountID != r.AccountID
-	if otherAccount || r.holderDetailsDiffer(in) || (in.Enabled && !r.Enabled) {
-		return r, errHeld()
+	if err := r.refuseAskForMoreThanAManagerMay(in); err != nil {
+		return r, err
 	}
 	if err := s.admit(ctx, in, &r.Definition); err != nil {
 		return r, err
@@ -1094,40 +1122,62 @@ func (s *Service) changeAsManager(ctx context.Context, c identity.Caller, r Rule
 	if err != nil {
 		return r, err
 	}
-	// A request that changes nothing, or only asks a rule that is on to stay on, writes nothing.
-	if len(changed) == 0 || (len(changed) == 1 && changed[0] == "enabled" && in.Enabled) {
+	if changesNothingButStayingOn(changed, in) {
 		return read, nil
 	}
-	raw, err := json.Marshal(in.Definition)
-	if err != nil {
+	if err := s.writeManagerChange(ctx, c, ruleEdit{before: read, after: r, changed: changed, details: details}); err != nil {
 		return r, err
 	}
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	return s.Get(ctx, c, r.ID)
+}
+
+// refuseAskForMoreThanAManagerMay refuses a request that lends the rule another account, chooses
+// what only the holder chooses, or switches a rule on that is off.
+func (r Rule) refuseAskForMoreThanAManagerMay(in Input) error {
+	otherAccount := in.AccountID != nil && *in.AccountID != r.AccountID
+	if otherAccount || r.holderDetailsDiffer(in) || (in.Enabled && !r.Enabled) {
+		return errHeld()
+	}
+	return nil
+}
+
+// changesNothingButStayingOn says whether a change by a manager writes nothing: it changes no field,
+// or only asks a rule that is on to stay on, which a change by a manager never does.
+func changesNothingButStayingOn(changed []string, in Input) bool {
+	return len(changed) == 0 || (len(changed) == 1 && changed[0] == "enabled" && in.Enabled)
+}
+
+// writeManagerChange stores a change by a manager, off, and tells the holders. The row must still
+// have the owner and account that were read, and still let managers change it, so a take-over or a
+// change of that choice in between is never undone.
+func (s *Service) writeManagerChange(ctx context.Context, c identity.Caller, e ruleEdit) error {
+	r := e.after
+	raw, err := json.Marshal(r.Definition)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE automation_rules SET name = $2, enabled = false, definition = $3, trigger = $4, next_run_at = $5,
 			updated_at = now(), format = $6, description = $7, labels = $8
 			WHERE id = $1 AND owner_id = $9 AND account_id = $10 AND who_may_change = $11`,
-			r.ID, r.Name, raw, in.Definition.Trigger.Kind, s.scheduleFrom(in.Definition), in.Definition.Format(),
-			r.Description, r.Labels, read.OwnerID, read.AccountID, ChangeManagers)
+			r.ID, r.Name, raw, r.Definition.Trigger.Kind, s.scheduleFrom(r.Definition), r.Definition.Format(),
+			r.Description, r.Labels, e.before.OwnerID, e.before.AccountID, ChangeManagers)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return errMoved()
 		}
-		audited := changeDetails(r, switchOn{}, changed)
+		audited := changeDetails(r, switchOn{}, e.changed)
 		audited["by_other_than_holder"] = true
 		if err := s.recordWith(ctx, tx, c, "rule.changed", r, audited); err != nil {
 			return err
 		}
-		if err := s.recordLabelsIfChanged(ctx, tx, c, r, details); err != nil {
+		if err := s.recordLabelsIfChanged(ctx, tx, c, r, e.details); err != nil {
 			return err
 		}
-		return s.tellHolders(ctx, tx, c, read, "changed_by_other")
+		return s.tellHolders(ctx, tx, c, e.before, "changed_by_other")
 	})
-	if err != nil {
-		return r, err
-	}
-	return s.Get(ctx, c, r.ID)
 }
 
 // takeOver makes a rule act as the caller, who may manage it but did not hold it
@@ -1147,23 +1197,33 @@ func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name 
 	if err != nil {
 		return r, err
 	}
-	raw, err := json.Marshal(in.Definition)
-	if err != nil {
-		return r, err
-	}
 	previous := r
 	r.Name, r.Enabled, r.Definition, r.OwnerID, r.AccountID = name, false, in.Definition, c.UserID, account
 	details, err := r.applyDetails(in)
 	if err != nil {
 		return r, err
 	}
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	if err := s.writeTakeOver(ctx, c, ruleEdit{before: previous, after: r, details: details}, reason); err != nil {
+		return r, err
+	}
+	return s.Get(ctx, c, r.ID)
+}
+
+// writeTakeOver stores a take-over, ends what the previous holder knows, writes the audit entry with
+// the reason and tells the previous holders, all in one transaction.
+func (s *Service) writeTakeOver(ctx context.Context, c identity.Caller, e ruleEdit, reason string) error {
+	r, previous := e.after, e.before
+	raw, err := json.Marshal(r.Definition)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE automation_rules SET name = $2, enabled = false, definition = $3, trigger = $4, owner_id = $5,
 			account_id = $6, next_run_at = $7, paused_at = NULL, dry_run_at = NULL, dry_run_hash = NULL, dry_run_by = NULL, updated_at = now(), format = $10,
 			description = $11, labels = $12, who_may_change = $13, failure_notice = $14
 			WHERE id = $1 AND owner_id = $8 AND account_id = $9`,
-			r.ID, r.Name, raw, in.Definition.Trigger.Kind, r.OwnerID, r.AccountID, s.scheduleFrom(in.Definition), previous.OwnerID, previous.AccountID,
-			in.Definition.Format(), r.Description, r.Labels, r.WhoMayChange, r.FailureNotice)
+			r.ID, r.Name, raw, r.Definition.Trigger.Kind, r.OwnerID, r.AccountID, s.scheduleFrom(r.Definition), previous.OwnerID, previous.AccountID,
+			r.Definition.Format(), r.Description, r.Labels, r.WhoMayChange, r.FailureNotice)
 		if err != nil {
 			return err
 		}
@@ -1177,15 +1237,11 @@ func (s *Service) takeOver(ctx context.Context, c identity.Caller, r Rule, name 
 			"from_owner": previous.OwnerID.String(), "from_account": previous.AccountID.String(), "reason": reason}); err != nil {
 			return err
 		}
-		if err := s.recordLabelsIfChanged(ctx, tx, c, r, details); err != nil {
+		if err := s.recordLabelsIfChanged(ctx, tx, c, r, e.details); err != nil {
 			return err
 		}
 		return s.tellHolders(ctx, tx, c, previous, "taken_over")
 	})
-	if err != nil {
-		return r, err
-	}
-	return s.Get(ctx, c, r.ID)
 }
 
 // tellHolders tells the owner and the account a rule had, other than whoever changed it or took it

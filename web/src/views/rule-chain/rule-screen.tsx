@@ -46,7 +46,9 @@ import {
 import { Panel } from './panel';
 import { RULE_TABS, ruleTabAddress, staysOnRule, type RuleTab } from './rule-tabs';
 import { RuleRunsTab } from './rule-runs-tab';
+import { NEW_RULE_DETAILS, detailsBody, detailsOf, sameDetails, type RuleDetails } from './rule-details';
 import { RuleSettingsTab } from './rule-settings-tab';
+import { TakeOverDialog } from './take-over-dialog';
 import { HistoryButtons, useHistoryKeys, useHistorySteps } from './history-steps';
 import { useDraft } from './use-draft';
 import { useStepActions } from './use-step-actions';
@@ -126,10 +128,19 @@ export function NewRuleChainView({
   const chosen = RULE_TEMPLATES.find((tpl) => tpl.key === template);
   const start = chosen ? toChain(chosen.definition) : emptyChain();
   const startName = chosen ? t(`rules2.template_${chosen.key}`) : t('rules2.newName');
+  // A template says in a line what it does and what is left for the person to choose (PLT-088).
+  const startDescription = chosen ? t(`rules2.templateHelp_${chosen.key}`) : '';
   return (
     <RuleFrame spaceId={space.data?.id ?? null} space={space.data}>
       {(place) => (
-        <RuleEditor place={place} saved={null} start={start} startName={startName} fromTemplate={!!chosen} />
+        <RuleEditor
+          place={place}
+          saved={null}
+          start={start}
+          startName={startName}
+          startDescription={startDescription}
+          templateKey={chosen?.key ?? ''}
+        />
       )}
     </RuleFrame>
   );
@@ -196,9 +207,10 @@ function useLeaveGuard(dirty: boolean, ruleId: string | null, onBlocked: (to: st
   }, [dirty, ruleId]);
 }
 
-function download(name: string, definition: Definition) {
+function download(name: string, definition: Definition, details: RuleDetails) {
   const link = document.createElement('a');
-  const raw = JSON.stringify({ name, definition }, null, 2);
+  const { description, labels } = detailsBody(details, null);
+  const raw = JSON.stringify({ name, description, labels, definition }, null, 2);
   link.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
   link.download = `${name}.json`;
   link.click();
@@ -211,6 +223,14 @@ interface SaveBody {
   enabled: boolean;
   definition: Definition;
   take_over?: boolean;
+  /** Why the rule is taken over, kept in the audit log (PLT-083). */
+  take_over_reason?: string;
+  /** The template a new rule was made from (PLT-088). */
+  from_template?: string;
+  description?: string;
+  labels?: string[];
+  who_may_change?: RuleDetails['whoMayChange'];
+  failure_notice?: RuleDetails['failureNotice'];
 }
 
 function RuleEditor({
@@ -219,7 +239,8 @@ function RuleEditor({
   tab = 'rule',
   start,
   startName,
-  fromTemplate = false,
+  startDescription = '',
+  templateKey = '',
 }: {
   place: Place;
   saved: Rule | null;
@@ -227,25 +248,36 @@ function RuleEditor({
   tab?: RuleTab;
   start: Chain;
   startName: string;
-  fromTemplate?: boolean;
+  /** The description a new rule starts with: the line of its template, or none. */
+  startDescription?: string;
+  /** The key of the template a new rule starts from; empty when it starts from nothing. */
+  templateKey?: string;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const toast = useToast();
-  const history = useDraft({ chain: start, name: startName });
-  const { chain, name } = history.draft;
-  const { setChain, setName } = history;
+  const history = useDraft({
+    chain: start,
+    name: startName,
+    details: saved ? detailsOf(saved) : { ...NEW_RULE_DETAILS, description: startDescription },
+  });
+  const { chain, name, details } = history.draft;
+  const { setChain, setName, setDetails } = history;
   // A new rule opens with its trigger placeholder selected (PLT-136).
   const [selected, setSelected] = useState<number | null>(saved ? null : 0);
   const [said, setSaid] = useState('');
   const [leaving, setLeaving] = useState<string | null>(null);
-  const [asking, setAsking] = useState<'takeOver' | 'delete' | 'test' | null>(null);
+  const [asking, setAsking] = useState<'takeOver' | 'managerChange' | 'delete' | 'test' | null>(null);
   // The saved rule that waits for its holder to try its dangerous steps and confirm (PLT-178).
   const [switching, setSwitching] = useState<Rule | null>(null);
 
   const definition = toDefinition(chain);
   const raw = canonical(definition);
-  const dirty = !saved || raw !== canonical(saved.definition) || name !== saved.name;
+  const dirty =
+    !saved ||
+    raw !== canonical(saved.definition) ||
+    name !== saved.name ||
+    !sameDetails(details, detailsOf(saved));
   useLeaveGuard(dirty, saved?.id ?? null, setLeaving);
 
   const checkedRaw = useDelayed(raw, CHECK_PAUSE_MS);
@@ -333,15 +365,26 @@ function RuleEditor({
     },
   });
 
+  const bodyOf = (enabled: boolean): SaveBody => ({
+    name,
+    enabled,
+    definition,
+    ...detailsBody(details, saved),
+    ...(saved || templateKey === '' ? {} : { from_template: templateKey }),
+  });
   const saveWith = (enable: boolean) => {
     if (!hasTrigger) return;
     // Placeholders are not saved, and a rule with open problems or placeholders stays off (D6).
     const enabled = enable && problems.length === 0 && placeholders === 0;
     if (saved && !saved.you_hold) {
-      setAsking('takeOver');
+      // The holder let managers change it: that change leaves it off, and only the holder switches it on
+      // again (PLT-082, D24). Otherwise the way to change it is to take it over (PLT-083).
+      if (!saved.you_may_change) setAsking('takeOver');
+      else if (saved.enabled) setAsking('managerChange');
+      else save.mutate(bodyOf(false));
       return;
     }
-    save.mutate({ name, enabled, definition });
+    save.mutate(bodyOf(enabled));
   };
 
   const turnOff = useMutation({
@@ -363,6 +406,8 @@ function RuleEditor({
         name: t('rules2.copyName', { name: saved.name }),
         enabled: false,
         definition: saved.definition,
+        description: saved.description,
+        labels: saved.labels,
       });
     },
     onSuccess: (rule) => {
@@ -431,7 +476,12 @@ function RuleEditor({
           <Menu label={t('ruleChain.more')} className="boxed" trigger={<span>{t('ruleChain.more')}</span>}>
             {saved?.enabled && <MenuItem onClick={() => turnOff.mutate()}>{t('ruleChain.turnOff')}</MenuItem>}
             {saved && <MenuItem onClick={() => copy.mutate()}>{t('ruleChain.copy')}</MenuItem>}
-            <MenuItem onClick={() => download(saved?.name ?? name, saved?.definition ?? definition)}>
+            {saved && !saved.you_hold && (
+              <MenuItem onClick={() => setAsking('takeOver')}>{t('ruleChain.takeOverItem')}</MenuItem>
+            )}
+            <MenuItem
+              onClick={() => download(saved?.name ?? name, saved?.definition ?? definition, detailsOf(saved))}
+            >
               {t('rules2.export')}
             </MenuItem>
             <MenuSeparator />
@@ -454,7 +504,9 @@ function RuleEditor({
       </div>
       <ErrorNote error={failure} />
       {saved && !saved.you_hold && (
-        <Notice kind="info">{t('ruleChain.heldBy', { name: saved.owner_name })}</Notice>
+        <Notice kind="info">
+          {t(saved.you_may_change ? 'ruleChain.heldByOpen' : 'ruleChain.heldBy', { name: saved.owner_name })}
+        </Notice>
       )}
       {check.isError && <p className="muted">{t('ruleChain.checkStale')}</p>}
       <div
@@ -466,7 +518,15 @@ function RuleEditor({
           <RuleRunsTab ruleId={saved.id} changed={dirty} onTest={() => setAsking('test')} />
         )}
         {saved && tab === 'settings' && (
-          <RuleSettingsTab saved={saved} chain={chain} name={name} onName={setName} onChange={setChain} />
+          <RuleSettingsTab
+            saved={saved}
+            chain={chain}
+            name={name}
+            details={details}
+            onName={setName}
+            onDetails={setDetails}
+            onChange={setChain}
+          />
         )}
         {(!saved || tab === 'rule') && (
           <div className="rule-body">
@@ -492,7 +552,9 @@ function RuleEditor({
               offered={offered}
               dangerous={dangerous}
               needInput={needInput}
-              fromTemplate={fromTemplate && !saved}
+              fromTemplate={saved ? saved.from_template !== '' : templateKey !== ''}
+              details={details}
+              onDetails={setDetails}
               selected={selected}
               onName={setName}
               onChange={setChain}
@@ -528,15 +590,27 @@ function RuleEditor({
         />
       )}
       {asking === 'takeOver' && saved && (
-        <ConfirmDialog
-          title={t('ruleChain.takeOverTitle')}
-          message={t('ruleChain.takeOverMessage', { name: saved.owner_name })}
-          confirmLabel={t('ruleChain.takeOver')}
-          tone="primary"
-          onConfirm={() =>
+        <TakeOverDialog
+          holder={saved.owner_name}
+          onConfirm={(reason) =>
             // A take-over always starts off (spec 092, D3); switching on is the new holder's next save.
-            save.mutate({ name, enabled: false, definition, take_over: true })
+            save.mutate({
+              ...bodyOf(false),
+              ...detailsBody(details, null),
+              take_over: true,
+              take_over_reason: reason,
+            })
           }
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking === 'managerChange' && saved && (
+        <ConfirmDialog
+          title={t('ruleChain.managerChangeTitle')}
+          message={t('ruleChain.managerChangeMessage', { name: saved.owner_name })}
+          confirmLabel={t('ruleChain.managerChange')}
+          tone="primary"
+          onConfirm={() => save.mutate(bodyOf(false))}
           onClose={() => setAsking(null)}
         />
       )}

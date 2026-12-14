@@ -178,15 +178,31 @@ export interface Rule {
   /** Whether a dry run by the holder still counts for switching the rule on (PLT-178). */
   dry_run_fresh: boolean;
   updated_at: string;
-  /** The labels of the rule: none until rules have labels (PLT-084). */
+  /** The labels of the rule, which sort and filter the list of rules (PLT-084). */
   labels: string[];
-  /** What the rule is for: empty until rules have a description (PLT-079). */
+  /** What the rule is for (PLT-079). */
   description: string;
+  /** Who may change the rule when someone else holds it (PLT-082). */
+  who_may_change: ChangeWho;
+  /** What a failed run tells the owner (PLT-080). */
+  failure_notice: FailureNotice;
+  /** The key of the template the rule was made from; empty when it was made another way (PLT-088). */
+  from_template: string;
+  /** Whether the person asking may save changes: they hold the rule, or its holder let managers change it. */
+  you_may_change: boolean;
   /** The space a rule of a space acts in; null for a rule of the instance. */
   space: RulePlace | null;
   /** A rule of the instance shown in the list of a space: the person reads it there and changes nothing. */
   read_only: boolean;
 }
+
+/** Who may change a rule that someone else holds: its owner only, or everyone who manages automation there. */
+export type ChangeWho = 'owner' | 'managers';
+export const CHANGE_WHO: ChangeWho[] = ['owner', 'managers'];
+
+/** What a failed run tells the owner: the first failure after a good run, every failure, or none. */
+export type FailureNotice = 'first' | 'every' | 'never';
+export const FAILURE_NOTICES: FailureNotice[] = ['first', 'every', 'never'];
 
 /** The space a rule of a space belongs to, as the list names it. */
 export interface RulePlace {
@@ -270,7 +286,27 @@ export const EVENT_TRIGGERS = [
   'group.member_removed',
   'space.created',
   'space.archived',
+  // Wave AU11 (PLT-059, PLT-060).
+  'database.created',
+  'folder.created',
+  'task.reopened',
+  'task.changed',
+  'attachment.added_page',
+  'attachment.added_post',
+  'attachment.removed_page',
+  'attachment.removed_post',
 ];
+
+/**
+ * The triggers a person is offered. The two for files and the two for a task that were there before
+ * stay known, so a rule that has one still reads and runs; the list shows their successors: files by
+ * the kind of page, and one row for a task whose state changes (PLT-060).
+ */
+const FORMER_TRIGGERS = ['attachment.added', 'attachment.removed', 'task.ticked', 'task.reopened'];
+export const OFFERED_EVENT_TRIGGERS = EVENT_TRIGGERS.filter((kind) => !FORMER_TRIGGERS.includes(kind));
+
+/** The triggers that choose between a task ticked, reopened, or either (PLT-060). */
+export const TASK_TRIGGERS = ['task.ticked', 'task.reopened', 'task.changed'];
 
 /** Triggers without a space: a rule of a space never hears them (D16). */
 export const INSTANCE_ONLY_TRIGGERS = ['group.member_added', 'group.member_removed', 'space.created'];
@@ -445,6 +481,45 @@ export const RULE_TEMPLATES: { key: string; definition: Definition }[] = [
     definition: {
       trigger: { kind: 'page.commented' },
       actions: [{ type: 'notify', to: 'owner', text: '{page.title} has a new comment.' }],
+    },
+  },
+  // Wave AU11 (PLT-086). Each leaves one thing to choose, which the rule asks for before it goes on.
+  {
+    key: 'newOwner',
+    definition: {
+      trigger: { kind: 'schedule', every: 'daily', at: '09:00' },
+      actions: [{ type: 'for_each', set: { kind: 'owner_disabled' }, steps: [{ type: 'set_owner' }] }],
+    },
+  },
+  {
+    key: 'archiveInactive',
+    definition: {
+      trigger: { kind: 'schedule', every: 'weekly', at: '09:00' },
+      actions: [{ type: 'find_pages', older_days: 365 }, { type: 'archive' }],
+    },
+  },
+  {
+    key: 'replaceLabel',
+    definition: {
+      trigger: { kind: 'schedule', every: 'weekly', at: '09:00' },
+      actions: [
+        { type: 'find_pages', label: '' },
+        { type: 'remove_label', label: '' },
+        { type: 'add_label', label: '' },
+      ],
+    },
+  },
+  { key: 'ownerOnMove', definition: { trigger: { kind: 'page.moved' }, actions: [{ type: 'set_owner' }] } },
+  {
+    key: 'restrictOnMove',
+    definition: { trigger: { kind: 'page.moved' }, actions: [{ type: 'restrict', restricted: 'view' }] },
+  },
+  {
+    key: 'labelByPeople',
+    definition: {
+      trigger: { kind: 'page.published' },
+      conditions: { kind: 'person', who: 'author' },
+      actions: [{ type: 'add_label', label: '' }],
     },
   },
 ];

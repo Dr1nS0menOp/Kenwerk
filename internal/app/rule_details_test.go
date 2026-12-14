@@ -27,6 +27,12 @@ func tagDefinition(label string) map[string]any {
 	return onComment(map[string]any{"type": "add_label", "label": label})
 }
 
+// detailsAre says whether a rule has these details.
+func detailsAre(rule map[string]any, description, labels, who, notice, template string) bool {
+	return rule["description"] == description && fmt.Sprint(rule["labels"]) == labels &&
+		rule["who_may_change"] == who && rule["failure_notice"] == notice && rule["from_template"] == template
+}
+
 func TestARuleKeepsItsDetailsAndAnOldClientNeverWipesThem(t *testing.T) {
 	e := newEnv(t)
 	owner, _, space, _ := ruleTeam(t, e)
@@ -34,22 +40,24 @@ func TestARuleKeepsItsDetailsAndAnOldClientNeverWipesThem(t *testing.T) {
 		"description": "  Labels new comments.  ", "labels": []string{"Beta Test", "alpha", "alpha"},
 		"who_may_change": "managers", "failure_notice": "every", "from_template": "labelNew"}))
 	id := made["id"].(string)
-	if made["description"] != "Labels new comments." || fmt.Sprint(made["labels"]) != "[alpha beta-test]" ||
-		made["who_may_change"] != "managers" || made["failure_notice"] != "every" || made["from_template"] != "labelNew" {
+	if !detailsAre(made, "Labels new comments.", "[alpha beta-test]", "managers", "every", "labelNew") {
 		t.Fatalf("the rule came back as %v", made)
 	}
 	// A client that knows none of the details, and a call that only switches the rule on or off.
 	owner.ok("PUT", "/api/v1/rules/"+id, ruleBody("Tag", true, tagDefinition("x")))
 	owner.ok("PUT", "/api/v1/rules/"+id, ruleBody("Tag", false, tagDefinition("x")))
-	kept := owner.ok("GET", "/api/v1/rules/"+id, nil)
-	if kept["description"] != "Labels new comments." || fmt.Sprint(kept["labels"]) != "[alpha beta-test]" ||
-		kept["who_may_change"] != "managers" || kept["failure_notice"] != "every" || kept["from_template"] != "labelNew" {
+	if kept := owner.ok("GET", "/api/v1/rules/"+id, nil); !detailsAre(kept, "Labels new comments.", "[alpha beta-test]", "managers", "every", "labelNew") {
 		t.Fatalf("an old client wiped the details: %v", kept)
 	}
-	// Saying so clears them; the template is told once and never changes.
+}
+
+func TestSayingSoClearsTheDescriptionAndLabelsButNeverTheTemplate(t *testing.T) {
+	owner, _, space, _ := ruleTeam(t, newEnv(t))
+	id := owner.ok("POST", "/api/v1/spaces/"+space+"/rules", withDetails(ruleBody("Tag", false, tagDefinition("x")), map[string]any{
+		"description": "Words.", "labels": []string{"alpha"}, "from_template": "labelNew"}))["id"].(string)
 	cleared := owner.ok("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, tagDefinition("x")),
 		map[string]any{"description": "", "labels": []string{}, "from_template": "somethingElse"}))
-	if cleared["description"] != "" || fmt.Sprint(cleared["labels"]) != "[]" || cleared["from_template"] != "labelNew" {
+	if !detailsAre(cleared, "", "[]", "owner", "first", "labelNew") {
 		t.Fatalf("got %v", cleared)
 	}
 }
@@ -145,21 +153,34 @@ func TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit(t *testing.T) {
 	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": true, "definition": tag, "take_over": true})
 }
 
-func TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndOnlyTheHolderSwitchesItOn(t *testing.T) {
+// openedToManagers makes a rule that its owner let every manager change, and a second manager.
+func openedToManagers(t *testing.T) (e *env, owner, second *user, id string) {
+	t.Helper()
+	e = newEnv(t)
+	owner, _, space, _ := ruleTeam(t, e)
+	second = secondManager(t, e, space, owner)
+	id = owner.rule(space, "Tag", tagDefinition("x"))
+	owner.ok("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", true, tagDefinition("x")), map[string]any{"who_may_change": "managers"}))
+	return e, owner, second, id
+}
+
+func TestByDefaultOnlyTheOwnerChangesARuleAndItsDetails(t *testing.T) {
 	e := newEnv(t)
 	owner, _, space, _ := ruleTeam(t, e)
 	second := secondManager(t, e, space, owner)
 	id := owner.rule(space, "Tag", tagDefinition("x"))
-	changed := tagDefinition("y")
-
-	// By default only the owner changes it: the details are the owner's too.
 	second.want(409, "PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", true, tagDefinition("x")), map[string]any{"description": "mine"}))
-	owner.ok("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", true, tagDefinition("x")), map[string]any{"who_may_change": "managers"}))
+	if got := second.ok("GET", "/api/v1/rules/"+id, nil); got["you_may_change"] != false || got["you_hold"] != false {
+		t.Fatalf("the second manager is told %v", got)
+	}
+}
+
+func TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndTellsTheHolder(t *testing.T) {
+	e, owner, second, id := openedToManagers(t)
 	if got := second.ok("GET", "/api/v1/rules/"+id, nil); got["you_may_change"] != true || got["you_hold"] != false {
 		t.Fatalf("the second manager is told %v", got)
 	}
-
-	got := second.ok("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", true, changed), map[string]any{"description": "By the second."}))
+	got := second.ok("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", true, tagDefinition("y")), map[string]any{"description": "By the second."}))
 	if got["enabled"] != false || got["account_id"] != owner.id || got["owner_id"] != owner.id || got["description"] != "By the second." {
 		t.Fatalf("a change by someone else must leave the rule off, as the owner's: %v", got)
 	}
@@ -169,7 +190,12 @@ func TestWhenManagersMayChangeARuleTheirChangeSwitchesItOffAndOnlyTheHolderSwitc
 	if e.count(`SELECT count(*) FROM audit_entries WHERE action = 'rule.changed' AND actor_id = $1 AND payload::text LIKE '%"changed":["definition","enabled","description"]%'`, second.id) != 1 {
 		t.Fatal("the audit does not say who changed what")
 	}
-	// Never on again but by the holder, however it is asked, and the holder's choices are theirs.
+}
+
+func TestAManagerNeverSwitchesOnOrChoosesWhatOnlyTheHolderChooses(t *testing.T) {
+	_, owner, second, id := openedToManagers(t)
+	changed := tagDefinition("y")
+	owner.ok("PUT", "/api/v1/rules/"+id, ruleBody("Tag", false, changed))
 	second.want(409, "PUT", "/api/v1/rules/"+id, ruleBody("Tag", true, changed))
 	second.want(409, "PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, changed), map[string]any{"who_may_change": "owner"}))
 	second.want(409, "PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, changed), map[string]any{"failure_notice": "never"}))
@@ -200,67 +226,74 @@ func TestAChangeByAManagerAsksTheHolderToTryTheDangerousStepsAgain(t *testing.T)
 	}
 }
 
-func TestWhatAFailureTellsTheOwnerFollowsTheRule(t *testing.T) {
-	failing := func(t *testing.T, notice string) (*env, *user, string, string) {
-		t.Helper()
-		e := newEnv(t)
-		owner, reader, space, page := ruleTeam(t, e)
-		id := owner.ok("POST", "/api/v1/spaces/"+space+"/rules", withDetails(ruleBody("Tag", true, tagDefinition("x")),
-			map[string]any{"failure_notice": notice}))["id"].(string)
-		// The account of the rule loses the right to edit, so every run fails.
-		e.sql("UPDATE automation_rules SET account_id = $2 WHERE id = $1", id, reader.id)
-		return e, reader, id, page
-	}
-	told := func(e *env, owner string) int {
-		return e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule' AND data->>'what' = 'failed'", owner)
-	}
-	fail := func(e *env, reader *user, page string) {
-		reader.comment(page, "hello")
-		e.settle()
-	}
-	agedAnHour := func(e *env, id string) {
-		// A notice is told once for each rule and second, so time must have passed.
-		time.Sleep(1100 * time.Millisecond)
-		e.sql("UPDATE automation_rules SET told_at = told_at - interval '61 minutes' WHERE id = $1", id)
-	}
+// failingRule makes a rule that fails on every comment, because its account has lost the right to
+// edit, and says what a failure tells its owner.
+func failingRule(t *testing.T, notice string) (e *env, reader *user, id, page string) {
+	t.Helper()
+	e = newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	id = owner.ok("POST", "/api/v1/spaces/"+space+"/rules", withDetails(ruleBody("Tag", true, tagDefinition("x")),
+		map[string]any{"failure_notice": notice}))["id"].(string)
+	e.sql("UPDATE automation_rules SET account_id = $2 WHERE id = $1", id, reader.id)
+	return e, reader, id, page
+}
 
-	t.Run("never tells nothing", func(t *testing.T) {
-		e, reader, id, page := failing(t, "never")
-		fail(e, reader, page)
-		if e.count("SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND state = 'failed'", id) != 1 || told(e, ruleOwner(e, id)) != 0 {
-			t.Fatal("a rule that wants no notice told its owner")
-		}
-	})
-	t.Run("first tells the first failure only, and again after a run that went well", func(t *testing.T) {
-		e, reader, id, page := failing(t, "first")
-		owner := ruleOwner(e, id)
-		fail(e, reader, page)
-		agedAnHour(e, id)
-		fail(e, reader, page)
-		if got := told(e, owner); got != 1 {
-			t.Fatalf("%d notices for two failures in a row", got)
-		}
-		e.sql(`INSERT INTO automation_runs (id, rule_id, event_id, state) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'done')`, id)
-		agedAnHour(e, id)
-		fail(e, reader, page)
-		if got := told(e, owner); got != 2 {
-			t.Fatalf("%d notices after a failure that followed a good run", got)
-		}
-	})
-	t.Run("every tells each failure, at most once an hour", func(t *testing.T) {
-		e, reader, id, page := failing(t, "every")
-		owner := ruleOwner(e, id)
-		fail(e, reader, page)
-		fail(e, reader, page)
-		if got := told(e, owner); got != 1 {
-			t.Fatalf("%d notices for two failures within the hour", got)
-		}
-		agedAnHour(e, id)
-		fail(e, reader, page)
-		if got := told(e, owner); got != 2 {
-			t.Fatalf("%d notices an hour later", got)
-		}
-	})
+// failureNotices counts the notices of a failed run that a person has.
+func failureNotices(e *env, owner string) int {
+	return e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule' AND data->>'what' = 'failed'", owner)
+}
+
+// failOnce makes the rule fail on a comment of the reader and waits for the run to end.
+func failOnce(e *env, reader *user, page string) {
+	reader.comment(page, "hello")
+	e.settle()
+}
+
+// ageAnHour lets an hour pass for the notices of a rule. A notice is told once for each rule and
+// second, so real time must pass too.
+func ageAnHour(e *env, id string) {
+	time.Sleep(1100 * time.Millisecond)
+	e.sql("UPDATE automation_rules SET told_at = told_at - interval '61 minutes' WHERE id = $1", id)
+}
+
+func TestAnOwnerWhoWantsNoFailureNoticesIsToldNothing(t *testing.T) {
+	e, reader, id, page := failingRule(t, "never")
+	failOnce(e, reader, page)
+	if e.count("SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND state = 'failed'", id) != 1 || failureNotices(e, ruleOwner(e, id)) != 0 {
+		t.Fatal("a rule that wants no notice told its owner")
+	}
+}
+
+func TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell(t *testing.T) {
+	e, reader, id, page := failingRule(t, "first")
+	owner := ruleOwner(e, id)
+	failOnce(e, reader, page)
+	ageAnHour(e, id)
+	failOnce(e, reader, page)
+	if got := failureNotices(e, owner); got != 1 {
+		t.Fatalf("%d notices for two failures in a row", got)
+	}
+	e.sql(`INSERT INTO automation_runs (id, rule_id, event_id, state) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'done')`, id)
+	ageAnHour(e, id)
+	failOnce(e, reader, page)
+	if got := failureNotices(e, owner); got != 2 {
+		t.Fatalf("%d notices after a failure that followed a good run", got)
+	}
+}
+
+func TestEveryFailureIsToldAtMostOnceAnHour(t *testing.T) {
+	e, reader, id, page := failingRule(t, "every")
+	owner := ruleOwner(e, id)
+	failOnce(e, reader, page)
+	failOnce(e, reader, page)
+	if got := failureNotices(e, owner); got != 1 {
+		t.Fatalf("%d notices for two failures within the hour", got)
+	}
+	ageAnHour(e, id)
+	failOnce(e, reader, page)
+	if got := failureNotices(e, owner); got != 2 {
+		t.Fatalf("%d notices an hour later", got)
+	}
 }
 
 // ruleOwner reads the owner of a rule.
@@ -272,62 +305,69 @@ func ruleOwner(e *env, rule string) string {
 	return owner
 }
 
-func TestTheOwnerIsToldOnceADayOfAStepSkippedForAValueOnEveryRun(t *testing.T) {
-	skipped := `[{"key":"1","action":"notify","state":"skipped","note":"value_not_available"}]`
-	clean := `[{"key":"1","action":"notify","state":"done"}]`
-	pass := func(e *env) {
-		if err := e.app.Automation().NotifySkippedValues(context.Background()); err != nil {
-			e.t.Fatal(err)
-		}
-	}
-	made := func(t *testing.T, notice string, runs ...string) (*env, string, string) {
-		t.Helper()
-		e := newEnv(t)
-		owner, _, space, _ := ruleTeam(t, e)
-		id := owner.ok("POST", "/api/v1/spaces/"+space+"/rules", withDetails(ruleBody("Tell", true, tagDefinition("x")),
-			map[string]any{"failure_notice": notice}))["id"].(string)
-		for _, steps := range runs {
-			e.sql(`INSERT INTO automation_runs (id, rule_id, event_id, state, steps) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'done', $2::jsonb)`, id, steps)
-		}
-		return e, owner.id, id
-	}
-	told := func(e *env, owner string) int {
-		return e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule' AND data->>'what' = 'skipped_values'", owner)
-	}
+const (
+	skippedSteps = `[{"key":"1","action":"notify","state":"skipped","note":"value_not_available"}]`
+	wholeSteps   = `[{"key":"1","action":"notify","state":"done"}]`
+)
 
-	t.Run("tells once, then again a day later", func(t *testing.T) {
-		e, owner, id := made(t, "first", skipped, skipped)
-		pass(e)
-		pass(e)
-		if got := told(e, owner); got != 1 {
-			t.Fatalf("%d notices in a day", got)
-		}
-		time.Sleep(1100 * time.Millisecond)
-		e.sql("UPDATE automation_rules SET skip_told_at = skip_told_at - interval '25 hours' WHERE id = $1", id)
-		pass(e)
-		if got := told(e, owner); got != 2 {
-			t.Fatalf("%d notices on the next day", got)
-		}
-	})
-	t.Run("says nothing when one run of the day went whole", func(t *testing.T) {
-		e, owner, _ := made(t, "first", skipped, clean)
-		pass(e)
-		if got := told(e, owner); got != 0 {
-			t.Fatalf("%d notices although a run did all its steps", got)
-		}
-	})
-	t.Run("says nothing to an owner who wants no notices", func(t *testing.T) {
-		e, owner, _ := made(t, "never", skipped)
-		pass(e)
-		if got := told(e, owner); got != 0 {
-			t.Fatalf("%d notices to an owner who asked for none", got)
-		}
-	})
-	t.Run("says nothing about a rule that never ran", func(t *testing.T) {
-		e, owner, _ := made(t, "first")
-		pass(e)
-		if got := told(e, owner); got != 0 {
-			t.Fatalf("%d notices for a rule without runs", got)
-		}
-	})
+// ruleWithRuns makes a rule that wants the given failure notices and gives it finished runs with the
+// given steps. It returns the environment, the owner and the rule.
+func ruleWithRuns(t *testing.T, notice string, runs ...string) (e *env, owner, id string) {
+	t.Helper()
+	e = newEnv(t)
+	maker, _, space, _ := ruleTeam(t, e)
+	id = maker.ok("POST", "/api/v1/spaces/"+space+"/rules", withDetails(ruleBody("Tell", true, tagDefinition("x")),
+		map[string]any{"failure_notice": notice}))["id"].(string)
+	for _, steps := range runs {
+		e.sql(`INSERT INTO automation_runs (id, rule_id, event_id, state, steps) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'done', $2::jsonb)`, id, steps)
+	}
+	return e, maker.id, id
+}
+
+// tellOwnersOfSkippedValues runs the task that tells them.
+func tellOwnersOfSkippedValues(e *env) {
+	if err := e.app.Automation().NotifySkippedValues(context.Background()); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// skipNotices counts the notices of skipped values that a person has.
+func skipNotices(e *env, owner string) int {
+	return e.count("SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule' AND data->>'what' = 'skipped_values'", owner)
+}
+
+func TestTheOwnerIsToldOnceADayOfAStepSkippedForAValueOnEveryRun(t *testing.T) {
+	e, owner, id := ruleWithRuns(t, "first", skippedSteps, skippedSteps)
+	tellOwnersOfSkippedValues(e)
+	tellOwnersOfSkippedValues(e)
+	if got := skipNotices(e, owner); got != 1 {
+		t.Fatalf("%d notices in a day", got)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	e.sql("UPDATE automation_rules SET skip_told_at = skip_told_at - interval '25 hours' WHERE id = $1", id)
+	tellOwnersOfSkippedValues(e)
+	if got := skipNotices(e, owner); got != 2 {
+		t.Fatalf("%d notices on the next day", got)
+	}
+}
+
+func TestNothingIsToldOfSkippedValuesWhenOneRunOfTheDayWentWhole(t *testing.T) {
+	e, owner, _ := ruleWithRuns(t, "first", skippedSteps, wholeSteps)
+	tellOwnersOfSkippedValues(e)
+	if got := skipNotices(e, owner); got != 0 {
+		t.Fatalf("%d notices although a run did all its steps", got)
+	}
+}
+
+func TestNothingIsToldOfSkippedValuesToAnOwnerWhoWantsNoNoticesOrForARuleThatNeverRan(t *testing.T) {
+	e, owner, _ := ruleWithRuns(t, "never", skippedSteps)
+	tellOwnersOfSkippedValues(e)
+	if got := skipNotices(e, owner); got != 0 {
+		t.Fatalf("%d notices to an owner who asked for none", got)
+	}
+	e, owner, _ = ruleWithRuns(t, "first")
+	tellOwnersOfSkippedValues(e)
+	if got := skipNotices(e, owner); got != 0 {
+		t.Fatalf("%d notices for a rule without runs", got)
+	}
 }

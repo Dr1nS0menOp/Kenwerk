@@ -10,19 +10,25 @@ import { Field } from '../../components/ui';
 import type { Rule } from '../rule-definition';
 import type { Chain } from './chain-model';
 import { ActingFields } from './rule-acting';
+import type { RuleDetails } from './rule-details';
+import { RuleDetailsFields } from './rule-details-fields';
 import { SigningSecret, callsAnotherSystem } from './signing-secret';
 
 export function RuleSettingsTab({
   saved,
   chain,
   name,
+  details,
   onName,
+  onDetails,
   onChange,
 }: {
   saved: Rule;
   chain: Chain;
   name: string;
+  details: RuleDetails;
   onName: (name: string) => void;
+  onDetails: (details: RuleDetails) => void;
   onChange: (next: SetStateAction<Chain>) => void;
 }) {
   const { t } = useTranslation();
@@ -35,6 +41,12 @@ export function RuleSettingsTab({
       <Field label={t('ruleChain.nameRequired')}>
         <input value={name} required aria-required="true" onChange={(e) => onName(e.target.value)} />
       </Field>
+      <RuleDetailsFields
+        details={details}
+        onChange={onDetails}
+        mayDescribe={saved.you_may_change}
+        mayChooseHow={saved.you_hold}
+      />
       <div className="details-row">
         <span className="details-label">{t('ruleChain.owner')}</span>
         <span className="details-owner">
