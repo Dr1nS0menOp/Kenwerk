@@ -1473,6 +1473,12 @@ func TestEventsReachPeopleThroughTheRealQueue(t *testing.T) {
 // watchedPageMail publishes a change that a watcher hears about by mail right away.
 func watchedPageMail(t *testing.T, excerpts bool, change func(owner, anna *user, page string)) (*env, *fakeSender) {
 	t.Helper()
+	return watchedPageMailStartingWith(t, excerpts, "the old plan", change)
+}
+
+// watchedPageMailStartingWith is watchedPageMail for a page whose first version says firstText.
+func watchedPageMailStartingWith(t *testing.T, excerpts bool, firstText string, change func(owner, anna *user, page string)) (*env, *fakeSender) {
+	t.Helper()
 	e := newEnv(t)
 	admin := e.user("admin@example.com", identity.AllGlobalPermissions...)
 	values := admin.ok("GET", "/api/v1/admin/settings", nil)
@@ -1482,7 +1488,7 @@ func watchedPageMail(t *testing.T, excerpts bool, change func(owner, anna *user,
 	anna := e.user("anna@example.com", identity.PermUseProduct)
 	space, _ := owner.space("ENG")
 	owner.grant(space, "user", anna.id, permissions.TemplateViewer)
-	page := owner.page(space, nil, "Roadmap", "the old plan")
+	page := owner.page(space, nil, "Roadmap", firstText)
 	e.deliver()
 	anna.ok("PUT", "/api/v1/pages/"+page+"/watch", nil)
 	settings := anna.ok("GET", "/api/v1/me/notification-settings", nil)
@@ -1540,8 +1546,12 @@ func TestAMailAboutAChangeGoesNowhereWhenThePageBecameHidden(t *testing.T) {
 	}
 }
 
+// removedVersionMarker is a word no random token in a mail (an unsubscribe link, say) can spell by
+// chance, unlike a short English word such as "old" (FX18, item 12).
+const removedVersionMarker = "zebrafish"
+
 func TestAMailNeverShowsAVersionThatWasRemoved(t *testing.T) {
-	_, f := watchedPageMail(t, true, func(owner, _ *user, page string) {
+	_, f := watchedPageMailStartingWith(t, true, "the "+removedVersionMarker+" plan", func(owner, _ *user, page string) {
 		owner.publish(page, "Roadmap", 1, para("the safe plan"))
 		admin := owner.e.user("second@example.com", identity.AllGlobalPermissions...)
 		admin.ok("DELETE", "/api/v1/admin/pages/"+page+"/versions/1", map[string]any{"reason": "A leaked password"})
@@ -1549,7 +1559,7 @@ func TestAMailNeverShowsAVersionThatWasRemoved(t *testing.T) {
 	if len(f.sent) != 1 {
 		t.Fatalf("sent: %+v", f.sent)
 	}
-	if m := f.sent[0]; strings.Contains(m.Text+m.HTML, "old") {
+	if m := f.sent[0]; strings.Contains(m.Text+m.HTML, removedVersionMarker) {
 		t.Fatalf("words of a removed version reached a mail:\n%s\n%s", m.Text, m.HTML)
 	}
 }
