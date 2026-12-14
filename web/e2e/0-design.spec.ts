@@ -207,11 +207,18 @@ async function picture(page: Page, name: string, mask: Locator[] = []) {
   await useFixedFont(page);
   // The settings sidebar of a space brings its current entry into view while entries still arrive;
   // centring it once more when everything is there gives the same place in every run (spec 083).
-  await page.evaluate(() =>
+  // The entry is sticky, so this also moves the page itself, by an amount that follows the scroll
+  // padding of the page. The pictures were made without that padding (FX18, item 8); it is set to 0
+  // for this one call, so the page ends where the pictures expect it.
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const padding = root.style.scrollPaddingBlockStart;
+    root.style.scrollPaddingBlockStart = '0';
     document
       .querySelector('.settings-space [aria-current="page"]')
-      ?.scrollIntoView({ block: 'center', behavior: 'instant' }),
-  );
+      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    root.style.scrollPaddingBlockStart = padding;
+  });
   // The header row of a page says when it was last published (PAG-142): the day of the run.
   await fixText(page.getByTestId('last-updated'), 'Published Nov 1, 2026');
   await page.evaluate(() => document.fonts.ready);
@@ -3660,6 +3667,10 @@ test.describe('the look of document control', () => {
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
     await page.getByRole('button', { name: 'Review', exact: true }).click();
     await expect(page.getByRole('cell', { name: 'Rosa Lind' })).toBeVisible();
+    // The panel opens under the pointer, which rests where Review was pressed. Whether the row
+    // under it shows its hover colour then depends on when Chromium sends its delayed mouse move,
+    // so the picture holds the pointer on the row, as the baseline shows it.
+    await page.getByRole('row', { name: /Rosa Lind/ }).hover();
     await fixText(page.locator('time'), 'now');
     await picture(page, 'review-panel-phone-rtl');
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
