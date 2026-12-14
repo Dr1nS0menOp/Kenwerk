@@ -278,9 +278,15 @@ def body_of(rng, words, title, others):
     for _ in range(rng.randint(3, 8)):
         parts.append("<p>" + " ".join(rng.choice(words) for _ in range(rng.randint(30, 90))) + ".</p>")
     if rng.random() < 0.2:
-        parts.insert(1, '<ac:structured-macro ac:name="info"><ac:rich-text-body><p>' + title + " panel</p></ac:rich-text-body></ac:structured-macro>")
+        parts.insert(
+            1, f'<ac:structured-macro ac:name="info"><ac:rich-text-body><p>{title} panel</p></ac:rich-text-body></ac:structured-macro>'
+        )
     if others and rng.random() < 0.15:
-        parts.append(f'<p><ac:link><ri:page ri:content-title="{rng.choice(others)}"/><ac:plain-text-link-body><![CDATA[a link]]></ac:plain-text-link-body></ac:link></p>')
+        link_target = rng.choice(others)
+        parts.append(
+            f'<p><ac:link><ri:page ri:content-title="{link_target}"/>'
+            "<ac:plain-text-link-body><![CDATA[a link]]></ac:plain-text-link-body></ac:link></p>"
+        )
     return "".join(parts)
 
 
@@ -341,7 +347,9 @@ def step_import_build(a, admin, seed, password):
     started = time.time()
     backup, counts = build_backup(a.pages, a.key, a.rng_seed)
     backup.write(a.file)
-    counts.update({"file": a.file, "mebibytes": round(os.path.getsize(a.file) / 1048576, 1), "built_seconds": round(time.time() - started, 1)})
+    counts.update(
+        {"file": a.file, "mebibytes": round(os.path.getsize(a.file) / 1048576, 1), "built_seconds": round(time.time() - started, 1)}
+    )
     return counts
 
 
@@ -431,7 +439,9 @@ def step_overview(a, admin, seed, password):
         status, ms, _ = timed(admin, "GET", path)
         out[name] = {"status": status, "median_ms": round(ms, 1), "max_ms": round(ms, 1), "statuses": [status]}
     times = [timed(admin, "GET", "/api/v1/header-footer")[1] for _ in range(20)]
-    out["banner, 20 reads"] = {"status": 200, "median_ms": round(statistics.median(times), 1), "max_ms": round(max(times), 1), "statuses": [200]}
+    out["banner, 20 reads"] = {
+        "status": 200, "median_ms": round(statistics.median(times), 1), "max_ms": round(max(times), 1), "statuses": [200],
+    }
     return out
 
 
