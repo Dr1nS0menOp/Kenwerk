@@ -190,6 +190,7 @@ def check_control(check: Check, trusted: str, own: str) -> None:
         return
     network = run(["docker", "network", "inspect", check.network, "--format", "{{(index .IPAM.Config 0).Subnet}}"]).strip()
     _, used = address_used(check, f"{trusted},{network}")
+    print(f"  control, with {network} trusted: the app used {used}")
     if used != FORGED_ADDRESS:
         check.fail(f"control: a trusted proxy's header was not believed (the app used {used}), so the probe proves nothing")
 
