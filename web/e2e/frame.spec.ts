@@ -65,6 +65,85 @@ test('the top bar holds the sidebar button and the name, then search and Create,
   await expect(page).toHaveURL(/\/admin\/summary$/);
 });
 
+/**
+ * Puts an element far down the page and scrolls it to the top the way a link to an anchor does.
+ * Room follows the element, or the page ends first and the element rests at the foot of the window.
+ */
+async function topOfScrolledTo(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const spacer = document.createElement('div');
+    spacer.style.blockSize = '3000px';
+    const target = document.createElement('div');
+    target.id = 'scroll-padding-probe';
+    target.textContent = 'probe';
+    const room = document.createElement('div');
+    room.style.blockSize = '3000px';
+    document.body.append(spacer, target, room);
+    target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    return Math.round(target.getBoundingClientRect().top);
+  });
+}
+
+test('a part scrolled into view stops below the sticky top bar, and at the top where the bar scrolls away', async ({
+  page,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, unique('Scroll'));
+  await page.goto(`/pages/${space.home_page_id}`);
+  await expect(page.getByRole('banner')).toBeVisible();
+  const barHeight = await page
+    .getByRole('banner')
+    .evaluate((bar) => Math.round(bar.getBoundingClientRect().height));
+  expect(await topOfScrolledTo(page)).toBe(barHeight);
+
+  await page.setViewportSize(PHONE);
+  await expect(page.getByRole('banner')).toBeVisible();
+  expect(await topOfScrolledTo(page)).toBe(0);
+});
+
+/** How much of a field the sticky bar leaves free in the test below: less than the 24 px that axe asks of a target. */
+const FREE_BELOW_THE_BAR = 12;
+
+/**
+ * Scrolls the page until the bar covers all of the field but a strip of FREE_BELOW_THE_BAR, the
+ * way the last action of a test can leave it: a field that is removed below another pulls it up
+ * there. Room follows the field, or the page would end first. Gives back the field's top and
+ * bottom.
+ */
+async function scrollPartlyUnderTheBar(page: Page, selector: string, barHeight: number) {
+  return page.locator(selector).evaluate(
+    (field, { bar, free }) => {
+      const room = document.createElement('div');
+      room.style.blockSize = '3000px';
+      document.body.append(room);
+      const { height } = field.getBoundingClientRect();
+      window.scrollBy({
+        top: field.getBoundingClientRect().top - (bar + free - height),
+        behavior: 'instant',
+      });
+      const { top, bottom } = field.getBoundingClientRect();
+      return { top: Math.round(top), bottom: Math.round(bottom) };
+    },
+    { bar: barHeight, free: FREE_BELOW_THE_BAR },
+  );
+}
+
+test('the accessibility check does not depend on a field that rests under the sticky top bar', async ({
+  page,
+}) => {
+  await freshMember(page);
+  await page.goto('/me/security');
+  const field = 'input[autocomplete="new-password"]';
+  await expect(page.locator(field)).toBeVisible();
+  const barHeight = await page
+    .getByRole('banner')
+    .evaluate((bar) => Math.round(bar.getBoundingClientRect().height));
+
+  const { top, bottom } = await scrollPartlyUnderTheBar(page, field, barHeight);
+  expect(top, 'the field must start behind the bar for this test to mean anything').toBeLessThan(barHeight);
+  expect(bottom).toBeGreaterThan(barHeight);
+  await checkAccessibility(page);
+});
 test('someone who may not use the administration has no settings button', async ({ page }) => {
   await freshMember(page);
   await expect(page.getByRole('banner').getByRole('link', { name: 'Administration' })).toHaveCount(0);

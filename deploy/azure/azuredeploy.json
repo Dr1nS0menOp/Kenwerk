@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "8067558533205601831"
+      "templateHash": "11266917009996658134"
     }
   },
   "parameters": {
@@ -389,6 +389,7 @@
           ]
         },
         "template": {
+          "terminationGracePeriodSeconds": 600,
           "initContainers": [
             {
               "name": "prepare",
@@ -599,9 +600,9 @@
       "dependsOn": [
         "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers/databases', variables('serverName'), variables('databaseName'))]",
         "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('name')))]",
+        "[resourceId('Microsoft.App/managedEnvironments/storages', format('{0}-env', parameters('name')), variables('shares')[2])]",
         "[resourceId('Microsoft.App/managedEnvironments/storages', format('{0}-env', parameters('name')), variables('shares')[0])]",
-        "[resourceId('Microsoft.App/managedEnvironments/storages', format('{0}-env', parameters('name')), variables('shares')[1])]",
-        "[resourceId('Microsoft.App/managedEnvironments/storages', format('{0}-env', parameters('name')), variables('shares')[2])]"
+        "[resourceId('Microsoft.App/managedEnvironments/storages', format('{0}-env', parameters('name')), variables('shares')[1])]"
       ]
     }
   ],

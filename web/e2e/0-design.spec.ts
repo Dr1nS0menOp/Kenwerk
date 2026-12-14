@@ -207,11 +207,18 @@ async function picture(page: Page, name: string, mask: Locator[] = []) {
   await useFixedFont(page);
   // The settings sidebar of a space brings its current entry into view while entries still arrive;
   // centring it once more when everything is there gives the same place in every run (spec 083).
-  await page.evaluate(() =>
+  // The entry is sticky, so this also moves the page itself, by an amount that follows the scroll
+  // padding of the page. The pictures were made without that padding (FX18, item 8); it is set to 0
+  // for this one call, so the page ends where the pictures expect it.
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const padding = root.style.scrollPaddingBlockStart;
+    root.style.scrollPaddingBlockStart = '0';
     document
       .querySelector('.settings-space [aria-current="page"]')
-      ?.scrollIntoView({ block: 'center', behavior: 'instant' }),
-  );
+      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    root.style.scrollPaddingBlockStart = padding;
+  });
   // The header row of a page says when it was last published (PAG-142): the day of the run.
   await fixText(page.getByTestId('last-updated'), 'Published Nov 1, 2026');
   await page.evaluate(() => document.fonts.ready);
@@ -1497,9 +1504,9 @@ test.describe('the look of every kind of screen', () => {
       .setInputFiles({ name: 'backup.zip', mimeType: 'application/zip', buffer: syntheticBackup('PEOPLE') });
     await expect(page.getByRole('table', { name: 'Accounts in this backup' })).toBeVisible();
     // The people step sits below the report: the picture is of the step, not of the top of the page.
-    // The bar above the page covers the first 56 px, so the part scrolls a little below it.
+    // The page keeps the first 56 px clear for the bar above it (scroll-padding), so the part scrolls\n    // 24 px further, to 80 px from the top.
     await page.getByText('An account that you match to a person here').evaluate((intro) => {
-      intro.style.scrollMarginTop = '80px';
+      intro.style.scrollMarginTop = '24px';
       intro.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
     await picture(page, 'admin-import-confluence-people', [
@@ -1508,7 +1515,7 @@ test.describe('the look of every kind of screen', () => {
     // The groups come after the accounts: a group is offered by its name and confirmed here.
     await expect(page.getByRole('table', { name: 'Groups in this backup' })).toBeVisible();
     await page.getByRole('group', { name: 'Groups in this backup' }).evaluate((groups) => {
-      groups.style.scrollMarginTop = '80px';
+      groups.style.scrollMarginTop = '24px';
       groups.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
     await picture(page, 'admin-import-confluence-groups', [
@@ -3105,7 +3112,11 @@ test.describe('the look of every kind of screen', () => {
           await openRule(page, chainRuleId, /Tells the owner: Please look at/);
           for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom out' }).click();
           await expect(page.getByText('60%')).toBeVisible();
-          await picture(page, 'rule-chain-zoomed');
+          // This picture shows the zoomed canvas. The list of the settings sidebar is masked: at
+          // fractional row heights the browser rounds some rows one pixel apart from one run to the
+          // next, and that alone moved the same 2,820 pixels in AU2, FX17 and FX18. Many other
+          // pictures cover the sidebar and keep it.
+          await picture(page, 'rule-chain-zoomed', [page.locator('nav.settings-nav')]);
           await page.getByRole('button', { name: /^Then: Add a label/ }).click({ button: 'right' });
           await expect(page.getByRole('menu', { name: 'Menu of Add a label' })).toBeVisible();
           await picture(page, 'rule-chain-menu');
@@ -3660,6 +3671,10 @@ test.describe('the look of document control', () => {
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
     await page.getByRole('button', { name: 'Review', exact: true }).click();
     await expect(page.getByRole('cell', { name: 'Rosa Lind' })).toBeVisible();
+    // The panel opens under the pointer, which rests where Review was pressed. Whether the row
+    // under it shows its hover colour then depends on when Chromium sends its delayed mouse move,
+    // so the picture holds the pointer on the row, as the baseline shows it.
+    await page.getByRole('row', { name: /Rosa Lind/ }).hover();
     await fixText(page.locator('time'), 'now');
     await picture(page, 'review-panel-phone-rtl');
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);

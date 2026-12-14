@@ -1472,7 +1472,7 @@ mutate "a problem inside a For each step is placed at the For each step" interna
 mutate "a value inside a For each step is not judged" internal/automation/values.go \
   's.replace("\td.walkSteps(func(s stepAt) {\n\t\tlook := d.outlookAt(s, inSpace)", "\td.walkSteps(func(s stepAt) {\n\t\tif s.inArm {\n\t\t\treturn\n\t\t}\n\t\tlook := d.outlookAt(s, inSpace)")' ./internal/automation/ -run TestAValueInsideAForEachStepIsJudgedAtItsPlaceInside
 mutate "a call skips the list of hosts" internal/outward/outward.go \
-  's.replace("if !allowed {", "if !allowed && len(address) < 0 {")' $app -run TestARuleCallsOutThroughTheAllowedList
+  's.replace("if !allowed {", "if !allowed && len(address) < 0 {")' $app -run '^TestAnEventWebhookForAHostNobodyAllowedIsRefused$'
 mutate "an event about a lost page is sent" internal/webhooks/webhooks.go \
   's.replace("if !allowed.Allowed {", "if !allowed.Allowed && len(data) < 0 {")' $app -run TestAPageTheOwnerLostIsNotSent
 mutate "a reader joins the shared document" internal/collab/collab.go \
@@ -2497,7 +2497,7 @@ mutate "an upgrade asks for no backup unless told" internal/config/config.go \
 mutate "off does not switch the backup check off" internal/config/config.go \
   's.replace("if strings.EqualFold(strings.TrimSpace(v), backupOff) {", "if false {")' ./internal/config/ -run TestTheBackupAgeForAnUpgradeIsADayByDefaultAndOffOnlyOnPurpose
 mutate "an age of zero switches the backup check off" internal/config/config.go \
-  's.replace("if err != nil || d <= 0 {", "if err != nil || d < 0 {")' ./internal/config/ -run TestTheBackupAgeForAnUpgradeIsADayByDefaultAndOffOnlyOnPurpose
+  's.replace("case err != nil || d <= 0:", "case err != nil || d < 0:")' ./internal/config/ -run TestTheBackupAgeForAnUpgradeIsADayByDefaultAndOffOnlyOnPurpose
 mutate "the refusal does not say how to go on" internal/app/upgrade.go \
   's.replace("\"or set KENWERK_UPGRADE_BACKUP_MAX_AGE=off to upgrade without one\"", "\"or switch the check off\"")' $app -run TestTheChecksBeforeAnUpgradeSayWhyTheyRefuse
 mutate_web "adding a role takes the others away" src/views/access-roles.tsx \
@@ -5375,9 +5375,9 @@ mutate "the updater keeps its capabilities" compose.yaml \
 mutate "the updater takes all the memory" compose.yaml \
   's.replace("    mem_limit: 2g\n    pids_limit: 64\n", "    pids_limit: 64\n")' $app -run '^TestEveryOptionalServiceIsKeptApart$'
 mutate "the backup service migrates without asking for a backup" internal/app/tend.go \
-  's.replace("db.Options{Log: o.Log, Check: check}", "db.Options{Log: o.Log, Check: func(context.Context, db.Conn) error { _ = check; return nil }}")' $app -run '^TestTheBackupServiceWaitsForABackupBeforeAnUpgrade$'
+  's.replace("Check: check, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}", "Check: func(context.Context, db.Conn) error { _ = check; return nil }, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}")' $app -run '^TestTheBackupServiceWaitsForABackupBeforeAnUpgrade$'
 mutate "the backup service asks for a backup before it holds the migration lock" internal/app/tend.go \
-  's.replace("\t\tcheck := func(ctx context.Context, conn db.Conn) error {\n\t\t\treturn CheckBackupBeforeMigrating(ctx, conn, migs, o.BackupMaxAge, BackupRequired, o.Log)\n\t\t}\n\t\tif rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check}, o.AppRole); err != nil {", "\t\tif err = CheckBackupBeforeMigrating(ctx, owner, migs, o.BackupMaxAge, BackupRequired, o.Log); err != nil {\n\t\t\treturn rep, err\n\t\t}\n\t\tif rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log}, o.AppRole); err != nil {")' $app -run '^TestTheBackupServiceWhileAnotherUpgradesLeavesOneMarkerOfTheUpgrade$'
+  's.replace("\t\tcheck := func(ctx context.Context, conn db.Conn) error {\n\t\t\treturn CheckBackupBeforeMigrating(ctx, conn, migs, o.BackupMaxAge, BackupRequired, o.Log)\n\t\t}\n\t\tif rep.Expand, err = migrateAsOwner(ctx, owner, migs, o.expandOptions(check), o.AppRole); err != nil {", "\t\tif err = CheckBackupBeforeMigrating(ctx, owner, migs, o.BackupMaxAge, BackupRequired, o.Log); err != nil {\n\t\t\treturn rep, err\n\t\t}\n\t\tif rep.Expand, err = migrateAsOwner(ctx, owner, migs, o.expandOptions(nil), o.AppRole); err != nil {")' $app -run '^TestTheBackupServiceWhileAnotherUpgradesLeavesOneMarkerOfTheUpgrade$'
 mutate "kenwerk migrate upgrades without asking for a backup" cmd/kenwerk/main.go \
   's.replace("db.Options{IncludeContract: *contract, Log: log, Check: check}", "db.Options{IncludeContract: *contract, Log: log, Check: func(context.Context, db.Conn) error { _ = check; return nil }}")' ./cmd/kenwerk/ -run '^TestMigrateRefusesAnUpgradeWithoutABackupAndGoesOnWhenToldTo$'
 mutate "only the first line of X-Forwarded-For is read" internal/httpapi/middleware.go \
@@ -5514,23 +5514,143 @@ mutate "a replacement of the secret does not lock the row of the rule" internal/
 mutate "a replacement of the secret after a take-over is not refused" internal/automation/outgoing.go \
   's.replace("if errors.Is(err, pgx.ErrNoRows) {\n\t\t\treturn errMoved()\n\t\t}", "")' $app -run '^TestAReplacementThatLostTheRaceToATakeOverWritesNoSecret$'
 mutate "the loopback is reached when private addresses are allowed" internal/outward/outward.go \
-  's.replace("if o.RefuseLoopback \x26\x26 isLoopbackOrUnspecified(a) {", "if false \x26\x26 isLoopbackOrUnspecified(a) {")' ./internal/outward/ -run '^(TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays|TestAConnectionToTheLoopbackIsRefusedAtConnectTimeWhenItIsAskedFor)$'
+  's.replace("if o.RefuseLoopback \x26\x26 o.isThisMachineAddress(a) {", "if false \x26\x26 o.isThisMachineAddress(a) {")' ./internal/outward/ -run '^(TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays|TestAConnectionToTheLoopbackIsRefusedAtConnectTimeWhenItIsAskedFor)$'
 mutate "options that did not ask for it refuse the loopback too" internal/outward/outward.go \
-  's.replace("if o.RefuseLoopback \x26\x26 isLoopbackOrUnspecified(a) {", "if isLoopbackOrUnspecified(a) {")' ./internal/outward/ -run '^TestOptionsThatDoNotRefuseTheLoopbackStillReachIt$'
+  's.replace("if o.RefuseLoopback \x26\x26 o.isThisMachineAddress(a) {", "if o.isThisMachineAddress(a) {")' ./internal/outward/ -run '^TestOptionsThatDoNotRefuseTheLoopbackStillReachIt$'
 mutate "the calls of rules may reach the loopback" internal/app/app.go \
   's.replace("o.RefuseLoopback = !a.cfg.OutwardAllowLoopbackInTests", "o.RefuseLoopback = false")' $app -run '^TestARuleNeverCallsTheLoopbackWhenPrivateAddressesAreAllowed$'
 mutate "the unspecified address is reached" internal/outward/outward.go \
-  's.replace("return a.IsLoopback() || a.IsUnspecified()", "return a.IsLoopback()")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
+  's.replace("var thisNetwork = []netip.Prefix{netip.MustParsePrefix(\"0.0.0.0/8\"), netip.MustParsePrefix(\"::/96\")}", "var thisNetwork = []netip.Prefix{netip.MustParsePrefix(\"0.0.0.1/32\"), netip.MustParsePrefix(\"::1/128\")}")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
 mutate "a loopback address in the mapped form is reached" internal/outward/outward.go \
   's.replace("func isLoopbackOrUnspecified(a netip.Addr) bool {\n\ta = a.Unmap()\n", "func isLoopbackOrUnspecified(a netip.Addr) bool {\n")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
 mutate "a name below localhost is not the machine" internal/outward/outward.go \
   's.replace("host == \"localhost\" || strings.HasSuffix(host, \".localhost\")", "host == \"localhost\"")' ./internal/outward/ -run '^TestTheNamesAndLiteralsOfTheLoopbackAreRefusedWhenPrivateIsAllowed$'
 mutate "the names of the loopback are not refused before a call" internal/outward/outward.go \
-  's.replace("(s.options.RefuseLoopback \x26\x26 isLoopbackHost(host))", "(false \x26\x26 isLoopbackHost(host))")' ./internal/outward/ -run '^TestTheNamesAndLiteralsOfTheLoopbackAreRefusedWhenPrivateIsAllowed$'
+  's.replace("(s.options.RefuseLoopback \x26\x26 s.options.isThisMachine(host))", "(false \x26\x26 s.options.isThisMachine(host))")' ./internal/outward/ -run '^TestTheNamesAndLiteralsOfTheLoopbackAreRefusedWhenPrivateIsAllowed$'
 mutate_web "the trigger of an incoming call is listed in two groups" src/views/rule-definition.ts \
   's.replace("export const ENGINE_TRIGGERS = [\x27schedule\x27];", "export const ENGINE_TRIGGERS = [\x27schedule\x27, \x27incoming\x27];")' src/views/rule-chain/signing-secret.test.ts
 mutate_web "a call inside a For each step is not found to need a secret" src/views/rule-chain/signing-secret.tsx \
   's.replace("|| callsAnotherSystem(action.steps ?? [])", "|| false")' src/views/rule-chain/signing-secret.test.ts
+# Wave FX18: the worker backs up for an upgrade that waits for a backup, and no duty of a round
+# can stop the backups for good.
+mutate "the worker makes no backup for an upgrade that waits for one" internal/worker/loop.go \
+  's.replace("if !errors.Is(err, ErrBackupBeforeUpgrade) {", "if true {")' ./internal/worker/ -run '^TestAnUpgradeThatWaitsForABackupGetsOneFromTheWorkerAtOnce$'
+mutate "the worker makes a backup for any failed migration" internal/worker/loop.go \
+  's.replace("if !errors.Is(err, ErrBackupBeforeUpgrade) {", "if err == nil {")' ./internal/worker/ -run '^TestAnotherFailedMigrationMakesNoBackup$'
+mutate "a failed backup before an upgrade is tried again every round" internal/worker/loop.go \
+  's.replace("l.upgradeBackupRetryAt = now.Add(l.waitAfterBackup())", "l.upgradeBackupRetryAt = now")' ./internal/worker/ -run '^(TestAFailedBackupBeforeAnUpgradeWaitsAWholeInterval|TestAnUpgradeThatStillWaitsAfterItsBackupBacksUpOnlyOncePerInterval)$'
+mutate "the worker does not migrate after the backup it made" internal/worker/loop.go \
+  's.replace("\terr = l.Duties.Migrate(ctx)\n\tif errors.Is(err, ErrBackupBeforeUpgrade) {", "\terr = nil\n\tif errors.Is(err, ErrBackupBeforeUpgrade) {")' ./internal/worker/ -run '^TestAnUpgradeThatWaitsForABackupGetsOneFromTheWorkerAtOnce$'
+mutate "a quick duty of a round may take for ever" internal/worker/loop.go \
+  's.replace("\tctx, cancel := context.WithTimeout(ctx, limit)\n\tdefer cancel()\n\treturn duty(ctx)", "\treturn duty(ctx)")' ./internal/worker/ -run '^TestAQuickDutyThatHangsDoesNotHoldTheBackup$'
+mutate "a backup that hangs is never ended" internal/worker/loop.go \
+  's.replace("ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(l.BackupLimit, BackupAtMost))\n\tdefer cancel()\n\treturn l.Duties.Backup(ctx, reason, keep)", "ctx = context.WithoutCancel(ctx)\n\treturn l.Duties.Backup(ctx, reason, keep)")' ./internal/worker/ -run '^TestABackupThatHangsEndsAtItsLimit$'
+mutate "a refusal with another problem beside the backup is marked for a backup" cmd/kenwerk/worker_run.go \
+  's.replace("slices.Equal(refused.Kinds(), []app.ProblemKind{app.ProblemBackup})", "slices.Contains(refused.Kinds(), app.ProblemBackup)")' ./cmd/kenwerk/ -run '^TestOnlyARefusalForABackupAloneIsMarkedForABackup$'
+mutate "the worker waits for the migration lock for ever" cmd/kenwerk/worker_run.go \
+  's.replace("o.LockWait = cmp.Or(d.lockWait, worker.RoundAtMost)", "o.LockWait = cmp.Or(0, worker.RoundAtMost)")' ./cmd/kenwerk/ -run '^TestARoundDoesNotWaitForEverForTheMigrationLock$'
+mutate "the wait for a master.key is not said" cmd/kenwerk/worker_run.go \
+  's.replace("d.log.Info(\"no backup is made until the server has written its master.key\", \"file\", d.cfg.KeyFile())", "_ = d.cfg.KeyFile()")' ./cmd/kenwerk/ -run '^TestTheFirstBackupWaitsForTheServersMasterKey$'
+mutate "the backup service gives the lock wait to no migration" internal/app/tend.go \
+  's.replace("db.Options{Log: o.Log, Check: check, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}", "db.Options{Log: o.Log, Check: check, SetupAtMost: o.SetupAtMost}")' $app -run '^TestTheBackupServiceGivesUpWaitingForTheMigrationLockAfterItsLockWait$'
+mutate "a lock that the caller gave up on is taken for a busy one" internal/db/migrate.go \
+  's.replace("if err != nil \x26\x26 ctx.Err() == nil \x26\x26 waiting.Err() != nil {", "if err != nil \x26\x26 waiting.Err() != nil {")' ./internal/db/ -run '^TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay$'
+mutate "a busy migration lock is not told apart from another error" internal/db/migrate.go \
+  's.replace("\t\treturn ErrMigrationLockBusy\n", "\t\treturn err\n")' ./internal/db/ -run '^TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay$'
+mutate "the automation service is wired without the application's logger" internal/app/app.go \
+  's.replace("Origin: cfg.PublicOrigin(), Log: a.log})", "Origin: cfg.PublicOrigin()})")' $app -run '^TestTheAutomationServiceLogsToTheApplicationLog$'
+mutate "the way on names a command that Compose does not run" internal/app/upgrade.go \
+  's.replace("const composeMigrate = \"docker compose run --rm --entrypoint kenwerk backup migrate\"", "const composeMigrate = \"docker compose run --rm backup migrate\"")' $app -run '^(TestTheWaysOnNameTheCommandThatMigratesInCompose|TestTheBackupServiceWaitsForABackupBeforeAnUpgrade)$'
+mutate "the refusal without an owner names a command that Compose does not run" cmd/kenwerk/worker.go \
+  's.replace("docker compose run --rm --entrypoint kenwerk backup migrate\")", "docker compose run --rm backup migrate\")")' ./cmd/kenwerk/ -run '^TestMigrateWithoutTheOwnerNamesTheCommandThatWorks$'
+mutate "the Fargate task is cut at thirty seconds" deploy/aws/kenwerk.yaml \
+  's.replace("StopTimeout: 120", "StopTimeout: 30")' $app -run '^TestTheAWSTemplateGivesTheWorkerAsLongToStopAsFargateAllows$'
+mutate "the Container Apps replica is cut at thirty seconds" deploy/azure/main.bicep \
+  's.replace("terminationGracePeriodSeconds: 600", "terminationGracePeriodSeconds: 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
+# Wave FX18, second round: a backup the console was not told of, an upgrade that still waits after
+# its backup, the time of the steps before the migration lock, and the machine's own addresses.
+mutate "a backup that could not be reported is called a success" internal/worker/backup.go \
+  's.replace("\tif rerr != nil {\n\t\t// The backup is whole and noted;", "\tif false {\n\t\t// The backup is whole and noted;")' ./internal/worker/ -run '^TestABackupThatCannotBeReportedSaysSo$'
+mutate "the worker backs up again at once after a backup nobody was told of" internal/worker/loop.go \
+  's.replace("order.Reason != backups.ReasonRequest && now.Before(l.unreportedUntil) {", "order.Reason != backups.ReasonRequest && false {")' ./internal/worker/ -run '^TestABackupTheConsoleWasNotToldOfIsNotMadeAgainAtOnce$'
+mutate "a request of an administrator waits for the hold after a backup nobody was told of" internal/worker/loop.go \
+  's.replace("order.Reason != backups.ReasonRequest && now.Before(l.unreportedUntil) {", "(order.Reason != backups.ReasonRequest || true) && now.Before(l.unreportedUntil) {")' ./internal/worker/ -run '^TestABackupAnAdministratorAskedForIsMadeDuringTheHoldAfterABackupNobodyWasToldOf$'
+mutate "the worker waits no time after a backup nobody was told of" internal/worker/loop.go \
+  's.replace("l.unreportedUntil = now.Add(l.waitAfterBackup())", "l.unreportedUntil = now")' ./internal/worker/ -run '^TestABackupTheConsoleWasNotToldOfIsNotMadeAgainAtOnce$'
+mutate "the round after a backup nobody was told of is at once" internal/worker/loop.go \
+  's.replace("\t\treturn RoundAtMost\n\tcase err != nil:", "\t\treturn 0\n\tcase err != nil:")' ./internal/worker/ -run '^TestABackupTheConsoleWasNotToldOfIsNotMadeAgainAtOnce$'
+mutate "a backup nobody was told of is a failed backup for an upgrade" internal/worker/loop.go \
+  's.replace("if !l.holdOrdersAfterUnreported(now, backupErr) \x26\x26 backupErr != nil {", "if backupErr != nil {")' ./internal/worker/ -run '^TestAnUpgradeBackupTheConsoleWasNotToldOfLetsTheUpgradeGoOn$'
+mutate "an upgrade backup nobody was told of is followed by another at the console's order" internal/worker/loop.go \
+  's.replace("if !l.holdOrdersAfterUnreported(now, backupErr) \x26\x26 backupErr != nil {", "if backupErr != nil \x26\x26 !errors.Is(backupErr, ErrNotReported) {")' ./internal/worker/ -run '^TestAnUpgradeBackupTheConsoleWasNotToldOfIsNotFollowedByAnotherAtTheConsolesOrder$'
+mutate "the wait after a backup nobody was told of is shorter than a round" internal/worker/loop.go \
+  's.replace("return max(l.Interval, RoundAtMost)", "return l.Interval")' ./internal/worker/ -run '^TestTheWaitAfterABackupNobodyWasToldOfIsNeverShorterThanARound$'
+mutate "backup once ends badly for a backup that was made but not reported" cmd/kenwerk/worker_start.go \
+  's.replace("\tif errors.Is(err, worker.ErrNotReported) {\n\t\treturn nil\n\t}\n\treturn err\n}", "\treturn err\n}")' ./cmd/kenwerk/ -run '^TestBackupOnceEndsWellWhenTheBackupWasMadeButNotReported$'
+mutate "a backup nobody was told of is a failed backup on the worker's own interval" internal/worker/loop.go \
+  's.replace("err != nil \x26\x26 !errors.Is(err, ErrNotReported) {\n\t\tl.Log.Warn(\"the backup failed; the next try", "err != nil {\n\t\tl.Log.Warn(\"the backup failed; the next try")' ./internal/worker/ -run '^TestABackupOnTheWorkersOwnIntervalThatCouldNotBeReportedIsNoFailure$'
+mutate "an upgrade that still waits is not told as an error" internal/worker/loop.go \
+  's.replace("l.Log.Error(\"the check before the upgrade does not see", "l.Log.Warn(\"the check before the upgrade does not see")' ./internal/worker/ -run '^TestAnUpgradeThatStillWaitsAfterItsBackupBacksUpOnlyOncePerInterval$'
+mutate "a safety backup nobody was told of stops a restore" cmd/kenwerk/worker_run.go \
+  's.replace("if errors.Is(err, worker.ErrNotReported) {\n\t\treturn nil\n\t}", "")' ./cmd/kenwerk/ -run '^TestARestoreGoesOnWithASafetyBackupThatWasNotReported$'
+mutate "a backup age shorter than a backup takes is taken" internal/config/config.go \
+  's.replace("case d < shortestUpgradeBackupMaxAge:", "case false:")' ./internal/config/ -run '^TestABackupAgeForAnUpgradeShorterThanABackupTakesIsRefused$'
+mutate "a backup age of exactly the shortest is refused" internal/config/config.go \
+  's.replace("case d < shortestUpgradeBackupMaxAge:", "case d <= shortestUpgradeBackupMaxAge:")' ./internal/config/ -run '^TestABackupAgeForAnUpgradeShorterThanABackupTakesIsRefused$'
+mutate "a run waits for a connection for ever" internal/db/migrate.go \
+  's.replace("\tif limit > 0 {\n\t\tvar cancel context.CancelFunc\n\t\tctx, cancel = context.WithTimeout(ctx, limit)\n\t\tdefer cancel()\n\t}\n\tconn, err := pool.Acquire(ctx)", "\tconn, err := pool.Acquire(ctx)")' ./internal/db/ -run '^TestARunThatCannotGetAConnectionGivesUpAfterItsSetupTime$'
+mutate "a session whose unlock failed goes back to the pool" internal/db/migrate.go \
+  's.replace("if raw := s.Hijack(); raw != nil {", "if raw := (*pgx.Conn)(nil); raw != nil {")' ./internal/db/ -run '^TestASessionThatMayStillHoldTheMigrationLockLeavesThePool$'
+mutate "a session that lost the lock is taken from the pool and left open" internal/db/migrate.go \
+  's.replace("_ = raw.Close(closing)", "_ = closing")' ./internal/db/ -run '^TestASessionThatLostTheMigrationLockIsClosedAndNotKeptByThePool$'
+mutate "a session whose unlock found no lock goes back to the pool" internal/db/migrate.go \
+  's.replace("err == nil \x26\x26 released {", "err == nil {")' ./internal/db/ -run '^TestASessionThatMayStillHoldTheMigrationLockLeavesThePool$'
+mutate "the unlock is cut short by the end of the run" internal/db/migrate.go \
+  's.replace("context.WithTimeout(context.WithoutCancel(ctx), limit)\n\tdefer cancel()\n\tvar released bool", "context.WithTimeout(ctx, limit)\n\tdefer cancel()\n\tvar released bool")' ./internal/db/ -run '^TestTheMigrationLockIsLetGoAlsoAfterTheRunWasCancelled$'
+mutate "the unlock may take for ever" internal/db/migrate.go \
+  's.replace("ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)\n\tdefer cancel()\n\tvar released bool", "ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))\n\tdefer cancel()\n\tvar released bool")' ./internal/db/ -run '^TestASessionThatMayStillHoldTheMigrationLockLeavesThePool$'
+mutate "the backup service reads the state of the database without a limit" internal/app/tend.go \
+  's.replace("\tctx, cancel := limited(ctx, limit)\n\tdefer cancel()\n\treturn db.Status(ctx, owner, migs)", "\treturn db.Status(ctx, owner, migs)")' $app -run '^TestTheBackupServiceGivesUpReadingTheStateOfTheDatabaseAfterItsSetupTime$'
+mutate "the backup service gives the setup time to no migration" internal/app/tend.go \
+  's.replace("db.Options{Log: o.Log, Check: check, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}", "db.Options{Log: o.Log, Check: check, LockWait: o.LockWait}")' $app -run '^TestTheExpandMigrationsRunWithTheCheckAndBothLimits$'
+mutate "the contract migrations get no setup time" internal/app/tend.go \
+  's.replace("db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}", "db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait}")' $app -run '^TestTheContractMigrationsRunWithoutACheckAndWithBothLimits$'
+mutate "the contract migrations get no lock wait" internal/app/tend.go \
+  's.replace("db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}", "db.Options{IncludeContract: true, Log: o.Log, SetupAtMost: o.SetupAtMost}")' $app -run '^TestTheContractMigrationsRunWithoutACheckAndWithBothLimits$'
+mutate "the contract migrations run the check before an upgrade" internal/app/tend.go \
+  's.replace("db.Options{IncludeContract: true, Log: o.Log, LockWait", "db.Options{IncludeContract: true, Log: o.Log, Check: func(context.Context, db.Conn) error { return nil }, LockWait")' $app -run '^TestTheContractMigrationsRunWithoutACheckAndWithBothLimits$'
+mutate "the expand migrations also run the contract ones" internal/app/tend.go \
+  's.replace("db.Options{Log: o.Log, Check: check, LockWait", "db.Options{IncludeContract: true, Log: o.Log, Check: check, LockWait")' $app -run '^TestTheExpandMigrationsRunWithTheCheckAndBothLimits$'
+mutate "the worker gives the setup time to no round" cmd/kenwerk/worker_run.go \
+  's.replace("\to.SetupAtMost = d.setupAtMost()\n", "")' ./cmd/kenwerk/ -run '^TestARoundDoesNotWaitForEverForAConnectionToTheDatabase$'
+mutate "the setup time of a round is not a quick duty's" cmd/kenwerk/worker_run.go \
+  's.replace("cmp.Or(d.setupLimit, worker.DutyAtMost)", "cmp.Or(d.setupLimit, 0)")' ./cmd/kenwerk/ -run '^TestARoundDoesNotWaitForEverForAConnectionToTheDatabase$'
+mutate "an address of the machine's own interfaces is reached" internal/outward/outward.go \
+  's.replace("\treturn own\n}", "\t_ = own\n\treturn false\n}")' ./internal/outward/ -run '^TestTheAddressesOfTheMachinesOwnInterfacesAreRefusedWhateverPrivateSays$'
+mutate "a literal address of the machine is called when it is written in an address" internal/outward/outward.go \
+  's.replace("return err == nil \x26\x26 o.isThisMachineAddress(a)", "return err == nil \x26\x26 isLoopbackOrUnspecified(a)")' ./internal/outward/ -run '^TestALiteralAddressOfTheMachineIsRefusedAsAnAddressToCall$'
+mutate "the rest of this network is reached" internal/outward/outward.go \
+  's.replace("var thisNetwork = []netip.Prefix{netip.MustParsePrefix(\"0.0.0.0/8\"), netip.MustParsePrefix(\"::/96\")}", "var thisNetwork = []netip.Prefix{}")' ./internal/outward/ -run '^TestTheWholeOfTheThisNetworkRangesIsRefusedWhateverPrivateSays$'
+mutate "the compatible range of IPv6 is reached" internal/outward/outward.go \
+  's.replace("netip.MustParsePrefix(\"::/96\")}", "netip.MustParsePrefix(\"::/128\")}")' ./internal/outward/ -run '^TestTheWholeOfTheThisNetworkRangesIsRefusedWhateverPrivateSays$'
+mutate "the addresses of the machine are never read again" internal/outward/machine.go \
+  's.replace("o.set == nil || o.now().Sub(o.readAt) >= ownAddressesFresh", "o.set == nil")' ./internal/outward/ -run '^TestTheAddressesOfTheMachineAreReadAgainAfterAMinute$'
+mutate "the addresses of the machine are read at every call" internal/outward/machine.go \
+  's.replace("o.set == nil || o.now().Sub(o.readAt) >= ownAddressesFresh", "true")' ./internal/outward/ -run '^TestTheAddressesOfTheMachineAreReadAgainAfterAMinute$'
+mutate "a call is let through before the machine's addresses were read" internal/outward/machine.go \
+  's.replace("\tif o.set == nil {\n\t\treturn true, o.unread\n\t}", "\tif o.set == nil {\n\t\treturn false, o.unread\n\t}")' ./internal/outward/ -run '^TestWhenTheMachinesAddressesCannotBeReadNothingIsLetThroughUntilTheyAre$'
+mutate "a call refused for want of the machine's addresses does not say why" internal/outward/outward.go \
+  's.replace("if unread != nil \x26\x26 o.Log != nil {", "if false {")' ./internal/outward/ -run '^TestACallRefusedForWantOfTheMachinesAddressesSaysWhy$'
+mutate "a failed read of the machine's addresses forgets the last answer" internal/outward/machine.go \
+  's.replace("\t\to.unread = err\n\t\treturn\n", "\t\to.unread = err\n\t\to.set = nil\n\t\treturn\n")' ./internal/outward/ -run '^TestWhenTheMachinesAddressesCannotBeReadNothingIsLetThroughUntilTheyAre$'
+mutate "the zone of an address makes it another address" internal/outward/machine.go \
+  's.replace("return a.Unmap().WithZone(\"\")", "return a.Unmap()")' ./internal/outward/ -run '^TestTheAddressesOfTheMachinesOwnInterfacesAreRefusedWhateverPrivateSays$'
+mutate "the mapped form of an address of the machine is another address" internal/outward/machine.go \
+  's.replace("return a.Unmap().WithZone(\"\")", "return a.WithZone(\"\")")' ./internal/outward/ -run '^TestTheAddressesOfTheMachinesOwnInterfacesAreRefusedWhateverPrivateSays$'
+mutate "the Container Apps JSON is cut at thirty seconds" deploy/azure/azuredeploy.json \
+  's.replace("\"terminationGracePeriodSeconds\": 600", "\"terminationGracePeriodSeconds\": 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
+mutate "the event webhooks may reach the machine itself" internal/app/app.go \
+  's.replace("a.identity, outward.NewService(a.pool, a.ruleCallOptions()), a.keyring, a.notify)", "a.identity, a.outward, a.keyring, a.notify)")' $app -run '^(TestAnEventWebhookCannotBeMadeForThisMachineWhenPrivateAddressesAreAllowed|TestAnEventWebhookStoredForThisMachineIsNotDelivered)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

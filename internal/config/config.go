@@ -73,8 +73,8 @@ type Config struct {
 	// OutwardAllowPrivate lets outgoing calls reach private addresses and plain http,
 	// for an instance whose outside systems live on its own network.
 	OutwardAllowPrivate bool
-	// OutwardAllowLoopbackInTests lets the calls of rules reach this machine's own loopback address,
-	// which they never do otherwise, for tests that run a receiver of their own there. Load never
+	// OutwardAllowLoopbackInTests lets the calls of rules and the event webhooks reach this machine's
+	// own loopback address, which they never do otherwise, for tests that run a receiver of their own there. Load never
 	// sets it and no setting or variable names it, so no installation has it (spec 121, D110).
 	OutwardAllowLoopbackInTests bool
 	// CollabURL and CollabToken point at the service for editing together. Empty
@@ -661,6 +661,11 @@ func (l *loader) notNegative(key string, def time.Duration) time.Duration {
 // operator says otherwise (ADR-040).
 const defaultUpgradeBackupMaxAge = 24 * time.Hour
 
+// shortestUpgradeBackupMaxAge is the shortest age allowed: the age counts from the time a backup
+// was noted, and a backup of a real database takes minutes, so a shorter age could not be met even
+// by a backup made at once before the upgrade. time.Duration prints it as "5m0s".
+const shortestUpgradeBackupMaxAge = 5 * time.Minute
+
 // backupOff is the value that switches the backup check before an upgrade off on purpose.
 const backupOff = "off"
 
@@ -679,8 +684,13 @@ func (l *loader) backupAge(key string) time.Duration {
 		return 0
 	}
 	d, err := time.ParseDuration(v)
-	if err != nil || d <= 0 {
+	switch {
+	case err != nil || d <= 0:
 		l.fail(key, fmt.Errorf("must be a positive duration like 24h, or %s to upgrade without a recent backup, got %q", backupOff, v))
+		d = defaultUpgradeBackupMaxAge
+	case d < shortestUpgradeBackupMaxAge:
+		l.fail(key, fmt.Errorf("must be at least %s, because a backup takes longer than a shorter age allows, or %s to upgrade without a recent backup, got %q",
+			shortestUpgradeBackupMaxAge, backupOff, v))
 		d = defaultUpgradeBackupMaxAge
 	}
 	l.note(key, d.String())

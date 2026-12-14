@@ -154,6 +154,23 @@ func TestAFailedBackupLeavesNoFolder(t *testing.T) {
 	}
 }
 
+// A backup that is made but cannot be reported comes back with its name and ErrNotReported, not as
+// a success and not as a failure: it is good, and the caller must not make another at once.
+func TestABackupThatCannotBeReportedSaysSo(t *testing.T) {
+	s := newBackup(t)
+	s.b.Report = func(context.Context, worker.Result) error { return errors.New("column last_step does not exist") }
+	name, err := s.b.Attempt(context.Background(), "schedule", 42, true)
+	if !errors.Is(err, worker.ErrNotReported) {
+		t.Fatalf("a backup that was not reported: %v", err)
+	}
+	if name == "" || fileNames(t, filepath.Join(s.f.Target, name)) == "" {
+		t.Fatalf("the backup %q is not on disk", name)
+	}
+	if s.noted != 1 {
+		t.Fatalf("the backup was noted %d times", s.noted)
+	}
+}
+
 // The backup writes the files of the shell, keeps ops without rows, leaves the key files out of
 // the packed data, and keeps the owner's password off every command line (spec 118, D8).
 func TestTheBackupWritesTheFilesOfTheShell(t *testing.T) {

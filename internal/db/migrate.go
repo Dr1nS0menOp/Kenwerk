@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -84,6 +85,21 @@ func takeMigrationLock(ctx context.Context, q Querier) error {
 	return pollLock(ctx, q, "SELECT pg_try_advisory_lock($1)")
 }
 
+// takeMigrationLockFor waits at most wait for the migration lock, and for as long as ctx lasts when
+// wait is zero. The end of the wait is ErrMigrationLockBusy, the end of ctx is ctx's own error.
+func takeMigrationLockFor(ctx context.Context, q Querier, wait time.Duration) error {
+	if wait <= 0 {
+		return takeMigrationLock(ctx, q)
+	}
+	waiting, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	err := takeMigrationLock(waiting, q)
+	if err != nil && ctx.Err() == nil && waiting.Err() != nil {
+		return ErrMigrationLockBusy
+	}
+	return err
+}
+
 // pollLock waits for the migration lock by asking again and again with tryLock, never in one
 // statement that blocks: a waiting statement holds a snapshot, and CREATE INDEX CONCURRENTLY
 // on the node that holds the lock waits until every older snapshot is gone, so the two waited
@@ -104,6 +120,56 @@ func pollLock(ctx context.Context, q Querier, tryLock string) error {
 			return ctx.Err()
 		case <-timer.C:
 		}
+	}
+}
+
+// unlockAtMost is how long letting go of the migration lock may take.
+const unlockAtMost = 10 * time.Second
+
+// lockSession is the connection that holds the migration lock.
+type lockSession interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	// Hijack takes the connection out of its pool.
+	Hijack() *pgx.Conn
+}
+
+// acquireChecked takes a connection and checks that it leads to a supported PostgreSQL, both within
+// limit; without a limit they last as long as ctx. The connection is the caller's to release.
+func acquireChecked(ctx context.Context, pool *pgxpool.Pool, limit time.Duration) (*pgxpool.Conn, error) {
+	if limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := RequirePostgres(ctx, conn); err != nil {
+		conn.Release()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// releaseMigrationLock lets go of the lock, within limit and also when ctx has ended: the lock
+// belongs to the session, so a run that was stopped must not leave it to the pool. A session that
+// cannot say it let go, because the unlock failed, hung or found no lock, may still hold the lock
+// and is closed instead of going back to the pool, which would hand it to the next run and keep
+// every other node from migrating for as long as the pool keeps it.
+func releaseMigrationLock(ctx context.Context, s lockSession, limit time.Duration) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	defer cancel()
+	var released bool
+	if err := s.QueryRow(ctx, "SELECT pg_advisory_unlock($1)", migrationLockKey).Scan(&released); err == nil && released {
+		return
+	}
+	if raw := s.Hijack(); raw != nil {
+		// The close needs its own time: ctx may be what ran out, and a close that does not end
+		// is cut by the same limit as the unlock.
+		closing, stop := context.WithTimeout(context.WithoutCancel(ctx), limit)
+		defer stop()
+		_ = raw.Close(closing) // a session that cannot be closed is dropped by the server's own timeouts
 	}
 }
 
@@ -219,7 +285,19 @@ type Options struct {
 	// when the pool has only one. That makes the migration URL one to the database itself, or
 	// to a pooler in session mode: the lock belongs to the session.
 	Check func(ctx context.Context, conn Conn) error
+	// LockWait is how long the run waits for the migration lock while another process holds it.
+	// Zero waits until ctx ends, as a node does at its start. The worker sets it, so that a lock
+	// held for long does not hold the backups that its rounds make after the migration step.
+	LockWait time.Duration
+	// SetupAtMost is how long the run may spend before it waits for the lock: taking a connection
+	// and asking the server what it is. Zero lasts as long as ctx. The worker sets it, so that a
+	// pool whose connections went silent does not hold its rounds, and with them its backups.
+	SetupAtMost time.Duration
 }
+
+// ErrMigrationLockBusy means another process held the migration lock for the whole of
+// Options.LockWait.
+var ErrMigrationLockBusy = errors.New("db: another process holds the migration lock")
 
 // Report says what a run did.
 type Report struct {
@@ -245,22 +323,16 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, migs []Migration, opts Opt
 	}
 	var rep Report
 
-	conn, err := pool.Acquire(ctx)
+	conn, err := acquireChecked(ctx, pool, opts.SetupAtMost)
 	if err != nil {
 		return rep, err
 	}
 	defer conn.Release()
 
-	if err := RequirePostgres(ctx, conn); err != nil {
-		return rep, err
-	}
-	if err := takeMigrationLock(ctx, conn); err != nil {
+	if err := takeMigrationLockFor(ctx, conn, opts.LockWait); err != nil {
 		return rep, fmt.Errorf("db: take migration lock: %w", err)
 	}
-	defer func() {
-		// Use a fresh context so the lock is released even if ctx was cancelled.
-		_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", migrationLockKey)
-	}()
+	defer releaseMigrationLock(ctx, conn, unlockAtMost)
 
 	if _, err := conn.Exec(ctx, createTable); err != nil {
 		return rep, fmt.Errorf("db: create schema_migrations: %w", err)

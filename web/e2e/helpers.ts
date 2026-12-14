@@ -333,8 +333,21 @@ export async function grant(
 export const VIEWER = ['space.view', 'space.export'];
 export const EDITOR = ['space.view', 'page.create', 'page.edit', 'page.delete_own', 'attachment.add'];
 
-/** Accessibility: WCAG 2.2 AA is the goal (blueprint 01). */
+/**
+ * Accessibility: WCAG 2.2 AA is the goal (blueprint 01).
+ *
+ * The check looks at the page from its top. The target-size rule of axe takes a field that the
+ * sticky top bar covers for too small to hit, so where the last action of a test left the page
+ * would decide the outcome: a field removed below another pulls it behind the bar, and a
+ * different alignment of a focus scroll hides it again. A field under the bar while the focus is
+ * elsewhere is ordinary scrolling and no failure of the page. The case that is one, a focused
+ * element left behind the bar, is the scroll-padding of the page and is tested in frame.spec.ts.
+ * Scrolling only when the page is scrolled keeps an open menu open on a page that is not.
+ */
 export async function checkAccessibility(page: Page) {
+  await page.evaluate(() => {
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
+  });
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();

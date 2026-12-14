@@ -6,6 +6,12 @@
   box-sizing: border-box;
 }
 
+/* The top bar is sticky, so a link to a heading, a focused field or a search hit scrolled into
+   view must stop below it and not behind it. Below 50rem the bar scrolls away (layout.css). */
+html {
+  scroll-padding-block-start: var(--size-topbar);
+}
+
 body {
   margin: 0;
   background: var(--color-surface);

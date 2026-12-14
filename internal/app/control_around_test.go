@@ -611,7 +611,7 @@ func TestTheAPIGivesEachCallerTheVersionTheyMaySee(t *testing.T) {
 // may only read hears that a new version was approved, and never that a working version
 // changed; an endpoint of an author hears both.
 func TestWebhooksTellOfWorkingChangesOnlyToThoseWhoMayEdit(t *testing.T) {
-	e := newEnvWith(t, func(c *config.Config) { c.OutwardAllowPrivate = true })
+	e := newEnvWith(t, func(c *config.Config) { c.OutwardAllowPrivate, c.OutwardAllowLoopbackInTests = true, true })
 	w := newControlWorld(e, "DCW")
 	r := newReceiver(t)
 	root := e.user("dcw-root@example.com", identity.AllGlobalPermissions...)

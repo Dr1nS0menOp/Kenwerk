@@ -133,9 +133,27 @@ func TestTheBackupAgeForAnUpgradeIsADayByDefaultAndOffOnlyOnPurpose(t *testing.T
 	}
 	for _, bad := range []string{"-1h", "0", "0s", "never", "yes"} {
 		_, err = Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_UPGRADE_BACKUP_MAX_AGE": bad}))
-		if err == nil || !strings.Contains(err.Error(), "UPGRADE_BACKUP_MAX_AGE") || !strings.Contains(err.Error(), "off") {
-			t.Fatalf("%q: want a refusal that names off, got %v", bad, err)
+		// An age that is no duration above zero is refused as such, not as one that is too short.
+		if err == nil || !strings.Contains(err.Error(), "UPGRADE_BACKUP_MAX_AGE") || !strings.Contains(err.Error(), "off") ||
+			!strings.Contains(err.Error(), "positive duration") {
+			t.Fatalf("%q: want a refusal that names off and a positive duration, got %v", bad, err)
 		}
+	}
+}
+
+// A backup age shorter than a backup takes can never be met: the worker would back up round after
+// round and the upgrade would still wait. Such an age is a mistake and is refused at the start; the
+// shortest one allowed is five minutes.
+func TestABackupAgeForAnUpgradeShorterThanABackupTakesIsRefused(t *testing.T) {
+	for _, tooShort := range []string{"1s", "30s", "4m59s"} {
+		_, err := Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_UPGRADE_BACKUP_MAX_AGE": tooShort}))
+		if err == nil || !strings.Contains(err.Error(), "UPGRADE_BACKUP_MAX_AGE") || !strings.Contains(err.Error(), "5m") {
+			t.Errorf("%q: want a refusal that names the setting and the shortest age, got %v", tooShort, err)
+		}
+	}
+	c, err := Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_UPGRADE_BACKUP_MAX_AGE": "5m"}))
+	if err != nil || c.UpgradeBackupMaxAge != 5*time.Minute {
+		t.Fatalf("five minutes: %v, err %v", c.UpgradeBackupMaxAge, err)
 	}
 }
 

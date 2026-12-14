@@ -292,7 +292,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.automation = automation.NewService(automation.Deps{Pool: a.pool, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
 		Tasks: a.tasks, Comments: a.comments, Attachments: a.attach, Watches: a.watches, Templates: a.templates, Notify: a.notify, Jobs: a.jobs, Features: a.features,
 		Outward: outward.NewService(a.pool, a.ruleCallOptions()), Search: a.search, Keyring: a.keyring, Origin: cfg.PublicOrigin(), Log: a.log})
-	a.webhooks = webhooks.NewService(a.pool, a.perms, a.identity, a.outward, a.keyring, a.notify)
+	a.webhooks = webhooks.NewService(a.pool, a.perms, a.identity, outward.NewService(a.pool, a.ruleCallOptions()), a.keyring, a.notify)
 	a.collab = collab.NewService(a.pool, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
 		InstanceID: a.instanceID, Parts: a.features})
 	a.pages.SetSharedDrafts(a.collab)
@@ -442,13 +442,14 @@ func (a *App) outwardOptions() outward.Options {
 	return outward.Options{AllowPrivate: a.cfg.OutwardAllowPrivate, TLSNotes: a.tlsNotes, PublicURL: a.cfg.PublicURL}
 }
 
-// ruleCallOptions is what the calls of rules may reach: what every outgoing call may, and never the
-// machine itself, whatever the setting for private addresses says. Mail and the connections keep
-// reaching a relay on this machine (spec 121, D110). Only a test, through a configuration field that
-// nothing loads, lets a rule call a receiver on this machine.
+// ruleCallOptions is what the calls of rules and the event webhooks may reach: what every outgoing
+// call may, and never the machine itself, whatever the setting for private addresses says. Mail and
+// the connections keep reaching a relay on this machine (spec 121, D110). Only a test, through a
+// configuration field that nothing loads, lets one of them call a receiver on this machine.
 func (a *App) ruleCallOptions() outward.Options {
 	o := a.outwardOptions()
 	o.RefuseLoopback = !a.cfg.OutwardAllowLoopbackInTests
+	o.Log = a.log
 	return o
 }
 

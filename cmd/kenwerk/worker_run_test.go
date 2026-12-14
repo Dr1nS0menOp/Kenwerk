@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -44,6 +46,22 @@ func TestAWrongWorkerSettingRefusesTheStart(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s=%s: %v", env[0], env[1], err)
 		}
+	}
+}
+
+// The safety backup of a restore that exists but could not be reported does not stop the restore:
+// it was good before the report was added to the way back, and stopping now would leave every
+// node waiting for a restore that began. Any other failure of it stops the restore.
+func TestARestoreGoesOnWithASafetyBackupThatWasNotReported(t *testing.T) {
+	if err := failedSafetyBackup(fmt.Errorf("%w: down", worker.ErrNotReported)); err != nil {
+		t.Fatalf("a safety backup that was only not reported stops the restore: %v", err)
+	}
+	broken := &worker.StepError{Step: "dumping the database", Err: errors.New("no space")}
+	if err := failedSafetyBackup(broken); !errors.Is(err, broken) {
+		t.Fatalf("a safety backup that failed does not stop the restore: %v", err)
+	}
+	if err := failedSafetyBackup(nil); err != nil {
+		t.Fatalf("no error became %v", err)
 	}
 }
 
@@ -114,10 +132,14 @@ func TestTheCodeLineIsWrittenAtEveryLevel(t *testing.T) {
 func TestTheFirstBackupWaitsForTheServersMasterKey(t *testing.T) {
 	ctx := context.Background()
 	data := t.TempDir()
-	d := &workerDuties{cfg: config.Config{DataDir: data},
+	var logs bytes.Buffer
+	d := &workerDuties{cfg: config.Config{DataDir: data}, log: slog.New(slog.NewTextHandler(&logs, nil)),
 		setup: workerSetup{interval: time.Hour, folders: worker.Folders{Target: t.TempDir()}}}
 	if order, err := d.Next(ctx); err != nil || order.Kind != worker.OrderWait || order.Wait != worker.RoundAtMost {
 		t.Fatalf("the console was asked without master.key: %+v %v", order, err)
+	}
+	if !strings.Contains(logs.String(), "master.key") {
+		t.Fatalf("the wait for master.key is not said in the log: %q", logs.String())
 	}
 	if due, err := d.DueIn(ctx); err != nil || due != worker.RoundAtMost {
 		t.Fatalf("a backup on the own interval is due without master.key: %v %v", due, err)

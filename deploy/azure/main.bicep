@@ -336,6 +336,10 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
       ]
     }
     template: {
+      // The worker finishes a backup that began before it stops (spec 118, D20), which compose.yaml
+      // allows 30 minutes. Container Apps allows 600 seconds at most: a backup still running when a
+      // replica is replaced is cut, and the next one is made on schedule (docs/operations/deploy-azure.md).
+      terminationGracePeriodSeconds: 600
       initContainers: [
         {
           // Makes the backup key once, then the application role (spec 099).

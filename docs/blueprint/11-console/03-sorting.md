@@ -93,6 +93,7 @@ All 47 settings of 2.2 are **S**, with one exception, CSL-169. The reasons, by k
 | CSL-211 | `OTEL_*` | S | Shown with values that may hold credentials hidden (CSL-604). |
 | CSL-212 | The `_FILE` suffix | S | Built: the source says so. |
 | CSL-213 | Helm values | K | Because Helm owns them; they reach the console only as the settings they become. |
+| CSL-214 | `KENWERK_NETWORK_SUBNET` | K | Because the server never sees it: Compose reads it to pin the project's network, and the default of `TRUSTED_PROXIES` is built from it. A change recreates the network. |
 
 ## 3.5 Database settings, fixed values, scripts and files
 
@@ -134,24 +135,24 @@ All 47 settings of 2.2 are **S**, with one exception, CSL-169. The reasons, by k
 
 ## 3.6 The counts
 
-- **CSL-310** · built · The sorting of the 132 items of chapter 02: Built in wave CS2a (spec 118).
+- **CSL-310** · built · The sorting of the 133 items of chapter 02: Built in wave CS2a (spec 118); CSL-214 added in wave FX18.
 
 | Group | Change in the console | Show only | Command only | All |
 |---|---|---|---|---|
 | Commands | 13 | 6 | 19 | 38 |
 | Settings the server reads | 1 | 46 | 0 | 47 |
-| Other settings | 2 | 4 | 8 | 14 |
+| Other settings | 2 | 4 | 9 | 15 |
 | Database settings and fixed values | 8 | 9 | 0 | 17 |
 | Scripts and files | 1 | 4 | 11 | 16 |
-| **All** | **25** | **69** | **38** | **132** |
+| **All** | **25** | **69** | **39** | **133** |
 
-Of the 25 in class C, 13 are built (CSL-107, CSL-117, CSL-129, CSL-130, CSL-137, CSL-200, CSL-201, CSL-230 to CSL-235) and 12 are new: the contract migrations now, the prune, the events switch, the five key steps, the log level, the two disk thresholds and the restore test. The 38 in class K, by their main reason, item by item so the count can be checked:
+Of the 25 in class C, 13 are built (CSL-107, CSL-117, CSL-129, CSL-130, CSL-137, CSL-200, CSL-201, CSL-230 to CSL-235) and 12 are new: the contract migrations now, the prune, the events switch, the five key steps, the log level, the two disk thresholds and the restore test. The 39 in class K, by their main reason, item by item so the count can be checked:
 
 | Reason | Items | Count |
 |---|---|---|
 | The worker's own side of the console | CSL-113 to CSL-116, CSL-118 to CSL-120, CSL-122, CSL-123, CSL-136, CSL-270 | 11 |
 | Recovery: the server is down, not set up, or waiting | CSL-105, CSL-106, CSL-121, CSL-138, CSL-261, CSL-264, CSL-266 | 7 |
-| The platform's own program, tool or file | CSL-101, CSL-132, CSL-134, CSL-204 to CSL-210, CSL-213, CSL-260, CSL-263, CSL-265, CSL-268, CSL-269, CSL-271, CSL-274 | 18 |
+| The platform's own program, tool or file | CSL-101, CSL-132, CSL-134, CSL-204 to CSL-210, CSL-213, CSL-214, CSL-260, CSL-263, CSL-265, CSL-268, CSL-269, CSL-271, CSL-274 | 19 |
 | Security: no guard keeps the threat model true | CSL-104, CSL-108 | 2 |
 
 Security decides far more than those two: it is why the backup rule, outgoing calls, the publish folder, the identity provider and every secret of 3.3 are shown and not changed, and why the 12 new class C items sit behind the tiers of chapter 06.

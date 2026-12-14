@@ -4,13 +4,14 @@
 # helm lint, helm template and kubeconform; the Terraform module and its examples with
 # OpenTofu and with Terraform; the Azure template with Bicep, and that azuredeploy.json is
 # the build of main.bicep; the AWS template with cfn-lint; the optional services of
-# compose.yaml, running apart (spec 115); the step that makes the application role,
-# against a real PostgreSQL; and the LXC script and the files of the packages, on Debian 13
+# compose.yaml, running apart (spec 115); that the app does not believe a forged
+# X-Forwarded-For, on the real binary with the default trust of compose.yaml; the step that
+# makes the application role, against a real PostgreSQL; and the LXC script and the files of the packages, on Debian 13
 # with systemd, where the worker must really run (spec 120).
 #
 #   bash scripts/deploy-check.sh          everything
 #   bash scripts/deploy-check.sh helm     one part: helm, terraform, azure, aws, compose,
-#                                          app-role, lxc or packages
+#                                          client-address, app-role, lxc or packages
 #   bash scripts/deploy-check.sh --write-azure
 #                                          rebuild deploy/azure/azuredeploy.json from main.bicep
 #
@@ -275,6 +276,19 @@ check_compose() {
     fail "the live check misses a broken rule"
 }
 
+# check_client_address runs the binary with the default trust of compose.yaml and sends it a forged
+# X-Forwarded-For from an address outside that trust (SEC-012, wave FX18).
+check_client_address() {
+  step "Compose: the app does not believe a forged X-Forwarded-For, live"
+  kenwerk_binary || { fail "the kenwerk binary for the forged-header check"; return; }
+  python3 -I scripts/deploy-check/forged-client-address.py --python-image "$PYTHON_IMAGE" \
+    --postgres-image "$POSTGRES_IMAGE" --binary "$KENWERK_BINARY" ||
+    fail "the app believes a forged X-Forwarded-For"
+  python3 -I scripts/deploy-check/forged-client-address.py --python-image "$PYTHON_IMAGE" \
+    --postgres-image "$POSTGRES_IMAGE" --binary "$KENWERK_BINARY" --doctored ||
+    fail "the live check misses a forged X-Forwarded-For that the app believes"
+}
+
 check_app_role() {
   step "The step that makes the application role, against PostgreSQL"
   POSTGRES_IMAGE=$POSTGRES_IMAGE bash scripts/deploy-check/app-role-test.sh || fail "app-role"
@@ -291,6 +305,7 @@ case "${1:-all}" in
   azure) check_azure ;;
   aws) check_aws ;;
   compose) check_compose ;;
+  client-address) check_client_address ;;
   app-role) check_app_role ;;
   lxc) check_lxc ;;
   packages) check_packages ;;
@@ -300,12 +315,13 @@ case "${1:-all}" in
     check_azure
     check_aws
     check_compose
+    check_client_address
     check_app_role
     check_lxc
     check_packages
     ;;
   *)
-    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|compose|app-role|lxc|packages|--write-azure]" >&2
+    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|compose|client-address|app-role|lxc|packages|--write-azure]" >&2
     exit 2
     ;;
 esac

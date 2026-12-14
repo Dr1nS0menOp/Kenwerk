@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -51,9 +52,14 @@ type Options struct {
 	// address, because it cannot tell which host is its own (spec 121, D17).
 	PublicURL *url.URL
 	// RefuseLoopback makes the options refuse the machine itself (localhost, names below it, loopback
-	// and unspecified addresses), whatever AllowPrivate says. The calls of rules use it (spec 121,
+	// and unspecified addresses, all of 0.0.0.0/8 and ::/96, and the addresses of the machine's own
+	// interfaces), whatever AllowPrivate says. The calls of rules use it (spec 121,
 	// D110); the mail server and the connections keep their way of reaching a relay on this machine.
 	RefuseLoopback bool
+	// Log says why a call was refused when no other trace of it is left; nil says nothing.
+	Log *slog.Logger
+	// own replaces the cache of the machine's addresses; the tests set it.
+	own *ownAddresses
 }
 
 // Service keeps the list of allowed hosts and makes calls.
@@ -117,24 +123,31 @@ func (s *Service) isOwnOrUnclear(u *url.URL) bool {
 	if err != nil || s.ownHost == "" {
 		return true
 	}
-	return host == s.ownHost || (s.options.RefuseLoopback && isLoopbackHost(host))
+	return host == s.ownHost || (s.options.RefuseLoopback && s.options.isThisMachine(host))
 }
 
-// isLoopbackHost says whether a host in canonical form is this machine: the name localhost, a name
-// below it, or a loopback or unspecified address. The address check at connect time refuses the
-// addresses as well; the names are refused here too so a setting for private networks, which a name
-// like localhost would pass for a host that an administrator allowed, never reaches the machine.
-func isLoopbackHost(host string) bool {
+// isThisMachine says whether a host in canonical form is this machine: the name localhost, a name
+// below it, or an address that Allows refuses as the machine's own. The address check at connect
+// time refuses the addresses as well; the names and literals are refused here too so a setting for
+// private networks, which a name like localhost would pass for a host that an administrator
+// allowed, never reaches the machine.
+func (o Options) isThisMachine(host string) bool {
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return true
 	}
 	a, err := netip.ParseAddr(host)
-	return err == nil && isLoopbackOrUnspecified(a)
+	return err == nil && o.isThisMachineAddress(a)
 }
 
+// thisNetwork holds the ranges that name no other machine: "this network" of IPv4, which several
+// systems send to the machine itself, and the IPv4-compatible range of IPv6, which holds ::1 and ::.
+var thisNetwork = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("::/96")}
+
+// isLoopbackOrUnspecified says whether a is in the loopback range, or in a range that names no
+// machine but this one.
 func isLoopbackOrUnspecified(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsLoopback() || a.IsUnspecified()
+	return a.IsLoopback() || slices.ContainsFunc(thisNetwork, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // isPublic refuses every kind of address that is not on the open internet.
@@ -164,12 +177,34 @@ func isSharedOrReserved(a netip.Addr) bool {
 }
 
 // Allows reports whether these options let a connection reach a. Options that refuse the loopback
-// never reach the machine itself (loopback and unspecified addresses), whatever AllowPrivate says.
+// never reach the machine itself (loopback and unspecified addresses, all of 0.0.0.0/8 and ::/96, and
+// every address of the machine's own interfaces), whatever AllowPrivate says.
 func (o Options) Allows(a netip.Addr) bool {
-	if o.RefuseLoopback && isLoopbackOrUnspecified(a) {
+	if o.RefuseLoopback && o.isThisMachineAddress(a) {
 		return false
 	}
 	return o.AllowPrivate || isPublic(a)
+}
+
+// isThisMachineAddress says whether a is an address the machine itself answers to. It also says so
+// when the machine's interfaces could not be read, and then the log says why a call went nowhere.
+func (o Options) isThisMachineAddress(a netip.Addr) bool {
+	if isLoopbackOrUnspecified(a) {
+		return true
+	}
+	own, unread := o.machine().refuses(a)
+	if unread != nil && o.Log != nil {
+		o.Log.Warn("a call was refused because the addresses of this machine's interfaces could not be read", "error", unread)
+	}
+	return own
+}
+
+// machine is the cache of the machine's own addresses these options consult.
+func (o Options) machine() *ownAddresses {
+	if o.own != nil {
+		return o.own
+	}
+	return machineAddresses
 }
 
 // Dialer connects only to an address these options allow. It checks the address at the

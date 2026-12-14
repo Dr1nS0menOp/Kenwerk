@@ -66,6 +66,7 @@ Every setting of [install.md](install.md) is an environment variable of the `ken
 - The database keeps its own backups for a restore to any minute (portal: the server, Restore). That restores the database only, into a new server.
 - To restore one of Kenwerk's own backups, copy the share and the key to a machine with Docker and follow [backup-restore.md](backup-restore.md) with `scripts/restore.sh`.
 - Deleted files on the shares are kept 14 days.
+- **A backup that is running when the replica is replaced is cut after 600 seconds.** The backup service finishes a backup that began before it stops, and Compose gives it 30 minutes ([upgrade.md](upgrade.md)). Container Apps lets a replica take 600 seconds (10 minutes) at most to stop (`terminationGracePeriodSeconds` of the template, which the template sets to that maximum), so a longer backup is cut and the next one is made on schedule. A cut backup is removed by the next one and was never noted, so an upgrade does not count it. Deploy at a quiet time, a few minutes after a backup ended (Administration, Backups).
 
 ## Upgrade
 

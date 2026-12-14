@@ -132,5 +132,16 @@ func cmdWorkerOnce(ctx context.Context, stdout io.Writer) error {
 		return err
 	}
 	defer done()
-	return d.Backup(ctx, backups.ReasonManual, d.setup.keep)
+	return d.backupOnce(ctx)
+}
+
+// backupOnce makes one backup by hand. A backup that was made and noted but could not be reported to
+// the console is a backup, and it is what an upgrade waits for, so it ends well; the log has said
+// that the console was not told.
+func (d *workerDuties) backupOnce(ctx context.Context) error {
+	err := d.Backup(ctx, backups.ReasonManual, d.setup.keep)
+	if errors.Is(err, worker.ErrNotReported) {
+		return nil
+	}
+	return err
 }

@@ -135,6 +135,7 @@ The server never reads these. **Who** is the host.
 | CSL-211 | `OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | The trace exporter | The collector and labels | No |
 | CSL-212 | The suffix `_FILE` | `internal/config` | Reads a setting from a file, for secrets | Yes: the source says "file" |
 | CSL-213 | The values of the Helm chart (`publicUrl`, `mode`, `natsUrl`, replicas, `existingSecret`, persistence, ingress, `extraEnv`, resources) | Helm | The Kubernetes layout | Only through the settings they become |
+| CSL-214 | `KENWERK_NETWORK_SUBNET` | Compose | The range of the project's own network, which `compose.yaml` pins so that the default trust of `X-Forwarded-For` (`TRUSTED_PROXIES`) names exactly that network. Wave FX17 | No |
 
 `KENWERK_TEST_DATABASE_URL` and the other variables of `scripts/dev`, `scripts/e2e`, `scripts/stress` and `scripts/ha` are for building and testing Kenwerk, not for running it, and are left out of the sorting.
 
@@ -193,9 +194,9 @@ From `scripts/` and `deploy/`. **Who** is the host, unless stated.
 |---|---|
 | Commands (2.1) | 38 |
 | Settings the server reads (2.2) | 47 |
-| Other settings (2.3) | 14 |
+| Other settings (2.3) | 15 |
 | Database settings and fixed values (2.4) | 17 |
 | Scripts and files (2.5) | 16 |
-| **All** | **132** |
+| **All** | **133** |
 
 Every setting of 2.2 is shown on the Configuration page today. Of the commands, nine have a console face that does or shows the same thing: CSL-107, CSL-110 (partly), CSL-117, CSL-129 to CSL-131, CSL-133, CSL-135 and CSL-137. Of the database settings, the six sections of CSL-230 to CSL-235 are set in the console.

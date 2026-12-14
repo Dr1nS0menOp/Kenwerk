@@ -154,7 +154,8 @@ func (a *App) waitForMigrations(ctx context.Context) error {
 	}
 	problems = append(problems, UpgradeProblem{ProblemMigrations, fmt.Sprintf(
 		"%d migration(s) of this release have not run, and this node does not migrate (KENWERK_MIGRATE_ON_START=false): "+
-			"in Compose the backup service runs them (docker compose up -d --build backup), elsewhere kenwerk migrate",
+			"in Compose the backup service runs them (docker compose up -d --build backup, or by hand: "+composeMigrate+
+			"), elsewhere kenwerk migrate where KENWERK_MIGRATE_DATABASE_URL is set",
 		st.PendingExpand)})
 	return &UpgradeRefused{Problems: problems}
 }
@@ -204,8 +205,14 @@ func trigramState(ctx context.Context, q db.Querier) (extensionState, error) {
 
 // backupWayOut tells an operator who has no recent backup how to go on (ADR-040, ADR-042).
 const backupWayOut = "run scripts/backup.sh or the backup service first (docker compose run --rm backup once), " +
-	"or upgrade once without one with kenwerk migrate --without-backup, " +
+	"or upgrade once without one (" + composeMigrate + " --without-backup; without Compose, kenwerk migrate " +
+	"--without-backup where KENWERK_MIGRATE_DATABASE_URL is set), " +
 	"or set KENWERK_UPGRADE_BACKUP_MAX_AGE=off to upgrade without one"
+
+// composeMigrate is the command that migrates in Compose: the server's container holds only the
+// application role, so kenwerk migrate runs in the backup service, which holds the owner of the
+// tables (spec 070). The same words are in docs/operations/upgrade.md.
+const composeMigrate = "docker compose run --rm --entrypoint kenwerk backup migrate"
 
 // upgradeProblems lists the reasons an upgrade may not start. None = it may.
 // backupMaxAge zero means the operator switched the backup check off.

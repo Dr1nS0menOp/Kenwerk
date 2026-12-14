@@ -93,7 +93,8 @@ type Backuper struct {
 	Now           func() time.Time
 	// Note records the backup for the checks before an upgrade.
 	Note func(ctx context.Context) error
-	// Report tells the console how a backup went; a failed report is only logged.
+	// Report tells the console how a backup went; a failed report is logged and comes back from
+	// Attempt as ErrNotReported.
 	Report func(ctx context.Context, r Result) error
 	// HeldFloor is how many backups the worker holds to at least (spec 076).
 	HeldFloor func() (int, error)
@@ -141,9 +142,15 @@ func KeyFingerprint(path string) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
+// ErrNotReported is what Attempt returns, wrapped and with the name of the backup, when the backup
+// was made but the console could not be told of it. The backup is good and noted; what is wrong is
+// the report, and the console will keep asking for a backup until it is told of one.
+var ErrNotReported = errors.New("the console was not told how the backup went")
+
 // Attempt makes one backup for reason and tells the console. With prune, it then keeps the
 // newest keep, never fewer than the worker holds to; a restore keeps every backup until it is
-// done, because the one it restores may be the oldest. It returns the backup's name.
+// done, because the one it restores may be the oldest. It returns the backup's name. When the
+// backup is made but the report fails, it returns the name with an error that wraps ErrNotReported.
 func (b *Backuper) Attempt(ctx context.Context, reason string, keep int, prune bool) (string, error) {
 	started := b.Now().UTC()
 	name, err := b.make(ctx, started)
@@ -162,7 +169,8 @@ func (b *Backuper) Attempt(ctx context.Context, reason string, keep int, prune b
 		// A failure before a name was chosen still reports, under the time it started.
 		res.Name = backupPrefix + started.Format(stampLayout)
 	}
-	if rerr := b.Report(ctx, res); rerr != nil {
+	rerr := b.Report(ctx, res)
+	if rerr != nil {
 		b.Log.Warn("the console could not be told how the backup went", "backup", res.Name, "error", rerr)
 	}
 	if err != nil {
@@ -170,6 +178,11 @@ func (b *Backuper) Attempt(ctx context.Context, reason string, keep int, prune b
 	}
 	if prune {
 		b.Prune(keep)
+	}
+	if rerr != nil {
+		// The backup is whole and noted; only the caller can stop the console's next "now" from
+		// making another at once.
+		return name, fmt.Errorf("%w: %w", ErrNotReported, rerr)
 	}
 	return name, nil
 }

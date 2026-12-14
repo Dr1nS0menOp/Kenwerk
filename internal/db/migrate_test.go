@@ -9,8 +9,10 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/testutil"
@@ -81,6 +83,135 @@ func TestMigrateIsIdempotentAndConcurrentSafe(t *testing.T) {
 	n, err := db.PendingExpand(ctx, tdb.Pool, migs)
 	if err != nil || n != 0 {
 		t.Fatalf("pending = %d, err %v", n, err)
+	}
+}
+
+// A run that may wait only so long for the migration lock gives up when another process holds it
+// for longer, and says so; one with no limit waits its turn.
+func TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	ctx := context.Background()
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holding, release := make(chan struct{}), make(chan struct{})
+	// A failed check ends the test before the holder is let go; the holder would then keep the
+	// lock and its connection, and the database of the test could not be dropped.
+	var letGo sync.Once
+	t.Cleanup(func() { letGo.Do(func() { close(release) }) })
+	holderDone := make(chan error, 1)
+	go func() {
+		_, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{Check: func(context.Context, db.Conn) error {
+			close(holding)
+			<-release
+			return nil
+		}})
+		holderDone <- err
+	}()
+	<-holding
+	started := time.Now()
+	_, err = db.Migrate(ctx, tdb.Pool, migs, db.Options{LockWait: 300 * time.Millisecond})
+	if !errors.Is(err, db.ErrMigrationLockBusy) {
+		t.Fatalf("a run that waited for a lock held by another: %v", err)
+	}
+	if took := time.Since(started); took < 300*time.Millisecond || took > 10*time.Second {
+		t.Fatalf("the run gave up after %s, want about 300ms", took)
+	}
+	// The end of the caller's own context is not a busy lock.
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if _, err := db.Migrate(short, tdb.Pool, migs, db.Options{LockWait: time.Minute}); errors.Is(err, db.ErrMigrationLockBusy) || err == nil {
+		t.Fatalf("a run whose context ended: %v", err)
+	}
+	letGo.Do(func() { close(release) })
+	if err := <-holderDone; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{LockWait: time.Second}); err != nil {
+		t.Fatalf("a run after the lock was released: %v", err)
+	}
+}
+
+// A session that does not hold the lock when the run lets go of it, which the run takes for a sign
+// that something went wrong with the session, is closed and not returned to the pool, on a real
+// connection too; the run itself ends well and the pool goes on working.
+func TestASessionThatLostTheMigrationLockIsClosedAndNotKeptByThePool(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	ctx := context.Background()
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	_, err = db.Migrate(ctx, tdb.Pool, migs, db.Options{Check: func(ctx context.Context, conn db.Conn) error {
+		if err := conn.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+			return err
+		}
+		_, err := conn.Exec(ctx, "SELECT pg_advisory_unlock_all()")
+		return err
+	}})
+	if err != nil {
+		t.Fatalf("a run whose lock was gone at its end: %v", err)
+	}
+	// The server notices a closed connection a moment later.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var alive bool
+		if err := tdb.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)", pid).Scan(&alive); err != nil {
+			t.Fatal(err)
+		}
+		if !alive {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the session that lost the lock is still open, in the pool")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{LockWait: time.Second}); err != nil {
+		t.Fatalf("a run after it: %v", err)
+	}
+}
+
+// onlyConnection is a pool of the same database with one connection, which the test holds: a
+// run that needs a connection has none to get.
+func onlyConnection(t *testing.T, tdb testutil.TestDB) *pgxpool.Pool {
+	t.Helper()
+	cfg := tdb.Pool.Config().Copy()
+	cfg.MaxConns, cfg.MinConns = 1, 0
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	held, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(held.Release)
+	return pool
+}
+
+// A run that may spend only so long on what comes before the lock, taking a connection and asking
+// the server what it is, gives up when no connection comes: a pool whose connections all went
+// silent would else hold the worker's rounds, and with them the backups, for good.
+func TestARunThatCannotGetAConnectionGivesUpAfterItsSetupTime(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := onlyConnection(t, tdb)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	started := time.Now()
+	_, err = db.Migrate(ctx, pool, migs, db.Options{SetupAtMost: 300 * time.Millisecond})
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("a run without a connection: %v (the test's own limit passed: %v)", err, ctx.Err() != nil)
+	}
+	if took := time.Since(started); took < 300*time.Millisecond || took > 10*time.Second {
+		t.Fatalf("the run gave up after %s, want about 300ms", took)
 	}
 }
 
