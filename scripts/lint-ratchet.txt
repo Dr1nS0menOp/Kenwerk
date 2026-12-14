@@ -42,8 +42,8 @@ internal/identity gosec 8
 internal/keys funlen 1
 internal/keys gocyclo 4
 internal/keys gosec 12
-internal/notify funlen 3
-internal/notify gocyclo 8
+internal/notify funlen 2
+internal/notify gocyclo 6
 internal/office funlen 4
 internal/office gocyclo 13
 internal/pages funlen 52

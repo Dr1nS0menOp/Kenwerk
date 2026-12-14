@@ -33,40 +33,38 @@ func (s *Service) onPersonLeft(ctx context.Context, event uuid.UUID, p payload) 
 	if err != nil {
 		return err
 	}
+	var rows []Row
 	for _, one := range left {
-		if err := s.tellSpaceAdministrators(ctx, event, one); err != nil {
+		more, err := s.spaceAdministratorRows(ctx, event, one)
+		if err != nil {
 			return err
 		}
+		rows = append(rows, more...)
 	}
-	return nil
+	return s.deliverEvent(ctx, rows)
 }
 
-// tellSpaceAdministrators tells the people who run one space, on its home page, so the row goes
-// when they lose the space (D2). A space without a home page, or in the trash, tells nobody;
-// the console still lists its pages. The row's event is derived from the leave event and the
-// space, so one leave reaches a person once per space, however often it runs (D3). The row has no
-// actor: it names nobody, and whoever disabled the account is told as well when they run the space.
-func (s *Service) tellSpaceAdministrators(ctx context.Context, event uuid.UUID, left permissions.LeftBehind) error {
+// spaceAdministratorRows are the rows for the people who run one space, on its home page, so the
+// row goes when they lose the space (D2). A space without a home page, or in the trash, tells
+// nobody; the console still lists its pages. The row's event is derived from the leave event and
+// the space, so one leave reaches a person once per space, however often it runs (D3). The row has
+// no actor: it names nobody, and whoever disabled the account is told as well when they run the
+// space.
+func (s *Service) spaceAdministratorRows(ctx context.Context, event uuid.UUID, left permissions.LeftBehind) ([]Row, error) {
 	space, err := spaces.LoadIn(ctx, s.pool, left.SpaceID)
 	if apperr.IsNotFound(err) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if space.HomePageID == nil || space.Status == spaces.StatusTrashed {
-		return nil
+		return nil, nil
 	}
 	admins, err := permissions.AdministratorUsers(ctx, s.pool, left.SpaceID, maxToldAdministrators)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	perSpace := uuid.NewSHA1(event, left.SpaceID[:])
-	for _, person := range admins {
-		if err := s.Deliver(ctx, s.pool, Row{UserID: person, Type: TypeRestrictionOrphaned, Reason: ReasonAuthor,
-			PageID: *space.HomePageID, SpaceID: left.SpaceID, Event: perSpace, Data: map[string]any{"pages": left.Pages}}); err != nil {
-			return err
-		}
-	}
-	return nil
+	base := Row{PageID: *space.HomePageID, SpaceID: left.SpaceID, Event: uuid.NewSHA1(event, left.SpaceID[:]), Data: map[string]any{"pages": left.Pages}}
+	return rowsFor(admins, base, TypeRestrictionOrphaned, ReasonAuthor), nil
 }

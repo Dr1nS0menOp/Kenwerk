@@ -50,9 +50,10 @@ func remove(ctx context.Context, q db.Querier, user uuid.UUID, target string, id
 	return err
 }
 
-// Auto starts watching a page because someone worked on it. The worker calls it.
-func (s *Service) Auto(ctx context.Context, user, pageID uuid.UUID) error {
-	return add(ctx, s.pool, user, TargetPage, pageID)
+// AutoIn starts watching a page because someone worked on it. The worker calls it, through the
+// transaction of the event that tells of the work.
+func AutoIn(ctx context.Context, q db.Querier, user, pageID uuid.UUID) error {
+	return add(ctx, q, user, TargetPage, pageID)
 }
 
 func checkPageTarget(target string) error {
