@@ -121,7 +121,8 @@ const newestVersions = `(SELECT page_id, author_id, number, silent, created_at F
 // the query, which reads published pages only.
 //
 // This source lists the pages of the spaces a person may view and nothing else, so it relies on
-// one fact: what a person may see of pages never reaches beyond perm_spaces(user, 'space.view').
+// one fact: what a person may see of pages never reaches beyond the spaces that perm_spaces says
+// they may view.
 // Page restrictions, drafts and controlled pages only take pages away, and the visible filter of
 // changesOver still does that. A rule that shows a person a page of a space they may not view
 // (a page shared directly) would be missed here, and the read by pages would differ from the whole
