@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -55,6 +56,8 @@ type Options struct {
 	// interfaces), whatever AllowPrivate says. The calls of rules use it (spec 121,
 	// D110); the mail server and the connections keep their way of reaching a relay on this machine.
 	RefuseLoopback bool
+	// Log says why a call was refused when no other trace of it is left; nil says nothing.
+	Log *slog.Logger
 	// own replaces the cache of the machine's addresses; the tests set it.
 	own *ownAddresses
 }
@@ -133,7 +136,7 @@ func (o Options) isThisMachine(host string) bool {
 		return true
 	}
 	a, err := netip.ParseAddr(host)
-	return err == nil && (isLoopbackOrUnspecified(a) || o.machine().refuses(a))
+	return err == nil && o.isThisMachineAddress(a)
 }
 
 // thisNetwork holds the ranges that name no other machine: "this network" of IPv4, which several
@@ -144,7 +147,7 @@ var thisNetwork = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8"), netip.MustP
 // machine but this one.
 func isLoopbackOrUnspecified(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsLoopback() || a.IsUnspecified() || slices.ContainsFunc(thisNetwork, func(p netip.Prefix) bool { return p.Contains(a) })
+	return a.IsLoopback() || slices.ContainsFunc(thisNetwork, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // isPublic refuses every kind of address that is not on the open internet.
@@ -177,10 +180,23 @@ func isSharedOrReserved(a netip.Addr) bool {
 // never reach the machine itself (loopback and unspecified addresses, all of 0.0.0.0/8 and ::/96, and
 // every address of the machine's own interfaces), whatever AllowPrivate says.
 func (o Options) Allows(a netip.Addr) bool {
-	if o.RefuseLoopback && (isLoopbackOrUnspecified(a) || o.machine().refuses(a)) {
+	if o.RefuseLoopback && o.isThisMachineAddress(a) {
 		return false
 	}
 	return o.AllowPrivate || isPublic(a)
+}
+
+// isThisMachineAddress says whether a is an address the machine itself answers to. It also says so
+// when the machine's interfaces could not be read, and then the log says why a call went nowhere.
+func (o Options) isThisMachineAddress(a netip.Addr) bool {
+	if isLoopbackOrUnspecified(a) {
+		return true
+	}
+	own, unread := o.machine().refuses(a)
+	if unread != nil && o.Log != nil {
+		o.Log.Warn("a call was refused because the addresses of this machine's interfaces could not be read", "error", unread)
+	}
+	return own
 }
 
 // machine is the cache of the machine's own addresses these options consult.

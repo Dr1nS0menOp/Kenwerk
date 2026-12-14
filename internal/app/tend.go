@@ -54,7 +54,7 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 		check := func(ctx context.Context, conn db.Conn) error {
 			return CheckBackupBeforeMigrating(ctx, conn, migs, o.BackupMaxAge, BackupRequired, o.Log)
 		}
-		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}, o.AppRole); err != nil {
+		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, o.expandOptions(check), o.AppRole); err != nil {
 			return rep, err
 		}
 	}
@@ -62,10 +62,22 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 	if err != nil || !due {
 		return rep, err
 	}
-	if rep.Contract, err = migrateAsOwner(ctx, owner, migs, db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}, o.AppRole); err != nil {
+	if rep.Contract, err = migrateAsOwner(ctx, owner, migs, o.contractOptions(), o.AppRole); err != nil {
 		return rep, err
 	}
 	return rep, recordContracts(ctx, owner, "backup", pending)
+}
+
+// expandOptions are what the expand migrations run with: the check before the upgrade, and the
+// limits on the wait for the lock and on the steps before it.
+func (o TendOptions) expandOptions(check func(ctx context.Context, conn db.Conn) error) db.Options {
+	return db.Options{Log: o.Log, Check: check, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}
+}
+
+// contractOptions are what the contract migrations run with: no check, because they are not an
+// upgrade of the schema nodes still use, but the same limits.
+func (o TendOptions) contractOptions() db.Options {
+	return db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait, SetupAtMost: o.SetupAtMost}
 }
 
 // limited is ctx ended by limit; without a limit it is ctx itself.

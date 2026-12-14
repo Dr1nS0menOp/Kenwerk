@@ -209,6 +209,23 @@ func TestOnlyARefusalForABackupAloneIsMarkedForABackup(t *testing.T) {
 	}
 }
 
+// `backup once` is the way to unblock an upgrade by hand: a backup that was made and noted but could
+// not be reported to the console is a backup, so it ends well; one that failed still ends badly.
+func TestBackupOnceEndsWellWhenTheBackupWasMadeButNotReported(t *testing.T) {
+	w := newBehindWorker(t)
+	w.d.backuper.Report = func(context.Context, worker.Result) error { return errors.New("the console could not be told") }
+	if err := w.d.backupOnce(context.Background()); err != nil {
+		t.Fatalf("a backup that was made but not reported ends badly: %v", err)
+	}
+	if w.runner.calls == 0 {
+		t.Fatal("no backup was made")
+	}
+	w.runner.fail = true
+	if err := w.d.backupOnce(context.Background()); err == nil {
+		t.Fatal("a backup that failed ends well")
+	}
+}
+
 // The steps of a round before the migration lock, taking a connection and reading the state of the
 // database, last no longer than a quick duty may: a pool whose connections went silent would else
 // hold every round after it, and with the rounds the backups.

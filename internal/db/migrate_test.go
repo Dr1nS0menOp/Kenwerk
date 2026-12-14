@@ -133,6 +133,47 @@ func TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay(t *testing.T) {
 	}
 }
 
+// A session that does not hold the lock when the run lets go of it, which the run takes for a sign
+// that something went wrong with the session, is closed and not returned to the pool, on a real
+// connection too; the run itself ends well and the pool goes on working.
+func TestASessionThatLostTheMigrationLockIsClosedAndNotKeptByThePool(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	ctx := context.Background()
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	_, err = db.Migrate(ctx, tdb.Pool, migs, db.Options{Check: func(ctx context.Context, conn db.Conn) error {
+		if err := conn.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+			return err
+		}
+		_, err := conn.Exec(ctx, "SELECT pg_advisory_unlock_all()")
+		return err
+	}})
+	if err != nil {
+		t.Fatalf("a run whose lock was gone at its end: %v", err)
+	}
+	// The server notices a closed connection a moment later.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var alive bool
+		if err := tdb.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)", pid).Scan(&alive); err != nil {
+			t.Fatal(err)
+		}
+		if !alive {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the session that lost the lock is still open, in the pool")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{LockWait: time.Second}); err != nil {
+		t.Fatalf("a run after it: %v", err)
+	}
+}
+
 // onlyConnection is a pool of the same database with one connection, which the test holds: a
 // run that needs a connection has none to get.
 func onlyConnection(t *testing.T, tdb testutil.TestDB) *pgxpool.Pool {

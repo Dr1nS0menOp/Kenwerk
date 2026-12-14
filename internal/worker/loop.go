@@ -181,7 +181,7 @@ func (l *Loop) migrate(ctx context.Context) error {
 	// After any backup, not only a failed one: when the check still refuses a backup that was made
 	// and noted, another one would be made every round for nothing.
 	l.upgradeBackupRetryAt = now.Add(l.waitAfterBackup())
-	if backupErr != nil && !errors.Is(backupErr, ErrNotReported) {
+	if !l.holdOrdersAfterUnreported(now, backupErr) && backupErr != nil {
 		l.Log.Warn("the backup before the upgrade failed; the next try is after the interval",
 			"interval", l.Interval.String(), "error", backupErr)
 		return err
@@ -250,15 +250,25 @@ func (l *Loop) backupAsked(ctx context.Context, order Order) time.Duration {
 	}
 	err := l.backup(ctx, order.Reason, order.Keep)
 	switch {
-	case errors.Is(err, ErrNotReported):
-		l.unreportedUntil = now.Add(l.waitAfterBackup())
-		l.Log.Warn("a backup was made but the console was not told: no other backup is made before the interval has passed",
-			"interval", l.waitAfterBackup().String(), "error", err)
+	case l.holdOrdersAfterUnreported(now, err):
 		return RoundAtMost
 	case err != nil:
 		l.Log.Warn("the backup failed", "error", err)
 	}
 	return 0
+}
+
+// holdOrdersAfterUnreported says whether err is a backup that was made but not reported, and when
+// it is, holds the console's orders for a backup for a whole interval and says why. The backup of an
+// upgrade counts as well: the console cannot know of it either, and would ask for another at once.
+func (l *Loop) holdOrdersAfterUnreported(now time.Time, err error) bool {
+	if !errors.Is(err, ErrNotReported) {
+		return false
+	}
+	l.unreportedUntil = now.Add(l.waitAfterBackup())
+	l.Log.Warn("a backup was made but the console was not told: no other backup is made for its orders before the interval has passed",
+		"interval", l.waitAfterBackup().String(), "error", err)
+	return true
 }
 
 // onOwnInterval backs up when the worker's own interval has passed since the newest backup in

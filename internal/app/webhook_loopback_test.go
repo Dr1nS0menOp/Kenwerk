@@ -36,6 +36,20 @@ func TestAnEventWebhookStillReachesAPrivateAddressOfTheNetwork(t *testing.T) {
 		map[string]any{"address": "http://10.20.30.40:8081/in", "events": []string{"page.labelled"}})
 }
 
+// An event webhook may go only to a host an administrator allowed under Outgoing calls: a host that
+// is not on the list is refused, one that is, is made.
+func TestAnEventWebhookForAHostNobodyAllowedIsRefused(t *testing.T) {
+	e := newEnvWith(t, func(c *config.Config) { c.OutwardAllowPrivate = true })
+	owner, _, space, _ := ruleTeam(t, e)
+	body := map[string]any{"address": "http://10.20.30.41:8081/in", "events": []string{"page.labelled"}}
+	owner.ok("PUT", "/api/v1/admin/outgoing-hosts", map[string]any{"hosts": []string{"10.20.30.40"}})
+	if status, answer := owner.do("POST", "/api/v1/spaces/"+space+"/webhooks", body); status != 400 {
+		t.Fatalf("a host that is not on the list: got %d, want 400: %s", status, answer)
+	}
+	owner.ok("PUT", "/api/v1/admin/outgoing-hosts", map[string]any{"hosts": []string{"10.20.30.41"}})
+	owner.ok("POST", "/api/v1/spaces/"+space+"/webhooks", body)
+}
+
 // An endpoint made before the refusal, or by hand, must not reach the machine either: the check is
 // made again when the call is made.
 func TestAnEventWebhookStoredForThisMachineIsNotDelivered(t *testing.T) {

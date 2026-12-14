@@ -133,8 +133,10 @@ func TestTheBackupAgeForAnUpgradeIsADayByDefaultAndOffOnlyOnPurpose(t *testing.T
 	}
 	for _, bad := range []string{"-1h", "0", "0s", "never", "yes"} {
 		_, err = Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_UPGRADE_BACKUP_MAX_AGE": bad}))
-		if err == nil || !strings.Contains(err.Error(), "UPGRADE_BACKUP_MAX_AGE") || !strings.Contains(err.Error(), "off") {
-			t.Fatalf("%q: want a refusal that names off, got %v", bad, err)
+		// An age that is no duration above zero is refused as such, not as one that is too short.
+		if err == nil || !strings.Contains(err.Error(), "UPGRADE_BACKUP_MAX_AGE") || !strings.Contains(err.Error(), "off") ||
+			!strings.Contains(err.Error(), "positive duration") {
+			t.Fatalf("%q: want a refusal that names off and a positive duration, got %v", bad, err)
 		}
 	}
 }

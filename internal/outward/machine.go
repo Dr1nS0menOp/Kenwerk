@@ -28,8 +28,9 @@ type ownAddresses struct {
 
 	mu     sync.Mutex
 	readAt time.Time
-	// set is nil until one read succeeded.
-	set map[netip.Addr]struct{}
+	// set is nil until one read succeeded; unread is then why the last read failed.
+	set    map[netip.Addr]struct{}
+	unread error
 }
 
 func newOwnAddresses(read func() ([]net.Addr, error), now func() time.Time) *ownAddresses {
@@ -38,27 +39,30 @@ func newOwnAddresses(read func() ([]net.Addr, error), now func() time.Time) *own
 
 // refuses says whether a call to a must be refused as a call to this machine. It does when a is
 // one of the machine's addresses, and also when the addresses were never read: with nothing known,
-// no address can be called, which is the safe way to fail. A refresh that fails keeps the last
-// answer and is tried again by the next call.
-func (o *ownAddresses) refuses(a netip.Addr) bool {
+// no address can be called, which is the safe way to fail, and the error of the read comes back so
+// the caller can say why. A refresh that fails keeps the last answer and is tried again by the next
+// call.
+func (o *ownAddresses) refuses(a netip.Addr) (bool, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.set == nil || o.now().Sub(o.readAt) >= ownAddressesFresh {
 		o.refresh()
 	}
 	if o.set == nil {
-		return true
+		return true, o.unread
 	}
 	_, own := o.set[plainAddress(a)]
-	return own
+	return own, nil
 }
 
 // refresh reads the addresses again; the caller holds the lock.
 func (o *ownAddresses) refresh() {
 	addrs, err := o.read()
 	if err != nil {
+		o.unread = err
 		return
 	}
+	o.unread = nil
 	set := make(map[netip.Addr]struct{}, len(addrs))
 	for _, addr := range addrs {
 		var ip net.IP

@@ -296,6 +296,40 @@ func TestAnUpgradeBackupTheConsoleWasNotToldOfLetsTheUpgradeGoOn(t *testing.T) {
 	}
 }
 
+// The backup an upgrade waited for counts too: when the console was not told of it and says "now" in
+// the same round, no second backup follows.
+func TestAnUpgradeBackupTheConsoleWasNotToldOfIsNotFollowedByAnotherAtTheConsolesOrder(t *testing.T) {
+	d := &duties{ready: true, refuseUntilBackup: true, notReported: true, dbNow: time.Now(),
+		order: worker.Order{Kind: worker.OrderBackup, Reason: "schedule", Keep: 42}}
+	l, _, _ := loop(d)
+	l.Round(context.Background())
+	if len(d.backups) != 1 {
+		t.Fatalf("the round made %d backups: %v", len(d.backups), d.backups)
+	}
+}
+
+// An interval shorter than a round does not shorten the wait: the console is asked again every
+// round, and a wait of seconds would be no wait.
+func TestTheWaitAfterABackupNobodyWasToldOfIsNeverShorterThanARound(t *testing.T) {
+	d := &duties{ready: true, notReported: true, dbNow: time.Now(),
+		order: worker.Order{Kind: worker.OrderBackup, Reason: "schedule", Keep: 42}}
+	l, _, _ := loop(d)
+	l.Interval = 10 * time.Second
+	clock := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	l.Now = func() time.Time { return clock }
+	l.Round(context.Background())
+	clock = clock.Add(worker.RoundAtMost - time.Second)
+	l.Round(context.Background())
+	if len(d.backups) != 1 {
+		t.Fatalf("a second backup after less than a round: %v", d.backups)
+	}
+	clock = clock.Add(2 * time.Second)
+	l.Round(context.Background())
+	if len(d.backups) != 2 {
+		t.Fatalf("no backup after the round: %v", d.backups)
+	}
+}
+
 // While the console cannot answer, a backup it was not told of is no failure either: the worker's
 // own interval counts from the backup in its folder, which is there.
 func TestABackupOnTheWorkersOwnIntervalThatCouldNotBeReportedIsNoFailure(t *testing.T) {

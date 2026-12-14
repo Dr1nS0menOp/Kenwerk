@@ -449,6 +449,7 @@ func (a *App) outwardOptions() outward.Options {
 func (a *App) ruleCallOptions() outward.Options {
 	o := a.outwardOptions()
 	o.RefuseLoopback = !a.cfg.OutwardAllowLoopbackInTests
+	o.Log = a.log
 	return o
 }
 

@@ -3,10 +3,13 @@
 package outward
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -139,6 +142,27 @@ func TestWhenTheMachinesAddressesCannotBeReadNothingIsLetThroughUntilTheyAre(t *
 	m.now = m.now.Add(2 * ownAddressesFresh)
 	if o.Allows(netip.MustParseAddr("192.0.2.7")) || !o.Allows(netip.MustParseAddr("8.8.8.8")) {
 		t.Fatal("a failed refresh did not keep the last answer")
+	}
+}
+
+// A call refused only because the interfaces could not be read says so in the log, with the cause:
+// nothing else tells an administrator why every call of rules went nowhere.
+func TestACallRefusedForWantOfTheMachinesAddressesSaysWhy(t *testing.T) {
+	m := newMachine()
+	m.err = errors.New("netlink: no permission")
+	var logged bytes.Buffer
+	o := m.options(false)
+	o.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	if o.Allows(netip.MustParseAddr("8.8.8.8")) {
+		t.Fatal("a call was let through")
+	}
+	if !strings.Contains(logged.String(), "could not be read") || !strings.Contains(logged.String(), "netlink: no permission") {
+		t.Fatalf("the log does not say why: %q", logged.String())
+	}
+	logged.Reset()
+	m.err = nil
+	if !o.Allows(netip.MustParseAddr("8.8.8.8")) || logged.Len() != 0 {
+		t.Fatalf("a call after the read worked was refused or logged: %q", logged.String())
 	}
 }
 
