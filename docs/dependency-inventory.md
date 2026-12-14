@@ -115,16 +115,16 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `go.uber.org/mock` | v0.6.0 | Apache-2.0 | authelia.com/provider/oauth2 | no | module graph only | 2025-08-18 (v0.6.0) | none |
 | `go.yaml.in/yaml/v3` | v3.0.6 | MIT, Apache-2.0 | direct | security | binary | 2026-10-13 (v3.0.6) | none |
 | `go.yaml.in/yaml/v4` | v4.0.0 | Apache-2.0 | github.com/grpc-ecosystem/grpc-gateway/v2 | no | module graph only | 2026-11-04 (v4.0.0) | none |
-| `golang.org/x/crypto` | v0.60.0 | BSD-3-Clause | direct | security | binary | 2026-12-09 (v0.61.0) | 5 |
+| `golang.org/x/crypto` | v0.61.0 | BSD-3-Clause | direct | security | binary | 2026-12-09 (v0.61.0) | 5 |
 | `golang.org/x/exp` | v0.0.0-20261113113407-e3970619a1a4 | BSD-3-Clause | github.com/grpc-ecosystem/grpc-gateway/v2 | no | module graph only | 2026-12-10 (v0.0.0-20261210151726-b1bff2ab1152) | 6 |
 | `golang.org/x/exp/typeparams` | v0.0.0-20231108232855-2478ac86f678 | BSD-3-Clause | github.com/creachadair/otp | no | module graph only | 2026-12-11 (v0.0.0-20261211212107-2c960c75c82f) | no source repository known |
 | `golang.org/x/mod` | v0.42.0 | BSD-3-Clause | github.com/creachadair/otp | no | module graph only | 2026-12-09 (v0.44.0) | 5 |
-| `golang.org/x/net` | v0.64.0 | BSD-3-Clause | direct | security | binary | 2026-12-09 (v0.65.0) | 5.5 |
+| `golang.org/x/net` | v0.65.0 | BSD-3-Clause | direct | security | binary | 2026-12-09 (v0.65.0) | 5.5 |
 | `golang.org/x/oauth2` | v0.38.0 | BSD-3-Clause | direct | security | binary | 2026-11-06 (v0.38.0) | 3.5 |
 | `golang.org/x/sync` | v0.25.0 | BSD-3-Clause | github.com/creachadair/otp | no | binary | 2026-10-15 (v0.25.0) | 3.6 |
-| `golang.org/x/sys` | v0.50.0 | BSD-3-Clause | authelia.com/provider/oauth2 | no | binary | 2026-12-02 (v0.51.0) | 5.5 |
+| `golang.org/x/sys` | v0.51.0 | BSD-3-Clause | authelia.com/provider/oauth2 | no | binary | 2026-12-02 (v0.51.0) | 5.5 |
 | `golang.org/x/term` | v0.48.0 | BSD-3-Clause | golang.org/x/crypto | no | module graph only | 2026-12-09 (v0.49.0) | 3.8 |
-| `golang.org/x/text` | v0.44.0 | BSD-3-Clause | direct | security | binary | 2026-12-09 (v0.45.0) | 4.4 |
+| `golang.org/x/text` | v0.45.0 | BSD-3-Clause | direct | security | binary | 2026-12-09 (v0.45.0) | 4.4 |
 | `golang.org/x/time` | v0.16.0 | BSD-3-Clause | github.com/modelcontextprotocol/go-sdk | no | binary | 2026-08-19 (v0.16.0) | 3.5 |
 | `golang.org/x/tools` | v0.52.1-0.20261106145633-d407941a339a | BSD-3-Clause | github.com/creachadair/otp | no | module graph only | 2026-12-09 (v0.54.0) | 5.9 |
 | `gonum.org/v1/gonum` | v0.17.0 | BSD-3-Clause | google.golang.org/grpc | no | module graph only | 2025-12-29 (v0.17.0) | 5.7 |
