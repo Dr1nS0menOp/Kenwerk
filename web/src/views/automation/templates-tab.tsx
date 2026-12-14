@@ -33,10 +33,14 @@ function useTemplateWords() {
     name: (key: string) => t(`rules2.template_${key}`),
     help: (key: string) => t(`rules2.templateHelp_${key}`),
     trigger,
-    /** What a screen reader hears of a card: what it does, when it starts and what it then does (PLT-123). */
+    /**
+     * What a screen reader hears of a card: its name and the line it shows, so the name holds the
+     * words that are seen, then when it starts and what it then does (PLT-123).
+     */
     card: (template: LibraryTemplate) =>
       t('automation.cardName', {
         name: t(`rules2.template_${template.key}`),
+        help: t(`rules2.templateHelp_${template.key}`),
         trigger: trigger(template.trigger),
         actions: template.actions.map((action) => t(`rules2.action_${action}`)).join(', '),
       }),
@@ -58,7 +62,7 @@ function TemplateCard({ template, where }: { template: LibraryTemplate; where: W
           );
         })}
       </span>
-      <span className="card-title">{words.name(template.key)}</span>
+      <span className="card-title">{words.name(template.key)}</span>{' '}
       <span className="card-help">{words.help(template.key)}</span>
     </>
   );

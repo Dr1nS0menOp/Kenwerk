@@ -4413,7 +4413,7 @@
     "findTemplates": "Find templates",
     "searchTemplates": "Search templates",
     "noTemplateFits": "No template fits.",
-    "cardName": "{{name}}. When: {{trigger}}. Then: {{actions}}.",
+    "cardName": "{{name}}. {{help}} When: {{trigger}}. Then: {{actions}}.",
     "workedOut": "Worked out {{when}}",
     "refresh": "Refresh",
     "loadingUsage": "Working out the figures",
