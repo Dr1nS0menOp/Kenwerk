@@ -84,6 +84,21 @@ func takeMigrationLock(ctx context.Context, q Querier) error {
 	return pollLock(ctx, q, "SELECT pg_try_advisory_lock($1)")
 }
 
+// takeMigrationLockFor waits at most wait for the migration lock, and for as long as ctx lasts when
+// wait is zero. The end of the wait is ErrMigrationLockBusy, the end of ctx is ctx's own error.
+func takeMigrationLockFor(ctx context.Context, q Querier, wait time.Duration) error {
+	if wait <= 0 {
+		return takeMigrationLock(ctx, q)
+	}
+	waiting, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	err := takeMigrationLock(waiting, q)
+	if err != nil && ctx.Err() == nil && waiting.Err() != nil {
+		return ErrMigrationLockBusy
+	}
+	return err
+}
+
 // pollLock waits for the migration lock by asking again and again with tryLock, never in one
 // statement that blocks: a waiting statement holds a snapshot, and CREATE INDEX CONCURRENTLY
 // on the node that holds the lock waits until every older snapshot is gone, so the two waited
@@ -219,7 +234,15 @@ type Options struct {
 	// when the pool has only one. That makes the migration URL one to the database itself, or
 	// to a pooler in session mode: the lock belongs to the session.
 	Check func(ctx context.Context, conn Conn) error
+	// LockWait is how long the run waits for the migration lock while another process holds it.
+	// Zero waits until ctx ends, as a node does at its start. The worker sets it, so that a lock
+	// held for long does not hold the backups that its rounds make after the migration step.
+	LockWait time.Duration
 }
+
+// ErrMigrationLockBusy means another process held the migration lock for the whole of
+// Options.LockWait.
+var ErrMigrationLockBusy = errors.New("db: another process holds the migration lock")
 
 // Report says what a run did.
 type Report struct {
@@ -254,7 +277,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, migs []Migration, opts Opt
 	if err := RequirePostgres(ctx, conn); err != nil {
 		return rep, err
 	}
-	if err := takeMigrationLock(ctx, conn); err != nil {
+	if err := takeMigrationLockFor(ctx, conn, opts.LockWait); err != nil {
 		return rep, fmt.Errorf("db: take migration lock: %w", err)
 	}
 	defer func() {

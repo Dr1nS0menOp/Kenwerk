@@ -80,15 +80,23 @@ func cmdWorker(ctx context.Context, args []string, stdout, stderr io.Writer) err
 // application role its rights where it has a role of its own. Where one role holds both, it
 // grants nothing: revoking rights from the owner would take them from the installation itself.
 func tendSchema(ctx context.Context, cfg config.Config, owner *pgxpool.Pool, migs []db.Migration, log *slog.Logger) (app.TendReport, error) {
+	o, err := tendOptions(cfg, log)
+	if err != nil {
+		return app.TendReport{}, err
+	}
+	return app.TendSchema(ctx, owner, migs, o)
+}
+
+// tendOptions is what the backup service migrates with, from the configuration.
+func tendOptions(cfg config.Config, log *slog.Logger) (app.TendOptions, error) {
 	role := ""
 	if cfg.MigrateDatabaseURL != "" {
 		var err error
 		if role, err = db.RoleOf(cfg.DatabaseURL); err != nil {
-			return app.TendReport{}, err
+			return app.TendOptions{}, err
 		}
 	}
-	return app.TendSchema(ctx, owner, migs, app.TendOptions{AppRole: role, BackupMaxAge: cfg.UpgradeBackupMaxAge,
-		ContractGrace: cfg.ContractGrace, Log: log})
+	return app.TendOptions{AppRole: role, BackupMaxAge: cfg.UpgradeBackupMaxAge, ContractGrace: cfg.ContractGrace, Log: log}, nil
 }
 
 // cmdWorkerMigrate applies the migrations of this release and, after the grace period, its

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -81,6 +82,49 @@ func TestMigrateIsIdempotentAndConcurrentSafe(t *testing.T) {
 	n, err := db.PendingExpand(ctx, tdb.Pool, migs)
 	if err != nil || n != 0 {
 		t.Fatalf("pending = %d, err %v", n, err)
+	}
+}
+
+// A run that may wait only so long for the migration lock gives up when another process holds it
+// for longer, and says so; one with no limit waits its turn.
+func TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	ctx := context.Background()
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holding, release := make(chan struct{}), make(chan struct{})
+	holderDone := make(chan error, 1)
+	go func() {
+		_, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{Check: func(context.Context, db.Conn) error {
+			close(holding)
+			<-release
+			return nil
+		}})
+		holderDone <- err
+	}()
+	<-holding
+	started := time.Now()
+	_, err = db.Migrate(ctx, tdb.Pool, migs, db.Options{LockWait: 300 * time.Millisecond})
+	if !errors.Is(err, db.ErrMigrationLockBusy) {
+		t.Fatalf("a run that waited for a lock held by another: %v", err)
+	}
+	if took := time.Since(started); took < 300*time.Millisecond || took > 10*time.Second {
+		t.Fatalf("the run gave up after %s, want about 300ms", took)
+	}
+	// The end of the caller's own context is not a busy lock.
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if _, err := db.Migrate(short, tdb.Pool, migs, db.Options{LockWait: time.Minute}); errors.Is(err, db.ErrMigrationLockBusy) || err == nil {
+		t.Fatalf("a run whose context ended: %v", err)
+	}
+	close(release)
+	if err := <-holderDone; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{LockWait: time.Second}); err != nil {
+		t.Fatalf("a run after the lock was released: %v", err)
 	}
 }
 

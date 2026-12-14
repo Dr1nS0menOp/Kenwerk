@@ -114,10 +114,14 @@ func TestTheCodeLineIsWrittenAtEveryLevel(t *testing.T) {
 func TestTheFirstBackupWaitsForTheServersMasterKey(t *testing.T) {
 	ctx := context.Background()
 	data := t.TempDir()
-	d := &workerDuties{cfg: config.Config{DataDir: data},
+	var logs bytes.Buffer
+	d := &workerDuties{cfg: config.Config{DataDir: data}, log: slog.New(slog.NewTextHandler(&logs, nil)),
 		setup: workerSetup{interval: time.Hour, folders: worker.Folders{Target: t.TempDir()}}}
 	if order, err := d.Next(ctx); err != nil || order.Kind != worker.OrderWait || order.Wait != worker.RoundAtMost {
 		t.Fatalf("the console was asked without master.key: %+v %v", order, err)
+	}
+	if !strings.Contains(logs.String(), "master.key") {
+		t.Fatalf("the wait for master.key is not said in the log: %q", logs.String())
 	}
 	if due, err := d.DueIn(ctx); err != nil || due != worker.RoundAtMost {
 		t.Fatalf("a backup on the own interval is due without master.key: %v %v", due, err)

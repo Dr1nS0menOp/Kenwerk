@@ -3,6 +3,7 @@
 package app
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -30,7 +31,8 @@ func TestTheChecksBeforeAnUpgradeSayWhyTheyRefuse(t *testing.T) {
 		{"the queue is down", func(f *upgradeFacts) { f.queueHealthy = false }, 0, "queue (NATS)"},
 		{"no backup after an earlier upgrade without one", func(f *upgradeFacts) { f.lastBackup = time.Time{} }, 24 * time.Hour, "no backup was noted"},
 		{"no backup says to run the backup service", func(f *upgradeFacts) { f.lastBackup = time.Time{} }, 24 * time.Hour, "docker compose run --rm backup once"},
-		{"no backup says how to go on once", func(f *upgradeFacts) { f.lastBackup = time.Time{} }, 24 * time.Hour, "kenwerk migrate --without-backup"},
+		{"no backup says how to go on once", func(f *upgradeFacts) { f.lastBackup = time.Time{} }, 24 * time.Hour,
+			"docker compose run --rm --entrypoint kenwerk backup migrate --without-backup"},
 		{"a backup too old", func(f *upgradeFacts) { f.lastBackup = now.Add(-25 * time.Hour) }, 24 * time.Hour, "2026-11-08T11:00:00Z"},
 		{"a backup too old says how to go on", func(f *upgradeFacts) { f.lastBackup = now.Add(-25 * time.Hour) }, 24 * time.Hour, "KENWERK_UPGRADE_BACKUP_MAX_AGE=off"},
 		{"a backup just inside the age", func(f *upgradeFacts) { f.lastBackup = now.Add(-24 * time.Hour) }, 24 * time.Hour, ""},
@@ -49,6 +51,20 @@ func TestTheChecksBeforeAnUpgradeSayWhyTheyRefuse(t *testing.T) {
 		}
 		if tc.want != "" && !strings.Contains(problems, tc.want) {
 			t.Errorf("%s: want a reason with %q, got %q", tc.name, tc.want, problems)
+		}
+	}
+}
+
+// Where a refusal says how to migrate by hand in Compose, it gives the command that works there,
+// the one the upgrade guide gives: kenwerk migrate in the server's container has no owner.
+func TestTheWaysOnNameTheCommandThatMigratesInCompose(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/operations/upgrade.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"the guide": string(guide), "the way out of a backup refusal": backupWayOut} {
+		if !strings.Contains(text, composeMigrate+" --without-backup") {
+			t.Errorf("%s does not give %q", name, composeMigrate+" --without-backup")
 		}
 	}
 }

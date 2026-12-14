@@ -5531,6 +5531,44 @@ mutate_web "the trigger of an incoming call is listed in two groups" src/views/r
   's.replace("export const ENGINE_TRIGGERS = [\x27schedule\x27];", "export const ENGINE_TRIGGERS = [\x27schedule\x27, \x27incoming\x27];")' src/views/rule-chain/signing-secret.test.ts
 mutate_web "a call inside a For each step is not found to need a secret" src/views/rule-chain/signing-secret.tsx \
   's.replace("|| callsAnotherSystem(action.steps ?? [])", "|| false")' src/views/rule-chain/signing-secret.test.ts
+# Wave FX18: the worker backs up for an upgrade that waits for a backup, and no duty of a round
+# can stop the backups for good.
+mutate "the worker makes no backup for an upgrade that waits for one" internal/worker/loop.go \
+  's.replace("if !errors.Is(err, ErrBackupBeforeUpgrade) {", "if true {")' ./internal/worker/ -run '^TestAnUpgradeThatWaitsForABackupGetsOneFromTheWorkerAtOnce$'
+mutate "the worker makes a backup for any failed migration" internal/worker/loop.go \
+  's.replace("if !errors.Is(err, ErrBackupBeforeUpgrade) {", "if err == nil {")' ./internal/worker/ -run '^TestAnotherFailedMigrationMakesNoBackup$'
+mutate "a failed backup before an upgrade is tried again every round" internal/worker/loop.go \
+  's.replace("l.upgradeBackupRetryAt = now.Add(l.Interval)", "l.upgradeBackupRetryAt = now")' ./internal/worker/ -run '^TestAFailedBackupBeforeAnUpgradeWaitsAWholeInterval$'
+mutate "the worker does not migrate after the backup it made" internal/worker/loop.go \
+  's.replace("return l.Duties.Migrate(ctx)\n}\n\n// backup makes one backup to its end.", "return nil\n}\n\n// backup makes one backup to its end.")' ./internal/worker/ -run '^TestAnUpgradeThatWaitsForABackupGetsOneFromTheWorkerAtOnce$'
+mutate "a quick duty of a round may take for ever" internal/worker/loop.go \
+  's.replace("\tctx, cancel := context.WithTimeout(ctx, limit)\n\tdefer cancel()\n\treturn duty(ctx)", "\treturn duty(ctx)")' ./internal/worker/ -run '^TestAQuickDutyThatHangsDoesNotHoldTheBackup$'
+mutate "a backup that hangs is never ended" internal/worker/loop.go \
+  's.replace("ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(l.BackupLimit, BackupAtMost))\n\tdefer cancel()\n\treturn l.Duties.Backup(ctx, reason, keep)", "ctx = context.WithoutCancel(ctx)\n\treturn l.Duties.Backup(ctx, reason, keep)")' ./internal/worker/ -run '^TestABackupThatHangsEndsAtItsLimit$'
+mutate "a refusal with another problem beside the backup is marked for a backup" cmd/kenwerk/worker_run.go \
+  's.replace("slices.Equal(refused.Kinds(), []app.ProblemKind{app.ProblemBackup})", "slices.Contains(refused.Kinds(), app.ProblemBackup)")' ./cmd/kenwerk/ -run '^TestOnlyARefusalForABackupAloneIsMarkedForABackup$'
+mutate "the worker waits for the migration lock for ever" cmd/kenwerk/worker_run.go \
+  's.replace("o.LockWait = cmp.Or(d.lockWait, worker.RoundAtMost)", "o.LockWait = cmp.Or(0, worker.RoundAtMost)")' ./cmd/kenwerk/ -run '^TestARoundDoesNotWaitForEverForTheMigrationLock$'
+mutate "the wait for a master.key is not said" cmd/kenwerk/worker_run.go \
+  's.replace("d.log.Info(\"no backup is made until the server has written its master.key\", \"file\", d.cfg.KeyFile())", "_ = d.cfg.KeyFile()")' ./cmd/kenwerk/ -run '^TestTheFirstBackupWaitsForTheServersMasterKey$'
+mutate "the backup service gives the lock wait to no migration" internal/app/tend.go \
+  's.replace("db.Options{Log: o.Log, Check: check, LockWait: o.LockWait}", "db.Options{Log: o.Log, Check: check}")' $app -run '^TestTheBackupServiceGivesUpWaitingForTheMigrationLockAfterItsLockWait$'
+mutate "a lock that the caller gave up on is taken for a busy one" internal/db/migrate.go \
+  's.replace("if err != nil \x26\x26 ctx.Err() == nil \x26\x26 waiting.Err() != nil {", "if err != nil \x26\x26 waiting.Err() != nil {")' ./internal/db/ -run '^TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay$'
+mutate "a busy migration lock is not told apart from another error" internal/db/migrate.go \
+  's.replace("\t\treturn ErrMigrationLockBusy\n", "\t\treturn err\n")' ./internal/db/ -run '^TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay$'
+mutate "the automation service is wired without the application's logger" internal/app/app.go \
+  's.replace("Origin: cfg.PublicOrigin(), Log: a.log})", "Origin: cfg.PublicOrigin()})")' $app -run '^TestTheAutomationServiceLogsToTheApplicationLog$'
+mutate "the way on names a command that Compose does not run" internal/app/upgrade.go \
+  's.replace("const composeMigrate = \"docker compose run --rm --entrypoint kenwerk backup migrate\"", "const composeMigrate = \"docker compose run --rm backup migrate\"")' $app -run '^(TestTheWaysOnNameTheCommandThatMigratesInCompose|TestTheBackupServiceWaitsForABackupBeforeAnUpgrade)$'
+mutate "the refusal without an owner names a command that Compose does not run" cmd/kenwerk/worker.go \
+  's.replace("docker compose run --rm --entrypoint kenwerk backup migrate\")", "docker compose run --rm backup migrate\")")' ./cmd/kenwerk/ -run '^TestMigrateWithoutTheOwnerNamesTheCommandThatWorks$'
+mutate "the Fargate task is cut at thirty seconds" deploy/aws/kenwerk.yaml \
+  's.replace("StopTimeout: 120", "StopTimeout: 30")' $app -run '^TestTheAWSTemplateGivesTheWorkerAsLongToStopAsFargateAllows$'
+mutate "the Container Apps replica is cut at thirty seconds" deploy/azure/main.bicep \
+  's.replace("terminationGracePeriodSeconds: 600", "terminationGracePeriodSeconds: 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
+mutate "the Container Apps JSON is cut at thirty seconds" deploy/azure/azuredeploy.json \
+  's.replace("\"terminationGracePeriodSeconds\": 600", "\"terminationGracePeriodSeconds\": 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

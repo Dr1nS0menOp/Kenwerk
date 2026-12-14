@@ -3,7 +3,9 @@
 package worker
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 )
@@ -69,7 +71,23 @@ const (
 	RoundAtMost = time.Minute
 	// EventsCheckEvery is how often the worker checks the event log (CSL-591).
 	EventsCheckEvery = time.Hour
+	// DutyAtMost is the longest a quick duty of a round may take: a query that waits for a lock
+	// or for a connection that went silent would else hold every round after it, and with the
+	// rounds the backups, for good.
+	DutyAtMost = 5 * time.Minute
+	// BackupAtMost is the longest one backup may run. A dump or a pack that hangs, such as a
+	// pg_dump that waits for a lock, would else end the schedule for good: the loop does the
+	// next round only when the backup returns. No installation Kenwerk is sized for (one node)
+	// takes half a day to back up.
+	BackupAtMost = 12 * time.Hour
 )
+
+// ErrBackupBeforeUpgrade is what Duties.Migrate returns, wrapped, when the check before an upgrade
+// refuses only because the newest backup noted is too old or missing. The loop answers by making
+// that backup itself and migrating again in the same round, since a console that says "wait" (an
+// interval of its own that is longer than the check allows, or a run that failed after it began)
+// would else leave the migration and the backup waiting for each other.
+var ErrBackupBeforeUpgrade = errors.New("the upgrade waits for a recent backup")
 
 // Loop runs the rounds.
 type Loop struct {
@@ -83,17 +101,38 @@ type Loop struct {
 	// Now is the worker's own clock, used only for the retry of a failed backup while the
 	// console cannot answer: then there is no database clock to ask.
 	Now func() time.Time
+	// DutyLimit and BackupLimit replace DutyAtMost and BackupAtMost when set; the tests set them.
+	DutyLimit, BackupLimit time.Duration
 
 	retryAt  time.Time
 	eventsAt time.Time
+	// upgradeBackupRetryAt is when a backup that an upgrade waits for may be tried again after it
+	// failed.
+	upgradeBackupRetryAt time.Time
+}
+
+// dutyLimit is how long a quick duty may take.
+func (l *Loop) dutyLimit() time.Duration { return cmp.Or(l.DutyLimit, DutyAtMost) }
+
+// within runs a duty that answers with a value, for at most limit.
+func within[T any](ctx context.Context, limit time.Duration, duty func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return duty(ctx)
+}
+
+// bounded runs a duty that answers only with an error, for at most limit.
+func bounded(ctx context.Context, limit time.Duration, duty func(context.Context) error) error {
+	_, err := within(ctx, limit, func(ctx context.Context) (struct{}, error) { return struct{}{}, duty(ctx) })
+	return err
 }
 
 // Round does one round and says how long to wait before the next.
 func (l *Loop) Round(ctx context.Context) time.Duration {
-	if err := l.Duties.Migrate(ctx); err != nil {
+	if err := l.migrate(ctx); err != nil {
 		l.Log.Warn("the migrations did not run; the server shows why on its page. Trying again within a minute", "error", err)
 	}
-	ready, err := l.Duties.SchemaReady(ctx)
+	ready, err := within(ctx, l.dutyLimit(), l.Duties.SchemaReady)
 	switch {
 	case err != nil:
 		l.Log.Warn("the database could not be reached; trying again within a minute", "error", err)
@@ -102,10 +141,10 @@ func (l *Loop) Round(ctx context.Context) time.Duration {
 		l.Log.Info("waiting for the tables of Kenwerk before the first backup")
 		return RoundAtMost
 	}
-	if err := l.Duties.Checkpoint(ctx); err != nil {
+	if err := bounded(ctx, l.dutyLimit(), l.Duties.Checkpoint); err != nil {
 		l.Log.Warn("no audit checkpoint was signed this round", "error", err)
 	}
-	now, err := l.Duties.Beat(ctx)
+	now, err := within(ctx, l.dutyLimit(), l.Duties.Beat)
 	if err != nil {
 		l.Log.Warn("this worker could not tell the console what it is and can do", "error", err)
 	}
@@ -113,16 +152,48 @@ func (l *Loop) Round(ctx context.Context) time.Duration {
 	// After the backup step: a backup always comes first in a round (CSL-912).
 	if !now.IsZero() && (l.eventsAt.IsZero() || now.Sub(l.eventsAt) >= EventsCheckEvery) {
 		l.eventsAt = now
-		if err := l.Duties.CheckEvents(ctx); err != nil {
+		if err := bounded(ctx, EventsCheckEvery, l.Duties.CheckEvents); err != nil {
 			l.Log.Warn("the event log could not be checked", "error", err)
 		}
 	}
 	return wait
 }
 
+// migrate runs the migrations of the round. When the check before an upgrade refuses only for
+// want of a recent backup, it makes that backup, of the database as it is, and migrates again:
+// the console decides when a scheduled backup is due, and knows nothing of what an upgrade
+// needs. A failed backup is tried again after the worker's interval, not every round, because each
+// try dumps the database and the console mails its administrators about it.
+func (l *Loop) migrate(ctx context.Context) error {
+	err := l.Duties.Migrate(ctx)
+	if !errors.Is(err, ErrBackupBeforeUpgrade) {
+		return err
+	}
+	now := l.Now()
+	if now.Before(l.upgradeBackupRetryAt) {
+		return err
+	}
+	l.Log.Info("the upgrade waits for a recent backup: making one of the database as it is, and migrating after it", "reason", err)
+	if backupErr := l.backup(ctx, "schedule", l.Keep); backupErr != nil {
+		l.upgradeBackupRetryAt = now.Add(l.Interval)
+		l.Log.Warn("the backup before the upgrade failed; the next try is after the interval",
+			"interval", l.Interval.String(), "error", backupErr)
+		return err
+	}
+	return l.Duties.Migrate(ctx)
+}
+
+// backup makes one backup to its end. A backup that began is finished also when the worker is
+// asked to stop: one cut short helps nobody (spec 118, D20). BackupAtMost ends one that hangs.
+func (l *Loop) backup(ctx context.Context, reason string, keep int) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(l.BackupLimit, BackupAtMost))
+	defer cancel()
+	return l.Duties.Backup(ctx, reason, keep)
+}
+
 // act asks the console what to do and does it.
 func (l *Loop) act(ctx context.Context) time.Duration {
-	order, err := l.Duties.Next(ctx)
+	order, err := within(ctx, l.dutyLimit(), l.Duties.Next)
 	if err != nil {
 		l.Log.Debug("the console did not answer; backing up on this worker's own interval", "error", err)
 		return l.onOwnInterval(ctx)
@@ -148,7 +219,7 @@ func (l *Loop) act(ctx context.Context) time.Duration {
 	case OrderBackup:
 		// A failed backup is recorded, mailed and shown by the console, and tried again on
 		// schedule.
-		if err := l.Duties.Backup(ctx, order.Reason, order.Keep); err != nil {
+		if err := l.backup(ctx, order.Reason, order.Keep); err != nil {
 			l.Log.Warn("the backup failed", "error", err)
 		}
 		return 0
@@ -164,7 +235,7 @@ func (l *Loop) onOwnInterval(ctx context.Context) time.Duration {
 	if now.Before(l.retryAt) {
 		return min(l.retryAt.Sub(now), RoundAtMost)
 	}
-	due, err := l.Duties.DueIn(ctx)
+	due, err := within(ctx, l.dutyLimit(), l.Duties.DueIn)
 	if err != nil {
 		l.Log.Warn("the backup folder could not be read", "error", err)
 		return RoundAtMost
@@ -172,7 +243,7 @@ func (l *Loop) onOwnInterval(ctx context.Context) time.Duration {
 	if due > 0 {
 		return min(due, RoundAtMost)
 	}
-	if err := l.Duties.Backup(ctx, "schedule", l.Keep); err != nil {
+	if err := l.backup(ctx, "schedule", l.Keep); err != nil {
 		l.Log.Warn("the backup failed; the next try is after the interval", "interval", l.Interval.String(), "error", err)
 		l.retryAt = now.Add(l.Interval)
 	}

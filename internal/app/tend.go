@@ -21,7 +21,10 @@ type TendOptions struct {
 	// the check off, as KENWERK_UPGRADE_BACKUP_MAX_AGE=off does.
 	BackupMaxAge  time.Duration
 	ContractGrace time.Duration
-	Log           *slog.Logger
+	// LockWait is how long a round waits for the migration lock; zero waits for as long as the
+	// context lasts (db.Options.LockWait).
+	LockWait time.Duration
+	Log      *slog.Logger
 }
 
 // TendReport says how many migrations a round applied.
@@ -47,7 +50,7 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 		check := func(ctx context.Context, conn db.Conn) error {
 			return CheckBackupBeforeMigrating(ctx, conn, migs, o.BackupMaxAge, BackupRequired, o.Log)
 		}
-		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check}, o.AppRole); err != nil {
+		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, db.Options{Log: o.Log, Check: check, LockWait: o.LockWait}, o.AppRole); err != nil {
 			return rep, err
 		}
 	}
@@ -55,7 +58,7 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 	if err != nil || !due {
 		return rep, err
 	}
-	if rep.Contract, err = migrateAsOwner(ctx, owner, migs, db.Options{IncludeContract: true, Log: o.Log}, o.AppRole); err != nil {
+	if rep.Contract, err = migrateAsOwner(ctx, owner, migs, db.Options{IncludeContract: true, Log: o.Log, LockWait: o.LockWait}, o.AppRole); err != nil {
 		return rep, err
 	}
 	return rep, recordContracts(ctx, owner, "backup", pending)

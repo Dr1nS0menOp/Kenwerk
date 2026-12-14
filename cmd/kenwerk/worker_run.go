@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,12 +11,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/backups"
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -141,24 +144,45 @@ type workerDuties struct {
 	// witness writes the lines an operator acts on, whatever the level (spec 118, D10).
 	witness      *slog.Logger
 	settingsSent bool
+	// lockWait is how long a round waits for the migration lock; zero is worker.RoundAtMost. Tests set it.
+	lockWait time.Duration
 }
 
 var _ worker.Duties = (*workerDuties)(nil)
 
 // Migrate applies the migrations of this release as the owner, and contract migrations after
-// their grace. A worker without the owner leaves them to the process that holds it.
+// their grace. A worker without the owner leaves them to the process that holds it. An upgrade
+// that is refused for want of a recent backup, and for nothing else, comes back as
+// worker.ErrBackupBeforeUpgrade, so the loop makes that backup.
 func (d *workerDuties) Migrate(ctx context.Context) error {
 	if d.owner == nil {
 		return nil
 	}
-	rep, err := tendSchema(ctx, d.cfg, d.owner, d.migs, d.log)
+	o, err := tendOptions(d.cfg, d.log)
 	if err != nil {
 		return err
+	}
+	// A round never waits for the lock longer than a round lasts: the backup of the round comes after.
+	o.LockWait = cmp.Or(d.lockWait, worker.RoundAtMost)
+	rep, err := app.TendSchema(ctx, d.owner, d.migs, o)
+	if err != nil {
+		return waitingForABackup(err)
 	}
 	if rep.Expand > 0 || rep.Contract > 0 {
 		d.log.Info("applied migrations", "migrations", rep.Expand, "contract_migrations", rep.Contract)
 	}
 	return nil
+}
+
+// waitingForABackup marks the refusal of an upgrade whose only problem is the age of the newest
+// backup with worker.ErrBackupBeforeUpgrade. Any other error, or a refusal with another
+// problem beside it, comes back as it is: a full disk is no reason to dump the database.
+func waitingForABackup(err error) error {
+	var refused *app.UpgradeRefused
+	if errors.As(err, &refused) && slices.Equal(refused.Kinds(), []app.ProblemKind{app.ProblemBackup}) {
+		return fmt.Errorf("%w: %w", worker.ErrBackupBeforeUpgrade, err)
+	}
+	return err
 }
 
 // SchemaReady says whether Kenwerk made its tables, so a backup can be noted.
@@ -259,6 +283,11 @@ func (d *workerDuties) Next(ctx context.Context) (worker.Order, error) {
 	// Until the server wrote master.key the console is not asked, so a backup it wants waits
 	// and is not recorded as failed; the worker still migrates, signs and reports.
 	if written, err := d.keyWritten(); err != nil || !written {
+		if err == nil {
+			// Said every round: a worker that never finds the key, because the server's data folder is
+			// not the one it reads, would else go without a backup for ever and without a word.
+			d.log.Info("no backup is made until the server has written its master.key", "file", d.cfg.KeyFile())
+		}
 		return worker.Order{Kind: worker.OrderWait, Wait: worker.RoundAtMost}, err
 	}
 	f := d.setup.folders
