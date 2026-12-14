@@ -394,10 +394,12 @@ var crossings = map[crossing]int{
 	{"internal/exchange", "users"}:               5,
 
 	// feed: the start screen joins what changed with who watches and reacted.
-	{"internal/feed", "comments"}:         2,
-	{"internal/feed", "follows"}:          2,
-	{"internal/feed", "page_tree"}:        2,
-	{"internal/feed", "page_versions"}:    4,
+	{"internal/feed", "comments"}:  2,
+	{"internal/feed", "follows"}:   2,
+	{"internal/feed", "page_tree"}: 2,
+	// page_versions: the window of the newest versions that "recent" reads first, and the query
+	// for where that window ends (spec 122, D4).
+	{"internal/feed", "page_versions"}:    5,
 	{"internal/feed", "pages"}:            5,
 	{"internal/feed", "reactions"}:        2,
 	{"internal/feed", "search_documents"}: 2,

@@ -242,6 +242,8 @@ A, with the fallback of search, plus two changes to the real-data test:
 
 `TestTheFeedGivesWhatTheFormerQueryGave` already compares the rows of every tab with an earlier form. It gains a case where the window is too small, so the fallback runs, and a case with 3,000 publishes on a few pages under a held snapshot.
 
+As built (PF2e, `internal/feed/recent.go`): the first step is the query with its versions taken from `(SELECT … FROM page_versions WHERE created_at <= cursor ORDER BY created_at DESC LIMIT window) v`; a second small query gives the creation time of the oldest version of the window, and the step is accepted by the rule of D11. The tests of `internal/feed` hold the rows of every step equal to the rows of the query that reads every version, for a window that hides every item, a feed of one space, versions of one moment, paging past the window, and 3,100 pages after 3,000 publishes under a held snapshot (D12).
+
 ### Load budget
 
 The class is reading. The model is part of the 130 reads a second of `limits.md`. A feed is asked on each visit to the start screen.
@@ -601,7 +603,7 @@ These are the numbers stress test 3 did not give, and stress test 4 must give th
 - [ ] PF2b: a `page.published` to N recipients runs at most 10 statements and 1 synchronous commit, whatever N; nobody who may not see the page is notified, for every reason in the matrix; 1,000 watchers in at most 0.5 s on the dump.
 - [ ] PF2c: no background loop takes a connection of the `requests` pool, which a test proves with every loop running and the `order`, `events` and `work` pools full; no background caller acquires a second connection while it holds a transaction; a rule run never waits for a long job; an import yields while the people's gates have waiters.
 - [ ] PF2d: a start costs at most 4 statements, a rule run with a label and a notice at most 30, the incoming address at most 6; the gauges read no finished job.
-- [ ] PF2e: "recent" reads at most 2,000 versions in its first step, and gives the rows of the former query in every test, also when the window is too small.
+- [x] PF2e: "recent" reads at most 2,000 versions in its first step, and gives the rows of the former query in every test, also when the window is too small.
 - [ ] PF2f: a quick search runs at most 8 statements in at most 2 acquires; the memo is dropped when the permission generation moves; a search over `/mcp` counts in the search class.
 - [ ] PF2g: a release of 2,000 pages in development runs at least 60 pages a second; no transaction of a run lasts over 5 s; a run of 50,000 pages finishes through hand-overs; the audit and outbox events of each page are those of the single form.
 - [ ] PF2h: an imported page rewrites its search document once.
@@ -634,6 +636,8 @@ Each decided on the product owner's behalf on 2026-12-14; each may be overruled.
 | D8 | Consumer lag is measured from `sequenced_at` as well as from `created_at`. D9 of spec 068 (1 s at p95) applies to the first; a long writer transaction is the writer's lag, not the consumer's |
 | D9 | Four times the model of search at 5,000 people is not claimed on the 8-vCPU test server; the budget is per search, and the claim stays that of beta (ADR-043) |
 | D10 | Stress test 4 places the rules by measured share of writes, so F1 tests 4 runs a second; 16 a second runs as a separate step with no mark |
+| D11 | PF2e, decided on the product owner's behalf on 2026-12-14. "Recent" has three steps: the newest 2,000 versions, the newest 20,000, then every version, which is the query of before. The cursor is part of the window, so a person who reads on is answered from the first step. A step is accepted when its window holds every version, or when its items fill the page and the last is strictly newer than the oldest version of the window. A tie at that moment widens the window, since the window cuts versions of one moment in no useful order |
+| D12 | PF2e, decided on the product owner's behalf on 2026-12-14. The budget of the first step is held by a test of its plan on generated data, which runs in every `make check`, and by the same assertions on the dump, which run only there: the walk of `page_versions_recent_idx` sits directly under a Limit, gives at most the window, no other read of `page_versions` passes the window, and the buffers stay under 30 for each version of the window (100 while a snapshot holds rows back). PF2a keeps its part of the app, the scripts and the metrics; the repair of this plan test is done here |
 
 ## Not proven
 

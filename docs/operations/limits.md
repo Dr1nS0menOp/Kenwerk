@@ -177,6 +177,18 @@ Through the whole application, the median of seven requests (`TestDocumentContro
 
 The tree of the largest space took 17 ms, search on a common word 28 ms, and the recent feed 28 ms. An approval that makes a working version current, with search, links and tasks, took 12.1 ms as the median of seven, 15.8 ms at most. Spec 064 allows a controlled read 5 ms more than an ordinary one, and a step 20 ms. The visible set is still built once per query as a hash, and the hidden pages are looked up by key: as a join, PostgreSQL first read all 60,385 pages for it.
 
+### The recent feed by windows (spec 122, wave PF2e)
+
+Stress test 3 showed the recent feed take 2.8 s for a member and 4.7 s for a watcher of every page, when PostgreSQL left the newest-first walk for a read of every visible version. The feed now reads the newest 2,000 versions first, no newer than the cursor, then the newest 20,000, then every version as before, and takes the first step that gives the first items of the whole feed (D11 of the spec). The load budget is a count that does not depend on the machine:
+
+| | Budget | Measured |
+|---|---|---|
+| Versions read by the first step | at most 2,000 (the walk of `page_versions_recent_idx` under a Limit) | 2,000 |
+| Buffers of the first step | at most 30 for each version of the window, 100 while a snapshot holds rows back | 9 on 6,000 generated versions; 18 to 20 on the generated data of 60,000 pages with a tenth under control; 70 under a held snapshot |
+| Time of the first step in development | at most 50 ms (budget 150 ms) | 50 to 53 ms on the generated data, against 250 to 280 ms for the query that reads every version, which on that data had already left its walk |
+
+`TestTheFirstStepOfRecentStaysInItsWindowOnManyVersions` and `TestRecentStaysInItsBudgetWhileASnapshotHoldsBackRows` hold the plan in every `make check`; `TestTheFeedKeepsItsHashOnRealData` holds it on the dump. The generated data is `scripts/stress/bench-data.sql`, not the dump of a server: **the stress test has not been repeated on the server with this change.**
+
 ### The content around controlled pages on the real data set (spec 064, wave DC3)
 
 Measured on 14 November 2026 on the same dump, with the same tenth of the pages under control, 80% of them approved by a person, and their files pinned. Other builds ran beside it: the load of the machine was 11 to 13. The feed was measured with the queries of main and of this wave in turn, under that same load.

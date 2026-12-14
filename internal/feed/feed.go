@@ -64,10 +64,13 @@ type Item struct {
 // Service reads feeds.
 type Service struct {
 	pool *pgxpool.Pool
+	// window is how many of the newest versions "recent" reads in its first step. The
+	// tests make it small, to reach the wider steps with little data.
+	window int
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, window: firstWindow} }
 
 // visible asks whether the page of a row may be seen. As a plain IN or EXISTS, PostgreSQL
 // inlines the rule and works out the person's spaces again for every candidate, 6 ms each,
@@ -89,11 +92,28 @@ func readable(version string) string {
 // One row per page: its newest version that was not silent. A silent version reached
 // nobody, so it does not show here either. The versions are read newest first, and each
 // is asked whether it is the newest of its page and whether its page is visible, so a
-// page of twenty items reads about twenty versions (spec 050).
-var changesSQL = `WITH changes AS (
+// page of twenty items reads about twenty versions (spec 050). changesSQL reads every
+// version; boundedChangesSQL reads only a window of the newest (spec 122, D4), and is the
+// one the feed asks first (recent.go).
+var (
+	changesSQL        = changesOver(`page_versions v`)
+	boundedChangesSQL = changesOver(newestVersions)
+)
+
+// newestVersions is the window of the versions the first steps of "recent" read: the
+// newest $9, no newer than the cursor. A limit inside the statement keeps the walk from
+// turning into a full read whatever the planner believes about the table, which it did on
+// the server (spec 122, M3). The test of the plan holds it. Only v is windowed: whether a
+// newer version of the same page exists is still asked of the whole table.
+const newestVersions = `(SELECT page_id, author_id, number, silent, created_at FROM page_versions
+			WHERE created_at <= COALESCE($3::timestamptz, 'infinity') ORDER BY created_at DESC LIMIT $9) v`
+
+// changesOver is the recent feed over the versions of source, a table or window named v.
+func changesOver(source string) string {
+	return `WITH changes AS (
 		SELECT v.page_id, v.author_id, v.created_at AS at,
 			CASE WHEN v.number = 1 THEN 'created' ELSE 'changed' END AS kind, NULL::text AS note, 0 AS pages
-		FROM page_versions v
+		FROM ` + source + `
 		WHERE NOT v.silent AND ` + readable("v") + `
 		  AND NOT EXISTS (SELECT 1 FROM page_versions n WHERE n.page_id = v.page_id AND n.number > v.number AND NOT n.silent
 			AND ` + readable("n") + `)
@@ -101,6 +121,7 @@ var changesSQL = `WITH changes AS (
 		  AND NOT ` + byRun("v") + `
 		UNION ALL ` + runItems + `
 	)` + changesTail
+}
 
 // byRun asks whether a run of a release of many pages wrote a version. Such a run is one item
 // of its own, so its pages do not show one by one (spec 073, PUB-810). The start of a draft space
@@ -230,6 +251,34 @@ func scan(r pgx.CollectableRow) (Item, error) {
 	return v, err
 }
 
+// changesArgs are the eight arguments of the queries over changesTail: "recent" and "for
+// you". One list serves the service and the tests, since a copy in a test once fell a
+// number short (spec 122).
+type changesArgs struct {
+	UserID   uuid.UUID
+	Space    *uuid.UUID
+	Before   *time.Time
+	BeforeID *uuid.UUID
+	Limit    int
+	ForYou   bool
+	// Spaces are the spaces the credential is limited to, nil for every space (spec 096).
+	Spaces []uuid.UUID
+}
+
+// list is the arguments in the order of $1 to $8.
+func (a changesArgs) list() []any {
+	return []any{a.UserID, a.Space, a.Before, a.Limit, excerptChars, a.ForYou, a.BeforeID, a.Spaces}
+}
+
+// collect runs one feed query and reads its items.
+func (s *Service) collect(ctx context.Context, query string, args ...any) ([]Item, error) {
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scan)
+}
+
 // List returns one part of a feed.
 func (s *Service) List(ctx context.Context, c identity.Caller, q Query) ([]Item, error) {
 	if q.Tab == "" {
@@ -247,24 +296,25 @@ func (s *Service) List(ctx context.Context, c identity.Caller, q Query) ([]Item,
 	if !q.Before.IsZero() {
 		before = &q.Before
 	}
-	var rows pgx.Rows
+	args := changesArgs{UserID: c.UserID, Space: space, Before: before, BeforeID: beforeID, Limit: limit,
+		ForYou: q.Tab == TabForYou, Spaces: permissions.CredentialSpaces(ctx)}
+	var out []Item
 	var err error
 	switch q.Tab {
 	case TabPopular:
-		rows, err = s.pool.Query(ctx, popularSQL, c.UserID, space, limit, popularDays, excerptChars, permissions.CredentialSpaces(ctx))
+		out, err = s.collect(ctx, popularSQL, c.UserID, space, limit, popularDays, excerptChars, args.Spaces)
 	case TabForYou:
-		rows, err = s.pool.Query(ctx, forYouSQL, c.UserID, space, before, limit, excerptChars, true, beforeID, permissions.CredentialSpaces(ctx))
+		out, err = s.collect(ctx, forYouSQL, args.list()...)
 	default:
-		rows, err = s.pool.Query(ctx, changesSQL, c.UserID, space, before, limit, excerptChars, false, beforeID, permissions.CredentialSpaces(ctx))
+		out, _, err = s.walkRecent(ctx, args)
 	}
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, scan)
 	if out == nil {
 		out = []Item{}
 	}
-	return out, err
+	return out, nil
 }
 
 // idOrNil is nil for no id, which the queries read as no filter.

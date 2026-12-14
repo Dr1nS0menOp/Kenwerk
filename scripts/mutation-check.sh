@@ -5732,6 +5732,24 @@ mutate "the Container Apps JSON is cut at thirty seconds" deploy/azure/azuredepl
   's.replace("\"terminationGracePeriodSeconds\": 600", "\"terminationGracePeriodSeconds\": 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
 mutate "the event webhooks may reach the machine itself" internal/app/app.go \
   's.replace("a.identity, outward.NewService(a.pool, a.ruleCallOptions()), a.keyring, a.notify)", "a.identity, a.outward, a.keyring, a.notify)")' $app -run '^(TestAnEventWebhookCannotBeMadeForThisMachineWhenPrivateAddressesAreAllowed|TestAnEventWebhookStoredForThisMachineIsNotDelivered)$'
+# Spec 122, wave PF2e: "recent" reads a window of the newest versions, and widens it only when the
+# window cannot give the first items of the whole feed.
+mutate "the first step of recent reads every version" internal/feed/feed.go \
+  's.replace("ORDER BY created_at DESC LIMIT $9) v", "ORDER BY created_at DESC LIMIT $9 + 100000000) v")' ./internal/feed/ -run '^TestTheFirstStepOfRecentStaysInItsWindowOnManyVersions$'
+mutate "a window that cannot fill the page is taken as the whole feed" internal/feed/recent.go \
+  's.replace("return len(items) == a.Limit \x26\x26 items[len(items)-1].At.After(floor), nil", "return true, nil")' ./internal/feed/ -run '^TestRecentWidensWhenTheNewestVersionsAreOfPagesTheReaderCannotSee$'
+mutate "versions of one moment settle a page of the feed" internal/feed/recent.go \
+  's.replace("items[len(items)-1].At.After(floor)", "!items[len(items)-1].At.Before(floor)")' ./internal/feed/ -run '^TestRecentDoesNotSettleOnVersionsOfOneMoment$'
+mutate "the cursor is left out of the window of recent" internal/feed/feed.go \
+  's.replace("created_at <= COALESCE($3::timestamptz, \x27infinity\x27) ORDER BY created_at DESC LIMIT $9) v", "true ORDER BY created_at DESC LIMIT $9) v")' ./internal/feed/ -run '^TestRecentReadsDeepPagesFromItsFirstStep$'
+mutate "the end of the window ignores the cursor" internal/feed/recent.go \
+  's.replace("WHERE created_at <= COALESCE($1::timestamptz, \x27infinity\x27) ORDER BY created_at DESC OFFSET", "WHERE true ORDER BY created_at DESC OFFSET")' ./internal/feed/ -run '^TestRecentReadsDeepPagesFromItsFirstStep$'
+mutate "a window that holds every version is not known to" internal/feed/recent.go \
+  's.replace("if errors.Is(err, pgx.ErrNoRows) {\n\t\treturn true, nil", "if errors.Is(err, pgx.ErrNoRows) {\n\t\treturn false, nil")' ./internal/feed/ -run '^TestRecentReadsDeepPagesFromItsFirstStep$'
+mutate "recent never reads every version when its windows fail" internal/feed/recent.go \
+  's.replace("items, err := s.collect(ctx, changesSQL, a.list()...)\n\treturn items, boundedSteps + 1, err", "return nil, boundedSteps + 1, nil")' ./internal/feed/ -run '^TestRecentWidensWhenTheNewestVersionsAreOfPagesTheReaderCannotSee$'
+mutate "recent does not widen its window" internal/feed/recent.go \
+  's.replace("window *= widenFactor", "window *= 1")' ./internal/feed/ -run '^TestRecentWidensWhenTheNewestVersionsAreOfPagesTheReaderCannotSee$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
