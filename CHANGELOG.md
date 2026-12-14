@@ -3,6 +3,11 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: an event tells all its people at once (spec 122, wave PF2b)
+- A page that is published, commented on or sent for review now reaches its people through one transaction and a handful of statements, whatever their number. Their choices are read together, the people who may see the page are asked of the permission rule together (`perm_page_readers`, which the matrix test holds equal to the rule), and the rows and their mail are written together. A published page costs at most 10 statements and one write transaction, from 5 + 9 per person; a thousand watchers are one event, not a thousand
+- Nothing changes for a person: the same people are told, by the same rule, with the same precedence (assigned before mentioned before watching) and the same mail. A test compares the set answer with the answer for one person over generated shapes of people, spaces, restrictions, document control and pages, and stores the same rows
+- An event of a page that is gone now tells nobody and passes; before, it failed and was retried until it was set aside
+- Upgrade impact: none to do. No migration, setting, route or dependency changed
 ### Added: *for each* on the screen of a rule (spec 121, wave AU5)
 - The add button on the chain of cards now offers Condition, *For each* and Action. A *For each* step goes through a set of pages, and its conditions and steps sit in an arm drawn off the main line, with a tag that names it and its own add button; the main line goes on below the arm. Its five sets are the types in the panel: pages not changed for 1, 3, 6 or 12 months (with or without pages that have children), pages whose owner's account is off, the pages around the page of the trigger (children, everything below, pages it links to, pages that link to it), pages with tasks (only overdue ones if you like), and pages found by rows of criteria (PLT-071, PLT-073, PLT-138)
 - A card can be dragged into an arm and out of it, a *For each* step with its arm as one, and Move up and Move down (also Alt with an arrow key) cross the border of an arm one place at a time. A *For each* step cannot go into an arm, and neither can Find pages; the screen says why. Removing, copying and Undo treat a *For each* step with its arm as one step

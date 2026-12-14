@@ -14,6 +14,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/comments"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/tasks"
@@ -144,114 +145,161 @@ func (s *Service) Publish(ctx context.Context, _ string, data []byte, _ string) 
 	return s.Handle(ctx, m)
 }
 
+// inEvent runs the work of one event in one transaction, so what the event stores is stored
+// whole or not at all, and commits once. The work reads through q, never through the pool: a
+// second connection taken while this one is held can wait for ever once the pool is full.
+func (s *Service) inEvent(ctx context.Context, work func(q db.Querier) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return work(tx) })
+}
+
+// deliverEvent stores the rows of an event in one transaction.
+func (s *Service) deliverEvent(ctx context.Context, rows []Row) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	return s.inEvent(ctx, func(q db.Querier) error { return s.DeliverAll(ctx, q, rows) })
+}
+
+// rowsFor makes a row of base of each person, of the type and for the reason given.
+func rowsFor(people []uuid.UUID, base Row, kind, reason string) []Row {
+	rows := make([]Row, 0, len(people))
+	for _, person := range people {
+		r := base
+		r.UserID, r.Type, r.Reason = person, kind, reason
+		rows = append(rows, r)
+	}
+	return rows
+}
+
 // onExportFinished tells the person who asked for a file that it is there. The row
 // hangs on a page in the file: when they lose that page, the row goes with it.
 func (s *Service) onExportFinished(ctx context.Context, event uuid.UUID, p payload) error {
-	return s.Deliver(ctx, s.pool, Row{UserID: p.UserID, Type: TypeExportReady, Reason: ReasonExport, PageID: p.PageID, SpaceID: p.SpaceID, Event: event,
-		Data: map[string]any{"export_id": p.ExportID, "filename": p.Filename}})
+	return s.deliverEvent(ctx, []Row{{UserID: p.UserID, Type: TypeExportReady, Reason: ReasonExport, PageID: p.PageID, SpaceID: p.SpaceID, Event: event,
+		Data: map[string]any{"export_id": p.ExportID, "filename": p.Filename}}})
 }
 
-func (s *Service) autoWatch(ctx context.Context, user, pageID uuid.UUID, want func(Settings) bool) error {
+func (s *Service) autoWatch(ctx context.Context, q db.Querier, user, pageID uuid.UUID, want func(Settings) bool) error {
 	if user == uuid.Nil {
 		return nil
 	}
-	choices, err := load(ctx, s.pool, user)
+	choices, err := load(ctx, q, user)
 	if err != nil || !want(choices) {
 		return err
 	}
-	return s.watches.Auto(ctx, user, pageID)
+	return watches.AutoIn(ctx, q, user, pageID)
 }
 
-// groupMembers expands the groups of a mention, when mentioning groups is allowed.
-func (s *Service) groupMembers(ctx context.Context, groups []uuid.UUID) ([]uuid.UUID, error) {
+// groupMembers expands the groups of a mention, when mentioning groups is allowed. A group of
+// more than maxGroupMembers people is not expanded at all.
+func (s *Service) groupMembers(ctx context.Context, q db.Querier, groups []uuid.UUID) ([]uuid.UUID, error) {
 	if len(groups) == 0 {
 		return nil, nil
 	}
-	values, err := s.settings.Get(ctx)
+	values, err := s.settings.GetIn(ctx, q)
 	if err != nil || !values.GroupMentions {
 		return nil, err
 	}
+	rows, err := q.Query(ctx, `SELECT g.id, m.user_id FROM unnest($1::uuid[]) AS g (id)
+		CROSS JOIN LATERAL (SELECT user_id FROM group_members WHERE group_id = g.id LIMIT $2) m`, groups, maxGroupMembers+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	members := map[uuid.UUID][]uuid.UUID{}
+	for rows.Next() {
+		var group, person uuid.UUID
+		if err := rows.Scan(&group, &person); err != nil {
+			return nil, err
+		}
+		members[group] = append(members[group], person)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	out := []uuid.UUID{}
-	for _, group := range groups {
-		rows, err := s.pool.Query(ctx, "SELECT user_id FROM group_members WHERE group_id = $1 LIMIT $2", group, maxGroupMembers+1)
-		if err != nil {
-			return nil, err
-		}
-		members, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-		if err != nil {
-			return nil, err
-		}
-		if len(members) <= maxGroupMembers {
-			out = append(out, members...)
+	for _, group := range slices.Compact(slices.Clone(groups)) {
+		if len(members[group]) <= maxGroupMembers {
+			out = append(out, members[group]...)
 		}
 	}
 	return out, nil
 }
 
-func (s *Service) tell(ctx context.Context, people []uuid.UUID, base Row, kind, reason string) error {
-	for _, person := range people {
-		r := base
-		r.UserID, r.Type, r.Reason = person, kind, reason
-		if err := s.Deliver(ctx, s.pool, r); err != nil {
-			return err
-		}
+// mentionRows are the rows of the people a payload mentions, by name and through groups.
+func (s *Service) mentionRows(ctx context.Context, q db.Querier, base Row, p payload) ([]Row, error) {
+	members, err := s.groupMembers(ctx, q, p.MentionedGroups)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	return rowsFor(slices.Concat(p.Mentions, members), base, TypeMention, ReasonMentioned), nil
 }
 
-func (s *Service) tellMentions(ctx context.Context, base Row, p payload) error {
-	members, err := s.groupMembers(ctx, p.MentionedGroups)
+// watcherRows are the rows of the people who watch the page of a payload, its branch or its space.
+func watcherRows(ctx context.Context, q db.Querier, base Row, p payload, kind string) ([]Row, error) {
+	watchers, err := watches.Who(ctx, q, p.PageID, p.SpaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return s.tell(ctx, append(append([]uuid.UUID{}, p.Mentions...), members...), base, TypeMention, ReasonMentioned)
+	return rowsFor(watchers, base, kind, ReasonWatching), nil
 }
 
 // onPublished tells assigned and mentioned people, then watchers. A row is unique per
 // person and event, so whoever fits the first gets that, the most personal one. A
 // silent update reaches no watcher, and a new mention still reaches its person.
 func (s *Service) onPublished(ctx context.Context, event uuid.UUID, p payload) error {
-	if p.ReleaseRunID != nil {
-		// A page of a run of many pages: its watchers hear of the run once (PUB-813), and a
-		// silent run tells nobody (PUB-821). A new mention in the twin is told (PUB-812).
-		if p.Silent {
-			return nil
-		}
-		return s.tellMentions(ctx, Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}, p)
-	}
-	want := func(v Settings) bool { return v.AutoWatchEdit }
-	if p.First {
-		want = func(v Settings) bool { return v.AutoWatchCreate }
-	}
-	if !p.Silent {
-		if err := s.autoWatch(ctx, p.ActorID, p.PageID, want); err != nil {
-			return err
-		}
-	}
-	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}
-	if err := s.tell(ctx, p.Assigned, base, TypeTaskAssigned, ReasonAssigned); err != nil {
-		return err
-	}
-	if p.Approval {
-		return nil // the approval tells the mentioned and the watchers itself (DOC-603, DOC-606)
-	}
-	if p.SetID != nil {
-		// A page of a template set: its watchers hear of the set once (TPL-720), and a person
-		// it mentions gets one notification for the whole set (TPL-721).
-		return s.tellSetMentions(ctx, base, p)
-	}
-	if err := s.tellMentions(ctx, base, p); err != nil {
-		return err
-	}
-	if p.Silent {
+	// A page of a run of many pages: its watchers hear of the run once (PUB-813), and a
+	// silent run tells nobody (PUB-821). A new mention in the twin is told (PUB-812).
+	if p.ReleaseRunID != nil && p.Silent {
 		return nil
 	}
-	watchers, err := watches.Who(ctx, s.pool, p.PageID, p.SpaceID)
-	if err != nil {
-		return err
+	return s.inEvent(ctx, func(q db.Querier) error {
+		if p.ReleaseRunID != nil {
+			rows, err := s.mentionRows(ctx, q, Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}, p)
+			if err != nil {
+				return err
+			}
+			return s.DeliverAll(ctx, q, rows)
+		}
+		want := func(v Settings) bool { return v.AutoWatchEdit }
+		if p.First {
+			want = func(v Settings) bool { return v.AutoWatchCreate }
+		}
+		if !p.Silent {
+			if err := s.autoWatch(ctx, q, p.ActorID, p.PageID, want); err != nil {
+				return err
+			}
+		}
+		base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}
+		rows := rowsFor(p.Assigned, base, TypeTaskAssigned, ReasonAssigned)
+		if p.Approval {
+			return s.DeliverAll(ctx, q, rows) // the approval tells the mentioned and the watchers itself (DOC-603, DOC-606)
+		}
+		if p.SetID != nil {
+			// A page of a template set: its watchers hear of the set once (TPL-720), and a person
+			// it mentions gets one notification for the whole set (TPL-721).
+			if err := s.DeliverAll(ctx, q, rows); err != nil {
+				return err
+			}
+			return s.tellSetMentions(ctx, q, base, p)
+		}
+		more, err := s.mentionsThenWatchers(ctx, q, base, p, TypePageChanged, map[string]any{"version": p.Version})
+		if err != nil {
+			return err
+		}
+		return s.DeliverAll(ctx, q, append(rows, more...))
+	})
+}
+
+// mentionsThenWatchers are the rows of the people a payload mentions, and then, unless the
+// change is silent, of its watchers, whose rows carry data.
+func (s *Service) mentionsThenWatchers(ctx context.Context, q db.Querier, base Row, p payload, kind string, data map[string]any) ([]Row, error) {
+	rows, err := s.mentionRows(ctx, q, base, p)
+	if err != nil || p.Silent {
+		return rows, err
 	}
-	base.Data = map[string]any{"version": p.Version}
-	return s.tell(ctx, watchers, base, TypePageChanged, ReasonWatching)
+	base.Data = data
+	watchers, err := watcherRows(ctx, q, base, p, kind)
+	return append(rows, watchers...), err
 }
 
 // onWorkingChanged follows a version of a controlled page that waits for review. Everything
@@ -259,24 +307,19 @@ func (s *Service) onPublished(ctx context.Context, event uuid.UUID, p payload) e
 // or mailed: the people it newly mentions, and the watchers. Readers hear of the approval
 // instead (DOC-603, DOC-606).
 func (s *Service) onWorkingChanged(ctx context.Context, event uuid.UUID, p payload) error {
-	if !p.Silent {
-		if err := s.autoWatch(ctx, p.ActorID, p.PageID, func(v Settings) bool { return v.AutoWatchEdit }); err != nil {
+	return s.inEvent(ctx, func(q db.Querier) error {
+		if !p.Silent {
+			if err := s.autoWatch(ctx, q, p.ActorID, p.PageID, func(v Settings) bool { return v.AutoWatchEdit }); err != nil {
+				return err
+			}
+		}
+		base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsEdit: true}
+		rows, err := s.mentionsThenWatchers(ctx, q, base, p, TypePageChanged, map[string]any{"version": p.Version, "working": true})
+		if err != nil {
 			return err
 		}
-	}
-	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsEdit: true}
-	if err := s.tellMentions(ctx, base, p); err != nil {
-		return err
-	}
-	if p.Silent {
-		return nil
-	}
-	watchers, err := watches.Who(ctx, s.pool, p.PageID, p.SpaceID)
-	if err != nil {
-		return err
-	}
-	base.Data = map[string]any{"version": p.Version, "working": true}
-	return s.tell(ctx, watchers, base, TypePageChanged, ReasonWatching)
+		return s.DeliverAll(ctx, q, rows)
+	})
 }
 
 // onVersionApproved tells of a new version that readers see: the people it mentions who
@@ -284,39 +327,38 @@ func (s *Service) onWorkingChanged(ctx context.Context, event uuid.UUID, p paylo
 // approval in the space (DOC-603, DOC-606, DOC-607). A mail shows the change since the
 // version approved before, never a version nobody approved (DOC-604).
 func (s *Service) onVersionApproved(ctx context.Context, event uuid.UUID, p payload) error {
-	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}
-	held, err := s.heldMentions(ctx, p)
-	if err != nil {
-		return err
-	}
-	if err := s.tell(ctx, held, base, TypeMention, ReasonMentioned); err != nil {
-		return err
-	}
-	base.Data = map[string]any{"version": p.Version, "previous": p.Previous}
-	watchers, err := watches.Who(ctx, s.pool, p.PageID, p.SpaceID)
-	if err != nil {
-		return err
-	}
-	if err := s.tell(ctx, watchers, base, TypeVersionApproved, ReasonWatching); err != nil {
-		return err
-	}
-	subscribed, err := approvalSubscribers(ctx, s.pool, p.SpaceID)
-	if err != nil {
-		return err
-	}
-	return s.tell(ctx, subscribed, base, TypeVersionApproved, ReasonApprovals)
+	return s.inEvent(ctx, func(q db.Querier) error {
+		base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}
+		held, err := s.heldMentions(ctx, q, p)
+		if err != nil {
+			return err
+		}
+		rows := rowsFor(held, base, TypeMention, ReasonMentioned)
+		base.Data = map[string]any{"version": p.Version, "previous": p.Previous}
+		watchers, err := watcherRows(ctx, q, base, p, TypeVersionApproved)
+		if err != nil {
+			return err
+		}
+		subscribed, err := approvalSubscribers(ctx, q, p.SpaceID)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, watchers...)
+		rows = append(rows, rowsFor(subscribed, base, TypeVersionApproved, ReasonApprovals)...)
+		return s.DeliverAll(ctx, q, rows)
+	})
 }
 
 // heldMentions are the people an approved version newly mentions who may not edit the page:
 // whoever may edit heard of the mention when the working version was published.
-func (s *Service) heldMentions(ctx context.Context, p payload) ([]uuid.UUID, error) {
-	members, err := s.groupMembers(ctx, p.MentionedGroups)
+func (s *Service) heldMentions(ctx context.Context, q db.Querier, p payload) ([]uuid.UUID, error) {
+	members, err := s.groupMembers(ctx, q, p.MentionedGroups)
 	if err != nil {
 		return nil, err
 	}
 	out := []uuid.UUID{}
-	for _, person := range append(append([]uuid.UUID{}, p.Mentions...), members...) {
-		d, err := s.perms.CheckPage(ctx, s.pool, person, p.PageID, permissions.PageEdit, uuid.Nil)
+	for _, person := range slices.Concat(p.Mentions, members) {
+		d, err := s.perms.CheckPage(ctx, q, person, p.PageID, permissions.PageEdit, uuid.Nil)
 		if apperr.IsNotFound(err) {
 			continue // a person who is gone hears nothing
 		}
@@ -331,32 +373,39 @@ func (s *Service) heldMentions(ctx context.Context, p payload) ([]uuid.UUID, err
 }
 
 func (s *Service) onComment(ctx context.Context, event uuid.UUID, p payload) error {
-	if err := s.autoWatch(ctx, p.ActorID, p.PageID, func(v Settings) bool { return v.AutoWatchComment }); err != nil {
-		return err
-	}
-	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, CommentID: &p.CommentID, Event: event, NeedsEdit: p.EditorsOnly}
-	if err := s.tellMentions(ctx, base, p); err != nil {
-		return err
-	}
-	if p.ParentID != nil {
-		people, err := comments.ThreadPeople(ctx, s.pool, *p.ParentID)
+	return s.inEvent(ctx, func(q db.Querier) error {
+		if err := s.autoWatch(ctx, q, p.ActorID, p.PageID, func(v Settings) bool { return v.AutoWatchComment }); err != nil {
+			return err
+		}
+		base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, CommentID: &p.CommentID, Event: event, NeedsEdit: p.EditorsOnly}
+		rows, err := s.mentionRows(ctx, q, base, p)
 		if err != nil {
 			return err
 		}
-		if err := s.tell(ctx, people, base, TypeReply, ReasonThread); err != nil {
+		if p.ParentID != nil {
+			people, err := comments.ThreadPeople(ctx, q, *p.ParentID)
+			if err != nil {
+				return err
+			}
+			rows = append(rows, rowsFor(people, base, TypeReply, ReasonThread)...)
+		}
+		watchers, err := watcherRows(ctx, q, base, p, TypeComment)
+		if err != nil {
 			return err
 		}
-	}
-	watchers, err := watches.Who(ctx, s.pool, p.PageID, p.SpaceID)
-	if err != nil {
-		return err
-	}
-	return s.tell(ctx, watchers, base, TypeComment, ReasonWatching)
+		return s.DeliverAll(ctx, q, append(rows, watchers...))
+	})
 }
 
 func (s *Service) onCommentEdited(ctx context.Context, event uuid.UUID, p payload) error {
-	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, CommentID: &p.CommentID, Event: event, NeedsEdit: p.EditorsOnly}
-	return s.tellMentions(ctx, base, p)
+	return s.inEvent(ctx, func(q db.Querier) error {
+		base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, CommentID: &p.CommentID, Event: event, NeedsEdit: p.EditorsOnly}
+		rows, err := s.mentionRows(ctx, q, base, p)
+		if err != nil {
+			return err
+		}
+		return s.DeliverAll(ctx, q, rows)
+	})
 }
 
 func (s *Service) onReaction(ctx context.Context, event uuid.UUID, p payload) error {
@@ -364,17 +413,17 @@ func (s *Service) onReaction(ctx context.Context, event uuid.UUID, p payload) er
 	if p.TargetType == comments.TargetComment {
 		base.CommentID = &p.TargetID
 	}
-	return s.Deliver(ctx, s.pool, base)
+	return s.deliverEvent(ctx, []Row{base})
 }
 
 func (s *Service) onAccessRequested(ctx context.Context, event uuid.UUID, p payload) error {
-	return s.Deliver(ctx, s.pool, Row{UserID: p.AskedID, Type: TypeAccessRequest, Reason: ReasonAsked, ActorID: p.ActorID,
-		PageID: p.PageID, SpaceID: p.SpaceID, Event: event, Data: map[string]any{"request_id": p.RequestID}})
+	return s.deliverEvent(ctx, []Row{{UserID: p.AskedID, Type: TypeAccessRequest, Reason: ReasonAsked, ActorID: p.ActorID,
+		PageID: p.PageID, SpaceID: p.SpaceID, Event: event, Data: map[string]any{"request_id": p.RequestID}}})
 }
 
 func (s *Service) onAccessAnswered(ctx context.Context, event uuid.UUID, p payload) error {
-	return s.Deliver(ctx, s.pool, Row{UserID: p.RequesterID, Type: TypeAccessAnswer, Reason: ReasonAsked, ActorID: p.ActorID,
-		PageID: p.PageID, SpaceID: p.SpaceID, Event: event})
+	return s.deliverEvent(ctx, []Row{{UserID: p.RequesterID, Type: TypeAccessAnswer, Reason: ReasonAsked, ActorID: p.ActorID,
+		PageID: p.PageID, SpaceID: p.SpaceID, Event: event}})
 }
 
 // onAccessRecovered tells the owner of a page that an administrator took access to
@@ -394,8 +443,8 @@ func (s *Service) onAccessRecovered(ctx context.Context, event uuid.UUID, p payl
 	if err != nil || owner == nil {
 		return err
 	}
-	return s.Deliver(ctx, s.pool, Row{UserID: *owner, Type: TypeAccessRecovered, Reason: ReasonAuthor, ActorID: p.ActorID,
-		PageID: pageID, SpaceID: spaceID, Event: event})
+	return s.deliverEvent(ctx, []Row{{UserID: *owner, Type: TypeAccessRecovered, Reason: ReasonAuthor, ActorID: p.ActorID,
+		PageID: pageID, SpaceID: spaceID, Event: event}})
 }
 
 // onDraftExpiring warns the person whose draft is about to go (PAG-019).
@@ -420,7 +469,7 @@ func (s *Service) tellAuthor(ctx context.Context, r Row) error {
 	if err != nil {
 		return err
 	}
-	return s.Deliver(ctx, s.pool, r)
+	return s.deliverEvent(ctx, []Row{r})
 }
 
 // onReviewAsked asks each reviewer for their answer, through the reading being asked gives
@@ -428,7 +477,7 @@ func (s *Service) tellAuthor(ctx context.Context, r Row) error {
 func (s *Service) onReviewAsked(ctx context.Context, event uuid.UUID, p payload) error {
 	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsReview: true,
 		Data: map[string]any{"rule": p.Rule, "needed": p.Needed}}
-	return s.tell(ctx, p.UserIDs, base, TypeReviewAsked, ReasonAsked)
+	return s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeReviewAsked, ReasonAsked))
 }
 
 // onReviewAnswered tells the authors of the change each answer. It reaches only people who
@@ -436,47 +485,45 @@ func (s *Service) onReviewAsked(ctx context.Context, event uuid.UUID, p payload)
 func (s *Service) onReviewAnswered(ctx context.Context, event uuid.UUID, p payload) error {
 	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsEdit: true,
 		Data: map[string]any{"answer": p.Answer}}
-	return s.tell(ctx, p.UserIDs, base, TypeReviewAnswered, ReasonAuthor)
+	return s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeReviewAnswered, ReasonAuthor))
 }
 
 // onReviewEnded tells the authors how the review ended (DOC-602).
 func (s *Service) onReviewEnded(ctx context.Context, event uuid.UUID, p payload) error {
 	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsEdit: true,
 		Data: map[string]any{"outcome": p.Outcome}}
-	return s.tell(ctx, p.UserIDs, base, TypeReviewEnded, ReasonAuthor)
+	return s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeReviewEnded, ReasonAuthor))
 }
 
 // onReviewerRemoved tells both sides (DOC-608): the person taken off, as far as they may
 // still see the page, and the authors.
 func (s *Service) onReviewerRemoved(ctx context.Context, event uuid.UUID, p payload) error {
 	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}
-	if err := s.tell(ctx, []uuid.UUID{p.UserID}, base, TypeReviewerRemoved, ReasonAsked); err != nil {
-		return err
-	}
+	rows := rowsFor([]uuid.UUID{p.UserID}, base, TypeReviewerRemoved, ReasonAsked)
 	base.NeedsEdit = true
 	authors := slices.DeleteFunc(slices.Clone(p.UserIDs), func(id uuid.UUID) bool { return id == p.UserID })
-	return s.tell(ctx, authors, base, TypeReviewerRemoved, ReasonAuthor)
+	return s.deliverEvent(ctx, append(rows, rowsFor(authors, base, TypeReviewerRemoved, ReasonAuthor)...))
 }
 
 // onReviewReminded reminds the reviewers who have not answered, through the reading being
 // asked gives them, like the first ask (DOC-601).
 func (s *Service) onReviewReminded(ctx context.Context, event uuid.UUID, p payload) error {
 	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsReview: true}
-	return s.tell(ctx, p.UserIDs, base, TypeReviewReminder, ReasonAsked)
+	return s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeReviewReminder, ReasonAsked))
 }
 
 // onReadRequested asks people to confirm they read the approved version (DOC-820). It is about
 // the version readers see, so it needs no more than the right to view the page.
 func (s *Service) onReadRequested(ctx context.Context, event uuid.UUID, p payload) error {
 	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, Data: map[string]any{"version": p.Version}}
-	return s.tell(ctx, p.UserIDs, base, TypeReadRequested, ReasonAsked)
+	return s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeReadRequested, ReasonAsked))
 }
 
 // onPeriodicReview tells the page owner, or the space owners, that the review date comes
 // (DOC-802, DOC-805).
 func (s *Service) onPeriodicReview(ctx context.Context, event uuid.UUID, p payload) error {
 	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}
-	return s.tell(ctx, p.UserIDs, base, TypePeriodicReview, ReasonAuthor)
+	return s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypePeriodicReview, ReasonAuthor))
 }
 
 // RemindDue tells people about tasks that reached their date, once.
@@ -487,12 +534,10 @@ func (s *Service) RemindDue(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		rows := make([]Row, 0, len(due))
 		for _, d := range due {
-			r := Row{UserID: d.Assignee, Type: TypeTaskDue, Reason: ReasonAssigned, PageID: d.PageID, SpaceID: d.SpaceID, Event: d.ID}
-			if err := s.Deliver(ctx, tx, r); err != nil {
-				return err
-			}
+			rows = append(rows, Row{UserID: d.Assignee, Type: TypeTaskDue, Reason: ReasonAssigned, PageID: d.PageID, SpaceID: d.SpaceID, Event: d.ID})
 		}
-		return nil
+		return s.DeliverAll(ctx, tx, rows)
 	})
 }

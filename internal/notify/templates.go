@@ -4,10 +4,12 @@ package notify
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/watches"
 )
@@ -25,18 +27,18 @@ func (s *Service) onTemplateDecision(ctx context.Context, event uuid.UUID, p pay
 	kind, reason := TypeTemplateDecided, ReasonAuthor
 	if p.Decision == "proposed" {
 		kind, reason = TypeTemplateProposed, ReasonAsked
-	} else if _, err := s.pool.Exec(ctx, `UPDATE notifications SET read_at = now()
-		WHERE type = $1 AND page_id = $2 AND read_at IS NULL`, TypeTemplateProposed, p.PageID); err != nil {
-		return err
 	}
-	for _, person := range p.UserIDs {
-		if err := s.Deliver(ctx, s.pool, Row{UserID: person, Type: kind, Reason: reason, ActorID: p.ActorID, PageID: p.PageID,
-			SpaceID: p.SpaceID, Event: event, AboutTemplate: true,
-			Data: map[string]any{"template_id": p.TemplateID, "version": p.Version, "decision": p.Decision}}); err != nil {
-			return err
+	return s.inEvent(ctx, func(q db.Querier) error {
+		if p.Decision != "proposed" {
+			if _, err := q.Exec(ctx, `UPDATE notifications SET read_at = now()
+				WHERE type = $1 AND page_id = $2 AND read_at IS NULL`, TypeTemplateProposed, p.PageID); err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, AboutTemplate: true,
+			Data: map[string]any{"template_id": p.TemplateID, "version": p.Version, "decision": p.Decision}}
+		return s.DeliverAll(ctx, q, rowsFor(p.UserIDs, base, kind, reason))
+	})
 }
 
 // onSetCreated tells of a set once (TPL-720): its creator, when a set made in the background
@@ -47,34 +49,42 @@ func (s *Service) onSetCreated(ctx context.Context, event uuid.UUID, p payload) 
 		return nil
 	}
 	root := p.PageIDs[0]
+	var rows []Row
 	if p.Background && p.ActorID != uuid.Nil {
 		// No actor: the creator is told of their own set whatever they chose for their own work.
-		if err := s.Deliver(ctx, s.pool, Row{UserID: p.ActorID, Type: TypeTemplateSet, Reason: ReasonAuthor, PageID: root,
-			SpaceID: p.SpaceID, Event: event, Data: map[string]any{"set_id": *p.SetID, "pages": len(p.PageIDs), "ready": true}}); err != nil {
+		rows = append(rows, Row{UserID: p.ActorID, Type: TypeTemplateSet, Reason: ReasonAuthor, PageID: root,
+			SpaceID: p.SpaceID, Event: event, Data: map[string]any{"set_id": *p.SetID, "pages": len(p.PageIDs), "ready": true}})
+	}
+	if p.Published {
+		watchers, err := s.setWatcherRows(ctx, event, p)
+		if err != nil {
 			return err
 		}
+		rows = append(rows, watchers...)
 	}
-	if !p.Published {
-		return nil
-	}
-	watchers, err := watches.Who(ctx, s.pool, root, p.SpaceID)
+	return s.deliverEvent(ctx, rows)
+}
+
+// setWatcherRows are the rows of the watchers of where a set went, each with the number of the
+// pages of the set they may see and the first of them. A watcher who may see none has no row.
+func (s *Service) setWatcherRows(ctx context.Context, event uuid.UUID, p payload) ([]Row, error) {
+	watchers, err := watches.Who(ctx, s.pool, p.PageIDs[0], p.SpaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var rows []Row
 	for _, person := range watchers {
 		first, seen, err := s.pagesSeen(ctx, person, p.PageIDs)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if seen == 0 {
 			continue
 		}
-		if err := s.Deliver(ctx, s.pool, Row{UserID: person, Type: TypeTemplateSet, Reason: ReasonWatching, ActorID: p.ActorID,
-			PageID: first, SpaceID: p.SpaceID, Event: event, Data: map[string]any{"set_id": *p.SetID, "pages": seen}}); err != nil {
-			return err
-		}
+		rows = append(rows, Row{UserID: person, Type: TypeTemplateSet, Reason: ReasonWatching, ActorID: p.ActorID,
+			PageID: first, SpaceID: p.SpaceID, Event: event, Data: map[string]any{"set_id": *p.SetID, "pages": seen}})
 	}
-	return nil
+	return rows, nil
 }
 
 // pagesSeen counts the pages of a list a person may view, and names the first of them.
@@ -99,37 +109,61 @@ func (s *Service) pagesSeen(ctx context.Context, person uuid.UUID, list []uuid.U
 // tellSetMentions tells each person a published page of a set mentions, once for the whole
 // set: the first page makes the row, and each later page that mentions them, and that they may
 // see, is added to its list (TPL-721).
-func (s *Service) tellSetMentions(ctx context.Context, base Row, p payload) error {
-	members, err := s.groupMembers(ctx, p.MentionedGroups)
+func (s *Service) tellSetMentions(ctx context.Context, q db.Querier, base Row, p payload) error {
+	members, err := s.groupMembers(ctx, q, p.MentionedGroups)
 	if err != nil {
 		return err
 	}
 	event := uuid.NewSHA1(*p.SetID, []byte("mentions"))
-	told := map[uuid.UUID]bool{}
-	for _, person := range append(append([]uuid.UUID{}, p.Mentions...), members...) {
-		if told[person] {
-			continue
-		}
-		told[person] = true
-		r := base
-		r.UserID, r.Type, r.Reason, r.Event = person, TypeMention, ReasonMentioned, event
-		r.Data = map[string]any{"set_id": *p.SetID, "pages": []string{p.PageID.String()}}
-		may, err := s.mayHear(ctx, s.pool, r)
-		if err != nil {
-			return err
-		}
-		if !may {
-			continue
-		}
-		if err := s.Deliver(ctx, s.pool, r); err != nil {
-			return err
-		}
-		if _, err := s.pool.Exec(ctx, `UPDATE notifications
-			SET data = jsonb_set(data, '{pages}', COALESCE(data->'pages', '[]'::jsonb) || to_jsonb($3::text))
-			WHERE user_id = $1 AND source_event = $2 AND NOT COALESCE(data->'pages', '[]'::jsonb) ? $3`,
-			person, event, p.PageID.String()); err != nil {
-			return err
+	base.Event = event
+	base.Data = map[string]any{"set_id": *p.SetID, "pages": []string{p.PageID.String()}}
+	rows := rowsFor(distinct(slices.Concat(p.Mentions, members)), base, TypeMention, ReasonMentioned)
+	heard, err := s.mayHearAll(ctx, q, rows)
+	if err != nil {
+		return err
+	}
+	if err := s.DeliverAll(ctx, q, rows); err != nil {
+		return err
+	}
+	return addPageToSetMentions(ctx, q, event, p.PageID, peopleWhoHear(rows, heard))
+}
+
+// distinct lists each person once, in the order they first appear.
+func distinct(people []uuid.UUID) []uuid.UUID {
+	seen := make(map[uuid.UUID]bool, len(people))
+	out := make([]uuid.UUID, 0, len(people))
+	for _, person := range people {
+		if !seen[person] {
+			seen[person] = true
+			out = append(out, person)
 		}
 	}
-	return nil
+	return out
+}
+
+// peopleWhoHear are the people of the rows who may hear of them, in the order of the rows.
+func peopleWhoHear(rows []Row, heard []bool) []uuid.UUID {
+	var people []uuid.UUID
+	for i, r := range rows {
+		if heard[i] {
+			people = append(people, r.UserID)
+		}
+	}
+	return people
+}
+
+// addPageToSetMentions adds a page to the list of pages of the notification each of the people
+// holds for the set, unless it is there. The rows are locked in the order of their people, so that
+// two pages of one set, handled at once, never wait for each other.
+func addPageToSetMentions(ctx context.Context, q db.Querier, event, page uuid.UUID, people []uuid.UUID) error {
+	if len(people) == 0 {
+		return nil
+	}
+	_, err := q.Exec(ctx, `WITH locked AS (
+			SELECT id FROM notifications WHERE user_id = ANY ($1) AND source_event = $2
+			  AND NOT COALESCE(data->'pages', '[]'::jsonb) ? $3
+			ORDER BY user_id FOR UPDATE)
+		UPDATE notifications n SET data = jsonb_set(n.data, '{pages}', COALESCE(n.data->'pages', '[]'::jsonb) || to_jsonb($3::text))
+		FROM locked WHERE n.id = locked.id`, people, event, page.String())
+	return err
 }

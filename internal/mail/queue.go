@@ -115,6 +115,38 @@ func EnqueueInstant(ctx context.Context, q db.Querier, user, notification uuid.U
 	return err
 }
 
+// InstantMail says that a notification goes into the next mail of a person.
+type InstantMail struct {
+	User         uuid.UUID
+	Notification uuid.UUID
+}
+
+// EnqueueInstants is EnqueueInstant for many notifications in one statement: a person's
+// notifications become one queued mail, or join the one that waits. The people are written in
+// the order of their ids, so two transactions that queue mail for the same people lock their
+// rows in the same order and never wait for each other.
+func EnqueueInstants(ctx context.Context, q db.Querier, list []InstantMail) error {
+	if len(list) == 0 {
+		return nil
+	}
+	queueIDs := make([]uuid.UUID, len(list))
+	users := make([]uuid.UUID, len(list))
+	notifications := make([]uuid.UUID, len(list))
+	for i, m := range list {
+		queueIDs[i], users[i], notifications[i] = ids.New(), m.User, m.Notification
+	}
+	_, err := q.Exec(ctx, `INSERT INTO mail_queue (id, user_id, kind, notification_ids, next_attempt_at)
+		SELECT (array_agg(m.queue_id ORDER BY m.ord))[1], m.user_id, 'instant', array_agg(m.notification_id ORDER BY m.ord),
+		       now() + make_interval(secs => $4)
+		FROM unnest($1::uuid[], $2::uuid[], $3::uuid[]) WITH ORDINALITY AS m (queue_id, user_id, notification_id, ord)
+		GROUP BY m.user_id
+		ORDER BY m.user_id
+		ON CONFLICT (user_id) WHERE status = 'queued' AND kind = 'instant'
+		DO UPDATE SET notification_ids = mail_queue.notification_ids || EXCLUDED.notification_ids`,
+		queueIDs, users, notifications, batchWait.Seconds())
+	return err
+}
+
 // EnqueueDigest queues one digest.
 func EnqueueDigest(ctx context.Context, q db.Querier, user uuid.UUID, notifications []uuid.UUID) error {
 	_, err := q.Exec(ctx, "INSERT INTO mail_queue (id, user_id, kind, notification_ids) VALUES ($1, $2, 'digest', $3)",

@@ -962,13 +962,41 @@ mutate "anonymising leaves the watches" internal/identity/lifecycle.go \
 mutate "a rotated token keeps its full life" internal/scim/scim.go \
   's.replace("SET expires_at = LEAST(expires_at, $2)", "SET expires_at = GREATEST(expires_at, $2)")' $app -run TestSCIMTokensEnd
 mutate "a notification reaches someone who cannot see the page" internal/notify/notify.go \
-  's.replace("if err != nil || !allowed {\n\t\treturn err\n\t}\n\tdata, err :=", "if err != nil || (!allowed && len(r.Type) < 0) {\n\t\treturn err\n\t}\n\tdata, err :=")' $app -run TestWatchersHearOnceAndLosingAccessEndsIt
+  's.replace("if err != nil || !allowed {\n\t\treturn err\n\t}\n\tdata, err :=", "if err != nil || (!allowed && len(r.Type) < 0) {\n\t\treturn err\n\t}\n\tdata, err :=")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
 mutate "the bell shows a page you lost" internal/notify/list.go \
   's.replaceAll("JOIN (SELECT page_id FROM perm_visible_pages($1, ` + spaces + `) UNION SELECT page_id FROM perm_review_pages($1, ` + spaces + `)\n\t\tUNION SELECT page_id FROM perm_template_notice_pages($1, ` + spaces + `)) v ON v.page_id = n.page_id", "JOIN (SELECT id AS page_id FROM pages, (SELECT $1::uuid) x) v ON v.page_id = n.page_id")' $app -run TestWatchersHearOnceAndLosingAccessEndsIt
 mutate "mail about a page you lost still goes out" internal/notify/render.go \
   's.replace("s.pool.Query(ctx, visibleRows(\"$4\")+", "s.pool.Query(ctx, strings.Replace(visibleRows(\"$4\"), \"JOIN (SELECT page_id FROM perm_visible_pages($1, $4) UNION SELECT page_id FROM perm_review_pages($1, $4)\\n\\t\\tUNION SELECT page_id FROM perm_template_notice_pages($1, $4)) v ON v.page_id = n.page_id\", \"JOIN (SELECT id AS page_id FROM pages, (SELECT $1::uuid) x) v ON v.page_id = n.page_id\", 1)+")' $app -run TestMailIsWrittenWhenSentAndChecksAccessAgain
 mutate "people hear about their own actions" internal/notify/notify.go \
-  's.replace("(r.UserID == r.ActorID && !choices.NotifyOwn)", "(len(r.Type) < 0 && !choices.NotifyOwn)")' $app -run TestOwnActionsOnlyWhenAskedFor
+  's.replace("(r.UserID == r.ActorID && !choices.NotifyOwn)", "(len(r.Type) < 0 && !choices.NotifyOwn)")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
+# Wave PF2b (spec 122, M2): an event is delivered to all its people at once. Deliver, which asks
+# one person at a time, is the rule that the tests of the set path compare with.
+mutate "an event tells someone who cannot see the page" internal/notify/deliver.go \
+  's.replace("heard[i] = readers[rows[i].UserID]", "heard[i] = readers[rows[i].UserID] || len(readers) >= 0")' ./internal/notify/ -run '^(TestEverySetAnswerEqualsTheAnswerForOnePerson|TestNobodyWhoMayNotSeeAPageIsToldOfIt|TestDeliverAllStoresWhatDeliverStoresRowAfterRow)$'
+mutate "the readers of a page are everybody asked" internal/notify/deliver.go \
+  's.replace("\"SELECT user_id FROM perm_page_readers($1, $2)\"", "\"SELECT u FROM unnest($2::uuid[]) u WHERE $1::uuid IS NOT NULL\"")' ./internal/notify/ -run '^(TestEverySetAnswerEqualsTheAnswerForOnePerson|TestNobodyWhoMayNotSeeAPageIsToldOfIt|TestDeliverAllStoresWhatDeliverStoresRowAfterRow)$'
+mutate "a row that needs more than reading is asked as a reading" internal/notify/deliver.go \
+  's.replace("case asksOnePerson(r) || limited:", "case limited:")' ./internal/notify/ -run '^(TestEverySetAnswerEqualsTheAnswerForOnePerson|TestNobodyWhoMayNotSeeAPageIsToldOfIt|TestDeliverAllStoresWhatDeliverStoresRowAfterRow)$'
+mutate "a credential limit is left out of an event" internal/notify/deliver.go \
+  's.replace("case asksOnePerson(r) || limited:", "case asksOnePerson(r) || (limited \x26\x26 len(rows) < 0):")' ./internal/notify/ -run '^TestASetAnswerKeepsTheLimitOfACredential$'
+mutate "a person hears the first reason even when they may not hear it" internal/notify/deliver.go \
+  's.replace("if !heard[i] || seen[key] {", "if (!heard[i] \x26\x26 i < 0) || seen[key] {")' ./internal/notify/ -run '^(TestEverySetAnswerEqualsTheAnswerForOnePerson|TestNobodyWhoMayNotSeeAPageIsToldOfIt|TestDeliverAllStoresWhatDeliverStoresRowAfterRow)$'
+mutate "an event tells people of their own work" internal/notify/deliver.go \
+  's.replace("(r.UserID == r.ActorID \x26\x26 !own.NotifyOwn)", "(len(r.Type) < 0 \x26\x26 !own.NotifyOwn)")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
+mutate "an event tells people what they turned off" internal/notify/deliver.go \
+  's.replace("if channel == ChannelOff ||", "if false ||")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
+mutate "a rule that sends e-mail sends none through an event" internal/notify/deliver.go \
+  's.replace("if r.ForceMail {\n\t\t\tchannel = ChannelMail", "if false {\n\t\t\tchannel = ChannelMail")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
+mutate "an event is mailed again when it is handled again" internal/notify/deliver.go \
+  's.replace("ok \x26\x26 w.channel == ChannelMail", "(ok || true) \x26\x26 w.channel == ChannelMail")' ./internal/notify/ -run '^TestAnEventHandledTwiceTellsAndMailsOnce$'
+mutate "a row for the digest is counted as digested" internal/notify/deliver.go \
+  's.replace("c.digests = append(c.digests, w.channel == ChannelDigest)", "c.digests = append(c.digests, false)")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
+mutate "a row for editors reaches readers" internal/notify/deliver.go \
+  's.replace("c.needsEdit = append(c.needsEdit, r.NeedsEdit)", "c.needsEdit = append(c.needsEdit, false)")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
+mutate "an event is stored one statement at a time" internal/notify/fanout.go \
+  's.replace("return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return work(tx) })", "return work(s.pool)")' ./internal/notify/ -run '^(TestAPublishedPageCostsTheSameForEveryNumberOfPeople|TestAnEventThatFailsLeavesNothingBehind)$'
+mutate "an event reaches people one question at a time" internal/notify/deliver.go \
+  's.replace("case asksOnePerson(r) || limited:", "case asksOnePerson(r) || limited || true:")' ./internal/notify/ -run '^(TestAPublishedPageCostsTheSameForEveryNumberOfPeople|TestAThousandWatchersAreToldInOneEvent)$'
 mutate "a forged unsubscribe token works" internal/notify/unsubscribe.go \
   's.replace("raw, err := s.options.Keyring.Open(sealed, tokenContext)\n\tif err != nil {\n\t\treturn apperr.NotFound()\n\t}", "raw, err := s.options.Keyring.Open(sealed, tokenContext)\n\tif err != nil {\n\t\traw = sealed\n\t}")' $app -run TestUnsubscribeNeedsNoSessionAndCannotBeForged
 mutate "mail goes out without TLS" internal/mail/smtp.go \
@@ -984,9 +1012,9 @@ mutate "comments ignore what pages says about closing" internal/comments/comment
 mutate "a comment for editors reaches everyone" internal/comments/list.go \
   's.replace("if v.EditorsOnly && !a.canEdit {", "if v.EditorsOnly && !a.canEdit && len(v.Status) < 0 {")' $app -run TestInlineThreadsResolveAndStayWithEditorsUntilPublishing
 mutate "a mention reaches a group of any size" internal/notify/fanout.go \
-  's.replace("if len(members) <= maxGroupMembers {", "if len(members) >= 0 {")' $app -run TestGroupMentionsAreOffAndHaveALimit
+  's.replace("if len(members[group]) <= maxGroupMembers {", "if len(members[group]) >= 0 {")' $app -run TestGroupMentionsAreOffAndHaveALimit
 mutate "a silent update reaches watchers" internal/notify/fanout.go \
-  's.replace("if p.Silent {\n\t\treturn nil\n\t}\n\twatchers", "if p.Silent && len(p.Mentions) < 0 {\n\t\treturn nil\n\t}\n\twatchers")' $app -run TestWatchersHearOnceAndLosingAccessEndsIt
+  's.replace("if err != nil || p.Silent {\n\t\treturn rows, err\n\t}\n\tbase.Data", "if err != nil || (p.Silent \x26\x26 len(p.Mentions) < 0) {\n\t\treturn rows, err\n\t}\n\tbase.Data")' $app -run TestWatchersHearOnceAndLosingAccessEndsIt
 
 mutate "a stored mention keeps the name" internal/document/attrs.go \
   's.replace("out[\"kind\"] = MentionUser\n\t}\n\treturn nil", "out[\"kind\"] = MentionUser\n\t}\n\tout[\"label\"] = in[\"label\"]\n\treturn nil")' $app -run TestAMentionStoresTheIdAndNeverTheName
@@ -3215,7 +3243,7 @@ mutate "a site gets the working version of a file" internal/sites/build.go \
 mutate "a webhook of a reader hears of working changes" internal/webhooks/webhooks.go \
   's.replace("\tif eventType == eventWorkingChanged {", "\tif false {")' $app -run TestWebhooksTellOfWorkingChangesOnlyToThoseWhoMayEdit
 mutate "a working change reaches a watcher who may only read" internal/notify/fanout.go \
-  's.replace("base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsEdit: true}\n\tif err := s.tellMentions", "base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}\n\tif err := s.tellMentions")' $app -run '^(TestWatchersWhoAreReadersHearOnlyOfApprovedVersions|TestAMentionInAWorkingVersionWaitsForTheApproval)$'
+  's.replace("Event: event, NeedsEdit: true}\n\t\trows, err := s.mentionsThenWatchers(", "Event: event}\n\t\trows, err := s.mentionsThenWatchers(")' $app -run '^(TestWatchersWhoAreReadersHearOnlyOfApprovedVersions|TestAMentionInAWorkingVersionWaitsForTheApproval)$'
 mutate "a mail shows a reader a version nobody approved" internal/notify/render.go \
   's.replace("\tif err != nil || (reader \x26\x26 (i.Type != TypeVersionApproved || newest \x3e current)) {", "\tif err != nil || (reader \x26\x26 newest \x3e current \x26\x26 false) {")' $app -run TestEveryNotificationKindForAReaderHoldsNoWorkingText
 mutate "a notice for editors stays with someone who lost the right" internal/notify/list.go \
@@ -4292,7 +4320,7 @@ mutate "the tree lists pages in step as changed" internal/publishing/tree.go \
 mutate "a reader of the draft space sees what changed" internal/publishing/tree.go \
   's.replace("\tif err != nil || (!edits \x26\x26 !releases) {", "\tif err != nil || (false \x26\x26 !edits \x26\x26 !releases) {")' $app -run '^TestTheTreeOfADraftSpaceListsThePagesChangedSinceTheirRelease$'
 mutate "the person who deleted a space is told" internal/notify/releases.go \
-  's.replace("\t\tif person == p.ActorID {\n", "\t\tif false {\n")' $app -run '^TestDeletingASpaceOfAPairTellsTheOtherSidesAdministrators$'
+  's.replace("func(person uuid.UUID) bool { return person == p.ActorID })", "func(person uuid.UUID) bool { return false })")' $app -run '^TestDeletingASpaceOfAPairTellsTheOtherSidesAdministrators$'
 mutate "a space event names no actor" internal/spaces/spaces.go \
   's.replace("map[string]any{\"space_id\": s.ID, \"actor_id\": c.UserID}", "map[string]any{\"space_id\": s.ID}")' $app -run '^TestDeletingASpaceOfAPairTellsTheOtherSidesAdministrators$'
 mutate "a bundle drops the left-out marks" internal/exchange/bundlein.go \
@@ -4922,7 +4950,7 @@ mutate "a group on a restriction no longer counts as someone" internal/permissio
 mutate "someone disabled still counts on a restriction" internal/permissions/orphaned.go \
   's.replace("AND (other.subject_type <> \x27user\x27 OR u.status = \x27active\x27))", "AND (other.subject_type <> \x27user\x27 OR u.id IS NOT NULL))")' $app -run '^TestTheAdministratorsOfASpaceHearWhenARestrictedPageHasNobodyLeft$'
 mutate "one leave reaches a person once, whatever the spaces" internal/notify/leaving.go \
-  's.replace("perSpace := uuid.NewSHA1(event, left.SpaceID[:])", "perSpace := event")' $app -run '^TestOneLeaverWithPagesInTwoSpacesGivesARowPerSpace$'
+  's.replace("Event: uuid.NewSHA1(event, left.SpaceID[:]), Data: map[string]any{\"pages\": left.Pages}}", "Event: event, Data: map[string]any{\"pages\": left.Pages}}")' $app -run '^TestOneLeaverWithPagesInTwoSpacesGivesARowPerSpace$'
 mutate "a page someone can still open is recovered" internal/permissions/orphaned.go \
   's.replace("if !empty[heldRestriction{page.ID, \"view\"}] {", "if false {")' $app -run '^TestRecoveringAnOrphanedPageIsRefusedWhenItIsNotTheirsToRecover$'
 mutate "a restriction above that still has people on it is opened" internal/permissions/orphaned.go \

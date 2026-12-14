@@ -5,7 +5,6 @@ package notify
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	_ "time/tzdata" // due dates and digests work in a person's own time zone
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -199,15 +197,50 @@ func (v Settings) channel(kind string) string {
 
 // load reads a person's choices. What they never set has its default.
 func load(ctx context.Context, q db.Querier, user uuid.UUID) (Settings, error) {
-	out := defaultSettings()
-	var raw []byte
-	err := q.QueryRow(ctx, "SELECT notifications FROM user_preferences WHERE user_id = $1", user).Scan(&raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
-	}
+	all, err := loadAll(ctx, q, []uuid.UUID{user})
 	if err != nil {
-		return out, err
+		return defaultSettings(), err
 	}
+	return all[user], nil
+}
+
+// loadAll reads the choices of many people in one statement. A person who never chose has the
+// defaults, as with load.
+func loadAll(ctx context.Context, q db.Querier, users []uuid.UUID) (map[uuid.UUID]Settings, error) {
+	rows, err := q.Query(ctx, "SELECT user_id, notifications FROM user_preferences WHERE user_id = ANY ($1)", users)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	stored := map[uuid.UUID][]byte{}
+	for rows.Next() {
+		var user uuid.UUID
+		var raw []byte
+		if err := rows.Scan(&user, &raw); err != nil {
+			return nil, err
+		}
+		stored[user] = raw
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]Settings, len(users))
+	for _, user := range users {
+		raw, ok := stored[user]
+		if !ok {
+			out[user] = defaultSettings()
+			continue
+		}
+		if out[user], err = storedSettings(raw); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// storedSettings reads what a person saved on top of the defaults.
+func storedSettings(raw []byte) (Settings, error) {
+	out := defaultSettings()
 	stored := Settings{}
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		return out, fmt.Errorf("notify: read settings: %v", err)

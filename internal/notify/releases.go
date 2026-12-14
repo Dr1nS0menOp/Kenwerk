@@ -4,6 +4,7 @@ package notify
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -57,16 +58,9 @@ func (s *Service) onSpaceTrashed(ctx context.Context, event uuid.UUID, p payload
 	if err != nil || ended == nil {
 		return err
 	}
-	for _, person := range ended.Admins {
-		if person == p.ActorID {
-			continue
-		}
-		if err := s.Deliver(ctx, s.pool, Row{UserID: person, Type: TypePairEnded, Reason: ReasonAuthor, ActorID: p.ActorID,
-			PageID: ended.Home, SpaceID: ended.SpaceID, Event: event, Data: map[string]any{"deleted_side": ended.Side}}); err != nil {
-			return err
-		}
-	}
-	return nil
+	admins := slices.DeleteFunc(slices.Clone(ended.Admins), func(person uuid.UUID) bool { return person == p.ActorID })
+	base := Row{ActorID: p.ActorID, PageID: ended.Home, SpaceID: ended.SpaceID, Event: event, Data: map[string]any{"deleted_side": ended.Side}}
+	return s.deliverEvent(ctx, rowsFor(admins, base, TypePairEnded, ReasonAuthor))
 }
 
 // onReleaseFinished tells the releaser that the run ended, with a link to its report (PUB-822),
@@ -81,27 +75,33 @@ func (s *Service) onReleaseFinished(ctx context.Context, event uuid.UUID, p payl
 	if err != nil {
 		return err
 	}
-	if err := s.tellApproval(ctx, event, p); err != nil {
-		return err
-	}
+	rows := s.approvalRows(event, p)
 	if run.DraftHome != nil && p.ActorID != uuid.Nil {
 		// No actor: the releaser is told of their own run whatever they chose for their own work.
-		if err := s.Deliver(ctx, s.pool, Row{UserID: p.ActorID, Type: TypeReleaseFinished, Reason: ReasonAuthor, PageID: *run.DraftHome,
+		rows = append(rows, Row{UserID: p.ActorID, Type: TypeReleaseFinished, Reason: ReasonAuthor, PageID: *run.DraftHome,
 			SpaceID: p.DraftSpaceID, Event: event, Data: map[string]any{"run_id": p.RunID, "outcome": p.Outcome,
-				"released": len(run.Released), "taken_off": len(run.TakenOff)}}); err != nil {
-			return err
-		}
+				"released": len(run.Released), "taken_off": len(run.TakenOff)}})
 	}
 	if p.Silent || p.Outcome != "done" || run.PublishedHome == nil {
-		return nil
+		return s.deliverEvent(ctx, rows)
 	}
-	released, err := s.watchersOf(ctx, run.Released, p.SpaceID, true)
+	watchers, err := s.releaseWatcherRows(ctx, event, p, run)
 	if err != nil {
 		return err
+	}
+	return s.deliverEvent(ctx, append(rows, watchers...))
+}
+
+// releaseWatcherRows are the rows of the watchers of the pages a run changed or took off, one
+// for each person, with how many of their watched pages it changed and took off.
+func (s *Service) releaseWatcherRows(ctx context.Context, event uuid.UUID, p payload, run ReleasedRun) ([]Row, error) {
+	released, err := s.watchersOf(ctx, run.Released, p.SpaceID, true)
+	if err != nil {
+		return nil, err
 	}
 	takenOff, err := s.watchersOf(ctx, run.TakenOff, p.SpaceID, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	people := map[uuid.UUID]bool{}
 	for person := range released {
@@ -110,23 +110,22 @@ func (s *Service) onReleaseFinished(ctx context.Context, event uuid.UUID, p payl
 	for person := range takenOff {
 		people[person] = true
 	}
+	var rows []Row
 	for person := range people {
 		if released[person] == 0 && takenOff[person] == 0 {
 			continue
 		}
-		if err := s.Deliver(ctx, s.pool, Row{UserID: person, Type: TypePagesReleased, Reason: ReasonWatching, ActorID: p.ActorID,
+		rows = append(rows, Row{UserID: person, Type: TypePagesReleased, Reason: ReasonWatching, ActorID: p.ActorID,
 			PageID: *run.PublishedHome, SpaceID: p.SpaceID, Event: event,
-			Data: map[string]any{"run_id": p.RunID, "released": released[person], "taken_off": takenOff[person]}}); err != nil {
-			return err
-		}
+			Data: map[string]any{"run_id": p.RunID, "released": released[person], "taken_off": takenOff[person]}})
 	}
-	return nil
+	return rows, nil
 }
 
-// tellApproval tells the approver and the authors of an approval release, on the draft page,
-// that it was released, or that it was not and why, as a code the screen puts in words
-// (PUB-820). A run of a person has no approver, and tells nobody here.
-func (s *Service) tellApproval(ctx context.Context, event uuid.UUID, p payload) error {
+// approvalRows are the rows that tell the approver and the authors of an approval release, on the
+// draft page, that it was released, or that it was not and why, as a code the screen puts in
+// words (PUB-820). A run of a person has no approver, and tells nobody here.
+func (s *Service) approvalRows(event uuid.UUID, p payload) []Row {
 	if p.CausedBy == nil || p.DraftPageID == uuid.Nil {
 		return nil
 	}
@@ -134,19 +133,17 @@ func (s *Service) tellApproval(ctx context.Context, event uuid.UUID, p payload) 
 	if p.Outcome != "done" {
 		outcome, reason = p.Outcome, p.StopReason
 	}
-	people := append([]uuid.UUID{*p.CausedBy}, p.UserIDs...)
+	var rows []Row
 	told := map[uuid.UUID]bool{}
-	for _, person := range people {
+	for _, person := range append([]uuid.UUID{*p.CausedBy}, p.UserIDs...) {
 		if person == uuid.Nil || told[person] {
 			continue
 		}
 		told[person] = true
-		if err := s.Deliver(ctx, s.pool, Row{UserID: person, Type: TypeApprovalRelease, Reason: ReasonAuthor, PageID: p.DraftPageID,
-			SpaceID: p.DraftSpaceID, Event: event, Data: map[string]any{"run_id": p.RunID, "outcome": outcome, "why": reason}}); err != nil {
-			return err
-		}
+		rows = append(rows, Row{UserID: person, Type: TypeApprovalRelease, Reason: ReasonAuthor, PageID: p.DraftPageID,
+			SpaceID: p.DraftSpaceID, Event: event, Data: map[string]any{"run_id": p.RunID, "outcome": outcome, "why": reason}})
 	}
-	return nil
+	return rows
 }
 
 // watchersOf counts, per person, the pages among list they watch, by the page, its branch or
