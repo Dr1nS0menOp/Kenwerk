@@ -23,6 +23,17 @@ WITH logged AS (
     SELECT 'webhooks', extract(epoch FROM first_row - created_at) * 1000
     FROM (SELECT l.created_at, min(d.created_at) AS first_row
           FROM logged l JOIN webhook_deliveries d ON d.event_id = l.id GROUP BY l.id, l.created_at) d
+    UNION ALL
+    -- A rule leaves a run for an event: the run's row is the start of the consumer's work on it
+    -- (the consumer's own gauge, below, shows the backlog), and the end of its last run the end.
+    SELECT 'automation, run begins', extract(epoch FROM first_row - created_at) * 1000
+    FROM (SELECT l.created_at, min(u.created_at) AS first_row
+          FROM logged l JOIN automation_runs u ON u.event_id = l.id GROUP BY l.id, l.created_at) u
+    UNION ALL
+    SELECT 'automation, last run ends', extract(epoch FROM last_row - created_at) * 1000
+    FROM (SELECT l.created_at, max(u.finished_at) AS last_row
+          FROM logged l JOIN automation_runs u ON u.event_id = l.id GROUP BY l.id, l.created_at) u
+    WHERE last_row IS NOT NULL
 )
 SELECT step, count(*) AS events,
        round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms)::numeric) AS p50_ms,
