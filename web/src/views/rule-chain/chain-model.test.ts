@@ -403,6 +403,29 @@ describe('a For each step and its arm (spec 121, wave AU5)', () => {
     expect(toDefinition(toChain(single))).toEqual(single);
   });
 
+  it('shows a sweep of pages of a disabled owner that changes their owner, as one arm of cards', () => {
+    const newOwner: Definition = {
+      trigger: { kind: 'schedule', every: 'weekly', at: '07:00' },
+      actions: [
+        {
+          type: 'for_each',
+          set: { kind: 'owner_disabled' },
+          steps: [{ type: 'set_owner', target_id: '00000000-0000-4000-8000-000000000001' }],
+        },
+      ],
+    };
+    const cards = toChain(newOwner);
+    expect(cards.cards.map((c) => [c.kind, armOf(c)])).toEqual([
+      ['trigger', undefined],
+      ['action', undefined],
+      ['action', 'card-1'],
+    ]);
+    expect(toDefinition(cards)).toEqual(newOwner);
+    // The person of the inner step is missing: the problem is on the inner card, not on the For each card.
+    const placed = placeProblems(cards, [{ step: 0, message: 'm', where: 'step/0/step/0' }]);
+    expect(placed.byCard.map((list) => list.length)).toEqual([0, 0, 1]);
+  });
+
   it('keeps a For each step another client put inside an arm, with what it holds', () => {
     const nested: Definition = {
       trigger: { kind: 'manual' },
