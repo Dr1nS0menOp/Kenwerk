@@ -5864,7 +5864,8 @@ mutate_web "someone who does not hold a rule sends what only its holder chooses"
 mutate_web "a rule that was not changed is marked as changed" src/views/rule-chain/rule-details.ts \
   's.replace("a.description.trim() === b.description.trim()", "a.description === b.description")' src/views/rule-chain/rule-details.test.ts
 mutate_web "the former triggers are offered again" src/views/rule-definition.ts \
-  's.replace("EVENT_TRIGGERS.filter((kind) => !FORMER_TRIGGERS.includes(kind))", "EVENT_TRIGGERS")' src/views/rule-chain/rule-details.test.tsif [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+  's.replace("EVENT_TRIGGERS.filter((kind) => !FORMER_TRIGGERS.includes(kind))", "EVENT_TRIGGERS")' src/views/rule-chain/rule-details.test.ts
+if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then
