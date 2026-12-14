@@ -3756,9 +3756,9 @@ mutate "someone who does not hold a rule changes it" internal/automation/service
 mutate "an owner holds a rule after losing the right to lend its account" internal/automation/service.go \
   's.replace("if err != nil || !isAdmin {\n\t\treturn held, err", "if err != nil || (!isAdmin \x26\x26 false) {\n\t\treturn held, err")' $app -run '^TestTheAdministratorWhoChoseAServiceAccountHoldsTheRule$'
 mutate "someone who does not hold a rule switches it on" internal/automation/service.go \
-  's.replace("if in.Enabled || !same || name != r.Name || otherAccount {", "if !same || name != r.Name || otherAccount {")' $app -run '^TestSomeoneWhoDoesNotHoldARuleCanSwitchItOffAndDeleteIt$'
+  's.replace("if in.Enabled || !same || name != r.Name || otherAccount || !details.none() {", "if !same || name != r.Name || otherAccount || !details.none() {")' $app -run '^TestSomeoneWhoDoesNotHoldARuleCanSwitchItOffAndDeleteIt$'
 mutate "someone who does not hold a rule renames it" internal/automation/service.go \
-  's.replace("if in.Enabled || !same || name != r.Name || otherAccount {", "if in.Enabled || !same || otherAccount {")' $app -run '^TestSomeoneWhoDoesNotHoldARuleCannotChangeWhatItDoes$'
+  's.replace("if in.Enabled || !same || name != r.Name || otherAccount || !details.none() {", "if in.Enabled || !same || otherAccount || !details.none() {")' $app -run '^TestSomeoneWhoDoesNotHoldARuleCannotChangeWhatItDoes$'
 mutate "a rule taken over keeps acting as before" internal/automation/service.go \
   's.replace("name, false, in.Definition, c.UserID, account", "name, false, in.Definition, c.UserID, previous.AccountID\n\t_ = account")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
 mutate "a rule taken over stays on" internal/automation/service.go \
@@ -3766,7 +3766,7 @@ mutate "a rule taken over stays on" internal/automation/service.go \
 mutate "a rule taken over keeps its incoming address" internal/automation/service.go \
   's.replace("\"DELETE FROM automation_hooks WHERE rule_id = $1\"", "\"DELETE FROM automation_hooks WHERE rule_id = $1 AND false\"")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
 mutate "the previous holder is not told of a take-over" internal/automation/service.go \
-  's.replace("\t\treturn s.tellPreviousHolders(ctx, tx, c, previous)\n", "\t\treturn nil\n")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
+  's.replace("\t\treturn s.tellHolders(ctx, tx, c, previous, \"taken_over\")\n", "\t\treturn nil\n")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
 mutate "a test run reads pages as the rule's account" internal/automation/run.go \
   's.replace("\tif !held {\n\t\tr.caller.UserID = c.UserID", "\tif !held \x26\x26 false {\n\t\tr.caller.UserID = c.UserID")' $app -run '^TestATestRunBySomeoneElse'
 mutate "a lookup reads pages as the rule's account" internal/automation/run.go \
@@ -3828,7 +3828,7 @@ mutate "switching off a rule of format 2 is held while an older release runs" in
 mutate "a rule of a newer format is read without what it does not know" internal/automation/service.go \
   's.replace("if in.Format > formatNewest {", "if false {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
 mutate "the format of a rule is taken from the client" internal/automation/service.go \
-  's.replace("s.scheduleFrom(r.Definition), r.Definition.Format()); err != nil {", "s.scheduleFrom(r.Definition), 1); err != nil {")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
+  's.replace("s.scheduleFrom(r.Definition), r.Definition.Format(),\n\t\tr.Description", "s.scheduleFrom(r.Definition), 1,\n\t\tr.Description")' $app -run '^TestTheFormatIsWorkedOutNeverTaken$'
 mutate "a For each step is of format 1" internal/automation/format.go \
   's.replace("actionFormats = map[string]int{ActForEach: 2,", "actionFormats = map[string]int{ActForEach: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 mutate "a For each step holds a For each step" internal/automation/foreach.go \
