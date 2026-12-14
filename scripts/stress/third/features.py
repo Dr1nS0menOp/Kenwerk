@@ -440,6 +440,7 @@ STEPS = {"parts": step_parts, "automation": step_automation, "schedules": step_s
          "scan-check": step_scan_check, "crypto": step_crypto, "overview": step_overview}
 # These steps need no administrator: building a backup touches no server.
 NO_SERVER = {"import-build"}
+NO_SEED = {"import-run", "crypto", "overview", "parts"}
 
 
 def parse():
@@ -490,10 +491,13 @@ def main():
     if a.step in NO_SERVER:
         seed, admin, password = {}, None, ""
     else:
-        with open(a.seed, encoding="utf-8") as f:
-            seed = json.load(f)
-        with open(a.seed + ".password", encoding="utf-8") as f:
-            password = f.read().strip()
+        seed, password = {}, ""
+        # These steps read no seeded data, so they run while the seeding still goes on.
+        if a.step not in NO_SEED:
+            with open(a.seed, encoding="utf-8") as f:
+                seed = json.load(f)
+            with open(a.seed + ".password", encoding="utf-8") as f:
+                password = f.read().strip()
         admin = Client(a.base, a.admin_email, os.environ["SEED_ADMIN_PASSWORD"])
     result = STEPS[a.step](a, admin, seed, password)
     report({a.step: result}, a.out, f"features {a.step}")
