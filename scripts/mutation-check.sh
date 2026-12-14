@@ -5569,6 +5569,8 @@ mutate "the Container Apps replica is cut at thirty seconds" deploy/azure/main.b
   's.replace("terminationGracePeriodSeconds: 600", "terminationGracePeriodSeconds: 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
 mutate "the Container Apps JSON is cut at thirty seconds" deploy/azure/azuredeploy.json \
   's.replace("\"terminationGracePeriodSeconds\": 600", "\"terminationGracePeriodSeconds\": 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
+mutate "the event webhooks may reach the machine itself" internal/app/app.go \
+  's.replace("a.identity, outward.NewService(a.pool, a.ruleCallOptions()), a.keyring, a.notify)", "a.identity, a.outward, a.keyring, a.notify)")' $app -run '^(TestAnEventWebhookCannotBeMadeForThisMachineWhenPrivateAddressesAreAllowed|TestAnEventWebhookStoredForThisMachineIsNotDelivered)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
