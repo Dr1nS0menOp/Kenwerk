@@ -344,12 +344,7 @@ function ChainItem({
   return (
     <li className={className}>
       {children}
-      <div
-        className={`arm-head${hasSteps ? ' has-steps' : ''}`}
-        role="group"
-        data-arm-box={card.key}
-        aria-label={t('ruleChain.arm', { title: t(titleKey(card)) })}
-      >
+      <div className={`arm-head${hasSteps ? ' has-steps' : ''}`} data-arm-box={card.key}>
         <span className="arm-tag">{t('ruleChain.kind.for_each')}</span>
         {!hasSteps && <span className="arm-empty">{t('ruleChain.forEach.armEmpty')}</span>}
         {add('arm')}

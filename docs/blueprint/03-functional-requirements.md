@@ -44,6 +44,8 @@ Wave AU7 built PLT-075 and PLT-076 (spec 121): the value picker and the values o
 
 Wave AU8 (spec 121) built PLT-027, which was partly, and PLT-176 to PLT-178, which were new: four more built, one less partly and three less new, so of the 1838 lines 1123 are built, 123 partly and 361 new (counted from the sentence above).
 
+Wave AU5 (spec 121) built PLT-077, which was partly, and moved PLT-138 from new to partly; PLT-071, PLT-073, PLT-137 and PLT-146 stay partly. One more built and one less new, so of the 1838 lines 1124 are built, 123 partly and 360 new (counted from the sentence above).
+
 ## Words we use
 
 | Word | Means |

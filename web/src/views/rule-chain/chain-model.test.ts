@@ -491,6 +491,13 @@ describe('removing and copying a For each step', () => {
     expect(toDefinition(restoreAt(removed, 1, blockAt(chain, 1)))).toEqual(sweep);
   });
 
+  it('puts nothing back inside a For each step that has been removed since', () => {
+    const inner = chain.cards[5];
+    if (!inner) throw new Error('the inner step is missing');
+    const without = removeAt(removeAt(chain, 5), 1);
+    expect(restoreAt(without, 1, [inner])).toBe(without);
+  });
+
   it('removes one card of an arm alone', () => {
     expect(removeAt(chain, 4).cards).toHaveLength(6);
     expect(toDefinition(removeAt(chain, 4)).actions[0]?.steps).toEqual([

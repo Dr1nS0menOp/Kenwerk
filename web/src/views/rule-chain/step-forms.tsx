@@ -16,18 +16,14 @@ import {
   type RuleAction,
   type Trigger,
 } from '../rule-definition';
+import { freshCondition } from './chain-types';
 import { isForEach, isGroup, setCard, valuesPlace, type Card, type Chain } from './chain-model';
 import { cardSentence, type Names } from './sentences';
 import type { Offered } from './value-picker';
 import { PageStepFields } from './step-forms-pages';
 import { SET_CODES, SetFields } from './set-forms';
 import { useProblemWords, useSentence } from './words';
-import {
-  freshCondition,
-  NEW_CONDITION_KINDS,
-  NewConditionFields,
-  problemsWithoutAPlace,
-} from './condition-forms';
+import { NEW_CONDITION_KINDS, NewConditionFields, problemsWithoutAPlace } from './condition-forms';
 import { conditionValues, TextWithValues, useRequired, type PlaceValues } from './value-fields';
 
 /** Which field a problem belongs to, so its words sit beside that field (PLT-149). */

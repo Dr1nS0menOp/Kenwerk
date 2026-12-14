@@ -2884,6 +2884,8 @@ test.describe('the look of every kind of screen', () => {
         let groupRuleId = '';
         let valuesRuleId = '';
         let incomingRuleId = '';
+        let forEachRuleId = '';
+        let criteriaRuleId = '';
 
         // After the picture of the list of rules above, so that picture keeps its one rule.
         test.beforeAll(async ({ browser }) => {
@@ -2948,6 +2950,34 @@ test.describe('the look of every kind of screen', () => {
           incomingRuleId = await rule('Take in a call', {
             trigger: { kind: 'incoming' },
             actions: [{ type: 'find_pages' }, { type: 'add_label', label: 'called' }],
+          });
+          forEachRuleId = await rule('Tidy old pages', {
+            trigger: { kind: 'schedule', every: 'weekly', at: '07:00' },
+            actions: [
+              {
+                type: 'for_each',
+                set: { kind: 'inactive', months: 6 },
+                when: { kind: 'has_label', value: 'draft' },
+                steps: [
+                  { type: 'add_label', label: 'stale' },
+                  { type: 'notify', to: 'owner', text: 'Please look at {page.title}.' },
+                ],
+              },
+              { type: 'add_label', label: 'tidied' },
+            ],
+          });
+          criteriaRuleId = await rule('Pages of leavers', {
+            trigger: { kind: 'schedule', every: 'weekly', at: '07:00' },
+            actions: [
+              {
+                type: 'for_each',
+                set: {
+                  kind: 'criteria',
+                  criteria: [{ kind: 'owner_disabled' }, { kind: 'label', value: 'old' }],
+                },
+                steps: [{ type: 'add_label', label: 'orphan' }],
+              },
+            ],
           });
           await holder.context().close();
         });
@@ -3085,6 +3115,64 @@ test.describe('the look of every kind of screen', () => {
           await picture(page, 'rule-chain-group');
           await checkAccessibility(page);
           await page.context().close();
+        });
+
+        // A For each step (spec 121, wave AU5): its arm, its set, its rows of criteria, and a card dragged into the arm.
+        test('RuleScreen: a For each step with its arm', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, forEachRuleId, /^For each: Pages not changed for a while/);
+          await picture(page, 'rule-chain-for-each');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: the set of a For each step', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, forEachRuleId, /^For each: Pages not changed for a while/);
+          await page.getByRole('button', { name: /^For each: Pages not changed for a while/ }).click();
+          await expect(page.getByLabel('Not changed for * (required)')).toBeVisible();
+          await picture(page, 'rule-chain-for-each-set');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: the rows of criteria of a For each step', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, criteriaRuleId, /^For each: Pages that meet criteria/);
+          await page.getByRole('button', { name: /^For each: Pages that meet criteria/ }).click();
+          await expect(page.getByLabel('Add a row')).toBeVisible();
+          await picture(page, 'rule-chain-for-each-criteria');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: a step dragged into the arm of a For each step', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, forEachRuleId, /^For each: Pages not changed for a while/);
+          const lifted = await page.getByRole('button', { name: /^Then: Add a label.*tidied/ }).boundingBox();
+          const inner = await page
+            .getByRole('button', { name: /^Inside the For each step\. Then: Notify/ })
+            .boundingBox();
+          if (!lifted || !inner) throw new Error('The cards are not on the screen');
+          const x = inner.x + inner.width / 2;
+          await page.mouse.move(lifted.x + lifted.width / 2, lifted.y + lifted.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(lifted.x + lifted.width / 2, lifted.y + lifted.height / 2 - 12, { steps: 3 });
+          await page.mouse.move(x, inner.y + inner.height * 0.9, { steps: 8 });
+          await expect(page.locator('.chain-step.drop-in-arm')).toHaveCount(1);
+          await picture(page, 'rule-chain-for-each-drag');
+          await page.keyboard.press('Escape');
+          await page.mouse.up();
+          await page.context().close();
+        });
+
+        test('RuleScreen: a For each step in the dark and right to left', async ({ browser }) => {
+          const dark = await newReaderPage(browser, 'dark');
+          await openRule(dark, forEachRuleId, /^For each: Pages not changed for a while/);
+          await picture(dark, 'rule-chain-for-each-dark');
+          await dark.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+          await picture(dark, 'rule-chain-for-each-rtl');
+          await dark.context().close();
         });
 
         test('RuleScreen: a step dragged, with the line where it will land', async ({ browser }) => {

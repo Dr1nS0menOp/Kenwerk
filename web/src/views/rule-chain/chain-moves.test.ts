@@ -2,7 +2,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Definition } from '../rule-definition';
 import { addAfter, armOf, placeOf, toChain, toDefinition, type Card, type Chain } from './chain-model';
-import { dropRefusal, dropSlot, landingIndex, mayMove, moveAt, moveTo, slotDepth } from './chain-moves';
+import {
+  armAbove,
+  dropRefusal,
+  dropSlot,
+  landingIndex,
+  mayMove,
+  moveAt,
+  moveTo,
+  slotDepth,
+} from './chain-moves';
 
 const labelled = (label: string) => ({ kind: 'has_label', value: label });
 
@@ -45,6 +54,9 @@ describe('dragging a step into a slot', () => {
   it('never lets the trigger be dragged, and says so', () => {
     for (const slot of [0, 1, 3, 6]) expect(dropRefusal(chain, 0, slot)).toBe('trigger_stays');
     expect(dropRefusal(chain, 9, 1)).toBe('trigger_stays');
+    // The trigger is named before a slot that is not one: it is what the person tried to move.
+    expect(dropRefusal(chain, 0, -1)).toBe('trigger_stays');
+    expect(dropRefusal(chain, 0, chain.cards.length + 5)).toBe('trigger_stays');
     expect(moveTo(chain, 0, 3).chain).toBe(chain);
   });
 
@@ -323,5 +335,25 @@ describe('moving a step one place into and out of an arm (WCAG 2.5.7)', () => {
       'top top in in in in in top',
       'top top top in in in in top',
     ]);
+  });
+});
+
+describe('the arm a step would join at a slot', () => {
+  const chain = toChain(sweep);
+
+  it('is the arm of the card above the slot, or the For each step itself above its first place', () => {
+    expect(armAbove(chain, 6, 6)).toBe('card-1');
+    expect(armAbove(chain, 6, 2)).toBe('card-1');
+    expect(armAbove(chain, 6, 8)).toBeUndefined();
+    expect(armAbove(chain, 6, 1)).toBeUndefined();
+  });
+
+  it('does not count the step itself as the card above it', () => {
+    // Slot 6 is the gap just below step 5, the last of the arm; once it has left, the card above is step 4.
+    expect(armAbove(chain, 5, 6)).toBe('card-1');
+    // Slot 7 is the gap below the first action of the main line. That action is lifted, so the card
+    // above the gap is the last step of the arm, not the action itself.
+    expect(armAbove(chain, 6, 7)).toBe('card-1');
+    expect(armAbove(chain, 7, 8)).toBeUndefined();
   });
 });

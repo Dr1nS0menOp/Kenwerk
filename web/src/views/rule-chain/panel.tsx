@@ -19,7 +19,6 @@ import {
   DANGEROUS_ACTIONS,
   ENGINE_TRIGGERS,
   EVENT_TRIGGERS,
-  FOR_EACH,
   FOR_EACH_SETS,
   INSTANCE_ONLY_TRIGGERS,
   WEBHOOK_ACTIONS,
@@ -29,7 +28,6 @@ import {
 } from '../rule-definition';
 import { focusCard, KindIcon } from './chain';
 import {
-  freshSet,
   isForEach,
   isInArm,
   isPlaceholder,
@@ -40,8 +38,8 @@ import {
   type PlacedProblems,
 } from './chain-model';
 import { mayMove } from './chain-moves';
+import { typeOf, withType } from './chain-types';
 import { lookOf, titleKey, wordKind, type Names } from './sentences';
-import { freshCondition } from './condition-forms';
 import { ActingFields } from './rule-acting';
 import { ruleTabAddress } from './rule-tabs';
 import { StepForm } from './step-forms';
@@ -217,43 +215,6 @@ type TriggerGroup = 'all' | (typeof TRIGGER_GROUPS)[number];
 function triggerGroups(spaceId: string | null): Record<(typeof TRIGGER_GROUPS)[number], string[]> {
   const events = spaceId ? EVENT_TRIGGERS.filter((k) => !INSTANCE_ONLY_TRIGGERS.includes(k)) : EVENT_TRIGGERS;
   return { engine: ENGINE_TRIGGERS, webhooks: WEBHOOK_TRIGGERS, kenwerk: [...events, 'manual'] };
-}
-
-/** The type a card has: its trigger, condition kind or action type. */
-function typeOf(card: Card): string {
-  switch (card.kind) {
-    case 'trigger':
-      return card.trigger.kind;
-    case 'action':
-      return isForEach(card) ? (card.action.set?.kind ?? '') : card.action.type;
-    default:
-      return card.condition.kind;
-  }
-}
-
-/** The card a chosen type makes, keeping the values that still apply (point 15). */
-function withType(card: Card, id: string): Card {
-  switch (card.kind) {
-    case 'trigger':
-      return { ...card, trigger: { kind: id } };
-    case 'action':
-      // The types of a For each step are its sets (PLT-146); the steps of its arm stay as they are.
-      if (isForEach(card)) {
-        const kind = FOR_EACH_SETS.find((set) => set === id);
-        return kind ? { ...card, action: { type: FOR_EACH, set: freshSet(kind) } } : card;
-      }
-      return { ...card, action: { type: id, ...(card.action.text ? { text: card.action.text } : {}) } };
-    default:
-      if (id === 'any') return { kind: 'group', key: card.key, condition: { kind: 'any', items: [] } };
-      return {
-        kind: 'condition',
-        key: card.key,
-        condition: {
-          ...freshCondition(id),
-          ...(card.condition.value ? { value: card.condition.value } : {}),
-        },
-      };
-  }
 }
 
 function TypeList({

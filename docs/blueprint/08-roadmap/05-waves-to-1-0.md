@@ -288,7 +288,7 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 30 | **AU2** | Sonnet, Opus review | M | when AU1 has landed |  |
 | 31 | **AU3** | Sonnet, Opus review | L | now |  |
 | 32 | **AU4** | Opus | L | landed | Landed 2026-12-08 (spec 121), with migration 0099; it built the format machinery, which AU6 and stage 7 of spec 091 now use (D21) |
-| 33 | **AU5** | Sonnet | M | when AU1 and AU4 have landed |  |
+| 33 | **AU5** | Sonnet | M | landed | Landed 2026-12-14 (spec 121): the arm of a *for each* step, the kind in the add menu and dragging into and out of an arm, on the screen only; no migration. PLT-137 stays partly until stage 7 of spec 091 lands, PLT-138 is partly until the if / else block (PLT-070) exists |
 | 34 | **AU13** | Opus | L | when AU4 and AU5 have landed |  |
 | 35 | **AU6** | Sonnet, Opus review | L | landed | Landed 2026-12-08 (spec 121): the conditions compare, page, person and query, of format 2; no migration |
 | 36 | **AU7** | Sonnet, Opus review | M | landed | Landed 2026-12-08 (spec 121): the values of a rule, with a picker, also in conditions; no migration |

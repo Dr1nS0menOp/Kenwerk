@@ -121,6 +121,9 @@ export const CRITERION_KINDS: Criterion['kind'][] = [
   'created',
 ];
 
+/** The people one row of criteria may name, as the server allows (D29). */
+export const CRITERION_PEOPLE_MAX = 20;
+
 /** The actions an arm may not hold: Find pages would make one run go through many sets (D30). */
 export const ARM_FORBIDDEN_ACTIONS = ['find_pages'];
 

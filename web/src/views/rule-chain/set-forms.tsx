@@ -9,6 +9,7 @@ import { SubjectPicker } from '../../components/picker';
 import { Field } from '../../components/ui';
 import {
   CRITERION_KINDS,
+  CRITERION_PEOPLE_MAX,
   INACTIVE_MONTHS,
   RELATED_KINDS,
   type Criterion,
@@ -128,11 +129,13 @@ function PeopleField({
           );
         })}
       </ul>
-      <SubjectPicker
-        label={label}
-        usersOnly
-        onPick={(entry) => onChange(people.includes(entry.id) ? people : [...people, entry.id])}
-      />
+      {people.length < CRITERION_PEOPLE_MAX && (
+        <SubjectPicker
+          label={label}
+          usersOnly
+          onPick={(entry) => onChange(people.includes(entry.id) ? people : [...people, entry.id])}
+        />
+      )}
     </>
   );
 }
@@ -151,7 +154,8 @@ function CriterionFields({
   const { t } = useTranslation();
   const required = useRequired();
   // The check names the first row that is wrong, not which one, so only a row still lacking its value says so.
-  const missingPeople = (row.people ?? []).length === 0 && errorOf('choose_people') !== undefined;
+  const peopleCount = (row.people ?? []).length;
+  const wrongPeople = (peopleCount === 0 || peopleCount > CRITERION_PEOPLE_MAX) && errorOf('choose_people');
   const missingValue = (row.value ?? '').trim() === '' ? errorOf('needs_value') : undefined;
   switch (row.kind) {
     case 'authors':
@@ -164,7 +168,7 @@ function CriterionFields({
             label={required(t('ruleChain.forEach.pickPerson'))}
             onChange={(people) => onChange({ ...row, people })}
           />
-          {missingPeople && <p className="field-error">{errorOf('choose_people')}</p>}
+          {wrongPeople && <p className="field-error">{wrongPeople}</p>}
         </>
       );
     case 'owner_disabled':

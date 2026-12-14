@@ -373,9 +373,14 @@ export function removeAt(chain: Chain, index: number): Chain {
   return { ...chain, cards: chain.cards.filter((_, i) => i < index || i >= end) };
 }
 
-/** Puts a removed step back where it was, with its arm, for Undo. */
+/**
+ * Puts a removed step back where it was, with its arm, for Undo. When the chain changed since, so
+ * that the place no longer is one (the For each step it was in is gone), nothing is put back: a
+ * step must never come back outside the order a rule can have.
+ */
 export function restoreAt(chain: Chain, index: number, cards: Card[]): Chain {
-  return insertAt(chain, Math.min(index, chain.cards.length), ...cards);
+  const restored = insertAt(chain, Math.min(index, chain.cards.length), ...cards);
+  return orderRefusal(restored.cards) === null ? restored : chain;
 }
 
 /** Whether a step can be copied: not the trigger, and not a placeholder. */
@@ -401,8 +406,8 @@ export function copyAt(chain: Chain, index: number): { chain: Chain; index: numb
   const root = chain.armRoots[card.key];
   const copiedKey = keys.get(card.key);
   if (root && copiedKey) armRoots[copiedKey] = root;
-  // A step of an arm is copied inside that arm; any other step below its own block.
-  const at = isInArm(card) ? index + 1 : blockEnd(chain, index);
+  // The copy follows the block of the step: a step of an arm is its own block, so its copy stays in the arm.
+  const at = blockEnd(chain, index);
   return { chain: { ...insertAt(chain, at, ...copies), armRoots, nextKey: next }, index: at };
 }
 

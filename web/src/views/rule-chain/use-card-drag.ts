@@ -10,8 +10,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScreenPoint } from '../../components/context-menu';
-import { armOf, isForEach, placeOf, type Card, type Chain, type Depth } from './chain-model';
-import { dropRefusal, dropSlot, moveTo, slotDepth, type Beside, type DropRefusal } from './chain-moves';
+import { placeOf, type Card, type Chain, type Depth } from './chain-model';
+import {
+  armAbove,
+  dropRefusal,
+  dropSlot,
+  moveTo,
+  slotDepth,
+  type Beside,
+  type DropRefusal,
+} from './chain-moves';
 import { titleKey } from './sentences';
 
 const DRAG_START_PX = 5;
@@ -77,9 +85,8 @@ function slotUnder(list: HTMLElement | null, y: number): number {
  * Whether the pointer is over the arm of the For each step that the card above a slot belongs to,
  * judged from the side the arm is indented from. Only the gaps that end an arm need it.
  */
-function besideAt(list: HTMLElement | null, chain: Chain, slot: number, x: number): Beside {
-  const above = chain.cards[slot - 1];
-  const arm = above && (isForEach(above) ? above.key : armOf(above));
+function besideAt(list: HTMLElement | null, chain: Chain, from: number, slot: number, x: number): Beside {
+  const arm = armAbove(chain, from, slot);
   const head = arm ? list?.querySelector<HTMLElement>(`[data-arm-box="${arm}"]`) : null;
   if (!list || !head) return 'line';
   const box = head.getBoundingClientRect();
@@ -142,7 +149,7 @@ export function useCardDrag({ chain, canvas, list, ghost, onDrop, onSay, onMenu 
   const aimAt = (index: number, at: ScreenPoint): Aim => {
     const { chain: now } = latest.current;
     const slot = slotUnder(list.current, at.y);
-    const depth = slotDepth(now, index, slot, besideAt(list.current, now, slot, at.x));
+    const depth = slotDepth(now, index, slot, besideAt(list.current, now, index, slot, at.x));
     return { slot, depth, refusal: dropRefusal(now, index, slot, depth) };
   };
 

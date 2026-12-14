@@ -37,12 +37,26 @@ function inArm(card: Card, arm: string | undefined): Card {
   return outside;
 }
 
+/** The cards that stay when the step at `from`, with its arm, is lifted out, and how many it was. */
+function without(chain: Chain, from: number): { rest: Card[]; size: number } {
+  const size = blockEnd(chain, from) - from;
+  return { rest: chain.cards.filter((_, i) => i < from || i >= from + size), size };
+}
+
+/**
+ * The arm a step would join if it were put into a slot: that of the card above the slot, once the
+ * step has left its own place. The cards beside the step itself do not count.
+ */
+export function armAbove(chain: Chain, from: number, slot: number): string | undefined {
+  const { rest, size } = without(chain, from);
+  return armBefore(rest, landingIndex(from, slot, size));
+}
+
 /** The step at `from` put into a slot at a depth, or why it may not go there. */
 function arrange(chain: Chain, from: number, slot: number, depth: Depth): Arranged | DropRefusal {
   const card = chain.cards[from];
   if (!card || card.kind === 'trigger') return 'trigger_stays';
-  const size = blockEnd(chain, from) - from;
-  const rest = chain.cards.filter((_, i) => i < from || i >= from + size);
+  const { rest, size } = without(chain, from);
   const at = landingIndex(from, slot, size);
   const arm = depth === 'arm' ? armBefore(rest, at) : undefined;
   if (depth === 'arm') {
@@ -68,7 +82,6 @@ export function dropRefusal(
   const card = chain.cards[from];
   if (!card || card.kind === 'trigger') return 'trigger_stays';
   if (!Number.isInteger(slot) || slot < 0 || slot > chain.cards.length) return 'nowhere';
-  if (slot === 0) return 'above_trigger';
   const arranged = arrange(chain, from, slot, depth);
   return typeof arranged === 'string' ? arranged : null;
 }

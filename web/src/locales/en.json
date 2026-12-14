@@ -6632,7 +6632,6 @@
     "addStepInside": "Add a step inside {{title}}, at the start of its arm",
     "addStepInsideAfter": "Add a step after step {{place}}, inside {{title}}",
     "addStepBelow": "Add a step below {{title}} and its arm",
-    "arm": "Steps inside {{title}}",
     "insideArm": "Inside the For each step",
     "about_for_each": "A For each step goes through a set of pages and does the steps inside it on each page. Conditions inside it are judged for each page in turn.",
     "added_condition": "A condition was added. Choose its type.",
@@ -6851,6 +6850,7 @@
       "fromTrigger": "When: {{title}}",
       "fromRule": "This rule",
       "fromStep": "Step {{number}}: {{title}}",
+      "fromItem": "Each page of step {{number}}, {{title}}",
       "fromFound": "A Find pages step"
     },
     "who": {
@@ -7180,7 +7180,6 @@
       "related_linked_from": "The pages that link to the page",
       "overdue": "Only a task past its date",
       "ownerDisabled": "The pages whose owner's account is switched off.",
-      "rows": "Rows",
       "rowsHelp": "Every row must match. Each kind of row is used once.",
       "noRows": "Add a row to say which pages.",
       "addRow": "Add a row",
@@ -7190,7 +7189,6 @@
       "from": "From (first day)",
       "until": "Until (last day)",
       "day": "A day, as 2026-12-07",
-      "people": "People",
       "pickPerson": "Add a person",
       "removePerson": "Remove {{name}}",
       "explain": "A For each step goes through a set of pages and does the steps inside it on each page that meets its conditions. It lists up to 100 pages the account of the rule may see, and a run takes at most 50 actions.",
