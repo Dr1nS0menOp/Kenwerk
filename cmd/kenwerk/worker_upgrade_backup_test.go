@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -213,6 +214,10 @@ func TestARoundDoesNotWaitForEverForTheMigrationLock(t *testing.T) {
 	w := newBehindWorker(t)
 	w.d.lockWait = 300 * time.Millisecond
 	holding, release := make(chan struct{}), make(chan struct{})
+	// A failed check ends the test before the holder is let go; the holder would then keep the
+	// lock and its connection, and the database of the test could not be dropped.
+	var letGo sync.Once
+	t.Cleanup(func() { letGo.Do(func() { close(release) }) })
 	holderDone := make(chan error, 1)
 	go func() {
 		_, err := db.Migrate(context.Background(), w.tdb.Pool, w.d.migs, db.Options{Check: func(context.Context, db.Conn) error {
@@ -232,7 +237,7 @@ func TestARoundDoesNotWaitForEverForTheMigrationLock(t *testing.T) {
 	if errors.Is(err, worker.ErrBackupBeforeUpgrade) {
 		t.Fatal("a busy lock is marked as waiting for a backup")
 	}
-	close(release)
+	letGo.Do(func() { close(release) })
 	if err := <-holderDone; err != nil {
 		t.Fatal(err)
 	}

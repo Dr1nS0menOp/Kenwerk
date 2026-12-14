@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,10 @@ func TestTheBackupServiceGivesUpWaitingForTheMigrationLockAfterItsLockWait(t *te
 	tdb := testutil.EmptyDatabase(t)
 	migs := migrationsOfTheRelease(t)
 	holding, release := make(chan struct{}), make(chan struct{})
+	// A failed check ends the test before the holder is let go; the holder would then keep the
+	// lock and its connection, and the database of the test could not be dropped.
+	var letGo sync.Once
+	t.Cleanup(func() { letGo.Do(func() { close(release) }) })
 	holderDone := make(chan error, 1)
 	go func() {
 		_, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{Check: func(context.Context, db.Conn) error {
@@ -43,7 +48,7 @@ func TestTheBackupServiceGivesUpWaitingForTheMigrationLockAfterItsLockWait(t *te
 	if took := time.Since(started); took > 20*time.Second {
 		t.Fatalf("the round gave up after %s, want about 300ms", took)
 	}
-	close(release)
+	letGo.Do(func() { close(release) })
 	if err := <-holderDone; err != nil {
 		t.Fatal(err)
 	}

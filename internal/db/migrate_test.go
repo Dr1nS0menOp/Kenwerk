@@ -95,6 +95,10 @@ func TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay(t *testing.T) {
 		t.Fatal(err)
 	}
 	holding, release := make(chan struct{}), make(chan struct{})
+	// A failed check ends the test before the holder is let go; the holder would then keep the
+	// lock and its connection, and the database of the test could not be dropped.
+	var letGo sync.Once
+	t.Cleanup(func() { letGo.Do(func() { close(release) }) })
 	holderDone := make(chan error, 1)
 	go func() {
 		_, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{Check: func(context.Context, db.Conn) error {
@@ -119,7 +123,7 @@ func TestARunWaitsForTheMigrationLockOnlyAsLongAsItMay(t *testing.T) {
 	if _, err := db.Migrate(short, tdb.Pool, migs, db.Options{LockWait: time.Minute}); errors.Is(err, db.ErrMigrationLockBusy) || err == nil {
 		t.Fatalf("a run whose context ended: %v", err)
 	}
-	close(release)
+	letGo.Do(func() { close(release) })
 	if err := <-holderDone; err != nil {
 		t.Fatal(err)
 	}
