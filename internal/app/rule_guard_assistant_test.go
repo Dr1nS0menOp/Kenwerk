@@ -191,7 +191,7 @@ func TestAnAssistantThatHoldsTheRuleCannotSkipApprovalWithTakeOver(t *testing.T)
 	w := newRuleWorld(t)
 	id, hash := w.tried()
 	asked := w.e.ask(w.assistant, "PUT", "/api/v1/rules/"+id, asJSON(t, map[string]any{
-		"name": "Archive", "enabled": true, "take_over": true, "definition": archiveByHand(), "confirm_dangerous": hash}))
+		"name": "Archive", "enabled": true, "take_over": true, "take_over_reason": "the owner is away", "definition": archiveByHand(), "confirm_dangerous": hash}))
 	if w.owner.enabled(id) || w.pendingCount() != 1 {
 		t.Fatalf("a switch-on with take_over went on without approval: on %v, %d waiting", w.owner.enabled(id), w.pendingCount())
 	}

@@ -300,7 +300,7 @@ func TestATakeOverEndsTheDryRunOfThePreviousHolder(t *testing.T) {
 	second := secondManager(t, e, space, owner)
 	id := owner.ruleOff(space, "Archive", archiveByHand())
 	hash := owner.dryRun(id, page)["hash"].(string)
-	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Archive", "enabled": false, "definition": archiveByHand(), "take_over": true})
+	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Archive", "enabled": false, "definition": archiveByHand(), "take_over": true, "take_over_reason": "the owner is away"})
 	if e.count("SELECT count(*) FROM automation_rules WHERE id = $1 AND dry_run_at IS NULL AND dry_run_hash IS NULL", id) != 1 {
 		t.Fatal("the dry run of the previous holder is kept")
 	}

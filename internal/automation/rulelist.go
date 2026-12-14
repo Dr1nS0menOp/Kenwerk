@@ -14,6 +14,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/labels"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
 
@@ -146,6 +147,15 @@ func (f RuleFilter) where(ctx context.Context, c identity.Caller, spaceID *uuid.
 	if f.Trigger != "" {
 		q.add(`r.trigger = {1}`, f.Trigger)
 	}
+	if f.Label != "" {
+		// A label is stored as cleaned, so a person typing it in capitals or with spaces still finds it;
+		// one that is not a label finds nothing, rather than an error in a filter.
+		if label, err := labels.Clean(f.Label); err == nil {
+			q.add(`{1}::text = ANY (r.labels)`, label)
+		} else {
+			q.add(`false`)
+		}
+	}
 	if f.Action != "" {
 		q.add(`r.definition->'actions' @> jsonb_build_array(jsonb_build_object('type', {1}::text))`, f.Action)
 	}
@@ -171,10 +181,6 @@ func (s *Service) List(ctx context.Context, c identity.Caller, spaceID *uuid.UUI
 	place, err := f.place(spaceID != nil)
 	if err != nil {
 		return RuleList{}, err
-	}
-	if f.Label != "" {
-		// No rule carries a label yet: the column is a slot until labels come (AU11).
-		return RuleList{Rules: []Rule{}}, nil
 	}
 	found, err := s.listed(ctx, f.where(ctx, c, spaceID, place))
 	if err != nil {

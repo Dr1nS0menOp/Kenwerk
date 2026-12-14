@@ -232,7 +232,7 @@ func TestATakeOverEndsTheSecretOfTheCalls(t *testing.T) {
 	definition := callOutRule(r.URL+"/rule", `{}`)
 	id := owner.ruleOn(space, "Call", definition, page)
 	known := owner.ok("POST", "/api/v1/rules/"+id+"/secret", map[string]any{})["secret"].(string)
-	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Call", "enabled": false, "definition": definition, "take_over": true})
+	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Call", "enabled": false, "definition": definition, "take_over": true, "take_over_reason": "the owner is away"})
 	if got := e.count("SELECT count(*) FROM automation_secrets WHERE rule_id = $1", id); got != 0 {
 		t.Fatalf("the secret of the previous holder lived on: %d", got)
 	}

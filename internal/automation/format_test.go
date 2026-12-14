@@ -397,6 +397,40 @@ func TestANewConditionFieldOnAnOldKindChangesNothing(t *testing.T) {
 	}
 }
 
+// TestEveryNewTriggerHasAFormatAboveOne is TestEveryNewKindHasAFormatAboveOne for triggers, which
+// are listed rather than named by constants.
+func TestEveryNewTriggerHasAFormatAboveOne(t *testing.T) {
+	previous := loadPrevious(t)
+	for _, kind := range eventTriggers {
+		format, marked := triggerFormats[kind]
+		switch {
+		case slices.Contains(previous.Triggers, kind) && marked:
+			t.Errorf("%s is a trigger of the previous release, so it keeps format 1, not %d", kind, format)
+		case !slices.Contains(previous.Triggers, kind) && format < 2:
+			t.Errorf("%s is new since %s: give it the format of this release in the table", kind, previous.FrozenAt)
+		}
+	}
+	for kind := range triggerFormats {
+		if !slices.Contains(eventTriggers, kind) {
+			t.Errorf("the format table names the trigger %s, which no rule can have", kind)
+		}
+	}
+}
+
+func TestARuleWithANewTriggerIsFormatTwoSoAnOldNodeRunsNothing(t *testing.T) {
+	previous := loadPrevious(t)
+	for kind := range triggerFormats {
+		d := Definition{Trigger: Trigger{Kind: kind}, Actions: []Action{{Type: ActArchive}}}
+		if d.Format() != 2 || !unknownToPrevious(previous, d) {
+			t.Errorf("%s: format %d, unknown to the previous release: %v", kind, d.Format(), unknownToPrevious(previous, d))
+		}
+	}
+	d := Definition{Trigger: Trigger{Kind: "attachment.added"}, Actions: []Action{{Type: ActArchive}}}
+	if d.Format() != formatOne {
+		t.Errorf("a trigger the previous release knows made a rule format %d", d.Format())
+	}
+}
+
 func TestARuleStaysFormatOneWheneverItCan(t *testing.T) {
 	deep := Condition{Kind: CondAny, Items: []Condition{{Kind: CondNot, Items: []Condition{{Kind: CondLabel, Value: "x"}}}}}
 	d := onPublish(Action{Type: ActFind}, Action{Type: ActArchive})

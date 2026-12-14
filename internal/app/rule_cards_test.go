@@ -144,7 +144,7 @@ func TestARuleWithoutATriggerCannotBeSaved(t *testing.T) {
 	id := owner.rule(space, "Tag", onComment(map[string]any{"type": "add_label", "label": "x"}))
 	owner.want(http.StatusBadRequest, "PUT", "/api/v1/rules/"+id, ruleBody("Tag", false, none))
 	second := secondManager(t, e, space, owner)
-	second.want(http.StatusBadRequest, "PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": false, "definition": none, "take_over": true})
+	second.want(http.StatusBadRequest, "PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": false, "definition": none, "take_over": true, "take_over_reason": "the owner is away"})
 	if got := owner.ok("GET", "/api/v1/rules/"+id, nil)["definition"].(map[string]any)["trigger"].(map[string]any)["kind"]; got != "page.commented" {
 		t.Fatalf("the trigger became %v", got)
 	}
@@ -286,7 +286,7 @@ func TestTheCardsKeepTheHolderRules(t *testing.T) {
 			t.Fatalf("code %q", code)
 		}
 	}
-	got := second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": true, "definition": changed, "take_over": true})
+	got := second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": true, "definition": changed, "take_over": true, "take_over_reason": "the owner is away"})
 	want := map[string]any{"you_hold": true, "enabled": false, "account_id": second.id}
 	for key, value := range want {
 		if got[key] != value {

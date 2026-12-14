@@ -175,14 +175,44 @@ func (s *Service) fail(ctx context.Context, r *run, cause error) error {
 			r.id, code, stepsJSON(r.steps)); err != nil {
 			return err
 		}
-		if r.rule.toldAt != nil && s.now().Sub(*r.rule.toldAt) < failureNoticeSpacer {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, "UPDATE automation_rules SET told_at = $2 WHERE id = $1", r.rule.ID, s.now()); err != nil {
+		tell, err := s.mustTellFailure(ctx, tx, r)
+		if err != nil || !tell {
 			return err
 		}
 		return s.tellOwner(ctx, tx, r.rule, "failed", r.context.PageID)
 	})
+}
+
+// mustTellFailure decides whether the owner is told of a failed run, by what the rule says it
+// wants (PLT-080): never, only the first failure after a run that went well, or every one. Even
+// then at most once an hour, so a rule that fails on every page cannot flood its owner. The hour is
+// claimed by the update that says so, so two runs that fail together tell once.
+func (s *Service) mustTellFailure(ctx context.Context, tx pgx.Tx, r *run) (bool, error) {
+	if r.rule.FailureNotice == NoticeNever {
+		return false, nil
+	}
+	if r.rule.FailureNotice != NoticeEvery {
+		failedBefore, err := s.failedBefore(ctx, tx, r)
+		if err != nil || failedBefore {
+			return false, err
+		}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE automation_rules SET told_at = $2 WHERE id = $1 AND (told_at IS NULL OR told_at <= $3)`,
+		r.rule.ID, s.now(), s.now().Add(-failureNoticeSpacer))
+	return tag.RowsAffected() == 1, err
+}
+
+// failedBefore says whether the run before this one that ended in a failure or in success ended in
+// a failure: then the owner was told, or chose not to be, and this is no first failure. Runs that
+// were skipped say nothing about whether the rule works.
+func (s *Service) failedBefore(ctx context.Context, tx pgx.Tx, r *run) (bool, error) {
+	var state string
+	err := tx.QueryRow(ctx, `SELECT state FROM automation_runs WHERE rule_id = $1 AND id <> $2 AND state IN ('done', 'failed')
+		ORDER BY created_at DESC LIMIT 1`, r.rule.ID, r.id).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return state == "failed", err
 }
 
 // tellOwner leaves a notification with the owner of the rule. It needs a page to hang

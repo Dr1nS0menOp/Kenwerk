@@ -183,7 +183,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `connections` | S, O | S: the three sealed secrets. O: addresses of the identity provider and helpers |
 | `webhook_endpoints` | S, O | S: `secret`, `old_secret`. O: `address`, `events`; `owner_id` is P |
 | `webhook_deliveries` | O | |
-| `automation_rules` | C, P | C: `name`, `definition`. P: `owner_id`, `account_id` |
+| `automation_rules` | C, P | C: `name`, `definition`, `description`, `labels`. P: `owner_id`, `account_id` |
 | `automation_runs` | C | `context`, `steps`, `report` |
 | `automation_secrets` | S | `secret`, `old_secret`: the signing secrets of the outgoing calls of a rule, sealed with the rule's id (spec 121, AU10) |
 | `automation_hooks` | S | `token_hash` |

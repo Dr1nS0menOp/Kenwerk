@@ -42,7 +42,8 @@ var eventsToTriggers = map[string][]string{
 	"page.trashed": {"page.deleted"}, "comment.created": {"page.commented", "blog.commented"},
 	"page.labelled": {"page.labelled", "blog.labelled"}, "page.stage_changed": {"page.status_changed"},
 	"page.owner_changed": {"page.owner_changed"}, "attachment.uploaded": {"attachment.added"},
-	"attachment.trashed": {"attachment.removed"}, "task.done": {"task.ticked"},
+	"attachment.trashed": {"attachment.removed"}, "task.done": {"task.ticked", "task.changed"},
+	"task.reopened":      {"task.reopened", "task.changed"},
 	"group.member_added": {"group.member_added"}, "group.member_removed": {"group.member_removed"},
 	"space.created": {"space.created"}, "space.archived": {"space.archived"},
 }
@@ -70,7 +71,56 @@ func triggersFor(eventType string, payload map[string]any) []string {
 	if eventType == "page.published" && hasEntries(payload, "assigned") {
 		out = append(out, "task.created")
 	}
-	return out
+	return append(out, triggersByKind(eventType, payload)...)
+}
+
+// triggersByKind adds the triggers that tell pages from posts, and databases and folders from
+// other pages, by the kind in the event (PLT-059, PLT-060). An event of a file holds the kind of
+// the page it is on once Handle has read it; without one the page is taken for a page.
+func triggersByKind(eventType string, payload map[string]any) []string {
+	kind, _ := payload["kind"].(string)
+	switch eventType {
+	case "page.created":
+		switch kind {
+		case "database":
+			return []string{"database.created"}
+		case "folder":
+			return []string{"folder.created"}
+		}
+	case "attachment.uploaded":
+		return []string{"attachment.added_" + pageOrPost(kind)}
+	case "attachment.trashed":
+		return []string{"attachment.removed_" + pageOrPost(kind)}
+	}
+	return nil
+}
+
+// pageOrPost names what a page of this kind is for the triggers of files: a blog post, or a page.
+func pageOrPost(kind string) string {
+	if kind == "post" {
+		return "post"
+	}
+	return "page"
+}
+
+// addPageKind puts the kind of the page into the event of a file, which does not hold one: a rule
+// of "added to a blog post" must not hear of a page. A page that is gone leaves the event without
+// a kind. It is one lookup by key, and only for the events of files.
+func (s *Service) addPageKind(ctx context.Context, eventType string, payload map[string]any) error {
+	if eventType != "attachment.uploaded" && eventType != "attachment.trashed" {
+		return nil
+	}
+	page := uuidField(payload, "page_id")
+	if page == nil {
+		return nil
+	}
+	var kind string
+	err := s.Pool.QueryRow(ctx, "SELECT kind FROM pages WHERE id = $1", *page).Scan(&kind)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	payload["kind"] = kind
+	return err
 }
 
 // postOnly and pageOnly keep blog triggers and page triggers apart. The kind is
@@ -124,6 +174,9 @@ func (s *Service) Handle(ctx context.Context, data []byte) error {
 	var payload map[string]any
 	if err := json.Unmarshal(m.Payload, &payload); err != nil {
 		return nil
+	}
+	if err := s.addPageKind(ctx, m.Type, payload); err != nil {
+		return err
 	}
 	for _, trigger := range triggersFor(m.Type, payload) {
 		if err := s.matchTrigger(ctx, trigger, m.ID, payload); err != nil {

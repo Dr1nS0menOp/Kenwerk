@@ -160,6 +160,10 @@ func (s *Service) NeedsApproval(ctx context.Context, c identity.Caller, id uuid.
 		return false, err
 	}
 	r.Name, r.Definition, r.AccountID, r.Enabled = name, in.Definition, account, true
+	// change checks the details before the guard, so a request with bad ones never waits.
+	if _, err := r.applyDetails(in); err != nil {
+		return false, err
+	}
 	so, err := s.mayEnable(ctx, enabling{caller: c, rule: r, was: &was, confirm: in.ConfirmDangerous})
 	return len(so.steps) > 0, err
 }
