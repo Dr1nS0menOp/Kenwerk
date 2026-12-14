@@ -220,6 +220,9 @@ async function picture(page: Page, name: string, mask: Locator[] = []) {
   await expect(page).toHaveScreenshot(`${name}.png`, { mask });
 }
 
+// The day and hour of the run move the width of a login time, and with it the columns of people.
+const LAST_LOGIN = '9 Nov 2026, 12:00';
+
 /** Gives every match the same text, so a time cannot change the width of what holds it. */
 async function fixText(where: Locator, text: string) {
   await where.evaluateAll((all, fixed) => {
@@ -1894,6 +1897,8 @@ test.describe('the look of every kind of screen', () => {
     expect(archived.ok(), await archived.text()).toBeTruthy();
     await page.goto('/spaces/HANDBOOK/archive');
     await expect(page.getByRole('link', { name: 'The old way of working' })).toBeVisible();
+    // The time is aligned with the name before it, so a minute that passes would move the name.
+    await fixText(page.locator('main time'), 'now');
     await picture(page, 'archive', [page.locator('time')]);
     await checkAccessibility(page);
     await page.context().close();
@@ -2580,6 +2585,8 @@ test.describe('the look of every kind of screen', () => {
       // so the picture shows only what this test watches.
       await page.getByPlaceholder('Filter by name').fill('Team agreements');
       await expect(page.getByRole('button', { name: 'Stop watching' })).toHaveCount(1);
+      // The time is aligned with the kind before it, so a minute that passes would move the kind.
+      await fixText(page.locator('main time'), 'now');
       await picture(page, 'watching', [page.locator('time')]);
       await page.context().close();
     });
@@ -2602,6 +2609,8 @@ test.describe('the look of every kind of screen', () => {
       await page.goto('/me/watches');
       await page.getByPlaceholder('Filter by name').fill('Team agreements');
       await expect(page.getByRole('button', { name: 'Stop watching' })).toHaveCount(1);
+      // The time is aligned with the kind before it, so a minute that passes would move the kind.
+      await fixText(page.locator('main time'), 'now');
       await picture(page, 'account-watches', [page.locator('time')]);
       await page.context().close();
     });
@@ -2679,6 +2688,8 @@ test.describe('the look of every kind of screen', () => {
         const page = await newReaderPage(browser, 'light');
         await page.goto(`/spaces/${spaceKey}/settings/automation`);
         await expect(page.getByRole('link', { name: 'Label new pages' })).toBeVisible();
+        // The width of the time in Changed moves the columns of the table.
+        await fixText(page.locator('main time'), 'now');
         await picture(page, 'rules', [page.locator('time')]);
         await checkAccessibility(page);
         await page.context().close();
@@ -2702,6 +2713,8 @@ test.describe('the look of every kind of screen', () => {
           const page = await newReaderPage(browser, 'light');
           await page.goto(`/spaces/${spaceKey}/settings/automation`);
           await expect(page.getByText('Tidy every space', { exact: true })).toBeVisible();
+          // The width of the time in Changed moves the columns of the table.
+          await fixText(page.locator('main time'), 'now');
           await picture(page, 'rules-instance', [page.locator('time')]);
           await checkAccessibility(page);
           await page.context().close();
@@ -2838,6 +2851,8 @@ test.describe('the look of every kind of screen', () => {
           await page.goto('/admin/automation');
           await expect(page.getByRole('heading', { name: 'Automation', level: 1 })).toBeVisible();
           await expect(page.getByRole('link', { name: 'Label new pages' })).toBeVisible();
+          // The width of the time in Changed moves the columns of the table.
+          await fixText(page.locator('main time'), 'now');
           await picture(page, 'admin-automation', [page.locator('time')]);
           await checkAccessibility(page);
           await page.context().close();
@@ -3278,8 +3293,6 @@ test.describe('the settings area at the widths of a laptop', () => {
   // An address with no hyphen, as many are, cannot wrap, so it makes the table of people wide.
   const LONG_EMAIL = 'johannavandersteenhovendegroot@facilitiesandprocurementexampleholding.com';
   const LAPTOP = { width: 1150, height: 900 };
-  // The clock moves the width of a login time, and with it the columns.
-  const LAST_LOGIN = '9 Nov 2026, 12:00';
   // A wide screen as well: there a centred area leaves an empty band beside the sidebar.
   const WIDTHS = [1024, 1150, 1280, 1600];
   const SCREENS = [
@@ -4645,6 +4658,7 @@ test.describe('the administration as blueprint 03 arranges it', () => {
     // The pointer that opened the dialog would rest on a button of it, so the picture shows it at rest.
     await page.mouse.move(1100, 650);
     // The list behind the dialog says when the reader last logged in: the moment of the run.
+    await fixText(page.locator('tbody td:nth-child(7)'), LAST_LOGIN);
     await picture(page, 'admin-user-address-proposal', [page.locator('tbody td:nth-child(7)')]);
     await checkAccessibility(page);
     await page.context().close();
@@ -5359,6 +5373,8 @@ test.describe('the settings of a space as blueprint 03 arranges them', () => {
     await page.getByRole('button', { name: 'Recover' }).first().click();
     await expect(page.getByRole('dialog', { name: 'Recover a restricted page' })).toBeVisible();
     // Only the times in the table move with the run; a mask over the table would cover the dialog.
+    // Their width moves the columns, so they get the text a fresh run shows.
+    await fixText(page.locator('table time'), 'now');
     await picture(page, 'space-content-recover', [page.locator('table time')]);
     await checkAccessibility(page);
     await page.context().close();
