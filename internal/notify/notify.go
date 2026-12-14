@@ -90,9 +90,9 @@ type Row struct {
 }
 
 // groupKey puts rows on one line. Each answer to an invitation has its own address and
-// reason, so those stay apart.
+// reason, and so has each row about no page, so those stay apart.
 func groupKey(r Row) string {
-	if r.Type == TypeInvitationAnswer {
+	if r.Type == TypeInvitationAnswer || r.PageID == uuid.Nil {
 		return fmt.Sprintf("%s:%s", r.Type, r.Event)
 	}
 	return fmt.Sprintf("%s:%s", r.Type, r.PageID)
@@ -119,6 +119,14 @@ func (s *Service) mayHear(ctx context.Context, q db.Querier, r Row) (bool, error
 	return d.Allowed, err
 }
 
+// orNull gives the id to store, or nothing for the zero id, which stands for a row about no page.
+func orNull(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
 // Deliver stores one notification and queues its mail. It can run twice for the same
 // event without harm, and skips anyone who may not hear about the page.
 func (s *Service) Deliver(ctx context.Context, q db.Querier, r Row) error {
@@ -132,6 +140,11 @@ func (s *Service) Deliver(ctx context.Context, q db.Querier, r Row) error {
 	}
 	if r.ForceMail {
 		channel = ChannelMail
+	}
+	// A row about no page, such as a notice of a rule of the instance, has no page to open from a mail
+	// or a digest, so it stays in the app.
+	if r.PageID == uuid.Nil {
+		channel = ChannelApp
 	}
 	allowed, err := s.mayHear(ctx, q, r)
 	if err != nil || !allowed {
@@ -155,7 +168,7 @@ func (s *Service) Deliver(ctx context.Context, q db.Querier, r Row) error {
 			digested_at, needs_edit)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $12 THEN NULL ELSE now() END, $13)
 		ON CONFLICT (user_id, source_event) DO NOTHING`,
-		id, r.UserID, r.Type, r.Reason, actor, r.PageID, r.SpaceID, r.CommentID, groupKey(r), r.Event, data, channel == ChannelDigest, r.NeedsEdit)
+		id, r.UserID, r.Type, r.Reason, actor, orNull(r.PageID), orNull(r.SpaceID), r.CommentID, groupKey(r), r.Event, data, channel == ChannelDigest, r.NeedsEdit)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

@@ -417,6 +417,7 @@
     "type_task_due": "A task on {{page}} is due",
     "type_rule": "A rule sent a message about {{page}}",
     "rule_failed": "The rule {{rule}} failed on {{page}}",
+    "rule_failed_nopage": "The rule {{rule}} failed",
     "rule_paused": "The rule {{rule}} was paused because it ran too often",
     "rule_stopped": "The rule {{rule}} was switched off because its owner can no longer sign in",
     "rule_taken_over": "The rule {{rule}} was taken over by someone else. It is no longer yours, and it is switched off",
@@ -4707,7 +4708,10 @@
     "doesNotCountWhy": "It stopped before the dangerous steps. Choose a page the rule would act on, and try again.",
     "holderOnly": "Only {{name}}, whom this rule acts as, can switch it on. To switch it on yourself, open the rule and take it over.",
     "confirm": "I have seen what it would do. Switch on",
-    "confirmWaits": "You can switch the rule on after a try that reached its dangerous steps."
+    "confirmWaits": "You can switch the rule on after a try that reached its dangerous steps.",
+    "reviewTitle": "Someone else changed this rule",
+    "reviewNote": "It stays off until you have looked at its steps. Read them, and switch it on when they do what you want.",
+    "confirmReview": "I have looked at the steps. Switch on"
   },
   "insights": {
     "title": "Page insights",

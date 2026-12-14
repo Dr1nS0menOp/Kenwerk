@@ -5,6 +5,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -158,6 +159,51 @@ func TestATakeOverNeedsAReasonThatIsKeptOnlyInTheAudit(t *testing.T) {
 	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": true, "definition": tag, "take_over": true})
 }
 
+func TestATakeOverReasonIsOneLineOfPlainText(t *testing.T) {
+	e := newEnv(t)
+	owner, _, space, _ := ruleTeam(t, e)
+	second := secondManager(t, e, space, owner)
+	tag := tagDefinition("x")
+	id := owner.rule(space, "Tag", tag)
+	for name, reason := range map[string]string{
+		"a NUL":                  "the owner\x00left",
+		"a line break":           "the owner\nleft",
+		"a carriage return":      "the owner\rleft",
+		"a text-direction mark":  "the owner \u202eleft",
+		"an isolate":             "the owner \u2066left",
+		"another control symbol": "the owner\x1bleft",
+	} {
+		status, out := second.do("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": false, "definition": tag, "take_over": true, "take_over_reason": reason})
+		if status != http.StatusBadRequest {
+			t.Errorf("a reason with %s: %d %s, want 400", name, status, out)
+		}
+	}
+	if e.auditActions("rule.taken_over") != 0 || owner.ok("GET", "/api/v1/rules/"+id, nil)["owner_id"] != owner.id {
+		t.Fatal("a reason that is not plain text took the rule over")
+	}
+}
+
+func TestADescriptionHoldsNoControlCharacterButMayHaveLines(t *testing.T) {
+	e := newEnv(t)
+	owner, _, space, _ := ruleTeam(t, e)
+	id := owner.ruleOff(space, "Tag", tagDefinition("x"))
+	for name, description := range map[string]string{
+		"a NUL":                 "first\x00second",
+		"an escape":             "first\x1bsecond",
+		"a text-direction mark": "first\u202esecond",
+	} {
+		owner.want(400, "PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, tagDefinition("x")), map[string]any{"description": description}))
+		owner.want(400, "POST", "/api/v1/spaces/"+space+"/rules", withDetails(ruleBody("Other", false, tagDefinition("x")), map[string]any{"description": description}))
+		if e.count("SELECT count(*) FROM automation_rules WHERE description <> ''") != 0 {
+			t.Fatalf("a description with %s was stored", name)
+		}
+	}
+	got := owner.ok("PUT", "/api/v1/rules/"+id, withDetails(ruleBody("Tag", false, tagDefinition("x")), map[string]any{"description": "first line\nsecond line\twith a tab"}))
+	if got["description"] != "first line\nsecond line\twith a tab" {
+		t.Fatalf("a description in lines: %q", got["description"])
+	}
+}
+
 // openedToManagers makes a rule that its owner let every manager change, and a second manager.
 func openedToManagers(t *testing.T) (e *env, owner, second *user, id string) {
 	t.Helper()
@@ -290,6 +336,20 @@ func TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell(t *testing.T
 	}
 }
 
+func TestAFailureAfterARecoveryIsToldAtOnceWhateverTheHourSaysForEvery(t *testing.T) {
+	e, reader, id, page := failingRule(t, "first")
+	owner := ruleOwner(e, id)
+	failOnce(e, reader, page)
+	e.sql(`INSERT INTO automation_runs (id, rule_id, event_id, state) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'done')`, id)
+	// A second later, so only the hour could keep the second notice away, not the one second a notice
+	// is keyed by.
+	time.Sleep(1100 * time.Millisecond)
+	failOnce(e, reader, page)
+	if got := failureNotices(e, owner); got != 2 {
+		t.Fatalf("%d notices for a failure that followed a good run within the hour", got)
+	}
+}
+
 func TestEveryFailureIsToldAtMostOnceAnHour(t *testing.T) {
 	e, reader, id, page := failingRule(t, "every")
 	owner := ruleOwner(e, id)
@@ -363,6 +423,66 @@ func TestTheOwnerIsToldOnceADayOfAStepSkippedForAValueOnEveryRun(t *testing.T) {
 	tellOwnersOfSkippedValues(e)
 	if got := skipNotices(e, owner); got != 2 {
 		t.Fatalf("%d notices on the next day", got)
+	}
+}
+
+func TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn(t *testing.T) {
+	e := newEnv(t)
+	owner, _, _, _ := ruleTeam(t, e)
+	ids := map[string]bool{}
+	for _, name := range []string{"Everywhere", "Elsewhere"} {
+		id := owner.ok("POST", "/api/v1/admin/rules", ruleBody(name, false, tagDefinition("x")))["id"].(string)
+		e.sql("UPDATE automation_rules SET enabled = true WHERE id = $1", id)
+		e.sql(`INSERT INTO automation_runs (id, rule_id, event_id, state, steps) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'done', $2::jsonb)`, id, skippedSteps)
+		ids[id] = true
+	}
+	tellOwnersOfSkippedValues(e)
+	if got := skipNotices(e, owner.id); got != 2 {
+		t.Fatalf("%d notices for the holder of two instance rules", got)
+	}
+	// Two lines, one for each rule, each pointing at its rule and at no page.
+	lines := 0
+	for _, n := range owner.ok("GET", "/api/v1/me/notifications", nil)["notifications"].([]any) {
+		item := n.(map[string]any)
+		if item["type"] != "rule" {
+			continue
+		}
+		lines++
+		if !ids[item["data"].(map[string]any)["rule_id"].(string)] || item["address"] != "" {
+			t.Fatalf("the notice does not name its rule, or has a page: %v", item)
+		}
+	}
+	if lines != 2 {
+		t.Fatalf("%d lines in the list, want one for each rule", lines)
+	}
+	if got := owner.ok("GET", "/api/v1/me/notifications/count", nil)["unread"].(float64); got != 2 {
+		t.Fatalf("the bell counts %v", got)
+	}
+	if e.count("SELECT count(*) FROM mail_queue") != 0 {
+		t.Fatal("a notice without a page was queued as mail")
+	}
+}
+func TestARuleThatCannotBeToldOfSkippedValuesDoesNotStopTheOthers(t *testing.T) {
+	e := newEnv(t)
+	maker, _, space, _ := ruleTeam(t, e)
+	for _, name := range []string{"First", "Second"} {
+		id := maker.ruleOff(space, name, tagDefinition("x"))
+		e.sql("UPDATE automation_rules SET enabled = true WHERE id = $1", id)
+		e.sql(`INSERT INTO automation_runs (id, rule_id, event_id, state, steps) VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'done', $2::jsonb)`, id, skippedSteps)
+	}
+	// The rule the task takes first cannot be told: a notification that is refused when it is stored.
+	e.sql("UPDATE automation_rules SET name = 'Broken' WHERE id = (SELECT id FROM automation_rules ORDER BY id LIMIT 1)")
+	e.sql(`CREATE FUNCTION refuse_broken() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+		IF NEW.data->>'rule' = 'Broken' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$`)
+	e.sql(`CREATE TRIGGER refuse_broken BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION refuse_broken()`)
+	if err := e.app.Automation().NotifySkippedValues(context.Background()); err == nil {
+		t.Fatal("a rule that could not be told was not reported")
+	}
+	if got := skipNotices(e, maker.id); got != 1 {
+		t.Fatalf("%d notices: the rule after the broken one was not told", got)
+	}
+	if e.count("SELECT count(*) FROM automation_rules WHERE name = 'Broken' AND skip_told_at IS NOT NULL") != 0 {
+		t.Fatal("the rule that could not be told was marked as told, and would never be")
 	}
 }
 

@@ -35,14 +35,23 @@ type enabling struct {
 	rule    Rule
 	was     *Rule // nil for a rule that is being made
 	confirm string
+	// asking says that the request is only asked whether it must wait for a person's approval
+	// (NeedsApproval), so who it comes from is left to the save that an approved request reaches.
+	asking bool
 }
 
 // switchOn is what the guard found about an enabling: the dangerous steps it newly puts to
-// work, and the hash of what they are. No steps means the guard has nothing to say.
+// work, and the hash of what they are. No steps and no review means the guard has nothing to say.
 type switchOn struct {
 	hash  string
 	steps []DangerousStep
+	// review says that someone else changed the rule since its holder last switched it on, so the
+	// holder confirms all its steps, dangerous or not (spec 121, D125).
+	review bool
 }
+
+// asks says whether the guard has something to ask before the rule goes on.
+func (so switchOn) asks() bool { return len(so.steps) > 0 || so.review }
 
 // hasFreshDryRun says whether the last dry run was of exactly these steps, made by the person
 // who holds the rule, and is less than a day old. A time in the future is not fresh.
@@ -76,61 +85,105 @@ func (s *Service) withGuard(r Rule) (Rule, error) {
 // the guard existed are not stopped by it (spec 121, D12), and renaming one asks nothing.
 func (e enabling) switchOn() (switchOn, error) {
 	steps := e.rule.Definition.dangerousSteps(e.rule.SpaceID)
-	if len(steps) == 0 {
+	review := e.was != nil && e.was.ChangedByOtherAt != nil
+	if len(steps) == 0 && !review {
 		return switchOn{}, nil
 	}
 	hash, err := guardHash(e.rule.Definition, e.rule.OwnerID, e.rule.AccountID)
 	if err != nil {
 		return switchOn{}, err
 	}
-	// A rule that was paused is switched on again by saving it, so it is asked like one that was off.
-	if e.was != nil && e.was.Enabled && e.was.PausedAt == nil {
-		before, err := guardHash(e.was.Definition, e.was.OwnerID, e.was.AccountID)
-		if err != nil || before == hash {
+	if !review {
+		same, err := e.keepsRunning(hash)
+		if err != nil || same {
 			return switchOn{}, err
 		}
 	}
-	return switchOn{hash: hash, steps: steps}, nil
+	return switchOn{hash: hash, steps: steps, review: review}, nil
 }
 
-// fieldsOf names each dangerous step for the answer of a refusal, so a client can say which.
-func fieldsOf(steps []DangerousStep) []apperr.FieldProblem {
+// keepsRunning says whether the rule was on, not paused, with exactly the steps and holder the
+// hash names. A rule that was paused is switched on again by saving it, so it is asked like one
+// that was off.
+func (e enabling) keepsRunning(hash string) (bool, error) {
+	if e.was == nil || !e.was.Enabled || e.was.PausedAt != nil {
+		return false, nil
+	}
+	before, err := guardHash(e.was.Definition, e.was.OwnerID, e.was.AccountID)
+	if err != nil {
+		return false, err
+	}
+	return before == hash, nil
+}
+
+// fieldsOf names each step of a refusal, so a client can say which; the problem says why it is named.
+func fieldsOf(steps []DangerousStep, problem, message string) []apperr.FieldProblem {
 	out := make([]apperr.FieldProblem, 0, len(steps))
 	for _, st := range steps {
-		out = append(out, apperr.FieldProblem{Field: st.Where, Problem: "dangerous", Params: map[string]string{"type": st.Type},
-			Message: "This step is dangerous."})
+		out = append(out, apperr.FieldProblem{Field: st.Where, Problem: problem, Params: map[string]string{"type": st.Type}, Message: message})
 	}
 	return out
 }
 
 func errNeedsDryRun(steps []DangerousStep) error {
-	return &apperr.Error{Kind: apperr.KindConflict, Code: "rule_needs_dry_run", Fields: fieldsOf(steps),
+	return &apperr.Error{Kind: apperr.KindConflict, Code: "rule_needs_dry_run", Fields: fieldsOf(steps, "dangerous", "This step is dangerous."),
 		Message: "This rule has dangerous steps. Its holder must test it first, in Kenwerk, within the last 24 hours. A test by an assistant or a script does not count."}
 }
 
 func errNeedsConfirmation(steps []DangerousStep) error {
-	return &apperr.Error{Kind: apperr.KindConflict, Code: "rule_needs_confirmation", Fields: fieldsOf(steps),
+	return &apperr.Error{Kind: apperr.KindConflict, Code: "rule_needs_confirmation", Fields: fieldsOf(steps, "dangerous", "This step is dangerous."),
 		Message: "Confirm the dangerous steps with confirm_dangerous set to the definition_hash of the rule."}
 }
 
-// requireDryRun is the guard of PLT-178 for a request that switches dangerous steps on: only
-// the holder, only after their own fresh dry run of these very steps, and only with a
-// confirmation that names them. Each refusal leaves the rule as it was.
+// errNeedsReview answers a switch-on of a rule that someone else changed, which its holder has to
+// look at first. It names every step of the rule, because the holder confirms all of them.
+func errNeedsReview(d Definition, message string) error {
+	return &apperr.Error{Kind: apperr.KindConflict, Code: "rule_needs_review",
+		Fields:  fieldsOf(d.allSteps(), "changed", "Someone else changed this rule."),
+		Message: message}
+}
+
+const (
+	askToConfirmChangedSteps = "Someone else changed this rule, so it stays off until its holder has looked at its steps. Confirm them with confirm_dangerous set to the definition_hash of the rule."
+	askForAPersonToConfirm   = "Someone else changed this rule. Only a person in Kenwerk, or a person who approves the request there, switches it on after looking at its steps."
+)
+
+// seenByAPerson says whether a person stands behind a request: it is their own, or it was made by
+// an assistant or an app and a person approved it in Kenwerk. The holder's confirmation of a rule
+// that someone else changed counts only from a person (spec 121, D125).
+func seenByAPerson(via *audit.Via) bool {
+	if triedByAPerson(via) {
+		return true
+	}
+	return via.PendingActionID != "" && (via.ApprovedBy != "" || via.ApprovedInSession != "")
+}
+
+// requireDryRun is the guard of PLT-178 for a request that switches steps on that the holder has to
+// look at: only the holder, for dangerous steps only after their own fresh dry run of these very
+// steps, and only with a confirmation that names them. A rule that someone else changed asks for the
+// confirmation of all its steps, from a person. Each refusal leaves the rule as it was.
 func (s *Service) requireDryRun(ctx context.Context, e enabling, so switchOn) error {
 	if err := s.requireHolder(ctx, e.caller, e.rule); err != nil {
 		return err
 	}
-	if !e.rule.hasFreshDryRun(so.hash, s.now()) {
+	if len(so.steps) > 0 && !e.rule.hasFreshDryRun(so.hash, s.now()) {
 		return errNeedsDryRun(so.steps)
+	}
+	if e.confirm != so.hash && so.review {
+		return errNeedsReview(e.rule.Definition, askToConfirmChangedSteps)
 	}
 	if e.confirm != so.hash {
 		return errNeedsConfirmation(so.steps)
 	}
+	if so.review && !e.asking && !seenByAPerson(e.caller.Meta.Via) {
+		return errNeedsReview(e.rule.Definition, askForAPersonToConfirm)
+	}
 	return nil
 }
 
-// NeedsApproval says whether this request would switch on a rule with a dangerous step, so
-// that a request of an assistant must wait for a person to approve it (PLT-184, ADR-053). It
+// NeedsApproval says whether this request would switch on a rule with a dangerous step, or one that
+// someone else changed, so that a request of an assistant must wait for a person to approve it
+// (PLT-184, ADR-053, spec 121 D125). It
 // runs the guard the save runs, so a request the save would refuse is refused here and
 // never becomes a pending action. Someone who does not hold the rule is not asked: the save
 // refuses them.
@@ -164,8 +217,8 @@ func (s *Service) NeedsApproval(ctx context.Context, c identity.Caller, id uuid.
 	if _, err := r.applyDetails(in); err != nil {
 		return false, err
 	}
-	so, err := s.mayEnable(ctx, enabling{caller: c, rule: r, was: &was, confirm: in.ConfirmDangerous})
-	return len(so.steps) > 0, err
+	so, err := s.mayEnable(ctx, enabling{caller: c, rule: r, was: &was, confirm: in.ConfirmDangerous, asking: true})
+	return so.asks(), err
 }
 
 // triedByAPerson says whether a request came from a person's own session or token. A try by an

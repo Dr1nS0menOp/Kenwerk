@@ -40,6 +40,8 @@ export function bellNumber(count: number): string {
 /** Where a notification goes: the exact spot. */
 export function notificationLink(n: Notification): string {
   // The address the server read with the row carries the page's space (spec 094).
+  // A notice about a rule of the instance hangs on no page, so it points at the rule.
+  if (n.type === 'rule' && !n.address && n.data.rule_id) return `/rules/${n.data.rule_id}`;
   const at = n.address || pagePath(n.page_id);
   if (n.type === 'access_request') return `${at}?share=1`;
   if (n.type === 'export_ready') return `/exports/${n.data.export_id}`;
@@ -124,7 +126,9 @@ export function useNotificationSentence() {
       return t(`notifications.schedule_failed_${n.data.failure}`, { name, page });
     }
     if (n.type === 'rule' && n.data.what) {
-      return t(`notifications.rule_${n.data.what}`, { rule: n.data.rule, page });
+      // A failure of a rule of the instance on no page has no page to name.
+      const what = n.data.what === 'failed' && !n.address ? 'failed_nopage' : n.data.what;
+      return t(`notifications.rule_${what}`, { rule: n.data.rule, page });
     }
     const words = t(`notifications.type_${n.type}`, { name, page, file: n.data.filename });
     // One mention for a whole set of pages says how many more of them mention the person (TPL-721).

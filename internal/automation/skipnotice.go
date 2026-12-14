@@ -4,6 +4,8 @@ package automation
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,12 +45,16 @@ func (s *Service) NotifySkippedValues(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A rule that cannot be told leaves its day unclaimed (its transaction ends), so the next pass tries
+	// it again, and it does not keep the rules after it from being told.
+	var failed []error
 	for _, id := range due {
 		if err := s.tellSkippedValues(ctx, id, since); err != nil {
-			return err
+			s.logger().Error("automation: telling the owner of skipped values failed", "rule", id, "error", err)
+			failed = append(failed, fmt.Errorf("rule %s: %w", id, err))
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // tellSkippedValues tells the owner of one rule. The day is claimed by the update that says so, so

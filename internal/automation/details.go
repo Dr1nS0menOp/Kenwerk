@@ -6,10 +6,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/labels"
+	"github.com/kenwerk/kenwerk/internal/pending"
+	"github.com/kenwerk/kenwerk/internal/plaintext"
 )
 
 // Who may change a rule that someone else holds (spec 121, PLT-082).
@@ -36,7 +39,7 @@ const (
 	maxDescriptionRunes = 1000
 	maxRuleLabels       = 20
 	maxTemplateKeyRunes = 40
-	maxReasonRunes      = 500
+	maxReasonRunes      = pending.MaxReason
 )
 
 // templateKey is what a template is called: letters and digits, starting with a letter, as the
@@ -82,6 +85,10 @@ func (r *Rule) applyDescription(in Input, change *detailChange) error {
 	text := strings.TrimSpace(*in.Description)
 	if utf8.RuneCountInString(text) > maxDescriptionRunes {
 		return apperr.Invalid("A description has at most 1000 characters.")
+	}
+	// Lines and tabs stay: a description is written in a text area.
+	if holdsUnsafeCharacter(text, "\n\r\t") {
+		return apperr.Invalid("A description is plain text, without control characters.")
 	}
 	if text != r.Description {
 		r.Description = text
@@ -178,13 +185,25 @@ func cleanTemplateKey(raw string) (string, error) {
 	return key, nil
 }
 
-// cleanReason checks the reason a person gives for taking a rule over: it is needed, and short.
+// cleanReason checks the reason a person gives for taking a rule over: it is needed, and it is one
+// line of plain text of at most 500 characters, as the reason of an assistant is (pending.CleanReason),
+// without control characters or characters that turn text around. The reason is shown in the audit
+// log, so it must not be able to pass for something else there.
 func cleanReason(raw string) (string, error) {
-	reason := strings.TrimSpace(raw)
-	if reason == "" || utf8.RuneCountInString(reason) > maxReasonRunes {
-		return "", apperr.Invalid("Say why you take this rule over, in at most 500 characters.")
+	reason, err := pending.CleanReason(raw)
+	if err != nil || reason == "" || holdsUnsafeCharacter(reason, "") {
+		return "", apperr.Invalid("Say why you take this rule over: one line of plain text, at most 500 characters.")
 	}
 	return reason, nil
+}
+
+// holdsUnsafeCharacter says whether text holds text that is not text: invalid UTF-8, a control
+// character other than those in allowed, or a character that changes the direction text is read in.
+func holdsUnsafeCharacter(text, allowed string) bool {
+	if !utf8.ValidString(text) || plaintext.WithoutDirectionMarks(text) != text {
+		return true
+	}
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && !strings.ContainsRune(allowed, r) })
 }
 
 // mayBeChangedByManagers says whether someone who does not hold the rule may still change it: its

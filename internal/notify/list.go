@@ -107,17 +107,20 @@ type stored struct {
 // longer see simply does not come back, and returns if access does (COL-072). A row about a
 // working version, or a thread for editors, comes back only while the person may edit the
 // page (spec 064, DOC-603, DOC-604). A row about a template hangs on its hidden page, and
-// comes back while the person owns the template or looks after it (spec 074, TPL-722).
+// comes back while the person owns the template or looks after it (spec 074, TPL-722). A row about
+// no page, such as a notice of a rule of the instance, is the person's own and always comes back.
 func visibleRows(spaces string) string {
-	return `SELECT n.id, n.type, n.reason, COALESCE(u.display_name, ''), n.page_id, p.title, n.space_id, sp.name,
-		n.comment_id, n.read_at IS NOT NULL, n.created_at, n.data, n.group_key, p.kind, sp.key, sp.home_page_id IS NOT DISTINCT FROM n.page_id
+	nobody := "'" + uuid.Nil.String() + "'::uuid"
+	return `SELECT n.id, n.type, n.reason, COALESCE(u.display_name, ''), COALESCE(n.page_id, ` + nobody + `), COALESCE(p.title, ''),
+		COALESCE(n.space_id, ` + nobody + `), COALESCE(sp.name, ''), n.comment_id, n.read_at IS NOT NULL, n.created_at, n.data, n.group_key,
+		COALESCE(p.kind, 'page'), COALESCE(sp.key, ''), n.page_id IS NOT NULL AND sp.home_page_id IS NOT DISTINCT FROM n.page_id
 	FROM notifications n
-	JOIN (SELECT page_id FROM perm_visible_pages($1, ` + spaces + `) UNION SELECT page_id FROM perm_review_pages($1, ` + spaces + `)
+	LEFT JOIN (SELECT page_id FROM perm_visible_pages($1, ` + spaces + `) UNION SELECT page_id FROM perm_review_pages($1, ` + spaces + `)
 		UNION SELECT page_id FROM perm_template_notice_pages($1, ` + spaces + `)) v ON v.page_id = n.page_id
-	JOIN pages p ON p.id = n.page_id
-	JOIN spaces sp ON sp.id = n.space_id
+	LEFT JOIN pages p ON p.id = n.page_id
+	LEFT JOIN spaces sp ON sp.id = n.space_id
 	LEFT JOIN users u ON u.id = n.actor_id
-	WHERE n.user_id = $1 AND n.hidden_at IS NULL
+	WHERE n.user_id = $1 AND n.hidden_at IS NULL AND (n.page_id IS NULL OR v.page_id IS NOT NULL)
 	  AND (NOT n.needs_edit OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, ` + spaces + `) e WHERE e.page_id = n.page_id)) `
 }
 
@@ -130,7 +133,9 @@ func scanStored(r pgx.CollectableRow) (stored, error) {
 	if err != nil {
 		return v, err
 	}
-	v.Address = address.Page(v.SpaceKey, v.PageID, home)
+	if v.PageID != uuid.Nil {
+		v.Address = address.Page(v.SpaceKey, v.PageID, home)
+	}
 	if err := json.Unmarshal(data, &v.Data); err != nil {
 		return v, fmt.Errorf("notify: read data: %v", err)
 	}
@@ -239,7 +244,8 @@ func (s *Service) Count(ctx context.Context, c identity.Caller) (int, error) {
 			WHERE n.user_id = $1 AND n.read_at IS NULL AND n.hidden_at IS NULL
 			  AND (NOT n.needs_edit OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, $2) e WHERE e.page_id = n.page_id)))
 		SELECT count(DISTINCT r.group_key) FROM unread r
-		WHERE r.page_id IN (SELECT v.page_id FROM perm_visible_pages($1, $2) v
+		WHERE r.page_id IS NULL
+		   OR r.page_id IN (SELECT v.page_id FROM perm_visible_pages($1, $2) v
 			WHERE v.page_id = ANY (ARRAY(SELECT DISTINCT page_id FROM unread WHERE page_id IS NOT NULL)))
 		   OR r.page_id IN (SELECT tp.page_id FROM perm_template_notice_pages($1, $2) tp)`, c.UserID, permissions.CredentialSpaces(ctx)).Scan(&n)
 	return n, err

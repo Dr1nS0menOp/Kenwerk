@@ -19,7 +19,13 @@ import { Avatar, ConfirmDialog, ErrorNote, Loading, RelativeTime, SpaceBadge } f
 import { Link } from '../../router';
 import { ruleListPath, type Rule } from '../rule-definition';
 import { SwitchOnDialog } from '../switch-on';
-import { needsTryFirst, RULE_PARAMS, RULE_SORT_DEFAULT, rulesQuery, switchState } from './automation-model';
+import {
+  needsConfirmingFirst,
+  RULE_PARAMS,
+  RULE_SORT_DEFAULT,
+  rulesQuery,
+  switchState,
+} from './automation-model';
 import { whereSpaceId, type Where } from './automation-where';
 import { useRuleListFilters } from './filters';
 import { saveRulesFile } from './rule-files';
@@ -133,7 +139,7 @@ function RuleRow({ rule, where, spaces }: { rule: Rule; where: Where; spaces: Ma
         <Switch
           checked={state.on}
           disabled={!state.enabled || toggle.isPending}
-          onChange={() => (needsTryFirst(rule) ? setSwitching(true) : toggle.mutate())}
+          onChange={() => (needsConfirmingFirst(rule) ? setSwitching(true) : toggle.mutate())}
         >
           <span className="visually-hidden">{t('automation.turnOnOff', { name: rule.name })}</span>
         </Switch>

@@ -178,7 +178,7 @@ function RuleFrame({
   );
 }
 
-/** Whether the server refused to switch a rule on until its dangerous steps are tried and confirmed. */
+/** Whether the server refused to switch a rule on until its dangerous steps are tried and confirmed, or until the steps someone else changed are looked at. */
 function askedBeforeSwitchingOn(err: ApiError): boolean {
   return err.code === 'rule_not_ready' || SWITCH_ON_ASKS.includes(err.code ?? '');
 }
@@ -357,8 +357,8 @@ function RuleEditor({
     onSuccess: (rule, body) => {
       setSaid(rule.enabled ? t('ruleChain.saidOn') : t('ruleChain.saidOff'));
       afterSave(rule);
-      if (!body.enabled || rule.enabled || rule.problems.length > 0 || rule.dangerous_steps.length === 0)
-        return;
+      const asks = rule.dangerous_steps.length > 0 || rule.changed_by_other_at !== null;
+      if (!body.enabled || rule.enabled || rule.problems.length > 0 || !asks) return;
       // A new rule has no screen of its own until it is saved, so its holder is told to ask again.
       if (saved) setSwitching(rule);
       else toast({ message: t('ruleChain.dangerousSavedOff') });

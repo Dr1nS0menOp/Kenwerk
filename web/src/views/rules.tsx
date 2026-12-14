@@ -560,7 +560,8 @@ function RuleForm({ rule }: { rule: Rule }) {
       }
     },
     onSuccess: (saved) => {
-      if (enabled && !saved.enabled && saved.problems.length === 0 && saved.dangerous_steps.length > 0) {
+      const asks = saved.dangerous_steps.length > 0 || saved.changed_by_other_at !== null;
+      if (enabled && !saved.enabled && saved.problems.length === 0 && asks) {
         setSwitching(saved);
       }
     },

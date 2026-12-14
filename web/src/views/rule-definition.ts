@@ -190,6 +190,8 @@ export interface Rule {
   from_template: string;
   /** Whether the person asking may save changes: they hold the rule, or its holder let managers change it. */
   you_may_change: boolean;
+  /** When someone other than the holder last changed the rule; set until the holder confirms its steps and switches it on. */
+  changed_by_other_at: string | null;
   /** The space a rule of a space acts in; null for a rule of the instance. */
   space: RulePlace | null;
   /** A rule of the instance shown in the list of a space: the person reads it there and changes nothing. */
@@ -261,7 +263,7 @@ export interface DryRun {
 }
 
 /** The words the server answers with when a rule with a dangerous step is switched on too soon. */
-export const SWITCH_ON_ASKS = ['rule_needs_dry_run', 'rule_needs_confirmation'];
+export const SWITCH_ON_ASKS = ['rule_needs_dry_run', 'rule_needs_confirmation', 'rule_needs_review'];
 
 export const EVENT_TRIGGERS = [
   'page.published',

@@ -45,6 +45,19 @@ func TestBadDetailsAreRefusedAndLeaveTheRuleAlone(t *testing.T) {
 	}
 }
 
+func TestADescriptionWithAControlCharacterOrInvalidTextIsRefusedButLinesAreKept(t *testing.T) {
+	for _, bad := range []string{"a\x00b", "a\x1bb", "a\u202eb", "a\xffb", "a\u0085b"} {
+		r := Rule{Description: "kept"}
+		if _, err := r.applyDetails(Input{Description: text(bad)}); err == nil || r.Description != "kept" {
+			t.Errorf("%q was accepted or changed the rule", bad)
+		}
+	}
+	r := Rule{}
+	if _, err := r.applyDetails(Input{Description: text("one\r\ntwo\tthree")}); err != nil || r.Description != "one\r\ntwo\tthree" {
+		t.Fatalf("lines and tabs: %q, %v", r.Description, err)
+	}
+}
+
 func TestADescriptionOfExactlyTheLongestLengthIsKept(t *testing.T) {
 	r := Rule{}
 	longest := strings.Repeat("é", maxDescriptionRunes)
@@ -86,9 +99,11 @@ func TestOnlyTheHoldersChoicesAreHolderDetails(t *testing.T) {
 }
 
 func TestAReasonIsNeededAndShortAndTrimmed(t *testing.T) {
-	for _, bad := range []string{"", " \n\t ", strings.Repeat("a", maxReasonRunes+1)} {
-		if _, err := cleanReason(bad); err == nil {
-			t.Errorf("%q was accepted", bad)
+	bad := []string{"", " \n\t ", strings.Repeat("a", maxReasonRunes+1),
+		"a\x00b", "a\nb", "a\rb", "a\x1bb", "a\u202eb", "a\u2066b", "a\xffb"}
+	for _, reason := range bad {
+		if _, err := cleanReason(reason); err == nil {
+			t.Errorf("%q was accepted", reason)
 		}
 	}
 	got, err := cleanReason("  " + strings.Repeat("é", maxReasonRunes) + " ")

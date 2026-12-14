@@ -5854,6 +5854,49 @@ mutate "a change by a manager that lost the race to a take-over is written" inte
   's.replace("WHERE id = $1 AND owner_id = $9 AND account_id = $10 AND who_may_change = $11`", "WHERE id = $1 AND ($9::uuid IS NOT NULL) AND ($10::uuid IS NOT NULL) AND who_may_change = $11`")' $app -run '^TestAChangeByAManagerThatLostARaceWritesNothing$'
 mutate "a change by a manager that lost the race is not told as one" internal/automation/service.go \
   's.replace("if tag.RowsAffected() == 0 {\n\t\t\treturn errMoved()\n\t\t}\n\t\taudited :=", "_ = tag\n\t\taudited :=")' $app -run '^TestAChangeByAManagerThatLostARaceWritesNothing$'
+# Wave AU11, after the review: a rule that someone else changed, take-over defaults, plain text, notices.
+mutate "a change by a manager leaves no mark" internal/automation/service.go \
+  's.replace("labels = $8, changed_by_other_at = now()\n\t\t\tWHERE", "labels = $8\n\t\t\tWHERE")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "a rule that someone else changed is switched on without a look" internal/automation/guard.go \
+  's.replace("review := e.was != nil \x26\x26 e.was.ChangedByOtherAt != nil", "review := false")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "the confirmation of a changed rule is not compared with its hash" internal/automation/guard.go \
+  's.replace("if e.confirm != so.hash \x26\x26 so.review {", "if false {")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "a changed rule is switched on by an app that no person approved" internal/automation/guard.go \
+  's.replace("if so.review \x26\x26 !e.asking \x26\x26 !seenByAPerson(e.caller.Meta.Via) {", "if false {")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "a request of an assistant for a changed rule goes ahead without approval" internal/automation/guard.go \
+  's.replace("return so.asks(), err", "return len(so.steps) > 0, err")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "a confirmed switch-on of a changed rule keeps the mark" internal/automation/service.go \
+  's.replace("changed_by_other_at = CASE WHEN $3 THEN NULL ELSE changed_by_other_at END", "changed_by_other_at = changed_by_other_at")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "saving a changed rule off clears the mark" internal/automation/service.go \
+  's.replace("changed_by_other_at = CASE WHEN $3 THEN NULL ELSE changed_by_other_at END", "changed_by_other_at = NULL")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "the refusal of a changed rule does not name its steps" internal/automation/guard.go \
+  's.replace("Fields:  fieldsOf(d.allSteps(), \"changed\"", "Fields:  fieldsOf(nil, \"changed\"")' $app -run '^(TestAHolderSwitchesOnARuleAManagerChangedOnlyByConfirmingItsSteps|TestARuleSavedOffByItsHolderKeepsTheMarkUntilTheStepsAreConfirmed|TestAManagersSecondChangeKeepsTheMarkOfTheFirst|TestAnAssistantSwitchesOnAChangedRuleOnlyWhenItsHolderApproves|TestAnAppConnectedThroughAGrantSwitchesOnAChangedRuleOnlyWithAPersonsApproval)$'
+mutate "an approval without its person's name counts" internal/automation/guard.go \
+  's.replace("return via.PendingActionID != \"\" \x26\x26 (via.ApprovedBy != \"\" || via.ApprovedInSession != \"\")", "return via.PendingActionID != \"\"")' ./internal/automation/ -run '^TestAChangedRuleIsSwitchedOnByAPersonOrWithAPersonsApproval$'
+mutate "a take-over keeps the choices of the previous holder" internal/automation/service.go \
+  's.replace("r.WhoMayChange, r.FailureNotice = ChangeOwnerOnly, NoticeFirst\n", "")' $app -run '^TestATakeOverGivesTheNewHolderTheDefaultsOfWhatOnlyTheHolderChooses$'
+mutate "a reason with a control character or a mark that turns text round is kept" internal/automation/details.go \
+  's.replace("|| holdsUnsafeCharacter(reason, \"\") {", "{")' $app -run '^TestATakeOverReasonIsOneLineOfPlainText$'
+mutate "a description with a control character is kept" internal/automation/details.go \
+  's.replace("if holdsUnsafeCharacter(text, \"\\n\\r\\t\") {", "if false {")' $app -run '^TestADescriptionHoldsNoControlCharacterButMayHaveLines$'
+mutate "text that turns the direction of reading is not refused" internal/automation/details.go \
+  's.replace("if !utf8.ValidString(text) || plaintext.WithoutDirectionMarks(text) != text {", "if !utf8.ValidString(text) {")' $app -run '^(TestATakeOverReasonIsOneLineOfPlainText|TestADescriptionHoldsNoControlCharacterButMayHaveLines)$'
+mutate "a failure after a run that went well waits for the hour" internal/automation/run.go \
+  's.replace("\tfailedBefore, err := s.failedBefore(ctx, tx, r)\n\treturn !failedBefore, err", "\tfailedBefore, err := s.failedBefore(ctx, tx, r)\n\tif err != nil || failedBefore {\n\t\treturn false, err\n\t}\n\ttag, err := tx.Exec(ctx, `UPDATE automation_rules SET told_at = $2 WHERE id = $1 AND (told_at IS NULL OR told_at <= $3)`,\n\t\tr.rule.ID, s.now(), s.now().Add(-failureNoticeSpacer))\n\treturn tag.RowsAffected() == 1, err")' $app -run '^TestAFailureAfterARecoveryIsToldAtOnceWhateverTheHourSaysForEvery$'
+mutate "a failure that was told before is told again for first" internal/automation/run.go \
+  's.replace("\treturn !failedBefore, err", "\t_ = failedBefore\n\treturn true, err")' $app -run '^(TestTheFirstFailureIsToldOnlyOnceAndAgainAfterARunThatWentWell)$'
+mutate "a rule that cannot be told stops the pass of skipped values" internal/automation/skipnotice.go \
+  's.replace("failed = append(failed, fmt.Errorf(\"rule %s: %w\", id, err))", "return err")' $app -run '^TestARuleThatCannotBeToldOfSkippedValuesDoesNotStopTheOthers$'
+mutate "the pass of skipped values hides the rule it could not tell" internal/automation/skipnotice.go \
+  's.replace("return errors.Join(failed...)", "return nil")' $app -run '^TestARuleThatCannotBeToldOfSkippedValuesDoesNotStopTheOthers$'
+mutate "the holder of an instance rule is told nothing" internal/automation/run.go \
+  's.replace("\treturn s.Notify.Deliver(ctx, tx, row)\n}\n\n// pageOfNotice", "\tif row.PageID == uuid.Nil {\n\t\treturn nil\n\t}\n\treturn s.Notify.Deliver(ctx, tx, row)\n}\n\n// pageOfNotice")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
+mutate "a notice without a page is not in the list" internal/notify/list.go \
+  's.replace("AND (n.page_id IS NULL OR v.page_id IS NOT NULL)", "AND v.page_id IS NOT NULL")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
+mutate "a notice without a page is not counted on the bell" internal/notify/list.go \
+  's.replace("WHERE r.page_id IS NULL\n\t\t   OR r.page_id IN", "WHERE r.page_id IN")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
+mutate "notices without a page are put on one line" internal/notify/notify.go \
+  's.replace("if r.Type == TypeInvitationAnswer || r.PageID == uuid.Nil {", "if r.Type == TypeInvitationAnswer {")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
 # Wave AU11, the frontend: the details of a rule.
 mutate_web "the labels of a rule are kept twice" src/views/rule-chain/rule-details.ts \
   's.replace("return [...new Set(cleaned)].sort();", "return cleaned.sort();")' src/views/rule-chain/rule-details.test.ts
@@ -5863,7 +5906,12 @@ mutate_web "a rule that was not changed is marked as changed" src/views/rule-cha
   's.replace("a.description.trim() === b.description.trim()", "a.description === b.description")' src/views/rule-chain/rule-details.test.ts
 mutate_web "the former triggers are offered again" src/views/rule-definition.ts \
   's.replace("EVENT_TRIGGERS.filter((kind) => !FORMER_TRIGGERS.includes(kind))", "EVENT_TRIGGERS")' src/views/rule-chain/rule-details.test.ts
-if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+mutate_web "a rule that someone else changed is switched on from the list at once" src/views/automation/automation-model.ts \
+  's.replace("rule.changed_by_other_at !== null;\n  return !switchState", "false;\n  return !switchState")' src/views/automation/automation-model.test.ts
+mutate_web "a notice about a rule without a page points at a page" src/components/notifications.tsx \
+  's.replace("if (n.type === \x27rule\x27 \x26\x26 !n.address \x26\x26 n.data.rule_id) return", "if (false) return")' src/components/together.test.ts
+mutate_web "the steps a holder confirms leave out the steps of an arm" src/views/switch-on.tsx \
+  's.replace("...(action.steps ?? []).map(", "...[].map(")' src/views/switch-on.test.tsif [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then
