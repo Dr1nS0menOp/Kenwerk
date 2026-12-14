@@ -185,7 +185,7 @@ Stress test 3 showed the recent feed take 2.8 s for a member and 4.7 s for a wat
 |---|---|---|
 | Versions read by the first step | at most 2,000 (the walk of `page_versions_recent_idx` under a Limit) | 2,000 |
 | Buffers of the first step | at most 30 for each version of the window, 100 while a snapshot holds rows back | 9 on 6,000 generated versions; 18 to 20 on the generated data of 60,000 pages with a tenth under control; 70 under a held snapshot |
-| Time of the first step in development | at most 50 ms (budget 150 ms) | 50 to 53 ms on the generated data, against 250 to 280 ms for the query that reads every version, which on that data had already left its walk |
+| Time of the first step in development | at most 50 ms on the dump (budget 150 ms) | not measured on the dump; 48 to 60 ms on the generated data, against 250 to 560 ms for the query that reads every version, which on that data had already left its walk. A feed of one space took the second window too: 132 ms, against 335 ms |
 
 `TestTheFirstStepOfRecentStaysInItsWindowOnManyVersions` and `TestRecentStaysInItsBudgetWhileASnapshotHoldsBackRows` hold the plan in every `make check`; `TestTheFeedKeepsItsHashOnRealData` holds it on the dump. The generated data is `scripts/stress/bench-data.sql`, not the dump of a server: **the stress test has not been repeated on the server with this change.**
 
