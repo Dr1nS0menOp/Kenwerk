@@ -3,13 +3,15 @@
 // cards joined by lines, an add button after each, and the zoom. A card is removed with Delete
 // or from its menu, dragged to another place, and moved by Alt with an arrow key as well, so
 // dragging is never the only way (WCAG 2.5.7).
-import { useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import type { TFunction } from 'i18next';
+import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ContextMenu, type ScreenPoint } from '../../components/context-menu';
 import {
   IconAction,
   IconAutomation,
   IconCondition,
+  IconForEach,
   IconPanelWarning,
   IconPlus,
 } from '../../components/icons';
@@ -19,15 +21,20 @@ import type { Problem } from '../rule-definition';
 import {
   addAfter,
   afterFind,
+  armOf,
+  blockEnd,
+  isForEach,
+  isInArm,
   isPlaceholder,
   kindsAfter,
   mayCopy,
-  mayMove,
   type AddKind,
   type Card,
   type Chain,
+  type Depth,
 } from './chain-model';
-import { actsOnPage, cardSentence, kindKey, titleKey, type Names } from './sentences';
+import { mayMove } from './chain-moves';
+import { actsOnPage, cardSentence, kindKey, lookOf, titleKey, type Names } from './sentences';
 import { useCanvasControls } from './use-canvas-controls';
 import { useCardDrag } from './use-card-drag';
 import type { StepActions } from './use-step-actions';
@@ -42,7 +49,7 @@ export function KindIcon({ card, size = TILE_ICON_SIZE }: { card: Card; size?: n
     case 'trigger':
       return <IconAutomation size={size} />;
     case 'action':
-      return <IconAction size={size} />;
+      return isForEach(card) ? <IconForEach size={size} /> : <IconAction size={size} />;
     default:
       return <IconCondition size={size} />;
   }
@@ -96,7 +103,9 @@ function StepCard({
   const { t } = useTranslation();
   const sentence = useSentence(cardSentence(card, names));
   const title = t(titleKey(card));
-  const lead = afterFind(chain, index) && actsOnPage(card) ? t('ruleChain.onEachFound') : '';
+  // The steps of an arm act on the page of each item, never on the pages a Find pages step found.
+  const lead =
+    !isInArm(card) && afterFind(chain, index) && actsOnPage(card) ? t('ruleChain.onEachFound') : '';
   // A placeholder is one step that needs input, whatever the check says of it.
   const count = isPlaceholder(card) ? 1 : problems.length;
   const keys = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -117,7 +126,7 @@ function StepCard({
     <button
       type="button"
       data-card={card.key}
-      className={`step-card kind-${card.kind}${selected ? ' selected' : ''}${count > 0 ? ' needs' : ''}${lifted ? ' lifted' : ''}`}
+      className={`step-card kind-${lookOf(card)}${selected ? ' selected' : ''}${count > 0 ? ' needs' : ''}${lifted ? ' lifted' : ''}`}
       aria-pressed={selected}
       onClick={() => {
         if (!drag.isEndOfDrag(card.key)) onSelect();
@@ -137,6 +146,7 @@ function StepCard({
         <span className="step-title">
           {/* One inline run, so the name reads "When: Page published." without a gap a flex item adds. */}
           <span>
+            {isInArm(card) && <span className="visually-hidden">{`${t('ruleChain.insideArm')}. `}</span>}
             <span className="visually-hidden">{`${t(kindKey(card))}: `}</span>
             {title}
             <span className="visually-hidden">{'. '}</span>
@@ -157,10 +167,47 @@ function StepCard({
   );
 }
 
-function AddStep({ chain, index, onAdd }: { chain: Chain; index: number; onAdd: (kind: AddKind) => void }) {
+/** The For each step that holds the card at an index, or that is the card itself. */
+function ownerOf(chain: Chain, index: number): { head: Card; headIndex: number } | null {
+  const card = chain.cards[index];
+  if (!card) return null;
+  const key = isForEach(card) ? card.key : armOf(card);
+  const headIndex = chain.cards.findIndex((c) => c.key === key);
+  const head = chain.cards[headIndex];
+  return head ? { head, headIndex } : null;
+}
+
+/**
+ * What the add button after a card says to a screen reader. On the main line it counts steps; in
+ * an arm it names the For each step it adds to; below a block it names the block it follows.
+ */
+function addLabel(t: TFunction, chain: Chain, index: number, depth: Depth): string {
+  const owner = ownerOf(chain, index);
+  const card = chain.cards[index];
+  if (!owner || !card || (depth === 'top' && !isInArm(card) && !isForEach(card))) {
+    return t('ruleChain.addStepAfter', { place: index + 1 });
+  }
+  const title = t(titleKey(owner.head));
+  if (depth === 'top') return t('ruleChain.addStepBelow', { title });
+  return isForEach(card)
+    ? t('ruleChain.addStepInside', { title })
+    : t('ruleChain.addStepInsideAfter', { place: index - owner.headIndex, title });
+}
+
+function AddStep({
+  chain,
+  index,
+  depth,
+  onAdd,
+}: {
+  chain: Chain;
+  index: number;
+  depth: Depth;
+  onAdd: (kind: AddKind) => void;
+}) {
   const { t } = useTranslation();
   const whyId = useId();
-  const kinds = kindsAfter(chain, index);
+  const kinds = kindsAfter(chain, index, depth);
   if (kinds.length === 0) {
     return (
       <span className="chain-add">
@@ -183,7 +230,7 @@ function AddStep({ chain, index, onAdd }: { chain: Chain; index: number; onAdd: 
   return (
     <span className="chain-add">
       <Menu
-        label={t('ruleChain.addStepAfter', { place: index + 1 })}
+        label={addLabel(t, chain, index, depth)}
         className="add-step"
         align="start"
         floating
@@ -233,6 +280,85 @@ function CardMenuItems({
   );
 }
 
+/** Where a dragged step would land, for the line that shows it. */
+interface Landing {
+  slot: number;
+  depth: Depth;
+}
+
+/** The classes of the list item of a card: its place in an arm, and the line of a drop before or after it. */
+function rowClass(chain: Chain, index: number, landing: Landing | null): string {
+  const last = chain.cards.length - 1;
+  let line = '';
+  if (landing?.slot === index) line = ' drop-before';
+  else if (landing?.slot === chain.cards.length && index === last) line = ' drop-after';
+  return `chain-step${line}${line && landing?.depth === 'arm' ? ' drop-in-arm' : ''}`;
+}
+
+/**
+ * One item of the chain: the card and its add button. A For each step also has the head of its
+ * arm, with a button that adds the first step inside it; a step of the arm has its own button
+ * inside the arm, and the last of them has the one below the whole block on the main line.
+ */
+function ChainItem({
+  chain,
+  index,
+  className,
+  children,
+  onAdd,
+}: {
+  chain: Chain;
+  index: number;
+  className: string;
+  children: ReactNode;
+  onAdd: (depth: Depth, kind: AddKind) => void;
+}) {
+  const { t } = useTranslation();
+  const card = chain.cards[index];
+  if (!card) return null;
+  const next = chain.cards[index + 1];
+  const add = (depth: Depth) => (
+    <AddStep chain={chain} index={index} depth={depth} onAdd={(kind) => onAdd(depth, kind)} />
+  );
+  if (isInArm(card)) {
+    const endsArm = !next || armOf(next) !== armOf(card);
+    return (
+      <li className={className}>
+        <div className={`arm-part${endsArm ? ' ends' : ''}`}>
+          {children}
+          {add('arm')}
+        </div>
+        {endsArm && add('top')}
+      </li>
+    );
+  }
+  if (!isForEach(card) || isPlaceholder(card)) {
+    return (
+      <li className={className}>
+        {children}
+        {add('top')}
+      </li>
+    );
+  }
+  const hasSteps = next !== undefined && armOf(next) === card.key;
+  return (
+    <li className={className}>
+      {children}
+      <div
+        className={`arm-head${hasSteps ? ' has-steps' : ''}`}
+        role="group"
+        data-arm-box={card.key}
+        aria-label={t('ruleChain.arm', { title: t(titleKey(card)) })}
+      >
+        <span className="arm-tag">{t('ruleChain.kind.for_each')}</span>
+        {!hasSteps && <span className="arm-empty">{t('ruleChain.forEach.armEmpty')}</span>}
+        {add('arm')}
+      </div>
+      {!hasSteps && add('top')}
+    </li>
+  );
+}
+
 export function Canvas({
   chain,
   names,
@@ -272,9 +398,9 @@ export function Canvas({
     canvas,
     list,
     ghost,
-    onDrop: (from, slot) => {
+    onDrop: (from, slot, depth) => {
       const card = chain.cards[from];
-      actions.drop(from, slot);
+      actions.drop(from, slot, depth);
       if (card) onFocus(card.key);
     },
     onSay,
@@ -286,11 +412,14 @@ export function Canvas({
   const menuIndex = menu ? chain.cards.findIndex((card) => card.key === menu.key) : -1;
   const menuCard = chain.cards[menuIndex];
   const lifted = drag.drop?.from ?? -1;
-  const landing = drag.drop && !drag.drop.refusal ? drag.drop.slot : -1;
+  // A For each step is lifted with its arm.
+  const liftedEnd = lifted < 0 ? -1 : blockEnd(chain, lifted);
+  const landing: Landing | null =
+    drag.drop && !drag.drop.refusal ? { slot: drag.drop.slot, depth: drag.drop.depth } : null;
   const liftedCard = chain.cards[lifted];
 
-  const add = (index: number, kind: AddKind) => {
-    const added = addAfter(chain, index, kind);
+  const add = (index: number, depth: Depth, kind: AddKind) => {
+    const added = addAfter(chain, index, kind, depth);
     onChange(added.chain);
     onSelect(added.index);
     onSay(t(`ruleChain.added_${kind}`));
@@ -315,11 +444,12 @@ export function Canvas({
       <div ref={picture} className={`chain-zoom zoom-${view.zoom}`}>
         <ol ref={list} className="chain" aria-label={t('ruleChain.steps')}>
           {chain.cards.map((card, i) => (
-            <li
+            <ChainItem
               key={card.key}
-              className={`chain-step${landing === i ? ' drop-before' : ''}${
-                landing === chain.cards.length && i === chain.cards.length - 1 ? ' drop-after' : ''
-              }`}
+              chain={chain}
+              index={i}
+              className={rowClass(chain, i, landing)}
+              onAdd={(depth, kind) => add(i, depth, kind)}
             >
               <StepCard
                 card={card}
@@ -329,7 +459,7 @@ export function Canvas({
                 problems={problems[i] ?? []}
                 dangerous={dangerous[i] ?? false}
                 selected={selected === i}
-                lifted={lifted === i}
+                lifted={i >= lifted && i < liftedEnd}
                 drag={drag}
                 onSelect={() => onSelect(i)}
                 onMove={(delta) => {
@@ -339,8 +469,7 @@ export function Canvas({
                 onRemove={() => actions.remove(i)}
                 onMenu={(at) => setMenu({ key: card.key, at })}
               />
-              <AddStep chain={chain} index={i} onAdd={(kind) => add(i, kind)} />
-            </li>
+            </ChainItem>
           ))}
         </ol>
       </div>
@@ -349,7 +478,7 @@ export function Canvas({
       </div>
       {drag.drop && liftedCard && (
         <div ref={ghost} className="step-ghost" aria-hidden="true">
-          <span className={`step-tile kind-${liftedCard.kind}`}>
+          <span className={`step-tile kind-${lookOf(liftedCard)}`}>
             <KindIcon card={liftedCard} />
           </span>
           {t(titleKey(liftedCard))}

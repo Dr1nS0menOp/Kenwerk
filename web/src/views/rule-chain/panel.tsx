@@ -14,26 +14,33 @@ import { Link } from '../../router';
 import { Field } from '../../components/ui';
 import {
   ACTIONS,
+  ARM_FORBIDDEN_ACTIONS,
   CONDITION_KINDS,
   DANGEROUS_ACTIONS,
   ENGINE_TRIGGERS,
   EVENT_TRIGGERS,
+  FOR_EACH,
+  FOR_EACH_SETS,
   INSTANCE_ONLY_TRIGGERS,
   WEBHOOK_ACTIONS,
   WEBHOOK_TRIGGERS,
+  type Problem,
   type Rule,
 } from '../rule-definition';
 import { focusCard, KindIcon } from './chain';
 import {
+  freshSet,
+  isForEach,
+  isInArm,
   isPlaceholder,
   mayCopy,
-  mayMove,
   setCard,
   type Card,
   type Chain,
   type PlacedProblems,
 } from './chain-model';
-import { titleKey, type Names } from './sentences';
+import { mayMove } from './chain-moves';
+import { lookOf, titleKey, wordKind, type Names } from './sentences';
 import { freshCondition } from './condition-forms';
 import { ActingFields } from './rule-acting';
 import { ruleTabAddress } from './rule-tabs';
@@ -118,13 +125,15 @@ function Summary({
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') }).data;
   const ownerId = saved?.owner_id ?? me?.user.id ?? '';
   const owner = useQuery({ ...personQuery(ownerId), enabled: ownerId !== '' }).data;
-  const tiles = chain.cards.filter((card) => card.kind === 'trigger' || card.kind === 'action');
+  const tiles = chain.cards.filter(
+    (card) => !isInArm(card) && (card.kind === 'trigger' || card.kind === 'action'),
+  );
   const dangerousCount = dangerous.filter(Boolean).length;
   return (
     <div className="chain-summary">
       <div className="summary-tiles" aria-hidden="true">
         {tiles.map((card) => (
-          <span key={card.key} className={`step-tile kind-${card.kind}`}>
+          <span key={card.key} className={`step-tile kind-${lookOf(card)}`}>
             <KindIcon card={card} />
           </span>
         ))}
@@ -216,7 +225,7 @@ function typeOf(card: Card): string {
     case 'trigger':
       return card.trigger.kind;
     case 'action':
-      return card.action.type;
+      return isForEach(card) ? (card.action.set?.kind ?? '') : card.action.type;
     default:
       return card.condition.kind;
   }
@@ -228,6 +237,11 @@ function withType(card: Card, id: string): Card {
     case 'trigger':
       return { ...card, trigger: { kind: id } };
     case 'action':
+      // The types of a For each step are its sets (PLT-146); the steps of its arm stay as they are.
+      if (isForEach(card)) {
+        const kind = FOR_EACH_SETS.find((set) => set === id);
+        return kind ? { ...card, action: { type: FOR_EACH, set: freshSet(kind) } } : card;
+      }
       return { ...card, action: { type: id, ...(card.action.text ? { text: card.action.text } : {}) } };
     default:
       if (id === 'any') return { kind: 'group', key: card.key, condition: { kind: 'any', items: [] } };
@@ -280,11 +294,22 @@ function TypeList({
         }))
         .sort((a, b) => a.title.localeCompare(b.title)),
     ];
-  } else if (card.kind === 'action') {
-    // The calls to another system are grouped as the triggers are (PLT-145).
-    const label = (id: string) => t(`ruleChain.title.action_${id}`);
+  } else if (isForEach(card)) {
+    // The sets are the types of a For each step (PLT-146).
     sections = [
-      { id: 'kenwerk', ids: ACTIONS.filter((id) => !WEBHOOK_ACTIONS.includes(id)) },
+      {
+        id: 'sets',
+        rows: found(rowsOf(FOR_EACH_SETS, (id) => t(`ruleChain.title.set_${id}`))),
+        counted: false,
+      },
+    ];
+  } else if (card.kind === 'action') {
+    // The calls to another system are grouped as the triggers are (PLT-145). A For each step has
+    // no Find pages step inside it (D30).
+    const label = (id: string) => t(`ruleChain.title.action_${id}`);
+    const offered = isInArm(card) ? ACTIONS.filter((id) => !ARM_FORBIDDEN_ACTIONS.includes(id)) : ACTIONS;
+    sections = [
+      { id: 'kenwerk', ids: offered.filter((id) => !WEBHOOK_ACTIONS.includes(id)) },
       { id: 'webhooks', ids: WEBHOOK_ACTIONS },
     ]
       .map(({ id, ids }) => ({
@@ -304,7 +329,7 @@ function TypeList({
       },
     ];
   }
-  const kindWord = card.kind === 'trigger' ? 'trigger' : card.kind === 'action' ? 'action' : 'condition';
+  const kindWord = wordKind(card);
   return (
     <div className="type-list" aria-labelledby={headingId}>
       <div className="type-list-head">
@@ -367,11 +392,11 @@ function TypeList({
                   <li key={row.id}>
                     <button
                       type="button"
-                      className={`type-row kind-${card.kind}${current ? ' current' : ''}`}
+                      className={`type-row kind-${lookOf(card)}${current ? ' current' : ''}`}
                       aria-current={current || undefined}
                       onClick={() => choose(row.id)}
                     >
-                      <span className={`step-tile kind-${card.kind}`} aria-hidden="true">
+                      <span className={`step-tile kind-${lookOf(card)}`} aria-hidden="true">
                         <KindIcon card={card} size={ICON_SIZE - 2} />
                       </span>
                       {row.label}
@@ -390,6 +415,12 @@ function TypeList({
       </div>
     </div>
   );
+}
+
+/** Which advice follows a fit problem: that of a set, of conditions, or of a step that acts on a page. */
+function fitAdviceOf(problem: Problem): 'set' | 'conditions' | 'step' {
+  if (problem.code === 'set_needs_page') return 'set';
+  return problem.code === 'conditions_need_page' ? 'conditions' : 'step';
 }
 
 function StepSettings({
@@ -416,12 +447,12 @@ function StepSettings({
   const mine = problems.byCard[index] ?? [];
   const fit = mine.filter((p) => p.kind === 'fit');
   const title = t(titleKey(card));
-  const kindWord = card.kind === 'trigger' ? 'trigger' : card.kind === 'action' ? 'action' : 'condition';
+  const kindWord = wordKind(card);
   const isTrigger = card.kind === 'trigger';
   return (
     <div className="step-settings" aria-labelledby={headingId}>
       <div className="step-settings-head">
-        <span className={`step-tile kind-${card.kind}`} aria-hidden="true">
+        <span className={`step-tile kind-${lookOf(card)}`} aria-hidden="true">
           <KindIcon card={card} />
         </span>
         <h2 id={headingId} ref={heading} tabIndex={-1}>
@@ -482,7 +513,7 @@ function StepSettings({
       {fit.map((p) => (
         <Notice key={`${p.where ?? ''}-${p.code ?? ''}`} kind="warning" title={t('ruleChain.mayNotFit')}>
           <p>{words(p)}</p>
-          <p>{t(`ruleChain.fitAdvice_${p.code === 'conditions_need_page' ? 'conditions' : 'step'}`)}</p>
+          <p>{t(`ruleChain.fitAdvice_${fitAdviceOf(p)}`)}</p>
         </Notice>
       ))}
       <StepForm

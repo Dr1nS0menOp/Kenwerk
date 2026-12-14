@@ -5,7 +5,8 @@
 import type { SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../components/toast';
-import { copyAt, moveAt, moveTo, placeOf, removeAt, restoreAt, type Chain } from './chain-model';
+import { armOf, blockAt, copyAt, placeOf, removeAt, restoreAt, type Chain, type Depth } from './chain-model';
+import { moveAt, moveTo } from './chain-moves';
 import { titleKey } from './sentences';
 import type { Draft } from './use-draft';
 
@@ -27,7 +28,7 @@ export interface StepActions {
   move: (index: number, delta: -1 | 1) => void;
   copy: (index: number) => void;
   remove: (index: number) => void;
-  drop: (from: number, slot: number) => void;
+  drop: (from: number, slot: number, depth: Depth) => void;
 }
 
 export function useStepActions({
@@ -50,11 +51,18 @@ export function useStepActions({
     if (selected !== null) onSelect(at < 0 ? null : at);
   };
 
+  /** Says where a step went; a step that crossed the border of a For each step says so. */
   const said = (moved: Chain, index: number) => {
     const card = moved.cards[index];
     if (!card) return;
+    const before = chain.cards.find((c) => c.key === card.key);
+    const was = before && armOf(before);
+    const now = armOf(card);
+    let key = 'ruleChain.moved';
+    if (was === undefined && now !== undefined) key = 'ruleChain.movedInto';
+    else if (was !== undefined && now === undefined) key = 'ruleChain.movedOut';
     const { place, of } = placeOf(moved, index);
-    onSay(t('ruleChain.moved', { title: t(titleKey(card)), place, of }));
+    onSay(t(key, { title: t(titleKey(card)), place, of }));
   };
 
   return {
@@ -69,9 +77,9 @@ export function useStepActions({
       reselect(moved.chain);
       said(moved.chain, moved.index);
     },
-    drop: (from, slot) => {
+    drop: (from, slot, depth) => {
       const card = chain.cards[from];
-      const moved = moveTo(chain, from, slot);
+      const moved = moveTo(chain, from, slot, depth);
       if (!card || moved.chain === chain) {
         onSay(t('ruleChain.droppedBack', { title: card ? t(titleKey(card)) : '' }));
         return;
@@ -91,6 +99,8 @@ export function useStepActions({
     remove: (index) => {
       const card = chain.cards[index];
       if (!card || card.kind === 'trigger') return;
+      // A For each step goes with its arm, and comes back with it.
+      const block = blockAt(chain, index);
       setChain(removeAt(chain, index));
       // The draft right after the removal: whatever came after it, in the chain or in the name, is not undone by the toast.
       const afterRemoval = currentDraft();
@@ -106,7 +116,7 @@ export function useStepActions({
           label: t('ruleChain.undo'),
           run: () => {
             if (currentDraft() === afterRemoval) onUndo();
-            else setChain((now) => restoreAt(now, index, card));
+            else setChain((now) => restoreAt(now, index, block));
           },
         },
       });

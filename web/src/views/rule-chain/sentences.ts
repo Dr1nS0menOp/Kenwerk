@@ -2,8 +2,14 @@
 // The title and second line of every card (PLT-135, PLT-141). Each line is one translated
 // sentence with named values, so a translation orders its words freely. Pure: it gives keys and
 // values, and the screen translates them.
-import { PERSON_KINDS, type Condition, type RuleAction, type Trigger } from '../rule-definition';
-import { isGroup, isPlaceholder, type Card } from './chain-model';
+import {
+  INACTIVE_MONTHS,
+  PERSON_KINDS,
+  type Condition,
+  type RuleAction,
+  type Trigger,
+} from '../rule-definition';
+import { isForEach, isGroup, isPlaceholder, type Card } from './chain-model';
 
 /** A value of a sentence: plain text, a number, or words that need translating first. */
 export type SentenceValue = string | number | { key: string };
@@ -44,13 +50,15 @@ function triggerName(kind: string): string {
 
 /** The key of a card's title: the type in words (PLT-135). */
 export function titleKey(card: Card): string {
-  if (isPlaceholder(card))
-    return `ruleChain.title.placeholder_${card.kind === 'group' ? 'condition' : card.kind}`;
+  if (isPlaceholder(card)) return `ruleChain.title.placeholder_${wordKind(card)}`;
   switch (card.kind) {
     case 'trigger':
       return `ruleChain.title.trigger_${triggerName(card.trigger.kind)}`;
     case 'action':
-      return `ruleChain.title.action_${card.action.type}`;
+      // A For each step is named by the pages it goes through, which are its types (PLT-146).
+      return isForEach(card)
+        ? `ruleChain.title.set_${card.action.set?.kind ?? ''}`
+        : `ruleChain.title.action_${card.action.type}`;
     default:
       return `ruleChain.title.condition_${card.condition.kind}`;
   }
@@ -137,6 +145,32 @@ function groupSentence(c: Condition): Sentence {
   if (count === 0) return needs('group');
   if (c.kind === 'not') return line('group_not', 'muted');
   return line(`group_${c.kind}`, 'muted', { count });
+}
+
+/** The pages a For each step goes through, in a sentence (PLT-071). */
+function forEachSentence(a: RuleAction): Sentence {
+  const set = a.set;
+  switch (set?.kind) {
+    case 'inactive': {
+      const months = set.months ?? 0;
+      if (!INACTIVE_MONTHS.includes(months)) return needs('months');
+      return line(set.with_parents ? 'foreach_inactive_parents' : 'foreach_inactive', 'plain', {
+        count: months,
+      });
+    }
+    case 'owner_disabled':
+      return line('foreach_owner_disabled', 'plain');
+    case 'related':
+      return set.related ? line(`foreach_related_${set.related}`, 'plain') : needs('related');
+    case 'pages_with_tasks':
+      return line(set.overdue ? 'foreach_tasks_overdue' : 'foreach_tasks', 'plain');
+    case 'criteria':
+      return (set.criteria ?? []).length > 0
+        ? line('foreach_criteria', 'plain', { count: (set.criteria ?? []).length })
+        : needs('criteria');
+    default:
+      return line('placeholder_for_each', 'muted');
+  }
 }
 
 const RECIPIENT_STEPS = ['notify', 'email', 'assign_task', 'add_watcher', 'remove_watcher'];
@@ -257,13 +291,13 @@ function actionSentence(a: RuleAction, names: Names): Sentence {
 /** The second line of a card: never blank (PLT-141). */
 export function cardSentence(card: Card, names: Names): Sentence {
   if (card.kind === 'trigger') return triggerSentence(card.trigger);
-  if (isPlaceholder(card))
-    return line(`placeholder_${card.kind === 'action' ? 'action' : 'condition'}`, 'muted');
+  if (isPlaceholder(card)) return line(`placeholder_${wordKind(card)}`, 'muted');
+  if (isForEach(card) && card.kind === 'action') return forEachSentence(card.action);
   if (card.kind === 'action') return actionSentence(card.action, names);
   return isGroup(card.condition) ? groupSentence(card.condition) : leafSentence(card.condition, names);
 }
 
-const PAGE_FREE_STEPS = ['find_pages', 'new_from_template', 'webhook', 'chat'];
+const PAGE_FREE_STEPS = ['find_pages', 'for_each', 'new_from_template', 'webhook', 'chat'];
 
 /** Whether a step acts on a page, so after Find pages its line starts with "On each page found". */
 export function actsOnPage(card: Card): boolean {
@@ -272,14 +306,18 @@ export function actsOnPage(card: Card): boolean {
 
 /** The words for screen readers of a card's kind: When, If or Then (PLT-135). */
 export function kindKey(card: Card): string {
-  switch (card.kind) {
-    case 'trigger':
-      return 'ruleChain.kind.trigger';
-    case 'action':
-      return 'ruleChain.kind.action';
-    default:
-      return 'ruleChain.kind.condition';
-  }
+  return `ruleChain.kind.${wordKind(card)}`;
+}
+
+/** What a card is called in the words of the screen: a group is a condition, a For each step is its own kind. */
+export function wordKind(card: Card): 'trigger' | 'condition' | 'for_each' | 'action' {
+  if (isForEach(card)) return 'for_each';
+  return card.kind === 'trigger' || card.kind === 'action' ? card.kind : 'condition';
+}
+
+/** The name of a card's look in the style sheet: its kind, and a For each step apart from the other actions. */
+export function lookOf(card: Card): string {
+  return isForEach(card) ? 'for_each' : card.kind;
 }
 
 /** The words of a problem, from its code, or the server's own words for a code not known here. */

@@ -10,17 +10,15 @@ import {
 } from '../rule-definition';
 import {
   addAfter,
+  armOf,
+  blockAt,
   canonical,
   changeBetween,
   copyAt,
-  dropRefusal,
-  dropSlot,
   emptyChain,
+  isPlaceholder,
   kindsAfter,
-  landingIndex,
-  mayMove,
-  moveAt,
-  moveTo,
+  orderRefusal,
   placeDangerous,
   placeOf,
   placeProblems,
@@ -32,7 +30,11 @@ import {
   stepNumber,
   toChain,
   toDefinition,
+  valuesPlace,
+  whereOf,
+  type Card,
 } from './chain-model';
+import { moveTo } from './chain-moves';
 
 const labelled = (label: string) => ({ kind: 'has_label', value: label });
 
@@ -183,15 +185,19 @@ describe('a new rule', () => {
 });
 
 describe('adding a step', () => {
-  it('offers a condition and an action after the trigger and the last condition', () => {
+  it('offers a condition, a For each step and an action after the trigger and the last condition', () => {
     const chain = toChain(rule);
     expect(kindsAfter(chain, 0)).toEqual(['condition']);
-    expect(kindsAfter(chain, 2)).toEqual(['condition', 'action']);
-    expect(kindsAfter(toChain({ ...rule, conditions: undefined }), 0)).toEqual(['condition', 'action']);
+    expect(kindsAfter(chain, 2)).toEqual(['condition', 'for_each', 'action']);
+    expect(kindsAfter(toChain({ ...rule, conditions: undefined }), 0)).toEqual([
+      'condition',
+      'for_each',
+      'action',
+    ]);
   });
 
-  it('offers only an action after an action, until conditions after actions exist (E1)', () => {
-    expect(kindsAfter(toChain(rule), 3)).toEqual(['action']);
+  it('offers a For each step and an action after an action, until conditions after actions exist (E1)', () => {
+    expect(kindsAfter(toChain(rule), 3)).toEqual(['for_each', 'action']);
   });
 
   it('puts the placeholder right after the step, and nothing can follow it', () => {
@@ -230,7 +236,7 @@ describe('removing and copying', () => {
     const card = chain.cards[4];
     const removed = removeAt(chain, 4);
     expect(toDefinition(removed).actions).toEqual([{ type: 'find_pages' }, { type: 'archive' }]);
-    expect(card && toDefinition(restoreAt(removed, 4, card))).toEqual(rule);
+    expect(card && toDefinition(restoreAt(removed, 4, [card]))).toEqual(rule);
   });
 
   it('puts a copy right after the step, with the same settings', () => {
@@ -250,31 +256,6 @@ describe('removing and copying', () => {
     expect(copyAt(chain, 0).chain).toBe(chain);
     const withPlaceholder = addAfter(chain, 5, 'action').chain;
     expect(copyAt(withPlaceholder, 6).chain).toBe(withPlaceholder);
-  });
-});
-
-describe('moving a step', () => {
-  it('cannot move the first condition up, or the last action down', () => {
-    const chain = toChain(rule);
-    expect(mayMove(chain, 1, -1)).toBe(false);
-    expect(mayMove(chain, 5, 1)).toBe(false);
-    expect(mayMove(chain, 0, 1)).toBe(false);
-  });
-
-  it('keeps a condition among the conditions and an action among the actions', () => {
-    const chain = toChain(rule);
-    expect(mayMove(chain, 2, 1)).toBe(false);
-    expect(mayMove(chain, 3, -1)).toBe(false);
-    expect(moveAt(chain, 2, 1).chain).toBe(chain);
-  });
-
-  it('moves a step one place and says where it went', () => {
-    const { chain, index } = moveAt(toChain(rule), 4, 1);
-    expect(index).toBe(5);
-    expect(toDefinition(chain).actions.map((a) => a.type)).toEqual(['find_pages', 'archive', 'add_label']);
-    expect(placeOf(chain, 5)).toEqual({ place: 3, of: 3 });
-    const swapped = moveAt(toChain(rule), 2, -1).chain;
-    expect(toDefinition(swapped).conditions).toEqual({ kind: 'all', items: [labelled('b'), labelled('a')] });
   });
 });
 
@@ -339,10 +320,15 @@ describe('which cards are dangerous (PLT-177)', () => {
     expect(marked).toEqual([false, false, false, false, true, false, true]);
   });
 
-  it('marks a For each step that holds a dangerous step in its arm', () => {
-    const { chain } = addAfter(toChain(rule), 4, 'action');
-    const marked = placeDangerous(chain, [{ step: 1, where: 'step/1/step/0', type: 'archive' }]);
-    expect(marked).toEqual([false, false, false, false, true, false, true]);
+  it('marks the step inside an arm the check names by its own place, and not the For each step', () => {
+    const chain = toChain({
+      trigger: { kind: 'schedule', every: 'daily', at: '02:00' },
+      actions: [
+        { type: 'for_each', set: { kind: 'owner_disabled' }, steps: [{ type: 'copy' }, { type: 'copy' }] },
+      ],
+    });
+    const marked = placeDangerous(chain, [{ step: 0, where: 'step/0/step/1', type: 'copy' }]);
+    expect(marked).toEqual([false, false, false, true]);
   });
 
   it('never marks the trigger or a condition, whatever number the check gives', () => {
@@ -351,6 +337,242 @@ describe('which cards are dangerous (PLT-177)', () => {
       false,
       false,
     ]);
+  });
+});
+
+// The chain of `sweep`: 0 trigger, 1 the For each step, 2 and 3 its conditions, 4 and 5 its steps, 6 Notify.
+const sweep: Definition = {
+  trigger: { kind: 'schedule', every: 'daily', at: '02:00' },
+  actions: [
+    {
+      type: 'for_each',
+      set: { kind: 'inactive', months: 6 },
+      when: { kind: 'all', items: [labelled('old'), labelled('x')] },
+      steps: [{ type: 'archive' }, { type: 'add_label', label: 'done' }],
+    },
+    { type: 'notify', to: 'owner', text: 'Done.' },
+  ],
+};
+
+describe('a For each step and its arm (spec 121, wave AU5)', () => {
+  const chain = toChain(sweep);
+
+  it('makes the cards of an arm follow their For each step, its conditions before its steps', () => {
+    expect(chain.cards.map((c) => c.kind)).toEqual([
+      'trigger',
+      'action',
+      'condition',
+      'condition',
+      'action',
+      'action',
+      'action',
+    ]);
+    expect(chain.cards.map((c) => armOf(c))).toEqual([
+      undefined,
+      undefined,
+      'card-1',
+      'card-1',
+      'card-1',
+      'card-1',
+      undefined,
+    ]);
+    expect(blockAt(chain, 1)).toHaveLength(5);
+    expect(blockAt(chain, 6)).toHaveLength(1);
+  });
+
+  it('gives the same rule back, and keeps the arm in the numbers of the server', () => {
+    expect(toDefinition(chain)).toEqual(sweep);
+    expect(canonical(toDefinition(chain))).toBe(canonical(sweep));
+    expect(chain.cards.map((_, i) => stepNumber(chain, i))).toEqual([null, 0, null, null, null, null, 1]);
+  });
+
+  it('keeps the conditions of an arm as the one tree a client saved', () => {
+    const single: Definition = {
+      ...sweep,
+      actions: [
+        { ...sweep.actions[0], when: { kind: 'any', items: [labelled('a'), labelled('b')] } } as never,
+      ],
+    };
+    expect(toChain(single).cards.map((c) => c.kind)).toEqual([
+      'trigger',
+      'action',
+      'group',
+      'action',
+      'action',
+    ]);
+    expect(toDefinition(toChain(single))).toEqual(single);
+  });
+
+  it('keeps a For each step another client put inside an arm, with what it holds', () => {
+    const nested: Definition = {
+      trigger: { kind: 'manual' },
+      actions: [
+        {
+          type: 'for_each',
+          set: { kind: 'owner_disabled' },
+          steps: [{ type: 'for_each', set: { kind: 'owner_disabled' }, steps: [{ type: 'archive' }] }],
+        },
+      ],
+    };
+    expect(toDefinition(toChain(nested))).toEqual(nested);
+    expect(toChain(nested).cards.map((c) => c.kind)).toEqual(['trigger', 'action', 'action']);
+  });
+
+  it('is a placeholder until a set is chosen, and is then left out with nothing in it', () => {
+    const { chain: added, index } = addAfter(toChain(rule), 5, 'for_each');
+    expect(placeholderCount(added)).toBe(1);
+    expect(isPlaceholder(added.cards[index] as Card)).toBe(true);
+    expect(toDefinition(added)).toEqual(rule);
+    expect(kindsAfter(added, index)).toEqual([]);
+    expect(kindsAfter(added, index, 'arm')).toEqual([]);
+  });
+
+  it('refuses the order of an arm that a rule cannot have', () => {
+    const [trigger, forEach, c1, c2, a1, a2, notify] = chain.cards as [
+      Card,
+      Card,
+      Card,
+      Card,
+      Card,
+      Card,
+      Card,
+    ];
+    expect(orderRefusal([trigger, forEach, c1, c2, a1, a2, notify])).toBeNull();
+    expect(orderRefusal([trigger, forEach, a1, c1, c2, a2, notify])).toBe('wrong_group');
+    expect(orderRefusal([trigger, notify, c1, forEach])).toBe('wrong_group');
+    expect(orderRefusal([trigger, forEach, notify, a1])).toBe('wrong_group');
+    expect(orderRefusal([forEach, trigger])).toBe('above_trigger');
+  });
+});
+
+describe('adding a step in an arm', () => {
+  const chain = toChain(sweep);
+
+  it('offers what fits at each place: the arm before its conditions, after them, after its steps and below it', () => {
+    expect(kindsAfter(chain, 1, 'arm')).toEqual(['condition']);
+    expect(kindsAfter(chain, 3, 'arm')).toEqual(['condition', 'action']);
+    expect(kindsAfter(chain, 5, 'arm')).toEqual(['action']);
+    expect(kindsAfter(chain, 5, 'top')).toEqual(['for_each', 'action']);
+    expect(kindsAfter(chain, 1, 'top')).toEqual(['for_each', 'action']);
+  });
+
+  it('offers no place below the arm after a card that is not its last, and none inside after a plain card', () => {
+    expect(kindsAfter(chain, 3, 'top')).toEqual([]);
+    expect(kindsAfter(chain, 6, 'arm')).toEqual([]);
+    expect(kindsAfter(chain, 0, 'arm')).toEqual([]);
+  });
+
+  it('puts a step of an arm in its arm, and a step below it after the whole arm', () => {
+    const inside = addAfter(chain, 5, 'action', 'arm');
+    expect(inside.index).toBe(6);
+    expect(armOf(inside.chain.cards[6] as Card)).toBe('card-1');
+    const below = addAfter(chain, 1, 'action', 'top');
+    expect(below.index).toBe(6);
+    expect(armOf(below.chain.cards[6] as Card)).toBeUndefined();
+    expect(toDefinition(inside.chain)).toEqual(sweep);
+    expect(toDefinition(below.chain)).toEqual(sweep);
+  });
+
+  it('never puts a For each step in an arm, and nothing follows a placeholder in it', () => {
+    expect(addAfter(chain, 5, 'for_each', 'arm').chain).toBe(chain);
+    const inside = addAfter(chain, 5, 'action', 'arm').chain;
+    expect(kindsAfter(inside, 6, 'arm')).toEqual([]);
+    expect(kindsAfter(inside, 6, 'top')).toEqual([]);
+    expect(kindsAfter(inside, 1, 'top')).toEqual([]);
+  });
+});
+
+describe('removing and copying a For each step', () => {
+  const chain = toChain(sweep);
+
+  it('removes the step with its arm, and Undo puts both back where they were', () => {
+    const removed = removeAt(chain, 1);
+    expect(removed.cards.map((c) => c.key)).toEqual(['card-0', 'card-6']);
+    expect(toDefinition(restoreAt(removed, 1, blockAt(chain, 1)))).toEqual(sweep);
+  });
+
+  it('removes one card of an arm alone', () => {
+    expect(removeAt(chain, 4).cards).toHaveLength(6);
+    expect(toDefinition(removeAt(chain, 4)).actions[0]?.steps).toEqual([
+      { type: 'add_label', label: 'done' },
+    ]);
+  });
+
+  it('copies the step with its arm below it, in an arm of its own and with keys of its own', () => {
+    const copied = copyAt(chain, 1);
+    expect(copied.index).toBe(6);
+    const rule = toDefinition(copied.chain);
+    expect(rule.actions).toHaveLength(3);
+    expect(rule.actions[1]).toEqual(sweep.actions[0]);
+    const keys = copied.chain.cards.map((c) => c.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(copied.chain.cards.slice(7, 11).every((c) => armOf(c) === copied.chain.cards[6]?.key)).toBe(true);
+  });
+
+  it('copies a card of an arm inside that arm, right after it', () => {
+    const copied = copyAt(chain, 4);
+    expect(copied.index).toBe(5);
+    expect(armOf(copied.chain.cards[5] as Card)).toBe('card-1');
+    expect(toDefinition(copied.chain).actions[0]?.steps).toHaveLength(3);
+  });
+});
+
+describe('the place of a card of an arm', () => {
+  const chain = toChain(sweep);
+
+  it('names the step by its own place inside the step that holds it', () => {
+    expect(chain.cards.map((_, i) => whereOf(chain, i))).toEqual([
+      null,
+      'step/0',
+      'step/0/condition/0',
+      'step/0/condition/1',
+      'step/0/step/0',
+      'step/0/step/1',
+      'step/1',
+    ]);
+  });
+
+  it('says where the check lists the values of a card', () => {
+    expect(chain.cards.map((_, i) => valuesPlace(chain, i))).toEqual([
+      null,
+      'step/0',
+      'step/0/conditions',
+      'step/0/conditions',
+      'step/0/step/0',
+      'step/0/step/1',
+      'step/1',
+    ]);
+    expect(valuesPlace(toChain(rule), 1)).toBe('conditions');
+  });
+
+  it('counts the place of a card among those of its own arm', () => {
+    expect(placeOf(chain, 5)).toEqual({ place: 2, of: 2 });
+    expect(placeOf(chain, 3)).toEqual({ place: 2, of: 2 });
+    expect(placeOf(chain, 6)).toEqual({ place: 2, of: 2 });
+  });
+
+  it('puts each problem of an arm on the card it is about', () => {
+    const placed = placeProblems(chain, [
+      { step: 0, message: 'm', where: 'step/0/set' },
+      { step: 0, message: 'm', where: 'step/0/steps' },
+      { step: 0, message: 'm', where: 'step/0/condition/1' },
+      { step: 0, message: 'm', where: 'step/0/conditions' },
+      { step: 0, message: 'm', where: 'step/0/step/1' },
+      { step: 1, message: 'm', where: 'step/1' },
+    ]);
+    expect(placed.byCard.map((list) => list.length)).toEqual([0, 2, 1, 2, 0, 1, 1]);
+    expect(placed.general).toHaveLength(0);
+  });
+
+  it('shows a problem of an arm card that is not there on the For each step, and never on the main line', () => {
+    const plain = placeProblems(toChain(rule), [{ step: 1, message: 'm', where: 'step/1/conditions' }]);
+    expect(plain.byCard.map((list) => list.length)).toEqual([0, 0, 0, 0, 1, 0]);
+  });
+
+  it('says that a card went into an arm or out of one, as a move', () => {
+    const out = moveTo(chain, 5, 6).chain;
+    expect(armOf(out.cards[5] as Card)).toBeUndefined();
+    expect(changeBetween(chain, out)).toMatchObject({ kind: 'moved', card: { key: 'card-5' } });
   });
 });
 
@@ -372,106 +594,6 @@ describe('the canonical form of a definition', () => {
   it('differs when a value changes, and keeps an empty list of actions', () => {
     expect(canonical(rule)).not.toBe(canonical({ ...rule, actions: [{ type: 'archive' }] }));
     expect(canonical({ trigger: { kind: 'manual' }, actions: [] })).toContain('"actions":[]');
-  });
-});
-
-// The chain of `rule`: 0 trigger, 1 and 2 conditions, 3 to 5 actions. A slot is the gap before a card.
-describe('dragging a step into a slot', () => {
-  const chain = toChain(rule);
-  const order = (c: typeof chain) => c.cards.map((card) => card.key.replace('card-', '')).join(' ');
-
-  it('never lets the trigger be dragged, and says so', () => {
-    for (const slot of [0, 1, 3, 6]) expect(dropRefusal(chain, 0, slot)).toBe('trigger_stays');
-    expect(dropRefusal(chain, 9, 1)).toBe('trigger_stays');
-    expect(moveTo(chain, 0, 3).chain).toBe(chain);
-  });
-
-  it('refuses a place above the trigger', () => {
-    expect(dropRefusal(chain, 1, 0)).toBe('above_trigger');
-    expect(dropRefusal(chain, 5, 0)).toBe('above_trigger');
-    expect(moveTo(chain, 5, 0).chain).toBe(chain);
-  });
-
-  it('refuses a place outside the chain', () => {
-    expect(dropRefusal(chain, 1, -1)).toBe('nowhere');
-    expect(dropRefusal(chain, 1, chain.cards.length + 1)).toBe('nowhere');
-    expect(dropRefusal(chain, 1, 1.5)).toBe('nowhere');
-  });
-
-  it('keeps the conditions above the actions: a condition may not go below an action, nor an action above a condition', () => {
-    expect(dropRefusal(chain, 1, 4)).toBe('wrong_group');
-    expect(dropRefusal(chain, 2, 6)).toBe('wrong_group');
-    expect(dropRefusal(chain, 3, 1)).toBe('wrong_group');
-    expect(dropRefusal(chain, 5, 2)).toBe('wrong_group');
-    expect(moveTo(chain, 1, 4).chain).toBe(chain);
-  });
-
-  it('allows the last place of its own kind, at the edge between the kinds', () => {
-    expect(dropRefusal(chain, 1, 3)).toBeNull();
-    expect(dropRefusal(chain, 3, 3)).toBeNull();
-    expect(dropRefusal(chain, 3, 6)).toBeNull();
-    expect(dropRefusal(chain, 5, 3)).toBeNull();
-  });
-
-  it('counts the gaps beside the step as its own place, and leaves the chain as it is', () => {
-    expect(dropRefusal(chain, 4, 4)).toBeNull();
-    expect(dropRefusal(chain, 4, 5)).toBeNull();
-    expect(moveTo(chain, 4, 4)).toEqual({ chain, index: 4 });
-    expect(moveTo(chain, 4, 5).chain).toBe(chain);
-  });
-
-  it('puts a step into a slot above it, and says where it landed', () => {
-    const moved = moveTo(chain, 5, 3);
-    expect(moved.index).toBe(3);
-    expect(order(moved.chain)).toBe('0 1 2 5 3 4');
-    expect(toDefinition(moved.chain).actions.map((a) => a.type)).toEqual([
-      'archive',
-      'find_pages',
-      'add_label',
-    ]);
-  });
-
-  it('puts a step into a slot below it, and says where it landed', () => {
-    const moved = moveTo(chain, 3, 6);
-    expect(moved.index).toBe(5);
-    expect(order(moved.chain)).toBe('0 1 2 4 5 3');
-  });
-
-  it('moves a condition among the conditions, as Move up does', () => {
-    const dragged = moveTo(chain, 2, 1);
-    expect(order(dragged.chain)).toBe('0 2 1 3 4 5');
-    expect(dragged.chain).toEqual(moveAt(chain, 2, -1).chain);
-  });
-
-  it('keeps every card and its key', () => {
-    const moved = moveTo(chain, 5, 3).chain;
-    expect([...moved.cards.map((c) => c.key)].sort()).toEqual([...chain.cards.map((c) => c.key)].sort());
-  });
-
-  it('says the index a step lands on', () => {
-    expect(landingIndex(5, 3)).toBe(3);
-    expect(landingIndex(3, 6)).toBe(5);
-    expect(landingIndex(3, 3)).toBe(3);
-    expect(landingIndex(3, 4)).toBe(3);
-  });
-});
-
-describe('the slot under the pointer', () => {
-  const middles = [10, 30, 50, 70];
-
-  it('is the number of cards whose middle lies above the pointer', () => {
-    expect(dropSlot(middles, 0)).toBe(0);
-    expect(dropSlot(middles, 11)).toBe(1);
-    expect(dropSlot(middles, 60)).toBe(3);
-    expect(dropSlot(middles, 500)).toBe(4);
-  });
-
-  it('puts a pointer exactly on a middle before that card', () => {
-    expect(dropSlot(middles, 30)).toBe(1);
-  });
-
-  it('has no slot but 0 for no cards', () => {
-    expect(dropSlot([], 40)).toBe(0);
   });
 });
 

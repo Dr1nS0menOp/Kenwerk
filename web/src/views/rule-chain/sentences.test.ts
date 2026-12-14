@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../locales/en.json';
 import {
   ACTIONS,
+  FOR_EACH_SETS,
   COMPARISONS,
   CONDITION_KINDS,
   PAGE_FIELDS,
@@ -11,9 +12,19 @@ import {
   comparisonsOfField,
   type Condition,
   type RuleAction,
+  type RuleSet,
 } from '../rule-definition';
 import type { Card } from './chain-model';
-import { actsOnPage, cardSentence, kindKey, problemKey, titleKey, type Sentence } from './sentences';
+import {
+  actsOnPage,
+  cardSentence,
+  kindKey,
+  lookOf,
+  problemKey,
+  titleKey,
+  wordKind,
+  type Sentence,
+} from './sentences';
 
 /** The words under a key, with the plural forms i18next picks from a count. */
 function words(key: string, count?: number): string | undefined {
@@ -351,7 +362,74 @@ describe('the words of a problem', () => {
       'choose_review',
       'give_review_days',
       'choose_comments',
+      'choose_set',
+      'choose_months',
+      'choose_related',
+      'criterion_twice',
+      'not_a_criterion',
+      'give_dates',
+      'set_needs_page',
+      'no_steps',
+      'nested_for_each',
+      'find_in_for_each',
     ];
     for (const code of codes) expect(words(problemKey(code)), code).toBeTruthy();
+  });
+});
+
+describe('a For each step', () => {
+  const forEach = (set?: RuleSet): Card => action({ type: 'for_each', ...(set ? { set } : {}) });
+  const filled: RuleSet[] = [
+    { kind: 'inactive', months: 6 },
+    { kind: 'inactive', months: 12, with_parents: true },
+    { kind: 'owner_disabled' },
+    { kind: 'related', related: 'children' },
+    { kind: 'related', related: 'linked_from' },
+    { kind: 'pages_with_tasks' },
+    { kind: 'pages_with_tasks', overdue: true },
+    { kind: 'criteria', criteria: [{ kind: 'owner_disabled' }] },
+  ];
+
+  it('has a title for each set it can go through', () => {
+    for (const kind of FOR_EACH_SETS) {
+      expect(words(titleKey(forEach({ kind }))), kind).toBeTruthy();
+    }
+  });
+
+  it('is a whole sentence for each set, filled', () => {
+    for (const set of filled) expectWhole(cardSentence(forEach(set), {}));
+  });
+
+  it('says what is missing when a set lacks its months, its relation or its rows', () => {
+    const lacking: RuleSet[] = [
+      { kind: 'inactive' },
+      { kind: 'inactive', months: 5 },
+      { kind: 'related' },
+      { kind: 'criteria' },
+    ];
+    for (const set of lacking) {
+      const sentence = cardSentence(forEach(set), {});
+      expect(sentence.tone, set.kind).toBe('needs');
+      expectWhole(sentence);
+    }
+  });
+
+  it('is a placeholder until a set is chosen, and says so', () => {
+    const card = forEach();
+    expectWhole(cardSentence(card, {}));
+    expect(wordKind(card)).toBe('for_each');
+    expect(words(kindKey(card))).toBeTruthy();
+    expect(words(titleKey(card))).toBeTruthy();
+  });
+
+  it('is its own kind and look, apart from the other actions', () => {
+    expect(wordKind(forEach({ kind: 'owner_disabled' }))).toBe('for_each');
+    expect(lookOf(forEach({ kind: 'owner_disabled' }))).toBe('for_each');
+    expect(lookOf(action({ type: 'archive' }))).toBe('action');
+    expect(wordKind(action({ type: 'archive' }))).toBe('action');
+  });
+
+  it('does not act on the pages a Find pages step found', () => {
+    expect(actsOnPage(forEach({ kind: 'owner_disabled' }))).toBe(false);
   });
 });
