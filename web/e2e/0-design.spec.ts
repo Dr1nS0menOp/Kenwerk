@@ -3149,6 +3149,8 @@ test.describe('the look of every kind of screen', () => {
         test('RuleScreen: a step dragged into the arm of a For each step', async ({ browser }) => {
           const page = await newReaderPage(browser, 'light');
           await openRule(page, forEachRuleId, /^For each: Pages not changed for a while/);
+          // The window is short: the last step is brought into view first, with the arm above it.
+          await page.getByRole('button', { name: /^Then: Add a label.*tidied/ }).scrollIntoViewIfNeeded();
           const lifted = await page.getByRole('button', { name: /^Then: Add a label.*tidied/ }).boundingBox();
           const inner = await page
             .getByRole('button', { name: /^Inside the For each step\. Then: Notify/ })

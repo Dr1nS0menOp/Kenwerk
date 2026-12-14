@@ -74,8 +74,9 @@ test.describe('a For each step', () => {
     await expect(page.getByRole('menuitem')).toHaveText(['Condition', 'For each', 'Action']);
     await page.getByRole('menuitem', { name: 'For each' }).click();
     await expect(page.getByRole('heading', { name: 'Which pages does this step go through?' })).toBeFocused();
-    // Nothing follows a step whose set is not chosen, inside it or below it.
-    await expect(page.getByRole('button', { name: 'Add a step', exact: true })).toHaveCount(2);
+    // Nothing follows a step whose set is not chosen: its own add button waits, and it has no arm.
+    await expect(page.getByRole('button', { name: 'Add a step', exact: true })).toBeDisabled();
+    await expect(page.locator('.arm-head')).toHaveCount(0);
     await page.getByRole('button', { name: SET, exact: true }).click();
     await page.getByLabel('Not changed for * (required)').selectOption({ label: '3 months' });
     await expect(
@@ -95,6 +96,8 @@ test.describe('a For each step', () => {
       card(page, /^Inside the For each step\. Then: Add a label\W+Adds the label stale$/),
     ).toBeVisible();
 
+    // Next leaves the step, and the details of the rule, with its name, show again.
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByLabel('Name * (required)').fill('Label stale pages');
     await checkAccessibility(page);
     await page.getByRole('button', { name: 'Save and switch on' }).click();
@@ -181,7 +184,7 @@ test.describe('a For each step', () => {
     await page.getByRole('button', { name: 'Has the label' }).click();
     await page.getByRole('textbox', { name: 'Label * (required)' }).fill('draft');
     // Conditions of an arm stand before its steps.
-    expect(await placed(page)).toEqual(['', 'for each', '', '']);
+    expect(await placed(page)).toEqual(['', 'for each', 'in draft', '']);
     await expect(
       card(page, /^Inside the For each step\. If: Has the label\W+If the page has the label draft$/),
     ).toBeVisible();
@@ -228,7 +231,12 @@ test.describe('a For each step', () => {
   });
 });
 
+// The window is tall in the drags: a pointer below the window reaches nothing, and the arm makes the chain long.
+const TALL_WINDOW = { width: 1280, height: 1400 };
+
 test.describe('dragging into and out of an arm', () => {
+  test.use({ viewport: TALL_WINDOW });
+
   test('a step is dragged into the arm at its end, and out of it again, with the line shown at each place', async ({
     page,
   }) => {
@@ -253,10 +261,10 @@ test.describe('dragging into and out of an arm', () => {
     await dragTo(page, card(page, /Adds the label outside$/), arm.x - 12, last.y + last.height * 0.9);
     await expect(page.locator('.chain-step.drop-after')).toHaveCount(1);
     await expect(page.locator('.chain-step.drop-in-arm')).toHaveCount(0);
-    await expect(said(page)).toHaveText('Add a label would be at place 1 of 1.');
+    await expect(said(page)).toHaveText('Add a label would be at place 2 of 2.');
     await page.mouse.up();
     await expect.poll(() => placed(page)).toEqual(['', 'for each', 'in one', 'in two', 'outside']);
-    await expect(said(page)).toHaveText('Add a label moved out of the For each step, to place 1 of 1');
+    await expect(said(page)).toHaveText('Add a label moved out of the For each step, to place 2 of 2');
   });
 
   test('a For each step is dragged with its arm, and never into another arm', async ({ page }) => {
@@ -290,7 +298,11 @@ test.describe('dragging into and out of an arm', () => {
   });
 
   test('on a touch screen a step is held, dragged into the arm and dropped', async ({ browser }) => {
-    const context = await browser.newContext({ baseURL: 'http://localhost:8080', hasTouch: true });
+    const context = await browser.newContext({
+      baseURL: 'http://localhost:8080',
+      hasTouch: true,
+      viewport: TALL_WINDOW,
+    });
     const page = await context.newPage();
     await openRule(page, 'Touch arm');
     const session = await context.newCDPSession(page);
@@ -327,7 +339,7 @@ test.describe('moving a step across the border of an arm with the keyboard', () 
 
     await page.keyboard.press('Alt+ArrowDown');
     await page.keyboard.press('Alt+ArrowDown');
-    await expect(said(page)).toHaveText('Add a label moved out of the For each step, to place 1 of 1');
+    await expect(said(page)).toHaveText('Add a label moved out of the For each step, to place 2 of 2');
     await expect.poll(() => placed(page)).toEqual(['', 'for each', 'in one', 'in two', 'outside']);
   });
 
@@ -337,7 +349,7 @@ test.describe('moving a step across the border of an arm with the keyboard', () 
     await openRule(page, 'Menu arm');
     await card(page, /Adds the label one$/).click();
     await page.getByRole('button', { name: 'Move up' }).click();
-    await expect(said(page)).toHaveText('Add a label moved out of the For each step, to place 1 of 1');
+    await expect(said(page)).toHaveText('Add a label moved out of the For each step, to place 1 of 3');
     await expect.poll(() => placed(page)).toEqual(['', 'one', 'for each', 'in two', 'outside']);
     await page.getByRole('button', { name: 'Move down' }).click();
     await expect(said(page)).toHaveText('Add a label moved into the For each step, to place 1 of 2');
@@ -357,6 +369,7 @@ test.describe('on narrow screens, from right to left, and zoomed', () => {
   test('the arm sits at the start side from right to left, and a step is dragged into it', async ({
     page,
   }) => {
+    await page.setViewportSize(TALL_WINDOW);
     await openRule(page, 'Arm rtl');
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
     const head = await boxOf(page.locator('.arm-head'));
