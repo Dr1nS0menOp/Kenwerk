@@ -88,16 +88,25 @@ func (s *Service) armStep(ctx context.Context, r *run, key string, a Action, pag
 	if r.finished(key) {
 		return nil
 	}
+	if err := ctx.Err(); err != nil {
+		return err // the worker stops between steps
+	}
+	if r.interruptedEarlier(key) {
+		return s.saveSteps(ctx, r)
+	}
 	if r.actions > maxActions {
 		r.note(Step{Key: key, Action: a.Type, State: stepSkipped, Note: "limit_of_actions", PageID: &page})
 		return s.saveSteps(ctx, r)
+	}
+	if err := s.begin(ctx, r, key, a, &page); err != nil {
+		return err
 	}
 	st, err := s.doStep(ctx, r, key, a, &page)
 	if note := refusal(err); note != "" {
 		st.State, st.Note, err = stepSkipped, note, nil
 	}
-	r.steps = append(r.steps, st)
-	if saveErr := s.saveSteps(ctx, r); saveErr != nil {
+	r.record(st)
+	if saveErr := s.saveOutcome(ctx, r); saveErr != nil {
 		return saveErr
 	}
 	return err

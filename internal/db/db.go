@@ -41,6 +41,51 @@ const defaultMaxConns = 20
 
 // Open creates a connection pool and checks that the database answers.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	pool, err := newPool(ctx, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("db: cannot reach database: %w", err)
+	}
+	return pool, nil
+}
+
+// SidePool says what a small pool beside the pool of work is for.
+type SidePool struct {
+	// Name is the application_name its connections show in pg_stat_activity.
+	Name string
+	// Conns is the most connections it holds.
+	Conns int32
+}
+
+// Side pools of every node. Each connects at its first use, not before, and holds a
+// connection only while it is used and five minutes after.
+var (
+	// ReadinessPool checks the database for readiness, so the check never waits behind the
+	// work of a node whose own pool is full (ARC-235). Two connections let a check that hangs
+	// leave room for the next.
+	ReadinessPool = SidePool{Name: "kenwerk-readiness", Conns: 2}
+	// RenewalPool renews the leases of periodic tasks and the heartbeats of jobs, so a full
+	// pool of work does not end work that is alive.
+	RenewalPool = SidePool{Name: "kenwerk-renewals", Conns: 2}
+)
+
+// OpenSide creates a side pool, without connecting.
+func OpenSide(ctx context.Context, url string, side SidePool) (*pgxpool.Pool, error) {
+	return newPool(ctx, url, func(cfg *pgxpool.Config) {
+		cfg.MaxConns = side.Conns
+		cfg.MinConns = 0
+		cfg.ConnConfig.RuntimeParams["application_name"] = side.Name
+	})
+}
+
+// newPool creates a pool with the settings of every pool of Kenwerk, changed by tune, without
+// connecting.
+func newPool(ctx context.Context, url string, tune func(*pgxpool.Config)) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		// Never echo the URL: it contains the password.
@@ -64,16 +109,13 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	}
 	cfg.ConnConfig.Tracer = &queryCounter{trace: tracing.QueryTracer()}
 	hardenTLS(cfg.ConnConfig)
+	if tune != nil {
+		tune(cfg)
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("db: create pool: %w", err)
-	}
-	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("db: cannot reach database: %w", err)
 	}
 	return pool, nil
 }

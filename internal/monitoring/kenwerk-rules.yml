@@ -94,6 +94,18 @@ groups:
         labels: {severity: ticket}
         annotations:
           summary: "Background jobs failed in the last hour: look under Care in the console."
+      - alert: KenwerkWebhooksBehind
+        expr: kenwerk_webhook_delivery_lag_seconds > 300
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "Webhook deliveries that are due have waited more than 5 minutes: look at the worker log and the slowest endpoints."
+      - alert: KenwerkNodeBusy
+        expr: kenwerk_node_busy == 1
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "A node has had every database connection taken, or a long queue, for 10 minutes: it still serves, but slowly. Add a node or connections (docs/operations/limits.md)."
       - alert: KenwerkOutboxNotDraining
         expr: kenwerk_outbox_stuck > 0
         for: 10m

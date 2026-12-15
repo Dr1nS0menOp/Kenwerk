@@ -312,6 +312,7 @@ func TestAFailureAtAnyStepOfASetLeavesNoTrace(t *testing.T) {
 	}
 	e.sql("UPDATE pending_file_copies SET queued_at = now() - interval '2 hours'")
 	e.runTask("collect-pending-copies")
+	e.sql("UPDATE storage_deletions SET queued_at = now() - interval '6 hours 1 minute'")
 	e.runTask("drain-storage")
 	if got := filesUnder(t, dataDir); got != storedBefore {
 		t.Fatalf("stored files: %d, before %d", got, storedBefore)
@@ -326,6 +327,7 @@ func TestAFailureAtAnyStepOfASetLeavesNoTrace(t *testing.T) {
 	}
 	e.sql("UPDATE pending_file_copies SET queued_at = now() - interval '2 hours'")
 	e.runTask("collect-pending-copies")
+	e.sql("UPDATE storage_deletions SET queued_at = now() - interval '6 hours 1 minute'")
 	e.runTask("drain-storage")
 	if got := filesUnder(t, dataDir); got != storedBefore+1 {
 		t.Fatalf("the committed copy must stay: %d, before %d", got, storedBefore)

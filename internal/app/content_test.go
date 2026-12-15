@@ -644,6 +644,11 @@ func TestDeleteRestoreAndPurge(t *testing.T) {
 	if pagesLeft+versions+searchRows+files != 0 || queued != 1 {
 		t.Fatalf("after purge: pages=%d versions=%d search=%d files=%d queued=%d", pagesLeft, versions, searchRows, files, queued)
 	}
+	// The file stays for a while, so a backup whose dump still holds the page finds it.
+	if n, err := e.app.Attachments().DrainDeletions(context.Background()); err != nil || n != 0 {
+		t.Fatalf("a file was removed at once: %d %v", n, err)
+	}
+	e.sql("UPDATE storage_deletions SET queued_at = now() - interval '6 hours 1 minute'")
 	if n, err := e.app.Attachments().DrainDeletions(context.Background()); err != nil || n != 1 {
 		t.Fatalf("drain: %d %v", n, err)
 	}

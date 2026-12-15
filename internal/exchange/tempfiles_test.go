@@ -6,8 +6,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/worker"
 )
 
 // agedFile makes a file and gives it the time at.
@@ -81,5 +84,15 @@ func TestTheSweepOfAMissingFolderIsNoFailure(t *testing.T) {
 	s := &Service{tempDir: filepath.Join(t.TempDir(), "never-made")}
 	if err := s.SweepTempFiles(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The backup leaves the temporary files of this package out of the data folder, so a file that
+// comes and goes while it packs cannot fail it; it must know every name they are given.
+func TestTheBackupKnowsTheNamesOfTheTemporaryFiles(t *testing.T) {
+	for _, prefix := range tempPrefixes {
+		if !slices.Contains(worker.RootTemporaryPrefixes(), prefix) {
+			t.Errorf("the backup would pack the temporary files %s*", prefix)
+		}
 	}
 }

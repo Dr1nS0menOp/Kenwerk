@@ -45,7 +45,7 @@ Rough figures for 5,000 people over five years. They are to plan with, not measu
 
 - **ARC-188** · built · `storage.Store` has four methods: `Put`, `Open`, `Delete`, `Healthy`. Disk is the first store.
 - **ARC-189** · built · A file on disk is written to a temporary name first, so a failed upload leaves nothing.
-- **ARC-190** · built · Removing a file is queued in the same transaction as the delete (`storage_deletions`), and worked off later. A crash can never leave a file behind for good.
+- **ARC-190** · built · Removing a file is queued in the same transaction as the delete (`storage_deletions`), and worked off later. A crash can never leave a file behind for good. Since wave FX19 a file is removed 6 hours after it was queued, so a backup that dumped the database before the removal still finds every file the dump points at.
 - **ARC-191** · built · `Store` gains `List`, to find files nothing points to.
 - **ARC-192** · phase 3 · The S3 store implements the same interface. `Open` needs a reader that seeks, so range reads replace the local file. S3 reads its own writes at once, so an upload can be read straight after.
 - **ARC-193** · phase 3 · Files always stream through the API, with no presigned addresses. A presigned address would skip the permission check, the audit of a download, and our locked-down headers. API nodes carry the bytes, and that is the price. See the trade-offs in chapter 9.

@@ -20,7 +20,8 @@ import (
 
 // A backup as the shell made it (spec 118, D8): the same files with the same names, so
 // scripts/restore.sh and the restore of spec 059 read it unchanged. pg_dump, tar and gpg are
-// outside tools; the checksums, the folder that appears only whole and the prune are Go.
+// outside tools; the packing of the stored files, the checksums, the folder that appears only
+// whole and the prune are Go.
 
 // Command is an outside tool with its arguments. It never runs through a shell, so no name or
 // path can become a command.
@@ -38,6 +39,8 @@ type Runner interface {
 	// Pipe runs from with its output into to, or to alone when from is nil, and fails when
 	// either fails.
 	Pipe(ctx context.Context, from *Command, to Command) error
+	// Feed runs to with what write writes as its input, and fails when either fails.
+	Feed(ctx context.Context, write func(io.Writer) error, to Command) error
 }
 
 // Folders are where the worker reads and writes (spec 118, D9). The defaults are those of the
@@ -253,22 +256,36 @@ func (b *Backuper) dump(ctx context.Context, work string) error {
 	return b.Runner.Pipe(ctx, &dump, b.encrypt(filepath.Join(work, "database.dump.gpg"), ""))
 }
 
-// packFiles packs the data folder without the keys, which go apart, and without the queue's
-// folder.
+// packFiles packs the data folder without the keys, which go apart, without the queue's
+// folder, and without temporary files.
 func (b *Backuper) packFiles(ctx context.Context, work string) error {
 	f := b.Folders
-	args := []string{"-C", f.Data, "-czf", "-"}
-	excluded := []string{"./master.key", "./master.key.next", "./master.key.previous", "./nats"}
+	excluded := []string{"master.key", "master.key.next", "master.key.previous", "nats"}
 	// The master key may have another name inside the data folder.
-	if rel, err := filepath.Rel(f.Data, f.MasterKey); err == nil && !strings.HasPrefix(rel, "..") {
-		in := "./" + filepath.ToSlash(rel)
+	if in, ok := keyInData(f.Data, f.MasterKey); ok {
 		excluded = append(excluded, in, in+".next", in+".previous")
 	}
-	for _, e := range excluded {
-		args = append(args, "--exclude="+e)
+	p := packer{root: f.Data, excluded: excluded, log: b.Log, open: os.Open}
+	return b.Runner.Feed(ctx, p.pack, b.encrypt(filepath.Join(work, "files.tar.gz.gpg"), ""))
+}
+
+// keyInData gives the path of the master key inside the data folder, with the links of both
+// resolved, as the packer walks the folder a link points at. ok is false for a key outside it.
+func keyInData(data, key string) (string, bool) {
+	rel, err := filepath.Rel(resolved(data), filepath.Join(resolved(filepath.Dir(key)), filepath.Base(key)))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
 	}
-	args = append(args, ".")
-	return b.Runner.Pipe(ctx, &Command{Name: "tar", Args: args}, b.encrypt(filepath.Join(work, "files.tar.gz.gpg"), ""))
+	return filepath.ToSlash(rel), true
+}
+
+// resolved is path with its links resolved. A path that cannot be resolved stays as it is: a
+// data folder that cannot be reached fails the packer, and a key that cannot fails its own step.
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
 }
 
 // encryptKeys encrypts the master key, and the keys of a replacement beside it (spec 034).

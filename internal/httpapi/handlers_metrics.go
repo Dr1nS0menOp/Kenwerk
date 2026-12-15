@@ -33,7 +33,11 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", metrics.ContentType)
 	w.Header().Set("Cache-Control", "no-store")
-	if err := s.requests.Write(w, s.deps.Gauges(r.Context())); err != nil {
+	busy := metrics.Gauge{Name: "kenwerk_node_busy", Help: "Whether every connection of this node is taken or a queue of it is long; it still serves.", Value: 0}
+	if s.busy() {
+		busy.Value = 1
+	}
+	if err := s.requests.Write(w, append(s.deps.Gauges(r.Context()), busy)); err != nil {
 		s.deps.Log.Warn("metrics: writing the answer failed", "error", err, "request_id", RequestIDFrom(r.Context()))
 	}
 }

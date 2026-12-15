@@ -14,6 +14,8 @@ Written for: operators. Goal from blueprint 07: lose at most 4 hours of work, an
 
 A backup holds all of these, each encrypted with AES-256. The queue data (`nats/`) needs no backup: the outbox in the database holds what was not delivered yet.
 
+**A backup of a running installation is whole.** The database is dumped first, then the stored files are packed. A file removed from a page stays on disk for 6 hours after its removal, so every file the dump still points at is there while a backup takes less than that. The worker packs the files itself: temporary files (an upload that is not whole yet, the check of `/readyz`, the files of imports, exports and the scanner) stay out, a file whose removal was decided before is noted in the log and left out, and any other file that cannot be read fails the backup. The archive is the same gzipped tar as before, so a restore reads it unchanged.
+
 ## The backup key
 
 `sh scripts/setup-secrets.sh` makes it as `backup-key/backup.key`, beside `compose.yaml` but outside `secrets/`, which every backup holds. On an installation from before spec 054, run the script once more: it makes what is missing and overwrites nothing. To make a key by hand:

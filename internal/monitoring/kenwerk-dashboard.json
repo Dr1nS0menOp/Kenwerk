@@ -71,7 +71,8 @@
         { "refId": "A", "expr": "max(kenwerk_jobs_queued)", "legendFormat": "jobs queued" },
         { "refId": "B", "expr": "max(kenwerk_outbox_unpublished)", "legendFormat": "events waiting" },
         { "refId": "C", "expr": "max(kenwerk_mail_queued)", "legendFormat": "mails waiting" },
-        { "refId": "D", "expr": "max(kenwerk_event_failures)", "legendFormat": "events that gave up" }
+        { "refId": "D", "expr": "max(kenwerk_event_failures)", "legendFormat": "events that gave up" },
+        { "refId": "E", "expr": "max(kenwerk_webhook_deliveries_due)", "legendFormat": "webhooks due" }
       ]
     },
     {

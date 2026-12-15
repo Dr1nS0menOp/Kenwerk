@@ -290,9 +290,12 @@ func TestTheCleanerRemovesOnlyOldFinishedWork(t *testing.T) {
 // Every metric the shipped rules and dashboard use is one the server sends, so a rename
 // breaks this test and not an operator's alert (spec 051, D9).
 func TestTheMonitoringFilesUseOnlyMetricsTheServerSends(t *testing.T) {
-	e := newEnv(t)
+	e := newEnvWith(t, withMetrics)
 	sent := map[string]bool{}
 	var b strings.Builder
+	// What /metrics sends itself, such as the gauge of a busy node, beside the gauges of the app.
+	_, scraped := e.do(e.client(), "GET", "/metrics", "", "Authorization", "Bearer "+metricsToken)
+	b.WriteString(scraped)
 	if err := metrics.NewRequests().Write(&b, e.app.Gauges(context.Background())); err != nil {
 		t.Fatal(err)
 	}

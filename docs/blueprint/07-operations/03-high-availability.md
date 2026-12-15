@@ -32,7 +32,7 @@ Blueprint 07 plans an HA topology for phase 3: two or more `api` and `worker` no
 |---|---|---|
 | Roles `api` and `worker`, one shared key, node list | Built, never run on two machines | OPS-011 |
 | Graceful drain: not ready first, then close | Built | `App.Serve` in `internal/app/app.go`, `ShutdownDelay` in `internal/config/config.go` |
-| `/readyz` with `busy` and `draining` | Built | OPS-021 |
+| `/readyz` with `draining`, and `busy` as a note | Built | OPS-021 |
 | PgBouncer-safe queries | Considered in blueprint 04 (pgx query modes) | `04-architecture/sources.md` |
 | Events kept in an outbox in PostgreSQL until published | Built | `internal/outbox/outbox.go` |
 | Jobs and periodic tasks coordinated through PostgreSQL | Built | ADR-018 |

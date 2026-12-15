@@ -722,13 +722,11 @@ func (w *confluenceWriter) around(ctx context.Context, tx pgx.Tx, plan cfPagePla
 	return nil
 }
 
-// forget removes the stored files of a page that rolled back, which belong to nothing now. One
-// that cannot be removed is logged, so the page itself still fails with its own error.
+// forget queues the stored files of a page that rolled back, which belong to nothing now, for
+// removal. When that fails it is logged, so the page itself still fails with its own error.
 func (w *confluenceWriter) forget(ctx context.Context, stored []string) {
-	for _, key := range stored {
-		if err := w.s.store.Delete(context.WithoutCancel(ctx), key); err != nil && !errors.Is(err, storage.ErrNotFound) {
-			w.s.log.Error("removing a file of a failed page failed", "error", err, "import", w.run.ID)
-		}
+	if err := storage.QueueRolledBack(ctx, w.s.pool, stored); err != nil {
+		w.s.log.Error("queueing the files of a failed page for removal failed", "error", err, "import", w.run.ID)
 	}
 }
 

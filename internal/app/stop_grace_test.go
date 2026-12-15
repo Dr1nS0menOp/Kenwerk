@@ -16,6 +16,10 @@ import (
 // to stop (spec 118, D20): the TimeoutStopSec of deploy/systemd/kenwerk-worker.service.
 const workerStopGrace = 30 * time.Minute
 
+// databaseStopGrace is how long PostgreSQL may take to stop: its shutdown checkpoint writes every
+// changed buffer at once, at most shared_buffers, which can take minutes on a slow disk.
+const databaseStopGrace = 5 * time.Minute
+
 // The worker finishes a backup or a restore that began before it stops, so the platform must
 // wait for it: Compose kills a service ten seconds after SIGTERM unless told otherwise, which
 // cut a running backup (wave FX17).
@@ -113,5 +117,18 @@ func TestTheChartLetsAWorkerPodFinishARunningBackup(t *testing.T) {
 	}
 	if got := time.Duration(seconds) * time.Second; got < workerStopGrace {
 		t.Errorf("a worker pod gets %s to stop, less than %s", got, workerStopGrace)
+	}
+}
+
+// PostgreSQL writes a checkpoint when it stops. Compose kills it ten seconds after the signal
+// unless told otherwise, which cuts the checkpoint off and makes the next start recover.
+func TestComposeLetsPostgreSQLFinishItsShutdownCheckpoint(t *testing.T) {
+	raw := readCompose(t).Services["postgres"].StopGracePeriod
+	got, err := time.ParseDuration(raw)
+	if err != nil {
+		t.Fatalf("the postgres service has stop_grace_period %q, so Compose may kill it in its checkpoint: %v", raw, err)
+	}
+	if got < databaseStopGrace {
+		t.Errorf("postgres gets %s to stop, less than %s", got, databaseStopGrace)
 	}
 }

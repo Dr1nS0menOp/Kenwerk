@@ -65,6 +65,14 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 	} else {
 		gauges = append(gauges, EventGauges(consumers)...)
 	}
+	// The lag of the consumer that writes deliveries says nothing of whether they are sent.
+	if lag, due, err := a.webhooks.DeliveryLag(ctx); err != nil {
+		a.log.Warn("metrics: webhook deliveries unavailable", "error", err)
+	} else {
+		gauges = append(gauges,
+			metrics.Gauge{Name: "kenwerk_webhook_delivery_lag_seconds", Help: "How long the oldest webhook delivery that is due has waited to be sent; 0 = none is due.", Value: lag.Seconds()},
+			metrics.Gauge{Name: "kenwerk_webhook_deliveries_due", Help: "Webhook deliveries due to be sent now.", Value: float64(due)})
+	}
 	// How far an upgrade is (blueprint 07): a contract migration that stays pending long
 	// after every node runs the new release asks for a look.
 	schema, err := db.Status(ctx, a.pool, a.migrations)

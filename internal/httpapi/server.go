@@ -443,13 +443,32 @@ func poolSize(d Deps) int {
 	return int(d.Pool.Config().MaxConns)
 }
 
-// ready adds the queues of this node to the checks of the app: a node with a long
-// queue says busy, so a load balancer sends people elsewhere (ARC-235).
-func (s *Server) ready(ctx context.Context) error {
+// busy says whether every connection of this node is taken or saving or reading has a long
+// queue. A busy node still serves: its requests wait their turn or are told to come back.
+func (s *Server) busy() bool {
 	if s.admission.overloaded() {
-		return ReadyError("busy")
+		return true
 	}
-	return s.deps.Ready(ctx)
+	if s.deps.Pool == nil {
+		return false
+	}
+	stat := s.deps.Pool.Stat()
+	return stat.AcquiredConns() >= stat.MaxConns()
+}
+
+// readyNotes add "busy" to the notes of the app. Busy is a note, never a reason to be out of
+// service: a load balancer that took busy nodes out would move their load to the others, or
+// with every node busy send it nowhere, and a start whose tasks all take a connection at once
+// would flap (ARC-235). A balancer with a choice may prefer a node without the note.
+func (s *Server) readyNotes(ctx context.Context) []string {
+	var notes []string
+	if s.deps.ReadyNotes != nil {
+		notes = s.deps.ReadyNotes(ctx)
+	}
+	if s.busy() {
+		notes = append(notes, "busy")
+	}
+	return notes
 }
 
 // HealthOnly serves just /livez and /readyz, for processes with role=worker.

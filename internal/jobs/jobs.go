@@ -39,6 +39,12 @@ const (
 // second before it is taken again, so it neither spins nor holds up the jobs behind it.
 var ErrNotYet = errors.New("jobs: not yet")
 
+// ErrCancelled is what a handler returns, wrapped, when what its job was queued for is gone, such
+// as the run of a rule that was deleted. The job ends done with a result that says it was
+// cancelled: nothing failed, so it is not logged as an error and does not count among the jobs that
+// failed. A job keeps the statuses it always had, so no reader of them changes.
+var ErrCancelled = errors.New("jobs: cancelled, what the job was for is gone")
+
 // Job is one unit of queued work.
 type Job struct {
 	ID         uuid.UUID       `json:"id"`
@@ -63,18 +69,44 @@ type Task struct {
 
 // Service queues and runs jobs.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool *pgxpool.Pool
+	// renewals is the pool of renewals; see RenewOver.
+	renewals *pgxpool.Pool
 	log      *slog.Logger
 	handlers map[string]Handler
 	timeout  time.Duration
 	held     func(context.Context) (bool, error)
 	// longKinds are the kinds the slot for short jobs leaves alone.
-	longKinds []string
+	longKinds   []string
+	lease       leaseTiming
+	beat        leaseTiming
+	interrupted map[string]Interrupted
 }
+
+// Interrupted is told of a job of its kind that a stopped worker left running, in the
+// transaction that fails the job, so the module that queued it can settle or queue again what
+// the job was doing. An error leaves the job as it was, to be tried again in the next round.
+type Interrupted func(ctx context.Context, tx pgx.Tx, j Job) error
+
+// Reasons that a job which did not end by itself carries, in its result.
+const (
+	stoppedWorker = "The worker stopped while this job was running."
+	pastTimeLimit = "The job ran past its time limit."
+)
+
+// RenewOver sets the pool that the leases of periodic tasks and the heartbeats of jobs are
+// renewed over, so a pool of work whose every connection is taken does not end work that is
+// alive. Without it they go over the pool of work.
+func (s *Service) RenewOver(p *pgxpool.Pool) { s.renewals = p }
+
+// OnInterrupted sets what is done for a job of kind that did not end well: one that a stopped
+// worker left running, that was cut short, or that failed.
+func (s *Service) OnInterrupted(kind string, f Interrupted) { s.interrupted[kind] = f }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool, log *slog.Logger) *Service {
-	return &Service{pool: pool, log: log, handlers: map[string]Handler{}, timeout: time.Hour}
+	return &Service{pool: pool, renewals: pool, log: log, handlers: map[string]Handler{}, timeout: time.Hour, lease: taskLease, beat: jobBeat,
+		interrupted: map[string]Interrupted{}}
 }
 
 // Register sets the handler for a job kind.
@@ -188,11 +220,12 @@ func (s *Service) runNext(ctx context.Context, skippedKinds []string) (bool, err
 	if held, err := s.isHeld(ctx); err != nil || held {
 		return false, err
 	}
+	asked := time.Now()
 	j, found, err := s.claimNext(ctx, skippedKinds)
 	if err != nil || !found {
 		return false, err
 	}
-	return true, s.runClaimed(ctx, j)
+	return true, s.runClaimed(ctx, j, asked)
 }
 
 // isHeld says whether queued jobs must wait now, as HoldWhile set.
@@ -219,7 +252,7 @@ func (s *Service) claimNext(ctx context.Context, skippedKinds []string) (Job, bo
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "UPDATE jobs SET status = 'running', started_at = now() WHERE id = $1", j.ID)
+		_, err = tx.Exec(ctx, "UPDATE jobs SET status = 'running', started_at = now(), heartbeat_at = now() WHERE id = $1", j.ID)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -231,21 +264,35 @@ func (s *Service) claimNext(ctx context.Context, skippedKinds []string) (Job, bo
 	return j, true, nil
 }
 
-// runClaimed runs a claimed job and stores how it ended, or queues it again when its
+// runClaimed runs a job claimed at asked and stores how it ended, or queues it again when its
 // handler says it is too early.
-func (s *Service) runClaimed(ctx context.Context, j Job) error {
-	spanCtx, end := tracing.Span(ctx, "job", j.Kind)
+func (s *Service) runClaimed(ctx context.Context, j Job, asked time.Time) error {
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopBeating := s.keepRenewing(jobCtx, cancel, renewal{timing: s.beat, since: asked, what: "job: the heartbeat",
+		attrs: []any{"job", j.ID, "kind", j.Kind}, renew: func(ctx context.Context) (bool, error) { return s.showAlive(ctx, j.ID) }})
+	spanCtx, end := tracing.Span(jobCtx, "job", j.Kind)
 	result, runErr := s.run(spanCtx, j)
 	end(runErr)
+	stopBeating()
+	// Every write below changes the job only while it still runs: another worker may have settled
+	// it as left behind while this one was cut off from the database, and that end stays.
 	if errors.Is(runErr, ErrNotYet) {
 		requeue, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		// started_at stays: it marks when the job last tried, which the claim reads.
-		_, err := s.pool.Exec(requeue, "UPDATE jobs SET status = 'queued' WHERE id = $1", j.ID)
+		_, err := s.pool.Exec(requeue, "UPDATE jobs SET status = 'queued' WHERE id = $1 AND status = 'running'", j.ID)
 		return err
 	}
+	if errors.Is(runErr, errCutShort) && !errors.Is(runErr, ErrCancelled) {
+		return s.settleCutShort(ctx, jobCtx, j, runErr)
+	}
 	status := StatusDone
-	if runErr != nil {
+	switch {
+	case errors.Is(runErr, ErrCancelled):
+		s.log.Info("job cancelled", "job", j.ID, "kind", j.Kind, "reason", runErr)
+		result = map[string]any{"cancelled": "What this job was queued for is gone."}
+	case runErr != nil:
 		status = StatusFailed
 		s.log.Error("job failed", "job", j.ID, "kind", j.Kind, "error", runErr)
 		message := "The job failed."
@@ -261,8 +308,38 @@ func (s *Service) runClaimed(ctx context.Context, j Job) error {
 	// A fresh context: the outcome must be stored even during shutdown.
 	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	_, err = s.pool.Exec(store, "UPDATE jobs SET status = $2, result = $3, finished_at = now() WHERE id = $1", j.ID, status, body)
-	return err
+	return s.storeEnd(store, j, status, body)
+}
+
+// storeEnd stores how a job ended, while it still runs. A job that failed is settled by its kind
+// in the same transaction, as a job a stopped worker left: a failure, such as a panic, may have
+// left what the job was for unfinished. When its kind cannot settle it, nothing is stored and the
+// job stays running, so the look for left jobs settles it.
+func (s *Service) storeEnd(ctx context.Context, j Job, status string, body []byte) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE jobs SET status = $2, result = $3, finished_at = now() WHERE id = $1 AND status = 'running'", j.ID, status, body)
+		if err != nil || tag.RowsAffected() == 0 || status != StatusFailed {
+			return err
+		}
+		hook, ok := s.interrupted[j.Kind]
+		if !ok {
+			return nil
+		}
+		if err := hook(ctx, tx, j); err != nil {
+			return fmt.Errorf("jobs: settle the failed job %s: %w", j.ID, err)
+		}
+		return nil
+	})
+}
+
+// showAlive renews the heartbeat of a running job. It reports false when the job no longer runs
+// here: another worker settled it as left behind.
+func (s *Service) showAlive(ctx context.Context, id uuid.UUID) (bool, error) {
+	tag, err := s.renewals.Exec(ctx, "UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND status = 'running'", id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 func (s *Service) run(ctx context.Context, j Job) (result any, err error) {
@@ -277,7 +354,32 @@ func (s *Service) run(ctx context.Context, j Job) (result any, err error) {
 	}()
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	return h(ctx, j)
+	result, err = h(ctx, j)
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%w: %w", errCutShort, err)
+	}
+	return result, err
+}
+
+// errCutShort marks the error of a handler whose job was stopped from outside: by a stop of its
+// worker, by the loss of its heartbeat or by its time limit.
+var errCutShort = errors.New("jobs: cut short")
+
+// settleCutShort ends a job that was stopped from outside as failed and has its kind settle it,
+// in one transaction, as for a job a stopped worker left: what the job was for must not stay
+// unfinished. When that cannot be written now, as with the database gone, the job stays running
+// and the next look for left jobs settles it.
+func (s *Service) settleCutShort(ctx, jobCtx context.Context, j Job, cause error) error {
+	reason := pastTimeLimit
+	if jobCtx.Err() != nil {
+		reason = stoppedWorker
+	}
+	s.log.Warn("a job was stopped before it ended", "job", j.ID, "kind", j.Kind, "reason", reason, "error", cause)
+	// A fresh context: the end must be stored even during shutdown.
+	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_, err := s.settle(settle, j.ID, leftJob{where: "status = 'running'", reason: reason})
+	return err
 }
 
 // generalSlots is how many jobs of any kind one worker runs at once. One more slot
@@ -310,74 +412,133 @@ func (s *Service) workSlot(ctx context.Context, skippedKinds []string) {
 	}
 }
 
-// FailStale marks jobs as failed that a crashed worker left behind.
+// staleJobs picks the running jobs a stopped worker left: those whose heartbeat is older than
+// @beat seconds, and those of a release without a heartbeat that started more than @started
+// seconds ago, past the longest a job may run. A heartbeat older than the start of its job is of
+// an earlier claim, written before a node of that release claimed the job again, so it counts as
+// none. A job whose kind could not settle it waits for the heartbeat that backOff gave it in
+// either case.
+const staleJobs = `status = 'running' AND (
+		(heartbeat_at >= started_at AND heartbeat_at < now() - make_interval(secs => @beat))
+		OR (started_at < now() - make_interval(secs => @started)
+			AND NOT (coalesce(result ? 'settle_tries', false) AND heartbeat_at >= now() - make_interval(secs => @beat))))`
+
+// staleRound is how many left jobs one round settles; the next round takes the rest.
+const staleRound = 500
+
+// staleArgs are the two bounds of staleJobs, in seconds: the heartbeat's, and, for a job without
+// one, the longest a job may run with a margin.
+func (s *Service) staleArgs() pgx.NamedArgs {
+	return pgx.NamedArgs{"beat": s.beat.length.Seconds(), "started": (s.timeout + 10*time.Minute).Seconds()}
+}
+
+// FailStale fails the jobs a stopped worker left running, and tells the kind of each, in the
+// same transaction, so what the job was doing is settled with it. A kind that cannot settle its
+// job leaves it as it was for the next round; the other jobs are settled all the same.
 func (s *Service) FailStale(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `UPDATE jobs SET status = 'failed', finished_at = now(),
-			result = '{"error":"The worker stopped while this job was running."}'
-		WHERE status = 'running' AND started_at < now() - make_interval(secs => $1)`, (s.timeout + 10*time.Minute).Seconds())
-	return err
-}
-
-// claim takes the lease of a task when it is due. A lease row works everywhere,
-// also through PgBouncer, where session-level advisory locks do not.
-func (s *Service) claim(ctx context.Context, t Task, lease time.Duration) (bool, error) {
-	if _, err := s.pool.Exec(ctx, "INSERT INTO job_leases (name) VALUES ($1) ON CONFLICT DO NOTHING", t.Name); err != nil {
-		return false, err
-	}
-	tag, err := s.pool.Exec(ctx, `UPDATE job_leases SET lease_until = now() + make_interval(secs => $2), last_run = now()
-		WHERE name = $1 AND lease_until < now() AND last_run + make_interval(secs => $3) <= now()`,
-		t.Name, lease.Seconds(), t.Every.Seconds())
-	return tag.RowsAffected() == 1, err
-}
-
-// Tick runs every task that is due. Tests call it directly.
-func (s *Service) Tick(ctx context.Context, tasks []Task) {
-	for _, t := range tasks {
-		s.runIfDue(ctx, t)
-	}
-}
-
-func (s *Service) runIfDue(ctx context.Context, t Task) {
-	const lease = 30 * time.Minute
-	ok, err := s.claim(ctx, t, lease)
+	args := s.staleArgs()
+	args["round"] = staleRound
+	rows, err := s.pool.Query(ctx, "SELECT id FROM jobs WHERE "+staleJobs+" ORDER BY started_at LIMIT @round", args)
 	if err != nil {
-		if ctx.Err() == nil {
-			s.log.Error("periodic task: claim failed", "task", t.Name, "error", err)
+		return err
+	}
+	stale, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, id := range stale {
+		if err := s.failLeft(ctx, id); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("jobs: settle the left job %s: %w", id, err))
 		}
-		return
 	}
-	if !ok {
-		return
-	}
-	taskCtx, cancel := context.WithTimeout(ctx, lease)
-	defer cancel()
-	taskCtx, end := tracing.Span(taskCtx, "task", t.Name)
-	err = t.Run(taskCtx)
-	end(err)
-	if err != nil && ctx.Err() == nil {
-		s.log.Error("periodic task failed", "task", t.Name, "error", err)
-	}
-	release, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer stop()
-	if _, err := s.pool.Exec(release, "UPDATE job_leases SET lease_until = 'epoch' WHERE name = $1", t.Name); err != nil {
-		s.log.Error("periodic task: release failed", "task", t.Name, "error", err)
-	}
+	return failed
 }
 
-// RunPeriodic runs tasks until ctx is cancelled. Each task has a loop of its own, so
-// one that takes minutes, such as the audit check, holds up nothing else (ARC-068).
-func (s *Service) RunPeriodic(ctx context.Context, tasks []Task) {
-	var loops sync.WaitGroup
-	for _, t := range tasks {
-		loops.Go(func() {
-			for ctx.Err() == nil {
-				s.runIfDue(ctx, t)
-				select {
-				case <-ctx.Done():
-				case <-time.After(5 * time.Second):
-				}
-			}
-		})
+// failLeft fails one left job, if it is still left, and has its kind settle it. When the kind
+// cannot, the job backs off.
+func (s *Service) failLeft(ctx context.Context, id uuid.UUID) error {
+	left := leftJob{where: staleJobs, args: s.staleArgs(), reason: stoppedWorker}
+	settled, err := s.settle(ctx, id, left)
+	if err != nil {
+		return s.backOff(ctx, id, left, err)
 	}
-	loops.Wait()
+	if settled {
+		s.log.Warn("a job was left running by a stopped worker", "job", id)
+	}
+	return nil
+}
+
+// leftJob says which jobs settle may end: those that match where, in SQL over args and @id, and
+// with what reason.
+type leftJob struct {
+	where  string
+	args   pgx.NamedArgs
+	reason string
+}
+
+// namedArgs are the arguments of left's statements for the job id.
+func (left leftJob) namedArgs(id uuid.UUID) pgx.NamedArgs {
+	args := pgx.NamedArgs{"id": id, "reason": left.reason}
+	for name, value := range left.args {
+		args[name] = value
+	}
+	return args
+}
+
+// settle ends job id as failed with the reason of left, if it still matches left, and has its
+// kind settle what the job was for, in one transaction. settled is false when the job no
+// longer matched: its worker showed it is alive meanwhile, or another round settled it.
+func (s *Service) settle(ctx context.Context, id uuid.UUID, left leftJob) (settled bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var j Job
+		err := tx.QueryRow(ctx, `UPDATE jobs SET status = 'failed', finished_at = now(), result = jsonb_build_object('error', @reason::text)
+			WHERE id = @id AND `+left.where+` RETURNING id, kind, status, payload, created_by, created_at`, left.namedArgs(id)).
+			Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		settled = true
+		hook, ok := s.interrupted[j.Kind]
+		if !ok {
+			return nil
+		}
+		return hook(ctx, tx, j)
+	})
+	return settled && err == nil, err
+}
+
+// settleTries is how many times the kind of a left job is asked to settle it before the job is
+// failed without it.
+const settleTries = 3
+
+// backOff counts a failed try to settle a left job, whose cause it returns, and gives the job a
+// heartbeat of now: the job waits until that is stale before the next try, and the rounds in
+// between take the other left jobs. After settleTries the job is failed without its kind, so a
+// kind that cannot settle holds up no other job for ever; what the job was for then stays as
+// it was, and the log says so.
+func (s *Service) backOff(ctx context.Context, id uuid.UUID, left leftJob, cause error) error {
+	args := left.namedArgs(id)
+	var tries int
+	err := s.pool.QueryRow(ctx, `UPDATE jobs SET heartbeat_at = greatest(now(), started_at),
+			result = jsonb_build_object('settle_tries', coalesce((result->>'settle_tries')::int, 0) + 1)
+		WHERE id = @id AND `+left.where+` RETURNING (result->>'settle_tries')::int`, args).Scan(&tries)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return cause
+	}
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	if tries < settleTries {
+		return cause
+	}
+	s.log.Error("a left job its kind could not settle is failed without it", "job", id, "tries", tries, "error", cause)
+	if _, err := s.pool.Exec(ctx, `UPDATE jobs SET status = 'failed', finished_at = now(), result = jsonb_build_object('error', @reason::text)
+		WHERE id = @id AND status = 'running'`, args); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
 }

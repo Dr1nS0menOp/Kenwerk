@@ -96,6 +96,34 @@ func TestAConcurrentIndexIsBuiltOutsideATransaction(t *testing.T) {
 	}
 }
 
+// An index that an earlier concurrent build left invalid, as one cut off by its time limit, is
+// dropped and built again, so the next run of the migration finishes instead of stopping.
+func TestAnIndexAnEarlierBuildLeftInvalidIsBuiltAgain(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	ctx := context.Background()
+	migs, err := db.Parse(fstest.MapFS{
+		"m/0001_table.sql": {Data: []byte("-- phase: expand\nCREATE TABLE t (x int); INSERT INTO t VALUES (1), (1);\n")},
+		"m/0002_index.sql": {Data: []byte("-- phase: expand\n-- transaction: none\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS t_x ON t (x);\n")},
+	}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{}); err == nil {
+		t.Fatal("a unique index over duplicates was built")
+	}
+	// What stopped the build is gone; the invalid index it left is not.
+	if _, err := tdb.Pool.Exec(ctx, "DELETE FROM t WHERE ctid <> (SELECT min(ctid) FROM t)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(ctx, tdb.Pool, migs, db.Options{}); err != nil {
+		t.Fatalf("the run did not build the index again: %v", err)
+	}
+	var valid bool
+	if err := tdb.Pool.QueryRow(ctx, "SELECT indisvalid FROM pg_index WHERE indexrelid = 't_x'::regclass").Scan(&valid); err != nil || !valid {
+		t.Fatalf("index valid %v, err %v", valid, err)
+	}
+}
+
 // A failed concurrent build leaves an invalid index behind; IF NOT EXISTS would then skip it
 // quietly. The run must say which index and stop.
 func TestAnIndexLeftInvalidIsNamed(t *testing.T) {

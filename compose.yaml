@@ -8,6 +8,9 @@ services:
   postgres:
     image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
     restart: unless-stopped
+    # PostgreSQL writes a checkpoint when it stops; Compose would kill it after 10 seconds, in
+    # the middle of it, and the next start would recover. Quick when little changed.
+    stop_grace_period: 5m
     environment:
       POSTGRES_USER: kenwerk_owner
       POSTGRES_DB: kenwerk

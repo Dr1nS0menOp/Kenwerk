@@ -428,8 +428,7 @@ func (s *Service) Upload(ctx context.Context, c identity.Caller, pageID uuid.UUI
 		return err
 	})
 	if err != nil {
-		_ = s.store.Delete(context.WithoutCancel(ctx), in.key)
-		return Attachment{}, err
+		return Attachment{}, errors.Join(err, storage.QueueRolledBack(ctx, s.pool, []string{in.key}))
 	}
 	return a, nil
 }
@@ -476,8 +475,7 @@ func (s *Service) AddVersion(ctx context.Context, c identity.Caller, id uuid.UUI
 		return err
 	})
 	if err != nil {
-		_ = s.store.Delete(context.WithoutCancel(ctx), in.key)
-		return Attachment{}, err
+		return Attachment{}, errors.Join(err, storage.QueueRolledBack(ctx, s.pool, []string{in.key}))
 	}
 	return out, nil
 }
@@ -793,9 +791,16 @@ func (s *Service) CollectPendingCopies(ctx context.Context) error {
 	})
 }
 
-// DrainDeletions removes stored files queued by purges. Runs in the worker.
+// deletionGrace is how long a stored file stays after its removal was queued. A backup dumps the
+// database before it packs the files, so a file removed after the dump could be one the dump
+// still points at; while the backup takes less than this, every such file is still there.
+const deletionGrace = 6 * time.Hour
+
+// DrainDeletions removes stored files queued by purges, once their grace has passed. Runs in the
+// worker.
 func (s *Service) DrainDeletions(ctx context.Context) (int, error) {
-	rows, err := s.pool.Query(ctx, "SELECT object_key FROM storage_deletions ORDER BY queued_at LIMIT 1000")
+	rows, err := s.pool.Query(ctx, `SELECT object_key FROM storage_deletions
+		WHERE queued_at < now() - make_interval(secs => $1) ORDER BY queued_at LIMIT 1000`, deletionGrace.Seconds())
 	if err != nil {
 		return 0, err
 	}

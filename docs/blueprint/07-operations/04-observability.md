@@ -18,7 +18,7 @@ The OpenTelemetry project rates its Go SDK by signal: **traces stable, metrics s
 
 | Practice | State | Where |
 |---|---|---|
-| `/livez`, `/readyz` with reasons, `busy` and `draining` | Built | OPS-020, OPS-021 |
+| `/livez`, `/readyz` with reasons and `draining`, and `busy` as a note | Built | OPS-020, OPS-021 |
 | Prometheus metrics: requests, latency, pool, outbox, jobs, mail, failures, migrations | Built, behind a token | `internal/metrics/metrics.go`, OPS-022 |
 | JSON logs through `slog`, with a `trace_id` from `traceparent` | Built | OPS-025, OPS-024 |
 | Trace export | Not built | OPS-024 |

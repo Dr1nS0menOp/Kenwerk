@@ -95,6 +95,7 @@ type Service struct {
 func NewService(d Deps) *Service {
 	s := &Service{Deps: d, now: time.Now}
 	d.Jobs.Register(JobRun, s.runJob)
+	d.Jobs.OnInterrupted(JobRun, s.runInterrupted)
 	return s
 }
 

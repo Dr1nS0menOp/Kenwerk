@@ -650,7 +650,7 @@ func TestAnEndpointSwitchesOffAfterFiftyFailures(t *testing.T) {
 	r.status = 500
 	made := owner.ok("POST", "/api/v1/spaces/"+space+"/webhooks", map[string]any{"address": r.URL, "events": []string{"page.labelled"}})
 	id := made["webhook"].(map[string]any)["id"].(string)
-	e.sql("UPDATE webhook_endpoints SET failures = 49 WHERE id = $1", id)
+	e.sql("UPDATE webhook_endpoints SET failures = 49, failing_since = now() - interval '2 hours' WHERE id = $1", id)
 	owner.ok("POST", "/api/v1/pages/"+page+"/labels", map[string]any{"label": "x"})
 	e.sendHooks()
 	if owner.ok("GET", "/api/v1/webhooks/"+id, nil)["enabled"] != false {

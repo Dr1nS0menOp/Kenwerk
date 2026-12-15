@@ -55,11 +55,13 @@ Administration, System health offers the rules and the dashboard of the running 
 | `kenwerk_database_up` | Whether the database answered the scrape |
 | `kenwerk_queue_healthy` | Whether this node reaches the queue |
 | `kenwerk_db_pool_acquired_connections`, `_idle_connections`, `_max_connections` | The connection pool |
+| `kenwerk_node_busy` | 1 while every connection of this node is taken or a queue of it is long. The node still serves, and `/readyz` adds the note `busy` |
 | `kenwerk_outbox_unpublished`, `kenwerk_outbox_stuck` | Events waiting; those waiting more than an hour |
 | `kenwerk_jobs_queued`, `kenwerk_jobs_failed_7d` | Jobs waiting; jobs failed in 7 days |
 | `kenwerk_event_failures` | Events that gave up and wait for a replay |
 | `kenwerk_events_waiting` | Events in the outbox, waiting for the relay or the sequencer (spec 068) |
 | `kenwerk_event_lag_seconds{consumer}`, `kenwerk_event_retries{consumer}` | Once events run through PostgreSQL: how old the oldest event a consumer has not passed is, and its events waiting for a retry |
+| `kenwerk_webhook_delivery_lag_seconds`, `kenwerk_webhook_deliveries_due` | How long the oldest webhook delivery that is due has waited to be sent, and how many are due; a retry planned for later is not counted |
 | `kenwerk_mail_queued`, `kenwerk_mail_failed_1d` | Mail waiting; mail failed in a day |
 | `kenwerk_audit_unsealed_events`, `kenwerk_audit_sealing_lag_seconds` | Audit events waiting for the sealer; how long the oldest has waited (ADR-041) |
 | `kenwerk_storage_deletions_queued` | Stored files waiting to be removed |
@@ -128,7 +130,7 @@ Every line is JSON on standard error, with `time`, `level` and `msg`. The messag
 
 ## Alerts
 
-[`deploy/monitoring/kenwerk-rules.yml`](../../deploy/monitoring/kenwerk-rules.yml) holds two objectives, over 30 days: 99.5% of requests succeed, and 99.5% take less than 300 ms. A fast burn of the error budget pages within minutes and a slow one opens a ticket, as the Google SRE workbook describes. The other alerts are causes that need a person: Kenwerk or its database down, the disk above 85% and above 98% full, no backup in 26 hours, jobs failing, an outbox that does not drain, audit events not sealed for 15 minutes, events that gave up, a contract migration waiting a day, the queue unreachable, mail failing, a release older than 60 days. Change the numbers to your own objective.
+[`deploy/monitoring/kenwerk-rules.yml`](../../deploy/monitoring/kenwerk-rules.yml) holds two objectives, over 30 days: 99.5% of requests succeed, and 99.5% take less than 300 ms. A fast burn of the error budget pages within minutes and a slow one opens a ticket, as the Google SRE workbook describes. The other alerts are causes that need a person: Kenwerk or its database down, the disk above 85% and above 98% full, no backup in 26 hours, jobs failing, an outbox that does not drain, audit events not sealed for 15 minutes, events that gave up, a contract migration waiting a day, the queue unreachable, mail failing, a release older than 60 days, webhook deliveries that waited 5 minutes, a node busy for 10 minutes (`KenwerkNodeBusy`: it still serves, slowly, so add a node or connections). Change the numbers to your own objective.
 
 ## What grows, and what keeps it small
 

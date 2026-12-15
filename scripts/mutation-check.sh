@@ -2052,8 +2052,8 @@ mutate "a long queue is not reported" internal/httpapi/admission.go \
   's.replace("if g.waiting.Load() > g.maxWaiting/2 {", "if g.waiting.Load() < 0 {")' ./internal/httpapi/ -run TestReadinessSaysBusyWhenAQueueIsLong
 mutate "a write reuses old permission facts" internal/httpapi/admission.go \
   's.replace("\t\tif isRead(r) {\n\t\t\tr = r.WithContext(permissions.WithMemo", "\t\tif true {\n\t\t\tr = r.WithContext(permissions.WithMemo")' ./internal/httpapi/ -run TestOnlyAReadReusesPermissionFacts
-mutate "a full pool looks ready" internal/app/app.go \
-  's.replace("if stat := a.pool.Stat(); stat.AcquiredConns() >= stat.MaxConns() {", "if stat := a.pool.Stat(); stat.AcquiredConns() > stat.MaxConns() {")' $app -run TestAFullPoolIsBusyNotAGoneDatabase
+mutate "a full pool is not called busy" internal/httpapi/server.go \
+  's.replace("return stat.AcquiredConns() >= stat.MaxConns()", "return stat.AcquiredConns() > stat.MaxConns()")' $app -run TestReadyzSaysBusyAsANoteWhileItAnswersReady
 mutate "hashes run without a limit" internal/identity/password.go \
   's.replace("\tselect {\n\tcase hashSlots <- struct{}{}:", "\tselect {\n\tdefault:\n\tcase hashSlots <- struct{}{}:")' ./internal/identity/ -run TestNoMoreHashesRunAtOnceThanTheLimit
 mutate "a memo mixes up people" internal/permissions/memo.go \
@@ -2700,7 +2700,7 @@ mutate "the header of a migration gives it no more time" internal/db/migrate.go 
 mutate "a file without a transaction runs in one" internal/db/migrate.go \
   's.replace("\t\tif m.NoTransaction {\n\t\t\terr = applyAlone", "\t\tif false {\n\t\t\terr = applyAlone")' $db -run TestAConcurrentIndexIsBuiltOutsideATransaction
 mutate "an index left invalid passes" internal/db/migrate.go \
-  's.replace("\tif len(invalid) > 0 {", "\tif false {")' $db -run TestAnIndexLeftInvalidIsNamed
+  's.replace("\tif len(invalid) == 0 {\n\t\treturn runErr", "\tif true {\n\t\treturn runErr")' $db -run TestAnIndexLeftInvalidIsNamed
 # Wave LT2: two transactions making the same new role take turns.
 mutate "SQL: two makers of one new role race" internal/db/migrations/0081_role_for_one_at_a_time.sql \
   's.replace("    PERFORM pg_advisory_xact_lock(hashtext(", "    PERFORM (")' $db -run TestTwoTransactionsAskingForTheSameNewRoleGetOneRole
@@ -5912,6 +5912,137 @@ mutate_web "a notice about a rule without a page points at a page" src/component
   's.replace("if (n.type === \x27rule\x27 \x26\x26 !n.address \x26\x26 n.data.rule_id) return", "if (false) return")' src/components/together.test.ts
 mutate_web "the steps a holder confirms leave out the steps of an arm" src/views/switch-on.tsx \
   's.replace("...(action.steps ?? []).map(", "...[].map(")' src/views/switch-on.test.ts
+
+# Wave FX19: the leases of periodic tasks, jobs a stopped worker left, and jobs whose work is gone.
+jobs=./internal/jobs/
+mutate "a lease is not renewed while its task works" internal/jobs/periodic.go \
+  's.replace("return s.renew(ctx, t.Name, held) }})", "return !held.IsZero(), nil }})")' $jobs -run '^TestALeaseIsRenewedWhileItsTaskWorks$'
+mutate "a late holder frees the lease of its successor" internal/jobs/periodic.go \
+  's.replace("SET lease_until = \x27epoch\x27 WHERE name = $1 AND last_run = $2\", name, held)", "SET lease_until = \x27epoch\x27 WHERE name = $1 AND $2::timestamptz IS NOT NULL\", name, held)")' $jobs -run '^TestALateHolderLeavesTheLeaseOfItsSuccessor$'
+mutate "a holder that lost its lease runs on" internal/jobs/periodic.go \
+  's.replace("took it over; stopping\", r.attrs...)\n", "took it over; stopping\", r.attrs...)\n\t\treturn true\n")' $jobs -run '^(TestAHolderThatLostItsLeaseStopsItsTask|TestAJobFailedAsLeftBehindStopsAndKeepsThatEnd)$'
+mutate "the lease of a periodic task lasts half an hour" internal/jobs/periodic.go \
+  's.replace("var taskLease = leaseTiming{length: 2 * time.Minute,", "var taskLease = leaseTiming{length: 30 * time.Minute,")' $jobs -run '^TestTheLeaseOfAPeriodicTaskIsShortAndRenewedOften$'
+mutate "a lease outlives a stopped holder" internal/jobs/periodic.go \
+  's.replace("SET lease_until = now() + make_interval(secs => $2), last_run = now()", "SET lease_until = now() + make_interval(secs => $2 * 3600), last_run = now()")' $jobs -run '^TestALeaseOfAHolderThatStoppedIsTakenOverWithinItsLength$'
+mutate "a job keeps no heartbeat" internal/jobs/jobs.go \
+  's.replace("SET heartbeat_at = now() WHERE id = $1 AND status = \x27running\x27\", id)", "SET heartbeat_at = heartbeat_at WHERE id = $1 AND status = \x27running\x27\", id)")' $jobs -run '^TestARunningJobShowsItsWorkerIsAlive$'
+mutate "a job of a stopped worker waits for the old bound" internal/jobs/jobs.go \
+  's.replace("(heartbeat_at >= started_at AND heartbeat_at < now() - make_interval(secs => @beat))", "(heartbeat_at >= started_at AND @beat::float8 < 0)")' $jobs -run '^TestAJobWhoseWorkerStoppedIsFailedWithinMinutes$'
+mutate "a job of an older release is failed early" internal/jobs/jobs.go \
+  's.replace("(heartbeat_at >= started_at AND heartbeat_at", "(heartbeat_at IS NOT NULL AND heartbeat_at")' $jobs -run '^TestAJobWhoseWorkerStoppedIsFailedWithinMinutes$'
+mutate "the kind of a left job is not told" internal/jobs/jobs.go \
+  's.replace("hook, ok := s.interrupted[j.Kind]\n\t\tif !ok {\n\t\t\treturn nil\n\t\t}\n\t\treturn hook(ctx, tx, j)", "hook, ok := s.interrupted[\"\"]\n\t\tif !ok {\n\t\t\treturn nil\n\t\t}\n\t\treturn hook(ctx, tx, j)")' $jobs -run '^TestTheKindOfAJobAStoppedWorkerLeftSettlesIt$'
+mutate "a late end overwrites a settled job" internal/jobs/jobs.go \
+  's.replace("finished_at = now() WHERE id = $1 AND status = \x27running\x27\", j.ID, status, body)", "finished_at = now() WHERE id = $1\", j.ID, status, body)")' $jobs -run '^TestAJobFailedAsLeftBehindStopsAndKeepsThatEnd$'
+mutate "a cancelled job counts as failed" internal/jobs/jobs.go \
+  's.replace("\tcase errors.Is(runErr, ErrCancelled):\n", "\tcase errors.Is(runErr, ErrCancelled) \x26\x26 false:\n")' $app -run '^TestTheQueuedJobOfARuleThatWasDeletedEndsAsCancelled$'
+mutate "a run a stopped worker left stays running" internal/automation/service.go \
+  's.replace("\td.Jobs.OnInterrupted(JobRun, s.runInterrupted)\n", "")' $app -run '^(TestARunAStoppedWorkerLeftRunsOnceMore|TestARunLeftTwiceEndsFailedAsInterrupted)$'
+mutate "a left run is tried again without end" internal/automation/run.go \
+  's.replace("\tif !in.Retried {\n", "\tif true {\n")' $app -run '^TestARunLeftTwiceEndsFailedAsInterrupted$'
+mutate "a job whose run is gone fails" internal/automation/run.go \
+  's.replace("return nil, \"\", fmt.Errorf(\"automation: run %s: %w\", id, jobs.ErrCancelled)", "return nil, \"\", err")' $app -run '^TestTheQueuedJobOfARuleThatWasDeletedEndsAsCancelled$'
+# Wave FX19: webhook delivery keeps pace, shares between endpoints, and measures its lag.
+mutate "webhooks are sent one at a time" internal/webhooks/delivery.go \
+  's.replace("sending := make(chan struct{}, tn.share)", "sending := make(chan struct{}, 1)")' $app -run '^TestDeliveryKeepsPaceWithFourTimesTheModelOnOneEndpoint$'
+mutate "a run of webhooks has no time budget" internal/webhooks/delivery.go \
+  's.replace("r := s.newDeliveryRun(time.Now().Add(s.timing.budget))", "r := s.newDeliveryRun(time.Now().Add(time.Hour))")' $app -run '^TestAnEndpointWithABacklogDoesNotHoldUpAnother$'
+mutate "an endpoint that cannot be sent to is tried again in the same run" internal/webhooks/delivery.go \
+  's.replace("if err != nil || off {\n\t\t\t\tr.aside.add(t.ID, err)\n", "if err != nil || off {\n")' $app -run '^TestADeliveryThatCannotBeSentDoesNotStopTheOthers$'
+mutate "an endpoint is switched off more than once" internal/webhooks/webhooks.go \
+  's.replace("SET enabled = false WHERE id = $1 AND enabled\"", "SET enabled = false WHERE id = $1\"")' $app -run '^TestFailuresSideBySideSwitchAnEndpointOffOnce$'
+mutate "the lag of webhooks counts planned retries" internal/webhooks/delivery.go \
+  's.replace("WHERE e.enabled AND d.state = \x27waiting\x27 AND d.next_attempt <= now()`", "WHERE e.enabled AND d.state = \x27waiting\x27`")' $app -run '^TestTheLagOfWebhooksMeasuresDelivery$'
+# Wave FX19: readiness means "can serve"; busy is a note.
+mutate "readiness waits behind a full pool" internal/app/app.go \
+  's.replace("if err := a.probe.Ping(ctx); err != nil {", "if err := a.pool.Ping(ctx); err != nil {")' $app -run '^TestAFullPoolStaysReadyAndChecksTheDatabaseOnItsOwn$'
+mutate "busy is not noted" internal/httpapi/server.go \
+  's.replace("notes = append(notes, \"busy\")", "_ = notes")' $app -run '^TestReadyzSaysBusyAsANoteWhileItAnswersReady$'
+# Wave FX19: the backup packs the stored files itself, without temporaries, and fails on a file it cannot read.
+mutate "temporary files of the store are packed" internal/worker/pack.go \
+  's.replace("if startsWithAny(name, storeTemporaryPrefixes) {", "if false {")' $worker -run '^TestThePackedFilesHoldTheStoredFilesWithoutKeysQueueOrTemporaries$'
+mutate "the keys and the queue are packed" internal/worker/pack.go \
+  's.replace("if slices.Contains(p.excluded, rel) {", "if false {")' $worker -run '^TestThePackedFilesHoldTheStoredFilesWithoutKeysQueueOrTemporaries$'
+mutate "a file removed while packing fails the backup" internal/worker/pack.go \
+  's.replace("if !errors.Is(err, fs.ErrNotExist) || rel == \".\" {", "if true {")' $worker -run '^TestAFileRemovedWhileThePackReadsIsLeftOutAndNoted$'
+mutate "a file that cannot be read is left out" internal/worker/pack.go \
+  's.replace("\t\treturn p.unless(rel, err)\n\t}\n\tdefer", "\t\treturn nil\n\t}\n\tdefer")' $worker -run '^TestAFileThatCannotBeReadFailsThePack$'
+mutate "a removed file goes before a backup that dumped it has packed it" internal/attachments/attachments.go \
+  's.replace("WHERE queued_at < now() - make_interval(secs => $1) ORDER BY queued_at", "WHERE $1::float8 > 0 ORDER BY queued_at")' $app -run '^TestDeleteRestoreAndPurge$'
+# Wave FX19: PostgreSQL finishes its shutdown checkpoint.
+mutate "Compose kills PostgreSQL in its shutdown checkpoint" compose.yaml \
+  's.replace("    stop_grace_period: 5m\n", "")' $app -run '^TestComposeLetsPostgreSQLFinishItsShutdownCheckpoint$'
+# Wave FX19: renewals in time and over a pool of their own, jobs cut short, steps not done twice.
+mutate "a holder goes on as the next renewal could end with its lease" internal/jobs/periodic.go \
+  's.replace("return sinceConfirmed+l.renewEvery+l.renewTimeout() >= l.length", "return sinceConfirmed+l.renewEvery+l.renewTimeout() > l.length")' $jobs -run '^TestAHolderStopsExactlyWhenTheNextRenewalCouldEndPastTheLease$'
+mutate "a holder whose claim took long waits a full interval to renew" internal/jobs/periodic.go \
+  's.replace("if r.timing.tooLate(time.Since(confirmed)) \x26\x26 !s.renewOrStop(ctx, lost, r, \x26confirmed) {", "if false {")' $jobs -run '^TestAHolderWhoseClaimTookLongRenewsAtOnce$'
+mutate "a renewal may take as long as the lease" internal/jobs/periodic.go \
+  's.replace("func (l leaseTiming) renewTimeout() time.Duration { return l.renewEvery / 3 }", "func (l leaseTiming) renewTimeout() time.Duration { return l.length }")' $jobs -run '^TestARenewalThatHangsIsGivenUpLongBeforeTheNextIsDue$'
+mutate "a holder stops only once its lease lapsed" internal/jobs/periodic.go \
+  's.replace("return sinceConfirmed+l.renewEvery+l.renewTimeout() >= l.length", "return sinceConfirmed >= l.length")' $jobs -run '^TestAHolderStopsBeforeItsLeaseCanLapse$'
+mutate "a renewal waits behind the pool of work" internal/jobs/periodic.go \
+  's.replace("tag, err := s.renewals.Exec(ctx, \"UPDATE job_leases", "tag, err := s.pool.Exec(ctx, \"UPDATE job_leases")' $jobs -run '^TestALeaseIsRenewedWhileThePoolOfWorkIsFull$'
+mutate "a job its own worker cut short stays running" internal/jobs/jobs.go \
+  's.replace("if errors.Is(runErr, errCutShort) \x26\x26 !errors.Is(runErr, ErrCancelled) {", "if false {")' $jobs -run '^(TestAJobStoppedWithItsWorkerIsSettledByItsKind|TestAJobPastItsTimeLimitIsSettledByItsKind)$'
+mutate "a long left job its kind could not settle is asked again at once" internal/jobs/jobs.go \
+  's.replace("AND NOT (coalesce(result ? \x27settle_tries\x27, false) AND", "AND NOT (false AND")' $jobs -run '^TestALeftJobItsKindCouldNotSettleWaitsBeforeTheNextTry$'
+mutate "a job that failed leaves what it was for unfinished" internal/jobs/jobs.go \
+  's.replace("|| tag.RowsAffected() == 0 || status != StatusFailed {", "|| tag.RowsAffected() == 0 || true {")' $jobs -run '^TestAJobThatFailsByItselfIsSettledByItsKind$'
+mutate "a kind that cannot settle a left job is asked without end" internal/jobs/jobs.go \
+  's.replace("const settleTries = 3", "const settleTries = 1000")' $jobs -run '^TestALeftJobItsKindCannotSettleIsFailedAfterAFewRounds$'
+mutate "a step that cannot be done twice is not logged before it is done" internal/automation/run.go \
+  's.replace("\treturn secondResults[action]\n", "\treturn false\n")' $app -run '^(TestAStepThatCannotBeDoneTwiceIsLoggedBeforeItIsDone|TestARetriedRunDoesNotRepeatAStepThatWasUnderWay)$'
+mutate "a step that was under way is done again" internal/automation/run.go \
+  's.replace("r.steps[i].State = stepInterrupted\n\t\t\treturn true", "r.steps[i].State = stepInterrupted\n\t\t\treturn false")' $app -run '^TestARetriedRunDoesNotRepeatAStepThatWasUnderWay$'
+mutate "a late job runs a run that ended" internal/automation/run.go \
+  's.replace("const runUnderWay = \"state IN (\x27queued\x27, \x27running\x27)\"", "const runUnderWay = \"true\"").replace("func isUnderWay(state string) bool { return state == \"queued\" || state == \"running\" }", "func isUnderWay(string) bool { return true }")' $app -run '^TestARunThatEndedStaysAsItEndedWhenALateJobRunsIt$'
+mutate "a step a stop cut off stays under way" internal/automation/run.go \
+  's.replace("if saveErr := s.saveOutcome(ctx, r); saveErr != nil {", "if saveErr := s.saveSteps(ctx, r); saveErr != nil {")' $app -run '^TestAStepAGracefulStopCutOffIsDoneWhenTheRunGoesOn$'
+mutate "a step of a For each step a stop cut off stays under way" internal/automation/foreach_run.go \
+  's.replace("if saveErr := s.saveOutcome(ctx, r); saveErr != nil {", "if saveErr := s.saveSteps(ctx, r); saveErr != nil {")' $app -run '^TestAStepOfAForEachAGracefulStopCutOffIsDoneWhenTheRunGoesOn$'
+mutate "a late worker goes on after its run ended" internal/automation/run.go \
+  's.replace("\t\treturn errRunEnded\n", "\t\treturn nil\n")' $app -run '^TestALateWorkerStopsOnceItsRunEnded$'
+mutate "a chat message counts as one result when done twice" internal/automation/run.go \
+  's.replace("\tActChat:           true,\n", "\tActChat:           false,\n")' ./internal/automation/ -run '^TestAChatMessageLeavesASecondResult$'
+# Wave FX19: endpoints switch off over time, cut-off deliveries are no failures, turns share the node.
+mutate "a short outage of a receiver switches its endpoint off" internal/webhooks/webhooks.go \
+  's.replace("if !long || (!gaveUp \x26\x26 failures < failuresToOff) {", "if !gaveUp \x26\x26 failures < failuresToOff {")' $app -run '^TestAShortOutageOfAReceiverLeavesItsEndpointOn$'
+mutate "a delivery that used every attempt leaves its endpoint on" internal/webhooks/webhooks.go \
+  's.replace("if !long || (!gaveUp \x26\x26 failures < failuresToOff) {", "if !long || failures < failuresToOff {")' $app -run '^TestADeliveryThatUsedEveryAttemptSwitchesItsEndpointOff$'
+mutate "a delivery that used every attempt switches off an endpoint that takes others" internal/webhooks/webhooks.go \
+  's.replace("if !long || (!gaveUp \x26\x26 failures < failuresToOff) {", "if !gaveUp \x26\x26 (!long || failures < failuresToOff) {")' $app -run '^TestADeliveryThatUsedEveryAttemptLeavesAnEndpointThatTakesOthersOn$'
+mutate "a delivery its run cut off counts against the receiver" internal/webhooks/webhooks.go \
+  's.replace("\tif ctx.Err() != nil {\n\t\treturn false, fmt.Errorf(\"webhooks: delivery %s cut off", "\tif false {\n\t\treturn false, fmt.Errorf(\"webhooks: delivery %s cut off")' $app -run '^TestADeliveryCutOffByItsRunIsNoFailureOfTheReceiver$'
+mutate "an answer at the end of a run is not stored" internal/webhooks/webhooks.go \
+  's.replace("ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)\n\tdefer cancel()\n\treturn pgx.BeginFunc", "ctx, cancel := context.WithTimeout(ctx, storeTimeout)\n\tdefer cancel()\n\treturn pgx.BeginFunc")' $app -run '^TestADeliveryTakenJustBeforeItsRunEndsIsStoredAsDelivered$'
+mutate "the endpoints take their turns one by one" internal/webhooks/delivery.go \
+  's.replace("r.running < r.atOnce", "r.running < 1")' $app -run '^TestEndpointsThatHangDoNotStarveAnother$'
+mutate "endpoints that had turns go first again" internal/webhooks/delivery.go \
+  's.replace("return fewestTurnsFirst(free, r.taken)[0], share, nil", "return free[0], share, nil")' $app -run '^TestEndpointsThatHangTakeTurnsWithAnotherThatWaits$'
+mutate "every endpoint with a delivery due sends at once" internal/webhooks/delivery.go \
+  's.replace("slots: make(chan struct{}, atOnce)", "slots: make(chan struct{}, 1000)").replace("r.running < r.atOnce", "r.running < 1000")' $app -run '^TestDeliveryStaysWithinItsShareOfThePool$'
+mutate "the turns wait for the slowest of them" internal/webhooks/delivery.go \
+  's.replace("\t\tr.finish(<-r.done)\n", "\t\tfor r.running > 0 {\n\t\t\tr.finish(<-r.done)\n\t\t}\n").replace("if !s.deliverBatch(ctx, endpoint, tn, r) {", "if !s.deliverBatch(ctx, endpoint, tn, r) || true {")' $app -run '^TestAHealthyEndpointKeepsItsPaceBesideOneThatHangs$'
+# Wave FX19: the packer follows a linked data folder and fails on a stored file that vanished.
+mutate "a stored file that vanished is left out" internal/worker/pack.go \
+  's.replace("if strings.HasPrefix(rel, storedFiles) \x26\x26 !startsWithAny(rel, removedAtOnce) {", "if false {")' $worker -run '^TestAStoredFileThatVanishesUnexplainedFailsThePack$'
+mutate "a file removed at once fails the backup when it vanishes" internal/worker/pack.go \
+  's.replace("if strings.HasPrefix(rel, storedFiles) \x26\x26 !startsWithAny(rel, removedAtOnce) {", "if strings.HasPrefix(rel, storedFiles) {")' $worker -run '^TestAStoredFileRemovedAtOnceMayVanish$'
+mutate "a linked data folder is packed as the link" internal/worker/pack.go \
+  's.replace("root, err := filepath.EvalSymlinks(p.root)", "root, err := p.root, error(nil)")' $worker -run '^TestADataFolderThatIsALinkIsPackedWhole$'
+mutate "a master key in a linked data folder is packed with the files" internal/worker/backup.go \
+  's.replace("rel, err := filepath.Rel(resolved(data), filepath.Join(resolved(filepath.Dir(key)), filepath.Base(key)))", "rel, err := filepath.Rel(data, key)")' $worker -run '^TestAMasterKeyInALinkedDataFolderStaysOutOfTheFiles$'
+mutate "a file of an upload that rolled back is not queued for removal" internal/attachments/attachments.go \
+  's.replace("return Attachment{}, errors.Join(err, storage.QueueRolledBack(ctx, s.pool, []string{in.key}))", "return Attachment{}, err")' $app -run '^(TestAnUploadThatRollsBackQueuesItsFileForRemoval|TestANewVersionThatRollsBackQueuesItsFileForRemoval)$'
+mutate "the files of a bundle that rolled back are not queued for removal" internal/exchange/bundlein.go \
+  's.replace("storage.QueueRolledBack(ctx, s.pool, in.keys)", "storage.QueueRolledBack(ctx, s.pool, nil)")' $app -run '^TestABundleThatRollsBackQueuesItsFilesForRemoval$'
+mutate "the files of a Confluence page that rolled back are not queued for removal" internal/exchange/confluence.go \
+  's.replace("storage.QueueRolledBack(ctx, w.s.pool, stored)", "storage.QueueRolledBack(ctx, w.s.pool, nil)")' $app -run '^TestAConfluencePageThatRollsBackQueuesItsFilesForRemoval$'
+mutate "an index an earlier build left invalid is kept" internal/db/migrate.go \
+  's.replace("index := indexBuiltConcurrently(m.SQL)", "index := \"\"")' $db -run '^TestAnIndexAnEarlierBuildLeftInvalidIsBuiltAgain$'
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
