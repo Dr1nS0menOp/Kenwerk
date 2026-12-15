@@ -141,7 +141,8 @@ func TestLongJobsLeaveRoomForAShortOne(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go e.app.Jobs().Run(ctx)
-	for range 3 {
+	// The lane of long jobs has two slots (spec 122, D3).
+	for range 2 {
 		select {
 		case <-started:
 		case <-time.After(10 * time.Second):

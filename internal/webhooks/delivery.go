@@ -41,8 +41,9 @@ func (s *Service) SetDeliveryTiming(budget, round time.Duration) {
 }
 
 // atOnce is how many deliveries this node works on together, the reads of a turn counted as
-// one. A delivery holds a connection of the pool only between its calls, never while it waits
-// for a receiver, so a quarter of the pool leaves the rest to people.
+// one: a quarter of the node's pool of requests, the size of the node. A delivery holds a
+// connection only between its calls, never while it waits for a receiver, and since spec 122
+// those connections come from the pool of work, so a delivery never takes one people need.
 func (s *Service) atOnce() int {
 	return min(max(int(s.pool.Config().MaxConns)/4, 1), deliveriesAtOnceMax)
 }

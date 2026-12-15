@@ -86,6 +86,12 @@ Saving never failed in any run, and got faster under every flood. The memo of pe
 
 **What to know when you run behind a load balancer.** A busy node stays ready: `/readyz` answers 200 with the note `busy` while every connection is taken or its queues are long, and `kenwerk_node_busy` is 1. Its requests wait their turn or are told to come back with `Retry-After`, so nothing needs to move. A balancer that can weigh nodes may prefer one without the note; a balancer that only knows up and down keeps every node, which is what you want. `/readyz` answers 503 only when the node cannot serve: draining, no database, a pending migration, no storage, or for a worker no queue.
 
+## Background work beside people (spec 122)
+
+People's requests have a pool of 20 connections a node that background work never takes from. Background work has three pools of its own: `order` (2, `KENWERK_DB_POOL_ORDER`) for the sequencer and the audit sealer, `events` (6, `KENWERK_DB_POOL_EVENTS`) for the consumers of events, and `work` (10, `KENWERK_DB_POOL_WORK`) for jobs, imports, releases, mail and periodic tasks. A background pool that is full slows its own work only, and does not make the node busy. In a test with every background pool full, the loops of a node took 499 connections of the pool of requests in seven seconds before spec 122 and none after it.
+
+A node runs 7 jobs at once in three lanes: 4 for runs of rules, 1 for short jobs and 2 for long jobs such as imports and releases, so a rule never waits for an import. An import gives way to people: before each page it waits while a request of that node waits at a gate or for a connection, in steps of 10 ms and at most 100 ms a page, so it slows but never stops. `kenwerk_background_yielded_seconds_total` counts that time. A node with role `worker` serves no requests and does not pace its imports.
+
 ## A real server (10 November 2026)
 
 The first run on a real server, with 5,000 seeded people, 300 spaces with their own groups and permissions, and 60,000 pages: [the stress test](../reports/2026-11-10-stress-test.md). It corrects the picture above, which used one space and one account: with a real permission model, **PostgreSQL ran out of CPU from about 50 active people** on 8 cores of a CPU from 2012, and turned the extra work away as busy, searches first. Reading a page stayed at about 30 ms and saving at about 60 ms at every level, and no answer was wrong.

@@ -622,8 +622,10 @@ func (a *App) Run(ctx context.Context) error {
 
 // Serve is Run on an existing listener (tests use port 0).
 func (a *App) Serve(ctx context.Context, ln net.Listener) error {
-	// A node that starts while a restore runs must not serve a single request (spec 059).
-	if a.restoreBegan(ctx) {
+	// A node that starts while a restore runs must not serve a single request (spec 059). What
+	// the node does for itself at its start is work, not a person's request.
+	startCtx := db.WithClass(ctx, db.Work)
+	if a.restoreBegan(startCtx) {
 		_ = ln.Close()
 		return ErrRestoring
 	}
@@ -646,7 +648,7 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	if a.cfg.Role.RunsWorker() {
 		// What a worker left behind when it stopped at the wrong moment goes first (SEC-355). A
 		// failure is recorded and the worker starts anyway: the hourly sweep tries again.
-		if err := a.exchange.SweepTempFiles(db.WithClass(ctx, db.Work)); err != nil {
+		if err := a.exchange.SweepTempFiles(startCtx); err != nil {
 			a.log.Error("sweeping temporary files failed", "error", err)
 		}
 		relay := &outbox.Relay{Pool: a.pool, Publisher: a.queue, Log: a.log, Refused: func(ctx context.Context, data []byte, cause error) error {
@@ -692,7 +694,7 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	a.log.Info("kenwerk started", "version", version.Version, "role", a.cfg.Role, "addr", ln.Addr().String(),
 		"instance_id", a.instanceID)
 	if a.cfg.Role.RunsAPI() {
-		a.announceSetup(ctx)
+		a.announceSetup(startCtx)
 	}
 	if a.cfg.PlainToOthers() {
 		a.log.Warn("KENWERK_PUBLIC_URL is plain http on another host: cookies go without Secure and no HSTS is sent. Set it to the https address people use.",

@@ -737,7 +737,8 @@ func laneOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, lanes []*lane) *lane
 	return nil
 }
 
-// A worker that stops gives its leases back, so another takes the lanes at once.
+// A worker that stops gives its leases back, so another takes the lanes at once. It does so with
+// the context that ended its run, as at a stop of the node.
 func TestAStoppedWorkerGivesItsLeasesBack(t *testing.T) {
 	pool := testutil.Database(t).Pool
 	ctx := context.Background()
@@ -745,7 +746,9 @@ func TestAStoppedWorkerGivesItsLeasesBack(t *testing.T) {
 	a := newRunner(pool, newRecorder().consumer("webhooks"))
 	lanesA := start(t, a)
 	drain(t, a, lanesA)
-	a.releaseAll(context.Background(), lanesA)
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	a.releaseAll(stopped, lanesA)
 	var held int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM event_cursors WHERE lease_owner IS NOT NULL").Scan(&held); err != nil || held != 0 {
 		t.Fatalf("%d leases kept after stopping, err %v", held, err)

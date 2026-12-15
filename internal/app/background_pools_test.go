@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app_test
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/kenwerk/kenwerk/internal/app"
+	"github.com/kenwerk/kenwerk/internal/config"
+	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/pacing"
+)
+
+// backgroundEnv is an app whose pools of background work hold one connection each, so work that
+// asks for a second connection while it holds one waits for ever. look is a pool of the test's
+// own, apart from the app's pools, to read the database without touching them.
+func backgroundEnv(t *testing.T) (e *env, look *pgxpool.Pool) {
+	t.Helper()
+	var address string
+	e = newEnvWith(t, func(c *config.Config) {
+		address = c.DatabaseURL
+		c.BackgroundPools = config.BackgroundPools{Order: 1, Events: 1, Work: 1}
+	})
+	look, err := db.Open(context.Background(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(look.Close)
+	return e, look
+}
+
+// serveInBackground runs the app with every loop of a node of role all until the test ends.
+func serveInBackground(t *testing.T, e *env) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func(a *app.App) { done <- a.Serve(ctx, ln) }(e.app)
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+}
+
+// holdBackgroundPools takes every connection of the pools of background work, until the returned
+// function is called or the test ends.
+func holdBackgroundPools(t *testing.T, pools *db.Pools) (release func()) {
+	t.Helper()
+	var held []*pgxpool.Conn
+	for _, class := range []db.Class{db.Order, db.Events, db.Work} {
+		pool := pools.Of(class)
+		for range pool.Config().MaxConns {
+			c, err := pool.Acquire(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			held = append(held, c)
+		}
+	}
+	release = func() {
+		for _, c := range held {
+			c.Release()
+		}
+		held = nil
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// lookCount reads a count through the test's own pool.
+func lookCount(t *testing.T, look *pgxpool.Pool, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := look.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The connections saving needs stay with the people's requests, whoever else is busy: while the
+// pools of background work are full, every loop waits for its own pool and none takes a
+// connection of the pool of requests, and once they are free the work gets done the same way
+// (spec 122, M7). Both paths of events are run: through NATS, and through the log of PostgreSQL.
+func TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests(t *testing.T) {
+	for _, transport := range []string{"nats", "postgres"} {
+		t.Run(transport, func(t *testing.T) {
+			e, look := backgroundEnv(t)
+			owner, reader, space, page := ruleTeam(t, e)
+			owner.rule(space, "Tag", onComment(map[string]any{"type": "add_label", "label": "discussed"}))
+			owner.ok("POST", "/api/v1/exports", map[string]any{"space_id": space, "root_id": page, "format": "text"})
+			if _, err := look.Exec(context.Background(), "UPDATE event_transport SET transport = $1", transport); err != nil {
+				t.Fatal(err)
+			}
+			// An event for the rule and the notifications, a run of a rule and an export wait.
+			reader.comment(page, "hello")
+
+			requests := e.app.Pool()
+			release := holdBackgroundPools(t, e.app.Pools())
+			before := requests.Stat().AcquireCount()
+			serveInBackground(t, e)
+			// Every loop has had its turn: periodic tasks look every five seconds, jobs and lanes
+			// every second.
+			time.Sleep(7 * time.Second)
+			if n := requests.Stat().AcquireCount() - before; n != 0 {
+				t.Fatalf("with the pools of background work full, background loops took %d connections of the pool of requests", n)
+			}
+			release()
+			waitFor(t, "the run of the rule", func() bool {
+				return lookCount(t, look, `SELECT count(*) FROM page_labels WHERE page_id = $1 AND label = 'discussed'`, page) == 1
+			})
+			waitFor(t, "the export", func() bool {
+				return lookCount(t, look, `SELECT count(*) FROM jobs WHERE kind = 'export' AND status = 'done'`) == 1
+			})
+			waitFor(t, "the notification of the comment", func() bool {
+				return lookCount(t, look, `SELECT count(*) FROM notifications WHERE user_id = $1`, owner.id) > 0
+			})
+			if n := requests.Stat().AcquireCount() - before; n != 0 {
+				t.Fatalf("doing the work, background loops took %d connections of the pool of requests", n)
+			}
+		})
+	}
+}
+
+// A release takes one connection of work at a time, so it ends in a pool of work of one
+// connection; one that asked for a second while it held a batch would wait for ever (spec 122,
+// M5 and M7).
+func TestAReleaseEndsInAPoolOfWorkOfOneConnection(t *testing.T) {
+	e, look := backgroundEnv(t)
+	w := newPubWorld(e, "ONE")
+	w.manyDraftPages("Section", 2, 5)
+	id := w.previewRun(w.admin, runBody{"scope": "space"})["id"].(string)
+	w.admin.want(http.StatusAccepted, "POST", "/api/v1/spaces/"+w.draft+"/releases/"+id+"/start", map[string]any{"note": "one connection"})
+	serveInBackground(t, e)
+	waitFor(t, "the release", func() bool {
+		return lookCount(t, look, `SELECT count(*) FROM jobs WHERE kind = 'release.run' AND status = 'done'`) == 1
+	})
+}
+
+// An import gives way to people's requests before each page it writes (spec 122, M6).
+func TestAnImportYieldsWhilePeopleWait(t *testing.T) {
+	e, admin := confluenceSetup(t)
+	pacer := pacing.New(func() bool { return true })
+	e.app.Exchange().PaceWith(pacer)
+	run := admin.confluenceRead(newSyntheticSpace().b)
+	id := run["id"].(string)
+	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "PACED"})
+	if done := admin.carryOut(id); done["state"] != "done" {
+		t.Fatalf("%+v", done)
+	}
+	if got := pacer.Yielded(); got < 2*pacing.MostPerYield {
+		t.Fatalf("an import of two pages yielded %s while people waited, want at least %s", got, 2*pacing.MostPerYield)
+	}
+}
+
+// The node's own pacer looks at the node's own people: while every connection of the pool of
+// requests is taken, it yields; once they are free, it does not.
+func TestTheImportsOfANodeYieldToThePeopleOfThatNode(t *testing.T) {
+	e := newEnv(t)
+	pacer := e.app.ImportPacer()
+	release := holdThePool(t, e)
+	started := time.Now()
+	if err := pacer.Yield(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took < pacing.MostPerYield {
+		t.Fatalf("with the pool of requests full the import went on after %s", took)
+	}
+	release()
+	started = time.Now()
+	if err := pacer.Yield(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took >= pacing.MostPerYield {
+		t.Fatalf("with nobody waiting the import waited %s", took)
+	}
+}
+
+// Readiness reports on the pool of requests: a node whose background work holds every connection
+// of its own pools is not busy for the people.
+func TestFullPoolsOfBackgroundWorkLeaveANodeWithoutTheBusyNote(t *testing.T) {
+	e, _ := backgroundEnv(t)
+	holdBackgroundPools(t, e.app.Pools())
+	c := e.client()
+	resp, body := e.do(c, "GET", "/readyz", "")
+	if resp.StatusCode != 200 || readyNotes(t, body) != nil {
+		t.Fatalf("readyz with the pools of background work full: %d %s", resp.StatusCode, body)
+	}
+}

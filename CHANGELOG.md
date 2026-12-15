@@ -3,6 +3,11 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: background work keeps its hands off the people's connections (spec 122, wave PF2c)
+- **Pools by class of work.** People's requests keep their pool of 20 connections. Background work now takes its connections from pools of its own: `order` (2) for the sequencer and the audit sealer, `events` (6) for the consumers of events, and `work` (10) for jobs, imports, releases, mail and periodic tasks. In the third stress test the background loops took the pool of requests at 20 events a second, so people waited for connections and `/readyz` went busy. In a test with every background pool full, the loops of a node took 499 connections of requests in seven seconds before this change and none after it
+- **Rule runs no longer wait for long jobs.** The job slots of a node are lanes: 4 for rule runs, 1 for short jobs and 2 for long jobs such as imports and releases. A slot takes only jobs of its own lane, so an import or a release can never hold up a rule
+- **Imports give way to people.** Before each page, an import waits in steps of 10 ms, at most 100 ms a page, while people are waiting at the node's gates or for its pool of requests. The time it gave way is the counter `kenwerk_background_yielded_seconds_total`, and each background pool has the gauges `kenwerk_db_background_pool_acquired_connections` and `kenwerk_db_background_pool_max_connections`, labelled `pool`
+- Upgrade impact: none to do. **Act if** you count database connections: each node can now take up to 42 with the defaults, from 24. The sizes are set with `KENWERK_DB_POOL_ORDER`, `KENWERK_DB_POOL_EVENTS` and `KENWERK_DB_POOL_WORK`, and a background pool opens only when it is used. No migration, route or dependency changed
 ### Security: vite 8.3.7
 - The web interface is built with vite 8.3.7 instead of 8.3.5, which closes GHSA-p4f5-76q4-ffq7 (Critical): its development server, when reachable over the network, let others run code. Only the development server was affected; the built web interface Kenwerk serves never contains vite
 - Upgrade impact: none to do. No migration, route or setting changed

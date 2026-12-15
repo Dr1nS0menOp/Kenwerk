@@ -54,8 +54,10 @@ Administration, System health offers the rules and the dashboard of the running 
 | `kenwerk_http_request_duration_seconds` | How long requests took; a bound at 0.3 seconds for the latency objective |
 | `kenwerk_database_up` | Whether the database answered the scrape |
 | `kenwerk_queue_healthy` | Whether this node reaches the queue |
-| `kenwerk_db_pool_acquired_connections`, `_idle_connections`, `_max_connections` | The connection pool |
-| `kenwerk_node_busy` | 1 while every connection of this node is taken or a queue of it is long. The node still serves, and `/readyz` adds the note `busy` |
+| `kenwerk_db_pool_acquired_connections`, `_idle_connections`, `_max_connections` | The connection pool of people's requests |
+| `kenwerk_db_background_pool_acquired_connections{pool}`, `kenwerk_db_background_pool_max_connections{pool}` | The pools of background work: `order`, `events` and `work` (spec 122). A background pool that stays full slows its own work, not people's requests |
+| `kenwerk_background_yielded_seconds_total` | Time imports gave way because people were waiting for this node (spec 122) |
+| `kenwerk_node_busy` | 1 while every connection of this node's pool of requests is taken or a queue of it is long. The node still serves, and `/readyz` adds the note `busy` |
 | `kenwerk_outbox_unpublished`, `kenwerk_outbox_stuck` | Events waiting; those waiting more than an hour |
 | `kenwerk_jobs_queued`, `kenwerk_jobs_failed_7d` | Jobs waiting; jobs failed in 7 days |
 | `kenwerk_event_failures` | Events that gave up and wait for a replay |

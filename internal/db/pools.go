@@ -38,9 +38,6 @@ const (
 	classCount
 )
 
-// Classes lists every class of work.
-func Classes() []Class { return []Class{Requests, Order, Events, Work} }
-
 // String names the class, as metrics and the log show it.
 func (c Class) String() string {
 	switch c {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/restore"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
@@ -132,11 +133,22 @@ func TestTheNodesWaitOnlyOnceTheWorkerStopsThem(t *testing.T) {
 	}
 }
 
+// bareApp is an App with only its pools and a logger, on the database of tdb.
+func bareApp(t *testing.T, tdb testutil.TestDB) *App {
+	t.Helper()
+	pools, err := db.OpenPools(context.Background(), tdb.URL, db.PoolSizes{Order: 1, Events: 1, Work: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pools.Close)
+	return &App{pool: pools.Of(db.Requests), pools: pools, log: slog.New(slog.DiscardHandler)}
+}
+
 // A node that starts while a restore runs never serves, and a serving node stops once one
 // begins.
 func TestAServingNodeStopsWhenARestoreBegins(t *testing.T) {
 	tdb := testutil.Database(t)
-	a := &App{pool: tdb.Pool, log: slog.New(slog.DiscardHandler)}
+	a := bareApp(t, tdb)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan struct{})
@@ -161,7 +173,7 @@ func TestAServingNodeStopsWhenARestoreBegins(t *testing.T) {
 func TestServeRefusesToServeDuringARestore(t *testing.T) {
 	tdb := testutil.Database(t)
 	putRestore(t, tdb, restore.StateRestoring, true, "")
-	a := &App{pool: tdb.Pool, log: slog.New(slog.DiscardHandler)}
+	a := bareApp(t, tdb)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
