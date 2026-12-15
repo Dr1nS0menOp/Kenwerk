@@ -94,8 +94,7 @@ func markedResult(content any) (encoded, error) {
 	if err != nil {
 		return encoded{}, err
 	}
-	structured := make([]byte, 0, len(notice)+len(out.Structured)+32)
-	structured = append(structured, `{"notice":`...)
+	structured := []byte(`{"notice":`)
 	structured = append(structured, notice...)
 	structured = append(structured, `,"content":`...)
 	structured = append(structured, out.Structured...)
