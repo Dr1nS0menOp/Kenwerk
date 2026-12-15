@@ -67,6 +67,13 @@ type Set struct {
 	Related     string      `json:"related,omitempty"`
 	Overdue     bool        `json:"overdue,omitempty"`
 	Criteria    []Criterion `json:"criteria,omitempty"`
+	// Of, PageID, Query and Language belong to a scope (SetScope) alone: which pages it holds, the
+	// page whose pages below it a scope "below" holds, and the query of a scope "query" with its
+	// language (spec 121, PLT-172). A scope "criteria" keeps its rows in Criteria.
+	Of       string     `json:"of,omitempty"`
+	PageID   *uuid.UUID `json:"page_id,omitempty"`
+	Query    string     `json:"query,omitempty"`
+	Language string     `json:"language,omitempty"`
 }
 
 // Criterion is one row of criteria; every row of a set must match. Which fields count depends
@@ -106,6 +113,8 @@ func (s *Set) problem() fault {
 		return fault{}
 	case SetCriteria:
 		return criteriaProblem(s.Criteria)
+	case SetScope:
+		return s.scopeProblem()
 	}
 	return fault{code: "choose_set", message: "Choose the pages this step goes through."}
 }

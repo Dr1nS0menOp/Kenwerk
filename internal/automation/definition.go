@@ -509,7 +509,8 @@ func (d Definition) Problems() []Problem {
 	if d.tooManyQueries() {
 		out = append(out, fault{code: "too_many_queries", message: "A rule holds at most 3 query conditions."}.at(stepConditions, whereConditions))
 	}
-	return append(out, d.stepProblems()...)
+	out = append(out, d.stepProblems()...)
+	return append(out, d.sweepProblems()...)
 }
 
 // stepProblems judges the list of actions and each action, in order: a step that needs a page
@@ -607,6 +608,8 @@ func (r *references) addAction(a Action) {
 	case a.Type == ActOwner, a.To == ToUser:
 		addOnce(&r.people, a.TargetID)
 	case a.Type == ActForEach && a.Set != nil:
+		// The page whose pages below it a scope goes through is named like any other page.
+		addOnce(&r.pages, a.Set.PageID)
 		for _, row := range a.Set.Criteria {
 			for k := range row.People {
 				addOnce(&r.people, &row.People[k])

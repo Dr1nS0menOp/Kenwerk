@@ -8,7 +8,9 @@ import { SettingsSection } from '../components/settings-section';
 import { SpaceToolFrame } from './space-settings-frame';
 import { entryIntroKey, spaceEntryAt } from './space-sections';
 import { ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
+import { Notice } from '../components/notice';
 import { SwitchOnDialog } from './switch-on';
+import { sweeps, useScopeTest } from './scope-test';
 import { AutomationScreen } from './automation/automation-screen';
 import type { AutomationTab } from './automation/automation-model';
 import {
@@ -450,7 +452,53 @@ function ActionPart({
   );
 }
 
+/** The test of a rule that goes through every page of a scope: over the whole scope, in the background. */
+function TestScope({ rule }: { rule: Rule }) {
+  const { t } = useTranslation();
+  const scope = useScopeTest(rule.id);
+  const { tried } = scope;
+  return (
+    <section>
+      <h2>{t('rules2.testTitle')}</h2>
+      <p className="muted">{t('rules2.testScopeHelp')}</p>
+      <button type="button" disabled={scope.running} onClick={scope.start}>
+        {t('rules2.testScope')}
+      </button>
+      {scope.running && (
+        <p className="muted" role="status">
+          {t('switchOn.tryingScope')}
+        </p>
+      )}
+      <ErrorNote error={scope.error} />
+      {tried?.kind === 'failed' && <Notice kind="error">{tried.message || t('switchOn.scopeFailed')}</Notice>}
+      {tried?.kind === 'tried' && (
+        <div role="status">
+          <p>{t(`rules2.outcome_${tried.result.outcome}`, { defaultValue: tried.result.outcome })}</p>
+          <p>{t('switchOn.scopeLookedAt', { count: tried.lookedAt })}</p>
+          <ul className="plain-list">
+            {tried.result.touches.map((touch) => (
+              <li key={touch.where}>
+                {t('rules2.touchScope', { what: t(`rules2.action_${touch.type}`), count: touch.pages })}
+              </li>
+            ))}
+          </ul>
+          {tried.result.warnings.map((w) => (
+            <p key={w} className="note">
+              {t(`rules2.warning_${w}`, { count: tried.lookedAt })}
+            </p>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function TestRun({ rule }: { rule: Rule }) {
+  if (sweeps(rule.definition)) return <TestScope rule={rule} />;
+  return <TestOnePage rule={rule} />;
+}
+
+function TestOnePage({ rule }: { rule: Rule }) {
   const { t } = useTranslation();
   const [pageId, setPageId] = useState('');
   const run = useMutation({

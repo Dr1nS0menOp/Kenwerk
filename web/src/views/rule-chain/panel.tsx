@@ -39,6 +39,7 @@ import {
   type PlacedProblems,
 } from './chain-model';
 import { mayMove } from './chain-moves';
+import { canSweepTheSpace, sweepTheSpace } from './chain-sweep';
 import { typeOf, withType } from './chain-types';
 import { lookOf, titleKey, wordKind, type Names } from './sentences';
 import { ActingFields } from './rule-acting';
@@ -495,6 +496,13 @@ function StepSettings({
         <Notice key={`${p.where ?? ''}-${p.code ?? ''}`} kind="warning" title={t('ruleChain.mayNotFit')}>
           <p>{words(p)}</p>
           <p>{t(`ruleChain.fitAdvice_${fitAdviceOf(p)}`)}</p>
+          {fitAdviceOf(p) !== 'set' && canSweepTheSpace(chain) && (
+            <p>
+              <button type="button" onClick={() => onChange(sweepTheSpace(chain))}>
+                {t('ruleChain.sweepTheSpace')}
+              </button>
+            </p>
+          )}
         </Notice>
       ))}
       <StepForm

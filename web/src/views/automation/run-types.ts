@@ -37,6 +37,14 @@ export interface LoggedRun {
   created_at: string;
   finished_at: string | null;
   took_ms: number | null;
+  /** Of a run of a sweep (PLT-172): the pages it looked at, the steps it took, and why it stopped early. */
+  sweep?: SweepCounts;
+}
+
+export interface SweepCounts {
+  looked_at: number;
+  acted: number;
+  stopped?: string;
 }
 
 export interface RunLogPage {
@@ -64,6 +72,8 @@ export const RUN_STATUSES = [
   'failed',
   'paused',
   'running',
+  'stopped_at_limit',
+  'stopped',
 ] as const;
 
 /** The notes of a step that have words of their own; any other note is left unsaid. */

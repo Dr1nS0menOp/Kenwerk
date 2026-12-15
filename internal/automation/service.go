@@ -89,13 +89,20 @@ type Deps struct {
 type Service struct {
 	Deps
 	now func() time.Time
+	// sweep holds the numbers of a sweep (PLT-173).
+	sweep SweepLimits
 }
 
 // NewService creates the service, and registers the job that runs a rule.
 func NewService(d Deps) *Service {
-	s := &Service{Deps: d, now: time.Now}
+	s := &Service{Deps: d, now: time.Now, sweep: defaultSweepLimits}
 	d.Jobs.Register(JobRun, s.runJob)
 	d.Jobs.OnInterrupted(JobRun, s.runInterrupted)
+	// The parts of a sweep can take minutes, so they never take the slot kept for short jobs, and
+	// at most two of them run at once on the instance, dry runs included (PLT-173).
+	d.Jobs.RegisterLong(JobSweep, s.sweepJob)
+	d.Jobs.RegisterLong(JobSweepTest, s.sweepTestJob)
+	d.Jobs.Limit(jobs.Group{Name: sweepGroupName, Kinds: []string{JobSweep, JobSweepTest}, Max: sweepSlots})
 	return s
 }
 

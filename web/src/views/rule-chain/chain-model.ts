@@ -592,5 +592,12 @@ export function placeProblems(chain: Chain, problems: Problem[]): PlacedProblems
 
 /** The set a For each step just given a type starts from: what its kind needs to be a set at all. */
 export function freshSet(kind: RuleSet['kind']): RuleSet {
-  return kind === 'inactive' ? { kind, months: 6 } : { kind };
+  switch (kind) {
+    case 'inactive':
+      return { kind, months: 6 };
+    case 'scope':
+      return { kind, of: 'space' };
+    default:
+      return { kind };
+  }
 }

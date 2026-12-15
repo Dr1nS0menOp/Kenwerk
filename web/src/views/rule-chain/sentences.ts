@@ -7,6 +7,7 @@ import {
   PERSON_KINDS,
   type Condition,
   type RuleAction,
+  type RuleSet,
   type Trigger,
 } from '../rule-definition';
 import { isForEach, isGroup, isPlaceholder, type Card } from './chain-model';
@@ -148,7 +149,7 @@ function groupSentence(c: Condition): Sentence {
 }
 
 /** The pages a For each step goes through, in a sentence (PLT-071). */
-function forEachSentence(a: RuleAction): Sentence {
+function forEachSentence(a: RuleAction, names: Names): Sentence {
   const set = a.set;
   switch (set?.kind) {
     case 'inactive': {
@@ -168,8 +169,32 @@ function forEachSentence(a: RuleAction): Sentence {
       return (set.criteria ?? []).length > 0
         ? line('foreach_criteria', 'plain', { count: (set.criteria ?? []).length })
         : needs('criteria');
+    case 'scope':
+      return scopeSentence(set, names);
     default:
       return line('placeholder_for_each', 'muted');
+  }
+}
+
+/** The pages a sweep goes through, in a sentence (PLT-172). */
+function scopeSentence(set: RuleSet, names: Names): Sentence {
+  switch (set.of) {
+    case 'space':
+      return line('foreach_scope_space', 'plain');
+    case 'below':
+      return set.page_id
+        ? line('foreach_scope_below', 'plain', { name: named(names, set.page_id, 'page') })
+        : needs('page');
+    case 'criteria':
+      return (set.criteria ?? []).length > 0
+        ? line('foreach_scope_criteria', 'plain', { count: (set.criteria ?? []).length })
+        : needs('criteria');
+    case 'query':
+      return filled(set.query)
+        ? line('foreach_scope_query', 'plain', { value: set.query ?? '' })
+        : needs('query');
+    default:
+      return needs('scope');
   }
 }
 
@@ -292,7 +317,7 @@ function actionSentence(a: RuleAction, names: Names): Sentence {
 export function cardSentence(card: Card, names: Names): Sentence {
   if (card.kind === 'trigger') return triggerSentence(card.trigger);
   if (isPlaceholder(card)) return line(`placeholder_${wordKind(card)}`, 'muted');
-  if (isForEach(card) && card.kind === 'action') return forEachSentence(card.action);
+  if (isForEach(card) && card.kind === 'action') return forEachSentence(card.action, names);
   if (card.kind === 'action') return actionSentence(card.action, names);
   return isGroup(card.condition) ? groupSentence(card.condition) : leafSentence(card.condition, names);
 }

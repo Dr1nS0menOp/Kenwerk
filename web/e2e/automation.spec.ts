@@ -165,6 +165,38 @@ test.describe('the rules of a space', () => {
     await expect(turn).toBeChecked();
   });
 
+  test('the switch of a rule that goes through the space asks for a try on the whole scope', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Sweep in the list');
+    await publishedPage(page, space.id, unique('Marked'), 'x');
+    const id = await makeRule(page, `/spaces/${space.id}/rules`, 'Archive the marked', {
+      trigger: { kind: 'schedule', every: 'daily', at: '02:00' },
+      actions: [
+        {
+          type: 'for_each',
+          set: { kind: 'scope', of: 'space' },
+          when: { kind: 'has_label', value: 'archive' },
+          steps: [{ type: 'archive' }],
+        },
+      ],
+    });
+    await page.goto(`/spaces/${space.key}/settings/automation`);
+    const turn = page.getByRole('switch', { name: 'Turn Archive the marked on or off' });
+    await turn.click();
+    const dialog = page.getByRole('dialog', { name: 'Switch on Archive the marked?' });
+    await expect(dialog.getByRole('button', { name: /^I have seen what it would do/ })).toBeDisabled();
+    // A sweep is tried on its scope, never on one page.
+    await expect(dialog.getByRole('searchbox', { name: 'A page to try the rule on' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Try the rule on the whole scope' }).click();
+    await expect(dialog.getByText(/^The try looked at \d+ pages?\.$/)).toBeVisible();
+    await dialog.getByRole('button', { name: /^I have seen what it would do/ }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => ruleIsOn(page, id)).toBe(true);
+    await expect(turn).toBeChecked();
+  });
+
   test('a dangerous rule that came in by import is off, and its switch asks as well', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'Danger by import');

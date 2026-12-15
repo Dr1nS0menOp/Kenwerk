@@ -2888,6 +2888,7 @@ test.describe('the look of every kind of screen', () => {
         let incomingRuleId = '';
         let forEachRuleId = '';
         let criteriaRuleId = '';
+        let sweepRuleId = '';
 
         // After the picture of the list of rules above, so that picture keeps its one rule.
         test.beforeAll(async ({ browser }) => {
@@ -2979,6 +2980,18 @@ test.describe('the look of every kind of screen', () => {
                   criteria: [{ kind: 'owner_disabled' }, { kind: 'label', value: 'old' }],
                 },
                 steps: [{ type: 'add_label', label: 'orphan' }],
+              },
+            ],
+          });
+          // A sweep over every page of the space (spec 121, wave AU13).
+          sweepRuleId = await rule('Archive what is marked', {
+            trigger: { kind: 'schedule', every: 'daily', at: '02:00' },
+            actions: [
+              {
+                type: 'for_each',
+                set: { kind: 'scope', of: 'space' },
+                when: { kind: 'has_label', value: 'archive' },
+                steps: [{ type: 'archive' }],
               },
             ],
           });
@@ -3168,6 +3181,18 @@ test.describe('the look of every kind of screen', () => {
           await page.getByRole('button', { name: /^For each: Pages that meet criteria/ }).click();
           await expect(page.getByLabel('Add a row')).toBeVisible();
           await picture(page, 'rule-chain-for-each-criteria');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('RuleScreen: a For each step over every page of the space', async ({ browser }) => {
+          const page = await newReaderPage(browser, 'light');
+          await openRule(page, sweepRuleId, /^For each: /);
+          await page.getByRole('button', { name: /^For each: / }).click();
+          await expect(
+            page.getByText(/^A step over a scope goes through its pages in batches of 100/),
+          ).toBeVisible();
+          await picture(page, 'rule-chain-for-each-scope');
           await checkAccessibility(page);
           await page.context().close();
         });

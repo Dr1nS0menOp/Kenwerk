@@ -231,7 +231,7 @@ func (s *Service) ruleRun(ctx context.Context, ruleID, runID uuid.UUID) (LoggedR
 
 // ruleRunColumns are the columns scanLoggedRun reads.
 const ruleRunColumns = `x.id, x.number, x.rule_id, r.name, r.space_id, ` + runStatusSQL + `, x.state, x.report,
-	x.context, x.steps, x.created_at, x.finished_at`
+	x.context, x.steps, x.created_at, x.finished_at, x.sweep`
 
 // countRuleRuns counts the runs that match, up to runsCountCap, so a long log costs one short scan.
 func (s *Service) countRuleRuns(ctx context.Context, ruleID uuid.UUID, q RuleRunsQuery) (int, bool, error) {

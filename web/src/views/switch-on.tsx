@@ -11,6 +11,7 @@ import { Notice } from '../components/notice';
 import { PagePicker } from '../components/picker';
 import { Dialog, ErrorNote } from '../components/ui';
 import { type DangerousStep, type DryRun, type Rule, type RuleAction, type Touch } from './rule-definition';
+import { sweeps, useScopeTest } from './scope-test';
 
 /** The line for one dangerous step: its place and what it is, then what the try would touch. */
 function TouchLine({ step, touch }: { step: DangerousStep; touch: Touch | undefined }) {
@@ -62,6 +63,34 @@ function TryIt({ rule, onTried }: { rule: Rule; onTried: (result: DryRun) => voi
   );
 }
 
+/** The try of a rule that goes through every page of a scope: one job over the whole scope. */
+function TryScope({ scope }: { scope: ReturnType<typeof useScopeTest> }) {
+  const { t } = useTranslation();
+  const { tried } = scope;
+  return (
+    <>
+      <div className="row">
+        <button type="button" disabled={scope.running} onClick={scope.start}>
+          {tried ? t('switchOn.tryAgain') : t('switchOn.tryScope')}
+        </button>
+        {scope.running && (
+          <span className="muted" role="status">
+            {t('switchOn.tryingScope')}
+          </span>
+        )}
+      </div>
+      {tried?.kind === 'tried' && (
+        <p className="muted">{t('switchOn.scopeLookedAt', { count: tried.lookedAt })}</p>
+      )}
+      {tried?.kind === 'tried' && tried.result.warnings.includes('scope_cut_off') && (
+        <p className="note">{t('rules2.warning_scope_cut_off', { count: tried.lookedAt })}</p>
+      )}
+      {tried?.kind === 'failed' && <Notice kind="error">{tried.message || t('switchOn.scopeFailed')}</Notice>}
+      <ErrorNote error={scope.error} />
+    </>
+  );
+}
+
 /** The result of the try: why it does not count, or what each dangerous step would touch. */
 function TryResult({ rule, result }: { rule: Rule; result: DryRun }) {
   const { t } = useTranslation();
@@ -78,7 +107,11 @@ function TryResult({ rule, result }: { rule: Rule; result: DryRun }) {
       <h3>{t('switchOn.resultTitle')}</h3>
       <ul className="plain-list">
         {rule.dangerous_steps.map((step) => (
-          <TouchLine key={step.step} step={step} touch={result.touches.find((x) => x.step === step.step)} />
+          <TouchLine
+            key={step.where}
+            step={step}
+            touch={result.touches.find((x) => x.where === step.where)}
+          />
         ))}
       </ul>
     </section>
@@ -131,7 +164,11 @@ export function SwitchOnDialog({
   onDone: (rule: Rule) => void;
 }) {
   const { t } = useTranslation();
-  const [result, setResult] = useState<DryRun | null>(null);
+  const [pageResult, setResult] = useState<DryRun | null>(null);
+  const sweeping = sweeps(rule.definition);
+  const scope = useScopeTest(rule.id);
+  const scopeResult = scope.tried?.kind === 'tried' ? scope.tried.result : null;
+  const result = sweeping ? scopeResult : pageResult;
   const confirm = useMutation({
     mutationFn: (hash: string) =>
       api.put<Rule>(`/rules/${rule.id}`, {
@@ -166,7 +203,7 @@ export function SwitchOnDialog({
         <>
           <p>{t('switchOn.howItGoes')}</p>
           {rule.dry_run_fresh && <p className="muted">{t('switchOn.alreadyTried')}</p>}
-          <TryIt rule={rule} onTried={setResult} />
+          {sweeping ? <TryScope scope={scope} /> : <TryIt rule={rule} onTried={setResult} />}
           {result && <TryResult rule={rule} result={result} />}
         </>
       )}

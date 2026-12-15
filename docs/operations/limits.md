@@ -229,6 +229,23 @@ Measured on 13 November 2026 on the same dump in a PostgreSQL 16 of its own with
 
 The sequencer costs about 0.2 ms of database time per event at four times the model and the cursors as much; at the peak both fall below 0.1 ms. The notifications consumer is the first to fall behind, between 170 and 340 events a second. A backlog of 10,000 events went through all four consumers in 31 seconds. A `page.published` in a space with 1,000 watchers takes the notifications consumer 5 seconds, about 200 notifications a second per lane, as it does through NATS today. Run again with the switch of wave EV2 (spec 068, 7.6) on a busier machine: p95 269 ms at 20 events a second, 7.5 ms of queue database time a second, the backlog in 43 seconds. **Not measured on the server**: the stress series with events (B3), a transaction held open for 15 minutes, and a restart of PostgreSQL under load (B5).
 
+### Sweeps (AU13) on the real data set (spec 121, wave AU13)
+
+Development, on the stress-test dump. Measured on 15 December 2026 by `TestSweepsOnRealData`, in a PostgreSQL 16 of its own with `fsync` on, beside the other builds of the machine. Two rules of the instance each sweep two of the four largest spaces (6,000, 6,000, 5,351 and 5,253 published pages), so each sweep reaches its limit of 10,000 pages. Their condition, a title that holds a text, is never pushed into the listing and never matches: every page is loaded as the account sees it and judged, the costliest way through a page, and no step runs. Three workers run the batches, and the group lets two run at once. Beside them, 16 readers each read a page every 100 ms, as viewers of the spaces, from 1,000 pages they may see.
+
+| What | Reads | p50 | p95 | p99 |
+|---|---|---|---|---|
+| Page reads alone, 60 s | 9,388 | 14.1 ms | 25.3 ms | 36.2 ms |
+| Page reads beside two sweeps, 2 min 3 s | 19,538 | 14.1 ms | 22.8 ms | 29.5 ms |
+
+The numbers are of the second measurement, after the rebase onto wave FX19, with the readers walking the pages in steps of 37 from evenly spread starting points. The first, before it, gave a p95 of 42.7 ms alone and 45.2 ms beside the sweeps.
+
+- **The budget holds.** A page read stays under its budget of 300 ms at p95 (blueprint 01); beside the two sweeps it stayed within the spread of the reads alone (22.8 ms against 25.3 ms; the first measurement saw 2.5 ms more). No pause between batches was needed, and none was added (spec 121, D166).
+- **Both sweeps ended at the limit of pages**, `limit_of_pages` after 10,000 pages each, in about 2 minutes together, with no batch resumed.
+- **The dry run over the scope** of one rule, 10,000 pages, took 1 minute 37 seconds on its own (1 minute 30 seconds the first time).
+- About 1% of the reads answered 404, in both stages alike (74 of 9,462 alone, 158 of 19,696 beside the sweeps). They are left out of the numbers; their share did not change beside the sweeps, and their cause in the sample was not looked into.
+- **Not measured:** steps that change pages in a sweep (the steps cost what their module method costs, as in any run, at most 1,000 a run), and two sweeps beside the full stress test at its claim; that is in the plan of stress test 4.
+
 ### What traces cost (spec 060)
 
 Measured on 12 November 2026 in the development container (16 CPUs) with `go test ./internal/tracing -bench . -benchmem`, spans going to an exporter that drops them, so the cost of sending to a collector is not in it.
