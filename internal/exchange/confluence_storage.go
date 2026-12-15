@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -46,6 +48,9 @@ type storageLinks struct {
 	self   func() uuid.UUID
 	parent func() (uuid.UUID, bool)
 	jira   func(serverID string) (string, bool)
+	// spaceKey is the key the space of the backup had in Confluence: a report that names it names
+	// the space it is in.
+	spaceKey string
 }
 
 // taskExtra is the row of the task add-on for a task of the text, when there is one.
@@ -772,13 +777,43 @@ func macroParameters(n *xnode) map[string]string {
 		if c.name != "ac:parameter" {
 			continue
 		}
-		value := strings.TrimSpace(c.words())
-		if value == "" {
-			value = targetOf(c)
-		}
-		out[strings.ToLower(c.attr("ac:name"))] = string(cutRunes([]rune(value), maxParameterRunes))
+		out[strings.ToLower(c.attr("ac:name"))] = string(cutRunes([]rune(parameterValue(c)), maxParameterRunes))
 	}
 	return out
+}
+
+// parameterValue is the words of a parameter, or else what it points to.
+func parameterValue(param *xnode) string {
+	if value := strings.TrimSpace(param.words()); value != "" {
+		return value
+	}
+	return targetOf(param)
+}
+
+// unreadableParameters names the parameters of a macro whose value in macroParameters is not what
+// the macro gave: one that was cut at maxParameterRunes, one that names a space or a person (an
+// element, not words), and one that holds an element and says nothing else. Such a parameter
+// reads as less than it asked, and a macro that narrows what it shows by it must not be read as
+// if it had not been given.
+func unreadableParameters(n *xnode) []string {
+	var names []string
+	for _, c := range n.children {
+		if c.name == "ac:parameter" && parameterIsUnreadable(c) {
+			names = append(names, strings.ToLower(c.attr("ac:name")))
+		}
+	}
+	return names
+}
+
+func parameterIsUnreadable(param *xnode) bool {
+	value := parameterValue(param)
+	switch {
+	case utf8.RuneCountInString(value) > maxParameterRunes:
+		return true
+	case descend(param, "ri:space", 0) != nil, descend(param, "ri:user", 0) != nil:
+		return true
+	}
+	return value == "" && slices.ContainsFunc(param.children, func(c *xnode) bool { return c.name != "" })
 }
 
 // targetOf is the title of the page, the name of the file or the address a parameter points to.

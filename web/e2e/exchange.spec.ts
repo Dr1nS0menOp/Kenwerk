@@ -274,6 +274,22 @@ test('an account of a Confluence backup gets a name or a person before the impor
   await confirm.check();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(confirm).toBeChecked();
+  // The report was made with no choices, so it counts the page of the group as closed. Counted
+  // again with the group confirmed, it counts none.
+  await expect(
+    page.getByText(/With the choices this report was made with, 1 page stays closed/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Count the closed pages again' }).click();
+  await expect
+    .poll(async () => {
+      const run = await page.request.get(`/api/v1/imports/${runId}`);
+      const body = (await run.json()) as { state: string; report: { confluence: { closed_pages: number } } };
+      return body.state === 'ready' ? body.report.confluence.closed_pages : -1;
+    })
+    .toBe(0);
+  await expect(groups).toBeVisible();
+  await expect(confirm).toBeChecked();
+  await expect(page.getByText(/stays? closed to you because of/)).toHaveCount(0);
   const mapping = await page.request.get(`/api/v1/imports/${runId}/mapping`);
   expect(((await mapping.json()) as { groups?: Record<string, string> }).groups).toEqual({
     [group.toLowerCase()]: (await made.json()).id,

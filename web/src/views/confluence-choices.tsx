@@ -308,25 +308,33 @@ function ChoicesForm({
 }) {
   const { t } = useTranslation();
   const [choices, setChoices] = useState(() => choicesOf(stored));
-  const save = useMutation({
-    mutationFn: () => {
-      const accounts: Record<string, string> = {};
-      for (const [account, person] of Object.entries(choices.people)) accounts[account] = person.id;
-      return api.put<ImportRun>(`/imports/${run.id}/mapping`, {
-        space_key: choices.key,
-        accounts,
-        names: choices.names,
-        jira_sites: choices.sites,
-        groups: choices.groups,
-      });
+  const saveChoices = () => {
+    const accounts: Record<string, string> = {};
+    for (const [account, person] of Object.entries(choices.people)) accounts[account] = person.id;
+    return api.put<ImportRun>(`/imports/${run.id}/mapping`, {
+      space_key: choices.key,
+      accounts,
+      names: choices.names,
+      jira_sites: choices.sites,
+      groups: choices.groups,
+    });
+  };
+  const save = useMutation({ mutationFn: saveChoices, onSuccess: onDone });
+  // The backup is read again with the saved choices, which takes about as long as the first reading.
+  const recount = useMutation({
+    mutationFn: async () => {
+      await saveChoices();
+      return api.post<ImportRun>(`/imports/${run.id}/recount`, {});
     },
     onSuccess: onDone,
   });
+  const busy = save.isPending || recount.isPending;
   const report = run.report.confluence;
   const accounts = report?.accounts ?? [];
   const groups = report?.groups ?? [];
   const people = report?.people;
-  // The report was made before any choice, so the counts of the choices come from the choices.
+  // The counts of the choices come from the choices as they are now; the report counts the closed
+  // pages with the choices it was made with.
   const mapped = Object.keys(choices.people).length;
   const named = Object.keys(choices.names).filter((account) => !(account in choices.people)).length;
   return (
@@ -336,7 +344,7 @@ function ChoicesForm({
         save.mutate();
       }}
     >
-      <ErrorNote error={save.error} />
+      <ErrorNote error={save.error ?? recount.error} />
       <Field label={t('exchange.spaceKey')} help={t('exchange.spaceKeyHelp')}>
         <input value={choices.key} onChange={(e) => setChoices({ ...choices, key: e.target.value })} />
       </Field>
@@ -359,9 +367,13 @@ function ChoicesForm({
         <GroupTable groups={groups} more={people?.groups_more ?? 0} choices={choices} onChange={setChoices} />
       )}
       <JiraSites counts={report?.jira_sites ?? {}} choices={choices} onChange={setChoices} />
-      <button type="submit" className="quiet" disabled={save.isPending}>
+      <button type="submit" className="quiet" disabled={busy}>
         {t('common.save')}
+      </button>{' '}
+      <button type="button" className="quiet" disabled={busy} onClick={() => recount.mutate()}>
+        {t('exchange.recount')}
       </button>
+      <p className="muted">{t('exchange.recountHelp')}</p>
     </form>
   );
 }

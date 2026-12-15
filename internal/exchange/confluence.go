@@ -224,8 +224,16 @@ func (s *Service) confluencePlanner(ctx context.Context, src confluenceSource, t
 // writes nothing (EXC-033).
 func (s *Service) readConfluence(ctx context.Context, j jobs.Job, run ImportRun) (any, error) {
 	c := callerOf(run.createdBy, j)
+	if isRecount(run) && run.State != importReading {
+		// A job left over from a count that already ended: the report it would make is not wanted.
+		return emptyResult(), nil
+	}
 	result := emptyResult()
 	err := s.inspectConfluence(ctx, run, result)
+	if err != nil && isRecount(run) {
+		s.keepReport(ctx, c, run, err)
+		return withoutAccounts(&run.Report), err
+	}
 	if err != nil {
 		s.endImport(ctx, c, run, result, importFailed, err)
 		s.forgetUpload(ctx, run)
@@ -369,6 +377,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	warn(x.undated, "%d items have a date that could not be read, and get the time of the import.")
 	warn(x.extras.links.Missing, "%d links point to a page that does not come along.")
 	warn(sumOf(p.counts.notes), "%d macros have no equal here, and come in as a note that names them.")
+	warn(p.counts.macros["document-state"], "%d document-state macros come in as one line each: the state is not in the backup, and a page under a workflow shows its own.")
 	for _, count := range x.tables {
 		warn(count.Skipped, "%d rows of a table could not be read, and stay out.")
 		warn(count.Over, "%d rows of a table are past the number of rows a table keeps, and stay out.")

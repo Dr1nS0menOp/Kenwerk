@@ -19,22 +19,25 @@ type world struct {
 	files map[string]uuid.UUID
 	self  uuid.UUID
 	sites map[string]string
+	// space is the key of the space of the backup.
+	space string
 }
 
 func newWorld() world {
 	return world{pages: map[string]uuid.UUID{"Other": uuid.New()}, files: map[string]uuid.UUID{"plan.pdf": uuid.New()},
-		self: uuid.New(), sites: map[string]string{}}
+		self: uuid.New(), sites: map[string]string{}, space: "TEAM"}
 }
 
 func (w world) read(body string) storageResult {
 	parent := uuid.New()
 	return storageToDocument(body, storageLinks{
-		page:   func(title, _ string) (uuid.UUID, bool) { id, ok := w.pages[title]; return id, ok },
-		file:   func(name, _ string) (uuid.UUID, bool) { id, ok := w.files[name]; return id, ok },
-		person: func(string, string) (uuid.UUID, bool) { return uuid.Nil, false },
-		self:   func() uuid.UUID { return w.self },
-		parent: func() (uuid.UUID, bool) { return parent, true },
-		jira:   func(id string) (string, bool) { site, ok := w.sites[id]; return site, ok },
+		page:     func(title, _ string) (uuid.UUID, bool) { id, ok := w.pages[title]; return id, ok },
+		file:     func(name, _ string) (uuid.UUID, bool) { id, ok := w.files[name]; return id, ok },
+		person:   func(string, string) (uuid.UUID, bool) { return uuid.Nil, false },
+		self:     func() uuid.UUID { return w.self },
+		parent:   func() (uuid.UUID, bool) { return parent, true },
+		jira:     func(id string) (string, bool) { site, ok := w.sites[id]; return site, ok },
+		spaceKey: w.space,
 	})
 }
 

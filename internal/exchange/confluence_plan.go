@@ -338,6 +338,7 @@ func (p *cfPlanner) links(page *cfItem) storageLinks {
 			site, ok := p.jiraSites[serverID]
 			return site, ok
 		},
+		spaceKey: p.x.space.key,
 	}
 }
 

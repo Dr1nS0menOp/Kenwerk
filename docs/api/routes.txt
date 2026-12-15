@@ -454,6 +454,7 @@ POST /api/v1/comments/{id}/undo-delete                         authenticated sco
 POST /api/v1/contact                                           permission:use_product scope:account:write
 POST /api/v1/csp-reports                                       public
 POST /api/v1/exports                                           object:space.export scope:content:export ask
+POST /api/v1/imports/{id}/recount                              permission:administrator scope:admin:write
 POST /api/v1/imports/{id}/run                                  authenticated scope:content:write ask
 POST /api/v1/imports/{id}/undo                                 authenticated scope:content:write
 POST /api/v1/invitation-requests/{id}/approve                  session-only authenticated scope:content:share ask

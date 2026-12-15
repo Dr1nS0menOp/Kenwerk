@@ -525,12 +525,19 @@ func (s *Service) saveItems(ctx context.Context, runID uuid.UUID, items *itemLog
 	})
 }
 
+// recordReason puts the words of an error into the report of a run that ends in a state that needs
+// them. A run that is ready again after a count that failed has nothing to explain: its report is
+// the earlier one, and the failure is a warning on it.
+func recordReason(result *ImportResult, state string, cause error) {
+	if a, ok := apperr.As(cause); ok && state != importReady {
+		result.Reason = a.Message
+	}
+}
+
 func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRun, result *ImportResult, state string, cause error) {
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
-	if a, ok := apperr.As(cause); ok {
-		result.Reason = a.Message
-	}
+	recordReason(result, state, cause)
 	// The list of who the accounts of a backup are is for the form of the people step, so it
 	// stays on a run only while the run waits for its choices (D21).
 	if state != importReady && result.Confluence != nil {
@@ -545,9 +552,18 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 	err = pgx.BeginFunc(finish, s.pool, func(tx pgx.Tx) error {
 		// A run that is done needs its choices no more, and they say who people were (D21). One that
 		// failed keeps them, so that it can go on where it stopped, until it is purged.
-		if _, err := tx.Exec(finish, `UPDATE import_runs SET state = $2, report = $3, finished_at = now(),
-			people_map = CASE WHEN $2 = $4 THEN '{}'::jsonb ELSE people_map END WHERE id = $1`, run.ID, state, raw, importDone); err != nil {
+		// A report that is counted again keeps the end of its first read, so the accounts it lists are
+		// cleared a day after that read however often it is counted (spec 119, D45). A read that ends
+		// after something else took the run over writes nothing.
+		tag, err := tx.Exec(finish, `UPDATE import_runs SET state = $2, report = $3,
+			finished_at = CASE WHEN $2 = $5 THEN COALESCE(finished_at, now()) ELSE now() END,
+			people_map = CASE WHEN $2 = $4 THEN '{}'::jsonb ELSE people_map END
+			WHERE id = $1 AND ($2 <> $5 OR state = $6)`, run.ID, state, raw, importDone, importReady, importReading)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
 		}
 		action := "import.finished"
 		if state == importReady {
@@ -557,7 +573,7 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 		if _, err := audit.Record(finish, tx, ev); err != nil {
 			return err
 		}
-		_, err := outbox.Enqueue(finish, tx, action, map[string]any{"import_id": run.ID, "space_id": run.SpaceID})
+		_, err = outbox.Enqueue(finish, tx, action, map[string]any{"import_id": run.ID, "space_id": run.SpaceID})
 		return err
 	})
 	if err != nil {
@@ -568,9 +584,16 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 // PurgeImports removes uploads that were read and never carried out, and those of imports
 // from Confluence that stopped and were not taken up again (spec 119, D8).
 func (s *Service) PurgeImports(ctx context.Context) error {
+	// A run that is reading again, for a count of its report, whose job is gone (cancelled, lost to a
+	// crash, or its last write failed) would stay reading for good, with its upload and the accounts
+	// of its report. One whose job is queued or running is left to that job.
 	rows, err := s.pool.Query(ctx, `SELECT `+importColumns+` FROM import_runs
-		WHERE (state = $1 OR state = $3 AND kind = $4 AND object_key <> '') AND finished_at < now() - $2::interval`,
-		importReady, reportLifetime.String(), importFailed, KindConfluence)
+		WHERE finished_at < now() - $2::interval AND (state = $1
+			OR state = $3 AND kind = $4 AND object_key <> ''
+			OR state = $5 AND kind = $4 AND object_key <> '' AND jsonb_typeof(report->'confluence') = 'object'
+				AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $6 AND status IN ('queued', 'running')
+					AND payload->>'run_id' = import_runs.id::text))`,
+		importReady, reportLifetime.String(), importFailed, KindConfluence, importReading, JobKindImportRead)
 	if err != nil {
 		return err
 	}
