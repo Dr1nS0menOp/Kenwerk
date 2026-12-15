@@ -68,6 +68,9 @@ type liveSink struct {
 }
 
 func (l *liveSink) create(ctx context.Context, parent *uuid.UUID, title string) (uuid.UUID, error) {
+	if err := l.s.pacer.Yield(ctx); err != nil {
+		return uuid.Nil, err
+	}
 	p, err := l.s.pages.Create(ctx, l.c, pages.NewPage{SpaceID: l.spaceID, ParentID: parent, Title: title})
 	return p.ID, err
 }

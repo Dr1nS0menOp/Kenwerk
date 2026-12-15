@@ -745,7 +745,7 @@ func TestAStoppedWorkerGivesItsLeasesBack(t *testing.T) {
 	a := newRunner(pool, newRecorder().consumer("webhooks"))
 	lanesA := start(t, a)
 	drain(t, a, lanesA)
-	a.releaseAll(lanesA)
+	a.releaseAll(context.Background(), lanesA)
 	var held int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM event_cursors WHERE lease_owner IS NOT NULL").Scan(&held); err != nil || held != 0 {
 		t.Fatalf("%d leases kept after stopping, err %v", held, err)
@@ -880,11 +880,11 @@ func TestEventsOfOnePageKeepTheirOrder(t *testing.T) {
 			// The lanes move between two workers as they stop and start.
 			sequenceAll(t, pool)
 			drain(t, a, lanesA)
-			a.releaseAll(lanesA)
+			a.releaseAll(context.Background(), lanesA)
 			enqueue(t, pool, map[string]any{"page_id": fmt.Sprint("between-", i)})
 			sequenceAll(t, pool)
 			drain(t, b, lanesB)
-			b.releaseAll(lanesB)
+			b.releaseAll(context.Background(), lanesB)
 		}
 	}
 	sequenceAll(t, pool)

@@ -29,6 +29,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/outbox"
+	"github.com/kenwerk/kenwerk/internal/pacing"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/settings"
@@ -68,7 +69,12 @@ type Service struct {
 	// administrator may start (spec 119, D2). Nil refuses everyone.
 	isAdministrator func(ctx context.Context, userID uuid.UUID) (bool, error)
 	handOverAfter   time.Duration
+	// pacer makes an import give way to people before each page (spec 122, M6); nil never yields.
+	pacer *pacing.Pacer
 }
+
+// PaceWith makes imports yield to people through p before each page they write.
+func (s *Service) PaceWith(p *pacing.Pacer) { s.pacer = p }
 
 // LeftOutMark is a page left out of releases, as a bundle carries it (spec 073, PUB-1042).
 type LeftOutMark struct {

@@ -53,6 +53,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/notify"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/outward"
+	"github.com/kenwerk/kenwerk/internal/pacing"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/pending"
 	"github.com/kenwerk/kenwerk/internal/people"
@@ -94,7 +95,13 @@ type App struct {
 	log *slog.Logger
 	// witness writes the copies of audit checkpoints, whatever the log level (ADR-039).
 	witness *slog.Logger
-	pool    *pgxpool.Pool
+	// pools are the pools of each class of work; the modules take every connection from the pool
+	// of the class of its context (spec 122, M7).
+	pools *db.Pools
+	// pool is the pool of requests, which admission divides and readiness reports on.
+	pool *pgxpool.Pool
+	// pacer makes imports give way to people's requests; nil on a node without the API.
+	pacer *pacing.Pacer
 	// probe is a small pool of its own for readiness, apart from the work of the pool.
 	probe *pgxpool.Pool
 	// renewals is a small pool of its own for the leases of tasks and the heartbeats of jobs.
@@ -181,11 +188,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if a.migrations, err = db.Migrations(); err != nil {
 		return nil, err
 	}
-	if a.pool, err = db.Open(ctx, cfg.DatabaseURL); err != nil {
+	sizes := cfg.BackgroundPools.OrDefaults()
+	if a.pools, err = db.OpenPools(ctx, cfg.DatabaseURL, db.PoolSizes{Order: sizes.Order, Events: sizes.Events, Work: sizes.Work}); err != nil {
 		return nil, err
 	}
+	a.pool = a.pools.Of(db.Requests)
 	if a.probe, err = db.OpenSide(ctx, cfg.DatabaseURL, db.ReadinessPool); err != nil {
-		a.pool.Close()
+		a.pools.Close()
 		return nil, err
 	}
 	if a.renewals, err = db.OpenSide(ctx, cfg.DatabaseURL, db.RenewalPool); err != nil {
@@ -390,6 +399,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			a.Close()
 			return nil, err
 		}
+		// Only this process's own requests are seen: a worker of its own has none to pace on.
+		a.pacer = pacing.New(a.api.PeopleWait)
+		a.exchange.PaceWith(a.pacer)
 	}
 	return a, nil
 }
@@ -530,8 +542,14 @@ func (a *App) Identity() *identity.Service { return a.identity }
 // Setup returns the guard of the first setup.
 func (a *App) Setup() *setup.Service { return a.setup }
 
-// Pool exposes the database pool (used by the CLI and tests).
+// Pool exposes the pool of requests (used by the CLI and tests).
 func (a *App) Pool() *pgxpool.Pool { return a.pool }
+
+// Pools exposes the pools of every class of work (used by tests).
+func (a *App) Pools() *db.Pools { return a.pools }
+
+// ImportPacer is what makes imports give way to people's requests (used by tests).
+func (a *App) ImportPacer() *pacing.Pacer { return a.pacer }
 
 // Backups is the backups module, for "kenwerk backup" and tests.
 func (a *App) Backups() *backups.Service { return a.backups }
@@ -613,8 +631,14 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		a.nodeID = ids.New()
 	}
 	var wg sync.WaitGroup
-	workCtx, stopWork := context.WithCancel(context.Background())
+	stopped, stopWork := context.WithCancel(context.Background())
 	defer stopWork()
+	// Every background loop takes its connections from the pool of its class, never from the
+	// pool of requests (spec 122, M7): the loops that keep order, the consumers of events, and
+	// the rest of the work.
+	orderCtx := db.WithClass(stopped, db.Order)
+	eventsCtx := db.WithClass(stopped, db.Events)
+	workCtx := db.WithClass(stopped, db.Work)
 	restoreStarted := make(chan struct{})
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchRestore(workCtx, restoreStarted) }()
@@ -622,16 +646,16 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	if a.cfg.Role.RunsWorker() {
 		// What a worker left behind when it stopped at the wrong moment goes first (SEC-355). A
 		// failure is recorded and the worker starts anyway: the hourly sweep tries again.
-		if err := a.exchange.SweepTempFiles(ctx); err != nil {
+		if err := a.exchange.SweepTempFiles(db.WithClass(ctx, db.Work)); err != nil {
 			a.log.Error("sweeping temporary files failed", "error", err)
 		}
 		relay := &outbox.Relay{Pool: a.pool, Publisher: a.queue, Log: a.log, Refused: func(ctx context.Context, data []byte, cause error) error {
 			return a.failures.Record(ctx, "relay", data, cause)
 		}, Sequencer: events.Sequencer{}}
 		wg.Add(6)
-		go func() { defer wg.Done(); a.runSealer(workCtx, sealEvery) }()
-		go func() { defer wg.Done(); relay.Run(workCtx) }()
-		go func() { defer wg.Done(); a.runEventLog(workCtx) }()
+		go func() { defer wg.Done(); a.runSealer(orderCtx, sealEvery) }()
+		go func() { defer wg.Done(); relay.Run(orderCtx) }()
+		go func() { defer wg.Done(); a.runEventLog(eventsCtx) }()
 		go func() { defer wg.Done(); a.jobs.Run(workCtx) }()
 		go func() { defer wg.Done(); a.jobs.RunPeriodic(workCtx, a.PeriodicTasks()) }()
 		go func() { defer wg.Done(); a.mail.Run(workCtx) }()
@@ -640,7 +664,7 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 			go func() {
 				defer wg.Done()
 				listener := queue.Listener{Durable: durable, Handle: handle, GiveUp: a.failures.Record}
-				if err := a.queue.Consume(workCtx, listener); err != nil {
+				if err := a.queue.Consume(eventsCtx, listener); err != nil {
 					a.log.Error("event consumer stopped", "consumer", durable, "error", err)
 				}
 			}()
@@ -938,7 +962,7 @@ func (a *App) Close() {
 	if a.renewals != nil {
 		a.renewals.Close()
 	}
-	if a.pool != nil {
-		a.pool.Close()
+	if a.pools != nil {
+		a.pools.Close()
 	}
 }
