@@ -210,13 +210,22 @@ func record(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, p 
 // recordEvent is record with more in the event for other modules. Events hold ids,
 // never a title or a sentence.
 func recordEvent(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, p Page, details, payload map[string]any) error {
+	e, out := pageEvent(c, action, p, details, payload)
+	if _, err := audit.Record(ctx, tx, e); err != nil {
+		return err
+	}
+	_, err := outbox.Enqueue(ctx, tx, out.Type, out.Payload)
+	return err
+}
+
+// pageEvent is what recordEvent writes: the audit event and the event for other modules. A
+// run of many pages writes the same, many at once (spec 122).
+func pageEvent(c identity.Caller, action string, p Page, details, payload map[string]any) (audit.Event, outbox.Event) {
 	if details == nil {
 		details = map[string]any{}
 	}
 	details["title"] = p.Title
-	if _, err := audit.Record(ctx, tx, c.Event(action, "page", p.ID.String(), p.SpaceID.String(), details)); err != nil {
-		return err
-	}
+	e := c.Event(action, "page", p.ID.String(), p.SpaceID.String(), details)
 	if payload == nil {
 		payload = map[string]any{}
 	}
@@ -231,8 +240,7 @@ func recordEvent(ctx context.Context, tx pgx.Tx, c identity.Caller, action strin
 		}
 	}
 	c.Stamp(payload)
-	_, err := outbox.Enqueue(ctx, tx, action, payload)
-	return err
+	return e, outbox.Event{Type: action, Payload: payload}
 }
 
 // newPage is a row to add.
@@ -436,16 +444,27 @@ func syncMentions(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, doc document
 	if err != nil {
 		return nil, nil, err
 	}
-	isNew := func(list []uuid.UUID) []uuid.UUID {
-		return slices.DeleteFunc(slices.Clone(list), func(id uuid.UUID) bool { return slices.Contains(before, id) })
-	}
-	current, currentGroups := document.MentionedUsers(doc), document.MentionedGroups(doc)
+	m := newMentions(before, doc)
 	if _, err := tx.Exec(ctx, "DELETE FROM page_mentions WHERE page_id = $1", pageID); err != nil {
 		return nil, nil, err
 	}
 	_, err = tx.Exec(ctx, "INSERT INTO page_mentions (page_id, user_id) SELECT $1, person FROM unnest($2::uuid[]) AS person",
-		pageID, append(slices.Clone(current), currentGroups...))
-	return isNew(current), isNew(currentGroups), err
+		pageID, m.stored)
+	return m.people, m.groups, err
+}
+
+// mentionsOf is what a version mentions: every person and group as stored, and those that
+// were not mentioned before.
+type mentionsOf struct {
+	stored, people, groups []uuid.UUID
+}
+
+func newMentions(before []uuid.UUID, doc document.Node) mentionsOf {
+	isNew := func(list []uuid.UUID) []uuid.UUID {
+		return slices.DeleteFunc(slices.Clone(list), func(id uuid.UUID) bool { return slices.Contains(before, id) })
+	}
+	current, currentGroups := document.MentionedUsers(doc), document.MentionedGroups(doc)
+	return mentionsOf{stored: append(slices.Clone(current), currentGroups...), people: isNew(current), groups: isNew(currentGroups)}
 }
 
 // appendVersion writes the next version and updates the page and search index. On a
@@ -586,22 +605,35 @@ func (s *Service) makeCurrent(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if err := search.RefreshNames(ctx, tx, p.ID); err != nil {
 		return p, err
 	}
-	details := map[string]any{"version": number}
+	details, payload := publishedEvent(in, first, told{mentions: mentions, groups: mentionedGroups, assigned: assigned})
+	return p, recordEvent(ctx, tx, c, "page.published", p, details, payload)
+}
+
+// told is who a new current version tells: the people and groups it mentions first, and those
+// who got a task in it.
+type told struct {
+	mentions, groups, assigned []uuid.UUID
+}
+
+// publishedEvent is the details and the payload of page.published for a version that became
+// current.
+func publishedEvent(in current, first bool, t told) (details, payload map[string]any) {
+	details = map[string]any{"version": in.number}
 	if in.version.RestoredFrom != nil {
 		details["restored_from"] = *in.version.RestoredFrom
 	}
 	if in.version.Silent {
 		details["silent"] = true
 	}
-	payload := map[string]any{"actor_id": author, "silent": in.version.Silent, "first": first, "version": number,
-		"mentions": mentions, "mentioned_groups": mentionedGroups, "assigned": assigned, "approval": in.approval}
+	payload = map[string]any{"actor_id": in.author, "silent": in.version.Silent, "first": first, "version": in.number,
+		"mentions": t.mentions, "mentioned_groups": t.groups, "assigned": t.assigned, "approval": in.approval}
 	if in.version.Run != nil {
 		payload["release_run_id"] = *in.version.Run
 	}
 	if in.version.Set != nil {
 		payload["set_id"] = *in.version.Set
 	}
-	return p, recordEvent(ctx, tx, c, "page.published", p, details, payload)
+	return details, payload
 }
 
 // breadcrumbs is the way back to a page the person may see, through the pages above it that

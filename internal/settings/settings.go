@@ -227,7 +227,12 @@ func Forget(ctx context.Context, tx pgx.Tx, key string) error {
 
 // TrashRetention is how long deleted items are kept.
 func (s *Service) TrashRetention(ctx context.Context) (time.Duration, error) {
-	v, err := s.Get(ctx)
+	return s.TrashRetentionIn(ctx, s.pool)
+}
+
+// TrashRetentionIn is TrashRetention through q, for code that holds a transaction (spec 122).
+func (s *Service) TrashRetentionIn(ctx context.Context, q db.Querier) (time.Duration, error) {
+	v, err := s.GetIn(ctx, q)
 	return time.Duration(v.TrashRetentionDays) * 24 * time.Hour, err
 }
 

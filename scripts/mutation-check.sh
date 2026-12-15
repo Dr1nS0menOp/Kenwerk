@@ -4101,7 +4101,7 @@ mutate "a linked draft space keeps its site" internal/sites/rule.go \
 mutate "a public link of a draft space stays" internal/sites/rule.go \
   's.replace("\t\tAND sp.pair_role IS DISTINCT FROM \x27draft\x27\n", "")' $app -run '^TestLinkingTakesTheSiteAndLinksOfTheDraftSpaceDown$'
 mutate "a release copies a comment" internal/publishing/release.go \
-  's.replace("\tshown := document.FilesShown(pl.version.Doc)\n", "\tshown := document.FilesShown(pl.version.Doc)\n\tif all, err := s.attachments.ListForPage(ctx, src.ID); err == nil {\n\t\tfor _, a := range all {\n\t\t\tshown = append(shown, a.ID)\n\t\t}\n\t}\n")' $app -run '^TestFilesAreCopiedOnlyWhenTheyChangedAndReadersGetTheCopy$'
+  's.replace("attachments.SourcesForRelease(ctx, q, shownFiles(src, rd.version)); err != nil {", "attachments.SourcesForRelease(ctx, q, s.everyFileOf(ctx, src, rd.version)); err != nil {").replace("fileSteps(p.Draft, shownFiles(src, pl.version), rd.files,", "fileSteps(p.Draft, sourceIDs(rd.files), rd.files,").replace("// shownFiles are the files a released version shows", "func (s *Service) everyFileOf(ctx context.Context, src pages.ReleaseSource, v pages.ReleasedVersion) []uuid.UUID {\n\tshown := shownFiles(src, v)\n\tif all, err := s.attachments.ListForPage(ctx, src.ID); err == nil {\n\t\tfor _, a := range all {\n\t\t\tshown = append(shown, a.ID)\n\t\t}\n\t}\n\treturn shown\n}\n\nfunc sourceIDs(m map[uuid.UUID]attachments.ReleaseSource) []uuid.UUID {\n\tvar out []uuid.UUID\n\tfor id := range m {\n\t\tout = append(out, id)\n\t}\n\treturn out\n}\n\n// shownFiles are the files a released version shows")' $app -run '^TestFilesAreCopiedOnlyWhenTheyChangedAndReadersGetTheCopy$'
 mutate "a link keeps the draft id" internal/publishing/rewrite.go \
   's.replace("\t\tr.linkMap[id.String()] = twin.String()\n\t\treturn twin, toTwin", "\t\tr.linkMap[id.String()] = twin.String()\n\t\treturn id, toTwin")' $pub -run 'TestALinkToAReleasedPageNamesItsTwinAndKeepsItsHeading$'
 mutate "a file route serves the draft file" internal/publishing/rewrite.go \
@@ -4225,11 +4225,11 @@ mutate "a deleted draft page leaves its twin to readers" internal/publishing/run
 mutate "a released twin goes to the end of its siblings" internal/publishing/runexec.go \
   's.replace("\t\t\tat = slices.Index(order, inDraftOrder[i-1]) + 1", "\t\t\tat = len(order)")' $pub -run 'TestATwinTakesItsPlaceAfterTheSiblingBeforeItsDraftPage$'
 mutate "a run past the limit is one transaction" internal/publishing/limits.go \
-  's.replace("\treturn (pages + l.BatchSize - 1) / l.BatchSize", "\treturn 0")' $pub -run 'TestARunThatWouldTakeLongGoesInBatches$'
+  's.replace("\tn := l.batchPages(w)\n\treturn (w.pages + n - 1) / n", "\treturn 0")' $pub -run 'TestARunThatWouldTakeLongGoesInBatches$'
 mutate "take-off purges" internal/pages/release_bulk.go \
   's.replace("UPDATE pages SET pre_trash_status = status, status = \x27trashed\x27, trash_item_id = $2, updated_at = now()\n\t\t\tWHERE id IN (SELECT descendant_id FROM page_tree WHERE ancestor_id = $1) AND status <> \x27trashed\x27", "DELETE FROM pages WHERE id IN (SELECT descendant_id FROM page_tree WHERE ancestor_id = $1) AND $2::uuid IS NOT NULL")' $app -run '^TestTakingOffSendsTwinsToTheTrashAndNeverPurges$'
-mutate "a batch commits half" internal/publishing/runexec.go \
-  's.replace("\tif slices.ContainsFunc(pl.files, fileStep.needed) {", "\tif true {").replace("\t\tif errors.Is(err, storage.ErrNotFound) {\n\t\t\tfailed[p.draft] = true", "\t\tif err != nil || errors.Is(err, storage.ErrNotFound) {\n\t\t\tfailed[p.draft] = true")' $app -run '^TestABatchedRunStopsInsideABatchAndResumesWithTheSameVersions$'
+mutate "a batch commits half" internal/publishing/runsets.go \
+  's.replace("\tif err := s.flushSet(ctx, tx, c, b); err != nil {\n\t\treturn err\n\t}\n\treturn b.writeOutcomes(ctx, tx)", "\tpending := b.pending\n\tif sp, err := tx.Begin(ctx); err == nil {\n\t\tif s.flushSet(ctx, sp, c, b) == nil {\n\t\t\t_ = sp.Commit(ctx)\n\t\t} else {\n\t\t\t_ = sp.Rollback(ctx)\n\t\t\tfor _, p := range pending {\n\t\t\t\tb.failed[p.pl.src.ID] = true\n\t\t\t\tb.skipped = append(b.skipped, skippedPage{draft: p.pl.src.ID, reason: skipFileMissing})\n\t\t\t}\n\t\t}\n\t}\n\treturn b.writeOutcomes(ctx, tx)")' $app -run '^TestABatchedRunStopsInsideABatchAndResumesWithTheSameVersions$'
 mutate "a run ignores lost rights" internal/publishing/runexec.go \
   's.replace("\tif err := s.runRights(ctx, tx, r.actor, st.pair); err != nil {", "\tif err := s.runRights(ctx, tx, r.actor, st.pair); false \x26\x26 err != nil {")' $app -run '^TestARunStopsWhenItsReleaserLosesTheRightAndCanBeCancelled$'
 mutate "a single release goes while a larger run goes" internal/publishing/runs.go \
@@ -4295,6 +4295,88 @@ mutate "a release copies a file as it is now instead of as the approved version 
   's.replace("\t\t\tstep.version, step.pin = pin.Version, \x26pin\n", "\t\t\t_ = pin\n")' $app -run '^TestAReleaseOfTheApprovedVersionCopiesTheFileItPinned$'
 mutate "a failed approval release says nothing on its page" internal/publishing/release.go \
   's.replace("\tout.ApprovalRelease = \x26a\n", "\t_ = a\n")' $app -run '^TestAFailingApprovalReleaseLeavesThePageApproved$'
+# Wave PF2g (spec 122, M5): a run writes its pages set by set, makes its twins in batches and
+# hands over to a fresh job. The form that writes one page at a time is the rule the
+# equivalence tests compare with.
+pf2g_same='^TestASetBasedRunWritesWhatAPageByPageRunWrote$'
+mutate "a run writes every page alone" internal/publishing/runexec.go \
+  's.replace("\tif !s.limits.PageByPage {", "\tif s.limits.PageByPage {")' $app -run '^TestARunOfManyPagesSendsFewQueriesAPage$'
+mutate "a page brought back from the archive goes in the set" internal/publishing/runsets.go \
+  's.replace(" \x26\x26 (pl.existing != nil || pl.made != nil) \x26\x26 !pl.unarchive", " \x26\x26 (pl.existing != nil || pl.made != nil)")' $app -run "$pf2g_same"
+mutate "a page pair keeps the changes it had before the release" internal/publishing/runsets.go \
+  's.replace("\t\t\tchanged = \x27{}\x27, changed_since = NULL`,", "\t\t\tchanged_since = NULL`,")' $app -run "$pf2g_same"
+mutate "a moved page is written in the set and keeps its old parent" internal/pages/release_write.go \
+  's.replace(" || twice || !sameParent(p.ParentID, w.Parent) || ", " || twice || ")' $app -run "$pf2g_same"
+mutate "twins made together share a place" internal/pages/release_sets.go \
+  's.replace("\t\t\tnext[key] = pos + 1\n", "\t\t\tnext[key] = pos\n")' $app -run '^(TestASetBasedRunWritesWhatAPageByPageRunWrote|TestASetThatFailsLeavesWhatAPageByPageBatchLeft)$'
+mutate "a page written alone in a run commits half" internal/publishing/runexec.go \
+  's.replace("\tq := tx\n\tif slices.ContainsFunc(pl.files, fileStep.needed) {", "\tq := tx\n\tif true {").replace("\tif errors.Is(err, storage.ErrNotFound) {\n\t\tfailed[in.src.ID] = true", "\tif err != nil || errors.Is(err, storage.ErrNotFound) {\n\t\tfailed[in.src.ID] = true")' $app -run '^TestASetThatFailsLeavesWhatAPageByPageBatchLeft$'
+pf2g_aside='^TestAFreshJobStepsAsideFromARunItNoLongerHolds$'
+mutate "a fresh job carries on a run that is no longer running" internal/publishing/runhandover.go \
+  's.replace("if r.status != \"running\" || in.HandedAt == nil", "if in.HandedAt == nil")' $app -run "$pf2g_aside"
+mutate "a fresh job carries on without the heartbeat it was handed" internal/publishing/runhandover.go \
+  's.replace(" || in.HandedAt == nil || in.HandedOver == nil", " || in.HandedOver == nil")' $app -run "$pf2g_aside"
+mutate "a fresh job carries on without the moment of the hand-over" internal/publishing/runhandover.go \
+  's.replace(" || in.HandedOver == nil || heartbeat == nil", " || heartbeat == nil")' $app -run "$pf2g_aside"
+mutate "a fresh job carries on a run with no heartbeat" internal/publishing/runhandover.go \
+  's.replace(" || heartbeat == nil || !heartbeat.Equal(*in.HandedAt) {", " || !heartbeat.Equal(*in.HandedAt) {")' $app -run "$pf2g_aside"
+mutate "a fresh job carries on a run that was resumed while it waited" internal/publishing/runhandover.go \
+  's.replace(" || heartbeat == nil || !heartbeat.Equal(*in.HandedAt) {", " || heartbeat == nil {")' $app -run '^(TestAHandOverThatWaitedWhileItsRunWasResumedStepsAside|TestAFreshJobStepsAsideFromARunItNoLongerHolds)$'
+mutate "a fresh job carries on after a release of the pair came and went" internal/publishing/runhandover.go \
+  's.replace(" OR started_at > $4 OR heartbeat_at > $4))", " OR heartbeat_at > $4))")' $app -run '^TestAHandedOverRunStopsWhenAReleaseCameAndWentWhileItsJobWaited$'
+mutate "a fresh job carries on after another run of the pair went" internal/publishing/runhandover.go \
+  's.replace(" OR started_at > $4 OR heartbeat_at > $4))", " OR started_at > $4))")' $app -run '^TestAHandedOverRunStopsWhenAnotherRunOfItsPairWentWhileItsJobWaited$'
+mutate "a handed-over run loses its turn while its fresh job waits" internal/publishing/runhandover.go \
+  's.replace("heartbeat_at = now() + $2::float8 * interval", "heartbeat_at = now() + 0 * $2::float8 * interval")' $app -run '^TestAHandedOverRunKeepsItsTurnWhileItsFreshJobWaits$'
+mutate "a handed-over run whose job has not begun waits for it to be cancelled or resumed" internal/publishing/runview.go \
+  's.replace("\n\t\t\t\tOR heartbeat_at > clock_timestamp())", ")")' $app -run '^TestAHandedOverRunWhoseJobHasNotBegunCanBe'
+mutate "a job runs past its deadline" internal/publishing/runhandover.go \
+  's.replace("time.Until(t.deadline) <= deadlineMargin", "time.Until(t.deadline) <= 0")' $pub -run '^TestAJobHandsOverBeforeItsDeadline$'
+mutate "a twin made in a set is audited without its parent" internal/pages/release_sets.go \
+  's.replace("map[string]any{\"parent_id\": t.Parent, \"kind\": made[t.ID].Kind}", "map[string]any{\"kind\": made[t.ID].Kind}")' $app -run "$pf2g_same"
+mutate "a set keeps no links" internal/pages/release_write.go \
+  's.replace("\tif err := syncLinksMany(ctx, tx, set); err != nil {", "\tif err := syncLinksMany(ctx, tx, set[:0]); err != nil {")' $app -run "$pf2g_same"
+mutate "a set keeps no mentions" internal/pages/release_write.go \
+  's.replace("\tmentions, err := syncMentionsMany(ctx, tx, set)\n", "\tmentions, err := syncMentionsMany(ctx, tx, set[:0])\n")' $app -run "$pf2g_same"
+mutate "a run never hands over" internal/publishing/runhandover.go \
+  's.replace("\treturn t.after > 0 \x26\x26 time.Since(t.started) >= t.after", "\treturn false")' $app -run '^TestALongRunHandsOverToFreshJobsAndEndsAsOneRun$'
+mutate "a handed-over run goes beside another run of its pair" internal/publishing/runhandover.go \
+  's.replace("\t\tif other {\n", "\t\tif false \x26\x26 other {\n")' $app -run '^TestAHandedOverRunThatFindsAnotherRunOfItsPairGoingStops$'
+mutate "taking twins off asks the pool for a second connection" internal/pages/release_bulk.go \
+  's.replace("s.settings.TrashRetentionIn(ctx, tx)", "s.settings.TrashRetention(ctx)")' $app -run '^TestARunNeverWaitsForASecondConnection$'
+mutate "trashing a copy asks the pool for a second connection" internal/attachments/released.go \
+  's.replace("s.settings.TrashRetentionIn(ctx, tx)", "s.settings.TrashRetention(ctx)")' $app -run '^TestARunNeverWaitsForASecondConnection$'
+mutate "a run marks no page whose waiting link it gave a twin" internal/publishing/runexec.go \
+  's.replace("AND rp.outcome = \x27released\x27 AND rp.action = $3)`,", "AND rp.outcome = \x27released\x27 AND rp.action = $3 AND false)`,")' $app -run '^TestARunThatGivesAWaitingLinkATwinMarksThePageThatHoldsIt$'
+mutate "a run of 1,000 pages may hold its transaction for 30 seconds" internal/publishing/limits.go \
+  's.replace("TransactionBudget: 5 * time.Second", "TransactionBudget: 30 * time.Second")' $pub -run '^TestARunThatWouldTakeLongGoesInBatches$'
+pf2g_twins='^TestWritingTwinsAsASetWritesWhatWritingThemOneByOneWrote$'
+mutate "a write with no version goes in the set" internal/pages/release_write.go \
+  's.replace("\treturn w.Version == nil || twice || ", "\treturn twice || ")' $app -run "$pf2g_twins"
+mutate "a twin named twice goes in the set" internal/pages/release_write.go \
+  's.replace("\treturn w.Version == nil || twice || ", "\treturn w.Version == nil || ")' $app -run "$pf2g_twins"
+mutate "a controlled twin goes in the set" internal/pages/release_write.go \
+  's.replace(" || controlled || p.Kind == KindTemplate", " || p.Kind == KindTemplate")' $app -run "$pf2g_twins"
+mutate "a template goes in the set" internal/pages/release_write.go \
+  's.replace(" || controlled || p.Kind == KindTemplate", " || controlled")' $app -run "$pf2g_twins"
+mutate "an exempt label is written with the set" internal/pages/release_write.go \
+  's.replace("\t\t\tset[i].alone = true\n", "\t\t\t_ = i\n")' $app -run "$pf2g_twins"
+mutate "the writes before one that goes alone land after it" internal/pages/release_write.go \
+  's.replace("\t\tif err := s.writeTwinsTogether(ctx, tx, c, together, written); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\ttogether = nil\n", "")' $app -run "$pf2g_twins"
+mutate "a later page of a batch misses the twin a page made alone" internal/publishing/runsets.go \
+  's.replace("\t\tb.runTwins[a.in.src.ID] = (*b.out)[len(*b.out)-1].twin", "\t\t_ = (*b.out)[len(*b.out)-1].twin")' $app -run '^TestAPageThatMakesItsTwinAloneIsSeenByThePagesAfterItInItsBatch$'
+mutate "a batch takes BatchSize pages whatever they take" internal/publishing/runexec.go \
+  's.replace("\tif r.batchPages > 0 {", "\tif false {")' $app -run '^TestABatchHoldsNoMorePagesThanFitInTheBudget$'
+mutate "a batch takes as many pages as files it copies take time" internal/publishing/limits.go \
+  's.replace("\treturn max(1, min(l.BatchSize, int(l.TransactionBudget/perPage)))", "\treturn l.BatchSize")' $pub -run '^TestARunThatWouldTakeLongGoesInBatches$'
+mutate "a page that goes alone is priced as a page of a set" internal/publishing/limits.go \
+  's.replace("time.Duration(w.alone)*l.PerPage", "time.Duration(w.alone)*l.RunPerPage")' $pub -run '^TestARunThatWouldTakeLongGoesInBatches$'
+mutate "a page that moves is priced as a page of a set" internal/publishing/runs.go \
+  's.replace("\treturn slices.Contains(d.aspects, aspectPlace) || ", "\treturn ")' $pub -run '^TestAPageThatGoesAloneIsPricedAsOne$'
+mutate "a page back from the archive is priced as a page of a set" internal/publishing/runs.go \
+  's.replace("aspectPlace) || r.TwinArchived\n", "aspectPlace)\n")' $pub -run '^TestAPageThatGoesAloneIsPricedAsOne$'
+mutate "a page with no new version is priced as a page of a set" internal/publishing/runs.go \
+  's.replace("\t\tcase actionUpdate:\n\t\t\tn++\n", "")' $pub -run '^TestAPageThatGoesAloneIsPricedAsOne$'
 # Spec 073 (wave PB4): a draft space started from a space with content, the space-wide
 # verification, the weekly check and what PB2 and PB3 left for it.
 mutate "the draft space receives a view-only grant" internal/permissions/start.go \

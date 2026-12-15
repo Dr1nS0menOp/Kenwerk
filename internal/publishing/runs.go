@@ -134,6 +134,8 @@ type RunPreview struct {
 	// Batches is 0 for one transaction; past that readers see the run land in steps (PUB-451).
 	Batches   int       `json:"batches"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// batchPages is how many pages each batch of the run takes, kept with the run.
+	batchPages int
 }
 
 // scopeRow is a draft page in the scope of a run, with what decides its part in it.
@@ -381,7 +383,8 @@ func (s *Service) PreviewRun(ctx context.Context, c identity.Caller, spaceID uui
 			out.Room = &left
 		}
 		out.ID, out.Scope = ids.New(), in.Scope
-		out.Batches = s.limits.batchesFor(out.Counts.writes(), out.Bytes)
+		work := runWork{pages: out.Counts.writes(), alone: aloneIn(plan), bytes: out.Bytes}
+		out.Batches, out.batchPages = s.limits.batchesFor(work), s.limits.batchPages(work)
 		return s.keepPreview(ctx, tx, c, p, in, plan, &out)
 	})
 	return out, err
@@ -396,6 +399,36 @@ type runPagePlan struct {
 	reason  string
 	title   string
 	aspects []string
+	// alone says the page is written by itself and not with a set, so it takes longer.
+	alone bool
+}
+
+// aspectPlace is the aspect of a page that moved since its release.
+const aspectPlace = "place"
+
+// goesAlone says a page a run makes or changes will be written by itself and not with a set:
+// one that moves, or comes back from the archive. A controlled draft page goes in the set: only
+// a twin under control would not, and a published space follows no workflow.
+func goesAlone(r scopeRow, d decision) bool {
+	return slices.Contains(d.aspects, aspectPlace) || r.TwinArchived
+}
+
+// aloneIn counts the pages of a run that are written by themselves: those that make no new
+// version, and those that go alone. Take-offs and archives are written for the whole batch at
+// once, so they keep the price of a page of a set.
+func aloneIn(plan []runPagePlan) int {
+	n := 0
+	for _, p := range plan {
+		switch p.action {
+		case actionMake, actionChange:
+			if p.alone {
+				n++
+			}
+		case actionUpdate:
+			n++
+		}
+	}
+	return n
 }
 
 func (s *Service) planRelease(ctx context.Context, tx pgx.Tx, c identity.Caller, p pair, in RunScope, out *RunPreview) ([]runPagePlan, error) {
@@ -465,7 +498,7 @@ func (s *Service) planRelease(ctx context.Context, tx pgx.Tx, c identity.Caller,
 		}
 		out.Pages = append(out.Pages, page)
 		plan = append(plan, runPagePlan{draft: r.ID, version: releaseVersion(r.CurrentVersion, r.Control), twin: r.Twin, action: d.action, reason: d.reason,
-			title: r.Title, aspects: page.Aspects})
+			title: r.Title, aspects: page.Aspects, alone: goesAlone(r, d)})
 		if d.action == actionMake || d.action == actionChange || d.action == actionUpdate {
 			writing = append(writing, r.ID)
 		}
@@ -745,7 +778,8 @@ func (s *Service) keepPreview(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if err != nil {
 		return err
 	}
-	counts := map[string]any{"counts": out.Counts, "files": out.Files, "bytes": out.Bytes, "links_as_text": out.LinksAsText, "fits": out.Fits}
+	counts := map[string]any{"counts": out.Counts, "files": out.Files, "bytes": out.Bytes, "links_as_text": out.LinksAsText, "fits": out.Fits,
+		"batch_pages": out.batchPages}
 	if err := tx.QueryRow(ctx, `INSERT INTO release_runs (id, pair_id, scope, root_page_id, status, actor_id, counts, options, total, batches)
 		VALUES ($1, $2, $3, $4, 'previewed', $5, $6, $7, $8, $9) RETURNING previewed_at + $10::interval`,
 		out.ID, p.ID, in.Scope, in.RootPageID, c.UserID, counts, options, out.Counts.writes(), out.Batches, previewLife.String()).Scan(&out.ExpiresAt); err != nil {

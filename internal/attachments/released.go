@@ -13,6 +13,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
@@ -57,6 +58,67 @@ func ReleasePinsOf(ctx context.Context, q db.Querier, pageID uuid.UUID, version 
 		out[id] = p
 	}
 	return out, rows.Err()
+}
+
+// PageVersion names one version of one page.
+type PageVersion struct {
+	PageID  uuid.UUID
+	Version int
+}
+
+// ReleasePinsOfMany is ReleasePinsOf for many versions in one statement (spec 122).
+func ReleasePinsOfMany(ctx context.Context, q db.Querier, list []PageVersion) (map[PageVersion]map[uuid.UUID]ReleasePin, error) {
+	out := map[PageVersion]map[uuid.UUID]ReleasePin{}
+	pageIDs := make([]uuid.UUID, 0, len(list))
+	versions := make([]int, 0, len(list))
+	for _, v := range list {
+		out[v] = map[uuid.UUID]ReleasePin{}
+		pageIDs, versions = append(pageIDs, v.PageID), append(versions, v.Version)
+	}
+	if len(list) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT p.page_id, p.page_version, x.id, x.version, x.filename
+		FROM unnest($1::uuid[], $2::int[]) AS w(page_id, page_version)
+		JOIN attachment_pins p ON p.page_id = w.page_id AND p.page_version = w.page_version,
+			unnest(p.attachment_ids, p.versions, p.filenames) AS x(id, version, filename)`, pageIDs, versions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var at PageVersion
+		var id uuid.UUID
+		var p ReleasePin
+		if err := rows.Scan(&at.PageID, &at.Version, &id, &p.Version, &p.Filename); err != nil {
+			return nil, err
+		}
+		out[at][id] = p
+	}
+	return out, rows.Err()
+}
+
+// VersionDocument is a version of a page with its document, for RecordUseMany.
+type VersionDocument struct {
+	PageVersion
+	Doc document.Node
+}
+
+// RecordUseMany is RecordUse for many versions in one statement (spec 122).
+func RecordUseMany(ctx context.Context, tx pgx.Tx, list []VersionDocument) error {
+	var files, pageIDs []uuid.UUID
+	var versions []int
+	for _, v := range list {
+		for _, id := range document.FilesShown(v.Doc) {
+			files, pageIDs, versions = append(files, id), append(pageIDs, v.PageID), append(versions, v.Version)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO attachment_refs (attachment_id, page_id, version)
+		SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::int[]) ON CONFLICT DO NOTHING`, files, pageIDs, versions)
+	return err
 }
 
 // ReleaseSource is the version of a draft file a release would copy.
@@ -178,7 +240,7 @@ func (s *Service) TrashForRelease(ctx context.Context, tx pgx.Tx, c identity.Cal
 	if err != nil {
 		return err
 	}
-	retention, err := s.settings.TrashRetention(ctx)
+	retention, err := s.settings.TrashRetentionIn(ctx, tx)
 	if err != nil {
 		return err
 	}

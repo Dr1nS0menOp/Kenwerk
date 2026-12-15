@@ -13,6 +13,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
+	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/publishing"
 	"github.com/kenwerk/kenwerk/internal/sharing"
 )
@@ -132,6 +133,9 @@ func (a *App) SharingForTest() *sharing.Service { return a.sharing }
 
 // PublishingForTest lets a test lower the limits of release runs (spec 073).
 func (a *App) PublishingForTest() *publishing.Service { return a.publishing }
+
+// PagesForTest gives tests the pages service, to write twins as a release does.
+func (a *App) PagesForTest() *pages.Service { return a.pages }
 
 // NoteNATSDrainedForTest runs the task that notes the drain of NATS after the switch.
 func (a *App) NoteNATSDrainedForTest(ctx context.Context) error { return a.noteNATSDrained(ctx) }

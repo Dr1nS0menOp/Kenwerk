@@ -39,6 +39,19 @@ const (
 // runPayload names the run a job carries out.
 type runPayload struct {
 	RunID uuid.UUID `json:"run_id"`
+	// Continues says the job carries on a run that an earlier job of it handed over, which is
+	// running already (spec 122, M5).
+	Continues bool `json:"continues,omitempty"`
+	// TwinsAfter is the last page the twin step looked at before the hand-over, and TwinsDone
+	// says the step had ended.
+	TwinsAfter *twinCursor `json:"twins_after,omitempty"`
+	TwinsDone  bool        `json:"twins_done,omitempty"`
+	// HandedAt is the heartbeat the hand-over left. Only the job of the run touches it, so a
+	// fresh job that finds another knows that the run was resumed while it waited.
+	HandedAt *time.Time `json:"handed_at,omitempty"`
+	// HandedOver is when the hand-over was: a run of the pair that began or showed a sign of
+	// life after it came while this one waited.
+	HandedOver *time.Time `json:"handed_over,omitempty"`
 }
 
 // StartRun confirms a preview of a run of more than one page: the run is queued for the
@@ -95,12 +108,23 @@ type runRow struct {
 	note            string
 	silent          bool
 	batches         int
-	cancelAsked     bool
+	// batchPages is how many pages each batch takes, as the preview worked it out; 0 for a run
+	// previewed before it was kept, whose batches take BatchSize.
+	batchPages  int
+	cancelAsked bool
 	// actorType is who started the run: a person, approval or the workflow (PUB-902).
 	actorType string
 	// causedBy is the person whose act started a run of the system: the approver, or the
 	// person who withdrew the page.
 	causedBy *uuid.UUID
+}
+
+// batchLimit is how many pages each batch of the run takes.
+func (r runRow) batchLimit(l Limits) int {
+	if r.batchPages > 0 {
+		return r.batchPages
+	}
+	return l.BatchSize
 }
 
 // system says the run was started by approval or the workflow, not by a person: it runs with
@@ -135,12 +159,20 @@ func (s *Service) runJob(ctx context.Context, j jobs.Job) (any, error) {
 		return nil, ctx.Err()
 	}
 	defer func() { <-s.slots }()
-	r, ok, err := s.takeTurn(ctx, in.RunID)
+	meta := identity.RequestMeta{RequestID: "job-" + j.ID.String()}
+	var r runRow
+	var ok bool
+	var err error
+	if in.Continues {
+		r, ok, err = s.continueTurn(ctx, in, meta)
+	} else {
+		r, ok, err = s.takeTurn(ctx, in.RunID)
+	}
 	if err != nil || !ok {
 		return nil, err
 	}
-	c := r.caller(identity.RequestMeta{RequestID: "job-" + j.ID.String()})
-	if err := s.carryOut(ctx, c, r); err != nil {
+	c := r.caller(meta)
+	if err := s.carryOut(ctx, c, r, twinStep{after: in.TwinsAfter, done: in.TwinsDone}); err != nil {
 		return map[string]any{"run_id": r.id}, errors.Join(err, s.stop(ctx, c, r, err))
 	}
 	return map[string]any{"run_id": r.id}, nil
@@ -153,12 +185,8 @@ func (s *Service) takeTurn(ctx context.Context, runID uuid.UUID) (runRow, bool, 
 		var r runRow
 		var mine bool
 		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			err := tx.QueryRow(ctx, `SELECT r.id, r.pair_id, COALESCE(r.actor_id, $2), r.scope, r.status, r.note, r.silent, r.batches,
-					r.cancel_asked, sp.draft_space_id, r.actor_type, r.caused_by
-				FROM release_runs r JOIN space_pairs sp ON sp.id = r.pair_id WHERE r.id = $1`, runID, uuid.Nil).
-				Scan(&r.id, &r.pair, &r.actor, &r.scope, &r.status, &r.note, &r.silent, &r.batches, &r.cancelAsked, &r.draftSpace,
-					&r.actorType, &r.causedBy)
-			if err != nil {
+			var err error
+			if r, err = scanRunRow(tx.QueryRow(ctx, runRowQuery, runID, uuid.Nil)); err != nil {
 				return err
 			}
 			if r.status != "queued" {
@@ -218,10 +246,7 @@ func (s *Service) openBatch(ctx context.Context, tx pgx.Tx, r runRow) (batchStat
 	if _, err := tx.Exec(ctx, "SELECT set_config('kenwerk.release', 'on', true)"); err != nil {
 		return st, err
 	}
-	var cancel bool
-	if err := tx.QueryRow(ctx, "SELECT cancel_asked FROM release_runs WHERE id = $1 FOR UPDATE", r.id).Scan(&cancel); err != nil {
-		return st, err
-	}
+	// The pair first, then the run, as takeTurn and continueTurn take them.
 	p, err := scanPair(tx.QueryRow(ctx, `SELECT `+pairColumns+` FROM space_pairs WHERE id = $1 AND ended_at IS NULL FOR UPDATE`, r.pair))
 	if noRows(err) {
 		st.stopped = stopPairEnded
@@ -231,6 +256,10 @@ func (s *Service) openBatch(ctx context.Context, tx pgx.Tx, r runRow) (batchStat
 		return st, err
 	}
 	st.pair = p
+	var cancel bool
+	if err := tx.QueryRow(ctx, "SELECT cancel_asked FROM release_runs WHERE id = $1 FOR UPDATE", r.id).Scan(&cancel); err != nil {
+		return st, err
+	}
 	if cancel {
 		st.stopped = "cancelled"
 		return st, nil
@@ -265,38 +294,49 @@ func (s *Service) checkRunRights(ctx context.Context, tx pgx.Tx, r runRow, st *b
 	return nil
 }
 
-// carryOut writes a run: in one transaction when it is small, in batches past that.
-func (s *Service) carryOut(ctx context.Context, c identity.Caller, r runRow) error {
+// carryOut writes a run: in one transaction when it is small, in batches past that. A run in
+// batches makes its twins in batches first, then writes its pages, and hands the rest over to a
+// fresh job between two batches once it has run for HandOverAfter (spec 122, M5). step is how far
+// the twin step came in the jobs before this one.
+func (s *Service) carryOut(ctx context.Context, c identity.Caller, r runRow, step twinStep) error {
 	if r.batches == 0 {
 		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			st, err := s.openBatch(ctx, tx, r)
 			if err != nil || st.stopped != "" {
 				return s.endEarly(ctx, tx, c, r, st, err)
 			}
-			twins, err := s.makeTwins(ctx, tx, c, st, r)
-			if err != nil {
+			if err := s.makeTwins(ctx, tx, c, st, r, &step, 0); err != nil {
 				return err
 			}
 			var written []writtenPage
-			if _, err := s.writeBatch(ctx, tx, c, st, r, twins, 0, &written); err != nil {
+			if _, err := s.writeBatch(ctx, tx, c, st, r, step.made, 0, &written); err != nil {
 				return err
 			}
 			return s.finish(ctx, tx, c, st, r, written)
 		})
 	}
-	var twins map[uuid.UUID]uuid.UUID
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		st, err := s.openBatch(ctx, tx, r)
-		if err != nil || st.stopped != "" {
-			return s.endEarly(ctx, tx, c, r, st, err)
+	turn := newJobTurn(ctx, s.limits.HandOverAfter)
+	for !step.done {
+		if turn.due() {
+			return s.handOver(ctx, r, step)
 		}
-		twins, err = s.makeTwins(ctx, tx, c, st, r)
-		return err
-	})
-	if err != nil || twins == nil {
-		return err
+		var ended bool
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			st, err := s.openBatch(ctx, tx, r)
+			if err != nil || st.stopped != "" {
+				ended = true
+				return s.endEarly(ctx, tx, c, r, st, err)
+			}
+			return s.makeTwins(ctx, tx, c, st, r, &step, s.limits.BatchSize)
+		})
+		if err != nil || ended {
+			return err
+		}
 	}
 	for {
+		if turn.due() {
+			return s.handOver(ctx, r, step)
+		}
 		var more, ended bool
 		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			st, err := s.openBatch(ctx, tx, r)
@@ -304,8 +344,11 @@ func (s *Service) carryOut(ctx context.Context, c identity.Caller, r runRow) err
 				ended = true
 				return s.endEarly(ctx, tx, c, r, st, err)
 			}
+			if err := step.loadMade(ctx, tx, r.id); err != nil {
+				return err
+			}
 			var written []writtenPage
-			n, err := s.writeBatch(ctx, tx, c, st, r, twins, s.limits.BatchSize, &written)
+			n, err := s.writeBatch(ctx, tx, c, st, r, step.made, r.batchLimit(s.limits), &written)
 			if err != nil {
 				return err
 			}
@@ -404,67 +447,6 @@ func (s *Service) stop(ctx context.Context, c identity.Caller, r runRow, cause e
 	})
 }
 
-// makeTwins makes, parents first, the twins of the pages a run releases for the first time,
-// with no version: nobody but the releaser sees them until their batch lands (PUB-514). It
-// returns every twin the run made, also those of an earlier attempt that it resumes.
-func (s *Service) makeTwins(ctx context.Context, tx pgx.Tx, c identity.Caller, st batchState, r runRow) (map[uuid.UUID]uuid.UUID, error) {
-	made := map[uuid.UUID]uuid.UUID{}
-	rows, err := tx.Query(ctx, `SELECT draft_page_id, twin_page_id FROM release_run_pages
-		WHERE run_id = $1 AND action = $2 ORDER BY ord`, r.id, actionMake)
-	if err != nil {
-		return nil, err
-	}
-	type pending struct {
-		draft uuid.UUID
-		twin  *uuid.UUID
-	}
-	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (pending, error) {
-		var p pending
-		err := row.Scan(&p.draft, &p.twin)
-		return p, err
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range list {
-		if p.twin != nil {
-			made[p.draft] = *p.twin
-			continue
-		}
-		src, err := pages.SourceForRelease(ctx, tx, p.draft)
-		if apperr.IsNotFound(err) {
-			continue // gone since the preview: skipped when its batch comes
-		}
-		if err != nil {
-			return nil, err
-		}
-		if src.SpaceID != st.pair.Draft || src.Status != pages.StatusPublished {
-			continue
-		}
-		known, err := twinsOf(ctx, tx, st.pair.ID, append(slices.Clone(src.Ancestors), src.ID))
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := known[src.ID]; ok {
-			continue // the home page, paired since the link
-		}
-		for draft, twin := range made {
-			known[draft] = twin
-		}
-		place := placeTwin(src.Ancestors, known)
-		twin, err := s.makeTwin(ctx, tx, c, st.pair, st.published.ID, place.Parent, src.Page)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, "UPDATE release_run_pages SET twin_page_id = $3 WHERE run_id = $1 AND draft_page_id = $2", r.id, src.ID, twin.ID); err != nil {
-			return nil, err
-		}
-		made[src.ID] = twin.ID
-	}
-	_, err = tx.Exec(ctx, "UPDATE release_runs SET heartbeat_at = now() WHERE id = $1", r.id)
-	return made, err
-}
-
 // writtenPage is a page a run wrote, for ordering its twin among its siblings.
 type writtenPage struct {
 	draft       uuid.UUID
@@ -514,11 +496,30 @@ func (s *Service) writeBatch(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 	for _, id := range failedList {
 		failed[id] = true
 	}
-	sources, gate, err := s.readBatch(ctx, tx, r, list)
-	if err != nil {
+	silent := r.silent || !st.pair.Settings.NotifyWatchers
+	if !s.limits.PageByPage {
+		b := setBatch{st: st, r: r, runTwins: runTwins, silent: silent, failed: failed, out: out}
+		if err := s.writeSets(ctx, tx, c, &b, list); err != nil {
+			return 0, err
+		}
+	} else if err := s.writePageByPage(ctx, tx, c, runPageInput{st: st, r: r, runTwins: runTwins, silent: silent}, list, failed, out); err != nil {
 		return 0, err
 	}
-	silent := r.silent || !st.pair.Settings.NotifyWatchers
+	if _, err := tx.Exec(ctx, "UPDATE release_runs SET done = done + $2, heartbeat_at = now() WHERE id = $1", r.id, len(list)); err != nil {
+		return 0, err
+	}
+	return len(list), nil
+}
+
+// writePageByPage writes the pages of a batch one after another, as runs did before spec 122.
+// The input names the run; each page fills in its own source and version.
+func (s *Service) writePageByPage(ctx context.Context, tx pgx.Tx, c identity.Caller, run runPageInput, list []runPageRow,
+	failed map[uuid.UUID]bool, out *[]writtenPage) error {
+	st, r := run.st, run.r
+	sources, gate, err := s.readBatch(ctx, tx, r, list)
+	if err != nil {
+		return err
+	}
 	for _, p := range list {
 		src := sources[p.draft]
 		reason := gate.why(src, st, failed)
@@ -527,29 +528,34 @@ func (s *Service) writeBatch(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 				failed[p.draft] = true
 			}
 			if err := skipPage(ctx, tx, r.id, p.draft, reason); err != nil {
-				return 0, err
+				return err
 			}
 			continue
 		}
-		page, err := s.writeRunPage(ctx, tx, c, runPageInput{st: st, r: r, src: src, version: p.version, runTwins: runTwins, silent: silent})
-		if errors.Is(err, storage.ErrNotFound) {
-			failed[p.draft] = true
-			if err := skipPage(ctx, tx, r.id, p.draft, skipFileMissing); err != nil {
-				return 0, err
-			}
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		if page != nil {
-			*out = append(*out, *page)
+		one := run
+		one.src, one.version = src, p.version
+		if err := s.writeAlone(ctx, tx, c, one, failed, out); err != nil {
+			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, "UPDATE release_runs SET done = done + $2, heartbeat_at = now() WHERE id = $1", r.id, len(list)); err != nil {
-		return 0, err
+	return nil
+}
+
+// writeAlone writes one page of a batch by itself. A page whose file cannot be read is skipped,
+// and the pages below it are skipped after it (PUB-1065).
+func (s *Service) writeAlone(ctx context.Context, tx pgx.Tx, c identity.Caller, in runPageInput, failed map[uuid.UUID]bool, out *[]writtenPage) error {
+	page, err := s.writeRunPage(ctx, tx, c, in)
+	if errors.Is(err, storage.ErrNotFound) {
+		failed[in.src.ID] = true
+		return skipPage(ctx, tx, in.r.id, in.src.ID, skipFileMissing)
 	}
-	return len(list), nil
+	if err != nil {
+		return err
+	}
+	if page != nil {
+		*out = append(*out, *page)
+	}
+	return nil
 }
 
 // batchGate is what a batch reads once for all its pages: which are hidden from the releaser
@@ -566,8 +572,7 @@ type batchGate struct {
 
 // readBatch reads the pages of a batch, and what decides whether each may still go.
 func (s *Service) readBatch(ctx context.Context, tx pgx.Tx, r runRow, list []runPageRow) (map[uuid.UUID]pages.ReleaseSource, batchGate, error) {
-	gate := batchGate{hidden: map[uuid.UUID]bool{}, excluded: map[uuid.UUID]bool{}, branches: map[uuid.UUID]bool{},
-		restricted: map[uuid.UUID]bool{}}
+	gate := newBatchGate()
 	sources := map[uuid.UUID]pages.ReleaseSource{}
 	var ids, around []uuid.UUID
 	for _, p := range list {
@@ -582,24 +587,35 @@ func (s *Service) readBatch(ctx context.Context, tx pgx.Tx, r runRow, list []run
 		ids = append(ids, p.draft)
 		around = append(append(around, p.draft), src.Ancestors...)
 	}
-	if err := s.readHidden(ctx, tx, r, ids, &gate); err != nil {
-		return nil, gate, err
+	return sources, gate, s.readGate(ctx, tx, r, ids, around, &gate)
+}
+
+// readGate reads what decides whether each page of a batch may still go: which are hidden from
+// the releaser, and which are left out, the pages themselves or their ancestors (around).
+func (s *Service) readGate(ctx context.Context, tx pgx.Tx, r runRow, ids, around []uuid.UUID, gate *batchGate) error {
+	if err := s.readHidden(ctx, tx, r, ids, gate); err != nil {
+		return err
 	}
 	marks, err := tx.Query(ctx, "SELECT draft_page_id, with_children FROM release_exclusions WHERE draft_page_id = ANY($1)", around)
 	if err != nil {
-		return nil, gate, err
+		return err
 	}
 	defer marks.Close()
 	for marks.Next() {
 		var id uuid.UUID
 		var withChildren bool
 		if err := marks.Scan(&id, &withChildren); err != nil {
-			return nil, gate, err
+			return err
 		}
 		gate.excluded[id] = true
 		gate.branches[id] = withChildren
 	}
-	return sources, gate, marks.Err()
+	return marks.Err()
+}
+
+func newBatchGate() batchGate {
+	return batchGate{hidden: map[uuid.UUID]bool{}, excluded: map[uuid.UUID]bool{}, branches: map[uuid.UUID]bool{},
+		restricted: map[uuid.UUID]bool{}}
 }
 
 // readHidden reads which pages of a batch the run may not take. A person's run takes what the
@@ -831,10 +847,13 @@ func (s *Service) applyRemovals(ctx context.Context, tx pgx.Tx, c identity.Calle
 // markLinksWaiting marks the pages whose links stayed text because their target had no twin,
 // when this run gave that target one: they are Changed since release, with links waiting, and
 // their twins stay as they are until someone releases them (PUB-306, PUB-512).
+// Each link is looked up in the pages of the run: comparing every pair with an array of every
+// page the run made took 10 s at 50,000 pages (spec 122, M5).
 func (s *Service) markLinksWaiting(ctx context.Context, tx pgx.Tx, st batchState, r runRow) error {
 	_, err := tx.Exec(ctx, `SELECT page_pair_refresh(pp.draft_page_id) FROM page_pairs pp
-		WHERE pp.pair_id = $1 AND pp.text_links && ARRAY(SELECT rp.draft_page_id FROM release_run_pages rp
-			WHERE rp.run_id = $2 AND rp.outcome = 'released' AND rp.action = $3)`, st.pair.ID, r.id, actionMake)
+		WHERE pp.pair_id = $1 AND pp.text_links <> '{}' AND EXISTS (SELECT 1 FROM unnest(pp.text_links) l
+			JOIN release_run_pages rp ON rp.run_id = $2 AND rp.draft_page_id = l AND rp.outcome = 'released' AND rp.action = $3)`,
+		st.pair.ID, r.id, actionMake)
 	return err
 }
 

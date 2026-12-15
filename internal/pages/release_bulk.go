@@ -29,7 +29,7 @@ func (s *Service) TakeOffTwins(ctx context.Context, tx pgx.Tx, c identity.Caller
 	if len(twins) == 0 {
 		return nil
 	}
-	retention, err := s.settings.TrashRetention(ctx)
+	retention, err := s.settings.TrashRetentionIn(ctx, tx)
 	if err != nil {
 		return err
 	}
