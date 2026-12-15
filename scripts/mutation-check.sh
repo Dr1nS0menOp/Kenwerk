@@ -6157,7 +6157,7 @@ mutate "the box commits the transaction of a search that ran out of time" intern
   's.replace("if err := tx.Rollback(ctx); err != nil \x26\x26 fnErr == nil", "if err := tx.Commit(ctx); err != nil \x26\x26 fnErr == nil")' $app -run '^TestAQuickSearchThatRunsOutOfTimeStillAnswersWithTheOtherGroups$'
 mutate "a file waiting for review is found in the box" internal/attachments/attachments.go \
   's.replace("\n\t  AND a.id NOT IN (SELECT x.attachment_id FROM perm_unpinned_files($1, ARRAY(SELECT DISTINCT page_id FROM picked)) x)", "")' $app -run '^(TestAFileOnlyTheWorkingVersionHoldsStaysWithItsAuthors|TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen)$'
-mutate "the rule of files asked of some pages asks of none" internal/db/migrations/0106_unpinned_files_of_pages.sql \
+mutate "the rule of files asked of some pages asks of none" internal/db/migrations/0110_unpinned_files_of_pages.sql \
   's.replace("(pages IS NULL OR pin.page_id = ANY (pages))", "(pages IS NULL OR false)")' $app -run '^TestUnpinnedFilesAskedOfSomePagesAnswersAsForEveryPageAndNoMore$'
 mutate "the terms are written after another node switched analytics off" internal/analytics/search_terms.go \
   's.replace("len(taken) == 0 || !st.Enabled || deletedSince", "len(taken) == 0 || deletedSince")' $app -run '^TestAFlushDropsTheTermsWhenAnotherNodeSwitchedAnalyticsOff$'
