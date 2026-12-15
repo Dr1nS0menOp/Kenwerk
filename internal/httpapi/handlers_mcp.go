@@ -75,6 +75,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "assistants_off", "An administrator turned assistants off.")
 		return
 	}
+	r = r.WithContext(withAssistantsMode(r.Context(), mode))
 	srv, err := mcp.NewServer(mcp.Options{Caller: &innerCaller{s: s, outer: r}, Scopes: scopesInMode(p.Scopes, mode),
 		Version: version.Version, ProtocolVersions: mcp.HTTPProtocolVersions()})
 	if err != nil {

@@ -120,8 +120,21 @@ func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// assistantsModeKey holds the switch for assistants in the context of one /mcp message.
+type assistantsModeKey struct{}
+
+// withAssistantsMode keeps mode in ctx for the rest of one /mcp message, so the requests its tool makes
+// inside it do not read the setting again: one read for a message, however many requests it makes
+// (spec 122, PF2f, M8). A change of the switch counts from the next message.
+func withAssistantsMode(ctx context.Context, mode string) context.Context {
+	return context.WithValue(ctx, assistantsModeKey{}, mode)
+}
+
 // assistantsMode is the instance's switch for assistants.
 func (s *Server) assistantsMode(ctx context.Context) (string, error) {
+	if mode, held := ctx.Value(assistantsModeKey{}).(string); held {
+		return mode, nil
+	}
 	a := settings.DefaultAssistants
 	if err := s.deps.Settings.ReadSection(ctx, settings.SectionAssistants, &a); err != nil {
 		return "", err

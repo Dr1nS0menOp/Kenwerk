@@ -647,7 +647,8 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		}
 	}
 
-	wg.Add(4)
+	wg.Add(5)
+	go func() { defer wg.Done(); a.runSearchTerms(workCtx) }()
 	go func() { defer wg.Done(); a.heartbeat(workCtx) }()
 	go func() { defer wg.Done(); a.watchCascadeSwitch(workCtx) }()
 	go func() { defer wg.Done(); a.runRuntime(workCtx) }()

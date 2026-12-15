@@ -532,20 +532,23 @@ var crossings = map[crossing]int{
 	// back to a result marks ancestors under document control by a key lookup, so the rule is
 	// asked only when one is there (spec 080). Tasks are found as results of their own, on the
 	// page that holds them, with the name of the assigned person (spec 086). A rule asks whether one
-	// page is among the results of a query, with the same joins (spec 121).
-	{"internal/search", "attachment_labels"}: 2,
-	{"internal/search", "attachments"}:       2,
-	{"internal/search", "comments"}:          1,
-	{"internal/search", "groups"}:            2,
-	{"internal/search", "page_control"}:      1,
-	{"internal/search", "page_labels"}:       2,
-	{"internal/search", "page_mentions"}:     2,
-	{"internal/search", "page_tasks"}:        1,
-	{"internal/search", "page_tree"}:         3,
-	{"internal/search", "page_versions"}:     2,
-	{"internal/search", "pages"}:             8,
-	{"internal/search", "spaces"}:            7,
-	{"internal/search", "users"}:             5,
+	// page is among the results of a query, with the same joins (spec 121). The permission generation
+	// is read in the statement that reads the spaces of the person, so the memo of those spaces is
+	// confirmed in the same snapshot, and no statement is spent on it alone (spec 122, PF2f).
+	{"internal/search", "attachment_labels"}:     2,
+	{"internal/search", "attachments"}:           2,
+	{"internal/search", "comments"}:              1,
+	{"internal/search", "groups"}:                2,
+	{"internal/search", "page_control"}:          1,
+	{"internal/search", "page_labels"}:           2,
+	{"internal/search", "page_mentions"}:         2,
+	{"internal/search", "page_tasks"}:            1,
+	{"internal/search", "page_tree"}:             3,
+	{"internal/search", "page_versions"}:         2,
+	{"internal/search", "pages"}:                 8,
+	{"internal/search", "permission_generation"}: 1,
+	{"internal/search", "spaces"}:                7,
+	{"internal/search", "users"}:                 5,
 
 	// setup: the first setup stays open only while no administrator exists, read in the
 	// transaction that uses the code.

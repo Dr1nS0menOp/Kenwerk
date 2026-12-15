@@ -404,6 +404,10 @@ type Term struct {
 // Terms lists what was searched and what found nothing. A term can hold a name, so
 // rare ones never show. The route requires administrator.
 func (s *Service) Terms(ctx context.Context, p Period) ([]Term, error) {
+	// What this process counted in the last minute is part of the list.
+	if err := s.FlushSearchTerms(ctx); err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT term, sum(searches)::int, sum(empty)::int FROM search_terms
 		WHERE day BETWEEN $1 AND $2 GROUP BY term HAVING sum(searches) >= $3 ORDER BY 2 DESC, 1 LIMIT $4`,
 		p.From, p.To, minTermUses, maxListRows)

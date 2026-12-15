@@ -209,12 +209,14 @@ type Service struct {
 	// limit is CPU: a search takes milliseconds, so few at a time still answer many.
 	slots    chan struct{}
 	patience time.Duration
+	// spaces keeps the spaces of the people who search, between searches of this node.
+	spaces *permissions.SpaceMemo
 }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool) *Service {
 	share := max(int(pool.Config().MaxConns)/searchShare, 1)
-	return &Service{pool: pool, slots: make(chan struct{}, share), patience: slotPatience}
+	return &Service{pool: pool, slots: make(chan struct{}, share), patience: slotPatience, spaces: permissions.NewSpaceMemo()}
 }
 
 // enter waits a moment for a slot. A queue that grows without end helps nobody: past
@@ -298,15 +300,6 @@ const (
 	filtersSQL    = resultColumns + "left(d.body, 200)" + resultEnd + withoutWords + orderByDate
 	filtersCount  = `SELECT count(*) FROM (SELECT 1 ` + withoutWords + ` LIMIT $18) c`
 	statementTime = "SET LOCAL statement_timeout = 3000"
-	// wordSettings go in one round trip. A cached plan cannot know how common a word is,
-	// and the right plan for a word in every page is the wrong one for a word in ten. A
-	// search is short and many run at once, so workers only take CPU from everyone else.
-	wordSettings = statementTime + `; SET LOCAL plan_cache_mode = force_custom_plan;
-		SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL pg_trgm.word_similarity_threshold = ` + NearThreshold
-	// pickSettings: the planner does not count what it costs to unpack the words of a row.
-	// For a word in a fifth of the pages it reads them all, 175 ms against 13 ms through the
-	// index. Only for picking: on the small tables before it, a scan is the right plan.
-	pickSettings = "SET LOCAL enable_seqscan = off"
 )
 
 // KindComment asks for comments instead of pages (ORG-024).
@@ -412,12 +405,19 @@ func timedOut(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == queryCanceled
 }
 
+// beginner is the pool or a transaction of it: both run queries and begin a transaction, which
+// inside a transaction is a savepoint, so running out of time rolls back that part only.
+type beginner interface {
+	db.Querier
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // run does the two queries of a search without a way to pick rows first. Running out of
 // time gives no error, because a search never does (ORG-032), but it does not pass for
 // an empty answer either: TimedOut says so.
-func (s *Service) run(ctx context.Context, sqlText, countText string, args, page []any, scan func(pgx.Rows) ([]Result, error)) (Results, error) {
+func run(ctx context.Context, from beginner, sqlText, countText string, args, page []any, scan func(pgx.Rows) ([]Result, error)) (Results, error) {
 	out := Results{Results: []Result{}}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, from, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, statementTime); err != nil {
 			return err
 		}
@@ -464,12 +464,17 @@ type crumbRow struct {
 	marked bool
 }
 
-func (s *Service) addBreadcrumbs(ctx context.Context, userID uuid.UUID, list []Result) error {
+// addBreadcrumbs reads the way back to each result through q, which is the transaction of the
+// search where the search holds one, so the way back needs no connection of its own.
+func addBreadcrumbs(ctx context.Context, q db.Querier, userID uuid.UUID, list []Result) error {
+	if len(list) == 0 {
+		return nil
+	}
 	ids := make([]uuid.UUID, len(list))
 	for i, r := range list {
 		ids[i] = r.PageID
 	}
-	rows, err := s.pool.Query(ctx, crumbRows, ids)
+	rows, err := q.Query(ctx, crumbRows, ids)
 	if err != nil {
 		return err
 	}
@@ -481,7 +486,7 @@ func (s *Service) addBreadcrumbs(ctx context.Context, userID uuid.UUID, list []R
 	if err != nil {
 		return err
 	}
-	hidden, err := s.hiddenAncestors(ctx, userID, found)
+	hidden, err := hiddenAncestors(ctx, q, userID, found)
 	if err != nil {
 		return err
 	}
@@ -502,7 +507,7 @@ func (s *Service) addBreadcrumbs(ctx context.Context, userID uuid.UUID, list []R
 
 // hiddenAncestors asks the rule about the marked ancestors, and about nothing when none is
 // marked, which is nearly always.
-func (s *Service) hiddenAncestors(ctx context.Context, userID uuid.UUID, found []crumbRow) (map[uuid.UUID]bool, error) {
+func hiddenAncestors(ctx context.Context, q db.Querier, userID uuid.UUID, found []crumbRow) (map[uuid.UUID]bool, error) {
 	var marked []uuid.UUID
 	for _, c := range found {
 		if c.marked {
@@ -513,7 +518,7 @@ func (s *Service) hiddenAncestors(ctx context.Context, userID uuid.UUID, found [
 	if len(marked) == 0 {
 		return hidden, nil
 	}
-	rows, err := s.pool.Query(ctx, hiddenCrumbs, userID, marked)
+	rows, err := q.Query(ctx, hiddenCrumbs, userID, marked)
 	if err != nil {
 		return nil, err
 	}
@@ -546,28 +551,64 @@ func (s *Service) Search(ctx context.Context, userID uuid.UUID, q Query) (Result
 	if hidden, err := s.belowHidden(ctx, userID, q.Below); err != nil || hidden {
 		return Results{Results: []Result{}}, err
 	}
-	out, err := s.searchWithoutPicking(ctx, userID, q, parsed)
-	if parsed.TSQuery != "" {
-		out, err = s.searchWords(ctx, userID, q, parsed)
+	if parsed.TSQuery == "" {
+		return searchWithoutWords(ctx, s.pool, userID, q, parsed)
 	}
+	out, err := s.searchWords(ctx, userID, q, parsed)
 	if err != nil {
 		return out, err
 	}
-	if err := s.addBreadcrumbs(ctx, userID, out.Results); err != nil {
-		return out, err
-	}
-	if out.Total == 0 && !out.TimedOut && parsed.TSQuery != "" && !q.Quick {
+	if out.Total == 0 && !out.TimedOut && !q.Quick {
 		out.Suggestion, err = s.spelling(ctx, userID, wordsToSpell(q.Text))
 	}
 	return out, err
 }
 
-// searchWithoutPicking lists what filters alone find.
-func (s *Service) searchWithoutPicking(ctx context.Context, userID uuid.UUID, q Query, parsed Parsed) (Results, error) {
-	if parsed.TSQuery != "" || !hasFilters(q, parsed) {
+// searchWithoutWords lists what filters alone find, with the way back to each.
+func searchWithoutWords(ctx context.Context, from beginner, userID uuid.UUID, q Query, parsed Parsed) (Results, error) {
+	if !hasFilters(q, parsed) {
 		return Results{Results: []Result{}}, nil
 	}
-	return s.run(ctx, filtersSQL, filtersCount, filterArgs(ctx, userID, q, parsed), []any{q.ByDate, q.Limit, max(q.Offset, 0)}, scanResults)
+	out, err := run(ctx, from, filtersSQL, filtersCount, filterArgs(ctx, userID, q, parsed), []any{q.ByDate, q.Limit, max(q.Offset, 0)}, scanResults)
+	if err != nil {
+		return out, err
+	}
+	return out, addBreadcrumbs(ctx, from, userID, out.Results)
+}
+
+// Within runs fn in a read transaction that holds a place in the share of search, for a screen
+// that asks other things beside a search: all of it takes one connection, and the transaction ends
+// with a rollback, because it writes nothing and a search that ran out of time leaves it unusable
+// (spec 122, PF2f). Search is asked through Quick, with the transaction.
+func (s *Service) Within(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	if err := s.enter(ctx); err != nil {
+		return err
+	}
+	defer s.leave()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	fnErr := fn(tx)
+	if err := tx.Rollback(ctx); err != nil && fnErr == nil && !errors.Is(err, pgx.ErrTxClosed) {
+		return err
+	}
+	return fnErr
+}
+
+// Quick is the search of the box while typing, in the transaction of Within: the pages whose titles
+// match, and no snippets, count or spelling. It finds what Search finds for the same query. Run it
+// last in the transaction: a search that ran out of time leaves the transaction unusable.
+func (s *Service) Quick(ctx context.Context, tx pgx.Tx, userID uuid.UUID, q Query) (Results, error) {
+	q.Quick = true
+	if q.Limit <= 0 || q.Limit > maxLimit {
+		q.Limit = defaultLimit
+	}
+	parsed := parse(q.Text, q.TitlesOnly, false)
+	if parsed.TSQuery == "" {
+		return searchWithoutWords(ctx, tx, userID, q, parsed)
+	}
+	return s.searchWordsIn(ctx, tx, userID, q, parsed)
 }
 
 func scanComments(rows pgx.Rows) ([]Result, error) {
@@ -588,11 +629,11 @@ func (s *Service) searchComments(ctx context.Context, userID uuid.UUID, q Query,
 	}
 	args := []any{userID, parsed.TSQuery, optID(q.SpaceID), optID(q.AuthorID), optTime(q.Since), optTime(q.Until), q.IncludeArchived,
 		permissions.CredentialSpaces(ctx)}
-	out, err := s.run(ctx, commentsSQL, commentsCount, args, []any{q.Limit, max(q.Offset, 0)}, scanComments)
+	out, err := run(ctx, s.pool, commentsSQL, commentsCount, args, []any{q.Limit, max(q.Offset, 0)}, scanComments)
 	if err != nil {
 		return out, err
 	}
-	return out, s.addBreadcrumbs(ctx, userID, out.Results)
+	return out, addBreadcrumbs(ctx, s.pool, userID, out.Results)
 }
 
 func scanTasks(rows pgx.Rows) ([]Result, error) {
@@ -616,11 +657,11 @@ func (s *Service) searchTasks(ctx context.Context, userID uuid.UUID, q Query) (R
 	}
 	args := []any{userID, parsed.TSQuery, optID(q.SpaceID), q.IncludeArchived, nilIfEmpty(parsed.Spaces),
 		permissions.CredentialSpaces(ctx)}
-	out, err := s.run(ctx, tasksSQL, tasksCount, args, []any{q.Limit, max(q.Offset, 0)}, scanTasks)
+	out, err := run(ctx, s.pool, tasksSQL, tasksCount, args, []any{q.Limit, max(q.Offset, 0)}, scanTasks)
 	if err != nil {
 		return out, err
 	}
-	return out, s.addBreadcrumbs(ctx, userID, out.Results)
+	return out, addBreadcrumbs(ctx, s.pool, userID, out.Results)
 }
 
 // belowHidden says that the page a search is narrowed to is one the person may not see. For
