@@ -22,7 +22,9 @@ var queryBudgets = map[string]int64{
 	// Two more since spec 047: titles that hold the typed text, and titles near it, each
 	// asked only when the earlier tiers leave room on the page.
 	// One more since spec 064, wave DC3: the second entry of a working version, for its authors.
-	"search": 20,
+	// Spec 122, PF2f: the settings, the spaces and the way back to each page are read in the
+	// transaction of the search, and the spaces in one statement with the rest of what it needs.
+	"search": 14,
 	// Spec 086: tasks are found like comments, in one transaction with the count, and the way
 	// back to each.
 	"search for tasks": 10,

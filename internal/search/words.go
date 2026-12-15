@@ -4,12 +4,15 @@ package search
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
 
@@ -205,13 +208,40 @@ func (s sqlOf) every(t tier) string {
 // held every page of this search, and there is no need to look further.
 const windowIsFull = `SELECT count(*) >= ` + window + ` FROM (SELECT 1 FROM search_pages w WHERE ` + rowScope + ` LIMIT ` + window + `) c`
 
-// visibleSpaces and hiddenPages only narrow the search. The rule itself is applied to
-// every picked row, in pickedRows.
+// The spaces a person may view and the pages hidden from them only narrow the search. The rule
+// itself is applied to every picked row, in pickedRows.
 const (
-	visibleSpaces = `SELECT g.space_id FROM perm_spaces(@user, 'space.view', @credential) g JOIN spaces s ON s.id = g.space_id
-	WHERE (@archived::boolean OR s.status = 'active') AND (@space::uuid IS NULL OR g.space_id = @space)`
-	hiddenPages = `SELECT h.page_id FROM perm_hidden_pages(@user) h`
+	visibleActiveSpaces = `SELECT g.space_id FROM perm_spaces(@user, 'space.view', @credential) g JOIN spaces s ON s.id = g.space_id
+		WHERE s.status = 'active'`
+	visibleEverySpace = `SELECT g.space_id FROM perm_spaces(@user, 'space.view', @credential) g`
+	hiddenPages       = `SELECT h.page_id FROM perm_hidden_pages(@user) h`
 )
+
+// searchSettings are the settings of a search, set for the rest of its transaction. A cached plan
+// cannot know how common a word is, and the right plan for a word in every page is the wrong one
+// for a word in ten. A search is short and many run at once, so workers only take CPU from
+// everyone else. Statements after the one that sets them are planned under them, so the picking
+// reads (and everything else of the transaction) run with them; enable_seqscan is for picking
+// only: on the small tables around it, a scan is the right plan, so whatever else a screen asks
+// beside a search is asked before it.
+const searchSettings = `cfg AS MATERIALIZED (SELECT set_config('statement_timeout', '3000', true) AS timeout,
+		set_config('plan_cache_mode', 'force_custom_plan', true) AS plans,
+		set_config('max_parallel_workers_per_gather', '0', true) AS workers,
+		set_config('pg_trgm.word_similarity_threshold', '` + NearThreshold + `', true) AS threshold,
+		set_config('enable_seqscan', 'off', true) AS scans)`
+
+// prepareSQL works out in one round trip what every step of a search uses: the settings above,
+// the spaces of the person (only when the memo of this node does not hold them under the
+// generation that is current, which is what @memogen is: the database says so inside the snapshot
+// that would read them), the hidden pages, the pages found through a name and the working
+// versions of the person. The planner does not count what it costs to unpack the words of a row.
+// For a word in a fifth of the pages it reads them all, 175 ms against 13 ms through the index.
+const prepareSQL = `WITH ` + searchSettings + `, gen AS (SELECT n, n IS DISTINCT FROM @memogen::bigint AS changed FROM permission_generation)
+	SELECT gen.n, gen.changed,
+		CASE WHEN gen.changed THEN ARRAY(` + visibleActiveSpaces + `) END,
+		CASE WHEN gen.changed THEN ARRAY(` + visibleEverySpace + `) END,
+		ARRAY(` + hiddenPages + `), ARRAY(` + mentionHits + `), ARRAY(` + workingMatches + `)
+	FROM gen CROSS JOIN cfg`
 
 // mentionHits finds pages through the names they mention. The index holds no names, so a
 // rename and an anonymised person are followed (spec 010, D6). It starts from people whose
@@ -374,35 +404,47 @@ func hasPageFilter(q Query, parsed Parsed) bool {
 		q.Below != uuid.Nil || len(parsed.Spaces) > 0 || len(allowedAuthors(q, parsed)) > 0 || len(q.Templates) > 0
 }
 
-func listOf(ctx context.Context, tx pgx.Tx, sql string, args pgx.NamedArgs) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, sql, args)
-	if err != nil {
-		return nil, err
+// narrowedSpaces are the spaces a search looks in: those the person may view, without the
+// archived ones unless the search asks for them, and only the one it is narrowed to.
+func narrowedSpaces(set permissions.ViewableSpaces, archived bool, only uuid.UUID) []uuid.UUID {
+	spaces := set.Active
+	if archived {
+		spaces = set.All
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if only == uuid.Nil {
+		return spaces
+	}
+	if slices.Contains(spaces, only) {
+		return []uuid.UUID{only}
+	}
+	return []uuid.UUID{}
 }
 
-// prepare works out once what every step of the search uses.
-func prepare(ctx context.Context, tx pgx.Tx, args pgx.NamedArgs) (bool, error) {
-	if _, err := tx.Exec(ctx, wordSettings); err != nil {
+// prepare works out once what every step of the search uses, in one round trip, and says whether
+// there is anything to search: a person who may view no space finds nothing (prepareSQL).
+func (s *Service) prepare(ctx context.Context, tx db.Querier, userID uuid.UUID, q Query, args pgx.NamedArgs) (bool, error) {
+	limit := permissions.CredentialSpaces(ctx)
+	known, memoGen, memoed := s.spaces.Lookup(userID, limit)
+	args["memogen"] = nil
+	if memoed {
+		args["memogen"] = memoGen
+	}
+	var gen int64
+	var changed bool
+	var active, every, hidden, mentioned, authored []uuid.UUID
+	if err := tx.QueryRow(ctx, prepareSQL, args).Scan(&gen, &changed, &active, &every, &hidden, &mentioned, &authored); err != nil {
 		return false, err
 	}
-	spaces, err := listOf(ctx, tx, visibleSpaces, args)
-	if err != nil || len(spaces) == 0 {
-		return false, err
+	if changed {
+		known = permissions.ViewableSpaces{Active: active, All: every}
+		s.spaces.Keep(gen, userID, limit, known)
 	}
-	args["spaces"] = spaces
-	if args["hidden"], err = listOf(ctx, tx, hiddenPages, args); err != nil {
-		return false, err
+	spaces := narrowedSpaces(known, q.IncludeArchived, q.SpaceID)
+	if len(spaces) == 0 {
+		return false, nil
 	}
-	if args["mentioned"], err = listOf(ctx, tx, mentionHits, args); err != nil {
-		return false, err
-	}
-	if args["authored"], err = listOf(ctx, tx, workingMatches, args); err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, pickSettings)
-	return err == nil, err
+	args["spaces"], args["hidden"], args["mentioned"], args["authored"] = spaces, hidden, mentioned, authored
+	return true, nil
 }
 
 // pick walks the tiers. A search by date has one tier: all of it.
@@ -465,6 +507,42 @@ func (p *picking) addMentioned(ctx context.Context) error {
 // know, and only the rows of this page of results are read in full. The picking looks a
 // little past the page, which is also how the total is known.
 func (s *Service) searchWords(ctx context.Context, userID uuid.UUID, q Query, parsed Parsed) (Results, error) {
+	var out Results
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		out, err = s.searchWordsIn(ctx, tx, userID, q, parsed)
+		if err == nil && out.TimedOut {
+			// The transaction is unusable and cannot be committed: end it with a rollback.
+			return errRanOutOfTime
+		}
+		return err
+	})
+	if errors.Is(err, errRanOutOfTime) {
+		err = nil
+	}
+	return out, err
+}
+
+// errRanOutOfTime ends the transaction of a search that ran out of time; the search itself says so
+// in its results, and never as an error (ORG-032).
+var errRanOutOfTime = errors.New("search ran out of time")
+
+// searchWordsIn is searchWords in the transaction of the caller, which may be beside others of a
+// screen (Quick). The way back to each result is read in it too, so a search holds one connection
+// from start to end. A search that ran out of time says so, and leaves the transaction unusable:
+// the caller ends it.
+func (s *Service) searchWordsIn(ctx context.Context, tx pgx.Tx, userID uuid.UUID, q Query, parsed Parsed) (Results, error) {
+	out, err := s.pickAndRead(ctx, tx, userID, q, parsed)
+	if timedOut(err) {
+		return Results{Results: []Result{}, TimedOut: true}, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	return out, addBreadcrumbs(ctx, tx, userID, out.Results)
+}
+
+func (s *Service) pickAndRead(ctx context.Context, tx pgx.Tx, userID uuid.UUID, q Query, parsed Parsed) (Results, error) {
 	out := Results{Results: []Result{}}
 	offset := max(q.Offset, 0)
 	args := wordArgs(userID, q, parsed)
@@ -473,41 +551,38 @@ func (s *Service) searchWords(ctx context.Context, userID uuid.UUID, q Query, pa
 	if !q.Quick {
 		want = max(want+1, totalLimit+1)
 	}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		ok, err := prepare(ctx, tx, args)
-		if err != nil || !ok {
-			return err
-		}
-		p := &picking{tx: tx, args: args, page: offset + q.Limit, want: want,
-			sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0}}
-		if err := p.pick(ctx, q, parsed); err != nil {
-			return err
-		}
-		// A page found by its working entry may be found again by the entry readers match.
-		p.ids = firstOfEach(p.ids)
-		if len(p.ids) == 0 {
-			return nil
-		}
-		args["ids"], args["from"], args["to"] = p.ids, offset, offset+q.Limit
-		rows, err := tx.Query(ctx, pickedRows, args)
-		if err != nil {
-			return err
-		}
-		// The total counts what the rule lets through, never what was only picked.
-		visible, err := scanResults(rows)
-		if err != nil {
-			return err
-		}
-		out.Total = min(len(visible), totalLimit)
-		out.Capped = len(visible) > totalLimit || p.stopped
-		out.Results = visible[min(offset, len(visible)):min(offset+q.Limit, len(visible))]
-		return nil
-	})
-	if timedOut(err) {
-		return Results{Results: []Result{}, TimedOut: true}, nil
+	ok, err := s.prepare(ctx, tx, userID, q, args)
+	if err != nil || !ok {
+		return out, err
 	}
+	p := &picking{tx: tx, args: args, page: offset + q.Limit, want: want,
+		sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0}}
+	if err := p.pick(ctx, q, parsed); err != nil {
+		return out, err
+	}
+	// A page found by its working entry may be found again by the entry readers match.
+	p.ids = firstOfEach(p.ids)
+	if len(p.ids) == 0 {
+		return out, nil
+	}
+	args["ids"], args["from"], args["to"] = p.ids, offset, offset+q.Limit
+	rows, err := tx.Query(ctx, pickedRows, args)
+	if err != nil {
+		return out, err
+	}
+	// The total counts what the rule lets through, never what was only picked. Capped comes from the
+	// same rows, but also says that the picking stopped early, and the picking is narrowed by the
+	// remembered spaces: so a stale memory may cost a result, and make the total smaller than the
+	// truth, but never counts or shows a page the rule does not let through.
+	visible, err := scanResults(rows)
+	if err != nil {
+		return out, err
+	}
+	out.Total = min(len(visible), totalLimit)
+	out.Capped = len(visible) > totalLimit || p.stopped
+	out.Results = visible[min(offset, len(visible)):min(offset+q.Limit, len(visible))]
 	if out.Results == nil {
 		out.Results = []Result{}
 	}
-	return out, err
+	return out, nil
 }

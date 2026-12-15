@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/pages"
@@ -241,9 +242,10 @@ func (s *Service) Overview(ctx context.Context, c identity.Caller, id uuid.UUID)
 	return out, err
 }
 
-// Find looks for active spaces by name or key, for quick search.
-func (s *Service) Find(ctx context.Context, c identity.Caller, text string, limit int) ([]Space, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM spaces
+// Find looks for active spaces by name or key, for quick search. q is the transaction of a box
+// that asks several things at once (spec 122, PF2f).
+func (s *Service) Find(ctx context.Context, q db.Querier, c identity.Caller, text string, limit int) ([]Space, error) {
+	rows, err := q.Query(ctx, `SELECT `+columns+` FROM spaces
 		WHERE status = 'active' AND id IN (SELECT space_id FROM perm_spaces($1, 'space.view', $4))
 		  AND (position(lower($2) IN lower(name)) > 0 OR position(lower($2) IN lower(key)) > 0)
 		ORDER BY lower(name), id LIMIT $3`, c.UserID, text, limit, permissions.CredentialSpaces(ctx))

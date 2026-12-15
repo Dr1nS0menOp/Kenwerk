@@ -3,9 +3,11 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -297,15 +299,11 @@ type quickResults struct {
 	People []quickPerson       `json:"people"`
 }
 
-// people finds people for quick search. Without "view profiles" the group stays
+// quickPeople finds people for quick search. Without "view profiles" the group stays
 // empty: the server does not send it at all, whatever the client asks for.
-func (s *Server) quickPeople(r *http.Request, c identity.Caller, text string) ([]quickPerson, error) {
+func (s *Server) quickPeople(ctx context.Context, tx pgx.Tx, c identity.Caller, text string) ([]quickPerson, error) {
 	out := []quickPerson{}
-	allowed, err := s.deps.Identity.HasGlobalPermission(r.Context(), c.UserID, identity.PermViewProfiles)
-	if err != nil || !allowed {
-		return out, err
-	}
-	entries, err := s.deps.Identity.PeopleByName(r.Context(), text, quickGroupSize)
+	entries, err := s.deps.Identity.PeopleByNameFor(ctx, tx, c.UserID, text, quickGroupSize)
 	if err != nil {
 		return out, err
 	}
@@ -313,6 +311,36 @@ func (s *Server) quickPeople(r *http.Request, c identity.Caller, text string) ([
 		out = append(out, quickPerson{ID: e.ID, Name: e.Name})
 	}
 	return out, nil
+}
+
+// quickGroups fills the groups of quick search from the transaction of the box: one connection
+// for all of it (spec 122, PF2f). The search of pages runs last, because one that runs out of time
+// leaves the transaction unusable.
+func (s *Server) quickGroups(ctx context.Context, tx pgx.Tx, c identity.Caller, text string, spaceID uuid.UUID, out *quickResults) error {
+	var err error
+	if spaceID == uuid.Nil {
+		if out.Spaces, err = s.deps.Spaces.Find(ctx, tx, c, text, quickGroupSize); err != nil {
+			return err
+		}
+		if out.People, err = s.quickPeople(ctx, tx, c, text); err != nil {
+			return err
+		}
+	}
+	if out.Files, err = s.deps.Attachments.Find(ctx, tx, c, text, spaceID, quickGroupSize); err != nil {
+		return err
+	}
+	found, err := s.deps.Search.Quick(ctx, tx, c.UserID, search.Query{Text: text, SpaceID: spaceID, Limit: 2 * quickGroupSize})
+	if err != nil {
+		return err
+	}
+	for _, result := range found.Results {
+		if result.Kind == pages.KindPost {
+			out.Posts = append(out.Posts, result)
+		} else if len(out.Pages) < quickGroupSize {
+			out.Pages = append(out.Pages, result)
+		}
+	}
+	return nil
 }
 
 func (s *Server) handleQuickSearch(w http.ResponseWriter, r *http.Request) {
@@ -328,23 +356,9 @@ func (s *Server) handleQuickSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	found, err := s.deps.Search.Search(r.Context(), c.UserID, search.Query{Text: text, SpaceID: spaceID, Limit: 2 * quickGroupSize, Quick: true})
-	for _, result := range found.Results {
-		if result.Kind == pages.KindPost {
-			out.Posts = append(out.Posts, result)
-		} else if len(out.Pages) < quickGroupSize {
-			out.Pages = append(out.Pages, result)
-		}
-	}
-	if err == nil {
-		out.Files, err = s.deps.Attachments.Find(r.Context(), c, text, spaceID, quickGroupSize)
-	}
-	if err == nil && spaceID == uuid.Nil {
-		out.Spaces, err = s.deps.Spaces.Find(r.Context(), c, text, quickGroupSize)
-	}
-	if err == nil && spaceID == uuid.Nil {
-		out.People, err = s.quickPeople(r, c, text)
-	}
+	err = s.deps.Search.Within(r.Context(), func(tx pgx.Tx) error {
+		return s.quickGroups(r.Context(), tx, c, text, spaceID, &out)
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return

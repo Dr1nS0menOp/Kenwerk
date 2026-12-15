@@ -12,9 +12,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -67,6 +67,15 @@ type Service struct {
 	perms    *permissions.Service
 	features *features.Service
 	now      func() time.Time
+	// terms are the search terms of the last minute, not yet written (search_terms.go).
+	terms pendingTerms
+	// counting is whether analytics were on when this process last looked: a search counts its term
+	// only then, so a search costs no statement to ask (search_terms.go).
+	counting atomic.Bool
+	// flushMu orders a flush of the terms, a deletion of all view data and a change of the switch on
+	// this node, and guards lastDeletion: the id of the last deletion this node has seen.
+	flushMu      sync.Mutex
+	lastDeletion string
 }
 
 // NewService creates the service.
@@ -106,39 +115,88 @@ func (s *Service) SetSettings(ctx context.Context, c identity.Caller, v Settings
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := settings.Store(ctx, tx, settingsKey, raw); err != nil {
-			return err
-		}
-		if v.Mode != ModeNames {
-			if _, err := tx.Exec(ctx, "DELETE FROM page_view_people"); err != nil {
-				return err
-			}
-		}
-		if _, err := audit.Record(ctx, tx, c.Event("analytics.settings_changed", "settings", "", "",
-			map[string]any{"enabled": v.Enabled, "mode": v.Mode, "retention_days": v.RetentionDays})); err != nil {
-			return err
-		}
-		_, err := outbox.Enqueue(ctx, tx, "analytics.settings_changed", map[string]any{"mode": v.Mode})
+	// The switch is changed with no flush or deletion in between (search_terms.go), and what this
+	// process then counts by is what it stored, with the last deletion it knows of.
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+	var deletion string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+		deletion, err = storeSettings(ctx, tx, c, v, raw)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	s.followSwitch(v.Enabled, deletion)
+	return nil
+}
+
+// storeSettings stores the choices in tx, and gives the id of the last deletion of view data that
+// the same transaction saw, which the process that stored them counts by.
+func storeSettings(ctx context.Context, tx pgx.Tx, c identity.Caller, v Settings, raw []byte) (string, error) {
+	if err := lockTerms(ctx, tx); err != nil {
+		return "", err
+	}
+	deletion, err := readDeletionMark(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	if err := settings.Store(ctx, tx, settingsKey, raw); err != nil {
+		return "", err
+	}
+	if v.Mode != ModeNames {
+		if _, err := tx.Exec(ctx, "DELETE FROM page_view_people"); err != nil {
+			return "", err
+		}
+	}
+	if _, err := audit.Record(ctx, tx, c.Event("analytics.settings_changed", "settings", "", "",
+		map[string]any{"enabled": v.Enabled, "mode": v.Mode, "retention_days": v.RetentionDays})); err != nil {
+		return "", err
+	}
+	_, err = outbox.Enqueue(ctx, tx, "analytics.settings_changed", map[string]any{"mode": v.Mode})
+	return deletion, err
 }
 
 // DeleteData removes all view data. The route requires administrator.
+//
+// The terms of this node's last minute go with it, and so do those counted while it ran. Every
+// other node drops the terms it holds when it sees the new id of the deletion (search_terms.go).
 func (s *Service) DeleteData(ctx context.Context, c identity.Caller) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		for _, statement := range []string{"DELETE FROM page_view_days", "DELETE FROM page_view_seen", "DELETE FROM analytics_salts",
-			"DELETE FROM page_view_people", "DELETE FROM page_view_links", "DELETE FROM analytics_days", "DELETE FROM search_terms"} {
-			if _, err := tx.Exec(ctx, statement); err != nil {
-				return err
-			}
-		}
-		if _, err := audit.Record(ctx, tx, c.Event("analytics.data_deleted", "settings", "", "", nil)); err != nil {
-			return err
-		}
-		_, err := outbox.Enqueue(ctx, tx, "analytics.data_deleted", map[string]any{})
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+	var deletion string
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+		deletion, err = deleteViewData(ctx, tx, c)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	s.lastDeletion = deletion
+	s.forgetPendingTerms()
+	return nil
+}
+
+// deleteViewData deletes all view data in tx and gives the id that tells the other nodes so.
+func deleteViewData(ctx context.Context, tx pgx.Tx, c identity.Caller) (string, error) {
+	if err := lockTerms(ctx, tx); err != nil {
+		return "", err
+	}
+	for _, statement := range []string{"DELETE FROM page_view_days", "DELETE FROM page_view_seen", "DELETE FROM analytics_salts",
+		"DELETE FROM page_view_people", "DELETE FROM page_view_links", "DELETE FROM analytics_days", "DELETE FROM search_terms"} {
+		if _, err := tx.Exec(ctx, statement); err != nil {
+			return "", err
+		}
+	}
+	deletion, err := markDeletion(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	if _, err := audit.Record(ctx, tx, c.Event("analytics.data_deleted", "settings", "", "", nil)); err != nil {
+		return "", err
+	}
+	_, err = outbox.Enqueue(ctx, tx, "analytics.data_deleted", map[string]any{})
+	return deletion, err
 }
 
 type pageFacts struct {
@@ -290,30 +348,13 @@ func countLink(ctx context.Context, tx pgx.Tx, day time.Time, v Visit) error {
 	return err
 }
 
-// RecordSearch counts a search term, without any person. It must not fail a search,
-// so the caller logs what comes back.
-func (s *Service) RecordSearch(ctx context.Context, text string, found int) error {
-	st, err := s.Settings(ctx)
-	if err != nil || !st.Enabled {
+// CloseDays is the daily task: it rolls up finished days and removes the hashes and
+// salts of those days, after which nothing can be traced back. The terms still in memory
+// are written first, so the count of a day that just ended holds them.
+func (s *Service) CloseDays(ctx context.Context) error {
+	if err := s.FlushSearchTerms(ctx); err != nil {
 		return err
 	}
-	term := strings.ToLower(strings.TrimSpace(text))
-	if term == "" || !utf8.ValidString(term) || utf8.RuneCountInString(term) > maxTermRunes {
-		return nil
-	}
-	empty := 0
-	if found == 0 {
-		empty = 1
-	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO search_terms (day, term, empty) VALUES ($1, $2, $3)
-		ON CONFLICT (day, term) DO UPDATE SET searches = search_terms.searches + 1, empty = search_terms.empty + $3`,
-		s.today(), term, empty)
-	return err
-}
-
-// CloseDays is the daily task: it rolls up finished days and removes the hashes and
-// salts of those days, after which nothing can be traced back.
-func (s *Service) CloseDays(ctx context.Context) error {
 	st, err := s.Settings(ctx)
 	if err != nil {
 		return err

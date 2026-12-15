@@ -70,10 +70,15 @@ func Catalogue() []ToolInfo {
 	return out
 }
 
+// canChange says whether a credential holding scopes can change anything at all.
+func canChange(scopes []string) bool {
+	return slices.ContainsFunc(scopes, func(s string) bool { return slices.Contains(changeScopes, s) })
+}
+
 // toolsFor are the tools a credential holding scopes can use: those whose every scope it
 // holds, and call_api in its read-only form when it can change nothing (AC-13).
 func toolsFor(scopes []string) []toolSpec {
-	changes := slices.ContainsFunc(scopes, func(s string) bool { return slices.Contains(changeScopes, s) })
+	changes := canChange(scopes)
 	var out []toolSpec
 	for _, t := range allTools() {
 		if t.offered(scopes, changes) {
@@ -107,12 +112,12 @@ func NewServer(o Options) (*sdk.Server, error) {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "kenwerk", Title: "Kenwerk", Version: o.Version},
 		&sdk.ServerOptions{Instructions: serverInstructions, SupportedProtocolVersions: o.ProtocolVersions})
 	s := &session{caller: o.Caller, scopes: o.Scopes}
-	for _, t := range toolsFor(o.Scopes) {
-		h, err := t.handler(s)
-		if err != nil {
-			return nil, fmt.Errorf("tool %s: %w", t.name, err)
-		}
-		srv.AddTool(t.sdkTool(), h)
+	tools, err := offeredTools(o.Scopes)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tools {
+		srv.AddTool(t.tool, t.spec.handler(s, t.resolved))
 	}
 	if slices.Contains(o.Scopes, identity.ScopeContentRead) {
 		addResources(srv, s)
@@ -129,11 +134,7 @@ func (t toolSpec) sdkTool() *sdk.Tool {
 
 // handler runs the tool: it checks the arguments against the schema, runs the requests, and
 // answers with the result marked as content, or with the refusal in Kenwerk's words.
-func (t toolSpec) handler(s *session) (sdk.ToolHandler, error) {
-	resolved, err := t.schema().Resolve(nil)
-	if err != nil {
-		return nil, err
-	}
+func (t toolSpec) handler(s *session, resolved *jsonschema.Resolved) sdk.ToolHandler {
 	return func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		if state := req.Params.RequestState; state != "" {
 			// The call comes back after an approval was asked: the request is never sent twice.
@@ -154,7 +155,7 @@ func (t toolSpec) handler(s *session) (sdk.ToolHandler, error) {
 			return approvalAsked(req, *refused.pending), nil
 		}
 		return t.answer(out, err)
-	}, nil
+	}
 }
 
 func argsOf(raw json.RawMessage, schema *jsonschema.Resolved) (args, error) {
@@ -171,18 +172,17 @@ func argsOf(raw json.RawMessage, schema *jsonschema.Resolved) (args, error) {
 }
 
 func (t toolSpec) success(out any) (*sdk.CallToolResult, error) {
+	var result encoded
+	var err error
 	if t.plain {
-		raw, err := json.MarshalIndent(out, "", " ")
-		if err != nil {
-			return nil, err
-		}
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(raw)}}, StructuredContent: out}, nil
+		result, err = encode(out, "")
+	} else {
+		result, err = markedResult(out)
 	}
-	text, marked, err := markedText(out)
 	if err != nil {
 		return nil, err
 	}
-	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}, StructuredContent: marked}, nil
+	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: result.Text}}, StructuredContent: result.Structured}, nil
 }
 
 // failure is a tool error: the model sees it and can tell the person, and the connection goes on.

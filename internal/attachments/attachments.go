@@ -177,7 +177,9 @@ func (s *Service) withNearThreshold(ctx context.Context, fn func(pgx.Tx) error) 
 // parameter that holds the spaces of the credential (spec 096). The files
 // that match are picked first, and perm_listed_pages is asked once about their pages: as
 // a condition on each file it checked the person's spaces again for every one, and took
-// up to a second for a common word (spec 050).
+// up to a second for a common word (spec 050). The same goes for the files that only the
+// working version holds: perm_unpinned_files is asked of those pages only, as it read every
+// pin of the instance before (spec 122, PF2f).
 func fileRows(match, order, spaces string) string {
 	return `WITH picked AS MATERIALIZED (
 		SELECT a.id, a.filename, a.page_id, a.space_id, a.updated_at FROM attachments a
@@ -189,19 +191,20 @@ func fileRows(match, order, spaces string) string {
 	WHERE sp.status = 'active'
 	  AND a.page_id IN (SELECT v.page_id FROM perm_listed_pages($1, ` + spaces + `) v
 		WHERE v.page_id = ANY (ARRAY(SELECT DISTINCT page_id FROM picked)))
-	  AND a.id NOT IN (SELECT x.attachment_id FROM perm_unpinned_files($1) x)
+	  AND a.id NOT IN (SELECT x.attachment_id FROM perm_unpinned_files($1, ARRAY(SELECT DISTINCT page_id FROM picked)) x)
 	ORDER BY ` + order
 }
 
 // Find looks for files by the words of their name, or a label, on pages the user may see.
 // A zero spaceID means every space. Files in archived spaces stay out of quick search
-// (SPC-069). It runs while someone types, so it never reads all files (spec 028).
-func (s *Service) Find(ctx context.Context, c identity.Caller, text string, spaceID uuid.UUID, limit int) ([]Found, error) {
+// (SPC-069). It runs while someone types, so it never reads all files (spec 028). It runs in the
+// transaction of the box, which sets the threshold of "near" for the rest of it (spec 122, PF2f).
+func (s *Service) Find(ctx context.Context, tx pgx.Tx, c identity.Caller, text string, spaceID uuid.UUID, limit int) ([]Found, error) {
 	var within *uuid.UUID
 	if spaceID != uuid.Nil {
 		within = &spaceID
 	}
-	found, err := s.findByWords(ctx, c, text, within, limit)
+	found, err := findByWords(ctx, tx, c, text, within, limit)
 	if err != nil || len(found) >= limit || !search.NearLength(text) {
 		return found, err
 	}
@@ -209,23 +212,22 @@ func (s *Service) Find(ctx context.Context, c identity.Caller, text string, spac
 	for i, f := range found {
 		seen[i] = f.ID
 	}
-	err = s.withNearThreshold(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, fileRows(`a.id <> ALL($6) AND `+pastWords(text, "$2", "$5"), nearNameOrder("$2", "$5")+` LIMIT $4`, "$7"),
-			c.UserID, search.LikeOf(text), within, limit-len(found), strings.TrimSpace(text), seen, permissions.CredentialSpaces(ctx))
-		if err != nil {
-			return err
-		}
-		more, err := collectFound(rows)
-		found = append(found, more...)
-		return err
-	})
-	return found, err
+	if _, err := tx.Exec(ctx, "SET LOCAL pg_trgm.word_similarity_threshold = "+search.NearThreshold); err != nil {
+		return found, err
+	}
+	rows, err := tx.Query(ctx, fileRows(`a.id <> ALL($6) AND `+pastWords(text, "$2", "$5"), nearNameOrder("$2", "$5")+` LIMIT $4`, "$7"),
+		c.UserID, search.LikeOf(text), within, limit-len(found), strings.TrimSpace(text), seen, permissions.CredentialSpaces(ctx))
+	if err != nil {
+		return found, err
+	}
+	more, err := collectFound(rows)
+	return append(found, more...), err
 }
 
 // findByWords finds files by the words of their name, or a label.
-func (s *Service) findByWords(ctx context.Context, c identity.Caller, text string, within *uuid.UUID, limit int) ([]Found, error) {
+func findByWords(ctx context.Context, q db.Querier, c identity.Caller, text string, within *uuid.UUID, limit int) ([]Found, error) {
 	words := search.Prefixes(text)
-	rows, err := s.pool.Query(ctx, `SELECT a.id FROM attachments a WHERE a.status = 'active' AND `+fileWords+`
+	rows, err := q.Query(ctx, `SELECT a.id FROM attachments a WHERE a.status = 'active' AND `+fileWords+`
 		UNION SELECT l.attachment_id FROM attachment_labels l WHERE l.label = lower($1) LIMIT $3`, text, words, fileMatches+1)
 	if err != nil {
 		return nil, err
@@ -236,7 +238,7 @@ func (s *Service) findByWords(ctx context.Context, c identity.Caller, text strin
 	}
 	if len(few) > fileMatches {
 		// A common word: the newest files hold enough of them, and only those are read.
-		rows, err = s.pool.Query(ctx, fileRows(`a.id IN (SELECT a.id FROM (SELECT * FROM attachments ORDER BY updated_at DESC, id LIMIT `+recentFiles+`) a
+		rows, err = q.Query(ctx, fileRows(`a.id IN (SELECT a.id FROM (SELECT * FROM attachments ORDER BY updated_at DESC, id LIMIT `+recentFiles+`) a
 			WHERE `+fileWords+`)`, `a.updated_at DESC, a.id LIMIT $4`, "$5"), c.UserID, words, within, limit, permissions.CredentialSpaces(ctx))
 		if err != nil {
 			return nil, err
@@ -246,7 +248,7 @@ func (s *Service) findByWords(ctx context.Context, c identity.Caller, text strin
 			return found, err
 		}
 	}
-	rows, err = s.pool.Query(ctx, fileRows(`a.id = ANY($2)`, `a.updated_at DESC, a.id LIMIT $4`, "$5"), c.UserID, few, within, limit, permissions.CredentialSpaces(ctx))
+	rows, err = q.Query(ctx, fileRows(`a.id = ANY($2)`, `a.updated_at DESC, a.id LIMIT $4`, "$5"), c.UserID, few, within, limit, permissions.CredentialSpaces(ctx))
 	if err != nil {
 		return nil, err
 	}

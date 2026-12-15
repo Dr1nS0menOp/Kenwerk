@@ -542,8 +542,8 @@ mutate "a shortcut may go anywhere" internal/spaces/shortcuts.go \
   's.replace("if err != nil || strings.HasPrefix(lower", "if (err != nil && len(lower) < 0) || strings.HasPrefix(lower")' $app -run TestShortcuts
 mutate "the directory counts hidden pages" internal/spaces/directory.go \
   's.replace("FROM pages p JOIN perm_listed_pages($1, $8) v ON v.page_id = p.id", "FROM pages p")' $app -run TestDirectory
-mutate "quick search shows people to everyone" internal/httpapi/handlers_reading.go \
-  's.replace("if err != nil || !allowed {", "if err != nil || (!allowed && len(text) < 0) {")' $app -run TestQuickSearch
+mutate "quick search shows people to everyone" internal/identity/users.go \
+  's.replace("WHERE perm_has_global($3, $4)", "WHERE $3::uuid IS NOT NULL AND $4::text IS NOT NULL")' $app -run TestQuickSearch
 mutate "quick search shows hidden files" internal/attachments/attachments.go \
   's.replace("SELECT v.page_id FROM perm_listed_pages($1, ` + spaces + `) v", "SELECT v.page_id FROM (SELECT p.id AS page_id, ` + spaces + `::uuid[] AS c FROM pages p) v")' $app -run TestQuickSearch
 mutate "a row menu counts as a visit" internal/pages/details.go \
@@ -2043,7 +2043,7 @@ mutate "a save waits behind reading" internal/httpapi/admission.go \
 mutate "reading takes the reserve of saving" internal/httpapi/admission.go \
   's.replace("read := max(poolSize-quarter, 1)", "read := max(poolSize, 1)")' ./internal/httpapi/ -run TestReadingLeavesAQuarterOfThePoolForSaving
 mutate "search does not count against reading" internal/httpapi/admission.go \
-  's.replace("\t\t\ttaken = append(taken, a.gates[classRead])\n", "")' ./internal/httpapi/ -run TestSearchNeverTakesTheReserveOfSaving
+  's.replace("\t\ttaken = append(taken, a.gates[classRead])\n", "")' ./internal/httpapi/ -run TestSearchNeverTakesTheReserveOfSaving
 mutate "the queue has no end" internal/httpapi/admission.go \
   's.replace("if g.waiting.Add(1) > g.maxWaiting {", "if g.waiting.Add(1) < 0 {")' ./internal/httpapi/ -run TestPastTheWaitingLimitTheAnswerComesAtOnce
 mutate "probes wait in line" internal/httpapi/admission.go \
@@ -3594,7 +3594,7 @@ mutate "call_api of a read-only connection changes something" internal/mcp/catal
 mutate "a read-only connection is offered tools that change" internal/mcp/server.go \
   's.replace("\treturn !slices.ContainsFunc(t.scopes, func(s string) bool { return s != identity.ScopeAny \x26\x26 !slices.Contains(scopes, s) })\n", "\treturn true\n")' $mcp -run '^TestAReadOnlyConnectionIsOfferedOnlyReadTools$'
 mutate "content is not marked as data" internal/mcp/results.go \
-  's.replace("\treturn ContentNotice + \"\\n\\n\" + string(raw), marked, nil\n", "\treturn string(raw), marked, nil\n")' $mcp -run '^(TestAPageComesAsMarkdownMarkedAsDataWrittenByPeople|TestEveryResultWithContentStartsWithTheNotice)$'
+  's.replace("out, err := encode(withoutSecrets(content), ContentNotice)", "out, err := encode(withoutSecrets(content), \"\")")' $mcp -run '^(TestAPageComesAsMarkdownMarkedAsDataWrittenByPeople|TestEveryResultWithContentStartsWithTheNotice)$'
 mutate "a secret field reaches the result" internal/mcp/results.go \
   's.replace("if slices.Contains(secretFields, strings.ToLower(key)) {", "if slices.Contains(secretFields, strings.ToLower(key)) \x26\x26 false {")' $mcp -run '^TestNoResultHoldsASecret$'
 mutate "a Kenwerk secret in text reaches the result" internal/mcp/results.go \
@@ -4454,8 +4454,8 @@ mutate "a task on an archived page is found" internal/search/search.go \
   's.replace("AND ($4::boolean OR (s.status = \x27active\x27 AND p.archived_at IS NULL))", "AND ($4::boolean OR true)")' $app -run '^TestTaskSearchFollowsThePageOfTheTask$'
 mutate "a guest is offered people outside the space" internal/sharing/sharing.go \
   's.replace("\tif mayBrowse {", "\tif mayBrowse || len(text) >= 0 {")' $app -run '^TestFieldsWithoutViewProfilesOfferOnlyPeopleOfTheSpace$'
-mutate "the box offers people without view profiles" internal/httpapi/handlers_reading.go \
-  's.replace("if err != nil || !allowed {", "if err != nil || (false \x26\x26 !allowed) {")' $app -run '^TestFieldsWithoutViewProfilesOfferOnlyPeopleOfTheSpace$'
+mutate "the box offers people without view profiles" internal/identity/users.go \
+  's.replace("WHERE perm_has_global($3, $4)", "WHERE true OR perm_has_global($3, $4)")' $app -run '^TestFieldsWithoutViewProfilesOfferOnlyPeopleOfTheSpace$'
 mutate "the People tab lists people out of reach" internal/people/people.go \
   's.replace("JOIN perm_visible_people($1) v ON v.user_id = u.id", "JOIN users v ON v.id = u.id AND $1::uuid IS NOT NULL")' $app -run '^TestThePeopleTabKeepsToWhomTheReaderMaySee$'
 mutate "a field finds a part inside an address" internal/identity/names.go \
@@ -6125,6 +6125,78 @@ mutate "the files of a Confluence page that rolled back are not queued for remov
 mutate "an index an earlier build left invalid is kept" internal/db/migrate.go \
   's.replace("index := indexBuiltConcurrently(m.SQL)", "index := \"\"")' $db -run '^TestAnIndexAnEarlierBuildLeftInvalidIsBuiltAgain$'
 
+mutate "a generation lower than the memo's keeps the spaces of the higher one" internal/permissions/spacememo.go \
+  's.replace("\tif gen != m.gen {\n\t\tm.gen = gen\n\t\tm.empty()\n\t}\n", "\tif gen > m.gen {\n\t\tm.gen = gen\n\t\tm.empty()\n\t}\n")' $perms -run '^TestAGenerationThatDiffersEmptiesTheMemoWhicheverWayItMoved$'
+mutate "a newer generation keeps the spaces of the older one" internal/permissions/spacememo.go \
+  's.replace("\t\tm.gen = gen\n\t\tm.empty()\n", "\t\tm.gen = gen\n")' $perms -run '^TestAGenerationThatDiffersEmptiesTheMemoWhicheverWayItMoved$'
+mutate "the spaces kept for a person never grow old" internal/permissions/spacememo.go \
+  's.replace("m.now().Sub(e.at) >= FactMaxAge", "false")' $perms -run '^TestAKeptSetOutlivesNeitherItsAgeNorTheLimit$'
+mutate "the memo of spaces has no limit on its sets" internal/permissions/spacememo.go \
+  's.replace("len(m.entries) >= spaceMemoEntryLimit || m.ids", "m.ids")' $perms -run '^TestAKeptSetOutlivesNeitherItsAgeNorTheLimit$'
+mutate "the memo of spaces has no limit on its ids" internal/permissions/spacememo.go \
+  's.replace(" || m.ids+size > spaceMemoIDLimit }", " }")' $perms -run '^TestTheMemoIsBoundedByTheIdsItHoldsNotOnlyByItsSets$'
+mutate "a set too big to keep is stored" internal/permissions/spacememo.go \
+  's.replace("\tif !fits {\n\t\treturn\n\t}\n", "")' $perms -run '^TestASetOverTheLimitOfOneSetIsNotKept$'
+mutate "an older set stays when a newer one is too big to keep" internal/permissions/spacememo.go \
+  's.replace("\tm.forget(key)\n", "")' $perms -run '^TestASetOverTheLimitOfOneSetIsNotKept$'
+mutate "sets that expired stay in the memo" internal/permissions/spacememo.go \
+  's.replace("\tif at.Sub(m.swept) >= FactMaxAge || full() {\n\t\tm.dropExpired(at)\n\t}\n", "")' $perms -run '^TestExpiredSetsAreDroppedWhenSomethingIsKept$'
+mutate "no limit and a limit of no space are the same key" internal/permissions/spacememo.go \
+  's.replace("\tif limit == nil {\n\t\treturn person.String() + \"|*\"\n\t}\n", "")' $perms -run '^TestNoLimitAndALimitOfNoSpaceAreDifferentKeys$'
+mutate "the spaces of a credential limited to some spaces are the person's" internal/permissions/spacememo.go \
+  's.replace("return person.String() + \"|\" + strings.Join(names, \",\")", "return person.String() + \"|\" + strings.Join(names[:0], \",\")")' $perms -run '^TestASetOfSpacesIsKeptPerPersonAndPerLimitOfTheCredential$'
+mutate "the memo of spaces follows the slice of its caller" internal/permissions/spacememo.go \
+  's.replace("ViewableSpaces{Active: slices.Clone(spaces.Active), All: slices.Clone(spaces.All)}, at: at}", "spaces, at: at}")' $perms -run '^TestASetTheCallerChangesAfterKeepingItIsKeptAsItWas$'
+mutate "a search counts a page that a stale memory of spaces picked" internal/search/words.go \
+  's.replace("perm_visible_pages(@user, @credential) v WHERE v.page_id = ANY(@ids)", "(SELECT id AS page_id FROM pages) v WHERE v.page_id = ANY(@ids)")' $app -run '^TestAMemoryWiderThanTheTruthStillShowsAndCountsOnlyWhatMayBeSeen$'
+mutate "a search trusts the spaces it remembered whatever the generation" internal/search/words.go \
+  's.replace("n IS DISTINCT FROM @memogen::bigint AS changed", "@memogen::bigint IS NULL AS changed")' $app -run '^(TestASearchStopsAtOnceWhenAGrantIsTakenAwayAfterTheSpacesWereRemembered|TestASearchFollowsAGrantGivenAfterTheSpacesWereRemembered)$'
+mutate "a search that ran out of time is not rolled back" internal/search/words.go \
+  's.replace("\t\t\treturn errRanOutOfTime\n", "\t\t\treturn nil\n")' $app -run '^TestASearchThatRunsOutOfTimeSaysSo$'
+mutate "the box commits the transaction of a search that ran out of time" internal/search/search.go \
+  's.replace("if err := tx.Rollback(ctx); err != nil \x26\x26 fnErr == nil", "if err := tx.Commit(ctx); err != nil \x26\x26 fnErr == nil")' $app -run '^TestAQuickSearchThatRunsOutOfTimeStillAnswersWithTheOtherGroups$'
+mutate "a file waiting for review is found in the box" internal/attachments/attachments.go \
+  's.replace("\n\t  AND a.id NOT IN (SELECT x.attachment_id FROM perm_unpinned_files($1, ARRAY(SELECT DISTINCT page_id FROM picked)) x)", "")' $app -run '^(TestAFileOnlyTheWorkingVersionHoldsStaysWithItsAuthors|TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen)$'
+mutate "the rule of files asked of some pages asks of none" internal/db/migrations/0110_unpinned_files_of_pages.sql \
+  's.replace("(pages IS NULL OR pin.page_id = ANY (pages))", "(pages IS NULL OR false)")' $app -run '^TestUnpinnedFilesAskedOfSomePagesAnswersAsForEveryPageAndNoMore$'
+mutate "the terms are written after another node switched analytics off" internal/analytics/search_terms.go \
+  's.replace("len(taken) == 0 || !st.Enabled || deletedSince", "len(taken) == 0 || deletedSince")' $app -run '^TestAFlushDropsTheTermsWhenAnotherNodeSwitchedAnalyticsOff$'
+mutate "a search counts its term while analytics were last seen off" internal/analytics/search_terms.go \
+  's.replace("\tif !s.counting.Load() {\n\t\treturn\n\t}\n", "")' $app -run '^TestATermSearchedWhileAnalyticsAreOffIsNeverWritten$'
+mutate "switching analytics off keeps what was counted before" internal/analytics/search_terms.go \
+  's.replace("\tif !enabled {\n\t\ts.forgetPendingTerms()\n\t}\n", "")' $app -run '^TestATermCountedJustBeforeAnalyticsAreSwitchedOffIsNeverWritten$'
+mutate "a flush does not tell the searches whether analytics are on" internal/analytics/search_terms.go \
+  's.replace("\ts.followSwitch(seen.enabled, seen.deletion)\n", "\t_ = seen\n")' $app -run '^TestAFlushDropsTheTermsWhenAnotherNodeSwitchedAnalyticsOff$'
+mutate "a deletion of view data leaves no mark for the other nodes" internal/analytics/search_terms.go \
+  's.replace("mark := deletionMark{ID: uuid.NewString()}", "mark := deletionMark{ID: uuid.NewString()[:0]}")' $app -run '^TestATermCountedBeforeAnotherNodeDeletedTheViewDataIsNeverWritten$'
+mutate "a node writes the terms it counted before a deletion that another node made" internal/analytics/search_terms.go \
+  's.replace("deletedSince := s.counting.Load() \x26\x26 deletion != s.lastDeletion", "deletedSince := false")' $app -run '^TestATermCountedBeforeAnotherNodeDeletedTheViewDataIsNeverWritten$'
+mutate "a node never learns which deletion it has seen" internal/analytics/search_terms.go \
+  's.replace("\ts.lastDeletion = deletion\n\tif !enabled {", "\tif !enabled {")' $app -run '^TestATermCountedBeforeAnotherNodeDeletedTheViewDataIsNeverWritten$'
+mutate "a flush does not take the lock of the terms" internal/analytics/search_terms.go \
+  's.replace("\tif err := lockTerms(ctx, tx); err != nil {\n\t\treturn termsSeen{}, err\n\t}\n", "")' $app -run '^TestAFlushAndADeletionMadeOnAnotherNodeNeverLeaveATermFromBeforeTheDeletion$'
+mutate "a deletion of view data does not take the lock of the terms" internal/analytics/analytics.go \
+  's.replace("\tif err := lockTerms(ctx, tx); err != nil {\n\t\treturn \"\", err\n\t}\n\tfor _, statement", "\tfor _, statement")' $app -run '^TestAFlushAndADeletionMadeOnAnotherNodeNeverLeaveATermFromBeforeTheDeletion$'
+mutate "a change of the switch does not wait for a flush that is writing" internal/analytics/analytics.go \
+  's.replace("\tif err := lockTerms(ctx, tx); err != nil {\n\t\treturn \"\", err\n\t}\n\tdeletion, err := readDeletionMark", "\tdeletion, err := readDeletionMark")' $app -run '^TestASwitchMadeOnAnotherNodeWaitsForAFlushThatIsWriting$'
+mutate "a deletion of all view data keeps the terms in memory" internal/analytics/search_terms.go \
+  's.replace("func (s *Service) forgetPendingTerms() { s.terms.take() }", "func (s *Service) forgetPendingTerms() {}")' $app -run '^TestDeletingViewDataAlsoForgetsTheTermsNotYetWritten$'
+mutate "the daily closing leaves the terms in memory unwritten" internal/analytics/analytics.go \
+  's.replace("\tif err := s.FlushSearchTerms(ctx); err != nil {\n\t\treturn err\n\t}\n\tst, err := s.Settings(ctx)", "\tst, err := s.Settings(ctx)")' $app -run '^TestClosingTheDaysWritesTheTermsInMemoryFirst$'
+mutate "the list of terms leaves the terms in memory out" internal/analytics/reports.go \
+  's.replace("\tif err := s.FlushSearchTerms(ctx); err != nil {\n\t\treturn nil, err\n\t}\n", "")' $app -run '^TestTheTermListShowsWhatWasCountedInTheLastMinute$'
+mutate "a flood of different terms grows the memory" internal/analytics/search_terms.go \
+  's.replace("if !known \x26\x26 len(p.counts) >= maxPendingTerms {\n\t\treturn\n\t}", "_ = known")' ./internal/analytics/ -run '^TestAFloodOfDifferentTermsCannotGrowTheMemoryButKnownTermsStillCount$'
+mutate "a term that is not valid text is counted" internal/analytics/search_terms.go \
+  's.replace("if !utf8.ValidString(text) {\n\t\treturn\n\t}", "")' ./internal/analytics/ -run '^TestATermThatCannotBeCountedIsLeftOut$'
+mutate "a tool of a message takes no place of its own class" internal/httpapi/server.go \
+  's.replace("s.admission.innerMiddleware, withQueryLimit", "withQueryLimit")' $app -run '^TestSearchesOverMCPCountInTheShareOfSearch$'
+mutate "a tool that saves takes a second place for saving" internal/httpapi/admission.go \
+  's.replace("if class == classSave || class == classSignIn {", "if false {")' $httpapi -run '^TestAnInnerSaveTakesNoSecondPlaceForSaving$'
+mutate "every request of a message reads the mode of assistants again" internal/httpapi/handlers_mcp.go \
+  's.replace("\tr = r.WithContext(withAssistantsMode(r.Context(), mode))\n", "")' $app -run '^TestASearchOverMCPAsksTheDatabaseNoMoreThanItsAPICall$'
+mutate "a result over /mcp gives other structured content than its text" internal/mcp/results.go \
+  's.replace("return encoded{Text: text.String(), Structured: compact}, nil", "return encoded{Text: text.String(), Structured: json.RawMessage(\"{}\")}, nil")' $mcp -run '^TestAResultHoldsTheSameContentAsTextAndAsStructuredContent$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

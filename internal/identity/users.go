@@ -706,17 +706,20 @@ func (s *Service) Directory(ctx context.Context, text string) ([]DirectoryEntry,
 	return collectEntries(s.pool.Query(ctx, directoryNames, NameWords(text), directorySize))
 }
 
-// PeopleByName finds people by the start of any word of their name, through the index, for
-// the search box. It finds nobody for text that holds no word.
-func (s *Service) PeopleByName(ctx context.Context, text string, limit int) ([]DirectoryEntry, error) {
+// PeopleByNameFor finds people by the start of any word of their name, through the index, for
+// the search box of a viewer. A viewer without "view profiles" finds nobody, and so does text that
+// holds no word. The permission is asked in the same statement, so the box takes one round trip
+// for people (spec 122, PF2f); q is a transaction when the box holds one.
+func (s *Service) PeopleByNameFor(ctx context.Context, q db.Querier, viewer uuid.UUID, text string, limit int) ([]DirectoryEntry, error) {
 	words := NameWords(text)
 	if words == "" {
 		return []DirectoryEntry{}, nil
 	}
-	return collectEntries(s.pool.Query(ctx, `SELECT 'user', id, display_name, email FROM users
-		WHERE to_tsvector('simple', display_name) @@ to_tsquery('simple', $1)
+	return collectEntries(q.Query(ctx, `SELECT 'user', id, display_name, email FROM users
+		WHERE perm_has_global($3, $4)
+		  AND to_tsvector('simple', display_name) @@ to_tsquery('simple', $1)
 		  AND status = 'active' AND type NOT IN ('service', 'example') AND anonymised_at IS NULL
-		ORDER BY lower(display_name) LIMIT $2`, words, limit))
+		ORDER BY lower(display_name) LIMIT $2`, words, limit, viewer, PermViewProfiles))
 }
 
 // DisplayNames gives today's names of people and groups, for a mention.

@@ -98,8 +98,7 @@ func TestTheIndexOfWordsIsAskedOnceWhateverTheStatistics(t *testing.T) {
 	parsed := parse("quartermaster", false, false)
 	args := wordArgs(uuid.Nil, Query{Text: "quartermaster"}, parsed)
 	args["spaces"], args["hidden"], args["need"] = []uuid.UUID{space}, []uuid.UUID{}, totalLimit+1
-	s.exec(wordSettings)
-	s.exec(pickSettings)
+	s.exec("WITH " + searchSettings + " SELECT * FROM cfg")
 	// The count is what this test checks, so the time a search has may not cut it short.
 	s.exec("SET LOCAL statement_timeout = 0")
 	step := sqlOf{}.every(textTier)
@@ -119,7 +118,11 @@ func TestTheIndexOfWordsIsAskedOnceWhateverTheStatistics(t *testing.T) {
 		if runs := indexRuns(plan[0].Plan, wordIndex); runs != 1 {
 			t.Errorf("with statistics %s, the index of words ran %d times for one search", stats, runs)
 		}
-		found, err := listOf(ctx, tx, step, args)
+		rows, err := tx.Query(ctx, step, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 		if err != nil || len(found) != 1 {
 			t.Fatalf("with statistics %s, the old page: %v %v", stats, found, err)
 		}

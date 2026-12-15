@@ -139,30 +139,50 @@ func (a *admission) middleware(next http.Handler) http.Handler {
 				return
 			}
 		}
-		class := classOf(r)
-		// A heavy read also holds a place among the reads, so together they never reach
-		// the reserve of saving.
-		taken := []*gate{a.gates[class]}
-		if class == classHeavy {
-			taken = append(taken, a.gates[classRead])
-		}
-		for i, g := range taken {
-			if !g.enter(r) {
-				for _, held := range taken[:i] {
-					held.leave()
-				}
-				w.Header().Set("Retry-After", g.retryAfter)
-				writeError(w, http.StatusServiceUnavailable, "busy", busyMessage)
-				return
-			}
-		}
-		defer func() {
-			for _, g := range taken {
-				g.leave()
-			}
-		}()
-		next.ServeHTTP(w, r)
+		a.serveInClass(classOf(r), next, w, r)
 	})
+}
+
+// innerMiddleware admits a request that a tool of /mcp makes inside its message. The message is a
+// POST and holds a place for saving already, so a request of the class of saving or of signing in
+// takes no second one: two places for one message could leave all of them held by messages that wait
+// for each other. A read, and a search or a report above all, takes the places of its own class, so
+// a search over /mcp counts in the share of search as one over the API does (spec 122, PF2f).
+func (a *admission) innerMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		class := classOf(r)
+		if class == classSave || class == classSignIn {
+			next.ServeHTTP(w, r)
+			return
+		}
+		a.serveInClass(class, next, w, r)
+	})
+}
+
+// serveInClass runs next while the request holds the places of its class, or says "busy".
+func (a *admission) serveInClass(class workClass, next http.Handler, w http.ResponseWriter, r *http.Request) {
+	// A heavy read also holds a place among the reads, so together they never reach
+	// the reserve of saving.
+	taken := []*gate{a.gates[class]}
+	if class == classHeavy {
+		taken = append(taken, a.gates[classRead])
+	}
+	for i, g := range taken {
+		if !g.enter(r) {
+			for _, held := range taken[:i] {
+				held.leave()
+			}
+			w.Header().Set("Retry-After", g.retryAfter)
+			writeError(w, http.StatusServiceUnavailable, "busy", busyMessage)
+			return
+		}
+	}
+	defer func() {
+		for _, g := range taken {
+			g.leave()
+		}
+	}()
+	next.ServeHTTP(w, r)
 }
 
 // acquireLimit is the longest a request waits for a database connection. A request

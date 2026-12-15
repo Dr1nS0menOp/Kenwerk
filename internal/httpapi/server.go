@@ -256,7 +256,7 @@ func New(d Deps) (*Server, error) {
 	}
 	s.router = newRouter(s.enforce, routeScopes)
 	s.registerRoutes()
-	s.inner = chain(s.router, withQueryLimit, withPermissionMemo, withReadFreshness, s.withMaintenance)
+	s.inner = chain(s.router, s.admission.innerMiddleware, withQueryLimit, withPermissionMemo, withReadFreshness, s.withMaintenance)
 
 	cop := http.NewCrossOriginProtection()
 	if err := cop.AddTrustedOrigin(d.Config.PublicOrigin()); err != nil {
