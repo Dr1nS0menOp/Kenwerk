@@ -4,16 +4,20 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/pacing"
 )
 
@@ -142,6 +146,84 @@ func TestAReleaseEndsInAPoolOfWorkOfOneConnection(t *testing.T) {
 	serveInBackground(t, e)
 	waitFor(t, "the release", func() bool {
 		return lookCount(t, look, `SELECT count(*) FROM jobs WHERE kind = 'release.run' AND status = 'done'`) == 1
+	})
+}
+
+// The relay sets an event too large for the queue aside inside the transaction that holds the
+// event, so it ends in a pool of order of one connection; one that asked for a second connection
+// to keep the event while it held the batch would wait for ever.
+func TestAnEventTooLargeForTheQueueIsSetAsideInAPoolOfOrderOfOneConnection(t *testing.T) {
+	e, look := backgroundEnv(t)
+	ctx := context.Background()
+	if _, err := look.Exec(ctx, "UPDATE event_transport SET transport = 'nats'"); err != nil {
+		t.Fatal(err)
+	}
+	err := pgx.BeginFunc(ctx, look, func(tx pgx.Tx) error {
+		_, err := outbox.Enqueue(ctx, tx, "page.huge", map[string]string{"text": strings.Repeat("y", outbox.MaxEventBytes)})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveInBackground(t, e)
+	waitFor(t, "the event set aside", func() bool {
+		return lookCount(t, look, `SELECT count(*) FROM event_failures WHERE consumer = 'relay'`) == 1
+	})
+}
+
+// A copy in the background remembers each file it stores apart from the pool of work, so a copy
+// of a page with a file ends in a pool of work of one connection (TPL-821, spec 122).
+func TestACopyWithAFileEndsInAPoolOfWorkOfOneConnection(t *testing.T) {
+	e, look := backgroundEnv(t)
+	owner, _, _, space := e.team("ONE")
+	top := owner.page(space, nil, "Pictured branch", "x")
+	if status, body := owner.upload(top, "dot.png", pngHeader); status != http.StatusCreated {
+		t.Fatalf("upload: %d %s", status, body)
+	}
+	for i := range 51 {
+		owner.page(space, top, fmt.Sprintf("Part %d", i), "x")
+	}
+	owner.ok("POST", "/api/v1/pages/"+top+"/copy", map[string]any{"parent_id": nil, "include_children": true, "prefix": "New "})
+	serveInBackground(t, e)
+	waitFor(t, "the copy", func() bool {
+		return lookCount(t, look, `SELECT count(*) FROM jobs WHERE kind = 'pages.copy' AND status = 'done'`) == 1
+	})
+	if n := lookCount(t, look, `SELECT count(*) FROM attachments a JOIN pages p ON p.id = a.page_id WHERE p.title = 'New Pictured branch'`); n != 1 {
+		t.Fatalf("the copy has %d files, want 1", n)
+	}
+}
+
+// A set in the background takes its turn inside its own transaction, so it ends in a pool of
+// work of one connection; one that held its turn on a connection apart would wait for ever
+// (TPL-827, spec 122).
+func TestABackgroundSetEndsInAPoolOfWorkOfOneConnection(t *testing.T) {
+	e, look := backgroundEnv(t)
+	owner, _, _, space := e.team("ONE")
+	tpl := owner.guided(space, "Planning round", "Overview")
+	for i := range 26 {
+		owner.entry(tpl, map[string]any{"name": fmt.Sprintf("Team %02d", i), "parent": "root"})
+	}
+	if status, out := owner.makeSet(tpl, map[string]any{"space_id": space}); status != http.StatusAccepted {
+		t.Fatalf("background: %d %v", status, out)
+	}
+	serveInBackground(t, e)
+	waitFor(t, "the set", func() bool {
+		return lookCount(t, look, `SELECT count(*) FROM jobs WHERE kind = 'template_set' AND status = 'done'`) == 1
+	})
+}
+
+// A node says it lives, and looks for a restore, on a pool apart from its work: while background
+// work holds every connection of its pools, the node is still seen in both registries, so it is
+// never counted as gone while it runs (spec 059, spec 122).
+func TestANodeWhoseWorkFillsItsPoolsIsStillSeen(t *testing.T) {
+	e, look := backgroundEnv(t)
+	holdBackgroundPools(t, e.app.Pools())
+	serveInBackground(t, e)
+	waitFor(t, "the node in the registry of nodes", func() bool {
+		return lookCount(t, look, `SELECT count(*) FROM nodes`) == 1
+	})
+	waitFor(t, "the node in the registry of restores", func() bool {
+		return lookCount(t, look, `SELECT count(*) FROM ops.nodes WHERE mode = 'serving'`) == 1
 	})
 }
 

@@ -6311,7 +6311,11 @@ mutate "a background pool of no connections is configured" internal/config/confi
 mutate "a slot runs the jobs of every lane" internal/jobs/jobs.go \
   's.replace("\t\tkinds := s.kindsOf(lane)\n", "\t\tkinds, _ := s.kinds(), lane\n")' $jobs -run '^(TestEachLaneRunsAtMostItsSlotsAndNoOtherKind|TestARuleRunNeverWaitsForALongOrAShortJob)$'
 mutate "the lane of rules has one slot" internal/jobs/jobs.go \
-  's.replace("LaneRules: 4,", "LaneRules: 1,")' $jobs -run '^(TestTheLanesOfANodeHoldSevenSlots|TestEachLaneRunsAtMostItsSlotsAndNoOtherKind)$'
+  's.replace("LaneRules: 4,", "LaneRules: 1,")' $jobs -run '^(TestTheLanesOfANodeHoldEightSlots|TestEachLaneRunsAtMostItsSlotsAndNoOtherKind)$'
+mutate "the sweeps can take every slot of the long lane" internal/jobs/jobs.go \
+  's.replace("LaneLong: 3}", "LaneLong: 2}")' $jobs -run '^TestAReleaseQueuedBehindManySweepsStartsWithinOneBatch$'
+mutate "the pool of work has no connection for the third long slot" internal/config/config.go \
+  's.replace("DefaultWorkPool   = 11", "DefaultWorkPool   = 10")' $cfgpkg -run '^TestTheBackgroundPoolsHaveTheSizesOfSpec122$'
 mutate "a run of a rule waits in the lane of short jobs" internal/jobs/jobs.go \
   's.replace("s.registerIn(LaneRules, kind, h)", "s.registerIn(LaneShort, kind, h)")' $jobs -run '^TestARuleRunNeverWaitsForALongOrAShortJob$'
 mutate "background work waits while nobody waits" internal/pacing/pacing.go \
@@ -6336,6 +6340,36 @@ mutate "the notes of TLS take the pool of requests" internal/app/tlsnotes.go \
   's.replace("db.TLSState(ctx, a.pools.For(ctx))", "db.TLSState(ctx, a.pool)")' $app -run '^TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests$'
 mutate "a stopped consumer keeps its leases" internal/events/consumer.go \
   's.replace("context.WithTimeout(context.WithoutCancel(ctx), releaseWait)", "context.WithTimeout(ctx, releaseWait)")' $ev -run '^TestAStoppedWorkerGivesItsLeasesBack$'
+mutate "the relay sets an event aside on a second connection" internal/app/app.go \
+  's.replace("return failures.RecordIn(ctx, tx, \"relay\", data, cause)", "return a.failures.Record(ctx, \"relay\", data, cause)")' $app -run '^TestAnEventTooLargeForTheQueueIsSetAsideInAPoolOfOrderOfOneConnection$'
+mutate "a copy marks its files on the pool of the copy" internal/attachments/attachments.go \
+  's.replace("_, err := s.copyMarks.Exec(ctx,", "_, err := s.pool.Exec(ctx,")' $app -run '^TestACopyWithAFileEndsInAPoolOfWorkOfOneConnection$'
+mutate "the marks of copies keep the pool of the service" internal/app/app.go \
+  's.replace("\ta.attach.MarkCopiesOver(a.fileCopies)\n", "\n")' $app -run '^TestACopyWithAFileEndsInAPoolOfWorkOfOneConnection$'
+mutate "a set in the background takes no turn" internal/templates/sets.go \
+  's.replace("if p.background {\n\t\t\tif err := takeTurnIn(", "if false {\n\t\t\tif err := takeTurnIn(")' $app -run '^TestBackgroundSetsTakeTurnsPerPersonAndPerSpace$'
+mutate "the turn of a person outlives the set" internal/templates/setjob.go \
+  's.replace("pg_try_advisory_xact_lock(hashtextextended(\x27template-set-person:", "pg_try_advisory_lock(hashtextextended(\x27template-set-person:")' $app -run '^TestBackgroundSetsTakeTurnsPerPersonAndPerSpace$'
+mutate "the heartbeat of a node takes the pool of work" internal/app/ops.go \
+  's.replace("a.renewals.Exec(register, `INSERT INTO nodes", "a.pools.Exec(register, `INSERT INTO nodes")' $app -run '^TestANodeWhoseWorkFillsItsPoolsIsStillSeen$'
+mutate "the watch for a restore takes the pool of work" internal/app/restoring.go \
+  's.replace("restore.Seen(seen, a.renewals, a.nodeID", "restore.Seen(seen, a.pools, a.nodeID")' $app -run '^TestANodeWhoseWorkFillsItsPoolsIsStillSeen$'
+mutate "the look for a restore takes the pool of work" internal/app/restoring.go \
+  's.replace("return restore.MustWait(look, a.renewals)", "return restore.MustWait(look, a.pools)")' $app -run '^TestTheLookForARestoreGetsThroughAFullPoolOfWork$'
+mutate "the calls of liveness wait without a limit" internal/app/restoring.go \
+  's.replace("const livenessTimeout = 4 * time.Second", "const livenessTimeout = time.Hour")' $app -run '^TestStuckCallsOfLivenessLeaveTheHeartbeatsOfJobsAConnection$'
+mutate "the heartbeat of a node waits without a limit" internal/app/ops.go \
+  's.replace("register, cancel := context.WithTimeout(ctx, livenessTimeout)", "register, cancel := context.WithCancel(ctx)")' $app -run '^TestEachCallOfLivenessEndsWithinItsLimit$'
+mutate "the note of serving waits without a limit" internal/app/restoring.go \
+  's.replace("seen, cancel := context.WithTimeout(ctx, livenessTimeout)", "seen, cancel := context.WithCancel(ctx)")' $app -run '^TestEachCallOfLivenessEndsWithinItsLimit$'
+mutate "the look for a restore waits without a limit" internal/app/restoring.go \
+  's.replace("look, cancel := context.WithTimeout(ctx, livenessTimeout)", "look, cancel := context.WithCancel(ctx)")' $app -run '^TestEachCallOfLivenessEndsWithinItsLimit$'
+mutate "a worker migrates on the pool of requests" internal/app/app.go \
+  's.replace("return work(a.pools.For(ctx))", "return work(a.pool)")' $app -run '^TestContractMigrationsOfAWorkerTakeThePoolOfWork$'
+mutate "deliveries at once ignore the pool of work" internal/webhooks/delivery.go \
+  's.replace("work := db.MaxConns(db.WithClass(context.Background(), db.Work), s.pool) / 2", "work := db.MaxConns(context.Background(), s.pool) / 2")' ./internal/webhooks/ -run '^TestDeliveriesAtOnceFollowThePoolOfWork$'
+mutate "a copy of a branch waits in the lane of short jobs" internal/pages/pages.go \
+  's.replace("jb.RegisterLong(jobCopy, s.runCopyJob)", "jb.Register(jobCopy, s.runCopyJob)")' $app -run '^TestACopyOfABranchDoesNotWaitForTheSlotOfShortJobs$'
 
 mutate "a generation lower than the memo's keeps the spaces of the higher one" internal/permissions/spacememo.go \
   's.replace("\tif gen != m.gen {\n\t\tm.gen = gen\n\t\tm.empty()\n\t}\n", "\tif gen > m.gen {\n\t\tm.gen = gen\n\t\tm.empty()\n\t}\n")' $perms -run '^TestAGenerationThatDiffersEmptiesTheMemoWhicheverWayItMoved$'

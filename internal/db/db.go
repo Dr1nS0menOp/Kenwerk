@@ -69,9 +69,14 @@ var (
 	// work of a node whose own pool is full (ARC-235). Two connections let a check that hangs
 	// leave room for the next.
 	ReadinessPool = SidePool{Name: "kenwerk-readiness", Conns: 2}
-	// RenewalPool renews the leases of periodic tasks and the heartbeats of jobs, so a full
-	// pool of work does not end work that is alive.
+	// RenewalPool renews the leases of periodic tasks and the heartbeats of jobs, and says the
+	// node lives and looks for a restore, so a full pool of work does not end work that is alive
+	// or make a node that runs look gone.
 	RenewalPool = SidePool{Name: "kenwerk-renewals", Conns: 2}
+	// FileCopyPool remembers each file a copy stores before the transaction that refers to it
+	// commits. The mark must outlive a rollback of that transaction, so it needs a connection of
+	// its own, which it takes here and not from the pool of the copy (TPL-821, spec 122).
+	FileCopyPool = SidePool{Name: "kenwerk-file-copies", Conns: 2}
 )
 
 // OpenSide creates a side pool, without connecting.

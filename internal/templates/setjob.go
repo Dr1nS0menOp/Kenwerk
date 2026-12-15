@@ -69,51 +69,34 @@ func (s *Service) runQueuedSet(ctx context.Context, c identity.Caller, in setJob
 		return SetResult{}, err
 	}
 	p.background = true
-	release, err := s.takeTurn(ctx, c.UserID, p.spaceID)
-	if err != nil {
-		return SetResult{}, err
-	}
-	defer release()
 	return s.makeFor(ctx, c, p)
 }
 
 // setSlotsPerSpace is how many background sets of one space run at once (TPL-827).
 const setSlotsPerSpace = 2
 
-// takeTurn holds one slot of the person and one of the space for as long as the set runs,
-// on a connection of its own, so a slot frees itself when that connection ends.
-func (s *Service) takeTurn(ctx context.Context, person, space uuid.UUID) (func(), error) {
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	release := func() {
-		// Session locks end with the session; the connection goes back clean.
-		_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock_all()")
-		conn.Release()
-	}
+// takeTurnIn takes one slot of the person and one of the space inside tx, the transaction of the
+// set, so the slots end with it and the set needs no connection beside its own (spec 122). It
+// returns jobs.ErrNotYet when every slot is taken.
+func takeTurnIn(ctx context.Context, tx pgx.Tx, person, space uuid.UUID) error {
 	var mine bool
-	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended('template-set-person:' || $1::text, 0))", person).Scan(&mine); err != nil {
-		release()
-		return nil, err
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtextextended('template-set-person:' || $1::text, 0))", person).Scan(&mine); err != nil {
+		return err
 	}
 	if !mine {
-		release()
-		return nil, jobs.ErrNotYet
+		return jobs.ErrNotYet
 	}
 	for slot := range setSlotsPerSpace {
 		var taken bool
-		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended('template-set-space:' || $1::text || ':' || $2::int, 0))",
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtextextended('template-set-space:' || $1::text || ':' || $2::int, 0))",
 			space, slot).Scan(&taken); err != nil {
-			release()
-			return nil, err
+			return err
 		}
 		if taken {
-			return release, nil
+			return nil
 		}
 	}
-	release()
-	return nil, jobs.ErrNotYet
+	return jobs.ErrNotYet
 }
 
 // recordFailedSet writes template.set_failed after the rollback, so the audit log says a

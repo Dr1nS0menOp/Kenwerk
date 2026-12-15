@@ -12,7 +12,7 @@ func TestTheBackgroundPoolsHaveTheSizesOfSpec122(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (BackgroundPools{Order: 2, Events: 6, Work: 10}); c.BackgroundPools != want {
+	if want := (BackgroundPools{Order: 2, Events: 6, Work: 11}); c.BackgroundPools != want {
 		t.Fatalf("pools %+v, want %+v", c.BackgroundPools, want)
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -893,6 +895,21 @@ func TestBackgroundSetsTakeTurnsPerPersonAndPerSpace(t *testing.T) {
 		if got := e.scalar("SELECT status FROM jobs WHERE id = $1", job); got != "done" {
 			t.Fatalf("job %s: %s", job, got)
 		}
+	}
+	// The turns end with the sets: a session of its own finds the turn of the person free. A turn
+	// left on a pooled connection would come back to that connection only.
+	ctx := context.Background()
+	apart, err := pgx.ConnectConfig(ctx, e.app.Pool().Config().ConnConfig.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer apart.Close(ctx)
+	var free bool
+	if err := apart.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended('template-set-person:' || $1::text, 0))", owner.id).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
+	if !free {
+		t.Fatal("the turn of the person outlived the sets")
 	}
 }
 

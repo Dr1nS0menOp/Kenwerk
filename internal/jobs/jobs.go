@@ -156,10 +156,12 @@ const (
 	LaneLong Lane = "long"
 )
 
-// laneSlots is how many jobs of each lane one worker runs at once: seven in all, which the pool
+// laneSlots is how many jobs of each lane one worker runs at once: eight in all, which the pool
 // of work has a connection for each (spec 122, D3). At about half a second a run, four slots
-// that no long job can take carry eight runs of rules a second.
-var laneSlots = map[Lane]int{LaneRules: 4, LaneShort: 1, LaneLong: 2}
+// that no long job can take carry eight runs of rules a second. The long lane holds one slot more
+// than the two sweeps its group allows, so a release, an export or an import never waits behind
+// sweeps (D35).
+var laneSlots = map[Lane]int{LaneRules: 4, LaneShort: 1, LaneLong: 3}
 
 // Register sets the handler for a kind of short job.
 func (s *Service) Register(kind string, h Handler) { s.registerIn(LaneShort, kind, h) }
@@ -418,7 +420,10 @@ func (s *Service) claimNext(ctx context.Context, kinds []string) (Job, bool, err
 // groupFull says whether as many jobs of the group run as it allows. The lock is held until the
 // claim commits, so two nodes that claim a job of one group at once count one after the other: the
 // second sees the first one running. A transaction lock works through a pooler, which a session
-// lock does not.
+// lock does not. A claim that finds a group full keeps its lock and goes on to the next job, so
+// with two groups one claim could lock them in the order it meets their jobs and another claim in
+// the other order, and wait on each other. With one group today that cannot happen; a second
+// group needs the locks taken in a fixed order, such as by name.
 func groupFull(ctx context.Context, tx pgx.Tx, g Group) (bool, error) {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('jobs-group:' || $1, 0))", g.Name); err != nil {
 		return false, err

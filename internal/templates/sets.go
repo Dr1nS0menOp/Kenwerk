@@ -558,6 +558,11 @@ func (s *Service) makeFor(ctx context.Context, c identity.Caller, p *plan) (SetR
 	defer cancel()
 	var out SetResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if p.background {
+			if err := takeTurnIn(ctx, tx, c.UserID, p.spaceID); err != nil {
+				return err
+			}
+		}
 		var err error
 		out, err = s.makeIn(ctx, tx, c, p, hooks)
 		return err

@@ -104,8 +104,11 @@ type App struct {
 	pacer *pacing.Pacer
 	// probe is a small pool of its own for readiness, apart from the work of the pool.
 	probe *pgxpool.Pool
-	// renewals is a small pool of its own for the leases of tasks and the heartbeats of jobs.
-	renewals   *pgxpool.Pool
+	// renewals is a small pool of its own for the leases of tasks, the heartbeats of jobs, and
+	// the node saying it lives and looking for a restore.
+	renewals *pgxpool.Pool
+	// fileCopies is a small pool of its own where copies remember the files they store.
+	fileCopies *pgxpool.Pool
 	queue      *queue.Queue
 	identity   *identity.Service
 	people     *people.Service
@@ -201,6 +204,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
+	if a.fileCopies, err = db.OpenSide(ctx, cfg.DatabaseURL, db.FileCopyPool); err != nil {
+		a.Close()
+		return nil, err
+	}
 	// The queue opens before migrating, so the checks before an upgrade can see it.
 	if a.queue, err = queue.Open(ctx, cfg.NATSURL, cfg.DataDir, cfg.NATSReplicas, log); err != nil {
 		a.Close()
@@ -262,6 +269,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.jobs.RenewOver(a.renewals)
 	a.jobs.HoldWhile(a.inMaintenance)
 	a.attach = attachments.NewService(a.pool, a.perms, a.store, a.settings, a.instanceID)
+	a.attach.MarkCopiesOver(a.fileCopies)
 	if a.scanner, err = virusScannerOf(cfg); err != nil {
 		a.Close()
 		return nil, err
@@ -516,10 +524,11 @@ func (a *App) migrate(ctx context.Context, opts db.Options) error {
 
 // asOwner runs work with the pool of the owner of the tables when one is configured, and
 // then gives the application role its rights: before that, it may not even read what a
-// migration made.
+// migration made. Without an owner, work gets the pool of the class of ctx, so a worker
+// migrates on its pool of work (spec 122).
 func (a *App) asOwner(ctx context.Context, work func(*pgxpool.Pool) error) error {
 	if a.cfg.MigrateDatabaseURL == "" {
-		return work(a.pool)
+		return work(a.pools.For(ctx))
 	}
 	owner, err := db.Open(ctx, a.cfg.MigrateDatabaseURL)
 	if err != nil {
@@ -641,9 +650,12 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	orderCtx := db.WithClass(stopped, db.Order)
 	eventsCtx := db.WithClass(stopped, db.Events)
 	workCtx := db.WithClass(stopped, db.Work)
+	// The node says it lives before any work starts, on the pool of renewals, so work that fills
+	// the other pools never makes it look gone.
 	restoreStarted := make(chan struct{})
-	wg.Add(1)
+	wg.Add(2)
 	go func() { defer wg.Done(); a.watchRestore(workCtx, restoreStarted) }()
+	go func() { defer wg.Done(); a.heartbeat(workCtx) }()
 
 	if a.cfg.Role.RunsWorker() {
 		// What a worker left behind when it stopped at the wrong moment goes first (SEC-355). A
@@ -651,8 +663,8 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		if err := a.exchange.SweepTempFiles(startCtx); err != nil {
 			a.log.Error("sweeping temporary files failed", "error", err)
 		}
-		relay := &outbox.Relay{Pool: a.pool, Publisher: a.queue, Log: a.log, Refused: func(ctx context.Context, data []byte, cause error) error {
-			return a.failures.Record(ctx, "relay", data, cause)
+		relay := &outbox.Relay{Pool: a.pool, Publisher: a.queue, Log: a.log, Refused: func(ctx context.Context, tx pgx.Tx, data []byte, cause error) error {
+			return failures.RecordIn(ctx, tx, "relay", data, cause)
 		}, Sequencer: events.Sequencer{}}
 		wg.Add(6)
 		go func() { defer wg.Done(); a.runSealer(orderCtx, sealEvery) }()
@@ -673,9 +685,8 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		}
 	}
 
-	wg.Add(5)
+	wg.Add(4)
 	go func() { defer wg.Done(); a.runSearchTerms(workCtx) }()
-	go func() { defer wg.Done(); a.heartbeat(workCtx) }()
 	go func() { defer wg.Done(); a.watchCascadeSwitch(workCtx) }()
 	go func() { defer wg.Done(); a.runRuntime(workCtx) }()
 	go func() { defer wg.Done(); a.runTLSNotes(workCtx) }()
@@ -963,6 +974,9 @@ func (a *App) Close() {
 	}
 	if a.renewals != nil {
 		a.renewals.Close()
+	}
+	if a.fileCopies != nil {
+		a.fileCopies.Close()
 	}
 	if a.pools != nil {
 		a.pools.Close()

@@ -146,7 +146,8 @@ type Service struct {
 func NewService(pool *pgxpool.Pool, perms *permissions.Service, att *attachments.Service, st *settings.Service,
 	ft *features.Service, jb *jobs.Service, instanceID uuid.UUID) *Service {
 	s := &Service{pool: pool, perms: perms, attachments: att, settings: st, features: ft, jobs: jb, instanceID: instanceID}
-	jb.Register(jobCopy, s.runCopyJob)
+	// A copy of a branch runs for minutes, so it takes a slot of the long jobs (spec 122, D37).
+	jb.RegisterLong(jobCopy, s.runCopyJob)
 	jb.Register(jobContent, s.runContentJob)
 	return s
 }

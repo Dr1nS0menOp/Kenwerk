@@ -68,12 +68,20 @@ type Service struct {
 	instanceID uuid.UUID
 	changes    ContentChanges
 	scanning   Scanning
+	// copyMarks is where a copy remembers the files it stores; see MarkCopiesOver.
+	copyMarks db.Pool
 }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool, perms *permissions.Service, store storage.Store, st *settings.Service, instanceID uuid.UUID) *Service {
-	return &Service{pool: pool, perms: perms, store: gatedStore{Store: store, pool: pool}, raw: store, settings: st, instanceID: instanceID}
+	return &Service{pool: pool, perms: perms, store: gatedStore{Store: store, pool: pool}, raw: store, settings: st, instanceID: instanceID,
+		copyMarks: pool}
 }
+
+// MarkCopiesOver makes copies remember the files they store through p, a pool apart from the
+// one the copy runs on, so a copy holding the last connection of its pool still goes on.
+// Without it, the marks take a connection of the pool of the service.
+func (s *Service) MarkCopiesOver(p db.Pool) { s.copyMarks = p }
 
 // inlineTypes are the only types a browser may ever display from us. SVG is not
 // here: it can carry scripts.
@@ -734,7 +742,7 @@ func (s *Service) CopyAllExcept(ctx context.Context, tx pgx.Tx, c identity.Calle
 		key := "attachments/" + ids.New().String()
 		// The stored copy outlives a rollback of tx, so it is remembered first, on its own,
 		// and forgotten by tx when tx commits (TPL-821).
-		if _, err := s.pool.Exec(ctx, "INSERT INTO pending_file_copies (object_key) VALUES ($1)", key); err != nil {
+		if err := s.markCopy(ctx, key); err != nil {
 			_ = f.Close()
 			return nil, err
 		}
@@ -766,6 +774,18 @@ func (s *Service) CopyAllExcept(ctx context.Context, tx pgx.Tx, c identity.Calle
 		}
 	}
 	return mapping, nil
+}
+
+// markTimeout bounds the wait for a connection to remember a copy: a copy fails rather than
+// hanging when that pool stays full.
+const markTimeout = 10 * time.Second
+
+// markCopy remembers a stored copy until the transaction that refers to it commits.
+func (s *Service) markCopy(ctx context.Context, key string) error {
+	ctx, cancel := context.WithTimeout(ctx, markTimeout)
+	defer cancel()
+	_, err := s.copyMarks.Exec(ctx, "INSERT INTO pending_file_copies (object_key) VALUES ($1)", key)
+	return err
 }
 
 // pendingCopyAge is how long a stored copy may wait for the transaction that refers to it.

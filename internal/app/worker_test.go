@@ -141,8 +141,8 @@ func TestLongJobsLeaveRoomForAShortOne(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go e.app.Jobs().Run(ctx)
-	// The lane of long jobs has two slots (spec 122, D3).
-	for range 2 {
+	// The lane of long jobs has three slots (spec 122, D3, D35).
+	for range 3 {
 		select {
 		case <-started:
 		case <-time.After(10 * time.Second):
@@ -159,6 +159,37 @@ func TestLongJobsLeaveRoomForAShortOne(t *testing.T) {
 	case <-started:
 		t.Fatal("a long job took the short slot")
 	case <-time.After(1500 * time.Millisecond):
+	}
+}
+
+// A copy of a branch can run for minutes, so it runs in the lane of long jobs and a short job
+// that holds the one slot of short jobs does not hold it up (spec 122, D37).
+func TestACopyOfABranchDoesNotWaitForTheSlotOfShortJobs(t *testing.T) {
+	e := newEnv(t)
+	release := make(chan struct{})
+	defer close(release)
+	started := make(chan struct{})
+	e.app.Jobs().Register("test.short", func(context.Context, jobs.Job) (any, error) {
+		close(started)
+		<-release
+		return nil, nil
+	})
+	enqueue(t, e, "test.short")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go e.app.Jobs().Run(ctx)
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the short job did not start")
+	}
+	enqueue(t, e, "pages.copy")
+	deadline := time.Now().Add(10 * time.Second)
+	for e.count("SELECT count(*) FROM jobs WHERE kind = 'pages.copy' AND started_at IS NOT NULL") == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("a copy of a branch waited for a short job")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

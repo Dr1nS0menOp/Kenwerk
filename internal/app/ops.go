@@ -60,14 +60,17 @@ func (a *App) olderReleaseRuns(ctx context.Context) (bool, error) {
 	return older, err
 }
 
-// RegisterNode records this process in the node registry.
+// RegisterNode records this process in the node registry, within livenessTimeout. It writes on the
+// pool of renewals, so work that fills the node's other pools never makes the node look gone.
 func (a *App) RegisterNode(ctx context.Context) error {
 	if a.nodeID == [16]byte{} {
 		a.nodeID = ids.New()
 	}
+	register, cancel := context.WithTimeout(ctx, livenessTimeout)
+	defer cancel()
 	// The level this node runs at goes in the update it already makes, so the console shows
 	// where a log level for a while took (spec 075, CSL-572 and CSL-701).
-	_, err := a.pool.Exec(ctx, `INSERT INTO nodes (id, role, version, max_migration, log_level) VALUES ($1, $2, $3, $4, $5)
+	_, err := a.renewals.Exec(register, `INSERT INTO nodes (id, role, version, max_migration, log_level) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (id) DO UPDATE SET last_seen_at = now(), log_level = EXCLUDED.log_level`,
 		a.nodeID, string(a.cfg.Role), version.Version, a.maxMigration(), settings.LevelName(a.runningLevel()))
 	return err
@@ -83,7 +86,7 @@ func (a *App) heartbeat(ctx context.Context) {
 			// Leave the registry at once, so a contract migration need not wait for us.
 			leave, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 			defer cancel()
-			_, _ = a.pool.Exec(leave, "DELETE FROM nodes WHERE id = $1", a.nodeID)
+			_, _ = a.renewals.Exec(leave, "DELETE FROM nodes WHERE id = $1", a.nodeID)
 			return
 		case <-time.After(heartbeatEvery):
 		}

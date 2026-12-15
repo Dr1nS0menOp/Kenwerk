@@ -141,11 +141,12 @@ type BackgroundPools struct {
 
 // The defaults of BackgroundPools, from spec 122: one connection each for the sequencer and
 // the sealer; six for the consumers, whose lanes hold one for about 10 ms an event; one for
-// each of the seven job slots, and three for mail and the periodic tasks.
+// each of the eight job slots, and three for mail and the periodic tasks. Deliveries, at most
+// half the pool of work, are not counted: under full load they wait in it.
 const (
 	DefaultOrderPool  = 2
 	DefaultEventsPool = 6
-	DefaultWorkPool   = 10
+	DefaultWorkPool   = 11
 )
 
 // OrDefaults returns the sizes with every zero replaced by its default.
