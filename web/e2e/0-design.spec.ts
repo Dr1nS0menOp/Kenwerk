@@ -3043,6 +3043,29 @@ test.describe('the look of every kind of screen', () => {
           await page.context().close();
         });
 
+        test('RuleScreen: the question before someone else takes a rule over, with its reason', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          // The reader holds this rule, so the page is shown as if somebody else did.
+          await page.route(`**/api/v1/rules/${chainRuleId}`, async (route) => {
+            if (route.request().method() !== 'GET') return route.continue();
+            const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+            return route.fulfill({
+              json: { ...real, you_hold: false, you_may_change: false, owner_name: 'Sam Holder' },
+            });
+          });
+          await openRule(page, chainRuleId, /Tells the owner: Please look at/);
+          await page.getByRole('button', { name: 'More', exact: true }).click();
+          await page.getByRole('menuitem', { name: 'Take over' }).click();
+          const dialog = page.getByRole('dialog', { name: 'Take over this rule?' });
+          await expect(dialog).toBeVisible();
+          await dialog.getByRole('textbox').fill('The owner is on leave until January.');
+          await picture(page, 'rule-take-over');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
         test('RuleScreen: a step with a missing value and the value picker', async ({ browser }) => {
           const page = await newReaderPage(browser, 'light');
           await openRule(page, chainRuleId, /Tells the owner: Please look at/);
@@ -3303,6 +3326,48 @@ test.describe('the look of every kind of screen', () => {
           await dialog.getByRole('button', { name: 'Try the rule' }).click();
           await expect(dialog.getByText('would touch 1 page')).toBeVisible();
           await picture(page, 'rule-switch-on-tried');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        // A rule that someone else changed asks its holder to look at its steps before it goes on
+        // (spec 121, D134). The change itself is shown as if made, so that no notice for the reader
+        // alters the bell of the pictures that follow; rule-chain.spec.ts makes it for real.
+        test('RuleScreen: switching on a rule someone else changed, with its steps to look at', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          const made = await page.request.post(`/api/v1/spaces/${spaceId}/rules`, {
+            data: {
+              name: 'Tidy new pages',
+              enabled: false,
+              definition: {
+                trigger: { kind: 'manual' },
+                actions: [
+                  { type: 'add_label', label: 'new' },
+                  { type: 'rename', title: 'Seen: {page.title}' },
+                ],
+              },
+            },
+          });
+          expect(made.status(), await made.text()).toBe(201);
+          const id = ((await made.json()) as { id: string }).id;
+          await page.route(`**/api/v1/rules/${id}`, async (route) => {
+            const wantsOn = route.request().method() === 'PUT' && route.request().postDataJSON().enabled;
+            if (wantsOn) {
+              return route.fulfill({
+                status: 409,
+                json: { error: { code: 'rule_needs_review', message: 'Someone else changed this rule.' } },
+              });
+            }
+            const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+            return route.fulfill({ json: { ...real, changed_by_other_at: '2026-11-01T10:00:00Z' } });
+          });
+          await openRule(page, id, /^Then: Rename the page/);
+          await page.getByRole('button', { name: 'Save and switch on' }).click();
+          const dialog = page.getByRole('dialog', { name: 'Switch on Tidy new pages?' });
+          await expect(dialog.getByText('Someone else changed this rule')).toBeVisible();
+          await picture(page, 'rule-switch-on-changed', [page.locator('.bell-number')]);
           await checkAccessibility(page);
           await page.context().close();
         });

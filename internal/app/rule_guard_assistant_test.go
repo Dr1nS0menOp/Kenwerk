@@ -191,7 +191,7 @@ func TestAnAssistantThatHoldsTheRuleCannotSkipApprovalWithTakeOver(t *testing.T)
 	w := newRuleWorld(t)
 	id, hash := w.tried()
 	asked := w.e.ask(w.assistant, "PUT", "/api/v1/rules/"+id, asJSON(t, map[string]any{
-		"name": "Archive", "enabled": true, "take_over": true, "definition": archiveByHand(), "confirm_dangerous": hash}))
+		"name": "Archive", "enabled": true, "take_over": true, "take_over_reason": "the owner is away", "definition": archiveByHand(), "confirm_dangerous": hash}))
 	if w.owner.enabled(id) || w.pendingCount() != 1 {
 		t.Fatalf("a switch-on with take_over went on without approval: on %v, %d waiting", w.owner.enabled(id), w.pendingCount())
 	}
@@ -252,7 +252,8 @@ func TestARequestTheSaveWouldRefuseIsNeverKeptForApproval(t *testing.T) {
 	noName := asJSON(t, map[string]any{"name": " ", "enabled": true, "definition": archiveByHand(), "confirm_dangerous": hash})
 	noTrigger := asJSON(t, map[string]any{"name": "Archive", "enabled": true, "confirm_dangerous": hash,
 		"definition": map[string]any{"actions": []map[string]any{{"type": "archive"}}}})
-	for what, body := range map[string]string{"without a name": noName, "without a trigger": noTrigger} {
+	badDetails := asJSON(t, map[string]any{"name": "Archive", "enabled": true, "definition": archiveByHand(), "confirm_dangerous": hash, "who_may_change": "everyone"})
+	for what, body := range map[string]string{"without a name": noName, "without a trigger": noTrigger, "with a choice that is unknown": badDetails} {
 		status, out := w.e.bearer("PUT", "/api/v1/rules/"+id, w.assistant, body)
 		// rule_not_ready would mean the save found the problem later, after the request was kept.
 		if status != http.StatusBadRequest || errorCode(t, out) == "rule_not_ready" {

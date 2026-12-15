@@ -402,7 +402,7 @@ func TestARuleOfFormatTwoWaitsWhileAnOlderReleaseRuns(t *testing.T) {
 	}
 	second := secondManager(t, e, space, owner)
 	body := ruleBody("Plain", false, weekly(step))
-	body["take_over"] = true
+	body["take_over"], body["take_over_reason"] = true, "the owner is away"
 	if code := errorCode(t, second.want(409, "PUT", "/api/v1/rules/"+formatOne, body)); code != "older_release_running" {
 		t.Fatalf("a take-over to format 2 got %s", code)
 	}

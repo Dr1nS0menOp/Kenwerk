@@ -297,12 +297,13 @@ var crossings = map[crossing]int{
 	// the pages of one answer in a single query through the visible pages, and for a credential limited
 	// to some spaces it reads the space of the page of a run of an instance rule, so such a credential
 	// learns nothing of other spaces; the rules a person holds are told apart from the service accounts
-	// they lent with one query for the whole list (spec 121, AU3).
+	// they lent with one query for the whole list (spec 121, AU3). A file event reads the kind of its page
+	// by primary key, so the triggers of files tell a page from a blog post (spec 121, AU11).
 	{"internal/automation", "group_members"}: 3,
 	{"internal/automation", "groups"}:        1,
 	{"internal/automation", "page_labels"}:   1,
 	{"internal/automation", "page_tree"}:     1,
-	{"internal/automation", "pages"}:         10,
+	{"internal/automation", "pages"}:         11,
 	{"internal/automation", "space_grants"}:  1,
 	{"internal/automation", "spaces"}:        3,
 	{"internal/automation", "users"}:         8,

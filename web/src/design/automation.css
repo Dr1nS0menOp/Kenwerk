@@ -233,6 +233,12 @@
   font-weight: var(--weight-strong);
 }
 
+/* What a template does and what it leaves to choose (PLT-086): a line or two under the name. */
+.card-help {
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+}
+
 /* The figures of the Usage tab (PLT-125 to PLT-128): a framed tile, and a framed card of the ranking. */
 .tiles.framed {
   margin-block-end: var(--space-5);

@@ -39,7 +39,7 @@ func TestOnlyTheHolderOfARuleMakesItsIncomingAddress(t *testing.T) {
 		t.Fatalf("%d address changes recorded", got)
 	}
 	// Once they take it over, it is theirs to give an address.
-	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "From outside", "enabled": false, "definition": incomingRule(), "take_over": true})
+	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "From outside", "enabled": false, "definition": incomingRule(), "take_over": true, "take_over_reason": "the owner is away"})
 	second.ok("POST", "/api/v1/rules/"+id+"/hook", map[string]any{})
 }
 

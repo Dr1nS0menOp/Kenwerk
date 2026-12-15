@@ -29,6 +29,12 @@ var eventTriggers = []string{
 	"page.labelled", "page.status_changed", "page.owner_changed", "blog.published", "blog.commented", "blog.labelled",
 	"attachment.added", "attachment.removed", "task.created", "task.ticked", "person.mentioned",
 	"group.member_added", "group.member_removed", "space.created", "space.archived",
+	// Wave AU11 (PLT-059, PLT-060). The files are told apart by the kind of page they are on, and a
+	// task by what happened to it. Each is a kind of its own, never a field on an old kind, so a node
+	// of the previous release reads it as unknown and runs nothing (see format.go). The two
+	// triggers for files above keep working for the rules that have them, and are not offered any more.
+	"database.created", "folder.created", "task.reopened", "task.changed",
+	"attachment.added_page", "attachment.added_post", "attachment.removed_page", "attachment.removed_post",
 }
 
 // instanceOnlyTriggers have no space, so a rule of a space never hears them.

@@ -111,6 +111,16 @@ func (d Definition) dangerousSteps(ruleSpace *uuid.UUID) []DangerousStep {
 	return out
 }
 
+// allSteps names every step of the rule, dangerous or not: what the holder of a rule that someone
+// else changed confirms before it runs again (spec 121, D134).
+func (d Definition) allSteps() []DangerousStep {
+	out := []DangerousStep{}
+	d.walkSteps(func(at stepAt) {
+		out = append(out, DangerousStep{Step: at.index, Where: at.where, Type: at.action.Type})
+	})
+	return out
+}
+
 // guardHash names what a dry run and its confirmation are about: the steps, and who holds
 // the rule, because the account's rights decide what the steps do. Another definition,
 // another account or another owner is another hash, so each asks again (PLT-178). The

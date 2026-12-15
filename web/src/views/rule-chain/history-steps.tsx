@@ -34,6 +34,8 @@ export function useHistorySteps({
       onSay(t(`ruleChain.${verb}_${change.kind}`, { title: t(titleKey(change.card)) }));
     } else if (older.name !== newer.name) {
       onSay(t(`ruleChain.${verb}_renamed`));
+    } else if (older.details !== newer.details) {
+      onSay(t(`ruleChain.${verb}_details`));
     } else {
       onSay(t(`ruleChain.${verb}_other`));
     }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/labels"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
 
@@ -121,6 +122,18 @@ func (q *ruleQuery) addOwner(owner, reader uuid.UUID, inSpace bool) {
 		owner, reader)
 }
 
+// addLabel keeps the rules with one label. A label is stored as cleaned, so a person typing it in
+// capitals or with spaces still finds it; one that is not a label finds nothing, rather than an
+// error in a filter.
+func (q *ruleQuery) addLabel(typed string) {
+	label, err := labels.Clean(typed)
+	if err != nil {
+		q.add(`false`)
+		return
+	}
+	q.add(`{1}::text = ANY (r.labels)`, label)
+}
+
 // reachesSQL is Definition.reaches for the space in {1}: a rule of the instance acts there when it
 // names no spaces or names that one. The two must agree.
 const reachesSQL = `(jsonb_array_length(COALESCE(r.definition->'spaces', '[]'::jsonb)) = 0 OR r.definition->'spaces' ? {1}::text)`
@@ -145,6 +158,9 @@ func (f RuleFilter) where(ctx context.Context, c identity.Caller, spaceID *uuid.
 	}
 	if f.Trigger != "" {
 		q.add(`r.trigger = {1}`, f.Trigger)
+	}
+	if f.Label != "" {
+		q.addLabel(f.Label)
 	}
 	if f.Action != "" {
 		q.add(`r.definition->'actions' @> jsonb_build_array(jsonb_build_object('type', {1}::text))`, f.Action)
@@ -171,10 +187,6 @@ func (s *Service) List(ctx context.Context, c identity.Caller, spaceID *uuid.UUI
 	place, err := f.place(spaceID != nil)
 	if err != nil {
 		return RuleList{}, err
-	}
-	if f.Label != "" {
-		// No rule carries a label yet: the column is a slot until labels come (AU11).
-		return RuleList{Rules: []Rule{}}, nil
 	}
 	found, err := s.listed(ctx, f.where(ctx, c, spaceID, place))
 	if err != nil {

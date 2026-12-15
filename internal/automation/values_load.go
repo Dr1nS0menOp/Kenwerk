@@ -358,9 +358,9 @@ func (rc *runContext) takeSubjects(payload map[string]any) {
 	switch rc.Trigger {
 	case "page.commented", "blog.commented":
 		rc.CommentID = uuidField(payload, "comment_id")
-	case "task.ticked":
+	case "task.ticked", "task.reopened", "task.changed":
 		rc.TaskID = uuidField(payload, "task_id")
-	case "attachment.added":
+	case "attachment.added", "attachment.added_page", "attachment.added_post":
 		rc.AttachmentID = uuidField(payload, "attachment_id")
 	case "person.mentioned":
 		rc.PersonID = firstID(payload, "mentions")

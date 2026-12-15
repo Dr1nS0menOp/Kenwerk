@@ -16,11 +16,12 @@ export function useStartRule(where: Where) {
   const cards = useCapabilities().rule_cards;
   const base = whereBase(where);
   const make = useMutation({
-    mutationFn: (v: { name: string; definition: Definition }) =>
+    mutationFn: (v: { name: string; definition: Definition; fromTemplate?: string }) =>
       api.post<Rule>(ruleListPath(whereSpaceId(where)), {
         name: v.name,
         enabled: false,
         definition: v.definition,
+        ...(v.fromTemplate ? { from_template: v.fromTemplate } : {}),
       }),
     onSuccess: (rule) => navigate(`/rules/${rule.id}`),
   });
@@ -32,7 +33,11 @@ export function useStartRule(where: Where) {
     const template = RULE_TEMPLATES.find((candidate) => candidate.key === templateKey);
     make.mutate(
       template
-        ? { name: t(`rules2.template_${template.key}`), definition: template.definition }
+        ? {
+            name: t(`rules2.template_${template.key}`),
+            definition: template.definition,
+            fromTemplate: template.key,
+          }
         : { name: t('rules2.newName'), definition: EMPTY_RULE },
     );
   };

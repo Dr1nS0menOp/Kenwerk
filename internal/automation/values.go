@@ -156,6 +156,15 @@ var triggerSubjects = map[string]subject{
 	"group.member_removed": subjectNone,
 	"space.created":        subjectSpace | subjectStarter,
 	"space.archived":       subjectSpace | subjectStarter,
+	// Wave AU11 (PLT-059, PLT-060). A file that was removed is in the trash, as above.
+	"database.created":        aboutPage,
+	"folder.created":          aboutPage,
+	"task.reopened":           aboutPage | subjectTask,
+	"task.changed":            aboutPage | subjectTask,
+	"attachment.added_page":   aboutPage | subjectAttachment,
+	"attachment.added_post":   aboutPage | subjectAttachment,
+	"attachment.removed_page": aboutPage,
+	"attachment.removed_post": aboutPage,
 }
 
 // foundFrom says which Find pages step before this one gives its pages to the step, as "step/<n>",

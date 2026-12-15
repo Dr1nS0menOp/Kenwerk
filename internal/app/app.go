@@ -843,6 +843,7 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "run-schedules", Every: time.Minute, Run: a.automation.RunSchedules},
 		{Name: "purge-rule-runs", Every: 24 * time.Hour, Run: a.automation.PurgeRuns},
 		{Name: "forget-replaced-rule-secrets", Every: 24 * time.Hour, Run: a.automation.PurgeSecrets},
+		{Name: "tell-owners-of-skipped-values", Every: time.Hour, Run: a.automation.NotifySkippedValues},
 		{Name: "deliver-webhooks", Every: time.Minute, Run: a.webhooks.DeliverDue},
 		{Name: "purge-webhook-log", Every: 24 * time.Hour, Run: a.webhooks.PurgeLog},
 		{Name: "purge-trash", Every: time.Hour, Run: func(ctx context.Context) error {

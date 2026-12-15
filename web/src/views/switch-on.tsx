@@ -10,7 +10,7 @@ import { api } from '../api';
 import { Notice } from '../components/notice';
 import { PagePicker } from '../components/picker';
 import { Dialog, ErrorNote } from '../components/ui';
-import { type DangerousStep, type DryRun, type Rule, type Touch } from './rule-definition';
+import { type DangerousStep, type DryRun, type Rule, type RuleAction, type Touch } from './rule-definition';
 
 /** The line for one dangerous step: its place and what it is, then what the try would touch. */
 function TouchLine({ step, touch }: { step: DangerousStep; touch: Touch | undefined }) {
@@ -85,7 +85,42 @@ function TryResult({ rule, result }: { rule: Rule; result: DryRun }) {
   );
 }
 
-/** Asks the holder to try a rule with dangerous steps, then to confirm switching it on. */
+/** One step of a rule as the dialog lists it: its place, with a step of an arm as 2.1, and its type. */
+interface StepLine {
+  place: string;
+  type: string;
+}
+
+/** Every step of the rule in order, the steps of a For each step after it: what the holder confirms. */
+export function stepLines(actions: RuleAction[]): StepLine[] {
+  return actions.flatMap((action, i) => [
+    { place: String(i + 1), type: action.type },
+    ...(action.steps ?? []).map((inner, j) => ({ place: `${i + 1}.${j + 1}`, type: inner.type })),
+  ]);
+}
+
+/** The steps of a rule that someone else changed: the holder looks at all of them before switching it on. */
+function ChangedByOther({ rule }: { rule: Rule }) {
+  const { t } = useTranslation();
+  return (
+    <Notice kind="warning" title={t('switchOn.reviewTitle')}>
+      <p>{t('switchOn.reviewNote')}</p>
+      <ul className="plain-list">
+        {stepLines(rule.definition.actions).map((line) => (
+          <li key={line.place}>
+            {t('switchOn.step', { place: line.place, what: t(`rules2.action_${line.type}`) })}
+          </li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+/**
+ * Asks the holder to try a rule with dangerous steps, then to confirm switching it on. A rule that
+ * someone else changed also asks the holder to look at all its steps and confirm them (spec 121, D134);
+ * with no dangerous step there is nothing to try, so the confirmation is the whole of it.
+ */
 export function SwitchOnDialog({
   rule,
   onClose,
@@ -107,28 +142,33 @@ export function SwitchOnDialog({
       }),
     onSuccess: onDone,
   });
-  const confirmed = result !== null && result.counted && result.hash === rule.definition_hash;
+  const mustTry = rule.dangerous_steps.length > 0;
+  const changedByOther = rule.changed_by_other_at !== null;
+  const tried = result !== null && result.counted && result.hash === rule.definition_hash;
+  const confirmed = mustTry ? tried : changedByOther;
   return (
     <Dialog title={t('switchOn.title', { name: rule.name })} onClose={onClose}>
-      <Notice kind="warning" title={t('switchOn.dangerTitle', { count: rule.dangerous_steps.length })}>
-        <p>{t('switchOn.dangerNote')}</p>
-        <ul className="plain-list">
-          {rule.dangerous_steps.map((step) => (
-            <li key={step.step}>
-              {t('switchOn.step', { place: step.step + 1, what: t(`rules2.action_${step.type}`) })}
-            </li>
-          ))}
-        </ul>
-      </Notice>
-      {rule.you_hold ? (
+      {changedByOther && <ChangedByOther rule={rule} />}
+      {mustTry && (
+        <Notice kind="warning" title={t('switchOn.dangerTitle', { count: rule.dangerous_steps.length })}>
+          <p>{t('switchOn.dangerNote')}</p>
+          <ul className="plain-list">
+            {rule.dangerous_steps.map((step) => (
+              <li key={step.step}>
+                {t('switchOn.step', { place: step.step + 1, what: t(`rules2.action_${step.type}`) })}
+              </li>
+            ))}
+          </ul>
+        </Notice>
+      )}
+      {!rule.you_hold && <p>{t('switchOn.holderOnly', { name: rule.owner_name })}</p>}
+      {rule.you_hold && mustTry && (
         <>
           <p>{t('switchOn.howItGoes')}</p>
           {rule.dry_run_fresh && <p className="muted">{t('switchOn.alreadyTried')}</p>}
           <TryIt rule={rule} onTried={setResult} />
           {result && <TryResult rule={rule} result={result} />}
         </>
-      ) : (
-        <p>{t('switchOn.holderOnly', { name: rule.owner_name })}</p>
       )}
       <ErrorNote error={confirm.error} />
       {!confirmed && rule.you_hold && <p className="muted">{t('switchOn.confirmWaits')}</p>}
@@ -139,10 +179,10 @@ export function SwitchOnDialog({
         <button
           type="button"
           className="primary"
-          disabled={!confirmed || confirm.isPending}
-          onClick={() => result && confirm.mutate(result.hash)}
+          disabled={!confirmed || !rule.you_hold || confirm.isPending}
+          onClick={() => confirm.mutate(rule.definition_hash)}
         >
-          {t('switchOn.confirm')}
+          {mustTry ? t('switchOn.confirm') : t('switchOn.confirmReview')}
         </button>
       </div>
     </Dialog>

@@ -24,6 +24,12 @@ const CATEGORY_OF: Record<string, TemplateCategory> = {
   askReview: 'order',
   tellOnPost: 'people',
   manyComments: 'people',
+  newOwner: 'people',
+  archiveInactive: 'order',
+  replaceLabel: 'order',
+  ownerOnMove: 'people',
+  restrictOnMove: 'order',
+  labelByPeople: 'people',
 };
 
 export const LIBRARY: LibraryTemplate[] = RULE_TEMPLATES.map((template) => ({

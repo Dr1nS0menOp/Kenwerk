@@ -119,6 +119,13 @@ describe('the bell', () => {
     expect(notificationLink(notification({}))).toBe('/pages/p');
   });
 
+  it('sends a notice about a rule of the instance, which has no page, to the rule', () => {
+    const rule = notification({ type: 'rule', address: '', data: { rule_id: 'r1', what: 'failed' } });
+    expect(notificationLink(rule)).toBe('/rules/r1');
+    // A notice that hangs on a page still goes to the page.
+    expect(notificationLink({ ...rule, address: '/pages/p' })).toBe('/pages/p');
+  });
+
   it('sends a page nobody can open to the Content screen of its space, not to the page', () => {
     expect(notificationLink(notification({ type: 'restriction_orphaned', space_key: 'FIN' }))).toBe(
       '/spaces/FIN/content',

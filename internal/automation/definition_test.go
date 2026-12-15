@@ -131,7 +131,17 @@ func TestEventsSortToTriggers(t *testing.T) {
 			[]string{"page.edited", "person.mentioned", "task.created"}},
 		{"comment.created", map[string]any{}, []string{"page.commented", "blog.commented"}},
 		{"page.labelled", map[string]any{}, []string{"page.labelled", "blog.labelled"}},
-		{"task.done", map[string]any{}, []string{"task.ticked"}},
+		{"task.done", map[string]any{}, []string{"task.ticked", "task.changed"}},
+		{"task.reopened", map[string]any{}, []string{"task.reopened", "task.changed"}},
+		{"page.created", map[string]any{"kind": "database"}, []string{"database.created"}},
+		{"page.created", map[string]any{"kind": "folder"}, []string{"folder.created"}},
+		{"page.created", map[string]any{"kind": "page"}, nil},
+		{"page.created", map[string]any{"kind": "post"}, nil},
+		{"attachment.uploaded", map[string]any{"kind": "post"}, []string{"attachment.added", "attachment.added_post"}},
+		{"attachment.uploaded", map[string]any{"kind": "folder"}, []string{"attachment.added", "attachment.added_page"}},
+		{"attachment.uploaded", map[string]any{}, []string{"attachment.added", "attachment.added_page"}},
+		{"attachment.trashed", map[string]any{"kind": "post"}, []string{"attachment.removed", "attachment.removed_post"}},
+		{"attachment.trashed", map[string]any{"kind": "page"}, []string{"attachment.removed", "attachment.removed_page"}},
 		{"page.renamed", map[string]any{}, nil},
 	}
 	for _, c := range cases {

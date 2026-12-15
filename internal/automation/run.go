@@ -175,39 +175,82 @@ func (s *Service) fail(ctx context.Context, r *run, cause error) error {
 			r.id, code, stepsJSON(r.steps)); err != nil {
 			return err
 		}
-		if r.rule.toldAt != nil && s.now().Sub(*r.rule.toldAt) < failureNoticeSpacer {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, "UPDATE automation_rules SET told_at = $2 WHERE id = $1", r.rule.ID, s.now()); err != nil {
+		tell, err := s.mustTellFailure(ctx, tx, r)
+		if err != nil || !tell {
 			return err
 		}
 		return s.tellOwner(ctx, tx, r.rule, "failed", r.context.PageID)
 	})
 }
 
-// tellOwner leaves a notification with the owner of the rule. It needs a page to hang
-// on: the given one, or the home page of the space. An instance rule without either
-// shows its state on its own screen only.
+// mustTellFailure decides whether the owner is told of a failed run, by what the rule says it
+// wants (PLT-080): never, only the first failure after a run that went well, or every one. Only
+// "every" is held to at most once an hour, so a rule that fails on every page cannot flood its owner;
+// the hour is claimed by the update that says so, so two runs that fail together tell once. The first
+// failure after a run that went well is always told, because the run that went well is what ends the
+// failures that were told before.
+func (s *Service) mustTellFailure(ctx context.Context, tx pgx.Tx, r *run) (bool, error) {
+	switch r.rule.FailureNotice {
+	case NoticeNever:
+		return false, nil
+	case NoticeEvery:
+		tag, err := tx.Exec(ctx, `UPDATE automation_rules SET told_at = $2 WHERE id = $1 AND (told_at IS NULL OR told_at <= $3)`,
+			r.rule.ID, s.now(), s.now().Add(-failureNoticeSpacer))
+		return tag.RowsAffected() == 1, err
+	}
+	failedBefore, err := s.failedBefore(ctx, tx, r)
+	return !failedBefore, err
+}
+
+// failedBefore says whether the run before this one that ended in a failure or in success ended in
+// a failure: then the owner was told, or chose not to be, and this is no first failure. Runs that
+// were skipped say nothing about whether the rule works.
+func (s *Service) failedBefore(ctx context.Context, tx pgx.Tx, r *run) (bool, error) {
+	var state string
+	err := tx.QueryRow(ctx, `SELECT state FROM automation_runs WHERE rule_id = $1 AND id <> $2 AND state IN ('done', 'failed')
+		ORDER BY created_at DESC LIMIT 1`, r.rule.ID, r.id).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return state == "failed", err
+}
+
+// tellOwner leaves a notification with the owner of the rule. It hangs on a page when there is
+// one: the given one, or the home page of the space. A rule of the instance, or a page that went
+// away, gives none, and the notice has no page: it is in the person's list and points at the rule
+// (spec 121, D136).
 func (s *Service) tellOwner(ctx context.Context, tx pgx.Tx, r Rule, what string, pageID *uuid.UUID) error {
 	row := notify.Row{UserID: r.OwnerID, Type: notify.TypeRule, Reason: what, NoCheck: true,
-		Event: uuid.NewSHA1(r.ID, []byte(what+s.now().Format(time.RFC3339))), Data: map[string]any{"rule": r.Name, "what": what}}
+		Event: uuid.NewSHA1(r.ID, []byte(what+s.now().Format(time.RFC3339))),
+		Data:  map[string]any{"rule": r.Name, "rule_id": r.ID.String(), "what": what}}
+	var err error
+	if row.PageID, row.SpaceID, err = pageOfNotice(ctx, tx, r, pageID); err != nil {
+		return err
+	}
+	return s.Notify.Deliver(ctx, tx, row)
+}
+
+// pageOfNotice finds the page a notice about a rule hangs on and the space of that page: the given
+// page, or the home page of the rule's space. It gives the zero ids when there is none.
+func pageOfNotice(ctx context.Context, tx pgx.Tx, r Rule, pageID *uuid.UUID) (page, space uuid.UUID, err error) {
 	if pageID == nil && r.SpaceID != nil {
 		var home *uuid.UUID
 		if err := tx.QueryRow(ctx, "SELECT home_page_id FROM spaces WHERE id = $1", *r.SpaceID).Scan(&home); err != nil {
-			return err
+			return uuid.Nil, uuid.Nil, err
 		}
 		pageID = home
 	}
 	if pageID == nil {
-		return nil
+		return uuid.Nil, uuid.Nil, nil
 	}
-	row.PageID = *pageID
-	if err := tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", *pageID).Scan(&row.SpaceID); errors.Is(err, pgx.ErrNoRows) {
-		return nil // the page went with the run
-	} else if err != nil {
-		return err
+	err = tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", *pageID).Scan(&space)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, uuid.Nil, nil // the page went with the run
 	}
-	return s.Notify.Deliver(ctx, tx, row)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	return *pageID, space, nil
 }
 
 // perform checks what must hold before anything happens, and answers with a reason

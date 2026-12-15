@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// The draft of a rule on its screen (the chain and the name) with the history behind Undo and
+// The draft of a rule on its screen (the chain, the name and the details) with the history behind Undo and
 // Redo (PLT-168, spec 121 D8). The draft lives in the browser until it is saved.
 import { useRef, useState, type SetStateAction } from 'react';
 import type { Chain } from './chain-model';
+import type { RuleDetails } from './rule-details';
 import {
   canRedo,
   canUndo,
@@ -17,6 +18,8 @@ import {
 export interface Draft {
   chain: Chain;
   name: string;
+  /** What the rule is for, its labels, who may change it and what a failure tells its owner (wave AU11). */
+  details: RuleDetails;
 }
 
 /** One step of the history that was taken: the draft before it and after it. */
@@ -79,6 +82,7 @@ export function useDraft(start: Draft) {
     setChain: (action: SetStateAction<Chain>) =>
       change((draft) => ({ ...draft, chain: typeof action === 'function' ? action(draft.chain) : action })),
     setName: (name: string) => change((draft) => ({ ...draft, name })),
+    setDetails: (details: RuleDetails) => change((draft) => ({ ...draft, details })),
     undo: () => step(undo),
     redo: () => step(redo),
     /** The focus left a text field: the next keystroke there is a change of its own. */

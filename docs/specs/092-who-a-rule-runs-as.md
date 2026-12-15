@@ -28,7 +28,7 @@ A rule acts as its account (spec 015 D10, PLT-023): the person who made it, or a
 
 Taken on the product owner's behalf on 16 November 2026, open to change:
 
-- **D1.** Only the holder of a rule changes its name, trigger, conditions, actions, spaces or account, or switches it on (PLT-082, default "only the owner"). Anyone else gets `409 rule_held`. The choice of PLT-082 to let every manager change a rule is not built.
+- **D1.** Only the holder of a rule changes its name, trigger, conditions, actions, spaces or account, or switches it on (PLT-082, default "only the owner"). Anyone else gets `409 rule_held`. The choice of PLT-082 to let every manager change a rule is built by wave AU11 of spec 121 (D111 to D114, D124), and a take-over now needs a reason (D113).
 - **D2.** Without taking it over, someone else who may manage the rule may switch it off and may delete it, as before (PLT-083).
 - **D3.** Someone who may manage a rule takes it over explicitly, with `take_over: true` on `PUT /api/v1/rules/{id}`. The rule then belongs to them and acts as them (or as a service account they may lend as an administrator), it is switched off, its incoming webhook address ends, the previous holder is told, and the audit log has `rule.taken_over` with who took it over, from whom, and when. The same request may carry the new steps. The reason of PLT-083 is not built.
 - **D4.** A test run runs as the caller, unless the caller holds the rule; then it runs as the rule's account.

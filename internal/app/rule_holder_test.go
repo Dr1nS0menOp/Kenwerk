@@ -88,7 +88,7 @@ func TestATakeOverMakesTheRuleActAsWhoeverTookItOver(t *testing.T) {
 
 	changed := map[string]any{"trigger": map[string]any{"kind": "incoming"},
 		"actions": []map[string]any{{"type": "find_pages"}, {"type": "add_label", "label": "mine"}}}
-	got := second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "From outside", "enabled": true, "definition": changed, "take_over": true})
+	got := second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "From outside", "enabled": true, "definition": changed, "take_over": true, "take_over_reason": "the owner is away"})
 	if got["account_id"] != second.id || got["owner_id"] != second.id {
 		t.Fatalf("the rule still acts as before: %v", got)
 	}
@@ -116,7 +116,7 @@ func TestARuleTakenOverRunsWithTheRightsOfWhoeverTookItOver(t *testing.T) {
 	second := secondManager(t, e, space, owner)
 	tag := onComment(map[string]any{"type": "add_label", "label": "x"})
 	id := owner.rule(space, "Tag", tag)
-	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": false, "definition": tag, "take_over": true})
+	second.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag", "enabled": false, "definition": tag, "take_over": true, "take_over_reason": "the owner is away"})
 	second.ok("PUT", "/api/v1/rules/"+id, ruleBody("Tag", true, tag))
 	// Only the previous holder and the reader see the page now.
 	owner.restrict(page, "view", owner.id, reader.id)
@@ -182,7 +182,7 @@ func TestAnInstanceRuleIsChangedOnlyByItsHolder(t *testing.T) {
 	tag := onComment(map[string]any{"type": "add_label", "label": "x"})
 	id := instanceRule(owner, "Tag everywhere", nil, tag)
 	other.want(409, "PUT", "/api/v1/rules/"+id, ruleBody("Tag everywhere", true, onComment(map[string]any{"type": "add_label", "label": "y"})))
-	got := other.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag everywhere", "enabled": true, "definition": tag, "take_over": true})
+	got := other.ok("PUT", "/api/v1/rules/"+id, map[string]any{"name": "Tag everywhere", "enabled": true, "definition": tag, "take_over": true, "take_over_reason": "the owner is away"})
 	if got["account_id"] != other.id || got["enabled"] != false {
 		t.Fatalf("got %v", got)
 	}

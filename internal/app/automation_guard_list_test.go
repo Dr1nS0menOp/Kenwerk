@@ -95,7 +95,7 @@ func TestTakingOverADangerousRuleNeverSwitchesItOnInTheSameStep(t *testing.T) {
 	id := owner.ruleOff(space, "Archive", archiveByHand())
 	hash := owner.dryRun(id, page)["hash"].(string)
 	body := ruleBody("Archive", true, archiveByHand())
-	body["take_over"], body["confirm_dangerous"] = true, hash
+	body["take_over"], body["confirm_dangerous"], body["take_over_reason"] = true, hash, "the owner is away"
 	// A take-over leaves the rule off, with the try of the previous holder gone: the new holder
 	// tries it and confirms, as for any rule that is switched on.
 	second.ok("PUT", "/api/v1/rules/"+id, body)

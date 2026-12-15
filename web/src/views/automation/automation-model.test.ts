@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import {
-  needsTryFirst,
+  needsConfirmingFirst,
   periodOfAddress,
   placeChoices,
   rulesQuery,
@@ -35,6 +35,11 @@ function rule(change: Partial<Rule> = {}): Rule {
     has_hook: false,
     problems: [],
     you_hold: true,
+    you_may_change: true,
+    who_may_change: 'owner',
+    failure_notice: 'first',
+    from_template: '',
+    changed_by_other_at: null,
     format: 1,
     dangerous_steps: [],
     gives: 'page',
@@ -54,13 +59,18 @@ const archive = { step: 1, where: 'step/1', type: 'archive' };
 
 describe('switching a rule on from the list with a dangerous step (PLT-178)', () => {
   it('asks for a try and a confirmation when it is switched on or started again after a pause', () => {
-    expect(needsTryFirst(rule({ dangerous_steps: [archive] }))).toBe(true);
+    expect(needsConfirmingFirst(rule({ dangerous_steps: [archive] }))).toBe(true);
     const paused = rule({ enabled: true, paused_at: '2026-12-07T10:00:00Z', dangerous_steps: [archive] });
-    expect(needsTryFirst(paused)).toBe(true);
+    expect(needsConfirmingFirst(paused)).toBe(true);
+  });
+  it('asks the holder to confirm a rule that someone else changed, whatever its steps are', () => {
+    const changed = rule({ changed_by_other_at: '2026-12-14T09:00:00Z' });
+    expect(needsConfirmingFirst(changed)).toBe(true);
+    expect(needsConfirmingFirst({ ...changed, enabled: true })).toBe(false);
   });
   it('lets a rule go off at once, and a rule of safe steps go on at once', () => {
-    expect(needsTryFirst(rule({ enabled: true, dangerous_steps: [archive] }))).toBe(false);
-    expect(needsTryFirst(rule({ dangerous_steps: [] }))).toBe(false);
+    expect(needsConfirmingFirst(rule({ enabled: true, dangerous_steps: [archive] }))).toBe(false);
+    expect(needsConfirmingFirst(rule({ dangerous_steps: [] }))).toBe(false);
   });
 });
 

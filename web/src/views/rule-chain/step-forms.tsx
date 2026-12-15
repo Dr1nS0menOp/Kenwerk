@@ -22,6 +22,7 @@ import { cardSentence, type Names } from './sentences';
 import type { Offered } from './value-picker';
 import { PageStepFields } from './step-forms-pages';
 import { SET_CODES, SetFields } from './set-forms';
+import { isTaskTrigger, TaskStateChoice } from './task-state-choice';
 import { useProblemWords, useSentence } from './words';
 import { NEW_CONDITION_KINDS, NewConditionFields, problemsWithoutAPlace } from './condition-forms';
 import { conditionValues, TextWithValues, useRequired, type PlaceValues } from './value-fields';
@@ -135,6 +136,9 @@ function TriggerForm({ card, problems, onChange }: FormProps & { card: Extract<C
             <p>{t('ruleChain.explainSchedule')}</p>
           </details>
         </>
+      )}
+      {isTaskTrigger(trigger.kind) && (
+        <TaskStateChoice kind={trigger.kind} onChoose={(kind) => set({ kind })} />
       )}
     </>
   );
