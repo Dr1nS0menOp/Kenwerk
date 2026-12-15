@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -46,6 +47,14 @@ func (r *writingRunner) Pipe(_ context.Context, _ *worker.Command, to worker.Com
 	}
 	out := to.Args[slices.Index(to.Args, "--output")+1]
 	return os.WriteFile(out, []byte("encrypted"), 0o600)
+}
+
+// Feed packs what it is given, as the stored files are packed, and writes as Pipe does.
+func (r *writingRunner) Feed(ctx context.Context, write func(io.Writer) error, to worker.Command) error {
+	if err := write(io.Discard); err != nil {
+		return err
+	}
+	return r.Pipe(ctx, nil, to)
 }
 
 // behindWorker is a worker on an installation of the release before this one, whose newest

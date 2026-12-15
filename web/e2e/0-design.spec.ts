@@ -2816,6 +2816,8 @@ test.describe('the look of every kind of screen', () => {
             .click();
           await expect(steps.getByText('Rota changed')).toBeVisible();
           await fixRunCells(page, 5);
+          // The length of the step moves the width of its column, as the length of the run does.
+          await fixText(steps.locator('td:nth-child(5)'), '1 ms');
           await picture(page, 'rule-runs-open', [
             page.locator(ruleRunCells),
             page.locator('.run-steps-table td:nth-child(5)'),

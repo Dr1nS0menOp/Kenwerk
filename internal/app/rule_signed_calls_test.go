@@ -196,6 +196,9 @@ func TestARunTriedAgainSendsTheSameCallId(t *testing.T) {
 	if err := e.app.Pool().QueryRow(context.Background(), "SELECT id::text FROM automation_runs WHERE rule_id = $1", id).Scan(&run); err != nil {
 		t.Fatal(err)
 	}
+	// As when the worker stopped right after the call, before it stored the step: the run is
+	// queued once more without it (spec 121 D141).
+	e.sql("UPDATE automation_runs SET state = 'queued', steps = '[]', report = '', finished_at = NULL WHERE id = $1", run)
 	if err := e.app.Automation().Execute(context.Background(), uuid.MustParse(run)); err != nil {
 		t.Fatal(err)
 	}

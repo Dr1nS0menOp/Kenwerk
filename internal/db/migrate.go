@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -471,7 +472,9 @@ func applyOnce(ctx context.Context, conn *pgxpool.Conn, m Migration, timeout tim
 
 // applyAlone runs a migration of one statement outside a transaction, with the same limits,
 // then checks that it left no index invalid: a concurrent build that fails leaves one
-// behind, and IF NOT EXISTS would skip it quietly the next time (OPS-073).
+// behind, and IF NOT EXISTS would skip it quietly the next time (OPS-073). The index the
+// statement builds, when an earlier build left it invalid, is dropped first, and once more
+// before one more try when this build fails.
 func applyAlone(ctx context.Context, conn *pgxpool.Conn, m Migration, timeout time.Duration) error {
 	defer func() {
 		// A fresh context, so the session's limits are reset even when ctx was cancelled.
@@ -480,19 +483,72 @@ func applyAlone(ctx context.Context, conn *pgxpool.Conn, m Migration, timeout ti
 	if _, err := conn.Exec(ctx, fmt.Sprintf("SET lock_timeout = '5s'; SET statement_timeout = %d", timeout.Milliseconds())); err != nil {
 		return err
 	}
-	if _, err := conn.Exec(ctx, m.SQL); err != nil {
+	index := indexBuiltConcurrently(m.SQL)
+	if _, err := dropInvalidIndex(ctx, conn, index); err != nil {
 		return err
 	}
-	invalid, err := invalidIndexes(ctx, conn)
+	err := runAlone(ctx, conn, m)
+	if err != nil && index != "" && !isLockTimeout(err) {
+		dropped, dropErr := dropInvalidIndex(ctx, conn, index)
+		if dropErr != nil {
+			return errors.Join(err, dropErr)
+		}
+		if dropped {
+			err = runAlone(ctx, conn, m)
+		}
+	}
 	if err != nil {
 		return err
 	}
-	if len(invalid) > 0 {
-		return fmt.Errorf("index %s was left invalid by a failed concurrent build; drop it with DROP INDEX CONCURRENTLY and start again",
-			strings.Join(invalid, ", "))
-	}
 	_, err = conn.Exec(ctx, recordMigration, m.Version, m.Name, string(m.Phase), m.Checksum)
 	return err
+}
+
+// runAlone runs the statement of m and checks that no index of the schema is left invalid.
+func runAlone(ctx context.Context, conn *pgxpool.Conn, m Migration) error {
+	_, runErr := conn.Exec(ctx, m.SQL)
+	invalid, err := invalidIndexes(ctx, conn)
+	if err != nil {
+		return errors.Join(runErr, err)
+	}
+	if len(invalid) == 0 {
+		return runErr
+	}
+	left := fmt.Sprintf("index %s was left invalid by a failed concurrent build; drop it with DROP INDEX CONCURRENTLY and start again",
+		strings.Join(invalid, ", "))
+	if runErr != nil {
+		return fmt.Errorf("%s: %w", left, runErr)
+	}
+	return errors.New(left)
+}
+
+// concurrentIndexBuild finds the name of the index a CREATE INDEX CONCURRENTLY statement builds.
+var concurrentIndexBuild = regexp.MustCompile(`(?i)\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)`)
+
+// indexBuiltConcurrently names the index a statement builds concurrently, or gives "".
+func indexBuiltConcurrently(sql string) string {
+	if match := concurrentIndexBuild.FindStringSubmatch(sql); match != nil {
+		return strings.ToLower(match[1])
+	}
+	return ""
+}
+
+// dropInvalidIndex drops the index of this schema named index when PostgreSQL marks it as not
+// valid, and says whether it did. An index that is valid, or a name of "", is left alone.
+func dropInvalidIndex(ctx context.Context, conn *pgxpool.Conn, index string) (bool, error) {
+	if index == "" {
+		return false, nil
+	}
+	invalid, err := invalidIndexes(ctx, conn)
+	if err != nil || !slices.Contains(invalid, index) {
+		return false, err
+	}
+	// The name is one the regular expression above allowed, quoted as an identifier: DROP INDEX
+	// takes no parameters.
+	if _, err := conn.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+pgx.Identifier{index}.Sanitize()); err != nil {
+		return false, fmt.Errorf("drop the invalid index %s: %w", index, err)
+	}
+	return true, nil
 }
 
 // invalidIndexes names the indexes of this schema PostgreSQL marks as not valid.

@@ -30,6 +30,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/signature"
+	"github.com/kenwerk/kenwerk/internal/storage"
 )
 
 // ImportMapping is what a person decides after reading a report.
@@ -604,8 +605,9 @@ func (s *Service) writeBundle(ctx context.Context, c identity.Caller, run *Impor
 	run.SpaceID = &in.spaceID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return in.write(ctx, tx, m) })
 	if err != nil {
-		for _, key := range in.keys {
-			_ = s.store.Delete(context.WithoutCancel(ctx), key)
+		if qerr := storage.QueueRolledBack(ctx, s.pool, in.keys); qerr != nil {
+			// The bundle fails with its own error; the files stay until someone removes unused files.
+			s.log.Error("queueing the files of a failed bundle for removal failed", "error", qerr)
 		}
 		run.SpaceID = nil
 		if db := "spaces_key_key"; isUniqueViolation(err) && strings.Contains(err.Error(), db) {

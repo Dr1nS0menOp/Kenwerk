@@ -84,7 +84,7 @@ Measured on 8 November 2026, 50,000 pages, the same caps: the app 2 CPUs and 1.5
 
 Saving never failed in any run, and got faster under every flood. The memo of permission facts (ARC-197) is in the "after" numbers as well, so the model got faster for that reason too.
 
-**What to know when you run behind a load balancer.** A node says `busy` on `/readyz` while its queues are long. With several nodes the balancer sends people to a node with room. If every node is busy at once, a balancer that only uses ready nodes may have none left, and Kubernetes then sends nobody anywhere. Give the balancer a rule for that case, such as keeping all nodes when none is ready, or let your readiness probe tolerate a few failures in a row.
+**What to know when you run behind a load balancer.** A busy node stays ready: `/readyz` answers 200 with the note `busy` while every connection is taken or its queues are long, and `kenwerk_node_busy` is 1. Its requests wait their turn or are told to come back with `Retry-After`, so nothing needs to move. A balancer that can weigh nodes may prefer one without the note; a balancer that only knows up and down keeps every node, which is what you want. `/readyz` answers 503 only when the node cannot serve: draining, no database, a pending migration, no storage, or for a worker no queue.
 
 ## A real server (10 November 2026)
 

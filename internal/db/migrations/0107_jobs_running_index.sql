@@ -1,0 +1,11 @@
+-- phase: expand
+-- transaction: none
+-- statement_timeout: 30m
+-- A concurrent build reads the whole table and waits for the transactions running when it
+-- starts, which on a large log of jobs takes longer than the minute every migration gets.
+-- SPDX-License-Identifier: Apache-2.0
+-- The worker looks for jobs a stopped worker left running once a minute (wave FX19). Only the
+-- running jobs are in this index, so the look stays small however many finished jobs the table
+-- keeps. Built alongside, so jobs are written while it builds. The previous release reads nothing
+-- of it.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_running_idx ON jobs (started_at) WHERE status = 'running';

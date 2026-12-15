@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +46,6 @@ const (
 	SecretContext = secretContext
 	logDays       = 30
 	maxListed     = 200
-	maxBatch      = 50
 )
 
 // waits are the pauses after each failed attempt: five attempts over a day.
@@ -80,11 +80,13 @@ type Service struct {
 	keyring *keys.Keyring
 	notify  *notify.Service
 	now     func() time.Time
+	timing  deliveryTiming
 }
 
 // NewService creates the service.
 func NewService(pool *pgxpool.Pool, perms *permissions.Service, id *identity.Service, out *outward.Service, keyring *keys.Keyring, n *notify.Service) *Service {
-	return &Service{pool: pool, perms: perms, id: id, outward: out, keyring: keyring, notify: n, now: time.Now}
+	return &Service{pool: pool, perms: perms, id: id, outward: out, keyring: keyring, notify: n, now: time.Now,
+		timing: deliveryTiming{budget: deliverBudget, round: deliverRound}}
 }
 
 // Endpoint is one address. Secrets never leave this package, except once at creation.
@@ -232,7 +234,7 @@ func (s *Service) Update(ctx context.Context, c identity.Caller, id uuid.UUID, i
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE webhook_endpoints SET address = $2, events = $3, with_titles = $4, enabled = $5,
-			failures = CASE WHEN $5 THEN 0 ELSE failures END WHERE id = $1`, id, e.Address, e.Events, e.WithTitles, e.Enabled); err != nil {
+			failures = CASE WHEN $5 THEN 0 ELSE failures END, failing_since = CASE WHEN $5 THEN NULL ELSE failing_since END WHERE id = $1`, id, e.Address, e.Events, e.WithTitles, e.Enabled); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "webhook.changed", e)
@@ -317,30 +319,6 @@ type delivery struct {
 	attempts            int
 }
 
-// DeliverDue sends what is waiting. A person's wait for a slow receiver is a worker's,
-// so this runs from the periodic tasks.
-func (s *Service) DeliverDue(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT id, endpoint_id, event_id, event_type, event_time, page_id, space_id, attempts
-		FROM webhook_deliveries WHERE state = 'waiting' AND next_attempt <= $1 ORDER BY next_attempt LIMIT $2`, s.now(), maxBatch)
-	if err != nil {
-		return err
-	}
-	due, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (delivery, error) {
-		var d delivery
-		err := r.Scan(&d.id, &d.endpoint, &d.event, &d.eventType, &d.at, &d.page, &d.space, &d.attempts)
-		return d, err
-	})
-	if err != nil {
-		return err
-	}
-	for _, d := range due {
-		if err := s.deliver(ctx, d); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 type target struct {
 	Endpoint
 	secret, oldSecret []byte
@@ -401,76 +379,105 @@ func (s *Service) signatures(t target, id string, at time.Time, body []byte) (st
 	return strings.Join(out, " "), nil
 }
 
-func (s *Service) deliver(ctx context.Context, d delivery) error {
-	t, err := s.loadTarget(ctx, d.endpoint)
-	if err != nil {
-		return err
-	}
-	if !t.Enabled {
-		return s.settle(ctx, d, "dropped", 0)
-	}
+// deliver sends one delivery to its endpoint as read for its turn. off says that its failure
+// switched the endpoint off, so the turn sends nothing more. A failure of this side, such as a
+// page that cannot be read or a run cut off by a stop, is returned and counts against nothing.
+func (s *Service) deliver(ctx context.Context, t target, d delivery) (off bool, err error) {
 	body, allowed, err := s.body(ctx, t, d)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !allowed {
-		return s.settle(ctx, d, "dropped", 0)
+		return false, s.settle(ctx, d, "dropped", 0)
 	}
 	at := s.now()
 	id := d.event.String()
 	signature, err := s.signatures(t, id, at, body)
 	if err != nil {
-		return err
+		return false, err
 	}
 	answer, err := s.outward.Post(ctx, t.Address, body, map[string]string{"webhook-id": id,
 		"webhook-timestamp": strconv.FormatInt(at.Unix(), 10), "webhook-signature": signature})
 	if err == nil && answer.Status >= 200 && answer.Status < 300 {
-		return s.settle(ctx, d, "delivered", answer.Status)
+		return false, s.settle(ctx, d, "delivered", answer.Status)
+	}
+	if ctx.Err() != nil {
+		return false, fmt.Errorf("webhooks: delivery %s cut off: %w", d.id, ctx.Err())
 	}
 	return s.failed(ctx, t, d, answer.Status)
 }
 
+// storeTimeout bounds how long storing the end of a delivery may take. It runs apart from the
+// run's context, so an answer the receiver gave is stored even when the run ends right then.
+const storeTimeout = 10 * time.Second
+
+// settle stores how a delivery that waited ended, and starts the count of failures of its
+// endpoint anew when it was delivered.
 func (s *Service) settle(ctx context.Context, d delivery, state string, status int) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE webhook_deliveries SET state = $2, attempts = attempts + 1, last_status = $3 WHERE id = $1", d.id, state, status); err != nil {
+		tag, err := tx.Exec(ctx, "UPDATE webhook_deliveries SET state = $2, attempts = attempts + 1, last_status = $3 WHERE id = $1 AND state = 'waiting'",
+			d.id, state, status)
+		if err != nil || tag.RowsAffected() == 0 || state != "delivered" {
 			return err
 		}
-		if state != "delivered" {
-			return nil
-		}
-		_, err := tx.Exec(ctx, "UPDATE webhook_endpoints SET failures = 0 WHERE id = $1", d.endpoint)
+		_, err = tx.Exec(ctx, `UPDATE webhook_endpoints SET failures = 0, failing_since = NULL
+			WHERE id = $1 AND (failures <> 0 OR failing_since IS NOT NULL)`, d.endpoint)
 		return err
 	})
 }
 
-// failed plans the next attempt, and switches off an endpoint that keeps failing.
-func (s *Service) failed(ctx context.Context, t target, d delivery, status int) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+// failingSpan is how long the failures of an endpoint in a row must last before their count
+// switches it off, so an outage of a receiver shorter than that leaves it on.
+const failingSpan = time.Hour
+
+// failed plans the next attempt of a delivery the receiver did not take, by the clock of the
+// database, and switches its endpoint off when its failures in a row span failingSpan and either
+// number failuresToOff or include this delivery's last attempt. off says it did.
+func (s *Service) failed(ctx context.Context, t target, d delivery, status int) (off bool, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		attempts := d.attempts + 1
-		state, next := "waiting", s.now()
-		if attempts >= maxAttempts {
+		gaveUp := attempts >= maxAttempts
+		state, wait := "waiting", time.Duration(0)
+		if gaveUp {
 			state = "failed"
 		} else {
-			next = next.Add(waits[attempts-1])
+			wait = waits[attempts-1]
 		}
-		if _, err := tx.Exec(ctx, "UPDATE webhook_deliveries SET state = $2, attempts = $3, next_attempt = $4, last_status = $5 WHERE id = $1",
-			d.id, state, attempts, next, status); err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE webhook_deliveries SET state = $2, attempts = $3, next_attempt = now() + make_interval(secs => $4), last_status = $5
+			WHERE id = $1 AND state = 'waiting'`, d.id, state, attempts, wait.Seconds(), status)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		var failures int
-		if err := tx.QueryRow(ctx, "UPDATE webhook_endpoints SET failures = failures + 1 WHERE id = $1 RETURNING failures", t.ID).Scan(&failures); err != nil {
+		var long bool
+		if err := tx.QueryRow(ctx, `UPDATE webhook_endpoints SET failures = failures + 1, failing_since = COALESCE(failing_since, now())
+			WHERE id = $1 RETURNING failures, failing_since <= now() - make_interval(secs => $2)`, t.ID, failingSpan.Seconds()).Scan(&failures, &long); err != nil {
 			return err
 		}
-		if failures < failuresToOff {
+		// A delivery that used its last attempt is no reason on its own: the receiver may refuse
+		// that one event and take every other, and an endpoint that is off gets no new events.
+		if !long || (!gaveUp && failures < failuresToOff) {
 			return nil
 		}
+		off = true
 		return s.switchOff(ctx, tx, t, d)
 	})
+	return off && err == nil, err
 }
 
+// switchOff turns an endpoint off once: of deliveries failing side by side, only the one that
+// turns it off records and tells it. Its deliveries stay waiting for it to be on again.
 func (s *Service) switchOff(ctx context.Context, tx pgx.Tx, t target, d delivery) error {
-	if _, err := tx.Exec(ctx, "UPDATE webhook_endpoints SET enabled = false WHERE id = $1", t.ID); err != nil {
+	off, err := tx.Exec(ctx, "UPDATE webhook_endpoints SET enabled = false WHERE id = $1 AND enabled", t.ID)
+	if err != nil {
 		return err
+	}
+	if off.RowsAffected() == 0 {
+		return nil
 	}
 	if err := record(ctx, tx, identity.SystemCaller("webhooks"), "webhook.switched_off", t.Endpoint); err != nil {
 		return err

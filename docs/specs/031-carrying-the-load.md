@@ -58,6 +58,7 @@ Saving waits longest because a save is worth waiting for and is rare. The number
 - When reading floods a node, saving still answers. Reading past its limit gets "Kenwerk is very busy right now. Try again in a moment." A text being written stays in the browser, as it does today.
 - When search floods a node, reading and saving keep working.
 - A load balancer stops sending people to a node that says busy, and sends them back when it has caught up.
+- **Since wave FX19, busy is a note** (decided on the product owner's behalf on 2026-12-14): `/readyz` answers 200 with the note `busy`, and `kenwerk_node_busy` is 1. A busy node still serves, by the admission above; taking it out of service moved its load to the other nodes, or with every node busy to none, and made a start whose periodic tasks take connections at once flap between ready and not. A balancer that can weigh nodes may still prefer one without the note. Readiness checks the database over a small pool of its own, of 2 connections (`kenwerk-readiness`), so a full pool neither delays it nor hides a database that is gone. The renewals of leases and the heartbeats of jobs have another pool of 2 (`kenwerk-renewals`, spec 121 D144), so count 24 connections a node by default.
 
 ## Permissions and audit
 
@@ -65,7 +66,7 @@ None change. A refused request writes nothing: refusing must cost less than serv
 
 ## Load budget (ARC-238)
 
-The admission check is memory only: no query. Readiness reads the pool's numbers, also no query, before its ping.
+The admission check is memory only: no query. Readiness reads the pool's numbers, also no query, before its ping. Since wave FX19 the numbers only add the note, and the ping goes over the pool of readiness.
 
 ## Acceptance criteria
 
@@ -73,7 +74,7 @@ The admission check is memory only: no query. Readiness reads the pool's numbers
 - [ ] Past its waiting limit or patience, a class answers 503 with `Retry-After` at once.
 - [ ] Search and reports together never take the reserve of saving.
 - [ ] Probes and `/metrics` never wait.
-- [ ] `/readyz` says `busy` on a full pool or a long queue, and `/livez` stays ok.
+- [ ] `/readyz` says `busy` on a full pool or a long queue, and `/livez` stays ok. Since wave FX19 `busy` is a note on a ready answer (ARC-235).
 - [ ] No more hashes run at once than the limit.
 - [ ] The main screens stay within their query budget, and a change past it fails a test.
 - [ ] Measured under the model of 5,000 people with search and reading flooded: saving keeps working.

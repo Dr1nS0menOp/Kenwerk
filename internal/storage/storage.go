@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ErrNotFound means the object does not exist.
@@ -31,6 +32,26 @@ var ErrTooLarge = errors.New("storage: object too large")
 func QueueDeletion(ctx context.Context, tx pgx.Tx, key string) error {
 	if _, err := tx.Exec(ctx, "INSERT INTO storage_deletions (object_key) VALUES ($1) ON CONFLICT DO NOTHING", key); err != nil {
 		return fmt.Errorf("storage: queue deletion: %v", err)
+	}
+	return nil
+}
+
+// rollbackQueueTimeout bounds the queueing of the files of a write that rolled back, which goes
+// on when the caller has gone.
+const rollbackQueueTimeout = 10 * time.Second
+
+// QueueRolledBack schedules for removal the stored files of a write that rolled back, which
+// belong to nothing now. It runs on its own, as the write's transaction is gone, and goes on when
+// ctx has ended. The removal waits for the grace of a backup that may be reading the files, as
+// every removal does, rather than taking them away under it.
+func QueueRolledBack(ctx context.Context, pool *pgxpool.Pool, keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackQueueTimeout)
+	defer cancel()
+	if _, err := pool.Exec(ctx, "INSERT INTO storage_deletions (object_key) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING", keys); err != nil {
+		return fmt.Errorf("storage: queue the files of a write that rolled back: %v", err)
 	}
 	return nil
 }

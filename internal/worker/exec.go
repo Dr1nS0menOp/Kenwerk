@@ -69,6 +69,26 @@ func (r ExecRunner) Pipe(ctx context.Context, from *Command, to Command) error {
 	return errors.Join(r.explain(from.Name, sourceRun, sourceErr), r.explain(to.Name, sinkRun, sinkErr))
 }
 
+// Feed runs to with what write writes as its input. Its input is closed when write is done, so a
+// failed write still lets the tool end; the step then fails and its output is thrown away.
+func (r ExecRunner) Feed(ctx context.Context, write func(io.Writer) error, to Command) error {
+	sink, sinkErr, closeSink, err := r.command(ctx, to)
+	if err != nil {
+		return err
+	}
+	defer closeSink()
+	in, err := sink.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err := sink.Start(); err != nil {
+		return r.explain(to.Name, err, sinkErr)
+	}
+	written := write(in)
+	closed := in.Close()
+	return errors.Join(written, closed, r.explain(to.Name, sink.Wait(), sinkErr))
+}
+
 // explain adds the last lines a tool wrote to its failure.
 func (r ExecRunner) explain(name string, err error, stderr *bytes.Buffer) error {
 	if err == nil {

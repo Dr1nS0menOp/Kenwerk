@@ -47,7 +47,84 @@ const (
 	stepSkipped = "skipped"
 	stepFailed  = "failed"
 	stepWould   = "would"
+	// stepStarted is a step under way that would leave a second result if it were done twice.
+	stepStarted = "started"
+	// stepInterrupted is a step that was under way when its worker stopped. It may have been
+	// done, so the run did not do it again.
+	stepInterrupted = "interrupted"
 )
+
+// secondResults says for every kind of action whether doing it twice leaves two results, such as
+// two comments, two copies or two chat messages, so a retry must not do it again when it may
+// have been done. Every type of actionKinds is here
+// (TestEveryActionTypeSaysWhetherDoingItTwiceLeavesTwoResults). It is logically constant data,
+// never changed after start.
+var secondResults = map[string]bool{
+	ActForEach:   false,
+	ActFind:      false,
+	ActTemplate:  true,
+	ActCopy:      true,
+	ActMove:      false,
+	ActArchive:   false,
+	ActDelete:    false,
+	ActRestrict:  false,
+	ActAddLabel:  false,
+	ActDropLabel: false,
+	ActStatus:    false,
+	ActOwner:     false,
+	ActComment:   true,
+	ActWatch:     false,
+	ActUnwatch:   false,
+	ActNotify:    false,
+	ActMail:      false,
+	ActTask:      true,
+	// A webhook carries its call id, so its receiver can drop the second call; a chat cannot.
+	ActWebhook:        false,
+	ActChat:           true,
+	ActRename:         false,
+	ActUnarchive:      false,
+	ActSetReview:      false,
+	ActAskApproval:    true,
+	ActCommentsClosed: false,
+}
+
+// leavesASecondResult says whether an action done twice leaves two results.
+func leavesASecondResult(action string) bool {
+	return secondResults[action]
+}
+
+// interruptedEarlier marks the step of key as interrupted when a worker that stopped had it under
+// way, and says whether it did: the step may have been done, so the run does not do it again.
+func (r *run) interruptedEarlier(key string) bool {
+	for i := range r.steps {
+		if r.steps[i].Key == key && r.steps[i].State == stepStarted {
+			r.steps[i].State = stepInterrupted
+			return true
+		}
+	}
+	return false
+}
+
+// begin logs a step that leaves a second result when done twice as under way, and stores the
+// log, before the step is done.
+func (s *Service) begin(ctx context.Context, r *run, key string, a Action, page *uuid.UUID) error {
+	if r.dry || !leavesASecondResult(a.Type) {
+		return nil
+	}
+	r.steps = append(r.steps, Step{Key: key, Action: a.Type, State: stepStarted, PageID: page})
+	return s.saveSteps(ctx, r)
+}
+
+// record puts the line of a step that ended in the log, in place of its line as under way.
+func (r *run) record(st Step) {
+	for i := range r.steps {
+		if r.steps[i].Key == st.Key && r.steps[i].State == stepStarted {
+			r.steps[i] = st
+			return
+		}
+	}
+	r.steps = append(r.steps, st)
+}
 
 // reportNoPage says that a run had conditions and no page to judge them on, so it did
 // nothing (spec 092 D5).
@@ -84,10 +161,15 @@ func (r *run) finished(key string) bool {
 	return false
 }
 
+// runJobInput is what a job of a run carries. Retried marks the one more try of a run that a
+// stopped worker left; the previous release reads only the run.
+type runJobInput struct {
+	RunID   uuid.UUID `json:"run_id"`
+	Retried bool      `json:"retried,omitempty"`
+}
+
 func (s *Service) runJob(ctx context.Context, j jobs.Job) (any, error) {
-	var in struct {
-		RunID uuid.UUID `json:"run_id"`
-	}
+	var in runJobInput
 	if err := json.Unmarshal(j.Payload, &in); err != nil {
 		return nil, fmt.Errorf("automation: read job: %v", err)
 	}
@@ -101,6 +183,10 @@ func (s *Service) loadRun(ctx context.Context, id uuid.UUID) (*run, string, erro
 	var ruleID uuid.UUID
 	err := s.Pool.QueryRow(ctx, "SELECT rule_id, state, context, steps FROM automation_runs WHERE id = $1", id).
 		Scan(&ruleID, &state, &rawContext, &rawSteps)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The run went with its rule, which was deleted while the run waited.
+		return nil, "", fmt.Errorf("automation: run %s: %w", id, jobs.ErrCancelled)
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -128,26 +214,39 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if state == "done" || state == "skipped" {
+	if !isUnderWay(state) {
 		return nil
 	}
 	r.caller = r.callerFor()
-	if _, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET state = 'running' WHERE id = $1", id); err != nil {
+	tag, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET state = 'running' WHERE id = $1 AND "+runUnderWay, id)
+	if err != nil {
 		return err
 	}
+	if tag.RowsAffected() == 0 {
+		return nil // it ended meanwhile
+	}
 	report, err := s.perform(ctx, r)
-	if err == nil {
+	switch {
+	case err == nil:
 		return s.finish(ctx, r, report)
+	case errors.Is(err, errRunEnded):
+		return nil // settled without this worker, which leaves it as it ended
 	}
 	return s.fail(ctx, r, err)
 }
+
+// runUnderWay is the condition of a run that has not ended. Every write of a run asks it, so a
+// worker that comes back late, after its run was settled without it, writes over nothing.
+const runUnderWay = "state IN ('queued', 'running')"
+
+func isUnderWay(state string) bool { return state == "queued" || state == "running" }
 
 func (s *Service) finish(ctx context.Context, r *run, report string) error {
 	state := "done"
 	if report != "" {
 		state = "skipped"
 	}
-	_, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET state = $2, report = $3, steps = $4, finished_at = now() WHERE id = $1",
+	_, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET state = $2, report = $3, steps = $4, finished_at = now() WHERE id = $1 AND "+runUnderWay,
 		r.id, state, report, stepsJSON(r.steps))
 	return err
 }
@@ -171,8 +270,9 @@ func (s *Service) fail(ctx context.Context, r *run, cause error) error {
 		code = e.Code
 	}
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE automation_runs SET state = 'failed', report = $2, steps = $3, finished_at = now() WHERE id = $1",
-			r.id, code, stepsJSON(r.steps)); err != nil {
+		tag, err := tx.Exec(ctx, "UPDATE automation_runs SET state = 'failed', report = $2, steps = $3, finished_at = now() WHERE id = $1 AND "+runUnderWay,
+			r.id, code, stepsJSON(r.steps))
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		tell, err := s.mustTellFailure(ctx, tx, r)
@@ -213,6 +313,62 @@ func (s *Service) failedBefore(ctx context.Context, tx pgx.Tx, r *run) (bool, er
 		return false, nil
 	}
 	return state == "failed", err
+}
+
+// reportInterrupted is the reason of a run that a stopped worker left twice.
+const reportInterrupted = "interrupted"
+
+// runInterrupted settles a run whose job a stopped worker left running, in the transaction that
+// fails the job. The first time the run is queued once more: its steps are stored as they finish,
+// so it goes on where it stopped and repeats no finished step (spec 015, H6). The second time it ends failed as
+// interrupted, and the owner is told as of any failed run, as the rule says it wants. A run that is gone, as with a rule that
+// was deleted, or that ended meanwhile, needs nothing.
+func (s *Service) runInterrupted(ctx context.Context, tx pgx.Tx, j jobs.Job) error {
+	var in runJobInput
+	if err := json.Unmarshal(j.Payload, &in); err != nil {
+		return fmt.Errorf("automation: read the left job %s: %v", j.ID, err)
+	}
+	var ruleID uuid.UUID
+	var rawContext []byte
+	err := tx.QueryRow(ctx, "SELECT rule_id, context FROM automation_runs WHERE id = $1 AND state IN ('queued', 'running') FOR UPDATE",
+		in.RunID).Scan(&ruleID, &rawContext)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !in.Retried {
+		if _, err := tx.Exec(ctx, "UPDATE automation_runs SET state = 'queued' WHERE id = $1", in.RunID); err != nil {
+			return err
+		}
+		_, err := s.Jobs.Enqueue(ctx, tx, JobRun, runJobInput{RunID: in.RunID, Retried: true}, j.CreatedBy)
+		return err
+	}
+	return s.failInterrupted(ctx, tx, in.RunID, ruleID, rawContext)
+}
+
+// failInterrupted ends a run that a stopped worker left twice failed as interrupted, and tells the
+// owner when the rule wants to hear of this failure.
+func (s *Service) failInterrupted(ctx context.Context, tx pgx.Tx, runID, ruleID uuid.UUID, rawContext []byte) error {
+	if _, err := tx.Exec(ctx, "UPDATE automation_runs SET state = 'failed', report = $2, finished_at = now() WHERE id = $1",
+		runID, reportInterrupted); err != nil {
+		return err
+	}
+	var rc runContext
+	if err := json.Unmarshal(rawContext, &rc); err != nil {
+		return fmt.Errorf("automation: read the context of run %s: %v", runID, err)
+	}
+	rule, err := s.load(ctx, tx, ruleID)
+	if err != nil {
+		return err
+	}
+	r := &run{id: runID, rule: rule, context: rc}
+	tell, err := s.mustTellFailure(ctx, tx, r)
+	if err != nil || !tell {
+		return err
+	}
+	return s.tellOwner(ctx, tx, rule, "failed", rc.PageID)
 }
 
 // tellOwner leaves a notification with the owner of the rule. It hangs on a page when there is
@@ -457,12 +613,33 @@ func (r *run) noteOnce(st Step) {
 	}
 }
 
+// errRunEnded says that the run ended while this worker had it, as when it was settled without a
+// worker that came back late: the worker stops, and changes nothing more.
+var errRunEnded = errors.New("automation: the run ended without this worker")
+
 func (s *Service) saveSteps(ctx context.Context, r *run) error {
 	if r.dry {
 		return nil
 	}
-	_, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET steps = $2 WHERE id = $1", r.id, stepsJSON(r.steps))
-	return err
+	tag, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET steps = $2 WHERE id = $1 AND "+runUnderWay, r.id, stepsJSON(r.steps))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errRunEnded
+	}
+	return nil
+}
+
+// outcomeTimeout bounds the write of how a step ended, which goes on past a stop of the worker.
+const outcomeTimeout = 10 * time.Second
+
+// saveOutcome stores the log once a step ended, also when the worker is stopping: a step left in
+// it as under way counts as maybe done, and the run that goes on would not do it.
+func (s *Service) saveOutcome(ctx context.Context, r *run) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outcomeTimeout)
+	defer cancel()
+	return s.saveSteps(ctx, r)
 }
 
 func stepKey(index int, page *uuid.UUID) string {
@@ -479,14 +656,23 @@ func (s *Service) oneStep(ctx context.Context, r *run, index int, a Action, page
 	if r.finished(key) {
 		return nil
 	}
+	if err := ctx.Err(); err != nil {
+		return err // the worker stops between steps
+	}
+	if r.interruptedEarlier(key) {
+		return s.saveSteps(ctx, r)
+	}
 	r.actions++
 	if r.actions > maxActions {
 		r.note(Step{Key: key, Action: a.Type, State: stepSkipped, Note: "limit_of_actions", PageID: page})
 		return s.saveSteps(ctx, r)
 	}
+	if err := s.begin(ctx, r, key, a, page); err != nil {
+		return err
+	}
 	st, err := s.doStep(ctx, r, key, a, page)
-	r.steps = append(r.steps, st)
-	if saveErr := s.saveSteps(ctx, r); saveErr != nil {
+	r.record(st)
+	if saveErr := s.saveOutcome(ctx, r); saveErr != nil {
 		return saveErr
 	}
 	return err

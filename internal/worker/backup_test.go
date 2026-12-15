@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -23,6 +24,8 @@ type fakeRunner struct {
 	calls []string
 	envs  [][]string
 	fail  string
+	// packed is what the last Feed was given, unencrypted.
+	packed []byte
 }
 
 func (r *fakeRunner) Pipe(_ context.Context, from *worker.Command, to worker.Command) error {
@@ -39,6 +42,21 @@ func (r *fakeRunner) Pipe(_ context.Context, from *worker.Command, to worker.Com
 	if r.fail != "" && strings.Contains(line, r.fail) {
 		return errors.New("the tool failed")
 	}
+	out := to.Args[slices.Index(to.Args, "--output")+1]
+	return os.WriteFile(out, []byte("encrypted "+line), 0o600)
+}
+
+func (r *fakeRunner) Feed(_ context.Context, write func(io.Writer) error, to worker.Command) error {
+	line := "pack | " + to.Name + " " + strings.Join(to.Args, " ")
+	r.calls = append(r.calls, line)
+	if r.fail != "" && strings.Contains(line, r.fail) {
+		return errors.New("the tool failed")
+	}
+	var packed bytes.Buffer
+	if err := write(&packed); err != nil {
+		return err
+	}
+	r.packed = packed.Bytes()
 	out := to.Args[slices.Index(to.Args, "--output")+1]
 	return os.WriteFile(out, []byte("encrypted "+line), 0o600)
 }
@@ -136,7 +154,7 @@ func TestAFailedBackupLeavesNoFolder(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(s.f.Target, ".partial-kenwerk-20200101T000000Z"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s.runner.fail = "tar -C " + s.f.Data
+	s.runner.fail = "files.tar.gz.gpg"
 	_, err := s.b.Attempt(ctx, "schedule", 42, true)
 	var stepErr *worker.StepError
 	if !errors.As(err, &stepErr) || stepErr.Step != "packing the stored files" {
@@ -214,8 +232,7 @@ func checkCommands(t *testing.T, s *backupSetup) {
 	t.Helper()
 	all := strings.Join(s.runner.calls, "\n")
 	for _, must := range []string{"pg_dump -Fc --exclude-table-data=ops.* --dbname=postgres://owner@db/kenwerk | gpg",
-		"--exclude=./master.key", "--exclude=./master.key.next", "--exclude=./master.key.previous", "--exclude=./nats",
-		"--cipher-algo AES256", "< master.key", "< master.key.next"} {
+		"pack | gpg", "--cipher-algo AES256", "< master.key", "< master.key.next"} {
 		if !strings.Contains(all, must) {
 			t.Errorf("no %q in:\n%s", must, all)
 		}

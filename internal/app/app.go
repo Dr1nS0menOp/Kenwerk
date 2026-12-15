@@ -93,8 +93,12 @@ type App struct {
 	cfg config.Config
 	log *slog.Logger
 	// witness writes the copies of audit checkpoints, whatever the log level (ADR-039).
-	witness    *slog.Logger
-	pool       *pgxpool.Pool
+	witness *slog.Logger
+	pool    *pgxpool.Pool
+	// probe is a small pool of its own for readiness, apart from the work of the pool.
+	probe *pgxpool.Pool
+	// renewals is a small pool of its own for the leases of tasks and the heartbeats of jobs.
+	renewals   *pgxpool.Pool
 	queue      *queue.Queue
 	identity   *identity.Service
 	people     *people.Service
@@ -180,6 +184,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if a.pool, err = db.Open(ctx, cfg.DatabaseURL); err != nil {
 		return nil, err
 	}
+	if a.probe, err = db.OpenSide(ctx, cfg.DatabaseURL, db.ReadinessPool); err != nil {
+		a.pool.Close()
+		return nil, err
+	}
+	if a.renewals, err = db.OpenSide(ctx, cfg.DatabaseURL, db.RenewalPool); err != nil {
+		a.Close()
+		return nil, err
+	}
 	// The queue opens before migrating, so the checks before an upgrade can see it.
 	if a.queue, err = queue.Open(ctx, cfg.NATSURL, cfg.DataDir, cfg.NATSReplicas, log); err != nil {
 		a.Close()
@@ -238,6 +250,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.headerFooter = headerfooter.NewService(a.pool, a.identity)
 	a.features.WhenExperimentalChanges(a.headerFooter.Forget)
 	a.jobs = jobs.NewService(a.pool, log)
+	a.jobs.RenewOver(a.renewals)
 	a.jobs.HoldWhile(a.inMaintenance)
 	a.attach = attachments.NewService(a.pool, a.perms, a.store, a.settings, a.instanceID)
 	if a.scanner, err = virusScannerOf(cfg); err != nil {
@@ -556,18 +569,16 @@ func (a *App) Ready(ctx context.Context) error {
 	if a.draining.Load() {
 		return httpapi.ReadyError("draining")
 	}
-	// A ping on a full pool waits for a connection and then fails, which would name the
-	// wrong cause. A pool with every connection taken is busy, not gone (ARC-235).
-	if stat := a.pool.Stat(); stat.AcquiredConns() >= stat.MaxConns() {
-		return httpapi.ReadyError("busy")
-	}
+	// A full pool still serves, so it is no reason to take this node out; the probe has a
+	// connection of its own, so a full pool neither delays the check nor hides a database
+	// that is gone (ARC-235).
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := a.pool.Ping(ctx); err != nil {
+	if err := a.probe.Ping(ctx); err != nil {
 		a.log.Warn("readiness: database unreachable", "error", err)
 		return httpapi.ReadyError("database")
 	}
-	n, err := db.PendingExpand(ctx, a.pool, a.migrations)
+	n, err := db.PendingExpand(ctx, a.probe, a.migrations)
 	if err != nil || n > 0 {
 		return httpapi.ReadyError("migrations")
 	}
@@ -844,7 +855,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-rule-runs", Every: 24 * time.Hour, Run: a.automation.PurgeRuns},
 		{Name: "forget-replaced-rule-secrets", Every: 24 * time.Hour, Run: a.automation.PurgeSecrets},
 		{Name: "tell-owners-of-skipped-values", Every: time.Hour, Run: a.automation.NotifySkippedValues},
-		{Name: "deliver-webhooks", Every: time.Minute, Run: a.webhooks.DeliverDue},
+		// Often, so a delivery waits seconds; a run goes on while deliveries are due (spec 015, H10).
+		{Name: "deliver-webhooks", Every: 5 * time.Second, Run: a.webhooks.DeliverDue},
 		{Name: "purge-webhook-log", Every: 24 * time.Hour, Run: a.webhooks.PurgeLog},
 		{Name: "purge-trash", Every: time.Hour, Run: func(ctx context.Context) error {
 			n, err := a.trash.PurgeExpired(ctx)
@@ -865,7 +877,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "move-to-cascade", Every: cascadeEvery, Run: a.moveToCascade},
 		// Brings search entries written before this release up to its text, once (spec 087).
 		{Name: "refresh-search-text", Every: time.Minute, Run: a.refreshSearchText},
-		{Name: "fail-stale-jobs", Every: 10 * time.Minute, Run: a.jobs.FailStale},
+		// Every minute, so a job a stopped worker left is settled within a few minutes.
+		{Name: "fail-stale-jobs", Every: time.Minute, Run: a.jobs.FailStale},
 		{Name: "purge-identity", Every: 10 * time.Minute, Run: a.identity.PurgeExpired},
 		// Codes, tokens and connections of assistants' apps that no request can use any more (spec 096).
 		{Name: "purge-assistants", Every: 10 * time.Minute, Run: a.assistants.Purge},
@@ -914,6 +927,12 @@ func (a *App) PeriodicTasks() []jobs.Task {
 func (a *App) Close() {
 	if a.queue != nil {
 		a.queue.Close()
+	}
+	if a.probe != nil {
+		a.probe.Close()
+	}
+	if a.renewals != nil {
+		a.renewals.Close()
 	}
 	if a.pool != nil {
 		a.pool.Close()
