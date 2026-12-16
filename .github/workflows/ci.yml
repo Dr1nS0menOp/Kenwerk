@@ -310,6 +310,10 @@ jobs:
           only-fixed: true
           fail-build: true
           output-format: table
+      # The helper's image alone has exceptions, each with an end date that fails the job once
+      # it has passed, nightly as well.
+      - name: the exceptions of the helper's scan have not ended
+        run: bash scripts/grype-exceptions.sh deploy/pdf/grype.yaml
       - name: scan the image of the helper for PDF files and office previews
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
@@ -319,6 +323,7 @@ jobs:
           only-fixed: true
           fail-build: true
           output-format: table
+          config: deploy/pdf/grype.yaml
       # The real helper, as its two halves, run as compose.yaml runs them (spec 115, D4), against
       # Kenwerk's own requests: a PDF export through the export half, the preview of a Word, an
       # OpenDocument and an RTF file and Kenwerk's OpenDocument export of every block through the

@@ -570,7 +570,7 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `gcr.io/distroless/static-debian13` | nonroot (sha256:8ce6dd87e982) | Apache-2.0 (Debian packages: various) | direct | security, architecture | image build | not looked up (not on Docker Hub) | 8.6 |
 | `ghcr.io/zaproxy/zaproxy` | stable (sha256:9624669db72f) | Apache-2.0 (ZAP; Debian packages: various) | direct | no | CI | not looked up (not on Docker Hub) | 6.8 |
 | `golang` | 1.27 (sha256:69a66737734b) | BSD-3-Clause (Go; Debian packages: various) | direct | architecture | image build, development, CI | 2026-12-11 (tag pushed) | 3.9 |
-| `gotenberg/gotenberg` | 9.9.3 (sha256:9731688d1b62) | MIT (Gotenberg; LibreOffice MPL-2.0, Chromium BSD-3-Clause) | direct | security | pdf image | 2026-11-22 (tag pushed) | 5.6 |
+| `gotenberg/gotenberg` | 9.14.0 (sha256:8edd96f0388e) | MIT (Gotenberg; LibreOffice MPL-2.0, Chromium BSD-3-Clause) | direct | security | pdf image | 2026-12-14 (tag pushed) | 5.6 |
 | `mcr.microsoft.com/playwright` | v1.64.1-noble (no digest) | Apache-2.0 (Ubuntu packages: various) | direct | no | development | not looked up (not on Docker Hub) | 6.5 |
 | `node` | 26-trixie-slim (sha256:615a27817f7b) | MIT (Node.js; Debian packages: various) | direct | security, architecture | image build, collab image, development | 2026-12-09 (tag pushed) | 6.7 |
 | `postgres` | 16 (sha256:3950ad7c3148) | PostgreSQL (Debian packages: various) | direct | security, architecture | image build, reference installation, development, CI | 2026-11-26 (tag pushed) | 4 |

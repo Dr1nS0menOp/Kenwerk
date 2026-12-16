@@ -6,7 +6,7 @@
 # and scans it on every change and every night, and .github/workflows/pdf-image.yml publishes
 # it at every release. The base is pinned by digest, with the tag kept for
 # reading; Renovate moves both.
-FROM gotenberg/gotenberg:9.9.3@sha256:9731688d1b6290e4c04d9a47dbd5fb29f92aa0076feb6592c5c777525892cd72
+FROM gotenberg/gotenberg:9.14.0@sha256:8edd96f0388e01c5f6b1ea84fe53d5f98abcd68a444030260004551f84433cf9
 
 USER root
 RUN apt-get update \

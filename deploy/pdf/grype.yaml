@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# Grype's settings for the image of the helper for PDF files and office previews only; the other
+# images are scanned without them. Every exception names one advisory of one package and ends on
+# the date of its "expires" line, which scripts/grype-exceptions.sh enforces in CI: past that day
+# the scan fails until the exception is removed or decided again.
+ignore:
+  # Upstream Gotenberg 9.14.0 ships golang.org/x/net v0.63.0 in its own binary, and no release of
+  # Gotenberg yet has the fix (0.64.0). The helper is reachable only inside the network of the
+  # Compose project, from Kenwerk, with a password.
+  # expires: 2027-01-15
+  - vulnerability: GO-2026-7051
+    package:
+      name: golang.org/x/net
+      version: v0.63.0
+      type: go-module
