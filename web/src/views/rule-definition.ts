@@ -66,13 +66,27 @@ export interface RuleAction {
 
 /** The pages a For each step goes through (spec 121, D26 to D29). */
 export interface RuleSet {
-  kind: 'inactive' | 'owner_disabled' | 'related' | 'pages_with_tasks' | 'criteria';
+  kind: 'inactive' | 'owner_disabled' | 'related' | 'pages_with_tasks' | 'criteria' | 'scope';
   months?: number;
   with_parents?: boolean;
   related?: 'children' | 'below' | 'links_to' | 'linked_from';
   overdue?: boolean;
+  /** The rows of a set of criteria, and of a scope of criteria. */
   criteria?: Criterion[];
+  /** Of a scope (spec 121, PLT-172): which pages of the space it goes through, in batches. */
+  of?: ScopeKind;
+  /** Of a scope below a page: that page. */
+  page_id?: string;
+  /** Of a scope of a query: the query, and its language. */
+  query?: string;
+  language?: string;
 }
+
+/** What a scope holds: the whole space, the pages below one, the pages of criteria or of a query. */
+export type ScopeKind = 'space' | 'below' | 'criteria' | 'query';
+
+/** The kinds of scope, as the form of a sweep offers them. */
+export const SCOPE_KINDS: ScopeKind[] = ['space', 'below', 'criteria', 'query'];
 
 /** One row of criteria: a filter of the Content screen; every row must match. */
 export interface Criterion {
@@ -96,6 +110,7 @@ export const FOR_EACH_SETS: RuleSet['kind'][] = [
   'related',
   'pages_with_tasks',
   'criteria',
+  'scope',
 ];
 
 /** How the pages of a related set hang together with the page of the trigger (D27). */

@@ -5,13 +5,15 @@
 // said it (PLT-149).
 import { useTranslation } from 'react-i18next';
 import { IconClose } from '../../components/icons';
-import { SubjectPicker } from '../../components/picker';
+import { PagePicker, SubjectPicker } from '../../components/picker';
 import { Field } from '../../components/ui';
 import {
   CRITERION_KINDS,
   CRITERION_PEOPLE_MAX,
   INACTIVE_MONTHS,
+  QUERY_LANGUAGE,
   RELATED_KINDS,
+  SCOPE_KINDS,
   type Criterion,
   type Problem,
   type RuleSet,
@@ -32,6 +34,11 @@ export const SET_CODES = [
   'choose_people',
   'needs_value',
   'give_dates',
+  'choose_scope',
+  'choose_page',
+  'query_too_long',
+  'query_not_understood',
+  'choose_language',
 ];
 
 /** The words of the problems with some codes, one after the other, or nothing when there are none. */
@@ -299,6 +306,74 @@ function CriteriaRows({
   );
 }
 
+/** The fields of a scope (PLT-172): which pages of the space, and what that kind of scope needs. */
+function ScopeFields({
+  set,
+  names,
+  errorOf,
+  onSet,
+}: {
+  set: RuleSet;
+  names: Names;
+  errorOf: (...codes: string[]) => string | undefined;
+  onSet: (set: RuleSet) => void;
+}) {
+  const { t } = useTranslation();
+  const required = useRequired();
+  const queryError = errorOf('needs_value', 'query_too_long', 'query_not_understood', 'choose_language');
+  return (
+    <>
+      <Field label={required(t('ruleChain.forEach.scope'))} error={errorOf('choose_scope')}>
+        <select
+          value={set.of ?? ''}
+          aria-invalid={!!errorOf('choose_scope')}
+          // A scope keeps only the fields of its own kind, so a change of kind leaves nothing behind.
+          onChange={(e) => {
+            const of = SCOPE_KINDS.find((kind) => kind === e.target.value);
+            if (of) onSet({ kind: 'scope', of, ...(of === 'query' ? { language: QUERY_LANGUAGE } : {}) });
+          }}
+        >
+          {SCOPE_KINDS.map((kind) => (
+            <option key={kind} value={kind}>
+              {t(`ruleChain.forEach.scope_${kind}`)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {set.of === 'below' && (
+        <>
+          {set.page_id && <p>{names[set.page_id] ?? t('ruleChain.unseen.page')}</p>}
+          <PagePicker
+            label={required(t('ruleChain.forEach.scopePage'))}
+            help={errorOf('choose_page') ?? ''}
+            value=""
+            onChange={(id) => onSet({ ...set, page_id: id || undefined })}
+          />
+        </>
+      )}
+      {set.of === 'criteria' && (
+        <CriteriaRows
+          rows={set.criteria ?? []}
+          names={names}
+          errorOf={errorOf}
+          onChange={(criteria) => onSet({ ...set, criteria })}
+        />
+      )}
+      {set.of === 'query' && (
+        <Field label={required(t('ruleChain.field.query'))} error={queryError}>
+          <textarea
+            rows={3}
+            value={set.query ?? ''}
+            aria-invalid={!!queryError}
+            onChange={(e) => onSet({ ...set, language: QUERY_LANGUAGE, query: e.target.value })}
+          />
+        </Field>
+      )}
+      <p className="muted">{t('ruleChain.forEach.scopeExplain')}</p>
+    </>
+  );
+}
+
 /** The fields of the set a For each step goes through, by the kind of the set. */
 export function SetFields({
   set,
@@ -359,6 +434,8 @@ export function SetFields({
           onChange={(overdue) => onSet({ ...set, overdue })}
         />
       );
+    case 'scope':
+      return <ScopeFields set={set} names={names} errorOf={errorOf} onSet={onSet} />;
     default:
       return (
         <CriteriaRows

@@ -6263,6 +6263,65 @@ mutate "every request of a message reads the mode of assistants again" internal/
   's.replace("\tr = r.WithContext(withAssistantsMode(r.Context(), mode))\n", "")' $app -run '^TestASearchOverMCPAsksTheDatabaseNoMoreThanItsAPICall$'
 mutate "a result over /mcp gives other structured content than its text" internal/mcp/results.go \
   's.replace("return encoded{Text: text.String(), Structured: compact}, nil", "return encoded{Text: text.String(), Structured: json.RawMessage(\"{}\")}, nil")' $mcp -run '^TestAResultHoldsTheSameContentAsTextAndAsStructuredContent$'
+# Wave AU13: sweeps over a scope, in batches across jobs.
+mutate "a job that does not own a sweep goes on with it" internal/automation/sweep_run.go \
+  's.replace("if st.Job != job {", "if false {")' $app -run '^TestAJobThatDoesNotOwnARunningSweepDoesNothing$'
+mutate "a second sweep of a rule starts beside the first" internal/automation/sweep_run.go \
+  's.replace("AND sweep IS NOT NULL AND state IN (\x27queued\x27, \x27running\x27))`, r.rule.ID", "AND false)`, r.rule.ID")' $app -run '^TestOnlyOneSweepOfARuleRunsAtOnce$'
+mutate "two nodes count a group at once" internal/jobs/jobs.go \
+  's.replace("SELECT pg_advisory_xact_lock(hashtextextended(\x27jobs-group:\x27 || $1, 0))", "SELECT $1::text")' $app -run '^TestAClaimOfAGroupWaitsWhileAnotherNodeCountsTheGroup$'
+mutate "a group is never full" internal/jobs/jobs.go \
+  's.replace("return running >= g.Max, nil", "return false, nil")' $app -run '^TestAtMostTwoSweepsRunAtOnceAndOtherJobsPassThem$'
+mutate "other jobs wait behind a full group" internal/jobs/jobs.go \
+  's.replace("skipped = append(skipped, g.Kinds...)\n\t\t\t\t\tcontinue", "return pgx.ErrNoRows")' $app -run '^TestAtMostTwoSweepsRunAtOnceAndOtherJobsPassThem$'
+mutate "a space named another way is pushed into the listing" internal/automation/sweep.go \
+  's.replace("(reading == asWritten \x26\x26 id.String() != value)", "false")' ./internal/automation/ -run '^TestOnlyExactLeavesOfAllGroupsArePushedIntoTheListing$'
+mutate "the leaves of an any group are pushed into the listing" internal/automation/sweep.go \
+  's.replace("\tcase CondAll:\n\t\tfor _, item := range c.Items {\n\t\t\tp.add(item, now)", "\tcase CondAll, CondAny:\n\t\tfor _, item := range c.Items {\n\t\t\tp.add(item, now)")' ./internal/automation/ -run '^TestOnlyExactLeavesOfAllGroupsArePushedIntoTheListing$'
+mutate "a page step inside a sweep is not dangerous" internal/automation/sweep.go \
+  's.replace("return at.inArm \x26\x26 needsPage(at.action.Type) \x26\x26 d.Actions[at.index].Set.isScope()", "return false")' ./internal/automation/ -run '^TestOnlyAPageStepInsideASweepIsDangerousForTheSweep$'
+mutate "a sweep goes past its pages" internal/automation/sweep_run.go \
+  's.replace("case st.Looked >= limits.Pages:", "case false:")' $app -run '^TestASweepStopsAtItsLimitAndGoesOnNextRun$'
+mutate "a sweep starts a page whose steps take it past its actions" internal/automation/sweep_run.go \
+  's.replace("case st.Acted+steps > limits.Actions:", "case st.Acted > limits.Actions:")' $app -run '^TestASweepStopsAtItsActionsBeforeAPage$'
+mutate "a sweep goes on past its failures in a row" internal/automation/sweep_run.go \
+  's.replace("if st.FailedInARow >= s.sweep.Failures {", "if false {")' $app -run '^TestASweepWhoseStepFailsOnPageAfterPageStopsAsFailed$'
+mutate "a page that went well does not start the failures in a row again" internal/automation/sweep_run.go \
+  's.replace("\tp.st.FailedInARow = 0\n\treturn false, nil", "\treturn false, nil")' $app -run '^TestAPageOnWhichTheStepsWentWellStartsTheFailuresInARowAgain$'
+mutate "the conditions of a query scope are taken as answered by the search" internal/automation/sweep.go \
+  's.replace("if set.Of == ScopeQuery {\n\t\treturn pushdown{}", "if false {\n\t\treturn pushdown{}")' ./internal/automation/ -run '^TestAQueryScopeLeavesEveryConditionToBeJudgedOnEachPage$'
+mutate "a job put back for later rests only the second" internal/jobs/jobs.go \
+  's.replace("j.ID, restBeyondASecond(runErr).Seconds())", "j.ID, 0.0)")' $app -run '^TestAJobPutBackForLaterRestsAsLongAsItsHandlerAsked$'
+mutate "a batch put back rests longer than five minutes" internal/automation/sweep.go \
+  's.replace("return min(max(waited, time.Second), sweepMaxRest)", "return max(waited, time.Second)")' ./internal/automation/ -run '^TestABatchPutBackRestsAsLongAsItHasWaitedUpToFiveMinutes$'
+mutate "a busy machine fails the sweep" internal/automation/sweep_run.go \
+  's.replace("case e.Kind == apperr.KindBusy:\n\t\treturn jobs.ErrNotYet", "case false:\n\t\treturn jobs.ErrNotYet")' ./internal/automation/ -run '^TestABatchThatFindsTheMachineBusyWaitsAndTriesAgain$'
+mutate "a batch of a worker that shuts down is not queued again" internal/automation/sweep_run.go \
+  's.replace("if ctx.Err() != nil {\n\t\treturn jobs.ErrNotYet", "if false {\n\t\treturn jobs.ErrNotYet")' ./internal/automation/ -run '^TestABatchOfAWorkerThatShutsDownGoesBackToTheQueue$'
+mutate "a step stored as failed lets the steps after it run" internal/automation/sweep_run.go \
+  's.replace("return state == stepFailed, nil", "return state == stepDone \x26\x26 false, nil")' $app -run '^TestAStepThatFailedBeforeTheWorkerStoppedKeepsTheStepsAfterItFromThePage$'
+mutate "a page half done is counted again" internal/automation/sweep_run.go \
+  's.replace("st.Looked, st.After = st.Looked+1, \x26page", "st.After = \x26page").replace("\t\tfailed, err := s.sweepPage(", "\t\tst.Looked++\n\t\tfailed, err := s.sweepPage(")' $app -run '^TestAPageThatWasHalfDoneWhenTheWorkerStoppedIsCountedOnce$'
+mutate "a sweep that gets further still ends as stopped working" internal/automation/sweep_run.go \
+  's.replace("st.Job, st.Lines, st.ResumesInARow = job, []Step{}, 0", "st.Job, st.Lines = job, []Step{}")' $app -run '^TestASweepThatGoesOnAfterEachStopIsNotEndedAsStoppedWorking$'
+mutate "a take-over writes the place it read over the run" internal/automation/sweep_run.go \
+  's.replace("SET sweep = sweep || jsonb_build_object(\x27job\x27, $2::text,", "SET sweep = jsonb_set(sweep, \x27{lines}\x27, \x27[]\x27) || jsonb_build_object(\x27job\x27, $2::text,")' $app -run '^TestTakingOverASweepKeepsWhatItsLastJobStoredMeanwhile$'
+mutate "a run started twice hands its sweep on twice" internal/automation/sweep_run.go \
+  's.replace("err != nil || handed {", "err != nil {")' $app -run '^TestARunThatIsStartedTwiceHandsItsSweepOnOnce$'
+mutate "one sweep that cannot be read stops every resume" internal/automation/sweep_run.go \
+  's.replace("g.id, err))\n\t\t\tcontinue", "g.id, err))\n\t\t\treturn nil, nil, err")' $app -run '^TestOneRunWhoseSweepCannotBeReadDoesNotKeepTheOthersFromGoingOn$'
+mutate "a condition that cannot be judged is noted in every batch" internal/automation/sweep_run.go \
+  's.replace("unjudged == \"\" || p.st.Noted {", "unjudged == \"\" {")' $app -run '^TestAConditionThatCannotBeJudgedIsNotedOnceInTheRun$'
+mutate "a dry run cut off at a limit does not say so" internal/automation/sweep_dry.go \
+  's.replace("if st.Stopped != \"\" {", "if false {")' $app -run '^TestADryRunThatStoppedAtTheLimitOfPagesSaysItTriedPartOfTheScope$'
+mutate "asking again queues a second dry run" internal/automation/sweep_dry.go \
+  's.replace("if err != nil || open != uuid.Nil {", "if err != nil {")' $app -run '^TestAskingAgainForTheDryRunOverTheScopeFollowsTheOneUnderWay$'
+mutate "dry runs over a scope have no limit an hour" internal/automation/sweep_dry.go \
+  's.replace("if asked >= maxScopeTestsAnHour {", "if asked < 0 {")' $app -run '^TestSomeoneWhoAskedForTwentyDryRunsInAnHourMustWait$'
+mutate_web "the fix in one step is offered beside a Find pages step" src/views/rule-chain/chain-sweep.ts \
+  's.replace("(card.kind === \x27action\x27 \x26\x26 card.action.type === \x27find_pages\x27)", "false")' src/views/rule-chain/chain-sweep.test.ts
+mutate_web "the fix in one step puts the sweep after the steps that stay" src/views/rule-chain/chain-sweep.ts \
+  's.replace("[...kept.slice(0, before), ...block, ...kept.slice(before)]", "[...kept, ...block]")' src/views/rule-chain/chain-sweep.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

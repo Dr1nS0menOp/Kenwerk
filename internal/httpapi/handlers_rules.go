@@ -196,9 +196,21 @@ func (s *Server) handleRuleTest(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		PageID *uuid.UUID `json:"page_id"`
+		// Scope asks for the dry run of a sweep over its whole scope, in the background (spec 121,
+		// PLT-173): the answer names the job whose result is what the test would do.
+		Scope bool `json:"scope"`
 	}
 	if decodeJSON(w, r, maxSmallBody, &in) != nil {
 		badBody(w)
+		return
+	}
+	if in.Scope {
+		job, err := s.deps.Automation.TestScope(r.Context(), s.caller(r), id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"job_id": job})
 		return
 	}
 	out, err := s.deps.Automation.Test(r.Context(), s.caller(r), id, in.PageID)

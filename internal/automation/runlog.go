@@ -39,15 +39,23 @@ const (
 	RunFailed     = "failed"
 	RunPaused     = "paused"
 	RunInProgress = "running"
+	// A sweep that stopped at a limit is done for this run, and the next goes on where it stopped;
+	// one that stopped because the rule went off or changed ended before the end of its scope
+	// (spec 121, PLT-170, PLT-173).
+	RunAtLimit = "stopped_at_limit"
+	RunStopped = "stopped"
 )
 
 // RunStatuses are the values a status filter takes.
-var RunStatuses = []string{RunDone, RunNothing, RunPartlyFail, RunFailed, RunPaused, RunInProgress}
+var RunStatuses = []string{RunDone, RunNothing, RunPartlyFail, RunFailed, RunPaused, RunInProgress, RunAtLimit, RunStopped}
 
 // runStatusSQL turns the stored state of a run into its status. A failed run is partly failed
-// when some step of it was done before it failed.
+// when some step of it was done before it failed. A run is done with a report only when a sweep
+// stopped before the end of its scope: every other run with a report was skipped.
 const runStatusSQL = `(CASE
 	WHEN x.state IN ('queued', 'running') THEN 'running'
+	WHEN x.state = 'done' AND x.report IN ('limit_of_pages', 'limit_of_actions') THEN 'stopped_at_limit'
+	WHEN x.state = 'done' AND x.report <> '' THEN 'stopped'
 	WHEN x.state = 'done' THEN 'done'
 	WHEN x.state = 'skipped' AND x.report = 'paused_at_limit' THEN 'paused'
 	WHEN x.state = 'skipped' THEN 'nothing_to_do'
@@ -184,6 +192,16 @@ type LoggedRun struct {
 	CreatedAt   time.Time    `json:"created_at"`
 	FinishedAt  *time.Time   `json:"finished_at"`
 	TookMs      *int64       `json:"took_ms"`
+	// Sweep says, for a run of a sweep, how many pages it looked at and how many steps it took on
+	// them, and why it stopped before the end of its scope (PLT-170). It names no page.
+	Sweep *SweepCounts `json:"sweep,omitempty"`
+}
+
+// SweepCounts are the counts of a run of a sweep.
+type SweepCounts struct {
+	LookedAt int    `json:"looked_at"`
+	Acted    int    `json:"acted"`
+	Stopped  string `json:"stopped,omitempty"`
 }
 
 // RunLog is a page of the run log. Total is how many runs match, counted only for the first
@@ -268,7 +286,7 @@ func (s *Service) runsAfter(ctx context.Context, scope runScope, after *runCurso
 	}
 	n := scope.next()
 	rows, err := s.Pool.Query(ctx, `SELECT x.id, x.number, x.rule_id, r.name, r.space_id, `+runStatusSQL+`, x.state, x.report,
-		x.context, x.steps, x.created_at, x.finished_at`+runFrom+scope.where+fmt.Sprintf(`
+		x.context, x.steps, x.created_at, x.finished_at, x.sweep`+runFrom+scope.where+fmt.Sprintf(`
 		AND ($%[1]d::timestamptz IS NULL OR (x.created_at, x.id) < ($%[1]d, $%[2]d::uuid))`, n, n+1)+`
 		ORDER BY x.created_at DESC, x.id DESC LIMIT `+strconv.Itoa(runsPerPage+1), append(scope.args, at, key)...)
 	if err != nil {
@@ -292,11 +310,19 @@ func (s *Service) countRuns(ctx context.Context, c identity.Caller, q RunQuery) 
 // scanLoggedRun reads a row of the log. Its pages are still ids: nameThePages names them.
 func scanLoggedRun(row pgx.CollectableRow) (LoggedRun, error) {
 	var v LoggedRun
-	var rawContext, rawSteps []byte
-	// number may be NULL: a run from before the numbers began has none.
+	var rawContext, rawSteps, rawSweep []byte
+	// number may be NULL: a run from before the numbers began has none, and sweep is NULL for a
+	// run that does not sweep.
 	if err := row.Scan(&v.ID, &v.Number, &v.RuleID, &v.RuleName, &v.RuleSpaceID, &v.Status, &v.State, &v.Report,
-		&rawContext, &rawSteps, &v.CreatedAt, &v.FinishedAt); err != nil {
+		&rawContext, &rawSteps, &v.CreatedAt, &v.FinishedAt, &rawSweep); err != nil {
 		return v, err
+	}
+	if rawSweep != nil {
+		var st sweepState
+		if err := json.Unmarshal(rawSweep, &st); err != nil {
+			return v, err
+		}
+		v.Sweep = &SweepCounts{LookedAt: st.Looked, Acted: st.Acted, Stopped: st.Stopped}
 	}
 	var rc runContext
 	if err := json.Unmarshal(rawContext, &rc); err != nil {

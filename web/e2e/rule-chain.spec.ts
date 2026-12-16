@@ -182,6 +182,28 @@ test.describe('rules as a chain of cards', () => {
     await checkAccessibility(page);
   });
 
+  test('a page step under a schedule goes inside a For each step over the space in one step, and back', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Sweep fix');
+    const id = await makeRule(page, space.id, 'Weekly sweep', {
+      trigger: { kind: 'schedule', every: 'weekly', at: '09:00' },
+      actions: [{ type: 'add_label', label: 'stale' }],
+    });
+    await page.goto(`/rules/${id}`);
+    await card(page, /^Then: Add a label.*1 problem/).click();
+    await page.getByRole('button', { name: 'Run this for each page of the space' }).click();
+    await expect(card(page, /^For each: /)).toBeVisible();
+    await expect(
+      card(page, /^Inside the For each step\. Then: Add a label\W+Adds the label stale$/),
+    ).toBeVisible();
+    await expect(page.getByText('This step may not fit its trigger')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Undo the last change' }).click();
+    await expect(card(page, /^Then: Add a label.*1 problem/)).toBeVisible();
+    await expect(page.locator('.arm-head')).toHaveCount(0);
+  });
+
   test('More exports and deletes after asking, and the Runs tab tests', async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password);
     const space = await newSpace(page, 'More');

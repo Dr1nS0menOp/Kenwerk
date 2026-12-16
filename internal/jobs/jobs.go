@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,6 +45,27 @@ var ErrNotYet = errors.New("jobs: not yet")
 // cancelled: nothing failed, so it is not logged as an error and does not count among the jobs that
 // failed. A job keeps the statuses it always had, so no reader of them changes.
 var ErrCancelled = errors.New("jobs: cancelled, what the job was for is gone")
+
+// NotYetFor is ErrNotYet for a handler that backs off: the job rests this long before it is taken
+// again. A rest under a second is the second of ErrNotYet.
+func NotYetFor(rest time.Duration) error { return notYet{rest: rest} }
+
+// notYet is the error of NotYetFor.
+type notYet struct{ rest time.Duration }
+
+func (e notYet) Error() string { return ErrNotYet.Error() }
+
+func (e notYet) Unwrap() error { return ErrNotYet }
+
+// restBeyondASecond is how much longer than the second of ErrNotYet the handler asked the job to
+// rest; zero for plain ErrNotYet.
+func restBeyondASecond(err error) time.Duration {
+	var later notYet
+	if !errors.As(err, &later) || later.rest <= time.Second {
+		return 0
+	}
+	return later.rest - time.Second
+}
 
 // Job is one unit of queued work.
 type Job struct {
@@ -81,6 +103,17 @@ type Service struct {
 	lease       leaseTiming
 	beat        leaseTiming
 	interrupted map[string]Interrupted
+	// groups bound how many jobs of some kinds run at once on the whole installation.
+	groups []Group
+}
+
+// Group is a set of job kinds of which at most Max run at once on the whole installation, over
+// every node: two sweeps of rules at once, for one (spec 121, PLT-173). A job of a group that is
+// full waits in the queue, and other jobs pass it.
+type Group struct {
+	Name  string
+	Kinds []string
+	Max   int
 }
 
 // Interrupted is told of a job of its kind that a stopped worker left running, in the
@@ -119,6 +152,20 @@ func (s *Service) RegisterLong(kind string, h Handler) {
 	s.longKinds = append(s.longKinds, kind)
 }
 
+// Limit makes the kinds of g a group: at most g.Max of them run at once, over every node. Their
+// handlers are registered on their own, as long jobs.
+func (s *Service) Limit(g Group) { s.groups = append(s.groups, g) }
+
+// groupOf gives the group a kind belongs to, if any.
+func (s *Service) groupOf(kind string) (Group, bool) {
+	for _, g := range s.groups {
+		if slices.Contains(g.Kinds, kind) {
+			return g, true
+		}
+	}
+	return Group{}, false
+}
+
 // kinds lists the job kinds this node has a handler for.
 func (s *Service) kinds() []string {
 	out := make([]string, 0, len(s.handlers))
@@ -148,6 +195,28 @@ func (s *Service) LiveForRun(ctx context.Context, tx pgx.Tx, kind string, runID 
 	return live, err
 }
 
+// OpenForRule returns the job of a kind that a person queued for a rule in one form (the rule_id and
+// hash of its payload) and that waits or runs, or uuid.Nil when there is none. It reads in the
+// caller's transaction, so a lock the caller holds covers the answer.
+func (s *Service) OpenForRule(ctx context.Context, tx pgx.Tx, kind string, createdBy, ruleID uuid.UUID, hash string) (uuid.UUID, error) {
+	var open uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM jobs WHERE kind = $1 AND created_by = $2 AND status IN ('queued', 'running')
+		AND payload->>'rule_id' = $3 AND payload->>'hash' = $4 LIMIT 1`, kind, createdBy, ruleID.String(), hash).Scan(&open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return open, err
+}
+
+// CountInLastHour counts the jobs of a kind that a person queued in the last hour, whatever became
+// of them. It reads in the caller's transaction.
+func (s *Service) CountInLastHour(ctx context.Context, tx pgx.Tx, kind string, createdBy uuid.UUID) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = $1 AND created_by = $2 AND created_at > now() - interval '1 hour'`,
+		kind, createdBy).Scan(&n)
+	return n, err
+}
+
 // Get returns a job to the user who started it.
 func (s *Service) Get(ctx context.Context, userID, id uuid.UUID) (Job, error) {
 	var j Job
@@ -158,6 +227,26 @@ func (s *Service) Get(ctx context.Context, userID, id uuid.UUID) (Job, error) {
 		return j, apperr.NotFound()
 	}
 	return j, err
+}
+
+// Statuses gives the status of each of these jobs that exists, for a module that hands its work
+// from one job to the next and must notice when a worker stopped halfway (spec 121, PLT-173).
+func (s *Service) Statuses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	out := map[uuid.UUID]string{}
+	rows, err := s.pool.Query(ctx, "SELECT id, status FROM jobs WHERE id = ANY($1)", ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var status string
+		if err := rows.Scan(&id, &status); err != nil {
+			return nil, err
+		}
+		out[id] = status
+	}
+	return out, rows.Err()
 }
 
 // Recent lists the latest jobs for the console. Payloads stay out: they can hold
@@ -250,19 +339,36 @@ func (s *Service) isHeld(ctx context.Context) (bool, error) {
 func (s *Service) claimNext(ctx context.Context, skippedKinds []string) (Job, bool, error) {
 	var j Job
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Only kinds this node has a handler for: during an upgrade a newer node may queue a
-		// kind this release does not know, which must wait for a node that does (OPS-070).
-		err := tx.QueryRow(ctx, `SELECT id, kind, status, payload, created_by, created_at FROM jobs
-			WHERE status = 'queued' AND kind = ANY($2) AND NOT kind = ANY($1)
-			  AND (started_at IS NULL OR started_at < now() - interval '1 second')
-			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
-			append([]string{}, skippedKinds...), s.kinds()).
-			Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
-		if err != nil {
+		skipped := append([]string{}, skippedKinds...)
+		// Each pass either claims a job or finds its group full and leaves that group out, so it
+		// ends after one pass more than there are groups.
+		for range len(s.groups) + 1 {
+			// Only kinds this node has a handler for: during an upgrade a newer node may queue a
+			// kind this release does not know, which must wait for a node that does (OPS-070).
+			err := tx.QueryRow(ctx, `SELECT id, kind, status, payload, created_by, created_at FROM jobs
+				WHERE status = 'queued' AND kind = ANY($2) AND NOT kind = ANY($1)
+				  AND (started_at IS NULL OR started_at < now() - interval '1 second')
+				ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
+				skipped, s.kinds()).
+				Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
+			if err != nil {
+				return err
+			}
+			g, limited := s.groupOf(j.Kind)
+			if limited {
+				full, err := groupFull(ctx, tx, g)
+				if err != nil {
+					return err
+				}
+				if full {
+					skipped = append(skipped, g.Kinds...)
+					continue
+				}
+			}
+			_, err = tx.Exec(ctx, "UPDATE jobs SET status = 'running', started_at = now(), heartbeat_at = now() WHERE id = $1", j.ID)
 			return err
 		}
-		_, err = tx.Exec(ctx, "UPDATE jobs SET status = 'running', started_at = now(), heartbeat_at = now() WHERE id = $1", j.ID)
-		return err
+		return pgx.ErrNoRows
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, false, nil
@@ -271,6 +377,21 @@ func (s *Service) claimNext(ctx context.Context, skippedKinds []string) (Job, bo
 		return Job{}, false, err
 	}
 	return j, true, nil
+}
+
+// groupFull says whether as many jobs of the group run as it allows. The lock is held until the
+// claim commits, so two nodes that claim a job of one group at once count one after the other: the
+// second sees the first one running. A transaction lock works through a pooler, which a session
+// lock does not.
+func groupFull(ctx context.Context, tx pgx.Tx, g Group) (bool, error) {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('jobs-group:' || $1, 0))", g.Name); err != nil {
+		return false, err
+	}
+	var running int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE status = 'running' AND kind = ANY($1)", g.Kinds).Scan(&running); err != nil {
+		return false, err
+	}
+	return running >= g.Max, nil
 }
 
 // runClaimed runs a job claimed at asked and stores how it ended, or queues it again when its
@@ -289,8 +410,11 @@ func (s *Service) runClaimed(ctx context.Context, j Job, asked time.Time) error 
 	if errors.Is(runErr, ErrNotYet) {
 		requeue, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		// started_at stays: it marks when the job last tried, which the claim reads.
-		_, err := s.pool.Exec(requeue, "UPDATE jobs SET status = 'queued' WHERE id = $1 AND status = 'running'", j.ID)
+		// started_at marks when the job last tried, and the claim takes it a second after. A
+		// longer rest moves it on, so the claim takes the job that much later.
+		_, err := s.pool.Exec(requeue, `UPDATE jobs SET status = 'queued',
+			started_at = CASE WHEN $2 > 0 THEN now() + make_interval(secs => $2) ELSE started_at END WHERE id = $1 AND status = 'running'`,
+			j.ID, restBeyondASecond(runErr).Seconds())
 		return err
 	}
 	if errors.Is(runErr, errCutShort) && !errors.Is(runErr, ErrCancelled) {

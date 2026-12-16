@@ -467,8 +467,9 @@ var crossings = map[crossing]int{
 	// Document control resolves the people, groups and roles a review state names when a
 	// round starts, inside the transaction of the step, and names them on the panel and in
 	// the editor (spec 064, DOC-200, DOC-201), and the groups asked to confirm reading
-	// (DOC-820).
-	{"internal/pages", "group_members"}: 5,
+	// (DOC-820), and the condition "made by a member of" that a sweep of a rule answers in its
+	// listing, so a page that cannot hold is never loaded (spec 121, PLT-173).
+	{"internal/pages", "group_members"}: 6,
 	// Pruning the audit log stops at the oldest entry of document control, which only the
 	// pages module can tell from its tables (spec 064, DOC-1002).
 	{"internal/pages", "audit_events"}: 2,

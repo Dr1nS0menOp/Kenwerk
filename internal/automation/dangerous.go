@@ -91,12 +91,6 @@ func (a Action) copiesElsewhere(ruleSpace *uuid.UUID) bool {
 	return ruleSpace == nil || *a.SpaceID != *ruleSpace
 }
 
-// inSweep says whether a step runs for every page of a scope, which makes a page step
-// dangerous (PLT-177). Nothing sweeps yet: wave AU13 builds the sweep over a *for each* step
-// and answers true here for the page steps inside one, so the guard counts them without
-// another change to it.
-func (Definition) inSweep(stepAt) bool { return false }
-
 // dangerousSteps lists the dangerous steps of a definition, in order, for a rule of this
 // space (nil: of the instance), the steps inside the arm of a For each step as well: it goes
 // through each page of a set, so a step in it does more than the same step at the top. It is

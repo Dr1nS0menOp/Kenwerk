@@ -854,6 +854,7 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-event-failures", Every: 24 * time.Hour, Run: a.failures.Purge},
 		{Name: "run-schedules", Every: time.Minute, Run: a.automation.RunSchedules},
 		{Name: "purge-rule-runs", Every: 24 * time.Hour, Run: a.automation.PurgeRuns},
+		{Name: "resume-sweeps", Every: time.Minute, Run: a.automation.ResumeSweeps},
 		{Name: "forget-replaced-rule-secrets", Every: 24 * time.Hour, Run: a.automation.PurgeSecrets},
 		{Name: "tell-owners-of-skipped-values", Every: time.Hour, Run: a.automation.NotifySkippedValues},
 		// Often, so a delivery waits seconds; a run goes on while deliveries are due (spec 015, H10).

@@ -229,6 +229,8 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID) error {
 	switch {
 	case err == nil:
 		return s.finish(ctx, r, report)
+	case errors.Is(err, errHandedOff):
+		return nil // a job of the sweep goes on with the run, and ends it
 	case errors.Is(err, errRunEnded):
 		return nil // settled without this worker, which leaves it as it ended
 	}
@@ -441,6 +443,9 @@ func (s *Service) perform(ctx context.Context, r *run) (string, error) {
 		if reason := verdict(r.rule.Definition.Conditions.holds(f, s.now())); reason != "" {
 			return reason, nil
 		}
+	}
+	if r.rule.Definition.sweepStep() >= 0 {
+		return s.startSweep(ctx, r)
 	}
 	return "", s.runSteps(ctx, r)
 }
@@ -747,6 +752,8 @@ type TestResult struct {
 	// accepts for a day. A test by an assistant, a script or a service account is never counted.
 	// A test of someone else, or one that stopped at a condition, is never counted.
 	Counted bool `json:"counted"`
+	// Scope says how far the dry run of a sweep went through its scope; it is there only for one.
+	Scope *ScopeTally `json:"scope,omitempty"`
 }
 
 // Test says what a rule would do for a page, and changes nothing. It reads pages as the
@@ -764,6 +771,12 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 	}
 	if len(rule.Problems) > 0 {
 		out.Outcome = "rule_has_problems"
+		return out, nil
+	}
+	if rule.Definition.sweepStep() >= 0 {
+		// A sweep is tried over its whole scope, in the background (TestScope); a try on one page
+		// would say nothing about the pages it acts on.
+		out.Outcome = outcomeTestTheScope
 		return out, nil
 	}
 	held, err := s.holds(ctx, c, rule)
@@ -797,11 +810,7 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 		return out, err
 	}
 	out.Outcome, out.Steps = "would_run", r.steps
-	writes := false
-	rule.Definition.walkSteps(func(at stepAt) {
-		writes = writes || at.action.Type == ActComment || at.action.Type == ActTask || at.action.Type == ActTemplate
-	})
-	if writes {
+	if writesIntoPages(rule.Definition) {
 		out.Warnings = append(out.Warnings, "writes_into_page")
 	}
 	out.Hash, out.Touches = rule.DefinitionHash, touchesOf(rule.Definition, rule.SpaceID, r.steps)

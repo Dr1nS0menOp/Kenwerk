@@ -157,12 +157,15 @@ function Steps({ run }: { run: LoggedRun }) {
 function RunRow({
   run,
   showRule,
+  showPages,
   columns,
   opened,
   onToggle,
 }: {
   run: LoggedRun;
   showRule: boolean;
+  /** The column of the pages a sweep looked at, there when a run of the table is a sweep. */
+  showPages: boolean;
   columns: number;
   opened: boolean;
   onToggle: () => void;
@@ -202,6 +205,13 @@ function RunRow({
             {t(`automation.status_${run.status}`, { defaultValue: run.status })}
           </span>
         </td>
+        {showPages && (
+          <td>
+            {run.sweep
+              ? t('automation.sweepPages', { count: run.sweep.looked_at, acted: run.sweep.acted })
+              : ''}
+          </td>
+        )}
         <td>{tookWords(run.took_ms)}</td>
       </tr>
       {opened && (
@@ -251,7 +261,8 @@ export function RunTable({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const columns = showRule ? 6 : 5;
+  const showPages = runs.some((run) => run.sweep !== undefined);
+  const columns = 5 + (showRule ? 1 : 0) + (showPages ? 1 : 0);
   const toggle = (id: string) =>
     setOpen((now) => {
       const next = new Set(now);
@@ -272,6 +283,7 @@ export function RunTable({
               <th scope="col">{t('automation.run')}</th>
               {showRule && <th scope="col">{t('automation.rule')}</th>}
               <th scope="col">{t('automation.status')}</th>
+              {showPages && <th scope="col">{t('automation.pages')}</th>}
               <th scope="col">{t('automation.took')}</th>
             </tr>
           </thead>
@@ -282,6 +294,7 @@ export function RunTable({
                 key={run.id}
                 run={run}
                 showRule={showRule}
+                showPages={showPages}
                 columns={columns}
                 opened={open.has(run.id)}
                 onToggle={() => toggle(run.id)}
