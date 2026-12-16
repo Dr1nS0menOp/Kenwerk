@@ -35,6 +35,7 @@ function useHeadings(chain: Chain) {
       return t('ruleChain.values.fromTrigger', { title: first ? t(titleKey(first)) : '' });
     }
     if (from === 'rule') return t('ruleChain.values.fromRule');
+    if (from === 'hook') return t('ruleChain.values.fromHook');
     if (from.startsWith('step/')) {
       const number = Number(from.slice('step/'.length));
       const card = stepCard(chain, number);

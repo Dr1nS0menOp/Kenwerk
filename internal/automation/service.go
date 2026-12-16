@@ -120,7 +120,10 @@ type Rule struct {
 	LastRunAt  *time.Time `json:"last_run_at"`
 	LastState  string     `json:"last_state"`
 	HasHook    bool       `json:"has_hook"`
-	Problems   []Problem  `json:"problems"`
+	// Hook is the incoming address of a rule with the trigger incoming, as one rule is read: signed
+	// or not, and what it refused this hour (PLT-179). It never holds a secret.
+	Hook     *HookAddress `json:"hook"`
+	Problems []Problem    `json:"problems"`
 	// Format is the oldest format that holds the definition, worked out from it (spec 121, D32):
 	// 1 unless it uses something a previous release does not know.
 	Format int `json:"format"`
@@ -402,7 +405,14 @@ func (s *Service) Get(ctx context.Context, c identity.Caller, id uuid.UUID) (Rul
 	if err := s.mayManage(ctx, c, r.SpaceID); err != nil {
 		return r, err
 	}
-	return s.forViewer(ctx, c, r)
+	if r, err = s.forViewer(ctx, c, r); err != nil {
+		return r, err
+	}
+	// The address is the holder's to hand out, so the holder alone sees it (spec 121, D192).
+	if r.YouHold && r.Definition.Trigger.Kind == TriggerIncoming {
+		r.Hook, err = s.hookOf(ctx, r.ID)
+	}
+	return r, err
 }
 
 // forViewer adds what the person asking needs to see of a rule: its problems, and whether
@@ -1329,8 +1339,19 @@ func (s *Service) NewHook(ctx context.Context, c identity.Caller, id uuid.UUID) 
 	}
 	token := base64.RawURLEncoding.EncodeToString(secret)
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := lockHeld(ctx, tx, r); err != nil {
+			return err
+		}
+		// An unsigned address replaces a signed one too: a rule has one address (spec 121, D170).
+		if _, _, err := lockHookOf(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := forgetSeenCalls(ctx, tx, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO automation_hooks (rule_id, token_hash) VALUES ($1, $2)
-			ON CONFLICT (rule_id) DO UPDATE SET token_hash = EXCLUDED.token_hash`, id, hashToken(token)); err != nil {
+			ON CONFLICT (rule_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, id = NULL, secret = NULL,
+				old_secret = NULL, old_until = NULL`, id, hashToken(token)); err != nil {
 			return err
 		}
 		return s.recordChange(ctx, tx, c, "rule.hook_changed", r)
@@ -1382,6 +1403,12 @@ func (s *Service) SetRunsPerHour(ctx context.Context, c identity.Caller, limit i
 
 // PurgeRuns removes the log past its 30 days (PLT-031).
 func (s *Service) PurgeRuns(ctx context.Context) error {
-	_, err := s.Pool.Exec(ctx, "DELETE FROM automation_runs WHERE created_at < now() - make_interval(days => $1)", runLogDays)
+	if _, err := s.Pool.Exec(ctx, "DELETE FROM automation_runs WHERE created_at < now() - make_interval(days => $1)", runLogDays); err != nil {
+		return err
+	}
+	// A node of the previous release ends a run without removing the words of a body, so an ended run
+	// loses them after a day anyway. A run that has not ended keeps them: it runs on them (spec 121,
+	// D174).
+	_, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET context = context - 'hook' WHERE context ? 'hook' AND NOT ("+runUnderWay+") AND created_at < now() - interval '1 day'")
 	return err
 }

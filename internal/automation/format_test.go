@@ -68,6 +68,8 @@ var newFields = map[string]string{
 	"condition.people":     "only a person condition reads it, a kind the previous release refuses as a problem",
 	"condition.groups":     "only a person condition reads it, a kind the previous release refuses as a problem",
 	"condition.language":   "only a query condition reads it, a kind the previous release refuses as a problem",
+	// The signed incoming calls of wave AU9.
+	"trigger.fields": "only a signed call fills its values, which the previous release never receives, and it refuses a {hook.…} value as unknown",
 }
 
 // kindsInSource reads the string constants of this package whose names start with prefix, so a

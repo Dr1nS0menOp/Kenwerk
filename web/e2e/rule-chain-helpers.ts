@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { expect } from './helpers';
 
 export interface Definition {
-  trigger: { kind: string; every?: string; at?: string };
+  trigger: { kind: string; every?: string; at?: string; fields?: { name: string; path: string }[] };
   conditions?: unknown;
   actions: Record<string, unknown>[];
 }

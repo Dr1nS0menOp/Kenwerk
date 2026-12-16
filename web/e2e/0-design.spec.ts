@@ -3058,6 +3058,48 @@ test.describe('the look of every kind of screen', () => {
           await page.context().close();
         });
 
+        test('RuleScreen: a signed incoming address, its secret shown once, then the address', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          // A rule of its own, so the picture above and a second try never see a signed address.
+          const res = await page.request.post(`/api/v1/spaces/${spaceId}/rules`, {
+            data: {
+              name: 'Take in a signed call',
+              enabled: false,
+              definition: {
+                trigger: { kind: 'incoming' },
+                actions: [{ type: 'find_pages' }, { type: 'add_label', label: 'called' }],
+              },
+            },
+          });
+          expect(res.status(), await res.text()).toBe(201);
+          const signedRuleId = ((await res.json()) as { id: string }).id;
+          await page.goto(`/rules/${signedRuleId}/settings`);
+          await page.getByRole('button', { name: 'Make a signed address' }).click();
+          const shown = page.getByRole('dialog', { name: 'The address and secret of this webhook' });
+          await expect(shown.getByText(/^whsec_/)).toBeVisible();
+          // The address and secret differ on every run, so the picture hides them.
+          await picture(page, 'rule-hook-secret', [shown.locator('code')]);
+          await checkAccessibility(page);
+          // The close icon in the head and the Close button at the foot share a name; this is the foot.
+          await shown.getByRole('button', { name: 'Close' }).last().click();
+          await expect(page.getByRole('button', { name: 'Make a new secret' })).toBeVisible();
+          // The address sits at the end of the settings, and picture() centres the sticky entry of the
+          // settings sidebar, which moves the page and cuts the section off; the section alone is
+          // pictured instead.
+          const signedSection = page.locator('section.rule-settings > section', {
+            has: page.getByRole('heading', { name: 'Incoming webhook' }),
+          });
+          await useFixedFont(page);
+          await page.evaluate(() => document.fonts.ready);
+          await expect(signedSection).toHaveScreenshot('rule-settings-incoming-signed.png', {
+            mask: [signedSection.locator('code')],
+          });
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
         test('RuleScreen: the question before someone else takes a rule over, with its reason', async ({
           browser,
         }) => {

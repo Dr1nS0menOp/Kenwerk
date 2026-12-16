@@ -25,7 +25,12 @@ const (
 	KindAttachment = "attachment"
 	KindLabel      = "label"
 	KindPerson     = "person"
+	// KindHook is a field of the body of an incoming call, named by the holder (PLT-181).
+	KindHook = "hook"
 )
+
+// hookValuePrefix starts the name of a value of the body of an incoming call: {hook.<name>}.
+const hookValuePrefix = KindHook + "."
 
 // Where a value comes from, for the heading the picker puts above it: the trigger, the rule
 // itself, or a Find pages step, written "step/<n>" as the problems write a step's place.
@@ -34,6 +39,8 @@ const (
 	FromRule    = "rule"
 	// FromFound is how the catalogue says that a Find pages step gives a value; a step writes it as its place.
 	FromFound = "found"
+	// FromHook is the body of the incoming call that started the run.
+	FromHook = "hook"
 )
 
 // Value is one placeholder a step may use, as the picker lists it.
@@ -61,6 +68,8 @@ const (
 	subjectPerson
 	subjectStarter
 	subjectFound
+	// subjectHook is the body of an incoming call: only a signed call brings one.
+	subjectHook
 )
 
 // valueDef is a value of the catalogue.
@@ -122,6 +131,21 @@ func byName(name string) (valueDef, bool) {
 	return catalogue[i], true
 }
 
+// hookValue is the value of a field of the body that the holder named. It fills text only, and
+// never a condition (spec 121, D177).
+func hookValue(field string) valueDef {
+	return valueDef{name: hookValuePrefix + field, kind: KindHook, needs: subjectHook}
+}
+
+// valueNamed is the value a run fills in for a name the check let through: one of the catalogue,
+// or one of the body of an incoming call.
+func valueNamed(name string) (valueDef, bool) {
+	if field, ok := strings.CutPrefix(name, hookValuePrefix); ok {
+		return hookValue(field), true
+	}
+	return byName(name)
+}
+
 // aboutPage is what a page event is about.
 const aboutPage = subjectPage | subjectSpace | subjectStarter
 
@@ -129,8 +153,9 @@ const aboutPage = subjectPage | subjectSpace | subjectStarter
 // TestEveryTriggerSaysWhatItGives fails for a new one that is not listed. The person of an event
 // is the first one it names: the first person mentioned, the first given a task, the new owner.
 var triggerSubjects = map[string]subject{
-	TriggerSchedule:       subjectNone,
-	TriggerIncoming:       subjectNone,
+	TriggerSchedule: subjectNone,
+	// An incoming call brings the fields of its body that the holder named (PLT-181).
+	TriggerIncoming:       subjectHook,
 	TriggerManual:         aboutPage,
 	"page.published":      aboutPage,
 	"page.edited":         aboutPage,
@@ -209,23 +234,44 @@ type outlook struct {
 	// item is the place of the For each step it stands inside, or "" outside one. Inside, the page
 	// is the page of each item, whatever the trigger gives (D1).
 	item string
+	// hook names the fields of the body of an incoming call that the holder listed (PLT-181).
+	hook []string
+}
+
+// hookFields names the fields of the body the trigger lists, in their order.
+func (d Definition) hookFields() []string {
+	names := make([]string, 0, len(d.Trigger.Fields))
+	for _, f := range d.Trigger.Fields {
+		names = append(names, f.Name)
+	}
+	return names
 }
 
 // outlookAt is the outlook of a step, at the top of the rule or inside a For each step.
 func (d Definition) outlookAt(s stepAt, inSpace bool) outlook {
 	if s.inArm {
-		return outlook{have: d.baseSubjects(inSpace) | subjectPage, item: whereStep(s.index)}
+		return outlook{have: d.baseSubjects(inSpace) | subjectPage, item: whereStep(s.index), hook: d.hookFields()}
 	}
-	return outlook{have: d.subjectsAt(s.index, inSpace), found: d.foundFrom(s.index)}
+	return outlook{have: d.subjectsAt(s.index, inSpace), found: d.foundFrom(s.index), hook: d.hookFields()}
 }
 
 // conditionOutlook is the outlook of the conditions of a rule, or of the arm at step arm when
 // arm is not negative. They are judged for the page of the trigger, or for each item of the arm.
+// Conditions do not judge the body of a call (D177), so they get no fields of it.
 func (d Definition) conditionOutlook(arm int, inSpace bool) outlook {
 	if arm < 0 {
 		return outlook{have: d.baseSubjects(inSpace)}
 	}
 	return outlook{have: d.baseSubjects(inSpace) | subjectPage, item: whereStep(arm)}
+}
+
+// named finds a value by its name: one of the catalogue, or a field of the body that the trigger
+// lists. A field the trigger does not list does not exist.
+func (o outlook) named(name string) (valueDef, bool) {
+	if field, ok := strings.CutPrefix(name, hookValuePrefix); ok {
+		return hookValue(field), slices.Contains(o.hook, field)
+	}
+	return byName(name)
 }
 
 // from says what gives a value, for the heading the picker puts above it.
@@ -235,6 +281,8 @@ func (o outlook) from(v valueDef) string {
 		return o.found
 	case v.needs == subjectNone:
 		return FromRule
+	case v.needs == subjectHook:
+		return FromHook
 	case v.needs == subjectPage && o.item != "":
 		return o.item
 	}
@@ -242,13 +290,20 @@ func (o outlook) from(v valueDef) string {
 }
 
 // values lists the values offered, in the order the picker shows them: those of a condition only
-// when conditions is true.
+// when conditions is true. The fields of a body come last, in the order the trigger lists them.
 func (o outlook) values(conditions bool) []Value {
 	out := []Value{}
 	for _, v := range catalogue {
 		if v.withText || (conditions && !v.inCondition) || (v.needs != subjectNone && o.have&v.needs == 0) {
 			continue
 		}
+		out = append(out, Value{Name: v.name, Kind: v.kind, From: o.from(v)})
+	}
+	if conditions || o.have&subjectHook == 0 {
+		return out
+	}
+	for _, field := range o.hook {
+		v := hookValue(field)
 		out = append(out, Value{Name: v.name, Kind: v.kind, From: o.from(v)})
 	}
 	return out
@@ -349,7 +404,23 @@ func (d Definition) valueProblems(inSpace bool) []Problem {
 				out = append(out, outsideTextProblems(s, f)...)
 			}
 		}
+		out = append(out, addressValueProblems(s)...)
 	})
+	return out
+}
+
+// addressValueProblems refuses a value in the address of a call. The address is never filled in,
+// so a value there would be sent as it was typed; and a value from outside, such as a field of the
+// body of an incoming call, must never choose where a call goes (spec 121, D14).
+func addressValueProblems(s stepAt) []Problem {
+	if !s.action.namesHost() {
+		return nil
+	}
+	var out []Problem
+	for _, name := range placeholdersIn(s.action.Address) {
+		out = append(out, Problem{Step: s.index, Where: s.where, Kind: kindInput, Field: "address", Value: name,
+			Code: "value_in_address", Message: fmt.Sprintf("The address of a call takes no value, so {%s} cannot stand in it.", name)})
+	}
 	return out
 }
 
@@ -394,7 +465,7 @@ func placeholdersOutsideText(body string) []string {
 
 func valueProblem(s stepAt, look outlook, field, name string) (Problem, bool) {
 	p := Problem{Step: s.index, Where: s.where, Kind: kindInput, Field: field, Value: name}
-	v, exists := byName(name)
+	v, exists := look.named(name)
 	switch {
 	case !exists:
 		p.Code, p.Message = "unknown_value", fmt.Sprintf("The value {%s} does not exist.", name)

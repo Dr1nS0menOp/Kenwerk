@@ -10,6 +10,7 @@ import { entryIntroKey, spaceEntryAt } from './space-sections';
 import { ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
 import { Notice } from '../components/notice';
 import { SwitchOnDialog } from './switch-on';
+import { HookAddress } from './rule-chain/hook-address';
 import { sweeps, useScopeTest } from './scope-test';
 import { AutomationScreen } from './automation/automation-screen';
 import type { AutomationTab } from './automation/automation-model';
@@ -562,26 +563,6 @@ export function RunLog({ rule }: { rule: Rule }) {
   );
 }
 
-export function HookAddress({ rule }: { rule: Rule }) {
-  const { t } = useTranslation();
-  const make = useMutation({ mutationFn: () => api.post<{ address: string }>(`/rules/${rule.id}/hook`) });
-  return (
-    <section>
-      <h2>{t('rules2.hookTitle')}</h2>
-      <p className="muted">{t('rules2.hookHelp')}</p>
-      <ErrorNote error={make.error} />
-      {make.data && (
-        <p>
-          <code>{make.data.address}</code>
-        </p>
-      )}
-      <button type="button" onClick={() => make.mutate()}>
-        {rule.has_hook ? t('rules2.hookRenew') : t('rules2.hookMake')}
-      </button>
-    </section>
-  );
-}
-
 function RuleForm({ rule }: { rule: Rule }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -658,7 +639,7 @@ function RuleForm({ rule }: { rule: Rule }) {
           {t('common.save')}
         </button>
       </form>
-      {rule.definition.trigger.kind === 'incoming' && <HookAddress rule={rule} />}
+      {rule.definition.trigger.kind === 'incoming' && rule.you_hold && <HookAddress rule={rule} />}
       <TestRun rule={rule} />
       <RunLog rule={rule} />
     </>

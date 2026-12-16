@@ -47,10 +47,7 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("POST /api/v1/admin/rules", admin, on(s.handleInstanceRuleCreate))
 	r.HandleFunc("GET /api/v1/admin/automation", admin, on(s.handleAutomationLimit))
 	r.HandleFunc("PUT /api/v1/admin/automation", SessionOnly(admin), on(s.handleAutomationLimitSet))
-	// Public: an outside system has no session here. The 256-bit token in the address
-	// is the permission, it is stored hashed, an unknown token is a plain 404, and the
-	// rule still acts only as its account, within its limit of runs per hour.
-	r.HandleFunc("POST /hooks/{token}", Public, on(s.handleIncomingHook))
+	s.registerHookRoutes(on)
 
 	r.HandleFunc("GET /api/v1/spaces/{id}/webhooks", manage, s.handleSpaceWebhooks)
 	r.HandleFunc("POST /api/v1/spaces/{id}/webhooks", manage, s.handleSpaceWebhookCreate)
@@ -221,9 +218,34 @@ func (s *Server) handleRuleTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handleRuleHook makes the incoming address of a rule. With signed it is a signed address and its
+// secret, or a new secret for the signed address the rule has, or with new_address a new address
+// as well (spec 121, PLT-179); without it, an unsigned address as before, so an older screen keeps
+// working (D170). The answer is shown once.
 func (s *Server) handleRuleHook(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
+		return
+	}
+	var in struct {
+		Signed     bool `json:"signed"`
+		NewAddress bool `json:"new_address"`
+	}
+	if r.ContentLength != 0 && decodeJSON(w, r, maxSmallBody, &in) != nil {
+		badBody(w)
+		return
+	}
+	if in.Signed {
+		sign := s.deps.Automation.SignHook
+		if in.NewAddress {
+			sign = s.deps.Automation.NewSignedAddress
+		}
+		made, err := sign(r.Context(), s.caller(r), id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, made)
 		return
 	}
 	token, err := s.deps.Automation.NewHook(r.Context(), s.caller(r), id)

@@ -443,6 +443,7 @@ func TestEverySealedColumnIsKnown(t *testing.T) {
 		"identity/factors.go":    "totp_credentials.secret_sealed",
 		"webhooks/webhooks.go":   "webhook_endpoints.secret and old_secret",
 		"automation/outgoing.go": "automation_secrets.secret and old_secret",
+		"automation/incoming.go": "automation_hooks.secret and old_secret",
 		"app/account_mail.go":    "mail_queue.sealed",
 		"mail/server.go":         "mail_server.password_sealed",
 		"settings/secret.go":     "seals for its callers: the three sealed columns of connections",

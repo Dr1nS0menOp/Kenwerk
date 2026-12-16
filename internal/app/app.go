@@ -856,6 +856,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-rule-runs", Every: 24 * time.Hour, Run: a.automation.PurgeRuns},
 		{Name: "resume-sweeps", Every: time.Minute, Run: a.automation.ResumeSweeps},
 		{Name: "forget-replaced-rule-secrets", Every: 24 * time.Hour, Run: a.automation.PurgeSecrets},
+		// The ids, counts and replaced secrets that incoming calls left behind (spec 121, PLT-180).
+		{Name: "forget-incoming-calls", Every: 10 * time.Minute, Run: a.automation.PurgeIncoming},
 		{Name: "tell-owners-of-skipped-values", Every: time.Hour, Run: a.automation.NotifySkippedValues},
 		// Often, so a delivery waits seconds; a run goes on while deliveries are due (spec 015, H10).
 		{Name: "deliver-webhooks", Every: 5 * time.Second, Run: a.webhooks.DeliverDue},

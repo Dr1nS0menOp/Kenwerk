@@ -137,14 +137,41 @@ test.describe('the tabs of a rule', () => {
     await expect(page.getByText('Acts in')).toBeVisible();
     await expect(page.getByText('Acts as')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Incoming webhook' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Make the address' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Make a signed address' })).toBeVisible();
     await checkAccessibility(page);
 
-    // The settings of the trigger no longer hold the address.
+    // The settings of the trigger no longer hold the address; they hold the fields of the body.
     await page.goto(`/rules/${id}`);
     await card(page, /^When/).click();
-    await expect(page.getByRole('button', { name: 'Make the address' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Make a signed address' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add a field' })).toBeVisible();
     await page.getByRole('tab', { name: 'Settings' }).click();
-    await expect(page.getByRole('button', { name: 'Make the address' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Make a signed address' })).toBeVisible();
+  });
+
+  test('a signed address shows its secret once, then whether it is signed and what it refused (AU9)', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Callers');
+    const id = await makeRule(page, space.id, 'Signed from outside', {
+      trigger: { kind: 'incoming', fields: [{ name: 'label', path: '/label' }] },
+      actions: [{ type: 'find_pages' }, { type: 'add_label', label: '{hook.label}' }],
+    });
+    await page.goto(`/rules/${id}/settings`);
+    await page.getByRole('button', { name: 'Make a signed address' }).click();
+    const shown = page.getByRole('dialog', { name: 'The address and secret of this webhook' });
+    await expect(shown.getByText(/^whsec_/)).toBeVisible();
+    await expect(shown.getByText(/\/hooks\/in\//)).toBeVisible();
+    await checkAccessibility(page);
+    // The dialog has a close icon in its head and a Close button at its foot; this is the foot.
+    await shown.getByRole('button', { name: 'Close' }).last().click();
+
+    await expect(page.getByText('Signed', { exact: true })).toBeVisible();
+    await expect(page.getByText('0 calls')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Make a new secret' })).toBeVisible();
+    await expect(page.getByText(/^whsec_/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Make a new address' }).click();
+    await expect(page.getByRole('dialog', { name: 'Make a new address' })).toBeVisible();
   });
 });

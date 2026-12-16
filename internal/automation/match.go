@@ -14,6 +14,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
@@ -35,6 +36,18 @@ type runContext struct {
 	TaskID       *uuid.UUID `json:"task_id,omitempty"`
 	AttachmentID *uuid.UUID `json:"attachment_id,omitempty"`
 	PersonID     *uuid.UUID `json:"person_id,omitempty"`
+	// MessageID is the webhook-id of the signed call that started the run, which is all a run keeps
+	// of the call (spec 121, PLT-181).
+	MessageID string `json:"message_id,omitempty"`
+	// Hook holds the fields of the body of that call while the run runs, by their names. They are
+	// removed from the run when it ends, and a run recorded as skipped never holds them (D174).
+	Hook map[string]string `json:"hook,omitempty"`
+}
+
+// logged is the context as the log keeps it once nothing will run: without the words of a body.
+func (rc runContext) logged() runContext {
+	rc.Hook = nil
+	return rc
 }
 
 var eventsToTriggers = map[string][]string{
@@ -216,25 +229,32 @@ func (s *Service) matchTrigger(ctx context.Context, trigger string, event uuid.U
 
 // spaceAllowsRules reads the switch of the installation, then that of the space. An
 // instance rule follows the switch of the space of its page. While automation is off as
-// an experimental part (spec 069), no rule runs, also one made before it was turned off.
-func (s *Service) spaceAllowsRules(ctx context.Context, rc runContext) (bool, error) {
-	on, err := s.Features.ExperimentalOn(ctx, s.Pool, features.ExperimentalAutomation)
+// an experimental part (spec 069), no rule runs, also one made before it was turned off. q is
+// the transaction of a caller that holds one, so the caller needs no second connection.
+func (s *Service) spaceAllowsRules(ctx context.Context, q db.Querier, rc runContext) (bool, error) {
+	on, err := s.Features.ExperimentalOn(ctx, q, features.ExperimentalAutomation)
 	if err != nil || !on {
 		return false, err
 	}
 	if rc.SpaceID == nil {
 		return true, nil
 	}
-	return s.Features.Enabled(ctx, s.Pool, *rc.SpaceID, "automation")
+	return s.Features.Enabled(ctx, q, *rc.SpaceID, "automation")
 }
 
 // start records a run, or a skipped one, and queues the job. UNIQUE (rule, event)
 // keeps a redelivered event from running a rule twice.
 func (s *Service) start(ctx context.Context, r Rule, event uuid.UUID, rc runContext) error {
-	allowed, err := s.spaceAllowsRules(ctx, rc)
+	allowed, err := s.spaceAllowsRules(ctx, s.Pool, rc)
 	if err != nil || !allowed {
 		return err
 	}
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error { return s.startIn(ctx, tx, r, event, rc) })
+}
+
+// startIn records a run, or a skipped one, and queues its job, in the transaction of the caller.
+// The caller has asked spaceAllowsRules.
+func (s *Service) startIn(ctx context.Context, tx pgx.Tx, r Rule, event uuid.UUID, rc runContext) error {
 	note := ""
 	switch {
 	case slices.Contains(rc.Chain, r.ID):
@@ -246,25 +266,27 @@ func (s *Service) start(ctx context.Context, r Rule, event uuid.UUID, rc runCont
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if note != "" {
-			_, err := tx.Exec(ctx, `INSERT INTO automation_runs (id, rule_id, event_id, state, context, report, finished_at)
-				VALUES ($1, $2, $3, 'skipped', $4, $5, now()) ON CONFLICT (rule_id, event_id) DO NOTHING`, ids.New(), r.ID, event, raw, note)
-			return err
-		}
-		over, err := s.overLimit(ctx, tx, r, paused{event: event, context: raw})
-		if err != nil || over {
-			return err
-		}
-		id := ids.New()
-		tag, err := tx.Exec(ctx, `INSERT INTO automation_runs (id, rule_id, event_id, state, context) VALUES ($1, $2, $3, 'queued', $4)
-			ON CONFLICT (rule_id, event_id) DO NOTHING`, id, r.ID, event, raw)
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
-		}
-		_, err = s.Jobs.Enqueue(ctx, tx, JobRun, map[string]any{"run_id": id}, r.AccountID)
+	logged, err := json.Marshal(rc.logged())
+	if err != nil {
 		return err
-	})
+	}
+	if note != "" {
+		_, err := tx.Exec(ctx, `INSERT INTO automation_runs (id, rule_id, event_id, state, context, report, finished_at)
+			VALUES ($1, $2, $3, 'skipped', $4, $5, now()) ON CONFLICT (rule_id, event_id) DO NOTHING`, ids.New(), r.ID, event, logged, note)
+		return err
+	}
+	over, err := s.overLimit(ctx, tx, r, paused{event: event, context: logged})
+	if err != nil || over {
+		return err
+	}
+	id := ids.New()
+	tag, err := tx.Exec(ctx, `INSERT INTO automation_runs (id, rule_id, event_id, state, context) VALUES ($1, $2, $3, 'queued', $4)
+		ON CONFLICT (rule_id, event_id) DO NOTHING`, id, r.ID, event, raw)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	_, err = s.Jobs.Enqueue(ctx, tx, JobRun, map[string]any{"run_id": id}, r.AccountID)
+	return err
 }
 
 // paused is the event that found a rule at its limit, so the run log can say why it did nothing.

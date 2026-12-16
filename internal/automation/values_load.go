@@ -70,7 +70,7 @@ func (s *Service) values(ctx context.Context, r *run, a Action, page *uuid.UUID)
 	var needed []subject
 	for _, name := range names {
 		l.used[name] = true
-		def, _ := byName(name) // a name that is not known stops the run before it gets here
+		def, _ := valueNamed(name) // a name that is not known stops the run before it gets here
 		subj := def.needs
 		if subj == subjectFound {
 			subj = subjectPage
@@ -98,8 +98,8 @@ func containsSubject(list []subject, one subject) bool {
 
 func (l *valueLoader) load(ctx context.Context, subj subject) error {
 	switch subj {
-	case subjectNone:
-		l.out["rule.name"] = l.r.rule.Name
+	case subjectNone, subjectHook:
+		l.loadHeld()
 		return nil
 	case subjectPage:
 		return l.loadPage(ctx)
@@ -119,6 +119,19 @@ func (l *valueLoader) load(ctx context.Context, subj subject) error {
 		return l.loadPerson(ctx)
 	}
 	return fmt.Errorf("automation: no way to read the values of subject %d", subj)
+}
+
+// loadHeld gives the values the run already holds, which cost no query: the name of the rule, and
+// the fields of the body of the call that started the run, as the run's context holds them while
+// it runs (D174). A run without a body, such as one of an unsigned address, gives those empty:
+// they came from outside and say nothing of what the account may see.
+func (l *valueLoader) loadHeld() {
+	l.out["rule.name"] = l.r.rule.Name
+	for name := range l.used {
+		if field, ok := strings.CutPrefix(name, hookValuePrefix); ok {
+			l.out[name] = l.r.context.Hook[field]
+		}
+	}
 }
 
 // wants says whether the step writes a value that costs more to give than the rest.

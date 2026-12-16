@@ -1566,7 +1566,7 @@ mutate "a value outside a text of a webhook body is no problem" internal/automat
 mutate "a condition is offered every value of a step" internal/automation/values.go \
   's.replace("d.conditionOutlook(-1, inSpace).values(true)", "d.conditionOutlook(-1, inSpace).values(false)")' ./internal/automation/ -run TestTheConditionsOfARuleAreOfferedTheValuesTheTriggerAndTheRuleGive
 mutate "a step inside a For each step is not offered the page of the item" internal/automation/values.go \
-  's.replace("have: d.baseSubjects(inSpace) | subjectPage, item: whereStep(s.index)}", "have: d.baseSubjects(inSpace), item: whereStep(s.index)}")' ./internal/automation/ -run TestTheStepsOfAForEachStepAreOfferedThePageOfEachItem
+  's.replace("have: d.baseSubjects(inSpace) | subjectPage, item: whereStep(s.index), hook:", "have: d.baseSubjects(inSpace), item: whereStep(s.index), hook:")' ./internal/automation/ -run TestTheStepsOfAForEachStepAreOfferedThePageOfEachItem
 mutate "the page of an item is said to come from the trigger" internal/automation/values.go \
   's.replace("case v.needs == subjectPage \x26\x26 o.item != \"\":", "case v.needs == subjectPage \x26\x26 len(o.item) < 0:")' ./internal/automation/ -run TestTheStepsOfAForEachStepAreOfferedThePageOfEachItem
 mutate "the conditions of a For each step have no list of values" internal/automation/values.go \
@@ -5760,6 +5760,115 @@ mutate_web "the trigger of an incoming call is listed in two groups" src/views/r
   's.replace("export const ENGINE_TRIGGERS = [\x27schedule\x27];", "export const ENGINE_TRIGGERS = [\x27schedule\x27, \x27incoming\x27];")' src/views/rule-chain/signing-secret.test.ts
 mutate_web "a call inside a For each step is not found to need a secret" src/views/rule-chain/signing-secret.tsx \
   's.replace("|| callsAnotherSystem(action.steps ?? [])", "|| false")' src/views/rule-chain/signing-secret.test.ts
+# Spec 121, wave AU9: signed incoming calls, their counts and replay store, and the values of a body.
+mutate "a signature of another secret verifies" internal/webhooks/verify.go \
+  's.replace("if hmac.Equal(got, want) {", "if len(got) == len(want) {")' ./internal/webhooks/ -run '^TestASignatureOfAnotherSecretDoesNotVerify$'
+mutate "the body is not part of what is signed" internal/webhooks/verify.go \
+  's.replace("mac.Write(body)", "mac.Write(nil)")' ./internal/webhooks/ -run '^TestASignatureOfAnotherIdTimeOrBodyDoesNotVerify$'
+mutate "a signature of another scheme verifies" internal/webhooks/verify.go \
+  's.replace("encoded, ok := strings.CutPrefix(entry, \"v1,\")", "encoded, ok := entry[min(3, len(entry)):], true")' ./internal/webhooks/ -run '^TestOnlyTheVersionOneSchemeVerifies$'
+mutate "every signature of a long header is compared" internal/webhooks/verify.go \
+  's.replace("entries = entries[:maxSignatures]", "entries = entries[:len(entries)]")' ./internal/webhooks/ -run '^TestASignaturePastTheFirstEightIsNotRead$'
+mutate "only the first secret verifies" internal/webhooks/verify.go \
+  's.replace("for _, want := range wanted {", "for _, want := range wanted[:1] {")' ./internal/webhooks/ -run '^TestAnyOfTheSecretsVerifiesAnyOfTheSignatures$'
+mutate "the calls of a network address count on one node only" internal/httpapi/handlers_hooks.go \
+  's.replace("err := s.deps.Automation.CountHookCaller(r.Context(), key)", "err := error(nil)\n\t\t_ = key")' $app -run '^TestTheCallsOfANetworkAddressCountOnEveryNode$'
+mutate "a network address past its count is let through" internal/automation/incoming.go \
+  's.replace("if calls > CallsPerNetworkAddress {", "if calls > 10*CallsPerNetworkAddress {")' $app -run '^TestTheCallsOfANetworkAddressCountOnEveryNode$'
+mutate "a body too large is read whole" internal/httpapi/handlers_hooks.go \
+  's.replace("io.ReadAll(http.MaxBytesReader(w, r.Body, automation.MaxHookBody))", "io.ReadAll(r.Body)")' $app -run '^TestEveryRefusalLooksTheSame$'
+mutate "a body too large is answered otherwise" internal/httpapi/handlers_hooks.go \
+  's.replace("if err != nil {\n\t\trefuseCall(w)", "if err != nil {\n\t\tw.WriteHeader(http.StatusRequestEntityTooLarge)")' $app -run '^TestEveryRefusalLooksTheSame$'
+mutate "an unsigned flood of an address is not bounded" internal/automation/incoming.go \
+  's.replace("if h.received > ReceivedPerAddress {", "if false {")' $app -run '^TestAnUnsignedFloodIsBoundedBeforeTheSignature$'
+mutate "the address of a rule that is off counts its calls" internal/automation/incoming.go \
+  's.replace("r.id = h.rule_id AND r.enabled", "r.id = h.rule_id")' $app -run '^TestEveryRefusalLooksTheSame$'
+mutate "an id with a dot is let through" internal/automation/incoming.go \
+  's.replace("c < 0x21 || c > 0x7e || c == \x27.\x27", "c < 0x21 || c > 0x7e")' $app -run '^TestEveryRefusalLooksTheSame$'
+mutate "an id is kept no longer than the tolerance on both sides" internal/automation/incoming.go \
+  's.replace("hookSeenFor = 2*hookTolerance + 5*time.Minute", "hookSeenFor = 2*hookTolerance")' $app -run '^TestAnIdIsRefusedForFifteenMinutesWhateverTheCleanUp$'
+mutate "a call does not take its rule" internal/automation/incoming.go \
+  's.replace("WHERE id = $1 AND enabled FOR NO KEY UPDATE", "WHERE id = $1 AND enabled")' $app -run '^(TestANewAddressMadeDuringACallLeavesBothWhole|TestARuleChangedWhileACallWaitsIsNotStarted)$'
+mutate "a call starts a rule switched off while it waited" internal/automation/incoming.go \
+  's.replace("WHERE id = $1 AND enabled FOR NO KEY UPDATE", "WHERE id = $1 FOR NO KEY UPDATE")' $app -run '^TestARuleChangedWhileACallWaitsIsNotStarted$'
+mutate "a call to an address that ended fails" internal/automation/incoming.go \
+  's.replace("WHERE id = $1 AND secret IS NOT NULL RETURNING accepted_minute`, address).Scan(\x26accepted)\n\tif errors.Is(err, pgx.ErrNoRows) {", "WHERE id = $1 AND secret IS NOT NULL RETURNING accepted_minute`, address).Scan(\x26accepted)\n\tif false {")' $app -run '^TestACallWhoseRuleOrAddressWentWhileItWaitedIsRefused$'
+mutate "a call to a rule deleted while it waited fails" internal/automation/incoming.go \
+  's.replace("FOR NO KEY UPDATE\", id).\n\t\tScan(\x26paused)\n\tif errors.Is(err, pgx.ErrNoRows) {", "FOR NO KEY UPDATE\", id).\n\t\tScan(\x26paused)\n\tif false {")' $app -run '^TestACallWhoseRuleOrAddressWentWhileItWaitedIsRefused$'
+mutate "a node takes any number of incoming calls" internal/httpapi/handlers_hooks.go \
+  's.replace(" || !s.hookCallsAll.allow(hookNodeKey) {", " {")' ./internal/httpapi/ -run '^TestANodeRefusesAFloodFromManyNetworkAddressesBeforeTheDatabase$'
+mutate "one network address uses up the count of the node" internal/httpapi/handlers_hooks.go \
+  's.replace("!s.hookCallsByAddress.allow(addressKey(metaFrom(r).IP)) || !s.hookCallsAll.allow(hookNodeKey)", "!s.hookCallsAll.allow(hookNodeKey) || !s.hookCallsByAddress.allow(addressKey(metaFrom(r).IP))")' ./internal/httpapi/ -run '^TestANodeRefusesOneNetworkAddressBeforeItCountsForTheNode$'
+mutate "a node takes any number of calls for one address" internal/httpapi/handlers_hooks.go \
+  's.replace("if !s.hookCallsByHook.allow(address) {", "if false {")' $app -run '^TestANodeCountsTheCallsOfAnAddressBeforeTheDatabase$'
+mutate "an address written otherwise counts apart" internal/httpapi/handlers_hooks.go \
+  's.replace("err != nil || id.String() != address {", "err != nil || id.String() == \"\" {")' ./internal/httpapi/ -run '^TestANodeCountsTheCallsOfOneSignedAddress$'
+mutate "a manager who does not hold the rule sees its address" internal/automation/service.go \
+  's.replace("if r.YouHold \x26\x26 r.Definition.Trigger.Kind == TriggerIncoming {", "if r.Definition.Trigger.Kind == TriggerIncoming {")' $app -run '^TestOnlyTheHolderSeesTheAddressOfARule$'
+mutate "a run that waits loses the values it runs on" internal/automation/service.go \
+  's.replace("WHERE context ? \x27hook\x27 AND NOT (\"+runUnderWay+\") AND", "WHERE context ? \x27hook\x27 AND")' $app -run '^TestARunThatHasNotEndedKeepsTheValuesOfItsBody$'
+mutate "a run left twice keeps the values of its body" internal/automation/run.go \
+  's.replace("finished_at = now(), context = context - \x27hook\x27 WHERE id = $1\",\n\t\trunID, reportInterrupted)", "finished_at = now() WHERE id = $1\",\n\t\trunID, reportInterrupted)")' $app -run '^TestARunLeftTwiceLosesTheValuesOfItsBody$'
+mutate "a fault while a call starts its run is a refusal" internal/automation/incoming.go \
+  's.replace("\treturn pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {\n\t\tr, paused, err := s.calledRule", "\tif err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {\n\t\tr, paused, err := s.calledRule").replace("uuid.NewSHA1(h.id, []byte(call.MessageID)), rc)\n\t})\n}", "uuid.NewSHA1(h.id, []byte(call.MessageID)), rc)\n\t}); err != nil {\n\t\treturn ErrCallRefused\n\t}\n\treturn nil\n}")' $app -run '^TestAFaultWhileACallTellsTheHolderIsNoRefusal$'
+mutate "a call asks the switch of its space on a second connection" internal/automation/incoming.go \
+  's.replace("allowed, err := s.spaceAllowsRules(ctx, tx, rc)", "allowed, err := s.spaceAllowsRules(ctx, s.Pool, rc)")' $app -run '^TestACallNeedsOneConnectionAtATime$'
+mutate "a call from the future is let through" internal/automation/incoming.go \
+  's.replace("off > hookTolerance || off < -hookTolerance", "off > hookTolerance")' $app -run '^TestALateCallStartsNothingAndAFreshOneDoes$'
+mutate "a time written otherwise than the signer writes it is let through" internal/automation/incoming.go \
+  's.replace("strconv.FormatInt(seconds, 10) != call.Timestamp || seconds < 0", "seconds < 0")' $app -run '^TestEveryRefusalLooksTheSame$'
+mutate "an id with a space is let through" internal/automation/incoming.go \
+  's.replace("c < 0x21 || c > 0x7e", "c < 0x20 || c > 0x7e")' $app -run '^TestEveryRefusalLooksTheSame$'
+mutate "an id of any length is let through" internal/automation/incoming.go \
+  's.replace("len(id) > maxMessageIDBytes", "len(id) > 4*maxMessageIDBytes")' $app -run '^TestEveryRefusalLooksTheSame$'
+mutate "a replaced secret verifies after its day" internal/automation/incoming.go \
+  's.replace("if h.oldSecret == nil || h.oldUntil == nil || !s.now().Before(*h.oldUntil) {", "if h.oldSecret == nil || h.oldUntil == nil {")' $app -run '^TestANewSecretKeepsTheAddressAndANewAddressEndsTheOldOne$'
+mutate "a body that is not JSON starts a run" internal/automation/incoming.go \
+  's.replace("if !json.Valid(call.Body) {", "if !json.Valid(call.Body) \x26\x26 false {")' $app -run '^TestABodyThatIsNotJSONStartsNothingEvenWithoutFields$'
+mutate "a repeated id starts a run" internal/automation/incoming.go \
+  's.replace("if tag.RowsAffected() == 0 {", "if tag.RowsAffected() == 0 \x26\x26 false {")' $app -run '^TestARepeatedIdStartsNothing$'
+mutate "an id is forgotten by the clean-up within its fifteen minutes" internal/automation/incoming.go \
+  's.replace("\"DELETE FROM automation_hook_seen WHERE seen_at < now() - make_interval(secs => $1)\", hookSeenFor.Seconds()", "\"DELETE FROM automation_hook_seen WHERE seen_at < now() - make_interval(secs => $1)\", 60")' $app -run '^TestAnIdIsRefusedForFifteenMinutesWhateverTheCleanUp$'
+mutate "a flood of signed calls is not bounded" internal/automation/incoming.go \
+  's.replace("if accepted > acceptedPerAddress {", "if false {")' $app -run '^TestAFloodIsRefusedWithoutPausingTheRule$'
+mutate "a paused rule starts a run" internal/automation/incoming.go \
+  's.replace("if paused || !allowed {", "if (paused \x26\x26 false) || !allowed {")' $app -run '^(TestAPausedRuleAnswersOnlyAGoodCallAndStartsNothing|TestARuleChangedWhileACallWaitsIsNotStarted)$'
+mutate "a secret sealed for one address opens for another" internal/automation/incoming.go \
+  's.replace("return \"automation-hook-secret:\" + addressID", "return \"automation-hook-secret\"")' $app -run '^TestASecretCopiedToAnotherAddressVerifiesNoCallThere$'
+mutate "a new address keeps the old one" internal/automation/incoming.go \
+  's.replace("if address != nil \x26\x26 choice == keepAddress {", "if address != nil {")' $app -run '^TestANewSecretKeepsTheAddressAndANewAddressEndsTheOldOne$'
+mutate "an unsigned address cannot replace a signed one that was called" internal/automation/service.go \
+  's.replace("if err := forgetSeenCalls(ctx, tx, id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestAnUnsignedAddressEndsASignedOneThatWasCalled$'
+mutate "the values of a body stay in the run after it ends" internal/automation/run.go \
+  's.replace("context = context - \x27hook\x27 WHERE id = $1", "context = context WHERE id = $1")' $app -run '^TestABodyValueFillsTheTextOfAStepAndLeavesTheRun$'
+mutate "a call starts a rule whose trigger is no longer incoming" internal/automation/incoming.go \
+  's.replace("if r.Definition.Trigger.Kind != TriggerIncoming {\n\t\treturn Rule{}, false, ErrCallRefused", "if false {\n\t\treturn Rule{}, false, ErrCallRefused")' $app -run '^(TestACallToARuleWithAnotherTriggerStartsNothing|TestARuleChangedWhileACallWaitsIsNotStarted)$'
+mutate "a placeholder stands in the address of a call" internal/automation/values.go \
+  's.replace("for _, name := range placeholdersIn(s.action.Address) {", "for _, name := range placeholdersIn(\"\") {")' ./internal/automation/ -run '^TestNoPlaceholderInTheAddressOfACall$'
+mutate "a field the trigger does not name is a value" internal/automation/values.go \
+  's.replace("return hookValue(field), slices.Contains(o.hook, field)", "return hookValue(field), true")' ./internal/automation/ -run '^TestOnlyTheFieldsTheTriggerNamesAreValues$'
+mutate "a condition judges a value of a body" internal/automation/values.go \
+  's.replace("return outlook{have: d.baseSubjects(inSpace)}\n", "return outlook{have: d.baseSubjects(inSpace), hook: d.hookFields()}\n")' ./internal/automation/ -run '^TestAConditionIsNotOfferedAValueOfABody$'
+mutate "a rule with fields of a body is of the first format" internal/automation/format.go \
+  's.replace("format = max(format, hookFieldsFormat)", "format = max(format, 1)")' ./internal/automation/ -run '^TestARuleWithFieldsOfABodyIsOfTheSecondFormat$'
+mutate "another trigger takes fields of a body" internal/automation/hook_fields.go \
+  's.replace("if t.Kind != TriggerIncoming {", "if false {")' ./internal/automation/ -run '^TestAnotherTriggerGivesNoValuesOfABody$'
+mutate "a rule takes any number of fields of a body" internal/automation/hook_fields.go \
+  's.replace("if len(t.Fields) > maxHookFields {", "if false {")' $app -run '^TestTheFieldsOfABodyAreChecked$'
+mutate "two fields of a body share a name" internal/automation/hook_fields.go \
+  's.replace("case seen[f.Name]:", "case false:")' $app -run '^TestTheFieldsOfABodyAreChecked$'
+mutate "a pointer reads its escapes in the wrong order" internal/automation/hook_fields.go \
+  's.replace("strings.ReplaceAll(strings.ReplaceAll(part, \"~1\", \"/\"), \"~0\", \"~\")", "strings.ReplaceAll(strings.ReplaceAll(part, \"~0\", \"~\"), \"~1\", \"/\")")' ./internal/automation/ -run '^TestAPointerReadsItsEscapesInTheOrderOfTheRFC$'
+mutate "an index of an array with a leading zero names an item" internal/automation/hook_fields.go \
+  's.replace("(len(token) > 1 \x26\x26 token[0] == \x270\x27)", "false")' ./internal/automation/ -run '^TestAPointerNamesNothingThatIsNotThere$'
+mutate "a number of a body loses the digits it was sent with" internal/automation/hook_fields.go \
+  's.replace("\tdec.UseNumber()\n", "")' ./internal/automation/ -run '^TestABodyValueIsTextNumberOrWordAndAnythingElseIsEmpty$'
+mutate "a value of a body is not cut" internal/automation/hook_fields.go \
+  's.replace("out[f.Name] = clipValue(textOf(found))", "out[f.Name] = textOf(found)")' ./internal/automation/ -run '^TestABodyValueIsCutToTheLengthOfAValue$'
+mutate_web "a rule takes a field past the most the server allows" src/views/rule-chain/hook-fields.ts \
+  's.replace("return fields.length < MAX_BODY_FIELDS ? [...fields, { name: \x27\x27, path: \x27\x27 }] : fields;", "return [...fields, { name: \x27\x27, path: \x27\x27 }];")' src/views/rule-chain/hook-fields.test.ts
+mutate_web "removing the last field leaves an empty list" src/views/rule-chain/hook-fields.ts \
+  's.replace("return rest.length > 0 ? rest : undefined;", "return rest;")' src/views/rule-chain/hook-fields.test.ts
 # Wave FX18: the worker backs up for an upgrade that waits for a backup, and no duty of a round
 # can stop the backups for good.
 mutate "the worker makes no backup for an upgrade that waits for one" internal/worker/loop.go \

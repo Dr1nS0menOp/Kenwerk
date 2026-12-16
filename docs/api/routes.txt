@@ -588,6 +588,7 @@ POST /api/v1/workflows/check                                   authenticated sco
 POST /api/v1/workflows/{id}/archive                            authenticated scope:spaces:manage
 POST /api/v1/workflows/{id}/take-template                      authenticated scope:spaces:manage
 POST /collab/authorize                                         public
+POST /hooks/in/{address}                                       public
 POST /hooks/{token}                                            public
 POST /mcp                                                      public
 POST /oauth/revoke                                             public

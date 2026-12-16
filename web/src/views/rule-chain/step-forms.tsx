@@ -21,6 +21,7 @@ import { isForEach, isGroup, setCard, valuesPlace, type Card, type Chain } from 
 import { cardSentence, type Names } from './sentences';
 import type { Offered } from './value-picker';
 import { PageStepFields } from './step-forms-pages';
+import { BodyFields } from './body-fields';
 import { SET_CODES, SetFields } from './set-forms';
 import { isTaskTrigger, TaskStateChoice } from './task-state-choice';
 import { useProblemWords, useSentence } from './words';
@@ -59,6 +60,7 @@ const FIELD_OF_CODE: Record<string, string> = {
   choose_review: 'mode',
   give_review_days: 'days',
   choose_comments: 'mode',
+  value_in_address: 'address',
 };
 
 interface FormProps {
@@ -139,6 +141,9 @@ function TriggerForm({ card, problems, onChange }: FormProps & { card: Extract<C
       )}
       {isTaskTrigger(trigger.kind) && (
         <TaskStateChoice kind={trigger.kind} onChoose={(kind) => set({ kind })} />
+      )}
+      {trigger.kind === 'incoming' && (
+        <BodyFields fields={trigger.fields ?? []} errorOf={errorOf} onChange={(fields) => set({ fields })} />
       )}
     </>
   );
