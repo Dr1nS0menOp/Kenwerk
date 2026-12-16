@@ -5,7 +5,8 @@
 import type { SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Rule } from '../rule-definition';
-import { HookAddress, ScopePart } from '../rules';
+import { ScopePart } from '../rules';
+import { HookAddress } from './hook-address';
 import { toDefinition, type Chain } from './chain-model';
 
 export function ActingFields({

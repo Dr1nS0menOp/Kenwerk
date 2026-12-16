@@ -13,6 +13,9 @@ const (
 	// formatNewest is the newest format this release knows. An import that says it is newer is
 	// refused whole, rather than read with parts left out.
 	formatNewest = 2
+	// hookFieldsFormat is the format that brought the fields of the body of an incoming call
+	// (spec 121, wave AU9), the same release as format 2 (D35).
+	hookFieldsFormat = 2
 )
 
 // actionFormats and conditionFormats name, for each kind that format 1 did not have, the format
@@ -34,6 +37,10 @@ var (
 // client: a client that said format 1 for a For each step would get past the hold.
 func (d Definition) Format() int {
 	format := max(formatOne, triggerFormats[d.Trigger.Kind])
+	if len(d.Trigger.Fields) > 0 {
+		// The previous release would drop the fields of the body when it saves the rule (D175).
+		format = max(format, hookFieldsFormat)
+	}
 	d.walkSteps(func(at stepAt) { format = max(format, actionFormats[at.action.Type]) })
 	d.walkConditions(func(c Condition) { format = max(format, conditionFormats[c.Kind]) })
 	return format

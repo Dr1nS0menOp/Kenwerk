@@ -53,6 +53,9 @@ type Trigger struct {
 	Kind  string `json:"kind"`
 	Every string `json:"every,omitempty"`
 	At    string `json:"at,omitempty"`
+	// Fields name the parts of the body of an incoming call that later steps may write, as
+	// {hook.<name>} (spec 121, PLT-181). Only the trigger incoming takes them.
+	Fields []BodyField `json:"fields,omitempty"`
 }
 
 // The kinds of condition. All, any and not group others.
@@ -495,7 +498,7 @@ func (a Action) addressProblem() fault {
 // Problems lists what is wrong with a definition, so each message can sit beside its
 // field, and a rule cannot be turned on while one is open.
 func (d Definition) Problems() []Problem {
-	out := append([]Problem{}, d.Trigger.problems()...)
+	out := append(append([]Problem{}, d.Trigger.problems()...), d.Trigger.fieldProblems()...)
 	if d.Conditions != nil {
 		out = append(out, d.Conditions.conditionProblemsAt(stepConditions, "")...)
 		// Conditions are judged once, on the page the run starts with, so a Find pages

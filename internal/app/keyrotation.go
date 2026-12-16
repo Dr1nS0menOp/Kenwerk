@@ -69,6 +69,15 @@ var sealedColumns = []sealedColumn{
 		readPage: `SELECT rule_id::text, old_secret FROM automation_secrets
 			WHERE old_secret IS NOT NULL AND rule_id::text > $1 ORDER BY rule_id::text LIMIT $2`,
 		reseal: `UPDATE automation_secrets SET old_secret = $2 WHERE rule_id::text = $1 AND old_secret = $3`},
+	// The secret of a signed incoming address is sealed for that address (spec 121, PLT-179, D186).
+	{table: "automation_hooks", column: "secret", id: "id", context: func(id string) (string, error) { return automation.HookSecretContext(id), nil },
+		readPage: `SELECT id::text, secret FROM automation_hooks
+			WHERE secret IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
+		reseal: `UPDATE automation_hooks SET secret = $2 WHERE id::text = $1 AND secret = $3`},
+	{table: "automation_hooks", column: "old_secret", id: "id", context: func(id string) (string, error) { return automation.HookSecretContext(id), nil },
+		readPage: `SELECT id::text, old_secret FROM automation_hooks
+			WHERE old_secret IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
+		reseal: `UPDATE automation_hooks SET old_secret = $2 WHERE id::text = $1 AND old_secret = $3`},
 	{table: "mail_queue", column: "sealed", id: "id", context: fixedContext(accountMailContext),
 		readPage: `SELECT id::text, sealed FROM mail_queue
 			WHERE sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,

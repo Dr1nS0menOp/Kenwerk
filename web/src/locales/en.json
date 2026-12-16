@@ -4610,10 +4610,6 @@
     "note_no_person": "There is no person for the condition to test",
     "note_query_not_understood": "A search of the conditions cannot be understood",
     "note_author_not_allowed": "A search names an author, and the account may not look at profiles",
-    "hookTitle": "Incoming webhook",
-    "hookHelp": "Whoever knows this address can start this rule. It shows once.",
-    "hookMake": "Make the address",
-    "hookRenew": "Make a new address",
     "trigger_attachment_added": "A file is added",
     "trigger_attachment_removed": "A file is removed",
     "trigger_blog_commented": "A blog post gets a comment",
@@ -6639,6 +6635,36 @@
     "draftSpace": "This is the draft space of a pair. It always stays hidden from readers, so it answers Not found.",
     "askOff": "An administrator turned requests for access off for every space, so No access, and ask for it answers as No access."
   },
+  "ruleHook": {
+    "title": "Incoming webhook",
+    "address": "Address",
+    "signed": "Signed",
+    "secret": "Secret",
+    "refused": "Refused this hour",
+    "refusedCount_one": "{{count}} call",
+    "refusedCount_other": "{{count}} calls",
+    "signedHelp": "Only a call signed with the secret starts this rule. A call that is late, repeated, too large or too frequent is refused, and a refusal never pauses the rule.",
+    "newSecret": "Make a new secret",
+    "newAddress": "Make a new address",
+    "newAddressConfirm": "The current address stops working at once, and every system that calls it must get the new address and secret. Use this when the address is flooded.",
+    "unsignedTitle": "Unsigned address",
+    "unsignedHelp": "Whoever knows this address can start the rule, and a call cannot be checked. A signed address takes only calls signed with its secret. Making one ends the unsigned address.",
+    "noneHelp": "Another system starts this rule by calling its address with a call signed by its secret.",
+    "makeSigned": "Make a signed address",
+    "shownTitle": "The address and secret of this webhook",
+    "shownOnce": "Copy both now. The secret is not shown again.",
+    "guide": "How to send a signed call",
+    "fieldsTitle": "Fields of the body",
+    "fieldsHelp": "Later steps can write these fields of a signed call into their texts: a title, a comment, a message or a label. A field never chooses the page, space or person a step acts on.",
+    "fieldName": "Name",
+    "fieldPath": "Path in the body",
+    "fieldPathHelp": "A JSON Pointer, such as /issue/title.",
+    "fieldWrite": "Steps write {{placeholder}}",
+    "removeField": "Remove field {{number}}",
+    "addField": "Add a field",
+    "fieldsFull": "A rule takes at most {{count}} fields.",
+    "headers": "Send each call as Standard Webhooks describes: the headers webhook-id, webhook-timestamp and webhook-signature, with the body as JSON of at most 64 KB. After a new secret, the old one keeps working for a day."
+  },
   "ruleRuns": {
     "title": "Runs of this rule",
     "caption": "Runs of this rule, newest first",
@@ -6926,7 +6952,8 @@
       "task": "Task",
       "attachment": "File",
       "label": "Label",
-      "person": "Person"
+      "person": "Person",
+      "hook": "Call"
     },
     "values": {
       "title": "Put a value into {{field}}",
@@ -6941,7 +6968,8 @@
       "fromRule": "This rule",
       "fromStep": "Step {{number}}: {{title}}",
       "fromItem": "Each page of step {{number}}, {{title}}",
-      "fromFound": "A Find pages step"
+      "fromFound": "A Find pages step",
+      "fromHook": "The body of the call"
     },
     "who": {
       "owner": "the owner",
@@ -7202,6 +7230,12 @@
       "needs_related": "Choose how the pages hang together"
     },
     "problem": {
+      "fields_need_incoming": "Only a rule started by an incoming call takes fields of a body.",
+      "too_many_fields": "A rule takes at most 20 fields of a body.",
+      "field_name_not_valid": "A name is 1 to 40 small letters, digits and underscores, and starts with a letter.",
+      "field_name_twice": "Each field has a name of its own.",
+      "field_path_not_valid": "Write the path as /name/of/the/field, as JSON Pointer does.",
+      "value_in_address": "An address takes no value: write it in full.",
       "choose_trigger": "Choose when this rule runs.",
       "choose_every": "Choose how often: hourly, daily, weekly or monthly.",
       "give_time": "Give the time as 09:30.",

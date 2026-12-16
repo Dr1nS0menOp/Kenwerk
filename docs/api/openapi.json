@@ -16745,6 +16745,33 @@
         "x-access": "public"
       }
     },
+    "/hooks/in/{address}": {
+      "post": {
+        "operationId": "post /hooks/in/{address}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          ""
+        ],
+        "x-access": "public"
+      }
+    },
     "/hooks/{token}": {
       "post": {
         "operationId": "post /hooks/{token}",

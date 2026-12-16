@@ -6,6 +6,26 @@ export interface Trigger {
   kind: string;
   every?: string;
   at?: string;
+  /** For the trigger incoming (spec 121, AU9): the fields of the body later steps may write. */
+  fields?: BodyField[];
+}
+
+/** One field of the body of a signed call: {hook.<name>} is what a JSON Pointer names there. */
+export interface BodyField {
+  name: string;
+  path: string;
+}
+
+/** The most fields of a body a rule may name, as the server allows. */
+export const MAX_BODY_FIELDS = 20;
+
+/** The incoming address of a rule, as its Settings tab shows it. */
+export interface HookState {
+  signed: boolean;
+  /** The whole address of a signed one; empty for an unsigned one, whose token is not kept. */
+  address: string;
+  /** The calls the address refused since the hour began. */
+  refused_this_hour: number;
 }
 
 export interface Condition {
@@ -178,6 +198,8 @@ export interface Rule {
   last_run_at: string | null;
   last_state: string;
   has_hook: boolean;
+  /** The incoming address of a rule with the trigger incoming, or null when it has none. */
+  hook: HookState | null;
   problems: Problem[];
   /** Whether the person asking holds the rule (spec 092); only the holder changes it. */
   you_hold: boolean;

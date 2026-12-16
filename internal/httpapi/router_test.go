@@ -137,6 +137,12 @@ func TestATokenInAPathStaysOutOfTheRequestLog(t *testing.T) {
 		}
 		written.Reset()
 	}
+	// A signed address (spec 121, AU9) is no secret, but logs under /hooks/ as the unsigned one does.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/hooks/in/an-address", nil))
+	if line := written.String(); strings.Contains(line, "an-address") || !strings.Contains(line, "/hooks/{token}") {
+		t.Fatalf("a signed address logged as: %s", line)
+	}
+	written.Reset()
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/pages/some-page", nil))
 	if !strings.Contains(written.String(), "/api/v1/pages/some-page") {
 		t.Fatalf("other paths stay readable: %s", written.String())

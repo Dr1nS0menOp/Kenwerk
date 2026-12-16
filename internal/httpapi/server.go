@@ -200,6 +200,12 @@ type Server struct {
 	// per address, and for the instance as one key (SEC-255).
 	cspReportsByAddress *limiter
 	cspReportsAll       *limiter
+	// hookCallsByAddress, hookCallsAll and hookCallsByHook limit the incoming calls of rules on this
+	// node before the database is asked anything: per network address, for the node as one key, and
+	// per signed address (spec 121, D173, D190).
+	hookCallsByAddress *limiter
+	hookCallsAll       *limiter
+	hookCallsByHook    *limiter
 	// logoutsByAddress and logoutsAll limit the logout tokens of the identity provider: per
 	// address, and for the instance as one key (spec 117, D12).
 	logoutsByAddress *limiter
@@ -242,6 +248,9 @@ func New(d Deps) (*Server, error) {
 
 		cspReportsByAddress: newLimiter(cspReportsPerAddress, cspReportWindow),
 		cspReportsAll:       newLimiter(cspReportsPerInstance, cspReportWindow),
+		hookCallsByAddress:  newLimiter(automation.CallsPerNetworkAddress, hookWindow),
+		hookCallsAll:        newLimiter(hookCallsPerNode, hookWindow),
+		hookCallsByHook:     newLimiter(automation.ReceivedPerAddress, hookWindow),
 
 		logoutsByAddress: newLimiter(logoutTokensPerAddress, logoutTokenWindow),
 		logoutsAll:       newLimiter(logoutTokensPerInstance, logoutTokenWindow),

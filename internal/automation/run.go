@@ -248,8 +248,10 @@ func (s *Service) finish(ctx context.Context, r *run, report string) error {
 	if report != "" {
 		state = "skipped"
 	}
-	_, err := s.Pool.Exec(ctx, "UPDATE automation_runs SET state = $2, report = $3, steps = $4, finished_at = now() WHERE id = $1 AND "+runUnderWay,
-		r.id, state, report, stepsJSON(r.steps))
+	// The words of a body leave the run with its end (spec 121, D174): the log keeps only that a call
+	// started it and the call's id.
+	_, err := s.Pool.Exec(ctx, `UPDATE automation_runs SET state = $2, report = $3, steps = $4, finished_at = now(),
+		context = context - 'hook' WHERE id = $1 AND `+runUnderWay, r.id, state, report, stepsJSON(r.steps))
 	return err
 }
 
@@ -272,8 +274,8 @@ func (s *Service) fail(ctx context.Context, r *run, cause error) error {
 		code = e.Code
 	}
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE automation_runs SET state = 'failed', report = $2, steps = $3, finished_at = now() WHERE id = $1 AND "+runUnderWay,
-			r.id, code, stepsJSON(r.steps))
+		tag, err := tx.Exec(ctx, `UPDATE automation_runs SET state = 'failed', report = $2, steps = $3, finished_at = now(),
+			context = context - 'hook' WHERE id = $1 AND `+runUnderWay, r.id, code, stepsJSON(r.steps))
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
@@ -353,7 +355,8 @@ func (s *Service) runInterrupted(ctx context.Context, tx pgx.Tx, j jobs.Job) err
 // failInterrupted ends a run that a stopped worker left twice failed as interrupted, and tells the
 // owner when the rule wants to hear of this failure.
 func (s *Service) failInterrupted(ctx context.Context, tx pgx.Tx, runID, ruleID uuid.UUID, rawContext []byte) error {
-	if _, err := tx.Exec(ctx, "UPDATE automation_runs SET state = 'failed', report = $2, finished_at = now() WHERE id = $1",
+	// The words of a body leave the run with its end (spec 121, D174), as in finish and fail.
+	if _, err := tx.Exec(ctx, "UPDATE automation_runs SET state = 'failed', report = $2, finished_at = now(), context = context - 'hook' WHERE id = $1",
 		runID, reportInterrupted); err != nil {
 		return err
 	}

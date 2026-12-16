@@ -33,6 +33,7 @@ function rule(change: Partial<Rule> = {}): Rule {
     last_run_at: null,
     last_state: '',
     has_hook: false,
+    hook: null,
     problems: [],
     you_hold: true,
     you_may_change: true,

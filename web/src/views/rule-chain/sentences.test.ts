@@ -372,6 +372,12 @@ describe('the words of a problem', () => {
       'no_steps',
       'nested_for_each',
       'find_in_for_each',
+      'fields_need_incoming',
+      'too_many_fields',
+      'field_name_not_valid',
+      'field_name_twice',
+      'field_path_not_valid',
+      'value_in_address',
     ];
     for (const code of codes) expect(words(problemKey(code)), code).toBeTruthy();
   });
