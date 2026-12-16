@@ -85,15 +85,12 @@ func (s *Service) openScopeTest(ctx context.Context, tx pgx.Tx, c identity.Calle
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM automation_rules WHERE id = $1 FOR UPDATE", in.RuleID); err != nil {
 		return uuid.Nil, err
 	}
-	var open uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT id FROM jobs WHERE kind = $1 AND created_by = $2 AND status IN ('queued', 'running')
-		AND payload->>'rule_id' = $3 AND payload->>'hash' = $4 LIMIT 1`, JobSweepTest, c.UserID, in.RuleID.String(), in.Hash).Scan(&open)
-	if !errors.Is(err, pgx.ErrNoRows) {
+	open, err := s.Jobs.OpenForRule(ctx, tx, JobSweepTest, c.UserID, in.RuleID, in.Hash)
+	if err != nil || open != uuid.Nil {
 		return open, err
 	}
-	var asked int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = $1 AND created_by = $2 AND created_at > now() - interval '1 hour'`,
-		JobSweepTest, c.UserID).Scan(&asked); err != nil {
+	asked, err := s.Jobs.CountInLastHour(ctx, tx, JobSweepTest, c.UserID)
+	if err != nil {
 		return uuid.Nil, err
 	}
 	if asked >= maxScopeTestsAnHour {

@@ -195,6 +195,28 @@ func (s *Service) LiveForRun(ctx context.Context, tx pgx.Tx, kind string, runID 
 	return live, err
 }
 
+// OpenForRule returns the job of a kind that a person queued for a rule in one form (the rule_id and
+// hash of its payload) and that waits or runs, or uuid.Nil when there is none. It reads in the
+// caller's transaction, so a lock the caller holds covers the answer.
+func (s *Service) OpenForRule(ctx context.Context, tx pgx.Tx, kind string, createdBy, ruleID uuid.UUID, hash string) (uuid.UUID, error) {
+	var open uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM jobs WHERE kind = $1 AND created_by = $2 AND status IN ('queued', 'running')
+		AND payload->>'rule_id' = $3 AND payload->>'hash' = $4 LIMIT 1`, kind, createdBy, ruleID.String(), hash).Scan(&open)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return open, err
+}
+
+// CountInLastHour counts the jobs of a kind that a person queued in the last hour, whatever became
+// of them. It reads in the caller's transaction.
+func (s *Service) CountInLastHour(ctx context.Context, tx pgx.Tx, kind string, createdBy uuid.UUID) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = $1 AND created_by = $2 AND created_at > now() - interval '1 hour'`,
+		kind, createdBy).Scan(&n)
+	return n, err
+}
+
 // Get returns a job to the user who started it.
 func (s *Service) Get(ctx context.Context, userID, id uuid.UUID) (Job, error) {
 	var j Job

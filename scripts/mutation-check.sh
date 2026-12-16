@@ -6315,9 +6315,9 @@ mutate "a condition that cannot be judged is noted in every batch" internal/auto
 mutate "a dry run cut off at a limit does not say so" internal/automation/sweep_dry.go \
   's.replace("if st.Stopped != \"\" {", "if false {")' $app -run '^TestADryRunThatStoppedAtTheLimitOfPagesSaysItTriedPartOfTheScope$'
 mutate "asking again queues a second dry run" internal/automation/sweep_dry.go \
-  's.replace("if !errors.Is(err, pgx.ErrNoRows) {\n\t\treturn open, err", "if err != nil \x26\x26 !errors.Is(err, pgx.ErrNoRows) {\n\t\treturn open, err")' $app -run '^TestAskingAgainForTheDryRunOverTheScopeFollowsTheOneUnderWay$'
+  's.replace("if err != nil || open != uuid.Nil {", "if err != nil {")' $app -run '^TestAskingAgainForTheDryRunOverTheScopeFollowsTheOneUnderWay$'
 mutate "dry runs over a scope have no limit an hour" internal/automation/sweep_dry.go \
-  's.replace("if asked >= maxScopeTestsAnHour {", "if false {")' $app -run '^TestSomeoneWhoAskedForTwentyDryRunsInAnHourMustWait$'
+  's.replace("if asked >= maxScopeTestsAnHour {", "if asked < 0 {")' $app -run '^TestSomeoneWhoAskedForTwentyDryRunsInAnHourMustWait$'
 mutate_web "the fix in one step is offered beside a Find pages step" src/views/rule-chain/chain-sweep.ts \
   's.replace("(card.kind === \x27action\x27 \x26\x26 card.action.type === \x27find_pages\x27)", "false")' src/views/rule-chain/chain-sweep.test.ts
 mutate_web "the fix in one step puts the sweep after the steps that stay" src/views/rule-chain/chain-sweep.ts \
