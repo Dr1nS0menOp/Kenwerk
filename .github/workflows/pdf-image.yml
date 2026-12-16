@@ -69,6 +69,8 @@ jobs:
           no-cache: true
           load: true
           tags: kenwerk-pdf:scan
+      - name: the exceptions of the scan have not ended
+        run: bash scripts/grype-exceptions.sh deploy/pdf/grype.yaml
       - name: scan
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
@@ -78,6 +80,7 @@ jobs:
           only-fixed: true
           fail-build: true
           output-format: table
+          config: deploy/pdf/grype.yaml
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

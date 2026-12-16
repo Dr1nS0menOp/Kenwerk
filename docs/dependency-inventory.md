@@ -229,21 +229,21 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `@lifeomic/attempt` | 3.1.0 | MIT | @hocuspocus/provider | no | web | 2024-03-21 (3.1.0) | 5 |
 | `@oxc-project/types` | 0.156.0 | MIT | rolldown | no | web, development only | 2026-12-07 (0.162.0) | none |
 | `@playwright/test` | 1.64.1 | Apache-2.0 | direct | no | web, development only | 2026-12-10 (1.66.0) | 6.5 |
-| `@rolldown/binding-android-arm-eabi` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-android-arm64` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-darwin-arm64` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-darwin-x64` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-freebsd-x64` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-linux-arm-gnueabihf` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-linux-arm64-gnu` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-linux-arm64-musl` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-linux-ppc64-gnu` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-linux-s390x-gnu` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-linux-x64-gnu` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-linux-x64-musl` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-openharmony-arm64` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-win32-arm64-msvc` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
-| `@rolldown/binding-win32-x64-msvc` | 1.2.16 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-android-arm-eabi` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-android-arm64` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-darwin-arm64` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-darwin-x64` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-freebsd-x64` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-linux-arm-gnueabihf` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-linux-arm64-gnu` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-linux-arm64-musl` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-linux-ppc64-gnu` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-linux-s390x-gnu` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-linux-x64-gnu` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-linux-x64-musl` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-openharmony-arm64` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-win32-arm64-msvc` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
+| `@rolldown/binding-win32-x64-msvc` | 1.2.19 | MIT | rolldown | no | web, development only | 2026-12-10 (1.5.0) | none |
 | `@rolldown/pluginutils` | 1.0.1 | MIT | @vitejs/plugin-react | no | web, development only | 2026-12-09 (1.1.2) | none |
 | `@sec-ant/readable-stream` | 0.4.1 | MIT | get-stream | no | web, development only | 2026-10-24 (0.7.1) | none |
 | `@sindresorhus/merge-streams` | 4.0.0 | MIT | execa | no | web, development only | 2024-05-04 (4.0.0) | 4 |
@@ -492,7 +492,7 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `react-dom` | 19.3.1 | MIT | direct | architecture | web | 2026-10-14 (19.3.1) | 7.3 |
 | `react-i18next` | 17.1.13 | MIT | direct | architecture | web | 2026-11-19 (18.0.3) | 4.3 |
 | `require-from-string` | 2.0.2 | MIT | ajv | no | web, development only | 2018-04-09 (2.0.2) | 2.3 |
-| `rolldown` | 1.2.16 | MIT | vite | architecture | web, development only | 2026-12-02 (1.4.0) | none |
+| `rolldown` | 1.2.19 | MIT | vite | architecture | web, development only | 2026-12-02 (1.4.0) | none |
 | `rope-sequence` | 1.3.4 | MIT | prosemirror-history | no | web | 2023-05-17 (1.3.4) | 2 |
 | `rxjs` | 7.8.2 | Apache-2.0 | @stryker-mutator/core | no | web, development only | 2025-02-22 (7.8.2) | 6.5 |
 | `safer-buffer` | 2.1.2 | MIT | iconv-lite | no | web, development only | 2018-04-08 (2.1.2) | 2.1 |
@@ -528,7 +528,7 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `uri-js` | 4.4.1 | BSD-2-Clause | ajv | no | web, development only | 2021-01-10 (4.4.1) | 2.4 |
 | `use-sync-external-store` | 1.7.0 | MIT | @tiptap/react | no | web | 2026-09-09 (1.7.0) | none |
 | `verkit` | 0.5.0 | MIT | @babel/core | no | web, development only | 2026-09-18 (0.5.0) | none |
-| `vite` | 8.3.5 | MIT | direct | architecture | web, development only | 2026-12-08 (8.4.2) | 6.8 |
+| `vite` | 8.3.7 | MIT | direct | architecture | web, development only | 2026-12-08 (8.4.2) | 6.8 |
 | `vitest` | 5.1.0 | MIT | direct | no | web, development only | 2026-11-25 (5.1.2) | none |
 | `w3c-keyname` | 2.2.8 | MIT | prosemirror-keymap | no | web | 2023-06-07 (2.2.8) | 2 |
 | `weapon-regex` | 2.0.6 | Apache-2.0 | @stryker-mutator/instrumenter | no | web, development only | 2026-10-03 (2.0.6) | 5.5 |
@@ -570,7 +570,7 @@ This file lists no advisories. Known vulnerabilities are checked on every change
 | `gcr.io/distroless/static-debian13` | nonroot (sha256:8ce6dd87e982) | Apache-2.0 (Debian packages: various) | direct | security, architecture | image build | not looked up (not on Docker Hub) | 8.6 |
 | `ghcr.io/zaproxy/zaproxy` | stable (sha256:9624669db72f) | Apache-2.0 (ZAP; Debian packages: various) | direct | no | CI | not looked up (not on Docker Hub) | 6.8 |
 | `golang` | 1.27 (sha256:69a66737734b) | BSD-3-Clause (Go; Debian packages: various) | direct | architecture | image build, development, CI | 2026-12-11 (tag pushed) | 3.9 |
-| `gotenberg/gotenberg` | 9.9.3 (sha256:9731688d1b62) | MIT (Gotenberg; LibreOffice MPL-2.0, Chromium BSD-3-Clause) | direct | security | pdf image | 2026-11-22 (tag pushed) | 5.6 |
+| `gotenberg/gotenberg` | 9.14.0 (sha256:8edd96f0388e) | MIT (Gotenberg; LibreOffice MPL-2.0, Chromium BSD-3-Clause) | direct | security | pdf image | 2026-12-14 (tag pushed) | 5.6 |
 | `mcr.microsoft.com/playwright` | v1.64.1-noble (no digest) | Apache-2.0 (Ubuntu packages: various) | direct | no | development | not looked up (not on Docker Hub) | 6.5 |
 | `node` | 26-trixie-slim (sha256:615a27817f7b) | MIT (Node.js; Debian packages: various) | direct | security, architecture | image build, collab image, development | 2026-12-09 (tag pushed) | 6.7 |
 | `postgres` | 16 (sha256:3950ad7c3148) | PostgreSQL (Debian packages: various) | direct | security, architecture | image build, reference installation, development, CI | 2026-11-26 (tag pushed) | 4 |
