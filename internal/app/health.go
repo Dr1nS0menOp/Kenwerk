@@ -241,7 +241,7 @@ func (a *App) ReadFreshHealthFacts(ctx context.Context) (health.Facts, error) {
 // healthSource is what this node reads its health facts from, with the try of the settings used
 // only later that this process kept at its start (OPS-101).
 func (a *App) healthSource() HealthSource {
-	src := HealthSource{Pool: a.pool, Store: a.store, Migrations: a.migrations, MailConfigured: a.mail.Configured(),
+	src := HealthSource{Pool: a.pools, Store: a.store, Migrations: a.migrations, MailConfigured: a.mail.Configured(),
 		OIDCConfigured: a.sso.Provider() != nil, ContractGrace: a.cfg.ContractGrace, Backups: a.backups}
 	_, warnings, tried := a.lastProbe()
 	src.SettingsTried, src.SettingsFailing = tried, config.WarnedSettings(warnings)
@@ -269,7 +269,7 @@ func (a *App) ReadyNotes(ctx context.Context) []string {
 
 // sampleDatabaseSize measures the database once an hour (spec 051, D3).
 func (a *App) sampleDatabaseSize(ctx context.Context) error {
-	_, err := a.pool.Exec(ctx, `INSERT INTO database_size_samples (bytes)
+	_, err := a.pools.Exec(ctx, `INSERT INTO database_size_samples (bytes)
 		VALUES (pg_database_size(current_database())) ON CONFLICT (taken_at) DO NOTHING`)
 	return err
 }
@@ -301,4 +301,4 @@ func PurgeFinishedWork(ctx context.Context, q db.Querier) error {
 	return nil
 }
 
-func (a *App) purgeFinishedWork(ctx context.Context) error { return PurgeFinishedWork(ctx, a.pool) }
+func (a *App) purgeFinishedWork(ctx context.Context) error { return PurgeFinishedWork(ctx, a.pools) }

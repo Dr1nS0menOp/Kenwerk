@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -157,11 +156,11 @@ type Item struct {
 
 // Service lists tasks.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool db.Pool) *Service { return &Service{pool: pool} }
 
 // Mine lists tasks of one person. It goes through perm_visible_pages, so a task on
 // a page in the trash or out of reach disappears.

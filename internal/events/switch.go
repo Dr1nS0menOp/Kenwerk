@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 )
@@ -80,7 +79,7 @@ func olderNodes(ctx context.Context, q db.Querier) ([]OlderNode, error) {
 // anew: switching to postgres again is how an operator starts a new drain. It reports
 // whether the transport changed.
 // A transport that does not exist breaks the table's CHECK, and nothing changes.
-func Switch(ctx context.Context, pool *pgxpool.Pool, to Transport, consumers []string) (bool, error) {
+func Switch(ctx context.Context, pool db.Pool, to Transport, consumers []string) (bool, error) {
 	changed := false
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lockKey); err != nil {
@@ -147,7 +146,7 @@ type Waiting func(ctx context.Context) (int, error)
 // A node of a release from before the switch may publish to NATS, so while one runs NATS is
 // not drained, and a drain noted before it came back is undone. NATS is asked without the
 // events lock; a switch meanwhile moves changed_at, and the answer then counts for nothing.
-func NoteDrained(ctx context.Context, pool *pgxpool.Pool, waiting Waiting) (bool, error) {
+func NoteDrained(ctx context.Context, pool db.Pool, waiting Waiting) (bool, error) {
 	if _, err := pool.Exec(ctx, `UPDATE event_transport SET nats_drained_at = NULL
 		WHERE nats_drained_at IS NOT NULL AND `+anOlderNodeSQL, switchMigration, nodeSeenWithin.Seconds()); err != nil {
 		return false, fmt.Errorf("events: undo the drain: %w", err)

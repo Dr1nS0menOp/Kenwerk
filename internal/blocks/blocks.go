@@ -13,10 +13,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/analytics"
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/people"
@@ -82,14 +82,14 @@ type viewCounts interface {
 
 // Service answers blocks.
 type Service struct {
-	pool      *pgxpool.Pool
+	pool      db.Pool
 	perms     *permissions.Service
 	people    directory
 	analytics viewCounts
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, people directory, analytics viewCounts) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, people directory, analytics viewCounts) *Service {
 	return &Service{pool: pool, perms: perms, people: people, analytics: analytics}
 }
 

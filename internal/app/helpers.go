@@ -32,7 +32,7 @@ func (a *App) checkHelpers(ctx context.Context) error {
 		checks = append(checks, exchange.ProbeURL(ctx, "collaboration", strings.TrimRight(a.cfg.CollabURL, "/")+collabLivePath))
 	}
 	names := make([]string, 0, len(checks))
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, a.pools, func(tx pgx.Tx) error {
 		for _, c := range checks {
 			names = append(names, c.Name)
 			if _, err := tx.Exec(ctx, `INSERT INTO helper_health (name, ok, detail, checked_at) VALUES ($1, $2, $3, now())
@@ -48,7 +48,7 @@ func (a *App) checkHelpers(ctx context.Context) error {
 
 // HelperStates lists what the last check found.
 func (a *App) HelperStates(ctx context.Context) ([]HelperState, error) {
-	rows, err := a.pool.Query(ctx, "SELECT name, ok, detail, checked_at FROM helper_health ORDER BY name")
+	rows, err := a.pools.Query(ctx, "SELECT name, ok, detail, checked_at FROM helper_health ORDER BY name")
 	if err != nil {
 		return nil, err
 	}

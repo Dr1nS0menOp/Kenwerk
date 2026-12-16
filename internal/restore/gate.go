@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -135,7 +134,7 @@ func isCode(s string) bool {
 
 // EnterCode stores the code a person typed in the console beside the restore that waits for
 // one. The backup service compares it on its next round. The code itself is never recorded.
-func EnterCode(ctx context.Context, pool *pgxpool.Pool, c identity.Caller, code string) error {
+func EnterCode(ctx context.Context, pool db.Pool, c identity.Caller, code string) error {
 	code = normaliseCode(code)
 	if !isCode(code) || len(code) > maxEntered {
 		return apperr.Invalid(fmt.Sprintf("A confirmation code has %d digits, such as 12345-67890.", CodeDigits))
@@ -159,7 +158,7 @@ func EnterCode(ctx context.Context, pool *pgxpool.Pool, c identity.Caller, code 
 
 // PresetCode stores the right code at once, for a request made inside the backup service,
 // which holds the key and so needs no person to carry the code.
-func PresetCode(ctx context.Context, pool *pgxpool.Pool, g Gate, r Restore) error {
+func PresetCode(ctx context.Context, pool db.Pool, g Gate, r Restore) error {
 	if !g.holdsKey() {
 		return errors.New("restore: no backup key to make the code with")
 	}

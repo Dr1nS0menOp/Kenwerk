@@ -15,10 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/config"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
@@ -215,7 +214,7 @@ type Options struct {
 
 // Service keeps the connections of the installation.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	o    Options
 	// reloading keeps two rereads from putting their values in force out of order.
 	reloading sync.Mutex
@@ -231,7 +230,7 @@ type state struct {
 
 // NewService builds the service and puts in force what the environment holds, so a part of the
 // environment works also when the row cannot be read; Reload adds what the row holds.
-func NewService(pool *pgxpool.Pool, o Options) *Service {
+func NewService(pool db.Pool, o Options) *Service {
 	s := &Service{pool: pool, o: o}
 	s.publish(&state{values: s.merge(row{}, opened{})})
 	return s

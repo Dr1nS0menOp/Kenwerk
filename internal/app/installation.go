@@ -143,7 +143,7 @@ func upgradeMarker(ctx context.Context, q db.Querier) (*UpgradeMarker, error) {
 
 // UpgradeStatus is the upgrade page of this installation.
 func (a *App) UpgradeStatus(ctx context.Context) (any, error) {
-	return ReadUpgrades(ctx, a.pool, UpgradeSource{Migrations: a.migrations, Grace: a.cfg.ContractGrace,
+	return ReadUpgrades(ctx, a.pools, UpgradeSource{Migrations: a.migrations, Grace: a.cfg.ContractGrace,
 		GraceSource: a.startedSource("CONTRACT_GRACE")})
 }
 
@@ -177,11 +177,11 @@ type OlderNode struct {
 
 // EventsStatus reads where the events transport stands.
 func (a *App) EventsStatus(ctx context.Context) (any, error) {
-	s, err := events.ReadState(ctx, a.pool)
+	s, err := events.ReadState(ctx, a.pools)
 	if err != nil {
 		return nil, err
 	}
-	problem, err := events.NATSRemovalProblem(ctx, a.pool)
+	problem, err := events.NATSRemovalProblem(ctx, a.pools)
 	if err != nil {
 		return nil, err
 	}
@@ -210,11 +210,11 @@ func (a *App) AuditOverview(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	overview, err := audit.ReadOverview(ctx, a.pool, roots)
+	overview, err := audit.ReadOverview(ctx, a.pools, roots)
 	if err != nil {
 		return nil, err
 	}
-	witness, err := audit.LatestWitnessCheck(ctx, a.pool)
+	witness, err := audit.LatestWitnessCheck(ctx, a.pools)
 	if err != nil {
 		return nil, err
 	}
@@ -239,11 +239,11 @@ func (a *App) LogLevelState(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := listNodes(ctx, a.pool)
+	nodes, err := listNodes(ctx, a.pools)
 	if err != nil {
 		return nil, err
 	}
-	workers, err := ReadWorkers(ctx, a.pool)
+	workers, err := ReadWorkers(ctx, a.pools)
 	if err != nil {
 		return nil, err
 	}

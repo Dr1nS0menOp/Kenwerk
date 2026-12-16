@@ -43,7 +43,7 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 	ctx, cancel := context.WithTimeout(ctx, gaugeTimeout)
 	defer cancel()
 	var outbox, jobsQueued, jobsFailed, mailQueued, deletions int
-	err := a.pool.QueryRow(ctx, `SELECT
+	err := a.pools.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM outbox_events WHERE published_at IS NULL),
 		(SELECT count(*) FROM jobs WHERE status = 'queued'),
 		(SELECT count(*) FROM jobs WHERE status = 'failed' AND created_at > now() - interval '7 days'),
@@ -62,7 +62,7 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 		metrics.Gauge{Name: "kenwerk_storage_deletions_queued", Help: "Stored files waiting to be removed.", Value: float64(deletions)},
 		metrics.Gauge{Name: "kenwerk_events_waiting", Help: "Events in the outbox, waiting for the relay or the sequencer.", Value: float64(outbox)},
 	)
-	if consumers, err := events.ReadConsumers(ctx, a.pool); err != nil {
+	if consumers, err := events.ReadConsumers(ctx, a.pools); err != nil {
 		a.log.Warn("metrics: event consumers unavailable", "error", err)
 	} else {
 		gauges = append(gauges, EventGauges(consumers)...)
@@ -77,7 +77,7 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 	}
 	// How far an upgrade is (blueprint 07): a contract migration that stays pending long
 	// after every node runs the new release asks for a look.
-	schema, err := db.Status(ctx, a.pool, a.migrations)
+	schema, err := db.Status(ctx, a.pools.For(ctx), a.migrations)
 	if err != nil {
 		a.log.Warn("metrics: migration state unavailable", "error", err)
 		return gauges

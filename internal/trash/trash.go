@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -90,7 +89,7 @@ type Handler interface {
 
 // Service restores and purges trash items.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	perms    *permissions.Service
 	identity *identity.Service
 	handlers map[string]Handler
@@ -98,7 +97,7 @@ type Service struct {
 }
 
 // NewService creates the service. Modules add themselves with Register.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, id *identity.Service, log *slog.Logger) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, id *identity.Service, log *slog.Logger) *Service {
 	return &Service{pool: pool, perms: perms, identity: id, handlers: map[string]Handler{}, log: log}
 }
 

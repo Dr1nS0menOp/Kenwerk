@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -86,7 +85,7 @@ type Input struct {
 
 // Service manages spaces.
 type Service struct {
-	pool       *pgxpool.Pool
+	pool       db.Pool
 	perms      *permissions.Service
 	pages      *pages.Service
 	settings   *settings.Service
@@ -96,7 +95,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, pg *pages.Service, st *settings.Service, ft *features.Service, store storage.Store, instanceID uuid.UUID) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, st *settings.Service, ft *features.Service, store storage.Store, instanceID uuid.UUID) *Service {
 	return &Service{pool: pool, perms: perms, pages: pg, settings: st, features: ft, store: store, instanceID: instanceID}
 }
 

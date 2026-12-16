@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 )
@@ -24,7 +23,7 @@ const SealBatch = 500
 // once: each step takes the lock of the chain, so exactly one seals at a time and the next
 // sees what is left. A release from before ADR-041 appends under the same lock, so its
 // events and sealed ones form one chain during an upgrade.
-func SealWaiting(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+func SealWaiting(ctx context.Context, pool db.Pool) (int, error) {
 	// A worker calls this every second; when nothing waits, one cheap read is all it costs.
 	var hasWaiting bool
 	if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM audit_pending)").Scan(&hasWaiting); err != nil {

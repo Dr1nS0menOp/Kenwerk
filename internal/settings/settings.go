@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -54,7 +53,7 @@ var Defaults = Values{TrashRetentionDays: 30, MaxUploadMiB: 100, MailEnabled: tr
 
 // Service reads and writes settings.
 type Service struct {
-	pool        *pgxpool.Pool
+	pool        db.Pool
 	store       storage.Store
 	maintenance maintenanceCache
 	appearance  appearanceCache
@@ -65,7 +64,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, store storage.Store) *Service {
+func NewService(pool db.Pool, store storage.Store) *Service {
 	return &Service{pool: pool, store: store}
 }
 

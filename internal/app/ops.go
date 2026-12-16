@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -54,7 +53,7 @@ func (a *App) maxMigration() int {
 // previous release still running beside it during an upgrade (spec 074, TPL-1103).
 func (a *App) olderReleaseRuns(ctx context.Context) (bool, error) {
 	var older bool
-	err := a.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM nodes
+	err := a.pools.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM nodes
 		WHERE last_seen_at > now() - make_interval(secs => $1) AND max_migration < $2)`,
 		nodeLiveWindow.Seconds(), a.maxMigration()).Scan(&older)
 	return older, err
@@ -101,14 +100,14 @@ func (a *App) RunContractMigrations(ctx context.Context) (int, error) {
 	if a.cfg.LeavesMigrations() {
 		return 0, nil
 	}
-	pending, due, err := contractDue(ctx, a.pool, a.migrations, a.cfg.ContractGrace)
+	pending, due, err := contractDue(ctx, a.pools, a.migrations, a.cfg.ContractGrace)
 	if err != nil || !due {
 		return 0, err
 	}
 	if err := a.migrate(ctx, db.Options{IncludeContract: true, Log: a.log}); err != nil {
 		return 0, err
 	}
-	return len(pending), recordContracts(ctx, a.pool, "worker", pending)
+	return len(pending), recordContracts(ctx, a.pools, "worker", pending)
 }
 
 // contractDue lists the pending contract migrations and says whether they may run now:
@@ -137,7 +136,7 @@ func contractDue(ctx context.Context, q db.Querier, migs []db.Migration, grace t
 }
 
 // recordContracts writes each contract migration that ran into the audit log.
-func recordContracts(ctx context.Context, pool *pgxpool.Pool, actor string, ran []db.Migration) error {
+func recordContracts(ctx context.Context, pool db.Pool, actor string, ran []db.Migration) error {
 	for _, m := range ran {
 		if err := audit.RecordStandalone(ctx, pool, audit.Event{ActorType: audit.ActorSystem, ActorID: actor,
 			Action: "system.contract_migrated", ObjectType: "migration", ObjectID: fmt.Sprintf("%04d_%s", m.Version, m.Name),
@@ -156,7 +155,7 @@ func (a *App) runContractMigrations(ctx context.Context) error {
 // SealAudit puts the audit events that wait into the chain now.
 func (a *App) SealAudit(ctx context.Context) error {
 	ctx, end := tracing.Span(ctx, "audit seal", "")
-	sealed, err := audit.SealWaiting(ctx, a.pool)
+	sealed, err := audit.SealWaiting(ctx, a.pools)
 	tracing.Count(ctx, "kenwerk.audit.sealed", sealed)
 	end(err)
 	return err
@@ -193,7 +192,7 @@ func (a *App) CheckAudit(ctx context.Context) (audit.VerifyResult, error) {
 	if err != nil {
 		return audit.VerifyResult{}, err
 	}
-	return audit.Check(ctx, a.pool, roots)
+	return audit.Check(ctx, a.pools, roots)
 }
 
 // InstallationRoots are the installation's two public keys, derived from the root of
@@ -227,7 +226,7 @@ func (a *App) verifyAudit(ctx context.Context) error {
 	if !res.OK {
 		a.log.Error("AUDIT LOG TAMPERING DETECTED", "first_bad_seq", res.FirstBadSeq, "reason", res.Reason)
 	}
-	return audit.RecordStandalone(ctx, a.pool, audit.Event{ActorType: audit.ActorSystem, ActorID: "worker",
+	return audit.RecordStandalone(ctx, a.pools, audit.Event{ActorType: audit.ActorSystem, ActorID: "worker",
 		Action: "audit.verified", ObjectType: "audit_log", Result: resultOf(res.OK),
 		Details: map[string]any{"ok": res.OK, "checked": res.Checked, "first_bad_seq": res.FirstBadSeq}})
 }
@@ -255,7 +254,7 @@ func (a *App) signCheckpoint(ctx context.Context) error {
 	}
 	// The node that made the switch seals secrets in both layers at once; the others learn it
 	// within a heartbeat (spec 112, D16).
-	if err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {
+	if err := noteCascadeSwitch(ctx, a.pools, a.keyring); err != nil {
 		return err
 	}
 	// Then seal, so the checkpoint covers what happened up to now, the record of a switch just
@@ -263,7 +262,7 @@ func (a *App) signCheckpoint(ctx context.Context) error {
 	if err := a.SealAudit(ctx); err != nil {
 		return err
 	}
-	cp, signed, err := audit.SignCheckpoint(ctx, a.pool, signer)
+	cp, signed, err := audit.SignCheckpoint(ctx, a.pools, signer)
 	switch {
 	case errors.Is(err, audit.ErrNotSwitched):
 		a.log.Debug("audit checkpoints wait for the switch to SLH-DSA")
@@ -282,21 +281,21 @@ func (a *App) signCheckpoint(ctx context.Context) error {
 // switchSigning makes the switch to SLH-DSA once no node of an older release runs (spec 112,
 // D8). Where a backup service brought its own key in, it makes the switch itself (D9).
 func (a *App) switchSigning(ctx context.Context, signer *signature.Signer) error {
-	switched, _, err := audit.Switched(ctx, a.pool)
+	switched, _, err := audit.Switched(ctx, a.pools)
 	if err != nil || switched {
 		return err
 	}
-	if _, backupSigns, err := audit.KeyInForce(ctx, a.pool); err != nil || backupSigns {
+	if _, backupSigns, err := audit.KeyInForce(ctx, a.pools); err != nil || backupSigns {
 		return err
 	}
-	if older, err := ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older {
+	if older, err := ReleaseBeforePostQuantumRuns(ctx, a.pools); err != nil || older {
 		return err
 	}
 	keys, err := SwitchKeys(a.keyring)
 	if err != nil {
 		return err
 	}
-	from, done, err := audit.Switch(ctx, a.pool, keys)
+	from, done, err := audit.Switch(ctx, a.pools, keys)
 	if err == nil && done {
 		a.log.Info("audit checkpoints are signed with SLH-DSA from now on", "from_seq", from)
 	}
@@ -351,13 +350,13 @@ func listNodes(ctx context.Context, q db.Querier) ([]NodeStatus, error) {
 
 // SystemStatus is what the admin console shows under system health.
 func (a *App) SystemStatus(ctx context.Context) (any, error) {
-	nodes, err := listNodes(ctx, a.pool)
+	nodes, err := listNodes(ctx, a.pools)
 	if err != nil {
 		return nil, err
 	}
 	var unpublished, failedJobs, queuedJobs, storageQueue, trashItems int
 	var applied int
-	err = a.pool.QueryRow(ctx, `SELECT
+	err = a.pools.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM outbox_events WHERE published_at IS NULL),
 		(SELECT count(*) FROM jobs WHERE status = 'failed' AND created_at > now() - interval '7 days'),
 		(SELECT count(*) FROM jobs WHERE status = 'queued'),
@@ -368,7 +367,7 @@ func (a *App) SystemStatus(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	pending, err := db.PendingContract(ctx, a.pool, a.migrations)
+	pending, err := db.PendingContract(ctx, a.pools.For(ctx), a.migrations)
 	if err != nil {
 		return nil, err
 	}

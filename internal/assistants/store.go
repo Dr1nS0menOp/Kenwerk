@@ -15,9 +15,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
@@ -26,7 +26,7 @@ import (
 // digest of the signature the library derives from it, and of a stored request only the form
 // values the later steps need: never a code, a code verifier or a refresh token.
 type store struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	config   *oauth2.Config
 	resource string
 }

@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/failures"
@@ -38,7 +37,7 @@ const (
 // and one retry loop per consumer. Any number of workers may run one; the leases share
 // the lanes out.
 type Runner struct {
-	Pool      *pgxpool.Pool
+	Pool      db.Pool
 	Node      uuid.UUID // holds the leases; unique per running worker
 	Consumers []Consumer
 	// GiveUp stores an event after its last try, inside the transaction that removes it

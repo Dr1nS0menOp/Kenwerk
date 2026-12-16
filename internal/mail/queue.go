@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
@@ -66,7 +65,7 @@ type Renderer func(ctx context.Context, j Job) (Rendered, error)
 
 // Service works through the queue.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	// fixed is the sender this process started with, from the environment; it wins over a
 	// stored server (spec 098, D1).
 	fixed  Sender
@@ -81,7 +80,7 @@ type Service struct {
 
 // NewService creates the service. Without a sender, mail waits in the queue until a server
 // is stored in the administration, if UseStoredServer connected one.
-func NewService(pool *pgxpool.Pool, sender Sender, log *slog.Logger) *Service {
+func NewService(pool db.Pool, sender Sender, log *slog.Logger) *Service {
 	return &Service{pool: pool, fixed: sender, log: log}
 }
 

@@ -24,7 +24,7 @@ import (
 // runRuntime tries again and logs it, as for mail.
 func (a *App) useConnections(ctx context.Context) {
 	cfg := a.cfg
-	a.connections = connections.NewService(a.pool, connections.Options{Sealer: a.keyring,
+	a.connections = connections.NewService(a.pools, connections.Options{Sealer: a.keyring,
 		Outward: a.outwardOptions(), PublicURL: cfg.PublicURL,
 		Environment: cfg, Locks: connectionLocks(cfg, a.startedWith), Apply: a.applyConnections})
 	if err := a.connections.Reload(ctx); err != nil {

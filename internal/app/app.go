@@ -217,7 +217,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	if a.instanceID, err = instance.Ensure(ctx, a.pool, cfg.InstanceName); err != nil {
+	if a.instanceID, err = instance.Ensure(ctx, a.pools, cfg.InstanceName); err != nil {
 		a.Close()
 		return nil, fmt.Errorf("app: instance: %w", err)
 	}
@@ -235,7 +235,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	a.identity = identity.NewService(a.pool, a.instanceID, identity.Options{
+	a.identity = identity.NewService(a.pools, a.instanceID, identity.Options{
 		SessionIdleTimeout: cfg.SessionIdleTimeout,
 		SessionMaxAge:      cfg.SessionMaxAge,
 		Keyring:            a.keyring,
@@ -248,27 +248,27 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	a.encrypted = storage.NewEncrypted(disk, a.keyring, encryptionState(a.pool))
+	a.encrypted = storage.NewEncrypted(disk, a.keyring, encryptionState(a.pools))
 	// New files are refused when the disk is nearly full, so the room left goes to text.
 	a.guard = storage.NewGuarded(a.encrypted)
 	a.guard.FollowRefuseLevel(func() int { return a.thresholds().DiskRefusePercent })
 	a.store = a.guard
-	a.perms = permissions.NewService(a.pool)
-	a.settings = settings.NewService(a.pool, a.store)
+	a.perms = permissions.NewService(a.pools)
+	a.settings = settings.NewService(a.pools, a.store)
 	a.settings.UseInstanceName(cfg.InstanceName, instanceNameLock(a.startedWith))
 	a.identity.SetIssuerName(a.settings.InstanceName)
 	a.identity.SetPolicy(a.accessPolicy())
 	a.useProviderRule()
-	a.people = people.NewService(a.pool, a.perms, a.store, a.identity)
-	a.console = console.NewService(a.pool, a.store, func() int { return a.thresholds().DiskWarnPercent })
-	a.features = features.NewService(a.pool, a.settings)
+	a.people = people.NewService(a.pools, a.perms, a.store, a.identity)
+	a.console = console.NewService(a.pools, a.store, func() int { return a.thresholds().DiskWarnPercent })
+	a.features = features.NewService(a.pools, a.settings)
 	a.features.HoldWhileOlderReleaseRuns(a.olderReleaseRuns)
-	a.headerFooter = headerfooter.NewService(a.pool, a.identity)
+	a.headerFooter = headerfooter.NewService(a.pools, a.identity)
 	a.features.WhenExperimentalChanges(a.headerFooter.Forget)
-	a.jobs = jobs.NewService(a.pool, log)
+	a.jobs = jobs.NewService(a.pools, log)
 	a.jobs.RenewOver(a.renewals)
 	a.jobs.HoldWhile(a.inMaintenance)
-	a.attach = attachments.NewService(a.pool, a.perms, a.store, a.settings, a.instanceID)
+	a.attach = attachments.NewService(a.pools, a.perms, a.store, a.settings, a.instanceID)
 	a.attach.MarkCopiesOver(a.fileCopies)
 	if a.scanner, err = virusScannerOf(cfg); err != nil {
 		a.Close()
@@ -276,27 +276,27 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	a.attach.UseScanner(attachments.Scanning{Client: a.scanner, Timeout: cfg.VirusScannerTimeout, Log: log, TempDir: cfg.DataDir,
 		Limits: virusscan.Limits{MaxFile: int64(cfg.VirusScannerMaxFileMiB) << 20, MaxScan: int64(cfg.VirusScannerMaxScanMiB) << 20}})
-	a.pages = pages.NewService(a.pool, a.perms, a.attach, a.settings, a.features, a.jobs, a.instanceID)
+	a.pages = pages.NewService(a.pools, a.perms, a.attach, a.settings, a.features, a.jobs, a.instanceID)
 	a.attach.SetContentChanges(a.pages)
 	a.pages.SetConfirmations(a.identity)
-	a.spaces = spaces.NewService(a.pool, a.perms, a.pages, a.settings, a.features, a.store, a.instanceID)
-	a.templates = templates.NewService(templates.Deps{Pool: a.pool, Perms: a.perms, Pages: a.pages, Spaces: a.spaces,
+	a.spaces = spaces.NewService(a.pools, a.perms, a.pages, a.settings, a.features, a.store, a.instanceID)
+	a.templates = templates.NewService(templates.Deps{Pool: a.pools, Perms: a.perms, Pages: a.pages, Spaces: a.spaces,
 		Identity: a.identity, Files: a.attach, Features: a.features, Jobs: a.jobs})
-	a.trash = trash.NewService(a.pool, a.perms, a.identity, log)
+	a.trash = trash.NewService(a.pools, a.perms, a.identity, log)
 	a.trash.Register(trash.TypePage, a.pages)
 	a.trash.Register(trash.TypeAttachment, a.attach)
 	a.trash.Register(trash.TypeSpace, a.spaces)
-	a.comments = comments.NewService(a.pool, a.perms, a.settings, a.features, a.pages, a.instanceID)
+	a.comments = comments.NewService(a.pools, a.perms, a.settings, a.features, a.pages, a.instanceID)
 	a.trash.Register(trash.TypeComment, a.comments)
-	a.watches = watches.NewService(a.pool, a.perms)
-	a.tasks = tasks.NewService(a.pool)
-	a.failures = failures.NewService(a.pool, log)
-	a.setup = setup.New(a.pool)
-	a.feed = feed.NewService(a.pool)
-	a.notify = notify.NewService(a.pool, a.perms, a.settings, a.watches, notify.Options{
+	a.watches = watches.NewService(a.pools, a.perms)
+	a.tasks = tasks.NewService(a.pools)
+	a.failures = failures.NewService(a.pools, log)
+	a.setup = setup.New(a.pools)
+	a.feed = feed.NewService(a.pools)
+	a.notify = notify.NewService(a.pools, a.perms, a.settings, a.watches, notify.Options{
 		PublicOrigin: cfg.PublicOrigin(), Keyring: a.keyring})
 	a.tlsNotes = tlsnote.NewBook(log)
-	a.mail = mail.NewService(a.pool, mailSender(cfg, a.tlsNotes), log)
+	a.mail = mail.NewService(a.pools, mailSender(cfg, a.tlsNotes), log)
 	a.mail.SetRenderer(a.renderMail)
 	a.mail.HoldWhile(a.inMaintenance)
 	a.mail.UseStoredServer(mail.StoredOptions{Sealer: a.keyring, ListID: listID(cfg),
@@ -310,32 +310,32 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// queue each time whether one is in force.
 	mailer := accountMailer{keyring: a.keyring, ready: a.mail.Configured}
 	a.identity.SetMailer(mailer, cfg.PublicOrigin())
-	a.backups = backups.NewService(a.pool, a.settings, mailer, cfg.PublicOrigin()+"/admin/backups")
+	a.backups = backups.NewService(a.pools, a.settings, mailer, cfg.PublicOrigin()+"/admin/backups")
 	// A message for the administrators goes only while account mail can (spec 107, D6).
-	a.contact = contact.NewService(a.pool, a.identity, contactMailer{keyring: a.keyring, ready: a.identity.MailReady})
-	a.alerts = alerts.NewService(a.pool, a.identity, alertMailer{keyring: a.keyring, ready: a.identity.MailReady}, cfg.PublicOrigin()+"/admin")
-	a.sharing = sharing.NewService(a.pool, a.perms, a.identity, a.settings, a.notify, a.spaces)
-	a.search = search.NewService(a.pool)
-	a.analytics = analytics.NewService(a.pool, a.perms, a.features)
-	a.presence = presence.NewService(a.pool, a.perms, a.identity, a.settings)
-	a.outward = outward.NewService(a.pool, a.outwardOptions())
-	a.automation = automation.NewService(automation.Deps{Pool: a.pool, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
+	a.contact = contact.NewService(a.pools, a.identity, contactMailer{keyring: a.keyring, ready: a.identity.MailReady})
+	a.alerts = alerts.NewService(a.pools, a.identity, alertMailer{keyring: a.keyring, ready: a.identity.MailReady}, cfg.PublicOrigin()+"/admin")
+	a.sharing = sharing.NewService(a.pools, a.perms, a.identity, a.settings, a.notify, a.spaces)
+	a.search = search.NewService(a.pools)
+	a.analytics = analytics.NewService(a.pools, a.perms, a.features)
+	a.presence = presence.NewService(a.pools, a.perms, a.identity, a.settings)
+	a.outward = outward.NewService(a.pools, a.outwardOptions())
+	a.automation = automation.NewService(automation.Deps{Pool: a.pools, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
 		Tasks: a.tasks, Comments: a.comments, Attachments: a.attach, Watches: a.watches, Templates: a.templates, Notify: a.notify, Jobs: a.jobs, Features: a.features,
-		Outward: outward.NewService(a.pool, a.ruleCallOptions()), Search: a.search, Keyring: a.keyring, Origin: cfg.PublicOrigin(), Log: a.log})
-	a.webhooks = webhooks.NewService(a.pool, a.perms, a.identity, outward.NewService(a.pool, a.ruleCallOptions()), a.keyring, a.notify)
-	a.collab = collab.NewService(a.pool, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
+		Outward: outward.NewService(a.pools, a.ruleCallOptions()), Search: a.search, Keyring: a.keyring, Origin: cfg.PublicOrigin(), Log: a.log})
+	a.webhooks = webhooks.NewService(a.pools, a.perms, a.identity, outward.NewService(a.pools, a.ruleCallOptions()), a.keyring, a.notify)
+	a.collab = collab.NewService(a.pools, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
 		InstanceID: a.instanceID, Parts: a.features})
 	a.pages.SetSharedDrafts(a.collab)
-	a.exchange = exchange.NewService(a.pool, a.perms, a.pages, a.attach, a.store, a.jobs, a.settings,
+	a.exchange = exchange.NewService(a.pools, a.perms, a.pages, a.attach, a.store, a.jobs, a.settings,
 		exchange.Options{TempDir: cfg.DataDir, PDFURL: cfg.PDFURL, PDFPassword: cfg.PDFPassword, CollaboraURL: cfg.CollaboraURL,
 			OfficeURL: cfg.OfficeURL, OfficePassword: cfg.OfficePassword, Log: log, Keyring: a.keyring, InstanceID: a.instanceID,
 			IsAdministrator: func(ctx context.Context, userID uuid.UUID) (bool, error) {
 				return a.identity.HasGlobalPermission(ctx, userID, identity.PermAdministrator)
 			}})
-	a.sites = sites.NewService(a.pool, a.perms, a.pages, a.attach, a.exchange, a.jobs,
+	a.sites = sites.NewService(a.pools, a.perms, a.pages, a.attach, a.exchange, a.jobs,
 		sites.Options{PublishDir: cfg.PublishDir, Origin: cfg.PublicOrigin(), Log: log})
 	// Runs of more than one page are work of the worker, so every role knows them (spec 073).
-	a.publishing = publishing.NewService(a.pool, a.perms, publishing.Deps{Pages: a.pages, Spaces: a.spaces, Attachments: a.attach,
+	a.publishing = publishing.NewService(a.pools, a.perms, publishing.Deps{Pages: a.pages, Spaces: a.spaces, Attachments: a.attach,
 		Jobs: a.jobs, Features: a.features})
 	// The health page shows a new check at once, not after the 30 seconds it keeps its facts.
 	a.publishing.SetAfterCheck(func() {
@@ -346,7 +346,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.exchange.SetTwinControl(a.publishing.TwinExportControl)
 	a.exchange.SetLeftOutMarks(exchange.LeftOutMarks{
 		Read: func(ctx context.Context, list []uuid.UUID) ([]exchange.LeftOutMark, error) {
-			marks, err := publishing.LeftOutAmong(ctx, a.pool, list)
+			marks, err := publishing.LeftOutAmong(ctx, a.pools, list)
 			out := make([]exchange.LeftOutMark, len(marks))
 			for i, m := range marks {
 				out[i] = exchange.LeftOutMark{PageID: m.PageID, WithChildren: m.WithChildren, Reason: m.Reason}
@@ -372,11 +372,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		r, err := a.publishing.RunPages(ctx, run)
 		return notify.ReleasedRun{Released: r.Released, TakenOff: r.TakenOff, PublishedHome: r.PublishedHome, DraftHome: r.DraftHome}, err
 	})
-	a.example = example.NewService(example.Deps{Pool: a.pool, Identity: a.identity, Settings: a.settings, Spaces: a.spaces,
+	a.example = example.NewService(example.Deps{Pool: a.pools, Identity: a.identity, Settings: a.settings, Spaces: a.spaces,
 		Pages: a.pages, Attachments: a.attach, Permissions: a.perms, Comments: a.comments, Templates: a.templates,
 		Watches: a.watches, Configured: cfg.ExampleSpace, Lock: exampleSpaceLock(a.startedWith)})
-	a.scim = scim.NewService(a.pool, a.identity, cfg.PublicOrigin(), log)
-	a.sso = sso.NewSwitch(a.pool, a.identity)
+	a.scim = scim.NewService(a.pools, a.identity, cfg.PublicOrigin(), log)
+	a.sso = sso.NewSwitch(a.pools, a.identity)
 	a.useConnections(ctx)
 	if a.assistants, err = a.newAssistants(cfg, log); err != nil {
 		a.Close()
@@ -385,15 +385,15 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if a.assistants != nil {
 		a.assistants.RestWith(a.identity.TokenRests)
 	}
-	a.pending = pending.NewService(a.pool)
+	a.pending = pending.NewService(a.pools)
 
 	if cfg.Role.RunsAPI() {
 		a.api, err = httpapi.New(httpapi.Deps{Config: cfg, Pool: a.pool, Identity: a.identity,
-			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pool, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
+			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pools, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
 			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
 			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
-			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pool), Feed: a.feed, Features: a.features, Templates: a.templates,
+			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Failures: a.failures,
 			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, SecurityOverview: a.SecurityOverview,
@@ -426,7 +426,7 @@ func (a *App) accessPolicy() identity.Policy {
 	}
 	return identity.Policy{
 		IdleLimit: func(ctx context.Context) time.Duration {
-			return time.Duration(read(ctx, a.pool).IdleMinutes) * time.Minute
+			return time.Duration(read(ctx, a.pools).IdleMinutes) * time.Minute
 		},
 		// Login asks inside its transaction, so the rule is read through it (spec 050).
 		SecondFactor: func(ctx context.Context, q db.Querier) string {
@@ -663,7 +663,7 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		if err := a.exchange.SweepTempFiles(startCtx); err != nil {
 			a.log.Error("sweeping temporary files failed", "error", err)
 		}
-		relay := &outbox.Relay{Pool: a.pool, Publisher: a.queue, Log: a.log, Refused: func(ctx context.Context, tx pgx.Tx, data []byte, cause error) error {
+		relay := &outbox.Relay{Pool: a.pools, Publisher: a.queue, Log: a.log, Refused: func(ctx context.Context, tx pgx.Tx, data []byte, cause error) error {
 			return failures.RecordIn(ctx, tx, "relay", data, cause)
 		}, Sequencer: events.Sequencer{}}
 		wg.Add(6)
@@ -806,7 +806,7 @@ func (e everyConsumer) Publish(ctx context.Context, _ string, data []byte, _ str
 // DeliverEvents hands every waiting event straight to the notifications, as the
 // worker does through the queue. Tests use it to stay in step.
 func (a *App) DeliverEvents(ctx context.Context) error {
-	relay := &outbox.Relay{Pool: a.pool, Publisher: everyConsumer{a}, Log: a.log}
+	relay := &outbox.Relay{Pool: a.pools, Publisher: everyConsumer{a}, Log: a.log}
 	for {
 		n, err := relay.RunOnce(ctx)
 		if err != nil || n == 0 {
@@ -927,7 +927,7 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-pending-actions", Every: 5 * time.Minute, Run: a.pending.Purge},
 		{Name: "end-expired-accounts", Every: 10 * time.Minute, Run: a.identity.EndExpiredAccounts},
 		{Name: "purge-outbox", Every: time.Hour, Run: func(ctx context.Context) error {
-			return outbox.PurgePublished(ctx, a.pool, 7*24*time.Hour)
+			return outbox.PurgePublished(ctx, a.pools, 7*24*time.Hour)
 		}},
 		{Name: "clean-up-event-log", Every: time.Hour, Run: a.cleanUpEventLog},
 		{Name: "audit-verify", Every: 24 * time.Hour, Run: a.verifyAudit},

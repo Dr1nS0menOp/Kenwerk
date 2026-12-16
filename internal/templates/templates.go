@@ -19,7 +19,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -173,7 +172,7 @@ func (in Input) document() (document.Node, error) {
 
 // Service manages templates.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	perms    *permissions.Service
 	pages    *pages.Service
 	spaces   *spaces.Service
@@ -187,7 +186,7 @@ type Service struct {
 
 // Deps are the modules templates work through.
 type Deps struct {
-	Pool     *pgxpool.Pool
+	Pool     db.Pool
 	Perms    *permissions.Service
 	Pages    *pages.Service
 	Spaces   *spaces.Service

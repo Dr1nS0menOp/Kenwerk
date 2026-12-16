@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -63,7 +62,7 @@ func defaults() Settings {
 
 // Service records and reports.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	perms    *permissions.Service
 	features *features.Service
 	now      func() time.Time
@@ -79,7 +78,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, f *features.Service) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, f *features.Service) *Service {
 	return &Service{pool: pool, perms: perms, features: f, now: time.Now}
 }
 

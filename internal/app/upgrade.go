@@ -114,7 +114,7 @@ const (
 // that does not migrate waits until another process did (spec 070).
 func (a *App) prepareSchema(ctx context.Context) error {
 	if !a.cfg.MigrateOnStart {
-		if err := db.CheckCompatible(ctx, a.pool, a.migrations); err != nil {
+		if err := db.CheckCompatible(ctx, a.pools.For(ctx), a.migrations); err != nil {
 			return err
 		}
 		return a.waitForMigrations(ctx)
@@ -135,7 +135,7 @@ func (a *App) prepareSchema(ctx context.Context) error {
 // for a node that does not run them itself. It names the backup too when the process that
 // migrates would refuse for want of one, as a node that migrates would.
 func (a *App) waitForMigrations(ctx context.Context) error {
-	st, err := db.Status(ctx, a.pool, a.migrations)
+	st, err := db.Status(ctx, a.pools.For(ctx), a.migrations)
 	if err != nil {
 		return fmt.Errorf("app: read the state of the database: %w", err)
 	}
@@ -145,7 +145,7 @@ func (a *App) waitForMigrations(ctx context.Context) error {
 	var problems []UpgradeProblem
 	if !st.FreshInstall() {
 		var facts upgradeFacts
-		if err := readBackupFacts(ctx, a.pool, &facts); err != nil {
+		if err := readBackupFacts(ctx, a.pools, &facts); err != nil {
 			return err
 		}
 		if p, refused := backupProblem(facts, time.Now(), a.cfg.UpgradeBackupMaxAge); refused {

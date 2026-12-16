@@ -23,10 +23,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -141,12 +141,12 @@ func (a Action) Open(now time.Time) bool { return a.Status == StatusPending && n
 
 // Service keeps pending actions in PostgreSQL.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	now  func() time.Time
 }
 
 // NewService builds the service.
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, now: time.Now} }
+func NewService(pool db.Pool) *Service { return &Service{pool: pool, now: time.Now} }
 
 // Digest is what the stored request is checked against before it runs: method, path, query
 // and body, each ended by a zero byte, so no two requests share one.

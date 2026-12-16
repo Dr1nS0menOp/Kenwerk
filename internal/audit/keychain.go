@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/signature"
@@ -273,7 +272,7 @@ const nextPositionSQL = `SELECT GREATEST(
 // returns the position, and false when the switch was made before. The caller makes sure no node
 // of an older release runs (D8); the database lets the application role switch only where no
 // backup service ever signed (D9).
-func Switch(ctx context.Context, pool *pgxpool.Pool, k SwitchKeys) (int64, bool, error) {
+func Switch(ctx context.Context, pool db.Pool, k SwitchKeys) (int64, bool, error) {
 	current := k.Signer.Public()
 	if !signature.VerifyEndorsement(k.Legacy, current, k.Endorsement) {
 		return 0, false, errors.New("audit: the endorsement of the switch does not hold")
@@ -332,7 +331,7 @@ func recordSwitch(ctx context.Context, tx pgx.Tx, k SwitchKeys) (int64, error) {
 // chain while it signs the endorsement, about 2 s, once per backup key. It returns the
 // position, and false when next is in force already. Only the owner of the tables may add a
 // key, and only after the switch.
-func ChangeKey(ctx context.Context, owner *pgxpool.Pool, installation, next *signature.Signer) (int64, bool, error) {
+func ChangeKey(ctx context.Context, owner db.Pool, installation, next *signature.Signer) (int64, bool, error) {
 	public := next.Public()
 	var from int64
 	changed := false
@@ -388,7 +387,7 @@ func addCheckpointKey(ctx context.Context, tx pgx.Tx, installation *signature.Si
 // installation's SLH-DSA key, and signs the head of the chain when the key just changed or the
 // newest checkpoint is older than every. It seals what waits first, so the checkpoint covers
 // everything committed before it. The caller makes sure no node of an older release runs.
-func WorkerCheckpoint(ctx context.Context, owner *pgxpool.Pool, installation SwitchKeys, worker *signature.Signer,
+func WorkerCheckpoint(ctx context.Context, owner db.Pool, installation SwitchKeys, worker *signature.Signer,
 	every time.Duration) (Checkpoint, bool, error) {
 	if _, _, err := Switch(ctx, owner, installation); err != nil {
 		return Checkpoint{}, false, err

@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -62,7 +61,7 @@ const (
 
 // Deps are the modules a rule acts through.
 type Deps struct {
-	Pool        *pgxpool.Pool
+	Pool        db.Pool
 	Perms       *permissions.Service
 	Identity    *identity.Service
 	Pages       *pages.Service

@@ -17,7 +17,7 @@ func (a *App) newAssistants(cfg config.Config, log *slog.Logger) (*assistants.Se
 	if err != nil {
 		return nil, fmt.Errorf("app: the key of assistants: %w", err)
 	}
-	s, err := assistants.NewService(assistants.Options{Pool: a.pool, Origin: cfg.PublicOrigin(), TokenKey: key,
+	s, err := assistants.NewService(assistants.Options{Pool: a.pools, Origin: cfg.PublicOrigin(), TokenKey: key,
 		Settings: a.settings, Outward: a.outwardOptions(), Log: log})
 	if err != nil {
 		return nil, fmt.Errorf("app: the authorization server for assistants: %w", err)

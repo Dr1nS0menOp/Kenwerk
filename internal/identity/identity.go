@@ -22,7 +22,6 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -142,7 +141,7 @@ type Options struct {
 
 // Service implements identity operations.
 type Service struct {
-	pool       *pgxpool.Pool
+	pool       db.Pool
 	instanceID uuid.UUID
 	params     Params
 	idle       time.Duration
@@ -170,7 +169,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, instanceID uuid.UUID, opts Options) *Service {
+func NewService(pool db.Pool, instanceID uuid.UUID, opts Options) *Service {
 	if opts.Params == (Params{}) {
 		opts.Params = DefaultParams
 	}

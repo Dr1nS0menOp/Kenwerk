@@ -10,9 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/storage"
 )
@@ -28,14 +27,14 @@ const (
 
 // cascadeWritten says whether new files go in the cascade: from the switch of spec 112 on, when
 // no node that cannot read it runs any more (D8, D15).
-func cascadeWritten(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+func cascadeWritten(ctx context.Context, pool db.Pool) (bool, error) {
 	switched, _, err := audit.Switched(ctx, pool)
 	return switched, err
 }
 
 // noteCascadeSwitch lets k seal every secret in both layers once the installation switched (D16).
 // Once it did, the database is not asked again: the switch is never undone.
-func noteCascadeSwitch(ctx context.Context, pool *pgxpool.Pool, k *keys.Keyring) error {
+func noteCascadeSwitch(ctx context.Context, pool db.Pool, k *keys.Keyring) error {
 	if k.SealsInCascade() {
 		return nil
 	}
@@ -51,7 +50,7 @@ func noteCascadeSwitch(ctx context.Context, pool *pgxpool.Pool, k *keys.Keyring)
 // heartbeat until the installation switched, and then stops.
 func (a *App) watchCascadeSwitch(ctx context.Context) {
 	for {
-		if err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil && ctx.Err() == nil {
+		if err := noteCascadeSwitch(ctx, a.pools, a.keyring); err != nil && ctx.Err() == nil {
 			a.log.Warn("asking whether secrets go in both layers failed", "error", err)
 		}
 		if a.keyring.SealsInCascade() {
@@ -66,7 +65,7 @@ func (a *App) watchCascadeSwitch(ctx context.Context) {
 }
 
 // encryptionState is what the encrypted store asks the installation.
-func encryptionState(pool *pgxpool.Pool) storage.EncryptionState {
+func encryptionState(pool db.Pool) storage.EncryptionState {
 	return storage.EncryptionState{
 		EveryFileEncrypted: func(ctx context.Context) (bool, error) { return storageAllEncrypted(ctx, pool) },
 		WriteCascade:       func(ctx context.Context) (bool, error) { return cascadeWritten(ctx, pool) },
@@ -84,10 +83,10 @@ func (a *App) moveToCascade(ctx context.Context) error {
 // so a pass is cheap. A value of another key is left to `kenwerk key reseal`, so two nodes
 // that hold different keys while a key is replaced never seal the same value back and forth.
 func (a *App) moveSecretsToCascade(ctx context.Context, budget time.Duration) error {
-	if err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {
+	if err := noteCascadeSwitch(ctx, a.pools, a.keyring); err != nil {
 		return err
 	}
-	r := resealer{pool: a.pool, keyring: a.keyring, deadline: time.Now().Add(budget),
+	r := resealer{pool: a.pools, keyring: a.keyring, deadline: time.Now().Add(budget),
 		outOfDate: func(sealed []byte) bool { return !keys.Cascaded(sealed) }}
 	for _, c := range sealedColumns {
 		if err := r.column(ctx, c); err != nil {
@@ -105,7 +104,7 @@ func (a *App) moveSecretsToCascade(ctx context.Context, budget time.Duration) er
 
 // addSecretsMoved records secrets a run moved before its time was up.
 func (a *App) addSecretsMoved(ctx context.Context, moved int) error {
-	if _, err := a.pool.Exec(ctx, "UPDATE storage_state SET secrets_moved = secrets_moved + $1", moved); err != nil {
+	if _, err := a.pools.Exec(ctx, "UPDATE storage_state SET secrets_moved = secrets_moved + $1", moved); err != nil {
 		return fmt.Errorf("app: save the progress of secrets: %v", err)
 	}
 	return nil
@@ -113,7 +112,7 @@ func (a *App) addSecretsMoved(ctx context.Context, moved int) error {
 
 // finishSecretsPass records a pass that looked at every secret.
 func (a *App) finishSecretsPass(ctx context.Context, rep ResealReport) error {
-	if _, err := a.pool.Exec(ctx, `UPDATE storage_state SET secrets_moved = secrets_moved + $1, secrets_left = $2,
+	if _, err := a.pools.Exec(ctx, `UPDATE storage_state SET secrets_moved = secrets_moved + $1, secrets_left = $2,
 		secrets_checked_at = now()`, rep.Values, rep.Skipped); err != nil {
 		return fmt.Errorf("app: save the progress of secrets: %v", err)
 	}
@@ -152,7 +151,7 @@ func (r *cascadeRun) pace(ctx context.Context) error {
 // a run always moves at least one file. A pass from the first file that moved nothing and
 // skipped nothing records that every file is in the cascade, and the files are done for good.
 func (a *App) moveToCascadeWithin(ctx context.Context, budget time.Duration) error {
-	written, err := cascadeWritten(ctx, a.pool)
+	written, err := cascadeWritten(ctx, a.pools)
 	if err != nil || !written {
 		return err
 	}
@@ -180,7 +179,7 @@ func (a *App) moveToCascadeWithin(ctx context.Context, budget time.Duration) err
 func (a *App) startCascadeRun(ctx context.Context) (cascadeRun, bool, error) {
 	run := cascadeRun{started: time.Now()}
 	var allAt *time.Time
-	if err := a.pool.QueryRow(ctx, "SELECT cascade_cursor, cascade_seen, cascade_all_at FROM storage_state").
+	if err := a.pools.QueryRow(ctx, "SELECT cascade_cursor, cascade_seen, cascade_all_at FROM storage_state").
 		Scan(&run.cursor, &run.seen, &allAt); err != nil {
 		return run, false, fmt.Errorf("app: cascade cursor: %v", err)
 	}
@@ -226,10 +225,10 @@ func (a *App) finishCascadePass(ctx context.Context, run cascadeRun, files int) 
 		}
 		return nil // the next pass, from the first file, confirms that nothing is left
 	}
-	if _, err := a.pool.Exec(ctx, "UPDATE storage_state SET cascade_all_at = now() WHERE cascade_all_at IS NULL"); err != nil {
+	if _, err := a.pools.Exec(ctx, "UPDATE storage_state SET cascade_all_at = now() WHERE cascade_all_at IS NULL"); err != nil {
 		return fmt.Errorf("app: record the cascade: %v", err)
 	}
-	return audit.RecordStandalone(ctx, a.pool, audit.Event{ActorType: audit.ActorSystem, ActorID: "worker",
+	return audit.RecordStandalone(ctx, a.pools, audit.Event{ActorType: audit.ActorSystem, ActorID: "worker",
 		Action: "storage.cascade_all", ObjectType: "storage", Result: audit.ResultSuccess,
 		Details: map[string]any{"files": files}})
 }
@@ -256,7 +255,7 @@ func (a *App) moveOneFile(ctx context.Context, run *cascadeRun, f storage.Listed
 
 // saveCascadeProgress records where the move stopped and how far the pass got.
 func (a *App) saveCascadeProgress(ctx context.Context, run cascadeRun, total int64) error {
-	_, err := a.pool.Exec(ctx, `UPDATE storage_state SET cascade_cursor = $1, cascade_seen = $2, cascade_total = $3,
+	_, err := a.pools.Exec(ctx, `UPDATE storage_state SET cascade_cursor = $1, cascade_seen = $2, cascade_total = $3,
 		cascade_moved = cascade_moved + $4`, run.cursor, run.seen, total, run.moved)
 	if err != nil {
 		return fmt.Errorf("app: save the cascade progress: %v", err)

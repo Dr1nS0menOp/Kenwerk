@@ -107,10 +107,10 @@ func (a *App) readSharingFacts(ctx context.Context, f *hardening.Facts) error {
 		return err
 	}
 	f.PublicSitesAllowed, f.PublicLinksAllowed = limits.PublicSites, limits.PublicLinks
-	if f.LiveSites, f.LiveLinks, err = sites.LiveEverywhere(ctx, a.pool); err != nil {
+	if f.LiveSites, f.LiveLinks, err = sites.LiveEverywhere(ctx, a.pools); err != nil {
 		return fmt.Errorf("app: count what is public: %w", err)
 	}
-	saved, err := newestAudit(ctx, a.pool, actionExportRulesSaved, "")
+	saved, err := newestAudit(ctx, a.pools, actionExportRulesSaved, "")
 	if err != nil {
 		return err
 	}
@@ -123,15 +123,15 @@ func (a *App) readSharingFacts(ctx context.Context, f *hardening.Facts) error {
 // readInstallationFacts reads the database role, the age of the installation and when a key was
 // last made the one that seals.
 func (a *App) readInstallationFacts(ctx context.Context, f *hardening.Facts) error {
-	role, err := db.CurrentRole(ctx, a.pool)
+	role, err := db.CurrentRole(ctx, a.pools.For(ctx))
 	if err != nil {
 		return err
 	}
 	f.RoleSuperuser, f.RoleOwnsTables = role.Superuser, role.OwnsTable
-	if f.InstanceCreated, err = instance.CreatedAt(ctx, a.pool); err != nil {
+	if f.InstanceCreated, err = instance.CreatedAt(ctx, a.pools); err != nil {
 		return fmt.Errorf("app: read the age of the installation: %w", err)
 	}
-	promoted, err := newestAudit(ctx, a.pool, actionKeyPromoted, "")
+	promoted, err := newestAudit(ctx, a.pools, actionKeyPromoted, "")
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func (a *App) readInstallationFacts(ctx context.Context, f *hardening.Facts) err
 // readCryptographyFacts reads whether the switch to SLH-DSA happened, whether every file is in
 // the cascade, and whether a mail server spoke less than TLS 1.3 this week (spec 112, D18).
 func (a *App) readCryptographyFacts(ctx context.Context, f *hardening.Facts) error {
-	switched, _, err := audit.Switched(ctx, a.pool)
+	switched, _, err := audit.Switched(ctx, a.pools)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (a *App) readCryptographyFacts(ctx context.Context, f *hardening.Facts) err
 	if err != nil {
 		return err
 	}
-	notes, err := tlsnote.Read(ctx, a.pool)
+	notes, err := tlsnote.Read(ctx, a.pools)
 	if err != nil {
 		return err
 	}
@@ -183,7 +183,7 @@ func (a *App) readBackupAndAuditFacts(ctx context.Context, f *hardening.Facts) e
 	if b.RestoreCheck != nil {
 		f.RestoreCheckAt, f.RestoreCheckOK = b.RestoreCheck.CheckedAt, b.RestoreCheck.OK
 	}
-	checked, err := newestAudit(ctx, a.pool, actionAuditVerified, auditWorkerActor)
+	checked, err := newestAudit(ctx, a.pools, actionAuditVerified, auditWorkerActor)
 	if err != nil {
 		return err
 	}

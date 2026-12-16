@@ -21,10 +21,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/keys"
@@ -73,7 +73,7 @@ func heardWith(eventType string) string {
 
 // Service keeps endpoints and delivers.
 type Service struct {
-	pool    *pgxpool.Pool
+	pool    db.Pool
 	perms   *permissions.Service
 	id      *identity.Service
 	outward *outward.Service
@@ -84,7 +84,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, id *identity.Service, out *outward.Service, keyring *keys.Keyring, n *notify.Service) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, id *identity.Service, out *outward.Service, keyring *keys.Keyring, n *notify.Service) *Service {
 	return &Service{pool: pool, perms: perms, id: id, outward: out, keyring: keyring, notify: n, now: time.Now,
 		timing: deliveryTiming{budget: deliverBudget, round: deliverRound}}
 }

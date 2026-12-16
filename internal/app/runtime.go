@@ -65,7 +65,7 @@ func (a *App) runningLevel() slog.Level { return slog.Level(a.runtime.running.Lo
 // server, and applies them as they hold at now: a log level whose time ended gives way to the
 // configured one without anyone asking. It is exported for tests, which pass their own clock.
 func (a *App) ApplyRuntime(ctx context.Context, now time.Time) error {
-	rt, err := settings.ReadRuntime(ctx, a.pool)
+	rt, err := settings.ReadRuntime(ctx, a.pools)
 	if err != nil {
 		return err
 	}

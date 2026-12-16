@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -31,12 +30,12 @@ const (
 
 // Service manages watches and follows.
 type Service struct {
-	pool  *pgxpool.Pool
+	pool  db.Pool
 	perms *permissions.Service
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service) *Service {
+func NewService(pool db.Pool, perms *permissions.Service) *Service {
 	return &Service{pool: pool, perms: perms}
 }
 

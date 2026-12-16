@@ -14,10 +14,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
@@ -44,11 +44,11 @@ type Block struct {
 
 // Service reads and writes saved blocks.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 }
 
 // NewService makes the service.
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool db.Pool) *Service { return &Service{pool: pool} }
 
 func cleanName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)

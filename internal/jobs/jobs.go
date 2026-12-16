@@ -17,10 +17,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -91,9 +91,9 @@ type Task struct {
 
 // Service queues and runs jobs.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	// renewals is the pool of renewals; see RenewOver.
-	renewals *pgxpool.Pool
+	renewals db.Pool
 	log      *slog.Logger
 	handlers map[string]Handler
 	timeout  time.Duration
@@ -130,14 +130,14 @@ const (
 // RenewOver sets the pool that the leases of periodic tasks and the heartbeats of jobs are
 // renewed over, so a pool of work whose every connection is taken does not end work that is
 // alive. Without it they go over the pool of work.
-func (s *Service) RenewOver(p *pgxpool.Pool) { s.renewals = p }
+func (s *Service) RenewOver(p db.Pool) { s.renewals = p }
 
 // OnInterrupted sets what is done for a job of kind that did not end well: one that a stopped
 // worker left running, that was cut short, or that failed.
 func (s *Service) OnInterrupted(kind string, f Interrupted) { s.interrupted[kind] = f }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, log *slog.Logger) *Service {
+func NewService(pool db.Pool, log *slog.Logger) *Service {
 	return &Service{pool: pool, renewals: pool, log: log, handlers: map[string]Handler{}, timeout: time.Hour, lease: taskLease, beat: jobBeat,
 		interrupted: map[string]Interrupted{}, lanes: map[string]Lane{}}
 }

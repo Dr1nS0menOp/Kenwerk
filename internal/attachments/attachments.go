@@ -20,7 +20,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -58,7 +57,7 @@ type Attachment struct {
 
 // Service manages attachments.
 type Service struct {
-	pool  *pgxpool.Pool
+	pool  db.Pool
 	perms *permissions.Service
 	// store refuses a file in quarantine; raw does not, and only the scanner and copies that
 	// carry the quarantine along read through it (spec 111).
@@ -73,7 +72,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, store storage.Store, st *settings.Service, instanceID uuid.UUID) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, store storage.Store, st *settings.Service, instanceID uuid.UUID) *Service {
 	return &Service{pool: pool, perms: perms, store: gatedStore{Store: store, pool: pool}, raw: store, settings: st, instanceID: instanceID,
 		copyMarks: pool}
 }

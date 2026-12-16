@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 )
 
 // Steps are what the worker does to an installation. The real ones run gpg, pg_restore
@@ -44,7 +44,7 @@ var ErrNewerBackup = errors.New("restore: the backup was made by a newer release
 // it, so the console and the waiting page say where it is and where it stopped.
 type Runner struct {
 	// Pool connects as the owner of the tables.
-	Pool  *pgxpool.Pool
+	Pool  db.Pool
 	Steps Steps
 	// Gate checks that the backup service confirmed the restore it is asked to run.
 	Gate Gate

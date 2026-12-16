@@ -142,7 +142,7 @@ func (a *App) Cryptography(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	outgoing, err := tlsnote.Read(ctx, a.pool)
+	outgoing, err := tlsnote.Read(ctx, a.pools)
 	if err != nil {
 		return nil, err
 	}
@@ -174,12 +174,12 @@ func (a *App) cryptoSigning(ctx context.Context) (CryptoSigning, error) {
 	if err != nil {
 		return out, err
 	}
-	overview, err := audit.ReadOverview(ctx, a.pool, roots)
+	overview, err := audit.ReadOverview(ctx, a.pools, roots)
 	if err != nil {
 		return out, err
 	}
 	out.Keys = overview.Keys
-	switched, from, err := audit.Switched(ctx, a.pool)
+	switched, from, err := audit.Switched(ctx, a.pools)
 	if err != nil {
 		return out, err
 	}
@@ -193,10 +193,10 @@ func (a *App) cryptoSigning(ctx context.Context) (CryptoSigning, error) {
 
 // switchWaitsFor names what holds the switch back, in the order switchSigning asks.
 func (a *App) switchWaitsFor(ctx context.Context) (string, error) {
-	if _, backupSigns, err := audit.KeyInForce(ctx, a.pool); err != nil || backupSigns {
+	if _, backupSigns, err := audit.KeyInForce(ctx, a.pools); err != nil || backupSigns {
 		return switchWaitsForBackupService, err
 	}
-	older, err := ReleaseBeforePostQuantumRuns(ctx, a.pool)
+	older, err := ReleaseBeforePostQuantumRuns(ctx, a.pools)
 	if err != nil || older {
 		return switchWaitsForOlderNodes, err
 	}
@@ -206,7 +206,7 @@ func (a *App) switchWaitsFor(ctx context.Context) (string, error) {
 // readCascadeProgress reads where the move of older files stands.
 func (a *App) readCascadeProgress(ctx context.Context) (CascadeProgress, error) {
 	var p CascadeProgress
-	err := a.pool.QueryRow(ctx, "SELECT cascade_seen, cascade_total, cascade_moved, cascade_all_at FROM storage_state").
+	err := a.pools.QueryRow(ctx, "SELECT cascade_seen, cascade_total, cascade_moved, cascade_all_at FROM storage_state").
 		Scan(&p.Seen, &p.Total, &p.Moved, &p.AllAt)
 	if err != nil {
 		return p, fmt.Errorf("app: read the cascade progress: %v", err)
@@ -217,7 +217,7 @@ func (a *App) readCascadeProgress(ctx context.Context) (CascadeProgress, error) 
 // readSecretsCascadeProgress reads what the move of older secrets did.
 func (a *App) readSecretsCascadeProgress(ctx context.Context) (SecretsCascadeProgress, error) {
 	var p SecretsCascadeProgress
-	err := a.pool.QueryRow(ctx, "SELECT secrets_moved, secrets_left, secrets_checked_at FROM storage_state").
+	err := a.pools.QueryRow(ctx, "SELECT secrets_moved, secrets_left, secrets_checked_at FROM storage_state").
 		Scan(&p.Moved, &p.Left, &p.CheckedAt)
 	if err != nil {
 		return p, fmt.Errorf("app: read the progress of secrets: %v", err)

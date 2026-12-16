@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/signature"
@@ -44,7 +43,7 @@ type Checkpoint struct {
 //
 // Signing takes about 2 s, so it happens outside the transaction that stores the checkpoint:
 // the head it signs stays what it was, whatever came after it meanwhile.
-func SignCheckpoint(ctx context.Context, pool *pgxpool.Pool, signer *signature.Signer) (Checkpoint, bool, error) {
+func SignCheckpoint(ctx context.Context, pool db.Pool, signer *signature.Signer) (Checkpoint, bool, error) {
 	public := signer.Public()
 	from, err := mayCheckpoint(ctx, pool, public)
 	if err != nil {

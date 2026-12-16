@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/restore"
@@ -109,7 +108,7 @@ func WaitWhileRestoring(ctx context.Context, databaseURL, addr string, log *slog
 }
 
 // waitForRestore is WaitWhileRestoring on a listener (tests use port 0).
-func waitForRestore(ctx context.Context, pool *pgxpool.Pool, ln net.Listener, r *restore.Restore, node uuid.UUID,
+func waitForRestore(ctx context.Context, pool db.Pool, ln net.Listener, r *restore.Restore, node uuid.UUID,
 	every time.Duration, log *slog.Logger) error {
 	page := &restoringPage{}
 	page.set(r)

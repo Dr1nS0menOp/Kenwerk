@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/signature"
@@ -76,7 +75,7 @@ func pruneUpTo(ctx context.Context, q db.Querier, before time.Time) (int64, []by
 // The anchor is signed with SLH-DSA by the key of the checkpoints, which is not in the
 // database. Signing takes about 2 s, so it happens before the lock of the chain is taken; under
 // the lock the position is read again, and signed again only if it moved.
-func Prune(ctx context.Context, owner *pgxpool.Pool, before time.Time, signer *signature.Signer) (Pruned, error) {
+func Prune(ctx context.Context, owner db.Pool, before time.Time, signer *signature.Signer) (Pruned, error) {
 	check, err := Verify(ctx, owner)
 	if err != nil {
 		return Pruned{}, err

@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/settings"
@@ -51,14 +51,14 @@ type Beat struct {
 
 // Service keeps the entries.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	perms    *permissions.Service
 	identity *identity.Service
 	settings *settings.Service
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, id *identity.Service, st *settings.Service) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, id *identity.Service, st *settings.Service) *Service {
 	return &Service{pool: pool, perms: perms, identity: id, settings: st}
 }
 

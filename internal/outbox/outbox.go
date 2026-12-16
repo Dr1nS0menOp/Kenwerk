@@ -17,8 +17,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/tracing"
 )
@@ -66,7 +66,7 @@ func Enqueue(ctx context.Context, tx pgx.Tx, eventType string, payload any) (uui
 }
 
 // PurgePublished removes events that were published longer ago than keep.
-func PurgePublished(ctx context.Context, pool *pgxpool.Pool, keep time.Duration) error {
+func PurgePublished(ctx context.Context, pool db.Pool, keep time.Duration) error {
 	_, err := pool.Exec(ctx, "DELETE FROM outbox_events WHERE published_at < now() - make_interval(secs => $1)", keep.Seconds())
 	return err
 }
@@ -89,7 +89,7 @@ type Sequencer interface {
 
 // Relay moves events from the outbox table to the publisher.
 type Relay struct {
-	Pool      *pgxpool.Pool
+	Pool      db.Pool
 	Publisher Publisher
 	Log       *slog.Logger
 	Interval  time.Duration // poll interval when idle (default 500ms)

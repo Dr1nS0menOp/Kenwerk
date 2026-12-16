@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -141,7 +140,7 @@ type Ask struct {
 // proved who they are with a second factor (the route checks it). It refuses a name typed
 // wrong, a backup the worker never reported complete, a restore while a backup or another
 // restore is open, and more than PerDay a day.
-func Request(ctx context.Context, pool *pgxpool.Pool, a Ask) (Restore, error) {
+func Request(ctx context.Context, pool db.Pool, a Ask) (Restore, error) {
 	if strings.TrimSpace(a.Confirm) != a.Installation {
 		return Restore{}, apperr.Invalid(fmt.Sprintf("Type the name of this installation, %s, to confirm.", a.Installation))
 	}
@@ -201,7 +200,7 @@ func mayRestore(ctx context.Context, tx pgx.Tx, backupName string) error {
 }
 
 // Cancel takes back a restore the worker has not picked up yet.
-func Cancel(ctx context.Context, pool *pgxpool.Pool, c identity.Caller) error {
+func Cancel(ctx context.Context, pool db.Pool, c identity.Caller) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var name string
 		err := tx.QueryRow(ctx, `UPDATE ops.restores SET state = $1, step = 'taken back before the worker began',
@@ -306,7 +305,7 @@ func WaitForNodes(ctx context.Context, q db.Querier, timeout, every time.Duratio
 // whose confirmation code was entered right; it asks the worker to write the code of a new
 // request to its log; and it ends a request without a key, with wrong codes, or with none
 // in time. First it ends a restore whose worker stopped long ago before anything changed.
-func Claim(ctx context.Context, pool *pgxpool.Pool, g Gate) (Claimed, error) {
+func Claim(ctx context.Context, pool db.Pool, g Gate) (Claimed, error) {
 	var out Claimed
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE ops.restores SET state = $1, finished_at = now(), updated_at = now(),

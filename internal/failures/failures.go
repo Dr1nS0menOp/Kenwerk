@@ -12,10 +12,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -43,12 +43,12 @@ type Handler func(ctx context.Context, data []byte) error
 
 // Service stores and replays failures.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	log  *slog.Logger
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, log *slog.Logger) *Service {
+func NewService(pool db.Pool, log *slog.Logger) *Service {
 	return &Service{pool: pool, log: log}
 }
 

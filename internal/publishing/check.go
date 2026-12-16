@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
@@ -53,12 +53,12 @@ func (s *Service) Check(ctx context.Context, c identity.Caller, spaceID uuid.UUI
 }
 
 // CheckAll runs the check of every active pair, for `kenwerk check publishing`.
-func CheckAll(ctx context.Context, pool *pgxpool.Pool, fix bool) ([]CheckResult, error) {
+func CheckAll(ctx context.Context, pool db.Pool, fix bool) ([]CheckResult, error) {
 	return checkAllAs(ctx, pool, identity.Caller{System: "cli"}, fix)
 }
 
 // checkAllAs runs the check of every active pair, audited as c.
-func checkAllAs(ctx context.Context, pool *pgxpool.Pool, c identity.Caller, fix bool) ([]CheckResult, error) {
+func checkAllAs(ctx context.Context, pool db.Pool, c identity.Caller, fix bool) ([]CheckResult, error) {
 	rows, err := pool.Query(ctx, `SELECT `+pairColumns+` FROM space_pairs WHERE ended_at IS NULL ORDER BY created_at`)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func checkAllAs(ctx context.Context, pool *pgxpool.Pool, c identity.Caller, fix 
 	return out, nil
 }
 
-func checkPair(ctx context.Context, pool *pgxpool.Pool, c identity.Caller, p pair, fix bool) (CheckResult, error) {
+func checkPair(ctx context.Context, pool db.Pool, c identity.Caller, p pair, fix bool) (CheckResult, error) {
 	out := CheckResult{PairID: p.ID, Found: []CheckItem{}}
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		facts, err := tx.Query(ctx, `SELECT pp.draft_page_id, pp.released_version FROM page_pairs pp
