@@ -384,15 +384,17 @@ var crossings = map[crossing]int{
 	{"internal/exchange", "comments"}:            5,
 	{"internal/exchange", "group_members"}:       1,
 	{"internal/exchange", "groups"}:              4,
-	{"internal/exchange", "jobs"}:                2,
-	{"internal/exchange", "page_labels"}:         3,
-	{"internal/exchange", "page_restrictions"}:   5,
-	{"internal/exchange", "page_tree"}:           5,
-	{"internal/exchange", "page_versions"}:       1,
-	{"internal/exchange", "pages"}:               13,
-	{"internal/exchange", "space_grants"}:        2,
-	{"internal/exchange", "spaces"}:              8,
-	{"internal/exchange", "users"}:               5,
+	// The cleanup of import runs leaves a run whose read job still waits or runs, in the same
+	// statement and snapshot as the subquery for the import job (spec 119, CI1c).
+	{"internal/exchange", "jobs"}:              3,
+	{"internal/exchange", "page_labels"}:       3,
+	{"internal/exchange", "page_restrictions"}: 5,
+	{"internal/exchange", "page_tree"}:         5,
+	{"internal/exchange", "page_versions"}:     1,
+	{"internal/exchange", "pages"}:             13,
+	{"internal/exchange", "space_grants"}:      2,
+	{"internal/exchange", "spaces"}:            8,
+	{"internal/exchange", "users"}:             5,
 
 	// feed: the start screen joins what changed with who watches and reacted.
 	{"internal/feed", "comments"}:  2,

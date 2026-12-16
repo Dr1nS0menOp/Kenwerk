@@ -139,6 +139,15 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, kind string, payload a
 	return id, err
 }
 
+// LiveForRun says whether a job of a kind for a run (the run_id of its payload) waits or runs. It
+// reads in the caller's transaction, so a lock the caller holds covers the answer.
+func (s *Service) LiveForRun(ctx context.Context, tx pgx.Tx, kind string, runID uuid.UUID) (bool, error) {
+	var live bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = $1 AND status IN ('queued', 'running')
+		AND payload->>'run_id' = $2::text)`, kind, runID).Scan(&live)
+	return live, err
+}
+
 // Get returns a job to the user who started it.
 func (s *Service) Get(ctx context.Context, userID, id uuid.UUID) (Job, error) {
 	var j Job

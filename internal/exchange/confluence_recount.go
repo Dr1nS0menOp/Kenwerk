@@ -33,7 +33,7 @@ func (s *Service) RecountReport(ctx context.Context, c identity.Caller, id uuid.
 		if err != nil {
 			return err
 		}
-		live, err := readJobIsLive(ctx, tx, id)
+		live, err := s.jobs.LiveForRun(ctx, tx, JobKindImportRead, id)
 		if err != nil {
 			return err
 		}
@@ -44,14 +44,6 @@ func (s *Service) RecountReport(ctx context.Context, c identity.Caller, id uuid.
 		return err
 	})
 	return run, err
-}
-
-// readJobIsLive says whether a job that reads the backup of the run waits or runs.
-func readJobIsLive(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
-	var live bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = $1 AND status IN ('queued', 'running')
-		AND payload->>'run_id' = $2::text)`, JobKindImportRead, id).Scan(&live)
-	return live, err
 }
 
 // countable says whether a run may have its report made again: an import from Confluence whose
