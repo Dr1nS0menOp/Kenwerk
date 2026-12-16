@@ -1350,6 +1350,72 @@ mutate "a token runs a backup whatever it holds" internal/httpapi/handlers_excha
   's.replace("if !p.ViaToken || slices.Contains(p.Scopes, identity.ScopeAdminWrite) {", "if true {")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
 mutate "a body past the limit is answered as invalid" internal/httpapi/json.go \
   's.replace("return errBodyTooLarge", "return errBadJSON")' $app -run TestAMappingPastTheBodyLimitIsTooLargeNotInvalid
+# Wave CI1c (spec 119, D40 to D45): the lists never reach beyond their space or show more than the
+# macro asked for, and counting a report again costs the import nothing.
+mutate "a list of labels reaches beyond its space" internal/exchange/confluence_reports.go \
+  's.replace("\"labels\": query.include, \"this_space\": true, ", "\"labels\": query.include, ")' ./internal/exchange/ -run TestNoReportOfThisWaveReachesBeyondThisSpaceOrWritesWhatNothingReads
+mutate "a report of tasks reaches beyond its space" internal/exchange/confluence_reports.go \
+  's.replace("settings := map[string]any{\"this_space\": true}", "settings := map[string]any{}")' ./internal/exchange/ -run TestNoReportOfThisWaveReachesBeyondThisSpaceOrWritesWhatNothingReads
+mutate "a space that is not this one is taken for it" internal/exchange/confluence_reports.go \
+  's.replace("return r.links.spaceKey != \"\" && strings.EqualFold(word, r.links.spaceKey)", "return true")' ./internal/exchange/ -run TestAContentByLabelListTakesTheSpaceOfTheBackupAndNoOther
+mutate "labels that must all be there are listed as any" internal/exchange/confluence_reports.go \
+  's.replace(" || strings.EqualFold(operator, \"and\") && len(plain) > 1", "")' ./internal/exchange/ -run TestAContentByLabelListThatCannotBeKeptExactlyStaysANote
+mutate "one required label with others is listed as any" internal/exchange/confluence_reports.go \
+  's.replace("if len(required) > 0 && (len(required) > 1 || len(plain) > 0) ||", "if false ||")' ./internal/exchange/ -run TestAContentByLabelListThatCannotBeKeptExactlyStaysANote
+mutate "a parameter nobody read is ignored" internal/exchange/confluence_reports.go \
+  's.replace("if value != \"\" && !slices.Contains(known, name) {", "if value != \"\" && !slices.Contains(known, name) && false {")' ./internal/exchange/ -run 'TestAContentByLabelListThatCannotBeKeptExactlyStaysANote|TestATasksReportThatNamesAnotherPersonPlaceOrDateStaysANote'
+mutate "a report of tasks of another place is taken for this space" internal/exchange/confluence_reports.go \
+  's.replace("return r.namesOnlyThisSpace(m.params[\"spaceandpage\"])", "return true")' ./internal/exchange/ -run TestATasksReportThatNamesAnotherPersonPlaceOrDateStaysANote
+mutate "two clauses of labels are listed as one" internal/exchange/confluence_reports.go \
+  's.replace("return q.contentQuery, q.groups == 1", "return q.contentQuery, q.groups >= 1")' ./internal/exchange/ -run TestAQueryOfSimpleClausesIsReadAndAnyOtherIsNotCarried
+mutate "a space that is left out is read as the space" internal/exchange/confluence_reports.go \
+  's.replace("if op != \"=\" && op != \"in\" {", "if false {")' ./internal/exchange/ -run TestAQueryOfSimpleClausesIsReadAndAnyOtherIsNotCarried
+mutate "an AND inside quotes cuts a query" internal/exchange/confluence_reports.go \
+  's.replace("i >= skipTo && quote == 0 && isSpace", "i >= skipTo && isSpace")' ./internal/exchange/ -run TestAWordAndInsideAQuotedLabelDoesNotSplitTheQuery
+mutate "anyone counts a report again" internal/exchange/confluence_recount.go \
+  's.replace("if err := s.requireAdministrator(ctx, c); err != nil {", "if err := s.requireAdministrator(ctx, c); err != nil && false {")' ./internal/exchange/ -run TestCountingTheReportAgainNeedsAnAdministratorInTheModule
+mutate "a run that is not ready is counted again" internal/exchange/confluence_recount.go \
+  's.replace("(run.State == importReady || stuck)", "(run.State == importReady || stuck || true)")' ./internal/exchange/ -run TestOnlyAReadyImportFromConfluenceWithItsUploadAndReportIsCounted
+mutate "a report of someone else's import is counted again" internal/exchange/confluence_recount.go \
+  's.replace("FROM import_runs WHERE id = $1 AND created_by = $2 FOR UPDATE`, id, c.UserID", "FROM import_runs WHERE id = $1 AND $2::uuid IS NOT NULL FOR UPDATE`, id, c.UserID")' $app -run TestCountingAgainNeedsAnAdministratorWhoMadeTheImport
+mutate "the choices change while the report is counted" internal/exchange/confluence_recount.go \
+  's.replace("run.ID, importReading); err != nil {", "run.ID, importReady); err != nil {")' $app -run TestCountingAgainIsOnlyForARunThatIsReady
+mutate "a count that ends late writes over the run" internal/exchange/import.go \
+  's.replace("WHERE id = $1 AND ($2 <> $5 OR state = $6)", "WHERE id = $1")' $app -run TestACountThatEndsAfterTheRunMovedOnChangesNothing
+mutate "a count lengthens the life of the accounts it lists" internal/exchange/import.go \
+  's.replace("COALESCE(finished_at, now())", "now()")' $app -run TestACountDoesNotLengthenTheLifeOfTheReport
+mutate "a count that fails costs the report and the upload" internal/exchange/confluence.go \
+  's.replace("if err != nil && isRecount(run) {", "if false {")' $app -run TestACountThatFailsKeepsTheReportTheAccountsAndTheUpload
+mutate "counting again needs no administration scope" internal/httpapi/scopes.go \
+  's.replace(/("POST \/api\/v1\/imports\/\{id\}\/recount":\s+)identity\.ScopeAdminWrite/, "$1identity.ScopeContentWrite")' $app -run TestCountingAgainNeedsAnAdministratorWhoMadeTheImport
+# Wave CI1c, second pass: a parameter that reads as less than it said, a list that a block cuts,
+# a query with a space of its own, and a count that is lost.
+mutate "a parameter that names an element stands for one not given" internal/exchange/confluence_reports.go \
+  's.replace("if len(m.unreadable) > 0 {", "if false {")' ./internal/exchange/ -run TestAParameterThatNamesAnElementAndHoldsNoWordsMakesTheMacroANote
+mutate "a parameter that was cut is read as it stands" internal/exchange/confluence_storage.go \
+  's.replace("RuneCountInString(value) > maxParameterRunes", "RuneCountInString(value) > 2*maxParameterRunes")' ./internal/exchange/ -run TestAParameterThatWasCutMakesTheMacroANote
+mutate "a space or a person beside words is not seen" internal/exchange/confluence_storage.go \
+  's.replace("case descend(param, \"ri:space\", 0) != nil, descend(param, \"ri:user\", 0) != nil:", "case false:")' ./internal/exchange/ -run TestAParameterThatNamesAnElementAndHoldsNoWordsMakesTheMacroANote
+mutate "an element and no words reads as not given" internal/exchange/confluence_storage.go \
+  's.replace("func(c *xnode) bool { return c.name != \"\" })", "func(c *xnode) bool { return false })")' ./internal/exchange/ -run TestAParameterThatNamesAnElementAndHoldsNoWordsMakesTheMacroANote
+mutate "a block cuts the labels of a list unseen" internal/exchange/confluence_reports.go \
+  's.replace("if isList && !slices.Equal(list, keptList(kept[key])) {", "if isList && !slices.Equal(list, keptList(kept[key])) && false {")' ./internal/exchange/ -run TestALabelThatTheBlockWouldCutMakesTheMacroANote
+mutate "a run of spaces is looked at from each space" internal/exchange/confluence_reports.go \
+  's.replace("isSpace && !afterSpace {", "isSpace && (!afterSpace || true) {")' ./internal/exchange/ -run TestCuttingAQueryTakesTimeInStepWithItsLengthNotItsSquare
+mutate "a query with a space of its own is read" internal/exchange/confluence_reports.go \
+  's.replace("if !hasOnlyQuerySpaces(cql) {", "if false {")' ./internal/exchange/ -run TestAQueryWithASpaceOfItsOwnIsNotCarried
+mutate "a run whose count was lost is counted again while it waits" internal/exchange/confluence_recount.go \
+  's.replace("stuck := run.State == importReading && !readJobIsLive", "stuck := run.State == importReading")' ./internal/exchange/ -run TestARunThatReadsIsCountedAgainOnlyWhenNoJobReadsIt
+mutate "a run whose count was lost is never counted again" internal/exchange/confluence_recount.go \
+  's.replace("stuck := run.State == importReading && !readJobIsLive", "stuck := false")' ./internal/exchange/ -run TestARunThatReadsIsCountedAgainOnlyWhenNoJobReadsIt
+mutate "a count that fails again stacks its warning" internal/exchange/confluence_recount.go \
+  's.replace(" && !slices.Contains(earlier.Warnings, countFailed)", " && !slices.Contains(earlier.Warnings, \"\")")' $app -run TestACountThatFailsAgainAndAgainSaysSoOnceAndLeavesTheRunReady
+mutate "a run that is ready carries the reason of a failure" internal/exchange/import.go \
+  's.replace("ok && state != importReady {", "ok {")' ./internal/exchange/ -run TestOnlyARunThatEndsWithoutItsReportIsGivenTheReasonOfItsError
+mutate "a count that was lost is never cleared" internal/exchange/import.go \
+  's.replace("OR state = $5 AND kind = $4", "OR false AND kind = $4")' $app -run TestACountThatWasLostIsClearedWithItsUploadAfterTheLifetimeOfTheReport
+mutate "a count that is under way is cleared under its job" internal/exchange/import.go \
+  's.replace("AND payload->>\x27run_id\x27 = import_runs.id::text))", "AND false))")' $app -run TestACountThatIsStillWaitingIsNeitherClearedNorStartedTwice
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.

@@ -5822,6 +5822,34 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/imports/{id}/recount": {
+      "post": {
+        "operationId": "post /api/v1/imports/{id}/recount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "imports"
+        ],
+        "x-access": "permission:administrator scope:admin:write",
+        "x-scope": "admin:write"
+      }
+    },
     "/api/v1/imports/{id}/run": {
       "post": {
         "operationId": "post /api/v1/imports/{id}/run",

@@ -34,16 +34,19 @@ const (
 
 // macroCall is one macro of a body as a conversion sees it.
 type macroCall struct {
-	name        string
-	params      map[string]string
+	name   string
+	params map[string]string
+	// unreadable names the parameters that params holds as less than the macro gave (cut, or an
+	// element that is no words).
+	unreadable  []string
 	node        *xnode
 	rich, plain *xnode
 	depth       int
 }
 
 func newMacroCall(n *xnode, depth int) macroCall {
-	return macroCall{name: strings.ToLower(n.attr("ac:name")), params: macroParameters(n), node: n,
-		rich: n.child("ac:rich-text-body"), plain: n.child("ac:plain-text-body"), depth: depth}
+	return macroCall{name: strings.ToLower(n.attr("ac:name")), params: macroParameters(n), unreadable: unreadableParameters(n),
+		node: n, rich: n.child("ac:rich-text-body"), plain: n.child("ac:plain-text-body"), depth: depth}
 }
 
 // macroConverter turns a macro into what Kenwerk has for it, or says false when it cannot: the
@@ -66,6 +69,12 @@ func newConverters() map[string]macroConverter {
 		"drawio":          (*storageReader).drawioMacro,
 		"details":         (*storageReader).detailsMacro,
 		"detailssummary":  (*storageReader).detailsSummaryMacro,
+		// Wave CI1c (D40 to D44).
+		"contentbylabel":     (*storageReader).contentByLabelMacro,
+		"tasks-report-macro": (*storageReader).tasksReportMacro,
+		"multiexcerpt":       (*storageReader).multiExcerptMacro,
+		"multiexcerpt-macro": (*storageReader).multiExcerptMacro,
+		"document-state":     (*storageReader).documentStateMacro,
 	}
 }
 

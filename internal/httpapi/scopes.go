@@ -433,6 +433,7 @@ var routeScopes = map[string]string{
 	"POST /api/v1/comments/{id}/undo-delete":                    identity.ScopeContentDelete,
 	"POST /api/v1/contact":                                      identity.ScopeAccountWrite,
 	"POST /api/v1/exports":                                      identity.ScopeContentExport,
+	"POST /api/v1/imports/{id}/recount":                         identity.ScopeAdminWrite,
 	"POST /api/v1/imports/{id}/run":                             identity.ScopeContentWrite,
 	"POST /api/v1/imports/{id}/undo":                            identity.ScopeContentWrite,
 	"POST /api/v1/invitation-requests/{id}/approve":             identity.ScopeContentShare,

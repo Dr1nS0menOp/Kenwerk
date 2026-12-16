@@ -45,6 +45,9 @@ func (s *Server) registerExchangeRoutes() {
 	// module checks the administrator again.
 	r.HandleFunc("GET /api/v1/imports/{id}/mapping", admin, s.handleImportMappingGet)
 	r.HandleFunc("PUT /api/v1/imports/{id}/mapping", admin, s.handleImportMapping)
+	// Counting the report again reads the backup again, with the choices (spec 119, D45). It changes
+	// nothing about who may read what, so it asks no approval; the module checks the administrator.
+	r.HandleFunc("POST /api/v1/imports/{id}/recount", admin, s.handleImportRecount)
 	// Every kind of import runs here, so the route keeps the scope of writing content; a backup
 	// from Confluence and a bundle also need an administration scope (handleImportRun).
 	r.HandleFunc("POST /api/v1/imports/{id}/run", me, s.handleImportRun)
@@ -213,6 +216,19 @@ func (s *Server) handleImportMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, runFor(r, run))
+}
+
+func (s *Server) handleImportRecount(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	run, err := s.deps.Exchange.RecountReport(r.Context(), s.caller(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, runFor(r, run))
 }
 
 func (s *Server) handleImportRun(w http.ResponseWriter, r *http.Request) {

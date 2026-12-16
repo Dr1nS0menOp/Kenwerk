@@ -267,8 +267,9 @@ func TestTheWriteScopeNoLongerCoversWhatReachesOutside(t *testing.T) {
 // an import makes, so they hold an administration scope (spec 119, D36). This list is the one
 // place the rule below gives way, and a route is added to it only with that reason.
 var administrationBeyondItsPath = map[string]bool{
-	"GET /api/v1/imports/{id}/mapping": true,
-	"PUT /api/v1/imports/{id}/mapping": true,
+	"GET /api/v1/imports/{id}/mapping":  true,
+	"PUT /api/v1/imports/{id}/mapping":  true,
+	"POST /api/v1/imports/{id}/recount": true,
 }
 
 // TestEveryRouteBelowAdministrationNeedsAnAdministrationScope keeps content scopes out of
