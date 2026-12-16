@@ -456,6 +456,28 @@ func TestARunLeftTwiceLosesTheValuesOfItsBody(t *testing.T) {
 	}
 }
 
+// A sweep that a signed call started loses the values of its body when it ends, as every other run
+// does: a sweep ends its run in a statement of its own (D174).
+func TestASweepStartedByACallLosesTheValuesOfItsBodyWhenItEnds(t *testing.T) {
+	e, owner, space, _ := incomingTeam(t)
+	definition := map[string]any{
+		"trigger": map[string]any{"kind": "incoming", "fields": []map[string]any{{"name": "label", "path": "/label"}}},
+		"actions": []map[string]any{forEachStep(scopeOf("space"), labelStep("seen"))},
+	}
+	rule := owner.sweepOn(space, "Every page from outside", definition)
+	h := makeSignedHook(t, owner, rule)
+	if status, out := e.send(h, "msg_sweep", `{"label":"swept"}`); status != http.StatusAccepted {
+		t.Fatalf("the call: %d %s", status, out)
+	}
+	e.settle()
+	if state, report, _ := sweepRun(e, rule); state != "done" {
+		t.Fatalf("the sweep ended %s %q", state, report)
+	}
+	if got := e.count("SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND context ? 'hook'", rule); got != 0 {
+		t.Fatal("a sweep that ended kept the values of its body")
+	}
+}
+
 // A fault while a call starts its run is no refusal: a missing row met while the rule at its limit
 // tells its holder, as with a home page removed meanwhile, answers 500 and is logged, and leaves
 // the rule as it was, where a 401 would hide it from everyone.

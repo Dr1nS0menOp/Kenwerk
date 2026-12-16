@@ -294,7 +294,7 @@ func ruleAsSwept(r *run, st *sweepState) (string, error) {
 // runMayGoOn says why the rule may not run now, as any run checks: automation went off, the rule
 // has problems, or its account was disabled. Empty means it may.
 func (s *Service) runMayGoOn(ctx context.Context, r *run) (string, error) {
-	allowed, err := s.spaceAllowsRules(ctx, r.context)
+	allowed, err := s.spaceAllowsRules(ctx, s.Pool, r.context)
 	if err != nil || !allowed {
 		return "automation_off", err
 	}
@@ -617,8 +617,10 @@ func (s *Service) endSweep(ctx context.Context, r *run, st *sweepState, end endO
 		st.Stopped = end.report
 	}
 	st.Lines = []Step{}
+	// The words of a body leave the run with its end (spec 121, D174), as in finish and fail.
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE automation_runs SET state = $3, report = $4, sweep = $5, steps = steps || $6::jsonb, finished_at = now()
+		tag, err := tx.Exec(ctx, `UPDATE automation_runs SET state = $3, report = $4, sweep = $5, steps = steps || $6::jsonb, finished_at = now(),
+			context = context - 'hook'
 			WHERE id = $1 AND state = 'running' AND sweep->>'job' = $2`, r.id, owner.String(), end.state, end.report, mustJSON(st), stepsJSON(lines))
 		if err != nil {
 			return err

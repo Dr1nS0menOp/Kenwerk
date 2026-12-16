@@ -5869,6 +5869,8 @@ mutate_web "a rule takes a field past the most the server allows" src/views/rule
   's.replace("return fields.length < MAX_BODY_FIELDS ? [...fields, { name: \x27\x27, path: \x27\x27 }] : fields;", "return [...fields, { name: \x27\x27, path: \x27\x27 }];")' src/views/rule-chain/hook-fields.test.ts
 mutate_web "removing the last field leaves an empty list" src/views/rule-chain/hook-fields.ts \
   's.replace("return rest.length > 0 ? rest : undefined;", "return rest;")' src/views/rule-chain/hook-fields.test.ts
+mutate "a sweep that ended keeps the values of its body" internal/automation/sweep_run.go \
+  's.replace("finished_at = now(),\n\t\t\tcontext = context - \x27hook\x27\n", "finished_at = now()\n")' $app -run '^TestASweepStartedByACallLosesTheValuesOfItsBodyWhenItEnds$'
 # Wave FX18: the worker backs up for an upgrade that waits for a backup, and no duty of a round
 # can stop the backups for good.
 mutate "the worker makes no backup for an upgrade that waits for one" internal/worker/loop.go \
