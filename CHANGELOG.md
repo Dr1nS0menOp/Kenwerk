@@ -3,6 +3,9 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Security: vite 8.3.7
+- The web interface is built with vite 8.3.7 instead of 8.3.5, which closes GHSA-p4f5-76q4-ffq7 (Critical): its development server, when reachable over the network, let others run code. Only the development server was affected; the built web interface Kenwerk serves never contains vite
+- Upgrade impact: none to do. No migration, route or setting changed
 ### Security: Gotenberg 9.14.0 in the helper for PDF files and office previews
 - The helper's image `kenwerk-pdf` is built on Gotenberg 9.14.0, pinned by digest, instead of 9.9.3. Its own Go program is built with Go 1.27.5, which closes GO-2026-7037, GO-2026-7038 and GO-2026-7052 in the image. Kenwerk's calls and the helper's settings are unchanged; on the way, a crash of LibreOffice is retried properly, a restart of Chromium no longer stops the helper, and LibreOffice no longer fetches what a Word file links to
 - A temporary exception, until 2027-01-15: Gotenberg 9.14.0 still ships `golang.org/x/net` v0.63.0 (GO-2026-7051), and no Gotenberg release has the fix yet. The scan of the helper's image alone ignores that one advisory (`deploy/pdf/grype.yaml`), because the helper is reachable only inside the Compose network, from Kenwerk, with a password. CI fails once the end date has passed (`scripts/grype-exceptions.sh`), so the exception is removed or decided again; the other images are scanned without it
