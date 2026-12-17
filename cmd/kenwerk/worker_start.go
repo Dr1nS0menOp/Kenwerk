@@ -20,6 +20,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/worker"
+	"github.com/kenwerk/kenwerk/internal/worktask"
 )
 
 // openPatiently connects to url, trying again every openRetry until ctx ends: at the start of a
@@ -56,7 +57,8 @@ func startWorker(ctx context.Context, witnessOut io.Writer) (*workerDuties, func
 	level := new(slog.LevelVar)
 	level.Set(cfg.LogLevel)
 	d := &workerDuties{cfg: cfg, setup: setup, id: uuid.New(), migs: migs, level: level, configured: cfg.LogLevel,
-		log: app.NewLogger(level), witness: slog.New(slog.NewJSONHandler(witnessOut, nil))}
+		taskKinds: worktask.ReleaseKinds(),
+		log:       app.NewLogger(level), witness: slog.New(slog.NewJSONHandler(witnessOut, nil))}
 	if d.app, err = openPatiently(ctx, cfg.DatabaseURL, d.log); err != nil {
 		return nil, nil, err
 	}

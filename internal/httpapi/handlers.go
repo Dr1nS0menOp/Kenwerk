@@ -82,6 +82,7 @@ func (s *Server) registerRoutes() {
 	s.registerCollabRoutes()
 	s.registerSetupRoutes()
 	s.registerRunningRoutes()
+	s.registerWorkerTaskRoutes()
 	s.registerPublishingRoutes()
 	s.registerReleaseRoutes()
 	s.registerMCPRoutes()

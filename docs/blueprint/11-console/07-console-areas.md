@@ -99,5 +99,5 @@ Each area of the roadmap paragraph, with what exists, what is new, its tier (cha
 
 ## 7.12 The worker's work
 
-- **CSL-595** · partly · **System, Worker** lists the workers with their platform, version, last seen, capabilities and targets, and the tasks newest first, with kind, state, step, who asked and when, and the result. *Proof:* an e2e picture. Partly built in wave CS2a; spec 118 says what stays open and for which wave.
-- **CSL-596** · new · **Cancel** on a task that has not started running, tier 1 for a task of tier 1 and 2, tier 2 for a task of tier 3. *Why:* cancelling is always safe before the work starts, and the other administrators must be able to stop a tier-3 request they were mailed about.
+- **CSL-595** · built · **System, Worker** lists the workers with their platform, version, last seen, capabilities and targets, and the tasks newest first, with kind, state, step, who asked and when, and the result. *Proof:* an e2e picture. Built in waves CS2a and CS2b (spec 118).
+- **CSL-596** · built · **Cancel** on a task that has not started running, tier 1 for a task of tier 1 and 2, tier 2 for a task of tier 3. *Why:* cancelling is always safe before the work starts, and the other administrators must be able to stop a tier-3 request they were mailed about. Built in wave CS2b (spec 118). It is proven with kinds that only the tests register; real kinds come with CS3 to CS5.

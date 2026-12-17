@@ -80,6 +80,10 @@ Commands:
   worker checkpoint [--key FILE]
                             sign the head of the audit chain with the backup service's key,
                             derived from the backup key FILE (spec 070)
+  task request [--key FILE] KIND [PARAMS-AS-JSON]
+                            ask the worker for a task from the command line, inside the worker:
+                            no console, no mail, and a confirmation code is filled in for you
+                            (spec 118)
   key <step>                replace master.key without downtime; see kenwerk key
   signatures verify         verify every electronic signature against its content and its
                             audit entry, such as after a restore; exits 1 when one does not match
@@ -189,6 +193,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = cmdSetupCode(ctx, stdout)
 	case "worker":
 		err = cmdWorker(ctx, args[1:], stdout, stderr)
+	case "task":
+		err = cmdTask(ctx, args[1:], stdout, stderr)
 	case "key":
 		err = cmdKey(ctx, args[1:], stdout, stderr)
 	case "session":

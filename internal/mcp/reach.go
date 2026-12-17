@@ -66,8 +66,9 @@ var neverRoutes = []neverGroup{
 	{"Asking for one's own account to be removed is the person's own step.", []string{
 		"POST /api/v1/me/removal-request",
 	}},
-	{"The code from the backup service's log proves a person at the host.", []string{
+	{"The code from the backup service's log, or the worker's, proves a person at the host.", []string{
 		"POST /api/v1/admin/backups/restore/code", "POST /api/v1/admin/backups/schedule/code",
+		"POST /api/v1/admin/worker-tasks/{id}/code",
 	}},
 	{"Signing in, signing up and setting up Kenwerk happen in the browser, without a credential.", []string{
 		"GET /api/v1/auth/invitation", "GET /api/v1/auth/oidc/callback", "GET /api/v1/auth/oidc/start", "GET /api/v1/auth/providers",

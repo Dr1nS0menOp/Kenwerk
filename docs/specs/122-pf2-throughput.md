@@ -668,7 +668,7 @@ Each decided on the product owner's behalf on 2026-12-14; each may be overruled.
 - **Every cause above that rests on the server's plans** (M3), the server's commits (M6), or the split of B5 (M2) is a candidate until stress test 4 measures it.
 - **The plan shapes here come from generated data.** They show what PostgreSQL may choose and how much each shape reads, not what it chose on the server.
 - **Whether pools of 20, 2, 6 and 11 are the right sizes.** PF2a's metrics decide.
-- **That no other background path asks for a second connection of its own pool** (D38). Imports, mail, webhook deliveries, the virus scanner and most periodic tasks are not run with pools of one connection. A path that does ask stops once its pool is full; the waits of each pool in PF2a show it.
+- **That no other background path asks for a second connection of its own pool** (D38). Imports, mail, webhook deliveries, the virus scanner, the tasks of the worker (`internal/worktask`, spec 118) and most periodic tasks are not run with pools of one connection. A path that does ask stops once its pool is full; the waits of each pool in PF2a show it.
 - **Whether four lanes per consumer are enough at four times the model** once a notification is cheap. The B2 measurement of stress test 4 decides.
 - **Search at four times the model**, on any machine.
 

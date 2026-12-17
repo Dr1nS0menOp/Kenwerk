@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,13 @@ var installationReads = []string{
 	"/api/v1/admin/settings/health",
 }
 
+// systemReads are the reads of installationReads that a token with admin:system reaches (spec 118,
+// D23); the others stay in the browser.
+var systemReads = []string{
+	"/api/v1/admin/upgrades", "/api/v1/admin/events", "/api/v1/admin/monitoring", "/api/v1/admin/monitoring/rules",
+	"/api/v1/admin/monitoring/dashboard", "/api/v1/admin/log-level", "/api/v1/admin/workers", "/api/v1/admin/configuration",
+}
+
 // installationWrites are the changes of the wave, with a body that would be valid.
 var installationWrites = []struct {
 	method, path string
@@ -63,14 +71,20 @@ func TestAMemberReachesNoAreaOfTheInstallation(t *testing.T) {
 	}
 }
 
-// A token is for scripts: it never reaches the console's areas (CSL-1015).
-func TestATokenReachesNoAreaOfTheInstallation(t *testing.T) {
+// What a token reaches of the console's areas (CSL-1015, spec 118, D23): a token of the usual
+// scopes reaches none of them. A read of what runs the installation is a read of admin:system, so
+// it is refused for its scope; the rest of the areas are read in the browser only.
+func TestATokenWithoutAdminSystemReachesNoAreaOfTheInstallation(t *testing.T) {
 	e := newEnv(t)
 	root := admin(e)
 	token := root.ok("POST", "/api/v1/me/tokens", map[string]any{"name": "script"})["secret"].(string)
 	for _, path := range installationReads {
-		if status, out := e.bearer("GET", path, token, ""); status != http.StatusForbidden || !strings.Contains(out, "session_only") {
-			t.Errorf("GET %s with a token: %d %s", path, status, out)
+		want := "session_only"
+		if slices.Contains(systemReads, path) {
+			want = "token_scope"
+		}
+		if status, out := e.bearer("GET", path, token, ""); status != http.StatusForbidden || !strings.Contains(out, want) {
+			t.Errorf("GET %s with a token: %d %s, want %s", path, status, out, want)
 		}
 	}
 	for _, w := range installationWrites {

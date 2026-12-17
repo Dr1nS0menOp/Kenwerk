@@ -19,7 +19,9 @@ import (
 func (s *Server) registerRunningRoutes() {
 	r := s.router
 	admin := SessionOnly(Permission(identity.PermAdministrator))
-	r.HandleFunc("GET /api/v1/admin/backups", admin, s.handleBackups)
+	// The reads of backups and of the settings the server started with are open to a token with
+	// admin:system (spec 118, D23); every change stays a session's.
+	r.HandleFunc("GET /api/v1/admin/backups", Permission(identity.PermAdministrator), s.handleBackups)
 	r.HandleFunc("POST /api/v1/admin/backups/request", admin, s.handleBackupRequest)
 	// A restore over the live installation is the most dangerous action there is: it asks
 	// for a fresh login and, on top of it, a second factor or a passkey (spec 059). It
@@ -38,7 +40,7 @@ func (s *Server) registerRunningRoutes() {
 	// Keeping fewer backups goes on only with the code the backup service wrote to its own
 	// log; the change before it already asked for a fresh login and a second factor (spec 076).
 	r.HandleFunc("POST /api/v1/admin/backups/schedule/code", system, s.handleScheduleCode)
-	r.HandleFunc("GET /api/v1/admin/configuration", admin, s.handleConfiguration)
+	r.HandleFunc("GET /api/v1/admin/configuration", Permission(identity.PermAdministrator), s.handleConfiguration)
 	// Logging everyone out is an incident action; asking for the password again first
 	// keeps a stolen session from using it as a weapon.
 	r.HandleFunc("POST /api/v1/admin/sessions/end", Sensitive(admin), s.handleEndSessions)

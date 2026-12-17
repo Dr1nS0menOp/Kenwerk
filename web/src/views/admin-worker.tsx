@@ -3,8 +3,9 @@
 // Overview, and the workers on the upgrade page. Both only show.
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../api';
+import { api, type Me } from '../api';
 import { ErrorNote, formatSize, Loading } from '../components/ui';
+import { WorkerTasks } from './worker-tasks';
 import { TableBox } from '../components/table-box';
 import { Notice } from '../components/notice';
 import { useDates } from '../dates';
@@ -150,7 +151,7 @@ function NoWorker() {
 }
 
 /** Overview, Worker (spec 118, D16): every worker that reported, read-only. */
-export function WorkerTab() {
+export function WorkerTab({ me }: { me: Me }) {
   const { t } = useTranslation();
   const q = useQuery({
     queryKey: ['workers'],
@@ -166,6 +167,7 @@ export function WorkerTab() {
       {area.workers.length === 0 && !area.earlier ? <NoWorker /> : null}
       {area.workers.length > 0 && <WorkersTable workers={area.workers} />}
       <p className="muted">{t('worker.foot')}</p>
+      <WorkerTasks workers={area.workers} me={me} />
     </>
   );
 }

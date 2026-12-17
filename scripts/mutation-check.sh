@@ -2719,8 +2719,8 @@ mutate "a quieter log level needs no system administrator" internal/httpapi/hand
   's.replace("\"PUT /api/v1/admin/log-level/confirmed\", Sensitive(Permission(identity.PermSystemAdministrator))", "\"PUT /api/v1/admin/log-level/confirmed\", Sensitive(Permission(identity.PermAdministrator))")' $app -run TestAnAdministratorCannotMakeTheInstallationQuieterOrFuller
 mutate "a quieter log level needs no second factor" internal/httpapi/handlers_installation.go \
   's.replace("\tif !s.confirmSecondFactor(w, r, in.Code) {\n\t\treturn\n\t}\n\to, err :=", "\to, err :=")' $app -run TestASystemAdministratorConfirmsAQuieterLevelWithASecondFactor
-mutate "a token reaches the areas of the installation" internal/httpapi/handlers_installation.go \
-  's.replace("\tadmin := SessionOnly(Permission(identity.PermAdministrator))\n\tr.HandleFunc(\"GET /api/v1/admin/upgrades\"", "\tadmin := Permission(identity.PermAdministrator)\n\tr.HandleFunc(\"GET /api/v1/admin/upgrades\"")' $app -run TestATokenReachesNoAreaOfTheInstallation
+mutate "a token reads an area that stays in the browser" internal/httpapi/handlers_installation.go \
+  's.replace("r.HandleFunc(\"GET /api/v1/admin/audit-overview\", admin,", "r.HandleFunc(\"GET /api/v1/admin/audit-overview\", Permission(identity.PermAdministrator),")' $app -run TestATokenWithoutAdminSystemReachesNoAreaOfTheInstallation
 mutate "lower disk thresholds need no confirmed change" internal/httpapi/handlers_console.go \
   's.replace("settings.SectionBackups, settings.SectionHealth,", "settings.SectionBackups,")' $app -run TestASystemAdministratorConfirmsAQuieterLevelWithASecondFactor
 mutate "the debug log writes the query of a request" internal/httpapi/middleware.go \
@@ -5224,7 +5224,7 @@ mutate "a beat without settings forgets them" internal/worker/report.go \
 mutate "a worker without the key may back up" internal/worker/platform.go \
   's.replace("if h.Key \x26\x26 h.Owner {", "if h.Owner {")' $worker -run '^TestCapabilitiesFollowWhatTheWorkerHolds$'
 mutate "the events check runs every round" internal/worker/loop.go \
-  's.replace("now.Sub(l.eventsAt) >= EventsCheckEvery", "now.Sub(l.eventsAt) >= 0")' $worker -run '^TestTheEventsCheckRunsHourly$'
+  's.replace("now.Sub(l.eventsAt) < EventsCheckEvery", "now.Sub(l.eventsAt) < 0")' $worker -run '^TestTheEventsCheckRunsHourly$'
 mutate "a failed backup on the own interval is tried again at once" internal/worker/loop.go \
   's.replace("l.retryAt = now.Add(l.Interval)", "l.retryAt = now")' $worker -run '^TestWithoutTheConsoleTheWorkerBacksUpOnItsOwnInterval$'
 mutate "the console's keep is forgotten" internal/worker/loop.go \
@@ -5245,8 +5245,8 @@ mutate "a worker gone long ago shows as an earlier release" internal/app/workers
   's.replace("if seen != nil \x26\x26 seen.Recent {", "if seen != nil {")' $app -run '^TestAWorkerOfAnEarlierReleaseShowsFromItsOldRow$'
 mutate "the oldest live worker decides the platform" internal/app/workers.go \
   's.replace("\t\tout.Platform = w.Platform\n", "\t\tif out.Live == 1 {\n\t\t\tout.Platform = w.Platform\n\t\t}\n")' $app -run '^TestTheUpgradePageListsTheWorkers$'
-mutate "a token reads the workers" internal/httpapi/handlers_installation.go \
-  's.replace("r.HandleFunc(\"GET /api/v1/admin/workers\", admin,", "r.HandleFunc(\"GET /api/v1/admin/workers\", Permission(identity.PermAdministrator),")' $app -run '^TestTheWorkersAreReadByAdministratorsOnly$'
+mutate "a member reads the workers" internal/httpapi/handlers_installation.go \
+  's.replace("r.HandleFunc(\"GET /api/v1/admin/workers\", read,", "r.HandleFunc(\"GET /api/v1/admin/workers\", Permission(identity.PermUseProduct),")' $app -run '^TestTheWorkersAreReadByAdministratorsOnly$'
 mutate "the worker ignores a log level for itself" cmd/kenwerk/worker_run.go \
   's.replace("rt.Log.LevelFor(d.id.String(), now)", "rt.Log.LevelFor(\"\", now)")' ./cmd/kenwerk/ -run '^TestTheWorkerFollowsTheLogLevelForAWhile$'
 # Wave AU1 (spec 121): dragging a step, the history behind Undo and Redo, and zooming the canvas.
@@ -6502,6 +6502,172 @@ mutate_web "the fix in one step is offered beside a Find pages step" src/views/r
   's.replace("(card.kind === \x27action\x27 \x26\x26 card.action.type === \x27find_pages\x27)", "false")' src/views/rule-chain/chain-sweep.test.ts
 mutate_web "the fix in one step puts the sweep after the steps that stay" src/views/rule-chain/chain-sweep.ts \
   's.replace("[...kept.slice(0, before), ...block, ...kept.slice(before)]", "[...kept, ...block]")' src/views/rule-chain/chain-sweep.test.ts
+# Spec 118, wave CS2b: the tasks of the worker. The table holds its own rule, the tiers are judged
+# in the module and again by the worker, a code and a seal guard the third tier, and the reads of what
+# runs the installation are open to a token with admin:system and to nobody else.
+worktask=./internal/worktask/
+cmdpkg=./cmd/kenwerk/
+mutate "SQL: the application role changes any column of a task" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("IF (to_jsonb(NEW) - \x27code_entered\x27 - \x27state\x27 - \x27finished_at\x27) <> (to_jsonb(OLD) - \x27code_entered\x27 - \x27state\x27 - \x27finished_at\x27) THEN", "IF false THEN")' $worktask -run '^TestTheRuleHoldsWhenAnOlderReleaseGrantsEverything$'
+mutate "SQL: a code is entered while none waits" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("AND OLD.state <> \x27awaiting_code\x27 THEN", "AND false THEN")' $worktask -run '^TestACodeIsEnteredOnlyWhileOneWaits$'
+mutate "SQL: a task is cancelled after it runs" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("OLD.state NOT IN (\x27requested\x27, \x27awaiting_code\x27, \x27confirmed\x27) THEN", "OLD.state NOT IN (\x27requested\x27, \x27awaiting_code\x27, \x27confirmed\x27, \x27running\x27) THEN")' $worktask -run '^TestATaskCannotBeCancelledOnceItRuns$'
+mutate "SQL: the application role removes a task" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("IF TG_OP <> \x27UPDATE\x27 THEN", "IF false THEN")' $worktask -run '^TestTheRuleHoldsWhenAnOlderReleaseGrantsEverything$'
+mutate "SQL: the application role adds a task that has begun" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("IF NEW.state <> \x27requested\x27 OR NEW.claimed_by IS NOT NULL", "IF NEW.claimed_by IS NOT NULL")' $worktask -run '^TestTheApplicationRoleMayOnlyAddARequestAndTakeItBack$'
+mutate "SQL: a task begins beside an open restore" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("IF EXISTS (SELECT 1 FROM ops.restores WHERE finished_at IS NULL) THEN", "IF false THEN")' $worktask -run '^TestARestoreAndATaskExcludeEachOther$'
+mutate "SQL: a restore begins beside an open task" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("IF EXISTS (SELECT 1 FROM ops.tasks WHERE state IN (\x27requested\x27, \x27awaiting_code\x27, \x27confirmed\x27, \x27running\x27)) THEN\n        RAISE EXCEPTION \x27ops.restores", "IF false THEN\n        RAISE EXCEPTION \x27ops.restores")' $worktask -run '^TestARestoreAndATaskExcludeEachOther$'
+mutate "SQL: the cancel of a task on a single role is never ended" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("IF TG_OP = \x27UPDATE\x27 AND NEW.state = \x27cancelled\x27 AND NEW.finished_at IS NULL THEN", "IF false THEN")' $app -run '^TestAnyAdministratorCancelsATaskBeforeItRuns$'
+mutate "a request of the second tier needs no system administrator" internal/worktask/request.go \
+  's.replace("return p.SystemAdministrator \x26\x26 p.FreshLogin\n\tcase TierCode:", "return p.FreshLogin\n\tcase TierCode:")' $worktask -run '^TestARequestWithLessProofThanItsTierNeedsIsForbiddenAndWritesNothing$'
+mutate "a request of the second tier needs no fresh login" internal/worktask/request.go \
+  's.replace("return p.SystemAdministrator \x26\x26 p.FreshLogin\n\tcase TierCode:", "return p.SystemAdministrator\n\tcase TierCode:")' $worktask -run '^TestARequestWithLessProofThanItsTierNeedsIsForbiddenAndWritesNothing$'
+mutate "a request of the third tier needs no second factor" internal/worktask/request.go \
+  's.replace("return p.SystemAdministrator \x26\x26 p.FreshLogin \x26\x26 p.SecondFactor", "return p.SystemAdministrator \x26\x26 p.FreshLogin")' $worktask -run '^TestARequestWithLessProofThanItsTierNeedsIsForbiddenAndWritesNothing$'
+mutate "a request is taken with no worker running" internal/worktask/request.go \
+  's.replace("if w.Live \x26\x26 w.Can(CapabilityOf(kind)) {", "if w.Can(CapabilityOf(kind)) {")' $worktask -run '^TestARequestNoRunningWorkerCanDoIsRefused$'
+mutate "a kind may be asked for again at once" internal/worktask/request.go \
+  's.replace("if next != nil \x26\x26 next.After(now) {", "if false {")' $worktask -run '^TestAKindWithALimitCannotBeAskedForAgainTooSoon$'
+mutate "a task that began can be cancelled" internal/worktask/request.go \
+  's.replace("AND state IN ($3, $4, $5)", "AND state IN ($3, $4, $5, \x27running\x27)")' $worktask -run '^TestATaskIsCancelledBeforeItRunsAndNeverAfter$'
+mutate "a second code replaces the first before it was checked" internal/worktask/request.go \
+  's.replace("AND code_shown_at IS NOT NULL AND code_entered IS NULL RETURNING kind", "AND code_shown_at IS NOT NULL RETURNING kind")' $worktask -run '^TestACodeIsEnteredOnlyForATaskThatWaitsForOne$'
+mutate "the requests of a person whose account expired stay" internal/worktask/leaving.go \
+  's.replace("[]string{\"user.disabled\", \"user.expired\", \"user.anonymised\"}", "[]string{\"user.disabled\", \"user.anonymised\"}")' $worktask -run '^TestOnlyTheEventsOfAPersonWhoLeftTakeTheirRequestsBack$'
+mutate "the requests of a person who was anonymised stay" internal/worktask/leaving.go \
+  's.replace("[]string{\"user.disabled\", \"user.expired\", \"user.anonymised\"}", "[]string{\"user.disabled\", \"user.expired\"}")' $worktask -run '^TestOnlyTheEventsOfAPersonWhoLeftTakeTheirRequestsBack$'
+mutate "a failed task is mailed again within twelve hours" internal/worktask/mail.go \
+  's.replace("mailed := sentAt != nil \x26\x26 now.Sub(*sentAt) < mailFailureAtMost", "mailed := false")' $worktask -run '^TestFailuresOfAKindAreMailedOncePerTwelveHours$'
+mutate "a task of the third tier runs without its seal" internal/worktask/worker.go \
+  's.replace("if tier == TierCode \x26\x26 !w.sealHolds(t, params) {", "if false {")' $worktask -run '^TestATaskOfTheThirdTierWithoutASealIsNeverRun$'
+mutate "a seal is not checked again at a step" internal/worktask/running.go \
+  's.replace("if r.tier == TierCode {", "if false {")' $worktask -run '^(TestATaskWhoseParamsChangeAfterConfirmationStopsAtItsNextStep|TestASealHoldsThroughEveryStepOfATaskWithParams)$'
+mutate "a code that waited too long still counts" internal/worktask/worker.go \
+  's.replace("judgedAt.Sub(*t.CodeShownAt) >= CodeLifetime", "judgedAt.Sub(*t.CodeShownAt) >= 1000*CodeLifetime")' $worktask -run '^TestACodeThatWaitedTooLongEndsTheTaskRefused$'
+mutate "a wrong code is as good as the right one" internal/worktask/worker.go \
+  's.replace("case !w.gate.Matches(codePurpose, message(t.ID, t.Kind, params), *t.CodeEntered):", "case false:")' $worktask -run '^TestAWrongCodeCostsATryAndThreeEndTheTask$'
+mutate "a third wrong code leaves the task open" internal/worktask/worker.go \
+  's.replace("if wrong >= Tries {", "if wrong > Tries {")' $worktask -run '^TestAWrongCodeCostsATryAndThreeEndTheTask$'
+mutate "a worker without the key takes a task that needs a code" internal/worktask/worker.go \
+  's.replace("k.Run == nil || (k.Highest == TierCode \x26\x26 !holdsKey)", "k.Run == nil")' $worktask -run '^TestAWorkerWithoutTheKeyLeavesATaskThatNeedsACodeToAWorkerThatHasIt$'
+mutate "a claim of a stopped worker is taken again at once" internal/worktask/worker.go \
+  's.replace("return now.Sub(*t.ClaimedAt) < limit", "return now.Sub(*t.ClaimedAt) < limit \x26\x26 false")' $worktask -run '^TestATaskAnotherWorkerHoldsDoesNotHoldBackTheNext$'
+mutate "a claim of a stopped worker is never taken again" internal/worktask/worker.go \
+  's.replace("return now.Sub(*t.ClaimedAt) < limit", "return now.Sub(*t.ClaimedAt) < 1000*limit")' $worktask -run '^TestATaskLeftRunningByAStoppedWorkerIsTakenAgainOnlyAfterItsClaimLapses$'
+mutate "the cleaner removes a task that just ended" internal/worktask/worker.go \
+  's.replace("KeepFinished.Seconds(),", "0.0,")' $worktask -run '^TestTheCleanerKeepsWhatIsOpenAndWhatEndedRecently$'
+mutate "a request by the command line of the third tier needs no key" internal/worktask/command.go \
+  's.replace("case tier == TierCode \x26\x26 !w.gate.HoldsKey():", "case false:")' $worktask -run '^TestACommandLineRequestIsRefusedForWhatNoWorkerCouldDo$'
+mutate "the console takes a request with a login of any age" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("time.Since(p.ConfirmedAt) <= identity.ReauthWindow", "time.Since(p.ConfirmedAt) <= identity.ReauthWindow || true")' $app -run '^TestARequestForATaskNeedsWhatItsTierNeeds$'
+mutate "the console asks no second factor for the third tier" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("if tier == worktask.TierCode {", "if false {")' $app -run '^TestATaskOfTheThirdTierRunsOnlyAfterTheCodeFromTheWorkersLog$'
+mutate "any administrator enters the code of a task" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("SessionOnly(Permission(identity.PermSystemAdministrator)), s.handleWorkerTaskCode)", "SessionOnly(admin), s.handleWorkerTaskCode)")' $app -run '^TestATaskOfTheThirdTierRunsOnlyAfterTheCodeFromTheWorkersLog$'
+mutate "a task is cancelled during maintenance" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("parts[5] == \"code\"", "parts[5] != \"\"")' $app -run '^TestATaskOfTheThirdTierRunsOnlyAfterTheCodeFromTheWorkersLog$'
+mutate "admin:system is no scope a token may choose" internal/identity/scopes.go \
+  's.replace("ScopeAccountWrite, ScopeAdminRead, ScopeAdminSystem, ScopeAdminWrite,\n}", "ScopeAccountWrite, ScopeAdminRead, ScopeAdminWrite,\n}")' $app -run '^TestAdminSystemIsAScopeATokenMayChoose$'
+mutate "the jobs are a read of a session only again" internal/httpapi/handlers_console.go \
+  's.replace("r.HandleFunc(\"GET /api/v1/admin/jobs\", admin, s.handleJobs)", "r.HandleFunc(\"GET /api/v1/admin/jobs\", SessionOnly(admin), s.handleJobs)")' $app -run '^TestATokenWithAdminSystemReadsWhatRunsTheInstallation$'
+mutate "the configuration is a read of a session only again" internal/httpapi/handlers_running.go \
+  's.replace("\"GET /api/v1/admin/configuration\", Permission(identity.PermAdministrator)", "\"GET /api/v1/admin/configuration\", SessionOnly(Permission(identity.PermAdministrator))")' $app -run '^TestATokenWithAdminSystemReadsWhatRunsTheInstallation$'
+mutate "the workers are a read of a session only again" internal/httpapi/handlers_installation.go \
+  's.replace("r.HandleFunc(\"GET /api/v1/admin/workers\", read,", "r.HandleFunc(\"GET /api/v1/admin/workers\", admin,")' $app -run '^TestATokenWithAdminSystemReadsWhatRunsTheInstallation$'
+mutate "a member reads the system with admin:system" internal/httpapi/handlers_identity.go \
+  's.replace("\"GET /api/v1/admin/system\", Permission(identity.PermAdministrator)", "\"GET /api/v1/admin/system\", Authenticated()")' $app -run '^TestAMembersTokenWithAdminSystemReadsNothingOfWhatRunsTheInstallation$'
+mutate "the list of tasks of the worker is open to a member" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("r.HandleFunc(\"GET /api/v1/admin/worker-tasks\", admin,", "r.HandleFunc(\"GET /api/v1/admin/worker-tasks\", Authenticated(),")' $app -run '^TestAMembersTokenWithAdminSystemReadsNothingOfWhatRunsTheInstallation$'
+mutate "a task step that failed makes the next round follow at once" internal/worker/loop.go \
+  's.replace("l.Log.Warn(\"the tasks of the console could not be done this round\", \"error\", err)\n\t\treturn false", "l.Log.Warn(\"the tasks of the console could not be done this round\", \"error\", err)\n\t\treturn true")' $worker -run '^TestATaskIsFollowedByTheNextRoundAtOnce$'
+mutate "a task step that hangs is never ended" internal/worker/loop.go \
+  's.replace("did, err := within(ctx, cmp.Or(l.TaskLimit, TaskAtMost), l.Duties.Tasks)", "did, err := l.Duties.Tasks(ctx)")' $worker -run '^TestATaskStepThatHangsDoesNotEndTheRounds$'
+mutate "the old tasks are removed every round" internal/worker/loop.go \
+  's.replace("now.Sub(l.tasksCleanedAt) < TasksCleanEvery", "now.Sub(l.tasksCleanedAt) < 0")' $worker -run '^TestTheOldTasksAreRemovedOnceADay$'
+mutate "a failed removal of the old tasks waits a whole day" internal/worker/loop.go \
+  's.replace("l.Log.Warn(\"the old tasks could not be removed\", \"error\", err)\n\t\treturn", "l.Log.Warn(\"the old tasks could not be removed\", \"error\", err)\n\t\tl.tasksCleanedAt = now\n\t\treturn")' $worker -run '^TestTheOldTasksAreRemovedOnceADay$'
+mutate "a worker without the key offers a task that needs a code" internal/worktask/worker.go \
+  's.replace("k.Run == nil || (k.Highest == TierCode \x26\x26 !holdsKey)", "k.Run == nil")' $cmdpkg -run '^TestTheWorkerOffersTheKindsItCanRun$'
+mutate "a worker without the owner does the tasks" cmd/kenwerk/worker_run.go \
+  's.replace("func (d *workerDuties) Tasks(ctx context.Context) (bool, error) {\n\tif d.owner == nil {\n\t\treturn false, nil\n\t}\n", "func (d *workerDuties) Tasks(ctx context.Context) (bool, error) {\n")' $cmdpkg -run '^TestTheWorkerDoesTheOpenTaskAndNothingWithoutOne$'
+mutate "settings that differ between nodes are not marked" internal/config/console.go \
+  's.replace("if len(values) > 1 {", "if len(values) > 5 {")' ./internal/config/ -run '^TestOnlyTheSettingsThatMustAgreeAreMarkedWhenNodesDiffer$'
+mutate "a node that reported nothing is compared with the others" internal/config/console.go \
+  's.replace("if len(l) > 0 {\n\t\t\treported = append(reported, l)", "if true {\n\t\t\treported = append(reported, l)")' ./internal/config/ -run '^TestOnlyTheSettingsThatMustAgreeAreMarkedWhenNodesDiffer$'
+mutate "a heartbeat without settings forgets those of the node" internal/app/ops.go \
+  's.replace("settings = COALESCE(EXCLUDED.settings, nodes.settings)", "settings = EXCLUDED.settings")' $app -run '^TestANodeWritesItsSettingsOnceAndNotWithEveryHeartbeat$'
+mutate "a node of an earlier release counts as one that reported" internal/app/processes.go \
+  's.replace("p.Reported = settings != nil", "p.Reported = true")' $app -run '^TestASettingThatDiffersBetweenNodesIsMarked$'
+# Spec 118, wave CS2b, after the access review: who approves, what a worker takes, what waits for a
+# code, what the table takes from the application role, and what a change of rights does (D38 to D43).
+mutate "the console asks for no admission before the second factor" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("if err := s.deps.WorkerTasks.Admit(r.Context(), in.Kind); err != nil {\n\t\ts.fail(w, r, err)", "if err := error(nil); err != nil {\n\t\ts.fail(w, r, err)")' $app -run '^TestARefusedRequestForATaskOfTheThirdTierSpendsNoSecondFactor$'
+mutate "an admission is given with no worker running" internal/worktask/request.go \
+  's.replace("if err := s.workerCan(ctx, kind); err != nil {", "if err := error(nil); err != nil {")' $worktask -run '^TestAdmitRefusesWhatARequestWouldRefuseForTheStateOfTheInstallation$'
+mutate "an admission is given while a task of the kind is open" internal/worktask/request.go \
+  's.replace("\tif open {", "\tif false {")' $worktask -run '^TestAdmitRefusesWhatARequestWouldRefuseForTheStateOfTheInstallation$'
+mutate "an admission is given within the limit of the kind" internal/worktask/request.go \
+  's.replace("return tooSoon(ctx, s.pool, *k)", "return nil")' $worktask -run '^TestAdmitRefusesWhatARequestWouldRefuseForTheStateOfTheInstallation$'
+mutate "a request that names no asker is taken" internal/worktask/request.go \
+  's.replace("!proof.Holds(tier) || a.Caller.UserID == uuid.Nil", "!proof.Holds(tier)")' $worktask -run '^TestARequestThatNamesNoAskerIsForbidden$'
+mutate "SQL: the application role adds a request that names nobody" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("IF NEW.requested_by IS NULL THEN", "IF false THEN")' $worktask -run '^TestARequestOfTheApplicationRoleNamesItsAskerAndIsDatedByTheDatabase$'
+mutate "SQL: the application role adds a request with a delay of its own" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace(" OR NEW.not_before IS NOT NULL THEN", " THEN")' $worktask -run '^TestARequestOfTheApplicationRoleNamesItsAskerAndIsDatedByTheDatabase$'
+mutate "SQL: the application role dates a request itself" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("NEW.requested_at := clock_timestamp();\n        RETURN NEW;", "RETURN NEW;")' $worktask -run '^TestARequestOfTheApplicationRoleNamesItsAskerAndIsDatedByTheDatabase$'
+mutate "a worker takes a task of a kind it does not list" internal/worktask/worker.go \
+  's.replace("AND kind = ANY($2) AND", "AND (kind = ANY($2) OR true) AND")' $worktask -run '^TestATaskOfAKindThisWorkerDoesNotKnowIsLeftAloneAndDoesNotHoldBackTheNext$'
+mutate "a worker offers a kind it has no way to run" internal/worktask/worker.go \
+  's.replace("if k.Run == nil || (k.Highest == TierCode \x26\x26 !holdsKey) {", "if k.Highest == TierCode \x26\x26 !holdsKey {")' $worktask -run '^TestATaskOfAKindThisWorkerCannotRunIsLeftAlone$'
+mutate "a task waiting for its code holds back the next" internal/worktask/worker.go \
+  's.replace("if w.heldByAnother(t, now) || w.waitsForItsCode(t, now) {", "if w.heldByAnother(t, now) {")' $worktask -run '^TestATaskWaitingForItsCodeDoesNotHoldBackTheNext$'
+mutate "a code that ran out is skipped like one that waits" internal/worktask/worker.go \
+  's.replace("now.Sub(*t.CodeShownAt) < CodeLifetime\n}", "true\n}")' $worktask -run '^TestACodeThatWaitedTooLongEndsTheTaskWhileAnotherIsOpen$'
+mutate "a code this process never wrote is skipped" internal/worktask/worker.go \
+  's.replace("t.CodeEntered == nil \x26\x26 w.shown[t.ID] \x26\x26", "t.CodeEntered == nil \x26\x26")' $worktask -run '^TestARestartedWorkerSaysTheCodeAndThenDoesTheTaskBehindIt$'
+mutate "a code that was entered is skipped like one that waits" internal/worktask/worker.go \
+  's.replace("t.State == StateAwaitingCode \x26\x26 t.CodeEntered == nil \x26\x26 w.shown[t.ID]", "t.State == StateAwaitingCode \x26\x26 w.shown[t.ID]")' $worktask -run '^TestARightCodeSealsTheTaskAndItRuns$'
+mutate "a restarted worker that said the code waits for the next round" internal/worktask/worker.go \
+  's.replace("w.sayCode(t.ID, k.Words(params), w.gate.CodeOf(codePurpose, message(t.ID, t.Kind, params)))\n\t\treturn true, nil", "w.sayCode(t.ID, k.Words(params), w.gate.CodeOf(codePurpose, message(t.ID, t.Kind, params)))\n\t\treturn false, nil")' $worktask -run '^TestARestartedWorkerSaysTheCodeAndThenDoesTheTaskBehindIt$'
+mutate "the requests of a person who lost a right stay" internal/worktask/leaving.go \
+  's.replace("case slices.Contains(rightsEvents, m.Type):", "case false:")' $worktask -run '^TestARequestOfAPersonWhoLostWhatItsTierNeedsIsTakenBack$'
+mutate "a group that is left is no change of rights" internal/worktask/leaving.go \
+  's.replace("\"permission.global.revoked\", \"group.member_removed\", ", "\"permission.global.revoked\", ")' $app -run '^TestARequestOfAPersonRemovedFromTheGroupThatMadeThemSystemAdministratorIsTakenBack$'
+mutate "the second tier needs only an administrator after a change of rights" internal/worktask/leaving.go \
+  's.replace("if t >= TierFreshLogin {", "if false {")' $worktask -run '^TestARequestOfAPersonWhoLostWhatItsTierNeedsIsTakenBack$'
+mutate "the first tier needs system administration after a change of rights" internal/worktask/leaving.go \
+  's.replace("if t >= TierFreshLogin {", "if true {")' $worktask -run '^TestARequestOfTheFirstTierGoesWhenItsAskerIsNoLongerAnAdministrator$'
+mutate "no kind judges the tier of a request after a change of rights" internal/worktask/leaving.go \
+  's.replace("Judge(w.Kind, w.Params); err == nil {", "Judge(w.Kind, w.Params); err == nil \x26\x26 false {")' $worktask -run '^TestARequestOfTheFirstTierGoesWhenItsAskerIsNoLongerAnAdministrator$'
+mutate "a request that no kind judges needs only an administrator" internal/worktask/leaving.go \
+  's.replace("tier := TierCode\n", "tier := TierSession\n")' $worktask -run '^TestARequestThatNoKindJudgesAnyMoreStaysOnlyForASystemAdministrator$'
+# Spec 118, wave CS2b, after the second review: approval before the second factor, an open restore,
+# the time of a code, the clock and the lock of a kind (D43 to D45).
+mutate "approval asks for no admission before the second factor" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("if err := s.deps.WorkerTasks.Admit(r.Context(), in.Kind); err != nil {\n\t\treturn err", "if err := error(nil); err != nil {\n\t\treturn err")' $app -run '^TestAnApprovalOfATaskTheInstallationRefusesSpendsNoSecondFactor$'
+mutate "approval lets an administrator without system administration through before the second factor" internal/httpapi/handlers_worker_tasks.go \
+  's.replace("\tif !held {", "\tif !held \x26\x26 false {")' $app -run '^TestAPlainAdministratorCannotApproveATaskOfTheSecondTierForAServiceAccount$'
+mutate "an admission is given beside an open restore" internal/worktask/request.go \
+  's.replace("if latest != nil \x26\x26 latest.Open() {", "if latest != nil \x26\x26 latest.Open() \x26\x26 false {")' $worktask -run '^TestAdmitRefusesWhileARestoreIsOpen$'
+mutate "a code entered in time is judged at the time of the read" internal/worktask/worker.go \
+  's.replace("if t.CodeEntered != nil \x26\x26 t.CodeEnteredAt != nil {", "if false {")' $worktask -run '^TestACodeEnteredInTimeIsNotLostToATaskThatRanFirst$'
+mutate "a code entered after it ran out never runs out" internal/worktask/worker.go \
+  's.replace("judgedAt = *t.CodeEnteredAt", "judgedAt = *t.CodeShownAt")' $worktask -run '^TestACodeEnteredAfterItRanOutIsRefused$'
+mutate "SQL: the table does not date a code" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("NEW.code_entered_at := clock_timestamp();", "NEW.code_entered_at := NEW.code_entered_at;")' $worktask -run '^TestTheDatabaseDatesACodeWhenItIsEntered$'
+mutate "SQL: the application role writes the date of a code" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("- \x27code_entered\x27 - \x27state\x27", "- \x27code_entered\x27 - \x27code_entered_at\x27 - \x27state\x27")' $worktask -run '^TestTheDatabaseDatesACodeWhenItIsEntered$'
+mutate "SQL: a request is dated by the start of its transaction" internal/db/migrations/0115_worker_tasks.sql \
+  's.replace("NEW.requested_at := clock_timestamp();", "NEW.requested_at := now();")' $worktask -run '^TestARequestIsDatedByTheClockAndNotByTheStartOfItsTransaction$'
+mutate "a request reads the limit of its kind without the lock of the kind" internal/worktask/request.go \
+  's.replace("if err := lockKind(ctx, tx, a.Kind); err != nil {", "if err := error(nil); err != nil {")' $worktask -run '^TestARequestTakesTheLockOfItsKindBeforeItReadsTheLimit$'
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

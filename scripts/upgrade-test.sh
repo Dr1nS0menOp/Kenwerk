@@ -219,6 +219,57 @@ else
     { echo "a rule of format 2 beside the old release answered $status: $(cat "$work/rule")" >&2; exit 1; }
   each=
 fi
+# Spec 118, wave CS2b (CSL-447): a worker of each release does its rounds on the database both
+# servers share, while both serve. A worker of the release before has no ops.tasks in its code and
+# must go on beside the table; a worker of this release finds servers that know nothing of its rows.
+# Its data folder holds no master.key, so it makes no backup and leaves the rest to the servers.
+worker_beside() { # binary tag
+  local folder="$work/worker-$2" pid rows=0 before status=0 usage
+  mkdir -p "$folder"
+  # The usage of a release names the commands it has; one from before the worker in Go lacks it.
+  usage=$("$1" worker 2>&1 || true)
+  case $usage in
+    *'worker run'*) ;;
+    *)
+      echo "the $2 release has no worker of this kind; nothing to run beside the other servers"
+      return 0
+      ;;
+  esac
+  before=$(psql "$url" -tAc 'SELECT count(*) FROM ops.workers')
+  KENWERK_DATA_DIR="$folder" KENWERK_BACKUP_DIR="$folder/backups" KENWERK_BACKUP_KEY_FILE="$folder/none.key" \
+    KENWERK_BACKUP_SECRETS_DIR="$folder/secrets" "$1" worker run >"$folder/log" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do
+    rows=$(psql "$url" -tAc 'SELECT count(*) FROM ops.workers')
+    [ "$rows" -gt "$before" ] && break
+    sleep 0.2
+  done
+  if [ "$rows" -le "$before" ]; then
+    echo "the worker of the $2 release did not report beside the servers:"
+    tail -10 "$folder/log"
+    kill "$pid" 2>/dev/null || true
+    return 1
+  fi
+  sleep 2
+  kill -TERM "$pid"
+  wait "$pid" || status=$?
+  if [ "$status" != 0 ]; then
+    echo "the worker of the $2 release stopped with $status:"
+    tail -10 "$folder/log"
+    return 1
+  fi
+  if grep -qi 'panic' "$folder/log"; then
+    echo "the worker of the $2 release panicked:"
+    tail -20 "$folder/log"
+    return 1
+  fi
+}
+echo "3d. a worker of each release does its rounds beside both servers"
+worker_beside "$new" new
+worker_beside "$old" old
+# Neither worker left a failure behind: the servers still read the shared tables.
+call 8091 GET /api/v1/me >/dev/null
+call 8092 GET /api/v1/me >/dev/null
 echo "4. the load balancer drops the old node, which then stops gracefully"
 echo 8092 >"$work/ports"
 sleep 1

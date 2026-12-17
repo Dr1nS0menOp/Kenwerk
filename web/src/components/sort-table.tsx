@@ -9,6 +9,8 @@ export interface SortColumn<Row> {
   label: string;
   value: (row: Row) => string | number;
   show?: (row: Row) => ReactNode;
+  /** A column of row actions: its heading is for screen readers only, and it does not sort. */
+  actions?: boolean;
 }
 
 /** Sorts rows by one column. Text follows the language, numbers follow size. */
@@ -52,16 +54,22 @@ export function SortTable<Row>({
         <caption className="visually-hidden">{caption}</caption>
         <thead>
           <tr>
-            {columns.map((c) => (
-              <SortHeading
-                key={c.key}
-                label={c.label}
-                state={stateOf(c.key)}
-                onSort={() =>
-                  setSorted({ key: c.key, ascending: sorted?.key === c.key ? !sorted.ascending : true })
-                }
-              />
-            ))}
+            {columns.map((c) =>
+              c.actions ? (
+                <th key={c.key}>
+                  <span className="visually-hidden">{c.label}</span>
+                </th>
+              ) : (
+                <SortHeading
+                  key={c.key}
+                  label={c.label}
+                  state={stateOf(c.key)}
+                  onSort={() =>
+                    setSorted({ key: c.key, ascending: sorted?.key === c.key ? !sorted.ascending : true })
+                  }
+                />
+              ),
+            )}
           </tr>
         </thead>
         <tbody>

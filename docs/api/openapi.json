@@ -606,7 +606,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -809,7 +809,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -1023,7 +1023,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -1071,7 +1071,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -1611,7 +1611,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -1753,7 +1753,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -1848,7 +1848,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       },
       "put": {
@@ -2001,7 +2001,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -2029,7 +2029,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -3148,7 +3148,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -3328,7 +3328,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },
@@ -3977,6 +3977,100 @@
         "x-scope": "admin:write"
       }
     },
+    "/api/v1/admin/worker-tasks": {
+      "get": {
+        "operationId": "get /api/v1/admin/worker-tasks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin:system",
+        "x-scope": "admin:system"
+      },
+      "post": {
+        "operationId": "post /api/v1/admin/worker-tasks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
+    "/api/v1/admin/worker-tasks/{id}/cancel": {
+      "post": {
+        "operationId": "post /api/v1/admin/worker-tasks/{id}/cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin:write ask",
+        "x-ask": true,
+        "x-scope": "admin:write"
+      }
+    },
+    "/api/v1/admin/worker-tasks/{id}/code": {
+      "post": {
+        "operationId": "post /api/v1/admin/worker-tasks/{id}/code",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:system_administrator scope:none",
+        "x-scope": "none"
+      }
+    },
     "/api/v1/admin/workers": {
       "get": {
         "operationId": "get /api/v1/admin/workers",
@@ -3992,7 +4086,7 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin:system",
+        "x-access": "permission:administrator scope:admin:system",
         "x-scope": "admin:system"
       }
     },

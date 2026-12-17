@@ -34,6 +34,9 @@ type Installation struct {
 	Cryptography func(ctx context.Context) (any, error)
 	// Workers reads the workers that reported, and a worker of an earlier release (spec 118).
 	Workers func(ctx context.Context) (any, error)
+	// Processes reads the settings every live node and worker started with, and marks the
+	// settings that must agree between nodes and do not (spec 118, D33).
+	Processes func(ctx context.Context) (any, error)
 	// StartedWith is the configuration as this process read it at its start.
 	StartedWith []config.Setting
 	// LastProbe is the last try of the settings used only later, and whether one ran.
@@ -46,16 +49,19 @@ type Installation struct {
 func (s *Server) registerInstallationRoutes() {
 	r := s.router
 	admin := SessionOnly(Permission(identity.PermAdministrator))
-	r.HandleFunc("GET /api/v1/admin/upgrades", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Upgrades }))
-	r.HandleFunc("GET /api/v1/admin/events", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Events }))
+	// What the installation does is read by a token with admin:system as well as by a session
+	// (spec 118, D23); a change of it stays a session's.
+	read := Permission(identity.PermAdministrator)
+	r.HandleFunc("GET /api/v1/admin/upgrades", read, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Upgrades }))
+	r.HandleFunc("GET /api/v1/admin/events", read, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Events }))
 	r.HandleFunc("GET /api/v1/admin/audit-overview", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Audit }))
-	r.HandleFunc("GET /api/v1/admin/log-level", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.LogLevel }))
-	r.HandleFunc("GET /api/v1/admin/workers", admin, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Workers }))
+	r.HandleFunc("GET /api/v1/admin/log-level", read, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.LogLevel }))
+	r.HandleFunc("GET /api/v1/admin/workers", read, s.readArea(func() func(context.Context) (any, error) { return s.deps.Installation.Workers }))
 	r.HandleFunc("PUT /api/v1/admin/log-level", admin, s.handleLogLevelSet)
 	r.HandleFunc("PUT /api/v1/admin/log-level/confirmed", Sensitive(Permission(identity.PermSystemAdministrator)), s.handleLogLevelConfirmed)
 	r.HandleFunc("DELETE /api/v1/admin/log-level", admin, s.handleLogLevelEnd)
-	r.HandleFunc("GET /api/v1/admin/monitoring", admin, s.handleMonitoring)
-	r.HandleFunc("GET /api/v1/admin/monitoring/{kind}", admin, s.handleMonitoringFile)
+	r.HandleFunc("GET /api/v1/admin/monitoring", read, s.handleMonitoring)
+	r.HandleFunc("GET /api/v1/admin/monitoring/{kind}", read, s.handleMonitoringFile)
 	r.HandleFunc("GET /api/v1/admin/sessions/count", admin, s.handleSessionCount)
 	// The Cryptography page is a read of Administration that an assistant may make too, with a
 	// token of admin:read (spec 112, D21), so it is not limited to a session.
@@ -221,7 +227,15 @@ type configurationSeen struct {
 // a restart would take, and marks what differs from the start (CSL-601). Problems are
 // listed by key and line, never with a value. Beside them: the variables of the trace
 // exporter (CSL-604) and the last try of the settings used only later (CSL-608).
-func (s *Server) handleConfiguration(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleConfiguration(w http.ResponseWriter, r *http.Request) {
+	var processes any
+	if read := s.deps.Installation.Processes; read != nil {
+		var err error
+		if processes, err = read(r.Context()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	_, list, err := config.Inspect(os.LookupEnv)
 	problems := []string{}
 	if err != nil {
@@ -240,7 +254,7 @@ func (s *Server) handleConfiguration(w http.ResponseWriter, _ *http.Request) {
 		tracing = append(tracing, configurationRow{Name: v.Name, Value: v.Value, Source: v.Source})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": out, "problems": problems, "tracing": tracing,
-		"probe": s.lastProbe()})
+		"probe": s.lastProbe(), "processes": processes})
 }
 
 // probeShown is the last try of the settings used only later.

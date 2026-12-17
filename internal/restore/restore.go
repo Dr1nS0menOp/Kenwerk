@@ -157,6 +157,7 @@ func Request(ctx context.Context, pool db.Pool, a Ask) (Restore, error) {
 		if a.Caller.UserID != uuid.Nil {
 			by = &a.Caller.UserID
 		}
+		// A task of the worker excludes a restore; the database says so (trigger of migration 0115).
 		row := tx.QueryRow(ctx, `INSERT INTO ops.restores (id, backup_name, requested_by, requested_by_name, state)
 			VALUES ($1, $2, $3, $4, $5) RETURNING `+columns, ids.New(), a.BackupName, by, name, StateRequested)
 		r, err := scan(row)
@@ -165,6 +166,9 @@ func Request(ctx context.Context, pool db.Pool, a Ask) (Restore, error) {
 			// restores_one_open lets one restore be open, also when two administrators ask
 			// at the same moment.
 			return apperr.Conflict("restore_open", "A restore is already on its way.")
+		}
+		if errors.As(err, &pgErr) && pgErr.Code == "23P01" {
+			return apperr.Conflict("task_open", "A task of the worker is open. Ask for a restore after it ends, or cancel it.")
 		}
 		if err != nil {
 			return err

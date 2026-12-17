@@ -39,6 +39,42 @@ func (s *Service) AdministratorRecipients(ctx context.Context, q db.Querier) ([]
 	})
 }
 
+// SystemAdministratorRecipients lists the system administrators that mail for the administrators
+// goes to, in the order of their addresses: those who may confirm what removes history or a way
+// back (spec 118, CSL-454).
+func (s *Service) SystemAdministratorRecipients(ctx context.Context, q db.Querier) ([]Recipient, error) {
+	rows, err := q.Query(ctx, `SELECT u.id, u.email FROM users u WHERE `+activeAdministrator+`
+		AND perm_has_global(u.id, $1) ORDER BY u.email, u.id`, PermSystemAdministrator)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Recipient, error) {
+		var rc Recipient
+		err := r.Scan(&rc.ID, &rc.Email)
+		return rc, err
+	})
+}
+
+// DisplayNames gives the display names of the people with these ids; one that is unknown or
+// anonymised has none.
+func (s *Service) DisplayNames(ctx context.Context, q db.Querier, people []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := q.Query(ctx, `SELECT id, display_name FROM users WHERE id = ANY($1) AND anonymised_at IS NULL`, people)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read display names: %w", err)
+	}
+	out := make(map[uuid.UUID]string, len(people))
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
 // AdministratorIDs lists every account that holds administrator now, service accounts included,
 // in the order of their ids. The candidates are the accounts with a grant of administrator,
 // directly or through a group; perm_has_global then decides, so the one rule says who holds it

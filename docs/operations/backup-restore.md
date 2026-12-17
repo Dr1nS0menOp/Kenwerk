@@ -65,6 +65,12 @@ The service starts its first backup once the tables exist, and then whenever the
 
 **Copy `./backups` off this machine**, every day: to another disk, another building, or S3-compatible storage. A backup on the same disk is gone with the disk. Copy the key to a different place than the backups.
 
+## Tasks for the worker
+
+Since spec 118 the worker also does tasks that the console or the command line asks for: Administration, Overview, **Worker** lists them with where each stands, and lets any administrator cancel one that has not begun to run. A task that removes or rewinds needs a confirmation code, which the worker writes to its own log (`docker compose logs backup` in Compose, `journalctl -u kenwerk-worker` under systemd); a system administrator types it in the console within 30 minutes. A worker takes only the kinds it lists and can run, and one without the backup key leaves a task that needs a code to a worker that holds it, so with several workers a task waits for the right one and shows in the list meanwhile. A request is cancelled when the person who asked loses the right it needs. This release has no kind of task yet, so the list stays empty and a request is refused as unknown; the kinds come with later waves.
+
+On the machine itself, `kenwerk task request KIND [PARAMS-AS-JSON]` run inside the worker asks for one without the console. It holds the backup key, so it needs no code carried by a person, and it sends no mail; it is recorded in the audit log as made by the command line.
+
 ## systemd: LXC and the packages
 
 The same worker runs as the service `kenwerk-worker` (spec 120), set up by `deploy/install-lxc.sh` or by hand after a package, as [install.md](install.md#packages-deb-and-rpm) says. It runs as the user `kenwerk-worker`, with only the rights to read the server's files and to hand restored files back (`CAP_DAC_OVERRIDE`, `CAP_CHOWN`), and reads `/etc/kenwerk/worker.env`, which only root can read.

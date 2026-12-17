@@ -62,6 +62,40 @@ func endpointShown(value string) string {
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
 }
 
+// MustAgree are the settings every live node must hold alike: the nodes serve one installation,
+// and a different public address, instance name, proxy list, session limit, contract grace or backup
+// age makes one node answer differently from the next (spec 118, D33; CSL-603). The key ids of CSL-551
+// join with the key steps.
+var MustAgree = []string{"PUBLIC_URL", "INSTANCE_NAME", "TRUSTED_PROXIES", "SESSION_IDLE_TIMEOUT", "SESSION_MAX_AGE",
+	"SESSION_REQUESTS_PER_MINUTE", "CONTRACT_GRACE", "UPGRADE_BACKUP_MAX_AGE"}
+
+// Disagreeing lists, in the order of MustAgree, the settings whose value is not the same in every
+// list. A node that reported nothing (an empty list) is left out, because nothing can be said of it.
+func Disagreeing(lists ...[]Setting) []string {
+	var reported [][]Setting
+	for _, l := range lists {
+		if len(l) > 0 {
+			reported = append(reported, l)
+		}
+	}
+	var out []string
+	for _, name := range MustAgree {
+		values := map[string]bool{}
+		for _, l := range reported {
+			i := slices.IndexFunc(l, func(s Setting) bool { return s.Name == name })
+			value := "\x00absent"
+			if i >= 0 {
+				value = l[i].Value
+			}
+			values[value] = true
+		}
+		if len(values) > 1 {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // Row is a setting as the console shows it: what a restart would take, and, where that
 // differs from what the process started with, the value it runs with.
 type Row struct {

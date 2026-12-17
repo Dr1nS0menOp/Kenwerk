@@ -64,6 +64,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/trash"
 	"github.com/kenwerk/kenwerk/internal/watches"
 	"github.com/kenwerk/kenwerk/internal/webhooks"
+	"github.com/kenwerk/kenwerk/internal/worktask"
 )
 
 // tokenCallsPerMinute limits one token, so a runaway script cannot take the server.
@@ -114,6 +115,8 @@ type Deps struct {
 	Failures    *failures.Service
 	Setup       *setup.Service
 	Backups     *backups.Service
+	// WorkerTasks are the requests the console makes of the worker (spec 118, wave CS2b).
+	WorkerTasks *worktask.Service
 	// HeaderFooter is the installation's header and footer (spec 089).
 	HeaderFooter *headerfooter.Service
 	// Contact is the way to reach the administrators (spec 107).
