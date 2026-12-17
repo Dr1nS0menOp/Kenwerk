@@ -34,14 +34,16 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 		{Name: "kenwerk_db_pool_acquired_connections", Help: "Database connections in use.", Value: float64(stat.AcquiredConns())},
 		{Name: "kenwerk_db_pool_idle_connections", Help: "Database connections waiting for work.", Value: float64(stat.IdleConns())},
 		{Name: "kenwerk_db_pool_max_connections", Help: "The largest the pool may get.", Value: float64(stat.MaxConns())},
-		{Name: "kenwerk_db_queries_total", Help: "Queries this node sent since it started.", Value: float64(db.Queries(a.pool))},
+		{Name: "kenwerk_db_queries_total", Help: "Queries this node sent since it started.", Value: float64(a.pools.Queries())},
 		// The share that could move to a standby, measured before one exists (ARC-228).
-		{Name: "kenwerk_db_queries_may_lag_total", Help: "Of those, the queries that may read from a copy that lags.", Value: float64(db.LagQueries(a.pool))},
+		{Name: "kenwerk_db_queries_may_lag_total", Help: "Of those, the queries that may read from a copy that lags.", Value: float64(a.pools.LagQueries())},
+		{Name: "kenwerk_background_yielded_seconds_total", Help: "How long imports waited for people's requests since this node started.", Value: a.pacer.Yielded().Seconds()},
 	}
+	gauges = append(gauges, BackgroundPoolGauges(a.pools)...)
 	ctx, cancel := context.WithTimeout(ctx, gaugeTimeout)
 	defer cancel()
 	var outbox, jobsQueued, jobsFailed, mailQueued, deletions int
-	err := a.pool.QueryRow(ctx, `SELECT
+	err := a.pools.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM outbox_events WHERE published_at IS NULL),
 		(SELECT count(*) FROM jobs WHERE status = 'queued'),
 		(SELECT count(*) FROM jobs WHERE status = 'failed' AND created_at > now() - interval '7 days'),
@@ -60,7 +62,7 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 		metrics.Gauge{Name: "kenwerk_storage_deletions_queued", Help: "Stored files waiting to be removed.", Value: float64(deletions)},
 		metrics.Gauge{Name: "kenwerk_events_waiting", Help: "Events in the outbox, waiting for the relay or the sequencer.", Value: float64(outbox)},
 	)
-	if consumers, err := events.ReadConsumers(ctx, a.pool); err != nil {
+	if consumers, err := events.ReadConsumers(ctx, a.pools); err != nil {
 		a.log.Warn("metrics: event consumers unavailable", "error", err)
 	} else {
 		gauges = append(gauges, EventGauges(consumers)...)
@@ -75,7 +77,7 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 	}
 	// How far an upgrade is (blueprint 07): a contract migration that stays pending long
 	// after every node runs the new release asks for a look.
-	schema, err := db.Status(ctx, a.pool, a.migrations)
+	schema, err := db.Status(ctx, a.pools.For(ctx), a.migrations)
 	if err != nil {
 		a.log.Warn("metrics: migration state unavailable", "error", err)
 		return gauges
@@ -91,6 +93,22 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 		return gauges
 	}
 	return append(gauges, HealthGauges(facts)...)
+}
+
+// BackgroundPoolGauges are the connections in use and the most of each pool of background work,
+// the series of one name together. The pool of requests keeps the gauges it always had.
+func BackgroundPoolGauges(pools *db.Pools) []metrics.Gauge {
+	background := []db.Class{db.Order, db.Events, db.Work}
+	out := make([]metrics.Gauge, 0, 2*len(background))
+	for _, class := range background {
+		out = append(out, metrics.Gauge{Name: "kenwerk_db_background_pool_acquired_connections", Help: "Database connections in use by a class of background work.",
+			Value: float64(pools.Of(class).Stat().AcquiredConns()), Label: metrics.Label{Name: "pool", Value: class.String()}})
+	}
+	for _, class := range background {
+		out = append(out, metrics.Gauge{Name: "kenwerk_db_background_pool_max_connections", Help: "The most connections a class of background work may hold.",
+			Value: float64(pools.Of(class).Stat().MaxConns()), Label: metrics.Label{Name: "pool", Value: class.String()}})
+	}
+	return out
 }
 
 // EventGauges are the lag and the retries of each consumer of the event log (spec 068,

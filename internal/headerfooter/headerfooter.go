@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -86,7 +85,7 @@ type readersCopy struct {
 
 // Service reads and changes the header and footer.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	identity *identity.Service
 	// now is the clock of the copy; a test moves it.
 	now  func() time.Time
@@ -94,7 +93,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, id *identity.Service) *Service {
+func NewService(pool db.Pool, id *identity.Service) *Service {
 	return &Service{pool: pool, identity: id, now: time.Now}
 }
 

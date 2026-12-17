@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -47,7 +46,7 @@ const (
 
 // Service shares pages and answers requests.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	perms    *permissions.Service
 	identity *identity.Service
 	settings *settings.Service
@@ -57,7 +56,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, id *identity.Service, st *settings.Service, n *notify.Service, sp *spaces.Service) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, id *identity.Service, st *settings.Service, n *notify.Service, sp *spaces.Service) *Service {
 	return &Service{pool: pool, perms: perms, identity: id, settings: st, notify: n, spaces: sp}
 }
 

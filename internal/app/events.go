@@ -6,8 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/events"
 	"github.com/kenwerk/kenwerk/internal/failures"
 )
@@ -36,14 +35,14 @@ func (a *App) eventConsumers() []events.Consumer {
 
 // SwitchEvents sets the path events take, on an operator's command (spec 068, 2.11), and
 // reports whether it changed. The cursors of every consumer start at the head of the switch.
-func SwitchEvents(ctx context.Context, pool *pgxpool.Pool, to events.Transport) (bool, error) {
+func SwitchEvents(ctx context.Context, pool db.Pool, to events.Transport) (bool, error) {
 	return events.Switch(ctx, pool, to, EventConsumerNames())
 }
 
 // EventRunner is the consumers of the event log as this node runs them (spec 068). Tests
 // and the measurement step it directly.
 func (a *App) EventRunner() *events.Runner {
-	return &events.Runner{Pool: a.pool, Node: a.nodeID, Consumers: a.eventConsumers(),
+	return &events.Runner{Pool: a.pools, Node: a.nodeID, Consumers: a.eventConsumers(),
 		GiveUp: failures.RecordIn, Log: a.log}
 }
 
@@ -53,7 +52,7 @@ func (a *App) EventRunner() *events.Runner {
 // Meanwhile it reads one row every few seconds.
 func (a *App) runEventLog(ctx context.Context) {
 	for {
-		needed, err := events.ConsumersNeeded(ctx, a.pool)
+		needed, err := events.ConsumersNeeded(ctx, a.pools)
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -80,7 +79,7 @@ func (a *App) runEventLog(ctx context.Context) {
 // removes it. NATS is asked only between the switch and the drain.
 func (a *App) noteNATSDrained(ctx context.Context) error {
 	durables := EventConsumerNames()
-	_, err := events.NoteDrained(ctx, a.pool, func(ctx context.Context) (int, error) {
+	_, err := events.NoteDrained(ctx, a.pools, func(ctx context.Context) (int, error) {
 		return a.queue.Waiting(ctx, durables)
 	})
 	return err
@@ -88,7 +87,7 @@ func (a *App) noteNATSDrained(ctx context.Context) error {
 
 // cleanUpEventLog deletes the events every consumer is done with after seven days.
 func (a *App) cleanUpEventLog(ctx context.Context) error {
-	n, err := events.Cleanup(ctx, a.pool)
+	n, err := events.Cleanup(ctx, a.pools)
 	if n > 0 {
 		a.log.Info("cleaned up the event log", "events", n)
 	}

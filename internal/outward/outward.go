@@ -23,11 +23,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/net/idna"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/tlsnote"
 )
@@ -64,7 +64,7 @@ type Options struct {
 
 // Service keeps the list of allowed hosts and makes calls.
 type Service struct {
-	pool    *pgxpool.Pool
+	pool    db.Pool
 	options Options
 	client  *http.Client
 	// ownHost is the host of this installation in the form canonicalHost gives; empty when it is
@@ -73,7 +73,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, o Options) *Service {
+func NewService(pool db.Pool, o Options) *Service {
 	s := &Service{pool: pool, options: o, client: newClient(o)}
 	if o.PublicURL != nil {
 		// A host that cannot be put in the one form leaves ownHost empty: the service then refuses

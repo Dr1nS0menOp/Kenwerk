@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -78,7 +77,7 @@ type Mailer interface {
 
 // Service runs the rules and writes the mail of an alert.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	identity *identity.Service
 	mailer   Mailer
 	// console is the address of the console, such as https://wiki.example.com/admin.
@@ -87,7 +86,7 @@ type Service struct {
 }
 
 // NewService creates the service. console is the address of the console the mails link to.
-func NewService(pool *pgxpool.Pool, id *identity.Service, mailer Mailer, console string) *Service {
+func NewService(pool db.Pool, id *identity.Service, mailer Mailer, console string) *Service {
 	return &Service{pool: pool, identity: id, mailer: mailer, console: console, now: time.Now}
 }
 

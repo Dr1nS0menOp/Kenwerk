@@ -40,7 +40,7 @@ func (a *App) refreshSearchText(ctx context.Context) error {
 // refreshSearchTextWithin is one run with limits of its own. It always finishes at least one
 // batch, so a run with a short budget still moves on.
 func (a *App) refreshSearchTextWithin(ctx context.Context, run textPassRun) error {
-	pass, err := search.ReadTextPass(ctx, a.pool)
+	pass, err := search.ReadTextPass(ctx, a.pools)
 	if err != nil || pass.Version >= search.TextVersion {
 		return err
 	}
@@ -77,7 +77,7 @@ func (a *App) textPassMayRun(ctx context.Context, pass search.TextPass) (bool, e
 		return err == nil, err
 	}
 	if pass.Cursor != uuid.Nil {
-		return false, search.RestartTextPass(ctx, a.pool)
+		return false, search.RestartTextPass(ctx, a.pools)
 	}
 	return false, nil
 }
@@ -86,7 +86,7 @@ func (a *App) textPassMayRun(ctx context.Context, pass search.TextPass) (bool, e
 // with its counts and nothing of any page.
 func (a *App) finishTextPass(ctx context.Context) error {
 	var pass search.TextPass
-	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, a.pools, func(tx pgx.Tx) error {
 		var err error
 		if pass, err = search.FinishTextPass(ctx, tx); err != nil {
 			return err

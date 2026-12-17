@@ -12,11 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/automation"
 	"github.com/kenwerk/kenwerk/internal/connections"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
@@ -160,7 +160,7 @@ func failureReason(err error) string {
 }
 
 // eachSealed calls fn for every non-empty value of one column, one page at a time.
-func eachSealed(ctx context.Context, pool *pgxpool.Pool, c sealedColumn, fn func(id string, sealed []byte) error) error {
+func eachSealed(ctx context.Context, pool db.Pool, c sealedColumn, fn func(id string, sealed []byte) error) error {
 	after := ""
 	for {
 		rows, err := pool.Query(ctx, c.readPage, after, keyPageSize)
@@ -207,7 +207,7 @@ func sortedKeys(ctx context.Context, store *storage.Encrypted) ([]string, error)
 // CheckKeys proves that every sealed value and every stored file opens with the loaded keys,
 // and counts which key protects each. With deep, every byte of every file is read, which
 // also finds damage inside a file; without it, the key and the end of each file are checked.
-func CheckKeys(ctx context.Context, pool *pgxpool.Pool, store *storage.Encrypted, k *keys.Keyring, deep bool) (KeyReport, error) {
+func CheckKeys(ctx context.Context, pool db.Pool, store *storage.Encrypted, k *keys.Keyring, deep bool) (KeyReport, error) {
 	rep := KeyReport{CurrentKey: k.KeyID(), Values: map[string]int{}, Files: map[string]int{}}
 	for _, c := range sealedColumns {
 		err := eachSealed(ctx, pool, c, func(id string, sealed []byte) error {
@@ -289,7 +289,7 @@ type ResealReport struct {
 // CheckKeys names it.
 //
 // From the switch of spec 112 on, a value in one layer is sealed again too, in both (D16).
-func ResealKeys(ctx context.Context, pool *pgxpool.Pool, store *storage.Encrypted, k *keys.Keyring, budget time.Duration) (ResealReport, error) {
+func ResealKeys(ctx context.Context, pool db.Pool, store *storage.Encrypted, k *keys.Keyring, budget time.Duration) (ResealReport, error) {
 	if err := noteCascadeSwitch(ctx, pool, k); err != nil {
 		return ResealReport{}, err
 	}
@@ -300,7 +300,7 @@ func ResealKeys(ctx context.Context, pool *pgxpool.Pool, store *storage.Encrypte
 
 // resealer is one run of ResealKeys.
 type resealer struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	store    *storage.Encrypted
 	keyring  *keys.Keyring
 	deadline time.Time
@@ -456,7 +456,7 @@ var cursorUpdates = map[string]string{
 }
 
 // saveCursor records where a file job stopped.
-func saveCursor(ctx context.Context, pool *pgxpool.Pool, column, value string) error {
+func saveCursor(ctx context.Context, pool db.Pool, column, value string) error {
 	query, ok := cursorUpdates[column]
 	if !ok {
 		return fmt.Errorf("app: no cursor is called %q", column)
@@ -469,7 +469,7 @@ func saveCursor(ctx context.Context, pool *pgxpool.Pool, column, value string) e
 
 // RecordKeyEvent writes an audit event for a step of replacing the master key. It names the
 // key by its id only.
-func RecordKeyEvent(ctx context.Context, pool *pgxpool.Pool, action, keyID string, details map[string]any) error {
+func RecordKeyEvent(ctx context.Context, pool db.Pool, action, keyID string, details map[string]any) error {
 	if details == nil {
 		details = map[string]any{}
 	}

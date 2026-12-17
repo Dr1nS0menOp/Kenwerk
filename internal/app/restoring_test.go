@@ -11,11 +11,13 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/restore"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
@@ -132,11 +134,114 @@ func TestTheNodesWaitOnlyOnceTheWorkerStopsThem(t *testing.T) {
 	}
 }
 
+// bareApp is an App with only its pools, the pool of renewals and a logger, on the database of tdb.
+func bareApp(t *testing.T, tdb testutil.TestDB) *App {
+	t.Helper()
+	pools, err := db.OpenPools(context.Background(), tdb.URL, db.PoolSizes{Order: 1, Events: 1, Work: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pools.Close)
+	renewals, err := db.OpenSide(context.Background(), tdb.URL, db.RenewalPool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(renewals.Close)
+	return &App{pool: pools.Of(db.Requests), pools: pools, renewals: renewals, log: slog.New(slog.DiscardHandler)}
+}
+
+// The calls that say a node lives share the pool of renewals with the heartbeats of jobs, so each
+// has a time limit: while a lock holds both of them, a heartbeat of a job, which waits at most
+// a third of its 30 s for a connection, still gets one (spec 122, D39).
+func TestStuckCallsOfLivenessLeaveTheHeartbeatsOfJobsAConnection(t *testing.T) {
+	tdb := testutil.Database(t)
+	a := bareApp(t, tdb)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	holder, err := a.pools.Of(db.Requests).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(ctx, "LOCK TABLE nodes, ops.nodes, ops.restores IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	// Serve gives the node its id before either loop starts.
+	a.nodeID = uuid.New()
+	var loops sync.WaitGroup
+	defer loops.Wait()
+	defer cancel()
+	loops.Go(func() { a.heartbeat(ctx) })
+	loops.Go(func() { a.watchRestore(ctx, make(chan struct{})) })
+	deadline := time.Now().Add(5 * time.Second)
+	for a.renewals.Stat().AcquiredConns() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the calls of liveness hold %d connections, want both", a.renewals.Stat().AcquiredConns())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	beat, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	if _, err := a.renewals.Exec(beat, "SELECT 1"); err != nil {
+		t.Fatalf("a heartbeat of a job found no connection beside the stuck calls: %v", err)
+	}
+}
+
+// A restore is seen while background work holds every connection of the pool of work: the look
+// goes through the pool of renewals (spec 122, D39).
+func TestTheLookForARestoreGetsThroughAFullPoolOfWork(t *testing.T) {
+	tdb := testutil.Database(t)
+	a := bareApp(t, tdb)
+	work := a.pools.Of(db.Work)
+	for range work.Config().MaxConns {
+		held, err := work.Acquire(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+	}
+	putRestore(t, tdb, restore.StateStopping, false, "stopping every node")
+	r, err := a.lookForRestore(db.WithClass(context.Background(), db.Work))
+	if err != nil || r == nil {
+		t.Fatalf("with the pool of work full, the look for a restore found %v, %v", r, err)
+	}
+}
+
+// Each call of liveness gives up within its limit while a lock holds it, and so gives its
+// connection back.
+func TestEachCallOfLivenessEndsWithinItsLimit(t *testing.T) {
+	tdb := testutil.Database(t)
+	a := bareApp(t, tdb)
+	ctx := context.Background()
+	holder, err := a.pools.Of(db.Requests).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(ctx, "LOCK TABLE nodes, ops.nodes, ops.restores IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]func(context.Context) error{
+		"the heartbeat":        a.RegisterNode,
+		"the note of serving":  a.sayServing,
+		"the look for restore": func(ctx context.Context) error { _, err := a.lookForRestore(ctx); return err },
+	}
+	for name, call := range calls {
+		outer, cancel := context.WithTimeout(ctx, 3*livenessTimeout)
+		started := time.Now()
+		err := call(outer)
+		cancel()
+		if took := time.Since(started); err == nil || took > livenessTimeout+time.Second {
+			t.Errorf("%s under a lock ended after %s with %v, want an error within %s", name, took, err, livenessTimeout)
+		}
+	}
+}
+
 // A node that starts while a restore runs never serves, and a serving node stops once one
 // begins.
 func TestAServingNodeStopsWhenARestoreBegins(t *testing.T) {
 	tdb := testutil.Database(t)
-	a := &App{pool: tdb.Pool, log: slog.New(slog.DiscardHandler)}
+	a := bareApp(t, tdb)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan struct{})
@@ -161,7 +266,7 @@ func TestAServingNodeStopsWhenARestoreBegins(t *testing.T) {
 func TestServeRefusesToServeDuringARestore(t *testing.T) {
 	tdb := testutil.Database(t)
 	putRestore(t, tdb, restore.StateRestoring, true, "")
-	a := &App{pool: tdb.Pool, log: slog.New(slog.DiscardHandler)}
+	a := bareApp(t, tdb)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -17,8 +17,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/tracing"
 )
@@ -66,7 +66,7 @@ func Enqueue(ctx context.Context, tx pgx.Tx, eventType string, payload any) (uui
 }
 
 // PurgePublished removes events that were published longer ago than keep.
-func PurgePublished(ctx context.Context, pool *pgxpool.Pool, keep time.Duration) error {
+func PurgePublished(ctx context.Context, pool db.Pool, keep time.Duration) error {
 	_, err := pool.Exec(ctx, "DELETE FROM outbox_events WHERE published_at < now() - make_interval(secs => $1)", keep.Seconds())
 	return err
 }
@@ -89,28 +89,29 @@ type Sequencer interface {
 
 // Relay moves events from the outbox table to the publisher.
 type Relay struct {
-	Pool      *pgxpool.Pool
+	Pool      db.Pool
 	Publisher Publisher
 	Log       *slog.Logger
 	Interval  time.Duration // poll interval when idle (default 500ms)
 	BatchSize int           // events per transaction (default 100)
 	// Refused keeps an event the queue can never take, so that it is not lost and does
-	// not stop the events behind it. Without it, such an event is only logged.
-	Refused func(ctx context.Context, data []byte, cause error) error
+	// not stop the events behind it. It writes inside tx, the transaction that holds the
+	// event, so the relay needs no second connection. Without it, such an event is only logged.
+	Refused func(ctx context.Context, tx pgx.Tx, data []byte, cause error) error
 	// Sequencer takes the batch when the events run through PostgreSQL. Nil = always the
 	// publisher.
 	Sequencer Sequencer
 }
 
 // setAside takes a message the queue would refuse out of the way.
-func (r *Relay) setAside(ctx context.Context, m Message, body []byte) error {
+func (r *Relay) setAside(ctx context.Context, tx pgx.Tx, m Message, body []byte) error {
 	if r.Log != nil {
 		r.Log.Error("outbox: an event is too large for the queue", "event_id", m.ID, "type", m.Type, "bytes", len(body))
 	}
 	if r.Refused == nil {
 		return nil
 	}
-	return r.Refused(ctx, body, errTooLarge)
+	return r.Refused(ctx, tx, body, errTooLarge)
 }
 
 // RunOnce publishes one batch and returns how many events it published.
@@ -162,7 +163,7 @@ func (r *Relay) publishBatch(ctx context.Context, tx pgx.Tx, batch int) (int, er
 	}
 	n := 0
 	for _, m := range msgs {
-		if err := r.publishOne(ctx, m); err != nil {
+		if err := r.publishOne(ctx, tx, m); err != nil {
 			return 0, err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE outbox_events SET published_at = now() WHERE id = $1", m.ID); err != nil {
@@ -174,13 +175,13 @@ func (r *Relay) publishBatch(ctx context.Context, tx pgx.Tx, batch int) (int, er
 }
 
 // publishOne hands one event to the publisher, or sets it aside when the queue would refuse it.
-func (r *Relay) publishOne(ctx context.Context, m Message) error {
+func (r *Relay) publishOne(ctx context.Context, tx pgx.Tx, m Message) error {
 	body, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
 	if len(body) > MaxEventBytes {
-		if err := r.setAside(ctx, m, body); err != nil {
+		if err := r.setAside(ctx, tx, m, body); err != nil {
 			return fmt.Errorf("outbox: set aside %s: %w", m.ID, err)
 		}
 	} else if err := r.Publisher.Publish(ctx, SubjectPrefix+m.Type, body, m.ID.String()); err != nil {

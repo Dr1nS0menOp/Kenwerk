@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -97,7 +96,7 @@ type Comment struct {
 
 // Service manages comments.
 type Service struct {
-	pool       *pgxpool.Pool
+	pool       db.Pool
 	perms      *permissions.Service
 	settings   *settings.Service
 	features   *features.Service
@@ -116,7 +115,7 @@ type PageGate interface {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, st *settings.Service, f *features.Service, pages PageGate, instanceID uuid.UUID) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, st *settings.Service, f *features.Service, pages PageGate, instanceID uuid.UUID) *Service {
 	return &Service{pool: pool, perms: perms, settings: st, features: f, pages: pages, instanceID: instanceID}
 }
 

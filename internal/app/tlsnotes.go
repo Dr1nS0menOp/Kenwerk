@@ -16,14 +16,14 @@ const tlsNotesEvery = time.Minute
 
 // NoteTLS notes the TLS of this node's database connection and writes the notes that are due.
 func (a *App) NoteTLS(ctx context.Context) error {
-	state, host, encrypted, err := db.TLSState(ctx, a.pool)
+	state, host, encrypted, err := db.TLSState(ctx, a.pools.For(ctx))
 	if err != nil {
 		return err
 	}
 	if encrypted {
 		a.tlsNotes.Note(tlsnote.Postgres, host, state)
 	}
-	return a.tlsNotes.Flush(ctx, a.pool)
+	return a.tlsNotes.Flush(ctx, a.pools)
 }
 
 // runTLSNotes runs NoteTLS every minute until ctx ends.

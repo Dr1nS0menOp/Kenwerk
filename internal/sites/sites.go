@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -81,7 +80,7 @@ type Options struct {
 
 // Service makes public sites and public links.
 type Service struct {
-	pool        *pgxpool.Pool
+	pool        db.Pool
 	perms       *permissions.Service
 	pages       *pages.Service
 	attachments *attachments.Service
@@ -91,7 +90,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, pg *pages.Service, att *attachments.Service,
+func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, att *attachments.Service,
 	ex *exchange.Service, jb *jobs.Service, o Options) *Service {
 	s := &Service{pool: pool, perms: perms, pages: pg, attachments: att, exchange: ex, jobs: jb, options: o}
 	jb.RegisterLong(JobKindBuild, s.runBuild)

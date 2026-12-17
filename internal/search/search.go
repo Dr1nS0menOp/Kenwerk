@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -203,7 +202,7 @@ type Results struct {
 
 // Service runs searches.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	// slots is the share of the connections for search. However many search at once, the
 	// rest stays free for saving and reading (ARC-233). The share is small because the
 	// limit is CPU: a search takes milliseconds, so few at a time still answer many.
@@ -214,8 +213,8 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool) *Service {
-	share := max(int(pool.Config().MaxConns)/searchShare, 1)
+func NewService(pool db.Pool) *Service {
+	share := max(db.MaxConns(context.Background(), pool)/searchShare, 1)
 	return &Service{pool: pool, slots: make(chan struct{}, share), patience: slotPatience, spaces: permissions.NewSpaceMemo()}
 }
 

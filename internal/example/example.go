@@ -18,12 +18,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/comments"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/pages"
@@ -54,7 +54,7 @@ const systemActor = "example-space"
 
 // Deps are what the example needs.
 type Deps struct {
-	Pool        *pgxpool.Pool
+	Pool        db.Pool
 	Identity    *identity.Service
 	Settings    *settings.Service
 	Spaces      *spaces.Service

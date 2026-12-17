@@ -18,10 +18,10 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
@@ -57,7 +57,7 @@ var errUnverifiedEmail = fmt.Errorf("%w: the provider did not verify the address
 // Provider runs logins against one identity provider.
 type Provider struct {
 	cfg      Config
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	identity *identity.Service
 	// client, when set, is the only way to reach the provider: discovery, keys and the code
 	// exchange. A provider set in the administration gets one of internal/outward (spec 101,
@@ -91,21 +91,21 @@ const failurePause = 30 * time.Second
 
 // New creates a provider. Discovery happens on first use, so a provider that is
 // down cannot stop Kenwerk from starting.
-func New(cfg Config, pool *pgxpool.Pool, id *identity.Service) *Provider {
+func New(cfg Config, pool db.Pool, id *identity.Service) *Provider {
 	return &Provider{cfg: cfg, pool: pool, identity: id, discoveryTimeout: discoveryTimeout, now: time.Now}
 }
 
 // Switch holds the provider in force. The administration can set, change or remove it while
 // the process runs (spec 101), so the routes ask it for the provider at each request.
 type Switch struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	identity *identity.Service
 	mu       sync.Mutex
 	current  atomic.Pointer[Provider]
 }
 
 // NewSwitch makes a switch with no provider in force.
-func NewSwitch(pool *pgxpool.Pool, id *identity.Service) *Switch {
+func NewSwitch(pool db.Pool, id *identity.Service) *Switch {
 	return &Switch{pool: pool, identity: id}
 }
 

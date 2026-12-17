@@ -2399,7 +2399,7 @@ mutate "an older release runs after a contract migration" internal/db/compat.go 
 mutate "migrate skips the check for a newer contract" internal/db/migrate.go \
   's.replace("if err := CheckCompatible(ctx, conn, migs); err != nil {", "if err := error(nil); err != nil {")' ./internal/db/ -run TestOlderNodeRefusesADatabaseAfterAContractMigration
 mutate "a node that does not migrate skips the check" internal/app/upgrade.go \
-  's.replace("if err := db.CheckCompatible(ctx, a.pool, a.migrations); err != nil {", "if err := error(nil); err != nil {")' $app -run TestANodeRefusesADatabaseANewerReleaseContracted
+  's.replace("if err := db.CheckCompatible(ctx, a.pools.For(ctx), a.migrations); err != nil {", "if err := error(nil); err != nil {")' $app -run TestANodeRefusesADatabaseANewerReleaseContracted
 mutate "an old PostgreSQL is accepted" internal/db/compat.go \
   's.replace("if number < minPostgresVersion {", "if number < 0 {")' ./internal/db/ -run TestPostgresBelowTheMinimumIsRefused
 mutate "a full data folder does not stop an upgrade" internal/app/upgrade.go \
@@ -2743,7 +2743,7 @@ mutate "audit verify reports without the owner of the tables" cmd/kenwerk/main.g
 mutate "the summary warns of the disk at the default level only" internal/console/console.go \
   's.replace("return percent, percent < warnPercent", "return percent, percent < health.DiskWarnPercent")' ./internal/console/ -run TestDiskNearlyFullFollowsTheWarnLevelOfTheHealthSettings
 mutate "the summary is not told the warn level" internal/app/app.go \
-  's.replace("console.NewService(a.pool, a.store, func() int { return a.thresholds().DiskWarnPercent })", "console.NewService(a.pool, a.store, func() int { return 0 })")' $app -run TestTheDiskThresholdsAreBoundedAndFollowed
+  's.replace("console.NewService(a.pools, a.store, func() int { return a.thresholds().DiskWarnPercent })", "console.NewService(a.pools, a.store, func() int { return 0 })")' $app -run TestTheDiskThresholdsAreBoundedAndFollowed
 mutate "the growth is measured from the newest sample" internal/app/health.go \
   's.replace("WHERE taken_at <= now() - make_interval(secs => $2)", "WHERE taken_at >= now() - make_interval(secs => $2)")' $app -run TestTheDatabaseGrowthComesFromTheHourlySamples
 mutate "the cleaner keeps finished jobs" internal/app/health.go \
@@ -2809,7 +2809,7 @@ mutate "a negative grace is taken" internal/config/config.go \
 mutate "the grace is not a day by default" internal/config/config.go \
   's.replace("const defaultContractGrace = 24 * time.Hour", "const defaultContractGrace = 10 * time.Minute")' ./internal/config/ -run TestContractMigrationsWaitADayByDefault
 mutate "a worker takes a job of any kind" internal/jobs/jobs.go \
-  's.replace("AND kind = ANY($2) AND NOT kind", "AND $2::text[] IS NOT NULL AND NOT kind")' $app -run TestAJobOfANewerReleaseWaitsForANodeThatKnowsIt
+  's.replace("WHERE status = \x27queued\x27 AND kind = ANY($1)", "WHERE status = \x27queued\x27 AND $1::text[] IS NOT NULL")' $app -run TestAJobOfANewerReleaseWaitsForANodeThatKnowsIt
 mutate "saving settings drops the fields of a newer release" internal/settings/sections.go \
   's.replace("if _, ok := fresh[name]; !ok \x26\x26 !known[name] {", "if known[name] \x26\x26 false {")' $app -run TestSavingSettingsKeepsFieldsOfANewerRelease
 mutate "an embedded section field counts as unknown" internal/settings/sections.go \
@@ -2870,7 +2870,7 @@ mutate "the key of a file of the cascade is wrapped in one layer" internal/stora
 mutate "files move into the cascade before the switch" internal/app/cascade.go \
   's.replace("\tif err != nil || !written {\n", "\tif err != nil || !written \x26\x26 false {\n")' ./internal/app/ -run TestTheCascadeTaskMovesEveryFileAndResumes
 mutate "the switch does not wait for older nodes" internal/app/ops.go \
-  's.replace("ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older {", "ReleaseBeforePostQuantumRuns(ctx, a.pool); err != nil || older \x26\x26 false {")' ./internal/app/ -run TestTheSwitchWaitsForOlderNodes
+  's.replace("ReleaseBeforePostQuantumRuns(ctx, a.pools); err != nil || older {", "ReleaseBeforePostQuantumRuns(ctx, a.pools); err != nil || older \x26\x26 false {")' ./internal/app/ -run TestTheSwitchWaitsForOlderNodes
 mutate "outgoing TLS leaves its key exchange to Go" internal/tlsnote/tlsnote.go \
   's.replace("\tout.CurvePreferences = Curves()\n", "")' ./internal/tlsnote/ -run TestTheKeyExchangeOffersMLKEMFirst
 mutate "outgoing TLS keeps a floor below 1.2" internal/tlsnote/tlsnote.go \
@@ -2907,7 +2907,7 @@ mutate "a secret of one layer counts as sealed as now after the switch" internal
 mutate "a node seals both layers before the switch" internal/app/cascade.go \
   's.replace("\tif err != nil || !switched {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()", "\tif err != nil || !switched \x26\x26 false {\n\t\treturn err\n\t}\n\tk.SealInCascadeFromNowOn()")' ./internal/app/ -run TestANodeLearnsTheSwitchMadeElsewhere
 mutate "the node that switches seals one layer until its heartbeat" internal/app/ops.go \
-  's.replace("\tif err := noteCascadeSwitch(ctx, a.pool, a.keyring); err != nil {\n\t\treturn err\n\t}\n\t// Then seal", "\t// Then seal")' ./internal/app/ -run TestNewSecretsGetBothLayersOnlyFromTheSwitchOn
+  's.replace("\tif err := noteCascadeSwitch(ctx, a.pools, a.keyring); err != nil {\n\t\treturn err\n\t}\n\t// Then seal", "\t// Then seal")' ./internal/app/ -run TestNewSecretsGetBothLayersOnlyFromTheSwitchOn
 mutate "the task leaves secrets of one layer" internal/app/cascade.go \
   's.replace("outOfDate: func(sealed []byte) bool { return !keys.Cascaded(sealed) }}", "outOfDate: func(sealed []byte) bool { return false }}")' ./internal/app/ -run TestTheCascadeTaskMovesEverySecretAfterTheSwitch
 mutate "the task seals values of another key" internal/app/cascade.go \
@@ -3060,7 +3060,7 @@ mutate "a wrong code confirms a restore" internal/identity/tokens.go \
 mutate "a typing error costs the code" internal/httpapi/handlers_running.go \
   's.replace("if strings.TrimSpace(in.Confirm) != installation {", "if false {")' $app -run TestARestoreAsksForTheNameOfTheInstallation
 mutate "a node starts to serve during a restore" internal/app/app.go \
-  's.replace("if a.restoreBegan(ctx) {", "if false {")' $app -run TestServeRefusesToServeDuringARestore
+  's.replace("if a.restoreBegan(startCtx) {", "if false {")' $app -run TestServeRefusesToServeDuringARestore
 mutate "a serving node ignores a restore" internal/app/restoring.go \
   's.replace("\t\t\tclose(started)\n", "\t\t\t_ = started\n")' $app -run TestAServingNodeStopsWhenARestoreBegins
 mutate "a waiting node never serves again" internal/app/restoring.go \
@@ -5990,7 +5990,7 @@ mutate "the mapped form of an address of the machine is another address" interna
 mutate "the Container Apps JSON is cut at thirty seconds" deploy/azure/azuredeploy.json \
   's.replace("\"terminationGracePeriodSeconds\": 600", "\"terminationGracePeriodSeconds\": 30")' $app -run '^TestTheAzureTemplateGivesTheWorkerAsLongToStopAsContainerAppsAllows$'
 mutate "the event webhooks may reach the machine itself" internal/app/app.go \
-  's.replace("a.identity, outward.NewService(a.pool, a.ruleCallOptions()), a.keyring, a.notify)", "a.identity, a.outward, a.keyring, a.notify)")' $app -run '^(TestAnEventWebhookCannotBeMadeForThisMachineWhenPrivateAddressesAreAllowed|TestAnEventWebhookStoredForThisMachineIsNotDelivered)$'
+  's.replace("a.identity, outward.NewService(a.pools, a.ruleCallOptions()), a.keyring, a.notify)", "a.identity, a.outward, a.keyring, a.notify)")' $app -run '^(TestAnEventWebhookCannotBeMadeForThisMachineWhenPrivateAddressesAreAllowed|TestAnEventWebhookStoredForThisMachineIsNotDelivered)$'
 # Spec 122, wave PF2e: "recent" reads a window of the newest versions, and widens it only when the
 # window cannot give the first items of the whole feed.
 mutate "the first step of recent reads every version" internal/feed/feed.go \
@@ -6301,6 +6301,75 @@ mutate "the files of a Confluence page that rolled back are not queued for remov
   's.replace("storage.QueueRolledBack(ctx, w.s.pool, stored)", "storage.QueueRolledBack(ctx, w.s.pool, nil)")' $app -run '^TestAConfluencePageThatRollsBackQueuesItsFilesForRemoval$'
 mutate "an index an earlier build left invalid is kept" internal/db/migrate.go \
   's.replace("index := indexBuiltConcurrently(m.SQL)", "index := \"\"")' $db -run '^TestAnIndexAnEarlierBuildLeftInvalidIsBuiltAgain$'
+# Wave PF2c: pools by class of work, job lanes and pacing (spec 122).
+mutate "every class of work takes the pool of requests" internal/db/pools.go \
+  's.replace("\t\treturn c\n\t}\n\treturn Requests", "\t\treturn Requests + 0*c\n\t}\n\treturn Requests")' $db -run '^TestEachClassOfWorkTakesItsConnectionsFromAPoolOfItsOwn$'
+mutate "a background pool of no connections is opened" internal/db/pools.go \
+  's.replace("\t\tif size < 1 {\n", "\t\tif size < 0 {\n")' $db -run '^TestAPoolSizeBelowOneIsRefused$'
+mutate "a background pool of no connections is configured" internal/config/config.go \
+  's.replace("Work:   l.positive(\"DB_POOL_WORK\"", "Work:   l.integer(\"DB_POOL_WORK\"")' $cfgpkg -run '^TestABackgroundPoolBelowOneRefusesTheStart$'
+mutate "a slot runs the jobs of every lane" internal/jobs/jobs.go \
+  's.replace("\t\tkinds := s.kindsOf(lane)\n", "\t\tkinds, _ := s.kinds(), lane\n")' $jobs -run '^(TestEachLaneRunsAtMostItsSlotsAndNoOtherKind|TestARuleRunNeverWaitsForALongOrAShortJob)$'
+mutate "the lane of rules has one slot" internal/jobs/jobs.go \
+  's.replace("LaneRules: 4,", "LaneRules: 1,")' $jobs -run '^(TestTheLanesOfANodeHoldEightSlots|TestEachLaneRunsAtMostItsSlotsAndNoOtherKind)$'
+mutate "the sweeps can take every slot of the long lane" internal/jobs/jobs.go \
+  's.replace("LaneLong: 3}", "LaneLong: 2}")' $jobs -run '^TestAReleaseQueuedBehindManySweepsStartsWithinOneBatch$'
+mutate "the pool of work has no connection for the third long slot" internal/config/config.go \
+  's.replace("DefaultWorkPool   = 11", "DefaultWorkPool   = 10")' $cfgpkg -run '^TestTheBackgroundPoolsHaveTheSizesOfSpec122$'
+mutate "a run of a rule waits in the lane of short jobs" internal/jobs/jobs.go \
+  's.replace("s.registerIn(LaneRules, kind, h)", "s.registerIn(LaneShort, kind, h)")' $jobs -run '^TestARuleRunNeverWaitsForALongOrAShortJob$'
+mutate "background work waits while nobody waits" internal/pacing/pacing.go \
+  's.replace("\tif !p.peopleWait() {\n\t\treturn nil\n\t}\n\tstarted", "\tstarted")' ./internal/pacing/ -run '^TestBackgroundWorkGoesOnAtOnceWhileNobodyWaits$'
+mutate "background work waits on after people stopped waiting" internal/pacing/pacing.go \
+  's.replace("\t\tif !p.peopleWait() {\n\t\t\treturn nil\n\t\t}\n", "")' ./internal/pacing/ -run '^TestBackgroundWorkWaitsWhilePeopleWaitAndGoesOnWhenTheyStop$'
+mutate "a yield ignores the end of its context" internal/pacing/pacing.go \
+  's.replace("\t\tcase <-ctx.Done():\n\t\t\treturn ctx.Err()\n", "")' ./internal/pacing/ -run '^TestAYieldEndsWithItsContext$'
+mutate "one person at a gate is not seen waiting" internal/httpapi/admission.go \
+  's.replace("if g.waiting.Load() > 0 {", "if g.waiting.Load() > 1 {")' $httpapi -run '^TestPeopleWaitWhileAnyGateHasSomeoneWaiting$'
+mutate "a full pool of requests is not seen as people waiting" internal/httpapi/server.go \
+  's.replace("return s.admission.peopleWait() || s.poolFull()", "return s.admission.peopleWait()")' $app -run '^TestTheImportsOfANodeYieldToThePeopleOfThatNode$'
+mutate "an import of Confluence never gives way" internal/exchange/confluence.go \
+  's.replace("\tif err := w.s.pacer.Yield(ctx); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAnImportYieldsWhilePeopleWait$'
+mutate "the loops that keep order take the pool of requests" internal/app/app.go \
+  's.replace("orderCtx := db.WithClass(stopped, db.Order)", "orderCtx := stopped")' $app -run '^TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests$'
+mutate "the consumers of events take the pool of requests" internal/app/app.go \
+  's.replace("eventsCtx := db.WithClass(stopped, db.Events)", "eventsCtx := stopped")' $app -run '^TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests$'
+mutate "jobs and periodic tasks take the pool of requests" internal/app/app.go \
+  's.replace("workCtx := db.WithClass(stopped, db.Work)", "workCtx := stopped")' $app -run '^TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests$'
+mutate "the notes of TLS take the pool of requests" internal/app/tlsnotes.go \
+  's.replace("db.TLSState(ctx, a.pools.For(ctx))", "db.TLSState(ctx, a.pool)")' $app -run '^TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests$'
+mutate "a stopped consumer keeps its leases" internal/events/consumer.go \
+  's.replace("context.WithTimeout(context.WithoutCancel(ctx), releaseWait)", "context.WithTimeout(ctx, releaseWait)")' $ev -run '^TestAStoppedWorkerGivesItsLeasesBack$'
+mutate "the relay sets an event aside on a second connection" internal/app/app.go \
+  's.replace("return failures.RecordIn(ctx, tx, \"relay\", data, cause)", "return a.failures.Record(ctx, \"relay\", data, cause)")' $app -run '^TestAnEventTooLargeForTheQueueIsSetAsideInAPoolOfOrderOfOneConnection$'
+mutate "a copy marks its files on the pool of the copy" internal/attachments/attachments.go \
+  's.replace("_, err := s.copyMarks.Exec(ctx,", "_, err := s.pool.Exec(ctx,")' $app -run '^TestACopyWithAFileEndsInAPoolOfWorkOfOneConnection$'
+mutate "the marks of copies keep the pool of the service" internal/app/app.go \
+  's.replace("\ta.attach.MarkCopiesOver(a.fileCopies)\n", "\n")' $app -run '^TestACopyWithAFileEndsInAPoolOfWorkOfOneConnection$'
+mutate "a set in the background takes no turn" internal/templates/sets.go \
+  's.replace("if p.background {\n\t\t\tif err := takeTurnIn(", "if false {\n\t\t\tif err := takeTurnIn(")' $app -run '^TestBackgroundSetsTakeTurnsPerPersonAndPerSpace$'
+mutate "the turn of a person outlives the set" internal/templates/setjob.go \
+  's.replace("pg_try_advisory_xact_lock(hashtextextended(\x27template-set-person:", "pg_try_advisory_lock(hashtextextended(\x27template-set-person:")' $app -run '^TestBackgroundSetsTakeTurnsPerPersonAndPerSpace$'
+mutate "the heartbeat of a node takes the pool of work" internal/app/ops.go \
+  's.replace("a.renewals.Exec(register, `INSERT INTO nodes", "a.pools.Exec(register, `INSERT INTO nodes")' $app -run '^TestANodeWhoseWorkFillsItsPoolsIsStillSeen$'
+mutate "the watch for a restore takes the pool of work" internal/app/restoring.go \
+  's.replace("restore.Seen(seen, a.renewals, a.nodeID", "restore.Seen(seen, a.pools, a.nodeID")' $app -run '^TestANodeWhoseWorkFillsItsPoolsIsStillSeen$'
+mutate "the look for a restore takes the pool of work" internal/app/restoring.go \
+  's.replace("return restore.MustWait(look, a.renewals)", "return restore.MustWait(look, a.pools)")' $app -run '^TestTheLookForARestoreGetsThroughAFullPoolOfWork$'
+mutate "the calls of liveness wait without a limit" internal/app/restoring.go \
+  's.replace("const livenessTimeout = 4 * time.Second", "const livenessTimeout = time.Hour")' $app -run '^TestStuckCallsOfLivenessLeaveTheHeartbeatsOfJobsAConnection$'
+mutate "the heartbeat of a node waits without a limit" internal/app/ops.go \
+  's.replace("register, cancel := context.WithTimeout(ctx, livenessTimeout)", "register, cancel := context.WithCancel(ctx)")' $app -run '^TestEachCallOfLivenessEndsWithinItsLimit$'
+mutate "the note of serving waits without a limit" internal/app/restoring.go \
+  's.replace("seen, cancel := context.WithTimeout(ctx, livenessTimeout)", "seen, cancel := context.WithCancel(ctx)")' $app -run '^TestEachCallOfLivenessEndsWithinItsLimit$'
+mutate "the look for a restore waits without a limit" internal/app/restoring.go \
+  's.replace("look, cancel := context.WithTimeout(ctx, livenessTimeout)", "look, cancel := context.WithCancel(ctx)")' $app -run '^TestEachCallOfLivenessEndsWithinItsLimit$'
+mutate "a worker migrates on the pool of requests" internal/app/app.go \
+  's.replace("return work(a.pools.For(ctx))", "return work(a.pool)")' $app -run '^TestContractMigrationsOfAWorkerTakeThePoolOfWork$'
+mutate "deliveries at once ignore the pool of work" internal/webhooks/delivery.go \
+  's.replace("work := db.MaxConns(db.WithClass(context.Background(), db.Work), s.pool) / 2", "work := db.MaxConns(context.Background(), s.pool) / 2")' ./internal/webhooks/ -run '^TestDeliveriesAtOnceFollowThePoolOfWork$'
+mutate "a copy of a branch waits in the lane of short jobs" internal/pages/pages.go \
+  's.replace("jb.RegisterLong(jobCopy, s.runCopyJob)", "jb.Register(jobCopy, s.runCopyJob)")' $app -run '^TestACopyOfABranchDoesNotWaitForTheSlotOfShortJobs$'
 
 mutate "a generation lower than the memo's keeps the spaces of the higher one" internal/permissions/spacememo.go \
   's.replace("\tif gen != m.gen {\n\t\tm.gen = gen\n\t\tm.empty()\n\t}\n", "\tif gen > m.gen {\n\t\tm.gen = gen\n\t\tm.empty()\n\t}\n")' $perms -run '^TestAGenerationThatDiffersEmptiesTheMemoWhicheverWayItMoved$'

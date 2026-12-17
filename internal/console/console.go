@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/health"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -31,7 +31,7 @@ const (
 
 // Service reads the state of the instance.
 type Service struct {
-	pool  *pgxpool.Pool
+	pool  db.Pool
 	store storage.Store
 	// diskWarnLevel gives the percentage of free room below which the disk is named; zero is
 	// the default of the health rules (spec 075, CSL-581).
@@ -40,7 +40,7 @@ type Service struct {
 
 // NewService creates the service. diskWarnLevel is read at every look, so a new level holds
 // at once.
-func NewService(pool *pgxpool.Pool, store storage.Store, diskWarnLevel func() int) *Service {
+func NewService(pool db.Pool, store storage.Store, diskWarnLevel func() int) *Service {
 	return &Service{pool: pool, store: store, diskWarnLevel: diskWarnLevel}
 }
 

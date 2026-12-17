@@ -19,16 +19,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/outbox"
+	"github.com/kenwerk/kenwerk/internal/pacing"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/settings"
@@ -45,7 +46,7 @@ const (
 
 // Service exports and imports.
 type Service struct {
-	pool        *pgxpool.Pool
+	pool        db.Pool
 	perms       *permissions.Service
 	pages       *pages.Service
 	attachments *attachments.Service
@@ -68,7 +69,12 @@ type Service struct {
 	// administrator may start (spec 119, D2). Nil refuses everyone.
 	isAdministrator func(ctx context.Context, userID uuid.UUID) (bool, error)
 	handOverAfter   time.Duration
+	// pacer makes an import give way to people before each page (spec 122, M6); nil never yields.
+	pacer *pacing.Pacer
 }
+
+// PaceWith makes imports yield to people through p before each page they write.
+func (s *Service) PaceWith(p *pacing.Pacer) { s.pacer = p }
 
 // LeftOutMark is a page left out of releases, as a bundle carries it (spec 073, PUB-1042).
 type LeftOutMark struct {
@@ -118,7 +124,7 @@ type Options struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, pg *pages.Service, att *attachments.Service,
+func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, att *attachments.Service,
 	store storage.Store, jb *jobs.Service, st *settings.Service, o Options) *Service {
 	s := &Service{pool: pool, perms: perms, pages: pg, attachments: att, store: store, jobs: jb, settings: st,
 		log: o.Log, tempDir: o.TempDir, keyring: o.Keyring, instanceID: o.InstanceID, isAdministrator: o.IsAdministrator,

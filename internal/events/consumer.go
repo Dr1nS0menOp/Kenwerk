@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/failures"
@@ -38,7 +37,7 @@ const (
 // and one retry loop per consumer. Any number of workers may run one; the leases share
 // the lanes out.
 type Runner struct {
-	Pool      *pgxpool.Pool
+	Pool      db.Pool
 	Node      uuid.UUID // holds the leases; unique per running worker
 	Consumers []Consumer
 	// GiveUp stores an event after its last try, inside the transaction that removes it
@@ -212,9 +211,10 @@ func (r *Runner) release(ctx context.Context, l *lane) error {
 	return err
 }
 
-// releaseAll gives every lease back; a lease it cannot give back ends by itself in a minute.
-func (r *Runner) releaseAll(lanes []*lane) {
-	ctx, cancel := context.WithTimeout(context.Background(), releaseWait)
+// releaseAll gives every lease back; a lease it cannot give back ends by itself in a minute. It
+// runs after ctx ended, under what ctx carries, such as its class of work.
+func (r *Runner) releaseAll(ctx context.Context, lanes []*lane) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseWait)
 	defer cancel()
 	for _, l := range lanes {
 		if err := r.release(ctx, l); err != nil {
@@ -230,7 +230,7 @@ func (r *Runner) Drain(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	lanes := r.lanes()
-	defer r.releaseAll(lanes)
+	defer r.releaseAll(ctx, lanes)
 	total := 0
 	for {
 		round := 0
@@ -273,7 +273,7 @@ func (r *Runner) Run(ctx context.Context) {
 		})
 	}
 	wg.Wait()
-	r.releaseAll(lanes)
+	r.releaseAll(ctx, lanes)
 }
 
 // loop runs pass after pass: at once after a full one, else on a wake-up or after the poll.

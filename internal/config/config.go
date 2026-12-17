@@ -120,8 +120,45 @@ type Config struct {
 	TracingSample float64
 	// RequestLimits are the limits of one person on each node (spec 110, D10).
 	RequestLimits RequestLimits
-	OIDC          OIDC
-	SMTP          SMTP
+	// BackgroundPools are the sizes of the pools of background work beside the pool of
+	// requests (spec 122, M7).
+	BackgroundPools BackgroundPools
+	OIDC            OIDC
+	SMTP            SMTP
+}
+
+// BackgroundPools are the most database connections each class of background work holds on
+// one node. The pool of requests keeps its size from pool_max_conns in DATABASE_URL. Zero
+// stands for the default, so code that builds a Config by hand gets the defaults.
+type BackgroundPools struct {
+	// Order is for the sequencer of events and the audit sealer.
+	Order int
+	// Events is for the lanes and retry loops of the consumers of events.
+	Events int
+	// Work is for jobs, mail, periodic tasks and the loops of every node.
+	Work int
+}
+
+// The defaults of BackgroundPools, from spec 122: one connection each for the sequencer and
+// the sealer; six for the consumers, whose lanes hold one for about 10 ms an event; one for
+// each of the eight job slots, and three for mail and the periodic tasks. Deliveries, at most
+// half the pool of work, are not counted: under full load they wait in it.
+const (
+	DefaultOrderPool  = 2
+	DefaultEventsPool = 6
+	DefaultWorkPool   = 11
+)
+
+// OrDefaults returns the sizes with every zero replaced by its default.
+func (b BackgroundPools) OrDefaults() BackgroundPools {
+	orDefault := func(n, def int) int {
+		if n == 0 {
+			return def
+		}
+		return n
+	}
+	return BackgroundPools{Order: orDefault(b.Order, DefaultOrderPool), Events: orDefault(b.Events, DefaultEventsPool),
+		Work: orDefault(b.Work, DefaultWorkPool)}
 }
 
 // RequestLimits are how many requests one person may make in a minute on one node (spec 110).
@@ -303,6 +340,11 @@ func (l *loader) load() Config {
 		RequestLimits: RequestLimits{
 			SessionPerMinute: l.positive("SESSION_REQUESTS_PER_MINUTE", DefaultSessionRequestsPerMinute),
 			HeavyPerMinute:   l.positive("HEAVY_REQUESTS_PER_MINUTE", DefaultHeavyRequestsPerMinute),
+		},
+		BackgroundPools: BackgroundPools{
+			Order:  l.positive("DB_POOL_ORDER", DefaultOrderPool),
+			Events: l.positive("DB_POOL_EVENTS", DefaultEventsPool),
+			Work:   l.positive("DB_POOL_WORK", DefaultWorkPool),
 		},
 		OIDC: OIDC{
 			Issuer:       l.str("OIDC_ISSUER", ""),

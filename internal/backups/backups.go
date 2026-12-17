@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -77,7 +76,7 @@ type Mailer interface {
 
 // Service is the backups module.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	settings *settings.Service
 	mailer   Mailer
 	console  string
@@ -85,7 +84,7 @@ type Service struct {
 
 // NewService returns the module. mailer may be nil: then nothing is mailed. consoleURL is
 // the address of the backup page, which a mail links to.
-func NewService(pool *pgxpool.Pool, s *settings.Service, mailer Mailer, consoleURL string) *Service {
+func NewService(pool db.Pool, s *settings.Service, mailer Mailer, consoleURL string) *Service {
 	return &Service{pool: pool, settings: s, mailer: mailer, console: consoleURL}
 }
 

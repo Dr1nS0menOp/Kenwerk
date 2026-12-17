@@ -58,7 +58,7 @@ func TestAnEventTooLargeForTheQueueDoesNotStopTheOthers(t *testing.T) {
 		event{"page.created", map[string]string{"page_id": "p1"}})
 	var refused []string
 	publisher := &countingPublisher{}
-	relay := &outbox.Relay{Pool: tdb.Pool, Publisher: publisher, Refused: func(_ context.Context, data []byte, cause error) error {
+	relay := &outbox.Relay{Pool: tdb.Pool, Publisher: publisher, Refused: func(_ context.Context, _ pgx.Tx, data []byte, cause error) error {
 		refused = append(refused, cause.Error())
 		if len(data) <= outbox.MaxEventBytes {
 			t.Errorf("refused %d bytes", len(data))
@@ -90,7 +90,7 @@ func TestAnEventThatCouldNotBeSetAsideStaysInTheOutbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken := errors.New("no table")
-	relay := &outbox.Relay{Pool: tdb.Pool, Publisher: &countingPublisher{}, Refused: func(context.Context, []byte, error) error { return broken }}
+	relay := &outbox.Relay{Pool: tdb.Pool, Publisher: &countingPublisher{}, Refused: func(context.Context, pgx.Tx, []byte, error) error { return broken }}
 	if _, err := relay.RunOnce(ctx); !errors.Is(err, broken) {
 		t.Fatalf("err %v", err)
 	}

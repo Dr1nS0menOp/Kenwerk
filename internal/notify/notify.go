@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
@@ -51,7 +50,7 @@ type Options struct {
 
 // Service fans out, lists and mails notifications.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	perms    *permissions.Service
 	settings *settings.Service
 	watches  *watches.Service
@@ -64,7 +63,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, st *settings.Service, w *watches.Service, o Options) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, st *settings.Service, w *watches.Service, o Options) *Service {
 	return &Service{pool: pool, perms: perms, settings: st, watches: w, options: o, now: time.Now}
 }
 

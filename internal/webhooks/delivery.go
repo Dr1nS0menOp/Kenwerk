@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/kenwerk/kenwerk/internal/db"
 )
 
 // The pace of delivery (spec 015, H10, load budget). The model is 5 events a second at 5,000
@@ -41,10 +43,14 @@ func (s *Service) SetDeliveryTiming(budget, round time.Duration) {
 }
 
 // atOnce is how many deliveries this node works on together, the reads of a turn counted as
-// one. A delivery holds a connection of the pool only between its calls, never while it waits
-// for a receiver, so a quarter of the pool leaves the rest to people.
+// one: a quarter of the node's pool of requests, the size of the node, and at most half the pool
+// of work, where the deliveries take their connections since spec 122 (D34). A delivery holds a
+// connection only between its calls, never while it waits for a receiver, so half leaves the
+// other jobs of the node room.
 func (s *Service) atOnce() int {
-	return min(max(int(s.pool.Config().MaxConns)/4, 1), deliveriesAtOnceMax)
+	node := db.MaxConns(context.Background(), s.pool) / 4
+	work := db.MaxConns(db.WithClass(context.Background(), db.Work), s.pool) / 2
+	return min(max(min(node, work), 1), deliveriesAtOnceMax)
 }
 
 // shareOf is how many deliveries one of a number of endpoints sends at once: its share

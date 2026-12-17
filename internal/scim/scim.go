@@ -25,10 +25,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
@@ -65,14 +65,14 @@ type Token struct {
 
 // Service handles SCIM requests.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	identity *identity.Service
 	baseURL  string
 	log      *slog.Logger
 }
 
 // NewService creates the service. baseURL is the public URL of this installation.
-func NewService(pool *pgxpool.Pool, id *identity.Service, baseURL string, log *slog.Logger) *Service {
+func NewService(pool db.Pool, id *identity.Service, baseURL string, log *slog.Logger) *Service {
 	return &Service{pool: pool, identity: id, baseURL: strings.TrimRight(baseURL, "/") + "/scim/v2", log: log}
 }
 

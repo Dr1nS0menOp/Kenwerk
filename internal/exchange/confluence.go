@@ -680,6 +680,10 @@ type confluenceWriter struct {
 // transaction, and logs it as done in the same transaction (D8). A file that is refused, such
 // as one past the upload limit, stays out; anything else fails the page.
 func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
+	// Before the transaction, so a yield holds no connection.
+	if err := w.s.pacer.Yield(ctx); err != nil {
+		return err
+	}
 	var stored []string
 	err := pgx.BeginFunc(ctx, w.s.pool, func(tx pgx.Tx) error {
 		if err := w.s.pages.InsertImported(ctx, tx, w.spaceID, plan.page); err != nil {

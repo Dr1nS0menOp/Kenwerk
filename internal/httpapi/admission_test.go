@@ -244,6 +244,20 @@ func TestOnlyListsAndHeavyReadsMayLag(t *testing.T) {
 	}
 }
 
+// Background work paces itself on this, so one waiting request of any class counts.
+func TestPeopleWaitWhileAnyGateHasSomeoneWaiting(t *testing.T) {
+	for class := range classSignIn + 1 {
+		a := newAdmission(8)
+		if a.peopleWait() {
+			t.Fatal("people wait at an idle node")
+		}
+		a.gates[class].waiting.Store(1)
+		if !a.peopleWait() {
+			t.Errorf("class %d: one waiting request is not seen", class)
+		}
+	}
+}
+
 func TestReadinessSaysBusyWhenAQueueIsLong(t *testing.T) {
 	a := newAdmission(8)
 	if a.overloaded() {

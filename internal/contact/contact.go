@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -121,14 +120,14 @@ type Mailer interface {
 
 // Service keeps the message and sends what people write.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	identity *identity.Service
 	mailer   Mailer
 	now      func() time.Time
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, id *identity.Service, mailer Mailer) *Service {
+func NewService(pool db.Pool, id *identity.Service, mailer Mailer) *Service {
 	return &Service{pool: pool, identity: id, mailer: mailer, now: time.Now}
 }
 

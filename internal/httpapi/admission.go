@@ -252,6 +252,16 @@ func mayLag(r *http.Request) bool {
 	return slices.Contains(lagLists, r.URL.Path)
 }
 
+// peopleWait says whether any request waits at a gate now.
+func (a *admission) peopleWait() bool {
+	for _, g := range a.gates {
+		if g.waiting.Load() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // overloaded says whether saving or reading has more than half its limit waiting, so
 // /readyz can tell a load balancer to send people elsewhere (ARC-235).
 func (a *admission) overloaded() bool {

@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -33,7 +32,7 @@ const (
 // quarantine along read past it, through Service.raw.
 type gatedStore struct {
 	storage.Store
-	pool *pgxpool.Pool
+	pool db.Pool
 }
 
 // Open refuses an object in quarantine, then opens it.

@@ -455,9 +455,18 @@ func poolSize(d Deps) int {
 // busy says whether every connection of this node is taken or saving or reading has a long
 // queue. A busy node still serves: its requests wait their turn or are told to come back.
 func (s *Server) busy() bool {
-	if s.admission.overloaded() {
-		return true
-	}
+	return s.admission.overloaded() || s.poolFull()
+}
+
+// PeopleWait says whether a request of this node waits now: at a gate of admission, or for a
+// connection of the pool of requests, whose every connection is taken. It reads numbers in
+// memory only, so background work may ask it before every unit it does (spec 122, M6).
+func (s *Server) PeopleWait() bool {
+	return s.admission.peopleWait() || s.poolFull()
+}
+
+// poolFull says whether every connection of the pool of requests is taken.
+func (s *Server) poolFull() bool {
 	if s.deps.Pool == nil {
 		return false
 	}

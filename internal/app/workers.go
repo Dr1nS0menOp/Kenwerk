@@ -57,5 +57,5 @@ func ReadWorkers(ctx context.Context, q db.Querier) (WorkersArea, error) {
 
 // WorkersStatus is the Worker section of this installation.
 func (a *App) WorkersStatus(ctx context.Context) (any, error) {
-	return ReadWorkers(ctx, a.pool)
+	return ReadWorkers(ctx, a.pools)
 }

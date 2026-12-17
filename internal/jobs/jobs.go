@@ -17,10 +17,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -91,15 +91,15 @@ type Task struct {
 
 // Service queues and runs jobs.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	// renewals is the pool of renewals; see RenewOver.
-	renewals *pgxpool.Pool
+	renewals db.Pool
 	log      *slog.Logger
 	handlers map[string]Handler
 	timeout  time.Duration
 	held     func(context.Context) (bool, error)
-	// longKinds are the kinds the slot for short jobs leaves alone.
-	longKinds   []string
+	// lanes says which lane runs each kind.
+	lanes       map[string]Lane
 	lease       leaseTiming
 	beat        leaseTiming
 	interrupted map[string]Interrupted
@@ -130,26 +130,52 @@ const (
 // RenewOver sets the pool that the leases of periodic tasks and the heartbeats of jobs are
 // renewed over, so a pool of work whose every connection is taken does not end work that is
 // alive. Without it they go over the pool of work.
-func (s *Service) RenewOver(p *pgxpool.Pool) { s.renewals = p }
+func (s *Service) RenewOver(p db.Pool) { s.renewals = p }
 
 // OnInterrupted sets what is done for a job of kind that did not end well: one that a stopped
 // worker left running, that was cut short, or that failed.
 func (s *Service) OnInterrupted(kind string, f Interrupted) { s.interrupted[kind] = f }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, log *slog.Logger) *Service {
+func NewService(pool db.Pool, log *slog.Logger) *Service {
 	return &Service{pool: pool, renewals: pool, log: log, handlers: map[string]Handler{}, timeout: time.Hour, lease: taskLease, beat: jobBeat,
-		interrupted: map[string]Interrupted{}}
+		interrupted: map[string]Interrupted{}, lanes: map[string]Lane{}}
 }
 
-// Register sets the handler for a job kind.
-func (s *Service) Register(kind string, h Handler) { s.handlers[kind] = h }
+// Lane is a class of jobs with slots of its own, so a job waits only for jobs of its class
+// (spec 122, M1).
+type Lane string
 
-// RegisterLong adds a kind of job that can take minutes. It never gets the slot kept
-// for short jobs, so a large export cannot delay a small copy (ARC-063).
-func (s *Service) RegisterLong(kind string, h Handler) {
+// The lanes of every worker.
+const (
+	// LaneRules runs the runs of rules, which people wait for after an edit.
+	LaneRules Lane = "rules"
+	// LaneShort runs jobs of seconds, such as a copy of pages or a set of templates.
+	LaneShort Lane = "short"
+	// LaneLong runs jobs that can take minutes: imports, exports, releases and site builds.
+	LaneLong Lane = "long"
+)
+
+// laneSlots is how many jobs of each lane one worker runs at once: eight in all, which the pool
+// of work has a connection for each (spec 122, D3). At about half a second a run, four slots
+// that no long job can take carry eight runs of rules a second. The long lane holds one slot more
+// than the two sweeps its group allows, so a release, an export or an import never waits behind
+// sweeps (D35).
+var laneSlots = map[Lane]int{LaneRules: 4, LaneShort: 1, LaneLong: 3}
+
+// Register sets the handler for a kind of short job.
+func (s *Service) Register(kind string, h Handler) { s.registerIn(LaneShort, kind, h) }
+
+// RegisterLong adds a kind of job that can take minutes. It runs only in the long lane, so a
+// large export cannot delay a small copy (ARC-063) or the run of a rule.
+func (s *Service) RegisterLong(kind string, h Handler) { s.registerIn(LaneLong, kind, h) }
+
+// RegisterRule adds the kind of the runs of rules, which run only in the lane of rules.
+func (s *Service) RegisterRule(kind string, h Handler) { s.registerIn(LaneRules, kind, h) }
+
+func (s *Service) registerIn(lane Lane, kind string, h Handler) {
 	s.handlers[kind] = h
-	s.longKinds = append(s.longKinds, kind)
+	s.lanes[kind] = lane
 }
 
 // Limit makes the kinds of g a group: at most g.Max of them run at once, over every node. Their
@@ -171,6 +197,17 @@ func (s *Service) kinds() []string {
 	out := make([]string, 0, len(s.handlers))
 	for kind := range s.handlers {
 		out = append(out, kind)
+	}
+	return out
+}
+
+// kindsOf lists the job kinds of lane this node has a handler for.
+func (s *Service) kindsOf(lane Lane) []string {
+	var out []string
+	for kind, in := range s.lanes {
+		if in == lane {
+			out = append(out, kind)
+		}
 	}
 	return out
 }
@@ -310,16 +347,16 @@ func (s *Service) ForgetPayload(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-// RunOnce claims and runs one queued job. It reports whether there was one.
-func (s *Service) RunOnce(ctx context.Context) (bool, error) { return s.runNext(ctx, nil) }
+// RunOnce claims and runs one queued job of any lane. It reports whether there was one.
+func (s *Service) RunOnce(ctx context.Context) (bool, error) { return s.runNext(ctx, s.kinds()) }
 
-// runNext runs the oldest queued job that is not of a skipped kind.
-func (s *Service) runNext(ctx context.Context, skippedKinds []string) (bool, error) {
+// runNext runs the oldest queued job of one of kinds.
+func (s *Service) runNext(ctx context.Context, kinds []string) (bool, error) {
 	if held, err := s.isHeld(ctx); err != nil || held {
 		return false, err
 	}
 	asked := time.Now()
-	j, found, err := s.claimNext(ctx, skippedKinds)
+	j, found, err := s.claimNext(ctx, kinds)
 	if err != nil || !found {
 		return false, err
 	}
@@ -334,22 +371,23 @@ func (s *Service) isHeld(ctx context.Context) (bool, error) {
 	return s.held(ctx)
 }
 
-// claimNext marks the oldest queued job that is not of a skipped kind as running. found
-// is false when there is none.
-func (s *Service) claimNext(ctx context.Context, skippedKinds []string) (Job, bool, error) {
+// claimNext marks the oldest queued job of one of kinds as running. found is false when there
+// is none.
+func (s *Service) claimNext(ctx context.Context, kinds []string) (Job, bool, error) {
 	var j Job
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		skipped := append([]string{}, skippedKinds...)
+		skipped := []string{}
 		// Each pass either claims a job or finds its group full and leaves that group out, so it
-		// ends after one pass more than there are groups.
+		// ends after one pass more than there are groups. The lane gives the kinds a slot takes;
+		// a group bounds some of them on the whole instance, whichever lane they run in.
 		for range len(s.groups) + 1 {
 			// Only kinds this node has a handler for: during an upgrade a newer node may queue a
 			// kind this release does not know, which must wait for a node that does (OPS-070).
 			err := tx.QueryRow(ctx, `SELECT id, kind, status, payload, created_by, created_at FROM jobs
-				WHERE status = 'queued' AND kind = ANY($2) AND NOT kind = ANY($1)
+				WHERE status = 'queued' AND kind = ANY($1) AND NOT kind = ANY($2)
 				  AND (started_at IS NULL OR started_at < now() - interval '1 second')
 				ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
-				skipped, s.kinds()).
+				append([]string{}, kinds...), skipped).
 				Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
 			if err != nil {
 				return err
@@ -382,7 +420,10 @@ func (s *Service) claimNext(ctx context.Context, skippedKinds []string) (Job, bo
 // groupFull says whether as many jobs of the group run as it allows. The lock is held until the
 // claim commits, so two nodes that claim a job of one group at once count one after the other: the
 // second sees the first one running. A transaction lock works through a pooler, which a session
-// lock does not.
+// lock does not. A claim that finds a group full keeps its lock and goes on to the next job, so
+// with two groups one claim could lock them in the order it meets their jobs and another claim in
+// the other order, and wait on each other. With one group today that cannot happen; a second
+// group needs the locks taken in a fixed order, such as by name.
 func groupFull(ctx context.Context, tx pgx.Tx, g Group) (bool, error) {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('jobs-group:' || $1, 0))", g.Name); err != nil {
 		return false, err
@@ -515,23 +556,25 @@ func (s *Service) settleCutShort(ctx, jobCtx context.Context, j Job, cause error
 	return err
 }
 
-// generalSlots is how many jobs of any kind one worker runs at once. One more slot
-// takes short jobs only.
-const generalSlots = 3
-
-// Run works off queued jobs until ctx is cancelled.
+// Run works off queued jobs until ctx is cancelled: each lane in slots of its own, and each slot
+// takes the oldest queued job of its lane. A lane without kinds on this node gets no slot.
 func (s *Service) Run(ctx context.Context) {
 	var slots sync.WaitGroup
-	for range generalSlots {
-		slots.Go(func() { s.workSlot(ctx, nil) })
+	for lane, n := range laneSlots {
+		kinds := s.kindsOf(lane)
+		if len(kinds) == 0 {
+			continue
+		}
+		for range n {
+			slots.Go(func() { s.workSlot(ctx, kinds) })
+		}
 	}
-	slots.Go(func() { s.workSlot(ctx, s.longKinds) })
 	slots.Wait()
 }
 
-func (s *Service) workSlot(ctx context.Context, skippedKinds []string) {
+func (s *Service) workSlot(ctx context.Context, kinds []string) {
 	for ctx.Err() == nil {
-		more, err := s.runNext(ctx, skippedKinds)
+		more, err := s.runNext(ctx, kinds)
 		if err != nil && ctx.Err() == nil {
 			s.log.Error("job runner failed", "error", err)
 		}

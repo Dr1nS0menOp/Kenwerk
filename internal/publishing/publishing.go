@@ -20,7 +20,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -42,7 +41,7 @@ const (
 
 // Service manages pairs and releases.
 type Service struct {
-	pool        *pgxpool.Pool
+	pool        db.Pool
 	perms       *permissions.Service
 	pages       *pages.Service
 	spaces      *spaces.Service
@@ -70,7 +69,7 @@ type Deps struct {
 }
 
 // NewService creates the service, and registers the background work of runs with the jobs.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, d Deps) *Service {
+func NewService(pool db.Pool, perms *permissions.Service, d Deps) *Service {
 	s := &Service{pool: pool, perms: perms, pages: d.Pages, spaces: d.Spaces, attachments: d.Attachments, jobs: d.Jobs, features: d.Features}
 	jb := d.Jobs
 	s.SetLimits(DefaultLimits())

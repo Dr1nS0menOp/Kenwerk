@@ -8,9 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/storage"
 )
 
@@ -20,11 +19,11 @@ const encryptRunBudget = 2 * time.Minute
 
 // everyFileEncrypted says whether the job has encrypted every stored file.
 func (a *App) everyFileEncrypted(ctx context.Context) (bool, error) {
-	return storageAllEncrypted(ctx, a.pool)
+	return storageAllEncrypted(ctx, a.pools)
 }
 
 // storageAllEncrypted reads the state without an App, for the key commands.
-func storageAllEncrypted(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+func storageAllEncrypted(ctx context.Context, pool db.Pool) (bool, error) {
 	var done bool
 	err := pool.QueryRow(ctx, "SELECT encrypted_all_at IS NOT NULL FROM storage_state").Scan(&done)
 	if err != nil {
@@ -50,7 +49,7 @@ func (a *App) encryptStoredFilesWithin(ctx context.Context, budget time.Duration
 		return err
 	}
 	var cursor string
-	if err := a.pool.QueryRow(ctx, "SELECT encrypt_cursor FROM storage_state").Scan(&cursor); err != nil {
+	if err := a.pools.QueryRow(ctx, "SELECT encrypt_cursor FROM storage_state").Scan(&cursor); err != nil {
 		return fmt.Errorf("app: encrypt cursor: %v", err)
 	}
 	names, err := sortedKeys(ctx, a.encrypted)
@@ -69,7 +68,7 @@ func (a *App) encryptStoredFilesWithin(ctx context.Context, budget time.Duration
 		}
 		if visited > 0 && time.Now().After(deadline) {
 			a.log.Info("encrypted stored files", "files", encrypted, "stopped_after", cursor)
-			return saveCursor(ctx, a.pool, "encrypt_cursor", cursor)
+			return saveCursor(ctx, a.pools, "encrypt_cursor", cursor)
 		}
 		cursor = name
 		visited++
@@ -88,7 +87,7 @@ func (a *App) encryptStoredFilesWithin(ctx context.Context, budget time.Duration
 		}
 		encrypted++
 	}
-	if err := saveCursor(ctx, a.pool, "encrypt_cursor", ""); err != nil {
+	if err := saveCursor(ctx, a.pools, "encrypt_cursor", ""); err != nil {
 		return err
 	}
 	if encrypted > 0 {
@@ -97,11 +96,11 @@ func (a *App) encryptStoredFilesWithin(ctx context.Context, budget time.Duration
 	if encrypted > 0 || !fromStart {
 		return nil // the next pass, from the first file, confirms that nothing plain is left
 	}
-	if _, err := a.pool.Exec(ctx, "UPDATE storage_state SET encrypted_all_at = now() WHERE encrypted_all_at IS NULL"); err != nil {
+	if _, err := a.pools.Exec(ctx, "UPDATE storage_state SET encrypted_all_at = now() WHERE encrypted_all_at IS NULL"); err != nil {
 		return fmt.Errorf("app: record encryption: %v", err)
 	}
 	a.encrypted.MarkEveryFileEncrypted()
-	return audit.RecordStandalone(ctx, a.pool, audit.Event{ActorType: audit.ActorSystem, ActorID: "worker",
+	return audit.RecordStandalone(ctx, a.pools, audit.Event{ActorType: audit.ActorSystem, ActorID: "worker",
 		Action: "storage.encrypted_all", ObjectType: "storage", Result: audit.ResultSuccess,
 		Details: map[string]any{"files": len(names)}})
 }

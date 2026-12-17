@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -49,7 +48,7 @@ type Instance struct {
 
 // Service reads and sets features.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	settings *settings.Service
 	// olderReleaseRuns says whether a node of a previous release is still alive.
 	olderReleaseRuns func(context.Context) (bool, error)
@@ -59,7 +58,7 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, st *settings.Service) *Service {
+func NewService(pool db.Pool, st *settings.Service) *Service {
 	return &Service{pool: pool, settings: st}
 }
 

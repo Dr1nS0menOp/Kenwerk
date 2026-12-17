@@ -19,9 +19,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
 
@@ -60,12 +60,12 @@ type Attempt struct {
 
 // Service issues and checks setup codes.
 type Service struct {
-	pool *pgxpool.Pool
+	pool db.Pool
 	now  func() time.Time
 }
 
 // New returns a Service.
-func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool, now: time.Now} }
+func New(pool db.Pool) *Service { return &Service{pool: pool, now: time.Now} }
 
 // WithClock returns a copy that reads the time from now, for tests of expiry.
 func (s *Service) WithClock(now func() time.Time) *Service { return &Service{pool: s.pool, now: now} }

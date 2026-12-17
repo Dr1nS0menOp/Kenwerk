@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/address"
 	"github.com/kenwerk/kenwerk/internal/apperr"
@@ -129,7 +128,7 @@ type Detail struct {
 
 // Service manages pages.
 type Service struct {
-	pool        *pgxpool.Pool
+	pool        db.Pool
 	perms       *permissions.Service
 	attachments *attachments.Service
 	settings    *settings.Service
@@ -143,10 +142,11 @@ type Service struct {
 }
 
 // NewService creates the service.
-func NewService(pool *pgxpool.Pool, perms *permissions.Service, att *attachments.Service, st *settings.Service,
+func NewService(pool db.Pool, perms *permissions.Service, att *attachments.Service, st *settings.Service,
 	ft *features.Service, jb *jobs.Service, instanceID uuid.UUID) *Service {
 	s := &Service{pool: pool, perms: perms, attachments: att, settings: st, features: ft, jobs: jb, instanceID: instanceID}
-	jb.Register(jobCopy, s.runCopyJob)
+	// A copy of a branch runs for minutes, so it takes a slot of the long jobs (spec 122, D37).
+	jb.RegisterLong(jobCopy, s.runCopyJob)
 	jb.Register(jobContent, s.runContentJob)
 	return s
 }

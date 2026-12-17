@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/restore"
@@ -28,16 +27,23 @@ var ErrRestoring = errors.New("app: a restore began")
 // worker counts a node as gone after restore.NodeGoneAfter, so this is well below it.
 const restoreWatchEvery = 5 * time.Second
 
+// livenessTimeout bounds each call that says this node lives or looks for a restore. Those calls
+// share the pool of renewals, two connections, with the heartbeats of jobs, so one stuck on a lock
+// or a dead connection must give its connection back before a heartbeat of a job waits out its
+// own limit. It is below restoreWatchEvery and heartbeatEvery (spec 122, D39).
+const livenessTimeout = 4 * time.Second
+
 // watchRestore says every few seconds that this node serves, and closes started once a
-// restore begins. One insert and one indexed read on a table of a few rows.
+// restore begins. One insert and one indexed read on a table of a few rows, on the pool of
+// renewals, so work that fills the node's other pools never makes the node look gone.
 func (a *App) watchRestore(ctx context.Context, started chan<- struct{}) {
 	tick := time.NewTicker(restoreWatchEvery)
 	defer tick.Stop()
 	for {
-		if err := restore.Seen(ctx, a.pool, a.nodeID, restore.ModeServing); err != nil && ctx.Err() == nil {
+		if err := a.sayServing(ctx); err != nil && ctx.Err() == nil {
 			a.log.Warn("could not say this node serves", "error", err)
 		}
-		r, err := restore.MustWait(ctx, a.pool)
+		r, err := a.lookForRestore(ctx)
 		switch {
 		case err != nil && ctx.Err() == nil:
 			a.log.Warn("could not look for a restore", "error", err)
@@ -55,14 +61,28 @@ func (a *App) watchRestore(ctx context.Context, started chan<- struct{}) {
 }
 
 // restoreBegan is whether a restore keeps this node from serving, read once before it
-// starts to serve.
+// starts to serve, on the pool of renewals as watchRestore reads it.
 func (a *App) restoreBegan(ctx context.Context) bool {
-	r, err := restore.MustWait(ctx, a.pool)
+	r, err := a.lookForRestore(ctx)
 	if err != nil {
 		a.log.Warn("could not look for a restore", "error", err)
 		return false
 	}
 	return r != nil
+}
+
+// sayServing notes in ops.nodes that this node serves, within livenessTimeout.
+func (a *App) sayServing(ctx context.Context) error {
+	seen, cancel := context.WithTimeout(ctx, livenessTimeout)
+	defer cancel()
+	return restore.Seen(seen, a.renewals, a.nodeID, restore.ModeServing)
+}
+
+// lookForRestore reads whether a restore keeps nodes from serving, within livenessTimeout.
+func (a *App) lookForRestore(ctx context.Context) (*restore.Restore, error) {
+	look, cancel := context.WithTimeout(ctx, livenessTimeout)
+	defer cancel()
+	return restore.MustWait(look, a.renewals)
 }
 
 // WaitWhileRestoring keeps a node off the database while a restore runs. When none runs it
@@ -88,7 +108,7 @@ func WaitWhileRestoring(ctx context.Context, databaseURL, addr string, log *slog
 }
 
 // waitForRestore is WaitWhileRestoring on a listener (tests use port 0).
-func waitForRestore(ctx context.Context, pool *pgxpool.Pool, ln net.Listener, r *restore.Restore, node uuid.UUID,
+func waitForRestore(ctx context.Context, pool db.Pool, ln net.Listener, r *restore.Restore, node uuid.UUID,
 	every time.Duration, log *slog.Logger) error {
 	page := &restoringPage{}
 	page.set(r)

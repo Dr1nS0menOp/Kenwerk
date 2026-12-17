@@ -58,7 +58,7 @@ func (a *App) VirusScannerView(ctx context.Context, c identity.Caller) (VirusSca
 	}
 	var ok bool
 	var checked time.Time
-	err := a.pool.QueryRow(ctx, "SELECT ok, checked_at FROM helper_health WHERE name = $1", scannerHelper).Scan(&ok, &checked)
+	err := a.pools.QueryRow(ctx, "SELECT ok, checked_at FROM helper_health WHERE name = $1", scannerHelper).Scan(&ok, &checked)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:

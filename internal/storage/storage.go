@@ -18,7 +18,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/kenwerk/kenwerk/internal/db"
 )
 
 // ErrNotFound means the object does not exist.
@@ -44,7 +45,7 @@ const rollbackQueueTimeout = 10 * time.Second
 // belong to nothing now. It runs on its own, as the write's transaction is gone, and goes on when
 // ctx has ended. The removal waits for the grace of a backup that may be reading the files, as
 // every removal does, rather than taking them away under it.
-func QueueRolledBack(ctx context.Context, pool *pgxpool.Pool, keys []string) error {
+func QueueRolledBack(ctx context.Context, pool db.Pool, keys []string) error {
 	if len(keys) == 0 {
 		return nil
 	}

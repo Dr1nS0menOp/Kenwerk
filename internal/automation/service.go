@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -62,7 +61,7 @@ const (
 
 // Deps are the modules a rule acts through.
 type Deps struct {
-	Pool        *pgxpool.Pool
+	Pool        db.Pool
 	Perms       *permissions.Service
 	Identity    *identity.Service
 	Pages       *pages.Service
@@ -96,7 +95,7 @@ type Service struct {
 // NewService creates the service, and registers the job that runs a rule.
 func NewService(d Deps) *Service {
 	s := &Service{Deps: d, now: time.Now, sweep: defaultSweepLimits}
-	d.Jobs.Register(JobRun, s.runJob)
+	d.Jobs.RegisterRule(JobRun, s.runJob)
 	d.Jobs.OnInterrupted(JobRun, s.runInterrupted)
 	// The parts of a sweep can take minutes, so they never take the slot kept for short jobs, and
 	// at most two of them run at once on the instance, dry runs included (PLT-173).

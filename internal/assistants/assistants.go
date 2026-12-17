@@ -25,8 +25,8 @@ import (
 	"authelia.com/provider/oauth2/compose"
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
@@ -56,7 +56,7 @@ const AccessTokenPrefix = "kenwerk_at_" //nolint:gosec // G101: a prefix, no cre
 
 // Options are what the service needs.
 type Options struct {
-	Pool *pgxpool.Pool
+	Pool db.Pool
 	// Origin is the public address of the instance: the issuer, and with /mcp the one resource.
 	Origin string
 	// TokenKey signs codes and tokens; every node has the same one (keys.AssistantTokenKey).
@@ -72,7 +72,7 @@ type Options struct {
 
 // Service is the authorization server.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool     db.Pool
 	origin   string
 	resource string
 	config   *oauth2.Config
