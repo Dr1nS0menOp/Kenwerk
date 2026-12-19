@@ -40,15 +40,20 @@ func (r *Runner) retryStep(ctx context.Context, c Consumer) (int, error) {
 		UPDATE event_retries t SET next_at = now() + make_interval(secs => $3)
 		FROM due JOIN event_log l ON l.pos = due.pos
 		WHERE t.consumer = due.consumer AND t.pos = due.pos
-		RETURNING l.pos, l.id, l.type, l.payload, l.created_at, coalesce(l.trace, ''), t.tries`, c.Name, retryBatch, retryClaim.Seconds())
+		RETURNING l.pos, l.id, l.type, l.payload, l.created_at, coalesce(l.trace, ''),
+			extract(epoch FROM clock_timestamp() - l.sequenced_at)::float8, extract(epoch FROM clock_timestamp() - l.created_at)::float8, t.tries`, c.Name, retryBatch, retryClaim.Seconds())
 	if err != nil {
 		return 0, fmt.Errorf("events: claim the retries of %s: %w", c.Name, err)
 	}
 	due, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (retry, error) {
 		var t retry
 		var payload []byte
-		err := row.Scan(&t.pos, &t.msg.ID, &t.msg.Type, &payload, &t.msg.CreatedAt, &t.trace, &t.tries)
+		var sequencedSeconds, writtenSeconds float64
+		err := row.Scan(&t.pos, &t.msg.ID, &t.msg.Type, &payload, &t.msg.CreatedAt, &t.trace, &sequencedSeconds, &writtenSeconds, &t.tries)
 		t.msg.Payload = payload
+		t.sequencedAge = time.Duration(sequencedSeconds * float64(time.Second))
+		t.writtenAge = time.Duration(writtenSeconds * float64(time.Second))
+		t.readAt = time.Now()
 		return t, err
 	})
 	if err != nil {
@@ -68,6 +73,11 @@ func (r *Runner) runRetry(ctx context.Context, c Consumer, t retry) error {
 	switch {
 	case cause == nil:
 		_, err := r.Pool.Exec(ctx, "DELETE FROM event_retries WHERE consumer = $1 AND pos = $2", c.Name, t.pos)
+		if err == nil {
+			// Its lag counts from its sequencing, so an outage shows in it, and the first failed
+			// try was not timed. When the delete failed the claim ends and the retry runs again.
+			r.Lags.handled(c.Name, t.event)
+		}
 		return err
 	case ctx.Err() != nil:
 		// A stopping worker: the claim ends and the retry runs again with the same try.

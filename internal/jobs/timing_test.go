@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/metrics"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
@@ -67,10 +68,9 @@ func TestAJobWaitIsTimedFromItsQueuingToItsFirstClaim(t *testing.T) {
 		`kenwerk_job_wait_seconds_count{kind="timed.rule"} 1`)
 }
 
-// A job that goes back to the queue, because its handler said it was too early or because a
-// person retried it, keeps its old creation time, so timing it again would count the time it
-// ran as waiting.
-func TestAJobBackInTheQueueIsNotTimedAsWaitingAgain(t *testing.T) {
+// A job that goes back to the queue because its handler said it was too early keeps its old
+// creation time, so timing it again would count the time it ran as waiting.
+func TestAJobPutBackBecauseItWasTooEarlyIsNotTimedAsWaitingAgain(t *testing.T) {
 	tdb := testutil.Database(t)
 	s := worker(tdb.Pool)
 	calls := 0
@@ -100,6 +100,40 @@ func TestAJobBackInTheQueueIsNotTimedAsWaitingAgain(t *testing.T) {
 	wantTiming(t, got,
 		`kenwerk_job_wait_seconds_count{kind="timed.again"} 1`,
 		`kenwerk_job_run_seconds_count{kind="timed.again"} 1`)
+}
+
+// An administrator who retries a failed job puts it back with its old creation time as well, so
+// the retry is a second run and no second wait.
+func TestAJobAnAdministratorRetriesIsNotTimedAsWaitingAgain(t *testing.T) {
+	tdb := testutil.Database(t)
+	s := worker(tdb.Pool)
+	calls := 0
+	s.Register("timed.retried", func(context.Context, Job) (any, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("no")
+		}
+		return nil, nil
+	})
+	enqueue(t, s, "timed.retried")
+	id := queuedID(t, s, "timed.retried")
+	if _, err := s.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Retry(context.Background(), identity.Caller{}, id); err != nil {
+		t.Fatal(err)
+	}
+	setAge(t, s, id, "created_at", "10 minutes")
+	setAge(t, s, id, "started_at", "5 seconds")
+	if _, err := s.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("the handler ran %d times, want 2", calls)
+	}
+	wantTiming(t, timingText(t, s),
+		`kenwerk_job_wait_seconds_count{kind="timed.retried"} 1`,
+		`kenwerk_job_run_seconds_count{kind="timed.retried"} 2`)
 }
 
 // A job that fails ran as long as one that does not, and a run time without the failures would

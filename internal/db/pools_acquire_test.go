@@ -48,8 +48,8 @@ func wantLines(t *testing.T, got string, lines ...string) {
 	}
 }
 
-// A wait for a connection is the number that tells which pool is too small (spec 122, M7), so
-// every pool must show its own.
+// The time to take a connection from each pool is what tells which pool is too small (spec 122,
+// M7), so every pool must show its own.
 func TestEveryPoolTimesItsAcquires(t *testing.T) {
 	pools := openPools(t, someSizes)
 	for _, class := range []db.Class{db.Requests, db.Order, db.Events, db.Work} {
@@ -58,16 +58,17 @@ func TestEveryPoolTimesItsAcquires(t *testing.T) {
 		}
 	}
 	got := acquireText(t, pools)
-	wantLines(t, got, `# TYPE kenwerk_db_acquire_wait_seconds histogram`)
+	wantLines(t, got, `# TYPE kenwerk_db_acquire_seconds histogram`)
 	for _, class := range []string{"requests", "order", "events", "work"} {
-		if !strings.Contains(got, `kenwerk_db_acquire_wait_seconds_count{pool="`+class+`"}`) {
+		if !strings.Contains(got, `kenwerk_db_acquire_seconds_count{pool="`+class+`"}`) {
 			t.Errorf("no series for the %s pool in:\n%s", class, got)
 		}
 	}
 }
 
-// The wait of a full pool must show in that pool and in no other: a request that finds its
-// pool free waits for nothing, however full the pool of work is.
+// The time of a full pool must show in that pool and in no other: a request that finds its pool
+// free waits for nothing, however full the pool of work is. The bounds are far from the times of a
+// connection that is made or pinged, so a slow machine does not move an acquire across them.
 func TestAWaitForAFullPoolShowsInThatPoolOnly(t *testing.T) {
 	pools := openPools(t, db.PoolSizes{Order: 1, Events: 1, Work: 1})
 	workCtx := db.WithClass(context.Background(), db.Work)
@@ -77,7 +78,7 @@ func TestAWaitForAFullPoolShowsInThatPoolOnly(t *testing.T) {
 	}
 	released := make(chan struct{})
 	go func() {
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(700 * time.Millisecond)
 		held.Release()
 		close(released)
 	}()
@@ -89,19 +90,20 @@ func TestAWaitForAFullPoolShowsInThatPoolOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := acquireText(t, pools)
-	// Of the two acquires of work, the first was at once and the second waited 300 ms.
+	// Of the two acquires of work, the first was at once and the second waited 700 ms.
 	wantLines(t, got,
-		`kenwerk_db_acquire_wait_seconds_bucket{pool="work",le="0.1"} 1`,
-		`kenwerk_db_acquire_wait_seconds_count{pool="work"} 2`)
-	fast := seriesValue(t, got, `kenwerk_db_acquire_wait_seconds_bucket{pool="requests",le="0.1"}`)
-	all := seriesValue(t, got, `kenwerk_db_acquire_wait_seconds_count{pool="requests"}`)
+		`kenwerk_db_acquire_seconds_bucket{pool="work",le="0.5"} 1`,
+		`kenwerk_db_acquire_seconds_bucket{pool="work",le="2.5"} 2`,
+		`kenwerk_db_acquire_seconds_count{pool="work"} 2`)
+	fast := seriesValue(t, got, `kenwerk_db_acquire_seconds_bucket{pool="requests",le="0.5"}`)
+	all := seriesValue(t, got, `kenwerk_db_acquire_seconds_count{pool="requests"}`)
 	if fast != all {
 		t.Errorf("a request waited for a connection while its pool was free:\n%s", got)
 	}
 }
 
-// A wait that ran out is the longest of all, so leaving it out would make the p95 of a full pool
-// look better the worse the pool is.
+// An acquire that ran out is the longest of all, so leaving it out would make the p95 of a full
+// pool look better the worse the pool is.
 func TestAnAcquireThatGivesUpIsTimedToo(t *testing.T) {
 	pools := openPools(t, db.PoolSizes{Order: 1, Events: 1, Work: 1})
 	workCtx := db.WithClass(context.Background(), db.Work)
@@ -110,15 +112,16 @@ func TestAnAcquireThatGivesUpIsTimedToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	waitCtx, stop := context.WithTimeout(workCtx, 250*time.Millisecond)
+	waitCtx, stop := context.WithTimeout(workCtx, 700*time.Millisecond)
 	defer stop()
 	if _, err := pools.Exec(waitCtx, "SELECT 1"); err == nil {
 		t.Fatal("work found a connection in a pool of work that is full")
 	}
 	got := acquireText(t, pools)
 	wantLines(t, got,
-		`kenwerk_db_acquire_wait_seconds_bucket{pool="work",le="0.1"} 1`,
-		`kenwerk_db_acquire_wait_seconds_count{pool="work"} 2`)
+		`kenwerk_db_acquire_seconds_bucket{pool="work",le="0.5"} 1`,
+		`kenwerk_db_acquire_seconds_bucket{pool="work",le="2.5"} 2`,
+		`kenwerk_db_acquire_seconds_count{pool="work"} 2`)
 }
 
 // A request's limit on waiting must still apply with the timing in place.

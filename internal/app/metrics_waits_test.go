@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,10 @@ func TestMetricsShowTheWaitsOfEveryPool(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(body, `kenwerk_db_acquire_wait_seconds_count{pool="requests"}`) {
+	if !strings.Contains(body, "# TYPE kenwerk_db_pool_waited_acquires_total counter") {
+		t.Errorf("a total is not typed as a counter:\n%s", body)
+	}
+	if !strings.Contains(body, `kenwerk_db_acquire_seconds_count{pool="requests"}`) {
 		t.Errorf("no wait of the pool of requests in:\n%s", body)
 	}
 }
@@ -55,6 +59,43 @@ func TestMetricsShowTheWaitForAFullPool(t *testing.T) {
 	if !strings.Contains(body, `kenwerk_db_pool_canceled_acquires_total{pool="work"} 1`) {
 		t.Errorf("the acquire that gave up was not counted:\n%s", body)
 	}
+}
+
+// The time of the acquires that waited for a connection, apart from the time to make one or to
+// ping it, is a counter of its own: the histogram of the acquire times includes both, and a pool
+// that is too small must not be read off a number that a new connection makes large.
+func TestMetricsShowHowLongAcquiresWaitedForAFullPool(t *testing.T) {
+	e := newEnvWith(t, withMetrics)
+	release := holdBackgroundPools(t, e.app.Pools())
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		time.Sleep(400 * time.Millisecond)
+		release()
+	}()
+	ctx, stop := context.WithTimeout(db.WithClass(context.Background(), db.Work), 10*time.Second)
+	defer stop()
+	if _, err := e.app.Pools().Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	// The release ends before the test does, so the cleanup that releases again does not race it.
+	<-released
+	body := scrape(t, e)
+	for _, line := range strings.Split(body, "\n") {
+		rest, found := strings.CutPrefix(line, `kenwerk_db_pool_waited_seconds_total{pool="work"} `)
+		if !found {
+			continue
+		}
+		seconds, err := strconv.ParseFloat(rest, 64)
+		if err != nil || seconds < 0.3 {
+			t.Fatalf("the work pool waited %q seconds, want about 0.4 (err %v)", rest, err)
+		}
+		if !strings.Contains(body, "# TYPE kenwerk_db_pool_waited_seconds_total counter") {
+			t.Errorf("the total of waits is not typed as a counter:\n%s", body)
+		}
+		return
+	}
+	t.Fatalf("no wait of the work pool in:\n%s", body)
 }
 
 // What the jobs and the consumers measure reaches /metrics.

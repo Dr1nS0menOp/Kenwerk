@@ -58,12 +58,12 @@ class PickRuleSpaces(unittest.TestCase):
             pick_rule_spaces.parse_rows("s0,five\n")
 
 
-HISTOGRAM = """# TYPE kenwerk_db_acquire_wait_seconds histogram
-kenwerk_db_acquire_wait_seconds_bucket{pool="work",le="0.001"} %d
-kenwerk_db_acquire_wait_seconds_bucket{pool="work",le="0.01"} %d
-kenwerk_db_acquire_wait_seconds_bucket{pool="work",le="+Inf"} %d
-kenwerk_db_acquire_wait_seconds_sum{pool="work"} %g
-kenwerk_db_acquire_wait_seconds_count{pool="work"} %d
+HISTOGRAM = """# TYPE kenwerk_db_acquire_seconds histogram
+kenwerk_db_acquire_seconds_bucket{pool="work",le="0.001"} %d
+kenwerk_db_acquire_seconds_bucket{pool="work",le="0.01"} %d
+kenwerk_db_acquire_seconds_bucket{pool="work",le="+Inf"} %d
+kenwerk_db_acquire_seconds_sum{pool="work"} %g
+kenwerk_db_acquire_seconds_count{pool="work"} %d
 """
 
 
@@ -86,7 +86,7 @@ class MetricsQuantiles(unittest.TestCase):
         rows = metrics_quantiles.window(before, after)
         self.assertEqual(len(rows), 1)
         row = rows[0]
-        self.assertEqual((row.name, row.labels, row.count), ("kenwerk_db_acquire_wait_seconds", 'pool="work"', 100))
+        self.assertEqual((row.name, row.labels, row.count), ("kenwerk_db_acquire_seconds", 'pool="work"', 100))
         self.assertAlmostEqual(row.mean, 0.05)
         # 50 of the 100 were within 1 ms; the last 50 are past 10 ms.
         self.assertAlmostEqual(row.quantiles[0.5], 0.001)

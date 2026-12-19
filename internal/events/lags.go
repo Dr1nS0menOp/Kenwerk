@@ -38,9 +38,10 @@ func (l *Lags) Histograms() []*metrics.Histogram {
 	return []*metrics.Histogram{l.sinceSequenced, l.sinceWritten}
 }
 
-// handled records that consumer handled e now. The ages of e were taken by the database's clock
-// when the event was read, and the time since then by this process's clock, so two machines whose
-// clocks differ do not skew the lag, and the handlers before e in its batch count.
+// handled records that consumer has passed e now: its batch is committed, or its retry succeeded.
+// The ages of e were taken by the database's clock when the event was read, and the time since
+// then by this process's clock, so two machines whose clocks differ do not skew the lag, and the
+// handlers before e in its batch count.
 func (l *Lags) handled(consumer string, e event) {
 	if l == nil {
 		return

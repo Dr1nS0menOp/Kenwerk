@@ -14,8 +14,8 @@ The app, from PF2a on, exports on `/metrics` (see `docs/operations/monitoring.md
 
 | Metric | Answers |
 | --- | --- |
-| `kenwerk_db_acquire_wait_seconds{pool}` | how long each pool made a caller wait, gave-up waits included |
-| `kenwerk_db_pool_waited_acquires_total{pool}`, `..._canceled_acquires_total{pool}` | how often a pool was full |
+| `kenwerk_db_acquire_seconds{pool}` | the acquire time of each pool: the wait, plus a new connection and the ping of an idle one; gave-up acquires included. A tail here is not yet a pool that is too small |
+| `kenwerk_db_pool_waited_acquires_total{pool}`, `..._waited_seconds_total{pool}`, `..._canceled_acquires_total{pool}` | how often a pool was full, and the pure wait (seconds waited / acquires that waited); read a too-small pool from these |
 | `kenwerk_job_wait_seconds{kind}`, `kenwerk_job_run_seconds{kind}` | queue wait and run time per kind |
 | `kenwerk_event_handled_since_sequenced_seconds{consumer}`, `..._since_written_seconds{consumer}` | the lag of every consumer, from both moments |
 | `kenwerk_event_age_seconds{consumer}` | the age of the oldest event a consumer has not handled |

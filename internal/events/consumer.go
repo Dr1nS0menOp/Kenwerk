@@ -157,9 +157,7 @@ func (r *Runner) step(ctx context.Context, l *lane) (int, error) {
 				return 0, ctx.Err()
 			}
 			failed[e.pos] = cause
-			continue
 		}
-		r.Lags.handled(l.consumer.Name, e)
 	}
 	last := batch[len(batch)-1].pos
 	if err := r.commitBatch(ctx, l, batch, failed, last); err != nil {
@@ -167,6 +165,12 @@ func (r *Runner) step(ctx context.Context, l *lane) (int, error) {
 			l.held = false
 		}
 		return 0, err
+	}
+	// Timed only now: a batch that did not commit is run again by the next holder of the lane.
+	for _, e := range batch {
+		if _, didFail := failed[e.pos]; !didFail {
+			r.Lags.handled(l.consumer.Name, e)
+		}
 	}
 	l.pos = last
 	return len(batch), nil

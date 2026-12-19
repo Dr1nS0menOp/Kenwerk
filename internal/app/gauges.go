@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/events"
 	"github.com/kenwerk/kenwerk/internal/health"
@@ -112,21 +114,31 @@ func BackgroundPoolGauges(pools *db.Pools) []metrics.Gauge {
 	return out
 }
 
-// PoolWaitGauges are how many acquires of each pool found no free connection and had to wait,
-// and how many gave up, the series of one name together (spec 122, PF2a). The time they waited
-// is the histogram kenwerk_db_acquire_wait_seconds.
+// PoolWaitGauges are, for each pool, how many acquires found no free connection and had to wait,
+// how long those waits took, and how many acquires gave up, the series of one name together (spec
+// 122, PF2a). They are totals since the node started. The seconds are puddle's own count of the
+// wait for a connection to be released or made, which leaves out the health ping of an idle
+// connection; the histogram kenwerk_db_acquire_seconds has the whole acquire time.
 func PoolWaitGauges(pools *db.Pools) []metrics.Gauge {
 	classes := []db.Class{db.Requests, db.Order, db.Events, db.Work}
-	out := make([]metrics.Gauge, 0, 2*len(classes))
-	for _, class := range classes {
-		out = append(out, metrics.Gauge{Name: "kenwerk_db_pool_waited_acquires_total", Help: "Acquires of a pool that found no free connection and waited for one, since this node started.",
-			Value: float64(pools.Of(class).Stat().EmptyAcquireCount()), Label: metrics.Label{Name: "pool", Value: class.String()}})
+	total := func(name, help string, value func(stat *pgxpool.Stat) float64) []metrics.Gauge {
+		out := make([]metrics.Gauge, 0, len(classes))
+		for _, class := range classes {
+			out = append(out, metrics.Gauge{Name: name, Help: help, Counter: true,
+				Value: value(pools.Of(class).Stat()), Label: metrics.Label{Name: "pool", Value: class.String()}})
+		}
+		return out
 	}
-	for _, class := range classes {
-		out = append(out, metrics.Gauge{Name: "kenwerk_db_pool_canceled_acquires_total", Help: "Acquires of a pool that gave up before they got a connection, since this node started.",
-			Value: float64(pools.Of(class).Stat().CanceledAcquireCount()), Label: metrics.Label{Name: "pool", Value: class.String()}})
-	}
-	return out
+	var out []metrics.Gauge
+	out = append(out, total("kenwerk_db_pool_waited_acquires_total",
+		"Acquires of a pool that found no free connection and waited for one, since this node started.",
+		func(stat *pgxpool.Stat) float64 { return float64(stat.EmptyAcquireCount()) })...)
+	out = append(out, total("kenwerk_db_pool_waited_seconds_total",
+		"Seconds those acquires waited for a connection to be released or made, since this node started; it includes the making of a new connection.",
+		func(stat *pgxpool.Stat) float64 { return stat.EmptyAcquireWaitTime().Seconds() })...)
+	return append(out, total("kenwerk_db_pool_canceled_acquires_total",
+		"Acquires of a pool that gave up before they got a connection, since this node started.",
+		func(stat *pgxpool.Stat) float64 { return float64(stat.CanceledAcquireCount()) })...)
 }
 
 // Histograms are the timings /metrics shows beside the gauges: the wait for a connection of

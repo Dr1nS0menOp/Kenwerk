@@ -117,6 +117,71 @@ func TestAFailedEventIsNotTimed(t *testing.T) {
 	}
 }
 
+// An event that failed and then succeeded on a retry was handled in the end, and leaving it out
+// would make the lag look best during an outage, when the retries are all there is.
+func TestAnEventThatSucceedsOnRetryIsTimedFromItsSequencing(t *testing.T) {
+	tdb := testutil.Database(t)
+	usePostgres(t, tdb.Pool)
+	rec := newRecorder()
+	calls := 0
+	rec.fails = func(string, uuid.UUID) error {
+		calls++
+		if calls == 1 {
+			return errors.New("down")
+		}
+		return nil
+	}
+	consumer := rec.consumer("notifications")
+	r := newRunner(tdb.Pool, consumer)
+	r.Lags = NewLags()
+	lanes := start(t, r)
+	enqueue(t, tdb.Pool, map[string]any{"n": 1})
+	sequenceAll(t, tdb.Pool)
+	drain(t, r, lanes)
+	if got := lagText(t, r.Lags); strings.Contains(got, "kenwerk_event_handled") {
+		t.Fatalf("the failed first try was timed:\n%s", got)
+	}
+	// The event waited 30 s for its retry, as it does in an outage.
+	exec(t, tdb.Pool, "UPDATE event_log SET sequenced_at = now() - interval '30 seconds'")
+	makeRetriesDue(t, tdb.Pool)
+	if n, err := r.retryStep(context.Background(), consumer); err != nil || n != 1 {
+		t.Fatalf("ran %d retries, err %v", n, err)
+	}
+	wantLagLines(t, lagText(t, r.Lags),
+		`kenwerk_event_handled_since_sequenced_seconds_bucket{consumer="notifications",le="10"} 0`,
+		`kenwerk_event_handled_since_sequenced_seconds_bucket{consumer="notifications",le="60"} 1`,
+		`kenwerk_event_handled_since_written_seconds_count{consumer="notifications"} 1`)
+}
+
+// An event that is handled but whose batch cannot be committed is run again by the next holder
+// of the lane, so timing it before the commit would count it twice.
+func TestAnEventOfABatchThatDoesNotCommitIsNotTimedYet(t *testing.T) {
+	pool := testutil.Database(t).Pool
+	ctx := context.Background()
+	usePostgres(t, pool)
+	recA, recB := newRecorder(), newRecorder()
+	a := newRunner(pool, recA.consumer("collab"))
+	b := newRunner(pool, recB.consumer("collab"))
+	a.Lags = NewLags()
+	lanesA := start(t, a)
+	start(t, b)
+	id := enqueue(t, pool, map[string]any{"page_id": "p"})
+	sequenceAll(t, pool)
+	lane := laneOf(t, pool, id, lanesA)
+	recA.fails = func(string, uuid.UUID) error {
+		// b takes the lane while a's handler runs, as after a stall of over a minute.
+		_, err := pool.Exec(ctx, "UPDATE event_cursors SET lease_owner = $1, lease_until = now() + interval '1 minute' WHERE consumer = 'collab' AND lane = $2",
+			b.Node, lane.number)
+		return err
+	}
+	if _, err := a.step(ctx, lane); !errors.Is(err, errLeaseLost) {
+		t.Fatalf("a's commit went through without its lease: %v", err)
+	}
+	if got := lagText(t, a.Lags); strings.Contains(got, "kenwerk_event_handled") {
+		t.Fatalf("an event of a batch that did not commit was timed:\n%s", got)
+	}
+}
+
 // The gauge of the oldest event a consumer has not passed has two clocks as well: since the
 // sequencing, and since the writing.
 func TestTheAgeOfTheOldestEventPastACursorRunsFromItsWriting(t *testing.T) {

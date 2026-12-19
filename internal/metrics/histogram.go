@@ -5,6 +5,7 @@ package metrics
 import (
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -30,7 +31,20 @@ type histogramSeries struct {
 	// perBucket[i] counts the observations that fell in bucket i alone; the last holds those
 	// past every bound. The cumulative form is made when writing.
 	perBucket []atomic.Uint64
-	nanos     atomic.Int64
+	// sumBits are the bits of the float64 sum of the observations, in seconds. A count of
+	// nanoseconds would end at 292 years, which the lag of a long backlog can pass.
+	sumBits atomic.Uint64
+}
+
+// addSeconds adds to the sum without a lock, by trying again when another observation got in
+// between the read and the write.
+func (s *histogramSeries) addSeconds(seconds float64) {
+	for {
+		old := s.sumBits.Load()
+		if s.sumBits.CompareAndSwap(old, math.Float64bits(math.Float64frombits(old)+seconds)) {
+			return
+		}
+	}
 }
 
 // NewHistogram returns an empty histogram. bounds are in seconds and rise.
@@ -49,7 +63,7 @@ func (h *Histogram) Observe(labelValue string, took time.Duration) {
 	seconds := took.Seconds()
 	bucket, _ := slices.BinarySearch(h.bounds, seconds)
 	s.perBucket[bucket].Add(1)
-	s.nanos.Add(int64(took))
+	s.addSeconds(seconds)
 }
 
 // seriesOf returns the series of a label value, made at its first use.
@@ -111,7 +125,7 @@ func (h *Histogram) writeSeries(w io.Writer, labelValue string) error {
 	cumulative += s.perBucket[len(h.bounds)].Load()
 	_, err := fmt.Fprintf(w, "%s_bucket{%s=%q,le=\"+Inf\"} %d\n%s_sum{%s=%q} %s\n%s_count{%s=%q} %d\n",
 		h.name, h.labelName, labelValue, cumulative,
-		h.name, h.labelName, labelValue, number(time.Duration(s.nanos.Load()).Seconds()),
+		h.name, h.labelName, labelValue, number(math.Float64frombits(s.sumBits.Load())),
 		h.name, h.labelName, labelValue, cumulative)
 	return err
 }

@@ -3,6 +3,8 @@
 package metrics
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -97,9 +99,33 @@ func TestAHistogramWithoutObservationsWritesNoSeries(t *testing.T) {
 	}
 }
 
+// The sum of a lag during a backlog can pass what a count of nanoseconds in an int64 holds (292
+// years); a float of seconds has no such end.
+func TestTheSumOfALongBacklogDoesNotOverflow(t *testing.T) {
+	h := NewHistogram("kenwerk_wait_seconds", "A wait.", "consumer", []float64{1})
+	longest := time.Duration(math.MaxInt64)
+	h.Observe("notifications", longest)
+	h.Observe("notifications", longest)
+	want := 2 * longest.Seconds()
+	got := histogramText(t, h)
+	line := ""
+	for _, l := range strings.Split(got, "\n") {
+		if strings.HasPrefix(l, `kenwerk_wait_seconds_sum{consumer="notifications"} `) {
+			line = l
+		}
+	}
+	sum, err := strconv.ParseFloat(strings.TrimPrefix(line, `kenwerk_wait_seconds_sum{consumer="notifications"} `), 64)
+	if err != nil || math.Abs(sum-want) > want*1e-9 {
+		t.Fatalf("sum %q (%v), want about %g in:\n%s", line, err, want, got)
+	}
+}
+
 func TestHistogramsAreSafeForConcurrentUse(t *testing.T) {
 	h := NewHistogram("kenwerk_wait_seconds", "A wait.", "pool", []float64{0.001, 1})
 	var wg sync.WaitGroup
+	// The scrapes run in goroutines of their own, where a test must not stop itself; it reads the
+	// errors after they are done.
+	scrapeErrors := make(chan error, 50)
 	for i := range 8 {
 		wg.Go(func() {
 			label := []string{"requests", "work"}[i%2]
@@ -110,10 +136,17 @@ func TestHistogramsAreSafeForConcurrentUse(t *testing.T) {
 	}
 	wg.Go(func() {
 		for range 50 {
-			histogramText(t, h)
+			var b strings.Builder
+			scrapeErrors <- NewRequests().Write(&b, nil, h)
 		}
 	})
 	wg.Wait()
+	close(scrapeErrors)
+	for err := range scrapeErrors {
+		if err != nil {
+			t.Error(err)
+		}
+	}
 	got := histogramText(t, h)
 	for _, line := range []string{`_count{pool="requests"} 4000`, `_count{pool="work"} 4000`} {
 		if !strings.Contains(got, line) {

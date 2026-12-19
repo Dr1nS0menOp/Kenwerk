@@ -6680,13 +6680,21 @@ mutate "an acquire that gave up is not timed" internal/db/db.go \
 mutate "the wait of every pool is shown under the pool of requests" internal/db/pools.go \
   's.replace("counter.waits, counter.pool = p.waits, c.String()", "counter.waits, counter.pool = p.waits, \"requests\"")' $db -run '^TestAWaitForAFullPoolShowsInThatPoolOnly$'
 mutate "a job is timed as waiting at every claim" internal/jobs/jobs.go \
-  's.replace("if j.firstClaim {", "if true {")' $jobs -run '^TestAJobBackInTheQueueIsNotTimedAsWaitingAgain$'
+  's.replace("if j.firstClaim {", "if true {")' $jobs -run '^(TestAJobPutBackBecauseItWasTooEarlyIsNotTimedAsWaitingAgain|TestAJobAnAdministratorRetriesIsNotTimedAsWaitingAgain)$'
 mutate "a job that is too early counts as a run" internal/jobs/jobs.go \
-  's.replace("if !errors.Is(err, ErrNotYet) {\n\t\ts.runs.Observe", "if true {\n\t\ts.runs.Observe")' $jobs -run '^TestAJobBackInTheQueueIsNotTimedAsWaitingAgain$'
+  's.replace("if !errors.Is(err, ErrNotYet) {\n\t\ts.runs.Observe", "if true {\n\t\ts.runs.Observe")' $jobs -run '^TestAJobPutBackBecauseItWasTooEarlyIsNotTimedAsWaitingAgain$'
 mutate "the wait of a job is not read from its creation" internal/jobs/jobs.go \
   's.replace("extract(epoch FROM now() - created_at)::float8, started_at IS NULL", "extract(epoch FROM now() - now())::float8, started_at IS NULL")' $jobs -run '^TestAJobWaitIsTimedFromItsQueuingToItsFirstClaim$'
 mutate "a failed event is timed as handled" internal/events/consumer.go \
-  's.replace("failed[e.pos] = cause\n\t\t\tcontinue\n", "failed[e.pos] = cause\n")' $ev -run '^TestAFailedEventIsNotTimed$'
+  's.replace("if _, didFail := failed[e.pos]; !didFail {", "if true {")' $ev -run '^TestAFailedEventIsNotTimed$'
+mutate "an event that succeeds on retry is not timed" internal/events/retries.go \
+  's.replace("\t\t\tr.Lags.handled(c.Name, t.event)\n", "")' $ev -run '^TestAnEventThatSucceedsOnRetryIsTimedFromItsSequencing$'
+mutate "an event of a batch is timed before the batch commits" internal/events/consumer.go \
+  's.replace("\t\t\tfailed[e.pos] = cause\n\t\t}\n", "\t\t\tfailed[e.pos] = cause\n\t\t} else {\n\t\t\tr.Lags.handled(l.consumer.Name, e)\n\t\t}\n")' $ev -run '^TestAnEventOfABatchThatDoesNotCommitIsNotTimedYet$'
+mutate "the sum of a histogram is not added up" internal/metrics/histogram.go \
+  's.replace("math.Float64bits(math.Float64frombits(old)+seconds)", "math.Float64bits(math.Float64frombits(old))")' ./internal/metrics/ -run '^TestTheSumOfALongBacklogDoesNotOverflow$'
+mutate "a total is typed as a gauge" internal/metrics/metrics.go \
+  's.replace("kind = \"counter\"", "kind = \"gauge\"")' ./internal/metrics/ -run '^TestACounterIsWrittenWithTheTypeCounter$'
 mutate "the lag of an event leaves out the handlers before it" internal/events/lags.go \
   's.replace("sinceRead := time.Since(e.readAt)", "sinceRead := time.Duration(0)")' $ev -run '^TestTheLagOfAnEventIncludesTheHandlersBeforeItInTheBatch$'
 mutate "the time from the writing runs from the sequencing" internal/events/lags.go \
