@@ -216,7 +216,8 @@ async function picture(page: Page, name: string, mask: Locator[] = []) {
   // stopped changing, and a second picture of it keeps the page where the first left it.
   await page.evaluate(async () => {
     const current = '.settings-space [aria-current="page"]';
-    if (!document.querySelector(current) || document.documentElement.dataset.centredAt === location.href) return;
+    if (!document.querySelector(current) || document.documentElement.dataset.centredAt === location.href)
+      return;
     const list = document.querySelector('nav.settings-nav');
     // The lists and the page keep their height, and nothing is moving: a zoom or a fold that is still
     // easing would give the sticky entry another place from one run to the next.
