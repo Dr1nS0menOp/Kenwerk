@@ -46,6 +46,10 @@ start() {
   stop_server
   mkdir -p "$state"
   echo "== build"
+  # A fresh set of containers has an empty node_modules volume; CI has installed it already.
+  if [ ! -x "$here/web/node_modules/.bin/vite" ]; then
+    (cd "$here/web" && npm ci --no-audit --no-fund >/dev/null)
+  fi
   (cd "$here/web" && npx vite build >/dev/null)
   (cd "$here" && CGO_ENABLED=0 go build -trimpath -o "$state/kenwerk" ./cmd/kenwerk)
 

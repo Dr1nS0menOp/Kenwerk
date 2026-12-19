@@ -15,8 +15,10 @@
 // MODEL says what the simulated person asks for:
 //   web     (default) what the web app asks for, as scripts/browser-work/sessions.mjs measured it:
 //           the branch tree of a space, a page's files only from the details panel, the search box
-//           from the first letter after a pause of 200 ms, the bell every 30 seconds by the clock
-//   legacy  the model of stress tests 1 to 3: the whole tree, a page's files on every read, the box
+//           from the first letter after a pause of 200 ms, the bell every 30 seconds by the clock,
+//           and with every page view the other requests of the app (details, comments, reactions,
+//           watch state, public state, /me, the space, presence and the view record)
+//   legacy the model of stress tests 1 to 3: the whole tree, a page's files on every read, the box
 //           from the third letter on every second letter, the bell on every page read
 //           (set -e MODEL=legacy to compare with their reports)
 import http from "k6/http";
@@ -90,6 +92,17 @@ const countedRoutes = [
   "GET /api/v1/me/notifications/count",
   "GET /api/v1/spaces/{id}/tree",
   "GET /api/v1/spaces/{id}/tree/branches",
+  "GET /api/v1/spaces/{id}/tree/branches?around",
+  "GET /api/v1/me",
+  "GET /api/v1/pages/{id}/details",
+  "GET /api/v1/pages/{id}/comments?limit&offset&order",
+  "GET /api/v1/pages/{id}/reactions",
+  "GET /api/v1/pages/{id}/watch",
+  "GET /api/v1/pages/{id}/public-state",
+  "GET /api/v1/spaces/{id}",
+  "GET /api/v1/spaces/{id}/statuses",
+  "PUT /api/v1/pages/{id}/presence",
+  "POST /api/v1/pages/{id}/views",
   "GET /api/v1/feed",
   "GET /api/v1/me/recent",
   "GET /api/v1/search/quick?q",
@@ -99,6 +112,10 @@ const countedRoutes = [
   "POST /api/v1/pages/{id}/comments",
   "POST /api/v1/pages/{id}/attachments?filename",
 ];
+
+// The route names of otherRequestsOfPageView, listed so k6 keeps a duration per route.
+const pageViewRoutes = ["me", "details", "commentList", "reactions", "watch", "publicState", "space",
+  "statuses", "presence", "view", "around"];
 
 export const options = {
   scenarios: { [scenario]: plans[scenario].executor === "ramping-vus"
@@ -122,6 +139,7 @@ export const options = {
     "http_req_duration{route:comment}": ["p(95)<1000"],
     "http_req_duration{route:upload}": ["p(95)<2000"],
     "http_req_duration{route:login}": ["p(95)<2000"],
+    ...Object.fromEntries(pageViewRoutes.map((route) => [`http_req_duration{route:${route}}`, ["p(95)<1000"]])),
     // k6 keeps a count per series only for those a threshold names: one per address this script
     // asks for, named as scripts/browser-work/sessions.mjs names a route, to lay the two side by side.
     ...Object.fromEntries(countedRoutes.map((route) => [`http_reqs{endpoint:${routeTag(route)}}`, ["count>=0"]])),
@@ -141,6 +159,9 @@ const KEY_GAP_S = { low: 0.12, high: 0.32 }; // between two keys: about 55 words
 const LOOK_AT_LIST_S = 1; // the list is read after the last letter
 const DETAILS_PANEL_SHARE = 0.1; // of page reads, the share in which the panel with the files is opened
 const TREE_SHARE = 0.2; // of page reads, the share that read the tree: as in the legacy model
+const STATUSES_SHARE = 0.5; // of page views, those that ask for the statuses of the space (M-0: 0.55)
+const COMMENT_ORDER = "oldest"; // the default order of the comments (web/src/views/page.tsx)
+const COMMENTS_PER_LOAD = 30; // threads of one request of the comments (THREADS_PER_LOAD)
 
 // Each virtual user has its own copy of this: whether it has read a page yet in this run.
 let hasOpenedSpace = false;
@@ -160,6 +181,44 @@ function get(path, route, keepBody) {
   if (r.status === 503) busy.add(1, { route });
   check(r, { [`${route} answered`]: (x) => x.status === 200 || x.status === 503 });
   return r;
+}
+
+function requestOf(method, path, route, body) {
+  const params = { tags: tagsOf(method, path, route), responseType: "none" };
+  if (body === undefined) return { method, url: `${base}${path}`, params };
+  return { method, url: `${base}${path}`, body: JSON.stringify(body), params: { ...json, ...params } };
+}
+
+// The page the person read before, as the app keeps it in the session storage of the tab.
+let previousPage = null;
+
+// otherRequestsOfPageView is what the browser sends when a person opens a page, besides the page itself:
+// the details, the comments, the reactions, whether the person watches the page, whether it is public, the
+// person (/me), the space, and the presence and view record. M-0 measured about 13 requests a view, one
+// of each of these (the shares in the constants above are those of M-0). They go out together, as the
+// queries of the app do once the page is on the screen.
+function otherRequestsOfPageView(page, space, wantsTree) {
+  const pagePath = `/api/v1/pages/${page}`;
+  const spacePath = `/api/v1/spaces/${space}`;
+  const requests = [
+    requestOf("GET", "/api/v1/me", "me"),
+    requestOf("GET", `${pagePath}/details`, "details"),
+    requestOf("GET", `${pagePath}/comments?order=${COMMENT_ORDER}&limit=${COMMENTS_PER_LOAD}&offset=0`, "commentList"),
+    requestOf("GET", `${pagePath}/reactions`, "reactions"),
+    requestOf("GET", `${pagePath}/watch`, "watch"),
+    requestOf("GET", `${pagePath}/public-state`, "publicState"),
+    requestOf("GET", spacePath, "space"),
+    requestOf("PUT", `${pagePath}/presence`, "presence", { mode: "reading" }),
+    requestOf("POST", `${pagePath}/views`, "view", { from: previousPage !== page ? previousPage : null }),
+  ];
+  if (Math.random() < STATUSES_SHARE) requests.push(requestOf("GET", `${spacePath}/statuses`, "statuses"));
+  // Entering a space also asks where the page lies in its tree.
+  if (wantsTree) requests.push(requestOf("GET", `${spacePath}/tree/branches?around=${page}`, "around"));
+  previousPage = page;
+  http.batch(requests).forEach((r, i) => {
+    if (r.status === 503) busy.add(1, { route: requests[i].params.tags.route });
+    check(r, { "page view request answered": (x) => x.status < 300 || x.status === 503 });
+  });
 }
 
 // Each simulated person asks for the bell's count by the clock, as the app does, in the web model.
@@ -235,17 +294,16 @@ function reading() {
   // A person who arrives in a space sees its tree first; in the web model that is the branch tree.
   const wantsTree = (!legacy && !hasOpenedSpace) || Math.random() < TREE_SHARE;
   hasOpenedSpace = true;
-  const r = get(`/api/v1/pages/${page}`, "page", wantsTree);
+  const r = get(`/api/v1/pages/${page}`, "page", wantsTree || !legacy);
+  const space = r.status === 200 && (wantsTree || !legacy) ? r.json("space_id") : pick(seed.readable_spaces);
   if (legacy) {
     get(`/api/v1/pages/${page}/attachments`, "attachments");
     get("/api/v1/me/notifications/count", "poll");
-  } else if (Math.random() < DETAILS_PANEL_SHARE) {
-    get(`/api/v1/pages/${page}/attachments`, "attachments");
+  } else {
+    if (r.status === 200) otherRequestsOfPageView(page, space, wantsTree);
+    if (Math.random() < DETAILS_PANEL_SHARE) get(`/api/v1/pages/${page}/attachments`, "attachments");
   }
-  if (wantsTree) {
-    const space = r.status === 200 ? r.json("space_id") : pick(seed.readable_spaces);
-    get(legacy ? `/api/v1/spaces/${space}/tree` : `/api/v1/spaces/${space}/tree/branches`, "tree");
-  }
+  if (wantsTree) get(legacy ? `/api/v1/spaces/${space}/tree` : `/api/v1/spaces/${space}/tree/branches`, "tree");
   if (Math.random() < 0.15) get("/api/v1/feed", "feed");
   wait(8 * pause);
 }
@@ -254,6 +312,7 @@ function writing(only) {
   const page = only || pick(seed.writable_pages);
   const r = get(`/api/v1/pages/${page}`, "page", true);
   if (r.status !== 200) return;
+  if (!legacy) otherRequestsOfPageView(page, r.json("space_id"), false);
   const doc = r.json("document");
   const title = r.json("title");
   const version = r.json("current_version");
