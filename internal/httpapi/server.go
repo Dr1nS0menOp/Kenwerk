@@ -132,6 +132,8 @@ type Deps struct {
 	HelpersDown func(ctx context.Context) (map[string]bool, error)
 	// Gauges reads the numbers that /metrics shows beside the request counters.
 	Gauges func(ctx context.Context) []metrics.Gauge
+	// Histograms are the timings that /metrics shows beside them; nil = none.
+	Histograms func() []*metrics.Histogram
 	// CheckAudit verifies the audit chain and the signed checkpoints.
 	CheckAudit func(ctx context.Context) (audit.VerifyResult, error)
 	// HealthChecks judges disk, database, backup, migrations, work, mail, login and the

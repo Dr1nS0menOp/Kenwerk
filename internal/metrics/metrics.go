@@ -91,8 +91,8 @@ func statusClassLabel(status int) string {
 	return strconv.Itoa(status/100) + "xx"
 }
 
-// Write writes the counters and the gauges in the text format.
-func (r *Requests) Write(w io.Writer, gauges []Gauge) error {
+// Write writes the counters, the gauges and the histograms in the text format.
+func (r *Requests) Write(w io.Writer, gauges []Gauge, histograms ...*Histogram) error {
 	r.mu.Lock()
 	text := r.requestText()
 	r.mu.Unlock()
@@ -111,6 +111,11 @@ func (r *Requests) Write(w io.Writer, gauges []Gauge) error {
 			series += fmt.Sprintf("{%s=%q}", g.Label.Name, g.Label.Value)
 		}
 		if _, err := fmt.Fprintf(w, "%s %s\n", series, number(g.Value)); err != nil {
+			return err
+		}
+	}
+	for _, h := range histograms {
+		if err := h.write(w); err != nil {
 			return err
 		}
 	}

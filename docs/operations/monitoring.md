@@ -56,13 +56,17 @@ Administration, System health offers the rules and the dashboard of the running 
 | `kenwerk_queue_healthy` | Whether this node reaches the queue |
 | `kenwerk_db_pool_acquired_connections`, `_idle_connections`, `_max_connections` | The connection pool of people's requests |
 | `kenwerk_db_background_pool_acquired_connections{pool}`, `kenwerk_db_background_pool_max_connections{pool}` | The pools of background work: `order`, `events` and `work` (spec 122). A background pool that stays full slows its own work, not people's requests |
+| `kenwerk_db_acquire_wait_seconds{pool}` | A histogram of how long taking a connection took, for each pool (`requests`, `order`, `events`, `work`), also when the wait gave up. It is the number that tells which pool is too small: the wait of the pool of requests should stay under 2 ms at the 95th percentile (spec 122, M7) |
+| `kenwerk_db_pool_waited_acquires_total{pool}`, `kenwerk_db_pool_canceled_acquires_total{pool}` | Since the node started: acquires that found no free connection and waited, and acquires that gave up before they got one |
 | `kenwerk_background_yielded_seconds_total` | Time imports gave way because people were waiting for this node (spec 122) |
 | `kenwerk_node_busy` | 1 while every connection of this node's pool of requests is taken or a queue of it is long. The node still serves, and `/readyz` adds the note `busy` |
 | `kenwerk_outbox_unpublished`, `kenwerk_outbox_stuck` | Events waiting; those waiting more than an hour |
 | `kenwerk_jobs_queued`, `kenwerk_jobs_failed_7d` | Jobs waiting; jobs failed in 7 days |
+| `kenwerk_job_wait_seconds{kind}`, `kenwerk_job_run_seconds{kind}` | Histograms, for the jobs this node claimed: how long a job of a kind stood in the queue before its first claim, by the database's clock, and how long its handler ran, also when it failed. A job that goes back to the queue is not counted as waiting again, and a handler that says it is too early is no run |
 | `kenwerk_event_failures` | Events that gave up and wait for a replay |
 | `kenwerk_events_waiting` | Events in the outbox, waiting for the relay or the sequencer (spec 068) |
-| `kenwerk_event_lag_seconds{consumer}`, `kenwerk_event_retries{consumer}` | Once events run through PostgreSQL: how old the oldest event a consumer has not passed is, and its events waiting for a retry |
+| `kenwerk_event_lag_seconds{consumer}`, `kenwerk_event_age_seconds{consumer}`, `kenwerk_event_retries{consumer}` | Once events run through PostgreSQL: how old the oldest event a consumer has not passed is, counted from its sequencing (the lag the consumer is held to) and from the start of the transaction that wrote it (which adds the writer's time), and its events waiting for a retry |
+| `kenwerk_event_handled_since_sequenced_seconds{consumer}`, `kenwerk_event_handled_since_written_seconds{consumer}` | Histograms, for the events a consumer of this node handled: how long after its sequencing and after the writing transaction began the handler returned. The first is the lag of the consumer, with the mark of 1 second at the 95th percentile (spec 068, D9). A failed event is not counted until its retry succeeds |
 | `kenwerk_webhook_delivery_lag_seconds`, `kenwerk_webhook_deliveries_due` | How long the oldest webhook delivery that is due has waited to be sent, and how many are due; a retry planned for later is not counted |
 | `kenwerk_mail_queued`, `kenwerk_mail_failed_1d` | Mail waiting; mail failed in a day |
 | `kenwerk_audit_unsealed_events`, `kenwerk_audit_sealing_lag_seconds` | Audit events waiting for the sealer; how long the oldest has waited (ADR-041) |
