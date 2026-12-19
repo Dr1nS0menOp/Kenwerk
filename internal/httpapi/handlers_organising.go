@@ -997,18 +997,20 @@ func (s *Server) handleSpaceIconGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	f, contentType, err := s.deps.Spaces.Icon(r.Context(), s.caller(r), id)
+	picture, err := s.deps.Spaces.Icon(r.Context(), s.caller(r), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	defer func() { _ = f.Close() }()
 	h := w.Header()
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "private, max-age=300")
-	h.Set("Content-Type", contentType)
-	http.ServeContent(w, r, "", time.Time{}, f)
+	// As for a file: the browser may keep a copy but asks each time, so the check before this
+	// still runs on every view, and a 304 only saves the bytes (ARC-167).
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("ETag", `"`+picture.SHA256+`"`)
+	h.Set("Content-Type", picture.ContentType)
+	http.ServeContent(w, r, "", time.Time{}, picture.Content)
 }
 
 func (s *Server) handleInstanceFeatures(w http.ResponseWriter, r *http.Request) {

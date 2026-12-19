@@ -5,7 +5,10 @@ package spaces
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -322,34 +325,45 @@ func (s *Service) RemoveIcon(ctx context.Context, c identity.Caller, id uuid.UUI
 	})
 }
 
-// Icon opens the picture of a space for someone who may view it.
-func (s *Service) Icon(ctx context.Context, c identity.Caller, id uuid.UUID) (io.ReadSeekCloser, string, error) {
+// SpacePicture is the picture of a space, read for serving.
+type SpacePicture struct {
+	// Content is the picture, at most maxIconBytes.
+	Content *bytes.Reader
+	// ContentType comes from the bytes, never from the name or the upload.
+	ContentType string
+	// SHA256 is the hash of the bytes in hexadecimal. The picture of a space keeps one storage key
+	// through every upload, so only its bytes tell a browser that a kept copy is out of date.
+	SHA256 string
+}
+
+// Icon reads the picture of a space for someone who may view it.
+func (s *Service) Icon(ctx context.Context, c identity.Caller, id uuid.UUID) (SpacePicture, error) {
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, id, permissions.SpaceView); err != nil {
-		return nil, "", err
+		return SpacePicture{}, err
 	}
 	var key string
 	err := s.pool.QueryRow(ctx, "SELECT icon_object FROM spaces WHERE id = $1", id).Scan(&key)
 	if errors.Is(err, pgx.ErrNoRows) || key == "" {
-		return nil, "", apperr.NotFound()
+		return SpacePicture{}, apperr.NotFound()
 	}
 	if err != nil {
-		return nil, "", err
+		return SpacePicture{}, err
 	}
 	f, err := s.store.Open(ctx, key)
 	if err != nil {
-		return nil, "", err
+		return SpacePicture{}, err
 	}
-	head := make([]byte, 512)
-	n, err := f.Read(head)
-	if err != nil && !errors.Is(err, io.EOF) {
-		_ = f.Close()
-		return nil, "", err
+	defer func() { _ = f.Close() }()
+	// An upload is at most maxIconBytes, so a picture is read whole, once, for its type and its hash.
+	raw, err := io.ReadAll(io.LimitReader(f, maxIconBytes+1))
+	if err != nil {
+		return SpacePicture{}, err
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		_ = f.Close()
-		return nil, "", err
+	if len(raw) > maxIconBytes {
+		return SpacePicture{}, fmt.Errorf("spaces: the picture of space %s is larger than %d bytes", id, maxIconBytes)
 	}
-	return f, http.DetectContentType(head[:n]), nil
+	sum := sha256.Sum256(raw)
+	return SpacePicture{Content: bytes.NewReader(raw), ContentType: http.DetectContentType(raw), SHA256: hex.EncodeToString(sum[:])}, nil
 }
 
 const defaultPresetKey = "default_space_preset"
