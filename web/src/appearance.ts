@@ -76,9 +76,9 @@ export function useImportedFont(): void {
 }
 
 const ACCENT_TOKENS = [
-  ['--color-accent', 'accent'],
-  ['--color-accent-hover', 'hover'],
-  ['--color-accent-tint', 'tint'],
+  ['--color-brand', 'accent'],
+  ['--color-brand-hover', 'hover'],
+  ['--color-brand-tint', 'tint'],
 ] as const;
 
 /** Applies the accent pair of the instance. The server already checked its contrast. */

@@ -436,7 +436,7 @@ export function Canvas({
       <span id={hintId} hidden>
         {t('ruleChain.canvasHint')}
       </span>
-      <div ref={picture} className={`chain-zoom zoom-${view.zoom}`}>
+      <div ref={picture} className={`chain-zoom zoom-step-${view.zoom}`}>
         <ol ref={list} className="chain" aria-label={t('ruleChain.steps')}>
           {chain.cards.map((card, i) => (
             <ChainItem

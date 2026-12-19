@@ -164,7 +164,7 @@ export function HealthAttention({ checks }: { checks: HealthCheck[] }) {
     <>
       {checks.map((check) => (
         <li key={`health-${check.name}`} className="note note-error">
-          <span className="grow">
+          <span className="spread">
             {t(check.state === 'problem' ? 'summary.healthNow' : 'summary.healthLook', {
               name: t(`health.name_${check.name}`),
             })}

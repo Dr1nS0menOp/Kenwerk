@@ -65,7 +65,7 @@
   padding: var(--space-3);
   border: 1px dashed var(--color-guide);
   border-radius: var(--radius-card);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .file-facts {
@@ -89,7 +89,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   vertical-align: middle;
 }
 
@@ -136,7 +136,7 @@
 }
 
 .link-gone {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   text-decoration: line-through;
 }
 
@@ -214,13 +214,13 @@ button.link-placeholder {
 }
 
 a.file-tile:hover {
-  border-color: var(--color-accent);
+  border-color: var(--color-brand);
   color: var(--color-ink);
 }
 
 .file-tile svg {
   flex: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .file-name {
@@ -242,21 +242,21 @@ a.file-tile:hover {
 }
 
 .file-block.drop-target .file-tile {
-  border-color: var(--color-accent);
-  outline: 2px dashed var(--color-accent);
+  border-color: var(--color-brand);
+  outline: 2px dashed var(--color-brand);
   outline-offset: 2px;
 }
 
 .ProseMirror-selectednode .file-tile {
-  border-color: var(--color-accent);
-  outline: 1px solid var(--color-accent);
+  border-color: var(--color-brand);
+  outline: 1px solid var(--color-brand);
 }
 
 .prose blockquote {
   margin-inline: 0;
   padding-inline-start: var(--space-4);
   border-inline-start: 3px solid var(--color-guide);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .prose pre {
@@ -310,7 +310,7 @@ a.file-tile:hover {
 }
 
 .prose .selectedCell {
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 .ProseMirror-gapcursor {
@@ -334,7 +334,7 @@ a.file-tile:hover {
 }
 
 .hljs-comment {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-style: italic;
 }
 
@@ -373,7 +373,7 @@ a.file-tile:hover {
 .diff-label {
   display: block;
   margin-block-start: var(--space-2);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);
 }
@@ -390,7 +390,7 @@ a.file-tile:hover {
 
 /* Proposals in the working text look as the comparison does (spec 105, section 6.2). */
 .prose .proposal-format {
-  text-decoration: underline dashed var(--color-muted);
+  text-decoration: underline dashed var(--color-ink-muted);
 }
 
 .prose [data-proposal='insert'],
@@ -603,15 +603,15 @@ a.file-tile:hover {
 /* An active tool: its icon in the accent on the accent tint (EDT-171). */
 .tool.on,
 .tool.on:hover {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 /* Nothing to undo or redo: the tool stays in its place, dimmed (EDT-170). */
 .tool[aria-disabled='true'],
 .tool[aria-disabled='true']:hover {
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   cursor: default;
 }
 
@@ -619,7 +619,7 @@ a.file-tile:hover {
 .menu-keys {
   margin-inline-start: auto;
   padding-inline-start: var(--space-4);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -636,7 +636,7 @@ a.file-tile:hover {
 }
 
 .editor-area.dropping .editor-sheet {
-  outline: 2px dashed var(--color-accent);
+  outline: 2px dashed var(--color-brand);
 }
 
 .editor-sheet {
@@ -738,7 +738,7 @@ a.file-tile:hover {
 .header-position input {
   min-block-size: 0;
   padding: 0;
-  accent-color: var(--color-accent);
+  accent-color: var(--color-brand);
 }
 
 .tool-language {
@@ -770,7 +770,7 @@ a.file-tile:hover {
 }
 
 .title-input:focus-visible {
-  border-block-end-color: var(--color-accent);
+  border-block-end-color: var(--color-brand);
   outline: none;
 }
 
@@ -795,7 +795,7 @@ a.file-tile:hover {
   margin-inline-start: var(--space-1);
   padding: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   opacity: 0;
   vertical-align: middle;
 }
@@ -838,7 +838,7 @@ a.file-tile:hover {
 
 .prose .tableWrapper caption {
   padding: var(--space-2) var(--space-3);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   text-align: start;
 }
@@ -868,7 +868,7 @@ a.file-tile:hover {
   position: absolute;
   inset-inline-start: calc(-1 * var(--size-table-numbers));
   inline-size: var(--size-table-numbers);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   text-align: center;
   content: counter(table-row);
@@ -950,7 +950,7 @@ dialog .prose > .tableWrapper {
 
 /* Where an outside link goes, in words after its own (D3). */
 .note-host {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .note-outward-mark {

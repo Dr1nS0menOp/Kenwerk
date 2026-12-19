@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* The frame around every screen: top bar, sidebar, page tree, reading columns. */
 .logo-bg {
-  fill: var(--color-accent);
+  fill: var(--color-brand);
 }
 
 .logo-mark {
@@ -82,7 +82,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .top-icon:hover,
@@ -115,7 +115,7 @@
   display: flex;
   align-items: center;
   min-inline-size: 0;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .top-search > svg {
@@ -139,7 +139,7 @@
 }
 
 .top-search > input:focus {
-  border-color: var(--color-accent);
+  border-color: var(--color-brand);
   background: var(--color-surface);
 }
 
@@ -197,14 +197,14 @@
 
 .filter-button[aria-expanded='true'],
 .filter-choice[aria-pressed='true'] {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .filter-count {
   min-inline-size: var(--space-4);
   border-radius: var(--radius-card);
-  background: var(--color-accent);
+  background: var(--color-brand);
   color: var(--color-on-accent);
   font-size: var(--text-caption);
 }
@@ -242,7 +242,7 @@
   inset-block-start: 50%;
   inset-inline-start: var(--space-2-5);
   translate: 0 -50%;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   pointer-events: none;
 }
 
@@ -264,9 +264,9 @@
 }
 
 .tool-row .filter-button.is-set {
-  border-color: var(--color-accent);
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  border-color: var(--color-brand);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .filter-words {
@@ -307,12 +307,12 @@
 
 .tool-count {
   margin-block: var(--space-2) 0;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 .quick-group {
   padding: var(--space-1-5) var(--space-2) var(--space-0-5);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);
 }
@@ -340,7 +340,7 @@
 
 .quick-row:hover,
 .quick-row.marked {
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 .quick-title {
@@ -348,7 +348,7 @@
 }
 
 .quick-detail {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
 }
 
@@ -411,7 +411,7 @@
 
 .sidebar-edge:hover,
 .sidebar-edge:focus-visible {
-  background: var(--color-accent);
+  background: var(--color-brand);
 }
 
 /* The sidebar's menus live in its stacking context, which sits under its edge. While one is open
@@ -498,7 +498,7 @@
 .side-entry-arrow {
   display: inline-flex;
   margin-inline-start: auto;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 :dir(rtl) .side-entry-arrow svg {
@@ -508,7 +508,7 @@
 .side-heading {
   margin: 0;
   padding: var(--space-1) var(--space-2);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-label);
   font-weight: var(--weight-strong);
 }
@@ -562,7 +562,7 @@
 .side-panel-group h3 {
   margin: 0;
   padding: var(--space-1) var(--space-2);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);
 }
@@ -634,7 +634,7 @@
 }
 
 .panel-space.favourite .panel-star {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 @media (hover: none) {
@@ -700,7 +700,7 @@
 }
 
 .side-group-title a[aria-current='page'] {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .side-group-tools {
@@ -790,15 +790,15 @@
 }
 
 .side-link:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
 
 /* The current row: accent text in normal weight, the tint with rounded corners and a short bar on
    its start edge, which mirrors in right-to-left (NAV-144). */
 .side-link[aria-current='page'] {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .side-link[aria-current='page']::before,
@@ -808,7 +808,7 @@
   inset-inline-start: var(--space-0-5);
   inline-size: var(--space-0-5);
   border-radius: var(--radius);
-  background: var(--color-accent);
+  background: var(--color-brand);
   content: '';
 }
 
@@ -891,7 +891,7 @@
 }
 
 .node a.unpublished {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-style: italic;
 }
 
@@ -899,14 +899,14 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .node-dot {
   inline-size: var(--space-2);
   block-size: var(--space-2);
   border-radius: var(--radius-round);
-  background: var(--color-accent);
+  background: var(--color-brand);
 }
 
 .node-tools {
@@ -962,15 +962,15 @@
 }
 
 .node.current {
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 .node.current a {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .node.drop {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
 }
 
 .gap {
@@ -978,7 +978,7 @@
 }
 
 .gap.active {
-  background: var(--color-accent);
+  background: var(--color-brand);
 }
 
 .twist {
@@ -987,7 +987,7 @@
   min-block-size: var(--size-twist);
   padding: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .twist:hover {
@@ -1006,7 +1006,7 @@ span.twist {
   min-block-size: var(--size-twist);
   padding: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   opacity: 0;
 }
 
@@ -1028,7 +1028,7 @@ span.twist {
   flex-wrap: wrap;
   margin: 0;
   padding: 0;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   list-style: none;
 }
@@ -1044,12 +1044,12 @@ span.twist {
 }
 
 .crumbs a {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   text-decoration: none;
 }
 
 .crumbs a:hover {
-  color: var(--color-accent);
+  color: var(--color-brand);
   text-decoration: underline;
 }
 
@@ -1057,7 +1057,7 @@ span.twist {
   min-block-size: 0;
   padding: 0 var(--space-1);
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -1097,7 +1097,7 @@ span.twist {
 
 .byline-author:hover {
   background: none;
-  color: var(--color-accent);
+  color: var(--color-brand);
   text-decoration: underline;
 }
 
@@ -1142,7 +1142,7 @@ span.twist {
 
 .publish-state {
   margin-inline-end: var(--space-1);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   white-space: nowrap;
 }
@@ -1181,7 +1181,7 @@ a.byline-part {
 }
 
 a.byline-part:hover {
-  color: var(--color-accent);
+  color: var(--color-brand);
   text-decoration: underline;
 }
 
@@ -1195,7 +1195,7 @@ a.byline-part:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -1231,12 +1231,12 @@ a.byline-part:hover {
   border-block-end: 2px solid transparent;
   border-radius: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .tabs [role='tab'][aria-selected='true'] {
-  border-block-end-color: var(--color-accent);
-  color: var(--color-accent);
+  border-block-end-color: var(--color-brand);
+  color: var(--color-brand);
 }
 
 .section-head {
@@ -1289,7 +1289,7 @@ a.byline-part:hover {
 
 .page-list svg {
   flex: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .login-page {
@@ -1369,8 +1369,8 @@ a.byline-part:hover {
 }
 
 .login-preview-button.primary {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+  border-color: var(--color-brand);
+  background: var(--color-brand);
   color: var(--color-on-accent);
 }
 
@@ -1431,7 +1431,7 @@ a.byline-part:hover {
 
 .page-contents-title {
   margin-block: 0 var(--space-1);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-label);
   font-weight: var(--weight-strong);
 }
@@ -1446,7 +1446,7 @@ a.byline-part:hover {
   display: block;
   padding: var(--space-0-5) var(--space-2);
   border-inline-start: 2px solid var(--color-line);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   text-decoration: none;
 }
@@ -1460,12 +1460,12 @@ a.byline-part:hover {
 }
 
 .page-contents a:hover {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .page-contents a[aria-current='location'] {
-  border-inline-start-color: var(--color-accent);
-  color: var(--color-accent);
+  border-inline-start-color: var(--color-brand);
+  color: var(--color-brand);
   font-weight: var(--weight-strong);
 }
 
@@ -1523,7 +1523,7 @@ a.byline-part:hover {
 
 .help-panel-title {
   overflow: hidden;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1553,7 +1553,7 @@ a.byline-part:hover {
 .help-article-full {
   display: inline-flex;
   vertical-align: middle;
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .help-article-list {
@@ -1614,7 +1614,7 @@ a.byline-part:hover {
 
 .contact-line {
   margin-block-start: var(--space-4);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* The line stands apart from the buttons of the block that says there is no access. */
@@ -1676,7 +1676,7 @@ a.byline-part:hover {
 }
 
 .details-facts dt {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
 }
 
@@ -1816,7 +1816,7 @@ a.byline-part:hover {
   margin: 0;
   padding: var(--space-2) var(--space-5);
   border-block-end: 1px solid var(--color-line);
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 .site-note.danger-note {
@@ -1918,7 +1918,7 @@ a.byline-part:hover {
 }
 
 .facts dt {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .facts dd {
@@ -1947,7 +1947,7 @@ a.byline-part:hover {
 }
 
 .tiles dt {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -1973,7 +1973,7 @@ a.byline-part:hover {
   position: absolute;
   inset-block-start: var(--space-2-5);
   inset-inline-start: var(--space-2-5);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   pointer-events: none;
 }
 
@@ -2017,7 +2017,7 @@ a.byline-part:hover {
   padding: var(--space-0-5) var(--space-2);
   text-align: start;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-label);
 }
 
@@ -2052,7 +2052,7 @@ a.byline-part:hover {
 }
 
 .settings-back {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -2148,7 +2148,7 @@ a.byline-part:hover {
 
 .section-intro {
   margin: 0;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* Fields of the administration are narrow and of one width (NAV-160). */
@@ -2476,8 +2476,8 @@ a.byline-part:hover {
 }
 
 .choice-tile:has(input:checked) {
-  border-color: var(--color-accent);
-  background: var(--color-accent-tint);
+  border-color: var(--color-brand);
+  background: var(--color-brand-tint);
 }
 
 /* A choice that cannot change, such as the access answer of a draft space, says so by its pointer. */
@@ -2497,7 +2497,7 @@ a.byline-part:hover {
 }
 
 .choice-tile-help {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -2513,7 +2513,7 @@ a.byline-part:hover {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   background: var(--color-subtle);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   font-weight: var(--weight-strong);
 }
@@ -2613,7 +2613,7 @@ a.byline-part:hover {
 
 .security-tile-not_started {
   background: var(--color-subtle);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* On a narrow screen the count wraps under the text, so the title keeps its room. */
@@ -2632,7 +2632,7 @@ a.byline-part:hover {
 
 .security-step-why,
 .security-step-figures {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -2651,7 +2651,7 @@ a.byline-part:hover {
 
 .security-substep-state {
   margin-inline-start: var(--space-1);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .security-substep-attention > .security-substep-state {
@@ -2678,7 +2678,7 @@ a.byline-part:hover {
   display: flex;
   flex: none;
   padding-block-start: var(--space-1);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 :dir(rtl) .security-step-arrow svg {
@@ -2709,7 +2709,7 @@ a.byline-part:hover {
 
 .security-card > p {
   flex: 1;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -2779,7 +2779,7 @@ a.byline-part:hover {
 
 .role-name {
   flex: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* The roles someone holds in a space: each opens to show its permissions (spec 049). */
@@ -2846,17 +2846,17 @@ a.byline-part:hover {
 
 /* The start screen is always first and shown: drawn pale, as locked (NAV-139). */
 .customise-row.locked {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .customise-row.dragging {
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 .customise-grip {
   display: inline-flex;
   inline-size: var(--size-twist);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   cursor: grab;
 }
 
@@ -2920,7 +2920,7 @@ a.byline-part:hover {
   align-items: center;
   padding-inline: var(--space-3);
   border-block-end: 2px solid transparent;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -2932,8 +2932,8 @@ a.byline-part:hover {
 }
 
 .account-tabs a[aria-current='page'] {
-  border-block-end-color: var(--color-accent);
-  color: var(--color-accent);
+  border-block-end-color: var(--color-brand);
+  color: var(--color-brand);
 }
 
 @media (max-width: 50rem) {
@@ -3060,7 +3060,7 @@ a.byline-part:hover {
 
 .profile-invite,
 .profile-locked {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .profile-locked {
@@ -3102,7 +3102,7 @@ a.byline-part:hover {
   border: 0;
   border-radius: var(--radius);
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   font-weight: var(--weight-regular);
   white-space: nowrap;

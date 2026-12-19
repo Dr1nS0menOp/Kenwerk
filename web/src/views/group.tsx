@@ -40,7 +40,7 @@ export function GroupView({ id }: { id: string }) {
       <ul className="plain-list">
         {q.data.members.map((m) => (
           <li key={m.id} className="row">
-            <span className="grow">
+            <span className="spread">
               <PersonName id={m.id} name={m.display_name} />
             </span>
             {!managed && (

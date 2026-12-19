@@ -166,7 +166,7 @@ function AttentionList() {
         <HealthAttention checks={checks} />
         {items.map((item) => (
           <li key={item.kind} className="note note-error">
-            <span className="grow">{t(`summary.item_${item.kind}`, { count: item.count })}</span>
+            <span className="spread">{t(`summary.item_${item.kind}`, { count: item.count })}</span>
             {ATTENTION_LINKS[item.kind] && (
               <Link href={ATTENTION_LINKS[item.kind] ?? ''}>{t('summary.look')}</Link>
             )}
@@ -179,7 +179,7 @@ function AttentionList() {
           <ul className="plain-list">
             {unmanaged.map((s) => (
               <li key={s.id} className="row">
-                <Link href={`/spaces/${s.key}`} className="grow">
+                <Link href={`/spaces/${s.key}`} className="spread">
                   {s.name}
                 </Link>
                 <button type="button" className="ghost" onClick={() => setHanding(s)}>
@@ -196,7 +196,7 @@ function AttentionList() {
           <ul className="plain-list">
             {orphaned.map((page) => (
               <li key={page.id} className="row">
-                <span className="grow">{t('summary.orphanedPage', { space: page.space_name })}</span>
+                <span className="spread">{t('summary.orphanedPage', { space: page.space_name })}</span>
                 <button type="button" className="ghost" onClick={() => setRecovering(page)}>
                   {t('summary.recoverPage')}
                 </button>

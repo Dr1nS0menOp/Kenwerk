@@ -155,7 +155,7 @@
   padding: var(--space-2) var(--space-3);
   border: 1px dashed var(--color-guide);
   border-radius: var(--radius);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .images-hint {
@@ -206,7 +206,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   margin: 0 0 var(--space-2);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   user-select: none;
 }
@@ -292,7 +292,7 @@
 .ProseMirror-selectednode.status-mark,
 .ProseMirror-selectednode.date-mark,
 .ProseMirror-selectednode.doc-image img {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
 }
 
 /* Images. */
@@ -331,7 +331,7 @@
 
 .doc-image figcaption {
   margin-block-start: var(--space-1);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -387,7 +387,7 @@
   margin: 0;
   padding: var(--space-3) var(--space-2);
   border-inline-end: 1px solid var(--color-line);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-family: var(--font-mono);
   font-size: var(--text-code);
   list-style: none;
@@ -436,8 +436,8 @@
 }
 
 .find-current {
-  background: var(--color-accent-tint);
-  outline: 2px solid var(--color-accent);
+  background: var(--color-brand-tint);
+  outline: 2px solid var(--color-brand);
 }
 
 /* The lists at the cursor: the slash menu, emoji after a colon and people after @. */
@@ -447,7 +447,7 @@
 
 /* The slash and the words after it while the slash menu is open; never stored (EDT-185). */
 .slash-typed {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 /* The slash menu (EDT-184): one flat list in a card with a soft shadow, no lines between rows. */
@@ -486,7 +486,7 @@
 
 .slash-row:hover,
 .slash-row.active {
-  border-inline-start-color: var(--color-accent);
+  border-inline-start-color: var(--color-brand);
   background: var(--color-subtle);
 }
 
@@ -505,7 +505,7 @@
 }
 
 .slash-description {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -527,7 +527,7 @@
 
 .slash-more:hover,
 .slash-more.active {
-  border-inline-start-color: var(--color-accent);
+  border-inline-start-color: var(--color-brand);
   background: var(--color-subtle);
 }
 
@@ -535,7 +535,7 @@
   display: inline-flex;
   justify-content: center;
   inline-size: var(--size-control);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* An entry's icon on a square tile, the same in the slash menu and the dialog (EDT-191). */
@@ -576,7 +576,7 @@
   display: inline-flex;
   flex: none;
   gap: var(--space-0-5);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
 }
 
@@ -624,18 +624,18 @@
 .suggestion-group {
   display: block;
   padding: var(--space-2) var(--space-2) var(--space-1);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
 .suggestion svg {
   flex: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .suggestion.active,
 .suggestion:hover {
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
   color: var(--color-ink);
 }
 
@@ -682,7 +682,7 @@
   inline-size: var(--size-twist);
   block-size: var(--size-twist);
   border-radius: var(--radius);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   cursor: grab;
 }
 
@@ -693,7 +693,7 @@
 .beside-line {
   position: absolute;
   z-index: var(--layer-sticky);
-  border-inline-start: 2px dashed var(--color-accent);
+  border-inline-start: 2px dashed var(--color-brand);
   pointer-events: none;
 }
 
@@ -717,7 +717,7 @@
   min-block-size: var(--size-twist);
   padding: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* The grip of a list item stands in the margin of the list. */
@@ -726,7 +726,7 @@
   z-index: var(--layer-sticky);
   display: inline-flex;
   margin-inline-start: calc(-1 * var(--space-3));
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   cursor: grab;
 }
 
@@ -743,7 +743,7 @@
   inline-size: var(--space-3);
   block-size: var(--space-3);
   border-radius: var(--radius);
-  background: var(--color-accent);
+  background: var(--color-brand);
   cursor: nwse-resize;
   touch-action: none;
 }
@@ -767,7 +767,7 @@
 }
 
 .doc-image[data-line='grey'] img {
-  border-color: var(--color-muted);
+  border-color: var(--color-ink-muted);
 }
 
 .doc-image[data-line='yellow'] img {
@@ -820,7 +820,7 @@
 }
 
 .chart-axis {
-  fill: var(--color-muted);
+  fill: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -902,7 +902,7 @@ dialog.insert-dialog[open] {
 .insert-enter {
   position: absolute;
   inset-inline-end: var(--space-3);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   pointer-events: none;
 }
@@ -929,9 +929,9 @@ dialog.insert-dialog[open] {
 }
 
 .tabs.vertical [role='tab'][aria-selected='true'] {
-  border-inline-start-color: var(--color-accent);
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  border-inline-start-color: var(--color-brand);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .insert-grid {
@@ -946,7 +946,7 @@ dialog.insert-dialog[open] {
 }
 
 .insert-grid:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
 }
 
 .insert-row {
@@ -969,12 +969,12 @@ dialog.insert-dialog[open] {
 }
 
 .insert-cell.selected {
-  border-inline-start-color: var(--color-accent);
-  background: var(--color-accent-tint);
+  border-inline-start-color: var(--color-brand);
+  background: var(--color-brand-tint);
 }
 
 .insert-cell.selected .insert-tile {
-  background: var(--color-accent);
+  background: var(--color-brand);
   color: var(--color-on-accent);
 }
 
@@ -1003,7 +1003,7 @@ dialog.insert-dialog[open] {
 .insert-description {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1100,7 +1100,7 @@ dialog.insert-dialog[open] {
   }
 
   .tabs.vertical [role='tab'][aria-selected='true'] {
-    border-block-end-color: var(--color-accent);
+    border-block-end-color: var(--color-brand);
     background: none;
   }
 
@@ -1134,7 +1134,7 @@ dialog.insert-dialog[open] {
   min-block-size: var(--size-twist);
   padding: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 @media (hover: none) {
@@ -1187,7 +1187,7 @@ dialog.insert-dialog[open] {
 }
 
 .table-frame.active {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
 }
 
 .table-frame .menu-list {
@@ -1195,7 +1195,7 @@ dialog.insert-dialog[open] {
 }
 
 /* The button in the top end corner of the cell with the cursor (EDT-209). */
-.table-cell {
+.cell-corner {
   position: absolute;
   pointer-events: auto;
 }
@@ -1211,18 +1211,18 @@ dialog.insert-dialog[open] {
 }
 
 /* The palette of a cell is only as wide as its swatches, and the current colour is ringed. */
-.table-cell .menu-sub-list {
+.cell-corner .menu-sub-list {
   min-inline-size: 0;
 }
 
-.table-cell .menu-swatches [aria-checked='true'] .swatch {
-  outline: 2px solid var(--color-accent);
+.cell-corner .menu-swatches [aria-checked='true'] .swatch {
+  outline: 2px solid var(--color-brand);
   outline-offset: 1px;
 }
 
 .table-cell-button[aria-expanded='true'] {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
 }
 
 /* The bar under the table, centred on it and lying over what follows (EDT-213). */
@@ -1237,14 +1237,14 @@ dialog.insert-dialog[open] {
 }
 
 /* The cell menu covers the table, and the bar steps aside while it is open. */
-.table-frame:has(.table-cell [aria-expanded='true']) .table-bar {
+.table-frame:has(.cell-corner [aria-expanded='true']) .table-bar {
   visibility: hidden;
 }
 
 /* An open menu of the bar shows on its button: Table settings in the accent on the tint (EDT-214). */
 .table-bar .tool[aria-expanded='true'] {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 /* A switch that is on: accent words on the tint and a short bar on its start edge, with a tick. */
@@ -1253,8 +1253,8 @@ dialog.insert-dialog[open] {
 }
 
 .table-bar .menu-list [role='menuitemcheckbox'][aria-checked='true'] {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
   font-weight: var(--weight-regular);
 }
 
@@ -1264,7 +1264,7 @@ dialog.insert-dialog[open] {
   inset-inline-start: var(--space-0-5);
   inline-size: var(--space-0-5);
   border-radius: var(--radius);
-  background: var(--color-accent);
+  background: var(--color-brand);
   content: '';
 }
 
@@ -1291,7 +1291,7 @@ dialog.insert-dialog[open] {
   border-color: var(--color-guide);
   border-radius: var(--radius-round);
   background: var(--color-surface);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   opacity: 0.6;
   pointer-events: auto;
 }
@@ -1302,14 +1302,14 @@ dialog.insert-dialog[open] {
 
 .table-select-all:hover,
 .table-select-all:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-brand);
   opacity: 1;
 }
 
 /* The hint in an empty cell with the cursor (EDT-196): never stored, gone at the first character. */
 .cell-hint {
   position: absolute;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
   pointer-events: none;
   user-select: none;
@@ -1341,7 +1341,7 @@ dialog.insert-dialog[open] {
 
 .table-edge:hover,
 .table-edge:focus-visible {
-  background: var(--color-accent);
+  background: var(--color-brand);
 }
 
 /* The handle and the plus of the row and column in use. Half on the edge, so a table that
@@ -1394,7 +1394,7 @@ dialog.insert-dialog[open] {
   border-color: var(--color-guide);
   border-radius: var(--radius-card);
   background: var(--color-surface);
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 /* Faint at rest, so the table reads first; whole under the pointer, in use or open (EDT-216). */
@@ -1413,7 +1413,7 @@ dialog.insert-dialog[open] {
 
 .table-drop {
   position: absolute;
-  background: var(--color-accent);
+  background: var(--color-brand);
 }
 
 .table-drop.row-line {
@@ -1443,8 +1443,8 @@ dialog.insert-dialog[open] {
 }
 
 .size-cell.on {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+  border-color: var(--color-brand);
+  background: var(--color-brand);
 }
 
 /* Table columns that can be dragged. */
@@ -1453,7 +1453,7 @@ dialog.insert-dialog[open] {
   inset-block: 0;
   inset-inline-end: 0;
   inline-size: 3px;
-  background: var(--color-accent);
+  background: var(--color-brand);
   pointer-events: none;
 }
 
@@ -1481,7 +1481,7 @@ dialog.insert-dialog[open] {
 }
 
 .dynamic.selected {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
   outline-offset: var(--space-1);
 }
 
@@ -1490,7 +1490,7 @@ dialog.insert-dialog[open] {
   align-items: center;
   gap: var(--space-2);
   justify-content: space-between;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   margin-block-end: var(--space-1);
 }
@@ -1556,7 +1556,7 @@ dialog.insert-dialog[open] {
 }
 
 .anchor-mark {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -1733,7 +1733,7 @@ dialog.insert-dialog[open] {
   list-style: none;
 }
 
-.block-people.grid {
+.block-people.tiled {
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
 }
 
@@ -1759,5 +1759,5 @@ dialog.insert-dialog[open] {
 }
 
 .block-timeline circle {
-  fill: var(--color-accent);
+  fill: var(--color-brand);
 }

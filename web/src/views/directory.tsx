@@ -136,7 +136,7 @@ export function DirectoryView({ me }: { me: Me }) {
       >
         <input
           type="search"
-          className="grow"
+          className="spread"
           value={input}
           aria-label={t('directory.filter')}
           placeholder={t('directory.filter')}

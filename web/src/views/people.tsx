@@ -80,7 +80,7 @@ export function PeopleView() {
       >
         <input
           type="search"
-          className="grow"
+          className="spread"
           value={input}
           aria-label={t('people.filter')}
           placeholder={t('people.filter')}

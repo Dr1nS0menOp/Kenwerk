@@ -369,7 +369,7 @@ function AddHolder({
             setPicked(null);
           }}
         >
-          <span className="grow">{t('access.giveTo', { name: picked.name })}</span>
+          <span className="spread">{t('access.giveTo', { name: picked.name })}</span>
           <RoleSelect
             roles={roles}
             value={roleId}

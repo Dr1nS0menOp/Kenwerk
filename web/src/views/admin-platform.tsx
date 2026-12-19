@@ -225,7 +225,7 @@ export function OutgoingTab() {
         <ul className="plain-list">
           {hosts.map((h) => (
             <li key={h} className="row">
-              <span className="grow">{h}</span>
+              <span className="spread">{h}</span>
               <button
                 type="button"
                 className="ghost"

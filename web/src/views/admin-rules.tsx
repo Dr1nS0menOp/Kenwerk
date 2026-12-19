@@ -641,7 +641,7 @@ export function Categories() {
       <ul className="plain-list">
         {q.data?.categories.map((c) => (
           <li key={c.id} className="row">
-            <span className="grow">{c.name}</span>
+            <span className="spread">{c.name}</span>
             <button type="button" className="ghost" onClick={() => remove.mutate(c.id)}>
               {t('common.remove')}
             </button>

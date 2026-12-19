@@ -174,7 +174,7 @@ export function CellMenu({
   return (
     // The menu key and Shift F10 open this menu on keydown; the browser's own menu that the
     // same keys bring a moment later lands on the focused entry, and must not cover it.
-    <div ref={holder} className="table-cell" onContextMenu={(e) => e.preventDefault()}>
+    <div ref={holder} className="cell-corner" onContextMenu={(e) => e.preventDefault()}>
       <Menu
         label={`${label} (${t('table.cellMenuKeys')})`}
         trigger={<IconChevronDown size={CELL_ICON_SIZE} />}

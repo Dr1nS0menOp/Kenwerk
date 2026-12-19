@@ -43,7 +43,7 @@ export function ShortcutsForm({ space }: { space: Space }) {
       <ul className="page-list">
         {list.map((s, at) => (
           <li key={s.id ?? s.label}>
-            <span className="grow">{s.label}</span>
+            <span className="spread">{s.label}</span>
             <span className="muted">{s.target}</span>
             <button
               type="button"
@@ -88,7 +88,7 @@ export function ShortcutsForm({ space }: { space: Space }) {
           onChange={(e) => setLabel(e.target.value)}
         />
         <input
-          className="grow"
+          className="spread"
           value={target}
           aria-label={t('shortcutLinks.target')}
           placeholder={t('shortcutLinks.target')}

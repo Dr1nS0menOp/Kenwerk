@@ -192,7 +192,7 @@ function SizedList({ title, rows }: { title: string; rows: Sized[] }) {
         {rows.map((r, i) => (
           // A report by size can hold the same name twice, and a row never moves.
           <li key={`${i}-${r.name}`} className="row">
-            <span className="grow">{r.name}</span>
+            <span className="spread">{r.name}</span>
             <span className="muted">{formatSize(r.size)}</span>
           </li>
         ))}

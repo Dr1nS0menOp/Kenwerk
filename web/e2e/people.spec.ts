@@ -725,7 +725,7 @@ test('a failing accent is refused by name, and a good pair is used before login'
     await expect(fresh.getByText('Our Wiki')).toBeVisible();
     await expect(fresh.getByText('Welcome, colleague.')).toBeVisible();
     const accent = await fresh.evaluate(() =>
-      document.documentElement.style.getPropertyValue('--color-accent'),
+      document.documentElement.style.getPropertyValue('--color-brand'),
     );
     expect(accent).toContain('#7a1fa2');
     await fresh.context().close();
