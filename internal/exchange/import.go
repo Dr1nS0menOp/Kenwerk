@@ -534,6 +534,20 @@ func recordReason(result *ImportResult, state string, cause error) {
 	}
 }
 
+// statesBefore lists the states a run can be in when a job ends it in this state: a read ends a run
+// that is reading, a carry-out one that is running, and a failure can come from either.
+func statesBefore(state string) []string {
+	switch state {
+	case importReady:
+		return []string{importReading}
+	case importDone:
+		return []string{importRunning}
+	case importFailed:
+		return []string{importReading, importRunning}
+	}
+	return nil
+}
+
 func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRun, result *ImportResult, state string, cause error) {
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
@@ -553,12 +567,13 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 		// A run that is done needs its choices no more, and they say who people were (D21). One that
 		// failed keeps them, so that it can go on where it stopped, until it is purged.
 		// A report that is counted again keeps the end of its first read, so the accounts it lists are
-		// cleared a day after that read however often it is counted (spec 119, D45). A read that ends
-		// after something else took the run over writes nothing.
+		// cleared a day after that read however often it is counted (spec 119, D45). A job that ends
+		// after something else took the run over, such as the clean-up of a read that took too long,
+		// writes nothing: a run ends only from the states that lead to this one.
 		tag, err := tx.Exec(finish, `UPDATE import_runs SET state = $2, report = $3,
 			finished_at = CASE WHEN $2 = $5 THEN COALESCE(finished_at, now()) ELSE now() END,
 			people_map = CASE WHEN $2 = $4 THEN '{}'::jsonb ELSE people_map END
-			WHERE id = $1 AND ($2 <> $5 OR state = $6)`, run.ID, state, raw, importDone, importReady, importReading)
+			WHERE id = $1 AND state = ANY($6)`, run.ID, state, raw, importDone, importReady, statesBefore(state))
 		if err != nil {
 			return err
 		}
@@ -584,16 +599,7 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 // PurgeImports removes uploads that were read and never carried out, and those of imports
 // from Confluence that stopped and were not taken up again (spec 119, D8).
 func (s *Service) PurgeImports(ctx context.Context) error {
-	// A run that is reading again, for a count of its report, whose job is gone (cancelled, lost to a
-	// crash, or its last write failed) would stay reading for good, with its upload and the accounts
-	// of its report. One whose job is queued or running is left to that job.
-	rows, err := s.pool.Query(ctx, `SELECT `+importColumns+` FROM import_runs
-		WHERE finished_at < now() - $2::interval AND (state = $1
-			OR state = $3 AND kind = $4 AND object_key <> ''
-			OR state = $5 AND kind = $4 AND object_key <> '' AND jsonb_typeof(report->'confluence') = 'object'
-				AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $6 AND status IN ('queued', 'running')
-					AND payload->>'run_id' = import_runs.id::text))`,
-		importReady, reportLifetime.String(), importFailed, KindConfluence, importReading, JobKindImportRead)
+	rows, err := s.pool.Query(ctx, `SELECT `+importColumns+` FROM import_runs WHERE `+runIsDue, purgeArgs()...)
 	if err != nil {
 		return err
 	}
@@ -602,16 +608,63 @@ func (s *Service) PurgeImports(ctx context.Context) error {
 		return err
 	}
 	for _, run := range due {
-		if err := s.store.Delete(ctx, run.objectKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
-			return err
-		}
-		// Nobody can take the run up again, so the choices and the list of accounts go with its upload (D21).
-		if _, err := s.pool.Exec(ctx, `UPDATE import_runs SET state = $2, object_key = '', people_map = '{}',
-			report = report #- '{confluence,accounts}' #- '{confluence,groups}' WHERE id = $1`, run.ID, importFailed); err != nil {
+		if err := s.purgeRun(ctx, run); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// A read that no job makes any more has no end to count the lifetime of a report from. It is cleared
+// when it is older than a job may run (an hour) with room for the queue to settle a lost job.
+const stuckReadLimit = 2 * time.Hour
+
+// staleReadReason is what a person sees of a first read that was cleared for taking too long.
+const staleReadReason = "The file was not read in time, so the upload was removed. Upload it again."
+
+// runIsDue is the test of a run whose upload goes, with the arguments of purgeArgs. One condition
+// serves the list and the change of each run, so a run that went on after it was listed is left alone.
+//   - A report that was read and never carried out, a day after its read.
+//   - An import from Confluence that stopped and was not taken up again.
+//   - A run that is reading again, for a count of its report, whose job is gone (cancelled, lost to a
+//     crash, or its last write failed): it would stay reading for good, with its upload and the
+//     accounts of its report. One whose job is queued or running is left to that job.
+//   - A first read whose job is gone, past the limit of a job.
+const runIsDue = `((finished_at < now() - $2::interval AND (state = $1
+		OR state = $3 AND kind = $4 AND object_key <> ''
+		OR state = $5 AND kind = $4 AND object_key <> '' AND jsonb_typeof(report->'confluence') = 'object'
+			AND ` + noReadJobWaits + `))
+	OR (state = $5 AND finished_at IS NULL AND object_key <> '' AND created_at < now() - $7::interval
+		AND ` + noReadJobWaits + `))`
+
+// noReadJobWaits is true for a run whose read job is neither queued nor running.
+const noReadJobWaits = `NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $6 AND status IN ('queued', 'running')
+	AND payload->>'run_id' = import_runs.id::text)`
+
+func purgeArgs() []any {
+	return []any{importReady, reportLifetime.String(), importFailed, KindConfluence, importReading, JobKindImportRead, stuckReadLimit.String()}
+}
+
+// purgeRun removes the upload of a run and ends it, if it is still due once its row is locked. The
+// change comes first, in one transaction with the removal: a run that was taken up again meanwhile
+// changes nothing and keeps its upload, and a removal that fails leaves the run as it was.
+func (s *Service) purgeRun(ctx context.Context, run ImportRun) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Nobody can take the run up again, so the choices and the list of accounts go with its upload (D21).
+		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3, object_key = '', people_map = '{}', finished_at = COALESCE(finished_at, now()),
+			report = CASE WHEN state = $5 AND finished_at IS NULL THEN report || jsonb_build_object('reason', $9::text) ELSE report END #- '{confluence,accounts}' #- '{confluence,groups}'
+			WHERE id = $8 AND `+runIsDue, append(purgeArgs(), run.ID, staleReadReason)...)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		if err := s.store.Delete(ctx, run.objectKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+		return nil
+	})
 }
 
 // touchedPage is an imported page that someone else has changed since.
