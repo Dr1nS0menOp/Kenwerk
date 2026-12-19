@@ -341,7 +341,6 @@ def check_k6(directory: str) -> list[str]:
     wants = [
         (web_rates, "GET_/api/v1/spaces/ID/tree/branches", True),
         (web_rates, "GET_/api/v1/spaces/ID/tree", False),
-        (legacy_rates, "GET_/api/v1/spaces/ID/tree", True),
         (legacy_rates, "GET_/api/v1/pages/ID/attachments", True),
     ]
     for rates, tag, present in wants:

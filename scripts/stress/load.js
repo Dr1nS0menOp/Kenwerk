@@ -142,6 +142,9 @@ const LOOK_AT_LIST_S = 1; // the list is read after the last letter
 const DETAILS_PANEL_SHARE = 0.1; // of page reads, the share in which the panel with the files is opened
 const TREE_SHARE = 0.2; // of page reads, the share that read the tree: as in the legacy model
 
+// Each virtual user has its own copy of this: whether it has read a page yet in this run.
+let hasOpenedSpace = false;
+
 const json = { headers: { "Content-Type": "application/json", Origin: base } };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
@@ -229,7 +232,9 @@ function searching() {
 
 function reading() {
   const page = pick(seed.readable_pages);
-  const wantsTree = Math.random() < TREE_SHARE;
+  // A person who arrives in a space sees its tree first; in the web model that is the branch tree.
+  const wantsTree = (!legacy && !hasOpenedSpace) || Math.random() < TREE_SHARE;
+  hasOpenedSpace = true;
   const r = get(`/api/v1/pages/${page}`, "page", wantsTree);
   if (legacy) {
     get(`/api/v1/pages/${page}/attachments`, "attachments");

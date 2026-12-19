@@ -96,7 +96,9 @@ start() {
 stop() {
   stop_server
   psql "$KENWERK_TEST_DATABASE_URL" -q -c "DROP DATABASE IF EXISTS $db WITH (FORCE)"
-  rm -rf "$state"
+  # The results folder lives in the state folder by default and outlives the server: CI uploads it
+  # when a check fails.
+  find "$state" -mindepth 1 -maxdepth 1 ! -name out -exec rm -rf {} +
 }
 
 case "${1:-}" in
