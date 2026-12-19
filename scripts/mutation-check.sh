@@ -6682,7 +6682,7 @@ mutate "the wait of every pool is shown under the pool of requests" internal/db/
 mutate "a job is timed as waiting at every claim" internal/jobs/jobs.go \
   's.replace("if j.firstClaim {", "if true {")' $jobs -run '^TestAJobBackInTheQueueIsNotTimedAsWaitingAgain$'
 mutate "a job that is too early counts as a run" internal/jobs/jobs.go \
-  's.replace("if !errors.Is(runErr, ErrNotYet) {\n\t\ts.runs.Observe", "if true {\n\t\ts.runs.Observe")' $jobs -run '^TestAJobBackInTheQueueIsNotTimedAsWaitingAgain$'
+  's.replace("if !errors.Is(err, ErrNotYet) {\n\t\ts.runs.Observe", "if true {\n\t\ts.runs.Observe")' $jobs -run '^TestAJobBackInTheQueueIsNotTimedAsWaitingAgain$'
 mutate "the wait of a job is not read from its creation" internal/jobs/jobs.go \
   's.replace("extract(epoch FROM now() - created_at)::float8, started_at IS NULL", "extract(epoch FROM now() - now())::float8, started_at IS NULL")' $jobs -run '^TestAJobWaitIsTimedFromItsQueuingToItsFirstClaim$'
 mutate "a failed event is timed as handled" internal/events/consumer.go \
@@ -6694,7 +6694,7 @@ mutate "the time from the writing runs from the sequencing" internal/events/lags
 mutate "the age of the oldest event runs from its sequencing" internal/events/upkeep.go \
   's.replace("min(w.created_at)", "min(w.sequenced_at)")' $ev -run '^TestTheAgeOfTheOldestEventPastACursorRunsFromItsWriting$'
 mutate "metrics leave out the histograms" internal/httpapi/handlers_metrics.go \
-  's.replace("busy), histograms...); err != nil {", "busy)); err != nil {")' $app -run '^TestMetricsShowTheTimingOfJobsAndEvents$'
+  's.replace("histograms = s.deps.Histograms()", "histograms = nil")' $app -run '^TestMetricsShowTheTimingOfJobsAndEvents$'
 mutate "the consumers of a node are not timed" internal/app/events.go \
   's.replace(", Lags: a.eventLags}", "}")' $app -run '^TestMetricsShowTheTimingOfJobsAndEvents$'
 
