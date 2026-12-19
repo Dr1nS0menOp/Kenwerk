@@ -5,6 +5,7 @@ package webui
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -137,11 +138,39 @@ func TestARangeIsAnsweredFromThePlainFile(t *testing.T) {
 	}
 }
 
-// Apart from the encoding and the length, the copy is answered as the file is.
+// The copy is sent whole, so it must not offer ranges: a client that took the offer would count
+// bytes of the packed file against a length it never saw as plain bytes.
+func TestACopyDoesNotOfferRanges(t *testing.T) {
+	rec := get(t, http.MethodGet, "/assets/app-a1.js", "Accept-Encoding", "br")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "br" {
+		t.Fatalf("%d with encoding %q", rec.Code, rec.Header().Get("Content-Encoding"))
+	}
+	if got := rec.Header().Get("Accept-Ranges"); got == "bytes" {
+		t.Fatalf("Accept-Ranges %q on an answer that cannot be ranged", got)
+	}
+}
+
+// A condition the file has no tag to meet is answered 412 by the plain file. The copy must not
+// start an answer it then cannot finish: a length and an encoding with no body.
+func TestAnIfMatchRequestIsAnsweredFromThePlainFile(t *testing.T) {
+	rec := get(t, http.MethodGet, "/assets/app-a1.js", "Accept-Encoding", "br", "If-Match", `"some-tag"`)
+	if rec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("status %d, want 412", rec.Code)
+	}
+	if rec.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("a refusal of the plain file carries no encoding: %q", rec.Header().Get("Content-Encoding"))
+	}
+	if length := rec.Header().Get("Content-Length"); length != "" && length != strconv.Itoa(rec.Body.Len()) {
+		t.Fatalf("Content-Length %s promises more than the %d bytes sent", length, rec.Body.Len())
+	}
+}
+
+// Apart from the encoding and the length, the copy is answered as the file is. The plain file
+// offers ranges and the copy does not (TestACopyDoesNotOfferRanges).
 func TestACopyIsAnsweredWithTheHeadersOfThePlainFile(t *testing.T) {
 	plain := get(t, http.MethodGet, "/assets/app-a1.js")
 	packed := get(t, http.MethodGet, "/assets/app-a1.js", "Accept-Encoding", "br")
-	skipped := map[string]bool{"Content-Encoding": true, "Content-Length": true}
+	skipped := map[string]bool{"Content-Encoding": true, "Content-Length": true, "Accept-Ranges": true}
 	for header, values := range plain.Header() {
 		if skipped[header] {
 			continue

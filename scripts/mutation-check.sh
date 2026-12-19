@@ -6682,13 +6682,19 @@ mutate "a weight outside 0 to 1 is taken as written" internal/webui/encoding.go 
 mutate "x-gzip is not read as gzip" internal/webui/encoding.go \
   's.replace("if name == \"x-gzip\" {", "if name == \"\" {")' $webui
 mutate "a range is answered from the packed copy" internal/webui/webui.go \
-  's.replace("if r.Header.Get(\"Range\") != \"\" {\n\t\treturn false\n\t}", "if false {\n\t\treturn false\n\t}")' $webui
+  's.replace("if r.Header.Get(\"Range\") != \"\" || r.Header.Get(\"If-Match\") != \"\" {", "if r.Header.Get(\"If-Match\") != \"\" {")' $webui
+mutate "an If-Match request is answered from the packed copy" internal/webui/webui.go \
+  's.replace("if r.Header.Get(\"Range\") != \"\" || r.Header.Get(\"If-Match\") != \"\" {", "if r.Header.Get(\"Range\") != \"\" {")' $webui
+mutate "a packed copy offers ranges it cannot serve" internal/webui/webui.go \
+  's.replace("\tw.WriteHeader(http.StatusOK)\n\tif r.Method", "\th.Set(\"Accept-Ranges\", \"bytes\")\n\tw.WriteHeader(http.StatusOK)\n\tif r.Method")' $webui
+mutate "a HEAD answer for a packed copy carries the body" internal/webui/webui.go \
+  's.replace("if r.Method == http.MethodHead {\n\t\treturn true", "if false {\n\t\treturn true")' $webui
 mutate "an answer about an asset does not say it varies by encoding" internal/webui/webui.go \
   's.replace("h.Add(\"Vary\", \"Accept-Encoding\")", "h.Add(\"X-Kept\", \"Accept-Encoding\")")' $webui
 mutate "a packed copy is sent with the wrong length" internal/webui/webui.go \
   's.replace("strconv.FormatInt(info.Size(), 10)", "strconv.FormatInt(0*info.Size(), 10)")' $webui
 mutate "a packed copy of a file with no known type is left to be guessed" internal/webui/webui.go \
-  's.replace("contentType = \"application/octet-stream\"", "contentType = \"\"")' $webui
+  's.replace("return \"application/octet-stream\"", "return \"\"")' $webui
 mutate "a file outside assets is kept as long as an asset" internal/webui/webui.go \
   's.replace("h.Set(\"Cache-Control\", publicFileMaxAge)", "h.Set(\"Cache-Control\", \"public, max-age=31536000, immutable\")")' $webui
 mutate "a file outside assets has no tag" internal/webui/webui.go \

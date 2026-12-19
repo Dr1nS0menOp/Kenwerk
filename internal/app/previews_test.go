@@ -81,10 +81,21 @@ func TestAMatchingTagNeverGetsAPreviewToSomeoneWhoMayNotReadTheFile(t *testing.T
 	p := newKeptPreview(t)
 	resp, _ := p.e.do(p.viewer.c, http.MethodGet, p.address, "")
 	tag := resp.Header.Get("ETag")
-	for _, headers := range [][]string{nil, {"If-None-Match", tag}, {"If-None-Match", "*"}} {
+	if tag == "" {
+		t.Fatal("the reader got no tag, so the refusals below would prove nothing")
+	}
+	refused := 0
+	for _, headers := range [][]string{nil, {"If-None-Match", tag}, {"If-None-Match", `"another"`}, {"If-None-Match", "*"}} {
 		resp, _ = p.e.do(p.outsider.c, http.MethodGet, p.address, "", headers...)
 		if resp.StatusCode == 200 || resp.StatusCode == http.StatusNotModified {
 			t.Fatalf("someone with no access got %d with %v", resp.StatusCode, headers)
+		}
+		// The tag must not change the answer: one that differed would tell the outsider whether the
+		// tag they hold belongs to a file they cannot see.
+		if refused == 0 {
+			refused = resp.StatusCode
+		} else if resp.StatusCode != refused {
+			t.Fatalf("with %v the outsider got %d, with no header %d", headers, resp.StatusCode, refused)
 		}
 	}
 }
