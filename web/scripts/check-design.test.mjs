@@ -12,7 +12,9 @@ import {
   checkUnusedTokens,
   checkUtility,
   classNamesIn,
+  CONTRAST_PAIRS,
   contrastRatio,
+  parseContrastPairs,
   parseTokens,
 } from './check-design.mjs';
 
@@ -138,18 +140,74 @@ describe('contrast', () => {
     expect(dark.get('--size')).toBe('1px');
   });
 
+  const pair = (foreground, background, minimum) => ({ foreground, background, minimum });
+
   it('checks the light and the dark theme separately', () => {
-    const problems = messages(checkContrast(parseTokens(css), [['a', 'b', 4.5]]));
-    expect(problems).toMatch(/light: a on b is 4\.48:1/);
-    expect(problems).toMatch(/dark: a on b is 1\.66:1/);
+    const problems = messages(checkContrast(parseTokens(css), [pair('--color-a', '--color-b', 4.5)]));
+    expect(problems).toMatch(/light: --color-a on --color-b is 4\.48:1/);
+    expect(problems).toMatch(/dark: --color-a on --color-b is 1\.66:1/);
   });
 
   it('accepts a pair that passes', () => {
-    expect(checkContrast(parseTokens(css), [['a', 'b', 1.5]])).toEqual([]);
+    expect(checkContrast(parseTokens(css), [pair('--color-a', '--color-b', 1.5)])).toEqual([]);
   });
 
   it('refuses a pair without a token', () => {
-    expect(messages(checkContrast(parseTokens(css), [['nope', 'b', 3]]))).toMatch(/no such token/);
+    expect(messages(checkContrast(parseTokens(css), [pair('--color-nope', '--color-b', 3)]))).toMatch(
+      /no such token/,
+    );
+  });
+
+  it('follows a token that names another one, in each theme', () => {
+    const aliased = `:root { --color-a: var(--color-grey); --color-grey: light-dark(#777777, #333333);
+      --color-b: var(--color-page); --color-page: light-dark(#ffffff, #000000); }`;
+    const problems = messages(checkContrast(parseTokens(aliased), [pair('--color-a', '--color-b', 4.5)]));
+    expect(problems).toMatch(/light: --color-a on --color-b is 4\.48:1/);
+    expect(problems).toMatch(/dark: --color-a on --color-b is 1\.66:1/);
+  });
+
+  it('refuses a token that names a missing token or itself, instead of passing it', () => {
+    const broken = `:root { --color-a: var(--color-gone); --color-b: var(--color-c); --color-c: var(--color-b);
+      --color-d: #ffffff; }`;
+    const tokens = parseTokens(broken);
+    expect(messages(checkContrast(tokens, [pair('--color-a', '--color-d', 1)]))).toMatch(/no such token/);
+    expect(messages(checkContrast(tokens, [pair('--color-b', '--color-d', 1)]))).toMatch(/no such token/);
+  });
+
+  it('refuses a value that is no hexadecimal colour, instead of passing it', () => {
+    const named = ':root { --color-a: rgb(0 0 0); --color-b: #ffffff; }';
+    expect(messages(checkContrast(parseTokens(named), [pair('--color-a', '--color-b', 1)]))).toMatch(
+      /not a hexadecimal colour: --color-a/,
+    );
+  });
+});
+
+describe('the contrast pairs file', () => {
+  it('holds the pairs as token names and minimum ratios', () => {
+    const pairs = parseContrastPairs(
+      '{"pairs": [{"foreground": "--color-a", "background": "--color-b", "minimum": 4.5}]}',
+    );
+    expect(pairs).toEqual([{ foreground: '--color-a', background: '--color-b', minimum: 4.5 }]);
+  });
+
+  it.each([
+    ['no list of pairs', '{}'],
+    ['a pair without a minimum', '{"pairs": [{"foreground": "--color-a", "background": "--color-b"}]}'],
+    [
+      'a minimum below 1',
+      '{"pairs": [{"foreground": "--color-a", "background": "--color-b", "minimum": 0}]}',
+    ],
+    [
+      'a name that is no token',
+      '{"pairs": [{"foreground": "ink", "background": "--color-b", "minimum": 3}]}',
+    ],
+  ])('refuses %s', (_name, text) => {
+    expect(() => parseContrastPairs(text)).toThrow(/contrast-pairs\.json/);
+  });
+
+  it('is the list the project is checked against, and names only colour tokens', () => {
+    expect(CONTRAST_PAIRS.length).toBeGreaterThan(50);
+    expect(CONTRAST_PAIRS.every((p) => p.foreground.startsWith('--color-'))).toBe(true);
   });
 });
 
