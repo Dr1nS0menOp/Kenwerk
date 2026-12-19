@@ -4,3 +4,19 @@
  * Sizes, layers and motion live here as semantic classes, because Tailwind has no namespace
  * for --size-*, --layer-*, --weight-* or --motion-*.
  */
+
+/* Base UI places the positioner; the list inside it keeps the look of the legacy menu-list. */
+.menu-positioner {
+  z-index: var(--layer-menu);
+}
+
+.menu-positioner > .menu-list {
+  position: static;
+  inset: auto;
+  max-block-size: var(--available-height);
+}
+
+/* The list itself takes the focus when a pointer opens it; its entries show where the focus is. */
+.menu-positioner > .menu-list:focus {
+  outline: none;
+}

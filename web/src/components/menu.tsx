@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
+// Spike of wave UI0 (spec 123): Menu and MenuSub on Base UI's Menu, with the same props. Entries
+// outside such a menu, as in ContextMenu, keep the plain elements they had.
+import { DirectionProvider } from '@base-ui/react/direction-provider';
+import { Menu as BaseMenu } from '@base-ui/react/menu';
 import {
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
-  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
@@ -17,9 +22,15 @@ const SUB_ARROW_SIZE = 16;
 
 export const ENABLED_ITEMS = '[role^=menuitem]:not(:disabled)';
 const FLOATING_GAP_PX = 4;
-const ENOUGH_MENU_ROOM_PX = 320;
 /** How far a sub-menu that has no room beside its menu moves in, so both stay readable. */
 const SUBMENU_INDENT_PX = 24;
+
+/** Inside a menu built on Base UI: whether choosing an entry leaves it open, and where lists go. */
+interface BaseMenuSettings {
+  keepOpen: boolean;
+  container: HTMLElement | null;
+}
+const BaseMenuContext = createContext<BaseMenuSettings | null>(null);
 
 /** The edges of something on the screen, as `getBoundingClientRect` gives them. */
 export interface ScreenBox {
@@ -72,35 +83,16 @@ export function itemsOf(list: Element | null): HTMLElement[] {
 function isRightToLeft(element: Element): boolean {
   return getComputedStyle(element).direction === 'rtl';
 }
+
+/** Moves the focus to the first entry of a list, unless it is on an entry of it already. */
+function focusFirstEntry(list: Element | null) {
+  if (!list) return;
+  const items = itemsOf(list);
+  if (items.includes(document.activeElement as HTMLElement)) return;
+  items[0]?.focus({ preventScroll: true });
+}
 /** The bars that stay in place while the page, and any menu in it, slides under them. */
 export const FIXED_BARS = '.top, .account-bar, .edit-bar, .toolbar, .find-bar';
-
-/** Where the free screen starts above a button. */
-function freeScreenTop(anchor: DOMRect) {
-  const bars = Array.from(document.querySelectorAll(FIXED_BARS), (bar) => bar.getBoundingClientRect().bottom);
-  return Math.max(0, ...bars.filter((bottom) => bottom <= anchor.top));
-}
-
-/**
- * Places a list on the screen beside its button: below it when it fits or when there is no more
- * room above, else above it, never under a fixed bar, and shorter with its own scrolling when the
- * side it takes has too little room (such as the long menu of a space low in the sidebar).
- */
-function placeBeside(list: HTMLElement, button: HTMLElement) {
-  const anchor = button.getBoundingClientRect();
-  const height = list.offsetHeight;
-  const below = window.innerHeight - anchor.bottom - 2 * FLOATING_GAP_PX;
-  const above = anchor.top - freeScreenTop(anchor) - 2 * FLOATING_GAP_PX;
-  const staysBelow = height <= below || below >= ENOUGH_MENU_ROOM_PX || below >= above;
-  const room = staysBelow ? below : above;
-  const top = staysBelow
-    ? anchor.bottom + FLOATING_GAP_PX
-    : anchor.top - FLOATING_GAP_PX - Math.min(height, room);
-  const left = Math.min(anchor.left, window.innerWidth - list.offsetWidth - FLOATING_GAP_PX);
-  list.style.top = `${Math.max(top, FLOATING_GAP_PX)}px`;
-  list.style.left = `${Math.max(left, FLOATING_GAP_PX)}px`;
-  if (height > room) list.style.maxBlockSize = `${room}px`;
-}
 
 /**
  * How far a menu moves sideways to stay inside the window: on a phone, and in right-to-left,
@@ -111,26 +103,6 @@ export function sidewaysShift(left: number, right: number, windowWidth: number):
     return Math.max(FLOATING_GAP_PX - left, windowWidth - FLOATING_GAP_PX - right);
   if (left < FLOATING_GAP_PX) return FLOATING_GAP_PX - left;
   return 0;
-}
-
-/** A long menu stays on the screen: shorter when that leaves enough, or else above its button. */
-function keepOnScreen(list: HTMLElement, button: HTMLElement) {
-  const sides = list.getBoundingClientRect();
-  const shift = sidewaysShift(sides.left, sides.right, window.innerWidth);
-  // Moved by its own left edge, not by a transform: a transform would become the frame of the
-  // sub-menus inside it, which stand on the screen.
-  if (shift !== 0) {
-    list.style.left = `${list.offsetLeft + shift}px`;
-    list.style.right = 'auto';
-  }
-  const box = list.getBoundingClientRect();
-  if (box.bottom <= window.innerHeight) return;
-  const anchor = button.getBoundingClientRect();
-  const below = window.innerHeight - box.top - FLOATING_GAP_PX;
-  const above = anchor.top - freeScreenTop(anchor) - 2 * FLOATING_GAP_PX;
-  const staysBelow = below >= ENOUGH_MENU_ROOM_PX || below >= above;
-  list.classList.toggle('above', !staysBelow);
-  list.style.maxBlockSize = `${staysBelow ? below : above}px`;
 }
 
 /** The item a key leads to: arrows, Home, End, or the next item that starts with a letter. */
@@ -144,7 +116,11 @@ export function itemForKey(key: string, items: HTMLElement[], at: number): HTMLE
   return after.find((item) => item.textContent?.trim().toLowerCase().startsWith(key.toLowerCase()));
 }
 
-/** A dropdown menu with keyboard support: arrows, Home, End and letters move, Escape and Tab close. */
+/**
+ * A dropdown menu on Base UI's Menu: arrows, Home, End and letters move, Escape and Tab close. Its
+ * list is put inside the menu's own box rather than at the end of the page, so the style rules
+ * that place a menu by where it stands keep working.
+ */
 export function Menu({
   label,
   trigger,
@@ -174,97 +150,82 @@ export function Menu({
   onLeave?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-
-  useLayoutEffect(() => {
-    if (!open || !list.current || !button.current) return;
-    if (floating) placeBeside(list.current, button.current);
-    else keepOnScreen(list.current, button.current);
-  }, [open, floating]);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const direction = root && isRightToLeft(root) ? 'rtl' : 'ltr';
 
   useEffect(() => {
-    if (!open || !floating) return;
-    // A fixed list would stay behind while its button scrolls away; scrolling the list itself,
-    // when it is too long for the room, keeps it open.
-    const close = (e: Event) => {
-      if (list.current?.contains(e.target as Node)) return;
-      setOpen(false);
-    };
-    window.addEventListener('scroll', close, { capture: true, passive: true });
-    return () => window.removeEventListener('scroll', close, { capture: true });
-  }, [open, floating]);
-
-  useEffect(() => {
-    if (!open) return;
-    root.current?.querySelector<HTMLElement>(ENABLED_ITEMS)?.focus();
-    const outside = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', outside);
-    return () => document.removeEventListener('mousedown', outside);
-  }, [open]);
-
-  const keys = (e: KeyboardEvent) => {
-    if (e.key === 'Tab') {
-      setOpen(false);
-      return;
-    }
-    if (e.key === 'Escape') {
-      setOpen(false);
-      button.current?.focus();
-      onLeave?.();
-      return;
-    }
-    // Each list moves among its own entries, so the arrows in a sub-menu stay inside it.
-    const items = itemsOf((e.target as Element).closest('[role=menu]'));
-    const target = itemForKey(e.key, items, items.indexOf(document.activeElement as HTMLElement));
-    if (!target) return;
-    e.preventDefault();
-    target.focus();
-  };
+    if (!open || !root) return;
+    // Base UI focuses the list itself when a pointer opens it; our menus always start on the
+    // first entry, as the keyboard tests expect.
+    const frame = requestAnimationFrame(() => focusFirstEntry(root.querySelector('[role=menu]')));
+    return () => cancelAnimationFrame(frame);
+  }, [open, root]);
 
   return (
-    <div className="menu" ref={root}>
-      <button
-        ref={button}
-        type="button"
-        className={className ?? 'icon'}
-        tabIndex={tabIndex}
-        aria-label={label}
-        title={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        onDragEnter={(e) => {
-          if (opensOnDrag && e.dataTransfer.types.includes(opensOnDrag)) setOpen(true);
-        }}
-      >
-        {trigger}
-      </button>
-      {open && (
-        <div
-          ref={list}
-          role="menu"
-          aria-label={label}
-          className={floating ? 'menu-list floating' : `menu-list ${align}`}
-          onKeyDown={keys}
-          onClick={keepOpen ? undefined : () => setOpen(false)}
-          onDrop={() => setOpen(false)}
+    <div className="menu" ref={setRoot}>
+      <DirectionProvider direction={direction}>
+        <BaseMenu.Root
+          open={open}
+          modal={false}
+          onOpenChange={(next, details) => {
+            setOpen(next);
+            if (!next && details.reason === 'escape-key') onLeave?.();
+          }}
         >
-          {children}
-        </div>
-      )}
+          <BaseMenu.Trigger
+            className={className ?? 'icon'}
+            tabIndex={tabIndex}
+            aria-label={label}
+            title={label}
+            onDragEnter={(e) => {
+              if (opensOnDrag && e.dataTransfer.types.includes(opensOnDrag)) setOpen(true);
+            }}
+          >
+            {trigger}
+          </BaseMenu.Trigger>
+          <BaseMenu.Portal container={root}>
+            <BaseMenu.Positioner
+              className="menu-positioner"
+              side="bottom"
+              align={floating ? 'start' : align}
+              sideOffset={FLOATING_GAP_PX}
+              collisionPadding={FLOATING_GAP_PX}
+              positionMethod={floating ? 'fixed' : 'absolute'}
+            >
+              <BaseMenu.Popup
+                aria-label={label}
+                className={floating ? 'menu-list floating' : `menu-list ${align}`}
+                onDrop={() => setOpen(false)}
+              >
+                <BaseMenuContext.Provider value={{ keepOpen: keepOpen ?? false, container: root }}>
+                  {children}
+                </BaseMenuContext.Provider>
+              </BaseMenu.Popup>
+            </BaseMenu.Positioner>
+          </BaseMenu.Portal>
+        </BaseMenu.Root>
+      </DirectionProvider>
     </div>
   );
 }
 
 export function MenuItem({ children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  const settings = useContext(BaseMenuContext);
+  if (!settings) {
+    return (
+      <button type="button" role="menuitem" {...rest}>
+        {children}
+      </button>
+    );
+  }
   return (
-    <button type="button" role="menuitem" {...rest}>
+    <BaseMenu.Item
+      closeOnClick={!settings.keepOpen}
+      disabled={rest.disabled}
+      render={<button type="button" {...rest} />}
+    >
       {children}
-    </button>
+    </BaseMenu.Item>
   );
 }
 
@@ -273,10 +234,18 @@ export function MenuLink({
   children,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+  const settings = useContext(BaseMenuContext);
+  if (!settings) {
+    return (
+      <Link href={href} role="menuitem" {...rest}>
+        {children}
+      </Link>
+    );
+  }
   return (
-    <Link href={href} role="menuitem" {...rest}>
+    <BaseMenu.Item closeOnClick render={<Link href={href} {...rest} />}>
       {children}
-    </Link>
+    </BaseMenu.Item>
   );
 }
 
@@ -286,15 +255,93 @@ export function MenuDownload({
   children,
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+  const settings = useContext(BaseMenuContext);
+  if (!settings) {
+    return (
+      <a href={href} role="menuitem" {...rest}>
+        {children}
+      </a>
+    );
+  }
   return (
-    <a href={href} role="menuitem" {...rest}>
+    <BaseMenu.LinkItem href={href} {...rest}>
       {children}
-    </a>
+    </BaseMenu.LinkItem>
   );
 }
 
 export function MenuSeparator() {
   return <div role="separator" className="menu-separator" />;
+}
+
+/**
+ * An entry that opens a sub-menu. Resting the pointer on it shows the sub-menu; a click, Enter,
+ * Space or the arrow towards the end side opens it and focuses its first entry; the arrow towards
+ * the start side and Escape close it and return to the entry. Choosing an entry in it closes the
+ * whole menu.
+ */
+export function MenuSub(props: { label: string; icon?: ReactNode; className?: string; children: ReactNode }) {
+  const settings = useContext(BaseMenuContext);
+  if (!settings) return <PlainMenuSub {...props} />;
+  return <BaseMenuSub {...props} container={settings.container} />;
+}
+
+/** The sub-menu inside a menu on Base UI. Opened on purpose, it starts on its first entry. */
+function BaseMenuSub({
+  label,
+  icon,
+  className,
+  children,
+  container,
+}: {
+  label: string;
+  icon?: ReactNode;
+  className?: string;
+  children: ReactNode;
+  container: HTMLElement | null;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const [chosen, setChosen] = useState(false);
+
+  useEffect(() => {
+    if (!chosen) return;
+    const frame = requestAnimationFrame(() => focusFirstEntry(list.current));
+    return () => cancelAnimationFrame(frame);
+  }, [chosen]);
+
+  return (
+    <div className="menu-sub">
+      <BaseMenu.SubmenuRoot
+        onOpenChange={(next, details) => setChosen(next && details.reason !== 'trigger-hover')}
+      >
+        <BaseMenu.SubmenuTrigger
+          className={className}
+          label={label}
+          render={<button type="button" />}
+          nativeButton
+        >
+          {icon}
+          <span className="menu-sub-label">{label}</span>
+          <span className="menu-sub-arrow">
+            <IconChevronRight size={SUB_ARROW_SIZE} />
+          </span>
+        </BaseMenu.SubmenuTrigger>
+        <BaseMenu.Portal container={container}>
+          <BaseMenu.Positioner
+            className="menu-positioner"
+            side="inline-end"
+            align="start"
+            sideOffset={FLOATING_GAP_PX}
+            collisionPadding={FLOATING_GAP_PX}
+          >
+            <BaseMenu.Popup ref={list} aria-label={label} className="menu-list menu-sub-list">
+              {children}
+            </BaseMenu.Popup>
+          </BaseMenu.Positioner>
+        </BaseMenu.Portal>
+      </BaseMenu.SubmenuRoot>
+    </div>
+  );
 }
 
 /**
@@ -306,13 +353,8 @@ type SubMenuState = 'shut' | 'hovered' | 'chosen';
 /** How long the pointer may be away before a sub-menu it opened shuts, so it can cross the gap. */
 const HOVER_LEAVE_MS = 300;
 
-/**
- * An entry that opens a sub-menu. Resting the pointer on it shows the sub-menu; a click, Enter,
- * Space or the arrow towards the end side opens it and focuses its first entry; the arrow towards
- * the start side and Escape close it and return to the entry. Choosing an entry in it closes the
- * whole menu. The list stands on the screen, so no scrolling menu around it cuts it off.
- */
-export function MenuSub({
+/** The sub-menu of a menu that is not built on Base UI, such as ContextMenu. */
+function PlainMenuSub({
   label,
   icon,
   className,
@@ -357,9 +399,6 @@ export function MenuSub({
     const close = (e: Event) => {
       const menu = entry.current?.closest('.menu-list');
       if (e.target instanceof Node && menu?.contains(e.target)) return;
-      // A scroll reaches the page a frame after it happened, so one from before the list opened,
-      // such as bringing the entry into view, arrives later. Only a scroll that moved the entry
-      // leaves the list behind.
       const placed = placedBeside.current;
       if (placed && entry.current && !entryMoved(placed, entry.current.getBoundingClientRect())) return;
       setState('shut');
@@ -386,7 +425,6 @@ export function MenuSub({
     if (e.pointerType !== 'mouse') return;
     window.clearTimeout(leaving.current);
     leaving.current = window.setTimeout(() => {
-      // The list goes away, so a focus inside it would fall to the page.
       if (list.current?.contains(document.activeElement)) entry.current?.focus();
       setState('shut');
     }, HOVER_LEAVE_MS);
@@ -402,8 +440,6 @@ export function MenuSub({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {
-          // The menu around it closes on any click; this one only opens the sub-menu. A click on
-          // a sub-menu the pointer already showed keeps it and moves into it.
           e.stopPropagation();
           setState(state === 'chosen' ? 'shut' : 'chosen');
         }}
