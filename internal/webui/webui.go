@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 // buildOnce and buildID hold the build id. The embedded files never change while the binary
@@ -211,16 +210,43 @@ func serveStaticFile(w http.ResponseWriter, r *http.Request, root fs.FS, name st
 
 // serveCompressed sends the compressed copy of an asset that the request accepts, and reports
 // whether it did. It sends nothing, and the caller sends the plain file, when the request accepts
-// no copy the build wrote, or asks for a range: a range counts bytes of the file as it is, and
-// answering it from the plain file keeps that exactly as it was before copies existed.
+// no copy the build wrote, or makes a request that is more than a plain read of the whole file: a
+// range counts bytes of the file as it is, and a precondition (If-Match, which an asset has no tag
+// to meet) is judged by the plain file's handler. Answering both from the plain file keeps them
+// exactly as they were before copies existed, and keeps this function to a whole 200 answer it
+// writes itself, with no range offered.
 func serveCompressed(w http.ResponseWriter, r *http.Request, root fs.FS, name string) bool {
-	if r.Header.Get("Range") != "" {
+	if r.Header.Get("Range") != "" || r.Header.Get("If-Match") != "" {
 		return false
 	}
-	accepted := r.Header.Values("Accept-Encoding")
-	if len(accepted) == 0 {
+	packed, best, ok := openCopy(root, name, r.Header.Values("Accept-Encoding"))
+	if !ok {
 		return false
 	}
+	defer func() { _ = packed.Close() }()
+	info, err := packed.Stat()
+	if err != nil {
+		return false
+	}
+	h := w.Header()
+	h.Set("Content-Encoding", best.Token)
+	// The length is set here so a large answer is not chunked, which would hide its size from the
+	// browser and from a proxy.
+	h.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	h.Set("Content-Type", typeOfFile(name))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return true
+	}
+	// The status and headers are out, so a failure here can only end the connection early, and the
+	// client sees a body shorter than Content-Length. There is nobody left to tell.
+	_, _ = io.Copy(w, packed)
+	return true
+}
+
+// openCopy opens the copy of a file that the request accepts and that the build wrote, the one
+// the choice of encoding prefers. It reports false when the request accepts none of them.
+func openCopy(root fs.FS, name string, accepted []string) (fs.File, encoding, bool) {
 	var written []encoding
 	for _, candidate := range encodings {
 		if isFile(root, name+candidate.Suffix) {
@@ -229,34 +255,22 @@ func serveCompressed(w http.ResponseWriter, r *http.Request, root fs.FS, name st
 	}
 	best, ok := chooseEncoding(accepted, written)
 	if !ok {
-		return false
+		return nil, encoding{}, false
 	}
 	packed, err := root.Open(name + best.Suffix)
 	if err != nil {
-		return false
+		return nil, encoding{}, false
 	}
-	defer func() { _ = packed.Close() }()
-	body, seekable := packed.(io.ReadSeeker)
-	if !seekable {
-		return false
+	return packed, best, true
+}
+
+// typeOfFile is the media type of a file by its extension, and bytes when it has no known one. A
+// copy is sent with the type of the file it stands for, not of the packed bytes.
+func typeOfFile(name string) string {
+	if known := mime.TypeByExtension(path.Ext(name)); known != "" {
+		return known
 	}
-	info, err := packed.Stat()
-	if err != nil {
-		return false
-	}
-	h := w.Header()
-	h.Set("Content-Encoding", best.Token)
-	// ServeContent leaves the length out when an encoding is set, which would make a large
-	// answer chunked and hide its size from the browser and from a proxy.
-	h.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
-	// The type is that of the file the copy stands for: ServeContent would sniff the packed bytes.
-	contentType := mime.TypeByExtension(path.Ext(name))
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-	h.Set("Content-Type", contentType)
-	http.ServeContent(w, r, name, time.Time{}, body)
-	return true
+	return "application/octet-stream"
 }
 
 // etagCache holds the entity tag of each file of public/, worked out from its bytes on first use.
