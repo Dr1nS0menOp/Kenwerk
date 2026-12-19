@@ -24,7 +24,7 @@ import { ToolRow } from '../components/tool-row';
 import { choiceFilter } from '../components/tool-row-model';
 import { queryOf, useListAddress } from '../components/list-address';
 import { IconStatus } from '../components/icons';
-import { NameDialog } from './admin-people';
+import { NameDialog } from '../components/name-dialog';
 
 /** The parameters of the lists of templates that the screen sends (spec 100). */
 const TEMPLATE_PARAMS = ['q', 'state'];

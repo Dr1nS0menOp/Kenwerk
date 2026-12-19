@@ -184,7 +184,7 @@ func TestAnAssetIsServedAndAMissingOneIsNotTheAppPage(t *testing.T) {
 	if rec := get("/assets/index-a.js"); rec.Body.String() != "code" || rec.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 		t.Fatalf("asset: %q, cache %q", rec.Body.String(), rec.Header().Get("Cache-Control"))
 	}
-	if rec := get("/robots.txt"); rec.Body.String() != "robots" || rec.Header().Get("Cache-Control") != "" {
+	if rec := get("/robots.txt"); rec.Body.String() != "robots" || rec.Header().Get("Cache-Control") != "public, max-age=86400" {
 		t.Fatalf("a file outside assets: %q, cache %q", rec.Body.String(), rec.Header().Get("Cache-Control"))
 	}
 	if rec := get("/assets/gone.js"); rec.Code != http.StatusNotFound {

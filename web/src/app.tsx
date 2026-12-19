@@ -32,7 +32,7 @@ import { ContactLine } from './components/contact-line';
 import { ForgotView, InvitationView, ResetView, SignupView } from './views/account-links';
 import { accountSectionAt } from './views/account-sections';
 import { AccountView, SecondFactorAccount } from './views/account-view';
-import { AdminView } from './views/admin';
+import { AdminView } from './views/admin-lazy';
 import { ContactView } from './views/contact';
 import { ContentView } from './views/content';
 import { DirectoryView } from './views/directory';

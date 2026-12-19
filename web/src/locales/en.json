@@ -2518,6 +2518,7 @@
     "signInLater": "Later",
     "newVersion": "New version",
     "newVersionHelp": "A newer version of Kenwerk is running. Reload when it suits you; text you are writing stays.",
+    "partNotLoaded": "A part of Kenwerk could not be loaded. A newer version may have been installed. Reload the page to continue.",
     "reload": "Reload"
   },
   "reauth": {
