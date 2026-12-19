@@ -79,4 +79,22 @@
 
   --shadow-menu: var(--shadow-menu);
   --shadow-dialog: var(--shadow-dialog);
+
+  /* The semantic colours only; today's names are for the legacy sheets. */
+  --color-background: var(--color-background);
+  --color-foreground: var(--color-foreground);
+  --color-foreground-strong: var(--color-foreground-strong);
+  --color-muted-foreground: var(--color-muted-foreground);
+  --color-muted: var(--color-muted);
+  --color-accent: var(--color-accent);
+  --color-sidebar: var(--color-sidebar);
+  --color-border: var(--color-border);
+  --color-input: var(--color-input);
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-tint: var(--color-primary-tint);
+  --color-primary-foreground: var(--color-primary-foreground);
+  --color-destructive: var(--color-destructive);
+  --color-destructive-tint: var(--color-destructive-tint);
+  --color-success-tint: var(--color-success-tint);
 }

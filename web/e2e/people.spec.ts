@@ -725,9 +725,14 @@ test('a failing accent is refused by name, and a good pair is used before login'
     await expect(fresh.getByText('Our Wiki')).toBeVisible();
     await expect(fresh.getByText('Welcome, colleague.')).toBeVisible();
     const accent = await fresh.evaluate(() =>
-      document.documentElement.style.getPropertyValue('--color-brand'),
+      document.documentElement.style.getPropertyValue('--color-primary'),
     );
     expect(accent).toContain('#7a1fa2');
+    // The legacy sheets name the brand by its older name, an alias that must follow.
+    const legacy = await fresh.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--color-brand'),
+    );
+    expect(legacy).toContain('#7a1fa2');
     await fresh.context().close();
   } finally {
     await page.getByRole('button', { name: 'Back to the defaults' }).click();

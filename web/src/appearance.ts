@@ -75,10 +75,12 @@ export function useImportedFont(): void {
   }, [version]);
 }
 
+// The tokens that hold the brand's values; the older names of the legacy sheets follow them as
+// aliases (tokens.css), so one write reaches both.
 const ACCENT_TOKENS = [
-  ['--color-brand', 'accent'],
-  ['--color-brand-hover', 'hover'],
-  ['--color-brand-tint', 'tint'],
+  ['--color-primary', 'accent'],
+  ['--color-primary-hover', 'hover'],
+  ['--color-primary-tint', 'tint'],
 ] as const;
 
 /** Applies the accent pair of the instance. The server already checked its contrast. */
