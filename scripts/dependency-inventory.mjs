@@ -68,12 +68,17 @@ const CRITICAL = {
   '@tanstack/react-query': 'architecture',
   i18next: 'architecture',
   'react-i18next': 'architecture',
+  // The primitives under the components of the UI stack (ADR-059), hard to replace once built in.
+  '@base-ui/react': 'architecture',
 };
 // Development packages that build the web assets of a release: critical although no line of
 // them ships.
 const CRITICAL_BUILD = {
   vite: 'architecture',
   rolldown: 'architecture',
+  // The utilities of the UI stack (ADR-059): its output is in the CSS of every release.
+  tailwindcss: 'architecture',
+  '@tailwindcss/': 'architecture',
 };
 
 // Source repositories deps.dev does not name, or names under a moved organisation that has no

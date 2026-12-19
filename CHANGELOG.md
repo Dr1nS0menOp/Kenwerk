@@ -3,6 +3,12 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: the foundation of the new interface, with no visible change (spec 123, wave UI1)
+- **Supported browsers.** Kenwerk now needs Chrome or Edge 123, Firefox 120 or Safari 17.5, or newer: the first versions with the CSS function every colour of the interface uses, which the built style sheet now keeps as written instead of rewriting it for older browsers
+- **Printing with dark chosen** in your preferences now prints in light colours, as printing in the system's colours already did
+- Underneath, the interface gains Base UI and Tailwind CSS, held to the design tokens; screens look exactly as before
+- Upgrade impact: none to do. **Act if** people use a browser older than those above. No migration, route or setting changed; `@base-ui/react` is a new dependency of the web interface
+
 ### Changed: compressed and split assets (spec 124, wave BW1)
 - **Scripts and styles go over the wire in a fifth of their size.** The build writes a Brotli and a gzip copy beside every file of `assets/`, and Kenwerk sends the one the browser accepts, or the plain file to a browser that accepts neither. Nothing is compressed while Kenwerk runs. Measured in Chromium on a first visit, the page transfers 0.63 MB with Brotli and 0.78 MB with gzip, from 2.97 MB before. The answers of the API are not compressed, on purpose (BREACH)
 - **A release no longer throws away React and the editor.** Third-party code is one chunk of its own, named by its content, so after a release that changes one screen a browser that came before fetches only the new first chunk: 0.34 MB with Brotli instead of the whole 2.97 MB

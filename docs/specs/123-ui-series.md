@@ -1,6 +1,6 @@
 # 123: The UI series (UI0 to UI9)
 
-Status: UI0 built (the decision, this spec, the extended design check and the dependency entries); UI1 to UI9 draft.
+Status: UI0 built (the decision, this spec, the extended design check and the dependency entries); UI1 built (the foundation, with no visible change); UI2 to UI9 draft.
 Phase: blueprint 08, the waves to 1.0 (`08-roadmap/05-waves-to-1-0.md`); UI0 to UI5 before 1.0, UI6 to UI9 after it if time runs short.
 
 This spec carries the lines and the decisions of the series. The study behind it is `docs/reports/2026-12-17-design-system-study.md` (called "the study" below); this spec does not repeat its reasoning, and where the two differ, this spec and ADR-059 hold.
@@ -114,7 +114,47 @@ The script grows by Base UI and its floating-ui adapter; the menu code it replac
 - [x] The spike's Menu tests, axe, CSP and bundle reported (above).
 - [x] `docs/dependencies.md` lists the packages with licence, release, maintainers and Scorecard of 2026-12-19.
 
-## How the product owner tests it
+## Wave UI1: the foundation
+
+Built on main `59703795`, branch `wave-ui1`; the report is `docs/reports/2026-12-19-wave-ui1.md`.
+
+**What it holds.** `@base-ui/react` 1.10.0 (runtime) and `tailwindcss` and `@tailwindcss/vite` 4.3.5 (development), pinned exactly; the lock equals the spike's. `web/src/design/app.css` as the one entry, with the layers and the theme of the spike, `source('..')` so the browser tests and scripts are not scanned, and the `@source not inline` line gone because the classes are renamed. `build.cssTarget` as D8. `CSPProvider disableStyleElements` around the app. The renames of the colliding tokens and of the 22 classes (`grow` to `spread`, `table-cell` to `cell-corner`, the `grid` style of the people block to `tiled`, `zoom-20` to `zoom-200` to `zoom-step-20` to `zoom-step-200`). The semantic layer of the study's 3.2 in `tokens.css`, with today's names as its aliases. `contrast-pairs.json`, read by the check. `components/ui/cn.ts` and `variants.ts` with their tests, `kenwerk-style.css`, `web/components.json`. The "UI stack" section of `CLAUDE.md`, the "Tokens" and "How the standard holds" parts of the design standard, the inventory and `docs/dependencies.md`.
+
+Decided by the builder on the product owner's behalf on 2026-12-19:
+
+- **D19. The browser floor is Chrome and Edge 123, Firefox 120 and Safari 17.5.** It follows from D8 and is now a non-functional requirement in blueprint 03. The product owner has been asked; it stands unless they object. Before, the minifier rewrote `light-dark()` for older browsers, so the static colours would still have worked there.
+- **D20. The semantic tokens are named in the `--color-*` namespace** (`--color-background`, `--color-primary`, `--color-muted`, `--color-accent` and the rest), not bare as in shadcn/ui (`--background`). Tailwind's colour utilities read that namespace, so the theme stays a mirror of the letter of D11 (`--x: var(--x)`), the contrast check keeps one prefix, and the design standard keeps one group for colours.
+- **D21. The semantic tokens hold the values; today's names are their aliases.** So a token that nothing names yet would fail "every token is used"; UI1 therefore adds only the semantic tokens that alias a name of today. Left for the wave that first uses them: `--color-card`, `--color-popover`, `--color-ring`, `--color-accent-foreground`, `--color-info-tint` and the chart colours; `--color-success`, `--color-warning*` and `--color-link-visited` carry new values or new pairs and belong to UI3. `--color-on-accent` keeps its name, as it collides with nothing; it is an alias of `--color-primary-foreground`.
+- **D22. The admin accent writes `--color-primary`, `--color-primary-hover` and `--color-primary-tint`**, the tokens that hold the values; the aliases carry it to the legacy sheets. The people browser test checks both names.
+- **D23. The contrast check follows aliases and refuses what it cannot read.** A pair is followed through tokens that only name another one, in each theme; a chain that ends nowhere or loops, and a value that is not a hexadecimal colour, are problems. Before, such a value gave a ratio of NaN, which passed every comparison. The pairs name the semantic tokens.
+- **D24. Printing with an explicit dark choice now prints light.** The print rule of `layout.css` (`color-scheme: light`) lies in `legacy`, above the tokens in `theme`, so it now wins over `:root[data-theme='dark']`, which won before by specificity alone. That is what the print rule meant; it is the one behaviour the layers change, and no picture shows print.
+- **D25. Tailwind reads the code under `src`.** A word there that names a utility (`hidden`, `flex`, `grow`) adds its rule to the built CSS, 0.84 kB gzip in all with Tailwind's own header, but it applies only to an element with that class, and no class of ours is one (D14). Limiting the scan to `components/ui/` would save those bytes, but a utility in another folder would then silently generate nothing; the bytes are within the budget.
+- **D26. No icons added, and no shadcn/ui licence text yet.** `icons.tsx` already has what shadcn's parts need: `IconTick`, the four chevrons, `IconClose`, `IconOpenCircle` and `IconMore`. No shadcn/ui file is copied in UI1, so its licence text comes with the first copied file in UI2.
+- **D27. The inventory marks `@base-ui/react`, and Tailwind's packages as build tools, `architecture`.**
+
+**Measured** in the local development image, against a build of main `59703795` in the same image (gzip):
+
+| | main | UI1 | change |
+| --- | --- | --- | --- |
+| main script | 783,655 B | 783,660 B | +5 B |
+| CSS | 24,787 B | 25,763 B | +0.98 kB |
+| code highlighting chunk | 246,335 B | 246,335 B | none |
+
+The built CSS keeps all 49 `light-dark()` and holds no `--lightningcss-*` variable (108 before). The renames alone were proven to change nothing but names: the built CSS and script with the new names mapped back are byte-equal to main's.
+
+## Acceptance criteria (UI1)
+
+- [x] The whole `0-design.spec.ts` in the local image: 272 tests passed, none failed or skipped, no baseline changed.
+- [x] The packages installed; no runtime package beyond `@base-ui/react`, `@base-ui/utils`, `@floating-ui/react-dom` and `reselect`; the licence gate passes with `lightningcss` and `graceful-fs` as tools.
+- [x] The design check on the real compiler: `Design OK`; a planted `p-7`, `ml-2`, `z-10` and a class `.flex` of ours each fail.
+- [x] Main script at most +5 kB and CSS at most +3 kB (above).
+- [x] The editor tests after the `@floating-ui` change: vitest (1,436 tests) and the browser tests of the editor and of the touched specs (201 tests) pass.
+
+## How the product owner tests UI1
+
+Nothing to try in the product: UI1 changes nothing a person sees, apart from printing a page with dark chosen (D24). To approve: the browser floor (D19) and the decisions D20 to D27.
+
+## How the product owner tests UI0
 
 Nothing to try in the product: UI0 changes nothing a person sees. To approve: ADR-059 (the stack and the two rules), decisions D1 to D7 taken on your behalf, the version of Base UI (1.10.0, one day old when read), and the findings of the spike that UI2 must solve first.
 

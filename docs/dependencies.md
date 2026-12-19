@@ -144,9 +144,9 @@ Development only: `vite`, `typescript`, `vitest`, `eslint`, `prettier`, `@playwr
 |---|---|---|---|
 | `@stryker-mutator/core` 10.1.1, `@stryker-mutator/vitest-runner` 10.1.1 | Apache-2.0, read from each package | Mutation testing of the frontend logic (`make mutation-web`, spec 097): it proves the unit tests catch changed code, which coverage cannot. Writing a mutation tester ourselves would be a large, non-critical project. They bring 157 packages, all development only and never in a build: MIT, Apache-2.0, ISC, BSD and 0BSD, apart from `caniuse-lite` (CC-BY-4.0, browser data, through Babel). Pinned exactly, installed with `npm install --before` a date two weeks back. `overrides` in `web/package.json` give Stryker `minimatch` 11.0.9 in place of 10.2.6 (GHSA-g3hv-75wg-m249) and its `typed-rest-client` `qs` 6.17.1 in place of 6.15.1 (four advisories fixed in 6.16.1), both scoped to Stryker alone; `make mutation-web` was run with them (wave DA3) | The product owner, 2026-11-21 (wave QG1) |
 
-### The UI stack, decided for wave UI1 (ADR-059), not installed yet
+### The UI stack (ADR-059), installed in wave UI1
 
-shadcn/ui on Base UI, with Tailwind CSS v4 held to our tokens (spec 123). Wave UI1 installs these, pinned exactly, and adds them to `web/package.json`, the inventory and `THIRD_PARTY_LICENSES`; until then nothing here is in the tree. The facts were read on 2026-12-19 from the npm registry (latest version, its date, licence field, number of npm publishers, direct dependencies) and the OpenSSF Scorecard API; "no answer" means the Scorecard API held no result for the repository that day. The tree the spike of wave UI0 installed (branch `wave-ui0-spike`) is the source of the transitive lists.
+shadcn/ui on Base UI, with Tailwind CSS v4 held to our tokens (spec 123). Wave UI1 installed these, pinned exactly, in `web/package.json`, and the inventory lists them (`@base-ui/react` and the Tailwind packages as `architecture`); the lock holds exactly the tree below. No shadcn/ui code is copied yet, so its licence text joins the third-party licences with the first copied file (wave UI2). The facts were read on 2026-12-19 from the npm registry (latest version, its date, licence field, number of npm publishers, direct dependencies) and the OpenSSF Scorecard API; "no answer" means the Scorecard API held no result for the repository that day. The tree the spike of wave UI0 installed (branch `wave-ui0-spike`) is the source of the transitive lists.
 
 | Package | Licence | Why | Facts on 2026-12-19 | Approved |
 |---|---|---|---|---|
@@ -266,4 +266,4 @@ A dependency that fails the base rule of 2026-11-23 stays only by the product ow
 | An S3 client, such as `minio-go` (Apache-2.0) | ARC-192, ARC-193 | A new module, and the choice for phase 3 is the product owner's |
 | A text extractor as a separate program | ORG-025, ARC-126 | A new program to run and to keep up to date |
 
-One component library, Base UI, and no other (ADR-059): no Radix, React Aria, Vaul, Sonner, cmdk or lucide-react without the product owner's approval. Until wave UI1 installs it, native HTML elements and our own CSS carry the interface, and accessibility is checked with axe.
+One component library, Base UI, and no other (ADR-059): no Radix, React Aria, Vaul, Sonner, cmdk or lucide-react without the product owner's approval. Wave UI1 installed it under a provider only; until wave UI2 moves the first component onto it, native HTML elements and our own CSS carry the interface, and accessibility is checked with axe.
