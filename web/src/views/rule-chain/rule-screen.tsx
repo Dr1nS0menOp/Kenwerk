@@ -18,7 +18,7 @@ import { Tabs } from '../../components/tabs';
 import { useToast } from '../../components/toast';
 import { ConfirmDialog, Dialog, ErrorNote, Loading } from '../../components/ui';
 import { guardLeaving, navigate } from '../../router';
-import { AdminFrame } from '../admin';
+import { AdminFrame } from '../admin-lazy';
 import {
   RULE_TEMPLATES,
   SWITCH_ON_ASKS,
