@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * The Kenwerk style (spec 123, ADR-059): the look of the components in components/ui/, built
+ * on Base UI, in the components layer above the legacy sheets. Each visual class a component
+ * names (cn-*) is defined here with tokens; utilities in a component are layout only. Sizes,
+ * layers, weights and motion live here too, because Tailwind has no namespace for --size-*,
+ * --layer-*, --weight-* or --motion-* (D9). Empty until wave UI2 moves the first component.
+ */

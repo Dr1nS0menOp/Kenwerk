@@ -505,7 +505,8 @@ function filesBelow(directory) {
 async function loadUtilities(tokens) {
   if (!existsSync(TAILWIND_ENTRY)) return NO_UTILITIES;
   const entry = readFileSync(TAILWIND_ENTRY, 'utf8');
-  if (!entry.includes("'tailwindcss/")) return NO_UTILITIES;
+  // Either quote: a formatter that swapped them must not turn the compiler off unnoticed.
+  if (!/['"]tailwindcss\//.test(entry)) return NO_UTILITIES;
   const tailwind = await import('@tailwindcss/node');
   const system = await tailwind.__unstable__loadDesignSystem(entry, { base: resolve(DESIGN_DIRECTORY) });
   return { tokens, generate: (names) => system.candidatesToCss(names) };
