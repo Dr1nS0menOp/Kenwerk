@@ -210,14 +210,32 @@ async function picture(page: Page, name: string, mask: Locator[] = []) {
   // The entry is sticky, so this also moves the page itself, by an amount that follows the scroll
   // padding of the page. The pictures were made without that padding (FX18, item 8); it is set to 0
   // for this one call, so the page ends where the pictures expect it.
-  await page.evaluate(() => {
+  // Centring a sticky entry is not repeatable: the entry stays where it sticks, so each call moves
+  // the page further up (measured: 729, 374, 237, ...), and the place of a second picture of the
+  // same screen followed the rounding of the first. A screen is centred once, when its list has
+  // stopped changing, and a second picture of it keeps the page where the first left it.
+  await page.evaluate(async () => {
+    const current = '.settings-space [aria-current="page"]';
+    if (!document.querySelector(current) || document.documentElement.dataset.centredAt === location.href) return;
+    const list = document.querySelector('nav.settings-nav');
+    // The lists and the page keep their height, and nothing is moving: a zoom or a fold that is still
+    // easing would give the sticky entry another place from one run to the next.
+    const shape = () =>
+      `${list?.scrollHeight}/${document.documentElement.scrollHeight}/${document.getAnimations().length}`;
+    let still = 0;
+    let last = '';
+    for (let frames = 0; still < 3 && frames < 120; frames++) {
+      await new Promise((frame) => requestAnimationFrame(frame));
+      const now = shape();
+      still = now === last && document.getAnimations().length === 0 ? still + 1 : 0;
+      last = now;
+    }
     const root = document.documentElement;
     const padding = root.style.scrollPaddingBlockStart;
     root.style.scrollPaddingBlockStart = '0';
-    document
-      .querySelector('.settings-space [aria-current="page"]')
-      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    document.querySelector(current)?.scrollIntoView({ block: 'center', behavior: 'instant' });
     root.style.scrollPaddingBlockStart = padding;
+    root.dataset.centredAt = location.href;
   });
   // The header row of a page says when it was last published (PAG-142): the day of the run.
   await fixText(page.getByTestId('last-updated'), 'Published Nov 1, 2026');
@@ -3295,11 +3313,7 @@ test.describe('the look of every kind of screen', () => {
           await openRule(page, chainRuleId, /Tells the owner: Please look at/);
           for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom out' }).click();
           await expect(page.getByText('60%')).toBeVisible();
-          // This picture shows the zoomed canvas. The list of the settings sidebar is masked: at
-          // fractional row heights the browser rounds some rows one pixel apart from one run to the
-          // next, and that alone moved the same 2,820 pixels in AU2, FX17 and FX18. Many other
-          // pictures cover the sidebar and keep it.
-          await picture(page, 'rule-chain-zoomed', [page.locator('nav.settings-nav')]);
+          await picture(page, 'rule-chain-zoomed');
           await page.getByRole('button', { name: /^Then: Add a label/ }).click({ button: 'right' });
           await expect(page.getByRole('menu', { name: 'Menu of Add a label' })).toBeVisible();
           await picture(page, 'rule-chain-menu');
