@@ -73,7 +73,7 @@ traffic() {
     # most 80 times a minute, even when one node takes every round. An odd number, so the
     # reads alternate between two nodes in rotation. Asked every round, a fast runner went
     # past the limit and the node rightly answered 429.
-    if [ $((i % 15)) = 0 ]; then paths+=(/api/v1/admin/audit-events?limit=5); fi
+    if [ $((i % 15)) = 0 ]; then paths+=('/api/v1/admin/audit-events?limit=5'); fi
     for path in "${paths[@]}"; do
       status=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -b "$cookie" "http://localhost:$port$path" || echo 000)
       echo "$port $path $status" >>"$work/requests"
