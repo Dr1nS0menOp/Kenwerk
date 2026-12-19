@@ -6,7 +6,7 @@
 # See docs/operations/install.md. Put a TLS reverse proxy in front of it.
 services:
   postgres:
-    image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+    image: postgres:19@sha256:f8f9045d6c44914ba11f543c384de341695e210d2af440c6b82a409de20a80c6
     restart: unless-stopped
     # PostgreSQL writes a checkpoint when it stops; Compose would kill it after 10 seconds, in
     # the middle of it, and the next start would recover. Quick when little changed.
