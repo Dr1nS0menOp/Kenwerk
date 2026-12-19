@@ -1,0 +1,6 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Spike of wave UI0 (spec 123): the Kenwerk style, the look of components built on Base UI.
+ * Sizes, layers and motion live here as semantic classes, because Tailwind has no namespace
+ * for --size-*, --layer-*, --weight-* or --motion-*.
+ */

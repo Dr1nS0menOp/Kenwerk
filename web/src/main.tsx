@@ -7,16 +7,7 @@ import { App } from './app';
 import { dropOldDrafts, dropOldSharedCopies, dropUnkeyedData } from './personal';
 import { applyStoredTheme } from './preferences';
 import './i18n';
-import './design/tokens.css';
-import './design/base.css';
-import './design/controls.css';
-import './design/layout.css';
-import './design/document.css';
-import './design/blocks.css';
-import './design/organise.css';
-import './design/together.css';
-import './design/chain.css';
-import './design/automation.css';
+import './design/app.css';
 
 const client = new QueryClient({
   defaultOptions: {

@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Spike of wave UI0 (spec 123): the one entry of every style sheet, with Tailwind v4 held to
+ * our tokens. Today's sheets go into the legacy layer unchanged; the Kenwerk style of new
+ * components goes into components; Tailwind's utilities lie on top. No preflight: base.css
+ * stays the reset.
+ */
+@layer theme, base, legacy, components, utilities;
+
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Semantic classes of the legacy sheets that Tailwind would also generate, in the higher layer,
+   if it found the word in a source file. UI1 renames them; until then they are never generated. */
+@source not inline('grow grid table-cell zoom-{20..200..10}');
+
+@import './tokens.css' layer(theme);
+@import './base.css' layer(legacy);
+@import './controls.css' layer(legacy);
+@import './layout.css' layer(legacy);
+@import './document.css' layer(legacy);
+@import './blocks.css' layer(legacy);
+@import './organise.css' layer(legacy);
+@import './together.css' layer(legacy);
+@import './chain.css' layer(legacy);
+@import './automation.css' layer(legacy);
+@import './kenwerk-style.css' layer(components);
+
+/*
+ * Tailwind's default theme is off: our tokens are its only theme. Each entry names a token of
+ * tokens.css under Tailwind's namespace for it; inline makes a utility use var(--token), and
+ * reference keeps Tailwind from writing a second copy of the token. There is no bare
+ * --spacing, so a spacing step that is not a token (p-7, p-px) generates nothing.
+ */
+@theme inline reference {
+  --*: initial;
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --text-caption: var(--text-caption);
+  --text-label: var(--text-label);
+  --text-small: var(--text-small);
+  --text-code: var(--text-code);
+  --text-ui: var(--text-ui);
+  --text-prose: var(--text-prose);
+  --text-section: var(--text-section);
+  --text-heading: var(--text-heading);
+  --text-greeting: var(--text-greeting);
+  --text-title: var(--text-title);
+  --text-edit-title: var(--text-edit-title);
+
+  --leading-title: var(--leading-title);
+  --leading-ui: var(--leading-ui);
+  --leading-prose: var(--leading-prose);
+
+  --spacing-0: 0;
+  --spacing-0\.5: var(--space-0-5);
+  --spacing-1: var(--space-1);
+  --spacing-1\.5: var(--space-1-5);
+  --spacing-2: var(--space-2);
+  --spacing-2\.5: var(--space-2-5);
+  --spacing-3: var(--space-3);
+  --spacing-3\.5: var(--space-3-5);
+  --spacing-4: var(--space-4);
+  --spacing-4\.5: var(--space-4-5);
+  --spacing-5: var(--space-5);
+  --spacing-6: var(--space-6);
+  --spacing-8: var(--space-8);
+  --spacing-10: var(--space-10);
+  --spacing-12: var(--space-12);
+
+  --radius: var(--radius);
+  --radius-card: var(--radius-card);
+  --radius-round: var(--radius-round);
+  --radius-pill: var(--radius-pill);
+
+  --shadow-menu: var(--shadow-menu);
+  --shadow-dialog: var(--shadow-dialog);
+
+  --color-surface: var(--color-surface);
+  --color-side: var(--color-side);
+  --color-ink: var(--color-ink);
+  --color-strong: var(--color-strong);
+  --color-muted: var(--color-muted);
+  --color-line: var(--color-line);
+  --color-field: var(--color-field);
+  --color-accent: var(--color-accent);
+  --color-accent-hover: var(--color-accent-hover);
+  --color-accent-tint: var(--color-accent-tint);
+  --color-on-accent: var(--color-on-accent);
+  --color-subtle: var(--color-subtle);
+  --color-subtle-hover: var(--color-subtle-hover);
+  --color-danger: var(--color-danger);
+  --color-danger-tint: var(--color-danger-tint);
+}
