@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/metrics"
 	"github.com/kenwerk/kenwerk/internal/tracing"
 )
 
@@ -41,7 +42,12 @@ const defaultMaxConns = 20
 
 // Open creates a connection pool and checks that the database answers.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	pool, err := newPool(ctx, url, nil)
+	return openChecked(ctx, url, nil)
+}
+
+// openChecked creates a pool as newPool does and checks that the database answers.
+func openChecked(ctx context.Context, url string, tune func(*pgxpool.Config)) (*pgxpool.Pool, error) {
+	pool, err := newPool(ctx, url, tune)
 	if err != nil {
 		return nil, err
 	}
@@ -81,10 +87,18 @@ var (
 
 // OpenSide creates a side pool, without connecting.
 func OpenSide(ctx context.Context, url string, side SidePool) (*pgxpool.Pool, error) {
+	return openSide(ctx, url, side, nil)
+}
+
+// openSide creates a side pool as OpenSide does, and then lets tune change its settings.
+func openSide(ctx context.Context, url string, side SidePool, tune func(*pgxpool.Config)) (*pgxpool.Pool, error) {
 	return newPool(ctx, url, func(cfg *pgxpool.Config) {
 		cfg.MaxConns = side.Conns
 		cfg.MinConns = 0
 		cfg.ConnConfig.RuntimeParams["application_name"] = side.Name
+		if tune != nil {
+			tune(cfg)
+		}
 	})
 }
 
@@ -132,6 +146,10 @@ type queryCounter struct {
 	lag atomic.Int64
 	// trace makes a span of every query while tracing is on (spec 060); nil when it is off.
 	trace pgx.QueryTracer
+	// waits times every wait for a connection under the name of this pool in pool; nil = not
+	// timed (spec 122, PF2a).
+	waits *metrics.Histogram
+	pool  string
 }
 
 func (q *queryCounter) TraceQueryStart(ctx context.Context, conn *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
@@ -202,8 +220,12 @@ func QueryRanOut(ctx context.Context) bool {
 // the context TraceAcquireStart returns for that wait. That is where a request's limit
 // on waiting applies, so no code path can hang on a full pool (spec 050).
 
-// TraceAcquireStart bounds the wait when the context carries a limit.
-func (*queryCounter) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
+// TraceAcquireStart starts the clock of the wait, when this pool is timed, and bounds the wait
+// when the context carries a limit.
+func (q *queryCounter) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
+	if q.waits != nil {
+		ctx = context.WithValue(ctx, acquireStartedKey{}, time.Now())
+	}
 	watch, ok := ctx.Value(acquireLimitKey{}).(*limitWatch)
 	if !ok {
 		return ctx
@@ -212,8 +234,13 @@ func (*queryCounter) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ p
 	return context.WithValue(bounded, acquireCancelKey{}, cancel)
 }
 
-// TraceAcquireEnd notes a wait that ran out, and frees the timer of the wait.
-func (*queryCounter) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, data pgxpool.TraceAcquireEndData) {
+// TraceAcquireEnd times the wait, also one that gave up: it is the longest kind, and a count
+// without it would look better the worse the pool is. It notes a wait that ran out, and frees
+// the timer of the wait.
+func (q *queryCounter) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, data pgxpool.TraceAcquireEndData) {
+	if started, ok := ctx.Value(acquireStartedKey{}).(time.Time); ok {
+		q.waits.Observe(q.pool, time.Since(started))
+	}
 	cancel, ok := ctx.Value(acquireCancelKey{}).(context.CancelFunc)
 	if !ok {
 		return
@@ -230,6 +257,8 @@ func (*queryCounter) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, data 
 var errAcquireLimit = errors.New("db: no connection free in time")
 
 type acquireLimitKey struct{}
+
+type acquireStartedKey struct{}
 
 type acquireCancelKey struct{}
 

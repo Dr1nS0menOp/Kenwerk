@@ -39,6 +39,7 @@ func (a *App) Gauges(ctx context.Context) []metrics.Gauge {
 		{Name: "kenwerk_db_queries_may_lag_total", Help: "Of those, the queries that may read from a copy that lags.", Value: float64(a.pools.LagQueries())},
 		{Name: "kenwerk_background_yielded_seconds_total", Help: "How long imports waited for people's requests since this node started.", Value: a.pacer.Yielded().Seconds()},
 	}
+	gauges = append(gauges, PoolWaitGauges(a.pools)...)
 	gauges = append(gauges, BackgroundPoolGauges(a.pools)...)
 	ctx, cancel := context.WithTimeout(ctx, gaugeTimeout)
 	defer cancel()
@@ -111,13 +112,45 @@ func BackgroundPoolGauges(pools *db.Pools) []metrics.Gauge {
 	return out
 }
 
+// PoolWaitGauges are how many acquires of each pool found no free connection and had to wait,
+// and how many gave up, the series of one name together (spec 122, PF2a). The time they waited
+// is the histogram kenwerk_db_acquire_wait_seconds.
+func PoolWaitGauges(pools *db.Pools) []metrics.Gauge {
+	classes := []db.Class{db.Requests, db.Order, db.Events, db.Work}
+	out := make([]metrics.Gauge, 0, 2*len(classes))
+	for _, class := range classes {
+		out = append(out, metrics.Gauge{Name: "kenwerk_db_pool_waited_acquires_total", Help: "Acquires of a pool that found no free connection and waited for one, since this node started.",
+			Value: float64(pools.Of(class).Stat().EmptyAcquireCount()), Label: metrics.Label{Name: "pool", Value: class.String()}})
+	}
+	for _, class := range classes {
+		out = append(out, metrics.Gauge{Name: "kenwerk_db_pool_canceled_acquires_total", Help: "Acquires of a pool that gave up before they got a connection, since this node started.",
+			Value: float64(pools.Of(class).Stat().CanceledAcquireCount()), Label: metrics.Label{Name: "pool", Value: class.String()}})
+	}
+	return out
+}
+
+// Histograms are the timings /metrics shows beside the gauges: the wait for a connection of
+// each pool, the queue wait and run time of each kind of job, and how long after its sequencing
+// and its writing each consumer handled an event (spec 122, PF2a).
+func (a *App) Histograms() []*metrics.Histogram {
+	out := []*metrics.Histogram{a.pools.AcquireWaits()}
+	out = append(out, a.jobs.Timings()...)
+	return append(out, a.eventLags.Histograms()...)
+}
+
 // EventGauges are the lag and the retries of each consumer of the event log (spec 068,
-// 2.9), the series of one name together. A consumer without cursors is not listed.
+// 2.9), the series of one name together. A consumer without cursors is not listed. The lag runs
+// from the sequencing of the oldest event the consumer has not passed, the age from the start of
+// the transaction that wrote it (spec 122, D8).
 func EventGauges(consumers []events.ConsumerState) []metrics.Gauge {
-	out := make([]metrics.Gauge, 0, 2*len(consumers))
+	out := make([]metrics.Gauge, 0, 3*len(consumers))
 	for _, c := range consumers {
-		out = append(out, metrics.Gauge{Name: "kenwerk_event_lag_seconds", Help: "Age of the oldest event a consumer has not passed; 0 = at the head.",
+		out = append(out, metrics.Gauge{Name: "kenwerk_event_lag_seconds", Help: "Age of the oldest event a consumer has not passed, from its sequencing; 0 = at the head.",
 			Value: c.Lag.Seconds(), Label: metrics.Label{Name: "consumer", Value: c.Consumer}})
+	}
+	for _, c := range consumers {
+		out = append(out, metrics.Gauge{Name: "kenwerk_event_age_seconds", Help: "Age of the oldest event a consumer has not passed, from the start of the transaction that wrote it; 0 = at the head.",
+			Value: c.Age.Seconds(), Label: metrics.Label{Name: "consumer", Value: c.Consumer}})
 	}
 	for _, c := range consumers {
 		out = append(out, metrics.Gauge{Name: "kenwerk_event_retries", Help: "Events of a consumer waiting for a retry.",

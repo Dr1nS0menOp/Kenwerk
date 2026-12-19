@@ -153,6 +153,9 @@ type ConsumerState struct {
 	// Lag is the age of the oldest event past the consumer's cursors; zero when it is at
 	// the head.
 	Lag time.Duration
+	// Age is the same from the start of the transaction that wrote that event, so a writer that
+	// held its transaction open for a minute shows here and not in Lag (spec 122, D8).
+	Age time.Duration
 	// Retries counts its events waiting for a retry.
 	Retries int64
 }
@@ -161,9 +164,10 @@ type ConsumerState struct {
 func ReadConsumers(ctx context.Context, q db.Querier) ([]ConsumerState, error) {
 	rows, err := q.Query(ctx, `SELECT c.consumer,
 			coalesce(extract(epoch FROM now() - min(w.sequenced_at)), 0)::float8,
+			coalesce(extract(epoch FROM now() - min(w.created_at)), 0)::float8,
 			(SELECT count(*) FROM event_retries r WHERE r.consumer = c.consumer)
 		FROM event_cursors c
-		LEFT JOIN LATERAL (SELECT sequenced_at FROM event_log l WHERE l.lane = c.lane AND l.pos > c.pos
+		LEFT JOIN LATERAL (SELECT sequenced_at, created_at FROM event_log l WHERE l.lane = c.lane AND l.pos > c.pos
 			ORDER BY l.pos LIMIT 1) w ON true
 		GROUP BY c.consumer ORDER BY c.consumer`)
 	if err != nil {
@@ -171,9 +175,10 @@ func ReadConsumers(ctx context.Context, q db.Querier) ([]ConsumerState, error) {
 	}
 	states, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ConsumerState, error) {
 		var s ConsumerState
-		var seconds float64
-		err := row.Scan(&s.Consumer, &seconds, &s.Retries)
-		s.Lag = time.Duration(seconds * float64(time.Second))
+		var lagSeconds, ageSeconds float64
+		err := row.Scan(&s.Consumer, &lagSeconds, &ageSeconds, &s.Retries)
+		s.Lag = time.Duration(lagSeconds * float64(time.Second))
+		s.Age = time.Duration(ageSeconds * float64(time.Second))
 		return s, err
 	})
 	if err != nil {

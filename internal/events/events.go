@@ -69,6 +69,10 @@ type event struct {
 	msg outbox.Message
 	// trace is the traceparent of the request that saved the event; empty without one.
 	trace string
+	// sequencedAge and writtenAge are how old the event was when it was read, by the clock of the
+	// database, and readAt is when this process read it, by its own (see Lags).
+	sequencedAge, writtenAge time.Duration
+	readAt                   time.Time
 }
 
 // body is the event as a handler takes it.
@@ -81,14 +85,19 @@ func (e event) body() ([]byte, error) {
 }
 
 // eventColumns are the columns scanEvent reads, in its order.
-const eventColumns = "pos, id, type, payload, created_at, coalesce(trace, '')"
+const eventColumns = `pos, id, type, payload, created_at, coalesce(trace, ''),
+	extract(epoch FROM clock_timestamp() - sequenced_at)::float8, extract(epoch FROM clock_timestamp() - created_at)::float8`
 
 // scanEvent reads eventColumns.
 func scanEvent(row pgx.CollectableRow) (event, error) {
 	var e event
 	var payload []byte
-	err := row.Scan(&e.pos, &e.msg.ID, &e.msg.Type, &payload, &e.msg.CreatedAt, &e.trace)
+	var sequencedSeconds, writtenSeconds float64
+	err := row.Scan(&e.pos, &e.msg.ID, &e.msg.Type, &payload, &e.msg.CreatedAt, &e.trace, &sequencedSeconds, &writtenSeconds)
 	e.msg.Payload = payload
+	e.sequencedAge = time.Duration(sequencedSeconds * float64(time.Second))
+	e.writtenAge = time.Duration(writtenSeconds * float64(time.Second))
+	e.readAt = time.Now()
 	return e, err
 }
 

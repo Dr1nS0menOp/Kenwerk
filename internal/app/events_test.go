@@ -170,11 +170,12 @@ func TestSystemHealthReadsTheEventLag(t *testing.T) {
 // Each consumer has its own series of lag and retries, under one metric each.
 func TestEventGaugesNameEachConsumer(t *testing.T) {
 	gauges := app.EventGauges([]events.ConsumerState{
-		{Consumer: "webhooks", Lag: 3 * time.Second, Retries: 2},
+		{Consumer: "webhooks", Lag: 3 * time.Second, Age: 8 * time.Second, Retries: 2},
 		{Consumer: "collab"},
 	})
 	want := []string{
 		`kenwerk_event_lag_seconds{consumer="webhooks"} 3`, `kenwerk_event_lag_seconds{consumer="collab"} 0`,
+		`kenwerk_event_age_seconds{consumer="webhooks"} 8`, `kenwerk_event_age_seconds{consumer="collab"} 0`,
 		`kenwerk_event_retries{consumer="webhooks"} 2`, `kenwerk_event_retries{consumer="collab"} 0`,
 	}
 	if len(gauges) != len(want) {

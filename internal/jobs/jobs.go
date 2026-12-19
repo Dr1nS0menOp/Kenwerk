@@ -23,6 +23,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
+	"github.com/kenwerk/kenwerk/internal/metrics"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/tracing"
 )
@@ -77,6 +78,11 @@ type Job struct {
 	CreatedBy  uuid.UUID       `json:"created_by"`
 	CreatedAt  time.Time       `json:"created_at"`
 	FinishedAt *time.Time      `json:"finished_at"`
+
+	// waited is how long the job stood in the queue at its claim, by the database's clock, and
+	// firstClaim says it was claimed for the first time. Only claimNext sets them.
+	waited     time.Duration
+	firstClaim bool
 }
 
 // Handler does the work of one job kind. Its result is stored for the user.
@@ -105,6 +111,9 @@ type Service struct {
 	interrupted map[string]Interrupted
 	// groups bound how many jobs of some kinds run at once on the whole installation.
 	groups []Group
+	// waits and runs time the jobs of each kind: the wait in the queue, and the run of the handler
+	// (spec 122, PF2a).
+	waits, runs *metrics.Histogram
 }
 
 // Group is a set of job kinds of which at most Max run at once on the whole installation, over
@@ -139,8 +148,21 @@ func (s *Service) OnInterrupted(kind string, f Interrupted) { s.interrupted[kind
 // NewService creates the service.
 func NewService(pool db.Pool, log *slog.Logger) *Service {
 	return &Service{pool: pool, renewals: pool, log: log, handlers: map[string]Handler{}, timeout: time.Hour, lease: taskLease, beat: jobBeat,
-		interrupted: map[string]Interrupted{}, lanes: map[string]Lane{}}
+		interrupted: map[string]Interrupted{}, lanes: map[string]Lane{},
+		waits: metrics.NewHistogram("kenwerk_job_wait_seconds", "How long a job of a kind stood in the queue before its first claim.", "kind", jobWaitBounds),
+		runs:  metrics.NewHistogram("kenwerk_job_run_seconds", "How long the handler of a job of a kind ran, also when it failed.", "kind", jobRunBounds)}
 }
+
+// jobWaitBounds and jobRunBounds are the buckets of the two timings, in seconds. The mark of a
+// run of a rule is five seconds from its event (spec 122, M1), so both have a bound at 5.
+var (
+	jobWaitBounds = []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800}
+	jobRunBounds  = []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900, 3600}
+)
+
+// Timings are the queue wait and the run time of the jobs of each kind, for /metrics. A kind
+// appears once one of its jobs was claimed on this node.
+func (s *Service) Timings() []*metrics.Histogram { return []*metrics.Histogram{s.waits, s.runs} }
 
 // Lane is a class of jobs with slots of its own, so a job waits only for jobs of its class
 // (spec 122, M1).
@@ -375,6 +397,7 @@ func (s *Service) isHeld(ctx context.Context) (bool, error) {
 // is none.
 func (s *Service) claimNext(ctx context.Context, kinds []string) (Job, bool, error) {
 	var j Job
+	var waitedSeconds float64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		skipped := []string{}
 		// Each pass either claims a job or finds its group full and leaves that group out, so it
@@ -383,15 +406,17 @@ func (s *Service) claimNext(ctx context.Context, kinds []string) (Job, bool, err
 		for range len(s.groups) + 1 {
 			// Only kinds this node has a handler for: during an upgrade a newer node may queue a
 			// kind this release does not know, which must wait for a node that does (OPS-070).
-			err := tx.QueryRow(ctx, `SELECT id, kind, status, payload, created_by, created_at FROM jobs
+			err := tx.QueryRow(ctx, `SELECT id, kind, status, payload, created_by, created_at,
+					extract(epoch FROM now() - created_at)::float8, started_at IS NULL FROM jobs
 				WHERE status = 'queued' AND kind = ANY($1) AND NOT kind = ANY($2)
 				  AND (started_at IS NULL OR started_at < now() - interval '1 second')
 				ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
 				append([]string{}, kinds...), skipped).
-				Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
+				Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt, &waitedSeconds, &j.firstClaim)
 			if err != nil {
 				return err
 			}
+			j.waited = time.Duration(waitedSeconds * float64(time.Second))
 			g, limited := s.groupOf(j.Kind)
 			if limited {
 				full, err := groupFull(ctx, tx, g)
@@ -435,6 +460,25 @@ func groupFull(ctx context.Context, tx pgx.Tx, g Group) (bool, error) {
 	return running >= g.Max, nil
 }
 
+// runTimed runs the handler of a claimed job inside its span and records how long the job waited
+// and how long it ran.
+func (s *Service) runTimed(ctx context.Context, j Job) (any, error) {
+	// A job comes back to the queue with its first creation time, so only its first claim says how
+	// long it waited.
+	if j.firstClaim {
+		s.waits.Observe(j.Kind, j.waited)
+	}
+	spanCtx, end := tracing.Span(ctx, "job", j.Kind)
+	began := time.Now()
+	result, err := s.run(spanCtx, j)
+	end(err)
+	// A handler that says it is too early did no work, so it is no run.
+	if !errors.Is(err, ErrNotYet) {
+		s.runs.Observe(j.Kind, time.Since(began))
+	}
+	return result, err
+}
+
 // runClaimed runs a job claimed at asked and stores how it ended, or queues it again when its
 // handler says it is too early.
 func (s *Service) runClaimed(ctx context.Context, j Job, asked time.Time) error {
@@ -442,9 +486,7 @@ func (s *Service) runClaimed(ctx context.Context, j Job, asked time.Time) error 
 	defer cancel()
 	stopBeating := s.keepRenewing(jobCtx, cancel, renewal{timing: s.beat, since: asked, what: "job: the heartbeat",
 		attrs: []any{"job", j.ID, "kind", j.Kind}, renew: func(ctx context.Context) (bool, error) { return s.showAlive(ctx, j.ID) }})
-	spanCtx, end := tracing.Span(jobCtx, "job", j.Kind)
-	result, runErr := s.run(spanCtx, j)
-	end(runErr)
+	result, runErr := s.runTimed(jobCtx, j)
 	stopBeating()
 	// Every write below changes the job only while it still runs: another worker may have settled
 	// it as left behind while this one was cut off from the database, and that end stays.
