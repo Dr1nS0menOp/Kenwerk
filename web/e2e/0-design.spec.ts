@@ -4245,6 +4245,85 @@ test.describe('the console that runs the installation', () => {
     });
   }
 
+  /** A task of the worker as the console lists it (spec 118, wave CS2b). */
+  const taskRow = (over: Record<string, unknown>) => ({
+    kind: 'example',
+    tier: 1,
+    requested_by: 'person-1',
+    requested_by_name: 'Admin',
+    requested_at: '2026-12-06T09:00:00Z',
+    not_before: null,
+    code_shown: false,
+    code_valid_until: null,
+    tries_left: 3,
+    step: '',
+    progress: null,
+    result: null,
+    finished_at: null,
+    ...over,
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`WorkerTasks: a running task, one that waits for its code, one that waits for a worker and a failed one, ${colorScheme}`, async ({
+      browser,
+    }) => {
+      const page = await installationPage(browser, colorScheme);
+      const worker = { ...workerRow('w1', 'compose', 'v1.0.0'), capabilities: ['backup', 'task:example'] };
+      await page.route('**/api/v1/admin/workers', (route) =>
+        route.fulfill({ json: { workers: [worker], earlier: null, live: 1, platform: 'compose' } }),
+      );
+      await page.route('**/api/v1/admin/worker-tasks', (route) =>
+        route.fulfill({
+          json: {
+            code_lifetime_minutes: 10,
+            tries: 3,
+            tasks: [
+              taskRow({
+                id: 't-run',
+                state: 'running',
+                words: 'Check every file against its checksum',
+                step: 'checking files',
+                progress: { done: 30, of: 120 },
+                requested_at: '2026-12-06T09:30:00Z',
+              }),
+              taskRow({
+                id: 't-code',
+                state: 'awaiting_code',
+                tier: 3,
+                words: 'Remove the files of the old folder',
+                code_shown: true,
+                tries_left: 2,
+                requested_at: '2026-12-06T09:20:00Z',
+              }),
+              taskRow({
+                id: 't-wait',
+                state: 'requested',
+                kind: 'other',
+                words: 'Rebuild the search index',
+                requested_by_name: '',
+                requested_at: '2026-12-06T09:10:00Z',
+              }),
+              taskRow({
+                id: 't-fail',
+                state: 'failed',
+                words: 'Move the files to the new folder',
+                step: 'copying the files',
+                requested_at: '2026-12-06T09:00:00Z',
+              }),
+            ],
+          },
+        }),
+      );
+      await page.goto('/admin/worker');
+      await expect(page.getByRole('heading', { name: 'Tasks of the worker' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Now: checking files' })).toBeVisible();
+      await fixText(page.locator('main time'), 'just now');
+      await picture(page, `worker-tasks-${colorScheme}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
   test('EventsTab: where the events go', async ({ browser }) => {
     const page = await installationPage(browser);
     await page.goto('/admin/events');
@@ -4292,6 +4371,57 @@ test.describe('the console that runs the installation', () => {
     await page.goto('/admin/configuration');
     await expect(page.getByRole('heading', { name: 'Traces' })).toBeVisible();
     await picture(page, 'installation-configuration', [page.getByText(/^Tried /)]);
+    await page.context().close();
+  });
+
+  test('ConfigurationTab: one tab per process, a node that differs and a worker', async ({ browser }) => {
+    const page = await installationPage(browser);
+    const reported = (value: string, differs: boolean) => [
+      { name: 'PUBLIC_URL', value, source: 'environment', differs },
+      { name: 'LOG_LEVEL', value: 'warn', source: 'default', differs: false },
+    ];
+    const process = (id: string, kind: 'node' | 'worker', over: Record<string, unknown>) => ({
+      id,
+      kind,
+      role: kind === 'node' ? 'all' : 'worker',
+      version: 'v1.0.0',
+      this: false,
+      seen_at: '2026-12-06T10:00:00Z',
+      reported: true,
+      settings: [],
+      ...over,
+    });
+    await page.route('**/api/v1/admin/configuration', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...json,
+          processes: {
+            list: [
+              process('node-a', 'node', { this: true, settings: reported('http://localhost:8080', true) }),
+              process('node-b', 'node', { settings: reported('https://wiki.example.org', true) }),
+              process('worker-a', 'worker', { settings: reported('', false) }),
+            ],
+            must_agree: ['PUBLIC_URL'],
+            platform: 'compose',
+          },
+        },
+      });
+    });
+    await page.goto('/admin/configuration');
+    await expect(page.getByRole('tab', { name: 'This node' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Traces' })).toBeVisible();
+    await picture(page, 'installation-configuration-processes', [page.getByText(/^Tried /)]);
+    await checkAccessibility(page);
+    await page.getByRole('tab', { name: 'Node', exact: true }).click();
+    await expect(page.getByRole('tabpanel').getByText('Release v1.0.0')).toBeVisible();
+    await fixText(
+      page.getByRole('tabpanel').getByText('Release v1.0.0'),
+      'Release v1.0.0, last seen just now. These are the settings it started with.',
+    );
+    await picture(page, 'installation-configuration-node', [page.getByText(/^Tried /)]);
     await page.context().close();
   });
 

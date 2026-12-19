@@ -14,7 +14,8 @@ import (
 
 // The loop of the worker (CSL-420): every round, at most a minute apart and at once after a
 // backup or a restore, it migrates, signs a checkpoint, writes its row, asks the console what to
-// do and does it, and once an hour checks the event log. It replaces the loop of
+// do and does it, and once an hour checks the event log; after that it does the oldest task the
+// console holds, and once a day removes the old ones (spec 118, CS2b). It replaces the loop of
 // deploy/backup/backup-service.sh; pg_dump, tar and gpg stay outside tools its duties call.
 
 // OrderKind is what the console asks of the worker this round.
@@ -65,6 +66,11 @@ type Duties interface {
 	// DueIn is how long until a backup is due by the worker's own interval, from the newest
 	// backup in its folder; zero when one is due now.
 	DueIn(ctx context.Context) (time.Duration, error)
+	// Tasks does what the oldest open task of the console asks, if this worker can, and says
+	// whether it did anything: then the next round follows at once (spec 118, CS2b).
+	Tasks(ctx context.Context) (bool, error)
+	// CleanTasks removes the tasks that ended long ago.
+	CleanTasks(ctx context.Context) error
 }
 
 const (
@@ -82,6 +88,11 @@ const (
 	// next round only when the backup returns. No installation Kenwerk is sized for (one node)
 	// takes half a day to back up.
 	BackupAtMost = 12 * time.Hour
+	// TaskAtMost is the longest one step of the tasks may take, as long as a backup may: the limit
+	// of each kind of task is shorter, and this one only ends a step that hangs.
+	TaskAtMost = BackupAtMost
+	// TasksCleanEvery is how often the worker removes the tasks that ended long ago.
+	TasksCleanEvery = 24 * time.Hour
 )
 
 // ErrBackupBeforeUpgrade is what Duties.Migrate returns, wrapped, when the check before an upgrade
@@ -103,11 +114,14 @@ type Loop struct {
 	// Now is the worker's own clock, used only for the retry of a failed backup while the
 	// console cannot answer: then there is no database clock to ask.
 	Now func() time.Time
-	// DutyLimit and BackupLimit replace DutyAtMost and BackupAtMost when set; the tests set them.
-	DutyLimit, BackupLimit time.Duration
+	// DutyLimit, BackupLimit and TaskLimit replace DutyAtMost, BackupAtMost and TaskAtMost when
+	// set; the tests set them.
+	DutyLimit, BackupLimit, TaskLimit time.Duration
 
 	retryAt  time.Time
 	eventsAt time.Time
+	// tasksCleanedAt is when the old tasks were last removed, by the database's clock.
+	tasksCleanedAt time.Time
 	// unreportedUntil is when the console's order for a backup is followed again after a backup
 	// that the console was not told of.
 	unreportedUntil time.Time
@@ -155,13 +169,48 @@ func (l *Loop) Round(ctx context.Context) time.Duration {
 	}
 	wait := l.act(ctx)
 	// After the backup step: a backup always comes first in a round (CSL-912).
-	if !now.IsZero() && (l.eventsAt.IsZero() || now.Sub(l.eventsAt) >= EventsCheckEvery) {
-		l.eventsAt = now
-		if err := bounded(ctx, EventsCheckEvery, l.Duties.CheckEvents); err != nil {
-			l.Log.Warn("the event log could not be checked", "error", err)
-		}
+	l.checkEvents(ctx, now)
+	// After the backup and the events check: a task that runs long holds neither back.
+	if l.tasks(ctx) {
+		wait = 0
 	}
+	l.cleanTasks(ctx, now)
 	return wait
+}
+
+// checkEvents checks the event log once an hour by the database's clock.
+func (l *Loop) checkEvents(ctx context.Context, now time.Time) {
+	if now.IsZero() || (!l.eventsAt.IsZero() && now.Sub(l.eventsAt) < EventsCheckEvery) {
+		return
+	}
+	l.eventsAt = now
+	if err := bounded(ctx, EventsCheckEvery, l.Duties.CheckEvents); err != nil {
+		l.Log.Warn("the event log could not be checked", "error", err)
+	}
+}
+
+// tasks does the oldest open task and says whether the next round should follow at once. A step
+// that failed does not: it would else be tried again without a pause, round after round.
+func (l *Loop) tasks(ctx context.Context) bool {
+	did, err := within(ctx, cmp.Or(l.TaskLimit, TaskAtMost), l.Duties.Tasks)
+	if err != nil {
+		l.Log.Warn("the tasks of the console could not be done this round", "error", err)
+		return false
+	}
+	return did
+}
+
+// cleanTasks removes the old tasks once a day by the database's clock, and tries again the next
+// round when it failed.
+func (l *Loop) cleanTasks(ctx context.Context, now time.Time) {
+	if now.IsZero() || (!l.tasksCleanedAt.IsZero() && now.Sub(l.tasksCleanedAt) < TasksCleanEvery) {
+		return
+	}
+	if err := bounded(ctx, l.dutyLimit(), l.Duties.CleanTasks); err != nil {
+		l.Log.Warn("the old tasks could not be removed", "error", err)
+		return
+	}
+	l.tasksCleanedAt = now
 }
 
 // migrate runs the migrations of the round. When the check before an upgrade refuses only for

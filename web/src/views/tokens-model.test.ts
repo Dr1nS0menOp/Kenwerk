@@ -58,6 +58,8 @@ describe('what the screen offers', () => {
   it('offers the scope of Administration only to an administrator (spec 084, D14)', () => {
     expect(offeredScopes(['use_product'])).not.toContain('admin:read');
     expect(offeredScopes(['use_product', 'administrator'])).toContain('admin:read');
+    expect(offeredScopes(['use_product'])).not.toContain('admin:system');
+    expect(offeredScopes(['use_product', 'administrator'])).toContain('admin:system');
     expect(offeredScopes(['use_product'])).toContain('content:read');
   });
 });

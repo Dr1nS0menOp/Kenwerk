@@ -38,7 +38,7 @@ interface Consent {
 type ConsentAnswer = { consent: Consent; redirect?: undefined } | { redirect: string; consent?: undefined };
 
 /** The scopes that change nothing; Read only keeps only these. */
-const READING = ['content:read', 'people:read', 'account:read', 'admin:read'];
+const READING = ['content:read', 'people:read', 'account:read', 'admin:read', 'admin:system'];
 
 /** The longest connection that reaches Administration, in days (spec 096, D14). */
 const MAX_ADMIN_DAYS = 30;

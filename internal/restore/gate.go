@@ -84,6 +84,15 @@ func (g Gate) CodeOf(purpose string, message []byte) string {
 	return digits[:CodeDigits/2] + "-" + digits[CodeDigits/2:]
 }
 
+// Seal is the MAC of message under purpose, for work another module confirms with the same key
+// (spec 118, wave CS2b). A gate without a key gives none.
+func (g Gate) Seal(purpose string, message []byte) []byte {
+	if !g.holdsKey() {
+		return nil
+	}
+	return g.mac(purpose, message)
+}
+
 // Matches compares, in constant time, a code a person typed with the code of message. A gate
 // without a key matches nothing.
 func (g Gate) Matches(purpose string, message []byte, entered string) bool {

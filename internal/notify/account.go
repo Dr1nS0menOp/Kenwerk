@@ -22,6 +22,9 @@ type accountWord struct {
 const (
 	mailBackupFailed       = "backup_failed"
 	mailRestoreCheckFailed = "restore_check_failed"
+	// The mails about the tasks of the worker, as package worktask names them (spec 118).
+	mailWorkerTaskAsked  = "worker_task_asked"
+	mailWorkerTaskFailed = "worker_task_failed"
 )
 
 var accountWords = map[string]accountWord{
@@ -48,6 +51,12 @@ var accountWords = map[string]accountWord{
 		"The latest backup of %s failed, so the newest backup is older than planned. The backup page says which step failed:\n\n%s\n\nYou get this mail at most twice a day while backups keep failing."},
 	mailRestoreCheckFailed: {"A test restore of %s failed",
 		"The weekly test of %s restored its newest backup into a throw-away copy, and that failed. A backup that does not restore is no backup. The backup page has the result:\n\n%s"},
+	// The words of a task of the worker name its detail by position, because the mails above
+	// take only the name of the instance and a link (spec 118, D30).
+	mailWorkerTaskAsked: {"A task was asked of the worker of %[1]s",
+		"%[3]s\n\nEvery system administrator gets this mail when a task that changes how the installation runs is asked for, so one stolen session cannot do it alone. The Worker section shows the task, and cancels it:\n\n%[2]s"},
+	mailWorkerTaskFailed: {"A task of the worker of %[1]s failed",
+		"%[3]s\n\nThe Worker section says which step failed and what to do:\n\n%[2]s\n\nYou get this mail at most twice a day for each kind of task while it keeps failing."},
 	identity.MailTokenRevoked: {"An administrator revoked one of your tokens on %s",
 		"An administrator of %s revoked one of your personal API tokens just now. Scripts and assistants that used it stop working. Your tokens are here:\n\n%s"},
 	identity.MailPasswordLocked: {"Password login to %s stopped",
@@ -58,7 +67,12 @@ var accountWords = map[string]accountWord{
 // mails come from something a person did, or are about their safety.
 func AccountMessage(m identity.AccountMail, instance string) mail.Message {
 	words := accountWords[m.Kind]
-	text := fmt.Sprintf(words.body, instance, m.Link)
+	// The words of every other kind take two values; those that add a detail name three by position.
+	values := []any{instance, m.Link}
+	if m.Kind == mailWorkerTaskAsked || m.Kind == mailWorkerTaskFailed {
+		values = append(values, m.Detail)
+	}
+	text := fmt.Sprintf(words.body, values...)
 	return mail.Message{To: m.To, Subject: fmt.Sprintf(words.subject, instance), Text: text,
 		HTML: "<pre>" + html.EscapeString(text) + "</pre>", Reason: "account"}
 }

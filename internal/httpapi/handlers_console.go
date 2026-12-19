@@ -66,8 +66,9 @@ func (s *Server) registerConsoleRoutes() {
 	r.HandleFunc("POST /api/v1/admin/appearance/reset", SessionOnly(admin), s.handleLookReset)
 	r.HandleFunc("POST /api/v1/admin/jobs/{id}/retry", SessionOnly(admin), s.handleJobRetry)
 	r.HandleFunc("POST /api/v1/admin/jobs/{id}/cancel", SessionOnly(admin), s.handleJobCancel)
-	r.HandleFunc("GET /api/v1/admin/jobs", SessionOnly(admin), s.handleJobs)
-	r.HandleFunc("GET /api/v1/admin/event-failures", SessionOnly(admin), s.handleEventFailures)
+	// The reads of what runs the installation are open to a token with admin:system (spec 118, D23).
+	r.HandleFunc("GET /api/v1/admin/jobs", admin, s.handleJobs)
+	r.HandleFunc("GET /api/v1/admin/event-failures", admin, s.handleEventFailures)
 	r.HandleFunc("POST /api/v1/admin/event-failures/{id}/replay", SessionOnly(admin), s.handleEventReplay)
 	r.HandleFunc("GET /api/v1/admin/reports/largest", SessionOnly(admin), s.handleLargest)
 	r.HandleFunc("GET /api/v1/admin/storage/unused", SessionOnly(admin), s.handleUnused)

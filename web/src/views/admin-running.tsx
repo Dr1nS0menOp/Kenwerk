@@ -9,8 +9,17 @@ import { ConfirmDialog, ErrorNote, Field, formatSize, Loading } from '../compone
 import { Notice } from '../components/notice';
 import { useDates } from '../dates';
 import { TableBox } from '../components/table-box';
+import { WorkerCode } from '../components/worker-code';
 import { ConfirmFields, needsConfirmation, type Confirmation } from '../components/confirm-change';
 import { platformWays, restoreWorks, useWorkers } from './worker-platform';
+import type { WorkerPlatform } from './admin-worker';
+import {
+  differingOnThisNode,
+  otherProcesses,
+  THIS_NODE,
+  type ProcessesArea,
+} from './configuration-processes';
+import { DiffersMark, ProcessPanel, ProcessTabs, ReportedSettings } from './configuration-tabs';
 
 /** How often the backup page reads the worker's state again: a request is taken within a minute. */
 const BACKUPS_POLL_MS = 15_000;
@@ -344,49 +353,22 @@ function LogCode({
   button: string;
 }) {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const ways = platformWays(useWorkers()?.platform ?? 'unknown');
-  const [code, setCode] = useState('');
-  const enter = useMutation({
-    mutationFn: () => api.post(path, { code }),
-    onSuccess: () => {
-      setCode('');
-      return qc.invalidateQueries({ queryKey: ['backups'] });
-    },
-  });
-  if (entered) {
-    return <p role="status">{t('running.restoreCodeWaits')}</p>;
-  }
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    enter.mutate();
-  };
   return (
-    <form onSubmit={submit} className="settings-form">
-      {wrongCodes > 0 && (
-        <Notice kind="error">
-          {t('running.restoreCodeWrong', { count: Math.max(tries - wrongCodes, 0) })}
-        </Notice>
-      )}
-      <p>{t(`running.restoreCodeShown${ways.words}`)}</p>
-      <pre>
-        <code>{ways.logs}</code>
-      </pre>
-      <Field label={t('running.restoreCodeLabel')}>
-        <input
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          autoComplete="off"
-          inputMode="numeric"
-        />
-      </Field>
-      <ErrorNote error={enter.error} />
-      <div>
-        <button type="submit" disabled={enter.isPending || code.trim() === ''}>
-          {button}
-        </button>
-      </div>
-    </form>
+    <WorkerCode
+      path={path}
+      entered={entered}
+      wrongCodes={wrongCodes}
+      tries={tries}
+      invalidate={['backups']}
+      words={{
+        shown: t(`running.restoreCodeShown${ways.words}`),
+        waits: t('running.restoreCodeWaits'),
+        label: t('running.restoreCodeLabel'),
+        button,
+        wrong: (count) => t('running.restoreCodeWrong', { count }),
+      }}
+    />
   );
 }
 
@@ -617,6 +599,8 @@ interface Configuration {
   problems: string[];
   tracing: { name: string; value: string; source: string }[];
   probe: { done: boolean; at: string | null; warnings: { setting: string; message: string }[] };
+  /** What the nodes and the workers reported; null where the server tells none. */
+  processes: ProcessesArea | null;
 }
 
 /** Why a setting the server reads at its start is shown and not changed (CSL-607). */
@@ -644,12 +628,30 @@ const WHY_NOT_HERE: Record<string, string> = {
   LOG_LEVEL: 'logLevel',
 };
 
-function ConfigurationValue({ row }: { row: ConfigurationRow }) {
+function ConfigurationValue({ row, differs }: { row: ConfigurationRow; differs: boolean }) {
   const { t } = useTranslation();
-  if (!row.changes_at_restart) return <>{row.value}</>;
+  if (!row.changes_at_restart) {
+    return (
+      <>
+        {row.value}
+        {differs && (
+          <>
+            {' '}
+            <DiffersMark />
+          </>
+        )}
+      </>
+    );
+  }
   return (
     <>
       {row.value} <span className="lozenge">{t('installation.changesAtRestart')}</span>
+      {differs && (
+        <>
+          {' '}
+          <DiffersMark />
+        </>
+      )}
       {row.running && (
         <>
           <br />
@@ -712,15 +714,61 @@ function TracingVariables({ rows }: { rows: Configuration['tracing'] }) {
   );
 }
 
+/** The settings the node that answered started with and what a restart would take. */
+function ThisNodeSettings({ rows, differing }: { rows: ConfigurationRow[]; differing: ReadonlySet<string> }) {
+  const { t } = useTranslation();
+  return (
+    <TableBox>
+      <table>
+        <thead>
+          <tr>
+            <th>{t('running.colSetting')}</th>
+            <th>{t('running.colValue')}</th>
+            <th>{t('running.colSource')}</th>
+            <th>{t('installation.colWhy')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => (
+            <tr key={s.name}>
+              <th scope="row">
+                <code>{s.name}</code>
+              </th>
+              <td>
+                <ConfigurationValue row={s} differs={differing.has(s.name)} />
+              </td>
+              <td>{s.source}</td>
+              <td>{WHY_NOT_HERE[s.name] ? t(`installation.why_${WHY_NOT_HERE[s.name]}`) : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableBox>
+  );
+}
+
+/** The sentence that says a source "environment" cannot tell what wrote the environment, naming the
+ * file of the platform the workers run on (CSL-606); where none is known it names them all. */
+function fromOutsideKey(platform: WorkerPlatform | undefined): string {
+  return platform && platform !== 'unknown'
+    ? `installation.fromOutside_${platform}`
+    : 'installation.fromOutside';
+}
+
 /** Configuration (CSL-600 to CSL-612): what the server started with, read-only, with its source. */
 export function ConfigurationTab() {
   const { t } = useTranslation();
+  const [tab, setTab] = useState(THIS_NODE);
   const q = useQuery({
     queryKey: ['configuration'],
     queryFn: () => api.get<Configuration>('/admin/configuration'),
   });
   if (q.error) return <ErrorNote error={q.error} />;
   if (!q.data) return <Loading />;
+  const area = q.data.processes;
+  const others = otherProcesses(area);
+  const shown = others.find((p) => p.id === tab);
+  const settings = <ThisNodeSettings rows={q.data.settings} differing={differingOnThisNode(area)} />;
   return (
     <>
       <p>{t('running.configIntro')}</p>
@@ -734,33 +782,20 @@ export function ConfigurationTab() {
           </ul>
         </Notice>
       )}
-      <TableBox>
-        <table>
-          <thead>
-            <tr>
-              <th>{t('running.colSetting')}</th>
-              <th>{t('running.colValue')}</th>
-              <th>{t('running.colSource')}</th>
-              <th>{t('installation.colWhy')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {q.data.settings.map((s) => (
-              <tr key={s.name}>
-                <th scope="row">
-                  <code>{s.name}</code>
-                </th>
-                <td>
-                  <ConfigurationValue row={s} />
-                </td>
-                <td>{s.source}</td>
-                <td>{WHY_NOT_HERE[s.name] ? t(`installation.why_${WHY_NOT_HERE[s.name]}`) : ''}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableBox>
-      <p className="muted">{t('installation.fromOutside')}</p>
+      {others.length === 0 ? (
+        settings
+      ) : (
+        <>
+          <ProcessTabs others={others} current={shown ? tab : THIS_NODE} onChange={setTab} />
+          <ProcessPanel tab={shown ? tab : THIS_NODE}>
+            {shown ? <ReportedSettings process={shown} /> : settings}
+          </ProcessPanel>
+          {area && (
+            <p className="muted">{t('installation.mustAgree', { names: area.must_agree.join(', ') })}</p>
+          )}
+        </>
+      )}
+      <p className="muted">{t(fromOutsideKey(area?.platform))}</p>
       <p className="muted">{t('installation.configCommand')}</p>
       <h2>{t('installation.tracingTitle')}</h2>
       <p>{t('installation.tracingIntro')}</p>

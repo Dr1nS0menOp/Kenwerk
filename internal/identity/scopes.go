@@ -67,11 +67,13 @@ var newTokenWords = map[string][]string{
 
 // ChoosableScopes are the scopes a new token may hold, in the order the screen shows them.
 // admin:write asks for changes of Administration, which run only when the person approves
-// them (spec 096, wave MC5). admin:audit and admin:system name routes no token reaches yet,
-// so nobody can choose them until a later wave opens those routes.
+// them (spec 096, wave MC5). admin:system reads what runs the installation: health, upgrades,
+// backups, workers and tasks of the worker, jobs and events (spec 118, D23, the product owner's
+// decision of 2026-12-06). admin:audit names routes no token reaches yet, so nobody can choose
+// it until a later wave opens those routes.
 var ChoosableScopes = []string{
 	ScopeContentRead, ScopeContentWrite, ScopeContentDelete, ScopeContentShare, ScopeContentExport,
-	ScopeSpacesManage, ScopePeopleRead, ScopeAccountRead, ScopeAccountWrite, ScopeAdminRead, ScopeAdminWrite,
+	ScopeSpacesManage, ScopePeopleRead, ScopeAccountRead, ScopeAccountWrite, ScopeAdminRead, ScopeAdminSystem, ScopeAdminWrite,
 }
 
 // allHeldScopes are every scope a stored token can hold, in a fixed order.

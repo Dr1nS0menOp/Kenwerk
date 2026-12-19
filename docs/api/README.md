@@ -29,8 +29,9 @@ A personal access token goes in `Authorization: Bearer kenwerk_...`. Make one un
 | `people:read` | The directory, people, profiles, follows and one's groups |
 | `account:read`, `account:write` | One's own notifications, preferences, favourites and watches |
 | `admin:read` | Reading routes under `/api/v1/admin/`, apart from the two below |
+| `admin:system` | Reading what runs the installation: system, health, upgrades, backups, workers, the tasks of the worker, jobs, events and the failed events, the log level, monitoring files and the settings the server started with. It reads only, and the person must still be an administrator (spec 118, D23) |
 | `admin:write` | Asking for a change under `/api/v1/admin/`, which runs only when a person approves it (below) |
-| `admin:audit`, `admin:system` | Named on their routes already; no token can hold them yet, as their routes are all `session-only` |
+| `admin:audit` | Named on its routes already; no token can hold it yet, as those routes are all `session-only` |
 
 Each route names the one scope it needs: `routes.txt` prints it as `scope:...`, and `openapi.json` as `x-scope`. `scope:none` is a route no token ever reaches, such as your password, your second factor, your tokens, a signature or a read confirmation. `scope:any` is a route every token reaches whatever it holds; only `GET /api/v1/me/credential` has it, which tells a token its own scopes, spaces and whether it is for an assistant, and never its secret.
 

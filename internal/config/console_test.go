@@ -8,6 +8,43 @@ import (
 	"time"
 )
 
+// A setting that must agree between nodes is marked when two nodes hold different values of it,
+// whatever their sources say; a setting that need not agree is never marked (CSL-603, CSL-944).
+func TestOnlyTheSettingsThatMustAgreeAreMarkedWhenNodesDiffer(t *testing.T) {
+	a := []Setting{{Name: "PUBLIC_URL", Value: "https://a.example.com", Source: "environment"},
+		{Name: "INSTANCE_NAME", Value: "Kenwerk", Source: "default"}, {Name: "LOG_LEVEL", Value: "info", Source: "default"}}
+	b := []Setting{{Name: "PUBLIC_URL", Value: "https://b.example.com", Source: "environment"},
+		{Name: "INSTANCE_NAME", Value: "Kenwerk", Source: "file, line 3"}, {Name: "LOG_LEVEL", Value: "debug", Source: "environment"}}
+	if got := Disagreeing(a, b); len(got) != 1 || got[0] != "PUBLIC_URL" {
+		t.Fatalf("the settings that differ: %v", got)
+	}
+	if got := Disagreeing(a); len(got) != 0 {
+		t.Fatalf("one node disagrees with itself: %v", got)
+	}
+	if got := Disagreeing(a, a, nil); len(got) != 0 {
+		t.Fatalf("a node that reported nothing was compared: %v", got)
+	}
+	// A node that lacks a setting the others have differs from them.
+	if got := Disagreeing(a, a[1:]); len(got) != 1 || got[0] != "PUBLIC_URL" {
+		t.Fatalf("a setting one node lacks: %v", got)
+	}
+}
+
+// Every name of the list exists in what the loader reports, so the list cannot drift from the
+// settings it is about.
+func TestEverySettingThatMustAgreeIsOneTheLoaderReports(t *testing.T) {
+	_, list, _ := Inspect(func(string) (string, bool) { return "", false })
+	reported := map[string]bool{}
+	for _, s := range list {
+		reported[s.Name] = true
+	}
+	for _, name := range MustAgree {
+		if !reported[name] {
+			t.Errorf("%s is in MustAgree and the loader does not report it", name)
+		}
+	}
+}
+
 // The OpenTelemetry variables decide where traces go; they are shown with the source
 // "environment", and anything that can hold a credential only as set (spec 075, CSL-604).
 func TestTheTracingVariablesShowWithoutCredentials(t *testing.T) {

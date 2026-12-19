@@ -27,7 +27,8 @@ var grantDays = []int{7, 30, 90}
 const defaultGrantDays = 30
 
 // readingScopes are the scopes that change nothing; a read-only instance offers only these.
-var readingScopes = []string{identity.ScopeContentRead, identity.ScopePeopleRead, identity.ScopeAccountRead, identity.ScopeAdminRead}
+var readingScopes = []string{identity.ScopeContentRead, identity.ScopePeopleRead, identity.ScopeAccountRead, identity.ScopeAdminRead,
+	identity.ScopeAdminSystem}
 
 // proposedScopes are what the consent screen proposes to an app that asked for nothing the
 // instance offers: read only (spec 096, least privilege by default).

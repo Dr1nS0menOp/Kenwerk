@@ -321,6 +321,11 @@ func GrantApp(ctx context.Context, owner *pgxpool.Pool, role string) error {
 			// compromised app process cannot make the console offer what no worker can do
 			// (spec 118, D3).
 			"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ops.workers FROM " + ident,
+			// A request is added, its code entered and its cancelling asked for here, and the
+			// worker does the rest as the owner (spec 118, D28). The trigger of the table holds
+			// the same rule for a release whose GrantApp grants more than this one.
+			"REVOKE UPDATE, DELETE, TRUNCATE ON ops.tasks FROM " + ident,
+			"GRANT UPDATE (code_entered, state) ON ops.tasks TO " + ident,
 		} {
 			if _, err := tx.Exec(ctx, stmt); err != nil {
 				return fmt.Errorf("db: grant to application role: %w", err)

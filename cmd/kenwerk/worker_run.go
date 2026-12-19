@@ -27,6 +27,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/version"
 	"github.com/kenwerk/kenwerk/internal/worker"
+	"github.com/kenwerk/kenwerk/internal/worktask"
 )
 
 // `kenwerk worker run` is the worker of spec 075 in Go (spec 118): the loop of
@@ -144,6 +145,12 @@ type workerDuties struct {
 	// witness writes the lines an operator acts on, whatever the level (spec 118, D10).
 	witness      *slog.Logger
 	settingsSent bool
+	// taskKinds are the kinds of task this worker can run: those of the release, and in tests their own.
+	taskKinds worktask.Kinds
+	// tasks is the worker's half of the tasks, made again when the backup key changes (taskWorker);
+	// tasksKey is the fingerprint of the key it was made for.
+	tasks    *worktask.Worker
+	tasksKey string
 	// lockWait is how long a round waits for the migration lock; zero is worker.RoundAtMost. Tests set it.
 	lockWait time.Duration
 	// setupLimit is how long the steps of a round before the migration lock may take; zero is
@@ -234,7 +241,7 @@ func (d *workerDuties) report() worker.Report {
 	holds := worker.Holdings{Owner: d.owner != nil, Key: problem == "", MasterKeyElsewhere: !masterKeyInDataFolder(d.cfg)}
 	r := worker.Report{ID: d.id, Platform: d.setup.platform, Version: version.Version,
 		MaxMigration: d.migs[len(d.migs)-1].Version, LogLevel: settings.LevelName(d.level.Level()),
-		KeyFingerprint: worker.KeyFingerprint(f.Key), Capabilities: worker.CapabilitiesOf(holds),
+		KeyFingerprint: worker.KeyFingerprint(f.Key), Capabilities: d.capabilities(holds),
 		Targets: worker.LocalTarget(f.Target), Problem: problem}
 	if d.owner == nil {
 		r.Problem = "this worker holds no owner of the tables, so it cannot migrate, back up or restore"
@@ -243,6 +250,51 @@ func (d *workerDuties) report() worker.Report {
 		r.Settings = d.setup.settings
 	}
 	return r
+}
+
+// capabilities are what the worker can do: its duties, and a task:<kind> for each kind of task it
+// can run, which the console reads to refuse a request no worker could carry out.
+func (d *workerDuties) capabilities(holds worker.Holdings) []string {
+	out := worker.CapabilitiesOf(holds)
+	if d.owner == nil {
+		return out
+	}
+	out = append(out, d.taskWorker().Capabilities(holds.Key)...)
+	slices.Sort(out)
+	return out
+}
+
+// taskWorker is the worker's half of the tasks. It is made again when the backup key is another
+// one, or has appeared since the start, because the code and the seal of a task come from it.
+func (d *workerDuties) taskWorker() *worktask.Worker {
+	fingerprint := worker.KeyFingerprint(d.setup.folders.Key)
+	if d.tasks == nil || d.tasksKey != fingerprint {
+		d.tasks = worktask.NewWorker(d.owner, d.taskKinds, d.id, workerGate(d.setup.folders.Key, io.Discard),
+			func(line string) { d.witness.Info(line) }, d.log)
+		d.tasksKey = fingerprint
+	}
+	return d.tasks
+}
+
+// Tasks does the oldest open task the console holds, as the owner; a worker without the owner
+// leaves the tasks to one that has it.
+func (d *workerDuties) Tasks(ctx context.Context) (bool, error) {
+	if d.owner == nil {
+		return false, nil
+	}
+	return d.taskWorker().Round(ctx)
+}
+
+// CleanTasks removes the tasks that ended long ago.
+func (d *workerDuties) CleanTasks(ctx context.Context) error {
+	if d.owner == nil {
+		return nil
+	}
+	removed, err := d.taskWorker().Clean(ctx)
+	if removed > 0 {
+		d.log.Info("removed the tasks that ended long ago", "tasks", removed)
+	}
+	return err
 }
 
 // Beat writes the worker's row as the owner, follows the log level for a while, and returns

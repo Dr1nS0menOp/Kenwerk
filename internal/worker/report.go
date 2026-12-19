@@ -176,6 +176,9 @@ type Status struct {
 	// found broken, empty when the log held.
 	EventsCheckedAt *time.Time `json:"events_checked_at"`
 	EventsBreach    string     `json:"events_breach"`
+	// Settings are what the worker started with (D13); nil for a worker that did not report them.
+	// The Worker section does not show them: the Configuration page does.
+	Settings []Setting `json:"-"`
 }
 
 // Can says whether the worker can do capability.
@@ -186,22 +189,27 @@ func (s Status) Can(capability string) bool { return slices.Contains(s.Capabilit
 func List(ctx context.Context, q db.Querier) ([]Status, error) {
 	rows, err := q.Query(ctx, `SELECT id::text, platform, version, max_migration, started_at, seen_at,
 			seen_at > now() - make_interval(secs => $1), log_level, key_fingerprint, capabilities, targets, problem,
-			events_checked_at, events_breach
+			events_checked_at, events_breach, settings
 		FROM ops.workers ORDER BY started_at, id`, LiveWithin.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("worker: read the workers: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Status, error) {
 		var s Status
-		var targets []byte
+		var targets, settings []byte
 		err := r.Scan(&s.ID, &s.Platform, &s.Version, &s.MaxMigration, &s.StartedAt, &s.SeenAt, &s.Live, &s.LogLevel,
-			&s.KeyFingerprint, &s.Capabilities, &targets, &s.Problem, &s.EventsCheckedAt, &s.EventsBreach)
+			&s.KeyFingerprint, &s.Capabilities, &targets, &s.Problem, &s.EventsCheckedAt, &s.EventsBreach, &settings)
 		if err != nil {
 			return s, err
 		}
 		s.KeyPresent = s.KeyFingerprint != ""
 		if err := json.Unmarshal(targets, &s.Targets); err != nil {
 			return s, fmt.Errorf("worker: read the targets of %s: %v", s.ID, err)
+		}
+		if settings != nil {
+			if err := json.Unmarshal(settings, &s.Settings); err != nil {
+				return s, fmt.Errorf("worker: read the settings of %s: %v", s.ID, err)
+			}
 		}
 		return s, nil
 	})

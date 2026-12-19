@@ -1543,7 +1543,7 @@ function SectionContent({ id, me, automationTab }: { id: string; me: Me; automat
     case 'system':
       return <SystemTab me={me} />;
     case 'worker':
-      return <WorkerTab />;
+      return <WorkerTab me={me} />;
     case 'events':
       return <EventsTab />;
     case 'upgrades':

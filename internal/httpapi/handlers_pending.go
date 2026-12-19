@@ -325,26 +325,39 @@ func (s *Server) handlePendingApprove(w http.ResponseWriter, r *http.Request) {
 // stillApprovable checks, at the moment of approval, that each action's request still reaches
 // the route it asked for, which still asks, and that the switches still allow it (D50, D58). For
 // a service account it checks the four eyes can be shown and that the approver holds the
-// route's own permission (D70, D71). Whether the credential still works is checked when the
-// actions are claimed, in the same transaction (lockCredentialLive).
+// route's own permission (D70, D71). A request for a task of the worker is also judged as the route
+// would judge it, because the route's refusals come before the second factor (D43). Whether the
+// credential still works is checked when the actions are claimed, in the same transaction
+// (lockCredentialLive).
 func (s *Server) stillApprovable(r *http.Request, actions []pending.Action) error {
 	for _, a := range actions {
-		route, found := s.router.routeOf(a.Method, a.Path)
-		if !found || route.Pattern != a.Route || !route.Access.CanWait() || route.Access.Scope() == identity.ScopeNone {
-			return pending.ErrChanged()
-		}
-		may, err := s.assistantStillMay(r, a)
-		if err != nil {
+		if err := s.actionApprovable(r, a); err != nil {
 			return err
 		}
-		if !may {
-			return pending.ErrChanged()
+	}
+	return nil
+}
+
+// actionApprovable is stillApprovable for one action.
+func (s *Server) actionApprovable(r *http.Request, a pending.Action) error {
+	route, found := s.router.routeOf(a.Method, a.Path)
+	if !found || route.Pattern != a.Route || !route.Access.CanWait() || route.Access.Scope() == identity.ScopeNone {
+		return pending.ErrChanged()
+	}
+	may, err := s.assistantStillMay(r, a)
+	if err != nil {
+		return err
+	}
+	if !may {
+		return pending.ErrChanged()
+	}
+	if a.ServiceAccount {
+		if err := s.accountActionApprovable(r, a, route.Access); err != nil {
+			return err
 		}
-		if a.ServiceAccount {
-			if err := s.accountActionApprovable(r, a, route.Access); err != nil {
-				return err
-			}
-		}
+	}
+	if route.Pattern == workerTaskRequestRoute {
+		return s.workerTaskApprovable(r, a)
 	}
 	return nil
 }

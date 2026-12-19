@@ -14,6 +14,7 @@ export const TOKEN_SCOPES = [
   'account:read',
   'account:write',
   'admin:read',
+  'admin:system',
   'admin:write',
 ] as const;
 

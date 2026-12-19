@@ -61,6 +61,9 @@ type AccountMail struct {
 	To   string
 	Kind string
 	Link string
+	// Detail is a sentence or two that a kind of mail adds to its words, such as who asked for a
+	// task of the worker and when. It holds no secret.
+	Detail string
 }
 
 // Mailer sends account mail. The mail queue of wave C implements it.

@@ -73,8 +73,10 @@ func (s *Server) registerIdentityRoutes() {
 	r.HandleFunc("POST /api/v1/admin/scim-tokens", Sensitive(admin), s.handleScimTokenCreate)
 	r.HandleFunc("POST /api/v1/admin/scim-tokens/{id}/rotate", Sensitive(admin), s.handleScimTokenRotate)
 	r.HandleFunc("DELETE /api/v1/admin/scim-tokens/{id}", admin, s.handleScimTokenRevoke)
-	r.HandleFunc("GET /api/v1/admin/system", admin, s.handleSystem)
-	r.HandleFunc("GET /api/v1/admin/health", admin, s.handleHealth)
+	// What runs the installation is read by a token with admin:system as well as by a session
+	// (spec 118, D23).
+	r.HandleFunc("GET /api/v1/admin/system", Permission(identity.PermAdministrator), s.handleSystem)
+	r.HandleFunc("GET /api/v1/admin/health", Permission(identity.PermAdministrator), s.handleHealth)
 
 	if s.deps.SCIM == nil {
 		return

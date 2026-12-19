@@ -42,16 +42,20 @@ func readWorkersArea(t *testing.T, u *user) app.WorkersArea {
 	return area
 }
 
-// The Worker section is an administrator's, in the browser only: a member is refused, and a
-// token is told it needs a person (spec 118, D18).
+// The Worker section is an administrator's: a member is refused, also with a token that holds
+// admin:system, and a token without that scope is refused for its scope (spec 118, D23).
 func TestTheWorkersAreReadByAdministratorsOnly(t *testing.T) {
 	e := newEnv(t)
 	member := e.user("member@example.com", identity.PermUseProduct)
 	member.want(http.StatusForbidden, "GET", "/api/v1/admin/workers", nil)
 	root := admin(e)
 	token := root.ok("POST", "/api/v1/me/tokens", map[string]any{"name": "script"})["secret"].(string)
-	if status, out := e.bearer("GET", "/api/v1/admin/workers", token, ""); status != http.StatusForbidden || !strings.Contains(out, "session_only") {
-		t.Fatalf("with a token: %d %s", status, out)
+	if status, out := e.bearer("GET", "/api/v1/admin/workers", token, ""); status != http.StatusForbidden || !strings.Contains(out, "token_scope") {
+		t.Fatalf("with a token without admin:system: %d %s", status, out)
+	}
+	memberToken := member.ok("POST", "/api/v1/me/tokens", map[string]any{"name": "script", "scopes": []string{"admin:system"}})["secret"].(string)
+	if status, out := e.bearer("GET", "/api/v1/admin/workers", memberToken, ""); status != http.StatusForbidden || strings.Contains(out, "workers") {
+		t.Fatalf("a member's token with admin:system: %d %s", status, out)
 	}
 	if out := root.want(http.StatusOK, "GET", "/api/v1/admin/workers", nil); !strings.Contains(out, `"workers":[]`) ||
 		!strings.Contains(out, `"platform":"unknown"`) || !strings.Contains(out, `"earlier":null`) {

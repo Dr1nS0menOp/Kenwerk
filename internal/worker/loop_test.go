@@ -35,6 +35,8 @@ type duties struct {
 	notReported bool
 	// refuseAlways makes Migrate refuse for want of a backup also after one was made and noted.
 	refuseAlways bool
+	// taskDone makes the tasks step say it did a task.
+	taskDone bool
 }
 
 func (d *duties) step(name string) error {
@@ -113,6 +115,18 @@ func (d *duties) Restore(_ context.Context, id, backup string) error {
 
 func (d *duties) DueIn(context.Context) (time.Duration, error) { return d.dueIn, d.step("due") }
 
+func (d *duties) Tasks(ctx context.Context) (bool, error) {
+	if err := d.hangs(ctx, "tasks"); err != nil {
+		return false, err
+	}
+	if err := d.step("tasks"); err != nil {
+		return d.taskDone, err
+	}
+	return d.taskDone, nil
+}
+
+func (d *duties) CleanTasks(context.Context) error { return d.step("clean-tasks") }
+
 func loop(d *duties) (*worker.Loop, *bytes.Buffer, *[]string) {
 	var log bytes.Buffer
 	said := &[]string{}
@@ -164,14 +178,14 @@ func TestARoundDoesItsDutiesInOrder(t *testing.T) {
 		order: worker.Order{Kind: worker.OrderBackup, Reason: "request", Keep: 7}}
 	l, _, _ := loop(d)
 	l.Round(context.Background())
-	if got := strings.Join(d.did, " "); got != "migrate ready checkpoint beat next backup events" {
+	if got := strings.Join(d.did, " "); got != "migrate ready checkpoint beat next backup events tasks clean-tasks" {
 		t.Fatalf("the steps of a round: %s", got)
 	}
 	d.did, d.order = nil, worker.Order{Kind: worker.OrderRestore, RestoreID: "r1", Backup: "kenwerk-20261206T090000Z"}
 	if wait := l.Round(context.Background()); wait != 0 {
 		t.Fatalf("after a restore the next round waits %s", wait)
 	}
-	if got := strings.Join(d.did, " "); got != "migrate ready checkpoint beat next restore r1 kenwerk-20261206T090000Z" {
+	if got := strings.Join(d.did, " "); got != "migrate ready checkpoint beat next restore r1 kenwerk-20261206T090000Z tasks" {
 		t.Fatalf("a restore round: %s", got)
 	}
 }
@@ -218,6 +232,63 @@ func TestTheEventsCheckRunsHourly(t *testing.T) {
 	l.Round(context.Background())
 	if count() != 2 {
 		t.Fatal("the check did not run after an hour")
+	}
+}
+
+// A task that was done is followed by the next round at once; with nothing to do the round waits
+// as the console said; and a step that failed does not make the rounds follow without a pause.
+func TestATaskIsFollowedByTheNextRoundAtOnce(t *testing.T) {
+	d := &duties{ready: true, dbNow: time.Now(), taskDone: true, order: worker.Order{Kind: worker.OrderWait, Wait: 30 * time.Second}}
+	l, _, _ := loop(d)
+	if wait := l.Round(context.Background()); wait != 0 {
+		t.Fatalf("a round that did a task waits %s", wait)
+	}
+	d.taskDone = false
+	if wait := l.Round(context.Background()); wait != 30*time.Second {
+		t.Fatalf("a round with no task waits %s, not what the console said", wait)
+	}
+	d.taskDone, d.fail = true, map[string]bool{"tasks": true}
+	l2, log, _ := loop(d)
+	if wait := l2.Round(context.Background()); wait != 30*time.Second {
+		t.Fatalf("a round whose task step failed waits %s: it would try again without a pause", wait)
+	}
+	if !strings.Contains(log.String(), "tasks of the console could not be done") {
+		t.Fatalf("the log does not say the task step failed: %s", log.String())
+	}
+}
+
+// A task step that hangs is cut short at its limit, and the rounds after it go on.
+func TestATaskStepThatHangsDoesNotEndTheRounds(t *testing.T) {
+	d := &duties{ready: true, hang: map[string]bool{"tasks": true}, dbNow: time.Now(),
+		order: worker.Order{Kind: worker.OrderBackup, Reason: "schedule", Keep: 42}}
+	l, _, _ := loop(d)
+	l.TaskLimit = 50 * time.Millisecond
+	roundEnds(t, l)
+	if len(d.backups) != 1 {
+		t.Fatalf("the backup before the task step did not run: %v", d.did)
+	}
+}
+
+// The old tasks are removed once a day by the database's clock, and again the next round when the
+// removal failed.
+func TestTheOldTasksAreRemovedOnceADay(t *testing.T) {
+	start := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	d := &duties{ready: true, dbNow: start, order: worker.Order{Kind: worker.OrderWait, Wait: time.Minute}}
+	l, _, _ := loop(d)
+	count := func() int { return strings.Count(strings.Join(d.did, " "), "clean-tasks") }
+	for _, at := range []time.Duration{0, time.Hour, 23*time.Hour + 59*time.Minute} {
+		d.dbNow = start.Add(at)
+		l.Round(context.Background())
+	}
+	if count() != 1 {
+		t.Fatalf("removed %d times within the day", count())
+	}
+	d.dbNow, d.fail = start.Add(24*time.Hour), map[string]bool{"clean-tasks": true}
+	l.Round(context.Background())
+	d.dbNow, d.fail = start.Add(24*time.Hour+time.Minute), nil
+	l.Round(context.Background())
+	if count() != 3 {
+		t.Fatalf("a failed removal was not tried again the next round: %d tries", count())
 	}
 }
 

@@ -80,6 +80,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/virusscan"
 	"github.com/kenwerk/kenwerk/internal/watches"
 	"github.com/kenwerk/kenwerk/internal/webhooks"
+	"github.com/kenwerk/kenwerk/internal/worktask"
 )
 
 // NewLogger returns the JSON logger used everywhere. While tracing is on, a line written with
@@ -153,6 +154,7 @@ type App struct {
 	setup       *setup.Service
 	notify      *notify.Service
 	backups     *backups.Service
+	worktasks   *worktask.Service
 	mail        *mail.Service
 	sharing     *sharing.Service
 	feed        *feed.Service
@@ -177,6 +179,8 @@ type App struct {
 	// startedWith is the configuration as this process read it at its start, so the console
 	// can mark what changes at the next restart (spec 075, CSL-601).
 	startedWith []config.Setting
+	// nodeSettingsSent says the registry holds startedWith for this node (spec 118, D33).
+	nodeSettingsSent atomic.Bool
 }
 
 // New connects to the database and queue and builds the modules.
@@ -311,6 +315,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	mailer := accountMailer{keyring: a.keyring, ready: a.mail.Configured}
 	a.identity.SetMailer(mailer, cfg.PublicOrigin())
 	a.backups = backups.NewService(a.pools, a.settings, mailer, cfg.PublicOrigin()+"/admin/backups")
+	a.worktasks = worktask.NewService(a.pools, worktask.ReleaseKinds(), a.identity, mailer, cfg.PublicOrigin()+"/admin/worker")
 	// A message for the administrators goes only while account mail can (spec 107, D6).
 	a.contact = contact.NewService(a.pools, a.identity, contactMailer{keyring: a.keyring, ready: a.identity.MailReady})
 	a.alerts = alerts.NewService(a.pools, a.identity, alertMailer{keyring: a.keyring, ready: a.identity.MailReady}, cfg.PublicOrigin()+"/admin")
@@ -396,12 +401,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Failures: a.failures,
-			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, SecurityOverview: a.SecurityOverview,
+			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, WorkerTasks: a.worktasks, SecurityOverview: a.SecurityOverview,
 			VirusScanner: httpapi.VirusScanner{View: func(ctx context.Context, c identity.Caller) (any, error) {
 				return a.VirusScannerView(ctx, c)
 			}, ScanAgain: a.ScanFileAgain, Counts: a.attach.CountQuarantined},
 			Installation: httpapi.Installation{Upgrades: a.UpgradeStatus, Events: a.EventsStatus, Audit: a.AuditOverview,
-				LogLevel: a.LogLevelState, Cryptography: a.Cryptography, Workers: a.WorkersStatus, StartedWith: a.startedWith, LastProbe: a.lastProbe},
+				LogLevel: a.LogLevelState, Cryptography: a.Cryptography, Workers: a.WorkersStatus, Processes: a.Processes, StartedWith: a.startedWith, LastProbe: a.lastProbe},
 			Setup: a.setup, InstanceID: a.instanceID, Log: log, Ready: a.Ready})
 		if err != nil {
 			a.Close()
@@ -762,6 +767,9 @@ func (a *App) handleEvent(ctx context.Context, data []byte) error {
 	if err := a.sites.Handle(ctx, m); err != nil {
 		return err
 	}
+	if err := a.worktasks.Handle(ctx, m); err != nil {
+		return err
+	}
 	// Approval and withdrawal in a draft space release or take off, after they committed
 	// (spec 073, PUB-711, PUB-720). Notifications are kept once per person and event, so a
 	// retry of this event tells nobody twice.
@@ -953,6 +961,7 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "sample-database-size", Every: time.Hour, Run: a.sampleDatabaseSize},
 		{Name: "purge-finished-work", Every: 24 * time.Hour, Run: a.purgeFinishedWork},
 		{Name: "mail-backup-failures", Every: 5 * time.Minute, Run: a.mailBackupFailures},
+		{Name: "mail-worker-task-failures", Every: 5 * time.Minute, Run: a.worktasks.MailFailures},
 		// What needs a person reaches the administrators (spec 113).
 		{Name: "security-alerts", Every: time.Minute, Run: a.alerts.Run},
 		// The check of draft and published spaces runs once a week, and once after the part

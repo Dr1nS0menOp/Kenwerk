@@ -77,14 +77,14 @@ GET /api/v1/admin/audit-events/verify                          session-only perm
 GET /api/v1/admin/audit-overview                               session-only permission:administrator scope:admin:audit
 GET /api/v1/admin/automation                                   permission:administrator scope:admin:read
 GET /api/v1/admin/automation/usage                             permission:administrator scope:admin:read
-GET /api/v1/admin/backups                                      session-only permission:administrator scope:admin:system
+GET /api/v1/admin/backups                                      permission:administrator scope:admin:system
 GET /api/v1/admin/bundles/key                                  permission:administrator scope:admin:read
-GET /api/v1/admin/configuration                                session-only permission:administrator scope:admin:system
+GET /api/v1/admin/configuration                                permission:administrator scope:admin:system
 GET /api/v1/admin/connections                                  permission:administrator scope:admin:read
 GET /api/v1/admin/contact                                      permission:administrator scope:admin:read
 GET /api/v1/admin/cryptography                                 permission:administrator scope:admin:read
-GET /api/v1/admin/event-failures                               session-only permission:administrator scope:admin:system
-GET /api/v1/admin/events                                       session-only permission:administrator scope:admin:system
+GET /api/v1/admin/event-failures                               permission:administrator scope:admin:system
+GET /api/v1/admin/events                                       permission:administrator scope:admin:system
 GET /api/v1/admin/example-space                                permission:administrator scope:admin:read
 GET /api/v1/admin/experimental                                 permission:administrator scope:admin:read
 GET /api/v1/admin/export-policy                                permission:administrator scope:admin:read
@@ -94,17 +94,17 @@ GET /api/v1/admin/groups                                       session-only perm
 GET /api/v1/admin/groups/{id}/impact                           session-only permission:administrator scope:admin:read
 GET /api/v1/admin/groups/{id}/members                          session-only permission:administrator scope:admin:read
 GET /api/v1/admin/header-footer                                permission:administrator scope:admin:read
-GET /api/v1/admin/health                                       session-only permission:administrator scope:admin:system
+GET /api/v1/admin/health                                       permission:administrator scope:admin:system
 GET /api/v1/admin/insights                                     permission:administrator scope:admin:read
 GET /api/v1/admin/insights/search                              permission:administrator scope:admin:read
 GET /api/v1/admin/instance-name                                permission:administrator scope:admin:read
 GET /api/v1/admin/invitations                                  session-only permission:administrator scope:admin:read
-GET /api/v1/admin/jobs                                         session-only permission:administrator scope:admin:system
-GET /api/v1/admin/log-level                                    session-only permission:administrator scope:admin:system
+GET /api/v1/admin/jobs                                         permission:administrator scope:admin:system
+GET /api/v1/admin/log-level                                    permission:administrator scope:admin:system
 GET /api/v1/admin/mail                                         permission:administrator scope:admin:read
 GET /api/v1/admin/mail/server                                  permission:administrator scope:admin:read
-GET /api/v1/admin/monitoring                                   session-only permission:administrator scope:admin:system
-GET /api/v1/admin/monitoring/{kind}                            session-only permission:administrator scope:admin:system
+GET /api/v1/admin/monitoring                                   permission:administrator scope:admin:system
+GET /api/v1/admin/monitoring/{kind}                            permission:administrator scope:admin:system
 GET /api/v1/admin/organising                                   permission:administrator scope:admin:read
 GET /api/v1/admin/outgoing-hosts                               permission:administrator scope:admin:read
 GET /api/v1/admin/pages/{id}                                   session-only permission:administrator scope:admin:audit
@@ -123,12 +123,12 @@ GET /api/v1/admin/settings/{section}                           session-only perm
 GET /api/v1/admin/spaces                                       session-only permission:administrator scope:admin:read
 GET /api/v1/admin/storage/unused                               session-only permission:administrator scope:admin:read
 GET /api/v1/admin/summary                                      session-only permission:administrator scope:admin:read
-GET /api/v1/admin/system                                       session-only permission:administrator scope:admin:system
+GET /api/v1/admin/system                                       permission:administrator scope:admin:system
 GET /api/v1/admin/template-review                              permission:administrator scope:admin:read
 GET /api/v1/admin/templates                                    permission:administrator scope:admin:read
 GET /api/v1/admin/tokens                                       permission:administrator scope:admin:read
 GET /api/v1/admin/trash/spaces                                 session-only permission:administrator scope:admin:read
-GET /api/v1/admin/upgrades                                     session-only permission:administrator scope:admin:system
+GET /api/v1/admin/upgrades                                     permission:administrator scope:admin:system
 GET /api/v1/admin/users                                        session-only permission:administrator scope:admin:read
 GET /api/v1/admin/users/{id}                                   session-only permission:administrator scope:admin:read
 GET /api/v1/admin/users/{id}/reach                             session-only permission:administrator scope:admin:read
@@ -136,7 +136,8 @@ GET /api/v1/admin/users/{id}/signing                           session-only perm
 GET /api/v1/admin/users/{id}/type-impact                       session-only permission:administrator scope:admin:read
 GET /api/v1/admin/virus-scanner                                permission:administrator scope:admin:read
 GET /api/v1/admin/webhooks                                     permission:administrator scope:admin:read
-GET /api/v1/admin/workers                                      session-only permission:administrator scope:admin:system
+GET /api/v1/admin/worker-tasks                                 permission:administrator scope:admin:system
+GET /api/v1/admin/workers                                      permission:administrator scope:admin:system
 GET /api/v1/admin/workflow-templates                           session-only permission:administrator scope:admin:read
 GET /api/v1/appearance                                         public
 GET /api/v1/appearance/font                                    public
@@ -422,6 +423,9 @@ POST /api/v1/admin/users/{id}/reset-password                   sensitive permiss
 POST /api/v1/admin/users/{id}/unlock-password                  session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/virus-scanner/files/{id}/scan               session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/webhooks                                    session-only permission:administrator scope:admin:write ask
+POST /api/v1/admin/worker-tasks                                session-only permission:administrator scope:admin:write ask
+POST /api/v1/admin/worker-tasks/{id}/cancel                    session-only permission:administrator scope:admin:write ask
+POST /api/v1/admin/worker-tasks/{id}/code                      session-only permission:system_administrator scope:none
 POST /api/v1/admin/workflow-templates                          session-only permission:administrator scope:admin:write ask
 POST /api/v1/admin/workflow-templates/{id}/archive             session-only permission:administrator scope:admin:write ask
 POST /api/v1/approvals/{id}/close                              authenticated scope:content:write

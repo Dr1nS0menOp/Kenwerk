@@ -69,9 +69,23 @@ func (a *App) RegisterNode(ctx context.Context) error {
 	defer cancel()
 	// The level this node runs at goes in the update it already makes, so the console shows
 	// where a log level for a while took (spec 075, CSL-572 and CSL-701).
-	_, err := a.renewals.Exec(register, `INSERT INTO nodes (id, role, version, max_migration, log_level) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO UPDATE SET last_seen_at = now(), log_level = EXCLUDED.log_level`,
-		a.nodeID, string(a.cfg.Role), version.Version, a.maxMigration(), settings.LevelName(a.runningLevel()))
+	// The settings this process started with do not change while it runs, so they are written with
+	// the first heartbeat that succeeds, not with every one (spec 118, D33).
+	var started []byte
+	if !a.nodeSettingsSent.Load() {
+		var err error
+		if started, err = a.nodeSettingsJSON(); err != nil {
+			return fmt.Errorf("app: write down the settings of this node: %w", err)
+		}
+	}
+	_, err := a.renewals.Exec(register, `INSERT INTO nodes (id, role, version, max_migration, log_level, settings)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (id) DO UPDATE SET last_seen_at = now(), log_level = EXCLUDED.log_level,
+			settings = COALESCE(EXCLUDED.settings, nodes.settings)`,
+		a.nodeID, string(a.cfg.Role), version.Version, a.maxMigration(), settings.LevelName(a.runningLevel()), started)
+	if err == nil {
+		a.nodeSettingsSent.Store(true)
+	}
 	return err
 }
 

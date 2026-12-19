@@ -16,6 +16,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/publishing"
 	"github.com/kenwerk/kenwerk/internal/sharing"
+	"github.com/kenwerk/kenwerk/internal/worktask"
 )
 
 // AddMigrationForTest makes this binary know one more migration.
@@ -113,6 +114,10 @@ func ResealWithHookForTest(ctx context.Context, t *KeyTools, hook func(table, co
 func (a *App) UseMailForTest() {
 	a.identity.SetMailer(accountMailer{keyring: a.keyring}, "http://example.test")
 }
+
+// UseWorkerKindsForTest gives the tasks of the worker the kinds a test made: no kind of task
+// exists in a release before waves CS3 to CS5, so the route is tested with its own.
+func (a *App) UseWorkerKindsForTest(kinds worktask.Kinds) { a.worktasks.UseKinds(kinds) }
 
 // RenderMailForTest writes a mail from the queue.
 func (a *App) RenderMailForTest(ctx context.Context, j mail.Job) (mail.Rendered, error) {
