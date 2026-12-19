@@ -3,11 +3,14 @@
 // is shown here to catch a violation, and to leave correct code alone.
 import { describe, expect, it } from 'vitest';
 import {
+  checkApply,
+  checkCollisions,
   checkContrast,
   checkCss,
   checkScreenPictures,
   checkSource,
   checkUnusedTokens,
+  checkUtility,
   classNamesIn,
   contrastRatio,
   parseTokens,
@@ -51,6 +54,11 @@ describe('style sheets', () => {
     ['physical alignment', 'text-align: left', /start or end/],
     ['an unknown token', 'color: var(--color-nope)', /unknown token/],
     ['important', 'color: var(--color-ink) !important', /!important/],
+    [
+      'a colour the browser mixes',
+      'color: color-mix(in oklab, var(--color-ink) 80%, transparent)',
+      /color-mix/,
+    ],
   ])('refuses %s', (_name, declaration, expected) => {
     expect(messages(checkCss(inRule(declaration), tokens))).toMatch(expected);
   });
@@ -72,8 +80,27 @@ describe('style sheets', () => {
     expect(checkCss(css, tokens)).toEqual([]);
   });
 
+  it('accepts the room Base UI measures on a positioner, and nothing else outside the tokens', () => {
+    expect(checkCss(inRule('max-block-size: var(--available-height)'), tokens)).toEqual([]);
+    expect(messages(checkCss(inRule('max-block-size: var(--available-room)'), tokens))).toMatch(
+      /unknown token/,
+    );
+  });
+
   it('reports the line of a violation', () => {
     expect(checkCss(`/* one\n two */\n${inRule('color: #123456')}`, tokens)[0].line).toBe(4);
+  });
+
+  it('does not count a token named only in the theme of Tailwind as used', () => {
+    const unused = checkUnusedTokens(new Map([['--color-ink', '#000000']]), [
+      '@theme inline reference {\n  --color-ink: var(--color-ink);\n}',
+    ]);
+    expect(messages(unused)).toBe('unused token: --color-ink');
+  });
+
+  it('counts a token as used when a utility in the code was generated from it', () => {
+    const generated = '.text-ink { color: var(--color-ink); }';
+    expect(checkUnusedTokens(new Map([['--color-ink', '#000000']]), [generated])).toEqual([]);
   });
 
   it('finds tokens nothing uses', () => {
@@ -175,5 +202,136 @@ describe('source files', () => {
 
   it('allows svg in the icon set only', () => {
     expect(check('<svg viewBox="0 0 1 1" />', 'src/components/icons.tsx')).toBe('');
+  });
+});
+
+// Tailwind's utilities (ADR-059, spec 123). The check does not load Tailwind here: a stand-in
+// compiler answers with the CSS Tailwind writes for our theme, so every rule is seen to fail
+// without the packages installed. The spike of UI0 ran the same rules on the real compiler.
+const themeTokens = new Map([
+  ...tokens,
+  ['--color-accent', '#1d5fbf'],
+  ['--space-0-5', '2px'],
+  ['--space-2-5', '10px'],
+  ['--space-4', '16px'],
+]);
+const GENERATED = new Map([
+  ['flex', '.flex { display: flex; }'],
+  ['grid', '.grid { display: grid; }'],
+  ['text-ink', '.text-ink { color: var(--color-ink); }'],
+  ['bg-accent', '.bg-accent { background-color: var(--color-accent); }'],
+  ['p-2', '.p-2 { padding: var(--space-2); }'],
+  ['ms-2', '.ms-2 { margin-inline-start: var(--space-2); }'],
+  ['z-10', '.z-10 { z-index: 10; }'],
+  ['duration-120', '.duration-120 { --tw-duration: 120ms; transition-duration: 120ms; }'],
+  ['sr-only', '.sr-only { position: absolute; width: 1px; height: 1px; }'],
+  [
+    'shadow-menu',
+    '.shadow-menu { --tw-shadow: var(--shadow-menu); box-shadow: var(--tw-inset-shadow), var(--tw-ring-shadow, ), var(--tw-shadow); }\n@property --tw-shadow { syntax: "*"; inherits: false; initial-value: 0 0 #0000; }',
+  ],
+  [
+    'border',
+    '.border { border-style: var(--tw-border-style); border-width: 1px; }\n@property --tw-border-style { syntax: "*"; inherits: false; initial-value: solid; }',
+  ],
+]);
+const utilities = {
+  tokens: themeTokens,
+  generate: (names) => names.map((name) => GENERATED.get(name.split(':').pop()) ?? null),
+};
+const noCompiler = { tokens: themeTokens, generate: (names) => names.map(() => null) };
+
+describe('utilities', () => {
+  const problems = (className, with_ = utilities) => checkUtility(className, with_).join('\n');
+
+  it.each([
+    ['the important flag at the end', 'text-ink!', /important/],
+    ['the important flag in front', '!text-ink', /important/],
+    ['a dark variant', 'dark:text-ink', /dark/],
+    ['a dark variant behind another', 'hover:dark:text-ink', /dark/],
+    ['an arbitrary length', 'w-[13px]', /square brackets/],
+    ['an arbitrary colour', 'bg-[#fff]', /square brackets/],
+    ['an arbitrary property', '[mask-type:luminance]', /square brackets/],
+    ['a variable in parentheses', 'p-(--space-2)', /parentheses/],
+    ['an arbitrary breakpoint', 'min-[600px]:flex', /variant/],
+    ['an opacity modifier on a colour token', 'bg-accent/50', /opacity/],
+    ['an opacity modifier on a colour keyword', 'text-black/50', /opacity/],
+    ['a physical margin', 'ml-2', /logical/],
+    ['a physical padding at the top', 'pt-2', /logical/],
+    ['a physical position', 'left-2', /logical/],
+    ['a physical width', 'w-4', /logical/],
+    ['a physical height', 'h-4', /logical/],
+    ['physical alignment', 'text-left', /logical/],
+    ['a physical corner', 'rounded-l-card', /logical/],
+    ['a physical border', 'border-r', /logical/],
+    ['a physical float', 'float-right', /logical/],
+    ['a spacing step that is no token', 'p-7', /--space-/],
+    ['a spacing of one pixel', 'p-px', /--space-/],
+    ['a gap that is no token', 'gap-13', /--space-/],
+    ['a class Tailwind does not generate', 'text-gray-500', /class without a style/],
+    ['a layer of its own, in what Tailwind generates', 'z-10', /--layer-/],
+    ['a duration of its own, in what Tailwind generates', 'duration-120', /--motion-/],
+    ['a physical property, in what Tailwind generates', 'sr-only', /logical/],
+  ])('refuses %s', (_name, className, expected) => {
+    expect(problems(className)).toMatch(expected);
+  });
+
+  it.each([
+    ['a layout utility', 'flex'],
+    ['a colour token', 'text-ink'],
+    ['a spacing token', 'p-2'],
+    ['a logical spacing token', 'ms-2'],
+    ['a state variant', 'hover:text-ink'],
+    ['a structural data variant', 'data-[open]:text-ink'],
+    ['a structural aria variant', 'aria-[expanded=true]:text-ink'],
+    ['a structural group variant', 'group-data-[open]:flex'],
+    ['a structural selector variant', '[&_svg]:flex'],
+    ['a shadow token, with what Tailwind adds around it', 'shadow-menu'],
+    ['a border, with what Tailwind adds around it', 'border'],
+  ])('accepts %s', (_name, className) => {
+    expect(problems(className)).toBe('');
+  });
+
+  it('judges the syntax without the compiler, and refuses what it cannot generate', () => {
+    expect(problems('ml-2', noCompiler)).toMatch(/logical/);
+    expect(problems('flex', noCompiler)).toMatch(/class without a style/);
+  });
+
+  it('accepts spacing steps that are tokens, zero and auto', () => {
+    for (const className of ['p-2.5', '-m-0.5', 'p-0', 'm-auto', 'inline-4', 'inline-flex']) {
+      expect(checkUtility(className, noCompiler).join('\n')).not.toMatch(/--space-/);
+    }
+  });
+
+  it('checks the classes of a source file as utilities when no style sheet defines them', () => {
+    const known = new Set(['menu-list']);
+    const check = (source) => messages(checkSource('src/views/x.tsx', source, known, utilities));
+    expect(check('<p className="menu-list flex ms-2" />')).toBe('');
+    expect(check('<p className="menu-list ml-2" />')).toMatch(/logical/);
+  });
+
+  it('checks the class names given to cn and variants, not only className', () => {
+    const known = new Set(['cn-button']);
+    const check = (source) => messages(checkSource('src/components/ui/x.tsx', source, known, utilities));
+    expect(check("const a = cn('cn-button', on && 'ml-2');")).toMatch(/logical/);
+    expect(
+      check("const b = variants({ base: 'cn-button', variants: { size: { 'sm-x': 'nope' } } });"),
+    ).toMatch(/class without a style: nope/);
+    expect(
+      check("const c = variants({ base: 'cn-button flex', variants: { size: { 'sm-x': 'p-2' } } });"),
+    ).toBe('');
+  });
+
+  it('checks what a style sheet applies with @apply', () => {
+    expect(messages(checkApply('.cn-button {\n  @apply flex ml-2;\n}', utilities))).toMatch(/logical/);
+    expect(checkApply('.cn-button {\n  @apply flex ms-2;\n}', utilities)).toEqual([]);
+    expect(messages(checkApply('.cn-button { @apply flex; }', noCompiler))).toMatch(
+      /class without a style: flex/,
+    );
+  });
+
+  it('refuses a semantic class that Tailwind would also generate, in a layer above it', () => {
+    expect(messages(checkCollisions(new Set(['grid', 'menu-list']), utilities))).toBe(
+      'class that Tailwind also generates, rename it: grid',
+    );
   });
 });
