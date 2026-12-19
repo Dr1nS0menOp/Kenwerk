@@ -107,6 +107,7 @@ const countedRoutes = [
   "GET /api/v1/me/recent",
   "GET /api/v1/search/quick?q",
   "GET /api/v1/search?q",
+  "GET /api/v1/search?limit&offset&q",
   "PUT /api/v1/pages/{id}/draft",
   "POST /api/v1/pages/{id}/publish",
   "POST /api/v1/pages/{id}/comments",
@@ -162,6 +163,7 @@ const TREE_SHARE = 0.2; // of page reads, the share that read the tree: as in th
 const STATUSES_SHARE = 0.5; // of page views, those that ask for the statuses of the space (M-0: 0.55)
 const COMMENT_ORDER = "oldest"; // the default order of the comments (web/src/views/page.tsx)
 const COMMENTS_PER_LOAD = 30; // threads of one request of the comments (THREADS_PER_LOAD)
+const RESULTS_PER_LOAD = 25; // results of one request of the search page (web/src/views/search.tsx)
 
 // Each virtual user has its own copy of this: whether it has read a page yet in this run.
 let hasOpenedSpace = false;
@@ -284,7 +286,8 @@ function searching() {
     typingInBox(word);
   }
   if (Math.random() < 0.3) {
-    get(`/api/v1/search?q=${encodeURIComponent(word)}`, "search");
+    const query = `q=${encodeURIComponent(word)}`;
+    get(legacy ? `/api/v1/search?${query}` : `/api/v1/search?${query}&limit=${RESULTS_PER_LOAD}&offset=0`, "search");
     wait(3 * pause);
   }
 }
