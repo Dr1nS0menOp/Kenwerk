@@ -88,27 +88,8 @@ func TestALeaseIsRenewedWhileItsTaskWorks(t *testing.T) {
 	// about renewing, so its renewals get room: 333 ms each.
 	roomy := leaseTiming{length: 4 * time.Second, renewEvery: time.Second}
 	holder.lease, other.lease = roomy, roomy
-	var runs, working, besides atomic.Int32
-	started, cutShort := make(chan struct{}), make(chan bool, 1)
-	var first sync.Once
-	task := countingTask(&runs, func(ctx context.Context) {
-		if working.Add(1) > 1 {
-			besides.Add(1)
-		}
-		defer working.Add(-1)
-		isFirst := false
-		first.Do(func() { isFirst = true })
-		if !isFirst {
-			return
-		}
-		close(started)
-		select {
-		case <-ctx.Done():
-			cutShort <- true
-		case <-time.After(roomy.length * 3 / 2):
-			cutShort <- false
-		}
-	})
+	var besides atomic.Int32
+	task, started, cutShort := firstRunWorks(&besides, roomy.length*3/2)
 	done := make(chan struct{})
 	go func() { defer close(done); holder.Tick(ctx, []Task{task}) }()
 	<-started
@@ -126,6 +107,34 @@ func TestALeaseIsRenewedWhileItsTaskWorks(t *testing.T) {
 			other.Tick(ctx, []Task{task})
 		}
 	}
+}
+
+// firstRunWorks is a task whose first run works for d, unless it is stopped first, and then says
+// on cutShort whether it was stopped; every later run ends at once. besides counts the runs that
+// began while another was under way. started closes when the first run begins.
+func firstRunWorks(besides *atomic.Int32, d time.Duration) (task Task, started <-chan struct{}, cutShort <-chan bool) {
+	var runs, working atomic.Int32
+	begun, stopped := make(chan struct{}), make(chan bool, 1)
+	var first sync.Once
+	task = countingTask(&runs, func(ctx context.Context) {
+		if working.Add(1) > 1 {
+			besides.Add(1)
+		}
+		defer working.Add(-1)
+		isFirst := false
+		first.Do(func() { isFirst = true })
+		if !isFirst {
+			return
+		}
+		close(begun)
+		select {
+		case <-ctx.Done():
+			stopped <- true
+		case <-time.After(d):
+			stopped <- false
+		}
+	})
+	return task, begun, stopped
 }
 
 // The tick of another worker that comes right after the holder released the lease runs the task
