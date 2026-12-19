@@ -62,12 +62,19 @@ login() { curl -s -o /dev/null -w '%{http_code}' -c "$cookie" -H 'Content-Type: 
 # is a file naming the ports that are in rotation.
 echo 8091 >"$work/ports"
 traffic() {
-  local i=0 status port
+  local i=0 status port paths
   while [ ! -e "$work/stop" ]; do
     i=$((i + 1))
     mapfile -t ports <"$work/ports"
     port=${ports[$((i % ${#ports[@]}))]}
-    for path in /api/v1/me /api/v1/admin/audit-events?limit=5 /readyz; do
+    paths=(/api/v1/me /readyz)
+    # The audit log is a heavy read, of which one person may make 120 a minute on each node
+    # (spec 110). A round takes at least the 50 ms below, so one in 15 rounds asks for it at
+    # most 80 times a minute, even when one node takes every round. An odd number, so the
+    # reads alternate between two nodes in rotation. Asked every round, a fast runner went
+    # past the limit and the node rightly answered 429.
+    if [ $((i % 15)) = 0 ]; then paths+=(/api/v1/admin/audit-events?limit=5); fi
+    for path in "${paths[@]}"; do
       status=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -b "$cookie" "http://localhost:$port$path" || echo 000)
       echo "$port $path $status" >>"$work/requests"
     done
