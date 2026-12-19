@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Used beside compose.dev.yaml by scripts/browser-work/measure.sh --statements: the development
+# database with pg_stat_statements, planning time included (the study of 2026-12-17 asks for it,
+# because the pool plans every statement with its values, spec 061). The other flags are those
+# of compose.dev.yaml, which a command here replaces whole.
+services:
+  db:
+    command: >-
+      postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+      -c max_connections=500 -c shared_buffers=256MB
+      -c shared_preload_libraries=pg_stat_statements
+      -c pg_stat_statements.track=all -c pg_stat_statements.track_planning=on
+      -c pg_stat_statements.max=10000

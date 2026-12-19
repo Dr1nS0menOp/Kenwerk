@@ -156,6 +156,19 @@ jobs:
       # outside (spec 115, D8). It fails rather than skips when the run asked for the service.
       - name: drawing, with the real draw.io
         run: E2E_DRAWING=1 bash scripts/e2e drawing-service.spec.ts
+      # Wave BW0 (spec 124): the scripts that count what the browser asks for, so they do not rot. One
+      # short session of each kind, the loads of the main screens, and load.js in both models; it
+      # checks the shape of the answers and what each model sends, never a figure.
+      - name: browser work, one short session of each kind
+        run: bash scripts/browser-work/measure.sh --smoke
+      - name: keep the measurements, when something failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-work-results
+          path: bin/browser-work/out
+          if-no-files-found: ignore
+          retention-days: 7
       # A failed picture is judged from its actual, expected and diff images, which only the
       # run that failed has. The repository is public, so this artifact is public too: test
       # results hold only the made-up data of the tests, never a secret.
