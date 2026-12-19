@@ -9,7 +9,7 @@
 //   search  people who mostly search
 //   step    the mix, raising the number of active people until it breaks
 //   samepage 50 people saving one page at the same time, as many open tabs would
-//   session  VUS people (3) who all do one thing, PERSONA=reader|searcher|writer, for HOLD (5m): the
+//   session  VUS people (3) who all do one thing, PERSONA=reader|searcher|writer|hotwriter, for HOLD (5m): the
 //            route mix of one kind of person, to lay beside scripts/browser-work/sessions.mjs
 //            (wave BW0, scripts/browser-work/report.py does that)
 // MODEL says what the simulated person asks for:
@@ -150,6 +150,14 @@ export const options = {
 // Pauses: a person reads, thinks and types. The worst case shortens them.
 const pause = scenario === "worst" ? 0.4 : 1;
 const searchShare = scenario === "search" ? 0.9 : 0.4;
+// In the web model a search ends, 65% of the time, in the opening of a result (the browser sessions of BW0).
+// The scenario of people who only search stays as it was.
+const OPEN_RESULT_SHARE = 0.65;
+const opensResult = !legacy && scenario !== "search";
+// The opened results are reads of their own, so the weights of the roll in the mix are scaled up to keep the
+// proportion of searches, reads and the other actions that the mix had before: 0.4 searches, 0.545 reads and
+// 0.055 others become 0.54 searches, 0.385 explicit reads (0.35 more from the searches) and 0.074 others.
+const mixScale = 1 / (1 - searchShare * (opensResult ? OPEN_RESULT_SHARE : 0));
 
 // What the web model assumes about people, in one place. These are assumptions of the measurement
 // (docs/reports/2026-12-19-wave-bw0.md), not figures measured on people; real typing traces are M-2.
@@ -164,6 +172,14 @@ const STATUSES_SHARE = 0.5; // of page views, those that ask for the statuses of
 const COMMENT_ORDER = "oldest"; // the default order of the comments (web/src/views/page.tsx)
 const COMMENTS_PER_LOAD = 30; // threads of one request of the comments (THREADS_PER_LOAD)
 const RESULTS_PER_LOAD = 25; // results of one request of the search page (web/src/views/search.tsx)
+// How long a person stays on a page: the browser sessions of BW0 read one every 15 s, where stress tests 1
+// to 3 read one every 8 s. PACE (seconds) sets it; the legacy model keeps 8.
+const READ_PACE_S = Number(__ENV.PACE || (legacy ? 8 : 15));
+if (!(READ_PACE_S > 0)) throw new Error(`PACE must be a number of seconds above 0, not ${__ENV.PACE}`);
+// One save in 40 s, 1.5 a minute, as the browser sessions of BW0 saved; stress tests 1 to 3 saved 29 times a minute.
+// The persona hotwriter and the scenario samepage keep the old pressure of editing.
+const SAVE_PERIOD_S = 40;
+const SECONDS_BETWEEN_DRAFT_AND_PUBLISH = 2;
 
 // Each virtual user has its own copy of this: whether it has read a page yet in this run.
 let hasOpenedSpace = false;
@@ -290,6 +306,7 @@ function searching() {
     get(legacy ? `/api/v1/search?${query}` : `/api/v1/search?${query}&limit=${RESULTS_PER_LOAD}&offset=0`, "search");
     wait(3 * pause);
   }
+  if (opensResult && Math.random() < OPEN_RESULT_SHARE) reading();
 }
 
 function reading() {
@@ -308,7 +325,7 @@ function reading() {
   }
   if (wantsTree) get(legacy ? `/api/v1/spaces/${space}/tree` : `/api/v1/spaces/${space}/tree/branches`, "tree");
   if (Math.random() < 0.15) get("/api/v1/feed", "feed");
-  wait(8 * pause);
+  wait(READ_PACE_S * pause);
 }
 
 function writing(only) {
@@ -323,12 +340,18 @@ function writing(only) {
   const draftPath = `/api/v1/pages/${page}/draft`;
   const draft = http.put(`${base}${draftPath}`, JSON.stringify({ title, document: doc, base_version: version }), Object.assign({ tags: tagsOf("PUT", draftPath, "draft") }, json));
   if (draft.status === 503) busy.add(1, { route: "draft" });
-  wait(2 * pause);
+  wait(SECONDS_BETWEEN_DRAFT_AND_PUBLISH * pause);
   const publishPath = `/api/v1/pages/${page}/publish`;
   const pub = http.post(`${base}${publishPath}`, JSON.stringify({ title, document: doc, base_version: version }), Object.assign({ tags: tagsOf("POST", publishPath, "publish") }, json));
   if (pub.status === 503) busy.add(1, { route: "publish" });
   // 409 is someone else saving first: a real answer, not a failure.
   check(pub, { "published or conflict": (x) => x.status === 200 || x.status === 409 || x.status === 503 });
+}
+
+// restAfterSave is the person's time between two saves in the web model; the legacy model and the persona
+// hotwriter save again at once.
+function restAfterSave() {
+  if (!legacy) wait((SAVE_PERIOD_S - SECONDS_BETWEEN_DRAFT_AND_PUBLISH) * pause);
 }
 
 function commenting() {
@@ -351,8 +374,16 @@ function uploading() {
 }
 
 // The one thing a person of a PERSONA does, in the session scenario.
-const personas = { reader: reading, searcher: searching, writer: () => writing() };
-if (persona && !(persona in personas)) throw new Error(`PERSONA must be reader, searcher or writer, not ${persona}`);
+const personas = {
+  reader: reading,
+  searcher: searching,
+  writer: () => {
+    writing();
+    restAfterSave();
+  },
+  hotwriter: () => writing(),
+};
+if (persona && !(persona in personas)) throw new Error(`PERSONA must be reader, searcher, writer or hotwriter, not ${persona}`);
 
 export default function () {
   if (exec.vu.iterationInScenario === 0) {
@@ -368,9 +399,15 @@ export default function () {
     return;
   }
   const roll = Math.random();
-  if (roll < searchShare) searching();
-  else if (roll < searchShare + 0.03) writing();
-  else if (roll < searchShare + 0.05) commenting();
-  else if (roll < searchShare + 0.055) uploading();
+  const searchUpTo = searchShare * mixScale;
+  const writeUpTo = searchUpTo + 0.03 * mixScale;
+  const commentUpTo = writeUpTo + 0.02 * mixScale;
+  const uploadUpTo = commentUpTo + 0.005 * mixScale;
+  if (roll < searchUpTo) searching();
+  else if (roll < writeUpTo) {
+    writing();
+    restAfterSave();
+  } else if (roll < commentUpTo) commenting();
+  else if (roll < uploadUpTo) uploading();
   else reading();
 }
