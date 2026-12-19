@@ -40,6 +40,15 @@ const (
 	classCount
 )
 
+// Classes lists every class of work, for a module that keeps something for each.
+func Classes() []Class {
+	all := make([]Class, 0, classCount)
+	for c := Requests; c < classCount; c++ {
+		all = append(all, c)
+	}
+	return all
+}
+
 // String names the class, as metrics and the log show it.
 func (c Class) String() string {
 	switch c {

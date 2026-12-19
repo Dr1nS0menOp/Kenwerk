@@ -51,10 +51,11 @@ func (s *Service) Matches(ctx context.Context, userID uuid.UUID, q MatchQuery) (
 	if len(parsed.Authors) > 0 && !q.MayNamePeople {
 		return false, ErrCannotNamePeople
 	}
-	if err := s.enter(ctx); err != nil {
+	leave, err := s.enter(ctx)
+	if err != nil {
 		return false, err
 	}
-	defer s.leave()
+	defer leave()
 	filters := Query{IncludeArchived: q.IncludeArchived, MayNamePeople: q.MayNamePeople}
 	args := append(filterArgs(ctx, userID, filters, parsed), q.PageID)
 	var found bool

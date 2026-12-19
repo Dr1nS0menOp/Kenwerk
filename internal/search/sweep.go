@@ -54,10 +54,11 @@ func (s *Service) SweepBatch(ctx context.Context, userID uuid.UUID, q SweepQuery
 	if len(parsed.Authors) > 0 && !q.MayNamePeople {
 		return nil, ErrCannotNamePeople
 	}
-	if err := s.enter(ctx); err != nil {
+	leave, err := s.enter(ctx)
+	if err != nil {
 		return nil, err
 	}
-	defer s.leave()
+	defer leave()
 	args := sweepArgs(ctx, userID, q, parsed)
 	var list []uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
