@@ -1969,7 +1969,7 @@ mutate "the sequencer drops the trace" internal/events/sequencer.go \
 mutate "a consumer works outside the trace" internal/events/events.go \
   's.replace("tracing.ConsumeStored(ctx, e.msg.Type, c.Name, e.trace)", "tracing.ConsumeStored(ctx, e.msg.Type, c.Name, \"\")")' $ev -run '^TestATraceGoesFromTheSaveToTheConsumer$'
 mutate "a retry works outside the trace" internal/events/retries.go \
-  's.replace("l.created_at, coalesce(l.trace, \x27\x27), t.tries", "l.created_at, \x27\x27, t.tries")' $ev -run '^TestATraceGoesFromTheSaveToTheConsumer$'
+  's.replace("l.created_at, coalesce(l.trace, \x27\x27),", "l.created_at, \x27\x27,")' $ev -run '^TestATraceGoesFromTheSaveToTheConsumer$'
 mutate "a stored trace names no parent" internal/tracing/queue.go \
   's.replace("ctx = propagator.Extract(ctx, propagation.MapCarrier{traceparentKey: traceparent})", "")' ./internal/tracing -run '^TestAStoredEventCarriesItsTraceToItsConsumer$'
 mutate "a trace is stored while tracing is off" internal/tracing/queue.go \
