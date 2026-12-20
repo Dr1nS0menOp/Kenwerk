@@ -2,11 +2,16 @@
 # Stress test 4: the measuring tools (spec 122, PF2a)
 
 What stress test 4 needs besides the load tool, the seed and the sampler of stress test 3. This
-folder holds only additions. Read it as a delta on the runbook of stress test 3: its order of
-levels, its seed and its `load.js` stay as they are. These scripts need the scripts of stress test 3
-(`features.py`, `monitor.sh`, `summarise.py`) to be on `main`, or checked out from their branch.
+folder holds only additions. Read it as a delta on the runbook of stress test 3
+(`../third/RUNBOOK.md`): its order of levels and its seed stay as they are, and `../load.js` has
+the loads that runbook uses (wave ST4P, see the head of that file). These tools read what the
+tools of stress test 3 write: `../third/features.py` (the tokens file, the rule spaces),
+`../monitor.sh` and `../summarise.py`. Copy the whole folder `scripts/stress` and keep
+`scripts/browser-work/routes.mjs` beside it as `../browser-work/routes.mjs`, which `load.js` imports.
+`bash scripts/stress/check.sh` checks the two sets together, without a server.
 
-Nothing here changes `scripts/stress/load.js`.
+Nothing in this folder changes `../load.js`. Stress test 3 ran the model of the load tool as it was
+then: add `-e MODEL=legacy` to a run that is to be laid beside its numbers.
 
 ## What the app now reports
 
@@ -31,18 +36,26 @@ Pools, lanes and readiness are the existing gauges: `kenwerk_db_*_pool_*`, `kenw
 2. **Sampler.** In a second window, `STRESS_OUT=~/stress/out bash monitor-extra.sh $STRESS_OUT/extra 10`.
    It writes cumulative CPU per container, `/proc/stat` (iowait), the WAL, commits and
    checkpoints, the queue per job kind, and a full `/metrics` snapshot every 10 s, so any window
-   can be read afterwards.
+   can be read afterwards. It reaches PostgreSQL as `../third/measure.sh` does (the Compose
+   project in `~/Kenwerk`; `STRESS_PSQL` replaces that command) and stops at once, with a message,
+   when the database does not answer or no container CPU is readable.
 3. **Rule spaces for F1.** The even spread of `features.py automation --spaces 6` gave 13.7 runs a
-   second instead of 4, because the seeded spaces differ in size. Choose by page count:
+   second instead of 4, because the seeded spaces differ in size. Choose by page count (`F` is
+   `python3 -I ../third/features.py --base "$STRESS_BASE_URL" --admin-email "$STRESS_ADMIN_EMAIL"`,
+   with `SEED_ADMIN_PASSWORD` set, as in the runbook of stress test 3):
 
    ```
    python3 -I pick_rule_spaces.py --seed seeded.json --out seeded-f1.json --events-rate 20 --runs-rate 4 \
        --psql "sudo docker compose exec -T postgres psql -U kenwerk_owner -d kenwerk"
-   python3 -I features.py --seed seeded-f1.json automation --spaces <N as printed>
+   F --seed seeded-f1.json automation --spaces <N as printed>
    ```
 
    The load tool keeps `seeded.json`. Check the runs a second in the first minute of F1 (count
    `automation_runs` per 10 s) before going on; the aim is 4, not 13.7.
+4. **Tokens for the paired probe and F6.** `F --seed "$STRESS_SEED" --out "$STRESS_OUT/tokens-step.json" tokens --count 200 --tokens-file "$STRESS_OUT/tokens.json"`
+   writes a list of `{"api": ..., "mcp": ...}`, one pair a person: `load.js` reads it as `TOKENS`
+   (with `TOKEN_VUS`) and `mcp_paired_probe.py` as `--tokens`. The file holds live secrets: keep it
+   on the load machine, outside the repository.
 
 ## During and after
 
@@ -55,7 +68,8 @@ Pools, lanes and readiness are the existing gauges: `kenwerk_db_*_pool_*`, `kenw
   restart of the app inside the window is refused, because the counters start again.
 - **Event lag from the database.** `psql ... -v from=<time> -v to=<time> -f event-lag.sql`
   gives p50, p95 and max for the sequencer, notifications, webhooks and rule runs from
-  `created_at` and from `sequenced_at`; `-v by_type=1` splits by event type.
+  `created_at` and from `sequenced_at`; `-v by_type=1` splits by event type. It replaces
+  `../third/event-lag.sql` (which `measure.sh lag` still runs) for this test.
 - **The paired probe of `/mcp`.**
   `python3 -I mcp_paired_probe.py --base $STRESS_BASE_URL --seed $STRESS_SEED --tokens $STRESS_OUT/tokens.json --pairs 1000 --out $STRESS_OUT/mcp-paired.json`.
   Median of the differences with its 95% interval; the mark is 10 ms at most, the aim 5 ms.
@@ -72,4 +86,6 @@ Pools, lanes and readiness are the existing gauges: `kenwerk_db_*_pool_*`, `kenw
 
 ## Tests
 
-`python3 -I -m unittest discover -s scripts/stress/fourth -p 'test_*.py'`
+`python3 -I -m unittest discover -s scripts/stress/fourth -p 'test_*.py'`, or `bash scripts/stress/check.sh`
+for these and the tools of stress test 3 together (it also runs ruff and shellcheck, and
+`k6 inspect` over the variables of `load.js`).

@@ -14,7 +14,7 @@
 --   rule run ends    the end of the last such run (the mark of 5 s at p95 at 4 runs a second)
 -- Collab leaves no row; its lag is the gauge kenwerk_event_lag_seconds, and the histograms
 -- kenwerk_event_handled_since_sequenced_seconds{consumer} and ..._since_written_seconds{consumer}
--- of /metrics hold the lag of every consumer, with metrics-quantiles.py.
+-- of /metrics hold the lag of every consumer, with metrics_quantiles.py.
 -- The window is the events sequenced between the two times.
 --   psql -v from=2026-12-20T10:00:00Z -v to=2026-12-20T10:04:00Z -f event-lag.sql
 -- Add -v by_type=1 for each step again, split by the type of the event.
