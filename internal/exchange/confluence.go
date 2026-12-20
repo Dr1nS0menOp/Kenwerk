@@ -235,11 +235,11 @@ func (s *Service) readConfluence(ctx context.Context, j jobs.Job, run ImportRun)
 		return withoutAccounts(&run.Report), err
 	}
 	if err != nil {
-		s.endImport(ctx, c, run, result, importFailed, err)
+		s.endImport(ctx, c, run, result, endsRead(importFailed, err))
 		s.forgetUpload(ctx, run)
 		return withoutAccounts(result), err
 	}
-	s.endImport(ctx, c, run, result, importReady, nil)
+	s.endImport(ctx, c, run, result, endsRead(importReady, nil))
 	return withoutAccounts(result), nil
 }
 
@@ -420,12 +420,12 @@ func (s *Service) runConfluence(ctx context.Context, j jobs.Job, run ImportRun) 
 	case errors.Is(err, errHandedOver):
 		return result, nil
 	case err == nil:
-		s.endImport(ctx, c, run, result, importDone, nil)
+		s.endImport(ctx, c, run, result, endsCarryOut(importDone, nil))
 		s.forgetUpload(ctx, run)
 		return result, nil
 	}
 	// The upload stays, so the import can go on from where it stopped (D8).
-	s.endImport(ctx, c, run, result, importFailed, err)
+	s.endImport(ctx, c, run, result, endsCarryOut(importFailed, err))
 	return result, err
 }
 

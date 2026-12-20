@@ -1121,6 +1121,13 @@ func sameDefinition(a, b Definition) (bool, error) {
 // endWhatThePreviousHolderKnows ends the incoming address of a rule and its signing secret: the
 // previous holder knows both, and the next call makes a new secret.
 func endWhatThePreviousHolderKnows(ctx context.Context, tx pgx.Tx, ruleID uuid.UUID) error {
+	// The rule is locked by now, so its address is taken next and its ids last (D189).
+	if _, _, err := lockHookOf(ctx, tx, ruleID); err != nil {
+		return err
+	}
+	if err := forgetSeenCalls(ctx, tx, ruleID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM automation_hooks WHERE rule_id = $1", ruleID); err != nil {
 		return err
 	}
@@ -1299,6 +1306,17 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		// The rule, then its address, then the ids of its calls (D189): the ids go before the rule does,
+		// so the foreign key never removes them in an order of its own.
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM automation_rules WHERE id = $1 FOR UPDATE", id); err != nil {
+			return err
+		}
+		if _, _, err := lockHookOf(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := forgetSeenCalls(ctx, tx, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "DELETE FROM automation_rules WHERE id = $1", id); err != nil {
 			return err
 		}

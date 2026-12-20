@@ -1381,7 +1381,7 @@ mutate "a report of someone else's import is counted again" internal/exchange/co
 mutate "the choices change while the report is counted" internal/exchange/confluence_recount.go \
   's.replace("run.ID, importReading); err != nil {", "run.ID, importReady); err != nil {")' $app -run TestCountingAgainIsOnlyForARunThatIsReady
 mutate "a count that ends late writes over the run" internal/exchange/import.go \
-  's.replace("WHERE id = $1 AND ($2 <> $5 OR state = $6)", "WHERE id = $1")' $app -run TestACountThatEndsAfterTheRunMovedOnChangesNothing
+  's.replace("WHERE id = $1 AND state = $6", "WHERE id = $1")' $app -run TestACountThatEndsAfterTheRunMovedOnChangesNothing
 mutate "a count lengthens the life of the accounts it lists" internal/exchange/import.go \
   's.replace("COALESCE(finished_at, now())", "now()")' $app -run TestACountDoesNotLengthenTheLifeOfTheReport
 mutate "a count that fails costs the report and the upload" internal/exchange/confluence.go \
@@ -1415,7 +1415,7 @@ mutate "a run that is ready carries the reason of a failure" internal/exchange/i
 mutate "a count that was lost is never cleared" internal/exchange/import.go \
   's.replace("OR state = $5 AND kind = $4", "OR false AND kind = $4")' $app -run TestACountThatWasLostIsClearedWithItsUploadAfterTheLifetimeOfTheReport
 mutate "a count that is under way is cleared under its job" internal/exchange/import.go \
-  's.replace("AND payload->>\x27run_id\x27 = import_runs.id::text))", "AND false))")' $app -run TestACountThatIsStillWaitingIsNeitherClearedNorStartedTwice
+  's.replace("AND payload->>\x27run_id\x27 = import_runs.id::text)", "AND false)")' $app -run TestACountThatIsStillWaitingIsNeitherClearedNorStartedTwice
 mutate "an external relationship is followed" internal/office/read.go \
   's.replace("if !ok || rel.external {", "if !ok {")' ./internal/office/ -run TestReadDOCXNeverFollowsAnExternalImage
 # The package rules of an OpenDocument file (wave OD1): LibreOffice refuses a file that breaks them.
@@ -3060,7 +3060,7 @@ mutate "a wrong code confirms a restore" internal/identity/tokens.go \
 mutate "a typing error costs the code" internal/httpapi/handlers_running.go \
   's.replace("if strings.TrimSpace(in.Confirm) != installation {", "if false {")' $app -run TestARestoreAsksForTheNameOfTheInstallation
 mutate "a node starts to serve during a restore" internal/app/app.go \
-  's.replace("if a.restoreBegan(startCtx) {", "if false {")' $app -run TestServeRefusesToServeDuringARestore
+  's.replace("if a.restoreBegan(startCtx) {", "if false {")' $app -run '^TestServeRefusesToServeDuringARestore$'
 mutate "a serving node ignores a restore" internal/app/restoring.go \
   's.replace("\t\t\tclose(started)\n", "\t\t\t_ = started\n")' $app -run TestAServingNodeStopsWhenARestoreBegins
 mutate "a waiting node never serves again" internal/app/restoring.go \
@@ -3828,7 +3828,7 @@ mutate "someone who does not hold a rule renames it" internal/automation/service
 mutate "a rule taken over keeps acting as before" internal/automation/service.go \
   's.replace("name, false, in.Definition, c.UserID, account", "name, false, in.Definition, c.UserID, previous.AccountID\n\t_ = account")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
 mutate "a rule taken over stays on" internal/automation/service.go \
-  's.replace("SET name = $2, enabled = false, definition = $3", "SET name = $2, enabled = true, definition = $3")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
+  's.replace("SET name = $2, enabled = false, definition = $3, trigger = $4, owner_id = $5,", "SET name = $2, enabled = true, definition = $3, trigger = $4, owner_id = $5,")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
 mutate "a rule taken over keeps its incoming address" internal/automation/service.go \
   's.replace("\"DELETE FROM automation_hooks WHERE rule_id = $1\"", "\"DELETE FROM automation_hooks WHERE rule_id = $1 AND false\"")' $app -run '^TestATakeOverMakesTheRuleActAsWhoeverTookItOver$'
 mutate "the previous holder is not told of a take-over" internal/automation/service.go \
@@ -5828,7 +5828,7 @@ mutate "a body that is not JSON starts a run" internal/automation/incoming.go \
 mutate "a repeated id starts a run" internal/automation/incoming.go \
   's.replace("if tag.RowsAffected() == 0 {", "if tag.RowsAffected() == 0 \x26\x26 false {")' $app -run '^TestARepeatedIdStartsNothing$'
 mutate "an id is forgotten by the clean-up within its fifteen minutes" internal/automation/incoming.go \
-  's.replace("\"DELETE FROM automation_hook_seen WHERE seen_at < now() - make_interval(secs => $1)\", hookSeenFor.Seconds()", "\"DELETE FROM automation_hook_seen WHERE seen_at < now() - make_interval(secs => $1)\", 60")' $app -run '^TestAnIdIsRefusedForFifteenMinutesWhateverTheCleanUp$'
+  's.replace("s.message_id = e.message_id`, hookSeenFor.Seconds())", "s.message_id = e.message_id`, 60)")' $app -run '^TestAnIdIsRefusedForFifteenMinutesWhateverTheCleanUp$'
 mutate "a flood of signed calls is not bounded" internal/automation/incoming.go \
   's.replace("if accepted > acceptedPerAddress {", "if false {")' $app -run '^TestAFloodIsRefusedWithoutPausingTheRule$'
 mutate "a paused rule starts a run" internal/automation/incoming.go \
@@ -6753,6 +6753,56 @@ mutate_web "the vendor chunk takes the languages of the code highlighter" script
   's.replace("export const KEPT_OUT = [\x27highlight.js\x27, \x27lowlight\x27] as const;", "export const KEPT_OUT = [\x27lowlight\x27] as const;")' scripts/vendor-chunk.test.ts
 mutate_web "a chunk that cannot be fetched is taken for a mistake in the code" src/chunk-load.ts \
   's.replace("throw new ChunkLoadError(error);", "throw error;")' src/chunk-load.test.ts
+
+# Wave FX20: the picture of a space is checked on every view, like a file (ARC-167).
+mutate "a space picture is kept for five minutes without a check" internal/httpapi/handlers_organising.go \
+  's.replace("h.Set(\"Cache-Control\", \"private, no-cache\")", "h.Set(\"Cache-Control\", \"private, max-age=300\")")' $app -run '^TestASpacePictureIsKeptButAskedAboutBeforeEachUse$'
+mutate "a space picture has one tag whatever its bytes" internal/httpapi/handlers_organising.go \
+  's.replace("picture.SHA256", "\"fixed\"")' $app -run '^TestANewSpacePictureChangesItsTag$'
+# Wave FX20: the searches of rules in the background have slots of their own, sized by their pool.
+mutate "a search in the background takes the slots of people" internal/search/search.go \
+  's.replace("b := s.budgets[db.ClassOf(ctx)]", "b := s.budgets[db.Requests]")' ./internal/search/ -run '^(TestSearchesInTheBackgroundAndOfPeopleDoNotShareSlots|TestASlotGoesBackToTheBudgetItCameFrom)$'
+mutate "a search in the background waits no longer than a person" internal/search/search.go \
+  's.replace("patience := backgroundPatience", "patience := slotPatience")' ./internal/search/ -run '^TestTheSlotsOfEachClassFollowItsPool$'
+mutate "the slots of every class follow the pool of people" internal/search/search.go \
+  's.replace("max(connections(class)/searchShare, 1)", "max(connections(db.Requests)/searchShare, 1)")' ./internal/search/ -run '^TestTheSlotsOfEachClassFollowItsPool$'
+# Wave FX20: whatever removes ids of accepted calls takes their locks in the order of their keys.
+mutate "the clean-up of old ids takes its locks in any order" internal/automation/incoming.go \
+  's.replace("WHERE seen_at < now() - make_interval(secs => $1)\n\t\t\tORDER BY hook_id, message_id FOR UPDATE)", "WHERE seen_at < now() - make_interval(secs => $1)\n\t\t\tFOR UPDATE)")' $app -run '^TestWhateverRemovesSeenCallsLocksThemInTheOrderOfTheirKeys$'
+mutate "the end of an address takes the locks of its ids in any order" internal/automation/incoming.go \
+  's.replace("WHERE hook_id = (SELECT id FROM automation_hooks WHERE rule_id = $1)\n\t\t\tORDER BY hook_id, message_id FOR UPDATE)", "WHERE hook_id = (SELECT id FROM automation_hooks WHERE rule_id = $1)\n\t\t\tFOR UPDATE)")' $app -run '^TestWhateverRemovesSeenCallsLocksThemInTheOrderOfTheirKeys$'
+mutate "a rule is deleted before the ids of its calls are forgotten" internal/automation/service.go \
+  's.replace("\t\tif err := forgetSeenCalls(ctx, tx, id); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif _, err := tx.Exec(ctx, \"DELETE FROM automation_rules WHERE id = $1\", id)", "\t\tif _, err := tx.Exec(ctx, \"DELETE FROM automation_rules WHERE id = $1\", id)")' $app -run '^TestWhateverRemovesSeenCallsLocksThemInTheOrderOfTheirKeys$'
+mutate "an address goes before the ids of its calls are forgotten" internal/automation/service.go \
+  's.replace("\tif err := forgetSeenCalls(ctx, tx, ruleID); err != nil {\n\t\treturn err\n\t}\n\tif _, err := tx.Exec(ctx, \"DELETE FROM automation_hooks WHERE rule_id = $1\", ruleID)", "\tif _, err := tx.Exec(ctx, \"DELETE FROM automation_hooks WHERE rule_id = $1\", ruleID)")' $app -run '^TestWhateverRemovesSeenCallsLocksThemInTheOrderOfTheirKeys$'
+# Wave FX20: a run ends only from the states that lead to its end, and the clean-up of uploads clears
+# a run only while it is still due.
+mutate "a job ends a run whatever state it is in" internal/exchange/import.go \
+  's.replace("WHERE id = $1 AND state = $6", "WHERE id = $1 AND $6::text IS NOT NULL")' $app -run '^TestAJobThatEndsAfterItsRunMovedOnChangesNothing$'
+mutate "a read ends a run that is carried out" internal/exchange/import.go \
+  's.replace("return importEnd{from: importReading, state: state, cause: cause}", "return importEnd{from: importRunning, state: state, cause: cause}")' $app -run '^(TestAReadThatFailsDoesNotEndARunThatIsBeingCarriedOut|TestOneChangedByteStopsABundle)$'
+mutate "a carry-out ends a run that is read" internal/exchange/import.go \
+  's.replace("return importEnd{from: importRunning, state: state, cause: cause}", "return importEnd{from: importReading, state: state, cause: cause}")' $app -run '^TestAFailedConfluenceImportCanBeStartedAgain$'
+mutate "the clean-up removes the upload of a run it did not change" internal/exchange/import.go \
+  's.replace("if tag.RowsAffected() == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tif err := s.recordPurge(", "_ = tag\n\t\tif err := s.recordPurge(")' $app -run '^TestACleanUpLeavesARunThatWasTakenUpAgainAfterItWasListed$'
+mutate "a first read that no job makes is cleared at once" internal/exchange/import.go \
+  's.replace("const stuckReadLimit = 2 * time.Hour", "const stuckReadLimit = 15 * time.Minute")' $app -run '^TestAFirstReadThatNoJobMakesIsClearedWithItsUpload$'
+mutate "a first read is cleared while its job waits" internal/exchange/import.go \
+  's.replace("AND created_at < now() - $7::interval\n\t\tAND ` + noReadJobWaits + `))", "AND created_at < now() - $7::interval))")' $app -run '^TestAFirstReadThatNoJobMakesIsClearedWithItsUpload$'
+mutate "a first read that was cleared says nothing of why" internal/exchange/import.go \
+  's.replace("const staleReadReason = \"The file was not read in time, so the upload was removed. Upload it again.\"", "const staleReadReason = \"\"")' $app -run '^TestAFirstReadThatNoJobMakesIsClearedWithItsUpload$'
+# Wave FX20: the clean-up tests a run after it holds its row, a run without its upload is not started,
+# a carry-out that comes late writes nothing, and the clean-up is recorded.
+mutate "the clean-up tests a run before it holds the row" internal/exchange/import.go \
+  's.replace("`SELECT 1 FROM import_runs WHERE id = $1 FOR UPDATE`, run.ID).Scan(&locked)", "`SELECT 1 FROM import_runs WHERE id = $1`, run.ID).Scan(&locked)")' $app -run '^TestACleanUpSeesACountThatWasOrderedWhileItWaitedForTheRun$'
+mutate "a run whose upload was cleared is started" internal/exchange/import.go \
+  's.replace("WHERE id = $1 AND object_key <> \x27\x27 AND (state = ANY($2)", "WHERE id = $1 AND (state = ANY($2)")' $app -run '^TestARunWhoseUploadWasClearedMeanwhileIsNotStarted$'
+mutate "a carry-out that comes late writes its pages" internal/exchange/import.go \
+  's.replace("\tif run.State != importRunning {\n\t\t// A job that comes late", "\tif false {\n\t\t// A job that comes late")' $app -run '^TestACarryOutThatComesLateWritesNoPages$'
+mutate "the clean-up of an upload is not audited" internal/exchange/import.go \
+  's.replace("if err := s.recordPurge(ctx, tx, run); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
+mutate "the clean-up of an upload queues no event" internal/exchange/import.go \
+  's.replace("_, err := outbox.Enqueue(ctx, tx, action, map[string]any{\"import_id\": run.ID, \"space_id\": run.SpaceID})\n\treturn err", "return nil")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

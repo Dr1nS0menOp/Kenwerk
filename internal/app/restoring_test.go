@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/restore"
 	"github.com/kenwerk/kenwerk/internal/testutil"
@@ -262,16 +264,47 @@ func TestAServingNodeStopsWhenARestoreBegins(t *testing.T) {
 	}
 }
 
-// ErrRestoring is what Serve gives back, so the start loop waits instead of exiting.
+// whole is a complete App on the database of tdb, as the process starts it, for a test of Serve: a
+// Serve that goes on past its first check starts every loop of the node, and each needs its module.
+func whole(t *testing.T, tdb testutil.TestDB) *App {
+	t.Helper()
+	publicURL, err := url.Parse("http://localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(context.Background(), config.Config{
+		Role: config.RoleAll, HTTPAddr: "127.0.0.1:0", PublicURL: publicURL, InstanceName: "Test",
+		DatabaseURL: tdb.URL, DataDir: t.TempDir(), MigrateOnStart: true,
+		SessionIdleTimeout: time.Hour, SessionMaxAge: 24 * time.Hour,
+	}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	return a
+}
+
+// ErrRestoring is what Serve gives back, so the start loop waits instead of exiting. The node that is
+// refused never began to serve: it did not say so to the other nodes, which Serve's own watch of a
+// restore would do before it found the restore and stopped.
 func TestServeRefusesToServeDuringARestore(t *testing.T) {
 	tdb := testutil.Database(t)
 	putRestore(t, tdb, restore.StateRestoring, true, "")
-	a := bareApp(t, tdb)
+	a := whole(t, tdb)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Serve(context.Background(), ln); !errors.Is(err, ErrRestoring) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := a.Serve(ctx, ln); !errors.Is(err, ErrRestoring) {
 		t.Fatalf("Serve during a restore: %v", err)
+	}
+	var nodes int
+	if err := tdb.Pool.QueryRow(context.Background(), "SELECT count(*) FROM ops.nodes WHERE mode = $1", restore.ModeServing).Scan(&nodes); err != nil {
+		t.Fatal(err)
+	}
+	if nodes != 0 {
+		t.Fatalf("a node that was refused said it serves (%d rows)", nodes)
 	}
 }

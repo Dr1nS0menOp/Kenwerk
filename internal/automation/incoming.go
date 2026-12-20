@@ -445,10 +445,16 @@ func (s *Service) newHookAddress(ctx context.Context, tx pgx.Tx, c identity.Call
 }
 
 // forgetSeenCalls forgets the ids accepted at the signed address of a rule, before that address
-// ends: they point at its id, and an id accepted there means nothing at another address.
+// ends: they point at its id, and an id accepted there means nothing at another address. It takes
+// the locks of the ids in the order of their keys, as PurgeIncoming does, so the two never wait for
+// each other in a circle. Whatever ends an address calls it first, so the ids never go with the
+// address by the foreign key, in an order of the database's own.
 func forgetSeenCalls(ctx context.Context, tx pgx.Tx, ruleID uuid.UUID) error {
-	_, err := tx.Exec(ctx, `DELETE FROM automation_hook_seen
-		WHERE hook_id = (SELECT id FROM automation_hooks WHERE rule_id = $1)`, ruleID)
+	_, err := tx.Exec(ctx, `WITH forgotten AS MATERIALIZED (
+			SELECT hook_id, message_id FROM automation_hook_seen
+			WHERE hook_id = (SELECT id FROM automation_hooks WHERE rule_id = $1)
+			ORDER BY hook_id, message_id FOR UPDATE)
+		DELETE FROM automation_hook_seen s USING forgotten f WHERE s.hook_id = f.hook_id AND s.message_id = f.message_id`, ruleID)
 	return err
 }
 
@@ -488,9 +494,15 @@ func (s *Service) hookOf(ctx context.Context, ruleID uuid.UUID) (*HookAddress, e
 }
 
 // PurgeIncoming forgets what incoming calls left behind: the ids past their 15 minutes, the counts
-// of network addresses past their minute, and the replaced secrets past their day.
+// of network addresses past their minute, and the replaced secrets past their day. The ids go with
+// their locks taken in the order of their keys, as forgetSeenCalls takes them, so a clean-up and the
+// end of an address that meet never wait for each other in a circle.
 func (s *Service) PurgeIncoming(ctx context.Context) error {
-	if _, err := s.Pool.Exec(ctx, "DELETE FROM automation_hook_seen WHERE seen_at < now() - make_interval(secs => $1)", hookSeenFor.Seconds()); err != nil {
+	if _, err := s.Pool.Exec(ctx, `WITH expired AS MATERIALIZED (
+			SELECT hook_id, message_id FROM automation_hook_seen
+			WHERE seen_at < now() - make_interval(secs => $1)
+			ORDER BY hook_id, message_id FOR UPDATE)
+		DELETE FROM automation_hook_seen s USING expired e WHERE s.hook_id = e.hook_id AND s.message_id = e.message_id`, hookSeenFor.Seconds()); err != nil {
 		return err
 	}
 	if _, err := s.Pool.Exec(ctx, "DELETE FROM automation_hook_callers WHERE window_ends_at < now()"); err != nil {

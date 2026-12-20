@@ -15,7 +15,11 @@ app=./internal/app
 # one signature takes about 57 s instrumented against about 1 s without, which no test budget
 # holds. Its own code shares no memory between goroutines; Kenwerk's code around it is still
 # instrumented, so a race in how Kenwerk calls it is still found.
-flags=(-race '-gcflags=github.com/cloudflare/circl/...=-race=false' -count=1 -timeout=45m)
+# The time limit is per process. A shard of internal/app took 17 to 35 minutes on a hosted runner,
+# and 45 to 50 on a loaded build machine that ran two shards, so 45 minutes ended good runs; 60 keeps
+# room for that load and still ends a real hang within the hour. When the step takes more than 40
+# minutes on a hosted runner, raise the default number of shards instead of the limit.
+flags=(-race '-gcflags=github.com/cloudflare/circl/...=-race=false' -count=1 -timeout=60m)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 

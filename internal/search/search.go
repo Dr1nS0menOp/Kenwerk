@@ -34,6 +34,8 @@ const (
 	maxLimit          = 100
 	// slotPatience is how long a search waits for its turn.
 	slotPatience = time.Second
+	// backgroundPatience is how long a search of a rule, in the background, waits for its turn.
+	backgroundPatience = 30 * time.Second
 	// searchShare: one connection in this many can search at the same time.
 	searchShare = 4
 	// queryCanceled is PostgreSQL's code for a statement that ran out of time.
@@ -203,44 +205,68 @@ type Results struct {
 // Service runs searches.
 type Service struct {
 	pool db.Pool
-	// slots is the share of the connections for search. However many search at once, the
-	// rest stays free for saving and reading (ARC-233). The share is small because the
-	// limit is CPU: a search takes milliseconds, so few at a time still answer many.
-	slots    chan struct{}
-	patience time.Duration
+	// budgets is the share of the connections for search of each class of work, read only once the
+	// service is made. However many search at once, the rest stays free for saving and reading
+	// (ARC-233), and the searches that rules make in the background never take the slots of people:
+	// each class has slots of its own, sized from its own pool.
+	budgets map[db.Class]budget
 	// spaces keeps the spaces of the people who search, between searches of this node.
 	spaces *permissions.SpaceMemo
 }
 
-// NewService creates the service.
-func NewService(pool db.Pool) *Service {
-	share := max(db.MaxConns(context.Background(), pool)/searchShare, 1)
-	return &Service{pool: pool, slots: make(chan struct{}, share), patience: slotPatience, spaces: permissions.NewSpaceMemo()}
+// budget is the slots of one class of work in the search, and how long a search of that class waits
+// for one.
+type budget struct {
+	slots    chan struct{}
+	patience time.Duration
 }
 
-// enter waits a moment for a slot. A queue that grows without end helps nobody: past
-// this the answer is that it is busy, at once, which the person can act on (ARC-234).
-func (s *Service) enter(ctx context.Context) error {
+// budgetsFor makes the budget of every class from the number of connections of its pool. The share
+// is small because the limit is CPU: a search takes milliseconds, so few at a time still answer many.
+// Nobody watches a search in the background, and a rule run that is told "busy" fails where a person
+// would try again, so it waits longer for its turn.
+func budgetsFor(connections func(db.Class) int) map[db.Class]budget {
+	budgets := make(map[db.Class]budget, len(db.Classes()))
+	for _, class := range db.Classes() {
+		patience := backgroundPatience
+		if class == db.Requests {
+			patience = slotPatience
+		}
+		budgets[class] = budget{slots: make(chan struct{}, max(connections(class)/searchShare, 1)), patience: patience}
+	}
+	return budgets
+}
+
+// NewService creates the service.
+func NewService(pool db.Pool) *Service {
+	budgets := budgetsFor(func(class db.Class) int { return db.MaxConns(db.WithClass(context.Background(), class), pool) })
+	return &Service{pool: pool, budgets: budgets, spaces: permissions.NewSpaceMemo()}
+}
+
+// enter waits a moment for a slot of the class of ctx and answers how to give it back. A queue that
+// grows without end helps nobody: past this the answer is that it is busy, at once, which the person
+// can act on (ARC-234).
+func (s *Service) enter(ctx context.Context) (leave func(), err error) {
+	b := s.budgets[db.ClassOf(ctx)]
+	leave = func() { <-b.slots }
 	// A free slot is taken at once. Without this, a timer that ran out on a busy machine
 	// could win the select below over a slot that was free all along.
 	select {
-	case s.slots <- struct{}{}:
-		return nil
+	case b.slots <- struct{}{}:
+		return leave, nil
 	default:
 	}
-	timer := time.NewTimer(s.patience)
+	timer := time.NewTimer(b.patience)
 	defer timer.Stop()
 	select {
-	case s.slots <- struct{}{}:
-		return nil
+	case b.slots <- struct{}{}:
+		return leave, nil
 	case <-timer.C:
-		return apperr.Busy("Search is very busy right now. Try again in a moment.")
+		return nil, apperr.Busy("Search is very busy right now. Try again in a moment.")
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
-
-func (s *Service) leave() { <-s.slots }
 
 func optTime(t time.Time) *time.Time {
 	if t.IsZero() {
@@ -530,10 +556,11 @@ func hiddenAncestors(ctx context.Context, q db.Querier, userID uuid.UUID, found 
 
 // Search returns the pages the user may view that match the query.
 func (s *Service) Search(ctx context.Context, userID uuid.UUID, q Query) (Results, error) {
-	if err := s.enter(ctx); err != nil {
+	leave, err := s.enter(ctx)
+	if err != nil {
 		return Results{Results: []Result{}}, err
 	}
-	defer s.leave()
+	defer leave()
 	parsed := parse(q.Text, q.TitlesOnly, q.FromTemplates)
 	if q.Limit <= 0 || q.Limit > maxLimit {
 		q.Limit = defaultLimit
@@ -580,10 +607,11 @@ func searchWithoutWords(ctx context.Context, from beginner, userID uuid.UUID, q 
 // with a rollback, because it writes nothing and a search that ran out of time leaves it unusable
 // (spec 122, PF2f). Search is asked through Quick, with the transaction.
 func (s *Service) Within(ctx context.Context, fn func(tx pgx.Tx) error) error {
-	if err := s.enter(ctx); err != nil {
+	leave, err := s.enter(ctx)
+	if err != nil {
 		return err
 	}
-	defer s.leave()
+	defer leave()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
