@@ -422,11 +422,30 @@ func (s *Server) enforceKind(a Access, h http.Handler) http.Handler {
 }
 
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {
-	if s.answerBusyPool(w, r) {
+	if s.answerBusyPool(w, r) || s.answerClientGone(w, r, err) {
 		return
 	}
 	s.deps.Log.Error("request failed", "error", err, "request_id", RequestIDFrom(r.Context()))
 	writeError(w, http.StatusInternalServerError, "internal_error", "Something went wrong.")
+}
+
+// statusClientClosedRequest is the status the log and the counters record for a request the browser
+// gave up on, after the word of nginx for it. Nobody reads the answer; the 4xx keeps it out of
+// the 5xx counter that the alerts on failed requests watch.
+const statusClientClosedRequest = 499
+
+// answerClientGone ends a request the browser gave up on, and reports whether it did. The search box
+// ends the request of every word it types past, so these are many exactly when search is slow: as
+// errors and 5xx they would fire the alerts at the moment a person has done nothing wrong (spec 124,
+// BW2, D27). Both signs are needed: an error of cancelling that did not come from the browser, such as
+// one of a job the request started, is still a fault.
+func (s *Server) answerClientGone(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, context.Canceled) || !errors.Is(r.Context().Err(), context.Canceled) {
+		return false
+	}
+	s.deps.Log.Debug("request ended by the browser", "request_id", RequestIDFrom(r.Context()), "route", r.Pattern)
+	writeError(w, statusClientClosedRequest, "client_closed_request", "The request was cancelled.")
+	return true
 }
 
 // answerBusyPool answers "busy" when the request found no database connection in

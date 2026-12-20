@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { readPagePath, type PageScreen } from './addresses';
 import { api, ApiError, type Me } from './api';
 import { appearanceQuery, useAccent, useImportedFont } from './appearance';
+import { usePulseKeeper } from './pulse';
 import { useCapabilities } from './capabilities';
 import { mayCreate } from './create-permission';
 import { keepSettingsTyping } from './kept-fields';
@@ -186,6 +187,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const account = accountSectionAt(useLocation().pathname);
   // Text typed into settings forms outlives a reload offered for a new version (spec 043).
   useEffect(() => keepSettingsTyping(), []);
+  usePulseKeeper(me.user.id);
   const logout = async () => {
     await api.post('/auth/logout');
     forgetPersonalData();

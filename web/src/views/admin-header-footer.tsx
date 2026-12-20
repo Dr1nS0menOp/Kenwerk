@@ -9,7 +9,7 @@ import { api, ApiError, type Json, type Person } from '../api';
 import { useCapabilities } from '../capabilities';
 import { ExperimentalOff } from '../components/experimental-off';
 import { HeaderFooterField } from '../components/header-footer-field';
-import { headerFooterKey } from '../components/instance-note';
+import { headerFooterKey } from '../appearance';
 import { Notice } from '../components/notice';
 import { PersonMark } from '../components/person';
 import { SaveReset } from '../components/save-reset';

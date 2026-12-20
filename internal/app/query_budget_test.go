@@ -29,6 +29,11 @@ var queryBudgets = map[string]int64{
 	// back to each.
 	"search for tasks": 10,
 	"the bell":         3,
+	// Spec 124, BW2: the pulse is the bell, the revision of the appearance and the version of the
+	// header and footer in one answer. Warm, the two revisions come from the node's copies and cost
+	// nothing, so it costs what the bell costs. Here no band is saved; with one, the check that the
+	// person may read it is one more (TestThePulseCostsTheBellAndOneCheckOfTheBand).
+	"the pulse":        3,
 	"a page's summary": 13,
 	"the space":        11,
 	// Spec 094: a page someone may not see reads what its space answers, on the failing path only.
@@ -127,6 +132,7 @@ func TestTheMainScreensStayWithinTheirQueryBudget(t *testing.T) {
 		"search":           "/api/v1/search?q=" + url.QueryEscape("plan"),
 		"search for tasks": "/api/v1/search?kind=task&q=" + url.QueryEscape("plan"),
 		"the bell":         "/api/v1/me/notifications/count",
+		"the pulse":        pulseRoute,
 		"a page's summary": "/api/v1/pages/" + page + "/summary",
 		"the space":        "/api/v1/spaces/" + space,
 		"a page refused":   "/api/v1/pages/" + refused,

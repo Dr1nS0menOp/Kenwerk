@@ -69,6 +69,34 @@ test('the filter finds a page the tree has not loaded', async ({ page }) => {
   await expect(tree(page).getByRole('link', { name: 'Level five' })).toHaveCount(0);
 });
 
+test('the filter and the A to Z view of a small space ask the server nothing (BW2)', async ({ page }) => {
+  const space = await newSpace(page, 'Small filter space');
+  const parent = await publishedPage(page, space.id, 'Handbook', 'x');
+  const child = await publishedPage(page, space.id, 'Holiday plan', 'x', parent);
+  await publishedPage(page, space.id, 'Unrelated', 'x');
+  await page.goto(`/pages/${child}`);
+  await expect(tree(page).getByRole('link', { name: 'Unrelated' })).toBeVisible();
+
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/tree/find')) asked.push(r.url());
+  });
+  await page.getByRole('searchbox', { name: 'Filter pages' }).fill('holiday');
+  await expect(tree(page).getByRole('link', { name: 'Holiday plan' })).toBeVisible();
+  await expect(tree(page).getByRole('link', { name: 'Handbook' })).toBeVisible();
+  await expect(tree(page).getByRole('link', { name: 'Unrelated' })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Filter pages' }).fill('');
+  await page.getByRole('button', { name: 'Order and view' }).click();
+  await page.getByRole('menuitemradio', { name: 'A to Z' }).click();
+  await expect(tree(page).getByRole('link')).toHaveText(['Handbook', 'Holiday plan', 'Unrelated']);
+  // Past the pause of the search, so a late request would have shown by now.
+  await page.waitForTimeout(700);
+  expect(asked, 'every row was held, so nothing was asked').toEqual([]);
+
+  await page.getByRole('button', { name: 'Order and view' }).click();
+  await page.getByRole('menuitemradio', { name: 'Tree' }).click();
+});
+
 test('a new page shows up in a branch that was loaded by hand', async ({ page }) => {
   const { space, one, four } = await deepTree(page);
   await page.goto(`/pages/${one}`);
@@ -103,6 +131,121 @@ test('typing answers in the box, and Enter goes to all results', async ({ page }
   await expect(page).toHaveURL(new RegExp(`/search\\?q=${word}`));
   await expect(page.getByRole('link', { name: `The ${word} plan` })).toBeVisible();
   await checkAccessibility(page);
+});
+
+/** Counts the requests of the quick list the page sends from now on. */
+function countQuickRequests(page: Page) {
+  const seen = { count: 0, failed: 0 };
+  page.on('request', (r) => {
+    if (r.url().includes('/api/v1/search/quick')) seen.count++;
+  });
+  page.on('requestfailed', (r) => {
+    if (r.url().includes('/api/v1/search/quick')) seen.failed++;
+  });
+  return seen;
+}
+
+test('one letter asks the server nothing, and two letters ask once (BW2)', async ({ page }) => {
+  await page.goto('/');
+  const box = page.getByRole('combobox', { name: 'Search' });
+  const quick = countQuickRequests(page);
+  await box.click();
+  await box.pressSequentially('q');
+  await page.waitForTimeout(900);
+  expect(quick.count).toBe(0);
+  await box.pressSequentially('u');
+  await expect.poll(() => quick.count).toBe(1);
+  await page.waitForTimeout(600);
+  expect(quick.count).toBe(1);
+});
+
+test('a word typed at speed asks the server once, and a pause only once more (BW2)', async ({ page }) => {
+  const space = await newSpace(page, 'Typing space');
+  const word = unique('harbourlight');
+  await publishedPage(page, space.id, `The ${word} plan`, 'x');
+  await page.goto('/');
+  const box = page.getByRole('combobox', { name: 'Search' });
+  const quick = countQuickRequests(page);
+  await box.click();
+  await box.pressSequentially(word, { delay: 90 });
+  await expect(page.getByRole('option', { name: new RegExp(`The ${word} plan`) })).toBeVisible();
+  expect(quick.count).toBe(1);
+  expect(quick.failed).toBe(0);
+});
+
+test('a search that is typed past is ended on the wire and shows no failure (BW2)', async ({ page }) => {
+  await page.goto('/');
+  await page.route('**/api/v1/search/quick?q=ab', async (route) => {
+    // Held until the page gives up on it: the person has typed on.
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    await route.abort().catch(() => undefined);
+  });
+  const box = page.getByRole('combobox', { name: 'Search' });
+  const quick = countQuickRequests(page);
+  await box.click();
+  await box.pressSequentially('ab');
+  await expect.poll(() => quick.count).toBe(1);
+  await box.pressSequentially('c');
+  await expect.poll(() => quick.count).toBe(2);
+  // The first request ended when the person typed on, and that is not shown as a failure.
+  await expect.poll(() => quick.failed).toBe(1);
+  await expect(page.getByText('Searching failed')).toHaveCount(0);
+});
+
+test('the first key already shows a page the person visited, without asking the server (BW2)', async ({
+  page,
+}) => {
+  const space = await newSpace(page, 'First key space');
+  const word = unique('zephyr');
+  const id = await publishedPage(page, space.id, `The ${word} plan`, 'x');
+  await page.goto(`/pages/${id}`);
+  await expect(page.getByRole('heading', { name: `The ${word} plan` })).toBeVisible();
+  await page.goto('/');
+  const quick = countQuickRequests(page);
+  const box = page.getByRole('combobox', { name: 'Search' });
+  await box.click();
+  await box.pressSequentially('z');
+  await expect(page.getByRole('option', { name: new RegExp(`The ${word} plan`) })).toBeVisible();
+  await page.waitForTimeout(700);
+  expect(quick.count).toBe(0);
+});
+
+test('the marked row stays with its page when the answer of the server puts another row before it (BW2)', async ({
+  page,
+}) => {
+  const space = await newSpace(page, 'Marked row space');
+  const word = unique('zephyr');
+  const title = `The ${word} plan`;
+  const id = await publishedPage(page, space.id, title, 'x');
+  await page.goto(`/pages/${id}`);
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await page.goto('/');
+  // The server answers late and with one more page in front, so the local row changes place.
+  await page.route('**/api/v1/search/quick?**', async (route) => {
+    const real = await route.fetch();
+    const body = (await real.json()) as { pages: { page_id: string; title: string }[] };
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const first = body.pages[0];
+    if (!first) throw new Error('the search found nothing, so there is no row to put one before');
+    const other = {
+      ...first,
+      page_id: '00000000-0000-4000-8000-000000000001',
+      title: `Another ${word} page`,
+    };
+    await route.fulfill({ response: real, json: { ...body, pages: [other, ...body.pages] } });
+  });
+  const box = page.getByRole('combobox', { name: 'Search' });
+  await box.click();
+  await box.pressSequentially(word);
+  const mine = page.getByRole('option', { name: new RegExp(title) });
+  await expect(mine).toBeVisible();
+  await box.press('ArrowDown');
+  await expect(mine).toHaveAttribute('aria-selected', 'true');
+
+  const other = page.getByRole('option', { name: new RegExp(`Another ${word} page`) });
+  await expect(other).toBeVisible();
+  await expect(mine).toHaveAttribute('aria-selected', 'true');
+  await expect(other).toHaveAttribute('aria-selected', 'false');
 });
 
 test('a word that only a comment holds is still found', async ({ page }) => {

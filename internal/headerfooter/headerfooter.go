@@ -101,19 +101,39 @@ func NewService(pool db.Pool, id *identity.Service) *Service {
 // fresh: no statement at all while warm, one when cold. It answers experimental_off while the
 // part is off.
 func (s *Service) ForReaders(ctx context.Context) (Value, error) {
+	on, v, err := s.readersView(ctx)
+	if err != nil {
+		return Value{}, err
+	}
+	if !on {
+		return Value{}, features.PartOff()
+	}
+	return v, nil
+}
+
+// Revision gives the version of the header and footer readers hold, for a tab to tell whether
+// what it shows is the latest. It is empty while the part is off and before anything is saved, and
+// it never fails for a part that is off. It costs what ForReaders costs: no statement while warm.
+func (s *Service) Revision(ctx context.Context) (string, error) {
+	on, v, err := s.readersView(ctx)
+	if err != nil || !on {
+		return "", err
+	}
+	return v.Version, nil
+}
+
+// readersView is this node's copy of the switch and the value, read again once it is stale.
+func (s *Service) readersView(ctx context.Context) (bool, Value, error) {
 	s.copy.mu.Lock()
 	defer s.copy.mu.Unlock()
 	if s.copy.readAt.IsZero() || s.now().Sub(s.copy.readAt) >= freshFor {
 		on, v, err := s.read(ctx, s.pool)
 		if err != nil {
-			return Value{}, err
+			return false, Value{}, err
 		}
 		s.copy.on, s.copy.value, s.copy.readAt = on, v, s.now()
 	}
-	if !s.copy.on {
-		return Value{}, features.PartOff()
-	}
-	return s.copy.value, nil
+	return s.copy.on, s.copy.value, nil
 }
 
 // Forget drops this node's copy, so the next reader reads anew. A save calls it, and so does a

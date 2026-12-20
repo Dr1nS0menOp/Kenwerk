@@ -31,6 +31,8 @@ interface Call {
   /** A request no person asked for: it does not keep a session alive (spec 013, D8). */
   background?: boolean;
   watch?: UploadWatch;
+  /** Ends the request when the answer is no longer wanted, such as a search typed past. */
+  signal?: AbortSignal;
 }
 
 /** Follows an upload while it runs. The share goes from 0 to 1. */
@@ -92,6 +94,7 @@ function sendOnce(call: Call): Promise<Response> {
     init.body = JSON.stringify(call.body);
     headers['Content-Type'] = 'application/json';
   }
+  if (call.signal) init.signal = call.signal;
   if (call.background) headers[BACKGROUND_HEADER] = '1';
   else lastRequestAt = Date.now();
   return fetch('/api/v1' + call.path, init);
@@ -128,9 +131,10 @@ async function json<T>(call: Call): Promise<T> {
 }
 
 export const api = {
-  get: <T>(path: string) => json<T>({ method: 'GET', path }),
+  /** A `signal` ends the request early; TanStack Query hands one to every query function. */
+  get: <T>(path: string, signal?: AbortSignal) => json<T>({ method: 'GET', path, signal }),
   /** For polling: see `Call.background`. */
-  poll: <T>(path: string) => json<T>({ method: 'GET', path, background: true }),
+  poll: <T>(path: string, signal?: AbortSignal) => json<T>({ method: 'GET', path, background: true, signal }),
   post: <T>(path: string, body?: unknown) => json<T>({ method: 'POST', path, body: body ?? {} }),
   put: <T>(path: string, body?: unknown) => json<T>({ method: 'PUT', path, body: body ?? {} }),
   patch: <T>(path: string, body: unknown) => json<T>({ method: 'PATCH', path, body }),

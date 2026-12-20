@@ -186,6 +186,7 @@ GET /api/v1/me/notifications                                   authenticated sco
 GET /api/v1/me/notifications/count                             authenticated scope:account:read
 GET /api/v1/me/passkeys                                        session-only authenticated scope:none
 GET /api/v1/me/preferences                                     authenticated scope:account:read
+GET /api/v1/me/pulse                                           authenticated scope:account:read
 GET /api/v1/me/recent                                          authenticated scope:content:read
 GET /api/v1/me/security                                        session-only authenticated scope:none
 GET /api/v1/me/sessions                                        session-only authenticated scope:none

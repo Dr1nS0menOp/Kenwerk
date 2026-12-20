@@ -284,7 +284,7 @@ func (s *Server) principalFromCookie(r *http.Request) (identity.Principal, error
 	if err != nil || c.Value == "" {
 		return identity.Principal{}, identity.ErrNoSession
 	}
-	if r.Header.Get(backgroundHeader) != "" {
+	if r.Header.Get(backgroundHeader) != "" || isQuietRoute(r) {
 		return s.deps.Identity.PeekSession(r.Context(), c.Value)
 	}
 	return s.deps.Identity.AuthenticateSession(r.Context(), c.Value)
@@ -330,7 +330,7 @@ func (s *Server) withAuthentication(next http.Handler) http.Handler {
 			ctx := permissions.WithCredentialSpaces(r.Context(), p.User.ID, p.Spaces)
 			r = r.WithContext(context.WithValue(ctx, ctxPrincipal, &p))
 		case !errors.Is(err, identity.ErrNoSession):
-			if s.answerBusyPool(w, r) {
+			if s.answerBusyPool(w, r) || s.answerClientGone(w, r, err) {
 				return
 			}
 			s.deps.Log.Error("session lookup failed", "error", err, "request_id", RequestIDFrom(r.Context()))

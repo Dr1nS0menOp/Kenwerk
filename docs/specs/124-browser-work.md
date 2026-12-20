@@ -1,6 +1,6 @@
 # 124: The browser-work series (BW0-BW4)
 
-Status: BW0 and BW1 built (their sections). The other waves of the series add their own sections below, each self-contained.
+Status: BW0, BW1 and BW2 built (their sections). The other waves of the series add their own sections below, each self-contained.
 Phase: blueprint 04, "Carrying the load" (ARC-233 to ARC-239), and the client side of blueprint 04.6 (real time and caching).
 
 The series comes from the study of 2026-12-17, `docs/reports/2026-12-17-client-side-study.md`: what can move from the server to the browser, and what the browser can do to ask the server less. Its short answer is that moving work to the browser saves the server little, that asking less often saves some, and that the largest gain in what people notice is plain: Kenwerk sent its scripts uncompressed. The waves:
@@ -9,7 +9,7 @@ The series comes from the study of 2026-12-17, `docs/reports/2026-12-17-client-s
 |---|---|
 | BW0 | Measure what the browser asks for (below) |
 | BW1 | Compressed and split assets (below) |
-| BW2 | Ask less: the search box, the tree filter, one poll |
+| BW2 | Ask less: the search box, the tree filter, one poll (below) |
 | BW3 | Keep answers longer where a signal says when they change |
 | BW4 | Shrink pasted images before upload; print one page |
 
@@ -186,3 +186,107 @@ The administration split alone takes **188.2 kB raw** (39.3 kB gzip) out of the 
 ### Provenance
 
 Own design, from the study of 2026-12-17. Public sources read for it, on 2026-12-19: RFC 9110, sections 8.4 (Content-Encoding), 12.5.3 (Accept-Encoding), 13.1.2 (If-None-Match) and 14.2 (Range); RFC 9111, section 5.2.2.4 (`no-cache`); RFC 7457, section 2.6 (BREACH); the Rolldown documentation of `output.codeSplitting`; the nginx documentation of `ngx_http_gzip_module` and `ngx_http_proxy_module`; the Caddy documentation of the `encode` directive; the Node.js documentation of `zlib`.
+
+## BW2
+
+Status: built (wave BW2, 2026-12-19). The study is `docs/reports/2026-12-17-client-side-study.md` (wave BW2, section 3.10 and the answers); the report of this wave is `docs/reports/2026-12-19-wave-bw2.md`.
+Phase: blueprint 04, "Carrying the load" (ARC-233 to ARC-239).
+
+### Problem
+
+An open tab asks the server for the same small things on three timers of its own (the bell, the look of the instance, the header and footer), the search box asks the server for every pause of a typist from the first letter, and the filter of the tree asks the server even when every row of a small space is already in the browser. Behind the first two sits a defect that the measurement of wave BW0 found: a poll with a random spread drew a new wait on every render, and TanStack Query restarts a timer whenever its wait changes, so in a tab where the person moves faster than the beat the bell, the appearance and the presence never fired.
+
+### Behaviour
+
+**The poll keeps its rhythm.** `spreadPoll` draws the random tenth of its wait once for a tab and a base wait, not on every render. The cause was reproduced first: an observer whose options are set again every 20 seconds had no beat in five minutes, and has a beat every 30 seconds now.
+
+**One pulse.** `GET /api/v1/me/pulse` answers, for the person of the session:
+
+```json
+{ "unread": 2, "appearance": "9f1c04e2a77b3d10", "header_footer": "3a5e..." }
+```
+
+- `unread` is what the bell shows.
+- `appearance` names the public appearance answer, which holds maintenance mode, the banner and the id of the frontend. It changes when anything in it does, so a new release also shows up as a change.
+- `header_footer` is the version of the header and footer, or empty while the part is off and for someone who may not use the product.
+
+The names are not content. `GET /api/v1/appearance` now also carries the same name as `revision`, and `GET /api/v1/header-footer` already carried `version`. A tab compares the name in the pulse with the name of what it holds and asks for the document again only when they differ.
+
+One keeper in the shell asks for the pulse every 27 seconds plus a spread of at most a tenth (so at most 29.7 seconds), only while the tab is visible, as a background request (`X-Background`). Each node answers from its own copy of the appearance and of the header and footer, kept for 30 seconds; a change made on this node shows in the pulse at once. So news reaches an open tab within 30 seconds on one node only: with several nodes, a change made on another node can take up to 30 seconds more to reach the node the tab asks, and the longest wait is then about a minute. The bell only reads the number. When someone reads or unreads a notification, the pulse is asked again at once. The routes `/me/notifications/count` and `/appearance` stay, for the API and for the screens that read them once.
+
+**Tabs share it.** Tabs of one person share the answer through a `BroadcastChannel` named after the person. A message is checked for its shape (three fields of the right type, a time) and dated when its sender fetched it; a message older than what the tab holds is ignored, and one dated in the future counts as now. A tab that is shown compares a pulse of a peer with its documents as it does its own; a hidden tab only keeps it, so its bell is right when it comes forward, and compares when its own refetch on return answers. Every answer is compared with what the tab holds, also one equal to the last, so a refetch that failed, or a node whose copy was still old, is asked for again on the next beat. There is no leader and no skipping of a tab's own question: each visible tab keeps its timer. A browser without `BroadcastChannel` works as before. The channel closes when the shell goes away, which is at logout.
+
+**The search box** asks the server from two characters (counted as characters, not code units), after a pause of 350 ms (it was one character and 200 ms). A request that is typed past is ended on the wire: the page passes the `signal` of the query to `fetch`, and the server ends the statement with the request. On the first key, before the server could answer, the box shows pages the person visited and pages the tree holds whose title has every word typed, at most five; the count is announced when the server's answer for the same text is in. With filters on, the local rows are left out, because they know nothing of the filters.
+
+**The tree filter and the flat views.** In a space whose rows are all held (no level goes on and every row that has rows below it shows them) the filter and the A to Z and Updated views are answered in the browser and ask nothing. In a larger space the held rows that fit show at once, and the server's answer replaces them after the pause. The server is asked after the pause, at any length of the text, when the held rows cannot answer. Visited and Changed since release are always the server's. An answer of more than 200 rows is the server's, which says it is capped. The request of the server also ends when it is typed past.
+
+### Permissions and audit
+
+- `GET /api/v1/me/pulse` needs a login (`Authenticated()`, so no grant means no access). A credential needs the scope `account:read`, as `/me` does. It is a `GET` and writes nothing: no audit event, no notification, no queue row, and it never counts as activity for a session, whether or not the request says it is a background one.
+- The version of the header and footer goes only to someone who holds `use_product`, as `GET /api/v1/header-footer` does, and to a credential only when it also holds `content:read`, the scope of that route; for anyone else it is empty (D28).
+- The pulse names versions and counts one person's own bell; it holds no permission generation, no identifier of another person, nothing a stranger could count.
+- Nothing in the browser widens what a person may see. The local filter and the local rows only work on rows the server sent to this person, and a click still goes through the server's check (NAV-006 holds as before).
+
+### Load budget
+
+- `pulse`: reading class, no write. Without a saved header and footer it costs what the bell costs (3 statements with the session; the budget test holds it); with one saved it costs one more, the check that the person may read it. Beyond the session that is 1 and 2, under the 3 the study allows. The two revisions come from the node's own copies (the appearance 30 seconds, the header and footer 30 seconds).
+- Replaces three timers by one: the three requests of a tab per half minute become one. Sharing between tabs saves the server nothing in this build; it keeps a hidden tab's bell right.
+- The search box: unchanged per request. By the typing model of the first measurement (keys 120 to 320 ms apart, words of 3 to 12 letters) a typed word asks 1.0 times instead of 4.9, a fall of 80%. The trace set of M-2 is still to come.
+- The tree filter: no request at all in a whole space.
+
+### Acceptance criteria
+
+- [x] `spreadPoll` keeps its wait on every render (an observer rebuilt every 20 s beats at least 8 times in 5 minutes; it had 0).
+- [x] The box asks nothing for one character and once for two, and once for a word typed at speed (e2e `tree-search`).
+- [x] Box requests per typed word fall by at least 40%, by the typing model of M-0: 4.9 to 1.0. The trace set of M-2 is not yet measured.
+- [x] A box request that is typed past ends on the wire, shows no failure (e2e), and ends its statement on the server within 250 ms; measured 3 ms (the study asks for 100 ms; the bound of the test is wider only because a test machine is shared). The part behind nginx and Caddy is not measured here (M-2).
+- [x] `pulse` is a `GET` that writes nothing (rows of the audit log, notifications and the queue, and `last_seen_at`, unchanged).
+- [x] `pulse` goes as a background request and does not keep a session alive, with or without the header.
+- [x] `pulse` carries no raw permission generation and no opaque stamp of it (see D16).
+- [x] Maintenance mode and a banner reach an open tab within 30 s on one node (e2e `pulse`, with the clock moved 30 s). With several nodes the 30 seconds of a node's copy come on top, so up to about a minute; that is not tested.
+- [x] A credential without `content:read` gets no version of the header and footer from the pulse.
+- [x] A request the browser gave up on is logged at debug level and counted as 4xx, never as an error or a 5xx; a failure with the browser still there still is (Go `client_gone_test.go`).
+- [x] The tree filter does not call a space whole while the part around the open page says a level goes on (`tree-data.test.ts`).
+- [x] The row marked in the search box stays with its page when the rows change (`quick-local.test.ts`).
+- [x] A screen reader still hears a rising count and not a falling one (e2e `pulse`).
+- [x] NAV-006: nothing local shows a row the server did not send; rows come from the parts of the tree and the search of this person.
+- [x] The pulse stays within its query budget.
+- [x] A credential without `account:read` is refused with `token_scope`; no login is refused.
+- [x] The tree filter of a small space asks nothing (e2e `tree-search`).
+
+### Tests
+
+- Go: `internal/app/pulse_test.go` (refusals first, then what the pulse holds, the writes it never makes, the cost), `internal/app/search_abort_test.go` (a statement held on a lock ends when the browser gives up), `internal/app/client_gone_test.go` (such a request is no error and no 5xx, a real failure still is), the query budget.
+- Web, unit: `polling.test.ts`, `api.test.ts`, `pulse.test.ts`, `components/quick-local.test.ts`, `components/tree-local.test.ts`, `components/tree-data.test.ts`.
+- e2e: `pulse.spec.ts`, and the new tests of `tree-search.spec.ts`.
+- Mutation lines in `scripts/mutation-check.sh` for the minimum, the pause, the abort, the keeping of the wait, the checks of the pulse, the tree filter, and the pulse on the server.
+
+### How the product owner tests it
+
+1. Open the search box and type one letter: pages already visited show at once and the network shows no request. Type a second letter: one request, after a short pause. Type a long word quickly: one request.
+2. Open two tabs. As an administrator, switch maintenance mode on in the second tab; the note appears in the first within half a minute without a reload (up to a minute when the instance runs on several nodes). Do the same with a banner.
+3. Have someone comment on a page of yours; the number on the bell rises within half a minute and the screen reader line is spoken once.
+4. In a small space type in the filter of the tree and change the view to A to Z; nothing is asked of the server (the Network tab shows no `tree/find`).
+
+### Decisions
+
+Decided on the product owner's behalf on 2026-12-19:
+
+- **D16: The pulse holds no permission stamp and no build id.** The study lists the build id and "the permission generation" as an opaque value. Nothing in this wave reads the generation, and carrying it would need the keyring in the HTTP layer, a getter of the counter and one more statement a beat. The build id is part of the revision of the appearance, so a new release still shows up as a change and the notice of a new version works as before. Wave BW3 adds the stamp as one more field, when something reads it; the shape is additive.
+- **D17: The beat is 27 seconds.** With a spread of at most a tenth the longest wait is 29.7 seconds, which meets "within 30 seconds" for maintenance mode and the banner on one node; with several nodes the 30 seconds of a node's copy come on top. It also covers the 30 seconds of the bell before.
+- **D18: A tab compares names with what it holds, not with a first pulse.** A baseline taken from the first pulse can differ from the appearance fetched a moment before; the name that the appearance answer itself carries cannot.
+- **D19: The route always looks at the session without touching it.** The server does not trust the header to keep the pulse from counting as activity; the route is quiet by what it is.
+- **D20: No leader election and no skipping between tabs.** Each visible tab keeps its timer, and what it fetches goes to its peers. A first build let a tab skip its question when a peer had fetched less than half a beat before. The skipping tab returned the answer it held, and TanStack Query stores what a query function returns as fetched now, so a tab judged an old answer fresh and the next news could wait longer than a beat; that is why it was left out. A leader would need a lock or a heartbeat between tabs and would stall when its tab sleeps.
+- **D21: What a tab hears over the channel is only a pulse.** It carries no person data beyond the person's own counts, the channel is named after the person, and nothing is written to storage.
+- **D22: The old routes stay.** `/me/notifications/count` and `/appearance` are part of the API and are read once by several screens.
+- **D23: The tree answers locally only for what the browser can know.** Visited depends on what this person opened, and the tree is not refetched on every navigation, so the held `visited_at` goes stale; Changed since release is the publishing module's. Both stay with the server.
+- **D24: The local order is the browser's.** A to Z uses the person's locale, then the identifier; the server orders by the database's collation. The two can differ for accents and punctuation. In a whole space only the browser's is shown.
+- **D25: The tree filter pauses 350 ms, as the box does** (it was 200 ms), and keeps no minimum of its own: the study asks for the minimum of two characters for the box only.
+- **D26: The bound of the abort test is 250 ms.** The study asks for 100 ms. The measured time is about 3 ms; a bound this wide only keeps a shared test machine from failing the test.
+- **D27: A request the browser gave up on is neither an error nor a 5xx.** When a handler fails with `context.Canceled` and the context of the request is cancelled too, the server logs it at debug level and records status 499 (the word of nginx for it); nobody reads the answer. The search box ends the request of every word it types past, so these requests are many exactly when search is slow, and counted as 5xx they would set off the burn-rate alerts then. It holds in the two places a request fails on a database error: the handlers (`internalError`) and the lookup of the session. A cancelling that did not come from the browser is still an error.
+- **D28: A credential learns the version of the header and footer only with `content:read`.** `GET /api/v1/header-footer` needs that scope, and the pulse, which needs `account:read`, must not tell more than it does.
+- **D29: The part of the tree around the open page counts in the wholeness check.** A deep link under a folder with more than 200 children says in that part that the folder goes on; leaving it out made the tree look whole and the local filter missed pages.
+
+### Provenance
+
+Own design, from the study of 2026-12-17 and the measurement of wave BW0.

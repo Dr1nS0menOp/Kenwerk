@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The bell. It asks for a small number twice a minute, only in a visible tab, which is
-// live enough without a WebSocket (spec 010, D12). Its panel has two tabs, For me and
+// The bell. Its number comes with the pulse (spec 124), asked about twice a minute, only in a
+// visible tab, which is live enough without a WebSocket (spec 010, D12). Its panel has two tabs, For me and
 // Watched, and groups what it shows per day (spec 079, COL-113 to COL-118).
 import { pagePath } from '../addresses';
 import { useEffect, useRef, useState } from 'react';
@@ -8,7 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Notification } from '../api';
 import { useDates } from '../dates';
-import { spreadPoll } from '../polling';
+import { usePerson } from '../personal';
+import { pulseKey, useUnreadCount } from '../pulse';
 import { Link } from '../router';
 import { IconBell, IconBlog, IconComment, IconExternal, IconMore, IconPage, IconTask } from './icons';
 import { Menu, MenuItem, MenuLink } from './menu';
@@ -17,7 +18,6 @@ import { Tabs } from './tabs';
 import { Avatar, ErrorNote, Loading, RelativeTime } from './ui';
 import { pageTitle } from '../page-name';
 
-const POLL_MS = 30_000;
 const SHOWN_IN_PANEL = 20;
 const MOST_SHOWN = 99;
 const KIND_ICON_SIZE = 14;
@@ -141,9 +141,10 @@ export function useNotificationSentence() {
 
 export function useRefreshNotifications() {
   const client = useQueryClient();
+  const person = usePerson();
   return async () => {
     await client.invalidateQueries({ queryKey: ['notifications'] });
-    await client.invalidateQueries({ queryKey: ['notification-count'] });
+    await client.invalidateQueries({ queryKey: pulseKey(person) });
   };
 }
 
@@ -302,13 +303,7 @@ export function NotificationBell() {
   const root = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const count = useQuery({
-    queryKey: ['notification-count'],
-    queryFn: () => api.poll<{ unread: number }>('/me/notifications/count'),
-    refetchInterval: spreadPoll(POLL_MS),
-    refetchIntervalInBackground: false,
-  });
-  const unread = count.data?.unread ?? 0;
+  const unread = useUnreadCount();
   const phrase = t('notifications.bell', { count: unread });
   // A screen reader only hears news: the line changes when the number goes up.
   const [spoken, setSpoken] = useState({ count: 0, phrase: '' });

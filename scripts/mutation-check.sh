@@ -897,7 +897,7 @@ mutate "SVG passes as a logo" internal/settings/logo.go \
 mutate "a space audit shows a hidden title" internal/pages/lists.go \
   's.replace("row.ObjectID, row.Details = \"\", nil", "row.ObjectType = e.ObjectType")' $app -run TestASpaceAudit
 mutate "polling keeps a session alive" internal/httpapi/middleware.go \
-  's.replace("if r.Header.Get(backgroundHeader) != \"\" {", "if len(r.Method) < 0 {")' $app -run TestPolling
+  's.replace("if r.Header.Get(backgroundHeader) != \"\" || isQuietRoute(r) {", "if len(r.Method) < 0 {")' $app -run TestPolling
 mutate "a leaked password is accepted" internal/identity/lifecycle.go \
   's.replace("if s.blocklist[lower] || filter.Contains(lower) {", "if s.blocklist[lower] || (len(lower) < 0 && filter.Contains(lower)) {")' $app -run TestANewPassword
 mutate "the sign-in question can be put off for ever" internal/identity/lifecycle.go \
@@ -4654,7 +4654,7 @@ mutate "the header and footer service stores for anyone" internal/headerfooter/h
 mutate "a header and footer change records nothing before" internal/headerfooter/headerfooter.go \
   's.replace("change := map[string]any{\"before\": before, \"after\": after}", "change := map[string]any{\"after\": after}")' $app -run '^TestTheHeaderAndFooterChangeIsAuditedWithWhatChanged$'
 mutate "readers read the header and footer while the part is off" internal/headerfooter/headerfooter.go \
-  's.replace("\tif !s.copy.on {", "\tif false \x26\x26 !s.copy.on {")' $app -run '^(TestTheHeaderAndFooterAreOffOnANewInstallation|TestTurningThePartOffKeepsWhatWasWritten)$'
+  's.replace("\tif !on {", "\tif false \x26\x26 !on {")' $app -run '^(TestTheHeaderAndFooterAreOffOnANewInstallation|TestTurningThePartOffKeepsWhatWasWritten)$'
 mutate "the copy of the header and footer never goes stale" internal/headerfooter/headerfooter.go \
   's.replace("if s.copy.readAt.IsZero() || s.now().Sub(s.copy.readAt) >= freshFor {", "if s.copy.readAt.IsZero() {")' ./internal/headerfooter/
 mutate "the header and footer are read again for every reader" internal/headerfooter/headerfooter.go \
@@ -6871,6 +6871,76 @@ mutate "the list of unused files does not know the uploads of imports" internal/
   's.replace("\n\t\tUNION SELECT object_key FROM import_runs WHERE object_key <> \x27\x27", "")' $app -run '^TestTheConsoleNeverListsALiveSpacePictureOrImportUploadAsUnused$'
 mutate "the list of unused files does not know the files of exports" internal/console/console.go \
   's.replace("\n\t\tUNION SELECT object_key FROM export_runs WHERE object_key <> \x27\x27", "")' $app -run '^TestTheConsoleNeverListsALiveSpacePictureOrImportUploadAsUnused$'
+
+# Asking the server less (spec 124, wave BW2): the search box, the pulse and the tree filter.
+mutate_web "the search box asks the server for one letter" src/components/quick-local.ts \
+  's.replace("MIN_SERVER_CHARS = 2", "MIN_SERVER_CHARS = 1")' src/components/quick-local.test.ts
+mutate_web "the search box asks at once, without a pause" src/components/quick-local.ts \
+  's.replace("QUICK_PAUSE_MS = 350", "QUICK_PAUSE_MS = 0")' src/components/quick-local.test.ts
+mutate_web "the search box shows rows of an older word as the answer" src/components/quick-local.ts \
+  's.replace("long && here === server.typed && server.isSuccess && !server.isPlaceholderData", "long && server.isSuccess")' src/components/quick-local.test.ts
+mutate_web "a request cannot be ended by the page" src/api.ts \
+  's.replace("if (call.signal) init.signal = call.signal;", "")' src/api.test.ts
+mutate_web "a poll draws a new wait on every render" src/polling.ts \
+  's.replace("if (spread === undefined) {", "if (true) {")' src/polling.test.ts
+mutate_web "a pulse of a peer tab dated in the future holds the tab back" src/pulse.ts \
+  's.replace("Math.min(message.at, now)", "message.at")' src/pulse.test.ts
+mutate_web "a pulse is compared with the held documents only when it is new" src/pulse.ts \
+  's.replace("  applyPulse(client, pulse);\n  sharing?.share(pulse);", "  if (client.getQueryCache().findAll({ queryKey: [\x27pulse\x27] }).length === 0) applyPulse(client, pulse);\n  sharing?.share(pulse);")' src/pulse.test.ts
+mutate_web "a pulse a peer fetched is never compared with the held documents" src/pulse.ts \
+  's.replace("applyPulse(client, message.pulse);", "")' src/pulse.test.ts
+mutate_web "a pulse crosses to a tab of another person" src/pulse.ts \
+  's.replace("`kenwerk.pulse.${person}`", "`kenwerk.pulse`")' src/pulse.test.ts
+mutate_web "a pulse of the wrong shape is believed" src/pulse.ts \
+  's.replace("!isCount(unread) || ", "")' src/pulse.test.ts
+mutate_web "a moved appearance is not asked for again" src/pulse.ts \
+  's.replace("held.appearance.revision !== pulse.appearance", "false")' src/pulse.test.ts
+mutate_web "a moved header and footer is not asked for again" src/pulse.ts \
+  's.replace("held.headerFooter.version !== pulse.header_footer", "false")' src/pulse.test.ts
+mutate_web "the filter of the tree answers past what the server shows" src/components/tree-local.ts \
+  's.replace("if (matching.length > MOST_FOUND) return null;", "")' src/components/tree-local.test.ts
+mutate_web "the browser answers the view of the pages the person visited" src/components/tree-local.ts \
+  's.replace("if (view === \x27visited\x27 || view === \x27changed\x27) return null;", "")' src/components/tree-local.test.ts
+mutate_web "a branch that was not brought counts as held" src/components/tree-local.ts \
+  's.replace("nodes.every((n) => !n.has_children || parents.has(n.id))", "true")' src/components/tree-local.test.ts
+mutate_web "a level that goes on counts as held" src/components/tree-local.ts \
+  's.replace("if (more.length > 0) return false;", "")' src/components/tree-local.test.ts
+mutate_web "the filter of the tree tells capitals apart" src/components/tree-local.ts \
+  's.replace("const needle = text.trim().toLowerCase();", "const needle = text.trim();")' src/components/tree-local.test.ts
+mutate_web "the tree shows the answer of the server for older text" src/components/tree-local.ts \
+  's.replace("if (asksServer && serverSettled && server) return server;", "if (asksServer && server) return server;")' src/components/tree-local.test.ts
+mutate "a pulse keeps a session alive" internal/httpapi/handlers_pulse.go \
+  's.replace("return r.Method == http.MethodGet \x26\x26 r.URL.Path == pulsePath", "return false")' $app -run '^TestAPulseWritesNothingAndKeepsNoSessionAlive$'
+mutate "the pulse names the header and footer to someone who may not read them" internal/httpapi/handlers_pulse.go \
+  's.replace("if err != nil || !may {", "_ = may\n\tif err != nil {")' $app -run '^TestThePulseCarriesTheVersionOfTheHeaderAndFooterOnlyToWhoMayReadThem$'
+mutate "the pulse names one appearance whatever it holds" internal/httpapi/handlers_appearance.go \
+  's.replace("sum := sha256.Sum256(raw)", "sum := sha256.Sum256(raw[:0])")' $app -run '^TestThePulseNamesTheRevisionOfTheAppearanceAndMovesWithIt$'
+mutate "the pulse names a header and footer that is off" internal/headerfooter/headerfooter.go \
+  's.replace("on, v, err := s.readersView(ctx)\n\tif err != nil || !on {\n\t\treturn \"\", err\n\t}\n\treturn v.Version, nil", "_, v, err := s.readersView(ctx)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn v.Version, nil")' $app -run '^TestThePulseStillAnswersWhileTheHeaderAndFooterAreOff$'
+mutate "a quick search goes on after the browser gave up" internal/httpapi/handlers_reading.go \
+  's.replace("err = s.deps.Search.Within(r.Context(), func(tx pgx.Tx) error {\n\t\treturn s.quickGroups(r.Context(), tx,", "err = s.deps.Search.Within(context.WithoutCancel(r.Context()), func(tx pgx.Tx) error {\n\t\treturn s.quickGroups(context.WithoutCancel(r.Context()), tx,")' $app -run '^TestASearchTheBrowserGivesUpOnEndsItsStatementAtOnce$'
+mutate "a request the browser gave up on is logged as an error and counted as a 5xx" internal/httpapi/server.go \
+  's.replace("if s.answerBusyPool(w, r) || s.answerClientGone(w, r, err) {", "if s.answerBusyPool(w, r) {")' $app -run '^TestARequestTheBrowserGaveUpOnIsNeitherAnErrorNorAServerFailure$'
+mutate "the lookup of the session of a request the browser gave up on is logged as an error and counted as a 5xx" internal/httpapi/middleware.go \
+  's.replace("if s.answerBusyPool(w, r) || s.answerClientGone(w, r, err) {", "if s.answerBusyPool(w, r) {")' $app -run '^TestARequestTheBrowserGaveUpOnIsNeitherAnErrorNorAServerFailure$'
+mutate "an error of cancelling counts as the browser leaving while it is still there" internal/httpapi/server.go \
+  's.replace(" || !errors.Is(r.Context().Err(), context.Canceled) {", " {")' $httpapi -run '^TestACancelledErrorWhileTheBrowserIsStillThereIsAnErrorAndA500$'
+mutate "a request that ran out of its own time counts as the browser leaving" internal/httpapi/server.go \
+  's.replace("!errors.Is(r.Context().Err(), context.Canceled)", "r.Context().Err() == nil")' $httpapi -run '^TestARequestThatRanOutOfTimeIsStillAnErrorAndA500$'
+mutate "every error of a request the browser left counts as the browser leaving" internal/httpapi/server.go \
+  's.replace("if !errors.Is(err, context.Canceled) || !errors.Is(r.Context().Err(), context.Canceled) {", "if !errors.Is(r.Context().Err(), context.Canceled) {")' $httpapi -run '^TestAnotherErrorOfARequestTheBrowserGaveUpOnIsStillAnErrorAndA500$'
+mutate "a token without content:read learns the version of the header and footer" internal/httpapi/handlers_pulse.go \
+  's.replace("!slices.Contains(p.Scopes, identity.ScopeContentRead)", "!slices.Contains(p.Scopes, identity.ScopeContentRead) \x26\x26 false")' $app -run '^TestAPulseOfATokenWithoutContentReadCarriesNoVersionOfTheHeaderAndFooter$'
+mutate_web "the part around the open page is left out of the levels that go on" src/components/tree-data.ts \
+  's.replace("const parts = [held.start, ...held.branches, held.around, ...held.rest];", "const parts = [held.start, ...held.branches, ...held.rest];")' src/components/tree-data.test.ts
+mutate_web "a level the reader asked for to its end still shows as going on" src/components/tree-data.ts \
+  's.replace("(reached.get(m.parent) ?? -1) < m.offset", "true")' src/components/tree-data.test.ts
+mutate_web "the marked row of the box is looked up by anything but its page" src/components/quick-local.ts \
+  's.replace("rows.findIndex((row) => row.id === markedId)", "rows.findIndex((row) => row.id !== markedId)")' src/components/quick-local.test.ts
+mutate_web "a pulse is posted on a channel that is closed" src/pulse.ts \
+  's.replace("if (isOpen) channel.postMessage", "if (true) channel.postMessage")' src/pulse.test.ts
+mutate_web "the pulse of one person is kept under the key of everyone" src/pulse.ts \
+  's.replace("[\x27pulse\x27, person] as const", "[\x27pulse\x27] as const")' src/pulse.test.ts
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

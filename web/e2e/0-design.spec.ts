@@ -1682,6 +1682,9 @@ test.describe('the look of every kind of screen', () => {
     await page.keyboard.press('/');
     await page.keyboard.type('week');
     await expect(page.getByRole('option', { name: /Your first week/ })).toBeVisible();
+    // Pages the browser holds answer first; the picture is of the server's answer, which is
+    // announced as a count.
+    await expect(page.getByRole('status').filter({ hasText: /^\d+ results?$/ })).toBeAttached();
     await fixStartTimes(page);
     // A result names the day its page changed, which is the day of the run.
     await picture(page, 'quick-search', [page.locator('.quick-detail')]);
