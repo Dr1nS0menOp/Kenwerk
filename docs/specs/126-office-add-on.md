@@ -1,6 +1,6 @@
 # 126: Slides, documents and spreadsheets through an office add-on
 
-Status: study and plan, 2026-12-20 (study OF). Nothing is built. Build waves OF0 to OF8 below.
+Status: study and plan, 2026-12-20 (study OF). Nothing is built. Build waves OF0 to OF9 below.
 Phase: asked for by the product owner on 2026-12-20. Whether it comes before or after 1.0 is question 1.
 Lines: OTH-018, OTH-024, OTH-044 to OTH-052 (new, blueprint 03.13), ARC-091, ARC-092, BLK-067, FIL-027, SEC-501, SEC-502, SEC-532.
 
@@ -26,10 +26,10 @@ Kenwerk today shows an office file only as a PDF preview (BLK-067, FIL-027, ARC-
 | What a slide deck is | A new kind of item in the page tree, `office`, whose body is one office file kept by the attachments module. An office file already attached to a page can be edited the same way, later | 8 |
 | How the browser reaches the engine | Through Kenwerk, which relays a fixed list of the engine's paths. First choice: the same host name, with every relayed answer forced into an opaque origin by a `sandbox` policy. Fallback: a second host name. Wave OF0 proves which works | 6.2 |
 | What "Install" does | Kenwerk never gets the Docker socket or root (CSL-1000). Install shows the one command for the platform, with the image pinned; on Compose that is `docker compose --profile office-editor up -d office-editor`. Kenwerk finds the engine by itself once it answers. A host helper that runs the command for the administrator comes later, with spec 103's helper | 6 |
-| Restart | **None**, after the Kenwerk release that carries the add-on is installed. That release already joins the engine's network and opens the WOPI listener. A change is used within 5 seconds on every node (spec 101) | 6.3 |
+| Restart | On Compose and Kubernetes **none**, after the Kenwerk release that carries the add-on is installed: that release already joins the engine's network and opens the WOPI listener, and a change is used within 5 seconds on every node (spec 101). On LXC and packages with the engine in a second container, **one**, because the WOPI listener must move from loopback to the private bridge in `kenwerk.env`; an engine on the same machine needs none | 6.3, 6.4 |
 | Cost | Vendor figures, not measured: about 1 GiB for the engine plus 50 MiB per person editing, and one processor thread per 10 people. The Compose service gets 2 GiB and 2 CPUs, CODE's home mode caps it at 10 open documents and 20 connections. OF0 measures | 7 |
 | Feature switch | An experimental part, **Office documents** (`office_documents`), off on every installation, held while a node of an older release runs | 6.3 |
-| Waves | OF0 proof, OF1 WOPI host (Opus), OF2 the item, OF3 the connection and relay, OF4 screens, OF5 platforms, OF6 attached files, OF7 operations and load, OF8 Euro-Office (gated) | 15 |
+| Waves | OF0 proof, OF1 WOPI host (Opus), OF2 the item, OF3 the connection and relay, OF4 screens, OF5 platforms, OF6 attached files, OF7 operations and load, OF8 Euro-Office (gated, Opus), OF9 Install through spec 103's helper (Opus, after UP6) | 15 |
 
 ## 3. What exists today
 
@@ -55,7 +55,8 @@ Read from `main` at `eb260173` on 2026-12-20.
 | The update helper | Spec 103, waves UP3 to UP7, not built | An optional program on the host, installed on purpose, that accepts one kind of wish and runs `docker compose` for four named services |
 | A second host name | Roadmap 5.10, question 6 (SEC-331) | "It asks every installation for a second host name, which works against installing with one command." The same tension returns here |
 | The Confluence importer | Spec 119 | `view-file` becomes a file tile of the imported attachment |
-| Cross-origin protection | `internal/httpapi/server.go`, Go's `http.CrossOriginProtection` | A state-changing request whose `Sec-Fetch-Site` is not `same-origin` or `none` is refused, so a page on a sibling host name cannot change anything in Kenwerk |
+| Cross-origin protection | `internal/httpapi/server.go`, Go's `http.CrossOriginProtection` | A state-changing request whose `Sec-Fetch-Site` is not `same-origin` or 
+one` is refused, so a page on a sibling host name cannot change anything in Kenwerk |
 | Presentation mode | PAG-114, OTH-018 | A page can be shown full screen, one section per heading. "A separate slide format is not needed yet": the product owner now asks for one |
 
 ## 4. The engines
@@ -108,7 +109,7 @@ Spec 115 D7 already runs Collabora in home mode for previews.
 | 2024-08-23 | CVE-2024-37311 | High | Certificates of remote hosts not fully checked | 24.04.4.3 and older lines |
 | 2024-04-02 | CVE-2024-29182 | High | Stored script through a tooltip | 23.05.10.1 |
 
-Two advisories were left out as Low. What they teach this design:
+Three were left out: two Low ones, and a Medium one of 2025-12-03 in the Nextcloud app that bundles CODE (CVE-2025-66208). What they teach this design:
 
 - Script in the engine's own pages has happened four times in three years. So the engine's pages must never run with Kenwerk's origin (6.2, 9.3).
 - Read-only was bypassed twice. So Kenwerk never relies on the engine to keep a reader from writing: every save is checked by Kenwerk against the token's mode and the person's rights at that moment (5.4, D9).
@@ -136,11 +137,11 @@ Two advisories were left out as Low. What they teach this design:
 
 **Who and when.** Nextcloud dates the launch to 2026-03-27; the first stable release came on 2026-06-09 with Nextcloud Hub 26. Nextcloud and IONOS lead it, and the organisation's README lists about a dozen supporting organisations. Its stated aim is a "sovereign office". Its decisions are taken by "who codes, decides" until a steering committee exists. The organisation page shows 12 people; the number of active contributors could not be confirmed.
 
-**Fork point.** Not stated. Its tags run from 9.3.1 (June) to 9.3.10 (2026-12-19), and ONLYOFFICE released 9.3.0 on 2026-02-24, so it is most likely the 9.3 line. ONLYOFFICE itself has since released 9.4 (May) and 10.0 (October).
+**Fork point.** Not stated. Its tags run from 9.3.1 (June) to 9.3.10 (19 December; GitHub shows no year, 2026 follows from the series), and ONLYOFFICE released 9.3.0 on 2026-02-24, so it is most likely the 9.3 line. ONLYOFFICE itself has since released 9.4 (May) and 10.0 (October).
 
 **Licence.** AGPL-3.0 with additional terms under its section 7: keep the notices, mark a modified version as based on ONLYOFFICE, no trademark licence, and CC BY-SA 4.0 for content that is not code. It is a separate program, so the AGPL does not reach Kenwerk as long as Kenwerk only talks to it over the network and never ships or loads its code into its own pages (4.5).
 
-**The licence dispute, stated neutrally.** On 2026-03-30 ONLYOFFICE wrote that the project uses its technology "in violation of our licensing terms", because the fork removed a term that asks for its logo to be kept. On 2026-04-17 Nextcloud answered that Euro-Office is "fully compliant with the terms of the AGPLv3", which lets a recipient remove a further restriction. On 2026-08-18 Nextcloud wrote that ONLYOFFICE "shared a proposal … accompanied by changes to their license", and that it would update the project's licence headers to match. The licence files of both now hold the same additional terms. No joint statement that the dispute is closed was found.
+**The licence dispute, stated neutrally.** On 2026-03-30 ONLYOFFICE wrote that the project uses its technology "in violation of our licensing terms", because the fork removed a term that asks for its logo to be kept. On 2026-04-17 Nextcloud answered that Euro-Office is "fully compliant with the terms of the AGPLv3", which lets a recipient remove a further restriction. In an update dated 18 August (the page gives no year; 2026 follows from the order of events) Nextcloud wrote that ONLYOFFICE "shared a proposal … accompanied by changes to their license", and that it would update the project's licence headers to match. The licence files of both now hold the same additional terms. No joint statement that the dispute is closed was found.
 
 **Maturity.** Ten releases in six months, two to four weeks apart, each after a release candidate. Images at `ghcr.io/euro-office/documentserver`. The README calls its own builds "community builds for testing and contributing" and offers the signed builds of Nextcloud Office "for production use"; its documentation says its own builds are "not recommended for regulated environments or managed device rollouts". Packages for Ubuntu 24.04, Debian 12 and Fedora 41 come as files of a release, without a package repository. Its security policy (in its `security-advisories` repository) says "Security fixes are applied to the latest released version", aims for an acknowledgement within 5 working days, and shows no published advisory yet. Its release notes list security fixes (TLS checks in 9.3.5, harder conversion and download requests in 9.3.9 and 9.3.10).
 
@@ -222,7 +223,8 @@ WOPI is the protocol between an office engine in the browser (the client) and th
 - Each document runs in its own jail and LibreOfficeKit process.
 - It signs its calls with proof keys: its chart takes an RSA key as `proof_key`, and warns that a key made afresh at each render "breaks WOPI proof".
 - Since 26.04: discovery marks view actions `permission=readonly`; a person counts as owner only when the host sends a non-empty `UserId`; `LastModifiedTime` should be ISO 8601; the comparison feature fetches only from the document's own scheme, host and port; it answers `/livez` and `/readyz`; and it has a new endpoint `/cool/mcp`.
-- Which hosts it accepts is `storage.wopi` with `alias_groups` (spec 115 read mode `first` as the default: the first host that connects becomes trusted). `net.lok_allow` ships empty, and a document's outside data, media and sounds are held by link-update control with a prompt.
+- Which hosts it accepts is `storage.wopi` with `alias_groups` (spec 115 read mode `first` as the default: the first host that connects becomes trusted). 
+et.lok_allow` ships empty, and a document's outside data, media and sounds are held by link-update control with a prompt.
 
 **Not confirmed, proved by wave OF0 against the pinned image before any code is written:**
 
@@ -234,9 +236,14 @@ WOPI is the protocol between an office engine in the browser (the client) and th
 | Whether it calls `Lock`, `RefreshLock` and `Unlock`, and when | The lock table (5.4) |
 | How often it saves by itself, and when the last person leaves | What is lost when the engine stops (8.10) |
 | The `postMessage` names for loading, saving and closing | The frame module (ARC-111) |
-| The setting for its `frame-ancestors` (a forum reply says `net.frame_ancestors` gave way to `net.content_security_policy`) | Only Kenwerk may frame it (9.3) |
-| Whether it works in an opaque origin, under a path prefix (`net.service_root`), with a WebSocket whose `Origin` is `null` | Option C of 6.2 |
+| The setting for its `frame-ancestors` (a forum reply says 
+et.frame_ancestors` gave way to 
+et.content_security_policy`) | Only Kenwerk may frame it (9.3) |
+| Whether it works in an opaque origin, under a path prefix (
+et.service_root`), with a WebSocket whose `Origin` is 
+ull` | Option C of 6.2 |
 | What happens at the 11th document or the 21st connection in home mode | The words the person sees (7.4) |
+| Where the engine keeps its proof key on a service without volume or secret, and what a new key at each start does to calls in flight | Spec 115 D1 rule 2 (9.2) |
 | Memory and processor time per open document, and the image on disk | The budget of 7 |
 
 OF0 writes its findings into this section, as spec 115 did for previews. A finding that changes a decision goes back to the product owner.
@@ -245,7 +252,8 @@ OF0 writes its findings into this section, as spec 115 did for previews. A findi
 
 Confirmed from ONLYOFFICE's API pages; Euro-Office's configuration uses the same keys:
 
-- The host page loads `api.js` from the engine and calls `new DocsAPI.DocEditor(placeholder, config)`, which replaces the placeholder with a frame. The config names `documentType` (`slide`, `word`, `cell`), `document.url` (the engine downloads the file from there), `document.key` (at most 128 characters of `0-9 a-z A-Z - . _ =`, new after every save, unique on the engine), `editorConfig.callbackUrl`, the person and the rights.
+- The host page loads `api.js` from the engine and calls 
+ew DocsAPI.DocEditor(placeholder, config)`, which replaces the placeholder with a frame. The config names `documentType` (`slide`, `word`, `cell`), `document.url` (the engine downloads the file from there), `document.key` (at most 128 characters of `0-9 a-z A-Z - . _ =`, new after every save, unique on the engine), `editorConfig.callbackUrl`, the person and the rights.
 - Everything is signed with HS256 JWT and a secret shared between the host and the engine; the engine signs its download and its callback in `Authorization: Bearer`. Since ONLYOFFICE 10.0 these carry `operation`; Euro-Office 9.3.4 asks for a secret of at least 32 characters.
 - The engine posts the callback: status 1 (being edited), 2 (ready to save, with `url`), 3 (save failed), 4 (closed without changes), 6 (force save, with `url`), 7 (force save failed). The host must answer `{"error":0}`. Everyone with the same key shares one session; the file is saved about 10 seconds after the last person leaves.
 - **The callback names an address that the host must fetch** (`url`, `changesurl`). Kenwerk would fetch it only from the configured engine's own origin, without redirects, with the size limit of an upload, and refuse every other host (D16). This is the one place where an engine tells Kenwerk where to go.
@@ -255,7 +263,7 @@ Confirmed from ONLYOFFICE's API pages; Euro-Office's configuration uses the same
 
 A new module, **`internal/officedocs`**, owns the office items, the tokens, the locks and the adapters of the engines. It reads and writes files only through `internal/attachments`, and asks `internal/permissions` for every decision.
 
-**The WOPI listener.** The WOPI routes answer on a listener of their own, `KENWERK_WOPI_ADDR` (`:8081` in the container image; `127.0.0.1:8081` in the packages). The public reverse proxy forwards only the main port, so no WOPI route is reachable from the internet: only the engine, on its internal network, can call it. The listener starts with every node of a release that carries OF1, and answers `404` to everything while no engine is set, so turning the add-on on never needs a restart (6.3). The routes are registered through `httpapi.Router` like every other; they carry no session, so each has a comment saying why it is public to that listener, and `Access` is a rule of its own, `wopiToken`, which the module checks.
+**The WOPI listener.** The WOPI routes answer on a listener of their own, `KENWERK_WOPI_ADDR` (`:8081` in the container image; `127.0.0.1:8081` in the packages). The public reverse proxy forwards only the main port, so no WOPI route is reachable from the internet. Other helpers on networks the app shares could reach the port, so the network is not the gate: the proof of every call and the token are (5.1, below). The listener starts with every node of a release that carries OF1, and answers `404` to everything while no engine is set, so turning the add-on on never needs a restart (6.3). The routes are registered through `httpapi.Router` like every other; they carry no session, so each has a comment saying why it is public to that listener, and `Access` is a rule of its own, `wopiToken`, which the module checks.
 
 | Route (WOPI listener only) | Does | Checks |
 |---|---|---|
@@ -316,7 +324,8 @@ The browser loads the engine's pages and holds a WebSocket to it. The engine is 
 
 | Option | How | For | Against |
 |---|---|---|---|
-| **C. The same host, an opaque origin.** First choice | Kenwerk relays a fixed list of the engine's paths under `/office-engine/`. Every relayed answer carries `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-downloads` without `allow-same-origin`, which puts the document in an opaque origin even when it is opened directly in a tab, not only in a frame. Kenwerk's frame says the same in its `sandbox` attribute | No second host name, no certificate, no change to the reverse proxy: the install stays one command. The engine stays on its internal network: spec 115 D1 holds without an exception. Kenwerk's session cookie is not sent from an opaque origin (it is `SameSite`), and the cross-origin guard refuses its requests | Unknown whether the engine works without storage and with a WebSocket whose `Origin` is `null`; proved in OF0. Every byte between the browser and the engine passes through Kenwerk (7.5) |
+| **C. The same host, an opaque origin.** First choice | Kenwerk relays a fixed list of the engine's paths under `/office-engine/`. Every relayed answer carries `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-downloads` without `allow-same-origin`, which puts the document in an opaque origin even when it is opened directly in a tab, not only in a frame. Kenwerk's frame says the same in its `sandbox` attribute | No second host name, no certificate, no change to the reverse proxy: the install stays one command. The engine stays on its internal network: spec 115 D1 holds without an exception. Kenwerk's session cookie is not sent from an opaque origin (it is `SameSite=Strict`, `internal/httpapi/handlers_identity.go`), and the cross-origin guard refuses its requests | Unknown whether the engine works without storage and with a WebSocket whose `Origin` is 
+ull`; proved in OF0. Every byte between the browser and the engine passes through Kenwerk (7.5) |
 | **B. A second host name, relayed by Kenwerk.** Fallback | The operator adds a name such as `office.example.com` that points at the same proxy and Kenwerk; Kenwerk relays requests for that host to the engine | A real origin of its own, as the drawing service has; the engine works as its maker intends | A DNS name and a certificate, once; the tension of roadmap question 6 |
 | B2. A second host name, routed by the operator's proxy straight to the engine | The proxy reaches the engine | Kenwerk carries none of the traffic | The engine needs a network the proxy reaches: an exception to spec 115 D1 rule 1, and the proxy must hold the same path list as Kenwerk's relay. For large installations and Kubernetes ingress only |
 | A. The same host and origin, relayed | Plain relay | Simplest | The engine's script would run with Kenwerk's origin. **Rejected** |
@@ -402,7 +411,7 @@ Question 2 asks whether people should also see a warning when they open an item;
 
 | Limit | Default | Where |
 |---|---|---|
-| Size of a file opened for editing | The upload limit (64 MB measured, set in the console), and the engine's own | Kenwerk refuses `PutFile` past it |
+| Size of a file opened for editing | The upload limit (100 MiB by default, set in the console), and the engine's own | Kenwerk refuses `PutFile` past it |
 | Open documents and connections | 10 and 20 (home mode) | The engine; the 11th opener sees the engine's message, which OF0 records, and Kenwerk's item page then offers the download |
 | Access token | 8 hours, never past the session | 5.4 |
 | Lock | 30 minutes unless refreshed | 5.1 |
@@ -531,7 +540,7 @@ Restrictions on the item work as on a page. Every decision is `permissions.Requi
 
 ### 9.2 Network isolation
 
-The Compose service keeps every rule of spec 115 D1 with option C or B, because the browser reaches the engine through Kenwerk: its own internal network, no port, no volume, read-only with tmpfs, no capabilities with landlock, limits, and user 1001. `TestEveryOptionalServiceIsKeptApart` checks it by itself; `optional-services-live.py` gains the proof that it reaches only `kenwerk:8081` and nothing on the internet. One rule must be named, not loosened: the engine calls the app (the WOPI listener), as the service for editing together already does; in Helm that is an egress rule to the app's pods on the WOPI port only. Option B2 needs a named exception to rule 1, which the operator takes on with that choice.
+The Compose service is meant to keep every rule of spec 115 D1 with option C or B, because the browser reaches the engine through Kenwerk. One point is open: where the engine keeps its proof key, since D1 allows no volume and no secret. A key made at each start changes at every restart, which matters only for calls in flight; OF0 decides between that and a named exception for one read-only secret. The rules: its own internal network, no port, no volume, read-only with tmpfs, no capabilities with landlock, limits, and user 1001. `TestEveryOptionalServiceIsKeptApart` checks it by itself; `optional-services-live.py` gains the proof that it reaches only `kenwerk:8081` and nothing on the internet. One rule must be named, not loosened: the engine calls the app (the WOPI listener), as the service for editing together already does; in Helm that is an egress rule to the app's pods on the WOPI port only. Option B2 needs a named exception to rule 1, which the operator takes on with that choice.
 
 The engine's own settings close what it would reach by itself: no update checks, no remote configuration, `lok_allow` empty, `storage.wopi` naming only Kenwerk's WOPI address (never mode `first`), and the admin console off.
 
@@ -541,7 +550,8 @@ The engine's own settings close what it would reach by itself: no update checks,
 - **`frame-src`** names the engine only while an engine is set and ready: `/office-engine/` of Kenwerk's own origin for option C, or the second host for B. It is built per answer, as for the drawing service.
 - **The frame**: `sandbox="allow-scripts allow-forms allow-popups allow-downloads"` for option C, without `allow-same-origin`; for option B, `allow-same-origin` is added, which is safe on an origin of its own (ARC-105). Never `allow-top-navigation` (ARC-109). `allow-popups` and `allow-downloads` only if OF0 shows the engine needs them for printing and download; else they go.
 - **Every relayed answer** carries the `sandbox` policy (option C), and a `frame-ancestors` that names only Kenwerk's public origin, whatever the engine itself sends.
-- **Messages** go through `frame-messages.ts` with the exact origin (ARC-111, ARC-112); in option C the frame's messages come from origin `null`, so the module checks `source` against the frame it opened, as for the PDF viewer.
+- **Messages** go through `frame-messages.ts` with the exact origin (ARC-111, ARC-112); in option C the frame's messages come from origin 
+ull`, so the module checks `source` against the frame it opened, as for the PDF viewer.
 - **The cross-origin guard**: a state-changing request from the engine's origin to Kenwerk is refused by `http.CrossOriginProtection`; the engine never calls Kenwerk's main API from the browser.
 
 ### 9.4 Tokens and their lifetime
@@ -611,7 +621,7 @@ The Create menu and the add button of the tree (SPC-112) list the kinds of item,
 
 ### 10.4 The office item
 
-The **Space** frame: top bar and sidebar stay, as Rail keeps the global navigation in view (design standard, The decision).
+The **Focus** frame (top bar, sidebar, `main.focus` without the reading column), as the editor of pages: top bar and sidebar stay, as Rail keeps the global navigation in view (design standard, The decision).
 
 - **Header row** (PAG-140): breadcrumbs at the start; at the end who else is in the document (`PresencePeople`, from the tokens of the item), Share joined to Copy link, and More (Download, History, Move, Copy, Archive and Delete, Watch). No Edit button: the editor is always there, in the mode the person may use. A status mark "View only" in words for a view token.
 - **The engine's frame** fills the rest of the room, without the reading column, and with a title for screen readers ("Slides editor: <title>"). The engine has its own row of tools; Kenwerk adds none.
@@ -713,7 +723,7 @@ ADR-060 records the decision.
 | **OF8** | **Opus** | L | Gate G | Euro-Office: the Document Server adapter, JWT, the callback with D16, the host page on the engine's origin, its Compose service if it can meet D1 | ARC-091 |
 | **OF9** | Opus | S | UP6 of spec 103 | Spec 103's helper may start the `office-editor` service on an administrator's Install | — |
 
-OF1 to OF5 give a working add-on on Compose; OF6 and OF7 complete it. About 9 build waves; by the measures of roadmap 5.8, roughly 50 to 60 hours.
+OF1 to OF5 give a working add-on on Compose; OF6 and OF7 complete it. Ten waves with the proof: OF1 to OF7 are the build of the add-on, OF8 and OF9 wait on gates; by the measures of roadmap 5.8, roughly 50 to 60 hours.
 
 ## 16. Acceptance criteria of the series
 
@@ -726,7 +736,7 @@ OF1 to OF5 give a working add-on on Compose; OF6 and OF7 complete it. About 9 bu
 - [ ] Autosaves of one session become one version, and the end of the session makes one.
 - [ ] With the scanner on, an item whose newest object waits does not open for editing until it is clean; a rejected object never reaches the engine.
 - [ ] The Compose service keeps every rule of spec 115 D1, proved live; the engine reaches nothing but the WOPI listener.
-- [ ] Choosing the engine in the administration makes Create offer Slides within the next check, without a restart, on every node.
+- [ ] On Compose, choosing the engine in the administration makes Create offer Slides within the next check, without a restart, on every node.
 - [ ] Search finds a word on a slide.
 - [ ] A backup restored brings the items and their versions back.
 - [ ] The design pictures of 10.7.
