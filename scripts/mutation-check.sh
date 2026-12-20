@@ -2549,7 +2549,7 @@ mutate "the Files screen orders names by date alone" internal/attachments/versio
 mutate "the box finds no near file names" internal/attachments/attachments.go \
   's.replace("len(found) >= limit || !search.NearLength(text)", "len(found) >= 0")' $app -run TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen
 mutate_web "a floating bar shows in a code block" src/components/editor/floating-bars.tsx \
-  's.replace("if (facts.empty || facts.inCode) return null;", "if (facts.empty) return null;")' src/components/editor/floating-bars.test.ts
+  's.replace("  if (facts.inCode) return null;\n", "")' src/components/editor/floating-bars.test.ts
 mutate_web "a new shared draft notes no version, so it agrees with any" src/components/editor/together.tsx \
   's.replace("meta.set(BASE_KEY, from.version);", "")' src/components/editor/shared-base.test.ts
 mutate_web "a shared draft trusts a noted value that is not a version" src/components/editor/together.tsx \
@@ -2565,7 +2565,7 @@ mutate_web "the editor notes no version after a publish of the shared draft" src
 mutate_web "a publish of the shared draft does not say it is one" src/components/editor/together.tsx \
   's.replace("shared_draft: together !== null,", "shared_draft: false,")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \
-  's.replace("if (facts.empty || facts.inCode) return null;", "if (facts.inCode) return null;")' src/components/editor/floating-bars.test.ts
+  's.replace("if (facts.node !== null || facts.empty) return", "if (facts.node !== null) return")' src/components/editor/floating-bars.test.ts
 mutate_web "a touch screen gets the bar over its own menu" src/components/editor/floating-bars.tsx \
   's.replace("placement: coarse ? (\x27bottom\x27 as const) : (\x27top\x27 as const),", "placement: \x27top\x27 as const,")' src/components/editor/floating-bars.test.ts
 mutate_web "the bar may cover the sticky row" src/components/editor/floating-bars.tsx \

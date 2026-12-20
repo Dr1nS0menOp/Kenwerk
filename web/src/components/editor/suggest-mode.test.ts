@@ -8,7 +8,7 @@ import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import '../../i18n';
 import { documentExtensions } from './extensions';
 import { PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION } from './proposals';
-import { OPEN_LIMIT, plainSlice, SuggestMode } from './suggest-mode';
+import { countProposals, OPEN_LIMIT, plainSlice, SuggestMode } from './suggest-mode';
 
 const ALICE = '01937a1e-0000-7000-8000-00000000a11c';
 const BRUNO = '01937a1e-0000-7000-8000-0000000b2c0e';
@@ -115,25 +115,29 @@ describe('suggest mode in the editor', () => {
   it('leaves Undo and Redo alone: their steps are applied as they are', () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
     send(editor, editor.state.tr.insertText('!', 6).setMeta('history$', { redo: false }));
-    expect(marksOf(editor, 'Hello!')).toEqual([]);
+    expect(editor.state.doc.textContent).toBe('Hello!');
+    expect(countProposals(editor.state.doc)).toBe(0);
   });
 
   it("leaves other people's typing alone: what the shared document brings is applied as it is", () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
     send(editor, editor.state.tr.insertText('!', 6).setMeta(ySyncPluginKey, { isChangeOrigin: true }));
-    expect(marksOf(editor, 'Hello!')).toEqual([]);
+    expect(editor.state.doc.textContent).toBe('Hello!');
+    expect(countProposals(editor.state.doc)).toBe(0);
   });
 
   it("leaves the editor's own refreshes alone: what keeps out of the history is no edit of a person", () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
     send(editor, editor.state.tr.insertText('!', 6).setMeta('addToHistory', false));
-    expect(marksOf(editor, 'Hello!')).toEqual([]);
+    expect(editor.state.doc.textContent).toBe('Hello!');
+    expect(countProposals(editor.state.doc)).toBe(0);
   });
 
   it('applies edits directly while suggest mode is off', () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }], false);
     typeAt(editor, 6, '!');
-    expect(marksOf(editor, 'Hello!')).toEqual([]);
+    expect(editor.state.doc.textContent).toBe('Hello!');
+    expect(countProposals(editor.state.doc)).toBe(0);
   });
 });
 
