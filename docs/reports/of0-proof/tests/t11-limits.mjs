@@ -16,7 +16,8 @@ async function open(user, doc) {
   page.on('websocket', (ws) => {
     ws.on('framereceived', (f) => {
       const text = typeof f.payload === 'string' ? f.payload : '';
-      if (/^error:|limit|hardlimit|too many/i.test(text)) page.engineErrors.push(text.slice(0, 300));
+      // Only "error:" is meant to start the frame; "limit" (also in "limitreached") and "too many" may be anywhere.
+      if (/^error:/i.test(text) || /limit|too many/i.test(text)) page.engineErrors.push(text.slice(0, 300));
     });
   });
   pages.push(page);
