@@ -8,7 +8,14 @@
 // proposal, and words typed inside another person's proposal do not take its mark (D17, 2.6).
 import { Extension } from '@tiptap/core';
 import { Fragment, Slice, type Mark as PMMark, type Node as PMNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import {
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { ReplaceStep, type Step } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { PROPOSAL_ATTRIBUTE, PROPOSAL_MARKS, SUGGEST_SKIP } from './proposals';
@@ -49,7 +56,11 @@ export function isOwnEdit(tr: Transaction): boolean {
     !tr.getMeta(SUGGEST_SKIP) &&
     !tr.getMeta(ySyncPluginKey) &&
     // Undo and Redo of the editor's own history, used where no text is shared.
-    !tr.getMeta('history$')
+    !tr.getMeta('history$') &&
+    // What keeps out of the history is the editor's own work, such as colouring code again, and
+    // what changes nothing is no edit to rewrite.
+    tr.getMeta('addToHistory') !== false &&
+    !tr.doc.eq(tr.before)
   );
 }
 
@@ -62,7 +73,9 @@ function plainFragment(fragment: Fragment): Fragment {
     const marks = node.marks.filter((m) => !isProposalMark(m));
     if (node.isText) nodes.push(node.mark(marks));
     else if (proposalOf(node) || marks.length !== node.marks.length)
-      nodes.push(node.type.create({ ...node.attrs, [PROPOSAL_ATTRIBUTE]: null }, plainFragment(node.content), marks));
+      nodes.push(
+        node.type.create({ ...node.attrs, [PROPOSAL_ATTRIBUTE]: null }, plainFragment(node.content), marks),
+      );
     else nodes.push(node.copy(plainFragment(node.content)));
   });
   return Fragment.fromArray(nodes);
@@ -86,7 +99,9 @@ function sliceHoldsProposalMark(step: Step): boolean {
 function marksBeside(doc: PMNode, from: number, to: number): PMMark[] {
   const before = doc.resolve(from).nodeBefore;
   const after = doc.resolve(to).nodeAfter;
-  return [...(before?.isText ? before.marks : []), ...(after?.isText ? after.marks : [])].filter(isProposalMark);
+  return [...(before?.isText ? before.marks : []), ...(after?.isText ? after.marks : [])].filter(
+    isProposalMark,
+  );
 }
 
 function stripInherited(fragment: Fragment, inherited: readonly PMMark[]): Fragment {
@@ -115,14 +130,21 @@ export function withoutInherited(state: EditorState, transaction: Transaction): 
   let changed = false;
   transaction.steps.forEach((step, i) => {
     const before = transaction.docs[i];
-    if (!(step instanceof ReplaceStep) || !before || step.slice.openStart > 0 || !step.slice.content.firstChild?.isInline) {
+    if (
+      !(step instanceof ReplaceStep) ||
+      !before ||
+      step.slice.openStart > 0 ||
+      !step.slice.content.firstChild?.isInline
+    ) {
       tr.step(step);
       return;
     }
     const inherited = marksBeside(before, step.from, step.to);
     const content = stripInherited(step.slice.content, inherited);
     if (!content.eq(step.slice.content)) changed = true;
-    tr.step(new ReplaceStep(step.from, step.to, new Slice(content, step.slice.openStart, step.slice.openEnd)));
+    tr.step(
+      new ReplaceStep(step.from, step.to, new Slice(content, step.slice.openStart, step.slice.openEnd)),
+    );
   });
   if (!changed) return transaction;
   tr.setSelection(Selection.fromJSON(tr.doc, transaction.selection.toJSON()));

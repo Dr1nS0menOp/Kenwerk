@@ -74,18 +74,27 @@ describe('typing, deleting and replacing words (section 2.2, rows 1 to 3)', () =
   const page = doc(p(text('The meeting is on Monday.')));
 
   it('makes typed words an addition, underlined, by the person typing', () => {
-    const out = lawful(page, edit(page, (tr) => typeText(tr, ' soon', 25)));
+    const out = lawful(
+      page,
+      edit(page, (tr) => typeText(tr, ' soon', 25)),
+    );
     expect(marksOf(out, ' soon')).toEqual([PROPOSED_INSERTION]);
   });
 
   it('keeps deleted words in place, marked as removed', () => {
-    const out = lawful(page, edit(page, (tr) => tr.delete(19, 25)));
+    const out = lawful(
+      page,
+      edit(page, (tr) => tr.delete(19, 25)),
+    );
     expect(out.textContent).toBe('The meeting is on Monday.');
     expect(marksOf(out, 'Monday')).toEqual([PROPOSED_DELETION]);
   });
 
   it('makes typing over a selection one replacement: the old words struck, the new after them', () => {
-    const out = lawful(page, edit(page, (tr) => typeText(tr, 'Tuesday', 19, 25)));
+    const out = lawful(
+      page,
+      edit(page, (tr) => typeText(tr, 'Tuesday', 19, 25)),
+    );
     const ids = new Set<string>();
     out.descendants((n) => {
       for (const m of n.marks) ids.add(String(m.attrs.id));
@@ -96,16 +105,38 @@ describe('typing, deleting and replacing words (section 2.2, rows 1 to 3)', () =
   });
 
   it('puts the cursor before removed words for Backspace and after them for Delete', () => {
-    const backspace = rewritten(suggest(edit(page, (tr) => tr.delete(24, 25)), author(), 25));
+    const backspace = rewritten(
+      suggest(
+        edit(page, (tr) => tr.delete(24, 25)),
+        author(),
+        25,
+      ),
+    );
     expect(backspace.cursor).toBe(24);
-    const forward = rewritten(suggest(edit(page, (tr) => tr.delete(24, 25)), author(), 24));
+    const forward = rewritten(
+      suggest(
+        edit(page, (tr) => tr.delete(24, 25)),
+        author(),
+        24,
+      ),
+    );
     expect(forward.cursor).toBe(25);
   });
 
   it('joins words typed one after another into one addition', () => {
     const who = author();
-    const first = rewritten(suggest(edit(page, (tr) => typeText(tr, 'a', 25)), who)).tr.doc;
-    const second = rewritten(suggest(edit(first, (tr) => typeText(tr, 'b', 26)), who)).tr.doc;
+    const first = rewritten(
+      suggest(
+        edit(page, (tr) => typeText(tr, 'a', 25)),
+        who,
+      ),
+    ).tr.doc;
+    const second = rewritten(
+      suggest(
+        edit(first, (tr) => typeText(tr, 'b', 26)),
+        who,
+      ),
+    ).tr.doc;
     const ids = new Set<string>();
     second.descendants((n) => {
       for (const m of n.marks) ids.add(String(m.attrs.id));
@@ -116,8 +147,20 @@ describe('typing, deleting and replacing words (section 2.2, rows 1 to 3)', () =
 
   it('joins characters deleted one after another into one removal', () => {
     const who = author();
-    const first = rewritten(suggest(edit(page, (tr) => tr.delete(24, 25)), who, 25)).tr.doc;
-    const second = rewritten(suggest(edit(first, (tr) => tr.delete(23, 24)), who, 24)).tr.doc;
+    const first = rewritten(
+      suggest(
+        edit(page, (tr) => tr.delete(24, 25)),
+        who,
+        25,
+      ),
+    ).tr.doc;
+    const second = rewritten(
+      suggest(
+        edit(first, (tr) => tr.delete(23, 24)),
+        who,
+        24,
+      ),
+    ).tr.doc;
     const ids = new Set<string>();
     second.descendants((n) => {
       for (const m of n.marks) ids.add(String(m.attrs.id));
@@ -133,13 +176,23 @@ describe('changes inside open proposals (section 2.2, rules for every row)', () 
 
   it("takes deleted words of one's own addition away for real", () => {
     const page = doc(p(text('Keep '), text('typo', [mine])));
-    const out = rewritten(suggest(edit(page, (tr) => tr.delete(6, 10)), author())).tr.doc;
+    const out = rewritten(
+      suggest(
+        edit(page, (tr) => tr.delete(6, 10)),
+        author(),
+      ),
+    ).tr.doc;
     expect(out.textContent).toBe('Keep ');
   });
 
   it("marks words deleted inside another person's addition as one's own removal on top", () => {
     const page = doc(p(text('Keep '), text('their', [theirs])));
-    const out = rewritten(suggest(edit(page, (tr) => tr.delete(6, 11)), author())).tr.doc;
+    const out = rewritten(
+      suggest(
+        edit(page, (tr) => tr.delete(6, 11)),
+        author(),
+      ),
+    ).tr.doc;
     expect(marksOf(out, 'their').sort()).toEqual([PROPOSED_DELETION, PROPOSED_INSERTION].sort());
   });
 
@@ -156,10 +209,19 @@ describe('changes inside open proposals (section 2.2, rules for every row)', () 
   it('takes a formatting proposal away when the words are formatted back as they were', () => {
     const page = doc(p(text('word')));
     const who = author();
-    const bold = rewritten(suggest(edit(page, (tr) => tr.addMark(1, 5, schema.marks.bold!.create())), who)).tr
-      .doc;
+    const bold = rewritten(
+      suggest(
+        edit(page, (tr) => tr.addMark(1, 5, schema.marks.bold!.create())),
+        who,
+      ),
+    ).tr.doc;
     expect(marksOf(bold, 'word').sort()).toEqual(['bold', PROPOSED_FORMAT].sort());
-    const back = rewritten(suggest(edit(bold, (tr) => tr.removeMark(1, 5, schema.marks.bold!)), who)).tr.doc;
+    const back = rewritten(
+      suggest(
+        edit(bold, (tr) => tr.removeMark(1, 5, schema.marks.bold!)),
+        who,
+      ),
+    ).tr.doc;
     expect(back.toJSON()).toEqual(page.toJSON());
   });
 });
@@ -168,35 +230,58 @@ describe('formatting, breaks, blocks and settings (section 2.2)', () => {
   it('makes a link a formatting proposal that remembers the words had none', () => {
     const page = doc(p(text('site')));
     const link = schema.marks.link!.create({ href: 'https://example.org' });
-    const out = lawful(page, edit(page, (tr) => tr.addMark(1, 5, link)));
+    const out = lawful(
+      page,
+      edit(page, (tr) => tr.addMark(1, 5, link)),
+    );
     expect(marksOf(out, 'site')).toContain(PROPOSED_FORMAT);
   });
 
   it('makes Enter a paragraph break added, which rejecting joins again', () => {
     const page = doc(p(text('abcd')));
-    const out = lawful(page, edit(page, (tr) => tr.split(3)));
+    const out = lawful(
+      page,
+      edit(page, (tr) => tr.split(3)),
+    );
     expect((out.child(1).attrs[PROPOSAL_ATTRIBUTE] as { change: string }).change).toBe('split');
   });
 
   it('makes Enter at the end of a paragraph an added paragraph, whose typing is part of it', () => {
     const page = doc(p(text('abcd')));
     const who = author();
-    const out = lawful(page, edit(page, (tr) => tr.split(5)), who);
+    const out = lawful(
+      page,
+      edit(page, (tr) => tr.split(5)),
+      who,
+    );
     expect((out.child(1).attrs[PROPOSAL_ATTRIBUTE] as { change: string }).change).toBe('insert');
-    const typed = rewritten(suggest(edit(out, (tr) => typeText(tr, 'new', 7)), who)).tr.doc;
+    const typed = rewritten(
+      suggest(
+        edit(out, (tr) => typeText(tr, 'new', 7)),
+        who,
+      ),
+    ).tr.doc;
     expect(typed.child(1).textContent).toBe('new');
     expect(marksOf(typed, 'new')).toEqual([]);
   });
 
   it('makes Backspace at the start of a paragraph a paragraph break taken away', () => {
     const page = doc(p(text('ab')), p(text('cd')));
-    const out = lawful(page, edit(page, (tr) => tr.join(4)), author(), 5);
+    const out = lawful(
+      page,
+      edit(page, (tr) => tr.join(4)),
+      author(),
+      5,
+    );
     expect((out.child(1).attrs[PROPOSAL_ATTRIBUTE] as { change: string }).change).toBe('join');
   });
 
   it('makes a paragraph turned into a heading a change that remembers it was a paragraph', () => {
     const page = doc(p(text('Title')));
-    const out = lawful(page, edit(page, (tr) => tr.setNodeMarkup(0, schema.nodes.heading, { level: 2 })));
+    const out = lawful(
+      page,
+      edit(page, (tr) => tr.setNodeMarkup(0, schema.nodes.heading, { level: 2 })),
+    );
     const proposal = out.child(0).attrs[PROPOSAL_ATTRIBUTE] as { change: string; was: { type: string } };
     expect(proposal.change).toBe('attrs');
     expect(proposal.was.type).toBe('paragraph');
@@ -204,9 +289,15 @@ describe('formatting, breaks, blocks and settings (section 2.2)', () => {
 
   it('makes an added block an added block, and a deleted block a removed one', () => {
     const page = doc(p(text('one')), p(text('two')));
-    const added = lawful(page, edit(page, (tr) => tr.insert(5, schema.nodeFromJSON(p(text('new'))))));
+    const added = lawful(
+      page,
+      edit(page, (tr) => tr.insert(5, schema.nodeFromJSON(p(text('new'))))),
+    );
     expect((added.child(1).attrs[PROPOSAL_ATTRIBUTE] as { change: string }).change).toBe('insert');
-    const removed = lawful(page, edit(page, (tr) => tr.delete(5, 10)));
+    const removed = lawful(
+      page,
+      edit(page, (tr) => tr.delete(5, 10)),
+    );
     expect((removed.child(1).attrs[PROPOSAL_ATTRIBUTE] as { change: string }).change).toBe('delete');
   });
 
@@ -226,8 +317,26 @@ describe('formatting, breaks, blocks and settings (section 2.2)', () => {
 
   it('makes text typed in a code block a replacement of the code block (D55)', () => {
     const page = doc({ type: 'codeBlock', attrs: { language: 'go' }, content: [text('x := 1')] });
-    const out = lawful(page, edit(page, (tr) => typeText(tr, '2', 7, 8)));
+    const out = lawful(
+      page,
+      edit(page, (tr) => typeText(tr, '2', 7, 8)),
+    );
     expect(out.childCount).toBe(2);
+  });
+
+  it('puts the cursor where the edit left it, inside the copy that replaces a block', () => {
+    const page = doc({ type: 'codeBlock', attrs: { language: 'go' }, content: [text('x := 1')] });
+    const out = rewritten(
+      suggest(
+        edit(page, (tr) => typeText(tr, 'y', 7)),
+        author(),
+        7,
+        8,
+      ),
+    );
+    const $cursor = out.tr.doc.resolve(out.cursor ?? 0);
+    expect($cursor.parent.textContent).toBe('x := 1y');
+    expect($cursor.parentOffset).toBe(7);
   });
 
   it('makes a table row added an added row', () => {
@@ -235,7 +344,10 @@ describe('formatting, breaks, blocks and settings (section 2.2)', () => {
     const row = (t: string) => ({ type: 'tableRow', content: [cell(t), cell(t)] });
     const page = doc({ type: 'table', content: [row('a'), row('b')] });
     const end = page.child(0).nodeSize - 1;
-    const out = lawful(page, edit(page, (tr) => tr.insert(end, schema.nodeFromJSON(row('c')))));
+    const out = lawful(
+      page,
+      edit(page, (tr) => tr.insert(end, schema.nodeFromJSON(row('c')))),
+    );
     expect((out.child(0).child(2).attrs[PROPOSAL_ATTRIBUTE] as { change: string }).change).toBe('insert');
   });
 
@@ -314,7 +426,20 @@ function textBlocks(page: PMNode): { node: PMNode; pos: number }[] {
   return out;
 }
 
-const KINDS = ['insert', 'delete', 'replace', 'italic', 'unbold', 'split', 'join', 'across', 'addBlock', 'removeBlock', 'heading', 'wrap'] as const;
+const KINDS = [
+  'insert',
+  'delete',
+  'replace',
+  'italic',
+  'unbold',
+  'split',
+  'join',
+  'across',
+  'addBlock',
+  'removeBlock',
+  'heading',
+  'wrap',
+] as const;
 
 /** A direct edit, as an editor command would make it, or null when it does not fit this text. */
 function randomEdit(r: Rng, page: PMNode): { name: string; direct: Transform; head: number } | null {
@@ -472,8 +597,19 @@ describe('the law of suggest mode (section 4.4) with the real rewriting', () => 
   it('decides one proposal of two and leaves the other open', () => {
     const page = doc(p(text('one two')));
     const who = author();
-    const first = rewritten(suggest(edit(page, (tr) => typeText(tr, ' A', 4)), who)).tr.doc;
-    const second = rewritten(suggest(edit(first, (tr) => tr.delete(7, 10)), who, 10)).tr.doc;
+    const first = rewritten(
+      suggest(
+        edit(page, (tr) => typeText(tr, ' A', 4)),
+        who,
+      ),
+    ).tr.doc;
+    const second = rewritten(
+      suggest(
+        edit(first, (tr) => tr.delete(7, 10)),
+        who,
+        10,
+      ),
+    ).tr.doc;
     const ids: string[] = [];
     second.descendants((n) => {
       for (const m of n.marks) if (!ids.includes(String(m.attrs.id))) ids.push(String(m.attrs.id));

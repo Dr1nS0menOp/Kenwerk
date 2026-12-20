@@ -9,6 +9,7 @@ const words: SelectionFacts = {
   inCode: false,
   cells: false,
   composing: false,
+  proposal: false,
   covered: false,
 };
 
@@ -26,6 +27,15 @@ describe('when a floating bar shows', () => {
   it('shows the text bar for selected words and the image bar for a selected image', () => {
     expect(barFor(words)).toBe('text');
     expect(barFor({ ...words, node: 'image', empty: false })).toBe('image');
+  });
+
+  it('shows the card of a proposal where the cursor stands in one, or its block is selected', () => {
+    expect(barFor({ ...words, empty: true, proposal: true })).toBe('proposal');
+    expect(barFor({ ...words, empty: true, inCode: true, proposal: true })).toBe('proposal');
+    expect(barFor({ ...words, node: 'horizontalRule', proposal: true })).toBe('proposal');
+    // Selected words keep the text bar, which then decides the proposals in them.
+    expect(barFor({ ...words, proposal: true })).toBe('text');
+    expect(barFor({ ...words, empty: true, proposal: true, composing: true })).toBeNull();
   });
 });
 

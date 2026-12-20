@@ -2,7 +2,7 @@
 // Suggest mode in a real editor (spec 105, wave SG3): what is rewritten, what is left alone, the
 // refusals in words, the limit of 500, and the two guards that hold with suggest mode off.
 import { describe, expect, it, vi } from 'vitest';
-import { Editor } from '@tiptap/core';
+import { Editor, type JSONContent } from '@tiptap/core';
 import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import '../../i18n';
 import { documentExtensions } from './extensions';
@@ -13,9 +13,13 @@ const ALICE = '01937a1e-0000-7000-8000-00000000a11c';
 const BRUNO = '01937a1e-0000-7000-8000-0000000b2c0e';
 const proposalId = (n: number) => `01937a1e-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 
-const text = (t: string, marks?: unknown[]) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
+const text = (t: string, marks?: JSONContent['marks']): JSONContent => ({
+  type: 'text',
+  text: t,
+  ...(marks ? { marks } : {}),
+});
 
-function editorWith(content: unknown[], on = true) {
+function editorWith(content: JSONContent[], on = true) {
   const editor = new Editor({
     extensions: [...documentExtensions(), SuggestMode],
     content: { type: 'doc', content },
@@ -95,7 +99,10 @@ describe('suggest mode in the editor', () => {
     const editor = editorWith([
       {
         type: 'paragraph',
-        content: [text('a'), text('b', [{ type: PROPOSED_INSERTION, attrs: { id: proposalId(7), by: BRUNO } }])],
+        content: [
+          text('a'),
+          text('b', [{ type: PROPOSED_INSERTION, attrs: { id: proposalId(7), by: BRUNO } }]),
+        ],
       },
     ]);
     editor.commands.decideProposals([], [proposalId(7)]);
@@ -107,6 +114,12 @@ describe('suggest mode in the editor', () => {
   it('leaves Undo and Redo alone: their steps are applied as they are', () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
     send(editor, editor.state.tr.insertText('!', 6).setMeta('history$', { redo: false }));
+    expect(marksOf(editor, 'Hello!')).toEqual([]);
+  });
+
+  it("leaves the editor's own refreshes alone: what keeps out of the history is no edit of a person", () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    send(editor, editor.state.tr.insertText('!', 6).setMeta('addToHistory', false));
     expect(marksOf(editor, 'Hello!')).toEqual([]);
   });
 
@@ -128,7 +141,10 @@ describe('the guards that hold with suggest mode off', () => {
 
   it('copies text without any proposal', () => {
     const theirs = { type: PROPOSED_DELETION, attrs: { id: proposalId(4), by: BRUNO } };
-    const editor = editorWith([{ type: 'paragraph', content: [text('gone', [theirs]), text(' kept')] }], false);
+    const editor = editorWith(
+      [{ type: 'paragraph', content: [text('gone', [theirs]), text(' kept')] }],
+      false,
+    );
     const copied = plainSlice(editor.state.doc.slice(1, 10));
     let marks = 0;
     copied.content.descendants((n) => {

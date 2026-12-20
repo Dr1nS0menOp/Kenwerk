@@ -20,6 +20,8 @@ import {
   IconTrash,
 } from '../icons';
 import { toggleList } from './block-commands';
+import { proposalAt } from './proposal-facts';
+import { ProposalCard, SelectionDecisions, type Deciding } from './proposal-tools';
 import type { EditorActions } from './keys';
 import { setTextStyle } from './marks';
 import { firstControlOf, useRovingFocus } from './roving-focus';
@@ -37,19 +39,22 @@ export interface SelectionFacts {
   composing: boolean;
   /** A dialog or an open menu covers the text. */
   covered: boolean;
+  /** The cursor stands in a proposal, or a block with one is selected, and deciding is offered. */
+  proposal: boolean;
 }
 
-export type BarKind = 'text' | 'image';
+export type BarKind = 'text' | 'image' | 'proposal';
 
 /** Which bar shows for a selection, if any. */
 export function barFor(facts: SelectionFacts): BarKind | null {
   if (facts.composing || facts.covered || facts.cells) return null;
-  if (facts.node !== null) return facts.node === 'image' ? 'image' : null;
-  if (facts.empty || facts.inCode) return null;
+  if (facts.node === 'image') return 'image';
+  if (facts.node !== null || facts.empty) return facts.proposal ? 'proposal' : null;
+  if (facts.inCode) return null;
   return 'text';
 }
 
-function factsOf(editor: Editor): SelectionFacts {
+function factsOf(editor: Editor, offersDeciding: boolean): SelectionFacts {
   const { selection } = editor.state;
   return {
     empty: selection.empty,
@@ -61,6 +66,7 @@ function factsOf(editor: Editor): SelectionFacts {
     covered: Array.from(document.querySelectorAll('[role=dialog], [role=menu]')).some(
       (open) => !open.closest('.floating-tools'),
     ),
+    proposal: offersDeciding && proposalAt(editor.state) !== null,
   };
 }
 
@@ -124,10 +130,12 @@ function TextBar({
   editor,
   actions,
   onComment,
+  deciding,
 }: {
   editor: Editor;
   actions: EditorActions;
   onComment?: () => void;
+  deciding: Deciding | null;
 }) {
   const { t } = useTranslation();
   const chain = () => editor.chain().focus();
@@ -176,6 +184,7 @@ function TextBar({
           <IconComment size={TOOL_ICON_SIZE} />
         </Tool>
       )}
+      {deciding && <SelectionDecisions editor={editor} deciding={deciding} />}
     </>
   );
 }
@@ -201,11 +210,13 @@ function Bar({
   editor,
   kind,
   label,
+  offersDeciding,
   children,
 }: {
   editor: Editor;
   kind: BarKind;
   label: string;
+  offersDeciding: boolean;
   children: ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
@@ -219,7 +230,7 @@ function Bar({
       className="floating-bar"
       options={options}
       shouldShow={({ editor: shown }) => {
-        if (!shown.isEditable || barFor(factsOf(shown)) !== kind) return false;
+        if (!shown.isEditable || barFor(factsOf(shown, offersDeciding)) !== kind) return false;
         keepClearOfRow(options, rowBottom());
         return true;
       }}
@@ -261,21 +272,30 @@ export function FloatingBars({
   editor,
   actions,
   onComment,
+  deciding,
 }: {
   editor: Editor;
   actions: EditorActions;
   onComment?: () => void;
+  /** Deciding on proposals, where suggest mode is offered (spec 105, 6.3). */
+  deciding: Deciding | null;
 }) {
   const { t } = useTranslation();
   useAltF10(editor);
+  const offersDeciding = deciding !== null;
   return (
     <>
-      <Bar editor={editor} kind="text" label={t('editor.textBar')}>
-        <TextBar editor={editor} actions={actions} onComment={onComment} />
+      <Bar editor={editor} kind="text" label={t('editor.textBar')} offersDeciding={offersDeciding}>
+        <TextBar editor={editor} actions={actions} onComment={onComment} deciding={deciding} />
       </Bar>
-      <Bar editor={editor} kind="image" label={t('editor.imageBar')}>
+      <Bar editor={editor} kind="image" label={t('editor.imageBar')} offersDeciding={offersDeciding}>
         <ImageBar editor={editor} actions={actions} />
       </Bar>
+      {deciding && (
+        <Bar editor={editor} kind="proposal" label={t('suggest.card')} offersDeciding>
+          <ProposalCard editor={editor} deciding={deciding} />
+        </Bar>
+      )}
     </>
   );
 }

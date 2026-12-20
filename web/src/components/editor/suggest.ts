@@ -441,7 +441,8 @@ class Words {
       }
       if (!node.isInline) return true;
       const p = proposalOf(node);
-      if (p?.change === 'insert' && isOwn(p.by, this.author)) this.gone.push({ from: pos, to: pos + node.nodeSize });
+      if (p?.change === 'insert' && isOwn(p.by, this.author))
+        this.gone.push({ from: pos, to: pos + node.nodeSize });
       else if (!p) {
         const proposal = { change: 'delete', id: this.proposalId(), by: this.author.by };
         this.tr.setNodeAttribute(pos, PROPOSAL_ATTRIBUTE, proposal);
@@ -575,7 +576,10 @@ function plainContent(fragment: Fragment): Fragment {
   const nodes: PMNode[] = [];
   fragment.forEach((node) => {
     if (node.isText) nodes.push(node.mark(liveMarks(node.marks)));
-    else nodes.push(node.type.create({ ...node.attrs, [PROPOSAL_ATTRIBUTE]: null }, node.content, liveMarks(node.marks)));
+    else
+      nodes.push(
+        node.type.create({ ...node.attrs, [PROPOSAL_ATTRIBUTE]: null }, node.content, liveMarks(node.marks)),
+      );
   });
   return Fragment.fromArray(nodes);
 }
@@ -653,7 +657,8 @@ function acceptedCopy(parent: PMNode, children: Fragment, author: Author): Fragm
     decideProposals(tr, (id) => (own.has(id) ? 'accept' : undefined));
     const kept = tr.doc.content;
     const only = kept.childCount === 1 ? kept.firstChild : null;
-    const invented = only?.type.name === 'paragraph' && only.content.size === 0 && child.type.name !== 'paragraph';
+    const invented =
+      only?.type.name === 'paragraph' && only.content.size === 0 && child.type.name !== 'paragraph';
     if (!invented) kept.forEach((node) => out.push(node));
   });
   return Fragment.fromArray(out);
@@ -668,7 +673,13 @@ function replacementDepth($fromA: ResolvedPos, $toA: ResolvedPos, $fromB: Resolv
   return depth;
 }
 
-function suggestBlocks(before: PMNode, after: PMNode, change: Change, author: Author, afterHead?: number): Rewrite {
+function suggestBlocks(
+  before: PMNode,
+  after: PMNode,
+  change: Change,
+  author: Author,
+  afterHead?: number,
+): Rewrite {
   const $fromA = before.resolve(change.fromA);
   const $toA = before.resolve(change.toA);
   const $fromB = after.resolve(change.fromB);
@@ -702,7 +713,11 @@ function replaceAt(depth: number, ends: Ends, author: Author, afterHead?: number
     oldStart++;
     newStart++;
   }
-  while (oldEnd > oldStart && newEnd > newStart && oldParent.child(oldEnd - 1).eq(newParent.child(newEnd - 1))) {
+  while (
+    oldEnd > oldStart &&
+    newEnd > newStart &&
+    oldParent.child(oldEnd - 1).eq(newParent.child(newEnd - 1))
+  ) {
     oldEnd--;
     newEnd--;
   }
@@ -712,15 +727,25 @@ function replaceAt(depth: number, ends: Ends, author: Author, afterHead?: number
   const tr = new Transform($fromA.doc);
   const id = author.newId();
   const proposal = { change: 'insert', id, by: author.by };
-  const fresh = newParent.content.cut(positionOfChild(newParent, newStart), positionOfChild(newParent, newEnd));
+  const fresh = newParent.content.cut(
+    positionOfChild(newParent, newStart),
+    positionOfChild(newParent, newEnd),
+  );
   const added: PMNode[] = [];
   acceptedCopy(newParent, fresh, author).forEach((node) => {
     added.push(node.type.create({ ...node.attrs, [PROPOSAL_ATTRIBUTE]: proposal }, node.content, node.marks));
   });
+  let cursor: number | null = null;
   if (added.length > 0) {
     const at = $fromA.posAtIndex(oldEnd, depth);
-    const result = tr.maybeStep(new ReplaceStep(at, at, new Slice(Fragment.fromArray(added), 0, 0)));
+    const copy = Fragment.fromArray(added);
+    const result = tr.maybeStep(new ReplaceStep(at, at, new Slice(copy, 0, 0)));
     if (result.failed) return null;
+    // Where the edit left the cursor in the new blocks, it stands at the same place in the copy.
+    const newFrom = $fromB.posAtIndex(newStart, depth);
+    if (afterHead !== undefined && afterHead >= newFrom && afterHead <= $fromB.posAtIndex(newEnd, depth)) {
+      cursor = Math.min(at + afterHead - newFrom, at + copy.size);
+    }
   }
   const gone: Span[] = [];
   for (let i = oldStart, pos = $fromA.posAtIndex(oldStart, depth); i < oldEnd; i++) {
@@ -739,7 +764,8 @@ function replaceAt(depth: number, ends: Ends, author: Author, afterHead?: number
     // The container cannot hold old and new side by side here; the caller tries one level up.
     return null;
   }
-  return { tr, cursor: null };
+  // The old blocks taken away come before the copy, so the cursor moves back with them.
+  return { tr, cursor: cursor === null ? null : tr.mapping.slice(1).map(cursor) };
 }
 
 /** The offset inside a node's content where its child `index` starts. */

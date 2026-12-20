@@ -55,6 +55,10 @@ import { pageTitle } from '../page-name';
 import { EditStrip, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
 import { FORMAT_LEVEL } from '../components/editor/proposals';
+import { useCapabilities } from '../capabilities';
+import { proposalsIn } from '../components/editor/proposal-facts';
+import { decideAndReport, type SuggestOffer } from '../components/editor/proposal-tools';
+import { countProposals } from '../components/editor/suggest-mode';
 
 const AUTOSAVE_MS = 1500;
 const EDITORS_CHECK_MS = 60_000;
@@ -243,6 +247,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const [sharing, setSharing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [offerDraft, setOfferDraft] = useState(!!data.privateDraft);
+  const [suggesting, setSuggesting] = useState(false);
+  const [openProposals, setOpenProposals] = useState(0);
+  const capabilities = useCapabilities();
   const sharedEditor = useRef<Editor | null>(null);
   const titleField = useRef<HTMLTextAreaElement>(null);
   useSharedTitle(together, setTitle);
@@ -313,6 +320,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const restoreVersion = (version: Version) => {
     const editor = sharedEditor.current;
     if (!editor || !version.document) return;
+    // A whole version as one proposal would bury every other one (spec 105, 2.2).
+    if (suggesting) {
+      toast({ message: t('suggest.restoreWhileSuggesting') });
+      return;
+    }
     const titleBefore = titleRef.current;
     restoreText(editor, version.document);
     changeTitle(version.title);
@@ -452,8 +464,34 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   /** The primary button of the step; it closes first, so an error or a conflict shows in the editor. */
   const publishFromStep = () => {
     setStepOpen(false);
-    if (choices.at) void publishLater();
-    else void publish('ask');
+    void decideOpenProposals().then(() => {
+      if (choices.at) void publishLater();
+      else void publish('ask');
+    });
+  };
+
+  /**
+   * Accept all or Reject all of the step, before publishing (spec 105, 6.5). The text changes at
+   * once; a report the server did not record leaves the text as it is and says so.
+   */
+  const decideOpenProposals = async () => {
+    const editor = sharedEditor.current;
+    if (choices.proposals === 'leave' || !editor || !together) return;
+    const { doc: text } = editor.state;
+    const found = proposalsIn(text, 0, text.content.size);
+    const outcome = choices.proposals === 'acceptAll' ? 'accept' : 'reject';
+    setChoices({ ...choices, proposals: 'leave' });
+    try {
+      await decideAndReport(editor, { pageId: page.id, me: together.userId, found, outcome });
+    } catch {
+      toast({ message: t('suggest.notRecorded') });
+    }
+  };
+
+  const openStep = () => {
+    const editor = sharedEditor.current;
+    setOpenProposals(editor ? countProposals(editor.state.doc) : 0);
+    setStepOpen(true);
   };
 
   const discard = async () => {
@@ -501,6 +539,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const changed = published && (page.has_draft || state !== 'idle');
   const showOffer = !published && !typing && isEmptyDocument(data.document) && page.kind === 'page';
   const isDatabase = page.kind === 'database';
+  // Proposals need a text several people share, so in wave SG3 only with the editing service.
+  const suggest: SuggestOffer =
+    !capabilities.suggest_mode || isDatabase
+      ? { kind: 'none' }
+      : together
+        ? { kind: 'offered', on: suggesting, onToggle: () => setSuggesting(!suggesting) }
+        : { kind: 'needsTogether' };
   // Editing together there is no draft of this person to throw away (spec 082, 5).
   const discardOffer: DiscardOffer = together ? { kind: 'none' } : { kind: published ? 'revert' : 'discard' };
   const titleInput = (
@@ -513,6 +558,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       value={title}
       aria-label={t('page.title')}
       placeholder={t('editor.titlePlaceholder')}
+      readOnly={suggesting}
+      aria-describedby={suggesting ? 'title-locked' : undefined}
       onChange={(e) => {
         // A title is one line, also when a paste brings more.
         const line = e.target.value.replace(/\s*\n\s*/g, ' ');
@@ -528,6 +575,16 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       required
     />
   );
+  const titled = (
+    <>
+      {titleInput}
+      {suggesting && (
+        <p id="title-locked" className="muted">
+          {t('suggest.titleLocked')}
+        </p>
+      )}
+    </>
+  );
   return (
     <>
       <EditStrip
@@ -535,12 +592,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         title={title}
         emoji={look.look.emoji}
         changed={changed}
+        suggesting={suggesting}
         together={together}
         link={link}
         state={state}
         publishButton={publishButton}
         onClose={(e) => void close(e)}
-        onPublish={() => setStepOpen(true)}
+        onPublish={openStep}
         onInvite={() => setSharing(true)}
       />
       <ErrorNote error={error} />
@@ -590,6 +648,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           onReady={editorReady}
           onFocusTitle={() => titleField.current?.focus()}
           history={{ open: historyOpen, onToggle: () => setHistoryOpen(!historyOpen) }}
+          suggest={suggest}
           onComment={page.status === 'published' && !isDatabase ? startComment : undefined}
           onShare={() => setSharing(true)}
           onPublish={() => void publish('ask')}
@@ -601,7 +660,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
             <PageHeader
               page={page}
               look={look}
-              title={titleInput}
+              title={titled}
               above={<StageControl page={page} />}
               below={<EditorByline page={page} />}
             />
@@ -621,6 +680,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           onCancelSchedule={cancelSchedule}
           onPreview={() => setPreviewing(true)}
           onMove={() => setMoving(true)}
+          openProposals={openProposals}
           onClose={() => {
             setStepOpen(false);
             publishButton.current?.focus();
