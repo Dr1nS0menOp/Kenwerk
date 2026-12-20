@@ -24,6 +24,14 @@ The product owner asked for slides edited in a built-in office editor, Collabora
 
 D1 to D19 in spec 126, section 12.
 
+## The product owner's answers (2026-12-20)
+
+- Before 1.0, after the work 1.0 already needs.
+- Euro-Office installable now beside Collabora, clearly marked Experimental; wave OF8 moves into the plan before 1.0. The four conditions of gate G decide when the label goes, checked again on 2027-06-09. Both engines behind one interface (spec 126, 4.3a). The gap in non-root and read-only is contained as far as the image allows, each exception named and proved live, and what remains is written down (spec 126, 4.2a).
+- The warning only at install: the full text in the administration's section, one short line in Create.
+- A second host name allowed as the fallback.
+- Home mode on, documents and spreadsheets with slides, no Kenwerk comments on office items, as recommended.
+
 ## Open
 
-Seven questions for the product owner (spec 126, section 14). The waves OF0 to OF9 are not yet in the roadmap's tables.
+No question is open. OF0 now proves both engines. The waves are not yet in the roadmap's tables.

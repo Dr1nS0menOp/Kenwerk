@@ -1,7 +1,7 @@
 # 126: Slides, documents and spreadsheets through an office add-on
 
-Status: study and plan, 2026-12-20 (study OF). Nothing is built. Build waves OF0 to OF9 below.
-Phase: asked for by the product owner on 2026-12-20. Whether it comes before or after 1.0 is question 1.
+Status: study and plan, 2026-12-20 (study OF); the product owner answered its seven questions on the same day (section 14). Nothing is built. Build waves OF0 to OF9 below.
+Phase: before 1.0 (the product owner, 2026-12-20, answer 1), after the work 1.0 already needs, by the standing rule that 1.0 work comes first (ADR-055, ADR-056).
 Lines: OTH-018, OTH-024, OTH-044 to OTH-052 (new, blueprint 03.13), ARC-091, ARC-092, BLK-067, FIL-027, SEC-501, SEC-502, SEC-532.
 
 ## 1. Problem
@@ -21,7 +21,7 @@ Kenwerk today shows an office file only as a PDF preview (BLK-067, FIL-027, ARC-
 
 | Question | Recommendation | Where |
 |---|---|---|
-| Which engine | **Collabora Online** (now named Collabora Office for Web), the free CODE image, pinned by digest. **Euro-Office later**, as a second adapter behind a gate, once it meets the security dependency rule | 4.4 |
+| Which engine | **Collabora Online** (now named Collabora Office for Web), the free CODE image, pinned by digest. **Euro-Office beside it, marked Experimental** (the product owner, 2026-12-20), contained as far as its image allows; the label goes when it meets gate G, checked again on 2027-06-09. Both behind one interface | 4.2, 4.4 |
 | How it connects | WOPI. Kenwerk is the WOPI host, on a listener of its own that only the engine reaches | 5 |
 | What a slide deck is | A new kind of item in the page tree, `office`, whose body is one office file kept by the attachments module. An office file already attached to a page can be edited the same way, later | 8 |
 | How the browser reaches the engine | Through Kenwerk, which relays a fixed list of the engine's paths. First choice: the same host name, with every relayed answer forced into an opaque origin by a `sandbox` policy. Fallback: a second host name. Wave OF0 proves which works | 6.2 |
@@ -29,7 +29,7 @@ Kenwerk today shows an office file only as a PDF preview (BLK-067, FIL-027, ARC-
 | Restart | On Compose and Kubernetes **none**, after the Kenwerk release that carries the add-on is installed: that release already joins the engine's network and opens the WOPI listener, and a change is used within 5 seconds on every node (spec 101). On LXC and packages with the engine in a second container, **one**, because the WOPI listener must move from loopback to the private bridge in `kenwerk.env`; an engine on the same machine needs none | 6.3, 6.4 |
 | Cost | Vendor figures, not measured: about 1 GiB for the engine plus 50 MiB per person editing, and one processor thread per 10 people. The Compose service gets 2 GiB and 2 CPUs, CODE's home mode caps it at 10 open documents and 20 connections. OF0 measures | 7 |
 | Feature switch | An experimental part, **Office documents** (`office_documents`), off on every installation, held while a node of an older release runs | 6.3 |
-| Waves | OF0 proof, OF1 WOPI host (Opus), OF2 the item, OF3 the connection and relay, OF4 screens, OF5 platforms, OF6 attached files, OF7 operations and load, OF8 Euro-Office (gated, Opus), OF9 Install through spec 103's helper (Opus, after UP6) | 15 |
+| Waves | OF0 proof, OF1 WOPI host (Opus), OF2 the item, OF3 the connection and relay, OF4 screens, OF5 platforms, OF6 attached files, OF7 operations and load, OF8 Euro-Office as an experimental engine (Opus), OF9 Install through spec 103's helper (Opus, after UP6); all before 1.0 | 15 |
 
 ## 3. What exists today
 
@@ -162,18 +162,56 @@ Three were left out: two Low ones, and a Medium one of 2025-12-03 in the Nextclo
 
 And against spec 115 D1: the all-in-one image runs several services in one container and writes to several folders; read-only and non-root are not documented, so rules 3, 4 and 6 cannot be promised. Its own maker calls the builds "for testing".
 
-**Not now.** Kenwerk keeps the engine behind one interface (D4), so Euro-Office joins in wave OF8 once all of these hold (gate G):
+**The study recommended waiting. The product owner decided on 2026-12-20 (section 14, answer 5): Euro-Office is installable now, beside Collabora, clearly marked Experimental.** Kenwerk keeps both engines behind one interface (D4), and wave OF8 builds the Euro-Office adapter before 1.0. The four conditions of the study, gate G, now decide when the label **Experimental** goes, not whether the engine may be installed:
 
 - G1. A stable release line of at least 12 months, with releases in the last 3 months.
 - G2. At least one published security advisory handled through its policy, or a statement of which upstream fixes it carries.
 - G3. An image or package that runs non-root with a read-only root and without capabilities, as spec 115 D1 asks, proved by Kenwerk's live check.
 - G4. Its makers no longer call the builds "for testing", or the product owner accepts that, as for CODE.
 
-The study is looked at again on 2027-06-09, a year after its first stable release.
+They are checked again on 2027-06-09, a year after its first stable release, and at every release of Kenwerk that moves the pinned Euro-Office image.
+
+### 4.2a Containing Euro-Office until G3 holds
+
+Spec 115 D1 asks six things of an optional service. What Kenwerk does for Euro-Office, and what remains, so the gap is named and not hidden. OF0 measures each line on the pinned image; where it can do better than written here, it does.
+
+| Rule of D1 | What Kenwerk does | What remains |
+|---|---|---|
+| 1. A network of its own, internal, only the app | Kept: the network `office-editor-eo`, internal, which only the app joins; reached by the browser only through Kenwerk's relay (6.2) | Nothing |
+| 2. No port, no volume, no secret | No port and no volume. Its unsaved edits live in its own PostgreSQL, put on a tmpfs, so a restart loses what was typed since the last save, as with Collabora | One named exception: the JWT secret, made by `scripts/setup-secrets.sh` (at least 32 characters) and mounted read-only as a Compose secret, the only secret the engine holds |
+| 3. Read-only, tmpfs with sizes | Every folder it writes that OF0 can find becomes a tmpfs with a size, and the root is read-only if the image starts that way | If it does not start read-only, a named exception: a writable root, reset at every start because the container is made again (`docker compose up --force-recreate` in the guide's update step) |
+| 4. No capabilities, no new privileges | `no-new-privileges`, `cap_drop: ALL`, and back only the capabilities OF0 proves its start needs (expected: those to change owners and to switch to its own users), each named with its reason in `optional_services_test.go` | The capabilities it needs; and inside the container, a service user that could become root through a helper of the image, as Rapid7 showed for ONLYOFFICE (fixed in 10.0, unknown for 9.3). `no-new-privileges` stops a `sudo` rule from raising rights, which OF0 proves |
+| 5. Limits | 4 GiB of memory (its own minimum), 512 processes, 2 CPUs, tmpfs sizes counted inside | Nothing |
+| 6. Not root | Its services run as their own users after start, if the image does that | If its start needs root, a named exception: root at start inside a container without capabilities beyond rule 4's, on a network that reaches only Kenwerk |
+
+Beyond D1:
+
+- **The engine's script stays out of Kenwerk's page** (4.5): Kenwerk serves the small host page that loads `api.js` under the relay, in the engine's opaque or separate origin.
+- **The callback's address** is fetched only from the engine's own origin (D16).
+- **Its request filter** lists only Kenwerk's WOPI-side address as a private address it may download from; never `allowPrivateIPAddress`.
+- **Its admin panel, its converter route and its DocBuilder route** are not on the relay's list, as `convert-to` is not for Collabora.
+- **Seccomp**: Docker's default profile; no `unconfined`.
+
+**What remains, said in the administration and the guide:** Euro-Office runs several programs in one container, may need some capabilities and a writable root, has published no security advisory yet, and its makers call its builds "for testing". It reaches nothing but Kenwerk, holds one secret of its own and the tokens of the people in it, and sees the documents open in it.
 
 ### 4.3 ONLYOFFICE Docs itself
 
 The product owner named Collabora and Euro-Office, not ONLYOFFICE. Its Community edition is AGPL-3.0 with the same kind of additional terms, dropped its limit of 20 connections in 9.4 (2026-05-19), and its fixes of 10.0.5 reach the Community edition only with 10.1 in 2027. The adapter of OF8 would serve it too, because it speaks the same API; offering it is not part of this plan.
+
+### 4.3a One interface for both engines
+
+`internal/officedocs` holds one interface, `Engine`, and two adapters, `wopi` (Collabora) and `docserver` (Euro-Office). Everything else, the item, versions, tokens, permissions, the scanner, search, the screens and the API, knows only the interface:
+
+| Method | WOPI adapter | Document Server adapter |
+|---|---|---|
+| `Discover` | Reads `/hosting/discovery`: actions, proof keys, version | Reads its health route and version; no discovery exists |
+| `FramePage` | The engine's `urlsrc` for the format and mode, with `WOPISrc` | Kenwerk's host page under the relay, with the signed editor config |
+| `OpenToken` | A WOPI access token (5.4) | The same Kenwerk token, carried in the signed config's `document.url` and `callbackUrl`, and a `document.key` from the item and version |
+| `Incoming` | The WOPI routes on the WOPI listener | The download route and the callback route on the same listener, checked by the JWT and the token |
+| `Save` | `PutFile` | Callback status 2 or 6: fetch `url` from the engine's origin (D16), then the same save path |
+| `RelayPaths` | Collabora's list | Euro-Office's list |
+
+Both adapters end in the same `save` of the module, so versions (D8), the scanner (D14), the live right check (D9) and the audit are written once. The tests of the module run against a stand-in for each protocol.
 
 ### 4.4 The comparison, and the choice
 
@@ -190,7 +228,7 @@ The product owner named Collabora and Euro-Office, not ONLYOFFICE. Its Community
 | Image | About 506 MB compressed | About 1.7 GB compressed for the 9.3 line upstream; several services inside |
 | Formats | Open Document and Microsoft formats | Microsoft formats first, Open Document through conversion |
 
-**Choice (D1): Collabora first, through WOPI. Euro-Office as a second adapter behind gate G.**
+**Choice (D1): Collabora, through WOPI, as the engine the guide recommends; Euro-Office, through the Document Server API, as a second engine an administrator may install now, marked Experimental until gate G holds** (the product owner, 2026-12-20). One installation runs one engine at a time.
 
 ### 4.5 Licences and Kenwerk's code
 
@@ -248,7 +286,7 @@ ull` | Option C of 6.2 |
 
 OF0 writes its findings into this section, as spec 115 did for previews. A finding that changes a decision goes back to the product owner.
 
-### 5.3 The Document Server API, for Euro-Office (OF8)
+### 5.3 The Document Server API, for Euro-Office (OF8, before 1.0)
 
 Confirmed from ONLYOFFICE's API pages; Euro-Office's configuration uses the same keys:
 
@@ -333,7 +371,7 @@ ull`; proved in OF0. Every byte between the browser and the engine passes throug
 
 **The relay passes only what the editor needs** (D7): the engine's static files, the page that hosts the editor and the WebSocket of a document. Never `convert-to`, the admin console or its WebSocket, `getMetrics`, `/hosting/*` (discovery stays an internal call of the worker), `/cool/mcp`, or anything not on the list. The list is a constant in the module, pinned to the engine's major line, with a test that a request off the list answers `404`. The relay strips Kenwerk's cookies and `Authorization`, sets `X-Forwarded-*` for the engine, and limits bodies and WebSocket frames. The engine sees every relayed request as coming from Kenwerk, which is on its `post_allow` list: that is why the list matters.
 
-**Choice (D6): C if OF0 proves it; else B, with B2 as the operator's choice for large installations.** Whichever holds, the page of 6.4 says it, and the product owner hears it before OF3 starts (question 3).
+**Choice (D6): C if OF0 proves it; else B, with B2 as the operator's choice for large installations.** Whichever holds, the page of 6.4 says it, and OF3 builds the one that holds; the product owner allowed the fallback on 2026-12-20 (section 14, answer 3).
 
 ### 6.3 Without a restart
 
@@ -347,7 +385,7 @@ A restart is needed only when the definition of the `kenwerk` service itself cha
 Installing that release is an ordinary upgrade, which restarts as every upgrade does. After it:
 
 1. The administrator turns on the experimental part **Office documents** under Administration, Organising.
-2. Under Administration, Instance, **Office editor**, they choose Collabora Online and where it runs:
+2. Under Administration, Instance, **Office editor**, they choose the engine, Collabora Online or Euro-Office (Experimental), and where it runs:
    - **In this Compose project.** The address is fixed in code, `http://office-editor:9980`, and Kenwerk's WOPI address for the engine is `http://kenwerk:8081`. Neither is typed, so neither is an SSRF (D5). The page shows the one command.
    - **A server you run.** The administrator types the engine's address. It goes through `internal/outward` (spec 101 D4): https only, a private address only with `KENWERK_OUTWARD_ALLOW_PRIVATE`. The page shows what to set on the engine (6.4).
 3. They save with a code from the authenticator app (spec 101). Every node uses the choice within 5 seconds.
@@ -372,6 +410,7 @@ The states, shown on the page and in System health:
 | Platform | Install | Address of the engine | How the browser reaches it | Restart of Kenwerk |
 |---|---|---|---|---|
 | **Compose** (reference) | `docker compose --profile office-editor up -d office-editor` (or add `office-editor` to `COMPOSE_PROFILES` in `.env` and run `docker compose up -d`). The service is in `compose.yaml` with the CODE image pinned by digest, home mode, the settings of 9.8, the rules of spec 115 D1 and the limits of 7.2 | Fixed: `http://office-editor:9980` | Kenwerk's relay (C, or B with `KENWERK_OFFICE_EDITOR_HOST`) | None |
+| **Compose, Euro-Office (Experimental)** | `docker compose --profile office-editor-eo up -d office-editor-eo`, after `sh scripts/setup-secrets.sh` has made its JWT secret (it never overwrites). The service holds the Euro-Office image pinned by digest, its PostgreSQL on a tmpfs, the containment of 4.2a and 4 GiB | Fixed: `http://office-editor-eo` on its own network | Kenwerk's relay | None, because the release that carries OF8 already joins the network `office-editor-eo` and reads the secret file when it exists |
 | **LXC on Proxmox, bare Linux** | A second container is recommended, so the engine shares nothing with the database. The page shows Collabora's repository and key, `apt install coolwsd code-brand`, and the settings file. Collabora's deb repository is one flat repository; which Debian and Ubuntu releases it supports is not stated, so OF5 tries Debian 13 | Typed, on the private bridge, with `KENWERK_OUTWARD_ALLOW_PRIVATE`, or set in `/etc/kenwerk/kenwerk.env` | Relay; `KENWERK_WOPI_ADDR` bound to the bridge address | None for a typed address; a change of `kenwerk.env` restarts as any change of it does |
 | **Packages** | The same as LXC | The same | The same | The same |
 | **Kubernetes** | `officeEditor.enabled: true` in Kenwerk's chart renders the CODE image through `kenwerk.optionalService`, with a NetworkPolicy that lets in only the app's pods and lets out only to the app's WOPI port, and a proof key from a Secret (Collabora's chart warns that GitOps tools otherwise make a new key on each render). Or Collabora's own chart (`collaboraonline.github.io/online`), connected as a server you run | Fixed in the chart, or typed | Relay, or the ingress for B2 | None |
@@ -393,7 +432,7 @@ Not measured yet. The maker's figures (4.1): about 1 GiB for the engine, 50 MiB 
 | CPU | 2 | 20 people at 10 per thread |
 | tmpfs | `/tmp` 512 MiB, `/opt/cool/child-roots` 1 GiB with `exec`, `/opt/cool/cache` 256 MiB, owned by user 1001 | As spec 115 ran it; scratch folders count against memory |
 
-OF0 corrects them from its measures. An operator may raise them, or turn home mode off (question 4).
+OF0 corrects them from its measures. An operator may raise them, or turn home mode off; home mode stays on by default (section 14, answer 4).
 
 ### 7.3 The warning
 
@@ -405,7 +444,11 @@ Truthful, and about the server, because that is what slows: the engine runs on t
 - **In the Create menu**, under each of the three kinds, a muted second line: "Opens in the office editor, which is slower than a page."
 - **In the experimental parts list**: "Slides, documents and spreadsheets, edited in an office editor that runs beside Kenwerk. It needs the office editor installed, and makes the server work harder."
 
-Question 2 asks whether people should also see a warning when they open an item; the recommendation is no, because a warning on every open is noise and the Create line already says it.
+There is no warning when a person opens an item: the product owner chose the warning at install, on the section, and the one line in Create (2026-12-20, section 14, answer 2).
+
+- **When Euro-Office is chosen**, a second warning `Notice` under the first:
+  - Title: "Euro-Office is experimental"
+  - Text: "Euro-Office is young, and its makers call these builds meant for testing. Kenwerk keeps it on a network that reaches only Kenwerk, but it runs several programs in one container and may need more rights inside it than other helpers get. Collabora Online is the engine we recommend."
 
 ### 7.4 Limits
 
@@ -601,7 +644,7 @@ From top to bottom (`SettingsSection`):
 1. **Title** "Office editor", with the introduction: "Edit slides, documents and spreadsheets in Kenwerk, with an office editor that runs as a separate program." and a guide link.
 2. **The warning** of 7.3, a warning `Notice` with its title, always shown.
 3. **While the experimental part is off**: an information `Notice` that says to turn on Office documents under Administration, Organising, with a link; the rest shows muted (ADM-094).
-4. **Engine**: `ChoiceTiles` with one tile, **Collabora Online**, its muted line "LibreOffice in the browser. Free edition for testing and small teams; supported editions from Collabora." Euro-Office gets a tile only when OF8 lands (absent, not disabled).
+4. **Engine**: `ChoiceTiles` with two tiles. **Collabora Online**, with the muted line "LibreOffice in the browser. Recommended. Free edition for testing and small teams; supported editions from Collabora." **Euro-Office**, with the status mark **Experimental** in words beside its title (`.lozenge`) and the muted line "Based on ONLYOFFICE. Young; its makers call these builds meant for testing." Choosing it shows the second warning of 7.3. The Euro-Office tile appears with wave OF8; until then it is absent, not disabled. Once gate G holds, a release drops the mark.
 5. **Where it runs**: `ChoiceTiles`: **In this Compose project** ("Kenwerk starts nothing itself: you run one command on the server.") and **A server you run** ("Give the address where Kenwerk reaches it."). The Compose tile shows only on an installation whose worker reports the Compose platform (spec 118).
 6. **For a server you run**: the field **Address of the office editor**, and below it, as facts, Kenwerk's WOPI address that the engine must allow and Kenwerk's public origin as the only frame ancestor, each with Copy.
 7. **For option B**: the field **Address people use for the editor**, such as `https://office.example.com`, another origin than Kenwerk's (one check, as for the drawing service).
@@ -626,7 +669,7 @@ The **Focus** frame (top bar, sidebar, `main.focus` without the reading column),
 - **Header row** (PAG-140): breadcrumbs at the start; at the end who else is in the document (`PresencePeople`, from the tokens of the item), Share joined to Copy link, and More (Download, History, Move, Copy, Archive and Delete, Watch). No Edit button: the editor is always there, in the mode the person may use. A status mark "View only" in words for a view token.
 - **The engine's frame** fills the rest of the room, without the reading column, and with a title for screen readers ("Slides editor: <title>"). The engine has its own row of tools; Kenwerk adds none.
 - **States**: Loading (a framed placeholder in the shape of slides, NAV-177); **Being checked for viruses** (a centred block that opens by itself); **Rejected by the virus scanner** (a warning `Notice`, the last clean version in view mode); **The office editor does not answer** (8.10); **The office editor is full** (the 11th document: "The office editor has as many documents open as it may. Try again in a few minutes, or download the file."); No permission (`PageRefused`).
-- **Comments**: the engine's own comments live inside the file. Kenwerk's page comments are not offered on an office item in these waves (question 6).
+- **Comments**: the engine's own comments live inside the file. Kenwerk's page comments are not offered on an office item in these waves (section 14, answer 6).
 
 ### 10.5 History of an office item
 
@@ -638,7 +681,7 @@ The file tile's menu of an office file gains **Edit in the office editor** for s
 
 ### 10.7 Pictures
 
-`OfficeEditorSection: not set`, `…: waiting`, `…: ready`, `…: locked`; `CreateMenu: with office kinds`; `OfficeItemView: editor` (with a stand-in frame), `…: view only`, `…: being scanned`, `…: not answering`, `…: full`; `OfficeHistoryPanel`; `FileTile: office edit entry`.
+`OfficeEditorSection: not set`, `…: Euro-Office chosen` (its mark and second warning), `…: waiting`, `…: ready`, `…: locked`; `CreateMenu: with office kinds`; `OfficeItemView: editor` (with a stand-in frame), `…: view only`, `…: being scanned`, `…: not answering`, `…: full`; `OfficeHistoryPanel`; `FileTile: office edit entry`.
 
 ## 11. Through the API and MCP
 
@@ -662,7 +705,7 @@ MCP: tools to make an item, read its text, list its versions, and upload a versi
 
 ## 12. Decisions, taken on the product owner's behalf on 2026-12-20, open to being overruled
 
-- **D1. Collabora first, through WOPI; Euro-Office behind gate G** (4.4). The product owner named both; only Collabora meets the security dependency rule and spec 115 D1 today.
+- **D1. Collabora through WOPI, recommended; Euro-Office through the Document Server API, installable now and marked Experimental until gate G holds** (4.4). The study recommended waiting for Euro-Office; the product owner decided otherwise on 2026-12-20 (section 14, answer 5). One engine per installation at a time.
 - **D2. An item kind and attached files, on one store** (8.1), the item first.
 - **D3. An experimental part, `office_documents`, off on every installation**, held while a node of an older release runs (ADR-043, ADR-056 answer 2).
 - **D4. One interface for engines** in `internal/officedocs`: discovery, the address of the frame, tokens, saving. WOPI is the first adapter, the Document Server API the second.
@@ -677,17 +720,22 @@ MCP: tools to make an item, read its text, list its versions, and upload a versi
 - **D13. New items in the Microsoft formats**, written by Kenwerk's own code.
 - **D14. Opening waits for the scanner** (8.4).
 - **D15. The Confluence importer keeps office files as files**; they are editable from their tile once OF6 lands.
-- **D16. Kenwerk fetches an address an engine names only in OF8**, only from the engine's own origin.
-- **D17. Home mode on by default** in the Compose service: no prompts, and a ceiling that fits the warning (question 4).
+- **D16. Kenwerk fetches an address an engine names only for the Document Server adapter** (OF8), only from the engine's own origin.
+- **D17. Home mode on by default** in the Compose service: no prompts, and a ceiling that fits the warning (the product owner, 2026-12-20, section 14, answer 4).
 - **D18. The WOPI routes answer only on a listener of their own**, never through the public proxy.
 - **D19. Install never gets the Docker socket or root**; the button shows the step, and spec 103's helper may run it later (OF9).
+- **D20. The label Experimental on Euro-Office** shows on its tile, in the state line, in System health and in the guide, and goes only in a release whose notes show gate G met (the product owner, 2026-12-20, section 14, answer 5).
+- **D21. Euro-Office is contained, and what remains is said** (4.2a): every exception to spec 115 D1 it needs is named with its reason in `optional_services_test.go` and proved live; nothing else is loosened, and Collabora keeps every rule.
+
+**Decided by the product owner on 2026-12-20** (section 14): before 1.0; Euro-Office now as Experimental; the warning at install only; a second host name as the fallback; home mode on; documents and spreadsheets with slides; no Kenwerk comments on office items.
 
 ## 13. What this changes in earlier lines
 
 | Line | Said | Now |
 |---|---|---|
 | ARC-092 | No WOPI; editing would be a new study | This is that study; WOPI on a listener of its own, with tokens per file and a frame per editor, each kept narrow (5.4, 9) |
-| ARC-091 | Euro-Office joins when its way of connecting is known | Known: ONLYOFFICE's Document Server API. It joins behind gate G (4.2) |
+| ARC-091 | Euro-Office joins when its way of connecting is known | Known: ONLYOFFICE's Document Server API. It joins in OF8, before 1.0, marked Experimental until gate G holds (4.2, 4.2a) |
+| Spec 115 D1 | Six rules for every optional service | Kept for Collabora. For Euro-Office, the exceptions that OF0 proves needed are named, each with its reason, in `optional_services_test.go` (4.2a) |
 | ARC-073 | The server calls helpers only from the worker; requests never wait for a helper | Kept for Kenwerk's own calls. New: the engine calls Kenwerk, and the browser's traffic to the engine passes the relay; neither makes a Kenwerk request wait on the engine |
 | ARC-074 | Helpers get what a job sends them, and nothing else | The engine also gets files through WOPI, one per token |
 | Spec 115 D7 | Collabora is not added to `compose.yaml`; WOPI off | The office editor is a service of `compose.yaml` behind its profile; WOPI on, naming only Kenwerk. The preview path of D7 is unchanged |
@@ -698,32 +746,34 @@ MCP: tools to make an item, read its text, list its versions, and upload a versi
 
 ADR-060 records the decision.
 
-## 14. Questions for the product owner
+## 14. Questions for the product owner, and the answers of 2026-12-20
 
-1. **Before 1.0 or after?** ADR-055 builds what 1.0 needs first. Recommended: after 1.0, except OF0 (a proof, no product code), so the plan rests on facts. If wanted before 1.0, it is an exception like suggest mode (ADR-054), as an experimental part.
-2. **A warning for people too?** Recommended: the full warning for administrators at Install and on the section, and one muted line in the Create menu; no warning on every open.
-3. **A second host name, if OF0 shows the same host does not work?** It costs the operator a DNS name and a certificate once. Without it, the engine's pages would run with Kenwerk's origin, which this study rejects. Recommended: yes, as the fallback.
-4. **Home mode.** CODE's home mode has no prompts and caps the engine at 10 documents and 20 connections; without it there is no cap but the engine shows a welcome screen and a feedback prompt. Recommended: home mode on, with a switch in the guide for operators who want more, and the supported editions for larger organisations.
-5. **Euro-Office.** Recommended: not now, and looked at again on 2027-06-09 against gate G. Its own documentation calls its builds for testing, it has no published advisory, and it sits two major lines behind its upstream.
-6. **Kenwerk's comments on an office item?** The engine has comments inside the file. Recommended: not in these waves; Kenwerk's comments, mentions and notifications on an office item come later if asked for.
-7. **Documents and spreadsheets with slides?** They cost nothing extra in the engine. Recommended: yes, all three from the start. "Spreadsheet" sits beside "Database" in Create, so each gets a line that says what it is for.
+1. **Before 1.0 or after?** Recommended: after 1.0, except OF0. **Answer: before 1.0.** The standing rule holds that the work 1.0 already needs comes first; the OF waves follow it, and the add-on stays an experimental part.
+2. **A warning for people too?** Recommended: the full warning at Install and on the section, one muted line in Create, none on every open. **Answer: as recommended**, the warning only at install: the full text in the administration's section and one short line in Create (7.3).
+3. **A second host name, if OF0 shows the same host does not work?** Recommended: yes, as the fallback. **Answer: yes, allowed as the fallback** (6.2).
+4. **Home mode.** Recommended: on. **Answer: as recommended** (D17).
+5. **Euro-Office.** Recommended: not now, looked at again on 2027-06-09. **Answer: installable now, beside Collabora, clearly marked Experimental in the administration; OF8 moves into the plan before 1.0; the four conditions of gate G decide when the label goes, checked again on 2027-06-09; both engines behind one interface; the gap in non-root and read-only contained as far as possible and what remains documented** (4.2, 4.2a, 4.3a, D20, D21).
+6. **Kenwerk's comments on an office item?** Recommended: not in these waves. **Answer: as recommended.**
+7. **Documents and spreadsheets with slides?** Recommended: yes. **Answer: as recommended.**
+
+No question is open.
 
 ## 15. Waves
 
 | Wave | Model | Size | Needs | What | Lines |
 |---|---|---|---|---|---|
-| **OF0** | Sonnet builds; Opus reads its security findings | S | Nothing | **Proof, no product code.** The pinned CODE image against a small stand-in WOPI host in `scripts/`: the open items of 5.2, option C of 6.2, the relay's path list, the proof keys, the home-mode limits, the settings of 9.8 with D1's rules, the measures of 7.1. Writes the findings into this spec and a report | — |
-| **OF1** | **Opus** | L | OF0 | `internal/officedocs`: the WOPI listener, tokens, proof check, `CheckFileInfo`, `GetFile`, `PutFile`, locks, live checks, the session end of 9.4, audit; against a stand-in engine. Mutation lines for every check | ARC-092, SEC new |
+| **OF0** | Sonnet builds; Opus reads its security findings | M | Nothing | **Proof, no product code, of both engines.** The pinned CODE image against a small stand-in WOPI host in `scripts/`: the open items of 5.2, option C of 6.2, the relay's path list, the proof keys and where the key lives, the home-mode limits, the settings of 9.8 with D1's rules, the measures of 7.1. The pinned Euro-Office image against a stand-in Document Server host: the containment of 4.2a line by line (which capabilities, which writable folders, whether it starts read-only or as a user, whether `no-new-privileges` stops its `sudo` rules), whether it works under the relay and in an opaque origin, its relay paths, its memory. Writes the findings into this spec and a report | — |
+| **OF1** | **Opus** | L | OF0 | `internal/officedocs`: the interface `Engine` of 4.3a, the WOPI adapter, the WOPI listener, tokens, proof check, `CheckFileInfo`, `GetFile`, `PutFile`, locks, live checks, the session end of 9.4, audit; against a stand-in engine. Mutation lines for every check | ARC-092, SEC new |
 | **OF2** | Sonnet; Opus reviews the permission part | L | OF1 | The item kind: migration, `perm_*` branches, blank files, versions (D8), the scanner (D14), trash, copy, move, export, search text, the API and MCP of 11 | OTH-044 to OTH-049 |
 | **OF3** | Sonnet; Opus reviews the relay and the policy | M | OF1 | The connection part `office_editor`, the states and checks of 6.3, capabilities, the relay with its path list, `frame-src` per answer, the experimental part and its hold | OTH-051 |
 | **OF4** | Sonnet | M | OF2, OF3 | The screens of 10.1 to 10.5 and their pictures, the words of 7.3 | OTH-044, OTH-051 |
 | **OF5** | Sonnet; Opus reviews the deployment | M | OF3 | `compose.yaml` service and network, the Helm section with its NetworkPolicy and proof key, the guide for LXC and packages, `optional-services-live.py`, the CI job with the real engine: create slides, type, save, see a version, a reader cannot save, nothing reaches outside. `docs/dependencies.md` lists the image | OTH-051 |
 | **OF6** | Sonnet | S | OF2, OF4 | Edit an office file attached to a page (10.6), and imported files | OTH-050 |
 | **OF7** | Sonnet; Opus reviews the update rule | S | OF5 | Load test at the home-mode ceiling, the query budgets, `limits.md`, the engine's version and **Too old**, Renovate, the runbook for an advisory | OTH-052 |
-| **OF8** | **Opus** | L | Gate G | Euro-Office: the Document Server adapter, JWT, the callback with D16, the host page on the engine's origin, its Compose service if it can meet D1 | ARC-091 |
-| **OF9** | Opus | S | UP6 of spec 103 | Spec 103's helper may start the `office-editor` service on an administrator's Install | — |
+| **OF8** | **Opus** | L | OF1, OF3, OF5 | **Euro-Office as an experimental engine, before 1.0.** The Document Server adapter behind the same interface, JWT, the download and callback routes on the WOPI listener, the callback with D16, the host page under the relay, its Compose service `office-editor-eo` with the containment of 4.2a and each exception named and proved live, its secret in `setup-secrets.sh`, the tile with its mark and the second warning, the CI job with the real image | ARC-091, OTH-051 |
+| **OF9** | Opus | S | UP6 of spec 103 | Spec 103's helper may start the engine's service on an administrator's Install | — |
 
-OF1 to OF5 give a working add-on on Compose; OF6 and OF7 complete it. Ten waves with the proof: OF1 to OF7 are the build of the add-on, OF8 and OF9 wait on gates; by the measures of roadmap 5.8, roughly 50 to 60 hours.
+The order: OF0, OF1, then OF2 and OF3 side by side, OF4, OF5, OF8, OF6, OF7, and OF9 when UP6 has landed. All before 1.0, after the waves 1.0 already needs. OF1 to OF5 give a working add-on with Collabora on Compose; OF8 adds Euro-Office; OF6 and OF7 complete it. Ten waves with the proof; by the measures of roadmap 5.8, roughly 55 to 70 hours.
 
 ## 16. Acceptance criteria of the series
 
@@ -735,7 +785,11 @@ OF1 to OF5 give a working add-on on Compose; OF6 and OF7 complete it. Ten waves 
 - [ ] An upload through the API while a session holds a lock answers `409 office_file_in_use`.
 - [ ] Autosaves of one session become one version, and the end of the session makes one.
 - [ ] With the scanner on, an item whose newest object waits does not open for editing until it is clean; a rejected object never reaches the engine.
-- [ ] The Compose service keeps every rule of spec 115 D1, proved live; the engine reaches nothing but the WOPI listener.
+- [ ] The Collabora service keeps every rule of spec 115 D1, proved live; the engine reaches nothing but the WOPI listener.
+- [ ] The Euro-Office service keeps every rule of spec 115 D1 except the exceptions named in `optional_services_test.go`, each proved live; it reaches nothing but the WOPI listener; a `sudo` rule inside it cannot raise its rights.
+- [ ] Both engines pass the same tests of the module through the one interface: tokens, the live right check, a view token that cannot save, versions and the scanner.
+- [ ] A callback that names an address outside the engine's origin is refused, and nothing is fetched.
+- [ ] Euro-Office shows the mark Experimental on its tile, in the state line and in System health.
 - [ ] On Compose, choosing the engine in the administration makes Create offer Slides within the next check, without a restart, on every node.
 - [ ] Search finds a word on a slide.
 - [ ] A backup restored brings the items and their versions back.
@@ -751,6 +805,7 @@ OF1 to OF5 give a working add-on on Compose; OF6 and OF7 complete it. Ten waves 
 6. As someone who may only view, open the deck: it shows "View only", and nothing can be saved.
 7. Search for a word on a slide: the deck is found.
 8. Stop the engine (`docker compose stop office-editor`): Create no longer offers Slides, and the deck offers its download.
+9. Back in Office editor, choose **Euro-Office**: it carries the mark Experimental and a second warning. Save, run the command shown, and open the same deck in it: it opens, saves a version, and History shows it beside the Collabora versions.
 
 ## 18. Provenance
 

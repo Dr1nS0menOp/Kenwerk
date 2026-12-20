@@ -387,7 +387,7 @@ OTLP metrics, OTLP logs and tracing from the browser stay after 1.0, as the prod
 
 **Answered on 2026-12-07 (ADR-058).** The product owner answered questions 1 and 2 of spec 121 about the automation waves: all of AU1 to AU13 come before 1.0, none is left for after, and AU12 still waits for SG5. The part stays experimental and off on a new installation (ADR-043). The other eight questions of spec 121 are open.
 
-**Asked on 2026-12-20 (spec 126, ADR-060).** The office add-on of study OF, waves OF0 to OF9, is in no table of this chapter yet: question 1 of spec 126 asks whether it comes before or after 1.0. The study recommends OF0, a proof without product code, at once, and the build waves after 1.0 unless the product owner makes it an exception as for suggest mode.
+**Answered on 2026-12-20 (spec 126, ADR-060).** The office add-on of study OF, waves OF0 to OF9, comes **before 1.0**, after the work 1.0 already needs, with Euro-Office (OF8) as an experimental engine beside Collabora. The waves and their order are in spec 126, section 15; they are not yet in the tables of this chapter, which the next re-cut of the waves places.
 
 1. **Do waves marked "after 1.0" get built while 1.0 waves are still open?** Recommended: yes, but only by a builder that would otherwise stand idle or that runs on Sonnet, as 5.7 says. 1.0 is tagged when the waves of 5.4 and the planned series are done and proven, however many other waves landed.
 2. **Does a new optional part still start experimental and off?** Recommended: yes. ADR-055 lifts "no new parts before 1.0" and keeps the rule of ADR-043 that an optional part is experimental and off on a new installation. A wave that only completes or rearranges something that is on today changes nothing in that.

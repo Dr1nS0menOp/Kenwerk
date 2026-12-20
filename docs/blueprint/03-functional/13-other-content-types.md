@@ -54,7 +54,7 @@ The product owner moved this up on 2026-11-05 (ADR-028): a database is literally
 - **OTH-048** · new · Search finds the words in an office item.
 - **OTH-049** · new · When the office editor is not there or does not answer, Create does not offer the office kinds, and an existing item offers its last version as a download, and as a PDF where a converter is set.
 - **OTH-050** · new · An office file attached to a page, also an imported one, can be edited in the same editor, and saving makes a new version of the file.
-- **OTH-051** · new · An administrator installs the office editor from the administration: they choose the program and where it runs, read a warning that it makes the server work harder, see the one step for their platform, and the editor works once it answers, without a restart of Kenwerk. Kenwerk itself never gets the rights to start programs on the host.
+- **OTH-051** · new · An administrator installs the office editor from the administration: they choose the program, Collabora Online or Euro-Office (marked Experimental), and where it runs, read a warning that it makes the server work harder, see the one step for their platform, and the editor works once it answers, without a restart of Kenwerk. Kenwerk itself never gets the rights to start programs on the host.
 - **OTH-052** · new · The administration shows the office editor's version, and warns when it is older than the version the release names or a known security advisory names it.
 
 ## 13.6 Issues and boards
