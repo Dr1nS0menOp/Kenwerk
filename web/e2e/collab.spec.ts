@@ -178,7 +178,7 @@ async function replaceText(page: Page, doc: unknown) {
   }, doc);
 }
 
-/** Turns on Suggest changes, which folds into More tools with History where the row is narrow. */
+/** Turns on Suggest changes, which folds into More tools where the row is narrow. */
 async function startSuggesting(page: Page) {
   const row = page.getByRole('toolbar', { name: 'Formatting' });
   const more = row.getByRole('button', { name: 'More tools' });
@@ -271,11 +271,7 @@ test.describe('editing together', () => {
     await openEditor(colleague, target);
     await typeAtEnd(page, ' Mine.');
     await expect(editorOf(colleague)).toContainText('Start. Mine.', SYNC);
-    // With the editing service the group of History holds Suggest changes too, and may fold into More.
-    const row = page.getByRole('toolbar', { name: 'Formatting' });
-    if (await row.getByRole('button', { name: 'More tools' }).isVisible())
-      await row.getByRole('button', { name: 'More tools' }).click();
-    await row.getByRole('button', { name: 'History' }).click();
+    await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'History' }).click();
     const panel = page.getByRole('complementary', { name: 'History' });
     await panel.getByRole('button', { name: /^Version 1/ }).click();
     await panel.getByRole('button', { name: 'Restore into the draft' }).click();
@@ -793,6 +789,26 @@ test.describe('editing together', () => {
 
   test.describe('suggest mode (spec 105, wave SG3)', () => {
     // scripts/e2e turns every experimental part on, suggest mode with it.
+
+    // The product owner keeps History apart from Suggest changes (D12, gate G3).
+    test('History stays in the row at the width of the tests, and only Suggest changes folds into More tools', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openEditor(page, target);
+      const row = page.getByRole('toolbar', { name: 'Formatting' });
+      const more = page.getByRole('group', { name: 'More tools' });
+      await expect(row.getByRole('button', { name: 'History' })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Suggest changes' })).toHaveCount(0);
+      await row.getByRole('button', { name: 'More tools' }).click();
+      await expect(more.getByRole('button', { name: 'Suggest changes' })).toBeVisible();
+      await expect(more.getByRole('button', { name: 'History' })).toHaveCount(0);
+
+      await page.setViewportSize({ width: 1920, height: 800 });
+      await expect(row.getByRole('button', { name: 'More tools' })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'History' })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Suggest changes' })).toBeVisible();
+    });
 
     test('one person suggests, the other sees it with their name, accepts one, rejects one, and Undo brings one back', async ({
       browser,

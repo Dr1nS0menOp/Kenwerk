@@ -701,6 +701,8 @@ mutate_web "what the editor adds after one's own edit stays unmarked" src/compon
   's.replace("return tr.setMeta(SUGGEST_SKIP, true);", "return null;")' src/components/editor/suggest-mode.test.ts
 mutate_web "what the editor adds after another's edit is marked as well" src/components/editor/suggest-mode.ts \
   's.replace("!isOwnEdit(root) ||", "")' src/components/editor/suggest-mode.test.ts
+mutate_web "History folds into More before Suggest changes does" src/components/editor/tool-fold.ts \
+  's.replace("\x27suggest\x27,\n  \x27history\x27,", "\x27history\x27,\n  \x27suggest\x27,")' src/components/editor/toolbar.test.ts
 mutate_web "the form lets a number over its highest through" src/template-fields.ts \
   's.replace("if (s.max !== undefined && parsed.n > s.max)", "if (false)")' src/template-fields.test.ts
 mutate_web "the form lets a link of any scheme through" src/template-fields.ts \

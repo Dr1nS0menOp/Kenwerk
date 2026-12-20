@@ -509,7 +509,7 @@ export function Toolbar({
   onFiles: (files: File[]) => void;
   /** The History panel of a page; left out where there are no versions, such as in a template. */
   history?: { open: boolean; onToggle: () => void };
-  /** Suggest changes, in the group of History (spec 105, 6.1). */
+  /** Suggest changes, a group of its own after History (spec 105, 6.1 and D12). */
   suggest: SuggestOffer;
 }) {
   const { t } = useTranslation();
@@ -553,16 +553,12 @@ export function Toolbar({
       </>
     ),
     undo: <UndoTools editor={editor} />,
-    history: (history || suggest.kind !== 'none') && (
-      <>
-        {history && (
-          <Tool editor={editor} label={t('editor.history')} pressed={history.open} run={history.onToggle}>
-            <IconClock size={TOOL_ICON_SIZE} />
-          </Tool>
-        )}
-        <SuggestTool editor={editor} offer={suggest} />
-      </>
+    history: history && (
+      <Tool editor={editor} label={t('editor.history')} pressed={history.open} run={history.onToggle}>
+        <IconClock size={TOOL_ICON_SIZE} />
+      </Tool>
     ),
+    suggest: suggest.kind !== 'none' && <SuggestTool editor={editor} offer={suggest} />,
     last: (
       <>
         <ToolSeparator />
