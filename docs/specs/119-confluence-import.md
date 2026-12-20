@@ -1,6 +1,6 @@
 # 119: Importing a space exported from Confluence (waves CI1, CI1b and CI1c)
 
-Status: built (format 1 of 3; formats 2 and 3 are waves CI2 and CI3). CI1b, the second round on format 1, is built too: see "Wave CI1b" below. CI1c, the third round (the four macros that CI1b left as notes, and the report made again after the choices), is built: see "Wave CI1c".
+Status: built (format 1 of 3; formats 2 and 3 are waves CI4 and CI3: the XML export, called CI2 below, became CI4 on 2026-12-20, when the name CI2 went to the import through the REST API, spec 125 and ADR-062). CI1b, the second round on format 1, is built too: see "Wave CI1b" below. CI1c, the third round (the four macros that CI1b left as notes, and the report made again after the choices), is built: see "Wave CI1c".
 Phase: 1.0 (moved before 1.0 by the product owner on 2026-12-06, ADR-057)
 Lines: EXC-031, EXC-032 (in part), SEC-354; the roadmap wish "Importing a space exported from Confluence"
 
