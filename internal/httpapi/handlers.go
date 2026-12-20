@@ -247,8 +247,8 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		// The cards are a way of showing rules, so they are on only while rules are (spec 091).
 		"rule_cards": slices.Contains(experimental.On, features.ExperimentalAutomation) &&
 			slices.Contains(experimental.On, features.ExperimentalRuleCards),
-		// Suggesting needs a text several people share, so in wave SG3 it is offered only with the
-		// editing service (spec 105, 2.1).
+		// Whether the part is on. Suggesting needs a text several people share, so in wave SG3 the
+		// editor offers it only where the editing service runs as well (spec 105, D61).
 		"suggest_mode": slices.Contains(experimental.On, features.ExperimentalSuggestMode),
 	})
 }
