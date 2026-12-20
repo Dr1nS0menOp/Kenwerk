@@ -45,7 +45,7 @@ test('writing a page with Markdown shortcuts and publishing it', async ({ page }
   const space = await newSpace(page, 'Editor space');
   await page.goto(`/spaces/${space.key}`);
   await page.getByRole('button', { name: 'Create in this space' }).click();
-  await page.getByRole('menuitem', { name: 'New page' }).click();
+  await page.getByRole('menuitem', { name: 'Page', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Title', { exact: true }).fill('Shortcuts');
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
 

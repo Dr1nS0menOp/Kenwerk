@@ -1,6 +1,6 @@
 # 127: The create menu, the slash menu, templates of rules, and Nextcloud
 
-Status: draft (study CR, 2026-12-20), answered by the product owner on 2026-12-20 (see "Answers of the product owner"). Nothing is built.
+Status: draft (study CR, 2026-12-20), answered by the product owner on 2026-12-20 (see "Answers of the product owner"). Wave CR1 is built (2026-12-20, decisions D29 to D34); nothing else is.
 Phase: every wave before 1.0, in the build order of "Waves" (the product owner, 2026-12-20; `docs/blueprint/08-roadmap/05-waves-to-1-0.md`, section 5.11)
 Lines: SPC-111, SPC-112, SPC-115, SPC-117, NAV-019, EDT-067, EDT-200, EDT-219 (both left to the roadmap's wave ED1), BLK-068, BLK-076 (left to BK1), ORG-072, OTH-001 to OTH-007, OTH-018, PLT-042, PLT-087, PLT-121 to PLT-124, PLT-153 to PLT-156, and the new lines SPC-163 to SPC-165, EDT-240 to EDT-246, BLK-091, BLK-092, ORG-087, ORG-088, OTH-053 to OTH-055 and PLT-185 to PLT-206 (blueprint 03). The office entries are spec 126's lines OTH-044 to OTH-049.
 Decision record: ADR-061 (provisional: spec 126 on the branch `study-office`, written the same day, takes ADR-060; whichever lands second renumbers if needed)
@@ -85,6 +85,15 @@ Decided on the product owner's behalf on 2026-12-20, and open to being overruled
 - **D26. Every wave of this spec comes before 1.0,** in the build order of "Waves" (the product owner, question 12: all 1.0 work comes first, and the only after-1.0 work is what was already named, OpenTelemetry).
 - **D27. Each wave keeps the look.** The product owner said on 2026-12-20 that the current look is right. Every new screen is built from the components of the design standard; each wave adds pictures of its own new states and shows them before landing; no wave changes a token or a rule. Where the UI series of spec 123 (ADR-059) has replaced a component by then, the wave uses the replacement.
 
+**Decided while building CR1** (on the product owner's behalf on 2026-12-20, open to being overruled)
+
+- **D29. Start from template shows with `page.create`,** as the top bar's entry always did; part 1's "and at least one template is offered" is not checked in the browser, because opening the menu costs no request (load budget) and a space with no template shows the gallery's own empty line.
+- **D30. The names are the product owner's list:** Start from template, Page, Database, Folder, Link (SPC-163 calls the last one Link entry; it is the same entry). The dialogs keep their titles (New page, New database, Add a link), so no dialog picture moves.
+- **D31. No new icon.** The sidebar's menu draws existing line drawings (template: the page with lines, Page, Database: the grid, Folder, Link). The top bar's arrow draws names alone, as before, from the same catalogue (`create-catalogue.ts`), so the two lists stay one list while each keeps its look.
+- **D32. MCP's `create_page` takes `kind` page, folder, link or database, and `link` for an address.** The server publishes a folder, a link entry and a database as it creates them, so the tool sends no publish for them; `markdown` is needed for a page only, and an argument that does not go with the kind is refused before anything is sent. A database is refused by the server while its part is off. `live` and `smart_link` join with CR3 and CR2. `use_template` already had `parent_id`, and `list_templates` lists per space, so neither changes.
+- **D33. A new folder asks for a name only,** is published at once, shows in the tree and is not opened (it has nothing to write).
+- **D34. The top bar's Folder and Link go below the page being read,** as its Page and Database always did; the plus of the Content heading keeps its own place, as today.
+
 ## Answers of the product owner (2026-12-20)
 
 1. **The AI connection: three families.** Any OpenAI-compatible provider (address, key, model); Anthropic's Claude Messages API, natively; and Google's Gemini API, natively. The menu shows the name the administrator gives the connection. Built as one provider interface with three adapters, each on a widely used, maintained SDK or on plain HTTP (part 1, "The provider interface"). **Open check for the product owner:** he asked for "the third most popular AI API, an independent one"; this spec reads that as the most used native API that is neither in the OpenAI format nor Anthropic's, which is Google's Gemini API. If another was meant, only the third adapter changes.
@@ -164,7 +173,7 @@ A main screen whose budget changes (the page view with cards) gets its number in
 
 ## Acceptance criteria
 
-- [ ] **CR1:** in a space, the plus of the Content heading opens a menu with Start from template, Page, Database (while on), Smart link once CR2 has landed, Folder and Link, in the order of SPC-163, with the lines between the groups; an entry the person may not use is absent; the top bar's arrow shows the same list plus Blog post and New space; MCP's `create_page` makes a folder and a link entry; axe finds nothing with the menu open.
+- [x] **CR1** (built; Smart link and Connect an AI join with CR2 and CR4): in a space, the plus of the Content heading opens a menu with Start from template, Page, Database (while on), Smart link once CR2 has landed, Folder and Link, in the order of SPC-163, with the lines between the groups; an entry the person may not use is absent; the top bar's arrow shows the same list plus Blog post and New space; MCP's `create_page` makes a folder and a link entry; axe finds nothing with the menu open.
 - [ ] **AT1:** `GET /api/v1/rule-templates` lists the 32 templates that need nothing new, without the instance-only ones in a space, and the screen shows the same list; every template's definition passes the server's check once its choices are filled; `POST …/rules` with `from_template` and `choices` saves the rule switched off and refuses a choice for a field the template does not mark; a dangerous template's card says Dangerous; after Save the screen opens on Runs with Test this rule in focus.
 - [ ] **AT2:** each new trigger starts a rule only for a page or file the rule's account may see; the recipient `person` reaches the person of a group trigger; `run.date` fills in the day of the run.
 - [ ] **CR2:** with no domain allowed, no outside address is ever fetched; with a domain allowed, a smart link shows title, description and a picture served from Kenwerk; a redirect, a private address, a body over 512 KiB, a picture that is not PNG, JPEG or GIF, and a 31st fetch in a minute are each refused without breaking the card.

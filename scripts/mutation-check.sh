@@ -2442,6 +2442,38 @@ mutate "the page created event forgets its kind" internal/pages/pages.go \
 mutate_web "the create menu offers a database to anyone who makes pages" src/create-permission.ts \
   's.replace("if (kind === \x27database\x27) return \x27database.create\x27;", "")' src/create-permission.test.ts
 
+# Wave CR1 (spec 127): one catalogue feeds the create menus, and create_page takes a kind.
+mutate_web "the create menu offers a database while that part is off" src/create-catalogue.ts \
+  's.replace("scope.databasesOn \x26\x26 mayCreate(scope.can, \x27database\x27)", "mayCreate(scope.can, \x27database\x27)")' src/create-catalogue.test.ts
+mutate_web "the create menu offers a page to anyone who may not create pages" src/create-catalogue.ts \
+  's.replace("return mayCreate(scope.can, \x27page\x27);", "return true;")' src/create-catalogue.test.ts
+mutate_web "the create menu draws a line around a group with nothing in it" src/create-catalogue.ts \
+  's.replace("groups.filter((group) => group.length > 0)", "groups")' src/create-catalogue.test.ts
+mutate_web "the create menu puts the folder and the link before the kinds" src/create-catalogue.ts \
+  's.replace("[[\x27template\x27], [\x27page\x27, \x27database\x27], [\x27folder\x27, \x27link\x27]]", "[[\x27template\x27], [\x27folder\x27, \x27link\x27], [\x27page\x27, \x27database\x27]]")' src/create-catalogue.test.ts
+mutate_web "the top bar offers a blog post to anyone who may not write one" src/create-catalogue.ts \
+  's.replace("if (extras.blog \x26\x26 mayCreate(scope.can, \x27post\x27)) added", "if (extras.blog) added")' src/create-catalogue.test.ts
+mutate_web "the top bar offers a blog post in a space with no blog" src/create-catalogue.ts \
+  's.replace("if (extras.blog \x26\x26 mayCreate(scope.can, \x27post\x27)) added", "if (mayCreate(scope.can, \x27post\x27)) added")' src/create-catalogue.test.ts
+mutate_web "the top bar offers a new space to anyone who may not make one" src/create-catalogue.ts \
+  's.replace("if (extras.canCreateSpace) added", "added")' src/create-catalogue.test.ts
+mutate "create_page of a folder, a link or a database publishes it again" internal/mcp/catalogue_pages.go \
+  's.replace("return map[string]any{\"page\": created}, nil", "_ = created")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
+mutate "create_page of a link entry forgets its address" internal/mcp/catalogue_pages.go \
+  's.replace("made[\"link\"] = a.text(\"link\")", "made[\"link\"] = \"\"")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
+mutate "create_page makes a page of every kind" internal/mcp/catalogue_pages.go \
+  's.replace("made[\"kind\"] = kind", "made[\"kind\"] = kindPage")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
+mutate "create_page makes a page with no text" internal/mcp/catalogue_pages.go \
+  's.replace("case kind == kindPage \x26\x26 !hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page gives a folder or a link entry text it cannot hold" internal/mcp/catalogue_pages.go \
+  's.replace("case kind != kindPage \x26\x26 hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page makes a link entry with no address" internal/mcp/catalogue_pages.go \
+  's.replace("case kind == kindLink \x26\x26 a.text(\"link\") == \"\":", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page gives a page or a folder an address it cannot hold" internal/mcp/catalogue_pages.go \
+  's.replace("case kind != kindLink \x26\x26 a[\"link\"] != nil:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page takes a kind that is none" internal/mcp/tools.go \
+  's.replace("s.Enum = append(s.Enum, option)", "_ = option")' $mcp -run '^TestCreatePage(RefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything|OffersTheKindsAThePersonCanMake)$'
+
 # Wave SX (spec 046): the witness of the audit log outside the database, and the stop
 # on password login after 100 wrong passwords in a row (ADR-038, ADR-039).
 mutate "a quieter log level drops the witness" internal/app/app.go \

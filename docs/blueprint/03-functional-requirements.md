@@ -50,6 +50,8 @@ Wave AU9 (spec 121) built PLT-179 to PLT-181, which were new: signed incoming ca
 
 Study CR (spec 127, 2026-12-20) added 39 lines: SPC-163 to SPC-165, EDT-240 to EDT-246, BLK-091 and BLK-092, ORG-087 and ORG-088, OTH-053 to OTH-055 and PLT-185 to PLT-206, of which 31 are new and 8 for later (EDT-240 to EDT-244 and BLK-091 became later when the product owner withdrew the request about the slash menu the same day; OTH-044 to OTH-052 are left to spec 126, written at the same time; chapter 13 counts 46 without them). It moved EDT-067, OTH-001 to OTH-007, PLT-153, PLT-154 and PLT-156 from later to new, and PLT-042 from phase 6 to new. So of the 1877 lines 1127 are built, 123 partly, 25 on the roadmap, 400 new and 197 for later (counted from the sentences above).
 
+Wave CR1 (spec 127) built SPC-164 and part of SPC-163, the create menu of today's kinds: one line from new to built and one from new to partly, so one more built, one more partly and two fewer new than the sentences above count.
+
 Study CI2 (spec 125, ADR-062) added EXC-093 to EXC-100, all new: the import through Confluence Cloud's REST API. So there are 1846 lines, of which 1127 are built, 123 partly and 365 new (counted from the sentence above).
 
 Study TK (spec 129, ADR-064) added ACC-177 to ACC-185 to chapter 9, all new: scopes for API tokens in two styles, classic and granular. So there are 1855 lines, of which 1127 are built, 123 partly and 374 new (counted from the sentence above, not again from the files).

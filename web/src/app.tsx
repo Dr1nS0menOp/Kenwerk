@@ -7,18 +7,26 @@ import { api, ApiError, type Me } from './api';
 import { appearanceQuery, useAccent, useImportedFont } from './appearance';
 import { usePulseKeeper } from './pulse';
 import { useCapabilities } from './capabilities';
-import { mayCreate } from './create-permission';
+import { topBarGroups, type CreateEntry } from './create-catalogue';
 import { keepSettingsTyping } from './kept-fields';
 import { forgetPersonalData, PersonProvider } from './personal';
 import { Link, match, navigate, useLocation } from './router';
 import { applyTheme } from './preferences';
-import { NewDatabaseDialog, NewPageDialog, NewPostDialog, NewSpaceDialog } from './components/create';
+import {
+  NewDatabaseDialog,
+  NewFolderDialog,
+  NewLinkDialog,
+  NewPageDialog,
+  NewPostDialog,
+  NewSpaceDialog,
+} from './components/create';
+import { CreateEntries } from './components/create-entries';
 import { useCanonicalSpaceAddress, useCreateTarget } from './components/current-space';
 import { AccountBar, BrandMark } from './components/account-frame';
 import { HelpPanelProvider, HelpRoom } from './components/help-panel';
 import { SpaceShell } from './components/frame';
 import { IconChevronDown, IconPlus } from './components/icons';
-import { Menu, MenuItem } from './components/menu';
+import { Menu } from './components/menu';
 import { TemplateGallery } from './components/template-gallery';
 import { NotificationBell } from './components/notifications';
 import { QuickSearch } from './components/quick-search';
@@ -71,7 +79,7 @@ import { ruleTabNamed } from './views/rule-chain/rule-tabs';
 import { WebhooksView } from './views/webhooks';
 import { HomeFrame } from './components/home-frame';
 
-type Creating = 'page' | 'template' | 'post' | 'database' | 'space' | null;
+type Creating = CreateEntry | null;
 
 /** These need no session: they are how a person gets one. */
 /** Where an app of an assistant sends a person to connect it (spec 096, MC4b): the consent screen. */
@@ -88,17 +96,13 @@ const PUBLIC_SCREENS: Record<string, () => ReactNode> = {
   '/setup': () => <SetupView />,
 };
 
-type Offered = Record<'page' | 'database' | 'post', boolean>;
-
 /**
  * What the Create button makes at once: a page first, then what else the person may make in
- * the space, so someone who may only write blog posts gets a post (spec 045).
+ * the space, so someone who may only write blog posts gets a post (spec 045), and a space when
+ * there is nothing else.
  */
-function mainCreation(offered: Offered, canCreateSpace: boolean): Creating {
-  for (const kind of ['page', 'database', 'post'] as const) {
-    if (offered[kind]) return kind;
-  }
-  return canCreateSpace ? 'space' : null;
+function mainCreation(offered: CreateEntry[]): Creating {
+  return (['page', 'database', 'post', 'space'] as const).find((kind) => offered.includes(kind)) ?? null;
 }
 
 function CreateButton({ me, onCreate }: { me: Me; onCreate: (what: Creating) => void }) {
@@ -108,12 +112,9 @@ function CreateButton({ me, onCreate }: { me: Me; onCreate: (what: Creating) => 
   const can = target?.space.can;
   const blog = target?.space.features?.blog ?? true;
   const capabilities = useCapabilities();
-  const offered: Offered = {
-    page: mayCreate(can, 'page'),
-    database: capabilities.databases && mayCreate(can, 'database'),
-    post: blog && mayCreate(can, 'post'),
-  };
-  const main = mainCreation(offered, canCreateSpace);
+  // The same entries as the plus of the Content heading, then Blog post and New space (SPC-164).
+  const groups = topBarGroups({ can, databasesOn: capabilities.databases }, { blog, canCreateSpace });
+  const main = mainCreation(groups.flat());
   useShortcut('create', () => {
     if (main) onCreate(main);
   });
@@ -130,13 +131,7 @@ function CreateButton({ me, onCreate }: { me: Me; onCreate: (what: Creating) => 
           className="primary top-create-more"
           trigger={<IconChevronDown size={16} />}
         >
-          {offered.page && <MenuItem onClick={() => onCreate('page')}>{t('space.newPage')}</MenuItem>}
-          {offered.database && <MenuItem onClick={() => onCreate('database')}>{t('sheet.new')}</MenuItem>}
-          {offered.page && (
-            <MenuItem onClick={() => onCreate('template')}>{t('organise.fromTemplate')}</MenuItem>
-          )}
-          {offered.post && <MenuItem onClick={() => onCreate('post')}>{t('blog.newPost')}</MenuItem>}
-          {canCreateSpace && <MenuItem onClick={() => onCreate('space')}>{t('home.newSpace')}</MenuItem>}
+          <CreateEntries groups={groups} onChoose={onCreate} />
         </Menu>
       )}
     </span>
@@ -216,6 +211,12 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         )}
         {creating === 'database' && target && (
           <NewDatabaseDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'folder' && target && (
+          <NewFolderDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'link' && target && (
+          <NewLinkDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
         )}
         {creating === 'post' && target && (
           <NewPostDialog space={target.space} onClose={() => setCreating(null)} />

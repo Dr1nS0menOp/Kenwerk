@@ -100,7 +100,7 @@ test('a page from a template: the gallery by keyboard, then the form', async ({ 
   const space = await newSpace(page, 'Templates');
   await page.goto(`/spaces/${space.key}/overview`);
   await page.getByRole('button', { name: 'More to create' }).click();
-  await page.getByRole('menuitem', { name: 'From a template' }).click();
+  await page.getByRole('menuitem', { name: 'Start from template' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start from a template' });
   const find = dialog.getByRole('combobox', { name: 'Find a template' });
   await find.fill('meeting');
@@ -149,7 +149,7 @@ test('writing a template with a field and instruction text', async ({ page }) =>
 
   await page.goto(`/spaces/${space.key}/overview`);
   await page.getByRole('button', { name: 'More to create' }).click();
-  await page.getByRole('menuitem', { name: 'From a template' }).click();
+  await page.getByRole('menuitem', { name: 'Start from template' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start from a template' });
   await dialog.getByRole('combobox', { name: 'Find a template' }).fill(name);
   await dialog.getByRole('button', { name: 'Use this template' }).click();
@@ -203,7 +203,7 @@ test('a template that makes a set: the Pages list, then one action makes every p
 
   await page.goto(`/spaces/${space.key}/overview`);
   await page.getByRole('button', { name: 'More to create' }).click();
-  await page.getByRole('menuitem', { name: 'From a template' }).click();
+  await page.getByRole('menuitem', { name: 'Start from template' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start from a template' });
   await dialog.getByRole('combobox', { name: 'Find a template' }).fill(name);
   await dialog.getByRole('button', { name: 'Use this template' }).click();
@@ -287,7 +287,7 @@ test('a folder shows its pages, a link entry leaves the space', async ({ page })
   await expect(page.locator('.prose')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Create in this space' }).click();
-  await page.getByRole('menuitem', { name: 'Add a link' }).click();
+  await page.getByRole('menuitem', { name: 'Link', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a link' });
   await dialog.getByLabel('Title', { exact: true }).fill('Our shop');
   await dialog.getByLabel('Address').fill('https://example.com/shop');

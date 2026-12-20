@@ -51,7 +51,7 @@ async function makeTemplate(
 async function openForm(page: Page, spaceKey: string, name: string) {
   await page.goto(`/spaces/${spaceKey}/overview`);
   await page.getByRole('button', { name: 'More to create' }).click();
-  await page.getByRole('menuitem', { name: 'From a template' }).click();
+  await page.getByRole('menuitem', { name: 'Start from template' }).click();
   const gallery = page.getByRole('dialog', { name: 'Start from a template' });
   const find = gallery.getByRole('combobox', { name: 'Find a template' });
   await find.fill(name);

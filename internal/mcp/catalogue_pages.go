@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 
@@ -24,12 +25,14 @@ var pageTools = []toolSpec{
 	{name: "get_page_version", description: "Read one published version of a page as Markdown.",
 		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, scopes: []string{identity.ScopeContentRead}, run: runGetVersion,
 		args: []arg{pageID(), version()}},
-	{name: "create_page", description: "Make a new page from Markdown and publish it.",
+	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a folder, a link entry (with the address it opens) or a database instead; a database needs the experimental part Databases to be on.",
 		routes: []string{"POST /api/v1/pages", "POST /api/v1/pages/{id}/publish"}, scopes: []string{identity.ScopeContentWrite}, run: runCreatePage,
 		args: []arg{{name: "space_id", kind: argID, place: inTool, required: true, about: aboutSpace},
 			{name: "parent_id", kind: argID, place: inTool, about: "The parent page; the top of the space when left out."},
 			{name: "title", kind: argText, place: inTool, required: true, about: "The title."},
-			markdownArg("The text of the page, as Markdown.")}},
+			{name: "kind", kind: argText, place: inTool, options: createKinds, about: "What to make: page when left out, or folder, link or database."},
+			{name: "markdown", kind: argText, place: inTool, about: "The text of the page, as Markdown. Needed for a page, and for nothing else."},
+			{name: "link", kind: argText, place: inTool, about: "The address a link entry opens: an address in this instance, or an http or https address. Needed for a link, and for nothing else."}}},
 	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again.",
 		routes: []string{"GET /api/v1/pages/{id}", "POST /api/v1/pages/{id}/publish"}, scopes: []string{identity.ScopeContentRead, identity.ScopeContentWrite},
 		run: runUpdatePage, args: []arg{pageID(),
@@ -124,17 +127,63 @@ func publish(ctx context.Context, s *session, id string, body map[string]any, ma
 	return map[string]any{"page": page, "warnings": warnings}, nil
 }
 
-func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
+// The kinds of item create_page makes (spec 127, D6). The server publishes a folder, a link entry
+// and a database as it creates them, so they have no text to write afterwards.
+const (
+	kindPage     = "page"
+	kindFolder   = "folder"
+	kindLink     = "link"
+	kindDatabase = "database"
+)
+
+var createKinds = []string{kindPage, kindFolder, kindLink, kindDatabase}
+
+// checkCreateArgs refuses arguments that do not go with the kind, in words that name them, so a
+// mistaken call is told what to change and sends nothing.
+func checkCreateArgs(kind string, a args) error {
+	_, hasText := a["markdown"]
+	switch {
+	case kind == kindPage && !hasText:
+		return errors.New("a page needs markdown, its text")
+	case kind != kindPage && hasText:
+		return fmt.Errorf("a %s has no text: leave markdown out", kind)
+	case kind == kindLink && a.text("link") == "":
+		return errors.New("a link entry needs link, the address it opens")
+	case kind != kindLink && a["link"] != nil:
+		return fmt.Errorf("a %s has no address: leave link out", kind)
+	}
+	return nil
+}
+
+// newItem is the body of the request that makes an item of a kind.
+func newItem(kind string, a args) map[string]any {
 	made := map[string]any{"space_id": a["space_id"], "title": a.text("title")}
 	if parent, ok := a["parent_id"]; ok {
 		made["parent_id"] = parent
 	}
-	var page struct {
-		ID string `json:"id"`
+	if kind != kindPage {
+		made["kind"] = kind
 	}
-	created, err := s.send(ctx, "POST", "/api/v1/pages", made)
+	if kind == kindLink {
+		made["link"] = a.text("link")
+	}
+	return made
+}
+
+func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
+	kind := cmpOr(a.text("kind"), kindPage)
+	if err := checkCreateArgs(kind, a); err != nil {
+		return nil, err
+	}
+	created, err := s.send(ctx, "POST", "/api/v1/pages", newItem(kind, a))
 	if err != nil {
 		return nil, err
+	}
+	if kind != kindPage {
+		return map[string]any{"page": created}, nil
+	}
+	var page struct {
+		ID string `json:"id"`
 	}
 	raw, _ := json.Marshal(created) // it came from JSON
 	if err := json.Unmarshal(raw, &page); err != nil {
@@ -146,7 +195,6 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	}
 	return publish(ctx, s, id, map[string]any{"title": a.text("title"), "base_version": 0}, a.text("markdown"))
 }
-
 func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
 	page, err := readPage(ctx, s, a)
 	if err != nil {

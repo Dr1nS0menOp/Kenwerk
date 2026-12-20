@@ -53,6 +53,8 @@ type arg struct {
 	about    string
 	// most is the largest number a number may be, or 0 for no limit.
 	most float64
+	// options are the only values a text may hold, or nil for any text.
+	options []string
 }
 
 // runFunc runs a tool that is more than one request of one route.
@@ -143,6 +145,9 @@ func (a arg) schema() *jsonschema.Schema {
 		s.Type, s.Format = "string", "uuid"
 	case argText:
 		s.Type = "string"
+		for _, option := range a.options {
+			s.Enum = append(s.Enum, option)
+		}
 	case argNumber:
 		least := 0.0
 		s.Type, s.Minimum = "integer", &least

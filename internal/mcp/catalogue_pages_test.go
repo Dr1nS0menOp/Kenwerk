@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package mcp
+
+import (
+	"encoding/json"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// madeItem answers the creation of an item as the API does and keeps the requests that follow.
+func madeItem(req Request) Response {
+	if req.Method == http.MethodPost && req.Path == "/api/v1/pages" {
+		return jsonAnswer(201, `{"id":"`+pageID1+`","title":"Made","kind":"made"}`)
+	}
+	return aPage(req)
+}
+
+func bodyOf(t *testing.T, req Request) map[string]any {
+	t.Helper()
+	var body map[string]any
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		t.Fatalf("the body %q is not JSON: %v", req.Body, err)
+	}
+	return body
+}
+
+// createWith calls create_page with a title and a place and the arguments of the case.
+func createWith(t *testing.T, api *fakeAPI, extra map[string]any) (string, bool) {
+	t.Helper()
+	args := map[string]any{"space_id": pageID1, "parent_id": pageID1, "title": "Made"}
+	maps.Copy(args, extra)
+	return callTool(t, connect(t, api, everyScope), "create_page", args)
+}
+
+// A folder, a link entry and a database are published at creation, so nothing follows the one
+// request: a publish would conflict with the version they already have (spec 127, D6).
+func TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest(t *testing.T) {
+	for name, extra := range map[string]map[string]any{
+		"a folder":     {"kind": "folder"},
+		"a link entry": {"kind": "link", "link": "https://example.com/handbook"},
+		"a database":   {"kind": "database"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeAPI{answer: madeItem}
+			if text, failed := createWith(t, api, extra); failed || !strings.Contains(text, pageID1) {
+				t.Fatalf("create_page failed: %s", text)
+			}
+			sent := api.requests()
+			if len(sent) != 1 || sent[0].Method != http.MethodPost || sent[0].Path != "/api/v1/pages" {
+				t.Fatalf("create_page sent %+v", sent)
+			}
+			want := map[string]any{"title": "Made", "space_id": pageID1, "parent_id": pageID1}
+			maps.Copy(want, extra)
+			if got := bodyOf(t, sent[0]); !maps.Equal(got, want) {
+				t.Errorf("the body is %v, want %v", got, want)
+			}
+		})
+	}
+}
+func TestCreatePageWithoutAKindStillMakesAPageFromMarkdownAndPublishesIt(t *testing.T) {
+	api := &fakeAPI{answer: madeItem}
+	text, failed := callTool(t, connect(t, api, everyScope), "create_page",
+		map[string]any{"space_id": pageID1, "title": "Notes", "markdown": "First."})
+	if failed {
+		t.Fatal(text)
+	}
+	sent := api.requests()
+	if len(sent) != 2 || sent[1].Path != "/api/v1/pages/"+pageID1+"/publish" {
+		t.Fatalf("create_page sent %+v", sent)
+	}
+	if body := bodyOf(t, sent[0]); body["kind"] != nil || body["link"] != nil {
+		t.Errorf("a plain page was sent with a kind or an address: %v", body)
+	}
+}
+
+// A call that cannot make sense is refused before anything is sent, with words that say why.
+func TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything(t *testing.T) {
+	for why, tc := range map[string]struct {
+		args map[string]any
+		said string
+	}{
+		"a page without text":          {map[string]any{}, "markdown"},
+		"a page of a kind named page":  {map[string]any{"kind": "page"}, "markdown"},
+		"a link entry without address": {map[string]any{"kind": "link"}, "link"},
+		"an address on a page":         {map[string]any{"markdown": "x", "link": "https://example.com"}, "link"},
+		"an address on a folder":       {map[string]any{"kind": "folder", "link": "https://example.com"}, "link"},
+		"text on a folder":             {map[string]any{"kind": "folder", "markdown": "x"}, "markdown"},
+		"text on a link entry":         {map[string]any{"kind": "link", "link": "https://example.com", "markdown": "x"}, "markdown"},
+		"a kind that is none":          {map[string]any{"kind": "post", "markdown": "x"}, "kind"},
+		"a kind of the wrong case":     {map[string]any{"kind": "Folder"}, "kind"},
+	} {
+		api := &fakeAPI{answer: madeItem}
+		text, failed := createWith(t, api, tc.args)
+		if !failed || !strings.Contains(text, tc.said) {
+			t.Errorf("%s: not refused in words that name %q: %v %s", why, tc.said, failed, text)
+		}
+		if sent := api.requests(); len(sent) != 0 {
+			t.Errorf("%s: the refused call sent %+v", why, sent)
+		}
+	}
+}
+
+// createPageSchema is the input schema of create_page as an assistant sees it.
+func createPageSchema(t *testing.T) (required []string, properties map[string]map[string]any) {
+	t.Helper()
+	for _, tool := range listTools(t, connect(t, &fakeAPI{answer: aPage}, everyScope)) {
+		if tool.Name != "create_page" {
+			continue
+		}
+		raw, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Required   []string                  `json:"required"`
+			Properties map[string]map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatal(err)
+		}
+		return schema.Required, schema.Properties
+	}
+	t.Fatal("create_page is not offered")
+	return nil, nil
+}
+
+func TestCreatePageOffersTheKindsAThePersonCanMake(t *testing.T) {
+	required, properties := createPageSchema(t)
+	if kinds, _ := properties["kind"]["enum"].([]any); !slices.Equal(kinds, []any{"page", "folder", "link", "database"}) {
+		t.Errorf("the kinds offered are %v", kinds)
+	}
+	for _, name := range []string{"markdown", "kind", "link"} {
+		if slices.Contains(required, name) {
+			t.Errorf("%s is required for every call, though only some kinds need it", name)
+		}
+	}
+}

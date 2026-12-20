@@ -554,7 +554,7 @@ test('the add button of Content and the order and view menu replace the row of t
   await page.getByRole('menuitemradio', { name: 'Tree' }).click();
 
   await page.getByRole('button', { name: 'Create in this space' }).click();
-  await page.getByRole('menuitem', { name: 'New page' }).click();
+  await page.getByRole('menuitem', { name: 'Page', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'New page' })).toBeVisible();
 });
 
