@@ -83,6 +83,10 @@ type Job struct {
 	// firstClaim says it was claimed for the first time. Only claimNext sets them.
 	waited     time.Duration
 	firstClaim bool
+
+	// claimedAt is the start that the claim of the running job wrote. A job that is retried keeps its
+	// id, so the start tells this claim from a later one of the same job.
+	claimedAt time.Time
 }
 
 // Handler does the work of one job kind. Its result is stored for the user.
@@ -428,8 +432,8 @@ func (s *Service) claimNext(ctx context.Context, kinds []string) (Job, bool, err
 					continue
 				}
 			}
-			_, err = tx.Exec(ctx, "UPDATE jobs SET status = 'running', started_at = now(), heartbeat_at = now() WHERE id = $1", j.ID)
-			return err
+			return tx.QueryRow(ctx, "UPDATE jobs SET status = 'running', started_at = now(), heartbeat_at = now() WHERE id = $1 RETURNING started_at",
+				j.ID).Scan(&j.claimedAt)
 		}
 		return pgx.ErrNoRows
 	})
@@ -485,20 +489,17 @@ func (s *Service) runClaimed(ctx context.Context, j Job, asked time.Time) error 
 	jobCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stopBeating := s.keepRenewing(jobCtx, cancel, renewal{timing: s.beat, since: asked, what: "job: the heartbeat",
-		attrs: []any{"job", j.ID, "kind", j.Kind}, renew: func(ctx context.Context) (bool, error) { return s.showAlive(ctx, j.ID) }})
+		attrs: []any{"job", j.ID, "kind", j.Kind}, renew: func(ctx context.Context) (bool, error) { return s.showAlive(ctx, j) }})
 	result, runErr := s.runTimed(jobCtx, j)
 	stopBeating()
-	// Every write below changes the job only while it still runs: another worker may have settled
-	// it as left behind while this one was cut off from the database, and that end stays.
+	// Every write below changes the job only while this claim still holds it: another worker may
+	// have settled it as left behind while this one was cut off from the database, and an
+	// administrator may have retried it and another worker claimed it since. That end, or that
+	// claim, stays.
 	if errors.Is(runErr, ErrNotYet) {
 		requeue, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		// started_at marks when the job last tried, and the claim takes it a second after. A
-		// longer rest moves it on, so the claim takes the job that much later.
-		_, err := s.pool.Exec(requeue, `UPDATE jobs SET status = 'queued',
-			started_at = CASE WHEN $2 > 0 THEN now() + make_interval(secs => $2) ELSE started_at END WHERE id = $1 AND status = 'running'`,
-			j.ID, restBeyondASecond(runErr).Seconds())
-		return err
+		return s.requeue(requeue, j, runErr)
 	}
 	if errors.Is(runErr, errCutShort) && !errors.Is(runErr, ErrCancelled) {
 		return s.settleCutShort(ctx, jobCtx, j, runErr)
@@ -527,13 +528,14 @@ func (s *Service) runClaimed(ctx context.Context, j Job, asked time.Time) error 
 	return s.storeEnd(store, j, status, body)
 }
 
-// storeEnd stores how a job ended, while it still runs. A job that failed is settled by its kind
+// storeEnd stores how a job ended, while its claim still holds it. A job that failed is settled by its kind
 // in the same transaction, as a job a stopped worker left: a failure, such as a panic, may have
 // left what the job was for unfinished. When its kind cannot settle it, nothing is stored and the
 // job stays running, so the look for left jobs settles it.
 func (s *Service) storeEnd(ctx context.Context, j Job, status string, body []byte) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE jobs SET status = $2, result = $3, finished_at = now() WHERE id = $1 AND status = 'running'", j.ID, status, body)
+		tag, err := tx.Exec(ctx, "UPDATE jobs SET status = $2, result = $3, finished_at = now() WHERE id = $1 AND status = 'running' AND started_at = $4",
+			j.ID, status, body, j.claimedAt)
 		if err != nil || tag.RowsAffected() == 0 || status != StatusFailed {
 			return err
 		}
@@ -548,15 +550,40 @@ func (s *Service) storeEnd(ctx context.Context, j Job, status string, body []byt
 	})
 }
 
-// showAlive renews the heartbeat of a running job. It reports false when the job no longer runs
-// here: another worker settled it as left behind.
-func (s *Service) showAlive(ctx context.Context, id uuid.UUID) (bool, error) {
-	tag, err := s.renewals.Exec(ctx, "UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND status = 'running'", id)
+// requeue puts a job whose handler said it is too early back in the queue, while its claim holds it.
+func (s *Service) requeue(ctx context.Context, j Job, runErr error) error {
+	// started_at marks when the job last tried, and the claim takes it a second after. A longer
+	// rest moves it on, so the claim takes the job that much later.
+	_, err := s.pool.Exec(ctx, `UPDATE jobs SET status = 'queued',
+		started_at = CASE WHEN $2 > 0 THEN now() + make_interval(secs => $2) ELSE started_at END WHERE id = $1 AND status = 'running' AND started_at = $3`,
+		j.ID, restBeyondASecond(runErr).Seconds(), j.claimedAt)
+	return err
+}
+
+// showAlive renews the heartbeat of a running job, under its claim. It reports false when the job
+// no longer runs here: another worker settled it as left behind, and it may have been retried and
+// claimed again since.
+func (s *Service) showAlive(ctx context.Context, j Job) (bool, error) {
+	tag, err := s.renewals.Exec(ctx, "UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND "+heldBy, j.ID, j.claimedAt)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
 }
+
+// Holds says, in the caller's transaction, whether j still runs under the claim that started its
+// handler. A module whose job writes what another job may have taken over since checks it in the
+// transaction of that write: a job that was failed as left behind, retried and claimed again keeps
+// its id, and only the claim tells the two holders apart.
+func (s *Service) Holds(ctx context.Context, tx pgx.Tx, j Job) (bool, error) {
+	var held bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND "+heldBy+")", j.ID, j.claimedAt).Scan(&held)
+	return held, err
+}
+
+// heldBy matches a job, whose id is the statement's $1, that still runs under the claim whose start
+// is its $2.
+const heldBy = "status = 'running' AND started_at = $2"
 
 func (s *Service) run(ctx context.Context, j Job) (result any, err error) {
 	h, ok := s.handlers[j.Kind]
@@ -594,7 +621,7 @@ func (s *Service) settleCutShort(ctx, jobCtx context.Context, j Job, cause error
 	// A fresh context: the end must be stored even during shutdown.
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	_, err := s.settle(settle, j.ID, leftJob{where: "status = 'running'", reason: reason})
+	_, err := s.settle(settle, j.ID, leftJob{where: "status = 'running' AND started_at = @claim", args: pgx.NamedArgs{"claim": j.claimedAt}, reason: reason})
 	return err
 }
 
