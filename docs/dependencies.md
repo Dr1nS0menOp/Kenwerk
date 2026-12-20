@@ -98,7 +98,7 @@ They check the deployment templates in `scripts/deploy-check.sh` and the CI job 
 
 ## Load test (CI only, never in the product)
 
-The CI job `load-smoke` runs k6 against the real binary on every push and pull request (wave LT1), through `scripts/load/smoke.sh`, which pins it by version and by the sha256 of its release archive. The manual stress test of `scripts/stress/` uses the same tool. Nothing of it ends up in the binary, the packages or the images.
+The CI job `load-smoke` runs k6 against the real binary on every push and pull request (wave LT1), through `scripts/load/smoke.sh`, which pins it by version and by the sha256 of its release archive; `scripts/browser-work/k6.sh` keeps the same pin for the measurements of wave BW0. The manual stress test of `scripts/stress/` uses the same tool. Nothing of it ends up in the binary, the packages or the images.
 
 | Tool | Licence | Why | Approved |
 |---|---|---|---|
