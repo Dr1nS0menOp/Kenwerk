@@ -398,6 +398,29 @@ OTLP metrics, OTLP logs and tracing from the browser stay after 1.0, as the prod
 7. **A scanner for files (SEC-333, FIL-021).** Recommended: not before 1.0. The release notes of 1.0 record the deviation that SEC-333 describes, and the hook for a scanner that runs as a separate program is the first wave after 1.0.
 8. **The lines that ask for a lawyer** (SEC-916, SEC-918, SEC-927, SEC-932, SEC-933, SEC-941, SEC-1042). There is no budget for one (ADR-029). Recommended: wave CD1 writes starting texts that say no lawyer read them, and the call for volunteers at the beta asks for one.
 
+## 5.11 The waves of spec 127 (study CR, 2026-12-20)
+
+Study CR planned the create menu of ten entries, more rule templates, an AI connection, live documents, smart links and Nextcloud (spec 127, ADR-061). The product owner answered its questions on 2026-12-20: **every wave comes before 1.0**, since all 1.0 work comes first and the only after-1.0 work is what was already named (OpenTelemetry). The request about the slash menu was withdrawn, so SL1 and SL2 are dropped and SL3 keeps only the link card that Nextcloud needs. The waves, with their lines, sizes and models, are in spec 127, section "Waves": 13 build waves, about 94 hours, plus a study of whiteboards (WB) and the waves it plans. They join the waves before 1.0 in this build order, behind the waves already ordered above unless the product owner moves them.
+
+The waves of this chapter keep their lines: SPC-111, SPC-112, SPC-115 and SPC-117 stay in TE1 (which uses the catalogue of CR1, SPC-163), EDT-200 and EDT-219 to EDT-221 in ED1, EDT-192 to EDT-195 in BT1, BLK-076 in BK1 and the database entries in DB1. NC2 and SL3 change the format, so they wait for SG5 like ED1, BK1, BK2 and DB1. Spec 126 (branch `study-office`) adds its own section; whichever lands second numbers its section after the other.
+
+| # | Wave | Size | Model | Starts when |
+|---|---|---|---|---|
+| 1 | CR1 | M | Sonnet | now |
+| 2 | AT1 | L | Sonnet, Opus review of building a definition from a template | now |
+| 3 | NC1 | L | Opus, whole wave | now |
+| 4 | CR2 | L | Opus, whole wave | CR1 has landed |
+| 5 | CR3 | L | Sonnet, Opus review of the publish task and thinning | CR1 has landed |
+| 6 | CR4 | L | Opus, whole wave | CR1 has landed |
+| 7 | CR4b | M | Sonnet, Opus review of the two adapters | CR4 has landed |
+| 8 | AT2 | M | Sonnet, Opus review of the new recipient and trigger | AT1 has landed |
+| 9 | AT3 | M | Sonnet, Opus review of the AI steps | AT1 and CR4 have landed |
+| 10 | NC2 | L | Sonnet, Opus review of the node, the cards and the copy | NC1 and SG5 have landed |
+| 11 | SL3 | M | Opus, whole wave | CR2 and SG5 have landed |
+| 12 | NC3 | M | Sonnet, Opus review of share links | NC2 and SL3 have landed |
+| 13 | CR5 | S | Sonnet | spec 126's OF2 has landed |
+| 14 | WB | study | Opus | now; its waves follow it |
+
 ## Sources
 
 This chapter rests on the repository alone, at commit `e68e9971`: the blueprint, the specs 068, 075, 103, 105 and 106, `docs/beta-criteria.md`, `docs/promises.md`, the code and its tests. Nothing outside the repository was read for it. The figures for how long a wave takes and how many lines it closes were measured on the history of `main`.

@@ -60,6 +60,18 @@ Read on 2026-11-29 for behaviour only, through a tool that returns a summary, fo
 
 The names of the parts of tracked changes in Word and ODT files come from the published standards, ISO/IEC 29500-1 and OpenDocument 1.3. The facts about libraries, which are permissively licensed and may be read, are listed with their sources in spec 105.
 
+## The create menu, the slash menu, rule templates and Nextcloud (spec 127)
+
+Read on 2026-12-20 for behaviour only, through a tool that returns a summary, for the lines SPC-163 to SPC-165, EDT-240 to EDT-246, BLK-091, BLK-092, ORG-087, ORG-088, OTH-053 to OTH-055 and PLT-185 to PLT-206. Two pictures the product owner made of another wiki's create menu and gallery of automation templates were looked at for what they offer and how it is grouped; they are not in the repository, and no text, icon or layout of them was copied (ADR-045's conditions). The order of the create menu is the product owner's own list, and the grouping of the gallery into sections, and several template ideas, follow what the picture of the gallery offers, under the same conditions; the templates themselves are built from Kenwerk's own parts.
+
+- `https://support.atlassian.com/confluence-cloud/docs/what-are-macros/`
+- `https://support.atlassian.com/confluence-cloud/docs/insert-elements-into-a-page`
+- `https://community.developer.atlassian.com/t/rfc-140-updating-categories-in-the-editors-element-browser/101855/1.md`
+- Search summaries of `https://support.atlassian.com/confluence-cloud/docs/create-and-collaborate-in-real-time-with-live-docs/`, `https://support.atlassian.com/confluence-cloud/docs/get-started-with-smart-link-embeds/`, `https://confluence.atlassian.com/doc/widget-connector-macro-171180449.html` and `https://confluence.atlassian.com/conf80/view-file-macro-1188408084.html`
+- Nextcloud's documentation, for its interfaces: `https://docs.nextcloud.com/server/latest/admin_manual/configuration_server/oauth2.html`, `https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html`, `https://docs.nextcloud.com/server/latest/developer_manual/digging_deeper/reference.html`, `https://docs.nextcloud.com/server/latest/developer_manual/client_apis/OCS/ocs-share-api.html` and `https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html`. No Nextcloud source code was read.
+
+The 39 rule templates were made from Kenwerk's own catalogue of triggers, conditions and actions, not from the other product's templates. The familiar names added as keywords (EDT-241) are general words for kinds of block.
+
 ## What came from elsewhere
 
 Names, numbers and defaults in chapters 1 to 13 are our own choices unless the behaviour itself required them. Standards are cited where used: WCAG 2.2, RFC 6238, OpenID Connect, SCIM 2.0, WebAuthn, CommonMark, iCalendar and WebDAV. The chapters on identity, permissions, audit and operations come from our own blueprint and specs.

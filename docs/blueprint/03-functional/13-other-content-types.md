@@ -4,16 +4,19 @@ The study also found content types beyond pages and blog posts. None of these is
 
 ## 13.1 Always-live documents
 
-- **OTH-001** · later · A document with no publish step: edits are visible at once to everyone with access.
-- **OTH-002** · later · Versions are made automatically after a pause in editing, and can be compared and restored.
-- **OTH-003** · later · A reader can switch to a read-only view to avoid accidental edits.
-- **OTH-004** · later · A live document can become a normal page, and back, with its history kept.
-- **OTH-005** · later · It needs editing at the same time (COL-088) first.
+- **OTH-001** · new · A document with no publish step: edits are visible at once to everyone with access. Planned in spec 127, wave CR3: writers see each other at once, readers see the latest automatic version, at most about two minutes behind (OTH-053).
+- **OTH-002** · new · Versions are made automatically after a pause in editing, and can be compared and restored. Planned in spec 127 (OTH-053).
+- **OTH-003** · new · A reader can switch to a read-only view to avoid accidental edits. Planned in spec 127, wave CR3.
+- **OTH-004** · new · A live document can become a normal page, and back, with its history kept. Planned in spec 127, wave CR3.
+- **OTH-005** · new · It needs editing at the same time (COL-088) first. Editing together is built (COL-088); a live document needs the editing service installed (spec 127).
+- **OTH-053** · new · A live document gets an automatic version two minutes after the last change, and at the latest every fifteen minutes while writing goes on, only when its text changed. Readers see the latest automatic version without joining the editing service; its header shows the word Live and its byline when the last version was made. An automatic version sets off no rules, webhooks or feed entries of its own; one hourly digest per live document does. Automatic versions older than a week are thinned to one a day, older than 90 days to one a week, never those made by a person (spec 127).
+- **OTH-054** · new · A live document is created from the create menu, the API (`kind: live`) and MCP, and is offered only while the editing service is installed and never in a space under document control (spec 127).
+- **OTH-055** · new · Watchers of a live document get at most one notification an hour for it, naming who changed it, never one per automatic version (spec 127).
 
 ## 13.2 Whiteboards
 
-- **OTH-006** · later · An endless canvas for several people at once, with notes, shapes, lines, text, images, sections, a timer and voting stamps.
-- **OTH-007** · later · A whiteboard is an item in the page tree, with the same permissions, comments and version history.
+- **OTH-006** · new · An endless canvas for several people at once, with notes, shapes, lines, text, images, sections, a timer and voting stamps. Asked for in the create menu on 2026-12-20; needs its own study (spec 127, WB).
+- **OTH-007** · new · A whiteboard is an item in the page tree, with the same permissions, comments and version history. Asked for in the create menu on 2026-12-20; needs its own study (spec 127, WB).
 - **OTH-008** · later · Notes can be turned into pages or tasks.
 - **OTH-009** · later · A whiteboard can be shown in a page, as a picture that stays up to date.
 - **OTH-025** · later · Beyond OTH-009, the slash menu and the insert menu start a whiteboard from a page: an empty one, or one from a starting layout. It shows in the page at once and stays up to date, and every whiteboard entry in the menus carries the whiteboard's icon. (Whether such a whiteboard is an item in the tree, OTH-007, or belongs to the page needs its own study.)
