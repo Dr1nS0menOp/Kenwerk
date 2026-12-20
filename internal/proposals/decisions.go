@@ -63,11 +63,11 @@ type act struct {
 
 // decided is a row of the index as a report reads it.
 type decided struct {
-	id, space, author     uuid.UUID
+	id, author, decidedBy uuid.UUID
 	state, kind, decision string
 	closers               []uuid.UUID
-	// recentlyClosed says a store closed the row within upgradeWithin.
-	recentlyClosed bool
+	// recent says the row was closed or decided within upgradeWithin.
+	recent bool
 }
 
 // finalState is the state a proposal ends in once its decision is final: the decision itself, or
@@ -79,9 +79,10 @@ func finalState(decision string, decidedBy, author uuid.UUID) string {
 	return decision
 }
 
-// laterWins says whether a later decision replaces an earlier one of the same proposal: only when
-// it removes words the earlier kept, as the editor's merge does (spec 105, section 4.5). For an
-// addition a rejection beats an acceptance; for a removal an acceptance beats a rejection.
+// laterWins says whether a later decision of another person replaces an earlier one of the same
+// proposal: only when it removes words the earlier kept, as the editor's merge does (spec 105,
+// section 4.5). For an addition a rejection beats an acceptance; for a removal an acceptance beats
+// a rejection.
 func laterWins(kind, earlier, later string) bool {
 	switch kind {
 	case "insert":
@@ -90,6 +91,21 @@ func laterWins(kind, earlier, later string) bool {
 		return earlier == decisionRejected && later == decisionAccepted
 	}
 	return false
+}
+
+// replaces says whether a reported decision changes the one a row holds. The same decision changes
+// nothing; the person who decided may always change their mind, as their Undo and a new decision
+// do in the editor; another person's decision replaces it only as laterWins says.
+func replaces(row *decided, decision string, caller uuid.UUID) bool {
+	switch {
+	case row.decision == "":
+		return true
+	case row.decision == decision:
+		return false
+	case row.decidedBy == caller:
+		return true
+	}
+	return laterWins(row.kind, row.decision, decision)
 }
 
 // checkReport refuses a report with a list past MaxReported or an id in two lists, and drops
@@ -124,8 +140,9 @@ func checkReport(r *ReportInput) error {
 // was never known to the server. Withdrawing another person's proposal refuses the whole report.
 // An open proposal keeps its state and carries the decision until the store that sees it leave the
 // text; a proposal that store already closed takes the decision if the caller was editing then and
-// it closed within upgradeWithin. A second decision replaces the first only as laterWins says, and
-// every report is audited, so the record holds both.
+// it closed within upgradeWithin. A second decision replaces the first as replaces says, and a
+// final one only within upgradeWithin, when two people decided at once. Only a row that changed
+// counts and is audited, so a report sent again records nothing more.
 func Report(ctx context.Context, tx pgx.Tx, r ReportInput) (Counts, error) {
 	if err := checkReport(&r); err != nil {
 		return Counts{}, err
@@ -137,7 +154,14 @@ func Report(ctx context.Context, tx pgx.Tx, r ReportInput) (Counts, error) {
 	if err := refuseForeignWithdrawals(rows, r.Withdraw, r.Caller.UserID); err != nil {
 		return Counts{}, err
 	}
-	p := &reporting{ReportInput: r, rows: rows, authors: []uuid.UUID{}, acts: []*act{
+	if len(rows) == 0 {
+		return Counts{}, nil
+	}
+	space, err := spaceOfPage(ctx, tx, r.PageID)
+	if err != nil {
+		return Counts{}, err
+	}
+	p := &reporting{ReportInput: r, rows: rows, space: space, authors: []uuid.UUID{}, acts: []*act{
 		{name: "proposal.accepted", decision: decisionAccepted, ids: r.Accept},
 		{name: "proposal.rejected", decision: decisionRejected, ids: r.Reject},
 		{name: "proposal.withdrawn", decision: decisionRejected, ids: r.Withdraw},
@@ -148,7 +172,7 @@ func Report(ctx context.Context, tx pgx.Tx, r ReportInput) (Counts, error) {
 		}
 	}
 	counts := Counts{Accepted: len(p.acts[0].recorded), Rejected: len(p.acts[1].recorded), Withdrawn: len(p.acts[2].recorded)}
-	if p.space == uuid.Nil {
+	if counts == (Counts{}) {
 		return counts, nil
 	}
 	return counts, p.record(ctx, tx, counts)
@@ -195,7 +219,6 @@ func (p *reporting) apply(ctx context.Context, tx pgx.Tx, a *act) error {
 		if !slices.Contains(p.authors, row.author) {
 			p.authors = append(p.authors, row.author)
 		}
-		p.space = row.space
 	}
 	return nil
 }
@@ -207,15 +230,15 @@ func lockReported(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, pageID uuid.U
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT id, space_id, author_id, state, kind, COALESCE(decision, ''), closed_by,
-			state = 'closed' AND COALESCE(decided_at > now() - make_interval(secs => $3), false)
+	rows, err := tx.Query(ctx, `SELECT id, author_id, COALESCE(decided_by, '00000000-0000-0000-0000-000000000000'),
+			state, kind, COALESCE(decision, ''), closed_by, COALESCE(decided_at > now() - make_interval(secs => $3), false)
 		FROM page_proposals WHERE id = ANY($1) AND page_id = $2 ORDER BY id FOR UPDATE`, ids, pageID, upgradeWithin.Seconds())
 	if err != nil {
 		return nil, err
 	}
 	var d decided
-	_, err = pgx.ForEachRow(rows, []any{&d.id, &d.space, &d.author, &d.state, &d.kind, &d.decision, &d.closers,
-		&d.recentlyClosed}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&d.id, &d.author, &d.decidedBy, &d.state, &d.kind, &d.decision, &d.closers,
+		&d.recent}, func() error {
 		copied := d
 		out[d.id] = &copied
 		return nil
@@ -223,26 +246,27 @@ func lockReported(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, pageID uuid.U
 	return out, err
 }
 
-// decide applies one reported decision to one row, and says whether the report counts: it found
-// a proposal that can be decided, whether or not an earlier decision stays.
+// decide applies one reported decision to one row, and says whether the report counts: whether it
+// changed the row.
 func (p *reporting) decide(ctx context.Context, tx pgx.Tx, row *decided, decision string) (bool, error) {
 	caller := p.Caller.UserID
 	switch row.state {
 	case stateOpen:
-		if row.decision != "" && !laterWins(row.kind, row.decision, decision) {
-			return true, nil
+		if !replaces(row, decision, caller) {
+			return false, nil
 		}
 		// The state stays open until the store that sees the proposal leave the text.
 		return true, outcome{state: stateOpen, decision: decision, by: caller}.write(ctx, tx, row.id)
 	case stateClosed:
 		// Only the person whose editing closed it, and only soon after, turns it into a decision.
-		if !slices.Contains(row.closers, caller) || !row.recentlyClosed {
+		if !slices.Contains(row.closers, caller) || !row.recent {
 			return false, nil
 		}
 		return true, outcome{state: finalState(decision, caller, row.author), decision: decision, by: caller}.write(ctx, tx, row.id)
 	case decisionAccepted, decisionRejected, stateWithdrawn:
-		if !laterWins(row.kind, row.decision, decision) {
-			return true, nil
+		// A final decision changes only soon after it: two people who decided at once.
+		if !row.recent || !replaces(row, decision, caller) {
+			return false, nil
 		}
 		return true, outcome{state: finalState(decision, caller, row.author), decision: decision, by: caller}.write(ctx, tx, row.id)
 	}

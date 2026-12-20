@@ -4795,7 +4795,9 @@ mutate "suggest mode is turned on while an older release runs" internal/features
 # Suggest mode, deciding (spec 105, wave SG3): only someone who may edit lists or decides; the
 # decider is always the caller; only its author withdraws a proposal; a closed proposal takes a
 # decision only from its closer and only soon after; a decision still in the text after five
-# seconds was undone; a credential never reports decisions as applied in an editor.
+# seconds was undone; a credential never reports decisions as applied in an editor; a final
+# decision changes only soon after it; its decider may change their mind; a report that changes
+# nothing records nothing; a moved page records its decisions, and keeps its rows, in its new space.
 mutate "deciding without the edit check" internal/proposals/service.go \
   's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestOnlySomeoneWhoMayEditListsOrDecidesProposals$'
 mutate "the list of proposals for someone who may not edit" internal/proposals/service.go \
@@ -4805,9 +4807,19 @@ mutate "a decision is recorded for another person than the caller" internal/prop
 mutate "someone withdraws another person's proposal" internal/proposals/decisions.go \
   's.replace("if row, ok := rows[id]; ok \x26\x26 row.author != caller {", "if row, ok := rows[id]; false \x26\x26 ok \x26\x26 row.author != caller {")' $app -run '^TestOnlyItsAuthorWithdrawsAProposal$'
 mutate "a closed proposal takes the decision of someone who did not close it" internal/proposals/decisions.go \
-  's.replace("if !slices.Contains(row.closers, caller) || !row.recentlyClosed {", "if !row.recentlyClosed {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
+  's.replace("if !slices.Contains(row.closers, caller) || !row.recent {", "if !row.recent {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
 mutate "a closed proposal takes a decision long after it closed" internal/proposals/decisions.go \
-  's.replace("if !slices.Contains(row.closers, caller) || !row.recentlyClosed {", "if !slices.Contains(row.closers, caller) {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
+  's.replace("if !slices.Contains(row.closers, caller) || !row.recent {", "if !slices.Contains(row.closers, caller) {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
+mutate "a final decision is replaced long after it" internal/proposals/decisions.go \
+  's.replace("if !row.recent || !replaces(row, decision, caller) {", "if !replaces(row, decision, caller) {")' $app -run '^TestAFinalDecisionIsReplacedOnlySoonAfterIt$'
+mutate "the person who decided cannot change their mind" internal/proposals/decisions.go \
+  's.replace("\tcase row.decidedBy == caller:\n\t\treturn true\n", "")' $app -run '^TestThePersonWhoDecidedMayChangeTheirMind$'
+mutate "a report that changes nothing is counted and audited" internal/proposals/decisions.go \
+  's.replace("\tcase row.decision == decision:\n\t\treturn false\n", "")' $app -run '^TestAReportThatChangesNothingRecordsNothing$'
+mutate "a decision is recorded without the space the page is in" internal/proposals/decisions.go \
+  's.replace("space, err := spaceOfPage(ctx, tx, r.PageID)", "space, err := uuid.Nil, error(nil)")' $app -run '^TestADecisionAfterAMoveIsRecordedInTheNewSpace$'
+mutate "the rows of proposals stay in the old space after a move" internal/proposals/proposals.go \
+  's.replace("UPDATE page_proposals SET space_id = $2 WHERE page_id = ANY($1)", "UPDATE page_proposals SET space_id = space_id WHERE page_id = ANY($1)")' $app -run '^TestAMoveTakesEveryRowOfTheBranchAlong$'
 mutate "a store right after a decision undoes it" internal/proposals/proposals.go \
   's.replace("if r.decision == \x22\x22 || !r.staleDecision {", "if r.decision == \x22\x22 {")' $app -run '^TestAReportBeforeTheStoreThatSeesTheProposalLeaveMakesItAccepted$'
 mutate "a decision undone in the editor stays and credits its decider" internal/proposals/proposals.go \

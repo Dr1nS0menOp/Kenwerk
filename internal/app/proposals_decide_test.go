@@ -242,10 +242,83 @@ func TestOfTwoDecisionsOnOneProposalTheOneThatRemovesWordsCounts(t *testing.T) {
 	c.wantProposal(proposalID(1), "rejected", other.id, "rejected")
 	c.wantProposal(proposalID(2), "rejected", c.editor.id, "rejected")
 	c.wantProposal(proposalID(3), "accepted", other.id, "accepted")
-	// The record holds every report, also the one that did not count.
-	if a, r := c.e.auditActions("proposal.accepted"), c.e.auditActions("proposal.rejected"); a != 3 || r != 3 {
+	// The record holds every report that changed a row; the acceptance that lost changed none.
+	if a, r := c.e.auditActions("proposal.accepted"), c.e.auditActions("proposal.rejected"); a != 2 || r != 3 {
 		t.Fatalf("%d acceptances and %d rejections recorded", a, r)
 	}
+}
+
+// A final decision is taken over by another decider only soon after it, when two people decided at
+// once; later, a stray report cannot undo it, restart its retention or take its author off a
+// version.
+func TestAFinalDecisionIsReplacedOnlySoonAfterIt(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	other := c.writer("other@example.com")
+	c.mustStore(proposing(added(proposalID(1), w.id), added(proposalID(2), w.id)), w.id)
+	c.decide(c.editor, []string{proposalID(1), proposalID(2)}, nil, nil)
+	c.mustStore(para("Start. word01 word02"), c.editor.id)
+	c.wantProposal(proposalID(1), "accepted", c.editor.id, "accepted")
+	c.e.sql("UPDATE page_proposals SET decided_at = now() - interval '11 minutes' WHERE id = $1", proposalID(1))
+	wantCounted(t, c.decide(other, nil, []string{proposalID(1)}, nil), "rejected", 0)
+	c.wantProposal(proposalID(1), "accepted", c.editor.id, "accepted")
+	if c.e.auditActions("proposal.rejected") != 0 {
+		t.Fatal("a report that changed nothing was audited")
+	}
+	c.e.wantRows(1, "SELECT count(*) FROM outbox_events WHERE type = 'proposal.decided'")
+	// Within the time two people can decide at once, the one that removes words still counts.
+	wantCounted(t, c.decide(other, nil, []string{proposalID(2)}, nil), "rejected", 1)
+	c.wantProposal(proposalID(2), "rejected", other.id, "rejected")
+}
+
+// The same person may change their mind: their later decision replaces their earlier one, also
+// where it keeps words the earlier one removed (spec 105, section 4.5, "Undo").
+func TestThePersonWhoDecidedMayChangeTheirMind(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	other := c.writer("other@example.com")
+	c.mustStore(proposing(removed(proposalID(1), w.id), added(proposalID(2), w.id), added(proposalID(3), w.id)), w.id)
+	// A removal accepted, taken back with Undo, then rejected: the words stay.
+	c.decide(c.editor, []string{proposalID(1)}, nil, nil)
+	wantCounted(t, c.decide(c.editor, nil, []string{proposalID(1)}, nil), "rejected", 1)
+	c.wantProposal(proposalID(1), "rejected", c.editor.id, "open")
+	// An addition rejected, then accepted by the same person.
+	c.decide(c.editor, nil, []string{proposalID(2)}, nil)
+	wantCounted(t, c.decide(c.editor, []string{proposalID(2)}, nil, nil), "accepted", 1)
+	c.wantProposal(proposalID(2), "accepted", c.editor.id, "open")
+	// Two different people: the earlier rejection of an addition still stays.
+	c.decide(c.editor, nil, []string{proposalID(3)}, nil)
+	wantCounted(t, c.decide(other, []string{proposalID(3)}, nil, nil), "accepted", 0)
+	c.wantProposal(proposalID(3), "rejected", c.editor.id, "open")
+	c.mustStore(para("Start. word01 word02"), c.editor.id)
+	c.wantProposal(proposalID(1), "rejected", c.editor.id, "rejected")
+	c.wantProposal(proposalID(2), "accepted", c.editor.id, "accepted")
+}
+
+// A report sent twice records once: only a row that changes counts, is audited and is told.
+func TestAReportThatChangesNothingRecordsNothing(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	c.mustStore(proposing(added(proposalID(1), w.id)), w.id)
+	wantCounted(t, c.decide(c.editor, []string{proposalID(1)}, nil, nil), "accepted", 1)
+	wantCounted(t, c.decide(c.editor, []string{proposalID(1)}, nil, nil), "accepted", 0)
+	if n := c.e.auditActions("proposal.accepted"); n != 1 {
+		t.Fatalf("%d audit events for one decision", n)
+	}
+	c.e.wantRows(1, "SELECT count(*) FROM outbox_events WHERE type = 'proposal.decided'")
+}
+
+// A page moved to another space reports its decisions there.
+func TestADecisionAfterAMoveIsRecordedInTheNewSpace(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	c.mustStore(proposing(added(proposalID(1), w.id)), w.id)
+	target, _ := c.editor.space("DST")
+	c.editor.ok("POST", "/api/v1/pages/"+c.page+"/move", map[string]any{"space_id": target})
+	c.decide(c.editor, []string{proposalID(1)}, nil, nil)
+	c.e.wantRows(1, "SELECT count(*) FROM page_proposals WHERE id = $1 AND space_id::text = $2", proposalID(1), target)
+	c.e.wantRows(1, "SELECT count(*) FROM audit_entries WHERE action = 'proposal.accepted' AND space_id::text = $1", target)
+	c.e.wantRows(1, "SELECT count(*) FROM outbox_events WHERE type = 'proposal.decided' AND payload->>'space_id' = $1", target)
 }
 
 func TestOnlyItsAuthorWithdrawsAProposal(t *testing.T) {

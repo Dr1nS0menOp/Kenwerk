@@ -211,7 +211,24 @@ func (f *follower) readSpace(ctx context.Context, tx pgx.Tx) error {
 	if f.spaceID != uuid.Nil {
 		return nil
 	}
-	return tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", f.PageID).Scan(&f.spaceID)
+	var err error
+	f.spaceID, err = spaceOfPage(ctx, tx, f.PageID)
+	return err
+}
+
+// spaceOfPage is the space a page is in now. Rows of the index keep a space too, but a report and a
+// store read the page's, so a page that was moved is recorded in the space it is in.
+func spaceOfPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (uuid.UUID, error) {
+	var space uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", pageID).Scan(&space)
+	return space, err
+}
+
+// MoveToSpace keeps the rows of moved pages in step with the space they are in now; the move of a
+// page calls it in its own transaction.
+func MoveToSpace(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+	_, err := tx.Exec(ctx, "UPDATE page_proposals SET space_id = $2 WHERE page_id = ANY($1)", pageIDs, spaceID)
+	return err
 }
 
 // refresh rewrites what an open proposal says, only when it changed (rule 6).
