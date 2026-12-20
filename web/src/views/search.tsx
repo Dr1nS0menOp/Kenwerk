@@ -686,7 +686,7 @@ export function SearchView() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           aria-label={t('search.title')}
-          className="grow"
+          className="spread"
         />
         <button type="submit" className="primary">
           {t('common.search')}

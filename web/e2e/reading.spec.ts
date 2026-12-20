@@ -80,6 +80,22 @@ test('a chosen theme beats the system, and is right after a reload', async ({ pa
   await checkAccessibility(page);
 });
 
+test('printing with dark chosen prints in light colours (spec 123, D24)', async ({ page }) => {
+  await page.goto('/me/preferences');
+  await page.getByLabel('Theme').selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  try {
+    expect(await background()).toBe('rgb(17, 22, 31)');
+    await page.emulateMedia({ media: 'print' });
+    expect(await background()).toBe('rgb(255, 255, 255)');
+  } finally {
+    await page.emulateMedia({ media: 'screen' });
+    await page.getByLabel('Theme').selectOption('system');
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme', /./);
+  }
+});
+
 test('the panels of the sidebar show where a person has been', async ({ page }) => {
   const space = await newSpace(page, 'Menu space');
   const id = await publishedPage(page, space.id, 'Menu page', 'text');

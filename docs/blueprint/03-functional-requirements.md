@@ -109,6 +109,7 @@ Details are in 06 and 07.
 - Runs on Docker, Kubernetes and LXC (Proxmox).
 - WCAG 2.2 AA.
 - All text translatable, and right-to-left ready.
+- Runs in Chrome and Edge 123, Firefox 120 and Safari 17.5 or newer, the first versions with the CSS function `light-dark()` that every colour uses (spec 123, D8).
 
 ## After 1.0
 

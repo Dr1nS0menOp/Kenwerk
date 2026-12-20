@@ -7,13 +7,18 @@ import {
   checkCollisions,
   checkContrast,
   checkCss,
+  checkLegacyColours,
   checkScreenPictures,
   checkSource,
   checkUnusedTokens,
   checkUtility,
   classNamesIn,
+  CONTRAST_PAIRS,
   contrastRatio,
+  legacySheets,
+  parseContrastPairs,
   parseTokens,
+  SEMANTIC_COLOURS,
 } from './check-design.mjs';
 
 const tokens = new Map([
@@ -138,18 +143,74 @@ describe('contrast', () => {
     expect(dark.get('--size')).toBe('1px');
   });
 
+  const pair = (foreground, background, minimum) => ({ foreground, background, minimum });
+
   it('checks the light and the dark theme separately', () => {
-    const problems = messages(checkContrast(parseTokens(css), [['a', 'b', 4.5]]));
-    expect(problems).toMatch(/light: a on b is 4\.48:1/);
-    expect(problems).toMatch(/dark: a on b is 1\.66:1/);
+    const problems = messages(checkContrast(parseTokens(css), [pair('--color-a', '--color-b', 4.5)]));
+    expect(problems).toMatch(/light: --color-a on --color-b is 4\.48:1/);
+    expect(problems).toMatch(/dark: --color-a on --color-b is 1\.66:1/);
   });
 
   it('accepts a pair that passes', () => {
-    expect(checkContrast(parseTokens(css), [['a', 'b', 1.5]])).toEqual([]);
+    expect(checkContrast(parseTokens(css), [pair('--color-a', '--color-b', 1.5)])).toEqual([]);
   });
 
   it('refuses a pair without a token', () => {
-    expect(messages(checkContrast(parseTokens(css), [['nope', 'b', 3]]))).toMatch(/no such token/);
+    expect(messages(checkContrast(parseTokens(css), [pair('--color-nope', '--color-b', 3)]))).toMatch(
+      /no such token/,
+    );
+  });
+
+  it('follows a token that names another one, in each theme', () => {
+    const aliased = `:root { --color-a: var(--color-grey); --color-grey: light-dark(#777777, #333333);
+      --color-b: var(--color-page); --color-page: light-dark(#ffffff, #000000); }`;
+    const problems = messages(checkContrast(parseTokens(aliased), [pair('--color-a', '--color-b', 4.5)]));
+    expect(problems).toMatch(/light: --color-a on --color-b is 4\.48:1/);
+    expect(problems).toMatch(/dark: --color-a on --color-b is 1\.66:1/);
+  });
+
+  it('refuses a token that names a missing token or itself, instead of passing it', () => {
+    const broken = `:root { --color-a: var(--color-gone); --color-b: var(--color-c); --color-c: var(--color-b);
+      --color-d: #ffffff; }`;
+    const tokens = parseTokens(broken);
+    expect(messages(checkContrast(tokens, [pair('--color-a', '--color-d', 1)]))).toMatch(/no such token/);
+    expect(messages(checkContrast(tokens, [pair('--color-b', '--color-d', 1)]))).toMatch(/no such token/);
+  });
+
+  it('refuses a value that is no hexadecimal colour, instead of passing it', () => {
+    const named = ':root { --color-a: rgb(0 0 0); --color-b: #ffffff; }';
+    expect(messages(checkContrast(parseTokens(named), [pair('--color-a', '--color-b', 1)]))).toMatch(
+      /not a hexadecimal colour: --color-a/,
+    );
+  });
+});
+
+describe('the contrast pairs file', () => {
+  it('holds the pairs as token names and minimum ratios', () => {
+    const pairs = parseContrastPairs(
+      '{"pairs": [{"foreground": "--color-a", "background": "--color-b", "minimum": 4.5}]}',
+    );
+    expect(pairs).toEqual([{ foreground: '--color-a', background: '--color-b', minimum: 4.5 }]);
+  });
+
+  it.each([
+    ['no list of pairs', '{}'],
+    ['a pair without a minimum', '{"pairs": [{"foreground": "--color-a", "background": "--color-b"}]}'],
+    [
+      'a minimum below 1',
+      '{"pairs": [{"foreground": "--color-a", "background": "--color-b", "minimum": 0}]}',
+    ],
+    [
+      'a name that is no token',
+      '{"pairs": [{"foreground": "ink", "background": "--color-b", "minimum": 3}]}',
+    ],
+  ])('refuses %s', (_name, text) => {
+    expect(() => parseContrastPairs(text)).toThrow(/contrast-pairs\.json/);
+  });
+
+  it('is the list the project is checked against, and names only colour tokens', () => {
+    expect(CONTRAST_PAIRS.length).toBeGreaterThan(50);
+    expect(CONTRAST_PAIRS.every((p) => p.foreground.startsWith('--color-'))).toBe(true);
   });
 });
 
@@ -332,6 +393,51 @@ describe('utilities', () => {
   it('refuses a semantic class that Tailwind would also generate, in a layer above it', () => {
     expect(messages(checkCollisions(new Set(['grid', 'menu-list']), utilities))).toBe(
       'class that Tailwind also generates, rename it: grid',
+    );
+  });
+});
+
+describe('the names wave UI1 retired or gave a new meaning', () => {
+  it.each([
+    ['grow', /renamed in wave UI1.*spread/],
+    ['grid', /renamed in wave UI1.*tiled/],
+    ['table-cell', /renamed in wave UI1.*cell-corner/],
+    ['zoom-120', /renamed in wave UI1.*zoom-step-120/],
+  ])('refuses the class %s in markup, though Tailwind would generate it', (className, expected) => {
+    const generating = { tokens: themeTokens, generate: (names) => names.map((n) => `.${n} { order: 1; }`) };
+    const source = `<p className="menu-list ${className}" />`;
+    expect(messages(checkSource('src/views/x.tsx', source, new Set(['menu-list']), generating))).toMatch(
+      expected,
+    );
+  });
+
+  it('accepts the new names', () => {
+    const known = new Set(['spread', 'tiled', 'cell-corner', 'zoom-step-120']);
+    const source = '<p className="spread tiled cell-corner zoom-step-120" />';
+    expect(checkSource('src/views/x.tsx', source, known, utilities)).toEqual([]);
+  });
+
+  it('finds the legacy sheets from the layer app.css imports them into', () => {
+    const entry = `@import './tokens.css' layer(theme);\n@import './base.css' layer(legacy);
+      @import "./layout.css" layer(legacy);\n@import './kenwerk-style.css' layer(components);`;
+    expect(legacySheets(entry)).toEqual(['base.css', 'layout.css']);
+  });
+
+  it('refuses a semantic colour in a legacy sheet, whose rules use the older names', () => {
+    const css = '.thing {\n  color: var(--color-muted);\n  background: var(--color-accent);\n}';
+    const problems = messages(checkLegacyColours(css));
+    expect(problems).toMatch(/semantic colour in a legacy sheet: --color-muted/);
+    expect(problems).toMatch(/semantic colour in a legacy sheet: --color-accent/);
+  });
+
+  it('accepts the older names in a legacy sheet', () => {
+    const css = '.thing {\n  color: var(--color-ink-muted);\n  background: var(--color-subtle-hover);\n}';
+    expect(checkLegacyColours(css)).toEqual([]);
+  });
+
+  it('knows every semantic colour of tokens.css', () => {
+    expect(SEMANTIC_COLOURS).toEqual(
+      expect.arrayContaining(['--color-primary', '--color-muted', '--color-accent', '--color-background']),
     );
   });
 });

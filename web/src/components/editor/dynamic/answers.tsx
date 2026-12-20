@@ -437,7 +437,7 @@ function PersonBox({ person }: { person: BlockPerson }) {
 
 function PeopleBlock({ people, grid }: { people: BlockPerson[]; grid: boolean }) {
   return (
-    <ul className={grid ? 'block-people grid' : 'block-people'}>
+    <ul className={grid ? 'block-people tiled' : 'block-people'}>
       {people.map((person) => (
         <li key={person.id}>
           <PersonBox person={person} />

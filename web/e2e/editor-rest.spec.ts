@@ -205,8 +205,8 @@ test('undo and redo are dimmed but stay in the arrow keys, and an active tool sa
   await page.keyboard.press('Control+A');
   await bold.click();
   await expect(bold).toHaveAttribute('aria-pressed', 'true');
-  await expect(bold).toHaveCSS('background-color', await cssColour(page, '--color-accent-tint'));
-  await expect(bold).toHaveCSS('color', await cssColour(page, '--color-accent'));
+  await expect(bold).toHaveCSS('background-color', await cssColour(page, '--color-brand-tint'));
+  await expect(bold).toHaveCSS('color', await cssColour(page, '--color-brand'));
 });
 
 test('the table tool adds three by three at once, and its arrow asks the size', async ({ page }) => {

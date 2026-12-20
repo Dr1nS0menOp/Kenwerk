@@ -190,13 +190,13 @@ test('the slash menu is a flat list with its first row marked, an accent slash a
   await expect(slashMenu(page).getByRole('option').first()).toHaveAccessibleName(/^Task list \[ \]/);
   const slash = body(page).locator('.slash-typed');
   const accent = await page.evaluate(() =>
-    getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim(),
+    getComputedStyle(document.documentElement).getPropertyValue('--color-brand').trim(),
   );
   expect(accent).not.toBe('');
   const colour = await slash.evaluate((element) => getComputedStyle(element).color);
   const link = await page.evaluate(() => {
     const probe = document.createElement('span');
-    probe.style.color = 'var(--color-accent)';
+    probe.style.color = 'var(--color-brand)';
     document.body.append(probe);
     const value = getComputedStyle(probe).color;
     probe.remove();

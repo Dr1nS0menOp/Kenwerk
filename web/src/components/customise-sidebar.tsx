@@ -48,7 +48,7 @@ export function CustomiseSidebarDialog({ onClose }: { onClose: () => void }) {
           <span className="customise-grip" />
           <input type="checkbox" checked disabled aria-label={t(START_ENTRY.label)} />
           <START_ENTRY.Icon size={ROW_ICON_SIZE} />
-          <span className="grow">{t(START_ENTRY.label)}</span>
+          <span className="spread">{t(START_ENTRY.label)}</span>
           <span className="muted">{t('customise.alwaysShown')}</span>
         </li>
         {rows.map((row, at) => {
@@ -85,7 +85,7 @@ export function CustomiseSidebarDialog({ onClose }: { onClose: () => void }) {
                 }
               />
               <view.Icon size={ROW_ICON_SIZE} />
-              <span className="grow">{name}</span>
+              <span className="spread">{name}</span>
               <Menu
                 label={t('customise.moreFor', { name })}
                 trigger={<IconMore size={ROW_ICON_SIZE} />}

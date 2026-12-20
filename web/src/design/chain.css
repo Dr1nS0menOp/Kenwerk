@@ -24,7 +24,7 @@
 
 .rule-strip-icon {
   display: flex;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .rule-strip h1.rule-strip-name {
@@ -35,7 +35,7 @@
 }
 
 .rule-strip-state {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -46,7 +46,7 @@
 .history-buttons .icon[aria-disabled='true'],
 .history-buttons .icon[aria-disabled='true']:hover {
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   cursor: default;
 }
 
@@ -125,7 +125,7 @@
 .split-main[aria-disabled='true'],
 .split-arrow[aria-disabled='true'] {
   background: var(--color-subtle);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   cursor: not-allowed;
 }
 
@@ -159,8 +159,8 @@
 
 /* The canvas has the focus for its keys (PLT-167); a thin ring, as the cards have. */
 .chain-canvas:focus-visible {
-  outline: 3px solid var(--color-accent-tint);
-  border-color: var(--color-accent);
+  outline: 3px solid var(--color-brand-tint);
+  border-color: var(--color-brand);
 }
 
 /* While a card is dragged, nothing is selected by the pointer and the hand holds the card (PLT-166). */
@@ -175,79 +175,79 @@
   padding-block-end: var(--space-12);
 }
 
-.zoom-20 {
+.zoom-step-20 {
   zoom: 0.2;
 }
 
-.zoom-30 {
+.zoom-step-30 {
   zoom: 0.3;
 }
 
-.zoom-40 {
+.zoom-step-40 {
   zoom: 0.4;
 }
 
-.zoom-50 {
+.zoom-step-50 {
   zoom: 0.5;
 }
 
-.zoom-60 {
+.zoom-step-60 {
   zoom: 0.6;
 }
 
-.zoom-70 {
+.zoom-step-70 {
   zoom: 0.7;
 }
 
-.zoom-80 {
+.zoom-step-80 {
   zoom: 0.8;
 }
 
-.zoom-90 {
+.zoom-step-90 {
   zoom: 0.9;
 }
 
-.zoom-100 {
+.zoom-step-100 {
   zoom: 1;
 }
 
-.zoom-110 {
+.zoom-step-110 {
   zoom: 1.1;
 }
 
-.zoom-120 {
+.zoom-step-120 {
   zoom: 1.2;
 }
 
-.zoom-130 {
+.zoom-step-130 {
   zoom: 1.3;
 }
 
-.zoom-140 {
+.zoom-step-140 {
   zoom: 1.4;
 }
 
-.zoom-150 {
+.zoom-step-150 {
   zoom: 1.5;
 }
 
-.zoom-160 {
+.zoom-step-160 {
   zoom: 1.6;
 }
 
-.zoom-170 {
+.zoom-step-170 {
   zoom: 1.7;
 }
 
-.zoom-180 {
+.zoom-step-180 {
   zoom: 1.8;
 }
 
-.zoom-190 {
+.zoom-step-190 {
   zoom: 1.9;
 }
 
-.zoom-200 {
+.zoom-step-200 {
   zoom: 2;
 }
 
@@ -275,7 +275,7 @@
   inline-size: var(--size-card);
   block-size: 3px;
   border-inline-start: var(--space-3) solid var(--color-ink);
-  background: var(--color-accent);
+  background: var(--color-brand);
   pointer-events: none;
 }
 
@@ -295,7 +295,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-accent);
+  border: 1px solid var(--color-brand);
   border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: var(--shadow-menu);
@@ -374,11 +374,11 @@
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);
   text-transform: uppercase;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .arm-empty {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -442,21 +442,21 @@
 .step-card.lifted {
   border-style: dashed;
   background: var(--color-subtle);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* Selected: the accent border; the halo only while the keyboard is on it (PLT-136). */
 .step-card.selected,
 .step-card[aria-pressed='true'] {
-  border-color: var(--color-accent);
+  border-color: var(--color-brand);
   background: var(--color-surface);
   box-shadow: none;
 }
 
 .step-card:focus-visible {
-  outline: 3px solid var(--color-accent-tint);
+  outline: 3px solid var(--color-brand-tint);
   outline-offset: 0;
-  border-color: var(--color-accent);
+  border-color: var(--color-brand);
 }
 
 /* A step that needs something: the warning outline, used for nothing else (PLT-142). */
@@ -536,7 +536,7 @@
 }
 
 .step-lead {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
 }
 
@@ -547,7 +547,7 @@
 }
 
 .tone-muted {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .tone-plain {
@@ -586,7 +586,7 @@
   padding-inline: var(--space-2);
   border: none;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-brand);
   font-size: var(--text-small);
 }
 
@@ -621,7 +621,7 @@
 }
 
 .chain-panel h2:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -742,7 +742,7 @@
 }
 
 .type-count {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
   font-weight: var(--weight-regular);
 }
@@ -766,9 +766,9 @@
 }
 
 .type-row.current {
-  border-inline-start-color: var(--color-accent);
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  border-inline-start-color: var(--color-brand);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .type-help {
@@ -807,7 +807,7 @@
 
 .explain > summary {
   cursor: pointer;
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .field-with-values {
@@ -861,7 +861,7 @@
 
 .value-group h4 {
   padding-block: var(--space-1);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);
 }
@@ -885,7 +885,7 @@
 }
 
 .value-choice code {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
 }
 
@@ -896,9 +896,9 @@
 }
 
 .toggle-pair > button[aria-pressed='true'] {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
+  border-color: var(--color-brand);
 }
 
 .value-kinds {
@@ -923,7 +923,7 @@
 
 .criteria-lead {
   padding-block-start: var(--space-1-5);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-weight: var(--weight-strong);
 }
 

@@ -51,7 +51,7 @@
 /* A rule of the instance, shown in a space only to be read: quieter than the rules that can be changed. */
 .rules-table tr.is-read-only > * {
   background: var(--color-side);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* An explanation button: its text shows on hover and on focus, and Escape puts it away (WCAG 1.4.13). */
@@ -117,7 +117,7 @@
 }
 
 .run-steps-table th {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-weight: var(--weight-strong);
 }
 
@@ -131,7 +131,7 @@
 
 .run-status-help {
   margin-block-start: var(--space-4);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
 }
 
@@ -161,7 +161,7 @@
   margin-block: var(--space-4);
   padding: var(--space-6);
   border-radius: var(--radius-card);
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 .template-band h2 {
@@ -235,7 +235,7 @@
 
 /* What a template does and what it leaves to choose (PLT-086): a line or two under the name. */
 .card-help {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
 }
 

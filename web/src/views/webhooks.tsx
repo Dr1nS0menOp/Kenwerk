@@ -127,7 +127,7 @@ function DeliveryLog({ endpoint, onClose }: { endpoint: Endpoint; onClose: () =>
       <ul className="plain-list">
         {q.data?.deliveries.map((d) => (
           <li key={d.id} className="row">
-            <span className="grow">
+            <span className="spread">
               {d.event_type}: {t(`webhooks.state_${d.state}`)} ({d.last_status || '-'})
             </span>
             <span className="muted">
@@ -173,7 +173,7 @@ function EndpointRow({
   });
   return (
     <li className="row">
-      <span className="grow">{endpoint.address}</span>
+      <span className="spread">{endpoint.address}</span>
       {!endpoint.enabled && <span className="lozenge">{t('webhooks.off')}</span>}
       <button type="button" className="ghost" onClick={() => setShowLog(true)}>
         {t('webhooks.log')}

@@ -49,7 +49,7 @@ function InviteGuest({ space }: { space: Space }) {
       >
         <input
           type="email"
-          className="grow"
+          className="spread"
           value={email}
           aria-label={t('common.email')}
           placeholder={t('common.email')}

@@ -141,10 +141,13 @@ Words alone do not keep a design together, so the rules are checks. A failing ch
 | --- | --- |
 | Colours, font sizes, families, weights, line heights, corners, shadows, layers and spacing come from `web/src/design/tokens.css` | `npm run design` (in `make check`) |
 | Every token exists, and every token is used | `npm run design` |
-| Text and controls have enough contrast, in light and in dark (WCAG AA) | `npm run design`, on the pairs in `check-design.mjs` |
-| Layout is right-to-left ready: logical properties only | `npm run design` |
-| No inline styles, no `!important`, no style sheets outside `web/src/design/` | `npm run design` |
-| Every class in the code has a style | `npm run design` |
+| Text and controls have enough contrast, in light and in dark (WCAG AA) | `npm run design`, on the pairs in `web/src/design/contrast-pairs.json`, following a token that names another one to its value |
+| Layout is right-to-left ready: logical properties only, and logical utilities only | `npm run design` |
+| No inline styles, no `!important` (nor Tailwind's `!`), no `color-mix()`, no style sheets outside `web/src/design/` | `npm run design` |
+| Every class in the code has a style: a class of ours in `web/src/design/`, or a utility that Tailwind generates from our theme, whose CSS passes the rules of our own sheets | `npm run design`, which asks Tailwind's compiler |
+| A Tailwind utility takes no value of its own: no square brackets or parentheses, no opacity modifier on a colour, no `dark:`, spacing only on a `--space-*` step | `npm run design` |
+| No class of ours is a name Tailwind can also generate, because the utilities layer would beat it | `npm run design` |
+| The sheets in the `legacy` layer use the older colour names, never a semantic one, and the code uses no class name that wave UI1 renamed (`grow`, `grid`, `table-cell`, `zoom-N`) | `npm run design` |
 | No emoji or glyphs as icons; `<svg>` only in `components/icons.tsx` | `npm run design` |
 | No `window.confirm`, `prompt` or `alert` | `npm run design`, and a browser test |
 | Every screen has an approved picture | `npm run design`: each `…View` needs a test named `…View:` in `web/e2e/0-design.spec.ts` |
@@ -158,7 +161,7 @@ Words alone do not keep a design together, so the rules are checks. A failing ch
 
 ## Tokens
 
-`web/src/design/tokens.css` is the only place with design values. The groups:
+`web/src/design/tokens.css` is the only place with design values. `web/src/design/app.css` is the one entry of the style sheets (spec 123, ADR-059): the layers `theme, base, legacy, components, utilities`, with the tokens in `theme`, today's sheets in `legacy`, the Kenwerk style of components built on Base UI (`kenwerk-style.css`) in `components`, and Tailwind's utilities on top. Tailwind's own theme is off; its theme only mirrors the tokens that have a namespace there (`--color-*` of the semantic layer, `--text-*`, `--font-*`, `--leading-*`, `--radius*`, `--shadow-*`, and the `--space-*` steps). Sizes, layers, weights and motion are reached only from the Kenwerk style. The groups:
 
 | Group | Prefix | Use |
 | --- | --- | --- |
@@ -168,24 +171,24 @@ Words alone do not keep a design together, so the rules are checks. A failing ch
 | Corners, depth | `--radius*`, `--shadow-*`, `--layer-*`, `--motion-*` | 4px corners, 6px on cards and dialogs |
 | Colour | `--color-*` | Both themes define the same names |
 
-The colours that carry the look:
+Colours come in two layers. The **semantic** layer, in the words of shadcn/ui, holds the values and is what new components name: `--color-background`, `--color-foreground`, `--color-foreground-strong`, `--color-muted-foreground`, `--color-muted` (a quiet fill), `--color-accent` (the hover fill of rows, menu items and quiet buttons), `--color-sidebar`, `--color-border`, `--color-input`, `--color-primary` (the brand) with `-hover`, `-tint` and `-foreground`, `--color-destructive` with `-tint`, and `--color-success-tint`. Today's names, which the legacy sheets use, are aliases of them until the last legacy rule naming one is gone. Admin colours write only `--color-primary` and its shades. The colours that carry the look, by today's names:
 
 | Token | Light | Use |
 | --- | --- | --- |
-| `--color-ink` | `#1E2A3B` | Text |
-| `--color-strong` | `#131C2B` | Headings |
-| `--color-muted` | `#566278` | Secondary text |
-| `--color-accent` | `#1D5FBF` | Links, primary buttons, the current item |
-| `--color-accent-tint` | `#E4EDFA` | Background of the current item, which also has rounded corners, accent text in normal weight and a short accent bar on its start edge (NAV-144) |
-| `--color-side` | `#F5F7FA` | Sidebar, toolbar |
-| `--color-line` | `#DDE2EA` | Dividers |
+| `--color-ink` (`--color-foreground`) | `#1E2A3B` | Text |
+| `--color-strong` (`--color-foreground-strong`) | `#131C2B` | Headings |
+| `--color-ink-muted` (`--color-muted-foreground`) | `#566278` | Secondary text |
+| `--color-brand` (`--color-primary`) | `#1D5FBF` | Links, primary buttons, the current item |
+| `--color-brand-tint` (`--color-primary-tint`) | `#E4EDFA` | Background of the current item, which also has rounded corners, accent text in normal weight and a short accent bar on its start edge (NAV-144) |
+| `--color-side` (`--color-sidebar`) | `#F5F7FA` | Sidebar, toolbar |
+| `--color-line` (`--color-border`) | `#DDE2EA` | Dividers |
 | `--color-guide` | `#B9C6D8` | Quiet outlines, such as the edge of a column or the table button. No longer the tree, and no longer the tables in a page |
 | `--color-table-line` | `#7F8B9F` | The outline and the grid of a table in a page, at 3:1 on the page and on the fill of header cells in both themes (WCAG 1.4.11) |
 | `--color-lozenge` | `#FBEFD5` | Status marks such as Restricted |
 | `--color-text-*` | 12 names | What a writer can choose for text. Each passes 4.5:1 on the page, in both themes |
 | `--color-mark-*` | 6 names | Highlights, panels, status marks and table cells. Normal text on each passes 4.5:1 |
 
-Need a value that is not there? Use the nearest token. If none fits, add one to `tokens.css` for both themes, and add a contrast pair if it carries text.
+Need a value that is not there? Use the nearest token. If none fits, add one to `tokens.css` for both themes, and add a contrast pair to `contrast-pairs.json` if it carries text.
 
 ## The frame of a screen
 
@@ -255,7 +258,7 @@ Use these. Reuse beats a new variant.
 | A step of the security overview | `SecurityStep` in `components/security-step.tsx`: a full-width outlined row that is one link, a square state tile (tick, warning mark or open circle, said in words to screen readers), a bold title, a softer line, sub-steps as bullets with their state in words, an outlined count and an arrow (ADM-128, spec 088) |
 | A short message, maybe with Undo | `useToast`, and `useCopy` for copying |
 | A primary action with a rarer second one | `SplitButton` in `components/split-button.tsx`: the main part and an arrow joined to it that opens a `Menu`; unavailable with its reason in words |
-| Zooming a canvas | `ZoomControl` in `components/zoom-control.tsx`: out, the percentage, in, and Fit; from 20 to 200 percent in steps of 10, each step a class; the sums are in `components/zoom.ts` |
+| Zooming a canvas | `ZoomControl` in `components/zoom-control.tsx`: out, the percentage, in, and Fit; from 20 to 200 percent in steps of 10, each step a class (`zoom-step-20` to `zoom-step-200`); the sums are in `components/zoom.ts` |
 | A menu that opens at a point | `ContextMenu` in `components/context-menu.tsx`, for a right click, the menu key, Shift F10 and the release of a held finger; it looks and moves as `Menu` does (`menu-list floating`) and closes on a pointer press outside it |
 | A step of a rule | `StepCard` in `views/rule-chain/chain.tsx`: an icon tile, a title and a second line from `sentences.ts`; a `button` whose name says its kind, and its problems in words. A dangerous step (spec 121) also says "Dangerous" in words, in a bordered `.danger-word` in `--color-danger`, on the card and in the list of types |
 | Asking before a dangerous rule goes on | `SwitchOnDialog` in `views/switch-on.tsx`: the dangerous steps in words, a test by the holder, what each step would do, and a button that stays unavailable until the test is of the steps as they are now (spec 121, PLT-178) |

@@ -24,6 +24,18 @@ You are the developer of **Kenwerk**. The product owner does **not** read code, 
 - **IDs** are UUIDv7 (`ids.New()`).
 - **No personal details:** nothing in this repository names the product owner, or says anything personal about them, such as where they work or what they run at home. Write "the product owner", in code, docs, specs, handoffs and commit messages alike. The only public contact is the address and the line about the author in `README.md`.
 
+## UI stack (ADR-059, spec 123)
+- **Foundation:** shadcn/ui components on **Base UI** (`@base-ui/react`), copied into `web/src/components/ui/` and adapted; Tailwind CSS v4 for structure only. Never Radix, React Aria, Vaul, Sonner, cmdk, lucide-react, class-variance-authority, clsx, tailwind-merge, tw-animate-css or motion without the product owner's approval.
+- **Two ways of styling during the migration:** today's sheets live in the `legacy` layer of `web/src/design/app.css` and shrink as each family moves; new components get their look from the Kenwerk style (`web/src/design/kenwerk-style.css`, the `components` layer). Do not add rules to a legacy sheet for a component that lives in `components/ui/`.
+- **Tokens decide:** Tailwind's default theme is off (`--*: initial`); its theme in `app.css` only mirrors `web/src/design/tokens.css` (`--x: var(--x)`). No arbitrary values (`[...]`), no opacity modifiers on colours, no `dark:` (tokens use `light-dark()`), logical utilities only (`ms-`, `ps-`, `start-`, `text-start`). Components name the semantic colours (`--color-primary`, `--color-muted`, `--color-accent` and the rest), never the older names the legacy sheets use. `npm run design` enforces all of it.
+- **The look lives in the Kenwerk style:** a component's visual classes (`cn-*`) are defined in `web/src/design/`; utilities in a component are layout only. Callers add layout utilities, never colours or sizes. A class of ours must not be a name Tailwind can generate.
+- **Adding a shadcn component:** run the shadcn CLI into a scratch folder with `web/components.json` (`rtl: true`), copy the component into `components/ui/`, replace icons with `components/icons.tsx`, replace `cva` and `cn` imports with `components/ui/variants.ts` and `components/ui/cn.ts`, define its `cn-*` classes in the Kenwerk style, add the SPDX line `Apache-2.0 AND MIT` and the shadcn/ui credit, and never commit packages the CLI added.
+- **Stays our own:** the document surface of the editor, the page tree, charts (`components/chart.tsx`), icons, logo and animals.
+- **CSP:** no `<style>` elements and no `dangerouslySetInnerHTML`; Base UI runs under `CSPProvider disableStyleElements` (`main.tsx`). Run-time values go through `element.style` from a ref.
+- **Feature layer:** Base UI's Toast, Drawer and Autocomplete (command menu); no number-animation, date-picker or table library before the product owner approves a need.
+- **Flair:** none in the product (design study, section 6).
+- **Admin colours:** components use semantic tokens only; never `color-mix()` or filters on `--color-primary`; every new colour pair a component draws goes into `web/src/design/contrast-pairs.json`.
+
 ## Layout
 ```
 cmd/kenwerk/        CLI entry point (serve, migrate, user, audit, version)

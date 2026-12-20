@@ -219,7 +219,7 @@ function RoleTable({ scope }: { scope: RoleScope }) {
   return (
     <section>
       <div className="row">
-        <h2 className="grow">{scope === 'space' ? t('roles.spaceRoles') : t('roles.instanceRoles')}</h2>
+        <h2 className="spread">{scope === 'space' ? t('roles.spaceRoles') : t('roles.instanceRoles')}</h2>
         <button type="button" onClick={() => setEditing('new')}>
           {t('roles.new')}
         </button>
@@ -373,7 +373,7 @@ function Assignments({ path }: { path: string }) {
       <ul className="plain-list">
         {q.data?.assignments.map((a) => (
           <li key={a.subject.type + a.subject.id} className="row">
-            <span className="grow">
+            <span className="spread">
               {subjectName(t, a)}
               <span className="muted"> {a.roles.map((r) => r.name).join(', ')}</span>
             </span>

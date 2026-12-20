@@ -19,65 +19,31 @@ const DRAWING_FILES = [ICONS_FILE, 'src/components/chart.tsx', 'src/components/d
 const VIEWS_DIRECTORY = 'src/views';
 const PICTURES_FILE = 'e2e/0-design.spec.ts';
 
-const NORMAL_TEXT = 4.5;
-const LARGE_OR_CONTROL = 3;
+// Every pair of colours the interface puts on top of each other for reading. The list lives in
+// contrast-pairs.json beside the tokens, so that the Go check of admin colours (spec 123, UI5)
+// reads the same pairs.
+const PAIRS_FILE = new URL('../src/design/contrast-pairs.json', import.meta.url);
+const TOKEN_NAME = /^--[\w-]+$/;
 
-// Every pair of colours the interface puts on top of each other for reading.
-export const CONTRAST_PAIRS = [
-  ['ink', 'surface', NORMAL_TEXT],
-  ['ink', 'side', NORMAL_TEXT],
-  ['ink', 'subtle', NORMAL_TEXT],
-  ['ink', 'subtle-hover', NORMAL_TEXT],
-  ['ink', 'float', NORMAL_TEXT],
-  ['ink', 'code', NORMAL_TEXT],
-  ['ink', 'ok-tint', NORMAL_TEXT],
-  ['ink', 'danger-tint', NORMAL_TEXT],
-  ['ink', 'added', NORMAL_TEXT],
-  ['ink', 'removed', NORMAL_TEXT],
-  ['strong', 'surface', NORMAL_TEXT],
-  ['muted', 'surface', NORMAL_TEXT],
-  ['muted', 'side', NORMAL_TEXT],
-  ['muted', 'subtle', NORMAL_TEXT],
-  ['muted', 'code', NORMAL_TEXT],
-  ['accent', 'surface', NORMAL_TEXT],
-  ['accent', 'side', NORMAL_TEXT],
-  ['accent', 'accent-tint', NORMAL_TEXT],
-  ['accent-hover', 'surface', NORMAL_TEXT],
-  ['on-accent', 'accent', NORMAL_TEXT],
-  ['on-accent', 'accent-hover', NORMAL_TEXT],
-  ['danger', 'surface', NORMAL_TEXT],
-  ['danger', 'danger-tint', NORMAL_TEXT],
-  ['on-lozenge', 'lozenge', NORMAL_TEXT],
-  ['on-tint', 'tint-1', NORMAL_TEXT],
-  ['on-tint', 'tint-2', NORMAL_TEXT],
-  ['on-tint', 'tint-3', NORMAL_TEXT],
-  ['on-tint', 'tint-4', NORMAL_TEXT],
-  ['syntax-keyword', 'code', NORMAL_TEXT],
-  ['syntax-string', 'code', NORMAL_TEXT],
-  ['syntax-number', 'code', NORMAL_TEXT],
-  ['syntax-title', 'code', NORMAL_TEXT],
-  ['field', 'surface', LARGE_OR_CONTROL],
-  ['table-line', 'surface', LARGE_OR_CONTROL],
-  // Header rows and columns of a table have a quiet fill, and the grid runs beside it too.
-  ['table-line', 'side', LARGE_OR_CONTROL],
-  ['accent', 'subtle', LARGE_OR_CONTROL],
-  ...[
-    'grey',
-    'slate',
-    'red',
-    'orange',
-    'amber',
-    'green',
-    'teal',
-    'blue',
-    'indigo',
-    'purple',
-    'pink',
-    'brown',
-  ].map((name) => [`text-${name}`, 'surface', NORMAL_TEXT]),
-  ...['grey', 'yellow', 'green', 'blue', 'purple', 'red'].map((name) => ['ink', `mark-${name}`, NORMAL_TEXT]),
-  ['text-green', 'code', NORMAL_TEXT],
-];
+/** Reads the pairs file, and refuses one whose shape the check could misread. */
+export function parseContrastPairs(text) {
+  const refuse = (why) => {
+    throw new Error(`contrast-pairs.json: ${why}`);
+  };
+  const { pairs } = JSON.parse(text);
+  if (!Array.isArray(pairs)) refuse('no list "pairs"');
+  for (const pair of pairs) {
+    const where = JSON.stringify(pair);
+    if (!TOKEN_NAME.test(pair.foreground) || !TOKEN_NAME.test(pair.background)) {
+      refuse(`a pair must name two tokens: ${where}`);
+    }
+    if (typeof pair.minimum !== 'number' || pair.minimum < 1)
+      refuse(`a pair needs a minimum ratio: ${where}`);
+  }
+  return pairs.map(({ foreground, background, minimum }) => ({ foreground, background, minimum }));
+}
+
+export const CONTRAST_PAIRS = parseContrastPairs(readFileSync(PAIRS_FILE, 'utf8'));
 
 const NAMED_COLOURS =
   /(?<![\w-])(white|black|red|green|blue|gray|grey|yellow|orange|purple|pink|brown|silver|navy|teal)(?![\w-])/i;
@@ -144,17 +110,44 @@ export function contrastRatio(first, second) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+// Eight digits carry an alpha, which the ratio leaves out, as it always has.
+const HEX_COLOUR = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/**
+ * The value of a token in one theme, following a token that only names another one
+ * (`--color-surface: var(--color-background)`), or undefined when the chain ends nowhere.
+ */
+function resolveToken(values, name) {
+  const seen = new Set();
+  let value = values.get(name);
+  for (let alias = value?.match(/^var\((--[\w-]+)\)$/); alias; alias = value?.match(/^var\((--[\w-]+)\)$/)) {
+    if (seen.has(alias[1])) return undefined;
+    seen.add(alias[1]);
+    value = values.get(alias[1]);
+  }
+  return value;
+}
+
 export function checkContrast(tokens, pairs = CONTRAST_PAIRS) {
   const problems = [];
   for (const [theme, values] of Object.entries(tokens)) {
-    for (const [foreground, background, minimum] of pairs) {
-      const a = values.get(`--color-${foreground}`);
-      const b = values.get(`--color-${background}`);
+    for (const { foreground, background, minimum } of pairs) {
+      const a = resolveToken(values, foreground);
+      const b = resolveToken(values, background);
       if (!a || !b) {
         problems.push({
           line: 1,
           message: `${theme}: contrast pair ${foreground} on ${background} has no such token`,
         });
+        continue;
+      }
+      // Anything else would make the ratio NaN, and NaN passes every comparison.
+      const notHex = [
+        [foreground, a],
+        [background, b],
+      ].find(([, value]) => !HEX_COLOUR.test(value));
+      if (notHex) {
+        problems.push({ line: 1, message: `${theme}: not a hexadecimal colour: ${notHex[0]}: ${notHex[1]}` });
         continue;
       }
       const ratio = contrastRatio(a, b);
@@ -438,6 +431,59 @@ function insideClassName(node) {
 }
 
 /**
+ * The semantic colours of tokens.css (spec 123, D10). The legacy sheets keep the older names,
+ * so a semantic name there is most likely an older name that wave UI1 gave a new meaning.
+ */
+export const SEMANTIC_COLOURS = [
+  '--color-background',
+  '--color-foreground',
+  '--color-foreground-strong',
+  '--color-muted-foreground',
+  '--color-muted',
+  '--color-accent',
+  '--color-sidebar',
+  '--color-border',
+  '--color-input',
+  '--color-primary',
+  '--color-primary-hover',
+  '--color-primary-tint',
+  '--color-primary-foreground',
+  '--color-destructive',
+  '--color-destructive-tint',
+  '--color-success-tint',
+];
+
+/** The sheets that app.css imports into the legacy layer, by file name. */
+export function legacySheets(entryCss) {
+  const imports = blankComments(entryCss).matchAll(/@import\s+['"]\.\/([\w-]+\.css)['"]\s+layer\(legacy\)/g);
+  return [...imports].map((m) => m[1]);
+}
+
+/** Refuses a semantic colour in a legacy sheet (spec 123, D14). */
+export function checkLegacyColours(css) {
+  const clean = blankComments(css);
+  return [...clean.matchAll(/var\((--color-[\w-]+)/g)]
+    .filter((m) => SEMANTIC_COLOURS.includes(m[1]))
+    .map((m) => ({
+      line: lineOf(clean, m.index),
+      message: `semantic colour in a legacy sheet: ${m[1]}; use its older name, or move the rule out of the legacy layer`,
+    }));
+}
+
+/** The classes wave UI1 renamed because Tailwind generates a utility of the same name (D14). */
+const RETIRED_CLASSES = new Map([
+  ['grow', 'spread'],
+  ['grid', 'tiled'],
+  ['table-cell', 'cell-corner'],
+]);
+
+function retiredClassProblem(className) {
+  const zoom = /^zoom-(\d+)$/.exec(className);
+  const renamed = zoom ? `zoom-step-${zoom[1]}` : RETIRED_CLASSES.get(className);
+  return renamed && `class renamed in wave UI1 (spec 123, D14): ${className}, use ${renamed}`;
+}
+
+/**
  * Checks one source file: no colours, glyphs or browser dialogs of its own, and every class
  * either defined in src/design or a utility that Tailwind generates from our theme.
  */
@@ -451,6 +497,11 @@ export function checkSource(file, source, classNames, utilities = NO_UTILITIES) 
     const found = [];
     collectClasses(holder, found);
     for (const className of found) {
+      const retired = retiredClassProblem(className);
+      if (retired) {
+        report(node, retired);
+        continue;
+      }
       if (classNames.has(className)) continue;
       for (const message of checkUtility(className, utilities)) report(node, message);
     }
@@ -512,7 +563,8 @@ function filesBelow(directory) {
 async function loadUtilities(tokens) {
   if (!existsSync(TAILWIND_ENTRY)) return NO_UTILITIES;
   const entry = readFileSync(TAILWIND_ENTRY, 'utf8');
-  if (!entry.includes("'tailwindcss/")) return NO_UTILITIES;
+  // Either quote: a formatter that swapped them must not turn the compiler off unnoticed.
+  if (!/['"]tailwindcss\//.test(entry)) return NO_UTILITIES;
   const tailwind = await import('@tailwindcss/node');
   const system = await tailwind.__unstable__loadDesignSystem(entry, { base: resolve(DESIGN_DIRECTORY) });
   return { tokens, generate: (names) => system.candidatesToCss(names) };
@@ -536,6 +588,10 @@ async function checkProject() {
       ...report(file, checkCss(sheets.get(file), tokens.light)),
       ...report(file, checkApply(sheets.get(file), utilities)),
     ]);
+  const legacyProblems = legacySheets(readFileSync(TAILWIND_ENTRY, 'utf8')).flatMap((name) => {
+    const file = join(DESIGN_DIRECTORY, name);
+    return report(file, checkLegacyColours(readFileSync(file, 'utf8')));
+  });
   const sourceProblems = sources.flatMap((file) =>
     report(file, checkSource(file, readFileSync(file, 'utf8'), classNames, utilities)),
   );
@@ -546,6 +602,7 @@ async function checkProject() {
     ...report(DESIGN_DIRECTORY, checkCollisions(classNames, utilities)),
     ...outsideDesign.map((file) => `${file}: style sheet outside ${DESIGN_DIRECTORY}`),
     ...sheetProblems,
+    ...legacyProblems,
     ...sourceProblems,
   ];
 }

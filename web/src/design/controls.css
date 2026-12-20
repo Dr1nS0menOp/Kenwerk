@@ -31,12 +31,12 @@ button:disabled {
 }
 
 .primary {
-  background: var(--color-accent);
+  background: var(--color-brand);
   color: var(--color-on-accent);
 }
 
 .primary:hover {
-  background: var(--color-accent-hover);
+  background: var(--color-brand-hover);
   color: var(--color-on-accent);
 }
 
@@ -55,25 +55,25 @@ button:disabled {
   min-block-size: 0;
   padding: var(--space-0-5) var(--space-1);
   background: none;
-  color: var(--color-accent);
+  color: var(--color-brand);
   font-weight: var(--weight-regular);
 }
 
 .ghost:hover {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .quiet {
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .icon {
   inline-size: var(--size-control);
   padding: 0;
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .icon:hover {
@@ -81,7 +81,7 @@ button:disabled {
 }
 
 .icon[aria-pressed='true'] {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .icon[aria-pressed='true'] svg {
@@ -93,7 +93,7 @@ button:disabled {
 }
 
 .file-picker:focus-within {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -114,12 +114,12 @@ input[type='checkbox'] {
   inline-size: 1rem;
   min-block-size: 0;
   block-size: 1rem;
-  accent-color: var(--color-accent);
+  accent-color: var(--color-brand);
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .field {
@@ -213,8 +213,8 @@ fieldset.matrix label {
 }
 
 .animal-grid button[aria-pressed='true'] {
-  background: var(--color-accent-tint);
-  outline: 2px solid var(--color-accent);
+  background: var(--color-brand-tint);
+  outline: 2px solid var(--color-brand);
 }
 
 .animal-grid img {
@@ -246,7 +246,7 @@ fieldset.matrix label {
 }
 
 .notice-info {
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 .notice-warning {
@@ -263,7 +263,7 @@ fieldset.matrix label {
 }
 
 .notice-info > .notice-icon {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .notice-warning > .notice-icon {
@@ -459,7 +459,7 @@ fieldset.matrix label {
 
 .menu-group-title {
   padding: var(--space-1) var(--space-2) 0;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);
 }
@@ -486,7 +486,7 @@ fieldset.matrix label {
 .menu-note {
   max-inline-size: var(--size-card-note);
   margin: var(--space-1-5) var(--space-2);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .menu-list.start {
@@ -515,12 +515,12 @@ fieldset.matrix label {
 
 .menu-list [role^='menuitem']:hover,
 .menu-list [role^='menuitem']:focus {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .menu-list [aria-checked='true'] {
-  color: var(--color-accent);
+  color: var(--color-brand);
   font-weight: var(--weight-strong);
 }
 
@@ -533,8 +533,8 @@ fieldset.matrix label {
 }
 
 .menu-list .menu-sub > [aria-expanded='true'] {
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-brand-tint);
+  color: var(--color-brand);
 }
 
 .menu-sub-label {
@@ -544,7 +544,7 @@ fieldset.matrix label {
 .menu-sub-arrow {
   display: inline-flex;
   margin-inline-start: var(--space-3);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* A sub-menu stands on the screen beside its entry; the code places it (submenuPlace). */
@@ -558,7 +558,7 @@ fieldset.matrix label {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   cursor: pointer;
 }
@@ -573,7 +573,7 @@ fieldset.matrix label {
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--color-muted);
+  background: var(--color-ink-muted);
   cursor: pointer;
   appearance: none;
   transition: background-color var(--motion-fast);
@@ -592,7 +592,7 @@ fieldset.matrix label {
 }
 
 .switch input:checked {
-  background: var(--color-accent);
+  background: var(--color-brand);
 }
 
 .switch input:checked::before {
@@ -600,7 +600,7 @@ fieldset.matrix label {
 }
 
 .switch input:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -723,7 +723,7 @@ kbd {
 }
 
 .emoji-grid button[aria-pressed='true'] {
-  background: var(--color-accent-tint);
+  background: var(--color-brand-tint);
 }
 
 dialog.lightbox,
@@ -858,7 +858,7 @@ dialog.near-top {
 .sheet .sheet-number {
   min-inline-size: 3rem;
   background: var(--color-side);
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-weight: var(--weight-regular);
   text-align: end;
 }
@@ -870,7 +870,7 @@ dialog.near-top {
 }
 
 .sheet td[data-active='true'] {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
 
@@ -1069,7 +1069,7 @@ td {
 .table-box > table > tbody > tr.table-empty > td {
   padding-block: var(--space-5);
   background: none;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   text-align: center;
 }
 
@@ -1084,7 +1084,7 @@ td.row-actions > * + * {
 }
 
 th {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   font-size: var(--text-small);
   font-weight: var(--weight-strong);
 }
@@ -1107,7 +1107,7 @@ th {
 /* The sorted column: accent words and one arrow right after them (NAV-157, ADM-110). */
 th.sorted,
 th.sorted .sort-heading {
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .sort-arrow {
@@ -1162,7 +1162,7 @@ td.row > * {
 
 .review-comment {
   margin-block: var(--space-1) 0;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
   overflow-wrap: anywhere;
 }
 
@@ -1270,11 +1270,11 @@ td.row > * {
 
 .workflow-line {
   fill: none;
-  stroke: var(--color-muted);
+  stroke: var(--color-ink-muted);
 }
 
 .workflow-arrow-head {
-  fill: var(--color-muted);
+  fill: var(--color-ink-muted);
 }
 
 .workflow-step-system .workflow-line {
@@ -1294,7 +1294,7 @@ td.row > * {
   display: inline-flex;
   flex: none;
   align-items: center;
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 /* A link to the documentation, with the mark that it leaves the instance (NAV-158). */

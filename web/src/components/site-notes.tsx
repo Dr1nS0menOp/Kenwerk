@@ -34,7 +34,7 @@ function SiteBanner({ text, level }: { text: string; level: string }) {
       role="region"
       aria-label={t('site.banner')}
     >
-      <span className="grow">{text}</span>
+      <span className="spread">{text}</span>
       <button
         type="button"
         className="ghost"
@@ -59,7 +59,7 @@ function SignInPrompt() {
   });
   return (
     <div className="site-note" role="region" aria-label={t('site.signIn')}>
-      <span className="grow">{t('site.signInHelp')}</span>
+      <span className="spread">{t('site.signInHelp')}</span>
       <ErrorNote error={later.error} />
       <Link href="/me/security" className="button">
         {t('site.signInSetUp')}
@@ -82,7 +82,7 @@ function NewVersion({ build }: { build: string }) {
   if (!started || !build || build === started) return null;
   return (
     <div className="site-note" role="status" aria-label={t('site.newVersion')}>
-      <span className="grow">{t('site.newVersionHelp')}</span>
+      <span className="spread">{t('site.newVersionHelp')}</span>
       <button type="button" onClick={() => void reloadWhenSaved()}>
         {t('site.reload')}
       </button>

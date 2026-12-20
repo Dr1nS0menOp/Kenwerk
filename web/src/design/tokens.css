@@ -124,29 +124,53 @@
   --layer-top-menu: 11;
   --motion-fast: 120ms;
 
-  /* Colour. */
-  --color-surface: light-dark(#ffffff, #11161f);
-  --color-side: light-dark(#f5f7fa, #171d27);
-  --color-ink: light-dark(#1e2a3b, #dce3ee);
-  --color-strong: light-dark(#131c2b, #f2f5fa);
-  --color-muted: light-dark(#566278, #a3afc2);
-  --color-line: light-dark(#dde2ea, #2e3848);
-  --color-field: light-dark(#8591a5, #66748a);
+  /* Colour: the semantic layer (spec 123), in the words of shadcn/ui, which components in
+     components/ui/ name. --color-accent is the quiet hover fill and --color-muted a quiet fill,
+     as there; the brand is --color-primary. Admin colours change only --color-primary and its
+     shades (web/src/appearance.ts). */
+  --color-background: light-dark(#ffffff, #11161f);
+  --color-foreground: light-dark(#1e2a3b, #dce3ee);
+  --color-foreground-strong: light-dark(#131c2b, #f2f5fa);
+  --color-muted-foreground: light-dark(#566278, #a3afc2);
+  --color-muted: light-dark(#eef1f5, #242c3a);
+  --color-accent: light-dark(#e2e7ee, #2e3848);
+  --color-sidebar: light-dark(#f5f7fa, #171d27);
+  --color-border: light-dark(#dde2ea, #2e3848);
+  --color-input: light-dark(#8591a5, #66748a);
+  --color-primary: light-dark(#1d5fbf, #7fb0f5);
+  --color-primary-hover: light-dark(#174c99, #a2c6f8);
+  --color-primary-tint: light-dark(#e4edfa, #1e3150);
+  --color-primary-foreground: light-dark(#ffffff, #0b1420);
+  --color-destructive: light-dark(#b3261e, #ff9d94);
+  --color-destructive-tint: light-dark(#fbe9e7, #452019);
+  --color-success-tint: light-dark(#e4f4ee, #17372c);
+
+  /* Today's names, which the legacy sheets use, as aliases of the semantic layer. Each goes
+     when the last legacy rule that names it is gone. */
+  --color-surface: var(--color-background);
+  --color-side: var(--color-sidebar);
+  --color-ink: var(--color-foreground);
+  --color-strong: var(--color-foreground-strong);
+  --color-ink-muted: var(--color-muted-foreground);
+  --color-line: var(--color-border);
+  --color-field: var(--color-input);
+  --color-brand: var(--color-primary);
+  --color-brand-hover: var(--color-primary-hover);
+  --color-brand-tint: var(--color-primary-tint);
+  --color-on-accent: var(--color-primary-foreground);
+  --color-subtle: var(--color-muted);
+  --color-subtle-hover: var(--color-accent);
+  --color-danger: var(--color-destructive);
+  --color-danger-tint: var(--color-destructive-tint);
+  --color-ok-tint: var(--color-success-tint);
+
+  /* Colours with no semantic name yet. */
   --color-guide: light-dark(#b9c6d8, #445269);
   /* The outline and the grid of a table in a page: where cells meet must be seen (WCAG 1.4.11). */
   --color-table-line: light-dark(#7f8b9f, #66748a);
-  --color-accent: light-dark(#1d5fbf, #7fb0f5);
-  --color-accent-hover: light-dark(#174c99, #a2c6f8);
-  --color-accent-tint: light-dark(#e4edfa, #1e3150);
-  --color-on-accent: light-dark(#ffffff, #0b1420);
-  --color-subtle: light-dark(#eef1f5, #242c3a);
-  --color-subtle-hover: light-dark(#e2e7ee, #2e3848);
   --color-code: light-dark(#f1f3f7, #1c2330);
   --color-lozenge: light-dark(#fbefd5, #4a3513);
   --color-on-lozenge: light-dark(#7a4b00, #f5d9a0);
-  --color-danger: light-dark(#b3261e, #ff9d94);
-  --color-danger-tint: light-dark(#fbe9e7, #452019);
-  --color-ok-tint: light-dark(#e4f4ee, #17372c);
   --color-added: light-dark(#d9f2e3, #17402c);
   --color-removed: light-dark(#fbdcd9, #4c211c);
   --color-tint-1: #0e7c6b;

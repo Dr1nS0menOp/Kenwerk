@@ -101,7 +101,7 @@ export function SavedBlocksDialog({ editor, onClose }: { editor: Editor; onClose
           <ul className="plain-list">
             {own.map((block) => (
               <li key={block.id} className="row">
-                <span className="grow">{block.name}</span>
+                <span className="spread">{block.name}</span>
                 <label className="check">
                   <input type="checkbox" checked={block.shared} onChange={() => share.mutate(block)} />
                   {t('editor.savedBlockSharedShort')}
