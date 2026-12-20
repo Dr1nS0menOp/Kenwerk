@@ -6798,7 +6798,7 @@ mutate "the clean-up tests a run before it holds the row" internal/exchange/impo
 mutate "a run whose upload was cleared is started" internal/exchange/import.go \
   's.replace("WHERE id = $1 AND object_key <> \x27\x27 AND (state = ANY($2)", "WHERE id = $1 AND (state = ANY($2)")' $app -run '^TestARunWhoseUploadWasClearedMeanwhileIsNotStarted$'
 mutate "a carry-out that comes late writes its pages" internal/exchange/import.go \
-  's.replace("if owns, err := s.ownsRun(ctx, j, run.ID, importRunning); err != nil || !owns {", "if owns, err := true, error(nil); err != nil || !owns {")' $app -run '^TestACarryOutThatComesLateWritesNoPages$'
+  's.replace("if owns, err := s.ownsRun(ctx, j, run.ID, importRunning); err != nil || !owns {", "if owns, err := true, error(nil); err != nil || !owns {").replace("\tif !owns {\n\t\treturn errNotOwned\n\t}", "\tif !owns \x26\x26 false {\n\t\treturn errNotOwned\n\t}")' $app -run '^TestACarryOutThatComesLateWritesNoPages$'
 mutate "the clean-up of an upload is not audited" internal/exchange/import.go \
   's.replace("if err := s.recordPurge(ctx, tx, run); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
 mutate "the clean-up of an upload queues no event" internal/exchange/import.go \
