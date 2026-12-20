@@ -387,6 +387,8 @@ OTLP metrics, OTLP logs and tracing from the browser stay after 1.0, as the prod
 
 **Answered on 2026-12-07 (ADR-058).** The product owner answered questions 1 and 2 of spec 121 about the automation waves: all of AU1 to AU13 come before 1.0, none is left for after, and AU12 still waits for SG5. The part stays experimental and off on a new installation (ADR-043). The other eight questions of spec 121 are open.
 
+**Asked on 2026-12-20 (spec 126, ADR-060).** The office add-on of study OF, waves OF0 to OF9, is in no table of this chapter yet: question 1 of spec 126 asks whether it comes before or after 1.0. The study recommends OF0, a proof without product code, at once, and the build waves after 1.0 unless the product owner makes it an exception as for suggest mode.
+
 1. **Do waves marked "after 1.0" get built while 1.0 waves are still open?** Recommended: yes, but only by a builder that would otherwise stand idle or that runs on Sonnet, as 5.7 says. 1.0 is tagged when the waves of 5.4 and the planned series are done and proven, however many other waves landed.
 2. **Does a new optional part still start experimental and off?** Recommended: yes. ADR-055 lifts "no new parts before 1.0" and keeps the rule of ADR-043 that an optional part is experimental and off on a new installation. A wave that only completes or rearranges something that is on today changes nothing in that.
 3. **Which ways to install does 1.0 call supported?** The worker of spec 075 runs under Docker Compose only (CSL-006). Recommended: build CS2 and CS6 before 1.0, so the packages, LXC and Kubernetes get a worker too, and leave CS3 to CS5 for after. The other choice is a 1.0 that says Compose is the one supported way, which saves two waves.
