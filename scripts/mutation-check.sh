@@ -6803,7 +6803,7 @@ mutate "the clean-up of an upload is not audited" internal/exchange/import.go \
   's.replace("if err := s.recordPurge(ctx, tx, run); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
 mutate "the clean-up of an upload queues no event" internal/exchange/import.go \
   's.replace("_, err := outbox.Enqueue(ctx, tx, action, map[string]any{\"import_id\": run.ID, \"space_id\": run.SpaceID})\n\treturn err", "return nil")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
-# Wave FX22: the heartbeat and the end of a job match the claim that started it (spec 122, D41).
+# Wave FX22: the heartbeat and the end of a job match the claim that started it (spec 122, D50).
 mutate "a holder renews the heartbeat of a job claimed again" internal/jobs/jobs.go \
   's.replace("\"UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND \"+heldBy, j.ID, j.claimedAt", "\"UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND status = \x27running\x27 AND $2::timestamptz IS NOT NULL\", j.ID, j.claimedAt")' $jobs -run '^TestAFrozenHolderCannotRenewTheHeartbeatOfAJobClaimedAgain$'
 mutate "a holder ends a job claimed again" internal/jobs/jobs.go \
@@ -6829,11 +6829,11 @@ mutate "an end that was not written removes the upload" internal/exchange/import
 mutate "an end that takes the upload along queues no removal" internal/exchange/import.go \
   's.replace("if end.dropUpload \x26\x26 run.objectKey != \"\" {", "if false \x26\x26 run.objectKey != \"\" {")' $app -run '^TestARetriedCarryOutOfARunThatWentOnInAnotherJobEndsNothing$'
 mutate "a page of a job that lost the run is written" internal/exchange/confluence.go \
-  's.replace("return requireRunning(ctx, tx, w.job, w.run.ID, forShare)", "return nil")' $app -run '^TestAPageOfAJobThatLostTheRunIsNotWritten$'
+  's.replace("return w.s.requireRunning(ctx, tx, w.job, w.run.ID, forShare)", "return nil")' $app -run '^TestAPageOfAJobThatLostTheRunIsNotWritten$'
 mutate "a page tests its job before it holds the run" internal/exchange/confluence.go \
   's.replace("\tlocked, err := lockRun(ctx, tx, runID, mode)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif !locked {\n\t\treturn errNotOwned\n\t}\n", "\tvar err error\n")' $app -run '^TestAPageOfAJobThatLostTheRunIsNotWritten$'
 mutate "a job that lost the run makes its space" internal/exchange/confluence.go \
-  's.replace("if err := requireRunning(ctx, tx, j, run.ID, forWrite); err != nil {", "if err := requireRunning(ctx, tx, j, run.ID, forWrite); err != nil \x26\x26 false {")' $app -run '^TestAJobThatLostTheRunMakesNoSpace$'
+  's.replace("if err := s.requireRunning(ctx, tx, j, run.ID, forWrite); err != nil {", "if err := s.requireRunning(ctx, tx, j, run.ID, forWrite); err != nil \x26\x26 false {")' $app -run '^TestAJobThatLostTheRunMakesNoSpace$'
 mutate "a carry-out a stopped worker left is not settled" internal/exchange/exchange.go \
   's.replace("jb.OnInterrupted(JobKindImport, s.settleCarryOut)", "")' $app -run '^TestACarryOutAStoppedWorkerLeftEndsItsRunAsFailed$'
 mutate "a read a stopped worker left is not settled" internal/exchange/exchange.go \
@@ -6852,6 +6852,25 @@ mutate "a replaced space picture is kept" internal/spaces/settings.go \
   's.replace("return storage.QueueDeletion(ctx, tx, old)", "_ = storage.QueueDeletion\n\treturn nil")' $app -run '^TestAReplacedSpacePictureIsQueuedForRemoval$'
 mutate "a space picture is written under one key" internal/spaces/settings.go \
   's.replace("return iconKeyPrefix(id) + sum + \"-\" + ids.New().String()", "return iconKeyPrefix(id) + sum")' $app -run '^TestAReplacedSpacePictureIsQueuedForRemoval$'
+
+# Wave FX22, after the review: each write of an import checks the claim of its job, a page holds its
+# space before its run, the hand-over is fenced, and the list of unused files knows every stored file.
+mutate "a page of a job whose claim was taken over is written" internal/exchange/confluence.go \
+  's.replace("\tif !claimed {\n\t\treturn errNotOwned", "\tif !claimed \x26\x26 false {\n\t\treturn errNotOwned")' $app -run '^TestAPageOfAJobWhoseClaimWasTakenOverIsNotWritten$'
+mutate "a page holds its run before its space" internal/exchange/confluence.go \
+  's.replace("\tif err := spaces.HoldKey(ctx, tx, w.spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAPageWaitsForItsSpaceBeforeItHoldsTheRun$'
+mutate "a hand-over after another job took the run queues a job" internal/exchange/confluence.go \
+  's.replace("WHERE id = $1 AND state = $4 AND `+ownedBy(\"$5\"),", "WHERE id = $1 AND state = $4 AND $5::uuid IS NOT NULL`,")' $app -run '^TestAHandOverAfterAnotherJobTookTheRunQueuesNothing$'
+mutate "a hand-over whose claim was taken over queues a job" internal/exchange/confluence.go \
+  's.replace("\t\tif !held {\n\t\t\treturn errNotOwned\n\t\t}\n\t\tif _, err := lockRun(", "\t\tif !held \x26\x26 false {\n\t\t\treturn errNotOwned\n\t\t}\n\t\tif _, err := lockRun(")' $app -run '^TestAHandOverWhoseClaimWasTakenOverQueuesNothing$'
+mutate "an earlier claim is still claimed" internal/jobs/jobs.go \
+  's.replace("\"SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND \"+heldBy+\")\"", "\"SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND status = \x27running\x27 AND $2::timestamptz IS NOT NULL)\"")' $jobs -run '^TestOnlyTheCurrentClaimIsClaimed$'
+mutate "the list of unused files does not know space pictures" internal/console/console.go \
+  's.replace("\n\t\tUNION SELECT icon_object FROM spaces WHERE icon_object <> \x27\x27", "")' $app -run '^TestTheConsoleNeverListsALiveSpacePictureOrImportUploadAsUnused$'
+mutate "the list of unused files does not know the uploads of imports" internal/console/console.go \
+  's.replace("\n\t\tUNION SELECT object_key FROM import_runs WHERE object_key <> \x27\x27", "")' $app -run '^TestTheConsoleNeverListsALiveSpacePictureOrImportUploadAsUnused$'
+mutate "the list of unused files does not know the files of exports" internal/console/console.go \
+  's.replace("\n\t\tUNION SELECT object_key FROM export_runs WHERE object_key <> \x27\x27", "")' $app -run '^TestTheConsoleNeverListsALiveSpacePictureOrImportUploadAsUnused$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

@@ -586,6 +586,17 @@ func (s *Service) Holds(ctx context.Context, tx pgx.Tx, j Job) (bool, error) {
 	return err == nil, err
 }
 
+// Claimed says whether j still runs under the claim that started its handler, by a plain read in q that
+// locks nothing. A module checks it beside a write that does not hold the job, such as each page of an
+// import, after the locks of its own rows: it takes no lock on the job, so it never waits for the
+// settling of the job, which locks the job first. A write that must not cross the end of the job uses
+// Holds instead.
+func (s *Service) Claimed(ctx context.Context, q db.Querier, j Job) (bool, error) {
+	var claimed bool
+	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND "+heldBy+")", j.ID, j.claimedAt).Scan(&claimed)
+	return claimed, err
+}
+
 // heldBy matches a job, whose id is the statement's $1, that still runs under the claim whose start
 // is its $2.
 const heldBy = "status = 'running' AND started_at = $2"

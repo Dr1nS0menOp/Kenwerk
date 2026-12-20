@@ -18,6 +18,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
+	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/office"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
@@ -65,10 +66,17 @@ type liveSink struct {
 	s       *Service
 	c       identity.Caller
 	spaceID uuid.UUID
+	// job and runID are the carry-out that writes: each page is written only while the job may still
+	// write the run (spec 119, D49).
+	job   jobs.Job
+	runID uuid.UUID
 }
 
 func (l *liveSink) create(ctx context.Context, parent *uuid.UUID, title string) (uuid.UUID, error) {
 	if err := l.s.pacer.Yield(ctx); err != nil {
+		return uuid.Nil, err
+	}
+	if err := l.s.stillOwns(ctx, l.job, l.runID); err != nil {
 		return uuid.Nil, err
 	}
 	p, err := l.s.pages.Create(ctx, l.c, pages.NewPage{SpaceID: l.spaceID, ParentID: parent, Title: title})
@@ -78,6 +86,9 @@ func (l *liveSink) create(ctx context.Context, parent *uuid.UUID, title string) 
 func (l *liveSink) publish(ctx context.Context, id uuid.UUID, title string, doc document.Node, base int) (int, error) {
 	raw, err := document.Marshal(doc)
 	if err != nil {
+		return 0, err
+	}
+	if err := l.s.stillOwns(ctx, l.job, l.runID); err != nil {
 		return 0, err
 	}
 	p, err := l.s.pages.Publish(ctx, l.c, id, pages.PublishInput{Title: title, Document: raw, BaseVersion: base, Silent: base > 0})

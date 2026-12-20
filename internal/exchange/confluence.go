@@ -553,7 +553,7 @@ func (s *Service) confluenceSpace(ctx context.Context, j jobs.Job, run *ImportRu
 	space := cfNewSpace{id: ids.New(), key: key, name: name, sources: sources, targets: targetList(sources, targets)}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Only the job that owns the run makes its space: one that came late makes none (D49).
-		if err := requireRunning(ctx, tx, j, run.ID, forWrite); err != nil {
+		if err := s.requireRunning(ctx, tx, j, run.ID, forWrite); err != nil {
 			return err
 		}
 		return s.insertConfluenceSpace(ctx, tx, callerOf(run.createdBy, j), run.ID, space)
@@ -705,17 +705,24 @@ func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
 }
 
 // holdRun takes a shared lock on the run in the transaction of a page, if the writer's job still owns
-// it and it is running, and answers errNotOwned otherwise. Whatever hands the run to another job
-// changes its row, so it waits for the page, and a page that waited for such a change sees it and
-// writes nothing: a job that came late never writes a page beside the job that has the run (D49).
+// it under its claim and it is running, and answers errNotOwned otherwise. Whatever hands the run to
+// another job changes its row, so it waits for the page, and a page that waited for such a change sees
+// it and writes nothing: a job that came late never writes a page beside the job that has the run
+// (D49). The space is held first, as its purge takes the space before the run, so the two never wait in
+// a circle.
 func (w *confluenceWriter) holdRun(ctx context.Context, tx pgx.Tx) error {
-	return requireRunning(ctx, tx, w.job, w.run.ID, forShare)
+	if err := spaces.HoldKey(ctx, tx, w.spaceID); err != nil {
+		return err
+	}
+	return w.s.requireRunning(ctx, tx, w.job, w.run.ID, forShare)
 }
 
-// requireRunning locks a run in tx with mode and answers errNotOwned unless it is running and job j
-// owns it. The test comes in a statement after the lock, so it sees what a transaction that held the
-// run committed (D49).
-func requireRunning(ctx context.Context, tx pgx.Tx, j jobs.Job, runID uuid.UUID, mode string) error {
+// requireRunning locks a run in tx with mode and answers errNotOwned unless it is running, job j owns
+// it, and j still runs under the claim that started it. The tests come in statements after the lock,
+// so they see what a transaction that held the run committed (D49). A run whose job was failed and
+// claimed again, or failed for good, still names the job, so only the claim tells that the job is no
+// longer the one that may write.
+func (s *Service) requireRunning(ctx context.Context, tx pgx.Tx, j jobs.Job, runID uuid.UUID, mode string) error {
 	locked, err := lockRun(ctx, tx, runID, mode)
 	if err != nil {
 		return err
@@ -730,6 +737,13 @@ func requireRunning(ctx context.Context, tx pgx.Tx, j jobs.Job, runID uuid.UUID,
 		return err
 	}
 	if !owned {
+		return errNotOwned
+	}
+	claimed, err := s.jobs.Claimed(ctx, tx, j)
+	if err != nil {
+		return err
+	}
+	if !claimed {
 		return errNotOwned
 	}
 	return nil
@@ -794,8 +808,16 @@ func (w *confluenceWriter) saveProgress(ctx context.Context) {
 		return
 	}
 	// Progress is shown, not relied on: a failed write only delays what the screen shows. A job that no
-	// longer owns the run writes none (D49).
-	if _, err := w.s.pool.Exec(ctx, `UPDATE import_runs SET report = $2 WHERE id = $1 AND `+ownedBy("$3"), w.run.ID, raw, w.job.ID); err != nil {
+	// longer owns the run, or a run that ended meanwhile, such as one settled with its reason, gets none
+	// (D49); the job finds out at its next page.
+	err = pgx.BeginFunc(ctx, w.s.pool, func(tx pgx.Tx) error {
+		if err := w.s.requireRunning(ctx, tx, w.job, w.run.ID, forWrite); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE import_runs SET report = $2 WHERE id = $1`, w.run.ID, raw)
+		return err
+	})
+	if err != nil && !errors.Is(err, errNotOwned) {
 		w.s.log.Error("saving the progress of an import failed", "error", err, "import", w.run.ID)
 	}
 }
@@ -839,10 +861,14 @@ func (w *confluenceWriter) handOver(ctx context.Context) error {
 	return errHandedOver
 }
 
-// finish gives the space its home page and opens it to whom the backup names, last (D13).
+// finish gives the space its home page and opens it to whom the backup names, last (D13), only while
+// the writer's job owns the run under its claim (D49).
 func (w *confluenceWriter) finish(ctx context.Context, p *cfPlanner) error {
 	access, _ := p.spaceAccess()
 	return pgx.BeginFunc(ctx, w.s.pool, func(tx pgx.Tx) error {
+		if err := w.holdRun(ctx, tx); err != nil {
+			return err
+		}
 		// A folder cannot be the home page of a space, so a space whose home is a folder has none.
 		if home := p.x.space.home; home != 0 && p.x.items[home] != nil && p.x.items[home].kind != cfFolder {
 			if id, ok := p.targets[sourceKey(cfPage, home)]; ok {

@@ -504,16 +504,11 @@ func (s *Service) runImport(ctx context.Context, j jobs.Job) (any, error) {
 	if owns, err := s.ownsRun(ctx, j, run.ID, importRunning); err != nil || !owns {
 		return emptyResult(), err
 	}
-	c := callerOf(run.createdBy, j)
 	result := emptyResult()
-	if run.Kind == KindBundle {
-		err = s.writeBundle(ctx, c, &run, result)
-	} else {
-		items := &itemLog{}
-		err = s.plan(ctx, c, run, &liveSink{s: s, c: c, spaceID: *run.SpaceID}, result, items)
-		if saveErr := s.saveItems(context.WithoutCancel(ctx), run.ID, items); saveErr != nil && err == nil {
-			err = saveErr
-		}
+	err = s.writeImport(ctx, j, &run, result)
+	// A job that lost the run between two pages leaves its end to the job that has it now.
+	if errors.Is(err, errNotOwned) {
+		return result, nil
 	}
 	state := importDone
 	if err != nil {
@@ -522,6 +517,21 @@ func (s *Service) runImport(ctx context.Context, j jobs.Job) (any, error) {
 	// Such an import cannot go on after a failure, so its upload goes with either end.
 	_, endErr := s.endImport(ctx, j, run, result, endsCarryOut(state, err).withoutUpload())
 	return result, errors.Join(err, endErr)
+}
+
+// writeImport writes the pages of a markdown or bundle import that job j carries out, and logs the
+// pages of a markdown import as items of the run, also when it stopped half way.
+func (s *Service) writeImport(ctx context.Context, j jobs.Job, run *ImportRun, result *ImportResult) error {
+	c := callerOf(run.createdBy, j)
+	if run.Kind == KindBundle {
+		return s.writeBundle(ctx, c, run, result)
+	}
+	items := &itemLog{}
+	err := s.plan(ctx, c, *run, &liveSink{s: s, c: c, spaceID: *run.SpaceID, job: j, runID: run.ID}, result, items)
+	if saveErr := s.saveItems(context.WithoutCancel(ctx), run.ID, items); saveErr != nil && err == nil {
+		err = saveErr
+	}
+	return err
 }
 
 func (s *Service) saveItems(ctx context.Context, runID uuid.UUID, items *itemLog) error {
@@ -598,12 +608,29 @@ func lockRun(ctx context.Context, tx pgx.Tx, runID uuid.UUID, mode string) (bool
 }
 
 // ownsRun says whether job j may write the run now: the run is in the state the job's kind works in,
-// and j is the job queued for it last. A job that comes late writes nothing.
+// j is the job queued for it last, and j still runs under the claim that started it. A job that comes
+// late, or whose claim was taken over, writes nothing.
 func (s *Service) ownsRun(ctx context.Context, j jobs.Job, runID uuid.UUID, state string) (bool, error) {
 	var owns bool
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE id = $1 AND state = $2 AND `+ownedBy("$3")+`)`,
 		runID, state, j.ID).Scan(&owns)
-	return owns, err
+	if err != nil || !owns {
+		return false, err
+	}
+	return s.jobs.Claimed(ctx, s.pool, j)
+}
+
+// stillOwns answers errNotOwned when job j may no longer write its running run, checked before each
+// page of an import that writes its pages one by one, outside one transaction.
+func (s *Service) stillOwns(ctx context.Context, j jobs.Job, runID uuid.UUID) error {
+	owns, err := s.ownsRun(ctx, j, runID, importRunning)
+	if err != nil {
+		return err
+	}
+	if !owns {
+		return errNotOwned
+	}
+	return nil
 }
 
 // endImport ends a run as job j's end says, and reports whether it wrote. It writes only while j

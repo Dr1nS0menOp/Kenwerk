@@ -324,8 +324,8 @@ func (s *Service) SetIcon(ctx context.Context, c identity.Caller, id uuid.UUID, 
 	}
 	sum := sha256.Sum256(raw)
 	key := iconKey(id, hex.EncodeToString(sum[:]))
-	// A change that fails after this leaves the stored file behind, pointed at by nothing; the check
-	// for unused files finds it.
+	// A change that fails after this leaves the stored file behind, pointed at by nothing. The console
+	// lists it among the unused files a day later, for an administrator to remove.
 	if _, err := s.store.Put(ctx, key, bytes.NewReader(raw), maxIconBytes); err != nil {
 		return err
 	}

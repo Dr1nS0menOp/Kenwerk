@@ -152,3 +152,29 @@ func TestOnlyTheCurrentClaimHoldsAJob(t *testing.T) {
 		t.Fatal("a job that was never claimed is held")
 	}
 }
+
+func TestOnlyTheCurrentClaimIsClaimed(t *testing.T) {
+	tdb := testutil.Database(t)
+	ctx := context.Background()
+	s := worker(tdb.Pool)
+	frozen, holder := reclaimedJob(t, tdb.Pool, s)
+	claimed := func(j Job) bool {
+		ok, err := s.Claimed(ctx, tdb.Pool, j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if claimed(frozen) {
+		t.Fatal("a claim that was taken over is still claimed")
+	}
+	if !claimed(holder) {
+		t.Fatal("the current claim is not claimed")
+	}
+	if _, err := tdb.Pool.Exec(ctx, "UPDATE jobs SET status = 'failed' WHERE id = $1", holder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if claimed(holder) {
+		t.Fatal("a job that was failed is still claimed")
+	}
+}

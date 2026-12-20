@@ -104,6 +104,19 @@ func (s *Service) BeforePurge(f func(ctx context.Context, tx pgx.Tx, spaceID uui
 	s.beforePurge = f
 }
 
+// HoldKey locks the row of space id in tx against its purge until tx ends, and answers NotFound for a
+// space that is gone. The lock is the one a row that points at the space takes anyway, so it waits only
+// for a purge. A writer that takes it before locks of its own, as the purge takes the space before what
+// hangs from it, never waits in a circle with the purge.
+func HoldKey(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var held int
+	err := tx.QueryRow(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR KEY SHARE", id).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound()
+	}
+	return err
+}
+
 // NewService creates the service.
 func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, st *settings.Service, ft *features.Service, store storage.Store, instanceID uuid.UUID) *Service {
 	return &Service{pool: pool, perms: perms, pages: pg, settings: st, features: ft, store: store, instanceID: instanceID}

@@ -90,7 +90,7 @@ func TestARunWhoseUploadWasClearedMeanwhileIsNotStarted(t *testing.T) {
 	if state := e.stateOfImport(id); state != "failed" {
 		t.Fatalf("a run without its upload is %s", state)
 	}
-	if n := e.count(`SELECT count(*) FROM jobs WHERE kind = 'import' AND payload->>'run_id' = $1 AND status = 'queued'`, id); n != 0 {
+	if n := e.count(`SELECT count(*) FROM jobs WHERE kind = 'markdown_import' AND payload->>'run_id' = $1 AND status = 'queued'`, id); n != 0 {
 		t.Fatalf("%d jobs were queued for a run without its upload", n)
 	}
 }
