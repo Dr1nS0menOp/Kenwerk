@@ -390,8 +390,10 @@ var crossings = map[crossing]int{
 	{"internal/exchange", "group_members"}:       1,
 	{"internal/exchange", "groups"}:              4,
 	// The cleanup of import runs leaves a run whose read job still waits or runs, in the same
-	// statement and snapshot as the subquery for the import job (spec 119, CI1c).
-	{"internal/exchange", "jobs"}:              3,
+	// statement and snapshot as the subquery for the import job (spec 119, CI1c). A run may be
+	// written by the job it names, or by the job that has it when it names none that waits or runs,
+	// tested in the statement that writes it (spec 119, D49).
+	{"internal/exchange", "jobs"}:              4,
 	{"internal/exchange", "page_labels"}:       3,
 	{"internal/exchange", "page_restrictions"}: 5,
 	{"internal/exchange", "page_tree"}:         5,

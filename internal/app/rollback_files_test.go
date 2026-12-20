@@ -21,9 +21,11 @@ func (e *env) refuseInserts(table string) {
 	e.sql("CREATE TRIGGER refuse_insert BEFORE INSERT ON " + table + " FOR EACH ROW EXECUTE FUNCTION refuse_insert()")
 }
 
+// queuedRemovals counts the stored files queued for removal, other than the uploads of imports, which
+// the end of an import queues too (spec 119, D49).
 func (e *env) queuedRemovals() int {
 	e.t.Helper()
-	return e.count("SELECT count(*) FROM storage_deletions")
+	return e.count("SELECT count(*) FROM storage_deletions WHERE object_key NOT LIKE 'imports/%'")
 }
 
 func TestAnUploadThatRollsBackQueuesItsFileForRemoval(t *testing.T) {

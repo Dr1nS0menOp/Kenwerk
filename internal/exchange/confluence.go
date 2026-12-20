@@ -223,7 +223,6 @@ func (s *Service) confluencePlanner(ctx context.Context, src confluenceSource, t
 // readConfluence makes the report of a backup. It runs the planner over every page, and
 // writes nothing (EXC-033).
 func (s *Service) readConfluence(ctx context.Context, j jobs.Job, run ImportRun) (any, error) {
-	c := callerOf(run.createdBy, j)
 	if isRecount(run) && run.State != importReading {
 		// A job left over from a count that already ended: the report it would make is not wanted.
 		return emptyResult(), nil
@@ -231,16 +230,17 @@ func (s *Service) readConfluence(ctx context.Context, j jobs.Job, run ImportRun)
 	result := emptyResult()
 	err := s.inspectConfluence(ctx, run, result)
 	if err != nil && isRecount(run) {
-		s.keepReport(ctx, c, run, err)
-		return withoutAccounts(&run.Report), err
+		endErr := s.keepReport(ctx, j, run, err)
+		return withoutAccounts(&run.Report), errors.Join(err, endErr)
 	}
 	if err != nil {
-		s.endImport(ctx, c, run, result, endsRead(importFailed, err))
-		s.forgetUpload(ctx, run)
-		return withoutAccounts(result), err
+		// A first read that failed cannot be carried out, so its upload goes with its end: it is never
+		// taken up again (D49).
+		_, endErr := s.endImport(ctx, j, run, result, endsRead(importFailed, err).withoutUpload())
+		return withoutAccounts(result), errors.Join(err, endErr)
 	}
-	s.endImport(ctx, c, run, result, endsRead(importReady, nil))
-	return withoutAccounts(result), nil
+	_, err = s.endImport(ctx, j, run, result, endsRead(importReady, nil))
+	return withoutAccounts(result), err
 }
 
 // withoutAccounts is the result of a job: the report with its counts, but not the list of who
@@ -409,45 +409,31 @@ func (s *Service) noteKeyTaken(ctx context.Context, key string, result *ImportRe
 
 // runConfluence carries out an import, or goes on with one that stopped (D8).
 func (s *Service) runConfluence(ctx context.Context, j jobs.Job, run ImportRun) (any, error) {
-	c := callerOf(run.createdBy, j)
 	result := emptyResult()
-	if run.State != importRunning {
-		// A job left over from before a stop has nothing to do: only a run started again goes on.
-		return result, nil
+	// A job left over from before a stop, or one that comes late after another job took the run, has
+	// nothing to do: only the job queued for the run last goes on with it (D49).
+	if owns, err := s.ownsRun(ctx, j, run.ID, importRunning); err != nil || !owns {
+		return result, err
 	}
-	err := s.writeConfluence(ctx, c, &run, result, time.Now())
+	err := s.writeConfluence(ctx, j, &run, result, time.Now())
 	switch {
-	case errors.Is(err, errHandedOver):
+	case errors.Is(err, errHandedOver), errors.Is(err, errNotOwned):
 		return result, nil
 	case err == nil:
-		s.endImport(ctx, c, run, result, endsCarryOut(importDone, nil))
-		s.forgetUpload(ctx, run)
-		return result, nil
+		_, endErr := s.endImport(ctx, j, run, result, endsCarryOut(importDone, nil).withoutUpload())
+		return result, endErr
 	}
 	// The upload stays, so the import can go on from where it stopped (D8).
-	s.endImport(ctx, c, run, result, endsCarryOut(importFailed, err))
-	return result, err
+	_, endErr := s.endImport(ctx, j, run, result, endsCarryOut(importFailed, err))
+	return result, errors.Join(err, endErr)
 }
 
-// forgetUpload removes the upload of a run that needs it no more, and says so on the run, so
-// it is never taken up again. A failure is logged: the hourly purge tries again.
-func (s *Service) forgetUpload(ctx context.Context, run ImportRun) {
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
-	defer cancel()
-	if err := s.store.Delete(finish, run.objectKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		s.log.Error("removing an upload failed", "error", err, "import", run.ID)
-		return
-	}
-	if _, err := s.pool.Exec(finish, `UPDATE import_runs SET object_key = '' WHERE id = $1`, run.ID); err != nil {
-		s.log.Error("removing an upload failed", "error", err, "import", run.ID)
-	}
-}
+// errNotOwned says that another job has the run now (D49): the job that finds it ends nothing.
+var errNotOwned = errors.New("exchange: another job has the import now")
 
-func (s *Service) writeConfluence(ctx context.Context, c identity.Caller, run *ImportRun, result *ImportResult, started time.Time) error {
+func (s *Service) writeConfluence(ctx context.Context, j jobs.Job, run *ImportRun, result *ImportResult, started time.Time) error {
 	result.Kind = KindConfluence
-	if err := s.markRunning(ctx, run.ID); err != nil {
-		return err
-	}
+	c := callerOf(run.createdBy, j)
 	src, err := s.readConfluenceSource(ctx, *run)
 	defer src.done()
 	if err != nil {
@@ -463,7 +449,7 @@ func (s *Service) writeConfluence(ctx context.Context, c identity.Caller, run *I
 	}
 	report := newConfluenceReport(src.x)
 	result.Total = len(src.x.pages)
-	w := confluenceWriter{s: s, c: c, run: run, spaceID: spaceID, budget: src.budget, result: result, lastSaved: time.Now()}
+	w := confluenceWriter{s: s, c: c, job: j, run: run, spaceID: spaceID, budget: src.budget, result: result, lastSaved: time.Now()}
 	if err := w.pages(ctx, cfWork{planner: p, done: done, report: report, started: started}); err != nil {
 		return err
 	}
@@ -529,10 +515,6 @@ func (w *confluenceWriter) pages(ctx context.Context, work cfWork) error {
 		w.saveProgress(ctx)
 	}
 	return nil
-}
-func (s *Service) markRunning(ctx context.Context, runID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `UPDATE import_runs SET state = $2 WHERE id = $1`, runID, importRunning)
-	return err
 }
 
 // pagesDone lists the pages a run has written: each is logged in the transaction of its page.
@@ -667,8 +649,10 @@ func (s *Service) loadTargets(ctx context.Context, runID uuid.UUID) (map[string]
 
 // confluenceWriter writes the pages of one run.
 type confluenceWriter struct {
-	s         *Service
-	c         identity.Caller
+	s *Service
+	c identity.Caller
+	// job is the job that writes, which must own the run for every write (D49).
+	job       jobs.Job
 	run       *ImportRun
 	spaceID   uuid.UUID
 	budget    *unpackBudget
@@ -686,6 +670,9 @@ func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
 	}
 	var stored []string
 	err := pgx.BeginFunc(ctx, w.s.pool, func(tx pgx.Tx) error {
+		if err := w.holdRun(ctx, tx); err != nil {
+			return err
+		}
 		if err := w.s.pages.InsertImported(ctx, tx, w.spaceID, plan.page); err != nil {
 			return err
 		}
@@ -709,6 +696,30 @@ func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
 		w.forget(ctx, stored)
 	}
 	return err
+}
+
+// holdRun takes a shared lock on the run in the transaction of a page, if the writer's job still owns
+// it and it is running, and answers errNotOwned otherwise. Whatever hands the run to another job
+// changes its row, so it waits for the page, and a page that waited for such a change sees it and
+// writes nothing: a job that came late never writes a page beside the job that has the run (D49).
+func (w *confluenceWriter) holdRun(ctx context.Context, tx pgx.Tx) error {
+	locked, err := lockRun(ctx, tx, w.run.ID, forShare)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return errNotOwned
+	}
+	var owned bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE id = $1 AND state = $2 AND `+ownedBy("$3")+`)`,
+		w.run.ID, importRunning, w.job.ID).Scan(&owned)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return errNotOwned
+	}
+	return nil
 }
 
 // around writes the labels, restrictions and comments of a page.
@@ -769,24 +780,45 @@ func (w *confluenceWriter) saveProgress(ctx context.Context) {
 		w.s.log.Error("saving the progress of an import failed", "error", err, "import", w.run.ID)
 		return
 	}
-	// Progress is shown, not relied on: a failed write only delays what the screen shows.
-	if _, err := w.s.pool.Exec(ctx, `UPDATE import_runs SET report = $2 WHERE id = $1`, w.run.ID, raw); err != nil {
+	// Progress is shown, not relied on: a failed write only delays what the screen shows. A job that no
+	// longer owns the run writes none (D49).
+	if _, err := w.s.pool.Exec(ctx, `UPDATE import_runs SET report = $2 WHERE id = $1 AND `+ownedBy("$3"), w.run.ID, raw, w.job.ID); err != nil {
 		w.s.log.Error("saving the progress of an import failed", "error", err, "import", w.run.ID)
 	}
 }
 
-// handOver saves the progress and queues a fresh job for the rest, in one transaction.
+// handOver saves the progress and queues a fresh job for the rest, in one transaction, and names that
+// job as the one that may write the run now (D49). Only the job that owns the run, under the claim it
+// started with, hands it over: one that came late answers errNotOwned and queues nothing.
 func (w *confluenceWriter) handOver(ctx context.Context) error {
 	raw, err := json.Marshal(w.result)
 	if err != nil {
 		return err
 	}
 	err = pgx.BeginFunc(ctx, w.s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE import_runs SET report = $2 WHERE id = $1`, w.run.ID, raw); err != nil {
+		held, err := w.s.jobs.Holds(ctx, tx, w.job)
+		if err != nil {
 			return err
 		}
-		_, err := w.s.jobs.Enqueue(ctx, tx, JobKindImport, importPayload{RunID: w.run.ID}, w.c.UserID)
-		return err
+		if !held {
+			return errNotOwned
+		}
+		if _, err := lockRun(ctx, tx, w.run.ID, forWrite); err != nil {
+			return err
+		}
+		next, err := w.s.jobs.Enqueue(ctx, tx, JobKindImport, importPayload{RunID: w.run.ID}, w.c.UserID)
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE import_runs SET report = $2, job_id = $3 WHERE id = $1 AND state = $4 AND `+ownedBy("$5"),
+			w.run.ID, raw, next, importRunning, w.job.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errNotOwned
+		}
+		return nil
 	})
 	if err != nil {
 		return err
