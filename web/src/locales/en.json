@@ -4930,7 +4930,6 @@
   },
   "suggest": {
     "tool": "Suggest changes",
-    "needsTogether": "Suggest changes needs editing together, which this installation does not run",
     "lozenge": "Suggesting",
     "titleLocked": "The title stays as it is while you suggest changes.",
     "refused_decide-first": "Decide the proposal here first: this change would go on top of it.",

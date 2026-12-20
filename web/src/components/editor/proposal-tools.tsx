@@ -4,7 +4,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useEditorState, type Editor } from '@tiptap/react';
-import { api } from '../../api';
+import { pagePath } from '../../addresses';
+import { api, type PageDetail } from '../../api';
+import { useCapabilities } from '../../capabilities';
+import { Link } from '../../router';
 import { IconSuggest } from '../icons';
 import { useToast } from '../toast';
 import { proposalAt, proposalsIn, reportOf, type FoundProposal } from './proposal-facts';
@@ -13,23 +16,16 @@ import { connectedName, endUndoStep, type Together } from './together';
 
 /** How the editor offers Suggest changes. */
 export type SuggestOffer =
-  /** The part is off: nothing shows. */
-  | { kind: 'none' }
-  /** The part is on, but proposals need the editing service, which does not run here (6.1). */
-  | { kind: 'needsTogether' }
-  | { kind: 'offered'; on: boolean; onToggle: () => void };
+  /**
+   * Nothing shows: the part is off, or the editing service that shares proposals does not run
+   * here (wave SG3 offers the tool only with it; wave SG5 brings the rest).
+   */
+  { kind: 'none' } | { kind: 'offered'; on: boolean; onToggle: () => void };
 
 /** Suggest changes in the row of tools, after History (6.1). */
 export function SuggestTool({ editor, offer }: { editor: Editor; offer: SuggestOffer }) {
   const { t } = useTranslation();
   if (offer.kind === 'none') return null;
-  if (offer.kind === 'needsTogether') {
-    return (
-      <Tool editor={editor} label={t('suggest.needsTogether')} unavailable run={() => undefined}>
-        <IconSuggest size={TOOL_ICON_SIZE} />
-      </Tool>
-    );
-  }
   return (
     <Tool editor={editor} label={t('suggest.tool')} pressed={offer.on} run={offer.onToggle}>
       <IconSuggest size={TOOL_ICON_SIZE} />
@@ -176,5 +172,26 @@ export function SelectionDecisions({ editor, deciding }: { editor: Editor; decid
         {t('suggest.reject')}
       </button>
     </>
+  );
+}
+
+/**
+ * The line on a published page that says how many proposals wait in its draft (PAG-168). Only a
+ * person who may edit sees it: the list answers 403 to anyone else, and a reader learns nothing.
+ */
+export function ProposalsLine({ page }: { page: PageDetail }) {
+  const { t } = useTranslation();
+  const offered = useCapabilities().suggest_mode && (page.can['page.edit'] ?? false);
+  const waiting = useQuery({
+    queryKey: ['proposals', page.id, 'count'],
+    enabled: offered,
+    queryFn: () => api.get<{ total: number }>(`/pages/${page.id}/proposals?state=open&limit=1`),
+  });
+  const count = waiting.data?.total ?? 0;
+  if (!offered || count === 0) return null;
+  return (
+    <p role="status" className="note">
+      <Link href={pagePath(page.id, { screen: 'edit' })}>{t('suggest.pageLine', { count })}</Link>
+    </p>
   );
 }

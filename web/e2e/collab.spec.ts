@@ -176,6 +176,17 @@ async function replaceText(page: Page, doc: unknown) {
   }, doc);
 }
 
+/** Turns on Suggest changes, which folds into More tools with History where the row is narrow. */
+async function startSuggesting(page: Page) {
+  const row = page.getByRole('toolbar', { name: 'Formatting' });
+  const more = row.getByRole('button', { name: 'More tools' });
+  if (await more.isVisible()) await more.click();
+  const tool = row.getByRole('button', { name: 'Suggest changes' });
+  await tool.click();
+  await expect(tool).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.edit-bar').getByText('Suggesting', { exact: true })).toBeVisible();
+}
+
 /** Leaves the editor of every person, so the service stores the shared draft and lets it go. */
 async function everyoneLeaves(pages: Page[]) {
   // The service stores within two seconds of the last change, and before it lets a document go.
@@ -756,6 +767,151 @@ test.describe('editing together', () => {
     await expect(editorOf(colleague)).toContainText('Start.');
     hostile.close();
     await colleague.context().close();
+  });
+
+  // Undo right after the filling once emptied a new shared draft for everyone (spec 105, SG2).
+  test('an Undo right after a new shared draft is filled leaves its text for everyone', async ({
+    browser,
+    page,
+  }) => {
+    await page.goto(`/pages/${target}/edit`);
+    await expect(editorOf(page)).toContainText('Start.', SYNC);
+    await editorOf(page).click();
+    await page.keyboard.press('Control+z');
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(colleague, target);
+    await expect(editorOf(colleague)).toContainText('Start.');
+    await expect(editorOf(page)).toContainText('Start.');
+    await colleague.context().close();
+  });
+
+  test.describe('suggest mode (spec 105, wave SG3)', () => {
+    // scripts/e2e turns every experimental part on, suggest mode with it.
+
+    test('one person suggests, the other sees it with their name, accepts one, rejects one, and Undo brings one back', async ({
+      browser,
+      page,
+    }) => {
+      const colleague = await asPerson(browser, colleagueEmail);
+      await openEditor(page, target);
+      await openEditor(colleague, target);
+      await startSuggesting(colleague);
+      await typeAtEnd(colleague, ' One.');
+      await colleague.keyboard.press('Control+Home');
+      await colleague.keyboard.type('Two ');
+      const seen = editorOf(page);
+      await expect(seen.locator('ins.diff-ins')).toHaveText(['Two ', ' One.'], SYNC);
+      expect(await publishedText(page, target)).not.toMatch(/One|Two/);
+
+      await seen.locator('ins.diff-ins', { hasText: 'One' }).click();
+      const card = page.getByRole('toolbar', { name: 'Proposal' });
+      await expect(card).toContainText(`Added text by ${colleagueEmail.split('@')[0]}`);
+      await card.getByRole('button', { name: 'Accept' }).click();
+      await seen.locator('ins.diff-ins', { hasText: 'Two' }).click();
+      await card.getByRole('button', { name: 'Reject' }).click();
+      await expect.poll(() => editorText(colleague), SYNC).toBe('Start. One.');
+      await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveCount(0);
+
+      // Undo takes back the rejection, and the proposal is there again for both.
+      await page.keyboard.press('Control+z');
+      await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveCount(1, SYNC);
+      await expect.poll(() => editorText(colleague), SYNC).toBe('Two Start. One.');
+      await colleague.context().close();
+    });
+
+    test('words deleted while suggesting stay, struck through, and the title waits', async ({ page }) => {
+      await openEditor(page, target);
+      await startSuggesting(page);
+      await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveAttribute('readonly', '');
+      await editorOf(page).click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.press('Backspace');
+      await expect(editorOf(page).locator('del.diff-del')).toHaveText('.');
+      await expect.poll(() => editorText(page)).toBe('Start.');
+    });
+
+    test('typing with an input method that composes gives one proposal, not one per stroke', async ({
+      page,
+    }) => {
+      await openEditor(page, target);
+      await startSuggesting(page);
+      await editorOf(page).click();
+      await page.keyboard.press('Control+End');
+      const cdp = await page.context().newCDPSession(page);
+      for (const step of ['n', 'に', 'にほ', 'にほん']) {
+        await cdp.send('Input.imeSetComposition', {
+          text: step,
+          selectionStart: step.length,
+          selectionEnd: step.length,
+        });
+      }
+      await cdp.send('Input.insertText', { text: '日本' });
+      await expect(editorOf(page).locator('ins.diff-ins')).toHaveText('日本', SYNC);
+      const ids = new Set(JSON.stringify(await editorJSON(page)).match(/"id":"[0-9a-f-]{36}"/g) ?? []);
+      expect(ids.size).toBe(1);
+    });
+
+    test('publishing leaves open proposals out of the version and in the draft, or decides them all first', async ({
+      browser,
+      page,
+    }) => {
+      const colleague = await asPerson(browser, colleagueEmail);
+      await openEditor(page, target);
+      await openEditor(colleague, target);
+      await startSuggesting(colleague);
+      await typeAtEnd(colleague, ' Proposed.');
+      await expect(editorOf(page).locator('ins.diff-ins')).toHaveText(' Proposed.', SYNC);
+
+      await page.getByRole('button', { name: 'Publish…', exact: true }).click();
+      const step = page.getByRole('dialog', { name: 'Publish', exact: true });
+      await expect(step.getByText('The draft holds 1 open proposal.', { exact: false })).toBeVisible();
+      await step.getByRole('button', { name: 'Publish', exact: true }).click();
+      await expect.poll(() => publishedText(page, target), SYNC).not.toContain('Proposed.');
+      await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveText(' Proposed.');
+      // A person who may edit is told on the page that proposals wait.
+      // The index follows the shared draft at each store, so the line may need one reload.
+      await expect
+        .poll(async () => {
+          const res = await page.request.get(`/api/v1/pages/${target}/proposals?state=open`);
+          return ((await res.json()) as { total: number }).total;
+        }, SYNC)
+        .toBe(1);
+      await page.reload();
+      await expect(page.getByText('1 proposal waits in the draft of this page.')).toBeVisible(SYNC);
+
+      await openEditor(page, target);
+      await page.getByRole('button', { name: 'Publish…', exact: true }).click();
+      await step.getByLabel('Accept all, then publish').check();
+      await step.getByRole('button', { name: 'Publish', exact: true }).click();
+      await expect.poll(() => publishedText(page, target), SYNC).toContain('Start. Proposed.');
+      await colleague.context().close();
+    });
+
+    test('a version from the API is not published over without the choice, and the proposals stay after either choice', async ({
+      browser,
+      page,
+    }) => {
+      const colleague = await asPerson(browser, colleagueEmail);
+      await openEditor(page, target);
+      await openEditor(colleague, target);
+      await startSuggesting(colleague);
+      await typeAtEnd(colleague, ' Proposed.');
+      await expect(editorOf(page).locator('ins.diff-ins')).toHaveText(' Proposed.', SYNC);
+      await publishOutside(page, target, 1, 'From the API.');
+
+      await publishFromEditor(page);
+      await expect(conflictOf(page)).toBeVisible(SYNC);
+      expect(await publishedText(page, target)).toContain('From the API.');
+      await conflictOf(page).getByRole('button', { name: 'Keep editing' }).click();
+      await expect(editorOf(page).locator('ins.diff-ins')).toHaveText(' Proposed.');
+
+      await publishFromEditor(page);
+      await conflictOf(page).getByRole('button', { name: 'Publish anyway' }).click();
+      await expect.poll(() => publishedText(page, target), SYNC).not.toContain('From the API.');
+      expect(await publishedText(page, target)).not.toContain('Proposed.');
+      await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveText(' Proposed.');
+      await colleague.context().close();
+    });
   });
 
   test('editing a page leaves no copy of it in the browser, and a copy an older version kept goes', async ({

@@ -541,11 +541,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const isDatabase = page.kind === 'database';
   // Proposals need a text several people share, so in wave SG3 only with the editing service.
   const suggest: SuggestOffer =
-    !capabilities.suggest_mode || isDatabase
-      ? { kind: 'none' }
-      : together
-        ? { kind: 'offered', on: suggesting, onToggle: () => setSuggesting(!suggesting) }
-        : { kind: 'needsTogether' };
+    capabilities.suggest_mode && together && !isDatabase
+      ? { kind: 'offered', on: suggesting, onToggle: () => setSuggesting(!suggesting) }
+      : { kind: 'none' };
   // Editing together there is no draft of this person to throw away (spec 082, 5).
   const discardOffer: DiscardOffer = together ? { kind: 'none' } : { kind: published ? 'revert' : 'discard' };
   const titleInput = (
