@@ -245,6 +245,35 @@ func TestAPageOfAJobThatLostTheRunIsNotWritten(t *testing.T) {
 	}
 }
 
+// The first carry-out of an import from Confluence makes its space while a transaction of the test
+// holds the run, and in that transaction the run is taken over by another job. The job sees it when it
+// gets the run, and makes no space: only the job that owns a run makes what the run writes.
+func TestAJobThatLostTheRunMakesNoSpace(t *testing.T) {
+	e, admin := confluenceSetup(t)
+	id := admin.confluenceRead(newSyntheticSpace().b)["id"].(string)
+	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "NOSPACE"})
+	admin.ok("POST", "/api/v1/imports/"+id+"/run", map[string]any{})
+	tx, pid := e.holder()
+	if _, err := tx.Exec(context.Background(), `SELECT 1 FROM import_runs WHERE id = $1 FOR NO KEY UPDATE`, id); err != nil {
+		t.Fatal(err)
+	}
+	carried := inBackground(func() int {
+		if _, err := e.app.Jobs().RunOnce(context.Background()); err != nil {
+			return http.StatusInternalServerError
+		}
+		return http.StatusOK
+	})
+	e.blockedBy(pid)
+	e.takeRunOver(tx, id, admin)
+	awaitStatus(t, carried, "the carry-out", http.StatusOK)
+	if n := e.count(`SELECT count(*) FROM spaces WHERE key = 'NOSPACE'`); n != 0 {
+		t.Fatal("a job that lost the run made its space")
+	}
+	if n := e.count(`SELECT count(*) FROM import_items WHERE run_id = $1`, id); n != 0 {
+		t.Fatalf("a job that lost the run wrote %d pages", n)
+	}
+}
+
 // staleJobOf makes the queued job of a kind of a run one that a stopped worker left running.
 func (e *env) staleJobOf(kind, id string) {
 	e.t.Helper()

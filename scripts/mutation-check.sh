@@ -6832,6 +6832,8 @@ mutate "a page of a job that lost the run is written" internal/exchange/confluen
   's.replace("return requireRunning(ctx, tx, w.job, w.run.ID, forShare)", "return nil")' $app -run '^TestAPageOfAJobThatLostTheRunIsNotWritten$'
 mutate "a page tests its job before it holds the run" internal/exchange/confluence.go \
   's.replace("\tlocked, err := lockRun(ctx, tx, runID, mode)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif !locked {\n\t\treturn errNotOwned\n\t}\n", "\tvar err error\n")' $app -run '^TestAPageOfAJobThatLostTheRunIsNotWritten$'
+mutate "a job that lost the run makes its space" internal/exchange/confluence.go \
+  's.replace("if err := requireRunning(ctx, tx, j, run.ID, forWrite); err != nil {", "if err := requireRunning(ctx, tx, j, run.ID, forWrite); err != nil \x26\x26 false {")' $app -run '^TestAJobThatLostTheRunMakesNoSpace$'
 mutate "a carry-out a stopped worker left is not settled" internal/exchange/exchange.go \
   's.replace("jb.OnInterrupted(JobKindImport, s.settleCarryOut)", "")' $app -run '^TestACarryOutAStoppedWorkerLeftEndsItsRunAsFailed$'
 mutate "a read a stopped worker left is not settled" internal/exchange/exchange.go \
