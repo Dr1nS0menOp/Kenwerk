@@ -20,8 +20,9 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 
-echo "== node --check scripts/stress/load.js"
+echo "== node --check load.js and collab-load.mjs"
 node --check scripts/stress/load.js
+node --check scripts/stress/third/collab-load.mjs
 
 echo "== python tests"
 # -B keeps the tests from leaving __pycache__ folders in the tree.

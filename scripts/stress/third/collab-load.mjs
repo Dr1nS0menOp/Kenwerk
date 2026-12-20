@@ -10,25 +10,81 @@
 //   node collab-load.mjs --base http://kenwerk-app.test:8080 --seed seeded.json \
 //     --editors 100 --pages 25 --seconds 180 --type-every 3000 --first-person 3000 --out collab.json
 //
+// --base must be the bare address of the installation; the seed file's pages must be identifiers and
+// the password the one seed.py writes; --out must be a plain file name in $STRESS_OUT (or in the
+// current folder when that is not set). Anything else stops the run before it sends a request.
+//
 // SEED + ".password" holds the seeded people's password. The result is a JSON line: editors that
 // joined, characters typed, how long a change took to reach another editor of the same page
 // (p50, p95, max, in ms) and what went wrong. Nothing is published: the stores of the service
 // (a PUT of the whole document at most every 10 s of typing) are the load to watch on the server.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import * as Y from 'yjs';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, word, i, all) => (word.startsWith('--') ? [...pairs, [word.slice(2), all[i + 1]]] : pairs), []),
 );
-const base = args.base;
+
+const PAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SEEDED_PASSWORD = /^[\x21-\x7e]{8,128}$/;
+const RESULT_FILE_NAME = /^[A-Za-z0-9._-]+$/;
+const MAX_PROBLEM_CHARS = 200;
+
+function fail(message) {
+  console.error(`collab-load: ${message}`);
+  process.exit(2);
+}
+
+/** The address of the installation under test: http or https, a host, no path, as --base is given. */
+function installationOrigin(address) {
+  let url;
+  try {
+    url = new URL(address ?? '');
+  } catch {
+    fail('--base must be the address of the installation, such as http://kenwerk-app.test:8080');
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.pathname !== '/' || url.search || url.hash || url.username) {
+    fail('--base must be an http or https address with a host and no path, query or user');
+  }
+  return url.origin;
+}
+
+/** The seed file as seed.py writes it: the pages must be identifiers, not anything that reaches an address. */
+function readSeed(file) {
+  const seed = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Array.isArray(seed.writable_pages) || !seed.writable_pages.every((id) => typeof id === 'string' && PAGE_ID.test(id))) {
+    fail(`${file}: writable_pages must be a list of page identifiers`);
+  }
+  return seed;
+}
+
+function readPassword(file) {
+  const password = readFileSync(file, 'utf8').trim();
+  if (!SEEDED_PASSWORD.test(password)) fail(`${file}: not the password that seed.py writes`);
+  return password;
+}
+
+/** The result goes to a file of the folder of this run (STRESS_OUT, or here), under a plain name. */
+function resultPath(requested) {
+  const folder = resolve(process.env.STRESS_OUT ?? '.');
+  const name = basename(requested);
+  if (!RESULT_FILE_NAME.test(name) || resolve(dirname(requested)) !== folder) {
+    fail(`--out must name a file with a plain name in ${folder}`);
+  }
+  return join(folder, name);
+}
+
+const base = installationOrigin(args.base);
 const editorCount = Number(args.editors ?? 100);
 const pageCount = Number(args.pages ?? 25);
 const seconds = Number(args.seconds ?? 180);
 const typeEvery = Number(args['type-every'] ?? 3000);
 const firstPerson = Number(args['first-person'] ?? 3000);
-const seed = JSON.parse(readFileSync(args.seed, 'utf8'));
-const password = readFileSync(`${args.seed}.password`, 'utf8').trim();
+const seed = readSeed(args.seed);
+const password = readPassword(`${args.seed}.password`);
+const outPath = args.out ? resultPath(args.out) : '';
 const wsBase = base.replace(/^http/, 'ws');
 const SYNC_MS = 30000;
 const stamp = /@(\d{13})\./;
@@ -38,13 +94,17 @@ const latencies = [];
 let typed = 0;
 let joined = 0;
 
-const noteProblem = (what) => problems.push(what);
+// A problem is text of a failure that may carry what the server answered: kept short and without control characters.
+const noteProblem = (what) => problems.push(String(what).replace(/[^\x20-\x7e]/g, ' ').slice(0, MAX_PROBLEM_CHARS));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function login(email) {
   const res = await fetch(`${base}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: base },
+    // The tool's purpose is to sign in as the seeded people, so it sends the password of the file the
+    // operator gave, checked above, to the installation under test it was told to load (--base).
+    // codeql[js/file-access-to-http]
     body: JSON.stringify({ email, password }),
   });
   if (res.status !== 200) throw new Error(`login ${res.status}`);
@@ -64,6 +124,9 @@ function socketClass(cookie) {
 
 /** The first editor to arrive fills a new shared draft from the published page, as the editor does. */
 async function seedDocument(doc, pageId, cookie) {
+  // The page is one of the identifiers of the seed file, each checked against the form of an identifier
+  // when the file was read, and the address is the installation under test.
+  // codeql[js/file-access-to-http]
   const res = await fetch(`${base}/api/v1/pages/${pageId}`, { headers: { cookie, Origin: base } });
   const page = await res.json();
   doc.transact(() => {
@@ -164,7 +227,10 @@ async function main() {
     problems: problems.slice(0, 20), problem_count: problems.length,
   };
   console.log(JSON.stringify(result));
-  if (args.out) writeFileSync(args.out, JSON.stringify(result, null, 1));
+  // The file is in the folder of this run under a checked name; the content is the counts and latencies
+  // above (numbers) and problems cut to short plain text, as JSON.
+  // codeql[js/http-to-file-access]
+  if (outPath) writeFileSync(outPath, JSON.stringify(result, null, 1));
   process.exit(0);
 }
 
