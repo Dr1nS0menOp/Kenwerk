@@ -284,7 +284,9 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 		from = append(from, importFailed)
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3 WHERE id = $1 AND (state = ANY($2)
+		// The upload is tested in the change, not only above: a run whose upload the clean-up removed
+		// since it was read is not started, whatever state it is in.
+		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3 WHERE id = $1 AND object_key <> '' AND (state = ANY($2)
 			OR $4 AND state = $3 AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $5 AND status IN ('queued', 'running')
 				AND payload->>'run_id' = $1::text))`, id, from, importRunning, resumable, JobKindImport)
 		if err != nil {
@@ -469,14 +471,14 @@ func (s *Service) readImport(ctx context.Context, j jobs.Job) (any, error) {
 		err = s.plan(ctx, callerOf(run.createdBy, j), run, &dryRun{result: result}, result, nil)
 	}
 	if err != nil {
-		s.endImport(ctx, callerOf(run.createdBy, j), run, result, importFailed, err)
+		s.endImport(ctx, callerOf(run.createdBy, j), run, result, endsRead(importFailed, err))
 		// Nobody can carry this out any more, so the upload has no reason to stay.
 		if delErr := s.store.Delete(context.WithoutCancel(ctx), run.objectKey); delErr != nil && !errors.Is(delErr, storage.ErrNotFound) {
 			s.log.Error("removing a refused upload failed", "error", delErr, "import", run.ID)
 		}
 		return result, err
 	}
-	s.endImport(ctx, callerOf(run.createdBy, j), run, result, importReady, nil)
+	s.endImport(ctx, callerOf(run.createdBy, j), run, result, endsRead(importReady, nil))
 	return result, nil
 }
 
@@ -492,6 +494,11 @@ func (s *Service) runImport(ctx context.Context, j jobs.Job) (any, error) {
 	if run.Kind == KindConfluence {
 		// It keeps its upload until it is done, so it can go on after a stop (spec 119, D8).
 		return s.runConfluence(ctx, j, run)
+	}
+	if run.State != importRunning {
+		// A job that comes late, after an undo or a clean-up took the run over, writes no page and
+		// leaves the upload to whoever has the run now.
+		return emptyResult(), nil
 	}
 	defer func() { _ = s.store.Delete(context.WithoutCancel(ctx), run.objectKey) }()
 	c := callerOf(run.createdBy, j)
@@ -509,7 +516,7 @@ func (s *Service) runImport(ctx context.Context, j jobs.Job) (any, error) {
 	if err != nil {
 		state = importFailed
 	}
-	s.endImport(ctx, c, run, result, state, err)
+	s.endImport(ctx, c, run, result, endsCarryOut(state, err))
 	return result, err
 }
 
@@ -534,21 +541,24 @@ func recordReason(result *ImportResult, state string, cause error) {
 	}
 }
 
-// statesBefore lists the states a run can be in when a job ends it in this state: a read ends a run
-// that is reading, a carry-out one that is running, and a failure can come from either.
-func statesBefore(state string) []string {
-	switch state {
-	case importReady:
-		return []string{importReading}
-	case importDone:
-		return []string{importRunning}
-	case importFailed:
-		return []string{importReading, importRunning}
-	}
-	return nil
+// importEnd is how a job ends a run: from the state its kind of job works in (a read ends a run that is
+// reading, a carry-out one that is running) to the state it ends in, and the error that ended it, if any.
+type importEnd struct {
+	from, state string
+	cause       error
 }
 
-func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRun, result *ImportResult, state string, cause error) {
+// endsRead and endsCarryOut start the ending of a job of each kind.
+func endsRead(state string, cause error) importEnd {
+	return importEnd{from: importReading, state: state, cause: cause}
+}
+
+func endsCarryOut(state string, cause error) importEnd {
+	return importEnd{from: importRunning, state: state, cause: cause}
+}
+
+func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRun, result *ImportResult, end importEnd) {
+	state, cause := end.state, end.cause
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 	recordReason(result, state, cause)
@@ -569,11 +579,11 @@ func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRu
 		// A report that is counted again keeps the end of its first read, so the accounts it lists are
 		// cleared a day after that read however often it is counted (spec 119, D45). A job that ends
 		// after something else took the run over, such as the clean-up of a read that took too long,
-		// writes nothing: a run ends only from the states that lead to this one.
+		// writes nothing: a job ends a run only from the state its kind of job works in.
 		tag, err := tx.Exec(finish, `UPDATE import_runs SET state = $2, report = $3,
 			finished_at = CASE WHEN $2 = $5 THEN COALESCE(finished_at, now()) ELSE now() END,
 			people_map = CASE WHEN $2 = $4 THEN '{}'::jsonb ELSE people_map END
-			WHERE id = $1 AND state = ANY($6)`, run.ID, state, raw, importDone, importReady, statesBefore(state))
+			WHERE id = $1 AND state = $6`, run.ID, state, raw, importDone, importReady, end.from)
 		if err != nil {
 			return err
 		}
@@ -646,10 +656,22 @@ func purgeArgs() []any {
 }
 
 // purgeRun removes the upload of a run and ends it, if it is still due once its row is locked. The
-// change comes first, in one transaction with the removal: a run that was taken up again meanwhile
-// changes nothing and keeps its upload, and a removal that fails leaves the run as it was.
+// change comes first, in one transaction with the removal and its record: a run that was taken up
+// again meanwhile changes nothing and keeps its upload, and a removal that fails leaves the run as
+// it was.
 func (s *Service) purgeRun(ctx context.Context, run ImportRun) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The row is locked in a statement of its own. The test of the next one then sees what a
+		// transaction that held the row committed, such as a job queued for a count: a statement that
+		// waits for a lock tests its other tables as they were when it began.
+		var locked int
+		err := tx.QueryRow(ctx, `SELECT 1 FROM import_runs WHERE id = $1 FOR UPDATE`, run.ID).Scan(&locked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		// Nobody can take the run up again, so the choices and the list of accounts go with its upload (D21).
 		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3, object_key = '', people_map = '{}', finished_at = COALESCE(finished_at, now()),
 			report = CASE WHEN state = $5 AND finished_at IS NULL THEN report || jsonb_build_object('reason', $9::text) ELSE report END #- '{confluence,accounts}' #- '{confluence,groups}'
@@ -660,11 +682,27 @@ func (s *Service) purgeRun(ctx context.Context, run ImportRun) error {
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
+		if err := s.recordPurge(ctx, tx, run); err != nil {
+			return err
+		}
 		if err := s.store.Delete(ctx, run.objectKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
 			return err
 		}
 		return nil
 	})
+}
+
+// recordPurge writes the audit entry and the event of an upload that was removed. They name the
+// import and its space, never a file or a person.
+func (s *Service) recordPurge(ctx context.Context, tx pgx.Tx, run ImportRun) error {
+	const action = "import.purged"
+	c := identity.Caller{UserID: run.createdBy, Meta: identity.RequestMeta{RequestID: "task-purge-imports"}}
+	object := spaceText(run.SpaceID)
+	if _, err := audit.Record(ctx, tx, c.Event(action, "space", object, object, map[string]any{"import": run.ID})); err != nil {
+		return err
+	}
+	_, err := outbox.Enqueue(ctx, tx, action, map[string]any{"import_id": run.ID, "space_id": run.SpaceID})
+	return err
 }
 
 // touchedPage is an imported page that someone else has changed since.

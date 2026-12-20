@@ -155,6 +155,39 @@ func TestAFirstReadThatNoJobMakesIsClearedWithItsUpload(t *testing.T) {
 	}
 }
 
+// A read that fails ends only a run that is reading: a run that is carried out meanwhile stays so.
+func TestAReadThatFailsDoesNotEndARunThatIsBeingCarriedOut(t *testing.T) {
+	e, admin, _ := importsEnv(t)
+	space, _ := admin.space("READS")
+	id := admin.startMarkdownRead(space, "broken.zip", []byte("this is not a zip"))
+	e.sql(`UPDATE import_runs SET state = 'running' WHERE id = $1`, id)
+	e.runJobs()
+	if state := e.stateOfImport(id); state != "running" {
+		t.Fatalf("a read that failed ended a run that is carried out: %s", state)
+	}
+	if n := e.auditActions("import.finished"); n != 0 {
+		t.Fatalf("a read that came late recorded %d ends", n)
+	}
+}
+
+// A carry-out job of a run that is not running, such as one that was undone, writes no page.
+func TestACarryOutThatComesLateWritesNoPages(t *testing.T) {
+	e, admin, dataDir := importsEnv(t)
+	space, _ := admin.space("LATEPG")
+	id := admin.startMarkdownRead(space, "a.md", []byte("# a"))
+	e.runJobs()
+	admin.ok("POST", "/api/v1/imports/"+id+"/run", map[string]any{})
+	e.sql(`UPDATE import_runs SET state = 'undone' WHERE id = $1`, id)
+	before := e.count(`SELECT count(*) FROM pages WHERE space_id = $1`, space)
+	e.runJobs()
+	if after := e.count(`SELECT count(*) FROM pages WHERE space_id = $1`, space); after != before {
+		t.Fatalf("a carry-out that came late wrote %d pages", after-before)
+	}
+	if !uploadExists(dataDir, id) {
+		t.Fatal("a carry-out that came late removed the upload of a run that moved on")
+	}
+}
+
 // A job that ends after its run moved on, such as a retry after an undo, writes nothing: not its end
 // and not an audit entry.
 func TestAJobThatEndsAfterItsRunMovedOnChangesNothing(t *testing.T) {

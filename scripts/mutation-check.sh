@@ -1381,7 +1381,7 @@ mutate "a report of someone else's import is counted again" internal/exchange/co
 mutate "the choices change while the report is counted" internal/exchange/confluence_recount.go \
   's.replace("run.ID, importReading); err != nil {", "run.ID, importReady); err != nil {")' $app -run TestCountingAgainIsOnlyForARunThatIsReady
 mutate "a count that ends late writes over the run" internal/exchange/import.go \
-  's.replace("WHERE id = $1 AND state = ANY($6)", "WHERE id = $1")' $app -run TestACountThatEndsAfterTheRunMovedOnChangesNothing
+  's.replace("WHERE id = $1 AND state = $6", "WHERE id = $1")' $app -run TestACountThatEndsAfterTheRunMovedOnChangesNothing
 mutate "a count lengthens the life of the accounts it lists" internal/exchange/import.go \
   's.replace("COALESCE(finished_at, now())", "now()")' $app -run TestACountDoesNotLengthenTheLifeOfTheReport
 mutate "a count that fails costs the report and the upload" internal/exchange/confluence.go \
@@ -6778,19 +6778,31 @@ mutate "an address goes before the ids of its calls are forgotten" internal/auto
 # Wave FX20: a run ends only from the states that lead to its end, and the clean-up of uploads clears
 # a run only while it is still due.
 mutate "a job ends a run whatever state it is in" internal/exchange/import.go \
-  's.replace("WHERE id = $1 AND state = ANY($6)", "WHERE id = $1 AND $6::text[] IS NOT NULL")' $app -run '^TestAJobThatEndsAfterItsRunMovedOnChangesNothing$'
-mutate "a failed read does not end its run" internal/exchange/import.go \
-  's.replace("return []string{importReading, importRunning}", "return []string{importRunning}")' $app -run '^TestOneChangedByteStopsABundle$'
-mutate "a failed carry-out does not end its run" internal/exchange/import.go \
-  's.replace("return []string{importReading, importRunning}", "return []string{importReading}")' $app -run '^TestAFailedConfluenceImportCanBeStartedAgain$'
+  's.replace("WHERE id = $1 AND state = $6", "WHERE id = $1 AND $6::text IS NOT NULL")' $app -run '^TestAJobThatEndsAfterItsRunMovedOnChangesNothing$'
+mutate "a read ends a run that is carried out" internal/exchange/import.go \
+  's.replace("return importEnd{from: importReading, state: state, cause: cause}", "return importEnd{from: importRunning, state: state, cause: cause}")' $app -run '^(TestAReadThatFailsDoesNotEndARunThatIsBeingCarriedOut|TestOneChangedByteStopsABundle)$'
+mutate "a carry-out ends a run that is read" internal/exchange/import.go \
+  's.replace("return importEnd{from: importRunning, state: state, cause: cause}", "return importEnd{from: importReading, state: state, cause: cause}")' $app -run '^TestAFailedConfluenceImportCanBeStartedAgain$'
 mutate "the clean-up removes the upload of a run it did not change" internal/exchange/import.go \
-  's.replace("if tag.RowsAffected() == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tif err := s.store.Delete(", "_ = tag\n\t\tif err := s.store.Delete(")' $app -run '^TestACleanUpLeavesARunThatWasTakenUpAgainAfterItWasListed$'
+  's.replace("if tag.RowsAffected() == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tif err := s.recordPurge(", "_ = tag\n\t\tif err := s.recordPurge(")' $app -run '^TestACleanUpLeavesARunThatWasTakenUpAgainAfterItWasListed$'
 mutate "a first read that no job makes is cleared at once" internal/exchange/import.go \
   's.replace("const stuckReadLimit = 2 * time.Hour", "const stuckReadLimit = 15 * time.Minute")' $app -run '^TestAFirstReadThatNoJobMakesIsClearedWithItsUpload$'
 mutate "a first read is cleared while its job waits" internal/exchange/import.go \
   's.replace("AND created_at < now() - $7::interval\n\t\tAND ` + noReadJobWaits + `))", "AND created_at < now() - $7::interval))")' $app -run '^TestAFirstReadThatNoJobMakesIsClearedWithItsUpload$'
 mutate "a first read that was cleared says nothing of why" internal/exchange/import.go \
   's.replace("const staleReadReason = \"The file was not read in time, so the upload was removed. Upload it again.\"", "const staleReadReason = \"\"")' $app -run '^TestAFirstReadThatNoJobMakesIsClearedWithItsUpload$'
+# Wave FX20: the clean-up tests a run after it holds its row, a run without its upload is not started,
+# a carry-out that comes late writes nothing, and the clean-up is recorded.
+mutate "the clean-up tests a run before it holds the row" internal/exchange/import.go \
+  's.replace("`SELECT 1 FROM import_runs WHERE id = $1 FOR UPDATE`, run.ID).Scan(&locked)", "`SELECT 1 FROM import_runs WHERE id = $1`, run.ID).Scan(&locked)")' $app -run '^TestACleanUpSeesACountThatWasOrderedWhileItWaitedForTheRun$'
+mutate "a run whose upload was cleared is started" internal/exchange/import.go \
+  's.replace("WHERE id = $1 AND object_key <> \x27\x27 AND (state = ANY($2)", "WHERE id = $1 AND (state = ANY($2)")' $app -run '^TestARunWhoseUploadWasClearedMeanwhileIsNotStarted$'
+mutate "a carry-out that comes late writes its pages" internal/exchange/import.go \
+  's.replace("\tif run.State != importRunning {\n\t\t// A job that comes late", "\tif false {\n\t\t// A job that comes late")' $app -run '^TestACarryOutThatComesLateWritesNoPages$'
+mutate "the clean-up of an upload is not audited" internal/exchange/import.go \
+  's.replace("if err := s.recordPurge(ctx, tx, run); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
+mutate "the clean-up of an upload queues no event" internal/exchange/import.go \
+  's.replace("_, err := outbox.Enqueue(ctx, tx, action, map[string]any{\"import_id\": run.ID, \"space_id\": run.SpaceID})\n\treturn err", "return nil")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

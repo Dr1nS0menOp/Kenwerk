@@ -86,5 +86,5 @@ func (s *Service) keepReport(ctx context.Context, c identity.Caller, run ImportR
 	if len(earlier.Warnings) < maxWarnings && !slices.Contains(earlier.Warnings, countFailed) {
 		earlier.Warnings = append(earlier.Warnings[:len(earlier.Warnings):len(earlier.Warnings)], countFailed)
 	}
-	s.endImport(ctx, c, run, &earlier, importReady, cause)
+	s.endImport(ctx, c, run, &earlier, endsRead(importReady, cause))
 }
