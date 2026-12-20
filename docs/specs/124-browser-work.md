@@ -103,17 +103,17 @@ Other files were served with no cache rule at all: the pictures of `public/` had
 
 | | Decision |
 |---|---|
-| D1 | Compress assets only, never the answers of the API. A compressed answer with a secret in it, next to text an attacker can make the page repeat, can be guessed from its length (BREACH, RFC 7457). The answers of the API stay as they are. *(Given.)* |
-| D2 | The administration becomes a lazy chunk in this wave, with no change of look. *(Given.)* |
-| D3 | The build writes both copies for every file of `assets/` and keeps a copy only when it is smaller, so a picture that does not shrink gets none and is sent as it is. `index.html` is not compressed: it is 0.55 kB and is never kept. |
-| D4 | Only `assets/` has copies. The viewers' files (`vendor/`) keep their own `.wasm.gz` rule, and the pictures of `public/` do not shrink. |
-| D5 | Brotli and gzip only. Zstandard would add a third copy for browsers that already get Brotli, which is smaller than gzip. It can be added in `encodings` when it is wanted. |
-| D6 | A request with a `Range` or `If-Match` header gets the plain file. The alternative, ranges over the compressed copy, would be correct but is a new behaviour that nothing asks for. |
-| D7 | The rule for the vendor chunk is a folder, `node_modules`, with the two exceptions named in `web/scripts/vendor-chunk.ts` (`KEPT_OUT`). A rule by name would fall behind the first time someone adds a dependency. The rule is the only thing that decides what goes in; the next wave that adds a build step (UI1, Tailwind) adds its group to the same list in `web/vite.config.ts` and leaves this one alone. |
-| D8 | A file of `public/` gets a cache rule and an `ETag`, not a hash in its name. Its address is built in code (`animalPicture`), and a hash would need every picture to go through the build. A day is the longest a changed picture takes to reach people. |
-| D9 | The tag of the PDF preview is weak (`W/"<sha256>-pdf"`). The PDF is kept per hash, but is made again after every version with that hash was removed and the file comes back, perhaps with a newer converter. A weak tag says the pages look the same, which is all a browser needs. The preview keeps its other headers, and keeps the check of who may read the file before any comparison. |
-| D10 | A chunk that cannot be fetched (a tab left open across a release asks for a name that is gone) shows the note "A part of Kenwerk could not be loaded" with a Reload button, inside the frame of the app. Any other error in a lazy screen goes on to the parent as before: a mistake in the code is never hidden behind a reload. |
-| D11 | The first chunk after the split is measured against the one before the administration was split out, and against the original. The 50 kB of the acceptance criteria is read on the raw size that Vite reports, as the study's own figures are. |
+| D5 | Compress assets only, never the answers of the API. A compressed answer with a secret in it, next to text an attacker can make the page repeat, can be guessed from its length (BREACH, RFC 7457). The answers of the API stay as they are. *(Given.)* |
+| D6 | The administration becomes a lazy chunk in this wave, with no change of look. *(Given.)* |
+| D7 | The build writes both copies for every file of `assets/` and keeps a copy only when it is smaller, so a picture that does not shrink gets none and is sent as it is. `index.html` is not compressed: it is 0.55 kB and is never kept. |
+| D8 | Only `assets/` has copies. The viewers' files (`vendor/`) keep their own `.wasm.gz` rule, and the pictures of `public/` do not shrink. |
+| D9 | Brotli and gzip only. Zstandard would add a third copy for browsers that already get Brotli, which is smaller than gzip. It can be added in `encodings` when it is wanted. |
+| D10 | A request with a `Range` or `If-Match` header gets the plain file. The alternative, ranges over the compressed copy, would be correct but is a new behaviour that nothing asks for. |
+| D11 | The rule for the vendor chunk is a folder, `node_modules`, with the two exceptions named in `web/scripts/vendor-chunk.ts` (`KEPT_OUT`). A rule by name would fall behind the first time someone adds a dependency. The rule is the only thing that decides what goes in; the next wave that adds a build step (UI1, Tailwind) adds its group to the same list in `web/vite.config.ts` and leaves this one alone. |
+| D12 | A file of `public/` gets a cache rule and an `ETag`, not a hash in its name. Its address is built in code (`animalPicture`), and a hash would need every picture to go through the build. A day is the longest a changed picture takes to reach people. |
+| D13 | The tag of the PDF preview is weak (`W/"<sha256>-pdf"`). The PDF is kept per hash, but is made again after every version with that hash was removed and the file comes back, perhaps with a newer converter. A weak tag says the pages look the same, which is all a browser needs. The preview keeps its other headers, and keeps the check of who may read the file before any comparison. |
+| D14 | A chunk that cannot be fetched (a tab left open across a release asks for a name that is gone) shows the note "A part of Kenwerk could not be loaded" with a Reload button, inside the frame of the app. Any other error in a lazy screen goes on to the parent as before: a mistake in the code is never hidden behind a reload. |
+| D15 | The first chunk after the split is measured against the one before the administration was split out, and against the original. The 50 kB of the acceptance criteria is read on the raw size that Vite reports, as the study's own figures are. |
 
 ### The build, for the next wave
 
