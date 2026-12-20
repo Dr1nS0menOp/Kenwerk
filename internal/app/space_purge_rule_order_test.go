@@ -43,21 +43,29 @@ func (e *env) unlockedSeenKeys() []seenKey {
 	return free
 }
 
-func TestThePurgeOfASpaceForgetsTheIdsOfItsRulesInTheOrderOfTheirKeys(t *testing.T) {
-	e, owner, space, _ := incomingTeam(t)
-	first := owner.rule(space, "First", labelFromBody())
-	second := owner.rule(space, "Second", labelFromBody())
+// lowAddress and highAddress are the ids addressesAgainstRules gives two addresses.
+const lowAddress, highAddress = "00000000-0000-4000-8000-000000000001", "ffffffff-ffff-4fff-bfff-fffffffffffe"
+
+// addressesAgainstRules gives two rules signed addresses whose ids are in the reverse order of the
+// rules, so an order by rule is not the order of the keys.
+func addressesAgainstRules(t *testing.T, e *env, owner *user, first, second string) {
+	t.Helper()
 	makeSignedHook(t, owner, first)
 	makeSignedHook(t, owner, second)
-	// The addresses are in the reverse order of their rules, so an order by rule is not the order of
-	// the keys.
-	const low, high = "00000000-0000-4000-8000-000000000001", "ffffffff-ffff-4fff-bfff-fffffffffffe"
 	ruleLow, ruleHigh := second, first
 	if second > first {
 		ruleLow, ruleHigh = first, second
 	}
-	e.sql(`UPDATE automation_hooks SET id = $2 WHERE rule_id = $1`, ruleLow, high)
-	e.sql(`UPDATE automation_hooks SET id = $2 WHERE rule_id = $1`, ruleHigh, low)
+	e.sql(`UPDATE automation_hooks SET id = $2 WHERE rule_id = $1`, ruleLow, highAddress)
+	e.sql(`UPDATE automation_hooks SET id = $2 WHERE rule_id = $1`, ruleHigh, lowAddress)
+}
+
+func TestThePurgeOfASpaceForgetsTheIdsOfItsRulesInTheOrderOfTheirKeys(t *testing.T) {
+	e, owner, space, _ := incomingTeam(t)
+	first := owner.rule(space, "First", labelFromBody())
+	second := owner.rule(space, "Second", labelFromBody())
+	addressesAgainstRules(t, e, owner, first, second)
+	low, high := lowAddress, highAddress
 	for _, k := range []seenKey{{high, "msg_a"}, {low, "msg_b"}, {low, "msg_a"}} {
 		e.sql(`INSERT INTO automation_hook_seen (hook_id, message_id) VALUES ($1, $2)`, k.hook, k.message)
 	}

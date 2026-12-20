@@ -574,11 +574,16 @@ func (s *Service) showAlive(ctx context.Context, j Job) (bool, error) {
 // Holds says, in the caller's transaction, whether j still runs under the claim that started its
 // handler. A module whose job writes what another job may have taken over since checks it in the
 // transaction of that write: a job that was failed as left behind, retried and claimed again keeps
-// its id, and only the claim tells the two holders apart.
+// its id, and only the claim tells the two holders apart. A job that is held stays locked against
+// its end and a new claim until tx ends, so the answer holds for the write. The caller takes it
+// before the locks of its own rows, in the order the settling of a job takes them: the job first.
 func (s *Service) Holds(ctx context.Context, tx pgx.Tx, j Job) (bool, error) {
-	var held bool
-	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE id = $1 AND "+heldBy+")", j.ID, j.claimedAt).Scan(&held)
-	return held, err
+	var held int
+	err := tx.QueryRow(ctx, "SELECT 1 FROM jobs WHERE id = $1 AND "+heldBy+" FOR SHARE", j.ID, j.claimedAt).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // heldBy matches a job, whose id is the statement's $1, that still runs under the claim whose start

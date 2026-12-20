@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // An import run is written only by the job queued for it last: a read, a carry-out, a count or a
@@ -111,6 +113,21 @@ func TestAReadThatFailsAfterItsRunWentOnLeavesTheUpload(t *testing.T) {
 	}
 }
 
+// takeRunOver hands a run, in the transaction of the test that holds it, to another job, queued and of
+// a kind no worker here takes, and commits.
+func (e *env) takeRunOver(tx pgx.Tx, id string, by *user) {
+	e.t.Helper()
+	ctx := context.Background()
+	if _, err := tx.Exec(ctx, `WITH other AS (INSERT INTO jobs (id, kind, status, payload, created_by)
+			VALUES (gen_random_uuid(), 'fx22_other', 'queued', jsonb_build_object('run_id', $1::text), $2) RETURNING id)
+		UPDATE import_runs SET job_id = (SELECT id FROM other) WHERE id::text = $1`, id, by.id); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // A carry-out reaches its end while a transaction of the test holds the run, and in that transaction
 // the run is taken over by another job. When the carry-out gets the run, it is no longer its own: it
 // writes no end and leaves the upload.
@@ -132,15 +149,7 @@ func TestACarryOutThatEndsAfterAnotherJobTookTheRunWritesNothing(t *testing.T) {
 		return http.StatusOK
 	})
 	e.blockedBy(pid)
-	// Another job, queued and of a kind no worker here takes, has the run now.
-	if _, err := tx.Exec(ctx, `WITH other AS (INSERT INTO jobs (id, kind, status, payload, created_by)
-			VALUES (gen_random_uuid(), 'fx22_other', 'queued', jsonb_build_object('run_id', $1::text), $2) RETURNING id)
-		UPDATE import_runs SET job_id = (SELECT id FROM other) WHERE id::text = $1`, id, admin.id); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
+	e.takeRunOver(tx, id, admin)
 	awaitStatus(t, carried, "the carry-out", http.StatusOK)
 	if state := e.stateOfImport(id); state != "running" {
 		t.Fatalf("a carry-out ended a run another job took: %s", state)
@@ -150,6 +159,46 @@ func TestACarryOutThatEndsAfterAnotherJobTookTheRunWritesNothing(t *testing.T) {
 	}
 	if n := e.auditActions("import.finished"); n != 0 {
 		t.Fatalf("a carry-out recorded %d ends of a run another job took", n)
+	}
+}
+
+// A carry-out waits for its run while a transaction of the test holds it, and in that transaction its
+// job is claimed again, as when it was failed as left behind, retried and taken by another worker. The
+// carry-out still names the run's job, but its claim is gone: it writes no end and leaves the upload.
+func TestACarryOutWhoseClaimWasTakenOverEndsNothing(t *testing.T) {
+	e, admin, dataDir := importsEnv(t)
+	space, _ := admin.space("CLAIMED")
+	id := admin.startMarkdownRead(space, "a.md", []byte("# a"))
+	e.runJobs()
+	admin.ok("POST", "/api/v1/imports/"+id+"/run", map[string]any{})
+	tx, pid := e.holder()
+	ctx := context.Background()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM import_runs WHERE id = $1 FOR UPDATE`, id); err != nil {
+		t.Fatal(err)
+	}
+	carried := inBackground(func() int {
+		if _, err := e.app.Jobs().RunOnce(context.Background()); err != nil {
+			return http.StatusInternalServerError
+		}
+		return http.StatusOK
+	})
+	e.blockedBy(pid)
+	if _, err := tx.Exec(ctx, `UPDATE jobs SET started_at = started_at - interval '1 second', heartbeat_at = now()
+		WHERE kind = 'markdown_import' AND payload->>'run_id' = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	awaitStatus(t, carried, "the carry-out", http.StatusOK)
+	if state := e.stateOfImport(id); state != "running" {
+		t.Fatalf("a carry-out whose claim was taken over ended the run: %s", state)
+	}
+	if !uploadExists(dataDir, id) {
+		t.Fatal("a carry-out whose claim was taken over removed the upload")
+	}
+	if n := e.auditActions("import.finished"); n != 0 {
+		t.Fatalf("a carry-out whose claim was taken over recorded %d ends", n)
 	}
 }
 
@@ -183,14 +232,7 @@ func TestAPageOfAJobThatLostTheRunIsNotWritten(t *testing.T) {
 		return http.StatusOK
 	})
 	e.blockedBy(pid)
-	if _, err := tx.Exec(ctx, `WITH other AS (INSERT INTO jobs (id, kind, status, payload, created_by)
-			VALUES (gen_random_uuid(), 'fx22_other', 'queued', jsonb_build_object('run_id', $1::text), $2) RETURNING id)
-		UPDATE import_runs SET job_id = (SELECT id FROM other) WHERE id::text = $1`, id, admin.id); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
+	e.takeRunOver(tx, id, admin)
 	awaitStatus(t, next, "the next job", http.StatusOK)
 	if n := e.count(items, id); n != written {
 		t.Fatalf("a job that lost the run wrote %d pages", n-written)

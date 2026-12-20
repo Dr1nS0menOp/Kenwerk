@@ -439,7 +439,7 @@ func (s *Service) writeConfluence(ctx context.Context, j jobs.Job, run *ImportRu
 	if err != nil {
 		return err
 	}
-	p, spaceID, err := s.prepareConfluence(ctx, c, run, src)
+	p, spaceID, err := s.prepareConfluence(ctx, j, run, src)
 	if err != nil {
 		return err
 	}
@@ -462,16 +462,16 @@ func (s *Service) writeConfluence(ctx context.Context, j jobs.Job, run *ImportRu
 }
 
 // prepareConfluence makes the space, or finds it again for a run that goes on, and the planner.
-func (s *Service) prepareConfluence(ctx context.Context, c identity.Caller, run *ImportRun, src confluenceSource) (*cfPlanner, uuid.UUID, error) {
+func (s *Service) prepareConfluence(ctx context.Context, j jobs.Job, run *ImportRun, src confluenceSource) (*cfPlanner, uuid.UUID, error) {
 	m, err := mappingOf(*run)
 	if err != nil {
 		return nil, uuid.Nil, err
 	}
-	targets, spaceID, err := s.confluenceSpace(ctx, c, run, src.x, m)
+	targets, spaceID, err := s.confluenceSpace(ctx, j, run, src.x, m)
 	if err != nil {
 		return nil, uuid.Nil, err
 	}
-	p, err := s.confluencePlanner(ctx, src, targets, m, c.UserID)
+	p, err := s.confluencePlanner(ctx, src, targets, m, run.createdBy)
 	return p, spaceID, err
 }
 
@@ -536,7 +536,7 @@ func (s *Service) pagesDone(ctx context.Context, runID uuid.UUID) (map[uuid.UUID
 
 // confluenceSpace makes the space and gives every page, comment and file its id here, once.
 // A run that goes on reads both back (D8).
-func (s *Service) confluenceSpace(ctx context.Context, c identity.Caller, run *ImportRun, x *cfIndex, m ImportMapping) (map[string]uuid.UUID, uuid.UUID, error) {
+func (s *Service) confluenceSpace(ctx context.Context, j jobs.Job, run *ImportRun, x *cfIndex, m ImportMapping) (map[string]uuid.UUID, uuid.UUID, error) {
 	if run.SpaceID != nil {
 		targets, err := s.loadTargets(ctx, run.ID)
 		return targets, *run.SpaceID, err
@@ -551,7 +551,13 @@ func (s *Service) confluenceSpace(ctx context.Context, c identity.Caller, run *I
 	}
 	sources, targets := newTargets(x)
 	space := cfNewSpace{id: ids.New(), key: key, name: name, sources: sources, targets: targetList(sources, targets)}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return s.insertConfluenceSpace(ctx, tx, c, run.ID, space) })
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Only the job that owns the run makes its space: one that came late makes none (D49).
+		if err := requireRunning(ctx, tx, j, run.ID, forWrite); err != nil {
+			return err
+		}
+		return s.insertConfluenceSpace(ctx, tx, callerOf(run.createdBy, j), run.ID, space)
+	})
 	if isUniqueViolation(err) {
 		return nil, uuid.Nil, apperr.Conflict("key_taken", "This key is already in use.")
 	}
@@ -703,7 +709,14 @@ func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
 // changes its row, so it waits for the page, and a page that waited for such a change sees it and
 // writes nothing: a job that came late never writes a page beside the job that has the run (D49).
 func (w *confluenceWriter) holdRun(ctx context.Context, tx pgx.Tx) error {
-	locked, err := lockRun(ctx, tx, w.run.ID, forShare)
+	return requireRunning(ctx, tx, w.job, w.run.ID, forShare)
+}
+
+// requireRunning locks a run in tx with mode and answers errNotOwned unless it is running and job j
+// owns it. The test comes in a statement after the lock, so it sees what a transaction that held the
+// run committed (D49).
+func requireRunning(ctx context.Context, tx pgx.Tx, j jobs.Job, runID uuid.UUID, mode string) error {
+	locked, err := lockRun(ctx, tx, runID, mode)
 	if err != nil {
 		return err
 	}
@@ -712,7 +725,7 @@ func (w *confluenceWriter) holdRun(ctx context.Context, tx pgx.Tx) error {
 	}
 	var owned bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE id = $1 AND state = $2 AND `+ownedBy("$3")+`)`,
-		w.run.ID, importRunning, w.job.ID).Scan(&owned)
+		runID, importRunning, j.ID).Scan(&owned)
 	if err != nil {
 		return err
 	}

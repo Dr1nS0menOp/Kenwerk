@@ -635,14 +635,7 @@ func (s *Service) endImport(ctx context.Context, j jobs.Job, run ImportRun, resu
 // writeEnd writes the end of a run in tx, if job j owns the run and the run is in the state j's kind
 // works in, and reports whether it did. An end that takes the upload along also queues its removal.
 func (s *Service) writeEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run ImportRun, result *ImportResult, end importEnd) (bool, error) {
-	state, cause := end.state, end.cause
-	recordReason(result, state, cause)
-	// The list of who the accounts of a backup are is for the form of the people step, so it
-	// stays on a run only while the run waits for its choices (D21).
-	if state != importReady && result.Confluence != nil {
-		result.Confluence.forgetWho()
-	}
-	raw, err := json.Marshal(result)
+	raw, err := endReport(result, end)
 	if err != nil {
 		return false, err
 	}
@@ -661,7 +654,7 @@ func (s *Service) writeEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run Impor
 		people_map = CASE WHEN $2 = $4 OR $8 THEN '{}'::jsonb ELSE people_map END,
 		object_key = CASE WHEN $8 THEN '' ELSE object_key END
 		WHERE id = $1 AND state = $6 AND `+ownedBy("$7"),
-		run.ID, state, raw, importDone, importReady, end.from, j.ID, end.dropUpload)
+		run.ID, end.state, raw, importDone, importReady, end.from, j.ID, end.dropUpload)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
@@ -672,20 +665,34 @@ func (s *Service) writeEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run Impor
 			return false, err
 		}
 	}
+	return true, recordEnd(ctx, tx, j, run, result, end)
+}
+
+// endReport is the report a run keeps after end: with the reason of its error, and without the list of
+// who the accounts of a backup are, which is for the form of the people step and so stays on a run
+// only while the run waits for its choices (D21).
+func endReport(result *ImportResult, end importEnd) ([]byte, error) {
+	recordReason(result, end.state, end.cause)
+	if end.state != importReady && result.Confluence != nil {
+		result.Confluence.forgetWho()
+	}
+	return json.Marshal(result)
+}
+
+// recordEnd writes the audit entry and the event of the end of a run, in the transaction of the end.
+func recordEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run ImportRun, result *ImportResult, end importEnd) error {
 	action := "import.finished"
-	if state == importReady {
+	if end.state == importReady {
 		action = "import.read"
 	}
 	c := callerOf(run.createdBy, j)
 	object := spaceText(run.SpaceID)
-	ev := c.Event(action, "space", object, object, map[string]any{"import": run.ID, "pages": result.Pages, "files": result.Files, "ok": cause == nil})
+	ev := c.Event(action, "space", object, object, map[string]any{"import": run.ID, "pages": result.Pages, "files": result.Files, "ok": end.cause == nil})
 	if _, err := audit.Record(ctx, tx, ev); err != nil {
-		return false, err
+		return err
 	}
-	if _, err := outbox.Enqueue(ctx, tx, action, map[string]any{"import_id": run.ID, "space_id": run.SpaceID}); err != nil {
-		return false, err
-	}
-	return true, nil
+	_, err := outbox.Enqueue(ctx, tx, action, map[string]any{"import_id": run.ID, "space_id": run.SpaceID})
+	return err
 }
 
 // removeUpload removes the upload of a run whose end let it go, at once. Its removal is queued too, so

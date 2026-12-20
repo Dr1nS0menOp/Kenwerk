@@ -72,8 +72,9 @@ func TestAFrozenHolderCannotRenewTheHeartbeatOfAJobClaimedAgain(t *testing.T) {
 	}
 }
 
-func TestAFrozenHolderCannotEndAJobClaimedAgain(t *testing.T) {
-	ends := map[string]func(s *Service, j Job) error{
+// holderEnds are the ways the holder of a job writes how it ended.
+func holderEnds() map[string]func(s *Service, j Job) error {
+	return map[string]func(s *Service, j Job) error{
 		"its end": func(s *Service, j Job) error {
 			return s.storeEnd(context.Background(), j, StatusDone, []byte(`"late"`))
 		},
@@ -87,7 +88,10 @@ func TestAFrozenHolderCannotEndAJobClaimedAgain(t *testing.T) {
 			return s.requeue(context.Background(), j, ErrNotYet)
 		},
 	}
-	for name, end := range ends {
+}
+
+func TestAFrozenHolderCannotEndAJobClaimedAgain(t *testing.T) {
+	for name, end := range holderEnds() {
 		t.Run(name, func(t *testing.T) {
 			tdb := testutil.Database(t)
 			s := worker(tdb.Pool)

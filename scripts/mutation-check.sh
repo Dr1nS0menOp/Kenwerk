@@ -1379,7 +1379,7 @@ mutate "a run that is not ready is counted again" internal/exchange/confluence_r
 mutate "a report of someone else's import is counted again" internal/exchange/confluence_recount.go \
   's.replace("FROM import_runs WHERE id = $1 AND created_by = $2 FOR UPDATE`, id, c.UserID", "FROM import_runs WHERE id = $1 AND $2::uuid IS NOT NULL FOR UPDATE`, id, c.UserID")' $app -run TestCountingAgainNeedsAnAdministratorWhoMadeTheImport
 mutate "the choices change while the report is counted" internal/exchange/confluence_recount.go \
-  's.replace("run.ID, importReading); err != nil {", "run.ID, importReady); err != nil {")' $app -run TestCountingAgainIsOnlyForARunThatIsReady
+  's.replace("run.ID, importReading, run.JobID); err != nil {", "run.ID, importReady, run.JobID); err != nil {")' $app -run TestCountingAgainIsOnlyForARunThatIsReady
 mutate "a count that ends late writes over the run" internal/exchange/import.go \
   's.replace("WHERE id = $1 AND state = $6", "WHERE id = $1")' $app -run TestACountThatEndsAfterTheRunMovedOnChangesNothing
 mutate "a count lengthens the life of the accounts it lists" internal/exchange/import.go \
@@ -6798,11 +6798,60 @@ mutate "the clean-up tests a run before it holds the row" internal/exchange/impo
 mutate "a run whose upload was cleared is started" internal/exchange/import.go \
   's.replace("WHERE id = $1 AND object_key <> \x27\x27 AND (state = ANY($2)", "WHERE id = $1 AND (state = ANY($2)")' $app -run '^TestARunWhoseUploadWasClearedMeanwhileIsNotStarted$'
 mutate "a carry-out that comes late writes its pages" internal/exchange/import.go \
-  's.replace("\tif run.State != importRunning {\n\t\t// A job that comes late", "\tif false {\n\t\t// A job that comes late")' $app -run '^TestACarryOutThatComesLateWritesNoPages$'
+  's.replace("if owns, err := s.ownsRun(ctx, j, run.ID, importRunning); err != nil || !owns {", "if owns, err := true, error(nil); err != nil || !owns {")' $app -run '^TestACarryOutThatComesLateWritesNoPages$'
 mutate "the clean-up of an upload is not audited" internal/exchange/import.go \
   's.replace("if err := s.recordPurge(ctx, tx, run); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
 mutate "the clean-up of an upload queues no event" internal/exchange/import.go \
   's.replace("_, err := outbox.Enqueue(ctx, tx, action, map[string]any{\"import_id\": run.ID, \"space_id\": run.SpaceID})\n\treturn err", "return nil")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
+# Wave FX22: the heartbeat and the end of a job match the claim that started it (spec 122, D41).
+mutate "a holder renews the heartbeat of a job claimed again" internal/jobs/jobs.go \
+  's.replace("\"UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND \"+heldBy, j.ID, j.claimedAt", "\"UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND status = \x27running\x27 AND $2::timestamptz IS NOT NULL\", j.ID, j.claimedAt")' $jobs -run '^TestAFrozenHolderCannotRenewTheHeartbeatOfAJobClaimedAgain$'
+mutate "a holder ends a job claimed again" internal/jobs/jobs.go \
+  's.replace("WHERE id = $1 AND status = \x27running\x27 AND started_at = $4\"", "WHERE id = $1 AND status = \x27running\x27 AND $4::timestamptz IS NOT NULL\"")' $jobs -run '^TestAFrozenHolderCannotEndAJobClaimedAgain$'
+mutate "a holder queues a job claimed again once more" internal/jobs/jobs.go \
+  's.replace("WHERE id = $1 AND status = \x27running\x27 AND started_at = $3`", "WHERE id = $1 AND status = \x27running\x27 AND $3::timestamptz IS NOT NULL`")' $jobs -run '^TestAFrozenHolderCannotEndAJobClaimedAgain$'
+mutate "a holder that was cut short settles a job claimed again" internal/jobs/jobs.go \
+  's.replace("\"status = \x27running\x27 AND started_at = @claim\"", "\"status = \x27running\x27 AND @claim::timestamptz IS NOT NULL\"")' $jobs -run '^TestAFrozenHolderCannotEndAJobClaimedAgain$'
+mutate "an earlier claim still holds a job" internal/jobs/jobs.go \
+  's.replace("\"SELECT 1 FROM jobs WHERE id = $1 AND \"+heldBy+\" FOR SHARE\"", "\"SELECT 1 FROM jobs WHERE id = $1 AND status = \x27running\x27 AND $2::timestamptz IS NOT NULL FOR SHARE\"")' $jobs -run '^TestOnlyTheCurrentClaimHoldsAJob$'
+# Wave FX22: an import run is written only by the job queued for it last, and a job's end takes the
+# upload along only once it is written (spec 119, D49).
+mutate "a run names no job when it is started" internal/exchange/import.go \
+  's.replace("UPDATE import_runs SET state = $3, job_id = $6 WHERE", "UPDATE import_runs SET state = $3, job_id = job_id WHERE")' $app -run '^TestARetriedCarryOutOfARunThatWentOnInAnotherJobEndsNothing$'
+mutate "any job ends a run" internal/exchange/import.go \
+  's.replace("WHERE id = $1 AND state = $6 AND `+ownedBy(\"$7\"),", "WHERE id = $1 AND state = $6 AND $7::uuid IS NOT NULL`,")' $app -run '^(TestARetriedCarryOutOfARunThatWentOnInAnotherJobEndsNothing|TestACarryOutThatEndsAfterAnotherJobTookTheRunWritesNothing)$'
+mutate "the end of a run tests its job before it holds the run" internal/exchange/import.go \
+  's.replace("\tif locked, err := lockRun(ctx, tx, run.ID, forWrite); err != nil || !locked {\n\t\treturn false, err\n\t}\n\t// A run that is done", "\t// A run that is done")' $app -run '^TestACarryOutThatEndsAfterAnotherJobTookTheRunWritesNothing$'
+mutate "a job whose claim was taken over ends its run" internal/exchange/import.go \
+  's.replace("held, err := s.jobs.Holds(finish, tx, j)\n\t\tif err != nil || !held {", "held, err := s.jobs.Holds(finish, tx, j)\n\t\tif err != nil || !held \x26\x26 false {")' $app -run '^TestACarryOutWhoseClaimWasTakenOverEndsNothing$'
+mutate "an end that was not written removes the upload" internal/exchange/import.go \
+  's.replace("if ended \x26\x26 end.dropUpload {", "if end.dropUpload {")' $app -run '^TestAReadThatFailsAfterItsRunWentOnLeavesTheUpload$'
+mutate "an end that takes the upload along queues no removal" internal/exchange/import.go \
+  's.replace("if end.dropUpload \x26\x26 run.objectKey != \"\" {", "if false \x26\x26 run.objectKey != \"\" {")' $app -run '^TestARetriedCarryOutOfARunThatWentOnInAnotherJobEndsNothing$'
+mutate "a page of a job that lost the run is written" internal/exchange/confluence.go \
+  's.replace("return requireRunning(ctx, tx, w.job, w.run.ID, forShare)", "return nil")' $app -run '^TestAPageOfAJobThatLostTheRunIsNotWritten$'
+mutate "a page tests its job before it holds the run" internal/exchange/confluence.go \
+  's.replace("\tlocked, err := lockRun(ctx, tx, runID, mode)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif !locked {\n\t\treturn errNotOwned\n\t}\n", "\tvar err error\n")' $app -run '^TestAPageOfAJobThatLostTheRunIsNotWritten$'
+mutate "a carry-out a stopped worker left is not settled" internal/exchange/exchange.go \
+  's.replace("jb.OnInterrupted(JobKindImport, s.settleCarryOut)", "")' $app -run '^TestACarryOutAStoppedWorkerLeftEndsItsRunAsFailed$'
+mutate "a read a stopped worker left is not settled" internal/exchange/exchange.go \
+  's.replace("jb.OnInterrupted(JobKindImportRead, s.settleRead)", "")' $app -run '^TestAReadAStoppedWorkerLeftIsSettled$'
+mutate "a settled carry-out that cannot go on keeps its upload" internal/exchange/import_settle.go \
+  's.replace("} else {\n\t\tend = end.withoutUpload()\n\t}", "}")' $app -run '^TestACarryOutAStoppedWorkerLeftEndsItsRunAsFailed$'
+# Wave FX22: the purge of a space forgets the call ids of its rules in key order (spec 121, D195).
+mutate "the purge of a space leaves the call ids of its rules to the cascade" internal/app/app.go \
+  's.replace("\ta.spaces.BeforePurge(a.automation.ForgetRulesOfSpace)\n", "")' $app -run '^TestThePurgeOfASpaceForgetsTheIdsOfItsRulesInTheOrderOfTheirKeys$'
+mutate "the purge of a space locks the call ids of its rules in any order" internal/automation/incoming.go \
+  's.replace("ORDER BY s.hook_id, s.message_id FOR UPDATE)", "FOR UPDATE)")' $app -run '^TestThePurgeOfASpaceForgetsTheIdsOfItsRulesInTheOrderOfTheirKeys$'
+# Wave FX22: a confirmed space picture costs one row, not a read of the file (spec 011, D40).
+mutate "the hash of a space picture is read from its file" internal/spaces/settings.go \
+  's.replace("if sum := hashOfIconKey(id, key); sum != \"\" {", "if sum := \"\"; sum != \"\" {")' $app -run '^TestAConfirmedSpacePictureIsNotReadAgain$'
+mutate "a confirmed space picture is opened before it is answered" internal/httpapi/handlers_organising.go \
+  's.replace("if anyTagMatches(r.Header.Get(\"If-None-Match\"), etag) {", "if false {")' $app -run '^TestAConfirmedSpacePictureIsNotReadAgain$'
+mutate "a replaced space picture is kept" internal/spaces/settings.go \
+  's.replace("return storage.QueueDeletion(ctx, tx, old)", "return nil")' $app -run '^TestAReplacedSpacePictureIsQueuedForRemoval$'
+mutate "a space picture is written under one key" internal/spaces/settings.go \
+  's.replace("return iconKeyPrefix(id) + sum + \"-\" + ids.New().String()", "return iconKeyPrefix(id) + sum")' $app -run '^TestANewSpacePictureShowsOnlyOnceItIsWritten$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
