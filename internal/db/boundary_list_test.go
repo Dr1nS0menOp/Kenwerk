@@ -530,8 +530,14 @@ var crossings = map[crossing]int{
 	{"internal/presence", "pages"}:       1,
 	{"internal/presence", "users"}:       1,
 
-	// proposals: a proposal's row carries the space of its page, as every content row does.
-	{"internal/proposals", "pages"}: 1,
+	// proposals: a proposal's row carries the space of its page, as every content row does. The
+	// list of a page's proposals shows the names of their authors and deciders (spec 105, SG3). A
+	// version names the authors of the proposals accepted since the version before, whose time
+	// is read in the same statement: collab asks, and pages sits above collab, so its Go API
+	// cannot be called there.
+	{"internal/proposals", "page_versions"}: 1,
+	{"internal/proposals", "pages"}:         1,
+	{"internal/proposals", "users"}:         2,
 
 	// savedblocks: a shared block is offered to members only.
 	{"internal/savedblocks", "users"}: 1,

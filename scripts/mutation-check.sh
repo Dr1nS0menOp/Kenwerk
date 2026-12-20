@@ -4771,6 +4771,32 @@ mutate "an approver sees the proposals of a draft" internal/pages/approvals.go \
   's.replace("\t\tdoc, err = withoutProposals(doc)\n", "")' $app -run '^TestAnApprovalRoundAsksAboutADraftWithoutItsProposals$'
 mutate "suggest mode is turned on while an older release runs" internal/features/experimental.go \
   's.replace("ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}", "ExperimentalGuidedTemplates, ExperimentalVirusScanner}")' $app -run '^TestSuggestModeStaysOffWhileAnOlderReleaseRuns$'
+# Suggest mode, deciding (spec 105, wave SG3): only someone who may edit lists or decides; the
+# decider is always the caller; only its author withdraws a proposal; a closed proposal takes a
+# decision only from its closer and only soon after; a decision still in the text after five
+# seconds was undone; a credential never reports decisions as applied in an editor.
+mutate "deciding without the edit check" internal/proposals/service.go \
+  's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestOnlySomeoneWhoMayEditListsOrDecidesProposals$'
+mutate "the list of proposals for someone who may not edit" internal/proposals/service.go \
+  's.replace("s.perms.RequirePage(ctx, s.pool, c.UserID, pageID, permissions.PageEdit, uuid.Nil)", "s.perms.RequirePage(ctx, s.pool, c.UserID, pageID, permissions.ActionPageView, uuid.Nil)")' $app -run '^TestOnlySomeoneWhoMayEditListsOrDecidesProposals$'
+mutate "a decision is recorded for another person than the caller" internal/proposals/decisions.go \
+  's.replace("outcome{state: stateOpen, decision: decision, by: caller}", "outcome{state: stateOpen, decision: decision, by: row.author}")' $app -run '^TestAReportBeforeTheStoreThatSeesTheProposalLeaveMakesItAccepted$'
+mutate "someone withdraws another person's proposal" internal/proposals/decisions.go \
+  's.replace("if row, ok := rows[id]; ok \x26\x26 row.author != caller {", "if row, ok := rows[id]; false \x26\x26 ok \x26\x26 row.author != caller {")' $app -run '^TestOnlyItsAuthorWithdrawsAProposal$'
+mutate "a closed proposal takes the decision of someone who did not close it" internal/proposals/decisions.go \
+  's.replace("if !slices.Contains(row.closers, caller) || !row.recentlyClosed {", "if !row.recentlyClosed {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
+mutate "a closed proposal takes a decision long after it closed" internal/proposals/decisions.go \
+  's.replace("if !slices.Contains(row.closers, caller) || !row.recentlyClosed {", "if !slices.Contains(row.closers, caller) {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
+mutate "a store right after a decision undoes it" internal/proposals/proposals.go \
+  's.replace("if r.decision == \x22\x22 || !r.staleDecision {", "if r.decision == \x22\x22 {")' $app -run '^TestAReportBeforeTheStoreThatSeesTheProposalLeaveMakesItAccepted$'
+mutate "a decision undone in the editor stays and credits its decider" internal/proposals/proposals.go \
+  's.replace("if r.decision == \x22\x22 || !r.staleDecision {", "if true {")' $app -run '^TestADecisionStillInTheTextAfterFiveSecondsWasUndone$'
+mutate "a later acceptance keeps the words a rejection removed" internal/proposals/decisions.go \
+  's.replace("return earlier == decisionAccepted \x26\x26 later == decisionRejected", "return false")' $app -run '^TestOfTwoDecisionsOnOneProposalTheOneThatRemovesWordsCounts$'
+mutate "a token reports decisions as applied in an editor" internal/httpapi/handlers_proposals.go \
+  's.replace("if in.Applied != nil \x26\x26 (p.ViaToken || p.Approved != nil) {", "if in.Applied != nil \x26\x26 p.Approved != nil {")' $app -run '^TestOnlyABrowserReportsDecisionsItApplied$'
+mutate "an approved pending run reports decisions as applied in an editor" internal/httpapi/handlers_proposals.go \
+  's.replace("(p.ViaToken || p.Approved != nil)", "p.ViaToken")' $httpapi -run '^TestOnlyABrowsersOwnRequestSaysItAppliedDecisions$'
 mutate_web "the editor keeps the words of a rejected addition" src/components/editor/proposals.ts \
   's.replace("if (removesText) goes = true;", "if (removesText) goes = false;")' src/components/editor/proposals.test.ts
 mutate_web "the editor joins no paragraph break that goes" src/components/editor/proposals.ts \

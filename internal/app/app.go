@@ -59,6 +59,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/people"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/presence"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 	"github.com/kenwerk/kenwerk/internal/publishing"
 	"github.com/kenwerk/kenwerk/internal/queue"
 	"github.com/kenwerk/kenwerk/internal/savedblocks"
@@ -403,7 +404,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
-			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Histograms: a.Histograms, Failures: a.failures,
+			Proposals: proposals.NewService(a.pools, a.perms), SystemStatus: a.SystemStatus,
+			HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Histograms: a.Histograms, Failures: a.failures,
 			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, WorkerTasks: a.worktasks, SecurityOverview: a.SecurityOverview,
 			VirusScanner: httpapi.VirusScanner{View: func(ctx context.Context, c identity.Caller) (any, error) {
 				return a.VirusScannerView(ctx, c)

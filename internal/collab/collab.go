@@ -310,16 +310,22 @@ func (s *Service) mayEdit(pageID uuid.UUID) func(ctx context.Context, userID uui
 }
 
 // Published names everyone who took part in a version, and starts counting anew
-// (COL-092). The person who published took part, also without typing.
+// (COL-092). The person who published took part, also without typing, and so did everyone whose
+// proposal was accepted since the version before, also when they typed in an earlier cycle
+// (spec 105, section 2.8).
 func (s *Service) Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO page_version_authors (page_id, number, user_id)
-			SELECT $1, $2, a FROM unnest(
-				COALESCE((SELECT authors FROM collab_documents WHERE page_id = $1), '{}') || $3::uuid) AS a
-			ON CONFLICT DO NOTHING`, pageID, version, c.UserID); err != nil {
+		accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, version)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "UPDATE collab_documents SET authors = '{}' WHERE page_id = $1", pageID)
+		if _, err := tx.Exec(ctx, `INSERT INTO page_version_authors (page_id, number, user_id)
+			SELECT $1, $2, a FROM unnest(
+				COALESCE((SELECT authors FROM collab_documents WHERE page_id = $1), '{}') || $3::uuid || $4::uuid[]) AS a
+			ON CONFLICT DO NOTHING`, pageID, version, c.UserID, accepted); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE collab_documents SET authors = '{}' WHERE page_id = $1", pageID)
 		return err
 	})
 }

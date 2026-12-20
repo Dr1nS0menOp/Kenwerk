@@ -48,6 +48,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/people"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/presence"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 	"github.com/kenwerk/kenwerk/internal/publishing"
 	"github.com/kenwerk/kenwerk/internal/savedblocks"
 	"github.com/kenwerk/kenwerk/internal/scim"
@@ -115,6 +116,8 @@ type Deps struct {
 	Failures    *failures.Service
 	Setup       *setup.Service
 	Backups     *backups.Service
+	// Proposals lists the proposals of a page and records decisions (spec 105).
+	Proposals *proposals.Service
 	// WorkerTasks are the requests the console makes of the worker (spec 118, wave CS2b).
 	WorkerTasks *worktask.Service
 	// HeaderFooter is the installation's header and footer (spec 089).

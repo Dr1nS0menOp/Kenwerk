@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+// Suggest mode in a real editor (spec 105, wave SG3): what is rewritten, what is left alone, the
+// refusals in words, the limit of 500, and the two guards that hold with suggest mode off.
+import { describe, expect, it, vi } from 'vitest';
+import { Editor } from '@tiptap/core';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
+import '../../i18n';
+import { documentExtensions } from './extensions';
+import { PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION } from './proposals';
+import { OPEN_LIMIT, plainSlice, SuggestMode } from './suggest-mode';
+
+const ALICE = '01937a1e-0000-7000-8000-00000000a11c';
+const BRUNO = '01937a1e-0000-7000-8000-0000000b2c0e';
+const proposalId = (n: number) => `01937a1e-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+
+const text = (t: string, marks?: unknown[]) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
+
+function editorWith(content: unknown[], on = true) {
+  const editor = new Editor({
+    extensions: [...documentExtensions(), SuggestMode],
+    content: { type: 'doc', content },
+  });
+  editor.storage.suggestMode.by = ALICE;
+  editor.commands.setSuggesting(on);
+  return editor;
+}
+
+// Without a DOM the editor has no real view, and its stand-in view skips the extensions'
+// dispatch hooks that a mounted editor runs. This sends a transaction the way a mounted one does.
+function send(editor: Editor, tr: Transaction) {
+  editor.extensionManager.dispatchTransaction((next) => editor.view.dispatch(next))(tr);
+}
+
+function typeAt(editor: Editor, pos: number, words: string) {
+  send(editor, editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos)));
+  send(editor, editor.state.tr.insertText(words));
+}
+
+function marksOf(editor: Editor, word: string): string[] {
+  let found: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.isText && node.text === word) found = node.marks.map((m) => m.type.name);
+    return true;
+  });
+  return found;
+}
+
+describe('suggest mode in the editor', () => {
+  it('refuses an edit it cannot express, says why, and leaves the text as it was', () => {
+    const theirs = { type: PROPOSED_FORMAT, attrs: { id: proposalId(1), by: BRUNO, was: [] } };
+    const editor = editorWith([{ type: 'paragraph', content: [text('word', [{ type: 'bold' }, theirs])] }]);
+    const refused = vi.fn();
+    editor.storage.suggestMode.onRefused = refused;
+    const before = editor.getJSON();
+    send(editor, editor.state.tr.addMark(1, 5, editor.schema.marks.italic!.create()));
+    expect(refused).toHaveBeenCalledWith('decide-first');
+    expect(editor.getJSON()).toEqual(before);
+  });
+
+  it('refuses a new proposal once the page holds the most it may', () => {
+    const many = Array.from({ length: OPEN_LIMIT }, (_, i) => ({
+      type: 'paragraph',
+      content: [text(`w${i}`, [{ type: PROPOSED_INSERTION, attrs: { id: proposalId(i + 1), by: BRUNO } }])],
+    }));
+    const editor = editorWith([...many, { type: 'paragraph', content: [text('last')] }]);
+    const refused = vi.fn();
+    editor.storage.suggestMode.onRefused = refused;
+    const end = editor.state.doc.content.size - 1;
+    typeAt(editor, end, ' more');
+    expect(refused).toHaveBeenCalledWith('too-many');
+    expect(editor.state.doc.lastChild?.textContent).toBe('last');
+  });
+
+  it("makes the person's typing an addition in their name", () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    typeAt(editor, 6, ' world');
+    expect(marksOf(editor, ' world')).toEqual([PROPOSED_INSERTION]);
+    let by: unknown;
+    editor.state.doc.descendants((n) => {
+      for (const m of n.marks) by = m.attrs.by;
+      return true;
+    });
+    expect(by).toBe(ALICE);
+  });
+
+  it('keeps deleted words with Backspace and puts the cursor before them', () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    send(editor, editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 6)));
+    send(editor, editor.state.tr.delete(5, 6));
+    expect(editor.state.doc.textContent).toBe('Hello');
+    expect(marksOf(editor, 'o')).toEqual([PROPOSED_DELETION]);
+  });
+
+  it('applies a decision as it is, also while suggesting', () => {
+    const editor = editorWith([
+      {
+        type: 'paragraph',
+        content: [text('a'), text('b', [{ type: PROPOSED_INSERTION, attrs: { id: proposalId(7), by: BRUNO } }])],
+      },
+    ]);
+    editor.commands.decideProposals([], [proposalId(7)]);
+    expect(editor.state.doc.textContent).toBe('a');
+  });
+
+  // A headless editor keeps no history, so Undo itself is proven in the browser (collab.spec.ts);
+  // here it is shown that what Undo sends is applied as it is.
+  it('leaves Undo and Redo alone: their steps are applied as they are', () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    send(editor, editor.state.tr.insertText('!', 6).setMeta('history$', { redo: false }));
+    expect(marksOf(editor, 'Hello!')).toEqual([]);
+  });
+
+  it('applies edits directly while suggest mode is off', () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }], false);
+    typeAt(editor, 6, '!');
+    expect(marksOf(editor, 'Hello!')).toEqual([]);
+  });
+});
+
+describe('the guards that hold with suggest mode off', () => {
+  it("keeps words typed inside another person's addition out of it (D17)", () => {
+    const theirs = { type: PROPOSED_INSERTION, attrs: { id: proposalId(3), by: BRUNO } };
+    const editor = editorWith([{ type: 'paragraph', content: [text('abcd', [theirs])] }], false);
+    typeAt(editor, 3, 'X');
+    expect(marksOf(editor, 'X')).toEqual([]);
+    expect(marksOf(editor, 'ab')).toEqual([PROPOSED_INSERTION]);
+  });
+
+  it('copies text without any proposal', () => {
+    const theirs = { type: PROPOSED_DELETION, attrs: { id: proposalId(4), by: BRUNO } };
+    const editor = editorWith([{ type: 'paragraph', content: [text('gone', [theirs]), text(' kept')] }], false);
+    const copied = plainSlice(editor.state.doc.slice(1, 10));
+    let marks = 0;
+    copied.content.descendants((n) => {
+      marks += n.marks.length;
+      return true;
+    });
+    expect(marks).toBe(0);
+  });
+});

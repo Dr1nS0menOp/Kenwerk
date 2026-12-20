@@ -26,6 +26,8 @@ export interface Capabilities {
   rule_cards: boolean;
   /** New files wait in quarantine for the virus scanner (spec 111). */
   virus_scanner: boolean;
+  /** Suggest mode (spec 105): offered in the editor only while editing together, in wave SG3. */
+  suggest_mode: boolean;
 }
 
 /** Until the answer is there, nothing is offered: better a moment late than a broken button. */
@@ -44,6 +46,7 @@ export const NOTHING_ON: Capabilities = {
   security_overview: false,
   rule_cards: false,
   virus_scanner: false,
+  suggest_mode: false,
 };
 
 const CAPABILITIES_STALE_MS = 60_000;

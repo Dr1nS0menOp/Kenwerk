@@ -80,6 +80,7 @@ func (s *Server) registerRoutes() {
 	s.registerInsightRoutes()
 	s.registerRuleRoutes()
 	s.registerCollabRoutes()
+	s.registerProposalRoutes()
 	s.registerSetupRoutes()
 	s.registerRunningRoutes()
 	s.registerWorkerTaskRoutes()
@@ -246,6 +247,9 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		// The cards are a way of showing rules, so they are on only while rules are (spec 091).
 		"rule_cards": slices.Contains(experimental.On, features.ExperimentalAutomation) &&
 			slices.Contains(experimental.On, features.ExperimentalRuleCards),
+		// Suggesting needs a text several people share, so in wave SG3 it is offered only with the
+		// editing service (spec 105, 2.1).
+		"suggest_mode": slices.Contains(experimental.On, features.ExperimentalSuggestMode),
 	})
 }
 
