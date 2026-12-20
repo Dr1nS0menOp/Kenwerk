@@ -12,6 +12,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 )
 
@@ -57,11 +58,12 @@ func countable(run ImportRun, readJobIsLive bool) bool {
 // startRecount sends the run back to reading and queues the job, in the transaction that holds
 // the row.
 func (s *Service) startRecount(ctx context.Context, tx pgx.Tx, c identity.Caller, run ImportRun) (ImportRun, error) {
-	if _, err := tx.Exec(ctx, `UPDATE import_runs SET state = $2 WHERE id = $1`, run.ID, importReading); err != nil {
-		return run, err
-	}
 	var err error
 	if run.JobID, err = s.jobs.Enqueue(ctx, tx, JobKindImportRead, importPayload{RunID: run.ID}, c.UserID); err != nil {
+		return run, err
+	}
+	// The count's job is the one that may write the run now (D49).
+	if _, err := tx.Exec(ctx, `UPDATE import_runs SET state = $2, job_id = $3 WHERE id = $1`, run.ID, importReading, run.JobID); err != nil {
 		return run, err
 	}
 	if _, err := audit.Record(ctx, tx, c.Event("import.recount", "import", run.ID.String(), "", map[string]any{"import": run.ID, "job": run.JobID})); err != nil {
@@ -81,10 +83,16 @@ func isRecount(run ImportRun) bool { return run.Report.Confluence != nil }
 // keepReport ends a count that failed: the run is ready again with the report it had, the
 // accounts it listed and its upload, none of which a failure of a second read may cost. The
 // failure is a warning on the report and the error of the job.
-func (s *Service) keepReport(ctx context.Context, c identity.Caller, run ImportRun, cause error) {
+func (s *Service) keepReport(ctx context.Context, j jobs.Job, run ImportRun, cause error) error {
+	_, err := s.endImport(ctx, j, run, earlierReport(run), endsRead(importReady, cause))
+	return err
+}
+
+// earlierReport is the report a run had before a count that failed, with a warning that says so.
+func earlierReport(run ImportRun) *ImportResult {
 	earlier := run.Report
 	if len(earlier.Warnings) < maxWarnings && !slices.Contains(earlier.Warnings, countFailed) {
 		earlier.Warnings = append(earlier.Warnings[:len(earlier.Warnings):len(earlier.Warnings)], countFailed)
 	}
-	s.endImport(ctx, c, run, &earlier, endsRead(importReady, cause))
+	return &earlier
 }

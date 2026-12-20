@@ -133,6 +133,8 @@ func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, att
 		OfficeURL: o.OfficeURL, OfficePassword: o.OfficePassword})
 	jb.RegisterLong(JobKindImport, s.runImport)
 	jb.RegisterLong(JobKindImportRead, s.readImport)
+	jb.OnInterrupted(JobKindImport, s.settleCarryOut)
+	jb.OnInterrupted(JobKindImportRead, s.settleRead)
 	jb.RegisterLong(JobKindExport, s.runExport)
 	jb.RegisterLong(JobKindBundle, s.runBundle)
 	return s

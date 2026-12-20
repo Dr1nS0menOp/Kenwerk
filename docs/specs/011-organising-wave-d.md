@@ -89,6 +89,7 @@ A wiki that grows needs order. Today a page has no owner, no status and no label
 | D37 | A copy past 50 pages runs as a job, one transaction per page | The audit log holds a lock until commit, so one large transaction would stop everyone. |
 | D38 | `space_features` is the one store of what is on in a space (GAP-005) | Comments and reactions had two truths after wave C. The column `spaces.features` goes in a contract migration. |
 | D39 | `perm_visible_comments` decides which comments a list may show (GAP-023) | A thread for editors or a comment in the trash must never surface through search. |
+| D40 | Decided on the product owner's behalf on 2026-12-20, wave FX22: each upload of a space picture is stored under a key of its own that carries the SHA-256 of its bytes (`space-icons/<space>-<hash>-<id>`), and the picture's tag is that hash, read from the key. A browser that confirms its kept copy costs the access check and one row; the picture is read only to be sent. The file a new picture or a removal replaces is queued for removal in the same transaction. A picture stored by a release before, under the one key it kept for a space, is still read and hashed when it is served, and that key is never queued for removal, since a node of that release may still write it. | A key that is never written twice cannot hold one upload's bytes under another's hash, whatever order two uploads end in, and needs no column. |
 
 ## Scope
 

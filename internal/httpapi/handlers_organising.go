@@ -1006,11 +1006,34 @@ func (s *Server) handleSpaceIconGet(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("X-Content-Type-Options", "nosniff")
 	// As for a file: the browser may keep a copy but asks each time, so the check before this
-	// still runs on every view, and a 304 only saves the bytes (ARC-167).
+	// still runs on every view, and a 304 only saves the bytes (ARC-167). A copy that is confirmed
+	// is answered before the picture is read.
 	h.Set("Cache-Control", "private, no-cache")
-	h.Set("ETag", `"`+picture.SHA256+`"`)
-	h.Set("Content-Type", picture.ContentType)
-	http.ServeContent(w, r, "", time.Time{}, picture.Content)
+	etag := `"` + picture.SHA256 + `"`
+	h.Set("ETag", etag)
+	if anyTagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	content, contentType, err := s.deps.Spaces.OpenIcon(r.Context(), picture)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	h.Set("Content-Type", contentType)
+	http.ServeContent(w, r, "", time.Time{}, content)
+}
+
+// anyTagMatches says whether an If-None-Match header names etag, by the weak comparison that header
+// uses (RFC 9110, 13.1.2), or is "*".
+func anyTagMatches(header, etag string) bool {
+	for _, tag := range strings.Split(header, ",") {
+		tag = strings.TrimSpace(tag)
+		if tag == "*" || strings.TrimPrefix(tag, "W/") == strings.TrimPrefix(etag, "W/") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleInstanceFeatures(w http.ResponseWriter, r *http.Request) {

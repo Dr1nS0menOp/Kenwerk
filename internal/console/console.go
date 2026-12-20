@@ -274,11 +274,17 @@ func (s *Service) SpaceTotals(ctx context.Context) ([]SpaceTotal, error) {
 	return out, err
 }
 
-// knownKeys lists every stored file something still points at.
+// knownKeys lists every stored file something still points at: the versions of files, the pictures of
+// people and of spaces, the fonts and logos of the settings, the uploads of imports and the files of
+// exports, copies on their way, and what already waits for removal.
 func (s *Service) knownKeys(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.pool.Query(ctx, `SELECT object_key FROM attachment_versions
 		UNION SELECT picture_key FROM user_profiles WHERE picture_key <> ''
+		UNION SELECT icon_object FROM spaces WHERE icon_object <> ''
 		UNION SELECT value->>'object_key' FROM settings WHERE value ? 'object_key'
+		UNION SELECT object_key FROM import_runs WHERE object_key <> ''
+		UNION SELECT object_key FROM export_runs WHERE object_key <> ''
+		UNION SELECT object_key FROM pending_file_copies
 		UNION SELECT object_key FROM storage_deletions`)
 	if err != nil {
 		return nil, err

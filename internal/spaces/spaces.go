@@ -92,6 +92,29 @@ type Service struct {
 	features   *features.Service
 	store      storage.Store
 	instanceID uuid.UUID
+	// beforePurge readies what another module keeps of a space for its removal, in the transaction of
+	// the purge; see BeforePurge.
+	beforePurge func(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error
+}
+
+// BeforePurge sets what runs in the transaction of the purge of a space, before the space goes and the
+// foreign keys take what hangs from it: automation forgets the ids of the calls its rules accepted
+// there, in the order of their keys (spec 121, D195). It is set once, at the start.
+func (s *Service) BeforePurge(f func(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error) {
+	s.beforePurge = f
+}
+
+// HoldKey locks the row of space id in tx against its purge until tx ends, and answers NotFound for a
+// space that is gone. The lock is the one a row that points at the space takes anyway, so it waits only
+// for a purge. A writer that takes it before locks of its own, as the purge takes the space before what
+// hangs from it, never waits in a circle with the purge.
+func HoldKey(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var held int
+	err := tx.QueryRow(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR KEY SHARE", id).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound()
+	}
+	return err
 }
 
 // NewService creates the service.
@@ -469,6 +492,11 @@ func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it tr
 		SELECT v.object_key FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
 		WHERE a.space_id = $1 ON CONFLICT DO NOTHING`, it.ObjectID); err != nil {
 		return err
+	}
+	if s.beforePurge != nil {
+		if err := s.beforePurge(ctx, tx, it.ObjectID); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM spaces WHERE id = $1", it.ObjectID); err != nil {
 		return err

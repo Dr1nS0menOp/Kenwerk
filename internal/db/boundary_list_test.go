@@ -352,22 +352,27 @@ var crossings = map[crossing]int{
 	{"internal/comments", "pages"}:       3,
 	{"internal/comments", "users"}:       3,
 
-	// console: the administration overview counts and lists across the installation.
+	// console: the administration overview counts and lists across the installation, and the list of
+	// unused files reads every column that points at a stored file (export_runs, import_runs,
+	// pending_file_copies, spaces).
 	{"internal/console", "api_tokens"}:          1,
 	{"internal/console", "attachment_versions"}: 5,
 	{"internal/console", "attachments"}:         4,
 	{"internal/console", "audit_entries"}:       2,
 	{"internal/console", "event_failures"}:      1,
+	{"internal/console", "export_runs"}:         1,
 	{"internal/console", "helper_health"}:       1,
+	{"internal/console", "import_runs"}:         1,
 	{"internal/console", "invitation_requests"}: 1,
 	{"internal/console", "jobs"}:                2,
 	{"internal/console", "nodes"}:               1,
 	{"internal/console", "outbox_events"}:       1,
 	{"internal/console", "page_versions"}:       1,
 	{"internal/console", "pages"}:               4,
+	{"internal/console", "pending_file_copies"}: 1,
 	{"internal/console", "scim_tokens"}:         1,
 	{"internal/console", "settings"}:            1,
-	{"internal/console", "spaces"}:              6,
+	{"internal/console", "spaces"}:              7,
 	{"internal/console", "storage_deletions"}:   1,
 	{"internal/console", "tls_observations"}:    1,
 	{"internal/console", "user_profiles"}:       1,
@@ -390,8 +395,10 @@ var crossings = map[crossing]int{
 	{"internal/exchange", "group_members"}:       1,
 	{"internal/exchange", "groups"}:              4,
 	// The cleanup of import runs leaves a run whose read job still waits or runs, in the same
-	// statement and snapshot as the subquery for the import job (spec 119, CI1c).
-	{"internal/exchange", "jobs"}:              3,
+	// statement and snapshot as the subquery for the import job (spec 119, CI1c). A run may be
+	// written by the job it names, or by the job that has it when it names none that waits or runs,
+	// tested in the statement that writes it (spec 119, D49).
+	{"internal/exchange", "jobs"}:              4,
 	{"internal/exchange", "page_labels"}:       3,
 	{"internal/exchange", "page_restrictions"}: 5,
 	{"internal/exchange", "page_tree"}:         5,

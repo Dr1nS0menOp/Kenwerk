@@ -23,6 +23,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/settings"
+	"github.com/kenwerk/kenwerk/internal/storage"
 )
 
 const maxIconBytes = 1 << 20
@@ -277,7 +278,33 @@ func (s *Service) SetFeatures(ctx context.Context, c identity.Caller, id uuid.UU
 	})
 }
 
-func iconKey(id uuid.UUID) string { return "space-icons/" + id.String() }
+// iconKey is where an upload of a picture of a space is stored: a key of its own for every upload,
+// which carries the hash of the bytes. A key is never written twice, so the bytes under a key and the
+// hash it carries always agree, whatever order two uploads end in, and a key that is replaced can be
+// queued for removal without a later upload of the same picture losing its file.
+func iconKey(id uuid.UUID, sum string) string {
+	return iconKeyPrefix(id) + sum + "-" + ids.New().String()
+}
+
+func iconKeyPrefix(id uuid.UUID) string { return "space-icons/" + id.String() + "-" }
+
+// legacyIconKey is the one key a release before kept the picture of a space under, through every
+// upload. A node of such a release may still write it, so it is never queued for removal.
+func legacyIconKey(id uuid.UUID) string { return "space-icons/" + id.String() }
+
+// hashOfIconKey gives the hash that the key of a picture carries, or "" for a key without one, such as
+// that of a release before.
+func hashOfIconKey(id uuid.UUID, key string) string {
+	rest, ok := strings.CutPrefix(key, iconKeyPrefix(id))
+	if !ok || len(rest) < sha256.Size*2 {
+		return ""
+	}
+	sum := rest[:sha256.Size*2]
+	if _, err := hex.DecodeString(sum); err != nil {
+		return ""
+	}
+	return sum
+}
 
 // SetIcon stores an uploaded picture for a space. The type comes from the bytes,
 // never from what the upload claims.
@@ -295,7 +322,10 @@ func (s *Service) SetIcon(ctx context.Context, c identity.Caller, id uuid.UUID, 
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, id, permissions.SpaceLook); err != nil {
 		return err
 	}
-	key := iconKey(id)
+	sum := sha256.Sum256(raw)
+	key := iconKey(id, hex.EncodeToString(sum[:]))
+	// A change that fails after this leaves the stored file behind, pointed at by nothing. The console
+	// lists it among the unused files a day later, for an administrator to remove.
 	if _, err := s.store.Put(ctx, key, bytes.NewReader(raw), maxIconBytes); err != nil {
 		return err
 	}
@@ -304,11 +334,32 @@ func (s *Service) SetIcon(ctx context.Context, c identity.Caller, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE spaces SET icon_object = $2 WHERE id = $1", id, key); err != nil {
+		if err := replaceIconObject(ctx, tx, id, key); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "space.icon_changed", sp, nil)
 	})
+}
+
+// replaceIconObject points a space at the stored picture key, or at none for "", and queues the file
+// it pointed at before for removal, in tx. The row is locked before it is read, so of two changes at
+// once the second queues the file of the first.
+func replaceIconObject(ctx context.Context, tx pgx.Tx, id uuid.UUID, key string) error {
+	var old string
+	err := tx.QueryRow(ctx, "SELECT icon_object FROM spaces WHERE id = $1 FOR NO KEY UPDATE", id).Scan(&old)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound()
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE spaces SET icon_object = $2 WHERE id = $1", id, key); err != nil {
+		return err
+	}
+	if old == "" || old == legacyIconKey(id) {
+		return nil
+	}
+	return storage.QueueDeletion(ctx, tx, old)
 }
 
 // RemoveIcon goes back to the character or the first letter.
@@ -318,25 +369,27 @@ func (s *Service) RemoveIcon(ctx context.Context, c identity.Caller, id uuid.UUI
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE spaces SET icon_object = '' WHERE id = $1", id); err != nil {
+		if err := replaceIconObject(ctx, tx, id, ""); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "space.icon_changed", sp, map[string]any{"removed": true})
 	})
 }
 
-// SpacePicture is the picture of a space, read for serving.
+// SpacePicture is the picture of a space as its row names it. Its bytes are read only by OpenIcon, so a
+// browser that confirms its kept copy costs the access check and that one row.
 type SpacePicture struct {
-	// Content is the picture, at most maxIconBytes.
-	Content *bytes.Reader
-	// ContentType comes from the bytes, never from the name or the upload.
-	ContentType string
-	// SHA256 is the hash of the bytes in hexadecimal. The picture of a space keeps one storage key
-	// through every upload, so only its bytes tell a browser that a kept copy is out of date.
+	// SHA256 is the hash of the bytes in hexadecimal, which tells a browser whether its kept copy is
+	// out of date.
 	SHA256 string
+	// raw holds the bytes when they had to be read for the hash, for a picture of a release before.
+	raw []byte
+	key string
 }
 
-// Icon reads the picture of a space for someone who may view it.
+// Icon finds the picture of a space for someone who may view it, without reading it: the key of the
+// picture carries its hash. Only a picture stored by a release before, under a key without a hash, is
+// read here, for its hash.
 func (s *Service) Icon(ctx context.Context, c identity.Caller, id uuid.UUID) (SpacePicture, error) {
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, id, permissions.SpaceView); err != nil {
 		return SpacePicture{}, err
@@ -349,21 +402,45 @@ func (s *Service) Icon(ctx context.Context, c identity.Caller, id uuid.UUID) (Sp
 	if err != nil {
 		return SpacePicture{}, err
 	}
-	f, err := s.store.Open(ctx, key)
+	if sum := hashOfIconKey(id, key); sum != "" {
+		return SpacePicture{SHA256: sum, key: key}, nil
+	}
+	raw, err := s.readIcon(ctx, key)
 	if err != nil {
 		return SpacePicture{}, err
-	}
-	defer func() { _ = f.Close() }()
-	// An upload is at most maxIconBytes, so a picture is read whole, once, for its type and its hash.
-	raw, err := io.ReadAll(io.LimitReader(f, maxIconBytes+1))
-	if err != nil {
-		return SpacePicture{}, err
-	}
-	if len(raw) > maxIconBytes {
-		return SpacePicture{}, fmt.Errorf("spaces: the picture of space %s is larger than %d bytes", id, maxIconBytes)
 	}
 	sum := sha256.Sum256(raw)
-	return SpacePicture{Content: bytes.NewReader(raw), ContentType: http.DetectContentType(raw), SHA256: hex.EncodeToString(sum[:])}, nil
+	return SpacePicture{SHA256: hex.EncodeToString(sum[:]), raw: raw, key: key}, nil
+}
+
+// OpenIcon reads a picture that Icon found, with its type, which comes from the bytes, never from the
+// name or the upload.
+func (s *Service) OpenIcon(ctx context.Context, p SpacePicture) (*bytes.Reader, string, error) {
+	raw := p.raw
+	if raw == nil {
+		var err error
+		if raw, err = s.readIcon(ctx, p.key); err != nil {
+			return nil, "", err
+		}
+	}
+	return bytes.NewReader(raw), http.DetectContentType(raw), nil
+}
+
+// readIcon reads a stored picture whole: an upload is at most maxIconBytes.
+func (s *Service) readIcon(ctx context.Context, key string) ([]byte, error) {
+	f, err := s.store.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, maxIconBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxIconBytes {
+		return nil, fmt.Errorf("spaces: the picture under %s is larger than %d bytes", key, maxIconBytes)
+	}
+	return raw, nil
 }
 
 const defaultPresetKey = "default_space_preset"

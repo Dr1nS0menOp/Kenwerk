@@ -179,8 +179,8 @@ func (s *Service) storeImport(ctx context.Context, c identity.Caller, run Import
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO import_runs (id, space_id, parent_id, kind, state, object_key, filename, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, run.ID, run.SpaceID, run.ParentID, run.Kind, run.State, run.objectKey, run.Filename, c.UserID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_runs (id, space_id, parent_id, kind, state, object_key, filename, created_by, job_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, run.ID, run.SpaceID, run.ParentID, run.Kind, run.State, run.objectKey, run.Filename, c.UserID, run.JobID); err != nil {
 			return err
 		}
 		if _, err := audit.Record(ctx, tx, c.Event("import.started", "space", object, object,
@@ -284,19 +284,25 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 		from = append(from, importFailed)
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The job is queued first, so the change names it as the one job that may write the run
+		// (D49). A run that cannot start rolls the job back with it.
+		run.JobID, err = s.jobs.Enqueue(ctx, tx, JobKindImport, importPayload{RunID: id}, c.UserID)
+		if err != nil {
+			return err
+		}
 		// The upload is tested in the change, not only above: a run whose upload the clean-up removed
-		// since it was read is not started, whatever state it is in.
-		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3 WHERE id = $1 AND object_key <> '' AND (state = ANY($2)
+		// since it was read is not started, whatever state it is in. The test for a live job leaves out
+		// the job just queued.
+		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3, job_id = $6 WHERE id = $1 AND object_key <> '' AND (state = ANY($2)
 			OR $4 AND state = $3 AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $5 AND status IN ('queued', 'running')
-				AND payload->>'run_id' = $1::text))`, id, from, importRunning, resumable, JobKindImport)
+				AND payload->>'run_id' = $1::text AND id <> $6))`, id, from, importRunning, resumable, JobKindImport, run.JobID)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return apperr.Conflict("import_not_ready", "This import cannot start now.")
 		}
-		run.JobID, err = s.jobs.Enqueue(ctx, tx, JobKindImport, importPayload{RunID: id}, c.UserID)
-		return err
+		return nil
 	})
 	if err != nil {
 		return run, err
@@ -471,15 +477,13 @@ func (s *Service) readImport(ctx context.Context, j jobs.Job) (any, error) {
 		err = s.plan(ctx, callerOf(run.createdBy, j), run, &dryRun{result: result}, result, nil)
 	}
 	if err != nil {
-		s.endImport(ctx, callerOf(run.createdBy, j), run, result, endsRead(importFailed, err))
-		// Nobody can carry this out any more, so the upload has no reason to stay.
-		if delErr := s.store.Delete(context.WithoutCancel(ctx), run.objectKey); delErr != nil && !errors.Is(delErr, storage.ErrNotFound) {
-			s.log.Error("removing a refused upload failed", "error", delErr, "import", run.ID)
-		}
-		return result, err
+		// Nobody can carry this out any more, so the upload has no reason to stay: it goes with the end,
+		// and only when the end was this job's to write.
+		_, endErr := s.endImport(ctx, j, run, result, endsRead(importFailed, err).withoutUpload())
+		return result, errors.Join(err, endErr)
 	}
-	s.endImport(ctx, callerOf(run.createdBy, j), run, result, endsRead(importReady, nil))
-	return result, nil
+	_, err = s.endImport(ctx, j, run, result, endsRead(importReady, nil))
+	return result, err
 }
 
 func (s *Service) runImport(ctx context.Context, j jobs.Job) (any, error) {
@@ -495,29 +499,39 @@ func (s *Service) runImport(ctx context.Context, j jobs.Job) (any, error) {
 		// It keeps its upload until it is done, so it can go on after a stop (spec 119, D8).
 		return s.runConfluence(ctx, j, run)
 	}
-	if run.State != importRunning {
-		// A job that comes late, after an undo or a clean-up took the run over, writes no page and
-		// leaves the upload to whoever has the run now.
-		return emptyResult(), nil
+	// A job that comes late, after an undo, a clean-up or another job took the run over, writes no page
+	// and leaves the upload to whoever has the run now.
+	if owns, err := s.ownsRun(ctx, j, run.ID, importRunning); err != nil || !owns {
+		return emptyResult(), err
 	}
-	defer func() { _ = s.store.Delete(context.WithoutCancel(ctx), run.objectKey) }()
-	c := callerOf(run.createdBy, j)
 	result := emptyResult()
-	if run.Kind == KindBundle {
-		err = s.writeBundle(ctx, c, &run, result)
-	} else {
-		items := &itemLog{}
-		err = s.plan(ctx, c, run, &liveSink{s: s, c: c, spaceID: *run.SpaceID}, result, items)
-		if saveErr := s.saveItems(context.WithoutCancel(ctx), run.ID, items); saveErr != nil && err == nil {
-			err = saveErr
-		}
+	err = s.writeImport(ctx, j, &run, result)
+	// A job that lost the run between two pages leaves its end to the job that has it now.
+	if errors.Is(err, errNotOwned) {
+		return result, nil
 	}
 	state := importDone
 	if err != nil {
 		state = importFailed
 	}
-	s.endImport(ctx, c, run, result, endsCarryOut(state, err))
-	return result, err
+	// Such an import cannot go on after a failure, so its upload goes with either end.
+	_, endErr := s.endImport(ctx, j, run, result, endsCarryOut(state, err).withoutUpload())
+	return result, errors.Join(err, endErr)
+}
+
+// writeImport writes the pages of a markdown or bundle import that job j carries out, and logs the
+// pages of a markdown import as items of the run, also when it stopped half way.
+func (s *Service) writeImport(ctx context.Context, j jobs.Job, run *ImportRun, result *ImportResult) error {
+	c := callerOf(run.createdBy, j)
+	if run.Kind == KindBundle {
+		return s.writeBundle(ctx, c, run, result)
+	}
+	items := &itemLog{}
+	err := s.plan(ctx, c, *run, &liveSink{s: s, c: c, spaceID: *run.SpaceID, job: j, runID: run.ID}, result, items)
+	if saveErr := s.saveItems(context.WithoutCancel(ctx), run.ID, items); saveErr != nil && err == nil {
+		err = saveErr
+	}
+	return err
 }
 
 func (s *Service) saveItems(ctx context.Context, runID uuid.UUID, items *itemLog) error {
@@ -546,6 +560,8 @@ func recordReason(result *ImportResult, state string, cause error) {
 type importEnd struct {
 	from, state string
 	cause       error
+	// dropUpload says that the run cannot be taken up again after this end, so its upload goes with it.
+	dropUpload bool
 }
 
 // endsRead and endsCarryOut start the ending of a job of each kind.
@@ -557,52 +573,163 @@ func endsCarryOut(state string, cause error) importEnd {
 	return importEnd{from: importRunning, state: state, cause: cause}
 }
 
-func (s *Service) endImport(ctx context.Context, c identity.Caller, run ImportRun, result *ImportResult, end importEnd) {
-	state, cause := end.state, end.cause
+// withoutUpload is the end with the run's upload going with it.
+func (end importEnd) withoutUpload() importEnd {
+	end.dropUpload = true
+	return end
+}
+
+// ownedBy is the SQL test of a run that the job whose id is the parameter param may write (D49): the
+// job queued for the run last, which the run names. A run that names no job that waits or runs, being
+// of a release before or having had a job queued by an older node, may be written by the job that has
+// it, as before.
+func ownedBy(param string) string {
+	return `(import_runs.job_id = ` + param + ` OR NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id = import_runs.job_id
+		AND jobs.status IN ('queued', 'running')))`
+}
+
+// Locks lockRun takes on a run.
+const (
+	forWrite = "FOR NO KEY UPDATE"
+	forShare = "FOR SHARE"
+)
+
+// lockRun locks the row of a run in tx, in a statement of its own, and reports whether it exists. A
+// statement that waits for a row tests other tables as they were when it began, so the test of
+// ownedBy must come in the next statement: it then sees a job that a transaction which held the row
+// queued and named, such as the start of the run again in another job (D49).
+func lockRun(ctx context.Context, tx pgx.Tx, runID uuid.UUID, mode string) (bool, error) {
+	var locked int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM import_runs WHERE id = $1 `+mode, runID).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// ownsRun says whether job j may write the run now: the run is in the state the job's kind works in,
+// j is the job queued for it last, and j still runs under the claim that started it. A job that comes
+// late, or whose claim was taken over, writes nothing.
+func (s *Service) ownsRun(ctx context.Context, j jobs.Job, runID uuid.UUID, state string) (bool, error) {
+	var owns bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE id = $1 AND state = $2 AND `+ownedBy("$3")+`)`,
+		runID, state, j.ID).Scan(&owns)
+	if err != nil || !owns {
+		return false, err
+	}
+	return s.jobs.Claimed(ctx, s.pool, j)
+}
+
+// stillOwns answers errNotOwned when job j may no longer write its running run, checked before each
+// page of an import that writes its pages one by one, outside one transaction.
+func (s *Service) stillOwns(ctx context.Context, j jobs.Job, runID uuid.UUID) error {
+	owns, err := s.ownsRun(ctx, j, runID, importRunning)
+	if err != nil {
+		return err
+	}
+	if !owns {
+		return errNotOwned
+	}
+	return nil
+}
+
+// endImport ends a run as job j's end says, and reports whether it wrote. It writes only while j
+// still holds its claim and owns the run, and while the run is in the state j's kind works in, so a
+// job that comes late changes nothing (D49). An end that takes the upload along removes it only once
+// that end is written: the run then no longer points at it, and the removal is queued in the same
+// transaction, so it happens even when the removal right after fails.
+func (s *Service) endImport(ctx context.Context, j jobs.Job, run ImportRun, result *ImportResult, end importEnd) (bool, error) {
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
-	recordReason(result, state, cause)
-	// The list of who the accounts of a backup are is for the form of the people step, so it
-	// stays on a run only while the run waits for its choices (D21).
-	if state != importReady && result.Confluence != nil {
-		result.Confluence.forgetWho()
-	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		s.log.Error("recording an import failed", "error", err, "import", run.ID)
-		return
-	}
-	object := spaceText(run.SpaceID)
-	err = pgx.BeginFunc(finish, s.pool, func(tx pgx.Tx) error {
-		// A run that is done needs its choices no more, and they say who people were (D21). One that
-		// failed keeps them, so that it can go on where it stopped, until it is purged.
-		// A report that is counted again keeps the end of its first read, so the accounts it lists are
-		// cleared a day after that read however often it is counted (spec 119, D45). A job that ends
-		// after something else took the run over, such as the clean-up of a read that took too long,
-		// writes nothing: a job ends a run only from the state its kind of job works in.
-		tag, err := tx.Exec(finish, `UPDATE import_runs SET state = $2, report = $3,
-			finished_at = CASE WHEN $2 = $5 THEN COALESCE(finished_at, now()) ELSE now() END,
-			people_map = CASE WHEN $2 = $4 THEN '{}'::jsonb ELSE people_map END
-			WHERE id = $1 AND state = $6`, run.ID, state, raw, importDone, importReady, end.from)
-		if err != nil {
+	var ended bool
+	err := pgx.BeginFunc(finish, s.pool, func(tx pgx.Tx) error {
+		held, err := s.jobs.Holds(finish, tx, j)
+		if err != nil || !held {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return nil
-		}
-		action := "import.finished"
-		if state == importReady {
-			action = "import.read"
-		}
-		ev := c.Event(action, "space", object, object, map[string]any{"import": run.ID, "pages": result.Pages, "files": result.Files, "ok": cause == nil})
-		if _, err := audit.Record(finish, tx, ev); err != nil {
-			return err
-		}
-		_, err = outbox.Enqueue(finish, tx, action, map[string]any{"import_id": run.ID, "space_id": run.SpaceID})
+		ended, err = s.writeEnd(finish, tx, j, run, result, end)
 		return err
 	})
 	if err != nil {
-		s.log.Error("recording an import failed", "error", err, "import", run.ID)
+		return false, fmt.Errorf("exchange: record the end of import %s: %w", run.ID, err)
+	}
+	if ended && end.dropUpload {
+		s.removeUpload(finish, run)
+	}
+	return ended, nil
+}
+
+// writeEnd writes the end of a run in tx, if job j owns the run and the run is in the state j's kind
+// works in, and reports whether it did. An end that takes the upload along also queues its removal.
+func (s *Service) writeEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run ImportRun, result *ImportResult, end importEnd) (bool, error) {
+	raw, err := endReport(result, end)
+	if err != nil {
+		return false, err
+	}
+	if locked, err := lockRun(ctx, tx, run.ID, forWrite); err != nil || !locked {
+		return false, err
+	}
+	// A run that is done needs its choices no more, and they say who people were (D21). One that
+	// failed keeps them, so that it can go on where it stopped, until it is purged; one that cannot
+	// go on loses them with its upload. A report that is counted again keeps the end of its first read,
+	// so the accounts it lists are cleared a day after that read however often it is counted (spec 119,
+	// D45). A job that ends after something else took the run over, such as the clean-up of a read that
+	// took too long or another job, writes nothing: a job ends a run only from the state its kind of job
+	// works in, and only while it is the run's job (D49).
+	tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $2, report = $3,
+		finished_at = CASE WHEN $2 = $5 THEN COALESCE(finished_at, now()) ELSE now() END,
+		people_map = CASE WHEN $2 = $4 OR $8 THEN '{}'::jsonb ELSE people_map END,
+		object_key = CASE WHEN $8 THEN '' ELSE object_key END
+		WHERE id = $1 AND state = $6 AND `+ownedBy("$7"),
+		run.ID, end.state, raw, importDone, importReady, end.from, j.ID, end.dropUpload)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	// The key is the one the job read: while the job owns the run and it is in the job's state, the
+	// clean-up of uploads leaves it alone, so nothing else has changed it.
+	if end.dropUpload && run.objectKey != "" {
+		if err := storage.QueueDeletion(ctx, tx, run.objectKey); err != nil {
+			return false, err
+		}
+	}
+	return true, recordEnd(ctx, tx, j, run, result, end)
+}
+
+// endReport is the report a run keeps after end: with the reason of its error, and without the list of
+// who the accounts of a backup are, which is for the form of the people step and so stays on a run
+// only while the run waits for its choices (D21).
+func endReport(result *ImportResult, end importEnd) ([]byte, error) {
+	recordReason(result, end.state, end.cause)
+	if end.state != importReady && result.Confluence != nil {
+		result.Confluence.forgetWho()
+	}
+	return json.Marshal(result)
+}
+
+// recordEnd writes the audit entry and the event of the end of a run, in the transaction of the end.
+func recordEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run ImportRun, result *ImportResult, end importEnd) error {
+	action := "import.finished"
+	if end.state == importReady {
+		action = "import.read"
+	}
+	c := callerOf(run.createdBy, j)
+	object := spaceText(run.SpaceID)
+	ev := c.Event(action, "space", object, object, map[string]any{"import": run.ID, "pages": result.Pages, "files": result.Files, "ok": end.cause == nil})
+	if _, err := audit.Record(ctx, tx, ev); err != nil {
+		return err
+	}
+	_, err := outbox.Enqueue(ctx, tx, action, map[string]any{"import_id": run.ID, "space_id": run.SpaceID})
+	return err
+}
+
+// removeUpload removes the upload of a run whose end let it go, at once. Its removal is queued too, so
+// a failure here is logged and the queue removes it later.
+func (s *Service) removeUpload(ctx context.Context, run ImportRun) {
+	if run.objectKey == "" {
+		return
+	}
+	if err := s.store.Delete(ctx, run.objectKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		s.log.Error("removing an upload failed; it is queued for removal", "error", err, "import", run.ID)
 	}
 }
 

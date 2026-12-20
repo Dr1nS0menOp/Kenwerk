@@ -458,6 +458,28 @@ func forgetSeenCalls(ctx context.Context, tx pgx.Tx, ruleID uuid.UUID) error {
 	return err
 }
 
+// ForgetRulesOfSpace makes ready, in tx, the purge of a space that removes its rules by the foreign
+// key (spec 121, D195). It locks the rules of the space, then their addresses, then the ids of the calls
+// those addresses accepted (D189), each in the order of their keys, and forgets the ids, the way
+// forgetSeenCalls and PurgeIncoming take them: the ids then never go by the foreign keys, in an order
+// of the database's own, and the purge never waits in a circle with the clean-up of old ids or the end
+// of an address. Holding the rules also keeps a call from keeping a new id before the rules go.
+func (s *Service) ForgetRulesOfSpace(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM automation_rules WHERE space_id = $1 ORDER BY id FOR UPDATE", spaceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM automation_hooks WHERE rule_id IN (SELECT id FROM automation_rules WHERE space_id = $1)
+		ORDER BY rule_id FOR UPDATE`, spaceID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `WITH forgotten AS MATERIALIZED (
+			SELECT s.hook_id, s.message_id FROM automation_hook_seen s
+			WHERE s.hook_id IN (SELECT h.id FROM automation_hooks h JOIN automation_rules r ON r.id = h.rule_id WHERE r.space_id = $1)
+			ORDER BY s.hook_id, s.message_id FOR UPDATE)
+		DELETE FROM automation_hook_seen s USING forgotten f WHERE s.hook_id = f.hook_id AND s.message_id = f.message_id`, spaceID)
+	return err
+}
+
 // replaceHookSecret gives a signed address a new secret; the one it replaces verifies for a day.
 func (s *Service) replaceHookSecret(ctx context.Context, tx pgx.Tx, c identity.Caller, r Rule, address uuid.UUID) (MadeHook, error) {
 	shown, sealed, err := s.newHookSecret(address)
