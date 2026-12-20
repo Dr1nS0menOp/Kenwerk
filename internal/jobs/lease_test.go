@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +21,12 @@ import (
 // shortLeases is a lease of a second, renewed four times in it, so a test sees a take-over in
 // about a second instead of minutes.
 var shortLeases = leaseTiming{length: time.Second, renewEvery: 250 * time.Millisecond}
+
+// roomyLeases are for the tests of a holder that keeps its lease while its task works. A renewal
+// of shortLeases may take 83 ms, which a loaded runner under the race detector misses now and
+// then, and three misses in a row stop the holder, as they should (wave FX21). Here a renewal
+// may take 333 ms, so only a renewal that cannot be made stops the task.
+var roomyLeases = leaseTiming{length: 4 * time.Second, renewEvery: time.Second}
 
 // worker is one node's job service on the shared database, with short leases.
 func worker(pool *pgxpool.Pool) *Service {
@@ -76,33 +83,76 @@ func TestALeaseOfAHolderThatStoppedIsTakenOverWithinItsLength(t *testing.T) {
 }
 
 // A task that runs longer than its lease keeps it: the holder renews it while the task works,
-// so no other worker starts the same task beside it.
+// so no other worker starts the same task beside it. Once the holder released the lease, the
+// other worker may run the task again; only a run beside the first counts (wave FX21).
 func TestALeaseIsRenewedWhileItsTaskWorks(t *testing.T) {
 	tdb := testutil.Database(t)
 	ctx := context.Background()
 	holder, other := worker(tdb.Pool), worker(tdb.Pool)
-	var runs atomic.Int32
-	working := make(chan struct{})
-	task := countingTask(&runs, func(ctx context.Context) {
-		close(working)
-		select {
-		case <-ctx.Done():
-		case <-time.After(3 * shortLeases.length):
-		}
-	})
+	holder.lease, other.lease = roomyLeases, roomyLeases
+	var besides atomic.Int32
+	task, started, cutShort := firstRunWorks(&besides, roomyLeases.length*3/2)
 	done := make(chan struct{})
 	go func() { defer close(done); holder.Tick(ctx, []Task{task}) }()
-	<-working
+	<-started
 	for {
 		select {
 		case <-done:
-			if runs.Load() != 1 {
-				t.Fatalf("the task ran %d times beside itself", runs.Load())
+			if besides.Load() != 0 {
+				t.Fatalf("the task ran %d times beside itself", besides.Load())
+			}
+			if <-cutShort {
+				t.Fatal("the holder stopped its task: its lease was not renewed while the task worked")
 			}
 			return
 		case <-time.After(100 * time.Millisecond):
 			other.Tick(ctx, []Task{task})
 		}
+	}
+}
+
+// firstRunWorks is a task whose first run works for d, unless it is stopped first, and then says
+// on cutShort whether it was stopped; every later run ends at once. besides counts the runs that
+// began while another was under way. started closes when the first run begins.
+func firstRunWorks(besides *atomic.Int32, d time.Duration) (task Task, started <-chan struct{}, cutShort <-chan bool) {
+	var runs, working atomic.Int32
+	begun, stopped := make(chan struct{}), make(chan bool, 1)
+	var first sync.Once
+	task = countingTask(&runs, func(ctx context.Context) {
+		if working.Add(1) > 1 {
+			besides.Add(1)
+		}
+		defer working.Add(-1)
+		isFirst := false
+		first.Do(func() { isFirst = true })
+		if !isFirst {
+			return
+		}
+		close(begun)
+		select {
+		case <-ctx.Done():
+			stopped <- true
+		case <-time.After(d):
+			stopped <- false
+		}
+	})
+	return task, begun, stopped
+}
+
+// The tick of another worker that comes right after the holder released the lease runs the task
+// again: it is due, and nobody holds it. A test that counts every run sees two, though they never
+// ran side by side (wave FX21).
+func TestATaskIsRunAgainByAnotherWorkerOnceItsHolderReleasedIt(t *testing.T) {
+	tdb := testutil.Database(t)
+	ctx := context.Background()
+	holder, other := worker(tdb.Pool), worker(tdb.Pool)
+	var runs atomic.Int32
+	task := countingTask(&runs, noWork)
+	holder.Tick(ctx, []Task{task})
+	time.Sleep(10 * task.Every) // the task is due again
+	other.Tick(ctx, []Task{task})
+	if runs.Load() != 2 {
+		t.Fatalf("%d runs, want the holder's and the other worker's after the release", runs.Load())
 	}
 }
 
@@ -248,6 +298,7 @@ func TestALeaseIsRenewedWhileThePoolOfWorkIsFull(t *testing.T) {
 	}
 	defer full.Close()
 	holder := worker(full)
+	holder.lease = roomyLeases
 	holder.RenewOver(tdb.Pool)
 	var runs atomic.Int32
 	stoppedBy := make(chan error, 1)
@@ -261,7 +312,7 @@ func TestALeaseIsRenewedWhileThePoolOfWorkIsFull(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			stoppedBy <- ctx.Err()
-		case <-time.After(3 * shortLeases.length):
+		case <-time.After(roomyLeases.length * 3 / 2):
 			stoppedBy <- nil
 		}
 	})

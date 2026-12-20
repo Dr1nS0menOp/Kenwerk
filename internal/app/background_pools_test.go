@@ -17,6 +17,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/events"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/pacing"
 )
@@ -55,28 +56,37 @@ func serveInBackground(t *testing.T, e *env) {
 	})
 }
 
+// backgroundClasses are the classes of background work, each with a pool of its own.
+var backgroundClasses = []db.Class{db.Order, db.Events, db.Work}
+
 // holdBackgroundPools takes every connection of the pools of background work, until the returned
-// function is called or the test ends.
-func holdBackgroundPools(t *testing.T, pools *db.Pools) (release func()) {
+// function is called or the test ends. release frees the pools of the classes it is given, or
+// every pool when it is given none.
+func holdBackgroundPools(t *testing.T, pools *db.Pools) (release func(classes ...db.Class)) {
 	t.Helper()
-	var held []*pgxpool.Conn
-	for _, class := range []db.Class{db.Order, db.Events, db.Work} {
+	held := map[db.Class][]*pgxpool.Conn{}
+	for _, class := range backgroundClasses {
 		pool := pools.Of(class)
 		for range pool.Config().MaxConns {
 			c, err := pool.Acquire(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
-			held = append(held, c)
+			held[class] = append(held[class], c)
 		}
 	}
-	release = func() {
-		for _, c := range held {
-			c.Release()
+	release = func(classes ...db.Class) {
+		if len(classes) == 0 {
+			classes = backgroundClasses
 		}
-		held = nil
+		for _, class := range classes {
+			for _, c := range held[class] {
+				c.Release()
+			}
+			delete(held, class)
+		}
 	}
-	t.Cleanup(release)
+	t.Cleanup(func() { release() })
 	return release
 }
 
@@ -101,7 +111,10 @@ func TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests(t *testing.T) {
 			owner, reader, space, page := ruleTeam(t, e)
 			owner.rule(space, "Tag", onComment(map[string]any{"type": "add_label", "label": "discussed"}))
 			owner.ok("POST", "/api/v1/exports", map[string]any{"space_id": space, "root_id": page, "format": "text"})
-			if _, err := look.Exec(context.Background(), "UPDATE event_transport SET transport = $1", transport); err != nil {
+			// The switch of an operator, which gives the consumers their cursors before any event
+			// takes the new path. A bare update of the transport left them to the consumers' first
+			// pass, at the head of that moment, past an event the relay had already put in the log.
+			if _, err := app.SwitchEvents(context.Background(), look, events.Transport(transport)); err != nil {
 				t.Fatal(err)
 			}
 			// An event for the rule and the notifications, a run of a rule and an export wait.
@@ -117,6 +130,12 @@ func TestNoBackgroundLoopTakesAConnectionOfThePoolOfRequests(t *testing.T) {
 			if n := requests.Stat().AcquireCount() - before; n != 0 {
 				t.Fatalf("with the pools of background work full, background loops took %d connections of the pool of requests", n)
 			}
+			// The loops that keep order go first and hand the events on while the consumers still
+			// wait for their pool, the order that once lost the event for the rule (wave FX21).
+			release(db.Order)
+			waitFor(t, "the events handed on", func() bool {
+				return lookCount(t, look, `SELECT count(*) FROM outbox_events WHERE published_at IS NULL`) == 0
+			})
 			release()
 			waitFor(t, "the run of the rule", func() bool {
 				return lookCount(t, look, `SELECT count(*) FROM page_labels WHERE page_id = $1 AND label = 'discussed'`, page) == 1
