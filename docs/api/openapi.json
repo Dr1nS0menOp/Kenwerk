@@ -6929,6 +6929,25 @@
         "x-scope": "account:write"
       }
     },
+    "/api/v1/me/pulse": {
+      "get": {
+        "operationId": "get /api/v1/me/pulse",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "authenticated scope:account:read",
+        "x-scope": "account:read"
+      }
+    },
     "/api/v1/me/recent": {
       "get": {
         "operationId": "get /api/v1/me/recent",

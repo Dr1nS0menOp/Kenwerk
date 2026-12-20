@@ -64,8 +64,10 @@ import {
   type BranchMemory,
   type TreeView,
 } from './tree-model';
+import { QUICK_PAUSE_MS } from './quick-local';
 import { useDelayed } from './quick-search';
 import { useTreeParts, type MoreRows } from './tree-data';
+import { chooseFound, findLocally, treeIsWhole } from './tree-local';
 import { ErrorNote, Loading, RelativeTime } from './ui';
 import { pageTitle } from '../page-name';
 
@@ -808,22 +810,50 @@ export function PagesSection({
   const view = views.find((v) => v === preferences.tree_view) ?? 'tree';
   const parts = useTreeParts(spaceId, current, memory.opened);
   const nodes = useMemo(() => parts.nodes.filter((n) => n.id !== home), [parts.nodes, home]);
-  const typed = useDelayed(filter.trim());
-  const findPages = typed !== '' || view !== 'tree';
+  const text = filter.trim();
+  const typed = useDelayed(text, QUICK_PAUSE_MS);
+  const wantsFound = text !== '' || view !== 'tree';
+  const whole = !parts.isPending && treeIsWhole(nodes, parts.more);
+  const local = useMemo(
+    () => (wantsFound ? findLocally(nodes, text, view) : null),
+    [wantsFound, nodes, text, view],
+  );
+  // A whole space answers from the rows held. Otherwise the server is asked once the typing
+  // pauses: the filter of the tree has nothing to ask while the first text is still being typed.
+  const asksServer = wantsFound && !(whole && local) && (typed !== '' || view !== 'tree');
   const found = useQuery({
     queryKey: ['tree', spaceId, 'find', typed, view],
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams({ q: typed, view });
-      return api.get<TreeFound>(`/spaces/${spaceId}/tree/find?${params.toString()}`);
+      return api.get<TreeFound>(`/spaces/${spaceId}/tree/find?${params.toString()}`, signal);
     },
-    enabled: findPages,
+    enabled: asksServer,
     // The rows stay while the next ones load.
     placeholderData: (previous) => previous,
   });
   const shown = useMemo(() => {
-    if (!findPages || !found.data) return undefined;
-    return { ...found.data, pages: found.data.pages.filter((n) => n.id !== home) };
-  }, [findPages, found.data, home]);
+    if (!wantsFound) return undefined;
+    const chosen = chooseFound({
+      text,
+      whole,
+      local,
+      server: found.data,
+      asksServer,
+      serverSettled: found.isSuccess && !found.isPlaceholderData && typed === text,
+    });
+    return chosen && { ...chosen, pages: chosen.pages.filter((n) => n.id !== home) };
+  }, [
+    wantsFound,
+    text,
+    typed,
+    whole,
+    local,
+    found.data,
+    found.isSuccess,
+    found.isPlaceholderData,
+    asksServer,
+    home,
+  ]);
   const showCurrent = () => {
     setFilter('');
     if (view !== 'tree') update({ tree_view: 'tree' });

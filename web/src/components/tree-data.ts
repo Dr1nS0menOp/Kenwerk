@@ -24,6 +24,35 @@ export function levelsThatGoOn(parts: (TreeParts | undefined)[]): MoreRows[] {
   return [...next].map(([parent, offset]) => ({ parent, offset }));
 }
 
+/**
+ * The levels that go on past what the reader has asked for, over every part held. The part around the
+ * open page counts too: a deep link under a folder of more than a page of children must not make the
+ * tree look whole (spec 124, BW2).
+ */
+export function levelsNotShownYet(parts: (TreeParts | undefined)[], asked: MoreRows[]): MoreRows[] {
+  const reached = new Map(asked.map((a) => [a.parent, a.offset]));
+  return levelsThatGoOn(parts).filter((m) => (reached.get(m.parent) ?? -1) < m.offset);
+}
+
+/** Every part of the tree the browser holds, as the queries of `useTreeParts` give them. */
+export interface HeldParts {
+  start?: TreeParts;
+  branches: (TreeParts | undefined)[];
+  /** The way to the open page, when it was not in the start. */
+  around?: TreeParts;
+  /** What the reader asked for with "show more". */
+  rest: (TreeParts | undefined)[];
+}
+
+/**
+ * The rows held and the levels that still go on, from one list of parts, so that a part which
+ * brings rows can never be left out of the question whether the tree is whole.
+ */
+export function combineParts(held: HeldParts, asked: MoreRows[]) {
+  const parts = [held.start, ...held.branches, held.around, ...held.rest];
+  return { nodes: mergeParts(parts), more: levelsNotShownYet(parts, asked) };
+}
+
 /** All rows of the parts, each once. A later part knows better. */
 export function mergeParts(parts: (TreeParts | undefined)[]): TreeNode[] {
   const rows = new Map<string, TreeNode>();
@@ -68,16 +97,10 @@ export function useTreeParts(spaceId: string, current: string | undefined, opene
     })),
     combine: (results) => results.map((r) => r.data),
   });
-  const nodes = useMemo(
-    () => mergeParts([start.data, ...branches, around.data, ...rest]),
-    [start.data, branches, around.data, rest],
+  const { nodes, more } = useMemo(
+    () => combineParts({ start: start.data, branches, around: around.data, rest }, asked),
+    [start.data, branches, around.data, rest, asked],
   );
-  const more = useMemo(() => {
-    const reached = new Map(asked.map((a) => [a.parent, a.offset]));
-    return levelsThatGoOn([start.data, ...branches, ...rest]).filter(
-      (m) => (reached.get(m.parent) ?? -1) < m.offset,
-    );
-  }, [start.data, branches, rest, asked]);
   const showMore = useCallback((rows: MoreRows) => setAsked((list) => [...list, rows]), []);
   return { nodes, more, showMore, isPending: start.isPending, error: start.error };
 }

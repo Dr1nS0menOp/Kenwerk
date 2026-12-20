@@ -3,6 +3,11 @@
 package httpapi
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -50,15 +55,28 @@ func (s *Server) handleAppearance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again later.")
 		return
 	}
-	a, err := s.deps.Settings.Appearance(r.Context())
+	out, revision, err := s.appearanceDocument(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	maintenance, err := s.deps.Settings.Maintenance(r.Context())
+	// The revision of everything else in the answer, so a tab can tell from the pulse whether what
+	// it holds is the latest (spec 124, BW2).
+	out["revision"] = revision
+	writeJSON(w, http.StatusOK, out)
+}
+
+// appearanceDocument is the public appearance answer and the revision of it: a short fingerprint
+// that moves with anything in it, such as maintenance mode, a banner or the id of the frontend.
+// It holds nothing that anyone may not know without a login.
+func (s *Server) appearanceDocument(ctx context.Context) (document map[string]any, revision string, err error) {
+	a, err := s.deps.Settings.Appearance(ctx)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, "", err
+	}
+	maintenance, err := s.deps.Settings.Maintenance(ctx)
+	if err != nil {
+		return nil, "", err
 	}
 	look := a.Look
 	out := map[string]any{"font": nil, "name": look.InstanceName, "organisation": look.OrganisationName, "accent": settings.DerivedAccent(look.AccentLight, look.AccentDark),
@@ -73,7 +91,26 @@ func (s *Server) handleAppearance(w http.ResponseWriter, r *http.Request) {
 	if a.HasLogo {
 		out["logo"] = "/api/v1/appearance/logo?v=" + a.Logo.Version
 	}
-	writeJSON(w, http.StatusOK, out)
+	revision, err = revisionOf(out)
+	if err != nil {
+		return nil, "", err
+	}
+	return out, revision, nil
+}
+
+// revisionBytes is how much of the hash a revision keeps: it only has to tell one answer from the
+// next, and it is not a secret.
+const revisionBytes = 8
+
+// revisionOf fingerprints an answer. The encoder sorts the keys of a map, so the same answer
+// always gives the same revision.
+func revisionOf(answer map[string]any) (string, error) {
+	raw, err := json.Marshal(answer)
+	if err != nil {
+		return "", fmt.Errorf("httpapi: revision of the appearance: %w", err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:revisionBytes]), nil
 }
 
 // activeBanner leaves out a banner past its end date.

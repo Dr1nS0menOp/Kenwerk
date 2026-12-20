@@ -2,10 +2,8 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
-import { spreadPoll } from './polling';
 
 const IMPORTED_FAMILY = 'Kenwerk Imported';
-const NOTES_POLL_MS = 30_000;
 
 export interface ImportedFont {
   name: string;
@@ -37,15 +35,18 @@ export interface Appearance {
   self_signup: boolean;
   /** Which frontend the server ships, or empty in a build without one (spec 041). */
   build: string;
+  /** Names this answer: it changes when anything in it does. `/me/pulse` carries the same value. */
+  revision: string;
 }
 
+/** The look is kept fresh by the pulse (`pulse.ts`), not by a timer of its own. */
 export const appearanceQuery = {
   queryKey: ['appearance'],
-  queryFn: () => api.poll<Appearance>('/appearance'),
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.poll<Appearance>('/appearance', signal),
 };
 
-/** The same answer, kept fresh, so maintenance mode reaches an open screen. */
-export const liveAppearanceQuery = { ...appearanceQuery, refetchInterval: spreadPoll(NOTES_POLL_MS) };
+/** The header and footer of a page; the pulse tells when its version moved. */
+export const headerFooterKey = ['header-footer'];
 
 /**
  * Applies the font an administrator imported, here and only here. The stack

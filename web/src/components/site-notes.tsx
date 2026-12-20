@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Me } from '../api';
-import { appearanceQuery, liveAppearanceQuery } from '../appearance';
+import { appearanceQuery } from '../appearance';
 import { reloadWhenSaved } from '../before-reload';
 import { Link, useLocation } from '../router';
 import { ErrorNote } from './ui';
@@ -105,7 +105,8 @@ function useAskWhenShown() {
 
 export function SiteNotes({ me }: { me: Me }) {
   const { pathname } = useLocation();
-  const appearance = useQuery(liveAppearanceQuery);
+  // Kept fresh by the pulse, so maintenance mode and a banner reach an open screen.
+  const appearance = useQuery(appearanceQuery);
   useAskWhenShown();
   const maintenance = appearance.data?.maintenance;
   const banner = appearance.data?.banner;

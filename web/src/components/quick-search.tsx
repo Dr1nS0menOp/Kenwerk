@@ -4,8 +4,15 @@
 import { pagePath } from '../addresses';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
-import { api, type ListedPage, type QuickResults, type SearchResult, type Space } from '../api';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  api,
+  type ListedPage,
+  type QuickResults,
+  type SearchResult,
+  type Space,
+  type TreeParts,
+} from '../api';
 import { personalKey, usePerson } from '../personal';
 import { navigate } from '../router';
 import { IconSearch } from './icons';
@@ -16,8 +23,20 @@ import { NO_FILTERS, queryWith, resultsAddress, type SearchFilters } from './sea
 import { useDates } from '../dates';
 import { appearanceQuery } from '../appearance';
 import { pageTitle } from '../page-name';
+import {
+  QUICK_PAUSE_MS,
+  asksServer,
+  chooseAnswer,
+  fromRecent,
+  fromTree,
+  localPages,
+  markedIndex,
+  stepMark,
+  type LocalPage,
+} from './quick-local';
 
 const MAX_SEARCHES = 8;
+/** What `useDelayed` waits when its caller names no pause: the filters of the tree and the rules. */
 const PAUSE_MS = 200;
 const RECENT_PAGES_SHOWN = 5;
 
@@ -132,6 +151,29 @@ export function rowsOf(
   ];
 }
 
+/** The rows of pages the browser holds, shown while the server has not answered (BW2). */
+export function localRows(pages: LocalPage[], labels: { pages: string; untitled: string }): QuickRow[] {
+  return pages.map((p) => ({
+    id: `page-${p.id}`,
+    group: labels.pages,
+    title: pageTitle(() => labels.untitled, p.title),
+    detail: p.spaceName,
+    run: 'open' as const,
+    target: pagePath(p.id),
+    mark: { type: 'page' as const, emoji: p.emoji },
+  }));
+}
+
+/** The pages of every tree this tab has loaded, named by their space when the spaces are known. */
+function loadedTreePages(client: QueryClient): LocalPage[] {
+  const names = new Map(
+    (client.getQueryData<{ spaces: Space[] }>(['spaces'])?.spaces ?? []).map((s) => [s.id, s.name]),
+  );
+  return client
+    .getQueriesData<TreeParts>({ queryKey: ['tree'] })
+    .flatMap(([key, parts]) => fromTree(parts?.pages ?? [], names.get(String(key[1])) ?? ''));
+}
+
 export function useDelayed(value: string, pauseMs = PAUSE_MS): string {
   const [delayed, setDelayed] = useState(value);
   useEffect(() => {
@@ -151,28 +193,53 @@ export function QuickSearch() {
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
-  const [marked, setMarked] = useState(-1);
+  // The marked row is kept by its id, not its place: the rows change as answers come in.
+  const [markedId, setMarkedId] = useState<string | null>(null);
   const [filters, setFilters] = useState<SearchFilters>(NO_FILTERS);
   // A name, not markup: it only ever goes into an attribute as text.
   const organisation = useQuery(appearanceQuery).data?.organisation.trim() ?? '';
   const [searches, setSearches] = useState(() => readSearches(localStorage.getItem(searchesKey)));
-  const typed = useDelayed(text.trim());
+  const client = useQueryClient();
+  const typed = useDelayed(text.trim(), QUICK_PAUSE_MS);
   // The quick list reads the same words of the syntax as the results page.
   const query = queryWith(typed, filters);
 
+  // Asked for once the box is open, so the first key already has pages to match (BW2).
   const recent = useQuery({
     queryKey: ['/me/recent'],
-    queryFn: () => api.get<{ pages: ListedPage[] }>('/me/recent'),
-    enabled: open && typed === '',
+    queryFn: ({ signal }) => api.get<{ pages: ListedPage[] }>('/me/recent', signal),
+    enabled: open,
   });
   const results = useQuery({
     queryKey: ['quick', query],
-    queryFn: () => api.get<QuickResults>(`/search/quick?${new URLSearchParams({ q: query }).toString()}`),
-    enabled: open && typed !== '',
+    // The signal ends the request of a search the person has typed past, so the database stops too.
+    queryFn: ({ signal }) =>
+      api.get<QuickResults>(`/search/quick?${new URLSearchParams({ q: query }).toString()}`, signal),
+    enabled: open && asksServer(typed),
     // The rows stay while the next ones load. The key keeps an old answer from
     // ever replacing a newer one.
     placeholderData: (previous) => previous,
   });
+  const hasFilters = query !== typed;
+  const here = text.trim();
+  // What the box holds already answers on the first key; filters are the server's to apply.
+  const local = hasFilters
+    ? []
+    : localPages(
+        here,
+        fromRecent(recent.data?.pages ?? []),
+        open && here !== '' ? loadedTreePages(client) : [],
+      );
+  const { fromServer, settled } = chooseAnswer(
+    here,
+    {
+      typed,
+      isSuccess: results.isSuccess,
+      isPlaceholderData: results.isPlaceholderData,
+      hasData: results.data !== undefined,
+    },
+    local.length,
+  );
 
   const labels = {
     pages: t('search.groupPages'),
@@ -224,7 +291,9 @@ export function QuickSearch() {
     target: text.trim(),
     mark: NO_MARK,
   };
-  const rows = text.trim() === '' ? emptyRows : [...rowsOf(results.data, labels, dates.day), allResults];
+  const found = fromServer ? rowsOf(results.data, labels, dates.day) : localRows(local, labels);
+  const rows = here === '' ? emptyRows : [...found, allResults];
+  const marked = markedIndex(rows, markedId);
   const groups = [...new Set(rows.map((r) => r.group))];
 
   const rememberAndSearch = (query: string) => {
@@ -236,7 +305,7 @@ export function QuickSearch() {
 
   const close = () => {
     setOpen(false);
-    setMarked(-1);
+    setMarkedId(null);
   };
 
   const choose = (row: QuickRow | undefined) => {
@@ -271,9 +340,7 @@ export function QuickSearch() {
         setOpen(true);
         return;
       }
-      if (rows.length === 0) return;
-      const step = e.key === 'ArrowDown' ? 1 : -1;
-      setMarked((marked + step + rows.length + (marked < 0 && step < 0 ? 1 : 0)) % rows.length);
+      setMarkedId(stepMark(rows, markedId, e.key === 'ArrowDown' ? 1 : -1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       choose(rows[marked]);
@@ -316,7 +383,7 @@ export function QuickSearch() {
         value={text}
         onChange={(e) => {
           setText(e.target.value);
-          setMarked(-1);
+          setMarkedId(null);
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
@@ -324,7 +391,7 @@ export function QuickSearch() {
         onKeyDown={keys}
       />
       <span role="status" className="visually-hidden">
-        {open && typed !== '' && results.data ? t('search.quickCount', { count: rows.length - 1 }) : ''}
+        {open && settled ? t('search.quickCount', { count: found.length }) : ''}
       </span>
       <div className="quick-drop" hidden={!open}>
         <SearchFilterBar filters={filters} onChange={setFilters} />

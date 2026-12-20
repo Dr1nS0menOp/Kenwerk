@@ -194,6 +194,7 @@ var routeScopes = map[string]string{
 	"GET /api/v1/me/notifications/count":                        identity.ScopeAccountRead,
 	"GET /api/v1/me/passkeys":                                   identity.ScopeNone,
 	"GET /api/v1/me/preferences":                                identity.ScopeAccountRead,
+	"GET /api/v1/me/pulse":                                      identity.ScopeAccountRead,
 	"GET /api/v1/me/recent":                                     identity.ScopeContentRead,
 	"GET /api/v1/me/security":                                   identity.ScopeNone,
 	"GET /api/v1/me/sessions":                                   identity.ScopeNone,

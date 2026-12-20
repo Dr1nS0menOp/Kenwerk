@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api';
+import { headerFooterKey } from '../appearance';
 import { useCapabilities } from '../capabilities';
 import { Link } from '../router';
 import { MARK_COLORS, TEXT_COLORS } from './editor/palette';
@@ -37,8 +38,6 @@ export interface HeaderFooter {
   footer: NoteNode | null;
   version: string;
 }
-
-export const headerFooterKey = ['header-footer'];
 
 /** Where a link of the band goes, by the rule the server holds (D3). */
 export type NoteLink =
@@ -180,7 +179,8 @@ export function InstanceNote({ place }: { place: 'above' | 'below' }) {
   const on = useCapabilities().header_footer;
   const note = useQuery({
     queryKey: headerFooterKey,
-    queryFn: () => api.get<HeaderFooter>('/header-footer'),
+    // A poll: the refetch that the pulse sets off must not count as the person's activity.
+    queryFn: ({ signal }) => api.poll<HeaderFooter>('/header-footer', signal),
     enabled: on,
     staleTime: NOTE_STALE_MS,
     retry: false,
