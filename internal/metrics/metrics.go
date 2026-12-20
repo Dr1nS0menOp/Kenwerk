@@ -30,6 +30,9 @@ type Gauge struct {
 	Name  string
 	Help  string
 	Value float64
+	// Counter says the value only ever rises, since the node started, so the scraper reads a
+	// fall as a restart. It sets the type line; the zero value is a gauge.
+	Counter bool
 	// Label tells gauges of one name apart, such as the lag of each event consumer; the zero
 	// value = none. Gauges of one name stand next to each other.
 	Label Label
@@ -91,18 +94,35 @@ func statusClassLabel(status int) string {
 	return strconv.Itoa(status/100) + "xx"
 }
 
-// Write writes the counters and the gauges in the text format.
-func (r *Requests) Write(w io.Writer, gauges []Gauge) error {
+// Write writes the counters, the gauges and the histograms in the text format.
+func (r *Requests) Write(w io.Writer, gauges []Gauge, histograms ...*Histogram) error {
 	r.mu.Lock()
 	text := r.requestText()
 	r.mu.Unlock()
 	if _, err := io.WriteString(w, text); err != nil {
 		return err
 	}
+	if err := writeGauges(w, gauges); err != nil {
+		return err
+	}
+	for _, h := range histograms {
+		if err := h.write(w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeGauges writes each gauge as a series; a metric's HELP and TYPE come once, before the first of
+// its series, which stand together.
+func writeGauges(w io.Writer, gauges []Gauge) error {
 	for i, g := range gauges {
-		// The format names a metric once, before all its series.
 		if i == 0 || gauges[i-1].Name != g.Name {
-			if _, err := fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s gauge\n", g.Name, g.Help, g.Name); err != nil {
+			kind := "gauge"
+			if g.Counter {
+				kind = "counter"
+			}
+			if _, err := fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n", g.Name, g.Help, g.Name, kind); err != nil {
 				return err
 			}
 		}

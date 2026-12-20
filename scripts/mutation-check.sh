@@ -1969,7 +1969,7 @@ mutate "the sequencer drops the trace" internal/events/sequencer.go \
 mutate "a consumer works outside the trace" internal/events/events.go \
   's.replace("tracing.ConsumeStored(ctx, e.msg.Type, c.Name, e.trace)", "tracing.ConsumeStored(ctx, e.msg.Type, c.Name, \"\")")' $ev -run '^TestATraceGoesFromTheSaveToTheConsumer$'
 mutate "a retry works outside the trace" internal/events/retries.go \
-  's.replace("l.created_at, coalesce(l.trace, \x27\x27), t.tries", "l.created_at, \x27\x27, t.tries")' $ev -run '^TestATraceGoesFromTheSaveToTheConsumer$'
+  's.replace("l.created_at, coalesce(l.trace, \x27\x27),", "l.created_at, \x27\x27,")' $ev -run '^TestATraceGoesFromTheSaveToTheConsumer$'
 mutate "a stored trace names no parent" internal/tracing/queue.go \
   's.replace("ctx = propagator.Extract(ctx, propagation.MapCarrier{traceparentKey: traceparent})", "")' ./internal/tracing -run '^TestAStoredEventCarriesItsTraceToItsConsumer$'
 mutate "a trace is stored while tracing is off" internal/tracing/queue.go \
@@ -6667,6 +6667,44 @@ mutate "SQL: a request is dated by the start of its transaction" internal/db/mig
   's.replace("NEW.requested_at := clock_timestamp();", "NEW.requested_at := now();")' $worktask -run '^TestARequestIsDatedByTheClockAndNotByTheStartOfItsTransaction$'
 mutate "a request reads the limit of its kind without the lock of the kind" internal/worktask/request.go \
   's.replace("if err := lockKind(ctx, tx, a.Kind); err != nil {", "if err := error(nil); err != nil {")' $worktask -run '^TestARequestTakesTheLockOfItsKindBeforeItReadsTheLimit$'
+# Spec 122, wave PF2a: what the stress test measures. The waits of the pools, the wait and the run
+# of each kind of job, and the lag of each consumer from its two moments (D40 to D43).
+mutate "a negative duration is summed as it is" internal/metrics/histogram.go \
+  's.replace("\ttook = max(took, 0)\n", "")' ./internal/metrics/ -run '^TestANegativeDurationCountsAsZero$'
+mutate "an observation on a bound counts in the next bucket" internal/metrics/histogram.go \
+  's.replace("bucket, _ := slices.BinarySearch(h.bounds, seconds)", "bucket, found := slices.BinarySearch(h.bounds, seconds)\n\tif found {\n\t\tbucket++\n\t}")' ./internal/metrics/ -run '^TestAnObservationOnABoundCountsInThatBucket$'
+mutate "the buckets of a histogram are not cumulative" internal/metrics/histogram.go \
+  's.replace("cumulative += s.perBucket[i].Load()", "cumulative = s.perBucket[i].Load()")' ./internal/metrics/ -run '^TestHistogramBucketsAreCumulative$'
+mutate "an acquire that gave up is not timed" internal/db/db.go \
+  's.replace("(time.Time); ok {\n\t\tq.waits.Observe", "(time.Time); ok \x26\x26 data.Err == nil {\n\t\tq.waits.Observe")' $db -run '^TestAnAcquireThatGivesUpIsTimedToo$'
+mutate "the wait of every pool is shown under the pool of requests" internal/db/pools.go \
+  's.replace("counter.waits, counter.pool = p.waits, c.String()", "counter.waits, counter.pool = p.waits, \"requests\"")' $db -run '^TestAWaitForAFullPoolShowsInThatPoolOnly$'
+mutate "a job is timed as waiting at every claim" internal/jobs/jobs.go \
+  's.replace("if j.firstClaim {", "if true {")' $jobs -run '^(TestAJobPutBackBecauseItWasTooEarlyIsNotTimedAsWaitingAgain|TestAJobAnAdministratorRetriesIsNotTimedAsWaitingAgain)$'
+mutate "a job that is too early counts as a run" internal/jobs/jobs.go \
+  's.replace("if !errors.Is(err, ErrNotYet) {\n\t\ts.runs.Observe", "if true {\n\t\ts.runs.Observe")' $jobs -run '^TestAJobPutBackBecauseItWasTooEarlyIsNotTimedAsWaitingAgain$'
+mutate "the wait of a job is not read from its creation" internal/jobs/jobs.go \
+  's.replace("extract(epoch FROM now() - created_at)::float8, started_at IS NULL", "extract(epoch FROM now() - now())::float8, started_at IS NULL")' $jobs -run '^TestAJobWaitIsTimedFromItsQueuingToItsFirstClaim$'
+mutate "a failed event is timed as handled" internal/events/consumer.go \
+  's.replace("if _, didFail := failed[e.pos]; !didFail {", "if true {")' $ev -run '^TestAFailedEventIsNotTimed$'
+mutate "an event that succeeds on retry is not timed" internal/events/retries.go \
+  's.replace("\t\t\tr.Lags.handled(c.Name, t.event)\n", "")' $ev -run '^TestAnEventThatSucceedsOnRetryIsTimedFromItsSequencing$'
+mutate "an event of a batch is timed before the batch commits" internal/events/consumer.go \
+  's.replace("\t\t\tfailed[e.pos] = cause\n\t\t}\n", "\t\t\tfailed[e.pos] = cause\n\t\t} else {\n\t\t\tr.Lags.handled(l.consumer.Name, e)\n\t\t}\n")' $ev -run '^TestAnEventOfABatchThatDoesNotCommitIsNotTimedYet$'
+mutate "the sum of a histogram is not added up" internal/metrics/histogram.go \
+  's.replace("math.Float64bits(math.Float64frombits(old)+seconds)", "math.Float64bits(math.Float64frombits(old))")' ./internal/metrics/ -run '^TestTheSumOfALongBacklogDoesNotOverflow$'
+mutate "a total is typed as a gauge" internal/metrics/metrics.go \
+  's.replace("kind = \"counter\"", "kind = \"gauge\"")' ./internal/metrics/ -run '^TestACounterIsWrittenWithTheTypeCounter$'
+mutate "the lag of an event leaves out the handlers before it" internal/events/lags.go \
+  's.replace("sinceRead := time.Since(e.readAt)", "sinceRead := time.Duration(0)")' $ev -run '^TestTheLagOfAnEventIncludesTheHandlersBeforeItInTheBatch$'
+mutate "the time from the writing runs from the sequencing" internal/events/lags.go \
+  's.replace("l.sinceWritten.Observe(consumer, e.writtenAge+sinceRead)", "l.sinceWritten.Observe(consumer, e.sequencedAge+sinceRead)")' $ev -run '^TestAHandledEventIsTimedFromItsSequencingAndFromItsWriting$'
+mutate "the age of the oldest event runs from its sequencing" internal/events/upkeep.go \
+  's.replace("min(w.created_at)", "min(w.sequenced_at)")' $ev -run '^TestTheAgeOfTheOldestEventPastACursorRunsFromItsWriting$'
+mutate "metrics leave out the histograms" internal/httpapi/handlers_metrics.go \
+  's.replace("histograms = s.deps.Histograms()", "histograms = nil")' $app -run '^TestMetricsShowTheTimingOfJobsAndEvents$'
+mutate "the consumers of a node are not timed" internal/app/events.go \
+  's.replace(", Lags: a.eventLags}", "}")' $app -run '^TestMetricsShowTheTimingOfJobsAndEvents$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

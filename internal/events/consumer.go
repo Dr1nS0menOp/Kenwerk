@@ -48,6 +48,8 @@ type Runner struct {
 	Wake *Wakeups
 	// Poll is how long a loop waits without a wake-up; 0 = one second.
 	Poll time.Duration
+	// Lags times each handled event; nil = not timed.
+	Lags *Lags
 }
 
 // lane is one consumer's lane as this worker knows it.
@@ -163,6 +165,12 @@ func (r *Runner) step(ctx context.Context, l *lane) (int, error) {
 			l.held = false
 		}
 		return 0, err
+	}
+	// Timed only now: a batch that did not commit is run again by the next holder of the lane.
+	for _, e := range batch {
+		if _, didFail := failed[e.pos]; !didFail {
+			r.Lags.handled(l.consumer.Name, e)
+		}
 	}
 	l.pos = last
 	return len(batch), nil

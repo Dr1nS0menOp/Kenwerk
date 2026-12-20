@@ -103,6 +103,8 @@ type App struct {
 	pool *pgxpool.Pool
 	// pacer makes imports give way to people's requests; nil on a node without the API.
 	pacer *pacing.Pacer
+	// eventLags times how long after its sequencing and its writing each consumer handled an event.
+	eventLags *events.Lags
 	// probe is a small pool of its own for readiness, apart from the work of the pool.
 	probe *pgxpool.Pool
 	// renewals is a small pool of its own for the leases of tasks, the heartbeats of jobs, and
@@ -270,6 +272,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.headerFooter = headerfooter.NewService(a.pools, a.identity)
 	a.features.WhenExperimentalChanges(a.headerFooter.Forget)
 	a.jobs = jobs.NewService(a.pools, log)
+	a.eventLags = events.NewLags()
 	a.jobs.RenewOver(a.renewals)
 	a.jobs.HoldWhile(a.inMaintenance)
 	a.attach = attachments.NewService(a.pools, a.perms, a.store, a.settings, a.instanceID)
@@ -400,7 +403,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
-			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Failures: a.failures,
+			SystemStatus: a.SystemStatus, HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Histograms: a.Histograms, Failures: a.failures,
 			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, WorkerTasks: a.worktasks, SecurityOverview: a.SecurityOverview,
 			VirusScanner: httpapi.VirusScanner{View: func(ctx context.Context, c identity.Caller) (any, error) {
 				return a.VirusScannerView(ctx, c)

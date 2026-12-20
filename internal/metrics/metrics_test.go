@@ -58,6 +58,15 @@ func TestGaugesAreWrittenWithTheirType(t *testing.T) {
 	}
 }
 
+// A number that only rises, such as a total, is a counter to the scraper, which then reads a
+// restart as a reset and not as a fall.
+func TestACounterIsWrittenWithTheTypeCounter(t *testing.T) {
+	got := text(t, NewRequests(), Gauge{Name: "kenwerk_x_total", Help: "Xs.", Value: 7, Counter: true})
+	if !strings.Contains(got, "# TYPE kenwerk_x_total counter\nkenwerk_x_total 7\n") {
+		t.Fatal(got)
+	}
+}
+
 // Series of one name share one HELP and TYPE, as the text format requires.
 func TestGaugesOfOneNameAreWrittenAsOneMetric(t *testing.T) {
 	got := text(t, NewRequests(),

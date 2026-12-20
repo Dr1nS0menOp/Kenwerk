@@ -37,7 +37,11 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.busy() {
 		busy.Value = 1
 	}
-	if err := s.requests.Write(w, append(s.deps.Gauges(r.Context()), busy)); err != nil {
+	var histograms []*metrics.Histogram
+	if s.deps.Histograms != nil {
+		histograms = s.deps.Histograms()
+	}
+	if err := s.requests.Write(w, append(s.deps.Gauges(r.Context()), busy), histograms...); err != nil {
 		s.deps.Log.Warn("metrics: writing the answer failed", "error", err, "request_id", RequestIDFrom(r.Context()))
 	}
 }

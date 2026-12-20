@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/kenwerk/kenwerk/internal/metrics"
 )
 
 // Pool is where a module takes its connections: one *pgxpool.Pool, or *Pools, which takes
@@ -78,7 +80,13 @@ type PoolSizes struct {
 // the class of its context.
 type Pools struct {
 	byClass [classCount]*pgxpool.Pool
+	// waits holds how long taking a connection took, a series for each pool.
+	waits *metrics.Histogram // acquire time: the wait, the making of a connection and its ping
 }
+
+// acquireBounds are the buckets of the time to take a connection, in seconds. 0.002 is the mark of
+// a request's wait at the model (spec 122, M7), so it is measured exactly.
+var acquireBounds = []float64{0.0001, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}
 
 // OpenPools opens the pool of requests, which must reach the database as Open does, and the
 // background pools beside it, each of which connects at its first use.
@@ -94,20 +102,36 @@ func OpenPools(ctx context.Context, url string, sizes PoolSizes) (*Pools, error)
 		}
 		conns[class] = int32(size)
 	}
-	p := &Pools{}
+	p := &Pools{waits: metrics.NewHistogram("kenwerk_db_acquire_seconds",
+		"Acquire time of a pool: the wait for a free connection, plus the making of a new one and the health ping of an idle one, also when the acquire gave up.",
+		"pool", acquireBounds)}
 	var err error
-	if p.byClass[Requests], err = Open(ctx, url); err != nil {
+	if p.byClass[Requests], err = openChecked(ctx, url, p.timeAcquires(Requests)); err != nil {
 		return nil, err
 	}
 	for class, n := range conns {
 		side := SidePool{Name: "kenwerk-" + class.String(), Conns: n}
-		if p.byClass[class], err = OpenSide(ctx, url, side); err != nil {
+		if p.byClass[class], err = openSide(ctx, url, side, p.timeAcquires(class)); err != nil {
 			p.Close()
 			return nil, err
 		}
 	}
 	return p, nil
 }
+
+// timeAcquires makes the pool of class c time each wait for a connection under its name.
+func (p *Pools) timeAcquires(c Class) func(*pgxpool.Config) {
+	return func(cfg *pgxpool.Config) {
+		if counter, ok := cfg.ConnConfig.Tracer.(*queryCounter); ok {
+			counter.waits, counter.pool = p.waits, c.String()
+		}
+	}
+}
+
+// AcquireWaits is the acquire time of each pool, a series for each class of work, for /metrics.
+// It covers the wait for a free connection and also the making of a connection and the ping of
+// an idle one, which pgx counts as part of Acquire; the pure wait is in the pool's Stat.
+func (p *Pools) AcquireWaits() *metrics.Histogram { return p.waits }
 
 // Of returns the pool of class c.
 func (p *Pools) Of(c Class) *pgxpool.Pool { return p.byClass[c] }

@@ -43,7 +43,7 @@ func SwitchEvents(ctx context.Context, pool db.Pool, to events.Transport) (bool,
 // and the measurement step it directly.
 func (a *App) EventRunner() *events.Runner {
 	return &events.Runner{Pool: a.pools, Node: a.nodeID, Consumers: a.eventConsumers(),
-		GiveUp: failures.RecordIn, Log: a.log}
+		GiveUp: failures.RecordIn, Log: a.log, Lags: a.eventLags}
 }
 
 // runEventLog waits until the consumers of the event log are needed, then runs them and the
