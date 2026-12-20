@@ -7,6 +7,7 @@ import {
   checkCollisions,
   checkContrast,
   checkCss,
+  checkLegacyColours,
   checkScreenPictures,
   checkSource,
   checkUnusedTokens,
@@ -14,8 +15,10 @@ import {
   classNamesIn,
   CONTRAST_PAIRS,
   contrastRatio,
+  legacySheets,
   parseContrastPairs,
   parseTokens,
+  SEMANTIC_COLOURS,
 } from './check-design.mjs';
 
 const tokens = new Map([
@@ -390,6 +393,51 @@ describe('utilities', () => {
   it('refuses a semantic class that Tailwind would also generate, in a layer above it', () => {
     expect(messages(checkCollisions(new Set(['grid', 'menu-list']), utilities))).toBe(
       'class that Tailwind also generates, rename it: grid',
+    );
+  });
+});
+
+describe('the names wave UI1 retired or gave a new meaning', () => {
+  it.each([
+    ['grow', /renamed in wave UI1.*spread/],
+    ['grid', /renamed in wave UI1.*tiled/],
+    ['table-cell', /renamed in wave UI1.*cell-corner/],
+    ['zoom-120', /renamed in wave UI1.*zoom-step-120/],
+  ])('refuses the class %s in markup, though Tailwind would generate it', (className, expected) => {
+    const generating = { tokens: themeTokens, generate: (names) => names.map((n) => `.${n} { order: 1; }`) };
+    const source = `<p className="menu-list ${className}" />`;
+    expect(messages(checkSource('src/views/x.tsx', source, new Set(['menu-list']), generating))).toMatch(
+      expected,
+    );
+  });
+
+  it('accepts the new names', () => {
+    const known = new Set(['spread', 'tiled', 'cell-corner', 'zoom-step-120']);
+    const source = '<p className="spread tiled cell-corner zoom-step-120" />';
+    expect(checkSource('src/views/x.tsx', source, known, utilities)).toEqual([]);
+  });
+
+  it('finds the legacy sheets from the layer app.css imports them into', () => {
+    const entry = `@import './tokens.css' layer(theme);\n@import './base.css' layer(legacy);
+      @import "./layout.css" layer(legacy);\n@import './kenwerk-style.css' layer(components);`;
+    expect(legacySheets(entry)).toEqual(['base.css', 'layout.css']);
+  });
+
+  it('refuses a semantic colour in a legacy sheet, whose rules use the older names', () => {
+    const css = '.thing {\n  color: var(--color-muted);\n  background: var(--color-accent);\n}';
+    const problems = messages(checkLegacyColours(css));
+    expect(problems).toMatch(/semantic colour in a legacy sheet: --color-muted/);
+    expect(problems).toMatch(/semantic colour in a legacy sheet: --color-accent/);
+  });
+
+  it('accepts the older names in a legacy sheet', () => {
+    const css = '.thing {\n  color: var(--color-ink-muted);\n  background: var(--color-subtle-hover);\n}';
+    expect(checkLegacyColours(css)).toEqual([]);
+  });
+
+  it('knows every semantic colour of tokens.css', () => {
+    expect(SEMANTIC_COLOURS).toEqual(
+      expect.arrayContaining(['--color-primary', '--color-muted', '--color-accent', '--color-background']),
     );
   });
 });

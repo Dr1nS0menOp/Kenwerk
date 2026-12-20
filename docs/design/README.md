@@ -147,6 +147,7 @@ Words alone do not keep a design together, so the rules are checks. A failing ch
 | Every class in the code has a style: a class of ours in `web/src/design/`, or a utility that Tailwind generates from our theme, whose CSS passes the rules of our own sheets | `npm run design`, which asks Tailwind's compiler |
 | A Tailwind utility takes no value of its own: no square brackets or parentheses, no opacity modifier on a colour, no `dark:`, spacing only on a `--space-*` step | `npm run design` |
 | No class of ours is a name Tailwind can also generate, because the utilities layer would beat it | `npm run design` |
+| The sheets in the `legacy` layer use the older colour names, never a semantic one, and the code uses no class name that wave UI1 renamed (`grow`, `grid`, `table-cell`, `zoom-N`) | `npm run design` |
 | No emoji or glyphs as icons; `<svg>` only in `components/icons.tsx` | `npm run design` |
 | No `window.confirm`, `prompt` or `alert` | `npm run design`, and a browser test |
 | Every screen has an approved picture | `npm run design`: each `…View` needs a test named `…View:` in `web/e2e/0-design.spec.ts` |

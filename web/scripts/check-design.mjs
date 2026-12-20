@@ -431,6 +431,59 @@ function insideClassName(node) {
 }
 
 /**
+ * The semantic colours of tokens.css (spec 123, D10). The legacy sheets keep the older names,
+ * so a semantic name there is most likely an older name that wave UI1 gave a new meaning.
+ */
+export const SEMANTIC_COLOURS = [
+  '--color-background',
+  '--color-foreground',
+  '--color-foreground-strong',
+  '--color-muted-foreground',
+  '--color-muted',
+  '--color-accent',
+  '--color-sidebar',
+  '--color-border',
+  '--color-input',
+  '--color-primary',
+  '--color-primary-hover',
+  '--color-primary-tint',
+  '--color-primary-foreground',
+  '--color-destructive',
+  '--color-destructive-tint',
+  '--color-success-tint',
+];
+
+/** The sheets that app.css imports into the legacy layer, by file name. */
+export function legacySheets(entryCss) {
+  const imports = blankComments(entryCss).matchAll(/@import\s+['"]\.\/([\w-]+\.css)['"]\s+layer\(legacy\)/g);
+  return [...imports].map((m) => m[1]);
+}
+
+/** Refuses a semantic colour in a legacy sheet (spec 123, D14). */
+export function checkLegacyColours(css) {
+  const clean = blankComments(css);
+  return [...clean.matchAll(/var\((--color-[\w-]+)/g)]
+    .filter((m) => SEMANTIC_COLOURS.includes(m[1]))
+    .map((m) => ({
+      line: lineOf(clean, m.index),
+      message: `semantic colour in a legacy sheet: ${m[1]}; use its older name, or move the rule out of the legacy layer`,
+    }));
+}
+
+/** The classes wave UI1 renamed because Tailwind generates a utility of the same name (D14). */
+const RETIRED_CLASSES = new Map([
+  ['grow', 'spread'],
+  ['grid', 'tiled'],
+  ['table-cell', 'cell-corner'],
+]);
+
+function retiredClassProblem(className) {
+  const zoom = /^zoom-(\d+)$/.exec(className);
+  const renamed = zoom ? `zoom-step-${zoom[1]}` : RETIRED_CLASSES.get(className);
+  return renamed && `class renamed in wave UI1 (spec 123, D14): ${className}, use ${renamed}`;
+}
+
+/**
  * Checks one source file: no colours, glyphs or browser dialogs of its own, and every class
  * either defined in src/design or a utility that Tailwind generates from our theme.
  */
@@ -444,6 +497,11 @@ export function checkSource(file, source, classNames, utilities = NO_UTILITIES) 
     const found = [];
     collectClasses(holder, found);
     for (const className of found) {
+      const retired = retiredClassProblem(className);
+      if (retired) {
+        report(node, retired);
+        continue;
+      }
       if (classNames.has(className)) continue;
       for (const message of checkUtility(className, utilities)) report(node, message);
     }
@@ -530,6 +588,10 @@ async function checkProject() {
       ...report(file, checkCss(sheets.get(file), tokens.light)),
       ...report(file, checkApply(sheets.get(file), utilities)),
     ]);
+  const legacyProblems = legacySheets(readFileSync(TAILWIND_ENTRY, 'utf8')).flatMap((name) => {
+    const file = join(DESIGN_DIRECTORY, name);
+    return report(file, checkLegacyColours(readFileSync(file, 'utf8')));
+  });
   const sourceProblems = sources.flatMap((file) =>
     report(file, checkSource(file, readFileSync(file, 'utf8'), classNames, utilities)),
   );
@@ -540,6 +602,7 @@ async function checkProject() {
     ...report(DESIGN_DIRECTORY, checkCollisions(classNames, utilities)),
     ...outsideDesign.map((file) => `${file}: style sheet outside ${DESIGN_DIRECTORY}`),
     ...sheetProblems,
+    ...legacyProblems,
     ...sourceProblems,
   ];
 }

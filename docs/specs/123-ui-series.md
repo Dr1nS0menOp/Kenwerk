@@ -127,10 +127,11 @@ Decided by the builder on the product owner's behalf on 2026-12-19:
 - **D21. The semantic tokens hold the values; today's names are their aliases.** So a token that nothing names yet would fail "every token is used"; UI1 therefore adds only the semantic tokens that alias a name of today. Left for the wave that first uses them: `--color-card`, `--color-popover`, `--color-ring`, `--color-accent-foreground`, `--color-info-tint` and the chart colours; `--color-success`, `--color-warning*` and `--color-link-visited` carry new values or new pairs and belong to UI3. `--color-on-accent` keeps its name, as it collides with nothing; it is an alias of `--color-primary-foreground`.
 - **D22. The admin accent writes `--color-primary`, `--color-primary-hover` and `--color-primary-tint`**, the tokens that hold the values; the aliases carry it to the legacy sheets. The people browser test checks both names.
 - **D23. The contrast check follows aliases and refuses what it cannot read.** A pair is followed through tokens that only name another one, in each theme; a chain that ends nowhere or loops, and a value that is not a hexadecimal colour, are problems. Before, such a value gave a ratio of NaN, which passed every comparison. The pairs name the semantic tokens.
-- **D24. Printing with an explicit dark choice now prints light.** The print rule of `layout.css` (`color-scheme: light`) lies in `legacy`, above the tokens in `theme`, so it now wins over `:root[data-theme='dark']`, which won before by specificity alone. That is what the print rule meant; it is the one behaviour the layers change, and no picture shows print.
+- **D24. Printing with an explicit dark choice now prints light.** The print rule of `layout.css` (`color-scheme: light`) lies in `legacy`, above the tokens in `theme`, so it now wins over `:root[data-theme='dark']`, which won before by specificity alone. That is what the print rule meant; it is the one behaviour the layers change. No picture shows print, so a browser test in `reading.spec.ts` chooses dark and checks that the page prints on white.
 - **D25. Tailwind reads the code under `src`.** A word there that names a utility (`hidden`, `flex`, `grow`) adds its rule to the built CSS, 0.84 kB gzip in all with Tailwind's own header, but it applies only to an element with that class, and no class of ours is one (D14). Limiting the scan to `components/ui/` would save those bytes, but a utility in another folder would then silently generate nothing; the bytes are within the budget.
 - **D26. No icons added, and no shadcn/ui licence text yet.** `icons.tsx` already has what shadcn's parts need: `IconTick`, the four chevrons, `IconClose`, `IconOpenCircle` and `IconMore`. No shadcn/ui file is copied in UI1, so its licence text comes with the first copied file in UI2.
 - **D27. The inventory marks `@base-ui/react`, and Tailwind's packages as build tools, `architecture`.**
+- **D28. The design check guards the renames.** A semantic colour (`var(--color-muted)`, `var(--color-accent)` and the other fourteen) in a sheet that `app.css` imports into `legacy` is refused, as there it is most likely an older name that now means something else. The classes `grow`, `grid`, `table-cell` and `zoom-N` in code are refused with their new names (`spread`, `tiled`, `cell-corner`, `zoom-step-N`), even though Tailwind would generate them.
 
 **Measured** in the local development image, against a build of main `59703795` in the same image (gzip):
 
@@ -146,13 +147,14 @@ The built CSS keeps all 49 `light-dark()` and holds no `--lightningcss-*` variab
 
 - [x] The whole `0-design.spec.ts` in the local image: 272 tests passed, none failed or skipped, no baseline changed.
 - [x] The packages installed; no runtime package beyond `@base-ui/react`, `@base-ui/utils`, `@floating-ui/react-dom` and `reselect`; the licence gate passes with `lightningcss` and `graceful-fs` as tools.
-- [x] The design check on the real compiler: `Design OK`; a planted `p-7`, `ml-2`, `z-10` and a class `.flex` of ours each fail.
+- [x] The design check on the real compiler: `Design OK`; a planted `p-7`, `ml-2`, `z-10` and a class `.flex` of ours each fail, and so do a planted `var(--color-muted)` in `layout.css` and the classes `grow` and `zoom-150` in a view (D28).
+- [x] Printing with dark chosen prints light (D24): the new test in `reading.spec.ts` passes.
 - [x] Main script at most +5 kB and CSS at most +3 kB (above).
 - [x] The editor tests after the `@floating-ui` change: vitest (1,436 tests) and the browser tests of the editor and of the touched specs (201 tests) pass.
 
 ## How the product owner tests UI1
 
-Nothing to try in the product: UI1 changes nothing a person sees, apart from printing a page with dark chosen (D24). To approve: the browser floor (D19) and the decisions D20 to D27.
+Nothing to try in the product: UI1 changes nothing a person sees, apart from printing a page with dark chosen (D24). To approve: the browser floor (D19) and the decisions D20 to D28.
 
 ## How the product owner tests UI0
 
