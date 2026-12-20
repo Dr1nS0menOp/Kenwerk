@@ -46,7 +46,16 @@ The product owner moved this up on 2026-11-05 (ADR-028): a database is literally
 
 ## 13.5 Presentations
 
-- **OTH-018** · built · A page can be presented full screen (PAG-114). A separate slide format is not needed yet.
+- **OTH-018** · built · A page can be presented full screen (PAG-114). A separate slide format is not needed yet. (The product owner asked for one on 2026-12-20: OTH-044 to OTH-052, planned in spec 126.)
+- **OTH-044** · new · Create offers **Slides**: a slide deck is an item in the page tree, with the tree's permissions, trash, watching and history, and choosing it opens the office editor at once. Only while the office editor is installed and the part is on (spec 126).
+- **OTH-045** · new · Create offers **Document** and **Spreadsheet** the same way, as office files edited in the same editor, each with a line that says how it differs from a page and from a database.
+- **OTH-046** · new · Several people edit an office item at the same time and see each other; someone who may only view sees it read-only and can never save.
+- **OTH-047** · new · An office item keeps versions: the saves of one sitting become one version, each with its author and the people who took part; a version opens read-only, downloads, and can be restored.
+- **OTH-048** · new · Search finds the words in an office item.
+- **OTH-049** · new · When the office editor is not there or does not answer, Create does not offer the office kinds, and an existing item offers its last version as a download, and as a PDF where a converter is set.
+- **OTH-050** · new · An office file attached to a page, also an imported one, can be edited in the same editor, and saving makes a new version of the file.
+- **OTH-051** · new · An administrator installs the office editor from the administration: they choose the program, Collabora Online or Euro-Office (marked Experimental), and where it runs, read a warning that it makes the server work harder, see the one step for their platform, and the editor works once it answers, without a restart of Kenwerk. Kenwerk itself never gets the rights to start programs on the host.
+- **OTH-052** · new · The administration shows the office editor's version, and warns when it is older than the version the release names or a known security advisory names it.
 
 ## 13.6 Issues and boards
 
