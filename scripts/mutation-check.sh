@@ -680,6 +680,21 @@ mutate "the dry run checks other answers than the real run" internal/templates/s
   's.replace("func (s *Service) CheckSet(ctx context.Context, c identity.Caller, id uuid.UUID, in SetInput) (SetCheck, error) {", "func (s *Service) CheckSet(ctx context.Context, c identity.Caller, id uuid.UUID, in SetInput) (SetCheck, error) {\n\tdelete(in.Answers, \"Size\")")' $app -run TestTheDryRunAndTheRealRunAgree
 mutate "the real run titles its pages otherwise than the dry run" internal/templates/sets.go \
   's.replace("Title: pp.Title,", "Title: strings.ToUpper(pp.Title),")' $app -run TestTheDryRunAndTheRealRunAgree
+# Suggest mode in the browser (spec 105, wave SG3): every own edit becomes a proposal while it is
+# on, what comes from elsewhere is left alone, the limit holds, own proposals are withdrawn, words
+# typed in another's proposal are not part of it, and a new shared draft is filled outside Undo.
+mutate_web "an edit in suggest mode is applied directly" src/components/editor/suggest-mode.ts \
+  's.replace("if (!this.storage.on) {", "if (true) {")' src/components/editor/suggest-mode.test.ts
+mutate_web "typing that the shared document brings is rewritten" src/components/editor/suggest-mode.ts \
+  's.replace("!tr.getMeta(ySyncPluginKey) \x26\x26", "")' src/components/editor/suggest-mode.test.ts
+mutate_web "a page takes more than 500 open proposals" src/components/editor/suggest-mode.ts \
+  's.replace("countProposals(result.tr.doc) > OPEN_LIMIT", "countProposals(result.tr.doc) > OPEN_LIMIT + 1")' src/components/editor/suggest-mode.test.ts
+mutate_web "words typed inside another person's proposal take its mark" src/components/editor/suggest-mode.ts \
+  's.replace("next(withoutInherited(state, transaction));", "next(transaction);")' src/components/editor/suggest-mode.test.ts
+mutate_web "rejecting one's own proposal is reported as a rejection" src/components/editor/proposal-facts.ts \
+  's.replace("withdraw: ids(found.filter((p) => p.by === me)),", "withdraw: [],")' src/components/editor/proposal-facts.test.ts
+mutate_web "a new shared draft is filled inside Undo" src/components/editor/together.tsx \
+  's.replace(".setMeta(\x27addToHistory\x27, false)", "")' src/components/editor/shared-base.test.ts
 mutate_web "the form lets a number over its highest through" src/template-fields.ts \
   's.replace("if (s.max !== undefined && parsed.n > s.max)", "if (false)")' src/template-fields.test.ts
 mutate_web "the form lets a link of any scheme through" src/template-fields.ts \

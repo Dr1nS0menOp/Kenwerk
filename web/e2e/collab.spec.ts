@@ -269,7 +269,11 @@ test.describe('editing together', () => {
     await openEditor(colleague, target);
     await typeAtEnd(page, ' Mine.');
     await expect(editorOf(colleague)).toContainText('Start. Mine.', SYNC);
-    await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'History' }).click();
+    // With the editing service the group of History holds Suggest changes too, and may fold into More.
+    const row = page.getByRole('toolbar', { name: 'Formatting' });
+    if (await row.getByRole('button', { name: 'More tools' }).isVisible())
+      await row.getByRole('button', { name: 'More tools' }).click();
+    await row.getByRole('button', { name: 'History' }).click();
     const panel = page.getByRole('complementary', { name: 'History' });
     await panel.getByRole('button', { name: /^Version 1/ }).click();
     await panel.getByRole('button', { name: 'Restore into the draft' }).click();

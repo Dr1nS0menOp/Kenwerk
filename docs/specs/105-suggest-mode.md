@@ -1,6 +1,6 @@
 # 105: Suggest mode: proposals in the text, which a person accepts or rejects
 
-Status: study and plan, 2026-11-29 (wave SG1). Wave SG2 built on 2026-11-30: the format, inert, and gate G1 passed (GO). Build waves SG3 to SG9 below.
+Status: study and plan, 2026-11-29 (wave SG1). Wave SG2 built on 2026-11-30: the format, inert, and gate G1 passed (GO). Wave SG3 built on 2026-12-20: suggesting and deciding in the editor, where the editing service runs; gates G2, G3 and G4 are still open (section 12). Build waves SG4 to SG9 below.
 Phase: before 1.0, asked for by the product owner on 2026-11-29 as an exception to the feature freeze (ADR-043, recorded in ADR-054).
 
 For the product owner: section 16 holds twelve questions, each with a recommendation, and the answers given on 2026-11-29. Section 15 holds the 51 decisions made on the product owner's behalf, each of which may be overruled. Section 14 says how to try it.

@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { TextSelection, type Transaction } from '@tiptap/pm/state';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import '../../i18n';
 import { documentExtensions } from './extensions';
 import { PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION } from './proposals';
@@ -114,6 +115,12 @@ describe('suggest mode in the editor', () => {
   it('leaves Undo and Redo alone: their steps are applied as they are', () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
     send(editor, editor.state.tr.insertText('!', 6).setMeta('history$', { redo: false }));
+    expect(marksOf(editor, 'Hello!')).toEqual([]);
+  });
+
+  it("leaves other people's typing alone: what the shared document brings is applied as it is", () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    send(editor, editor.state.tr.insertText('!', 6).setMeta(ySyncPluginKey, { isChangeOrigin: true }));
     expect(marksOf(editor, 'Hello!')).toEqual([]);
   });
 
