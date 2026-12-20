@@ -243,6 +243,11 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 	if tool.Name == "call_api" {
 		out["method"], out["path"] = "DELETE", "/api/v1/pages/"+id
 	}
+	if tool.Name == "create_page" {
+		// markdown is optional since create_page takes a kind, but a page needs it, and
+		// the tool refuses the call before sending it otherwise.
+		out["markdown"] = "x"
+	}
 	return out
 }
 

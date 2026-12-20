@@ -2457,22 +2457,6 @@ mutate_web "the top bar offers a blog post in a space with no blog" src/create-c
   's.replace("if (extras.blog \x26\x26 mayCreate(scope.can, \x27post\x27)) added", "if (mayCreate(scope.can, \x27post\x27)) added")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a new space to anyone who may not make one" src/create-catalogue.ts \
   's.replace("if (extras.canCreateSpace) added", "added")' src/create-catalogue.test.ts
-mutate "create_page of a folder, a link or a database publishes it again" internal/mcp/catalogue_pages.go \
-  's.replace("return map[string]any{\"page\": created}, nil", "_ = created")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
-mutate "create_page of a link entry forgets its address" internal/mcp/catalogue_pages.go \
-  's.replace("made[\"link\"] = a.text(\"link\")", "made[\"link\"] = \"\"")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
-mutate "create_page makes a page of every kind" internal/mcp/catalogue_pages.go \
-  's.replace("made[\"kind\"] = kind", "made[\"kind\"] = kindPage")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
-mutate "create_page makes a page with no text" internal/mcp/catalogue_pages.go \
-  's.replace("case kind == kindPage \x26\x26 !hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
-mutate "create_page gives a folder or a link entry text it cannot hold" internal/mcp/catalogue_pages.go \
-  's.replace("case kind != kindPage \x26\x26 hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
-mutate "create_page makes a link entry with no address" internal/mcp/catalogue_pages.go \
-  's.replace("case kind == kindLink \x26\x26 a.text(\"link\") == \"\":", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
-mutate "create_page gives a page or a folder an address it cannot hold" internal/mcp/catalogue_pages.go \
-  's.replace("case kind != kindLink \x26\x26 a[\"link\"] != nil:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
-mutate "create_page takes a kind that is none" internal/mcp/tools.go \
-  's.replace("s.Enum = append(s.Enum, option)", "_ = option")' $mcp -run '^TestCreatePage(RefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything|OffersTheKindsAThePersonCanMake)$'
 
 # Wave SX (spec 046): the witness of the audit log outside the database, and the stop
 # on password login after 100 wrong passwords in a row (ADR-038, ADR-039).
@@ -3705,6 +3689,23 @@ mutate "the arguments are not checked against the schema" internal/mcp/server.go
   's.replace("\tif err := schema.Validate(map[string]any(a)); err != nil {", "\tif err := schema.Validate(map[string]any(a)); false \x26\x26 err != nil {")' $mcp -run '^TestArgumentsThatDoNotFitAreRefusedBeforeAnythingIsSent$'
 mutate "update_page overwrites a newer version" internal/mcp/catalogue_pages.go \
   's.replace("\"base_version\": a.number(\"base_version\")", "\"base_version\": page.CurrentVersion")' $mcp -run '^TestUpdatePageStartsFromTheVersionGiven$'
+# Wave CR1 (spec 127): create_page takes a kind.
+mutate "create_page of a folder, a link or a database publishes it again" internal/mcp/catalogue_pages.go \
+  's.replace("return map[string]any{\"page\": created}, nil", "_ = created")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
+mutate "create_page of a link entry forgets its address" internal/mcp/catalogue_pages.go \
+  's.replace("made[\"link\"] = a.text(\"link\")", "made[\"link\"] = \"\"")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
+mutate "create_page makes a page of every kind" internal/mcp/catalogue_pages.go \
+  's.replace("made[\"kind\"] = kind", "made[\"kind\"] = kindPage")' $mcp -run '^TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest$'
+mutate "create_page makes a page with no text" internal/mcp/catalogue_pages.go \
+  's.replace("case kind == kindPage \x26\x26 !hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page gives a folder or a link entry text it cannot hold" internal/mcp/catalogue_pages.go \
+  's.replace("case kind != kindPage \x26\x26 hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page makes a link entry with no address" internal/mcp/catalogue_pages.go \
+  's.replace("case kind == kindLink \x26\x26 a.text(\"link\") == \"\":", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page gives a page or a folder an address it cannot hold" internal/mcp/catalogue_pages.go \
+  's.replace("case kind != kindLink \x26\x26 a[\"link\"] != nil:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+mutate "create_page takes a kind that is none" internal/mcp/tools.go \
+  's.replace("s.Enum = append(s.Enum, option)", "_ = option")' $mcp -run '^TestCreatePage(RefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything|OffersTheKindsAThePersonCanMake)$'
 mutate "the token follows a redirect" internal/mcp/caller.go \
   's.replace("CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },", "CheckRedirect: nil,")' $mcp -run '^TestTheTokenNeverFollowsARedirect$'
 mutate "kenwerk mcp takes a token that is not for an assistant" cmd/kenwerk/mcp.go \
