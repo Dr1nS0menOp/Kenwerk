@@ -695,6 +695,12 @@ mutate_web "rejecting one's own proposal is reported as a rejection" src/compone
   's.replace("withdraw: ids(found.filter((p) => p.by === me)),", "withdraw: [],")' src/components/editor/proposal-facts.test.ts
 mutate_web "a new shared draft is filled inside Undo" src/components/editor/together.tsx \
   's.replace(".setMeta(\x27addToHistory\x27, false)", "")' src/components/editor/shared-base.test.ts
+mutate_web "one's own new paragraph turned into a heading loses its proposal" src/components/editor/suggest.ts \
+  's.replace("if (asPart) return asPart;", "")' src/components/editor/suggest.test.ts
+mutate_web "what the editor adds after one's own edit stays unmarked" src/components/editor/suggest-mode.ts \
+  's.replace("return tr.setMeta(SUGGEST_SKIP, true);", "return null;")' src/components/editor/suggest-mode.test.ts
+mutate_web "what the editor adds after another's edit is marked as well" src/components/editor/suggest-mode.ts \
+  's.replace("!isOwnEdit(root) ||", "")' src/components/editor/suggest-mode.test.ts
 mutate_web "the form lets a number over its highest through" src/template-fields.ts \
   's.replace("if (s.max !== undefined && parsed.n > s.max)", "if (false)")' src/template-fields.test.ts
 mutate_web "the form lets a link of any scheme through" src/template-fields.ts \

@@ -4,11 +4,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { TextSelection, type Transaction } from '@tiptap/pm/state';
+import { Transform } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import '../../i18n';
 import { documentExtensions } from './extensions';
-import { PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION } from './proposals';
-import { countProposals, OPEN_LIMIT, plainSlice, SuggestMode } from './suggest-mode';
+import { decideAll, PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION, SUGGEST_SKIP } from './proposals';
+import {
+  countProposals,
+  markAppended,
+  OPEN_LIMIT,
+  plainSlice,
+  rewriteEdit,
+  SuggestMode,
+} from './suggest-mode';
 
 const ALICE = '01937a1e-0000-7000-8000-00000000a11c';
 const BRUNO = '01937a1e-0000-7000-8000-0000000b2c0e';
@@ -138,6 +146,49 @@ describe('suggest mode in the editor', () => {
     typeAt(editor, 6, '!');
     expect(editor.state.doc.textContent).toBe('Hello!');
     expect(countProposals(editor.state.doc)).toBe(0);
+  });
+});
+
+// Found in the browser: the paragraph the editor keeps after a closing table stayed after rejecting.
+// A headless editor runs no plugins, so the steps a mounted one takes are taken here by hand.
+describe('what another part of the editor adds after an edit', () => {
+  function afterTable(rootMeta?: (tr: Transaction) => void) {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    const storage = editor.storage.suggestMode;
+    const table = editor.schema.nodes.table!.createAndFill()!;
+    const root = rewriteEdit(
+      editor.state,
+      editor.state.tr.insert(editor.state.doc.content.size, table),
+      storage,
+    );
+    if (typeof root === 'string') throw new Error(`refused: ${root}`);
+    rootMeta?.(root);
+    const withTable = editor.state.apply(root);
+    const trailing = withTable.tr
+      .insert(withTable.doc.content.size, editor.schema.nodes.paragraph!.create())
+      .setMeta('appendedTransaction', root);
+    const withParagraph = withTable.apply(trailing);
+    return { editor, storage, trailing, withParagraph };
+  }
+
+  it('leaves it alone after an edit that was not this person’s own', () => {
+    const { storage, trailing, withParagraph } = afterTable((root) => root.setMeta(SUGGEST_SKIP, true));
+    expect(markAppended([trailing], withParagraph, storage)).toBeNull();
+  });
+
+  it('leaves alone what was not added after an edit', () => {
+    const { storage, withParagraph } = afterTable();
+    const typed = withParagraph.tr.insertText('!', 6);
+    expect(markAppended([typed], withParagraph.apply(typed), storage)).toBeNull();
+  });
+
+  it('makes it part of the proposals, so rejecting them all gives the text back', () => {
+    const { editor, storage, trailing, withParagraph } = afterTable();
+    const fix = markAppended([trailing], withParagraph, storage);
+    expect(fix?.getMeta(SUGGEST_SKIP)).toBe(true);
+    const marked = withParagraph.apply(fix!).doc;
+    expect(marked.lastChild?.attrs.proposal).toMatchObject({ change: 'insert', by: ALICE });
+    expect(decideAll(new Transform(marked), 'reject').doc.toJSON()).toEqual(editor.state.doc.toJSON());
   });
 });
 

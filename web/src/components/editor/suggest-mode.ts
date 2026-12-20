@@ -8,18 +8,11 @@
 // proposal, and words typed inside another person's proposal do not take its mark (D17, 2.6).
 import { Extension } from '@tiptap/core';
 import { Fragment, Slice, type Mark as PMMark, type Node as PMNode } from '@tiptap/pm/model';
-import {
-  Plugin,
-  PluginKey,
-  Selection,
-  TextSelection,
-  type EditorState,
-  type Transaction,
-} from '@tiptap/pm/state';
+import { Plugin, PluginKey, Selection, TextSelection, Transaction, type EditorState } from '@tiptap/pm/state';
 import { ReplaceStep, type Step } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { PROPOSAL_ATTRIBUTE, PROPOSAL_MARKS, SUGGEST_SKIP } from './proposals';
-import { proposalOf, suggest, type Refusal } from './suggest';
+import { changedRange, proposalOf, suggest, type Refusal } from './suggest';
 
 /** The most open proposals a page holds (spec 105, 2.14). */
 export const OPEN_LIMIT = 500;
@@ -194,6 +187,29 @@ export function rewriteEdit(
   return tr;
 }
 
+/**
+ * What another part of the editor adds after one's own edit, such as the empty paragraph kept after
+ * a closing table, never passes the rewriting: it is made one's own addition here, so rejecting
+ * takes it away too. What cannot be rewritten stays, as it was already applied.
+ */
+export function markAppended(
+  transactions: readonly Transaction[],
+  state: EditorState,
+  storage: SuggestStorage,
+  newId: () => string = () => crypto.randomUUID(),
+): Transaction | null {
+  const last = transactions[transactions.length - 1];
+  const root: unknown = last?.getMeta('appendedTransaction');
+  if (!last || !(root instanceof Transaction) || !isOwnEdit(root) || !isOwnEdit(last)) return null;
+  if (!last.doc.eq(state.doc)) return null;
+  const result = suggest(last, { by: storage.by, newId });
+  if ('refused' in result) return null;
+  const change = changedRange(state.doc, result.tr.doc);
+  if (!change) return null;
+  const tr = state.tr.replace(change.fromA, change.toA, result.tr.doc.slice(change.fromB, change.toB));
+  return tr.setMeta(SUGGEST_SKIP, true);
+}
+
 export const SuggestMode = Extension.create<object, SuggestStorage>({
   name: 'suggestMode',
   addStorage() {
@@ -229,11 +245,17 @@ export const SuggestMode = Extension.create<object, SuggestStorage>({
     next(rewritten);
   },
   addProseMirrorPlugins() {
+    const editor = this.editor;
     return [
       new Plugin({
         key: new PluginKey('proposalsStayHere'),
         // Copying takes no proposal along (section 2.2): what leaves the editor is plain.
         props: { transformCopied: (slice) => plainSlice(slice) },
+        // The storage is read at each edit: the one seen here is not the one the commands change.
+        appendTransaction: (transactions, _old, state) => {
+          const storage = editor.storage.suggestMode;
+          return storage.on ? markAppended(transactions, state, storage) : null;
+        },
       }),
     ];
   },

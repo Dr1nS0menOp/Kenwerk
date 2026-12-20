@@ -306,6 +306,52 @@ function ownAddedAround($from: ResolvedPos, to: number, author: Author): boolean
   return false;
 }
 
+/**
+ * The proposal of one's own added blocks when an edit touches nothing else: turning one's own new
+ * block into a heading or a table replaces whole blocks, which no single block holds.
+ */
+function ownAddedBlocks(before: PMNode, change: Change, author: Author): NodeProposal | null {
+  const $from = before.resolve(change.fromA);
+  const $to = before.resolve(change.toA);
+  const depth = $from.sharedDepth(change.toA);
+  const parent = $from.node(depth);
+  let found: NodeProposal | null = null;
+  for (let i = $from.index(depth); i < $to.indexAfter(depth); i++) {
+    const p = proposalOf(parent.child(i));
+    if (p?.change !== 'insert' || !isOwn(p.by, author)) return null;
+    found ??= p;
+  }
+  return found;
+}
+
+/** Replays an edit of one's own added blocks; every block it leaves is part of that addition. */
+function replayAsPartOf(
+  before: PMNode,
+  after: PMNode,
+  change: Change,
+  proposal: NodeProposal,
+): Rewritten | null {
+  const $from = before.resolve(change.fromA);
+  const $to = before.resolve(change.toA);
+  const depth = $from.sharedDepth(change.toA);
+  // Whole blocks, so the slice opens and closes on block boundaries.
+  const start = $from.depth > depth ? $from.before(depth + 1) : change.fromA;
+  const end = $to.depth > depth ? $to.after(depth + 1) : change.toA;
+  const endB = change.toB + (end - change.toA);
+  const slice = after.slice(start, endB);
+  const blocks: PMNode[] = [];
+  slice.content.forEach((node) => blocks.push(node));
+  if (blocks.some((node) => !(PROPOSAL_ATTRIBUTE in (node.type.spec.attrs ?? {})))) return null;
+  const tr = new Transform(before);
+  tr.step(new ReplaceStep(start, end, slice));
+  let pos = start;
+  for (const node of blocks) {
+    tr.setNodeAttribute(pos, PROPOSAL_ATTRIBUTE, proposal);
+    pos += node.nodeSize;
+  }
+  return { tr, cursor: null };
+}
+
 function replay(before: PMNode, after: PMNode, change: Change): Rewritten {
   const tr = new Transform(before);
   tr.step(new ReplaceStep(change.fromA, change.toA, after.slice(change.fromB, change.toB)));
@@ -339,6 +385,9 @@ function suggestContent(original: Transform, author: Author, cursor: Cursor): Re
   if (ownAddedAround($fromA, change.toA, author) && ownAddedAround($fromB, change.toB, author)) {
     return replay(before, after, change);
   }
+  const ownBlocks = ownAddedBlocks(before, change, author);
+  const asPart = ownBlocks && replayAsPartOf(before, after, change, ownBlocks);
+  if (asPart) return asPart;
   const words = new Words(before, author);
   if (inOneTextBlock($fromA, $toA) && inOneTextBlock($fromB, $toB)) {
     return words.replace(change, after, head);

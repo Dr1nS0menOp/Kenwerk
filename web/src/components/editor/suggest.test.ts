@@ -265,6 +265,66 @@ describe('formatting, breaks, blocks and settings (section 2.2)', () => {
     expect(marksOf(typed, 'new')).toEqual([]);
   });
 
+  // Found in the browser: a markdown shortcut or a table in one's own new paragraph replaces whole
+  // blocks, and the blocks it left were not part of the addition, so rejecting kept them.
+  describe('one’s own added paragraph turned into something else stays one addition', () => {
+    const page = doc(p(text('abcd')));
+    const who = author();
+    const added = rewritten(
+      suggest(
+        edit(page, (tr) => tr.split(5)),
+        who,
+      ),
+    ).tr.doc;
+    const id = (added.child(1).attrs[PROPOSAL_ATTRIBUTE] as { id: string }).id;
+    const typed = rewritten(
+      suggest(
+        edit(added, (tr) => typeText(tr, '#', 7)),
+        who,
+      ),
+    ).tr.doc;
+
+    function expectOneAddition(out: PMNode) {
+      out.check();
+      for (let i = 1; i < out.childCount; i++) {
+        expect(out.child(i).attrs[PROPOSAL_ATTRIBUTE]).toMatchObject({ change: 'insert', id, by: ALICE });
+      }
+      expect(decideAll(new Transform(out), 'reject').doc.toJSON()).toEqual(page.toJSON());
+    }
+
+    it('when a markdown shortcut makes it a heading', () => {
+      // What the heading shortcut does: the # goes, and the block becomes a heading.
+      const shortcut = edit(typed, (tr) => {
+        tr.delete(7, 8);
+        tr.setBlockType(7, 7, schema.nodes.heading!, { level: 1 });
+      });
+      const out = rewritten(suggest(shortcut, who)).tr.doc;
+      expect(out.childCount).toBe(2);
+      expect(out.child(1).type.name).toBe('heading');
+      expectOneAddition(out);
+    });
+
+    it('when a table is put in it', () => {
+      const table = schema.nodes.table!.createAndFill()!;
+      const out = rewritten(
+        suggest(
+          edit(added, (tr) => tr.replaceRangeWith(7, 7, table)),
+          who,
+        ),
+      ).tr.doc;
+      let tables = 0;
+      out.forEach((node) => (tables += node.type.name === 'table' ? 1 : 0));
+      expect(tables).toBe(1);
+      expectOneAddition(out);
+    });
+
+    it('but not when the edit also reaches a block that is not one’s own addition', () => {
+      const both = edit(typed, (tr) => tr.setBlockType(1, 8, schema.nodes.heading!, { level: 2 }));
+      const out = rewritten(suggest(both, who)).tr.doc;
+      expect((out.child(0).attrs[PROPOSAL_ATTRIBUTE] as { change: string }).change).toBe('attrs');
+    });
+  });
+
   it('makes Backspace at the start of a paragraph a paragraph break taken away', () => {
     const page = doc(p(text('ab')), p(text('cd')));
     const out = lawful(

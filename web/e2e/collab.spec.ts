@@ -9,6 +9,7 @@ import {
   ADMIN,
   createUser,
   EDITOR,
+  VIEWER,
   expect,
   grant,
   login,
@@ -19,6 +20,7 @@ import {
   test,
   unique,
   publishFromEditor,
+  checkAccessibility,
 } from './helpers';
 
 const SYNC = { timeout: 15_000 };
@@ -810,7 +812,11 @@ test.describe('editing together', () => {
       await seen.locator('ins.diff-ins', { hasText: 'One' }).click();
       const card = page.getByRole('toolbar', { name: 'Proposal' });
       await expect(card).toContainText(`Added text by ${colleagueEmail.split('@')[0]}`);
-      await card.getByRole('button', { name: 'Accept' }).click();
+      await checkAccessibility(page);
+      // The card is reached from the text with the keyboard, as every floating bar is (D6).
+      await page.keyboard.press('Alt+F10');
+      await expect(card.getByRole('button', { name: 'Accept' })).toBeFocused();
+      await page.keyboard.press('Enter');
       await seen.locator('ins.diff-ins', { hasText: 'Two' }).click();
       await card.getByRole('button', { name: 'Reject' }).click();
       await expect.poll(() => editorText(colleague), SYNC).toBe('Start. One.');
@@ -821,6 +827,95 @@ test.describe('editing together', () => {
       await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveCount(1, SYNC);
       await expect.poll(() => editorText(colleague), SYNC).toBe('Two Start. One.');
       await colleague.context().close();
+    });
+
+    test('the editing commands people use become proposals, and rejecting them all gives the text back', async ({
+      page,
+    }) => {
+      const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+      await openEditor(page, target);
+      await replaceText(page, {
+        type: 'doc',
+        content: [para('Alpha beta.'), para('Gamma delta.'), para('Epsilon.')],
+      });
+      await expect.poll(() => editorText(page)).toBe('Alpha beta.\n\nGamma delta.\n\nEpsilon.');
+      const before = await editorJSON(page);
+      await startSuggesting(page);
+      const ids = async () =>
+        new Set(JSON.stringify(await editorJSON(page)).match(/"id":"[0-9a-f-]{36}"/g) ?? []).size;
+      const at = (from: number, to = from) =>
+        page.evaluate(
+          ({ from, to }) =>
+            (
+              document.querySelector('.prose.editing') as unknown as { editor: Editor }
+            ).editor.commands.setTextSelection({ from, to }),
+          { from, to },
+        );
+      // Every step adds a proposal of its own and leaves the words there; from the end, so the
+      // positions before it still hold. "Epsilon." is 28 to 36, " delta" starts at 19, "Alpha" 1 to 6.
+      const steps: [string, () => Promise<void>][] = [
+        [
+          'a markdown shortcut taken back with Backspace',
+          async () => {
+            await at(36);
+            await page.keyboard.press('Enter');
+            await page.keyboard.type('# ');
+            await page.keyboard.press('Backspace');
+            await page.keyboard.type('Zeta');
+          },
+        ],
+        [
+          'a table',
+          async () => {
+            await page.keyboard.press('Enter');
+            const table = page.getByRole('button', { name: 'Table', exact: true });
+            if (!(await table.isVisible())) await page.getByRole('button', { name: 'More tools' }).click();
+            await table.click();
+          },
+        ],
+        [
+          'a paragraph deleted',
+          async () => {
+            await at(28, 36);
+            await page.keyboard.press('Backspace');
+          },
+        ],
+        [
+          'Enter in the middle of a paragraph',
+          async () => {
+            await at(19);
+            await page.keyboard.press('Enter');
+          },
+        ],
+        [
+          'a word made bold',
+          async () => {
+            await at(1, 6);
+            await page.keyboard.press('Control+b');
+          },
+        ],
+      ];
+      for (const [what, step] of steps) {
+        const had = await ids();
+        await editorOf(page).focus();
+        await step();
+        await expect.poll(ids, { message: what }).toBeGreaterThan(had);
+      }
+      await expect(editorOf(page).locator('del.diff-del')).toContainText('Epsilon.');
+      await expect(editorOf(page).locator('.proposal-format')).toHaveText('Alpha');
+      await expect(editorOf(page).locator('[data-proposal="split"]')).toHaveCount(1);
+      await expect(
+        editorOf(page).locator('table[data-proposal="insert"], [data-proposal="insert"] table'),
+      ).toHaveCount(1);
+      // The proposed break shows the paragraph as two, with every word still there.
+      expect(await editorText(page)).toMatch(/Gamma\s+delta\./);
+
+      await page.evaluate(() => {
+        const { editor } = document.querySelector('.prose.editing') as unknown as { editor: Editor };
+        const all = new Set(JSON.stringify(editor.getJSON()).match(/[0-9a-f-]{36}(?=")/g) ?? []);
+        editor.commands.decideProposals([], [...all]);
+      });
+      expect(await editorJSON(page)).toEqual(before);
     });
 
     test('words deleted while suggesting stay, struck through, and the title waits', async ({ page }) => {
@@ -882,6 +977,14 @@ test.describe('editing together', () => {
         .toBe(1);
       await page.reload();
       await expect(page.getByText('1 proposal waits in the draft of this page.')).toBeVisible(SYNC);
+      // A person who may only read is not told about a draft they cannot open.
+      const readerEmail = `${unique('reader')}@example.com`;
+      await grant(page, spaceId, { type: 'user', id: await createUser(browser, readerEmail) }, VIEWER);
+      const reader = await asPerson(browser, readerEmail);
+      await reader.goto(`/pages/${target}`);
+      await expect(reader.locator('.prose').first()).toContainText('Start.');
+      await expect(reader.getByText(/proposals? waits? in the draft/)).toHaveCount(0);
+      await reader.context().close();
 
       await openEditor(page, target);
       await page.getByRole('button', { name: 'Publish…', exact: true }).click();
