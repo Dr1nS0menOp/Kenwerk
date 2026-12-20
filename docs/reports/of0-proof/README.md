@@ -15,6 +15,12 @@ can repeat a measurement instead of trusting a sentence.
   `of0/eo:local`, the Playwright image `mcr.microsoft.com/playwright:v1.64.1-noble`, and the work
   folder `/srv/work/kenwerk-wave-of0` (the constant `ROOT` in `run-engine.sh`).
 
+- The stand-in's session cookie is `HttpOnly` (and not `Secure`, because the proof network is plain
+  http). The measurements of the report were made before `HttpOnly` was set, so a script that reads
+  `document.cookie` now sees an empty string for any reason. The isolation of the second host name is
+  shown by what the engine's page can do with the session: a call to `/api/whoami` and the page's
+  local storage.
+
 | File | What it does |
 |---|---|
 | `run-engine.sh` | Starts one engine and the stand-in with the containment knobs of spec 126 section 4.2a |

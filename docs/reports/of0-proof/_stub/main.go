@@ -84,6 +84,8 @@ func main() {
 		a.allow = regexp.MustCompile(re)
 	}
 	go func() {
+		// A local proof stub on an internal container network; Kenwerk's real WOPI listener is OF1's.
+		// nosemgrep: go.lang.security.audit.net.use-tls.use-tls
 		if err := http.ListenAndServe(env("WOPI_ADDR", ":8081"), a.wopiHandler()); err != nil {
 			fmt.Fprintln(os.Stderr, "wopi listener:", err)
 			os.Exit(1)
@@ -101,7 +103,9 @@ func (a *app) mainHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
 		user := r.URL.Query().Get("user")
-		http.SetCookie(w, &http.Cookie{Name: "kenwerk_session", Value: "session-of-" + user, Path: "/", SameSite: http.SameSiteStrictMode})
+		// Not Secure: the proof stub is served over plain HTTP inside the proof network.
+		// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
+		http.SetCookie(w, &http.Cookie{Name: "kenwerk_session", Value: "session-of-" + user, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		fmt.Fprint(w, "ok")
 	})
 	mux.HandleFunc("GET /api/whoami", func(w http.ResponseWriter, r *http.Request) {

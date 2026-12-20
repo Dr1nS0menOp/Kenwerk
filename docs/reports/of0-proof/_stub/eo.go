@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
+	"html/template"
 	"io"
 	"net/http"
 	"net/url"
@@ -157,21 +157,29 @@ func (a *app) eoHostPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", rewriteCSP(nil, a.publicOrigin, !viaB && mode == "C"))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
-	cfgJSON, _ := json.Marshal(cfg)
-	fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><title>editor</title>
-<style>html,body,#ph{margin:0;height:100%%}</style><div id=ph></div>
+	var page bytes.Buffer
+	if err := eoHostTemplate.Execute(&page, map[string]any{"Beacon": a.publicOrigin + "/api/msg", "Config": cfg}); err != nil {
+		http.Error(w, "", http.StatusInternalServerError)
+		return
+	}
+	_, _ = w.Write(page.Bytes())
+}
+
+// eoHostTemplate is parsed by html/template, which escapes the beacon address and the editor
+// configuration for the script context, so no value is pasted into the page by hand.
+var eoHostTemplate = template.Must(template.New("eo-host").Parse(`<!doctype html><meta charset=utf-8><title>editor</title>
+<style>html,body,#ph{margin:0;height:100%}</style><div id=ph></div>
 <script src="/office-engine/web-apps/apps/api/documents/api.js"></script>
 <script>
 window.__events = [];
 const note = (n, d) => { window.__events.push({n, d: d === undefined ? null : JSON.stringify(d).slice(0, 300)});
-  navigator.sendBeacon(%q, JSON.stringify({eo: n, d: d === undefined ? null : JSON.stringify(d).slice(0, 300)})); };
-const cfg = %s;
+  navigator.sendBeacon({{.Beacon}}, JSON.stringify({eo: n, d: d === undefined ? null : JSON.stringify(d).slice(0, 300)})); };
+const cfg = {{.Config}};
 cfg.events = {onAppReady: () => note('onAppReady'), onDocumentReady: () => note('onDocumentReady'),
   onError: (e) => note('onError', e && e.data), onWarning: (e) => note('onWarning', e && e.data),
   onDocumentStateChange: (e) => note('onDocumentStateChange', e && e.data)};
 try { window.__editor = new DocsAPI.DocEditor('ph', cfg); note('constructed'); } catch (e) { note('construct-failed', String(e)); }
-</script>`, html.EscapeString(a.publicOrigin)+"/api/msg", cfgJSON)
-}
+</script>`))
 
 func (a *app) eoDownload(w http.ResponseWriter, r *http.Request) {
 	tok := a.st.lookup(r.URL.Query().Get("t"))
