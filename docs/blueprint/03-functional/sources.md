@@ -72,6 +72,8 @@ Read on 2026-12-20 for behaviour only, through a tool that returns a summary, fo
 
 The 39 rule templates were made from Kenwerk's own catalogue of triggers, conditions and actions, not from the other product's templates. The familiar names added as keywords (EDT-241) are general words for kinds of block.
 
+Read on 2026-12-20 for behaviour only, through a tool that returns a summary, for OTH-063 (spec 128): `https://support.atlassian.com/confluence-cloud/docs/export-or-import-your-whiteboard/`, which says a whiteboard exports as PDF, PNG or JPG and offers no structured format. The other lines of spec 128 (OTH-056 to OTH-066) are our own design on draw.io, which Kenwerk already uses and which the product owner chose as the only engine on 2026-12-20; its public documentation of embed mode and URL parameters, its README and its licence files were read for its facts, not its code (spec 128, Provenance).
+
 ## What came from elsewhere
 
 Names, numbers and defaults in chapters 1 to 13 are our own choices unless the behaviour itself required them. Standards are cited where used: WCAG 2.2, RFC 6238, OpenID Connect, SCIM 2.0, WebAuthn, CommonMark, iCalendar and WebDAV. The chapters on identity, permissions, audit and operations come from our own blueprint and specs.

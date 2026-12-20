@@ -30,7 +30,7 @@ Every ASVS reference is to version 5.0.0, so `ASVS 6.2.1` stands for `v5.0.0-6.2
 | [01 Method and assets](06-security-and-compliance/01-method-and-assets.md) | The aim, what we protect, classes of data, attackers, trust boundaries, risk levels | 14 |
 | [02 Accounts and login](06-security-and-compliance/02-accounts-and-login.md) | Passwords, authenticator and recovery codes, passkeys, OIDC, SCIM, pushing people to stronger login, sessions, the life of an account | 79 |
 | [03 Access, the API and the browser](06-security-and-compliance/03-access-api-and-browser.md) | Access rules, the API, cross-site requests, browser headers and storage, too much of everything | 54 |
-| [04 Content](06-security-and-compliance/04-content.md) | The document gate, links, files, previews, imports, exports, public sites | 62 |
+| [04 Content](06-security-and-compliance/04-content.md) | The document gate, links, files, previews, imports, exports, whiteboards, public sites | 66 |
 | [05 Messages and outward calls](06-security-and-compliance/05-messages-and-outward.md) | Mentions, comments, notifications, mail, the outward client, webhooks, automation, analytics | 38 |
 | [06 Optional services](06-security-and-compliance/06-optional-services.md) | Gotenberg, draw.io, office files, editing together, PdfCraft | 42 |
 | [07 Admin and operations](06-security-and-compliance/07-admin-and-operations.md) | The console, deployment, backups, upgrades, noticing an attack | 36 |
@@ -43,7 +43,7 @@ Every ASVS reference is to version 5.0.0, so `ASVS 6.2.1` stands for `v5.0.0-6.2
 
 ## Where it stands
 
-Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave AV1 (spec 111) built SEC-333. Wave HS1 (spec 113) built SEC-655 and SEC-656, and SEC-1032 for an instance; the project's own file waits for its site. Wave LV1 (spec 114) built SEC-913 and SEC-919. Wave OS1 (spec 115) built SEC-513, SEC-525 and SEC-532. Wave IP1 (spec 117) built SEC-106, SEC-148, SEC-151 and SEC-176. Wave CI1 (spec 119) built SEC-354. Study CI2 (spec 125, 2026-12-20) added SEC-356 to SEC-359 as new.
+Counted again in spec 042, against the code and the tests. Lines still marked with the wave that planned them could not be proven line by line; spec 042 lists them. Counted again from the status of each line in wave CD1 (2026-11-30), after study RP1 (ADR-055); CD1 wrote the compliance pages in [`docs/compliance/`](../compliance/README.md). Wave HD1 (spec 109) built SEC-136, SEC-255, SEC-319, SEC-334, SEC-355 and SEC-384, and SEC-333 went from later to new (ADR-056). Wave EM1 (spec 108) built SEC-192 and SEC-921. Wave RL1 (spec 110) built SEC-109, SEC-231, SEC-232 and SEC-274. Wave AV1 (spec 111) built SEC-333. Wave HS1 (spec 113) built SEC-655 and SEC-656, and SEC-1032 for an instance; the project's own file waits for its site. Wave LV1 (spec 114) built SEC-913 and SEC-919. Wave OS1 (spec 115) built SEC-513, SEC-525 and SEC-532. Wave IP1 (spec 117) built SEC-106, SEC-148, SEC-151 and SEC-176. Wave CI1 (spec 119) built SEC-354. Study CI2 (spec 125, 2026-12-20) added SEC-356 to SEC-359 as new. Study WB (spec 128, 2026-12-20) added SEC-366 to SEC-369 as new.
 
 | Status | Lines |
 |---|---|
@@ -51,9 +51,9 @@ Counted again in spec 042, against the code and the tests. Lines still marked wi
 | partly | 22 |
 | still marked with a wave | 4 |
 | planned in a phase | 5 |
-| new | 12 |
+| new | 16 |
 | later | 13 |
-| **Total** | **433** |
+| **Total** | **437** |
 
 Chapter 12 lists what is still open at ASVS Level 1 and 2.
 
