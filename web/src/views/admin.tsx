@@ -20,6 +20,7 @@ import { Link, navigate } from '../router';
 import { PersonName } from '../components/person';
 import { SubjectPicker } from '../components/picker';
 import { ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
+import { NameDialog } from '../components/name-dialog';
 import { Switch } from '../components/switch';
 import { useDates } from '../dates';
 import { exampleActions, type ExampleState } from '../example-space';
@@ -42,7 +43,6 @@ import {
   BulkBar,
   ExpiryField,
   InvitationsTab,
-  NameDialog,
   ServiceAccounts,
   TypeChange,
 } from './admin-people';

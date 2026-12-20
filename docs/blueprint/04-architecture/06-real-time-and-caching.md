@@ -24,7 +24,7 @@ The old text of this blueprint promised a WebSocket for live updates. Waves C an
 
 **The rule:** permissions change at any moment, and a page that was restricted a second ago must disappear (NAV-006). So nothing a permission decides is cached between requests, on any node. Going through PostgreSQL every time is the price, and it is what makes nodes stateless.
 
-- **ARC-165** · built · Built assets have a hash in their name, and are cached for a year as `immutable`. `index.html` is `no-store`, so a release reaches people on their next load.
+- **ARC-165** · built · Built assets have a hash in their name, and are cached for a year as `immutable`. `index.html` is `no-store`, so a release reaches people on their next load. The build also writes a Brotli and a gzip copy beside each asset, and the server sends the one the browser accepts with `Vary: Accept-Encoding`. Third-party code is one chunk apart, so a release that changes a screen does not make people fetch React and the editor again (spec 124, BW1). Answers of the API are never compressed (BREACH, RFC 7457).
 - **ARC-166** · built · API answers are `no-store`.
 - **ARC-167** · built · Files are `private, no-store` today, so an image is downloaded again on every view. Better: `private, no-cache` with an `ETag` from the SHA-256 we already store. RFC 9111 says `no-cache` allows storing and demands a check first. So the browser keeps the bytes, the server checks permission on each use and answers 304, and a person who lost access gets a 404. It saves most of the traffic of images, with no loss of safety.
 - **ARC-168** · built · In the browser, TanStack Query keeps answers for five seconds. That is for one screen drawing several parts, not a cache in the real sense.

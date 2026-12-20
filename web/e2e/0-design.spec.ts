@@ -4881,6 +4881,25 @@ test.describe('the administration as blueprint 03 arranges it', () => {
     await page.context().close();
   });
 
+  // A tab left open across a release asks for an administration chunk that is gone (spec 124, BW1):
+  // the frame stays, with a note and the way out.
+  test('a part of the app that could not be loaded, inside the frame of the app', async ({ browser }) => {
+    // The first administrator, so that no person is added for the pictures that count people.
+    const page = await (await browser.newContext({ baseURL: 'http://localhost:8080' })).newPage();
+    await login(page, ADMIN.email, ADMIN.password);
+    await page.goto('/spaces');
+    await expect(page.locator('header.top')).toBeVisible();
+    await page.route(/\/assets\/admin-[^/]*\.js$/, (route) => route.abort());
+    await page.evaluate(() => {
+      window.history.pushState(null, '', '/admin/summary');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page.getByRole('alert')).toContainText('A part of Kenwerk could not be loaded');
+    await picture(page, 'part-not-loaded');
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+
   test('AdminView: login and second factor, and a change that a system administrator confirms', async ({
     browser,
   }) => {

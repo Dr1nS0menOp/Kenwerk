@@ -8,6 +8,7 @@ import { api, type Group, type UserDetail } from '../api';
 import { appearanceQuery } from '../appearance';
 import { useDates } from '../dates';
 import { Dialog, ErrorNote, Field, FilePicker, Loading } from '../components/ui';
+import { NameDialog } from '../components/name-dialog';
 import { Notice } from '../components/notice';
 import { permissionLabel } from '../permission-words';
 import { TableBox } from '../components/table-box';
@@ -511,46 +512,6 @@ export function BulkBar({ users, onDone }: { users: string[]; onDone: () => void
         </Dialog>
       )}
     </div>
-  );
-}
-
-/** A dialog that asks for one name and makes something with it, such as a group. */
-export function NameDialog({
-  title,
-  label,
-  error,
-  busy,
-  onCreate,
-  onClose,
-}: {
-  title: string;
-  label: string;
-  error: unknown;
-  busy: boolean;
-  onCreate: (name: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [name, setName] = useState('');
-  return (
-    <Dialog title={title} onClose={onClose}>
-      <form
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          onCreate(name);
-        }}
-      >
-        <ErrorNote error={error} />
-        <Field label={label}>
-          <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-        </Field>
-        <div className="dialog-actions">
-          <button type="submit" className="primary" disabled={busy}>
-            {t('common.create')}
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }
 

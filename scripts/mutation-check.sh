@@ -1628,7 +1628,7 @@ mutate "a text file goes to the office helper" internal/httpapi/handlers_files.g
 mutate "the office helper hears the file name" internal/exchange/office.go \
   's.replace("officeDocumentName+path.Ext(filename)", "filename+path.Ext(filename)")' $app -run TestAnOfficeFileOpensAsPDFThroughTheHelper
 mutate "a converted file loses its locked headers" internal/httpapi/handlers_files.go \
-  's.replace("h.Set(\"Content-Security-Policy\", \"default-src \x27none\x27; sandbox\")\n\t\th.Set(\"X-Content-Type-Options\", \"nosniff\")\n\t\th.Set(\"Cache-Control\", \"private, no-store\")\n\t\th.Set(\"Content-Type\", \"application/octet-stream\")\n\t\th.Set(\"Content-Disposition\", attachmentHeader(a.Filename+\".pdf\"))", "h.Set(\"Content-Disposition\", attachmentHeader(a.Filename+\".pdf\"))")' $app -run TestAnOfficeFileOpensAsPDFThroughTheHelper
+  's.replace("h.Set(\"Content-Security-Policy\", \"default-src \x27none\x27; sandbox\")\n\t\th.Set(\"X-Content-Type-Options\", \"nosniff\")\n\t\th.Set(\"Cache-Control\", \"private, no-cache\")\n\t\th.Set(\"ETag\", tag)\n\t\th.Set(\"Content-Type\", \"application/octet-stream\")\n\t\th.Set(\"Content-Disposition\", attachmentHeader(a.Filename+\".pdf\"))", "h.Set(\"Content-Disposition\", attachmentHeader(a.Filename+\".pdf\"))")' $app -run TestAnOfficeFileOpensAsPDFThroughTheHelper
 mutate "a member without the role asks for an invitation" internal/sharing/invitations.go \
   's.replace("if !mayInvite {\n\t\t\treturn errMayNotInvite", "if !mayInvite \x26\x26 len(in.Email) < 0 {\n\t\t\treturn errMayNotInvite")' $app -run TestInvitationMatrix
 mutate "a space manager without the role asks for a guest" internal/sharing/invitations.go \
@@ -6705,6 +6705,54 @@ mutate "metrics leave out the histograms" internal/httpapi/handlers_metrics.go \
   's.replace("histograms = s.deps.Histograms()", "histograms = nil")' $app -run '^TestMetricsShowTheTimingOfJobsAndEvents$'
 mutate "the consumers of a node are not timed" internal/app/events.go \
   's.replace(", Lags: a.eventLags}", "}")' $app -run '^TestMetricsShowTheTimingOfJobsAndEvents$'
+
+# Wave BW1 (spec 124): compressed and split assets. The choice of the encoding, where the
+# server sends a copy and where it does not, and what the build writes.
+webui=./internal/webui/
+mutate "Brotli is not preferred to gzip when a browser takes both" internal/webui/encoding.go \
+  's.replace("\t{Token: \"br\", Suffix: \".br\"},\n\t{Token: \"gzip\", Suffix: \".gz\"},", "\t{Token: \"gzip\", Suffix: \".gz\"},\n\t{Token: \"br\", Suffix: \".br\"},")' $webui
+mutate "an encoding refused with weight 0 is still sent" internal/webui/encoding.go \
+  's.replace("if weight > bestWeight {", "if weight >= bestWeight {")' $webui
+mutate "a star does not let the other encodings in" internal/webui/encoding.go \
+  's.replace("weight = weights[\"*\"]", "weight = 0")' $webui
+mutate "a weight outside 0 to 1 is taken as written" internal/webui/encoding.go \
+  's.replace("if err != nil || !(parsed >= 0 \x26\x26 parsed <= 1) {", "if err != nil {")' $webui
+mutate "x-gzip is not read as gzip" internal/webui/encoding.go \
+  's.replace("if name == \"x-gzip\" {", "if name == \"\" {")' $webui
+mutate "a range is answered from the packed copy" internal/webui/webui.go \
+  's.replace("if r.Header.Get(\"Range\") != \"\" || r.Header.Get(\"If-Match\") != \"\" {", "if r.Header.Get(\"If-Match\") != \"\" {")' $webui
+mutate "an If-Match request is answered from the packed copy" internal/webui/webui.go \
+  's.replace("if r.Header.Get(\"Range\") != \"\" || r.Header.Get(\"If-Match\") != \"\" {", "if r.Header.Get(\"Range\") != \"\" {")' $webui
+mutate "a packed copy offers ranges it cannot serve" internal/webui/webui.go \
+  's.replace("\tw.WriteHeader(http.StatusOK)\n\tif r.Method", "\th.Set(\"Accept-Ranges\", \"bytes\")\n\tw.WriteHeader(http.StatusOK)\n\tif r.Method")' $webui
+mutate "a HEAD answer for a packed copy carries the body" internal/webui/webui.go \
+  's.replace("if r.Method == http.MethodHead {\n\t\treturn true", "if false {\n\t\treturn true")' $webui
+mutate "an answer about an asset does not say it varies by encoding" internal/webui/webui.go \
+  's.replace("h.Add(\"Vary\", \"Accept-Encoding\")", "h.Add(\"X-Kept\", \"Accept-Encoding\")")' $webui
+mutate "a packed copy is sent with the wrong length" internal/webui/webui.go \
+  's.replace("strconv.FormatInt(info.Size(), 10)", "strconv.FormatInt(0*info.Size(), 10)")' $webui
+mutate "a packed copy of a file with no known type is left to be guessed" internal/webui/webui.go \
+  's.replace("return \"application/octet-stream\"", "return \"\"")' $webui
+mutate "a file outside assets is kept as long as an asset" internal/webui/webui.go \
+  's.replace("h.Set(\"Cache-Control\", publicFileMaxAge)", "h.Set(\"Cache-Control\", \"public, max-age=31536000, immutable\")")' $webui
+mutate "a file outside assets has no tag" internal/webui/webui.go \
+  's.replace("h.Set(\"ETag\", tag)", "_ = tag")' $webui
+mutate "the tag of a file does not follow its bytes" internal/webui/webui.go \
+  's.replace("sum := sha256.Sum256(data)\n\ttag :=", "sum := sha256.Sum256(data[:0])\n\ttag :=")' $webui
+mutate "the preview matches any tag it is shown" internal/httpapi/handlers_files.go \
+  's.replace("if listed == \"*\" || strings.TrimPrefix(listed, \"W/\") == want {", "if listed == \"*\" || strings.TrimPrefix(listed, \"W/\") == want || listed != \"\" {")' $httpapi -run '^TestAPreviewTagMatchesTheTagOrAStarAndNothingElse$'
+mutate "the preview is not kept by the browser" internal/httpapi/handlers_files.go \
+  's.replace("h.Set(\"X-Content-Type-Options\", \"nosniff\")\n\t\th.Set(\"Cache-Control\", \"private, no-cache\")", "h.Set(\"X-Content-Type-Options\", \"nosniff\")\n\t\th.Set(\"Cache-Control\", \"private, no-store\")")' $app -run '^TestAnOfficePreviewIsKeptByTheBrowserAndAMatchOfItsTagAnswers304$'
+mutate "a match of the tag converts the file again" internal/httpapi/handlers_files.go \
+  's.replace("if tagMatches(r.Header.Values(\"If-None-Match\"), tag) {", "if false {")' $app -run '^TestAnOfficePreviewIsKeptByTheBrowserAndAMatchOfItsTagAnswers304$'
+mutate_web "the build writes a copy that is larger than the file" scripts/compress-assets.ts \
+  's.replace("if (packed.length >= bytes.length) continue;", "")' scripts/compress-assets.test.ts
+mutate_web "the build packs the copies it wrote before" scripts/compress-assets.ts \
+  's.replace("if (COMPRESSED_SUFFIXES.some((suffix) => name.endsWith(suffix))) continue;", "")' scripts/compress-assets.test.ts
+mutate_web "the vendor chunk takes the languages of the code highlighter" scripts/vendor-chunk.ts \
+  's.replace("export const KEPT_OUT = [\x27highlight.js\x27, \x27lowlight\x27] as const;", "export const KEPT_OUT = [\x27lowlight\x27] as const;")' scripts/vendor-chunk.test.ts
+mutate_web "a chunk that cannot be fetched is taken for a mistake in the code" src/chunk-load.ts \
+  's.replace("throw new ChunkLoadError(error);", "throw error;")' src/chunk-load.test.ts
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

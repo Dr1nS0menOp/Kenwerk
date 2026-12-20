@@ -8,10 +8,12 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -144,8 +146,17 @@ func Handler(notFound http.HandlerFunc, drawingOrigin func() string, publicOrigi
 	return newHandler(root, notFound, drawingOrigin, publicOrigin)
 }
 
+// assetFolder holds the files Vite names by a hash of their content, and their compressed copies.
+const assetFolder = "assets/"
+
+// publicFileMaxAge is how long a browser keeps a file that is outside assets/, such as a picture
+// of public/. Its name holds no hash, so after this it asks again with the ETag (a 304 sends no
+// body); a changed picture reaches people within this time.
+const publicFileMaxAge = "public, max-age=86400"
+
 func newHandler(root fs.FS, notFound http.HandlerFunc, drawingOrigin func() string, publicOrigin string) http.Handler {
 	files := http.FileServerFS(root)
+	etags := &etagCache{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !ownedByApp(r) {
 			notFound(w, r)
@@ -163,11 +174,7 @@ func newHandler(root fs.FS, notFound http.HandlerFunc, drawingOrigin func() stri
 		}
 		if name != "" && name != "index.html" {
 			if isFile(root, name) {
-				// Vite puts a content hash in these names, so they never change.
-				if strings.HasPrefix(name, "assets/") {
-					h.Set("Cache-Control", "public, max-age=31536000, immutable")
-				}
-				files.ServeHTTP(w, r)
+				serveStaticFile(w, r, root, name, files, etags)
 				return
 			}
 			// A missing asset must not turn into the app page.
@@ -178,6 +185,116 @@ func newHandler(root fs.FS, notFound http.HandlerFunc, drawingOrigin func() stri
 		}
 		serveIndex(w, root)
 	})
+}
+
+// serveStaticFile sends a file of the build that exists: an asset, which never changes under its
+// name, or another file of public/, which is checked again after a day.
+func serveStaticFile(w http.ResponseWriter, r *http.Request, root fs.FS, name string, files http.Handler, etags *etagCache) {
+	h := w.Header()
+	if strings.HasPrefix(name, assetFolder) {
+		// Vite puts a content hash in these names, so they never change.
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		// Which copy is sent depends on the request, so a cache must keep them apart.
+		h.Add("Vary", "Accept-Encoding")
+		if serveCompressed(w, r, root, name) {
+			return
+		}
+	} else {
+		h.Set("Cache-Control", publicFileMaxAge)
+		if tag := etags.of(root, name); tag != "" {
+			h.Set("ETag", tag)
+		}
+	}
+	files.ServeHTTP(w, r)
+}
+
+// serveCompressed sends the compressed copy of an asset that the request accepts, and reports
+// whether it did. It sends nothing, and the caller sends the plain file, when the request accepts
+// no copy the build wrote, or makes a request that is more than a plain read of the whole file: a
+// range counts bytes of the file as it is, and a precondition (If-Match, which an asset has no tag
+// to meet) is judged by the plain file's handler. Answering both from the plain file keeps them
+// exactly as they were before copies existed, and keeps this function to a whole 200 answer it
+// writes itself, with no range offered.
+func serveCompressed(w http.ResponseWriter, r *http.Request, root fs.FS, name string) bool {
+	if r.Header.Get("Range") != "" || r.Header.Get("If-Match") != "" {
+		return false
+	}
+	packed, best, ok := openCopy(root, name, r.Header.Values("Accept-Encoding"))
+	if !ok {
+		return false
+	}
+	defer func() { _ = packed.Close() }()
+	info, err := packed.Stat()
+	if err != nil {
+		return false
+	}
+	h := w.Header()
+	h.Set("Content-Encoding", best.Token)
+	// The length is set here so a large answer is not chunked, which would hide its size from the
+	// browser and from a proxy.
+	h.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	h.Set("Content-Type", typeOfFile(name))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return true
+	}
+	// The status and headers are out, so a failure here can only end the connection early, and the
+	// client sees a body shorter than Content-Length. There is nobody left to tell.
+	_, _ = io.Copy(w, packed)
+	return true
+}
+
+// openCopy opens the copy of a file that the request accepts and that the build wrote, the one
+// the choice of encoding prefers. It reports false when the request accepts none of them.
+func openCopy(root fs.FS, name string, accepted []string) (fs.File, encoding, bool) {
+	var written []encoding
+	for _, candidate := range encodings {
+		if isFile(root, name+candidate.Suffix) {
+			written = append(written, candidate)
+		}
+	}
+	best, ok := chooseEncoding(accepted, written)
+	if !ok {
+		return nil, encoding{}, false
+	}
+	packed, err := root.Open(name + best.Suffix)
+	if err != nil {
+		return nil, encoding{}, false
+	}
+	return packed, best, true
+}
+
+// typeOfFile is the media type of a file by its extension, and bytes when it has no known one. A
+// copy is sent with the type of the file it stands for, not of the packed bytes.
+func typeOfFile(name string) string {
+	if known := mime.TypeByExtension(path.Ext(name)); known != "" {
+		return known
+	}
+	return "application/octet-stream"
+}
+
+// etagCache holds the entity tag of each file of public/, worked out from its bytes on first use.
+// The embedded files never change while the binary runs, so a tag is kept for good: a private
+// cache of logically constant data, bounded by the number of files in the build.
+type etagCache struct {
+	tags sync.Map // file name -> entity tag
+}
+
+// of gives the strong entity tag of a file: a quoted prefix of the SHA-256 of its bytes, or ""
+// when it cannot be read, in which case the file is sent without one.
+func (c *etagCache) of(root fs.FS, name string) string {
+	if cached, ok := c.tags.Load(name); ok {
+		tag, _ := cached.(string)
+		return tag
+	}
+	data, err := fs.ReadFile(root, name)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	tag := `"` + hex.EncodeToString(sum[:16]) + `"`
+	c.tags.Store(name, tag)
+	return tag
 }
 
 // ownedByApp reports whether the app answers r: a read outside the API and SCIM.

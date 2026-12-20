@@ -5,6 +5,7 @@ package httpapi
 import (
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -308,11 +309,23 @@ func (s *Server) handleFilePDF(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "no_preview", "This file cannot open as a PDF here.")
 		return
 	}
+	// The PDF is fixed by the hash of the file, so the browser may keep it and ask again with the
+	// tag, as for the file itself (ARC-167). Open has checked who may read the file, so a match
+	// is answered only to someone who may, and it converts nothing.
+	tag := previewTag(a.SHA256)
+	if tagMatches(r.Header.Values("If-None-Match"), tag) {
+		h := w.Header()
+		h.Set("Cache-Control", "private, no-cache")
+		h.Set("ETag", tag)
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	err = s.deps.Exchange.OfficePreview(r.Context(), a.SHA256, a.Filename, f, func(pdf io.Reader) error {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Cache-Control", "private, no-store")
+		h.Set("Cache-Control", "private, no-cache")
+		h.Set("ETag", tag)
 		h.Set("Content-Type", "application/octet-stream")
 		h.Set("Content-Disposition", attachmentHeader(a.Filename+".pdf"))
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(uploadDeadline))
@@ -322,6 +335,28 @@ func (s *Server) handleFilePDF(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 	}
+}
+
+// previewTag is the entity tag of the PDF of a file. It is weak on purpose: the PDF is kept per
+// hash, but it is made again if every version with that hash was removed and the file comes back,
+// perhaps by a newer converter. The pages look the same, which is what a weak tag promises.
+func previewTag(sha256Hex string) string {
+	return `W/"` + sha256Hex + `-pdf"`
+}
+
+// tagMatches reports whether an If-None-Match header lists the tag, or "*", comparing weakly
+// (RFC 9110, section 13.1.2).
+func tagMatches(headers []string, tag string) bool {
+	want := strings.TrimPrefix(tag, "W/")
+	for _, header := range headers {
+		for _, listed := range strings.Split(header, ",") {
+			listed = strings.TrimSpace(listed)
+			if listed == "*" || strings.TrimPrefix(listed, "W/") == want {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Server) handleFileLookup(w http.ResponseWriter, r *http.Request) {

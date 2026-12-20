@@ -146,6 +146,24 @@ TLS ends at your proxy, so its settings decide how strong it is: see the next se
 
 Your proxy keeps access logs, and they hold the address of every person. Keep them as short as you need them: two weeks is plenty to look into a problem. Leave query strings out of them, because SCIM puts e-mail addresses there (SEC-843).
 
+### Compression: leave it to Kenwerk
+
+Kenwerk sends its own scripts and styles already compressed, in Brotli or gzip, whichever the browser accepts, and it sends the plain file to a browser that accepts neither (spec 124, BW1). The files are packed once when Kenwerk is built, so nothing is compressed while it runs. Answers of the API are not compressed, on purpose: a compressed answer that holds a secret next to text an attacker can make the page repeat can be guessed from its length (BREACH, RFC 7457). So at the proxy:
+
+- **Do not turn on compression.** In nginx that means leaving `gzip` and `brotli` off, which is the default of nginx (`gzip off;`). In Caddy it means no `encode` directive. Compression at the proxy would pack the answers of the API, which Kenwerk keeps plain.
+- **Do not remove the `Accept-Encoding` header of the request**, as `proxy_set_header Accept-Encoding "";` does in nginx. The browser would then never be offered a compressed file, and a first visit would download about 2.8 MB of scripts instead of about 0.63 MB.
+- **If you do compress at the proxy for other reasons,** limit it to what is not Kenwerk: Caddy's `encode` skips an answer that already has a `Content-Encoding`, and so does not pack Kenwerk's files twice, but it packs everything else, the API included.
+- **A cache at the proxy must keep the variants apart.** Kenwerk sends `Vary: Accept-Encoding` on its scripts and styles. nginx's `proxy_cache` follows `Vary` unless `proxy_ignore_headers Vary` is set, and Caddy's `encode` itself adds the header to what it packs. Do not ignore it.
+
+To see it work, ask for a script with and without the header:
+
+```sh
+curl -sI -H 'Accept-Encoding: br' https://kenwerk.example.org/assets/<a script of the page> | grep -iE 'content-encoding|vary|content-length'
+curl -sI https://kenwerk.example.org/assets/<a script of the page> | grep -iE 'content-encoding|vary|content-length'
+```
+
+The first answers `content-encoding: br` and a length of about a fifth of the second; both say `vary: Accept-Encoding`. Take the name of a script from the page's source, `/assets/index-<hash>.js`.
+
 ## TLS 1.3 with post-quantum key exchange at the proxy (SEC-728)
 
 Kenwerk speaks plain HTTP behind your reverse proxy. The proxy ends the browser's TLS connection, so the proxy decides which TLS version and key exchange a browser gets. Kenwerk cannot see or change that; Administration, Security, Cryptography says so.
@@ -177,7 +195,8 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:8080;
-        # Keep the headers the reverse proxy section above asks for.
+        # Keep the headers the reverse proxy section above asks for. No gzip or brotli here, and
+        # no proxy_set_header Accept-Encoding: Kenwerk compresses its own files (see Compression).
     }
 }
 ```
@@ -194,6 +213,7 @@ kenwerk.example.org {
 		protocols tls1.3
 		curves x25519mlkem768 x25519
 	}
+	# No encode directive: Kenwerk compresses its own files and keeps its API answers plain (see Compression).
 	reverse_proxy 127.0.0.1:8080
 }
 ```

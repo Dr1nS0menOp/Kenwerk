@@ -1,5 +1,20 @@
 # 124: The browser-work series (BW0-BW4)
 
+Status: BW0 and BW1 built (their sections). The other waves of the series add their own sections below, each self-contained.
+Phase: blueprint 04, "Carrying the load" (ARC-233 to ARC-239), and the client side of blueprint 04.6 (real time and caching).
+
+The series comes from the study of 2026-12-17, `docs/reports/2026-12-17-client-side-study.md`: what can move from the server to the browser, and what the browser can do to ask the server less. Its short answer is that moving work to the browser saves the server little, that asking less often saves some, and that the largest gain in what people notice is plain: Kenwerk sent its scripts uncompressed. The waves:
+
+| Wave | What |
+|---|---|
+| BW0 | Measure what the browser asks for (below) |
+| BW1 | Compressed and split assets (below) |
+| BW2 | Ask less: the search box, the tree filter, one poll |
+| BW3 | Keep answers longer where a signal says when they change |
+| BW4 | Shrink pasted images before upload; print one page |
+
+Every wave starts with its own short section here. No wave adds a dependency. The server never trusts the browser with an access decision (SEC-201, SEC-203, SEC-205, NAV-006).
+
 ## BW0
 
 Status: built (wave BW0, 2026-12-19). The study is `docs/reports/2026-12-17-client-side-study.md`; the report of this wave is `docs/reports/2026-12-19-wave-bw0.md`.
@@ -59,3 +74,115 @@ Decided on the product owner's behalf on 2026-12-19:
 ### Provenance
 
 Own design, from the study of 2026-12-17.
+
+## BW1: compressed and split assets
+
+Status: built.
+
+### Problem
+
+Kenwerk serves its own scripts and styles, and nothing in it or in the proxy examples of `docs/operations/install.md` compressed them. A person who opened Kenwerk for the first time, or the first time after a release, downloaded about 2.97 MB (measured, see "Measurements"): one script of 2.8 MB and one style of 156 kB. Two things made it worse:
+
+- the script was one chunk named by a hash of everything in it, so a release that changed one screen gave the whole 2.8 MB a new name, and every browser fetched all of it again, React and the editor included;
+- the administration, which most people never open, was part of that chunk.
+
+Other files were served with no cache rule at all: the pictures of `public/` had no `Cache-Control` and no validator, because the embedded file system carries no modification time, so a browser fetched them again on every use. The PDF preview of an office file was `private, no-store` although its content is fixed by the hash of the file.
+
+### Behaviour
+
+1. **Compressed copies, made at build time.** The build writes `<file>.br` (Brotli, level 11) and `<file>.gz` (gzip, level 9) beside every file of `assets/`, with Node's own `zlib`. A copy is written only when it is smaller than the file. Nothing is compressed while Kenwerk runs.
+2. **The server sends the copy a browser accepts.** For a file of `assets/`, `internal/webui` reads `Accept-Encoding` (RFC 9110, section 12.5.3), picks the copy with the highest weight (Brotli before gzip when the weights are equal), and sends it with `Content-Encoding`, the `Content-Type` and the `Content-Length` of that copy, and `Vary: Accept-Encoding`. A request with no `Accept-Encoding`, one that refuses both (`q=0`), or one that names neither gets the plain file. Every answer about a file of `assets/` carries `Vary: Accept-Encoding`, the plain one too, so a cache keeps the copies apart. The policy of the page, its headers and the cache rule (`public, max-age=31536000, immutable`) do not change.
+3. **`HEAD` and ranges.** `HEAD` answers with the headers of the `GET`, without a body. A request with a `Range` or an `If-Match` header is answered from the plain file, exactly as before there were copies: a range counts the bytes of the file as it is, a browser never asks for one on a script, and a precondition is judged by the plain file's handler (an asset has no tag to meet, so it is refused with 412, without the length and encoding of a copy). The answer from a copy is a whole 200 that the server writes itself, and it does not offer ranges (`Accept-Ranges` is absent).
+4. **One stable vendor chunk.** Everything from `node_modules` (React, ProseMirror, TipTap, Yjs, TanStack Query, i18next and what they use) goes into a chunk named `vendor-<hash>.js`, except `highlight.js` and `lowlight`, whose languages are loaded when a code block needs them. The vendor chunk imports no code of the app, so its hash changes only when a dependency does.
+5. **The administration is a chunk of its own.** `AdminView` and the Settings frame of the administration (`AdminFrame`) are loaded when someone opens an administration screen, behind `views/admin-lazy.tsx`. The look does not change: the frame of the page (top bar, sidebar) is there while the chunk loads, and the screen then appears as it did.
+6. **Files outside `assets/`** (the animals of `public/`) get `Cache-Control: public, max-age=86400` and a strong `ETag` taken from the SHA-256 of their bytes, so after a day a browser asks again and gets `304`.
+7. **The PDF preview of an office file** is `private, no-cache` with a weak `ETag` made from the hash of the file. A request with a matching `If-None-Match` is answered `304` without converting anything, and only after the check of who may read the file has passed.
+8. **The proxy examples** in `docs/operations/install.md` say to leave compression to Kenwerk: no `gzip`, `brotli` or `encode` at the proxy, and never `proxy_set_header Accept-Encoding ""`.
+
+### Decisions, decided on the product owner's behalf on 2026-12-19
+
+| | Decision |
+|---|---|
+| D5 | Compress assets only, never the answers of the API. A compressed answer with a secret in it, next to text an attacker can make the page repeat, can be guessed from its length (BREACH, RFC 7457). The answers of the API stay as they are. *(Given.)* |
+| D6 | The administration becomes a lazy chunk in this wave, with no change of look. *(Given.)* |
+| D7 | The build writes both copies for every file of `assets/` and keeps a copy only when it is smaller, so a picture that does not shrink gets none and is sent as it is. `index.html` is not compressed: it is 0.55 kB and is never kept. |
+| D8 | Only `assets/` has copies. The viewers' files (`vendor/`) keep their own `.wasm.gz` rule, and the pictures of `public/` do not shrink. |
+| D9 | Brotli and gzip only. Zstandard would add a third copy for browsers that already get Brotli, which is smaller than gzip. It can be added in `encodings` when it is wanted. |
+| D10 | A request with a `Range` or `If-Match` header gets the plain file. The alternative, ranges over the compressed copy, would be correct but is a new behaviour that nothing asks for. |
+| D11 | The rule for the vendor chunk is a folder, `node_modules`, with the two exceptions named in `web/scripts/vendor-chunk.ts` (`KEPT_OUT`). A rule by name would fall behind the first time someone adds a dependency. The rule is the only thing that decides what goes in; the next wave that adds a build step (UI1, Tailwind) adds its group to the same list in `web/vite.config.ts` and leaves this one alone. |
+| D12 | A file of `public/` gets a cache rule and an `ETag`, not a hash in its name. Its address is built in code (`animalPicture`), and a hash would need every picture to go through the build. A day is the longest a changed picture takes to reach people. |
+| D13 | The tag of the PDF preview is weak (`W/"<sha256>-pdf"`). The PDF is kept per hash, but is made again after every version with that hash was removed and the file comes back, perhaps with a newer converter. A weak tag says the pages look the same, which is all a browser needs. The preview keeps its other headers, and keeps the check of who may read the file before any comparison. |
+| D14 | A chunk that cannot be fetched (a tab left open across a release asks for a name that is gone) shows the note "A part of Kenwerk could not be loaded" with a Reload button, inside the frame of the app. Any other error in a lazy screen goes on to the parent as before: a mistake in the code is never hidden behind a reload. |
+| D15 | The first chunk after the split is measured against the one before the administration was split out, and against the original. The 50 kB of the acceptance criteria is read on the raw size that Vite reports, as the study's own figures are. |
+
+### The build, for the next wave
+
+`web/vite.config.ts` holds three things beside the plugins of React:
+
+- `build.rolldownOptions.output.codeSplitting`, set from `VENDOR_SPLITTING` in `web/scripts/vendor-chunk.ts`. Vite 8 uses Rolldown, so this is Rolldown's option, a list of `groups`. A new group, for example one for a UI library, goes in the same list with its own `name` and `test`, and must import nothing from `src/`, or its hash moves with every release.
+- the plugin `compress-assets` (`web/scripts/compress-assets.ts`), which runs after the files are written and so sees every file of `assets/`, whatever made it. A new kind of file needs no change.
+- the plugin `clean-build-output`, which empties `assets/` of the output folder in force before each build, so no copy outlives its file.
+
+`scripts/e2e`, the `Dockerfile`, the `Makefile` and CI all call `npx vite build`, so the copies are made wherever the web interface is built.
+
+### Permissions and audit
+
+No new route and no state change. Static files are public, as before. The one route that changes, `GET /api/v1/attachments/{id}/preview.pdf`, keeps `Object("page.view")` and its check in the module (`Attachments.Open`) before the tag is compared, so someone who may not read the file never gets a `304`. No audit or outbox event is added: reading a file writes none today.
+
+### Load budget
+
+No database work. The binary grows by the compressed copies: 0.87 MB of Brotli and 1.06 MB of gzip for the files of `assets/` at this release, 1.9 MB in all, on top of the 3.7 MB of the files themselves (the study estimated 1.5 MB; the lazy chunk of the code languages adds to it). The server does no compression while it runs, so CPU is unchanged; each request for a script reads one embedded file and writes its bytes.
+
+### Measurements
+
+Measured locally in the development container with Chromium (Playwright 1.64.1), on `localhost`, from a clean browser. "Bytes" are what the network layer received for the response, headers included.
+
+| | Before | After |
+|---|---|---|
+| First load of `/login`, the browser's own `Accept-Encoding` (it offered `gzip, deflate, br, zstd`) | 2,974,868 bytes | 634,558 bytes with Brotli, **-78.7%** |
+| The same, with `Accept-Encoding: gzip` | 2,974,868 bytes | 777,238 bytes |
+| The same, with `Accept-Encoding: identity` | 2,974,868 bytes | 2,784,488 bytes (the plain files; 190 kB less than before, from the administration split) |
+| Reload of `/login` (the files are in the browser's cache) | 3,949 bytes | 4,113 bytes (nine requests instead of seven; the two chunks are three files) |
+| A returning browser after a release that changed one screen | all of the first load, 2,974,868 bytes | 341,689 bytes: the new first chunk only. The vendor chunk (263,202 bytes) and the style came from the cache |
+
+The first chunk (`index-<hash>.js`), the one the page starts with, as Vite reports it, raw and gzip:
+
+| Step | Raw | Gzip |
+|---|---|---|
+| Before BW1 | 2,812.83 kB | 792.96 kB |
+| After the vendor split | 1,792.76 kB | 476.04 kB |
+| After the administration split | **1,604.52 kB** | 436.79 kB |
+
+The administration split alone takes **188.2 kB raw** (39.3 kB gzip) out of the first chunk: the administration chunk is 191.23 kB raw, 41.00 kB gzip. The vendor chunk is 1,015.12 kB raw, 314.63 kB gzip, 263,202 bytes with Brotli. The vendor chunk kept the name `vendor-1oc9Qqju.js` across three builds with different app code, and a build test (below) checks it.
+
+### Acceptance criteria
+
+- [x] A first load transfers about the gzip size of the assets or less: 777,238 bytes with gzip and 634,558 with Brotli, against 2,974,868 before.
+- [x] After a release that changes one screen, the vendor chunk keeps its name and is not fetched again (`web/scripts/chunks.test.ts`, and the measurement above).
+- [x] A request without `Accept-Encoding` gets the plain file (`TestARequestWithoutAcceptEncodingGetsThePlainFile`, and the `identity` case of `web/e2e/assets.spec.ts`).
+- [x] `HEAD` and ranges behave as before (`TestHeadAnswersLikeGetWithoutABody`, `TestARangeIsAnsweredFromThePlainFile`, `TestAnIfMatchRequestIsAnsweredFromThePlainFile`, `TestACopyDoesNotOfferRanges`).
+- [x] The CSP and its reports are unchanged: `contentPolicy` and the headers set before the file is chosen are untouched, and a copy is answered with the policy (`TestTheAppPageAndTheAssetsKeepTheirCacheRules`).
+- [x] All design pictures are unchanged (the whole `0-design.spec.ts`, run once, see the report).
+- [x] The first chunk is at least 50 kB smaller after the administration split: 188.2 kB raw.
+- [x] Every answer about an asset says `Vary: Accept-Encoding` (`TestEveryAnswerAboutAnAssetVariesByAcceptEncoding`).
+- [x] A copy has the headers of the plain file apart from the encoding and the length (`TestACopyIsAnsweredWithTheHeadersOfThePlainFile`).
+- [x] The choice among `br`, `gzip`, weights, `q=0`, `*`, case and spaces is a table of cases (`TestTheChoiceOfEncoding`).
+- [x] The app loads with `br`, `gzip`, both, a refused `br` and `identity` (`web/e2e/assets.spec.ts`).
+- [x] The administration is not fetched by a screen outside it, and is fetched once when opened (`web/e2e/assets.spec.ts`).
+- [x] A chunk that cannot be fetched leaves the frame, a note and a Reload that works (`web/e2e/assets.spec.ts`).
+- [x] A file outside `assets/` has a cache rule and a tag that follows its bytes; a matching tag gets `304` (`TestAFileOutsideAssetsIsRevalidatedWithItsTag`).
+- [x] The preview of an office file is `private, no-cache` with a tag, a match gets `304` without converting, and someone with no access never gets one (`TestAnOfficePreviewIsKeptByTheBrowserAndAMatchOfItsTagAnswers304`, `TestAMatchingTagNeverGetsAPreviewToSomeoneWhoMayNotReadTheFile`).
+- [x] The build writes both copies for every script and style, and none that is larger than its file (`web/scripts/compress-assets.test.ts`, `web/scripts/chunks.test.ts`).
+- [x] Mutation lines for the choice of encoding, the headers of a copy, the tags and the build (`scripts/mutation-check.sh`, "Wave BW1").
+
+### How the product owner tests it
+
+1. Open Kenwerk in a browser, with the developer tools open on the Network tab and "Disable cache" ticked. Reload. The scripts are listed with the size that went over the wire (a fifth of what they were), and the Content-Encoding column, if shown, says `br`.
+2. Open Administration. The screen looks as it did. The Network tab shows one more script, `admin-...js`, loaded when you opened it, and not before.
+3. Untick "Disable cache" and reload. The scripts say they came from the cache.
+4. After the next release, reload once. Only the file named `index-...js` is fetched again, and the big `vendor-...js` is not.
+5. Open an office file's preview twice. The second time the PDF is not converted again and the Network tab shows `304`.
+
+### Provenance
+
+Own design, from the study of 2026-12-17. Public sources read for it, on 2026-12-19: RFC 9110, sections 8.4 (Content-Encoding), 12.5.3 (Accept-Encoding), 13.1.2 (If-None-Match) and 14.2 (Range); RFC 9111, section 5.2.2.4 (`no-cache`); RFC 7457, section 2.6 (BREACH); the Rolldown documentation of `output.codeSplitting`; the nginx documentation of `ngx_http_gzip_module` and `ngx_http_proxy_module`; the Caddy documentation of the `encode` directive; the Node.js documentation of `zlib`.
