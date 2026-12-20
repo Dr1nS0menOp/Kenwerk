@@ -22,6 +22,12 @@ import (
 // about a second instead of minutes.
 var shortLeases = leaseTiming{length: time.Second, renewEvery: 250 * time.Millisecond}
 
+// roomyLeases are for the tests of a holder that keeps its lease while its task works. A renewal
+// of shortLeases may take 83 ms, which a loaded runner under the race detector misses now and
+// then, and three misses in a row stop the holder, as they should (wave FX21). Here a renewal
+// may take 333 ms, so only a renewal that cannot be made stops the task.
+var roomyLeases = leaseTiming{length: 4 * time.Second, renewEvery: time.Second}
+
 // worker is one node's job service on the shared database, with short leases.
 func worker(pool *pgxpool.Pool) *Service {
 	s := NewService(pool, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -83,13 +89,9 @@ func TestALeaseIsRenewedWhileItsTaskWorks(t *testing.T) {
 	tdb := testutil.Database(t)
 	ctx := context.Background()
 	holder, other := worker(tdb.Pool), worker(tdb.Pool)
-	// A renewal of shortLeases may take 83 ms, which a loaded runner under the race detector
-	// misses now and then; three misses in a row stop the holder, as they should. This test is
-	// about renewing, so its renewals get room: 333 ms each.
-	roomy := leaseTiming{length: 4 * time.Second, renewEvery: time.Second}
-	holder.lease, other.lease = roomy, roomy
+	holder.lease, other.lease = roomyLeases, roomyLeases
 	var besides atomic.Int32
-	task, started, cutShort := firstRunWorks(&besides, roomy.length*3/2)
+	task, started, cutShort := firstRunWorks(&besides, roomyLeases.length*3/2)
 	done := make(chan struct{})
 	go func() { defer close(done); holder.Tick(ctx, []Task{task}) }()
 	<-started
@@ -296,6 +298,7 @@ func TestALeaseIsRenewedWhileThePoolOfWorkIsFull(t *testing.T) {
 	}
 	defer full.Close()
 	holder := worker(full)
+	holder.lease = roomyLeases
 	holder.RenewOver(tdb.Pool)
 	var runs atomic.Int32
 	stoppedBy := make(chan error, 1)
@@ -309,7 +312,7 @@ func TestALeaseIsRenewedWhileThePoolOfWorkIsFull(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			stoppedBy <- ctx.Err()
-		case <-time.After(3 * shortLeases.length):
+		case <-time.After(roomyLeases.length * 3 / 2):
 			stoppedBy <- nil
 		}
 	})
