@@ -34,7 +34,7 @@ A line describes the end result, not the code. A requirement becomes a spec in `
 | [8. Finding and organising](03-functional/08-finding-and-organising.md) | Search, labels, templates, blog posts, folders | 88 |
 | [9. People and access](03-functional/09-people-and-access.md) | Login, your account, profile, groups, guests, service accounts, permissions, restrictions, where people may connect from | 176 |
 | [10. Administration](03-functional/10-administration.md) | The arrangement of the administration, users, look, rules, e-mail, spaces, audit, health, data care, security and data protection | 209 |
-| [11. Import, export and publishing](03-functional/11-import-export-publishing.md) | Formats, importers, PDF design, public websites, shared pages | 92 |
+| [11. Import, export and publishing](03-functional/11-import-export-publishing.md) | Formats, importers, PDF design, public websites, shared pages | 100 |
 | [12. Analytics, automation and the platform](03-functional/12-analytics-automation-platform.md) | Insights, rules and their screens, the rule builder, API, apps, connections to other tools, AI, linked instances | 205 |
 | [13. Other kinds of content](03-functional/13-other-content-types.md) | Live documents, whiteboards, databases, calendars, the work module, mobile, asset registers, questions and answers, office documents | 55 |
 
@@ -49,6 +49,8 @@ Wave AU5 (spec 121) built PLT-077, which was partly, and moved PLT-138 from new 
 Wave AU9 (spec 121) built PLT-179 to PLT-181, which were new: signed incoming calls, their limits and the values of their body. Three more built and three less new, so of the 1838 lines 1127 are built, 123 partly and 357 new (counted from the sentence above).
 
 Study CR (spec 127, 2026-12-20) added 39 lines: SPC-163 to SPC-165, EDT-240 to EDT-246, BLK-091 and BLK-092, ORG-087 and ORG-088, OTH-053 to OTH-055 and PLT-185 to PLT-206, of which 31 are new and 8 for later (EDT-240 to EDT-244 and BLK-091 became later when the product owner withdrew the request about the slash menu the same day; OTH-044 to OTH-052 are left to spec 126, written at the same time; chapter 13 counts 46 without them). It moved EDT-067, OTH-001 to OTH-007, PLT-153, PLT-154 and PLT-156 from later to new, and PLT-042 from phase 6 to new. So of the 1877 lines 1127 are built, 123 partly, 25 on the roadmap, 400 new and 197 for later (counted from the sentences above).
+
+Study CI2 (spec 125, ADR-062) added EXC-093 to EXC-100, all new: the import through Confluence Cloud's REST API. So there are 1846 lines, of which 1127 are built, 123 partly and 365 new (counted from the sentence above).
 
 ## Words we use
 

@@ -96,7 +96,7 @@ Their lines:
 | **CS2** | CSL-300 to CSL-304, CSL-310, CSL-320, CSL-321, CSL-351 to CSL-353, CSL-356, CSL-357, CSL-359, CSL-361, CSL-362, CSL-400, CSL-401, CSL-405 to CSL-413, CSL-420, CSL-423, CSL-430 to CSL-434, CSL-440 to CSL-444, CSL-447, CSL-448, CSL-450 to CSL-455, CSL-560, CSL-562, CSL-570, CSL-574, CSL-595, CSL-596, CSL-602, CSL-603, CSL-605 to CSL-607, CSL-611, CSL-700, CSL-703, CSL-705, CSL-709, CSL-711, CSL-800, CSL-801, CSL-805 to CSL-811, CSL-816, CSL-818, CSL-830, CSL-831, CSL-835, CSL-836, CSL-900 to CSL-905, CSL-940 to CSL-946, CSL-948 |
 | **CS6** | CSL-006, CSL-421, CSL-422 |
 | **AV1** | SEC-333, FIL-021 |
-| **CI1** | EXC-031 (the CSV form; the XML and HTML exports follow in CI2 and CI3, after 1.0 unless the product owner moves them), SEC-354 |
+| **CI1** | EXC-031 (the CSV form; the XML and HTML exports follow in CI4 and CI3, after 1.0 unless the product owner moves them; the XML export was called CI2 until 2026-12-20, when that name went to the import through the REST API, spec 125), SEC-354 |
 | **AU1** | PLT-085, PLT-165 to PLT-168 |
 | **AU2** | PLT-169 to PLT-171 |
 | **AU3** | PLT-105 to PLT-116, PLT-118 to PLT-128 |
@@ -271,9 +271,10 @@ The waves that count for 1.0 come first. The build machine has had room for thre
 | 15 | **FV1** | Opus | M | when SG2 has landed |  |
 | 16 | **MU1** | Opus | M | when PM1 has landed |  |
 | 17 | **AV1** | Opus | M | built | Built 2026-12-05 (spec 111): both, ClamAV through clamd and the operator's own scanner through clamd or ICAP, as the experimental part Virus scanner. Lands when its pull request is merged |
-| 17a | **CI1** | Opus | L | landed | Landed 2026-12-07 (spec 119), with migration 0098: the space backup in CSV form, before 1.0 by the product owner's decision of 2026-12-06 (ADR-057); the XML and HTML exports follow as CI2 and CI3 |
+| 17a | **CI1** | Opus | L | landed | Landed 2026-12-07 (spec 119), with migration 0098: the space backup in CSV form, before 1.0 by the product owner's decision of 2026-12-06 (ADR-057); the XML and HTML exports follow as CI4 and CI3 (the XML export was called CI2 until 2026-12-20) |
 | 17b | **CI1b** | Sonnet, with Opus for the permissions part | M | landed | Landed 2026-12-08 (spec 119), built 2026-12-07: after the product owner ran CI1 on a real space, the people step, the macros that have an equal, Jira links, real folders, the three tables with a home here, and counts per macro and per app; groups only when an administrator confirms them; no migration |
 | 17c | **CI1c** | Sonnet, with Opus for the lists that reach across what a reader may see | S | built | Built 2026-12-15 (spec 119, D40 to D45): the four macros that CI1b left as notes (`contentbylabel` and `tasks-report-macro` as lists of this space only, `multiexcerpt` as an excerpt, `document-state` as one line) and the report counted again after the choices; no migration. Lands when its pull request is merged |
+| 17d | **CI2a to CI2f** | Sonnet, with Opus reviews of the credential, the outward read, the people and restrictions, and the catch-up | L, then five of M | studied | Studied 2026-12-20 (spec 125, ADR-062): the import through Confluence Cloud's REST API, reusing spec 119; before 1.0 by the product owner's decision of 2026-12-20; not yet counted in the figures of this chapter |
 | 18 | **UP4** | Opus | M | when UP3 has landed |  |
 | 19 | **SG4** | Opus | M | when SG3 has landed | Not beside SA1: the same section of space settings |
 | 20 | **CS6** | Opus | M | landed | Landed 2026-12-08 (spec 120), built 2026-12-06 on CS2a: the worker on Helm, LXC and the packages; CSL-006, CSL-421 and CSL-422 built; no migration. A k3s run and a run on a Proxmox LXC container are still to do |
