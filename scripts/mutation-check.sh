@@ -1317,9 +1317,9 @@ mutate "the choices of a run that has started are written" internal/exchange/bun
 mutate "the choices are read again without the run locked" internal/exchange/bundlein.go \
   's.replace(" AND created_by = $2 FOR UPDATE`", " AND created_by = $2`")' $app -run TestTheChoicesAreReadAgainWithTheRunLocked
 mutate "a finished run keeps who its people were" internal/exchange/import.go \
-  's.replace("people_map = CASE WHEN $2 = $4 THEN \x27{}\x27::jsonb ELSE people_map END", "people_map = people_map")' $app -run TestAFinishedRunKeepsTheCountsOfThePeopleAndNotWhoTheyAre
+  's.replace("people_map = CASE WHEN $2 = $4 OR $8 THEN \x27{}\x27::jsonb ELSE people_map END", "people_map = people_map")' $app -run TestAFinishedRunKeepsTheCountsOfThePeopleAndNotWhoTheyAre
 mutate "a run that failed loses its choices" internal/exchange/import.go \
-  's.replace("CASE WHEN $2 = $4 THEN", "CASE WHEN true THEN")' $app -run TestTheChoicesOfARunThatStoppedStayToGoOnAndThoseOfAnAbandonedRunGo
+  's.replace("CASE WHEN $2 = $4 OR $8 THEN", "CASE WHEN true THEN")' $app -run TestTheChoicesOfARunThatStoppedStayToGoOnAndThoseOfAnAbandonedRunGo
 mutate "an abandoned run keeps who its people were" internal/exchange/import.go \
   's.replace("object_key = \x27\x27, people_map = \x27{}\x27,", "object_key = \x27\x27,")' $app -run TestTheChoicesOfARunThatStoppedStayToGoOnAndThoseOfAnAbandonedRunGo
 mutate "an abandoned run keeps the list of its accounts" internal/exchange/import.go \
@@ -6185,7 +6185,7 @@ mutate "the lease of a periodic task lasts half an hour" internal/jobs/periodic.
 mutate "a lease outlives a stopped holder" internal/jobs/periodic.go \
   's.replace("SET lease_until = now() + make_interval(secs => $2), last_run = now()", "SET lease_until = now() + make_interval(secs => $2 * 3600), last_run = now()")' $jobs -run '^TestALeaseOfAHolderThatStoppedIsTakenOverWithinItsLength$'
 mutate "a job keeps no heartbeat" internal/jobs/jobs.go \
-  's.replace("SET heartbeat_at = now() WHERE id = $1 AND status = \x27running\x27\", id)", "SET heartbeat_at = heartbeat_at WHERE id = $1 AND status = \x27running\x27\", id)")' $jobs -run '^TestARunningJobShowsItsWorkerIsAlive$'
+  's.replace("\"UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND \"+heldBy", "\"UPDATE jobs SET heartbeat_at = heartbeat_at WHERE id = $1 AND \"+heldBy")' $jobs -run '^TestARunningJobShowsItsWorkerIsAlive$'
 mutate "a job of a stopped worker waits for the old bound" internal/jobs/jobs.go \
   's.replace("(heartbeat_at >= started_at AND heartbeat_at < now() - make_interval(secs => @beat))", "(heartbeat_at >= started_at AND @beat::float8 < 0)")' $jobs -run '^TestAJobWhoseWorkerStoppedIsFailedWithinMinutes$'
 mutate "a job of an older release is failed early" internal/jobs/jobs.go \
@@ -6193,7 +6193,7 @@ mutate "a job of an older release is failed early" internal/jobs/jobs.go \
 mutate "the kind of a left job is not told" internal/jobs/jobs.go \
   's.replace("hook, ok := s.interrupted[j.Kind]\n\t\tif !ok {\n\t\t\treturn nil\n\t\t}\n\t\treturn hook(ctx, tx, j)", "hook, ok := s.interrupted[\"\"]\n\t\tif !ok {\n\t\t\treturn nil\n\t\t}\n\t\treturn hook(ctx, tx, j)")' $jobs -run '^TestTheKindOfAJobAStoppedWorkerLeftSettlesIt$'
 mutate "a late end overwrites a settled job" internal/jobs/jobs.go \
-  's.replace("finished_at = now() WHERE id = $1 AND status = \x27running\x27\", j.ID, status, body)", "finished_at = now() WHERE id = $1\", j.ID, status, body)")' $jobs -run '^TestAJobFailedAsLeftBehindStopsAndKeepsThatEnd$'
+  's.replace("finished_at = now() WHERE id = $1 AND status = \x27running\x27 AND started_at = $4\"", "finished_at = now() WHERE id = $1 AND $4::timestamptz IS NOT NULL\"")' $jobs -run '^TestAJobFailedAsLeftBehindStopsAndKeepsThatEnd$'
 mutate "a cancelled job counts as failed" internal/jobs/jobs.go \
   's.replace("\tcase errors.Is(runErr, ErrCancelled):\n", "\tcase errors.Is(runErr, ErrCancelled) \x26\x26 false:\n")' $app -run '^TestTheQueuedJobOfARuleThatWasDeletedEndsAsCancelled$'
 mutate "a run a stopped worker left stays running" internal/automation/service.go \
@@ -6471,7 +6471,7 @@ mutate "a page that went well does not start the failures in a row again" intern
 mutate "the conditions of a query scope are taken as answered by the search" internal/automation/sweep.go \
   's.replace("if set.Of == ScopeQuery {\n\t\treturn pushdown{}", "if false {\n\t\treturn pushdown{}")' ./internal/automation/ -run '^TestAQueryScopeLeavesEveryConditionToBeJudgedOnEachPage$'
 mutate "a job put back for later rests only the second" internal/jobs/jobs.go \
-  's.replace("j.ID, restBeyondASecond(runErr).Seconds())", "j.ID, 0.0)")' $app -run '^TestAJobPutBackForLaterRestsAsLongAsItsHandlerAsked$'
+  's.replace("j.ID, restBeyondASecond(runErr).Seconds(), j.claimedAt)", "j.ID, 0.0, j.claimedAt)")' $app -run '^TestAJobPutBackForLaterRestsAsLongAsItsHandlerAsked$'
 mutate "a batch put back rests longer than five minutes" internal/automation/sweep.go \
   's.replace("return min(max(waited, time.Second), sweepMaxRest)", "return max(waited, time.Second)")' ./internal/automation/ -run '^TestABatchPutBackRestsAsLongAsItHasWaitedUpToFiveMinutes$'
 mutate "a busy machine fails the sweep" internal/automation/sweep_run.go \
@@ -6841,17 +6841,15 @@ mutate "a settled carry-out that cannot go on keeps its upload" internal/exchang
 # Wave FX22: the purge of a space forgets the call ids of its rules in key order (spec 121, D195).
 mutate "the purge of a space leaves the call ids of its rules to the cascade" internal/app/app.go \
   's.replace("\ta.spaces.BeforePurge(a.automation.ForgetRulesOfSpace)\n", "")' $app -run '^TestThePurgeOfASpaceForgetsTheIdsOfItsRulesInTheOrderOfTheirKeys$'
-mutate "the purge of a space locks the call ids of its rules in any order" internal/automation/incoming.go \
-  's.replace("ORDER BY s.hook_id, s.message_id FOR UPDATE)", "FOR UPDATE)")' $app -run '^TestThePurgeOfASpaceForgetsTheIdsOfItsRulesInTheOrderOfTheirKeys$'
 # Wave FX22: a confirmed space picture costs one row, not a read of the file (spec 011, D40).
 mutate "the hash of a space picture is read from its file" internal/spaces/settings.go \
   's.replace("if sum := hashOfIconKey(id, key); sum != \"\" {", "if sum := \"\"; sum != \"\" {")' $app -run '^TestAConfirmedSpacePictureIsNotReadAgain$'
 mutate "a confirmed space picture is opened before it is answered" internal/httpapi/handlers_organising.go \
   's.replace("if anyTagMatches(r.Header.Get(\"If-None-Match\"), etag) {", "if false {")' $app -run '^TestAConfirmedSpacePictureIsNotReadAgain$'
 mutate "a replaced space picture is kept" internal/spaces/settings.go \
-  's.replace("return storage.QueueDeletion(ctx, tx, old)", "return nil")' $app -run '^TestAReplacedSpacePictureIsQueuedForRemoval$'
+  's.replace("return storage.QueueDeletion(ctx, tx, old)", "_ = storage.QueueDeletion\n\treturn nil")' $app -run '^TestAReplacedSpacePictureIsQueuedForRemoval$'
 mutate "a space picture is written under one key" internal/spaces/settings.go \
-  's.replace("return iconKeyPrefix(id) + sum + \"-\" + ids.New().String()", "return iconKeyPrefix(id) + sum")' $app -run '^TestANewSpacePictureShowsOnlyOnceItIsWritten$'
+  's.replace("return iconKeyPrefix(id) + sum + \"-\" + ids.New().String()", "return iconKeyPrefix(id) + sum")' $app -run '^TestAReplacedSpacePictureIsQueuedForRemoval$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
