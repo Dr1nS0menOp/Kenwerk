@@ -28,3 +28,6 @@ services:
       # limits per person (spec 110, D10); a test server only, never the defaults.
       KENWERK_SESSION_REQUESTS_PER_MINUTE: "100000"
       KENWERK_HEAVY_REQUESTS_PER_MINUTE: "100000"
+      # Stress test 3 only: the witness webhook of spec 068 (L4) posts to a receiver on the
+      # load machine over plain http. Off unless .env sets it; never on a real installation.
+      KENWERK_OUTWARD_ALLOW_PRIVATE: ${KENWERK_OUTWARD_ALLOW_PRIVATE:-false}

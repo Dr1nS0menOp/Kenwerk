@@ -1,0 +1,6 @@
+# The settings of ruff for the Python of the stress tests, as the tools of stress tests 3 and 4 are
+# written: scripts/stress/check.sh runs `ruff check` and `ruff format --check` with this file.
+line-length = 120
+
+[lint]
+select = ["E", "W", "N", "F"]
