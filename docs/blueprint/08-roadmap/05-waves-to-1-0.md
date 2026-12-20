@@ -422,6 +422,16 @@ The waves of this chapter keep their lines: SPC-111, SPC-112, SPC-115 and SPC-11
 | 13 | CR5 | S | Sonnet | spec 126's OF2 has landed |
 | 14 | WB | study | Opus | now; its waves follow it |
 
+## 5.12 The waves of spec 129 (study TK, 2026-12-20)
+
+Study TK planned scopes for API tokens in two styles: the thirteen scopes of spec 096 as the classic style, and 74 granular scopes per resource and action (spec 129, ADR-064, provisional number). The product owner decided on 2026-12-20 that both styles come **before 1.0**. The waves build the new lines ACC-177 to ACC-185 and extend ACC-019, ACC-079, ACC-083, ADM-194, ADM-195, PLT-037 and PLT-047. They join the waves before 1.0 in this build order, behind the waves already ordered above unless the product owner moves them. If a study that lands earlier takes the number 5.12, this section renumbers after it.
+
+| # | Wave | Size | Model | Starts when |
+|---|---|---|---|---|
+| 1 | TK2 | L | Opus, whole wave (the authorization core) | now |
+| 2 | TK3 | M | Sonnet, Opus review of the consent rules and the challenge | TK2 has landed |
+| 3 | TK4 | L | Sonnet | TK2 has landed; the consent screen after TK3 |
+
 ## Sources
 
 This chapter rests on the repository alone, at commit `e68e9971`: the blueprint, the specs 068, 075, 103, 105 and 106, `docs/beta-criteria.md`, `docs/promises.md`, the code and its tests. Nothing outside the repository was read for it. The figures for how long a wave takes and how many lines it closes were measured on the history of `main`.
