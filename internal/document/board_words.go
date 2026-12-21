@@ -91,19 +91,7 @@ func plainWords(text string, isHTML bool) string {
 // readingOrder walks the cells from those outside every other, each followed by what it holds.
 // Cells that hold each other come last, so no word is lost.
 func readingOrder(cells []boardCell) []BoardLine {
-	known := map[string]bool{}
-	for _, c := range cells {
-		known[c.id] = true
-	}
-	inside := map[string][]int{}
-	var outside []int
-	for i, c := range cells {
-		if c.parent == "" || !known[c.parent] {
-			outside = append(outside, i)
-		} else {
-			inside[c.parent] = append(inside[c.parent], i)
-		}
-	}
+	outside, inside := nestCells(cells)
 	place := func(a, b int) int {
 		return cmp.Or(cmp.Compare(cells[a].y, cells[b].y), cmp.Compare(cells[a].x, cells[b].x), cmp.Compare(a, b))
 	}
@@ -129,11 +117,7 @@ func readingOrder(cells []boardCell) []BoardLine {
 			continue
 		}
 		seen[i] = true
-		for _, line := range []BoardLine{cells[i].label, cells[i].extra} {
-			if line.Text != "" {
-				lines = append(lines, line)
-			}
-		}
+		lines = appendWords(lines, cells[i])
 		// Children are taken out of the map, so cells sharing an id are not walked twice.
 		children := inside[cells[i].id]
 		delete(inside, cells[i].id)
@@ -141,6 +125,33 @@ func readingOrder(cells []boardCell) []BoardLine {
 		slices.Reverse(children)
 		stack = append(stack, children...)
 	}
+}
+
+// nestCells sorts the cells, by their index, into those outside every other and those inside a
+// cell, by its id.
+func nestCells(cells []boardCell) (outside []int, inside map[string][]int) {
+	known := map[string]bool{}
+	for _, c := range cells {
+		known[c.id] = true
+	}
+	inside = map[string][]int{}
+	for i, c := range cells {
+		if c.parent == "" || !known[c.parent] {
+			outside = append(outside, i)
+		} else {
+			inside[c.parent] = append(inside[c.parent], i)
+		}
+	}
+	return outside, inside
+}
+
+func appendWords(lines []BoardLine, cell boardCell) []BoardLine {
+	for _, line := range []BoardLine{cell.label, cell.extra} {
+		if line.Text != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 // BoardText gives the words of a board as lines of text, for search and for readers.

@@ -109,6 +109,9 @@ var boardNames = map[string][]string{
 	elRectangle: {"alternateBounds"},
 }
 
+// boardIDs are the attributes that hold the id of a cell or a page.
+var boardIDs = []string{"id", "parent", "source", "target"}
+
 // boardNumbers are the attributes that hold a number.
 var boardNumbers = []string{"dx", "dy", "grid", "gridSize", "guides", "tooltips", "connect", "arrows", "fold", "page",
 	"pageScale", "pageWidth", "pageHeight", "math", "shadow", "x", "y", "width", "height", "relative", "vertex", "edge",
@@ -158,6 +161,11 @@ func normalizeBoard(drawing string) (string, error) {
 	if err := cleanBoardElement(file); err != nil {
 		return "", err
 	}
+	return storableBoard(file)
+}
+
+// storableBoard writes a checked drawing, and refuses one whose stored form is too large.
+func storableBoard(file *boardElement) (string, error) {
 	var b strings.Builder
 	writeBoardElement(&b, file)
 	out := b.String()
@@ -182,9 +190,7 @@ type boardReader struct {
 // read parses one element, which must be the only one, with the elements allowed inside it.
 func (r *boardReader) read(drawing, want string) (*boardElement, error) {
 	decoder := xml.NewDecoder(strings.NewReader(drawing))
-	var root *boardElement
-	var open []*boardElement
-	cells := 0
+	tree := boardTree{want: want}
 	for first := true; ; first = false {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
@@ -193,51 +199,73 @@ func (r *boardReader) read(drawing, want string) (*boardElement, error) {
 		if err != nil {
 			return nil, errors.New("the board is not XML that can be read")
 		}
-		switch t := token.(type) {
-		case xml.Directive:
-			return nil, errors.New("a board has no document type or entity declarations")
-		case xml.ProcInst:
-			if t.Target != "xml" || !first {
-				return nil, errors.New("a board has no processing instructions")
-			}
-		case xml.CharData:
-			if err := boardText(open, t); err != nil {
-				return nil, err
-			}
-		case xml.EndElement:
-			open = open[:len(open)-1]
-		case xml.StartElement:
-			element, err := startBoardElement(t)
-			if err != nil {
-				return nil, err
-			}
-			switch {
-			case len(open) == 0 && (root != nil || element.name != want):
-				return nil, fmt.Errorf("a board is one %s element", want)
-			case len(open) == 0:
-				root = element
-			default:
-				parent := open[len(open)-1]
-				if !slices.Contains(boardRules[parent.name].children, element.name) {
-					return nil, fmt.Errorf("%q cannot contain %q", parent.name, truncate(element.name, 40))
-				}
-				parent.children = append(parent.children, element)
-			}
-			if element.name == elDiagram {
-				cells = 0
-			}
-			if element.name == elCell {
-				if cells++; cells > maxBoardCells {
-					return nil, fmt.Errorf("a page of a board has at most %d cells", maxBoardCells)
-				}
-			}
-			open = append(open, element)
+		if err := tree.take(token, first); err != nil {
+			return nil, err
 		}
 	}
-	if root == nil {
+	if tree.root == nil {
 		return nil, fmt.Errorf("a board is one %s element", want)
 	}
-	return root, nil
+	return tree.root, nil
+}
+
+// boardTree is what has been read of one element so far.
+type boardTree struct {
+	want string
+	root *boardElement
+	// open holds the elements not yet closed, the innermost last.
+	open []*boardElement
+	// cells counts the cells of the page being read.
+	cells int
+}
+
+// take adds one token. A token of a kind that is not listed, such as a comment, is left out.
+func (t *boardTree) take(token xml.Token, first bool) error {
+	switch v := token.(type) {
+	case xml.Directive:
+		return errors.New("a board has no document type or entity declarations")
+	case xml.ProcInst:
+		if v.Target != "xml" || !first {
+			return errors.New("a board has no processing instructions")
+		}
+	case xml.CharData:
+		return boardText(t.open, v)
+	case xml.EndElement:
+		t.open = t.open[:len(t.open)-1]
+	case xml.StartElement:
+		return t.start(v)
+	}
+	return nil
+}
+
+// start puts an element in its place, or refuses one that has none.
+func (t *boardTree) start(token xml.StartElement) error {
+	element, err := startBoardElement(token)
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(t.open) == 0 && (t.root != nil || element.name != t.want):
+		return fmt.Errorf("a board is one %s element", t.want)
+	case len(t.open) == 0:
+		t.root = element
+	default:
+		parent := t.open[len(t.open)-1]
+		if !slices.Contains(boardRules[parent.name].children, element.name) {
+			return fmt.Errorf("%q cannot contain %q", parent.name, truncate(element.name, 40))
+		}
+		parent.children = append(parent.children, element)
+	}
+	if element.name == elDiagram {
+		t.cells = 0
+	}
+	if element.name == elCell {
+		if t.cells++; t.cells > maxBoardCells {
+			return fmt.Errorf("a page of a board has at most %d cells", maxBoardCells)
+		}
+	}
+	t.open = append(t.open, element)
+	return nil
 }
 
 // boardText takes the text between tags: blank space, or the compressed content of a page.
@@ -352,26 +380,44 @@ func cleanBoardAttributes(e *boardElement) error {
 			return fmt.Errorf("%q cannot be %q", e.name, truncate(as, 40))
 		}
 	}
-	for i := range e.attrs {
-		name, value := e.attrs[i].Name.Local, e.attrs[i].Value
-		switch {
-		case slices.Contains(boardNumbers, name):
-			if number, err := strconv.ParseFloat(value, 64); err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-				return fmt.Errorf("%q must be a number", name)
-			}
-		case name == "background":
-			if looksLikeAddress(value) {
-				return errors.New("the background of a page is a colour")
-			}
-		case name == "id" || name == "parent" || name == "source" || name == "target":
-			if len(value) > maxBoardIDBytes || strings.ContainsFunc(value, unicode.IsControl) {
-				return errors.New("an id of the board is too long or holds control characters")
-			}
-		case name != "value" && name != "style":
-			if utf8.RuneCountInString(value) > maxBoardText {
-				return fmt.Errorf("a text of the board has at most %d characters", maxBoardText)
-			}
+	for _, a := range e.attrs {
+		if err := checkBoardValue(a.Name.Local, a.Value); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// checkBoardValue checks the value of a listed attribute. A label and a style have their own
+// cleaning.
+func checkBoardValue(name, value string) error {
+	switch {
+	case slices.Contains(boardNumbers, name):
+		return checkBoardNumber(name, value)
+	case name == "background":
+		if looksLikeAddress(value) {
+			return errors.New("the background of a page is a colour")
+		}
+	case slices.Contains(boardIDs, name):
+		return checkBoardID(value)
+	case name != "value" && name != "style":
+		if utf8.RuneCountInString(value) > maxBoardText {
+			return fmt.Errorf("a text of the board has at most %d characters", maxBoardText)
+		}
+	}
+	return nil
+}
+
+func checkBoardNumber(name, value string) error {
+	if number, err := strconv.ParseFloat(value, 64); err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+		return fmt.Errorf("%q must be a number", name)
+	}
+	return nil
+}
+
+func checkBoardID(id string) error {
+	if len(id) > maxBoardIDBytes || strings.ContainsFunc(id, unicode.IsControl) {
+		return errors.New("an id of the board is too long or holds control characters")
 	}
 	return nil
 }
@@ -417,28 +463,31 @@ func cleanBoardObject(e *boardElement) error {
 	}
 	kept := e.attrs[:0]
 	for _, a := range e.attrs {
-		switch a.Name.Local {
-		case "link":
-			link, ok := boardLink(a.Value)
-			if !ok {
-				continue
-			}
-			a.Value = link
-		case "id":
-			if len(a.Value) > maxBoardIDBytes || strings.ContainsFunc(a.Value, unicode.IsControl) {
-				return errors.New("an id of the board is too long or holds control characters")
-			}
-		default:
-			value, err := cleanBoardLabel(a.Value, html && a.Name.Local == "label" || holdsTag(a.Value))
-			if err != nil {
-				return err
-			}
-			a.Value = value
+		value, keep, err := cleanShapeData(a.Name.Local, a.Value, html)
+		if err != nil {
+			return err
 		}
+		if !keep {
+			continue
+		}
+		a.Value = value
 		kept = append(kept, a)
 	}
 	e.attrs = kept
 	return nil
+}
+
+// cleanShapeData cleans one value of the data of a shape; a link that is not safe is not kept.
+func cleanShapeData(name, value string, html bool) (clean string, keep bool, err error) {
+	switch name {
+	case "link":
+		link, ok := boardLink(value)
+		return link, ok, nil
+	case "id":
+		return value, true, checkBoardID(value)
+	}
+	clean, err = cleanBoardLabel(value, html && name == "label" || holdsTag(value))
+	return clean, true, err
 }
 
 // xmlEscapes writes an attribute value, with line breaks kept as they are.

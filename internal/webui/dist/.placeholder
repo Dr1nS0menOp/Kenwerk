@@ -1,1 +1,0 @@
-Keeps this folder in git so go:embed works before the frontend is built.

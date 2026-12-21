@@ -88,6 +88,15 @@ func TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard(t *testing
 	owner.ok("POST", "/api/v1/pages/"+id+"/versions/1/restore", map[string]any{})
 }
 
+// wantBoardInfo checks what the board's own route tells after one rename.
+func wantBoardInfo(u *user, board, title, space string) {
+	u.e.t.Helper()
+	info := u.ok("GET", board, nil)
+	if info["title"] != title || info["version"] != float64(2) || info["space_id"] != space {
+		u.e.t.Errorf("the board is told as %v", info)
+	}
+}
+
 func TestTheReadRoutesOfAWhiteboardFollowViewAccess(t *testing.T) {
 	e := newEnvWith(t, withDrawingService)
 	owner, _, viewer, space := e.team("ENG")
@@ -95,10 +104,7 @@ func TestTheReadRoutesOfAWhiteboardFollowViewAccess(t *testing.T) {
 	owner.ok("PATCH", "/api/v1/pages/"+id, map[string]any{"title": "Plans"})
 	board := "/api/v1/whiteboards/" + id
 
-	info := viewer.ok("GET", board, nil)
-	if info["title"] != "Plans" || info["version"] != float64(2) || info["space_id"] != space {
-		t.Errorf("the board is told as %v", info)
-	}
+	wantBoardInfo(viewer, board, "Plans", space)
 	if file := viewer.want(http.StatusOK, "GET", board+"/diagram", nil); !strings.HasPrefix(file, "<mxfile") || !strings.Contains(file, "zebrafish") {
 		t.Errorf("the drawing is %s", file)
 	}
@@ -121,7 +127,14 @@ func TestTheReadRoutesOfAWhiteboardFollowViewAccess(t *testing.T) {
 		t.Errorf("the words of a hidden board are found: %s", out)
 	}
 
-	// Switching the part off closes its routes and makes no new board; an old one stays.
+}
+
+// Switching the part off closes its routes and makes no new board; an old one stays.
+func TestSwitchingWhiteboardsOffClosesTheirRoutesAndKeepsTheBoards(t *testing.T) {
+	e := newEnvWith(t, withDrawingService)
+	owner, _, _, space := e.team("ENG")
+	id := owner.ok("POST", "/api/v1/pages", whiteboardBody(space))["id"].(string)
+	board := "/api/v1/whiteboards/" + id
 	root := admin(e)
 	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
 	for _, path := range []string{board, board + "/diagram", board + "/text"} {

@@ -553,10 +553,10 @@ mutate "archived pages stay writable" internal/permissions/evaluate.go \
   's.replace("if p.Archived && !worksOnArchivedPage(in.Action) {", "if p.Archived && len(in.Action) < 0 {")' $perms
 mutate "templates open as pages" internal/permissions/evaluate.go \
   's.replace("p.Kind != KindTemplate, true)", "true, true)")' $perms
-mutate "SQL: lists show archived pages" internal/db/migrations/0078_credential_limits.sql \
+mutate "SQL: lists show archived pages" internal/db/migrations/0119_whiteboards.sql \
   's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id", "      AND true\n      AND p.id NOT IN (SELECT h.page_id")' $perms
-mutate "SQL: templates show in lists" internal/db/migrations/0078_credential_limits.sql \
-  's.replace("AND p.kind <> \x27template\x27\n", "\n")' $perms
+mutate "SQL: templates show in lists" internal/db/migrations/0119_whiteboards.sql \
+  's.replace("AND p.kind <> \x27template\x27\n      AND p.kind IN (", "AND p.kind IN (\x27template\x27, ")' $perms
 mutate "a label reveals hidden pages" internal/pages/labels.go \
   's.replace("JOIN perm_listed_pages($1, $6) v ON v.page_id = l.page_id", "JOIN (SELECT $1::uuid AS u, $6::uuid[] AS c) v ON true")' $app -run TestLabelsAreCleanedAndNeverRevealHiddenPages
 mutate "a spelling suggestion uses hidden titles" internal/search/search.go \
@@ -1171,7 +1171,7 @@ mutate "search shows a thread for editors" internal/db/migrations/0078_credentia
   's.replace("AND (NOT c.editors_only OR c.page_id IN (SELECT e.page_id FROM perm_editable_pages(u, allowed) e))", "")' $app -run TestCommentSearchFollowsTheRuleOfAComment
 mutate "search shows a comment in the trash" internal/db/migrations/0078_credential_limits.sql \
   's.replace("WHERE c.trash_item_id IS NULL AND NOT c.purged", "WHERE NOT c.purged")' $app -run TestCommentSearchFollowsTheRuleOfAComment
-mutate "an edit restriction does not count for a thread" internal/db/migrations/0078_credential_limits.sql \
+mutate "an edit restriction does not count for a thread" internal/db/migrations/0119_whiteboards.sql \
   's.replace("WHERE r.kind = \x27edit\x27\n        GROUP BY r.page_id", "WHERE r.kind = \x27none\x27\n        GROUP BY r.page_id")' $app -run TestCommentVisibilityAgreesWithTheCheckOnOneComment
 mutate "a reaction works on an archived page" internal/permissions/evaluate.go \
   's.replace("case ActionPageView, ActionApprovalRead, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:", "case ActionPageView, ActionApprovalRead, ActionReact, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:")' $app -run TestAReactionChangesNothingOnAnArchivedPageOrInAnArchivedSpace
@@ -2337,11 +2337,11 @@ mutate "a request from before a change uses kept facts" internal/permissions/fac
   's.replace("\treturn gen == c.gen\n", "\treturn gen <= c.gen\n")' $perms -run TestKeptFactsEndWithTheirGenerationAndTheirAge
 mutate "a purged page leaves its reactions" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW", "CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW WHEN (false)")' $app -run TestAPurgedPageLeavesNothingBehind
-mutate "a list shows a hidden page" internal/db/migrations/0078_credential_limits.sql \
+mutate "a list shows a hidden page" internal/db/migrations/0119_whiteboards.sql \
   's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "      AND p.archived_at IS NULL")' $app -run TestNoListShowsAHiddenPageOrWhatHangsOnIt
 mutate "a move out of a restricted branch needs no right to restrict" internal/pages/move.go \
   's.replace("\tif len(lost) \x3e 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {", "\tif len(lost) \x3c 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {")' $app -run TestNoPlaceChangeOpensAPage
-mutate "the faster list forgets the archive" internal/db/migrations/0078_credential_limits.sql \
+mutate "the faster list forgets the archive" internal/db/migrations/0119_whiteboards.sql \
   's.replace("      AND p.archived_at IS NULL\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "the faster hidden pages miss a group" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("OR (r.subject_type = '"'"'group'"'"' AND r.subject_id IN\n                   (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = u)))))", "OR false)))")' $perms -run TestMatrixSQLAgreesWithEvaluate
@@ -2609,8 +2609,8 @@ mutate "database.edit is not split off page.edit in Go" internal/permissions/eva
   's.replace("\tDatabaseEdit:      PageEdit,\n", "")' $perms -run TestTheSplitIsTheSameInGoAndSQL
 mutate "the built-in editor cannot edit databases" internal/permissions/manage.go \
   's.replace("PostCreate, DatabaseCreate,\n\t\tDatabaseEdit, TemplatePropose},", "PostCreate, DatabaseCreate, TemplatePropose},")' $perms -run TestBuiltInRolesMatchTheTemplates
-mutate "the editable list ignores the kind" internal/db/migrations/0078_credential_limits.sql \
-  's.replace("AND CASE WHEN p.kind = '"'"'database'"'"'", "AND CASE WHEN false")' $perms -run TestDatabasesAndPagesAreEditedApart
+mutate "the editable list ignores the kind" internal/db/migrations/0119_whiteboards.sql \
+  's.replace("AND CASE WHEN p.kind = '"'"'database'"'"'", "AND CASE WHEN false").replace("WHEN p.kind IN (", "WHEN p.kind IN ('"'"'database'"'"', ")' $perms -run TestDatabasesAndPagesAreEditedApart
 mutate "database.edit is not split off page.edit in SQL" internal/db/migrations/0070_template_rights.sql \
   's.replace("WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', '"'"'database.edit'"'"', ", "WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', ")' $perms -run TestTheSplitIsTheSameInGoAndSQL
 mutate "the migration gives editors no database editing" internal/db/migrations/0044_database_edit_and_role_names.sql \
@@ -3219,9 +3219,9 @@ mutate "a never-approved page shows to readers" internal/permissions/evaluate.go
   's.replace("\tif p.ControlHidden {", "\tif false {")' $perms -run TestMatrixEvaluate
 mutate "an edit restriction does not stop an author seeing the head" internal/permissions/evaluate.go \
   's.replace("return len(in.Page.EditSubjects) == 0 || in.User.matchesAny(in.Page.EditSubjects)", "return true")' $perms -run TestMatrixEvaluate
-mutate "the visible list shows hidden controlled pages" internal/db/migrations/0078_credential_limits.sql \
+mutate "the visible list shows hidden controlled pages" internal/db/migrations/0119_whiteboards.sql \
   's.replace("      AND p.id NOT IN (SELECT c.page_id FROM perm_control_hidden_pages(u) c)\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
-mutate "a withdrawn page shows to readers in SQL" internal/db/migrations/0051_document_control.sql \
+mutate "a withdrawn page shows to readers in SQL" internal/db/migrations/0119_whiteboards.sql \
   's.replace("WHERE pc.approved_version IS NULL OR pc.state_kind = \x27obsolete\x27))", "WHERE pc.approved_version IS NULL))")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "a change to approved content reaches readers" internal/pages/pages.go \
   's.replace("\tif controlled \x26\x26 ctl.approved() {\n\t\tworking := p", "\tif false {\n\t\tworking := p")' $app -run TestReadersSeeTheApprovedVersionWhileAChangeWaits
@@ -4204,7 +4204,7 @@ pub=./internal/publishing/
 docpkg=./internal/document/
 mutate "the managed rule lets an administrator edit" internal/permissions/evaluate.go \
   's.replace("check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished, false)", "check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished || holds(in, SpaceAdminister), false)")' $perms -run 'TestMatrixEvaluate$'
-mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0078_credential_limits.sql \
+mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0119_whiteboards.sql \
   's.replace("      AND s.pair_role IS DISTINCT FROM \x27published\x27\n", "")' $perms -run 'TestMatrixSQLAgreesWithEvaluate$'
 mutate "a refusal in a published space does not say why" internal/permissions/service.go \
   's.replace("} else if refusedOnlyAsManaged(d) {", "} else if false \x26\x26 refusedOnlyAsManaged(d) {")' $app -run '^TestNobodyWritesAPublishedSpaceByHand$'
@@ -7312,9 +7312,9 @@ mutate "a board loads any font" internal/document/board_style.go \
 mutate "an element off the list stays in a board" internal/document/board.go \
   's.replace("!known || t.Name.Space != \"\"", "!known \\x26\\x26 false")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
 mutate "a board takes a document type" internal/document/board.go \
-  's.replace("return nil, errors.New(\"a board has no document type or entity declarations\")", "continue")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("return errors.New(\"a board has no document type or entity declarations\")", "return nil")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
 mutate "a picture of a board is not what it says" internal/document/board_style.go \
-  's.replace("found == svgType || !slices.Contains(pictureTypes, found)", "found == \"\"")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("found != svgType \x26\x26 slices.Contains(pictureTypes, found)", "found != \"\"")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
 mutate "a custom shape of a board names a picture" internal/document/board_style.go \
   's.replace("strings.EqualFold(t.Name.Local, \"image\") || ", "")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
 mutate "a compressed page inflates without a limit" internal/document/board.go \
@@ -7323,8 +7323,8 @@ mutate "a page takes a board" internal/pages/kinds.go \
   's.replace("if kind != KindWhiteboard \x26\x26 document.HasBoard(doc) {", "if false {")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a whiteboard is published like a page" internal/pages/versions.go \
   's.replace("\t\tif p.Kind == KindWhiteboard {\n\t\t\treturn errWhiteboardText()\n\t\t}", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
-mutate "a whiteboard takes a draft" internal/pages/versions.go \
-  's.replace("\tif p.Kind == KindWhiteboard {\n\t\treturn Draft{}, errWhiteboardText()\n\t}", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a whiteboard takes a draft" internal/pages/kinds.go \
+  's.replace("\tif kind == KindWhiteboard {\n\t\treturn errWhiteboardText()\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a whiteboard is made without the drawing service" internal/pages/pages.go \
   's.replace("if !s.hasDrawingService {", "if false {")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
 mutate "a whiteboard is made in a controlled space" internal/pages/whiteboard.go \
