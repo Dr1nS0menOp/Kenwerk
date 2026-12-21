@@ -391,6 +391,21 @@ func TestAConnectionReachesNoMoreThanItsScopesAndSpaces(t *testing.T) {
 	c.offersOnlyReading()
 }
 
+// TestAConnectionThatChangesSomethingStillNeedsTheScopeOfTheRoute: a connection granted a scope
+// that changes is offered the full call_api, and the router's check of the route's scope against
+// what the grant holds is all that keeps it from editing a page (spec 129, section 5.1).
+func TestAConnectionThatChangesSomethingStillNeedsTheScopeOfTheRoute(t *testing.T) {
+	e := newEnv(t)
+	w := e.twoSpaces()
+	conn := e.registerApp(admin(e)).connect(w.owner, []string{"content:read", "account:write"}, nil)
+	c := e.httpMCPClient(conn.access)
+	text, failed := c.call("call_api", map[string]any{"method": "PATCH", "path": "/api/v1/pages/" + w.pageIn,
+		"body": map[string]any{"title": "Changed"}})
+	if !failed || !strings.Contains(text, "page:write") {
+		t.Fatalf("a connection without content:write edited a page: %v %s", failed, text)
+	}
+}
+
 // offersOnlyReading checks that a read-only connection lists the tools that read only (AC-13).
 func (c *mcpClient) offersOnlyReading() {
 	c.e.t.Helper()

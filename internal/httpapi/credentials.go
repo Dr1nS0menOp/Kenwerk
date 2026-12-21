@@ -37,10 +37,6 @@ const (
 	limitRisky      = "deletes_and_sharing"
 )
 
-// riskyScopes are the scopes of what deletes, shares or changes access, which the strictest
-// limit of an assistant counts.
-var riskyScopes = []string{identity.ScopeContentDelete, identity.ScopeContentShare, identity.ScopeSpacesManage}
-
 // credentialLimits are the counters of spec 096.
 type credentialLimits struct {
 	person  *limiter
@@ -74,7 +70,7 @@ func (s *Server) overLimit(r *http.Request, a Access, p *identity.Principal) str
 		return ""
 	case !s.credentialLimits.changes.allow(token):
 		return limitChanges
-	case slices.Contains(riskyScopes, a.scope) && !s.credentialLimits.risky.allow(token):
+	case identity.ScopeIs(a.scope, identity.ClassRisky) && !s.credentialLimits.risky.allow(token):
 		return limitRisky
 	}
 	return ""
@@ -88,13 +84,13 @@ func (s *Server) tokenMayGoOn(w http.ResponseWriter, r *http.Request, a Access, 
 		s.refuseRate(w, r, p, limit)
 		return false
 	}
-	if a.scope != identity.ScopeAny && !slices.Contains(p.Scopes, a.scope) {
-		return s.refuseToken(w, r, p, a.scope, "token_scope", "This token does not have the scope "+a.scope+".")
+	if a.scope != identity.ScopeAny && !p.Holds(a.scope) {
+		return s.refuseScope(w, r, p, a.scope)
 	}
 	if p.Spaces != nil && (spaceBoundless[r.Pattern] || identity.IsAdminScope(a.scope)) {
 		return s.refuseToken(w, r, p, a.scope, "token_spaces", "This token is limited to some spaces, and this is not in one.")
 	}
-	if p.Assistant && !s.assistantMayGoOn(w, r) {
+	if p.Assistant && !s.assistantMayGoOn(w, r, a.scope) {
 		return false
 	}
 	p.UsesOldWrite = p.HeldThroughOldWrite(a.scope)
@@ -102,8 +98,10 @@ func (s *Server) tokenMayGoOn(w http.ResponseWriter, r *http.Request, a Access, 
 }
 
 // assistantMayGoOn applies what holds for every credential of an assistant, whatever its scopes:
-// the instance's switch (spec 096, D30). It answers the request when it refuses.
-func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request) bool {
+// the instance's switch (spec 096, D30). A read-only instance leaves an assistant what neither
+// changes nor exports (spec 129, D22), so an export is refused though it is a read. It answers the
+// request when it refuses.
+func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request, scope string) bool {
 	mode, err := s.assistantsMode(r.Context())
 	if err != nil {
 		s.internalError(w, r, err)
@@ -113,6 +111,8 @@ func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request) bool {
 	case mode == settings.AssistantsOff:
 		writeError(w, http.StatusForbidden, "assistants_off", "An administrator turned assistants off.")
 	case mode == settings.AssistantsReadOnly && !isRead(r):
+		writeError(w, http.StatusForbidden, "assistants_read_only", "An administrator set assistants to read only.")
+	case mode == settings.AssistantsReadOnly && identity.ScopeIs(scope, identity.ClassExports):
 		writeError(w, http.StatusForbidden, "assistants_read_only", "An administrator set assistants to read only.")
 	default:
 		return true
@@ -153,34 +153,53 @@ func (s *Server) administrationThroughAssistants(r *http.Request) (bool, error) 
 }
 
 // scopesInMode are the scopes of a credential that the instance's switch for assistants leaves:
-// on a read-only instance only those that read.
+// on a read-only instance those that neither change nor export.
 func scopesInMode(scopes []string, mode string) []string {
 	if mode != settings.AssistantsReadOnly {
 		return scopes
 	}
 	return slices.DeleteFunc(slices.Clone(scopes), func(scope string) bool {
-		return changes(scope) || scope == identity.ScopeContentExport
+		return changes(scope) || identity.ScopeIs(scope, identity.ClassExports)
 	})
 }
 
-// refuseToken audits and answers a refusal for scope or spaces, and reports false.
+// refuseScope audits and answers a refusal for a scope the token lacks, and reports false. The
+// challenge names the granular scope, the least that would do, so a client that asks again asks
+// for no more; the body names the classic scope that would do as well (spec 129, D16).
+func (s *Server) refuseScope(w http.ResponseWriter, r *http.Request, p *identity.Principal, scope string) bool {
+	if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, scope); err != nil {
+		s.fail(w, r, err)
+		return false
+	}
+	classic := identity.ClassicScopeOf(scope)
+	code, message := "token_scope", "This token lacks the scope "+scope+" (part of "+classic+")."
+	if changes(scope) && !p.Granted().ContainsFunc(changes) {
+		// A token that changes nothing says so in the words it always used.
+		code, message = "token_read_only", "This token can only read. It lacks the scope "+scope+" (part of "+classic+")."
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`"`)
+	var b errorBody
+	b.Error.Code, b.Error.Message, b.Error.Scope, b.Error.ClassicScope = code, message, scope, classic
+	writeJSON(w, http.StatusForbidden, b)
+	return false
+}
+
+// refuseToken audits and answers a refusal that names no scope, such as the space limit, and
+// reports false.
 func (s *Server) refuseToken(w http.ResponseWriter, r *http.Request, p *identity.Principal, scope, code, message string) bool {
 	if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, scope); err != nil {
 		s.fail(w, r, err)
 		return false
 	}
-	if changes(scope) && !slices.ContainsFunc(p.Scopes, changes) {
-		// A token that changes nothing says so in the words it always used.
-		code, message = "token_read_only", "This token can only read."
-	}
 	writeError(w, http.StatusForbidden, code, message)
 	return false
 }
 
-// changes says whether a scope lets a token change anything.
+// changes says whether a scope lets a token change anything without asking. A change of
+// Administration only asks, and a person approves it (spec 096, MC5), so a token of admin:write
+// alone still counts as one that can only read, as it always did.
 func changes(scope string) bool {
-	return scope != identity.ScopeContentRead && scope != identity.ScopePeopleRead && scope != identity.ScopeAccountRead &&
-		scope != identity.ScopeContentExport && !identity.IsAdminScope(scope)
+	return identity.ScopeIs(scope, identity.ClassChanges) && !identity.IsAdminScope(scope)
 }
 
 // refuseRate answers 429 with when to try again, and notes it in the audit log once a minute

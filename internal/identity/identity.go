@@ -88,6 +88,8 @@ type Principal struct {
 	// a token made before spec 096 are the old words.
 	Scopes       []string
 	storedScopes []string
+	// granted is the set of granular scopes the token holds, which the router checks (spec 129).
+	granted ScopeSet
 	// Spaces limits the token to these spaces; nil is every space its person reaches.
 	Spaces []uuid.UUID
 	// Assistant marks a token made for an assistant.

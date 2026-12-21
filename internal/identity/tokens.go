@@ -41,6 +41,10 @@ type Token struct {
 	CanWrite bool      `json:"can_write"`
 	// Scopes are what the token holds, with the words of an older token as their bundles.
 	Scopes []string `json:"scopes"`
+	// Style is classic, granular or mixed, by what the token stores (spec 129, D8).
+	Style string `json:"style"`
+	// Granular are the granular scopes the token reaches (spec 129, section 5.2).
+	Granular []string `json:"granular"`
 	// Spaces limits the token to these spaces; empty means every space its person reaches.
 	Spaces []uuid.UUID `json:"spaces"`
 	// Assistant marks a token made for an assistant (spec 096).
@@ -73,22 +77,20 @@ func (in NewToken) scopes() ([]string, error) {
 		}
 	}
 	var held []string
+	granular := ChoosableGranularScopes()
 	for _, scope := range asked {
 		switch {
 		case newTokenWords[scope] != nil:
 			held = append(held, newTokenWords[scope]...)
-		case slices.Contains(ChoosableScopes, scope):
+		case slices.Contains(ChoosableScopes, scope), slices.Contains(granular, scope):
 			held = append(held, scope)
 		default:
-			return nil, apperr.Invalid("A scope is one of " + strings.Join(ChoosableScopes, ", ") + ", or read, write, export or admin.")
+			return nil, apperr.Invalid("A scope is one of " + scopeChoices() + ", or read, write, export or admin.")
 		}
 	}
-	var out []string
-	for _, scope := range allHeldScopes {
-		if slices.Contains(held, scope) {
-			out = append(out, scope)
-		}
-	}
+	// What is stored is what was chosen, classic and granular alike, each once, in the order of
+	// ExpandScopes: a classic scope keeps growing with its kind of work (spec 129, D6 and D8).
+	out := ExpandScopes(held)
 	if len(in.Spaces) > 0 && slices.ContainsFunc(out, IsAdminScope) {
 		return nil, apperr.Invalid("A token limited to some spaces cannot reach Administration.")
 	}
@@ -140,11 +142,10 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 		return Token{}, "", err
 	}
 	secret := tokenPrefix + randomToken()
-	t := Token{ID: ids.New(), Name: in.Name, CanWrite: slices.Contains(scopes, ScopeContentWrite), Scopes: scopes,
-		Spaces: in.Spaces, Assistant: in.Assistant, ExpiresAt: in.ExpiresAt, CreatedAt: s.now()}
-	if t.Spaces == nil {
-		t.Spaces = []uuid.UUID{}
-	}
+	// Spaces is never nil, so the answer says [] for a token of every space.
+	t := Token{ID: ids.New(), Name: in.Name, CanWrite: writesContent(scopes), Spaces: append([]uuid.UUID{}, in.Spaces...),
+		Assistant: in.Assistant, ExpiresAt: in.ExpiresAt, CreatedAt: s.now()}
+	t.describeScopes(scopes)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := refuseExamplePerson(ctx, tx, userID); err != nil {
 			return err
@@ -166,12 +167,23 @@ func (s *Service) createTokenFor(ctx context.Context, c Caller, userID uuid.UUID
 			return err
 		}
 		return s.record(ctx, tx, c, "token.created", "user", userID.String(), map[string]any{"token_id": t.ID,
-			"can_write": t.CanWrite, "scopes": t.Scopes, "space_ids": t.Spaces, "assistant": t.Assistant})
+			"can_write": t.CanWrite, "scopes": t.Scopes, "style": t.Style, "space_ids": t.Spaces, "assistant": t.Assistant})
 	})
 	if err != nil {
 		return Token{}, "", err
 	}
 	return t, secret, nil
+}
+
+// describeScopes fills in what a token holds from what it stores: the names, the style and the
+// granular expansion.
+func (t *Token) describeScopes(stored []string) {
+	t.Scopes, t.Style, t.Granular = ExpandScopes(stored), ScopeStyleOf(stored), GrantedScopes(stored).Names()
+}
+
+// writesContent says whether stored scopes write content in any way, as can_write always said.
+func writesContent(stored []string) bool {
+	return GrantedScopes(stored).ContainsFunc(func(name string) bool { return ClassicScopeOf(name) == ScopeContentWrite })
 }
 
 // makerOf is who makes a token, for the four eyes of a service account's pending actions (spec
@@ -236,7 +248,7 @@ func (s *Service) Tokens(ctx context.Context, userID uuid.UUID) ([]Token, error)
 		var t Token
 		var stored []string
 		err := r.Scan(&t.ID, &t.Name, &t.CanWrite, &stored, &t.Spaces, &t.Assistant, &t.ExpiresAt, &t.CreatedAt, &t.LastUsedAt)
-		t.Scopes = ExpandScopes(stored)
+		t.describeScopes(stored)
 		return t, err
 	})
 	if out == nil {
@@ -317,7 +329,7 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (Princip
 	if err := s.refuseRestingToken(ctx, ofProvider, p.User.ID); err != nil {
 		return Principal{}, err
 	}
-	p.ViaToken, p.TokenID, p.Scopes = true, id, ExpandScopes(p.storedScopes)
+	p.ViaToken, p.TokenID, p.Scopes, p.granted = true, id, ExpandScopes(p.storedScopes), GrantedScopes(p.storedScopes)
 	// At most once a minute, like a session: a script must not write on each call. The
 	// audit log shows when a token was in use (SEC-807), and a token that cannot be
 	// recorded does not get used.
@@ -345,11 +357,22 @@ type GrantRef struct {
 
 // GrantPrincipal is the principal of an access token of a connection: the person, within the
 // scopes and spaces the person approved, always as an assistant (spec 096, MC4b). Every rule of
-// a token applies to it unchanged, the limits counting per connection.
-func GrantPrincipal(user User, grant GrantRef, scopes []string, spaces []uuid.UUID) Principal {
-	return Principal{User: user, ViaToken: true, TokenID: grant.ID, Scopes: scopes, storedScopes: scopes,
-		Spaces: spaces, Assistant: true, Grant: &grant}
+// a token applies to it unchanged, the limits counting per connection. stored are the scopes as
+// the grant stores them.
+func GrantPrincipal(user User, grant GrantRef, stored []string, spaces []uuid.UUID) Principal {
+	return Principal{User: user, ViaToken: true, TokenID: grant.ID, Scopes: ExpandScopes(stored), storedScopes: stored,
+		granted: GrantedScopes(stored), Spaces: spaces, Assistant: true, Grant: &grant}
 }
+
+// Holds says whether the credential holds a scope: a granular scope, or a classic one with every
+// granular scope it holds. A browser session holds no scope; it is not limited by them.
+func (p Principal) Holds(scope string) bool { return p.granted.Contains(scope) }
+
+// Granted is the set of granular scopes the credential holds.
+func (p Principal) Granted() ScopeSet { return p.granted }
+
+// ScopeStyle is the style of the credential by what it stores (spec 129, D8).
+func (p Principal) ScopeStyle() string { return ScopeStyleOf(p.storedScopes) }
 
 // Via names the credential of a principal for the audit log, or nil for a browser session.
 func (p Principal) Via() *audit.Via {
@@ -386,10 +409,12 @@ func (s *Service) RecordTokenRateLimited(ctx context.Context, c Caller, tokenID 
 	})
 }
 
-// RecordTokenRefused notes in the audit log that a token tried what it may not.
+// RecordTokenRefused notes in the audit log that a token tried what it may not: the granular scope
+// of the route, and the classic scope it lies inside (spec 129, section 9).
 func (s *Service) RecordTokenRefused(ctx context.Context, c Caller, tokenID uuid.UUID, scope string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return s.record(ctx, tx, c, "token.refused", "user", c.UserID.String(), map[string]any{"token_id": tokenID, "scope": scope})
+		return s.record(ctx, tx, c, "token.refused", "user", c.UserID.String(), map[string]any{"token_id": tokenID, "scope": scope,
+			"classic_scope": ClassicScopeOf(scope)})
 	})
 }
 

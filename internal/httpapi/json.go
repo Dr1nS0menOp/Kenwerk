@@ -18,6 +18,10 @@ type errorBody struct {
 		Message string `json:"message"`
 		// Fields names the refused fields of a form, each with why (spec 074, TPL-324).
 		Fields []apperr.FieldProblem `json:"fields,omitempty"`
+		// Scope and ClassicScope name what a token lacks, on a refusal for scope alone: the granular
+		// scope of the route and the classic scope that would do as well (spec 129, D16).
+		Scope        string `json:"scope,omitempty"`
+		ClassicScope string `json:"classic_scope,omitempty"`
 	} `json:"error"`
 }
 

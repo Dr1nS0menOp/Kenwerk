@@ -5,6 +5,8 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -69,15 +71,54 @@ func gateAnswer(out string) string {
 
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 
-// gateTokens are the tokens the walk over the route table uses, each of its own person where
-// the limits per person would otherwise count them together.
-type gateTokens struct {
-	exact, allBut, words map[string]string
-	limited              string
-	notAdmin             []string
+// classicBefore reads the frozen copy of the classic scope every route had before wave TK2 (spec
+// 129, D4). It is never regenerated from the code, so the walk proves that a classic token reaches
+// exactly the routes it reached.
+func classicBefore(t *testing.T) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile("../httpapi/testdata/classic-route-scopes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			pattern, classic, _ := strings.Cut(line, "\t")
+			out[pattern] = classic
+		}
+	}
+	return out
 }
 
-func (e *env) gateTokens() gateTokens {
+// gateTokens are the tokens the walk over the route table uses, each of its own person where
+// the limits per person would otherwise count them together. granularExact and granularAllBut hold,
+// per granular scope, a token with exactly it and one with every other granular scope.
+type gateTokens struct {
+	exact, allBut, words          map[string]string
+	granularExact, granularAllBut map[string]string
+	limited                       string
+	notAdmin                      []string
+}
+
+// tokensPerGateOwner keeps each owner of the walk below the 25 tokens an account may hold.
+const tokensPerGateOwner = 20
+
+// granularGateTokens makes the tokens of the walk for every granular scope of the routes.
+func (e *env) granularGateTokens(g *gateTokens, granular []string, perms []string) {
+	e.t.Helper()
+	g.granularExact, g.granularAllBut = map[string]string{}, map[string]string{}
+	var exactOwner, allButOwner *user
+	for i, scope := range granular {
+		if i%tokensPerGateOwner == 0 {
+			exactOwner = e.user(fmt.Sprintf("granular-exact-%d@example.com", i), perms...)
+			allButOwner = e.user(fmt.Sprintf("granular-all-but-%d@example.com", i), perms...)
+		}
+		g.granularExact[scope] = e.tokenWith(exactOwner, []string{scope}, "")
+		g.granularAllBut[scope] = e.tokenWith(allButOwner, slices.DeleteFunc(slices.Clone(granular), func(s string) bool { return s == scope }), "")
+	}
+}
+
+func (e *env) gateTokens(granular []string) gateTokens {
 	e.t.Helper()
 	perms := []string{identity.PermUseProduct, identity.PermCreateSpace}
 	exactOwner, otherOwner, limitedOwner := e.user("exact@example.com", perms...), e.user("other@example.com", perms...),
@@ -95,17 +136,19 @@ func (e *env) gateTokens() gateTokens {
 	for word := range oldWords {
 		g.words[word] = e.tokenWith(e.user(word+"@example.com", perms...), []string{word}, "")
 	}
+	e.granularGateTokens(&g, granular, perms)
 	return g
 }
 
-// gateRoute is one route of the walk, with a way to ask it as a token.
+// gateRoute is one route of the walk, with a way to ask it as a token. classic is the scope the
+// route needed before wave TK2, granular the one it needs now.
 type gateRoute struct {
-	e           *env
-	pattern     string
-	scope       string
-	sessionOnly bool
-	method      string
-	path        string
+	e                 *env
+	pattern           string
+	classic, granular string
+	sessionOnly       bool
+	method            string
+	path              string
 }
 
 func (r gateRoute) answer(token string) string {
@@ -133,22 +176,24 @@ func (r gateRoute) expect(who, got string, pass bool) {
 
 func (r gateRoute) check(g gateTokens) {
 	r.e.t.Helper()
-	if r.scope == "any" {
+	if r.classic == "any" {
 		r.everyTokenPasses(g)
 		return
 	}
-	if r.scope != "none" {
-		r.expect("exactly "+r.scope, r.answer(g.exact[r.scope]), true)
-		r.expect("every scope but "+r.scope, r.answer(g.allBut[r.scope]), false)
+	if r.classic != "none" {
+		r.expect("exactly "+r.classic, r.answer(g.exact[r.classic]), true)
+		r.expect("every scope but "+r.classic, r.answer(g.allBut[r.classic]), false)
+		r.expect("exactly "+r.granular, r.answer(g.granularExact[r.granular]), true)
+		r.expect("every granular scope but "+r.granular, r.answer(g.granularAllBut[r.granular]), false)
 	}
 	outside := outsideEverySpace.MatchString(r.pattern)
 	got := r.answer(g.limited)
-	r.expect("a token limited to a space", got, slices.Contains(g.notAdmin, r.scope) && !outside)
+	r.expect("a token limited to a space", got, slices.Contains(g.notAdmin, r.classic) && !outside)
 	if outside && !r.sessionOnly && got != "token_spaces" {
 		r.e.t.Errorf("%s with a token limited to a space: %q, want token_spaces", r.pattern, got)
 	}
 	for word, token := range g.words {
-		r.expect("the old word "+word, r.answer(token), slices.Contains(oldWords[word], r.scope))
+		r.expect("the old word "+word, r.answer(token), slices.Contains(oldWords[word], r.classic))
 	}
 }
 
@@ -163,19 +208,26 @@ func (r gateRoute) everyTokenPasses(g gateTokens) {
 	for word, token := range g.words {
 		tokens["the old word "+word] = token
 	}
+	for scope, token := range g.granularExact {
+		tokens["exactly "+scope] = token
+	}
 	for who, token := range tokens {
 		r.expect(who, r.answer(token), true)
 	}
 }
 
-// TestATokenReachesOnlyWhatItsScopesAndSpacesAllow walks the real route table (AC-1, AC-3,
-// AC-15): for every route, a token with exactly its scope passes the token check, a token with
-// every other scope does not, a token limited to a space does not reach a route outside every
-// space or below Administration, and a token of each old word reaches what that word reached.
-// A route added later is covered the moment it exists.
+// TestATokenReachesOnlyWhatItsScopesAndSpacesAllow walks the real route table (spec 096 AC-1,
+// AC-3, AC-15; spec 129 AC-1 to AC-3): for every route, a token with exactly the classic scope the
+// route needed before wave TK2 passes the token check and a token with every other classic scope
+// does not, so every classic token reaches exactly what it reached; a token with exactly the
+// route's granular scope passes and a token with every other granular scope does not; a token
+// limited to a space does not reach a route outside every space or below Administration; and a
+// token of each old word reaches what that word reached. A route added later is covered the moment
+// it exists, with the classic scope its granular scope lies inside.
 func TestATokenReachesOnlyWhatItsScopesAndSpacesAllow(t *testing.T) {
 	e := newEnv(t)
-	g := e.gateTokens()
+	before := classicBefore(t)
+	g := e.gateTokens(granularScopesOfRoutes(e))
 	checked := 0
 	for _, r := range e.app.Routes() {
 		method, path, found := strings.Cut(r.Pattern, " ")
@@ -184,7 +236,7 @@ func TestATokenReachesOnlyWhatItsScopesAndSpacesAllow(t *testing.T) {
 		}
 		checked++
 		rule := r.Access.String()
-		gateRoute{e: e, pattern: r.Pattern, scope: r.Access.Scope(), method: method,
+		gateRoute{e: e, pattern: r.Pattern, classic: classicOf(before, r), granular: r.Access.Scope(), method: method,
 			path: pathParam.ReplaceAllString(path, ids.New().String()),
 			// A route that asks is reached through the person's approval, so the token check decides
 			// it as for any other route (spec 096, MC5).
@@ -193,6 +245,26 @@ func TestATokenReachesOnlyWhatItsScopesAndSpacesAllow(t *testing.T) {
 	if checked < 500 {
 		t.Fatalf("only %d routes checked", checked)
 	}
+}
+
+// granularScopesOfRoutes are the granular scopes the routes name, each once.
+func granularScopesOfRoutes(e *env) []string {
+	var granular []string
+	for _, r := range e.app.Routes() {
+		if scope := r.Access.Scope(); identity.IsGranularScope(scope) && !slices.Contains(granular, scope) {
+			granular = append(granular, scope)
+		}
+	}
+	return granular
+}
+
+// classicOf is the classic scope a route had before TK2, or for a later route the classic scope its
+// granular scope lies inside.
+func classicOf(before map[string]string, r httpapi.Route) string {
+	if classic, frozen := before[r.Pattern]; frozen {
+		return classic
+	}
+	return r.Access.ClassicScope()
 }
 
 // TestTheScopeTableHoldsOnlyRealRoutes refuses a line of the table that outlived its route.
@@ -254,7 +326,7 @@ func TestTheWriteScopeNoLongerCoversWhatReachesOutside(t *testing.T) {
 	e := newEnv(t)
 	scopes := map[string]string{}
 	for _, r := range e.app.Routes() {
-		scopes[r.Pattern] = r.Access.Scope()
+		scopes[r.Pattern] = r.Access.ClassicScope()
 	}
 	for pattern, scope := range scopesThatMustHold {
 		if scopes[pattern] != scope {
@@ -278,11 +350,12 @@ func TestEveryRouteBelowAdministrationNeedsAnAdministrationScope(t *testing.T) {
 	e := newEnv(t)
 	for _, r := range e.app.Routes() {
 		_, path, _ := strings.Cut(r.Pattern, " ")
-		scope := r.Access.Scope()
+		scope := r.Access.ClassicScope()
 		if scope == "" || scope == "none" || administrationBeyondItsPath[r.Pattern] {
 			continue
 		}
-		if strings.HasPrefix(path, "/api/v1/admin/") != strings.HasPrefix(scope, "admin:") {
+		if strings.HasPrefix(path, "/api/v1/admin/") != strings.HasPrefix(scope, "admin:") ||
+			strings.HasPrefix(scope, "admin:") != strings.HasPrefix(r.Access.Scope(), "admin.") {
 			t.Errorf("%s has scope %s", r.Pattern, scope)
 		}
 	}

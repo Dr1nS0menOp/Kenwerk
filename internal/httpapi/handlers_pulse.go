@@ -4,7 +4,6 @@ package httpapi
 
 import (
 	"net/http"
-	"slices"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
@@ -61,12 +60,12 @@ func (s *Server) handlePulse(w http.ResponseWriter, r *http.Request) {
 }
 
 // headerFooterRevisionFor is the version of the header and footer for someone who may read them,
-// as GET /header-footer holds it (PermUseProduct, and content:read of a token), and empty for anyone
+// as GET /header-footer holds it (PermUseProduct, and its scope installation:read for a token), and empty for anyone
 // else. The version comes first because it needs no statement and is empty while the part is off:
 // the permission, which costs one, is only asked for when there is something to name.
 func (s *Server) headerFooterRevisionFor(r *http.Request, caller identity.Caller) (string, error) {
 	// A token with account:read alone gets the pulse but may not read the band, so it learns nothing of it.
-	if p := PrincipalFrom(r.Context()); p != nil && p.ViaToken && !slices.Contains(p.Scopes, identity.ScopeContentRead) {
+	if p := PrincipalFrom(r.Context()); p != nil && p.ViaToken && !p.Holds(routeScopes["GET /api/v1/header-footer"]) {
 		return "", nil
 	}
 	revision, err := s.deps.HeaderFooter.Revision(r.Context())

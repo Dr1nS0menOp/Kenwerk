@@ -71,10 +71,11 @@ const securityCountsSQL = `WITH admins AS (
 		(SELECT count(*) FROM tokens WHERE unused AND administration)`
 
 // storedReaching lists what a token may have stored that holds a scope for which reaches is
-// true: the scope itself, or a word of a token made before spec 096 whose bundle holds one.
+// true: the scope itself, classic or granular, or a word of a token made before spec 096 whose
+// bundle holds one.
 func storedReaching(reaches func(string) bool) []string {
 	var out []string
-	for _, scope := range allHeldScopes {
+	for _, scope := range slices.Concat(allHeldScopes, releaseScopes.names(GrantedScopes(allHeldScopes))) {
 		if reaches(scope) {
 			out = append(out, scope)
 		}
@@ -92,7 +93,7 @@ func storedReaching(reaches func(string) bool) []string {
 // may go unused before it counts as not in use. The route requires administrator.
 func (s *Service) SecurityCounts(ctx context.Context, unusedAfter time.Duration) (SecurityCounts, error) {
 	var c SecurityCounts
-	writes := func(scope string) bool { return scope == ScopeContentWrite }
+	writes := func(scope string) bool { return ClassicScopeOf(scope) == ScopeContentWrite }
 	err := s.pool.QueryRow(ctx, securityCountsSQL, PermAdministrator, storedReaching(IsAdminScope), storedReaching(writes),
 		s.now().Add(-unusedAfter)).Scan(
 		&c.Administrators, &c.LocalAdminsWithoutPasskey, &c.LocalAdminsWithoutFactor, &c.LocalWithoutFactor,

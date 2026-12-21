@@ -1,6 +1,6 @@
 # 129: Scopes for API tokens in two styles, classic and granular (waves TK2 to TK4)
 
-Status: study and plan (2026-12-20). Nothing is built. The product owner decided on 2026-12-20 that tokens get scopes in two styles, a few broad ones and fine ones per resource and action, and that this comes **before 1.0**. Every other decision below was made on the product owner's behalf on 2026-12-20 and may be overruled; the questions at the end ask for the ones that matter most.
+Status: TK2, the authorization core, built (2026-12-20); TK3 and TK4 planned. The product owner decided on 2026-12-20 that tokens get scopes in two styles, a few broad ones and fine ones per resource and action, and that this comes **before 1.0**. Every other decision below was made on the product owner's behalf on 2026-12-20 and may be overruled; the questions at the end ask for the ones that matter most.
 Phase: 1.0 (the product owner, 2026-12-20).
 Lines: ACC-019, ACC-079, ACC-083, ADM-194, ADM-195 (extended); ACC-177 to ACC-185 (new); PLT-037, PLT-047 (the scopes of connected apps and of MCP, extended).
 ADR: ADR-064 (provisional; ADR-063 and spec 128 may be taken by a study written the same day, and the lander renumbers).
@@ -159,16 +159,16 @@ The 74 scopes. "Routes" counts every route that names it, "token now" those a to
 | `member` | share (6, 4) | content:share | Letting people in: guests of a space, members of a group, invitation requests | space.invite_guests, group.manage_members |
 | `site` | read (5, 5), share (8, 8) | content | Published sites | site.publish |
 | `release` | read (8, 8), manage (16, 16) | content, spaces:manage | Publishing of a space: releases, linking, leaving pages out | space.release, space.administer |
-| `automation` | read (13, 13), write (1, 1), manage (12, 9) | content, spaces:manage | Rules, their runs and webhooks; running a rule by hand; making and changing rules and webhooks | space.automation |
+| `automation` | read (14, 14), write (1, 1), manage (12, 9) | content, spaces:manage | Rules, their runs and webhooks; running a rule by hand; making and changing rules and webhooks | space.automation |
 | `trash` | read (2, 2), manage (5, 4) | content, spaces:manage | The trash of a space, orphaned pages, deleting unused files | space.administer |
 | `person` | read (11, 10) | people:read | The directory, people, follows, groups | view_profiles, group.manage_members |
 | `profile` | read (3, 2), write (13, 6) | account | Your profile, e-mail, picture, absence, follows, contact form, logging out | |
 | `notification` | read (3, 3), write (4, 4) | account | Your notifications and their settings | |
 | `preference` | read (4, 4), write (2, 2) | account | Your preferences, favourites, watches list, pulse | |
 | `admin.overview` | read (8, 4) | admin:read | Attention, summary, reports, security overview | administrator |
-| `admin.users` | read (7, 0), write (19, 0) | admin:read, admin:write | Users, sessions, invitations | administrator |
-| `admin.groups` | read (3, 0), write (7, 0) | admin | Groups | administrator |
-| `admin.permissions` | read (4, 1), write (7, 0) | admin | Global permissions, permission sets, roles | administrator |
+| `admin.users` | read (7, 0), write (18, 0) | admin:read, admin:write | Users, sessions, invitations; writing includes resetting a person's password and second factors and ending their sessions | administrator |
+| `admin.groups` | read (3, 0), write (6, 0) | admin | Groups, their members and owners | administrator |
+| `admin.permissions` | read (4, 1), write (9, 0) | admin | Global permissions of people and groups (who is an administrator), permission sets, roles | administrator |
 | `admin.settings` | read (17, 15), write (31, 0) | admin | Settings, features, look, mail, connections, contact, analytics | administrator, system_administrator |
 | `admin.content` | read (6, 4), write (16, 2) | admin | Templates of the instance, bundles, example space, recovering pages and spaces, storage, imports from Confluence | administrator |
 | `admin.automation` | read (7, 5), write (7, 0) | admin | Rules, runs and webhooks of the instance, workflow templates | administrator |
@@ -352,7 +352,7 @@ The rule: leave room for four times today's database work, and say each feature'
 
 | Path | Database work | CPU |
 |---|---|---|
-| Every API and `/mcp` request with a token | none added: the token is read in the one query of `AuthenticateToken` as today | expanding the stored names into a set of 74 bits, under a microsecond; the route's scope is fixed at registration, and the check is one bit test |
+| Every API and `/mcp` request with a token | none added: the token is read in the one query of `AuthenticateToken` as today | expanding the stored names into a set of 74 bits and the list of names, measured in TK2 at about 2 µs and 4 allocations per authenticated request; the route's scope is fixed at registration, and the check is a bit test of about 20 ns |
 | Refusal for scope | as today: one audit insert at most once a minute per token | |
 | `POST /me/tokens`, the service account's token | as today | validating up to 87 names against the catalogue |
 | `GET /scopes` | none: the catalogue is data in the binary | one JSON answer, cacheable for the life of the release |
@@ -360,6 +360,8 @@ The rule: leave room for four times today's database work, and say each feature'
 | Screens | one read of `GET /scopes` when the dialog opens | |
 
 Nothing here adds a query, a write or a lock on the paths of saving, reading or search (ARC-233), so the headroom of four times the database work is untouched. The stress test of 200 script and 200 assistant tokens (report of 2026-12-14) is run again in TK2 with half of them granular, and the result is written down before any claim.
+
+**Measured in TK2 (2026-12-21).** A local A/B on one machine: the binary before TK2 and the TK2 binary in turn on the same seeded database, 200 script and 200 assistant tokens at a pause of about a second each, three interleaved rounds of three minutes per binary. Before TK2, every token held `content:read`. With TK2, 100 script tokens held only granular scopes, and 100 assistant tokens held `content:read` plus a granular scope, because MCP tools ask for classic scopes until TK3. Across the rounds, the median p50, p95 and p99 of page reads, searches and `get_page` by token stay within the spread between rounds. Database queries per request were 14.53 before (range 14.53 to 14.68) and 14.64 with TK2 (range 14.60 to 14.68). TK2 shows no measurable change. This is a relative result on a small seed, with no capacity claim; the method and numbers are in `docs/reports/2026-12-20-wave-tk2.md`.
 
 ## 14. Tests
 
@@ -396,17 +398,17 @@ The parent rule skipped; a granular scope expanded to its parent (wider); a clas
 
 ## Acceptance criteria (planned)
 
-- [ ] Every route that names a scope names one granular scope whose parent is its classic scope today; the server refuses to start otherwise (TK2).
-- [ ] A token, assistant token or grant reaches a route only with the route's granular scope, held directly or through a classic scope or older word, and only when its person may; nothing else changes the outcome (TK2).
-- [ ] Every token made before this release reaches exactly what it reached (TK2).
-- [ ] A granular token never gains a scope added after it was made; a classic token does (TK2).
-- [ ] Every guard of section 1.2 decides by class, and a granular token is treated as its classic equal (TK2, TK3).
-- [ ] A refusal for scope names the granular scope in the challenge and both scopes in the body; at `/mcp`, every missing scope of a tool (TK2, TK3).
+- [x] Every route that names a scope names one granular scope whose parent is its classic scope today; the server refuses to start otherwise (TK2).
+- [x] A token, assistant token or grant reaches a route only with the route's granular scope, held directly or through a classic scope or older word, and only when its person may; nothing else changes the outcome (TK2).
+- [x] Every token made before this release reaches exactly what it reached (TK2).
+- [x] A granular token never gains a scope added after it was made; a classic token does (TK2).
+- [ ] Every guard of section 1.2 decides by class, and a granular token is treated as its classic equal (TK2, TK3). TK2: every guard but the screens' summary (TK4) and the scopes of MCP's tools (TK3).
+- [ ] A refusal for scope names the granular scope in the challenge and both scopes in the body; at `/mcp`, every missing scope of a tool (TK2, TK3). TK2: at `/api/v1`.
 - [ ] Apps may ask for granular scopes, and the consent screen shows and narrows them (TK3).
 - [ ] MCP tools need exactly their routes' granular scopes; a granular token sees exactly the tools it can use (TK3).
 - [ ] Create token offers Classic and Granular as described, for a person and for a service account, with pictures (TK4).
 - [ ] The lists show the style; Administration, Tokens filters by it (TK4).
-- [ ] `GET /scopes` answers the catalogue; `routes.txt` and `openapi.json` print both scopes (TK2).
+- [x] `GET /scopes` answers the catalogue; `routes.txt` and `openapi.json` print both scopes (TK2).
 
 ## How the product owner tests it
 
@@ -443,6 +445,21 @@ Decided on the product owner's behalf on 2026-12-20, may be overruled:
 - **D17. Expiry is unchanged by the style.** (Question 5.)
 - **D18. The catalogue is served at `GET /scopes`** and printed in `openapi.json`, so the screen and scripts read one list and the browser holds no second copy.
 - **D19. Wave names.** TK1 was spec 102; this spec builds TK2 to TK4.
+
+Decided on the product owner's behalf on 2026-12-20 while building TK2, may be overruled:
+
+- **D20. `scopes` keeps its meaning in every answer.** Tokens, the lists and `GET /me/credential` keep `scopes` as before (the stored names, an older word as its classic bundle) and add `granular` and `style` beside it, instead of turning `scopes` into the stored names as section 11 said, so `kenwerk mcp` and today's screens keep working unchanged.
+- **D21. "Changes" excludes Administration where it did.** The class *changes* holds every action but read and export, `admin.<area>:write` included (MCP's mark of a connection that can change). The read-only answer, the read-only instance and the reach filter of Administration, Tokens ask *changes* without *administration*, as they did: a change of Administration only asks, and a person approves it. A test of the classes of the thirteen classic scopes holds every guard's answer as it was; none changed.
+- **D22. A read-only instance leaves what neither changes nor exports,** for both styles, so `admin:write` and `admin.<area>:write` stay listed as `admin:write` did; every change is refused there anyway.
+- **D23. `admin.audit:read` cannot be chosen,** as `admin:audit` cannot: its routes are all session-only.
+- **D24. The style filter of `GET /admin/tokens` takes `classic`, `granular` and `mixed`,** the values of the `style` field, so a filter never hides a mixed token.
+- **D25. Checks beyond the route table use the granular scope of the matching route.** Who the accounts of an import are needs `admin.content:read`, as `GET /imports/{id}/mapping` does; running an import of a Confluence backup or a bundle needs `admin.content:write`; the version of the header and footer in the pulse needs `installation:read`, the scope of `GET /header-footer`. A classic token holds each exactly when it held the classic scope before.
+- **D26. The words of `GET /scopes` are English in TK2.** The server has no translations; the screens of TK4 take the words of every scope and resource from the web's translation files, keyed by the names the catalogue gives.
+- **D27. Until TK3, MCP keeps the classic scopes of its tools.** A granular token is offered `call_api` (in its read-only form when it changes nothing), `get_pending_action`, and the tools whose classic scopes it holds; `describe_api` lists a route when the connection holds its granular scope or its classic scope and prints both. Every tool is an inner request under the router's own check, so a granular token reaches through `/mcp` exactly what it reaches through the API.
+- **D28. Connected apps stay classic until TK3.** `OfferedScopes`, the consent screen and `scopes_supported` keep the classic scopes; the granular scopes a new token may hold are a list of their own, so TK2 offers apps nothing new. The OAuth flow of `openapi.json` with the words of every scope comes with TK3.
+- **D29. What a new token stores.** The names chosen, each once, classic scopes first in their fixed order and granular ones in the catalogue's; `can_write` says whether it writes content in any way, through `content:write` or a granular scope inside it.
+- **D30. Changing someone's global permissions needs `admin.permissions:write`, not the scope of users or groups.** `PUT /admin/users/{id}/permissions` and `PUT /admin/groups/{id}/permissions` decide who is an administrator, so they sit with the other permission routes; a token of `admin.users:write` or `admin.groups:write` alone cannot ask for that. Both scopes keep the parent `admin:write`, so no classic token changes. Because a granular scope is exact (D6), moving a route later would take a right from tokens already made; this is the last cheap moment, before any granular token exists. The words of `admin.users` now say that writing includes resetting a person's password and second factors and ending their sessions, the levers to take over an account. Decided on the product owner's behalf on 2026-12-21, after the review of TK2.
+- **D31. `GET /rule-templates`, which wave AT1 added, needs `automation:read`.** It lists the catalogue of rule templates and names no content, like its neighbour `GET /rule-values`, which has `automation:read`; both needed `content:read` before TK2, and `automation:read` lies inside it, so every classic token keeps its reach. It is not `template:read`: that resource is page templates, and a rule template is part of automation, made with `automation:manage` through the rules of a space. The automation resource now has 27 routes, and the route table 600 with a granular scope. Decided on the product owner's behalf on 2026-12-21, when TK2 was rebased onto AT1.
 
 ## Questions for the product owner
 

@@ -121,8 +121,10 @@ type apiRoute struct {
 	Method string `json:"method"`
 	Path   string `json:"path"`
 	Scope  string `json:"scope"`
-	Rule   string `json:"rule"`
-	Asks   bool   `json:"asks"`
+	// ClassicScope is the classic scope the route's granular scope lies inside (spec 129).
+	ClassicScope string `json:"classic_scope"`
+	Rule         string `json:"rule"`
+	Asks         bool   `json:"asks"`
 	// AsksWhen says which requests of the route wait for approval, when only some of them do.
 	AsksWhen string `json:"asks_when,omitempty"`
 }
@@ -132,10 +134,11 @@ type apiRoute struct {
 func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute, error) {
 	var description struct {
 		Paths map[string]map[string]struct {
-			Scope    string `json:"x-scope"`
-			Access   string `json:"x-access"`
-			Asks     bool   `json:"x-ask"`
-			AsksWhen string `json:"x-ask-when"`
+			Scope        string `json:"x-scope"`
+			ClassicScope string `json:"x-classic-scope"`
+			Access       string `json:"x-access"`
+			Asks         bool   `json:"x-ask"`
+			AsksWhen     string `json:"x-ask-when"`
 		} `json:"paths"`
 	}
 	if err := s.getInto(ctx, "/api/v1/openapi.json", &description); err != nil {
@@ -144,7 +147,8 @@ func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute
 	var out []apiRoute
 	for p, methods := range description.Paths {
 		for method, op := range methods {
-			r := apiRoute{Method: strings.ToUpper(method), Path: p, Scope: op.Scope, Rule: op.Access, Asks: op.Asks, AsksWhen: op.AsksWhen}
+			r := apiRoute{Method: strings.ToUpper(method), Path: p, Scope: op.Scope, ClassicScope: op.ClassicScope, Rule: op.Access,
+				Asks: op.Asks, AsksWhen: op.AsksWhen}
 			if r.reachable(held) {
 				out = append(out, r)
 			}
@@ -155,10 +159,11 @@ func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute
 }
 
 // reachable says whether a connection holding these scopes may call the route: a token reaches
-// it, or it asks, which a session-only route does through the person's approval.
+// it, or it asks, which a session-only route does through the person's approval. held names
+// classic and granular scopes alike, so the route's granular scope or its classic scope will do.
 func (r apiRoute) reachable(held []string) bool {
 	tokenMay := r.Asks || (!strings.HasPrefix(r.Rule, "session-only") && !strings.HasPrefix(r.Rule, "sensitive"))
-	scopeHeld := r.Scope == identity.ScopeAny || slices.Contains(held, r.Scope)
+	scopeHeld := r.Scope == identity.ScopeAny || slices.Contains(held, r.Scope) || slices.Contains(held, r.ClassicScope)
 	return tokenMay && scopeHeld && Classify(r.Method, r.Path).Class == ClassCallAPI
 }
 
