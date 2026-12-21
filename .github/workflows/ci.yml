@@ -603,8 +603,13 @@ jobs:
           tail -1 fuzz.txt
           exit "$status"
 
-  # The full Go mutation check (spec 037) in six shares, one runner each: every mutation runs in
-  # exactly one share. In one job it outgrew a runner, which ran out of disk after three hours.
+  # The full Go mutation check (spec 037) in sixteen shares, one runner each: every mutation runs
+  # in exactly one share. In one job it outgrew a runner, which ran out of disk after three hours.
+  # Size the shares by time: a mutation takes about 20 seconds of a share's runner (measured on the
+  # nightly run of 2026-12-21: 429 mutations in 140 minutes), and a share needs about 8 minutes of
+  # setting up first. With 3104 mutations, six shares of 518 needed about 180 minutes and were
+  # cancelled at the limit below every night; sixteen shares of 194 need about 75. Add shares as
+  # mutations are added, so that a share stays under about 100 minutes.
   nightly-mutation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -612,7 +617,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        share: [1, 2, 3, 4, 5, 6]
+        share: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     services:
       postgres:
         image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
@@ -626,8 +631,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
-      # The 6 is the length of the list of shares above.
-      MUTATION_SHARD: ${{ matrix.share }}/6
+      MUTATION_SHARD: ${{ matrix.share }}/${{ strategy.job-total }}
     steps:
       # Toolchains this job never uses, for room: every mutation compiles its own variant of
       # the code into Go's build cache, which the script empties when the disk runs low.

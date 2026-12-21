@@ -7,6 +7,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -425,7 +426,9 @@ func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error
 	if s.answerBusyPool(w, r) || s.answerClientGone(w, r, err) {
 		return
 	}
-	s.deps.Log.Error("request failed", "error", err, "request_id", RequestIDFrom(r.Context()))
+	// The text of an error can hold what a person typed, such as a name in a request, so it is made
+	// safe for a line of the log (CodeQL go/log-injection). The request id is made by withRequestID.
+	s.deps.Log.Error("request failed", "error", logText(fmt.Sprint(err)), "request_id", RequestIDFrom(r.Context()))
 	writeError(w, http.StatusInternalServerError, "internal_error", "Something went wrong.")
 }
 

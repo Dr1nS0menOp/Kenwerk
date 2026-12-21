@@ -25,6 +25,7 @@ targets=(
   ./internal/exchange/ FuzzHTMLImport 60
   ./internal/scim/ FuzzParseFilter 30
   ./internal/search/ FuzzParseQuery 30
+  ./internal/search/ FuzzStrictQueryIsEitherRefusedOrReadAsTheBoxReadsIt 30
   ./internal/exchange/ FuzzImportArchive 60
   ./internal/exchange/ FuzzConfluenceCSV 60
   ./internal/exchange/ FuzzStorageFormat 60
