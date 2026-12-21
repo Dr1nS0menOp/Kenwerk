@@ -1,0 +1,108 @@
+{
+  "pageToFrame": {
+    "eventsAfter": [
+      "raw: {\"error\":\"unknownMessage\",\"data\":\"{\\\"action\\\":\\\"nonsense\\\",\\\"x\\\":1}\"}"
+    ]
+  },
+  "dialogEvents": [],
+  "anchorsInDom": [
+    {
+      "href": null,
+      "text": "File"
+    },
+    {
+      "href": null,
+      "text": "Edit"
+    },
+    {
+      "href": null,
+      "text": "View"
+    },
+    {
+      "href": null,
+      "text": "Arrange"
+    },
+    {
+      "href": null,
+      "text": "Extras"
+    },
+    {
+      "href": null,
+      "text": "Help"
+    },
+    {
+      "href": "https://example.org/label",
+      "text": "label link"
+    },
+    {
+      "href": "https://github.com/jgraph/drawio",
+      "text": ""
+    },
+    {
+      "href": null,
+      "text": ""
+    },
+    {
+      "href": null,
+      "text": ""
+    }
+  ],
+  "openLink_label link": [
+    {
+      "event": "openLink",
+      "href": "https://example.org/label",
+      "target": "_blank"
+    }
+  ],
+  "openLink_Cell link": [
+    {
+      "event": "openLink",
+      "href": "https://example.org/cell"
+    }
+  ],
+  "openLink_Script link": [
+    {
+      "event": "openLink",
+      "href": "alert(1)"
+    }
+  ],
+  "openLink_Action link": [
+    {
+      "event": "openLink",
+      "href": "https://example.org/action"
+    }
+  ],
+  "openedPages": [],
+  "siblingsToPage": {
+    "acceptedEventsAfter": [],
+    "rejected": [
+      {
+        "at": 14425,
+        "origin": "null",
+        "data": "{\"event\":\"autosave\",\"xml\":\"<mxfile>sibling</mxfile>\"}"
+      },
+      {
+        "at": 14944,
+        "origin": "http://drawio-policy:8080",
+        "data": "{\"event\":\"init\"}"
+      }
+    ]
+  },
+  "siblingToEditor": {
+    "editorLoadedSiblingsBoard": false,
+    "loadEventsAdded": 0
+  },
+  "positiveControl": {
+    "parentsLoadApplied": true
+  },
+  "siblingAnswersConfigure": {
+    "editorWentOnToInit": false,
+    "note": "true would mean the editor takes its configuration from a window that is not its parent"
+  },
+  "console": [
+    "error: Blocked opening 'https://example.org/label' in a new window because the request was made in a sandboxed frame whose 'allow-popups' permission is not set.",
+    "error: Blocked opening 'https://example.org/cell' in a new window because the request was made in a sandboxed frame whose 'allow-popups' permission is not set.",
+    "error: Blocked opening 'http://drawio-policy:8080/alert(1)' in a new window because the request was made in a sandboxed frame whose 'allow-popups' permission is not set.",
+    "error: Blocked opening 'https://example.org/action' in a new window because the request was made in a sandboxed frame whose 'allow-popups' permission is not set."
+  ]
+}

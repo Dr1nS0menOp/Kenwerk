@@ -1,0 +1,22 @@
+{
+  "none": {
+    "style": "rounded=0;whiteSpace=wrap;html=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;",
+    "hasGoogleFontSource": true,
+    "menuButtonVisible": true
+  },
+  "defaultVertexStyleHelvetica": {
+    "style": "rounded=0;whiteSpace=wrap;html=1;fontFamily=Helvetica;",
+    "hasGoogleFontSource": false,
+    "menuButtonVisible": true
+  },
+  "defaultVertexStyleEmptyFontSource": {
+    "style": "rounded=0;whiteSpace=wrap;html=1;",
+    "hasGoogleFontSource": false,
+    "menuButtonVisible": true
+  },
+  "cssHidesMainMenu": {
+    "style": "rounded=0;whiteSpace=wrap;html=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;",
+    "hasGoogleFontSource": true,
+    "menuButtonVisible": false
+  }
+}

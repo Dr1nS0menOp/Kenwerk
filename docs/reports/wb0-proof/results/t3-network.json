@@ -1,0 +1,34 @@
+{
+  "policy": {
+    "outside": [],
+    "violations": [],
+    "fontsLoaded": [
+      "Architects Daughter:loaded"
+    ],
+    "requestCount": 19,
+    "fontRequests": [
+      "font http://drawio-policy:8080/styles/fonts/ArchitectsDaughter-Regular.ttf 200"
+    ],
+    "cssRequests": [
+      "http://drawio-policy:8080/styles/grapheditor.css 200",
+      "http://drawio-policy:8080/styles/high-contrast.css 200",
+      "http://drawio-policy:8080/mxgraph/css/common.css 200"
+    ]
+  },
+  "bare": {
+    "outside": [],
+    "violations": [],
+    "fontsLoaded": [
+      "Architects Daughter:loaded"
+    ],
+    "requestCount": 19,
+    "fontRequests": [
+      "font http://drawio-bare:8080/styles/fonts/ArchitectsDaughter-Regular.ttf 200"
+    ],
+    "cssRequests": [
+      "http://drawio-bare:8080/styles/grapheditor.css 200",
+      "http://drawio-bare:8080/styles/high-contrast.css 200",
+      "http://drawio-bare:8080/mxgraph/css/common.css 200"
+    ]
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "libsGeneralFlowchartBasic": {
+    "visibleSidebarTitles": [
+      "General",
+      "Misc",
+      "Advanced",
+      "Basic",
+      "Flowchart"
+    ],
+    "count": 5
+  },
+  "libsGeneralOnly": {
+    "visibleSidebarTitles": [
+      "General",
+      "Misc",
+      "Advanced"
+    ],
+    "count": 3
+  },
+  "noLibs": {
+    "visibleSidebarTitles": [
+      "General",
+      "Misc",
+      "Advanced",
+      "Basic",
+      "Arrows",
+      "Flowchart",
+      "Entity Relation",
+      "UML"
+    ],
+    "count": 8
+  },
+  "configEnabledLibraries": {
+    "visibleSidebarTitles": [
+      "General",
+      "Misc",
+      "Advanced",
+      "Basic",
+      "Flowchart"
+    ],
+    "count": 5
+  },
+  "menus": {
+    "top": [
+      "Settings",
+      "File",
+      "Export as",
+      "Import from",
+      "Draw a tie",
+      "Find/ReplaceCtrl+F",
+      "ShapesCtrl+Shift+K",
+      "FormatCtrl+Shift+P",
+      "LayersCtrl+Shift+L",
+      "TagsCtrl+K",
+      "Text OutlineAlt+Shift+U",
+      "Page Setup...",
+      "Print...Ctrl+P",
+      "Help",
+      "SaveCtrl+S",
+      "Exit"
+    ],
+    "Settings": [
+      "Units",
+      "Diagram Language",
+      "Collapse/Expand",
+      "Flow Animations",
+      "Tooltips",
+      "Ruler"
+    ],
+    "File": [
+      "Embed"
+    ],
+    "Export as": [
+      "PNG...",
+      "JPEG...",
+      "WebP...",
+      "Animation...",
+      "SVG...",
+      "PDF...",
+      "HTML...",
+      "XML...",
+      "URL...",
+      "JSON..."
+    ],
+    "Import from": [
+      "Browser...",
+      "Device..."
+    ],
+    "Help": [
+      "Keyboard Shortcuts...",
+      "v32.8.0"
+    ]
+  },
+  "exit": {
+    "exitEvents": [],
+    "dialogs": [
+      "All changes will be lost!\nDiscard ChangesCancel"
+    ],
+    "events": [
+      "configure",
+      "init",
+      "load",
+      "autosave"
+    ]
+  },
+  "font_withFontSource_requests": [
+    "200 http://drawio-policy:8080/styles/fonts/ArchitectsDaughter-Regular.ttf",
+    "200 http://drawio-policy:8080/styles/fonts/ArchitectsDaughter-Regular.ttf"
+  ],
+  "font_withoutFontSource_requests": [],
+  "sketchFontWithoutSource": {
+    "pictureIdentical": false,
+    "lengths": [
+      3998,
+      3826
+    ]
+  },
+  "errorStatuses": []
+}

@@ -1,0 +1,15 @@
+{
+  "controls": [
+    "OPTION:Rounded",
+    "SPAN:Rounded",
+    "SPAN:Glass",
+    "SPAN:Sketch",
+    "SPAN:Shadow"
+  ],
+  "outsideRequestsWithHandDrawn": [],
+  "autosavesBefore": 1,
+  "autosavesAfter": 2,
+  "styleAfter": [
+    "rounded=0;whiteSpace=wrap;html=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;sketch=1;curveFitting=1;jiggle=2;"
+  ]
+}

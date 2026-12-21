@@ -1,0 +1,182 @@
+{
+  "hostile": {
+    "bare": {
+      "outsideRequests": [
+        {
+          "url": "https://tracker.example.org/css?family=Tracker",
+          "type": "font",
+          "failed": "net::ERR_NAME_NOT_RESOLVED"
+        },
+        {
+          "url": "https://tracker.example.org/style-image.png",
+          "type": "image",
+          "failed": "net::ERR_NAME_NOT_RESOLVED"
+        },
+        {
+          "url": "http://tracker.example.org/protocol-relative.png",
+          "type": "image",
+          "failed": "net::ERR_NAME_NOT_RESOLVED"
+        },
+        {
+          "url": "https://tracker.example.org/label-img.png",
+          "type": "image",
+          "failed": "net::ERR_NAME_NOT_RESOLVED"
+        },
+        {
+          "url": "https://tracker.example.org/label-svg.png",
+          "type": "image",
+          "failed": "net::ERR_NAME_NOT_RESOLVED"
+        },
+        {
+          "url": "https://tracker.example.org/label-shape.png",
+          "type": "image",
+          "failed": "net::ERR_NAME_NOT_RESOLVED"
+        }
+      ],
+      "violations": []
+    },
+    "policy": {
+      "outsideRequests": [
+        {
+          "url": "https://tracker.example.org/css?family=Tracker",
+          "type": "font",
+          "failed": "csp"
+        },
+        {
+          "url": "https://tracker.example.org/style-image.png",
+          "type": "image",
+          "failed": "csp"
+        },
+        {
+          "url": "http://tracker.example.org/protocol-relative.png",
+          "type": "image",
+          "failed": "csp"
+        },
+        {
+          "url": "https://tracker.example.org/label-img.png",
+          "type": "image",
+          "failed": "csp"
+        },
+        {
+          "url": "https://tracker.example.org/label-img.png",
+          "type": "image",
+          "failed": "csp"
+        },
+        {
+          "url": "https://tracker.example.org/label-svg.png",
+          "type": "image",
+          "failed": "csp"
+        },
+        {
+          "url": "https://tracker.example.org/label-svg.png",
+          "type": "image",
+          "failed": "csp"
+        },
+        {
+          "url": "https://tracker.example.org/label-shape.png",
+          "type": "image",
+          "failed": "csp"
+        }
+      ],
+      "violations": [
+        "font-src https://tracker.example.org/css?family=Tracker",
+        "img-src https://tracker.example.org/style-image.png",
+        "img-src http://tracker.example.org/protocol-relative.png",
+        "img-src https://tracker.example.org/label-img.png",
+        "img-src https://tracker.example.org/label-img.png",
+        "img-src https://tracker.example.org/label-svg.png",
+        "img-src https://tracker.example.org/label-svg.png",
+        "img-src https://tracker.example.org/label-shape.png"
+      ]
+    }
+  },
+  "written": {
+    "xmlBytes": 3607,
+    "elementNames": [
+      "Array",
+      "UserObject",
+      "diagram",
+      "mxCell",
+      "mxGeometry",
+      "mxGraphModel",
+      "mxPoint",
+      "mxfile",
+      "object",
+      "root"
+    ],
+    "attributeNames": [
+      "arrows",
+      "as",
+      "connect",
+      "dx",
+      "dy",
+      "edge",
+      "fold",
+      "grid",
+      "gridSize",
+      "guides",
+      "height",
+      "host",
+      "id",
+      "label",
+      "link",
+      "math",
+      "name",
+      "owner",
+      "page",
+      "pageHeight",
+      "pageScale",
+      "pageWidth",
+      "pages",
+      "parent",
+      "placeholders",
+      "relative",
+      "shadow",
+      "source",
+      "style",
+      "target",
+      "tooltip",
+      "tooltips",
+      "value",
+      "vertex",
+      "width",
+      "x",
+      "y"
+    ],
+    "mxGraphModelAttributes": [
+      "dx",
+      "dy",
+      "grid",
+      "gridSize",
+      "guides",
+      "tooltips",
+      "connect",
+      "arrows",
+      "fold",
+      "page",
+      "pageScale",
+      "pageWidth",
+      "pageHeight",
+      "math",
+      "shadow"
+    ],
+    "pagesWritten": [
+      "First",
+      "Second"
+    ],
+    "diagramContentCompressed": false,
+    "benignLabelSavedAs": "&lt;b&gt;bold&lt;/b&gt; &lt;i&gt;it&lt;/i&gt; &lt;font color=&quot;#ff0000&quot;&gt;red&lt;/font&gt;&lt;br&gt;&lt;ul&gt;&lt;li&gt;one&lt;/li&gt;&lt;/ul&gt;&lt;a href=&quot;https://example.org/a&quot; target=&quot;_blank&quot;&gt;a&lt;/a&gt;",
+    "hostileLabelSavedAs": "&lt;script&gt;top.x=1&lt;/script&gt;&lt;img src=x onerror=&quot;top.x=2&quot;&gt;&lt;iframe src=&quot;about:blank&quot;&gt;&lt;/iframe&gt;&lt;form action=&quot;/x&quot;&gt;&lt;input&gt;&lt;/form&gt;&lt;svg onload=&quot;top.x=3&quot;&gt;&lt;/svg&gt;&lt;style&gt;b{color:red}&lt;/style&gt;&lt;p onclick=&quot;top.x=4&quot;&gt;p&lt;/p&gt;&lt;a href=&quot;javascript:top.x=5&quot;&gt;js&lt;/a&gt;",
+    "hostileLabelKeepsScript": true,
+    "libraryImagePathKept": true
+  },
+  "compressedInput": {
+    "loadedAndShown": true,
+    "savedBackCompressed": false,
+    "savedBackStart": "<mxfile host=\"drawio-policy\">\n  <diagram id=\"c1\" name=\"Packed\">\n    <mxGraphModel dx=\"1176\" dy=\"766\" grid=\"0\" gridSize=\""
+  },
+  "compressXmlTrue": {
+    "savedBackCompressed": true,
+    "start": "<mxfile host=\"drawio-policy\"><diagram id=\"c1\" name=\"Packed\">..."
+  }
+}

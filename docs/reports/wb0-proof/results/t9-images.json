@@ -1,0 +1,395 @@
+{
+  "png-flat-small": {
+    "actualSize": {
+      "fileBytes": 839,
+      "askedToResize": false,
+      "answered": null,
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 1849,
+      "xmlMiB": 0,
+      "imageDecodedBytes": 840,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 128,
+        "height": 128
+      },
+      "hasScript": false,
+      "cellSize": null
+    },
+    "resize": {
+      "fileBytes": 839,
+      "askedToResize": false,
+      "answered": null,
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 1849,
+      "xmlMiB": 0,
+      "imageDecodedBytes": 840,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 128,
+        "height": 128
+      },
+      "hasScript": false,
+      "cellSize": null
+    }
+  },
+  "png-noise-300k": {
+    "actualSize": {
+      "fileBytes": 307678,
+      "askedToResize": true,
+      "answered": "Actual Size",
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 410969,
+      "xmlMiB": 0.39,
+      "imageDecodedBytes": 307680,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 320,
+        "height": 320
+      },
+      "hasScript": false,
+      "cellSize": null
+    },
+    "resize": {
+      "fileBytes": 307678,
+      "askedToResize": true,
+      "answered": "Resize",
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 410969,
+      "xmlMiB": 0.39,
+      "imageDecodedBytes": 307680,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 320,
+        "height": 320
+      },
+      "hasScript": false,
+      "cellSize": null
+    }
+  },
+  "png-noise-1_5M": {
+    "actualSize": {
+      "fileBytes": 1471213,
+      "askedToResize": true,
+      "answered": "Actual Size",
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 1962349,
+      "xmlMiB": 1.87,
+      "imageDecodedBytes": 1471215,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 700,
+        "height": 700
+      },
+      "hasScript": false,
+      "cellSize": null
+    },
+    "resize": {
+      "fileBytes": 1471213,
+      "askedToResize": true,
+      "answered": "Resize",
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 1962349,
+      "xmlMiB": 1.87,
+      "imageDecodedBytes": 1471215,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 700,
+        "height": 700
+      },
+      "hasScript": false,
+      "cellSize": null
+    }
+  },
+  "png-noise-3M": {
+    "actualSize": {
+      "fileBytes": 3001983,
+      "askedToResize": true,
+      "answered": "Actual Size",
+      "autosaves": 0,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": []
+    },
+    "resize": {
+      "fileBytes": 3001983,
+      "askedToResize": true,
+      "answered": "Resize",
+      "autosaves": 0,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": []
+    }
+  },
+  "png-noise-6M": {
+    "actualSize": {
+      "fileBytes": 6310943,
+      "askedToResize": true,
+      "answered": "Actual Size",
+      "autosaves": 0,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": []
+    },
+    "resize": {
+      "fileBytes": 6310943,
+      "askedToResize": true,
+      "answered": "Resize",
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 1179781,
+      "xmlMiB": 1.13,
+      "imageDecodedBytes": 884289,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 533,
+        "height": 533
+      },
+      "hasScript": false,
+      "cellSize": null
+    }
+  },
+  "png-flat-large-dimensions": {
+    "actualSize": {
+      "fileBytes": 73000,
+      "askedToResize": false,
+      "answered": null,
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 98067,
+      "xmlMiB": 0.09,
+      "imageDecodedBytes": 73002,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 3000,
+        "height": 2000
+      },
+      "hasScript": false,
+      "cellSize": null
+    },
+    "resize": {
+      "fileBytes": 73000,
+      "askedToResize": false,
+      "answered": null,
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 98067,
+      "xmlMiB": 0.09,
+      "imageDecodedBytes": 73002,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 3000,
+        "height": 2000
+      },
+      "hasScript": false,
+      "cellSize": null
+    }
+  },
+  "svg-with-script": {
+    "actualSize": {
+      "fileBytes": 161,
+      "askedToResize": false,
+      "answered": null,
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/svg+xml,",
+      "autosaveXmlBytes": 932,
+      "xmlMiB": 0,
+      "imageDecodedBytes": 135,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "hasScript": false,
+      "cellSize": null
+    },
+    "resize": {
+      "fileBytes": 161,
+      "askedToResize": false,
+      "answered": null,
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2000000,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/svg+xml,",
+      "autosaveXmlBytes": 932,
+      "xmlMiB": 0,
+      "imageDecodedBytes": 135,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "hasScript": false,
+      "cellSize": null
+    }
+  },
+  "withMaxImageBytes": {
+    "configured": {
+      "maxImageBytes": 2796203
+    },
+    "png-noise-1_9M": {
+      "fileBytes": 1921453,
+      "askedToResize": true,
+      "answered": "Actual Size",
+      "autosaves": 1,
+      "editorLimits": {
+        "maxImageBytes": 2796203,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": [],
+      "imageStyleForm": "data:image/png,",
+      "autosaveXmlBytes": 2562669,
+      "xmlMiB": 2.44,
+      "imageDecodedBytes": 1921455,
+      "overBoardLimit": false,
+      "overPictureLimit": false,
+      "storedPngSize": {
+        "width": 800,
+        "height": 800
+      },
+      "hasScript": false,
+      "cellSize": null
+    },
+    "png-noise-2_3M": {
+      "fileBytes": 2324853,
+      "askedToResize": true,
+      "answered": "Actual Size",
+      "autosaves": 0,
+      "editorLimits": {
+        "maxImageBytes": 2796203,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": []
+    },
+    "png-noise-3M": {
+      "fileBytes": 3001983,
+      "askedToResize": true,
+      "answered": "Actual Size",
+      "autosaves": 0,
+      "editorLimits": {
+        "maxImageBytes": 2796203,
+        "maxImageSize": 1200
+      },
+      "console": [
+        "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+      ],
+      "sizeWords": []
+    }
+  }
+}

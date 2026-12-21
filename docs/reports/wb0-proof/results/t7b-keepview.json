@@ -1,0 +1,89 @@
+{
+  "initial": {
+    "left": 436,
+    "top": 124,
+    "width": 41
+  },
+  "plain": {
+    "zoomedBefore": {
+      "left": 322,
+      "top": -72,
+      "width": 70
+    },
+    "after": {
+      "left": 436,
+      "top": 124,
+      "width": 41
+    }
+  },
+  "scaleOnly": {
+    "zoomedBefore": {
+      "left": 322,
+      "top": -72,
+      "width": 70
+    },
+    "after": {
+      "left": 475,
+      "top": 268,
+      "width": 81
+    }
+  },
+  "scaleTranslate": {
+    "zoomedBefore": {
+      "left": 417,
+      "top": 205,
+      "width": 122
+    },
+    "after": {
+      "left": 475,
+      "top": 268,
+      "width": 81
+    }
+  },
+  "zoom": {
+    "zoomedBefore": {
+      "left": 417,
+      "top": 205,
+      "width": 122
+    },
+    "after": {
+      "left": 436,
+      "top": 124,
+      "width": 41
+    }
+  },
+  "lastLoadEvent": {
+    "event": "load",
+    "pageVisible": false,
+    "translate": {
+      "x": 776,
+      "y": 766
+    },
+    "bounds": {
+      "x": 1175.5,
+      "y": 885.5,
+      "width": 121,
+      "height": 61
+    },
+    "currentPage": 0,
+    "scale": 1,
+    "page": {
+      "x": 1176,
+      "y": 766,
+      "width": 400,
+      "height": 400
+    },
+    "modelBounds": {
+      "x": 399.5,
+      "y": 119.5,
+      "width": 121,
+      "height": 61
+    },
+    "containerSize": {
+      "width": 1210,
+      "height": 800,
+      "offsetWidth": 1210,
+      "offsetHeight": 800
+    }
+  }
+}
