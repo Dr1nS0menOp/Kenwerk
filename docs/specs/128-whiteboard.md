@@ -551,6 +551,18 @@ Taken on the product owner's behalf on 2026-12-20 and open to being overruled, e
 - **D57. The look: draw.io's defaults, with `sketch=0` passed explicitly.** New shapes are clean, and the hand-drawn style is a tick in the Effects section of the Style tab (question 14 changes). New shapes and notes carry the handwriting font Architects Daughter, which is self-hosted by draw.io and makes no outside request. Whether to replace it by a plain font through `configure` `defaultVertexStyle` is question 16.
 - **D58. The numbers of section 11 are synthetic until WB5.** WB0 measured sizes per cell and per picture, not an hour's workshop, so 11 keeps its 250 KB assumption and WB5's load test replaces it.
 
+### Measured against the code in wave WB1
+
+- **D59. Every place that names kinds names them, and denies the rest.** The perm_ functions and the Go rule list the kinds they know (`page`, `post`, `folder`, `link`, `database`, `whiteboard`; `template` is refused by its own rule). Before this, a kind the code did not know was treated as a page. A test stores an unknown kind with the constraint dropped and asks every function.
+- **D60. The gate keeps what draw.io writes on a folded container** (`mxRectangle` as the alternate size). It was not measured in WB0; WB3 confirms it against the pinned image.
+- **D61. Size limits are measured on the stored JSON form,** which writes `<`, `>` and `&` as six bytes, so a drawing that passes the gate also fits the document. A drawing of many small cells therefore reaches the limit well below 5 MiB of XML.
+- **D62. The gate cleans and drops rather than refuses** what carries no content: an unknown attribute, a repeated style key (the last one counts, as draw.io reads it) and a link that is not safe. It refuses unknown elements, outside addresses and anything it cannot read. A label is read as HTML only where draw.io does (`html=1` or `whiteSpace=wrap`).
+- **D63. Attributes are an allow-list per element,** which drops `vars`, `extFonts` and `backgroundImage`: each can make the editor load something from elsewhere.
+- **D64. Until WB2 a whiteboard is written only when it is made,** by a rename and by a restore. Publish, drafts, shared editing and the change of kind answer `409 whiteboard`. Making one asks for the part and the draw.io service; a copy, a move and an import ask for the part where they make a board new, and are refused into a space under document control.
+- **D65. A whiteboard is not governed, released, shared publicly or saved as a template.** It has no workflow kind, is not part of the release of a published space or of a public site, and is not listed with blog posts. Putting a space under document control leaves its boards as they are.
+- **D66. The hidden files of a board are WB2's.** The column `attachments.hidden` exists from WB1; no code writes it yet, and WB2 filters every list of files, the search by file name included, in the wave that first writes one.
+- **D67. The read routes take `{id}`,** as the other routes of an item do, not `{page}` as section 12 writes. Lock and picture fields come with WB2 and WB4.
+
 ## 15. Questions for the product owner
 
 1. *Superseded on 2026-12-20 (draw.io only; first answered: allow both, D4).* Two licences inside Excalidraw, `fractional-indexing` and `pako`.

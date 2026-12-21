@@ -17242,6 +17242,93 @@
         "x-scope": "automation:manage"
       }
     },
+    "/api/v1/whiteboards/{id}": {
+      "get": {
+        "operationId": "get /api/v1/whiteboards/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
+    "/api/v1/whiteboards/{id}/diagram": {
+      "get": {
+        "operationId": "get /api/v1/whiteboards/{id}/diagram",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
+    "/api/v1/whiteboards/{id}/text": {
+      "get": {
+        "operationId": "get /api/v1/whiteboards/{id}/text",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
     "/api/v1/workflow-templates": {
       "get": {
         "operationId": "get /api/v1/workflow-templates",

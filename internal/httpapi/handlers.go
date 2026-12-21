@@ -51,6 +51,7 @@ func (s *Server) registerRoutes() {
 	r.HandleFunc("GET /api/v1/admin/audit-events/verify", auditor, s.handleAuditVerify)
 
 	s.registerContentRoutes()
+	s.registerWhiteboardRoutes()
 	s.registerReadingRoutes()
 	s.registerBlockRoutes()
 	s.registerLinkRoutes()

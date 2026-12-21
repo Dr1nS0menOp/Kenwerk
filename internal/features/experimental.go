@@ -37,20 +37,24 @@ const (
 	// ExperimentalVirusScanner holds every new file in quarantine until a virus scanner passed it
 	// (spec 111).
 	ExperimentalVirusScanner = "virus_scanner"
+	// ExperimentalWhiteboards is the whiteboard as a kind of item (spec 128).
+	ExperimentalWhiteboards = "whiteboards"
 )
 
 // ExperimentalParts lists every part that the experimental switch covers.
 var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, ExperimentalBundles, ExperimentalConsoleRestore,
 	ExperimentalPublishing, ExperimentalGuidedTemplates, ExperimentalSecurityOverview, ExperimentalHeaderFooter,
-	ExperimentalRuleCards, ExperimentalSuggestMode, ExperimentalVirusScanner}
+	ExperimentalRuleCards, ExperimentalSuggestMode, ExperimentalVirusScanner,
+	ExperimentalWhiteboards}
 
 // partsHeldForOlderReleases are parts that a previous release, still running beside this
 // one during an upgrade, would damage: it drops what it does not know of a guided template
 // on save (spec 074, TPL-1103), and its gate refuses a shared draft that holds a proposal, which
 // closes every connection to it (spec 105, section 4.8), and it serves a file that waits for the
 // virus scanner, because it does not know the quarantine (spec 111, D11). They cannot be turned on
-// while such a release runs.
-var partsHeldForOlderReleases = []string{ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}
+// while such a release runs. It also lists and opens a whiteboard as if it were a page.
+var partsHeldForOlderReleases = []string{ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner,
+	ExperimentalWhiteboards}
 
 // experimentalKey holds the parts an administrator turned on. Migration 0054 writes it
 // on upgrade from what the installation already used; without it, every part is off.

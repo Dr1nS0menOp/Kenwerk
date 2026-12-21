@@ -3,6 +3,13 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: whiteboards as a kind of item, through the API and MCP (spec 128, wave WB1)
+- **A whiteboard is an item in the tree,** behind the experimental part `whiteboards`. `POST /api/v1/pages` with `kind: whiteboard` makes one, empty or from a draw.io diagram. There is no screen for it yet, and no live co-editing: one person will edit at a time.
+- **Every diagram passes a gate** that reads the XML without entities, keeps a fixed list of elements and attributes, cleans labels and links, refuses every outside address and limits the size.
+- **Reading.** `GET /api/v1/whiteboards/{id}`, `.../diagram` and `.../text`, search over the words of a board, and the MCP tools `create_page` (with `kind: whiteboard`) and `read_whiteboard`.
+- **An unknown kind is now denied** by every permission rule, instead of being treated as a page.
+- Upgrade impact: none to do. Migrations 0119 to 0121 add to the database and run beside the previous release. The part cannot be turned on while a node of the previous release runs.
+
 ### Added: scopes for tokens in two styles, the authorization core (spec 129, wave TK2)
 - **Classic and granular scopes.** The thirteen scopes a token has held since spec 096 are now the classic style. Beside them come 74 granular scopes, one resource and one action each, such as `comment:write` or `page:read`, and each lies inside exactly one classic scope. A token may hold either style or both through the API; the screens to choose them come in a later wave. A classic scope also covers what later releases add to its kind of work; a granular token never gains a scope it was not given. A name the server does not know allows nothing
 - **Every route names one granular scope.** `routes.txt` and `openapi.json` print it with the classic scope that holds it, and the server does not start when a route names anything else. A test walks every route with tokens of every classic scope, every older word and every granular scope, against a frozen copy of the classic scope each route needed before, so every existing token reaches exactly what it reached

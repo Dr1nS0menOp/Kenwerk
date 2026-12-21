@@ -139,6 +139,7 @@ by_old=$(write_on 8091 old)
 
 newest() { psql "$url" -tAc 'SELECT max(version) FROM schema_migrations'; }
 before=$(newest)
+old_knew_boards=$(psql "$url" -tAc "SELECT count(*) FROM schema_migrations WHERE name LIKE '%whiteboard%'")
 
 # As an operator does before an upgrade, a backup is noted; an upgrade asks for one of at
 # most a day (ADR-040). A release from before "backup note" existed cannot note one, and
@@ -362,6 +363,23 @@ fi
 read_on 8091 "$by_old" old
 read_on 8091 "$by_new" new
 read_on 8091 "$by_new_switched" new-switched
+# Spec 128: a release from before the whiteboard does not know the kind and leaves it out of
+# its tree. The part cannot be on beside it, so the row is written as the new release left
+# it; the page beside it shows that the tree would list a row written this way.
+if [ "$old_knew_boards" = 0 ]; then
+  for kind in page whiteboard; do
+    psql "$url" -v ON_ERROR_STOP=1 -qc "WITH made AS (
+        INSERT INTO pages (id, origin_instance_id, space_id, position, title, status, current_version, created_by, updated_by, owner_id, kind)
+        SELECT gen_random_uuid(), origin_instance_id, id, 1000, 'Rollback $kind', 'published', 1, created_by, created_by, created_by, '$kind'
+        FROM spaces WHERE id = '$space' RETURNING id)
+      INSERT INTO page_tree (ancestor_id, descendant_id, depth) SELECT id, id, 0 FROM made"
+  done
+  tree=$(call 8091 GET "/api/v1/spaces/$space/tree")
+  contains "$tree" "Rollback page"
+  case $tree in
+    *"Rollback whiteboard"*) echo "the old release lists a whiteboard in its tree" >&2; exit 1 ;;
+  esac
+fi
 # The old release reads a rule of format 2, judges what it does not know a problem, and so never
 # switches it on or runs it.
 if [ -z "$old_knows_format" ]; then

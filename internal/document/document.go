@@ -109,7 +109,7 @@ var (
 
 // children says which node types may appear inside each node type.
 var children = map[string][]string{
-	TypeDoc:             append(slices.Clone(blockTypes), TypeSheet),
+	TypeDoc:             append(slices.Clone(blockTypes), TypeSheet, TypeBoard),
 	TypeParagraph:       inlineTypes,
 	TypeHeading:         inlineTypes,
 	TypeBulletList:      {TypeListItem},
@@ -144,6 +144,7 @@ var children = map[string][]string{
 	TypeAnchor:          {},
 	TypeChart:           {},
 	TypeSheet:           {},
+	TypeBoard:           {},
 	TypeMedia:           {},
 	TypePageLink:        {},
 	TypePageCard:        {},
@@ -420,6 +421,9 @@ func wordsOf(n Node) string {
 		return mentionText(n)
 	case TypeSheet:
 		return sheetText(n)
+	case TypeBoard:
+		drawing, _ := n.Attrs[attrBoardXML].(string)
+		return BoardText(drawing)
 	}
 	s, _ := n.Attrs[searchedAttrs[n.Type].own].(string)
 	return s
@@ -455,7 +459,7 @@ func BlockText(n Node) string {
 }
 
 // textBlocks are the blocks whose text is a line of Text.
-var textBlocks = []string{TypeParagraph, TypeHeading, TypeCodeBlock, TypeFile, TypeDecision, TypeSheet}
+var textBlocks = []string{TypeParagraph, TypeHeading, TypeCodeBlock, TypeFile, TypeDecision, TypeSheet, TypeBoard}
 
 // Text returns the plain text of a document, one line per text block, for search. The words a
 // block shows outside its content come first, on a line of their own (searchedAttrs).

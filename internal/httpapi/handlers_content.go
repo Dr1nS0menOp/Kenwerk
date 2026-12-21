@@ -461,13 +461,16 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		Untitled bool       `json:"untitled"`
 		Kind     string     `json:"kind"`
 		Link     string     `json:"link"`
+		// Diagram is the drawing a new whiteboard starts with (spec 128, section 12).
+		Diagram string `json:"diagram"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
+	// A diagram is as large as a document.
+	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
 		badBody(w)
 		return
 	}
 	p, err := s.deps.Pages.Create(r.Context(), s.caller(r), pages.NewPage{SpaceID: in.SpaceID, ParentID: in.ParentID, Title: in.Title,
-		Untitled: in.Untitled, Kind: in.Kind, Link: in.Link})
+		Untitled: in.Untitled, Kind: in.Kind, Link: in.Link, Drawing: in.Diagram})
 	if err != nil {
 		s.fail(w, r, err)
 		return

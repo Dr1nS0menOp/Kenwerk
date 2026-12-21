@@ -90,6 +90,8 @@ func TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything(t *t
 		"an address on a folder":       {map[string]any{"kind": "folder", "link": "https://example.com"}, "link"},
 		"text on a folder":             {map[string]any{"kind": "folder", "markdown": "x"}, "markdown"},
 		"text on a link entry":         {map[string]any{"kind": "link", "link": "https://example.com", "markdown": "x"}, "markdown"},
+		"a diagram on a page":          {map[string]any{"markdown": "x", "diagram": "<mxfile/>"}, "diagram"},
+		"text on a whiteboard":         {map[string]any{"kind": "whiteboard", "markdown": "x"}, "markdown"},
 		"a kind that is none":          {map[string]any{"kind": "post", "markdown": "x"}, "kind"},
 		"a kind of the wrong case":     {map[string]any{"kind": "Folder"}, "kind"},
 	} {
@@ -130,12 +132,55 @@ func createPageSchema(t *testing.T) (required []string, properties map[string]ma
 
 func TestCreatePageOffersTheKindsAThePersonCanMake(t *testing.T) {
 	required, properties := createPageSchema(t)
-	if kinds, _ := properties["kind"]["enum"].([]any); !slices.Equal(kinds, []any{"page", "folder", "link", "database"}) {
+	if kinds, _ := properties["kind"]["enum"].([]any); !slices.Equal(kinds, []any{"page", "folder", "link", "database", "whiteboard"}) {
 		t.Errorf("the kinds offered are %v", kinds)
 	}
-	for _, name := range []string{"markdown", "kind", "link"} {
+	for _, name := range []string{"markdown", "kind", "link", "diagram"} {
 		if slices.Contains(required, name) {
 			t.Errorf("%s is required for every call, though only some kinds need it", name)
+		}
+	}
+}
+
+func TestCreatePageMakesAWhiteboardWithItsDiagramInOneRequest(t *testing.T) {
+	api := &fakeAPI{answer: madeItem}
+	text, failed := createWith(t, api, map[string]any{"kind": "whiteboard", "diagram": "<mxfile/>"})
+	if failed {
+		t.Fatal(text)
+	}
+	sent := api.requests()
+	if len(sent) != 1 {
+		t.Fatalf("create_page sent %+v", sent)
+	}
+	if body := bodyOf(t, sent[0]); body["kind"] != "whiteboard" || body["diagram"] != "<mxfile/>" {
+		t.Errorf("the body is %v", body)
+	}
+}
+
+func TestReadWhiteboardReadsTheDrawingOnlyWhenAsked(t *testing.T) {
+	const board = "/api/v1/whiteboards/" + pageID1
+	for _, tc := range []struct {
+		args  map[string]any
+		paths []string
+	}{
+		{map[string]any{"page_id": pageID1}, []string{board + "/text"}},
+		{map[string]any{"page_id": pageID1, "diagram": false}, []string{board + "/text"}},
+		{map[string]any{"page_id": pageID1, "diagram": true, "version": 2}, []string{board + "/text", board + "/diagram"}},
+	} {
+		api := &fakeAPI{answer: madeItem}
+		text, failed := callTool(t, connect(t, api, everyScope), "read_whiteboard", tc.args)
+		if failed {
+			t.Fatal(text)
+		}
+		var paths []string
+		for _, r := range api.requests() {
+			paths = append(paths, r.Path)
+			if _, asked := tc.args["version"]; asked && r.Query.Get("version") != "2" {
+				t.Errorf("%s was read without the version", r.Path)
+			}
+		}
+		if !slices.Equal(paths, tc.paths) {
+			t.Errorf("%v: read %v, want %v", tc.args, paths, tc.paths)
 		}
 	}
 }

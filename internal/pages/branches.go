@@ -72,7 +72,7 @@ func listed(alias string) string {
 const topParents = `SELECT s.home_page_id FROM spaces s WHERE s.id = @space
 	UNION ALL
 	SELECT up.id FROM pages up WHERE up.space_id = @space
-		AND (up.archived_at IS NOT NULL OR up.status <> 'published' OR up.kind NOT IN ('page', 'folder', 'link', 'database'))
+		AND (up.archived_at IS NOT NULL OR up.status <> 'published' OR up.kind NOT IN ('page', 'folder', 'link', 'database', 'whiteboard'))
 		AND NOT (up.status = 'draft' AND up.created_by = @user AND up.archived_at IS NULL)`
 
 var (

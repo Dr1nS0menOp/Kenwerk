@@ -7121,6 +7121,56 @@ mutate "a read-only instance leaves an assistant its exports" internal/httpapi/c
 mutate "describe_api offers a route only by its granular scope" internal/mcp/catalogue_api.go \
   's.replace(" || slices.Contains(held, r.ClassicScope)", "")' $app -run '^TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches$'
 
+
+# The whiteboard as a kind of item and the gate of its drawing (spec 128, wave WB1).
+boards=./internal/document/
+mutate "an unknown kind of item is treated as a page" internal/permissions/evaluate.go \
+  's.replace("p.Kind == KindTemplate || slices.Contains(knownKinds, p.Kind), true)", "p.Kind != \"\", true)")' $perms -run '^(TestEvaluateDeniesAnUnknownKind)$'
+mutate "SQL: perm_visible_pages hands out a kind it does not know" internal/db/migrations/0119_whiteboards.sql \
+  's.replace(/(FUNCTION perm_visible_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: perm_listed_pages hands out a kind it does not know" internal/db/migrations/0119_whiteboards.sql \
+  's.replace(/(FUNCTION perm_listed_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: perm_review_pages hands out a kind it does not know" internal/db/migrations/0119_whiteboards.sql \
+  's.replace(/(FUNCTION perm_review_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: perm_page_readers hands out a kind it does not know" internal/db/migrations/0119_whiteboards.sql \
+  's.replace(/(FUNCTION perm_page_readers\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: an unknown kind is edited as a page" internal/db/migrations/0119_whiteboards.sql \
+  's.replace(/(FUNCTION perm_editable_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: an unknown kind is authored as a page" internal/db/migrations/0119_whiteboards.sql \
+  's.replace(/(FUNCTION perm_control_hidden_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "a style of a board may hold an address" internal/document/board_style.go \
+  's.replace("case looksLikeAddress(value):", "case false:")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+mutate "a board loads any font" internal/document/board_style.go \
+  's.replace("if value != boardFontSource {", "if false {")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+mutate "an element off the list stays in a board" internal/document/board.go \
+  's.replace("!known || t.Name.Space != \"\"", "!known \\x26\\x26 false")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+mutate "a board takes a document type" internal/document/board.go \
+  's.replace("return nil, errors.New(\"a board has no document type or entity declarations\")", "continue")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+mutate "a picture of a board is not what it says" internal/document/board_style.go \
+  's.replace("found == svgType || !slices.Contains(pictureTypes, found)", "found == \"\"")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+mutate "a custom shape of a board names a picture" internal/document/board_style.go \
+  's.replace("strings.EqualFold(t.Name.Local, \"image\") || ", "")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+mutate "a compressed page inflates without a limit" internal/document/board.go \
+  's.replace("io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(raw)), int64(limit)+1))", "io.ReadAll(flate.NewReader(bytes.NewReader(raw)))")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+mutate "a page takes a board" internal/pages/kinds.go \
+  's.replace("if kind != KindWhiteboard \x26\x26 document.HasBoard(doc) {", "if false {")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a whiteboard is published like a page" internal/pages/versions.go \
+  's.replace("\t\tif p.Kind == KindWhiteboard {\n\t\t\treturn errWhiteboardText()\n\t\t}", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a whiteboard takes a draft" internal/pages/versions.go \
+  's.replace("\tif p.Kind == KindWhiteboard {\n\t\treturn Draft{}, errWhiteboardText()\n\t}", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a whiteboard is made without the drawing service" internal/pages/pages.go \
+  's.replace("if !s.hasDrawingService {", "if false {")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
+mutate "a whiteboard is made in a controlled space" internal/pages/whiteboard.go \
+  's.replace("return refuseControlledSpace(ctx, q, spaceID)\n}\n\nfunc refuseControlledSpace", "return nil\n}\n\nfunc refuseControlledSpace")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
+mutate "a whiteboard moves into a controlled space" internal/pages/whiteboard.go \
+  's.replace("if !holds {", "if true {")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
+mutate "a whiteboard is copied into a controlled space" internal/pages/whiteboard.go \
+  's.replace("if p.Kind != KindWhiteboard {\n\t\treturn nil\n\t}", "if true {\n\t\treturn nil\n\t}")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
+mutate "the board of a page someone may not see is read" internal/pages/whiteboard.go \
+  's.replace("if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
+mutate "the read routes answer while whiteboards are off" internal/pages/whiteboard.go \
+  's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
