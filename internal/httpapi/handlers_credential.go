@@ -12,8 +12,12 @@ import (
 // does not hold already.
 type credentialView struct {
 	// Kind is "token" for a personal access token and "session" for a browser session.
-	Kind   string   `json:"kind"`
+	Kind string `json:"kind"`
+	// Scopes are the names the credential holds, with the words of an older token as their bundles.
 	Scopes []string `json:"scopes"`
+	// Granular are the granular scopes it reaches, and Style says how it was made (spec 129, D8).
+	Granular []string `json:"granular"`
+	Style    string   `json:"style,omitempty"`
 	// Spaces limits the token to these spaces; null is every space its person may see.
 	Spaces    []uuid.UUID `json:"spaces"`
 	Assistant bool        `json:"assistant"`
@@ -26,20 +30,21 @@ type credentialView struct {
 func (s *Server) handleMyCredential(w http.ResponseWriter, r *http.Request) {
 	p := PrincipalFrom(r.Context())
 	if !p.ViaToken {
-		writeJSON(w, http.StatusOK, credentialView{Kind: "session", Scopes: []string{}})
+		writeJSON(w, http.StatusOK, credentialView{Kind: "session", Scopes: []string{}, Granular: []string{}})
 		return
 	}
-	scopes := p.Scopes
+	scopes, granular := p.Scopes, p.Granted().Names()
 	if p.Assistant {
 		mode, err := s.assistantsMode(r.Context())
 		if err != nil {
 			s.internalError(w, r, err)
 			return
 		}
-		scopes = scopesInMode(scopes, mode)
+		scopes, granular = scopesInMode(scopes, mode), scopesInMode(granular, mode)
 	}
 	if scopes == nil {
 		scopes = []string{}
 	}
-	writeJSON(w, http.StatusOK, credentialView{Kind: "token", Scopes: scopes, Spaces: p.Spaces, Assistant: p.Assistant})
+	writeJSON(w, http.StatusOK, credentialView{Kind: "token", Scopes: scopes, Granular: granular, Style: p.ScopeStyle(),
+		Spaces: p.Spaces, Assistant: p.Assistant})
 }

@@ -58,6 +58,8 @@ Study TK (spec 129, ADR-064) added ACC-177 to ACC-185 to chapter 9, all new: sco
 
 Study WB (spec 128, ADR-063) added OTH-056 to OTH-066 to chapter 13: 9 new and 2 for later (OTH-064, OTH-065). It moved OTH-009, OTH-025, OTH-026 and OTH-027 from later to new, the last because the whiteboard became the free board in draw.io that OTH-027 describes. So there are 1866 lines, of which 1127 are built, 123 partly and 387 new (counted from the sentence above, not again from the files).
 
+Wave TK2 (spec 129) built ACC-177, ACC-178, ACC-179 and ACC-185, and built ACC-181 and ACC-182 in part (the API; MCP and the screens follow): 1131 built, 125 partly and 381 new.
+
 ## Words we use
 
 | Word | Means |

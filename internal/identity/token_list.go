@@ -31,21 +31,21 @@ const (
 var (
 	TokenStates     = []string{"live", "ended"}
 	TokenReaches    = []string{"administration", "changes", "reads"}
+	TokenStyles     = []string{StyleClassic, StyleGranular, StyleMixed}
 	TokenOwnerTypes = []string{TypeMember, TypeGuest, TypeService}
 	// TokenSorts are the columns the list sorts by, the default first: last use, never used
 	// first (spec 102, D8), and the end date, soonest first.
 	TokenSorts = []string{"last_used", "expires"}
 )
 
-// changingScopes are the scopes that change something, as the list's filter of reach counts them.
-var changingScopes = []string{ScopeContentWrite, ScopeContentDelete, ScopeContentShare, ScopeSpacesManage, ScopeAccountWrite}
-
 // TokenFilter selects tokens of the list. Empty fields do not filter.
 type TokenFilter struct {
 	// Text is found in the token's name, or its owner's name or e-mail address.
-	Text      string
-	State     string
-	Reach     string
+	Text  string
+	State string
+	Reach string
+	// Style is classic, granular or mixed, by what the token stores (spec 129, D8).
+	Style     string
 	OwnerID   uuid.UUID
 	OwnerType string
 	// Assistant keeps only tokens for an assistant, or only others; nil keeps both.
@@ -79,6 +79,8 @@ type ListedToken struct {
 	ID         uuid.UUID    `json:"id"`
 	Name       string       `json:"name"`
 	Scopes     []string     `json:"scopes"`
+	Style      string       `json:"style"`
+	Granular   []string     `json:"granular"`
 	Spaces     []TokenSpace `json:"spaces"`
 	Assistant  bool         `json:"assistant"`
 	CreatedAt  time.Time    `json:"created_at"`
@@ -93,16 +95,21 @@ type ListedToken struct {
 // validTokenFilter refuses a value the list does not know, so a typing error is never an
 // unfiltered list.
 func validTokenFilter(f TokenFilter) error {
-	switch {
-	case f.State != "" && !slices.Contains(TokenStates, f.State):
-		return apperr.Invalid("state is live or ended.")
-	case f.Reach != "" && !slices.Contains(TokenReaches, f.Reach):
-		return apperr.Invalid("reach is administration, changes or reads.")
-	case f.OwnerType != "" && !slices.Contains(TokenOwnerTypes, f.OwnerType):
-		return apperr.Invalid("owner_type is member, guest or service.")
-	case f.Sort != "" && !slices.Contains(TokenSorts, f.Sort):
-		return apperr.Invalid("sort is last_used or expires, with - before it for the reverse.")
-	case f.UnusedDays < 0:
+	for _, field := range []struct {
+		value, refusal string
+		choices        []string
+	}{
+		{f.State, "state is live or ended.", TokenStates},
+		{f.Reach, "reach is administration, changes or reads.", TokenReaches},
+		{f.Style, "style is classic, granular or mixed.", TokenStyles},
+		{f.OwnerType, "owner_type is member, guest or service.", TokenOwnerTypes},
+		{f.Sort, "sort is last_used or expires, with - before it for the reverse.", TokenSorts},
+	} {
+		if field.value != "" && !slices.Contains(field.choices, field.value) {
+			return apperr.Invalid(field.refusal)
+		}
+	}
+	if f.UnusedDays < 0 {
 		return apperr.Invalid("unused_days is a whole number of at least 0.")
 	}
 	return nil
@@ -122,22 +129,25 @@ const listWhere = ` WHERE ($1 = '' OR position(lower($1) IN lower(t.name)) > 0
 	AND ($7 = '' OR o.type = $7)
 	AND ($8::boolean IS NULL OR t.assistant = $8)
 	AND ($9 = 0 OR COALESCE(t.last_used_at, t.created_at) < now() - make_interval(days => $9))
-	AND LEAST(COALESCE(t.revoked_at, t.expires_at), t.expires_at) > now() - make_interval(days => $10)`
+	AND LEAST(COALESCE(t.revoked_at, t.expires_at), t.expires_at) > now() - make_interval(days => $10)
+	AND ($11 = '' OR ($11 = 'classic' AND NOT t.scopes && $12::text[])
+		OR ($11 = 'granular' AND t.scopes && $12::text[] AND NOT t.scopes && $13::text[])
+		OR ($11 = 'mixed' AND t.scopes && $12::text[] AND t.scopes && $13::text[]))`
 
 // listOrder is static: the column and the direction are parameters, never words built into the
 // query. Never used comes first, as the oldest use.
 const listOrder = ` ORDER BY
-	CASE WHEN $11 = 'last_used' AND NOT $12 THEN t.last_used_at END ASC NULLS FIRST,
-	CASE WHEN $11 = 'last_used' AND $12 THEN t.last_used_at END DESC NULLS LAST,
-	CASE WHEN $11 = 'expires' AND NOT $12 THEN t.expires_at END ASC,
-	CASE WHEN $11 = 'expires' AND $12 THEN t.expires_at END DESC,
+	CASE WHEN $14 = 'last_used' AND NOT $15 THEN t.last_used_at END ASC NULLS FIRST,
+	CASE WHEN $14 = 'last_used' AND $15 THEN t.last_used_at END DESC NULLS LAST,
+	CASE WHEN $14 = 'expires' AND NOT $15 THEN t.expires_at END ASC,
+	CASE WHEN $14 = 'expires' AND $15 THEN t.expires_at END DESC,
 	t.created_at DESC, t.id`
 
 // listPageSQL reads one page of the list, with each token's owner.
 const listPageSQL = `SELECT t.id, t.name, t.scopes, COALESCE(t.space_ids, '{}'), t.assistant, t.created_at, t.expires_at,
 		t.last_used_at, t.revoked_at, NOT ` + stillWorks + `,
 		o.id, o.display_name, o.email, o.type, o.status = 'active' AND (o.expires_at IS NULL OR o.expires_at > now())
-	FROM api_tokens t JOIN users o ON o.id = t.user_id` + listWhere + listOrder + ` LIMIT $13 OFFSET $14`
+	FROM api_tokens t JOIN users o ON o.id = t.user_id` + listWhere + listOrder + ` LIMIT $16 OFFSET $17`
 
 // listCountSQL counts what the list holds, before paging.
 const listCountSQL = `SELECT count(*) FROM api_tokens t JOIN users o ON o.id = t.user_id` + listWhere
@@ -159,7 +169,7 @@ func (s *Service) requireAdministrator(ctx context.Context, c Caller) error {
 	return nil
 }
 
-// listArgs are the parameters $1 to $10 of the list, with a page of the default size and the
+// listArgs are the parameters $1 to $13 of the list, with a page of the default size and the
 // default sort where the filter names none.
 func (f TokenFilter) listArgs() (TokenFilter, []any) {
 	if f.Limit <= 0 || f.Limit > maxTokenPage {
@@ -172,8 +182,8 @@ func (f TokenFilter) listArgs() (TokenFilter, []any) {
 	if f.OwnerID != uuid.Nil {
 		owner = &f.OwnerID
 	}
-	return f, []any{f.Text, f.State, f.Reach, storedReaching(IsAdminScope), storedReaching(isChangingScope), owner, f.OwnerType,
-		f.Assistant, f.UnusedDays, endedTokensShownDays}
+	return f, []any{f.Text, f.State, f.Reach, storedReaching(IsAdminScope), storedReaching(changesDirectly), owner, f.OwnerType,
+		f.Assistant, f.UnusedDays, endedTokensShownDays, f.Style, storedReaching(IsGranularScope), storedReaching(isClassicName)}
 }
 
 // AllTokens lists the tokens of every account for an administrator, and how many match in all.
@@ -207,7 +217,7 @@ func (s *Service) readTokenPage(ctx context.Context, args []any) ([]ListedToken,
 		var limited []uuid.UUID
 		err := r.Scan(&t.ID, &t.Name, &stored, &limited, &t.Assistant, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt,
 			&t.Ended, &t.Owner.ID, &t.Owner.DisplayName, &t.Owner.Email, &t.Owner.Type, &t.Owner.Active)
-		t.Scopes = ExpandScopes(stored)
+		t.Scopes, t.Style, t.Granular = ExpandScopes(stored), ScopeStyleOf(stored), GrantedScopes(stored).Names()
 		limits = append(limits, limited)
 		return t, err
 	})
@@ -253,7 +263,11 @@ func (s *Service) nameTokenSpaces(ctx context.Context, list []ListedToken, limit
 	return nil
 }
 
-func isChangingScope(scope string) bool { return slices.Contains(changingScopes, scope) }
+// changesDirectly says whether a scope changes something without asking, as the filter of reach
+// counts it: a change of Administration only asks, and a person approves it (spec 096, MC5).
+func changesDirectly(scope string) bool {
+	return ScopeIs(scope, ClassChanges) && !ScopeIs(scope, ClassAdministration)
+}
 
 // CheckRevokeReason refuses a reason an administrator's revoke cannot take: empty, too long, or
 // with a NUL. The route checks it before it asks for the second factor, so a typing error costs

@@ -102,10 +102,6 @@ type ToolInfo struct {
 	OpenWorld   bool
 }
 
-// riskyScopes are the scopes of what deletes, reaches outside or changes access: a tool that
-// needs one says it is destructive.
-var riskyScopes = []string{identity.ScopeContentDelete, identity.ScopeContentShare, identity.ScopeSpacesManage}
-
 // info describes the tool, with annotations that follow its routes: a tool is read-only when it
 // only reads, and destructive when it may delete, reach outside or change access. call_api may
 // reach any route it sends, so it is destructive unless it sends GET alone.
@@ -120,8 +116,10 @@ func (t toolSpec) info() ToolInfo {
 		method, _, _ := strings.Cut(pattern, " ")
 		return method != http.MethodGet
 	})
-	out.Destructive = !out.ReadOnly && slices.ContainsFunc(t.scopes, func(s string) bool { return slices.Contains(riskyScopes, s) })
-	out.OpenWorld = slices.Contains(t.scopes, identity.ScopeContentShare)
+	// A scope of what deletes, reaches outside or changes access makes a tool destructive, and one that
+	// reaches outside makes it open-world (spec 129, D9).
+	out.Destructive = !out.ReadOnly && slices.ContainsFunc(t.scopes, func(s string) bool { return identity.ScopeIs(s, identity.ClassRisky) })
+	out.OpenWorld = slices.ContainsFunc(t.scopes, func(s string) bool { return identity.ScopeIs(s, identity.ClassOutward) })
 	return out
 }
 

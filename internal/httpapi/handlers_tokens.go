@@ -34,7 +34,7 @@ func tokenFilterOf(r *http.Request) (identity.TokenFilter, error) {
 	if err != nil {
 		return identity.TokenFilter{}, err
 	}
-	f := identity.TokenFilter{Text: q.Get("q"), State: q.Get("state"), Reach: q.Get("reach"), OwnerID: owner,
+	f := identity.TokenFilter{Text: q.Get("q"), State: q.Get("state"), Reach: q.Get("reach"), Style: q.Get("style"), OwnerID: owner,
 		OwnerType: q.Get("owner_type"), UnusedDays: unused, Sort: order.Column, Reverse: order.Reverse,
 		Limit: queryInt(r, "limit"), Offset: queryInt(r, "offset")}
 	if raw := q.Get("assistant"); raw != "" {

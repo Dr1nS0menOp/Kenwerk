@@ -41,6 +41,7 @@ func (s *Server) registerRoutes() {
 	r.HandleFunc("POST /api/v1/auth/logout", Authenticated(), s.handleLogout)
 	r.HandleFunc("GET /api/v1/me", Authenticated(), s.handleMe)
 	r.HandleFunc("GET /api/v1/me/credential", Authenticated(), s.handleMyCredential)
+	r.HandleFunc("GET /api/v1/scopes", Authenticated(), s.handleScopes)
 	r.HandleFunc("GET /api/v1/system/info", Permission(identity.PermUseProduct), s.handleSystemInfo)
 	r.HandleFunc("GET /api/v1/system/capabilities", Permission(identity.PermUseProduct), s.handleCapabilities)
 

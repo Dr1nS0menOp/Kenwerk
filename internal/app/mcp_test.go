@@ -194,9 +194,11 @@ func routesOf(t *testing.T, tool mcp.ToolInfo, table map[string]httpapi.Route) t
 		case r.Access.Asks():
 			t.Errorf("%s calls %s, which waits for approval: only call_api sends such a route", tool.Name, pattern)
 		}
-		out.scopes = append(out.scopes, r.Access.Scope())
+		// Until wave TK3 derives a tool's granular scopes from its routes, a tool names the classic
+		// scopes its routes lie inside (spec 129).
+		out.scopes = append(out.scopes, r.Access.ClassicScope())
 		out.readOnly = out.readOnly && method == http.MethodGet
-		out.destructive = out.destructive || slices.Contains(riskyRouteScopes, r.Access.Scope())
+		out.destructive = out.destructive || slices.Contains(riskyRouteScopes, r.Access.ClassicScope())
 	}
 	slices.Sort(out.scopes)
 	out.scopes = slices.Compact(out.scopes)

@@ -4,12 +4,12 @@ package identity
 
 import (
 	"slices"
-	"strings"
 )
 
 // The scopes of a credential (spec 096). A scope limits a credential and never adds a right:
 // what a credential may do is what its person may do, within its scopes and its spaces. Each
-// route of the API names the one scope it needs (internal/httpapi, routeScopes).
+// route of the API names the one granular scope it needs (internal/httpapi, routeScopes); the
+// constants below are the classic scopes, which hold granular ones (scope_catalogue.go).
 const (
 	ScopeContentRead   = "content:read"
 	ScopeContentWrite  = "content:write"
@@ -83,8 +83,10 @@ var allHeldScopes = []string{
 	ScopeAdminRead, ScopeAdminAudit, ScopeAdminSystem, ScopeAdminWrite,
 }
 
-// ExpandScopes turns what a token has stored into the scopes it holds: an old word becomes
-// its bundle, a scope stays itself, and anything unknown holds nothing.
+// ExpandScopes turns what a token has stored into the names it holds, as the lists and a
+// credential show them: an old word becomes its bundle of classic scopes, a classic or granular
+// scope stays itself, and anything unknown holds nothing. Classic scopes come first in their fixed
+// order, then granular ones in the catalogue's. What a token may reach is GrantedScopes.
 func ExpandScopes(stored []string) []string {
 	var out []string
 	for _, scope := range allHeldScopes {
@@ -94,15 +96,29 @@ func ExpandScopes(stored []string) []string {
 			out = append(out, scope)
 		}
 	}
+	var granular ScopeSet
+	for _, name := range stored {
+		if i, ok := releaseScopes.index[name]; ok {
+			granular.add(i)
+		}
+	}
+	if !granular.IsEmpty() {
+		out = append(out, releaseScopes.names(granular)...)
+	}
 	return out
 }
 
-// IsAdminScope says whether a scope reaches Administration.
-func IsAdminScope(scope string) bool { return strings.HasPrefix(scope, "admin:") }
+// IsAdminScope says whether a scope of either style reaches Administration.
+func IsAdminScope(scope string) bool { return ScopeIs(scope, ClassAdministration) }
 
 // heldThroughOldWrite says a token reaches scope only because it was made with the word write
-// before spec 096, which held sharing and looking after spaces as well.
+// before spec 096, which held sharing and looking after spaces as well: the scope lies inside
+// content:share or spaces:manage, and what the token stores besides write does not hold it.
 func heldThroughOldWrite(stored []string, scope string) bool {
-	return (scope == ScopeContentShare || scope == ScopeSpacesManage) &&
-		slices.Contains(stored, ScopeWrite) && !slices.Contains(stored, scope)
+	parent := ClassicScopeOf(scope)
+	if (parent != ScopeContentShare && parent != ScopeSpacesManage) || !slices.Contains(stored, ScopeWrite) {
+		return false
+	}
+	besides := slices.DeleteFunc(slices.Clone(stored), func(name string) bool { return name == ScopeWrite })
+	return !GrantedScopes(besides).Contains(scope)
 }

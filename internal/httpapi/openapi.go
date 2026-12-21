@@ -32,8 +32,10 @@ func operation(method, path string, a Access) map[string]any {
 		"responses":   answers,
 	}
 	if a.Scope() != "" {
-		// The scope a token needs (spec 096); docs/api/README.md lists them and the old words.
+		// The granular scope a token needs, and the classic scope it lies inside (spec 129);
+		// GET /api/v1/scopes lists them, docs/api/README.md the old words.
 		op["x-scope"] = a.Scope()
+		op["x-classic-scope"] = a.ClassicScope()
 	}
 	if a.Asks() {
 		// The route runs only when a person approves it (spec 096, wave MC5); describe_api reads it.

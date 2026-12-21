@@ -35,8 +35,8 @@ type Access struct {
 	sessionOnly bool
 	// sensitive also asks for proof of who you are, at most 10 minutes old.
 	sensitive bool
-	// scope is what a credential needs for the route (spec 096). The router sets it from its
-	// table when the route is registered; public and SCIM routes have none.
+	// scope is the granular scope a credential needs for the route (spec 096, spec 129). The
+	// router sets it from its table when the route is registered; public and SCIM routes have none.
 	scope string
 	// ask puts the route in the approval class: a credential that must ask gets a pending action
 	// the person approves, not the route (spec 096, wave MC5).
@@ -101,6 +101,9 @@ func (a Access) String() string {
 	if a.scope != "" {
 		rule += " scope:" + a.scope
 	}
+	if classic := a.ClassicScope(); classic != a.scope {
+		rule += " classic:" + classic
+	}
 	if a.ask {
 		rule += " ask"
 	}
@@ -110,8 +113,18 @@ func (a Access) String() string {
 	return rule
 }
 
-// Scope is the scope a credential needs for the route, or "" for a public or SCIM route.
+// Scope is the granular scope a credential needs for the route, scope:none or scope:any, or ""
+// for a public or SCIM route.
 func (a Access) Scope() string { return a.scope }
+
+// ClassicScope is the classic scope the route's granular scope lies inside, which a classic token
+// needs (spec 129, D4). It is the scope itself for scope:none, scope:any and no scope.
+func (a Access) ClassicScope() string {
+	if classic := identity.ClassicScopeOf(a.scope); classic != "" {
+		return classic
+	}
+	return a.scope
+}
 
 // Asks says whether the route is in the approval class (spec 096, wave MC5).
 func (a Access) Asks() bool { return a.ask }
@@ -173,7 +186,7 @@ func (r *Router) Handle(pattern string, a Access, h http.Handler) {
 	}
 	a = withAdministrationRule(pattern, a)
 	a = r.withScope(pattern, a)
-	a.ask = asks(pattern, a.scope)
+	a.ask = asks(pattern, a.ClassicScope())
 	a.askWhen = askWhen[pattern]
 	r.routes = append(r.routes, Route{Pattern: pattern, Access: a})
 	r.mux.Handle(pattern, namedSpan(pattern, r.enforce(a, h)))
@@ -214,7 +227,9 @@ var selfRoutes = []string{"GET /api/v1/me/credential", "GET /api/v1/pending-acti
 
 // withScope gives a route the scope its table names. A route a credential can reach that is not
 // in the table does not start, so no route can be added without deciding its scope; scope:none
-// is only for a route no token reaches anyway (spec 096).
+// is only for a route no token reaches anyway (spec 096). Any other scope is one granular scope
+// of the catalogue: a classic scope, or a name the catalogue does not know, does not start either
+// (spec 129, D4).
 func (r *Router) withScope(pattern string, a Access) Access {
 	if a.kind == accessPublic || a.kind == accessSCIM {
 		return a
@@ -228,6 +243,9 @@ func (r *Router) withScope(pattern string, a Access) Access {
 	}
 	if scope == identity.ScopeAny && !slices.Contains(selfRoutes, pattern) {
 		panic(fmt.Sprintf("httpapi: route %q has scope:any but tells a credential more than itself", pattern))
+	}
+	if scope != identity.ScopeNone && scope != identity.ScopeAny && !identity.IsGranularScope(scope) {
+		panic(fmt.Sprintf("httpapi: route %q has scope %q, which is no granular scope of the catalogue", pattern, scope))
 	}
 	a.scope = scope
 	return a

@@ -52,10 +52,6 @@ type Options struct {
 // clients that have not moved yet (spec 096, D11). Older revisions have no protocol header.
 func HTTPProtocolVersions() []string { return []string{"2026-07-28", "2025-11-25"} }
 
-// changeScopes are the scopes that let a credential change anything.
-var changeScopes = []string{identity.ScopeContentWrite, identity.ScopeContentDelete, identity.ScopeContentShare,
-	identity.ScopeSpacesManage, identity.ScopeAccountWrite, identity.ScopeAdminWrite}
-
 func allTools() []toolSpec {
 	out := slices.Concat(readTools, pageTools, writeTools)
 	return append(out, describeAPI, callAPI, callAPIReadOnly, getPendingAction)
@@ -70,9 +66,10 @@ func Catalogue() []ToolInfo {
 	return out
 }
 
-// canChange says whether a credential holding scopes can change anything at all.
+// canChange says whether a credential holding scopes can change anything at all, a change of
+// Administration that a person approves included.
 func canChange(scopes []string) bool {
-	return slices.ContainsFunc(scopes, func(s string) bool { return slices.Contains(changeScopes, s) })
+	return slices.ContainsFunc(scopes, func(s string) bool { return identity.ScopeIs(s, identity.ClassChanges) })
 }
 
 // toolsFor are the tools a credential holding scopes can use: those whose every scope it

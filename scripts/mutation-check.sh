@@ -1100,9 +1100,9 @@ mutate "any member sets the example space" internal/httpapi/handlers_reading.go 
 mutate "the setting of the example space ignores what is sent" internal/httpapi/handlers_reading.go \
   's.replace("s.deps.Example.SetAutomatic(r.Context(), s.caller(r), *in.Automatic)", "s.deps.Example.SetAutomatic(r.Context(), s.caller(r), true)")' $app -run TestTheSettingOfTheExampleSpaceAnswersWithTheStateItStored
 mutate "the state of the example space needs only a content scope" internal/httpapi/scopes.go \
-  's.replace(/("GET \/api\/v1\/admin\/example-space":\s+)identity\.ScopeAdminRead/, "$1identity.ScopeContentRead")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside'
+  's.replace(/("GET \/api\/v1\/admin\/example-space":\s+)"admin\.content:read"/, "$1\"page:read\"")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow'
 mutate "setting the example space needs only the admin read scope" internal/httpapi/scopes.go \
-  's.replace(/("PUT \/api\/v1\/admin\/example-space\/settings":\s+)identity\.ScopeAdminWrite/, "$1identity.ScopeAdminRead")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside'
+  's.replace(/("PUT \/api\/v1\/admin\/example-space\/settings":\s+)"admin\.content:write"/, "$1\"admin.content:read\"")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow'
 mutate "the record of the example space is written after the space" internal/example/example.go \
   's.replace("\t\treturn s.d.Settings.WriteIn(ctx, tx, c, madeKey, made{SpaceID: sp.ID, MadeAt: s.d.Now().UTC(), ByItself: byItself},\n\t\t\tsettings.SafeFields{\"space_id\", \"made_at\", \"by_itself\"})\n\t})\n\treturn sp, ids, err", "\t\treturn nil\n\t})\n\tif err != nil {\n\t\treturn sp, ids, err\n\t}\n\treturn sp, ids, s.d.Settings.Write(ctx, c, madeKey, made{SpaceID: sp.ID, MadeAt: s.d.Now().UTC(), ByItself: byItself},\n\t\tsettings.SafeFields{\"space_id\", \"made_at\", \"by_itself\"})")' $app -run TestTheRecordOfTheExampleSpaceIsWrittenWithTheSpaceOrNotAtAll
 mutate "a failed making keeps what it made" internal/example/example.go \
@@ -1329,15 +1329,15 @@ mutate "the result of the read job lists the accounts" internal/exchange/conflue
 mutate "a person who is no administrator now reads the accounts" internal/exchange/import.go \
   's.replace("if !ok {\n\t\t// A copy of the report", "if !ok && false {\n\t\t// A copy of the report")' $app -run TestWhoTheAccountsAreIsKeptOutOfJobsAndAwayFromWhoMayNotReadIt
 mutate "a token without admin:read reads the accounts" internal/httpapi/handlers_exchange.go \
-  's.replace("p.ViaToken && !slices.Contains(p.Scopes, identity.ScopeAdminRead) {", "p.ViaToken && !slices.Contains(p.Scopes, identity.ScopeAdminRead) && false {")' $app -run TestWhoTheAccountsAreIsKeptOutOfJobsAndAwayFromWhoMayNotReadIt
+  's.replace("p.ViaToken && !p.Holds(scopeAdminContentRead) {", "p.ViaToken && !p.Holds(scopeAdminContentRead) && false {")' $app -run TestWhoTheAccountsAreIsKeptOutOfJobsAndAwayFromWhoMayNotReadIt
 mutate "the choices of an import are read without an administrator at the route" internal/httpapi/handlers_exchange.go \
   's.replace("GET /api/v1/imports/{id}/mapping\", admin,", "GET /api/v1/imports/{id}/mapping\", me,")' $app -run TestTheChoicesOfAnImportNeedAnAdministratorAtTheRoute
 mutate "the choices of an import are set without an administrator at the route" internal/httpapi/handlers_exchange.go \
   's.replace("PUT /api/v1/imports/{id}/mapping\", admin,", "PUT /api/v1/imports/{id}/mapping\", me,")' $app -run TestTheChoicesOfAnImportNeedAnAdministratorAtTheRoute
 mutate "the choices are set with a scope of content" internal/httpapi/scopes.go \
-  's.replace(/("PUT \/api\/v1\/imports\/\{id\}\/mapping":\s+)identity\.ScopeAdminWrite/, "$1identity.ScopeContentWrite")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
+  's.replace(/("PUT \/api\/v1\/imports\/\{id\}\/mapping":\s+)"admin\.content:write"/, "$1\"import:write\"")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
 mutate "the choices are read with a scope of content" internal/httpapi/scopes.go \
-  's.replace(/("GET \/api\/v1\/imports\/\{id\}\/mapping":\s+)identity\.ScopeAdminRead/, "$1identity.ScopeContentRead")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
+  's.replace(/("GET \/api\/v1\/imports\/\{id\}\/mapping":\s+)"admin\.content:read"/, "$1\"import:read\"")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
 mutate "an assistant sets the choices without asking" internal/httpapi/approvals.go \
   's.replace("\t\"PUT /api/v1/imports/{id}/mapping\": true,\n", "")' $app -run TestAnAssistantAsksBeforeItSetsTheChoicesOrRunsAConfluenceImport
 mutate "an assistant runs an import without asking" internal/httpapi/approvals.go \
@@ -1347,7 +1347,7 @@ mutate "a token that holds no administration scope runs a backup" internal/httpa
 mutate "a token needs an administration scope to run any import" internal/httpapi/handlers_exchange.go \
   's.replace("if run.Kind != exchange.KindConfluence && run.Kind != exchange.KindBundle {", "if run.Kind != exchange.KindBundle && false {")' $app -run TestAnEditorsTokenStillRunsAMarkdownImport
 mutate "a token runs a backup whatever it holds" internal/httpapi/handlers_exchange.go \
-  's.replace("if !p.ViaToken || slices.Contains(p.Scopes, identity.ScopeAdminWrite) {", "if true {")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
+  's.replace("if !p.ViaToken || p.Holds(scopeAdminContentWrite) {", "if true {")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
 mutate "a body past the limit is answered as invalid" internal/httpapi/json.go \
   's.replace("return errBodyTooLarge", "return errBadJSON")' $app -run TestAMappingPastTheBodyLimitIsTooLargeNotInvalid
 # Wave CI1c (spec 119, D40 to D45): the lists never reach beyond their space or show more than the
@@ -1387,7 +1387,7 @@ mutate "a count lengthens the life of the accounts it lists" internal/exchange/i
 mutate "a count that fails costs the report and the upload" internal/exchange/confluence.go \
   's.replace("if err != nil && isRecount(run) {", "if false {")' $app -run TestACountThatFailsKeepsTheReportTheAccountsAndTheUpload
 mutate "counting again needs no administration scope" internal/httpapi/scopes.go \
-  's.replace(/("POST \/api\/v1\/imports\/\{id\}\/recount":\s+)identity\.ScopeAdminWrite/, "$1identity.ScopeContentWrite")' $app -run TestCountingAgainNeedsAnAdministratorWhoMadeTheImport
+  's.replace(/("POST \/api\/v1\/imports\/\{id\}\/recount":\s+)"admin\.content:write"/, "$1\"import:write\"")' $app -run TestCountingAgainNeedsAnAdministratorWhoMadeTheImport
 # Wave CI1c, second pass: a parameter that reads as less than it said, a list that a block cuts,
 # a query with a space of its own, and a count that is lost.
 mutate "a parameter that names an element stands for one not given" internal/exchange/confluence_reports.go \
@@ -1512,7 +1512,7 @@ mutate "a delivery goes unsigned" internal/webhooks/webhooks.go \
 mutate "a hook token is not checked" internal/automation/match.go \
   's.replace("WHERE token_hash = $1\", hashToken(token)", "WHERE token_hash <> $1\", hashToken(token)")' $app -run TestAnIncomingHookNeedsItsToken
 mutate "a scope is not checked" internal/httpapi/credentials.go \
-  's.replace("if a.scope != identity.ScopeAny && !slices.Contains(p.Scopes, a.scope) {", "if a.scope != identity.ScopeAny && len(p.Scopes) < 0 {")' $app -run TestAScopeLimitsATokenAndATokenNeverExceedsItsOwner
+  's.replace("if a.scope != identity.ScopeAny && !p.Holds(a.scope) {", "if a.scope != identity.ScopeAny && len(p.Scopes) < 0 {")' $app -run TestAScopeLimitsATokenAndATokenNeverExceedsItsOwner
 mutate "a CSV cell goes unguarded" internal/csvout/csvout.go \
   's.replace("safe[i] = Cell(c)", "safe[i] = c")' ./internal/csvout/ -run TestRowsAreGuardedAndQuoted
 mutate "a message reaches someone who cannot see the page" internal/automation/actions.go \
@@ -3597,7 +3597,7 @@ mutate "a password alone opens an account with a passkey" internal/identity/fact
 mutate "a code is not offered beside a passkey" internal/identity/factors.go \
   's.replace("if code {\n\t\tmethods = append(methods, SecondFactorCode)", "if false {\n\t\tmethods = append(methods, SecondFactorCode)")' $app -run TestALoginOffersTheSecondFactorsTheAccountHas
 mutate "a space export needs only the read scope" internal/httpapi/scopes.go \
-  's.replace("\"GET /api/v1/spaces/{id}/export.zip\":", "\"GET /api/v1/spaces/{id}/export.zip\": identity.ScopeContentRead, \"x\":")' $app -run 'TestEveryExportRouteNeedsMoreThanTheReadScope|TestTheWriteScopeNoLongerCoversWhatReachesOutside|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow'
+  's.replace("\"GET /api/v1/spaces/{id}/export.zip\":", "\"GET /api/v1/spaces/{id}/export.zip\": \"space:read\", \"x\":")' $app -run 'TestEveryExportRouteNeedsMoreThanTheReadScope|TestTheWriteScopeNoLongerCoversWhatReachesOutside|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow'
 # Spec 085: every change of Administration needs a signed-in session; a token only reads it.
 mutate "a token changes Administration" internal/httpapi/router.go \
   's.replace("\ta = withAdministrationRule(pattern, a)\n", "")' $app -run '^TestEveryAdministrationChangeNeedsASession$'
@@ -3609,7 +3609,7 @@ mutate "a route of Administration without a method takes a token" internal/httpa
   's.replace("\t\tmethod, path = \"\", pattern\n", "\t\treturn a\n")' ./internal/httpapi/ -run '^TestAnAdministrationChangeIsSessionOnlyWhateverRuleItWasGiven$'
 # Spec 096, wave MC2: a credential never does more than its scopes, its spaces and its person.
 mutate "the scope check of a token is skipped" internal/httpapi/credentials.go \
-  's.replace("if a.scope != identity.ScopeAny && !slices.Contains(p.Scopes, a.scope) {", "if false {")' $app -run 'TestTokens|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow|TestANewWriteTokenNeitherSharesNorChangesAccess'
+  's.replace("if a.scope != identity.ScopeAny && !p.Holds(a.scope) {", "if false {")' $app -run 'TestTokens|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow|TestANewWriteTokenNeitherSharesNorChangesAccess'
 mutate "every route needs only content:read" internal/httpapi/router.go \
   's.replace("\ta.scope = scope\n", "\ta.scope = identity.ScopeContentRead\n")' $app -run 'TestATokenReachesOnlyWhatItsScopesAndSpacesAllow|TestTheWriteScopeNoLongerCoversWhatReachesOutside'
 mutate "a route without a scope starts" internal/httpapi/router.go \
@@ -3617,7 +3617,7 @@ mutate "a route without a scope starts" internal/httpapi/router.go \
 mutate "scope:none on a route a token reaches starts" internal/httpapi/router.go \
   's.replace("if scope == identity.ScopeNone && !a.sessionOnly {", "if scope == identity.ScopeNone && !a.sessionOnly && false {")' ./internal/httpapi/ -run '^TestScopeNoneIsOnlyForRoutesNoTokenReaches$'
 mutate "sharing needs only content:write" internal/httpapi/scopes.go \
-  's.replace("\"POST /api/v1/pages/{id}/share\":", "\"POST /api/v1/pages/{id}/share\": identity.ScopeContentWrite, \"y\":")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside|TestANewWriteTokenNeitherSharesNorChangesAccess'
+  's.replace("\"POST /api/v1/pages/{id}/share\":", "\"POST /api/v1/pages/{id}/share\": \"page:write\", \"y\":")' $app -run 'TestTheWriteScopeNoLongerCoversWhatReachesOutside|TestANewWriteTokenNeitherSharesNorChangesAccess'
 mutate "a new write token shares" internal/identity/scopes.go \
   's.replace("ScopeWrite:  {ScopeContentWrite, ScopeContentDelete, ScopeAccountWrite},", "ScopeWrite:  {ScopeContentWrite, ScopeContentDelete, ScopeContentShare, ScopeSpacesManage, ScopeAccountWrite},")' $app -run '^TestANewWriteTokenNeitherSharesNorChangesAccess$'
 mutate "an old write token loses sharing" internal/identity/scopes.go \
@@ -3655,7 +3655,7 @@ mutate "the per-person limit is skipped" internal/httpapi/credentials.go \
 mutate "an assistant changes without a limit" internal/httpapi/credentials.go \
   's.replace("case !s.credentialLimits.changes.allow(token):", "case false:")' ./internal/httpapi/ -run '^TestAnAssistantChangesAtMost120TimesAMinute$'
 mutate "an assistant deletes and shares without a limit" internal/httpapi/credentials.go \
-  's.replace("case slices.Contains(riskyScopes, a.scope) && !s.credentialLimits.risky.allow(token):", "case false:")' ./internal/httpapi/ -run '^TestAnAssistantDeletesOrSharesAtMost20TimesAMinute$'
+  's.replace("case identity.ScopeIs(a.scope, identity.ClassRisky) && !s.credentialLimits.risky.allow(token):", "case false:")' ./internal/httpapi/ -run '^TestAnAssistantDeletesOrSharesAtMost20TimesAMinute$'
 mutate "a limited token is not told when to try again" internal/httpapi/credentials.go \
   's.replace("\tw.Header().Set(\"Retry-After\", strconv.Itoa(rateLimitedRetrySeconds))\n", "\t_ = strconv.Itoa(rateLimitedRetrySeconds)\n")' $app -run '^TestATokenPastItsLimitIsToldWhenToTryAgain$'
 # Spec 096, wave MC3: the tools for assistants do no more than the API lets their token do.
@@ -3663,7 +3663,7 @@ mcp=./internal/mcp/
 mutate "scope:any is allowed on any route" internal/httpapi/router.go \
   's.replace("if scope == identity.ScopeAny && !slices.Contains(selfRoutes, pattern) {", "if scope == identity.ScopeAny && !slices.Contains(selfRoutes, pattern) && false {")' ./internal/httpapi/ -run '^TestScopeAnyIsOnlyForWhatACredentialLearnsAboutItself$'
 mutate "a route of scope:any refuses tokens" internal/httpapi/credentials.go \
-  's.replace("if a.scope != identity.ScopeAny && !slices.Contains(p.Scopes, a.scope) {", "if !slices.Contains(p.Scopes, a.scope) {")' $app -run '^TestMyCredentialTellsATokenWhatItHoldsAndNoMore$'
+  's.replace("if a.scope != identity.ScopeAny && !p.Holds(a.scope) {", "if !p.Holds(a.scope) {")' $app -run '^TestMyCredentialTellsATokenWhatItHoldsAndNoMore$'
 mutate "call_api sends a route of the never list" internal/mcp/reach.go \
   's.replace("if found, ok := h.(reachHandler); ok && pattern != \"\" {", "if found, ok := h.(reachHandler); ok && pattern == \"x\" {")' $mcp -run '^(TestCallAPINeverSendsWhatAnAssistantMayNotDo|TestEachRouteHasTheReachOfItsList)$'
 
@@ -6963,7 +6963,7 @@ mutate "a request that ran out of its own time counts as the browser leaving" in
 mutate "every error of a request the browser left counts as the browser leaving" internal/httpapi/server.go \
   's.replace("if !errors.Is(err, context.Canceled) || !errors.Is(r.Context().Err(), context.Canceled) {", "if !errors.Is(r.Context().Err(), context.Canceled) {")' $httpapi -run '^TestAnotherErrorOfARequestTheBrowserGaveUpOnIsStillAnErrorAndA500$'
 mutate "a token without content:read learns the version of the header and footer" internal/httpapi/handlers_pulse.go \
-  's.replace("!slices.Contains(p.Scopes, identity.ScopeContentRead)", "!slices.Contains(p.Scopes, identity.ScopeContentRead) \x26\x26 false")' $app -run '^TestAPulseOfATokenWithoutContentReadCarriesNoVersionOfTheHeaderAndFooter$'
+  's.replace("!p.Holds(routeScopes[\"GET /api/v1/header-footer\"])", "!p.Holds(routeScopes[\"GET /api/v1/header-footer\"]) \x26\x26 false")' $app -run '^TestAPulseOfATokenWithoutContentReadCarriesNoVersionOfTheHeaderAndFooter$'
 mutate_web "the part around the open page is left out of the levels that go on" src/components/tree-data.ts \
   's.replace("const parts = [held.start, ...held.branches, held.around, ...held.rest];", "const parts = [held.start, ...held.branches, ...held.rest];")' src/components/tree-data.test.ts
 mutate_web "a level the reader asked for to its end still shows as going on" src/components/tree-data.ts \
@@ -7065,6 +7065,49 @@ mutate "other control characters stay in the text of an error" internal/httpapi/
   's.replace("unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp)", "unicode.In(r, unicode.Zl, unicode.Zp)")' ./internal/httpapi/ -run '^TestALineBreakInTheTextOfAnErrorCannotStartAForgedLogLine$'
 mutate "the separators of lines stay in the text of an error" internal/httpapi/logtext.go \
   's.replace("unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp)", "unicode.In(r, unicode.Cc)")' ./internal/httpapi/ -run '^TestALineBreakInTheTextOfAnErrorCannotStartAForgedLogLine$'
+
+# Spec 129, wave TK2: one table of scope classes, granular scopes inside exactly one classic scope,
+# and a credential reaches what its person may, its scopes hold and its spaces allow.
+mutate "writing and deleting swap their classic scopes" internal/identity/scope_catalogue.go \
+  's.replace("ActionWrite: ScopeContentWrite,\n\tActionDelete: ScopeContentDelete,", "ActionWrite: ScopeContentDelete,\n\tActionDelete: ScopeContentWrite,")' ./internal/identity/ -run '^TestEveryGranularScopeLiesInsideExactlyOneClassicScope$'
+mutate "the audit log and the system swap their classic scopes" internal/identity/scope_catalogue.go \
+  's.replace("{\"admin.audit\": ScopeAdminAudit, \"admin.system\": ScopeAdminSystem}", "{\"admin.audit\": ScopeAdminSystem, \"admin.system\": ScopeAdminAudit}")' ./internal/identity/ -run '^TestEveryGranularScopeLiesInsideExactlyOneClassicScope$'
+mutate "reading the users lies inside admin:system" internal/identity/scope_catalogue.go \
+  's.replace("{\"admin.audit\": ScopeAdminAudit, ", "{\"admin.users\": ScopeAdminSystem, \"admin.audit\": ScopeAdminAudit, ")' ./internal/identity/ -run '^(TestEveryGranularScopeLiesInsideExactlyOneClassicScope|TestEveryClassicScopeHoldsExactlyItsChildren)$'
+mutate "a classic scope without children starts" internal/identity/scope_catalogue.go \
+  's.replace("\t\tif entry.children.IsEmpty() {\n", "\t\tif false \x26\x26 entry.children.IsEmpty() {\n")' ./internal/identity/ -run '^TestACatalogueWithAChildlessClassicScopeDoesNotStart$'
+mutate "a granular scope holds its whole classic scope" internal/identity/scope_catalogue.go \
+  's.replace("\t\t\tout.add(i)\n", "\t\t\tout = out.union(c.classic[c.granular[i].parent].children)\n")' ./internal/identity/ -run '^TestAGranularScopeHoldsOnlyItself$'
+mutate "one child is enough to hold a classic scope" internal/identity/scope_catalogue.go \
+  's.replace("return s.bits[0]\x26o.bits[0] == o.bits[0] \x26\x26 s.bits[1]\x26o.bits[1] == o.bits[1]", "return s.bits[0]\x26o.bits[0] != 0 || s.bits[1]\x26o.bits[1] != 0")' ./internal/identity/ -run '^TestHoldingAClassicScopeIsHoldingEachOfItsChildren$'
+mutate "a name the catalogue does not know is held" internal/identity/scope_catalogue.go \
+  's.replace("\t\treturn s.holdsAll(entry.children)\n\t}\n\treturn false\n", "\t\treturn s.holdsAll(entry.children)\n\t}\n\treturn true\n")' ./internal/identity/ -run '^TestAnUnknownNameIsNeverInASet$'
+mutate "sharing is not risky" internal/identity/scope_catalogue.go \
+  's.replace("\t\tc = ClassChanges | ClassRisky | ClassOutward\n", "\t\tc = ClassChanges | ClassOutward\n")' $httpapi -run '^(TestAnAssistantDeletesOrSharesAtMost20TimesAMinute|TestOnlyScopesThatDeleteShareOrChangeAccessCountAsRisky)$'
+mutate "a scope of Administration is not one" internal/identity/scope_catalogue.go \
+  's.replace("\tif family == familyAdministration {\n\t\tc |= ClassAdministration", "\tif false {\n\t\tc |= ClassAdministration")' ./internal/identity/ -run '^(TestTheClassicScopesKeepTheClassesTheGuardsGaveThem|TestAGranularScopeHasTheClassesOfItsParent)$'
+mutate "a new token takes the audit log scope nobody may choose" internal/identity/tokens.go \
+  's.replace("\tgranular := ChoosableGranularScopes()\n", "\tgranular := append(ChoosableGranularScopes(), \"admin.audit:read\")\n")' ./internal/identity/ -run '^TestANewTokenRefusesAnUnknownOrUnchoosableScope$'
+mutate "the note of the old write ignores what the token holds besides" internal/identity/scopes.go \
+  's.replace("\treturn !GrantedScopes(besides).Contains(scope)\n", "\treturn len(besides) >= 0\n")' ./internal/identity/ -run '^TestOnlyTheOldWriteSetsOldWrite$'
+mutate "a token holds content:write beside what it stores" internal/identity/tokens.go \
+  's.replace("p.granted = true, id, ExpandScopes(p.storedScopes), GrantedScopes(p.storedScopes)", "p.granted = true, id, ExpandScopes(p.storedScopes), GrantedScopes(append(p.storedScopes, ScopeContentWrite))")' $app -run '^(TestATokenReachesOnlyWhatItsScopesAndSpacesAllow|TestAGranularTokenAddsACommentButMayNotEditThePage)$'
+mutate "the scope check of a token takes the classic scope" internal/httpapi/credentials.go \
+  's.replace("if a.scope != identity.ScopeAny \x26\x26 !p.Holds(a.scope) {", "if a.scope != identity.ScopeAny \x26\x26 !p.Holds(identity.ClassicScopeOf(a.scope)) {")' $app -run '^(TestAGranularTokenAddsACommentButMayNotEditThePage|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow)$'
+mutate "the challenge names the classic scope" internal/httpapi/credentials.go \
+  's.replace("+scope+\x60\"\x60)", "+classic+\x60\"\x60)")' $app -run '^TestARefusalForAMissingScopeNamesTheGranularScopeAndTheClassicOne$'
+mutate "a read-only instance keeps the scopes that change" internal/httpapi/credentials.go \
+  's.replace("\t\treturn changes(scope) || identity.ScopeIs(scope, identity.ClassExports)\n", "\t\treturn identity.ScopeIs(scope, identity.ClassExports)\n")' $httpapi -run '^TestAReadOnlyInstanceLeavesOnlyWhatNeitherChangesNorExports$'
+mutate "a route asks by its granular scope" internal/httpapi/router.go \
+  's.replace("\ta.ask = asks(pattern, a.ClassicScope())\n", "\ta.ask = asks(pattern, a.scope)\n")' $httpapi -run '^TestAChangeOfAdministrationStillAsksWithAGranularScope$'
+mutate "a route with a classic scope starts" internal/httpapi/router.go \
+  's.replace("scope != identity.ScopeAny \x26\x26 !identity.IsGranularScope(scope) {", "scope != identity.ScopeAny \x26\x26 false {")' $httpapi -run '^TestARouteWithAClassicScopeDoesNotStart$'
+mutate "the classic filter lists tokens that hold granular scopes" internal/identity/token_list.go \
+  's.replace("($11 = \x27classic\x27 AND NOT t.scopes \x26\x26 $12::text[])", "($11 = \x27classic\x27 AND t.scopes \x26\x26 $12::text[])")' $app -run '^TestTheAdministrationListFiltersTokensByStyle$'
+mutate "the granular filter lists mixed tokens" internal/identity/token_list.go \
+  's.replace("t.scopes \x26\x26 $12::text[] AND NOT t.scopes \x26\x26 $13::text[])", "t.scopes \x26\x26 $12::text[])")' $app -run '^TestTheAdministrationListFiltersTokensByStyle$'
+mutate "describe_api offers a route only by its granular scope" internal/mcp/catalogue_api.go \
+  's.replace(" || slices.Contains(held, r.ClassicScope)", "")' $app -run '^TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

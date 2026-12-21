@@ -5,7 +5,6 @@ package httpapi
 import (
 	"io"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -247,22 +246,23 @@ func (s *Server) handleImportRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, runFor(r, run))
 }
 
-// runFor is a run as a credential may read it: a token without admin:read does not learn who the
-// accounts and the groups of a backup are, whoever its person is (spec 119, D21).
+// runFor is a run as a credential may read it: a token that may not read the choices of the people
+// step of an import (admin.content:read, as GET /imports/{id}/mapping) does not learn who the
+// accounts and the groups of a backup are, whoever its person is (spec 119, D21; spec 129, D25).
 func runFor(r *http.Request, run exchange.ImportRun) exchange.ImportRun {
-	if p := PrincipalFrom(r.Context()); p.ViaToken && !slices.Contains(p.Scopes, identity.ScopeAdminRead) {
+	if p := PrincipalFrom(r.Context()); p.ViaToken && !p.Holds(scopeAdminContentRead) {
 		return run.WithoutPeople()
 	}
 	return run
 }
 
 // mayRunWithToken lets a credential run an import. A backup from Confluence and a bundle make
-// spaces and access, so a token that runs one also holds admin:write, which the route table
+// spaces and access, so a token that runs one also holds admin.content:write, which the route table
 // cannot say because the same route runs every other kind of import. The module checks the
 // administrator and cannot see a scope. It answers the request when it refuses.
 func (s *Server) mayRunWithToken(w http.ResponseWriter, r *http.Request, id uuid.UUID) bool {
 	p := PrincipalFrom(r.Context())
-	if !p.ViaToken || slices.Contains(p.Scopes, identity.ScopeAdminWrite) {
+	if !p.ViaToken || p.Holds(scopeAdminContentWrite) {
 		return true
 	}
 	run, err := s.deps.Exchange.Import(r.Context(), s.caller(r), id)
@@ -273,7 +273,7 @@ func (s *Server) mayRunWithToken(w http.ResponseWriter, r *http.Request, id uuid
 	if run.Kind != exchange.KindConfluence && run.Kind != exchange.KindBundle {
 		return true
 	}
-	return s.refuseToken(w, r, p, identity.ScopeAdminWrite, "token_scope", "This token does not have the scope "+identity.ScopeAdminWrite+".")
+	return s.refuseScope(w, r, p, scopeAdminContentWrite)
 }
 
 func (s *Server) handleImportUndo(w http.ResponseWriter, r *http.Request) {
