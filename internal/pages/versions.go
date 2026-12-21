@@ -65,6 +65,9 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err != nil {
 		return Draft{}, err
 	}
+	if p.Kind == KindWhiteboard {
+		return Draft{}, errWhiteboardText()
+	}
 	if err := checkDocumentKind(p.Kind, doc); err != nil {
 		return Draft{}, err
 	}
@@ -233,6 +236,9 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 		p, err := lockPage(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if p.Kind == KindWhiteboard {
+			return errWhiteboardText()
 		}
 		head, err := headVersion(ctx, tx, p)
 		if err != nil {
@@ -579,6 +585,13 @@ func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid
 		doc, err := document.Parse(raw)
 		if err != nil {
 			return err
+		}
+		// A board passes the gate every time it becomes current, so that a version stored by an
+		// earlier release follows the rules of this one (spec 128, D9).
+		if p.Kind == KindWhiteboard {
+			if doc, err = document.Normalize(raw); err != nil {
+				return err
+			}
 		}
 		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID, RestoredFrom: &number}); err != nil {
 			return err

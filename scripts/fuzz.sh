@@ -22,6 +22,7 @@ targets=(
   ./internal/exchange/ FuzzFrontMatter 30
   ./internal/exchange/ FuzzVerifyBundle 60
   ./internal/document/ FuzzNormalize 60
+  ./internal/document/ FuzzNormalizeBoard 60
   ./internal/exchange/ FuzzHTMLImport 60
   ./internal/scim/ FuzzParseFilter 30
   ./internal/search/ FuzzParseQuery 30

@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app_test
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/kenwerk/kenwerk/internal/config"
+)
+
+// The whiteboard as an item kind (spec 128, wave WB1).
+
+func drawingOf(word string) string {
+	return `<mxfile><diagram name="Page-1" id="a"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>` +
+		`<mxCell id="2" value="` + word + `" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="40" as="geometry"/></mxCell>` +
+		`</root></mxGraphModel></diagram></mxfile>`
+}
+
+func boardText(word string) map[string]any {
+	return map[string]any{"type": "doc", "content": []any{map[string]any{"type": "board", "attrs": map[string]any{"xml": drawingOf(word)}}}}
+}
+
+func withDrawingService(c *config.Config) { c.DrawingURL, _ = url.Parse("https://draw.example.com") }
+
+func whiteboardBody(space string) map[string]any {
+	return map[string]any{"space_id": space, "title": "Ideas", "kind": "whiteboard", "diagram": drawingOf("zebrafish")}
+}
+
+// controlSpace puts a space under document control.
+func controlSpace(u *user, space string) {
+	u.e.t.Helper()
+	workflow := u.ok("POST", "/api/v1/spaces/"+space+"/workflows", map[string]any{"name": "Review", "definition": reviewFlow()})["id"]
+	u.ok("PUT", "/api/v1/spaces/"+space+"/workflow", map[string]any{"workflow_id": workflow, "kinds": []string{"page"}})
+}
+
+func TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace(t *testing.T) {
+	off := newInstalledEnv(t, withDrawingService)
+	root := admin(off)
+	space, _ := root.space("OFF")
+	root.want(http.StatusNotFound, "POST", "/api/v1/pages", whiteboardBody(space))
+
+	bare := newEnv(t)
+	owner, _, _, noService := bare.team("ENG")
+	if out := owner.want(http.StatusConflict, "POST", "/api/v1/pages", whiteboardBody(noService)); !strings.Contains(out, "no_drawing_service") {
+		t.Errorf("the refusal does not say why: %s", out)
+	}
+
+	e := newEnvWith(t, withDrawingService)
+	owner, _, _, controlled := e.team("ENG")
+	controlSpace(owner, controlled)
+	if out := owner.want(http.StatusConflict, "POST", "/api/v1/pages", whiteboardBody(controlled)); !strings.Contains(out, "controlled_space") {
+		t.Errorf("the refusal does not say why: %s", out)
+	}
+}
+
+func TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard(t *testing.T) {
+	e := newEnvWith(t, withDrawingService)
+	owner, _, viewer, space := e.team("ENG")
+	viewer.want(http.StatusForbidden, "POST", "/api/v1/pages", whiteboardBody(space))
+	owner.want(http.StatusBadRequest, "POST", "/api/v1/pages", map[string]any{"space_id": space, "title": "Bad", "kind": "whiteboard", "diagram": "<svg/>"})
+	owner.want(http.StatusBadRequest, "POST", "/api/v1/pages", map[string]any{"space_id": space, "title": "Bad", "diagram": drawingOf("x")})
+
+	made := owner.ok("POST", "/api/v1/pages", whiteboardBody(space))
+	if made["status"] != "published" || made["kind"] != "whiteboard" {
+		t.Fatalf("a whiteboard has its surface at once: %v", made)
+	}
+	id := made["id"].(string)
+	if tree := owner.want(http.StatusOK, "GET", "/api/v1/spaces/"+space+"/tree", nil); !strings.Contains(tree, "Ideas") {
+		t.Errorf("not in the tree: %s", tree)
+	}
+	publish := map[string]any{"title": "Ideas", "document": boardText("x"), "base_version": 1}
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+id+"/publish", publish)
+	owner.want(http.StatusConflict, "PUT", "/api/v1/pages/"+id+"/draft", publish)
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+id+"/kind", map[string]any{"kind": "page"})
+	owner.want(http.StatusBadRequest, "POST", "/api/v1/pages/"+id+"/save-as-template", map[string]any{"name": "Board"})
+
+	page := owner.page(space, nil, "Words", "text")
+	words := map[string]any{"title": "Words", "document": boardText("x"), "base_version": 1}
+	owner.want(http.StatusBadRequest, "POST", "/api/v1/pages/"+page+"/publish", words)
+	owner.want(http.StatusBadRequest, "PUT", "/api/v1/pages/"+page+"/draft", words)
+
+	owner.ok("PATCH", "/api/v1/pages/"+id, map[string]any{"title": "Plans"})
+	owner.ok("POST", "/api/v1/pages/"+id+"/versions/1/restore", map[string]any{})
+}
+
+func TestTheReadRoutesOfAWhiteboardFollowViewAccess(t *testing.T) {
+	e := newEnvWith(t, withDrawingService)
+	owner, _, viewer, space := e.team("ENG")
+	id := owner.ok("POST", "/api/v1/pages", whiteboardBody(space))["id"].(string)
+	owner.ok("PATCH", "/api/v1/pages/"+id, map[string]any{"title": "Plans"})
+	board := "/api/v1/whiteboards/" + id
+
+	info := viewer.ok("GET", board, nil)
+	if info["title"] != "Plans" || info["version"] != float64(2) || info["space_id"] != space {
+		t.Errorf("the board is told as %v", info)
+	}
+	if file := viewer.want(http.StatusOK, "GET", board+"/diagram", nil); !strings.HasPrefix(file, "<mxfile") || !strings.Contains(file, "zebrafish") {
+		t.Errorf("the drawing is %s", file)
+	}
+	if words := viewer.want(http.StatusOK, "GET", board+"/text?version=1", nil); !strings.Contains(words, "zebrafish") || !strings.Contains(words, `"version":1`) {
+		t.Errorf("the words are %s", words)
+	}
+	viewer.want(http.StatusNotFound, "GET", board+"/diagram?version=9", nil)
+	viewer.want(http.StatusNotFound, "GET", board+"/text?version=0", nil)
+	if out := viewer.want(http.StatusOK, "GET", "/api/v1/search?q=zebrafish", nil); !strings.Contains(out, "Plans") {
+		t.Errorf("the words of the board are not found: %s", out)
+	}
+	page := owner.page(space, nil, "Words", "text")
+	viewer.want(http.StatusNotFound, "GET", "/api/v1/whiteboards/"+page, nil)
+
+	owner.restrict(id, "view", owner.id)
+	for _, path := range []string{board, board + "/diagram", board + "/text"} {
+		viewer.want(http.StatusNotFound, "GET", path, nil)
+	}
+	if out := viewer.want(http.StatusOK, "GET", "/api/v1/search?q=zebrafish", nil); strings.Contains(out, "Plans") {
+		t.Errorf("the words of a hidden board are found: %s", out)
+	}
+
+	// Switching the part off closes its routes and makes no new board; an old one stays.
+	root := admin(e)
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
+	for _, path := range []string{board, board + "/diagram", board + "/text"} {
+		owner.want(http.StatusNotFound, "GET", path, nil)
+	}
+	owner.want(http.StatusNotFound, "POST", "/api/v1/pages", whiteboardBody(space))
+	owner.want(http.StatusNotFound, "POST", "/api/v1/pages/"+id+"/copy", map[string]any{})
+	owner.ok("GET", "/api/v1/pages/"+id, nil)
+}
+
+func TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace(t *testing.T) {
+	e := newEnvWith(t, withDrawingService)
+	owner, _, _, space := e.team("ENG")
+	controlled, _ := owner.space("CTL")
+	controlSpace(owner, controlled)
+	folder := owner.ok("POST", "/api/v1/pages", map[string]any{"space_id": space, "title": "Group", "kind": "folder"})["id"].(string)
+	body := whiteboardBody(space)
+	body["parent_id"] = folder
+	id := owner.ok("POST", "/api/v1/pages", body)["id"].(string)
+
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+id+"/move", map[string]any{"space_id": controlled})
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+folder+"/move", map[string]any{"space_id": controlled})
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+id+"/copy", map[string]any{"space_id": controlled})
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+folder+"/copy", map[string]any{"space_id": controlled, "include_children": true})
+
+	copied := owner.ok("POST", "/api/v1/pages/"+id+"/copy", map[string]any{})
+	if copied["kind"] != "whiteboard" {
+		t.Fatalf("a copy of a whiteboard is a whiteboard: %v", copied)
+	}
+}

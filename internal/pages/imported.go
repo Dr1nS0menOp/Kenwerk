@@ -79,6 +79,11 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 	if !isKnownKind(kind) {
 		kind = KindPage
 	}
+	if kind == KindWhiteboard {
+		if err := s.requireWhiteboardIn(ctx, tx, spaceID); err != nil {
+			return err
+		}
+	}
 	// A look that is not an emoji is left out: it must not cost the page.
 	emoji, err := cleanEmoji(in.Emoji)
 	if err != nil {
@@ -101,6 +106,10 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 		doc, err := document.Normalize(v.Document)
 		if err != nil {
 			return err
+		}
+		// A bundle proves who made it, not that its board is where a board belongs.
+		if (kind == KindWhiteboard) != document.IsBoardDocument(doc) || (kind != KindWhiteboard && document.HasBoard(doc)) {
+			return apperr.Invalid("Only a whiteboard holds a board, and it holds nothing else.")
 		}
 		if v.Number == last.Number {
 			if err := tasks.AssignIDs(ctx, tx, in.ID, &doc); err != nil {
@@ -147,7 +156,7 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 
 func isKnownKind(kind string) bool {
 	switch kind {
-	case KindPage, KindPost, KindFolder, KindLink, KindTemplate:
+	case KindPage, KindPost, KindFolder, KindLink, KindTemplate, KindWhiteboard:
 		return true
 	}
 	return false

@@ -6,7 +6,7 @@ Paths are relative to `/api/v1`.
 
 ## Content
 
-### `page` (67 routes: page:delete, page:export, page:read, page:share, page:write)
+### `page` (70 routes: page:delete, page:export, page:read, page:share, page:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -44,6 +44,9 @@ Paths are relative to `/api/v1`.
 | `GET /saved-blocks` | `page:read` | `content:read` | authenticated |
 | `GET /search` | `page:read` | `content:read` | object:page.view |
 | `GET /search/quick` | `page:read` | `content:read` | authenticated |
+| `GET /whiteboards/{id}` | `page:read` | `content:read` | object:page.view |
+| `GET /whiteboards/{id}/diagram` | `page:read` | `content:read` | object:page.view |
+| `GET /whiteboards/{id}/text` | `page:read` | `content:read` | object:page.view |
 | `DELETE /pages/{id}/public-link` | `page:share` | `content:share` | object:site.publish, ask |
 | `PUT /pages/{id}/public-link` | `page:share` | `content:share` | object:site.publish, ask |
 | `POST /pages/{id}/share` | `page:share` | `content:share` | object:page.view, ask |
@@ -896,4 +899,4 @@ Paths are relative to `/api/v1`.
 | `PATCH /scim/v2/Users/{id}` | SCIM token only |  |
 | `PUT /scim/v2/Users/{id}` | SCIM token only |  |
 
-In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes named a granular scope. Wave NC1 added ten routes (D32): four of Administration with `admin.settings`, five that only a session reaches (`scope:none`) and one public, so 606 routes now name a granular scope and 108 sit outside the model; a test holds the route table to this inventory.
+In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes named a granular scope. Wave NC1 added ten routes (D32): four of Administration with `admin.settings`, five that only a session reaches (`scope:none`) and one public, so 606 routes now name a granular scope and 108 sit outside the model. Wave WB1 added the three read routes of the whiteboard with `page:read` (D55), so 609 routes name a granular scope; a test holds the route table to this inventory.

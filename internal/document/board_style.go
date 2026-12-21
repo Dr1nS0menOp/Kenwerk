@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package document
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/xml"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// What the addresses of a board may be (spec 128, 6.3, D47, D52).
+const (
+	// boardFontSource is the one outside address a style may hold: draw.io's handwriting font,
+	// which the editor answers from its own origin.
+	boardFontSource = "https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter"
+	// boardPageLink is draw.io's link to another page of the same board.
+	boardPageLink = "data:page/id,"
+
+	maxBoardPicture = 2 << 20
+	maxStencil      = 64 << 10
+	maxStencilText  = 256 << 10
+	// maxDecodes is how many layers of percent encoding are looked through for an address.
+	maxDecodes = 3
+)
+
+var (
+	addressScheme  = regexp.MustCompile(`(?i)(^|[^a-z0-9])(https?|ftp|file|data|blob|javascript|vbscript|wss?|mailto)\s*:`)
+	libraryPicture = regexp.MustCompile(`^img/[A-Za-z0-9_. /-]+\.(png|jpg|jpeg|gif|svg)$`)
+	boardPageID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
+	pictureTypes   = []string{"image/png", "image/jpeg", "image/gif", "image/webp", svgType}
+)
+
+const svgType = "image/svg+xml"
+
+// styleAddressKeys are the keys of a style that draw.io fetches a picture from.
+var styleAddressKeys = []string{"image", "indicatorImage", "backgroundImage"}
+
+// cleanBoardStyle checks the style of a cell. draw.io lets the last of two equal keys win, so
+// only that one is kept, and every kept value is checked.
+func cleanBoardStyle(style string) (string, error) {
+	if strings.ContainsFunc(style, unicode.IsControl) {
+		return "", errors.New("a style of the board holds control characters")
+	}
+	parts := strings.Split(style, ";")
+	last := map[string]int{}
+	for i, part := range parts {
+		key, _, _ := strings.Cut(part, "=")
+		last[key] = i
+	}
+	kept := make([]string, 0, len(parts))
+	for i, part := range parts {
+		key, value, pair := strings.Cut(part, "=")
+		if part == "" || last[key] != i {
+			continue
+		}
+		if !pair {
+			value = key
+		}
+		if err := checkStyleValue(key, value, pair); err != nil {
+			return "", err
+		}
+		kept = append(kept, part)
+	}
+	out := strings.Join(kept, ";")
+	if out != "" && strings.HasSuffix(style, ";") {
+		out += ";"
+	}
+	return out, nil
+}
+
+func checkStyleValue(key, value string, pair bool) error {
+	switch {
+	case pair && slices.Contains(styleAddressKeys, key):
+		return checkBoardPicture(value, false)
+	case pair && key == "fontSource":
+		if value != boardFontSource {
+			return errors.New("a board cannot load a font from elsewhere")
+		}
+	case pair && key == "shape" && strings.HasPrefix(value, "stencil("):
+		return checkStencil(value)
+	case looksLikeAddress(value):
+		return errors.New("a style of the board holds an address")
+	}
+	return nil
+}
+
+// isHTMLStyle says whether draw.io draws the label of a cell with this style as HTML.
+func isHTMLStyle(style string) bool {
+	for part := range strings.SplitSeq(style, ";") {
+		if part == "html=1" || part == "whiteSpace=wrap" {
+			return true
+		}
+	}
+	return false
+}
+
+// looksLikeAddress says whether a value names something elsewhere, also behind percent encoding.
+func looksLikeAddress(value string) bool {
+	for range maxDecodes {
+		lower := strings.ToLower(value)
+		if strings.Contains(lower, "//") || strings.Contains(lower, `\`) || strings.Contains(lower, "url(") ||
+			addressScheme.MatchString(lower) {
+			return true
+		}
+		decoded, err := url.PathUnescape(value)
+		if err != nil || decoded == value {
+			return false
+		}
+		value = decoded
+	}
+	return true // encoded more often than anything has a reason to be
+}
+
+// checkBoardPicture takes a picture that is inside the drawing, or one of draw.io's own library.
+// A style cannot hold ";", so draw.io writes a picture there without its ";base64" mark; a label
+// may carry the mark.
+func checkBoardPicture(source string, label bool) error {
+	bad := errors.New("a picture of a board is part of the drawing: PNG, JPEG, GIF, WebP or SVG of at most 2 MiB")
+	if libraryPicture.MatchString(source) && !strings.Contains(source, "..") && !strings.Contains(source, "//") {
+		return nil
+	}
+	rest, ok := strings.CutPrefix(source, "data:")
+	if !ok {
+		return bad
+	}
+	declared, data, ok := strings.Cut(rest, ",")
+	if label {
+		declared = strings.TrimSuffix(declared, ";base64")
+	}
+	if !ok || !slices.Contains(pictureTypes, declared) || len(data) > base64.StdEncoding.EncodedLen(maxBoardPicture) {
+		return bad
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(data)
+	}
+	if err != nil || len(raw) > maxBoardPicture {
+		return bad
+	}
+	if declared == svgType {
+		if !isSVG(raw) {
+			return bad
+		}
+	} else if found := http.DetectContentType(raw); found == svgType || !slices.Contains(pictureTypes, found) {
+		return bad
+	}
+	return nil
+}
+
+func isSVG(raw []byte) bool {
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		if start, ok := token.(xml.StartElement); ok {
+			return start.Name.Local == "svg"
+		}
+	}
+}
+
+// checkStencil reads a shape that the drawing defines itself. draw.io draws it on its own
+// origin, and a stencil can name a picture, so one that does is refused.
+func checkStencil(value string) error {
+	bad := errors.New("a custom shape of the board cannot be read, is larger than 64 KiB or names a picture")
+	packed, ok := strings.CutSuffix(strings.TrimPrefix(value, "stencil("), ")")
+	if !ok || len(packed) > maxStencil {
+		return bad
+	}
+	text, err := inflate(packed, maxStencilText)
+	if err != nil {
+		return bad
+	}
+	decoder := xml.NewDecoder(strings.NewReader(text))
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return bad
+		}
+		switch t := token.(type) {
+		case xml.Directive:
+			return bad
+		case xml.StartElement:
+			if strings.EqualFold(t.Name.Local, "image") || slices.ContainsFunc(t.Attr, func(a xml.Attr) bool { return looksLikeAddress(a.Value) }) {
+				return bad
+			}
+		}
+	}
+}
+
+// boardLink takes a link of a shape or a label: a link of a document, or one to another page of
+// the board. Anything else, a custom action of draw.io among them, is left out.
+func boardLink(link string) (string, bool) {
+	if id, ok := strings.CutPrefix(link, boardPageLink); ok {
+		return link, boardPageID.MatchString(id)
+	}
+	safe, err := SafeHref(link)
+	return safe, err == nil
+}

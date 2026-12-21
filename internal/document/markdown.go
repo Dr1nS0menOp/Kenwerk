@@ -569,6 +569,12 @@ func (w *mdWriter) block(n Node, prefix string) {
 		w.line(prefix, "*(A dynamic block: "+kind+")*")
 	case TypeSheet:
 		w.b.WriteString(sheetMarkdown(n))
+	case TypeBoard:
+		// The words of the board; its picture follows with the screen (spec 128, 9).
+		for line := range strings.SplitSeq(wordsOf(n), "\n") {
+			w.line(prefix, escapeInline(line))
+			w.line(prefix, "")
+		}
 	case TypeChart:
 		title, _ := n.Attrs["title"].(string)
 		w.line(prefix, "*(A chart: "+title+")*")

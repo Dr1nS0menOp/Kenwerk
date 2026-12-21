@@ -81,6 +81,8 @@ var tableOwners = map[string]string{
 	// pages: the tree, versions, drafts, labels, approval and document control.
 	"pages":                  "internal/pages",
 	"page_tree":              "internal/pages",
+	"whiteboard_locks":       "internal/pages",
+	"whiteboard_working":     "internal/pages",
 	"page_versions":          "internal/pages",
 	"drafts":                 "internal/pages",
 	"favourites":             "internal/pages",

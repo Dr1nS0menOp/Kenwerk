@@ -3,6 +3,13 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: whiteboards as a kind of item, through the API and MCP (spec 128, wave WB1)
+- **A whiteboard is an item in the tree,** behind the experimental part `whiteboards`. `POST /api/v1/pages` with `kind: whiteboard` makes one, empty or from a draw.io diagram. There is no screen for it yet, and no live co-editing: one person will edit at a time.
+- **Every diagram passes a gate** that reads the XML without entities, keeps a fixed list of elements and attributes, cleans labels and links, refuses every outside address and limits the size.
+- **Reading.** `GET /api/v1/whiteboards/{id}`, `.../diagram` and `.../text`, search over the words of a board, and the MCP tools `create_page` (with `kind: whiteboard`) and `read_whiteboard`.
+- **An unknown kind is now denied** by every permission rule, instead of being treated as a page.
+- Upgrade impact: none to do. Migrations 0119 to 0121 add to the database and run beside the previous release. The part cannot be turned on while a node of the previous release runs.
+
 ### Changed: the newest Node in the service for editing together (wave FX27)
 - The image of the service for editing together (`collab`) moves from Node 26.15.0 to 26.15.1, the new digest of its base image, which fixes CVE-2026-143945 in Node
 - Upgrade impact: update the editing service's image: pull or build `collab` again and restart that service. No migration or setting

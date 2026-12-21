@@ -36,6 +36,12 @@ func checkDocumentKind(kind string, doc document.Node) error {
 	if kind != KindDatabase && document.HasSheet(doc) {
 		return apperr.Invalid("Only a database holds a sheet.")
 	}
+	if kind == KindWhiteboard && !document.IsBoardDocument(doc) {
+		return apperr.Invalid("A whiteboard holds one board and nothing else.")
+	}
+	if kind != KindWhiteboard && document.HasBoard(doc) {
+		return apperr.Invalid("Only a whiteboard holds a board.")
+	}
 	// A value of a template is filled in when a page is made; a leftover must never reach
 	// a draft or a reader (spec 074, TPL-211).
 	if kind != KindTemplate && document.HasTemplateValues(doc) {
@@ -98,6 +104,9 @@ func (s *Service) checkKindChange(ctx context.Context, tx pgx.Tx, p Page, kind s
 	}
 	if p.Kind == KindDatabase {
 		return apperr.Conflict("database", "A database stays a database.")
+	}
+	if p.Kind == KindWhiteboard {
+		return apperr.Conflict("whiteboard", "A whiteboard stays a whiteboard.")
 	}
 	if kind == KindFolder {
 		home, err := isHomePage(ctx, tx, p)
