@@ -394,9 +394,59 @@ test.describe('the templates', () => {
     await checkAccessibility(page);
     await page.getByRole('searchbox', { name: 'Search templates' }).fill('zzzz');
     await expect(page.getByText('No template fits.')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear the search and the filters' }).click();
+    await expect(page.getByRole('searchbox', { name: 'Search templates' })).toHaveValue('');
+    await expect(page.getByRole('link', { name: /^Label new pages\./ })).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search templates' }).fill('Label new');
     await page.getByRole('link', { name: /^Label new pages\./ }).click();
     await expect(page).toHaveURL(new RegExp(`${base}/new\\?template=labelNew$`));
+  });
+
+  test('the library stands in sections, finds words of the steps, and filters by tool (PLT-191 to PLT-193)', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Template sections');
+    const base = `/spaces/${space.key}/settings/automation`;
+    await page.goto(`${base}/templates`);
+    for (const section of [
+      'Keep order',
+      'Work together',
+      'Keep people informed',
+      'Other tools',
+      'Care and safety',
+    ]) {
+      await expect(page.getByRole('heading', { name: section, level: 3 })).toBeVisible();
+    }
+    // The section of AI templates has none yet, so it is not drawn.
+    await expect(page.getByRole('heading', { name: 'With AI', level: 3 })).toHaveCount(0);
+    await page.getByRole('searchbox', { name: 'Search templates' }).fill('chat');
+    await expect(page.getByRole('link', { name: /^Post to a chat room/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Label new pages\./ })).toHaveCount(0);
+    await page.goto(`${base}/templates?tool=webhooks`);
+    await expect(page.getByRole('link', { name: /^Send every published page/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Label new pages\./ })).toHaveCount(0);
+    await checkAccessibility(page);
+  });
+
+  test('a template with dangerous steps says so, and leads to its test after the first save (PLT-194)', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Template danger');
+    const base = `/spaces/${space.key}/settings/automation`;
+    await page.goto(`${base}/templates`);
+    const archive = page.getByRole('link', { name: /^Archive pages that have not been active/ });
+    await expect(archive).toHaveAccessibleName(/Dangerous/);
+    await expect(page.getByRole('link', { name: /^Label new pages\./ })).not.toHaveAccessibleName(
+      /Dangerous/,
+    );
+    await archive.click();
+    await expect(page.getByText(/^This rule has steps that change or send things\./)).toBeVisible();
+    await page.getByRole('button', { name: 'More ways to save' }).click();
+    await page.getByRole('menuitem', { name: 'Save switched off' }).click();
+    await expect(page).toHaveURL(/\/rules\/[0-9a-f-]+\/runs\?test=1$/);
+    await expect(page.getByRole('button', { name: 'Test this rule' })).toBeFocused();
   });
 
   test('with the form instead of the cards, a card makes the rule and opens it', async ({ page }) => {

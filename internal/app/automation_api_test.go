@@ -18,7 +18,7 @@ import (
 // a session may act. This walks the route table, so a route added later has to meet the same rule.
 
 // automationRoute picks the routes of rules, their runs and their incoming and outgoing webhooks.
-var automationRoute = regexp.MustCompile(`(/rules(/|$)|/hooks/|/webhooks|/rule-values|/automation|/runs)`)
+var automationRoute = regexp.MustCompile(`(/rules(/|$)|/hooks/|/webhooks|/rule-values|/rule-templates|/automation|/runs)`)
 
 // readOnlyByDesign are the routes of automation that no token reaches although they change nothing:
 // they sit below /api/v1/admin/, where every route that is not a read is session-only (spec 085, D1),

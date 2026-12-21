@@ -6975,6 +6975,87 @@ mutate_web "a pulse is posted on a channel that is closed" src/pulse.ts \
 mutate_web "the pulse of one person is kept under the key of everyone" src/pulse.ts \
   's.replace("[\x27pulse\x27, person] as const", "[\x27pulse\x27] as const")' src/pulse.test.ts
 
+# Wave AT1 (spec 127, D35 to D44): a request reaches a template only through its slots, each read as
+# its own kind and nothing else, and a rule from a template takes nothing but the catalogue's steps.
+mutate "a choice that is no slot of the template is let through" internal/automation/template_build.go \
+  's.replace("if !slices.ContainsFunc(tpl.Slots, func(s Slot) bool { return s.Name == name }) {", "if !slices.ContainsFunc(tpl.Slots, func(s Slot) bool { return s.Name == name }) \x26\x26 false {")' ./internal/automation/ -run '^(TestAChoiceCannotNameAField|TestAChoiceCannotCarryAStepATriggerAnAccountOrAScope)$'
+mutate "a text choice may hold a control character" internal/automation/template_build.go \
+  's.replace(" || holdsUnsafeCharacter(text, \"\")", "")' ./internal/automation/ -run '^TestATextChoiceIsOneLineOfPlainTextOfALimitedLength$'
+mutate "a text choice has no length limit" internal/automation/template_build.go \
+  's.replace("utf8.RuneCountInString(text) > slot.limit() || ", "")' ./internal/automation/ -run '^TestATextChoiceIsOneLineOfPlainTextOfALimitedLength$'
+mutate "an id choice may be the nil id" internal/automation/template_build.go \
+  's.replace("return id, err == nil \x26\x26 id != uuid.Nil", "return id, err == nil")' ./internal/automation/ -run '^(TestAnIdChoiceMustBeAnIdOfThePersonOrThingAsked|TestAListChoiceHoldsOneToTwentyDistinctIds)$'
+mutate "an id choice may be written in another form" internal/automation/template_build.go \
+  's.replace("if len(text) != len(uuid.Nil.String()) {", "if false {")' ./internal/automation/ -run '^(TestAnIdChoiceMustBeAnIdOfThePersonOrThingAsked|TestAListChoiceHoldsOneToTwentyDistinctIds)$'
+mutate "a list choice may name a person twice" internal/automation/template_build.go \
+  's.replace("!ok || slices.Contains(ids, id)", "!ok")' ./internal/automation/ -run '^TestAListChoiceHoldsOneToTwentyDistinctIds$'
+mutate "a list choice has no upper size" internal/automation/template_build.go \
+  's.replace(" || len(texts) == 0 || len(texts) \x3e maxChoiceIDs {", " || len(texts) == 0 {")' ./internal/automation/ -run '^TestAListChoiceHoldsOneToTwentyDistinctIds$'
+mutate "a list choice may be empty" internal/automation/template_build.go \
+  's.replace(" || len(texts) == 0 || len(texts) \x3e maxChoiceIDs {", " || len(texts) \x3e maxChoiceIDs {")' ./internal/automation/ -run '^TestAListChoiceHoldsOneToTwentyDistinctIds$'
+mutate "a days choice has no upper limit" internal/automation/template_build.go \
+  's.replace(" || days < 1 || days \x3e maxChoiceDays {", " || days < 1 {")' ./internal/automation/ -run '^TestADaysChoiceIsAWholeNumberOfDays$'
+mutate "a days choice may be zero" internal/automation/template_build.go \
+  's.replace(" || days < 1 || days \x3e maxChoiceDays {", " || days \x3e maxChoiceDays {")' ./internal/automation/ -run '^TestADaysChoiceIsAWholeNumberOfDays$'
+mutate "a template is built for a place its trigger is not heard in" internal/automation/template_build.go \
+  's.replace("if !tpl.usableIn(place) {", "if false {")' ./internal/automation/ -run '^TestATemplateIsBuiltOnlyWhereItsTriggerIsHeard$'
+mutate "a rule from a template may bring a definition of its own" internal/automation/template_create.go \
+  's.replace("if !req.Definition.isBlank() {", "if false {")' $app -run '^TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi$'
+mutate "a rule from a template may name an account" internal/automation/template_create.go \
+  's.replace("if asked.AccountID != nil || asked.TakeOver", "if asked.TakeOver")' $app -run '^(TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi|TestAServiceAccountCannotBeChosenThroughATemplate)$'
+mutate "a rule from a template may take over a rule" internal/automation/template_create.go \
+  's.replace("|| asked.TakeOver || asked.ConfirmDangerous", "|| asked.ConfirmDangerous")' $app -run '^TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi$'
+mutate "a rule from a template may bring a confirmation" internal/automation/template_create.go \
+  's.replace("asked.ConfirmDangerous != \"\" || ", "")' $app -run '^TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi$'
+mutate "a rule from a template may be switched on at once" internal/automation/template_create.go \
+  's.replace("if asked.Enabled {", "if false {")' $app -run '^TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi$'
+mutate "a rule from a template is made without the rule on rules" internal/automation/template_create.go \
+  's.replace("\tif err := s.mayManage(ctx, c, spaceID); err != nil {\n\t\treturn Rule{}, err\n\t}\n\tin, err := inputFromTemplate", "\tin, err := inputFromTemplate")' $app -run '^TestSomeoneWhoMayNotManageRulesCannotMakeOneFromATemplate$'
+mutate "choices without a template are dropped" internal/automation/template_create.go \
+  's.replace("return r.Choices != nil || (named \x26\x26 r.Definition.isBlank())", "return named \x26\x26 r.Definition.isBlank()")' $app -run '^TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi$'
+mutate "a template named alone is made as a rule with no definition" internal/automation/template_create.go \
+  's.replace("return r.Choices != nil || (named \x26\x26 r.Definition.isBlank())", "return r.Choices != nil || (named \x26\x26 false)")' $app -run '^TestAChoiceLeftOutIsAProblemOfTheRuleAndTheRuleStaysOff$'
+mutate "the migration turns the parts on where people already are" internal/db/migrations/0118_experimental_automation_for_new_installations.sql \
+  's.replace("AND NOT EXISTS (SELECT 1 FROM users)", "AND true")' $app -run '^TestAnUpgradedInstallationWithPeopleAndNothingOnStaysAsItIs$'
+mutate "the migration overwrites what an administrator chose" internal/db/migrations/0118_experimental_automation_for_new_installations.sql \
+  's.replace("AND value = jsonb_build_object(\x27on\x27, \x27[]\x27::jsonb)", "AND true")' $app -run '^TestTheMigrationLeavesAListThatIsNotEmptyAloneEvenBeforeAnyoneIsThere$'
+mutate_web "a word of the search may sit in the middle of a word" src/views/automation/templates-model.ts \
+  's.replace("candidate.startsWith(word)", "candidate.includes(word)")' src/views/automation/templates-model.test.ts
+mutate_web "the tool filter keeps every template" src/views/automation/templates-model.ts \
+  's.replace("(!filter.tool || template.tools.includes(filter.tool))", "true")' src/views/automation/templates-model.test.ts
+mutate "the audit entry of a rule does not say its template" internal/automation/service.go \
+  's.replace("\t\tdetails[\"from_template\"] = r.FromTemplate\n", "")' $app -run '^TestTheAuditLogNamesTheTemplateARuleCameFrom$'
+mutate "a label choice is kept as it was typed" internal/automation/template_build.go \
+  's.replace("label, err := labels.Clean(text)", "_ = labels.Clean\n\tlabel, err := text, error(nil)")' ./internal/automation/ -run '^(TestALabelChoiceIsWrittenAsAPageWritesALabel|TestALabelThatAPageCannotHaveIsRefusedWhenTheRuleIsMade)$'
+mutate "a template that needs a capability is built without it" internal/automation/template_build.go \
+  's.replace("if !have.has(tpl.Needs) {", "if false {")' ./internal/automation/ -run '^TestATemplateThatNeedsACapabilityIsRefusedAndNotListedWithoutIt$'
+mutate "a template that needs a capability is listed without it" internal/automation/templates.go \
+  's.replace(" \x26\x26 have.has(t.Needs) {", " {")' ./internal/automation/ -run '^TestATemplateThatNeedsACapabilityIsRefusedAndNotListedWithoutIt$'
+mutate "an installation that has nothing has every capability" internal/automation/templates.go \
+  's.replace("return need == \"\" || (c != nil \x26\x26 c(need))", "return true")' ./internal/automation/ -run '^TestATemplateThatNeedsACapabilityIsRefusedAndNotListedWithoutIt$'
+mutate "a rule from a template may bring a reason to take it over" internal/automation/template_create.go \
+  's.replace(" || asked.TakeOverReason != \"\" {", " {")' ./internal/automation/ -run '^TestARequestForATemplateThatBringsAnythingMoreIsRefused$'
+mutate "a rule from a template may bring a format" internal/automation/template_create.go \
+  's.replace(" || asked.Format != 0", "")' ./internal/automation/ -run '^TestARequestForATemplateThatBringsAnythingMoreIsRefused$'
+mutate "the name of a choice that is refused keeps a control character" internal/automation/template_build.go \
+  's.replace("r \x3c \x27 \x27 || ", "")' ./internal/automation/ -run '^TestAnUnknownNameInARefusalIsShownWithoutWhatIsNotText$'
+mutate "the name of a choice that is refused keeps a delete character" internal/automation/template_build.go \
+  's.replace(" || r == 0x7f", "")' ./internal/automation/ -run '^TestAnUnknownNameInARefusalIsShownWithoutWhatIsNotText$'
+mutate "the name of a choice that is refused keeps a broken character" internal/automation/template_build.go \
+  's.replace("r == utf8.RuneError || ", "")' ./internal/automation/ -run '^TestAnUnknownNameInARefusalIsShownWithoutWhatIsNotText$'
+mutate "the name of a choice that is refused is cut one character late" internal/automation/template_build.go \
+  's.replace("[]rune(out)[:40]", "[]rune(out)[:41]")' ./internal/automation/ -run '^TestAnUnknownNameInARefusalIsShownWithoutWhatIsNotText$'
+mutate "the name of a choice that is refused is cut too late" internal/automation/template_build.go \
+  's.replace("utf8.RuneCountInString(out) \x3e 40", "utf8.RuneCountInString(out) \x3e 41")' ./internal/automation/ -run '^TestAnUnknownNameInARefusalIsShownWithoutWhatIsNotText$'
+mutate "a days choice may be written with a plus sign" internal/automation/template_build.go \
+  's.replace(" || raw[0] == \x27+\x27", "")' ./internal/automation/ -run '^TestADaysChoiceIsOnlyDigits$'
+mutate "a rule the editor only named is said to be built from the template" internal/automation/service.go \
+  's.replace("builtFromTemplate: in.builtFromTemplate", "builtFromTemplate: true")' $app -run '^TestOnlyARuleTheServerBuiltFromATemplateIsSaidToBeBuiltFromIt$'
+mutate "a rule built from a template is not said to be" internal/automation/template_create.go \
+  's.replace("builtFromTemplate: true,", "builtFromTemplate: false,")' $app -run '^TestOnlyARuleTheServerBuiltFromATemplateIsSaidToBeBuiltFromIt$'
+mutate "a key that names no template is kept on a rule" internal/automation/details.go \
+  's.replace("if _, known := templateByKey(key); !known {", "if false {")' $app -run '^TestOnlyARuleTheServerBuiltFromATemplateIsSaidToBeBuiltFromIt$'
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

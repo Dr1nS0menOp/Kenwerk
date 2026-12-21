@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import {
-  ACTIONS,
-  CONDITION_KINDS,
-  DANGEROUS_ACTIONS,
-  RULE_TEMPLATES,
-  TRIGGERS,
-  type Definition,
-} from '../rule-definition';
+import { ACTIONS, CONDITION_KINDS, DANGEROUS_ACTIONS, TRIGGERS, type Definition } from '../rule-definition';
+import { CATALOGUE } from '../automation/catalogue-for-tests';
 import {
   addAfter,
   armOf,
@@ -46,7 +40,8 @@ const rule: Definition = {
 
 describe('a rule as cards and back', () => {
   it('gives the same definition for every template', () => {
-    for (const template of RULE_TEMPLATES) {
+    expect(CATALOGUE.length).toBeGreaterThan(0);
+    for (const template of CATALOGUE) {
       expect(toDefinition(toChain(template.definition))).toEqual(template.definition);
     }
   });

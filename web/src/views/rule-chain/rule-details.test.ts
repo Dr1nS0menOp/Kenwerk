@@ -8,13 +8,8 @@ import {
   sameDetails,
   type RuleDetails,
 } from './rule-details';
-import {
-  OFFERED_EVENT_TRIGGERS,
-  RULE_TEMPLATES,
-  TASK_TRIGGERS,
-  EVENT_TRIGGERS,
-  type Rule,
-} from '../rule-definition';
+import { OFFERED_EVENT_TRIGGERS, TASK_TRIGGERS, EVENT_TRIGGERS, type Rule } from '../rule-definition';
+import { CATALOGUE } from '../automation/catalogue-for-tests';
 
 const saved = (change: Partial<Rule> = {}): Rule =>
   ({
@@ -102,14 +97,14 @@ describe('the triggers a rule offers (PLT-059, PLT-060)', () => {
 });
 
 describe('the templates (PLT-086)', () => {
-  it('start only from a trigger that is offered, or the schedule', () => {
-    for (const template of RULE_TEMPLATES) {
+  it('start only from a trigger that is offered, the schedule, or the button', () => {
+    for (const template of CATALOGUE) {
       const kind = template.definition.trigger.kind;
-      expect(kind === 'schedule' || OFFERED_EVENT_TRIGGERS.includes(kind)).toBe(true);
+      expect(['schedule', 'manual'].includes(kind) || OFFERED_EVENT_TRIGGERS.includes(kind)).toBe(true);
     }
   });
-  it('hold the six new ones, each once', () => {
-    const keys = RULE_TEMPLATES.map((t) => t.key);
+  it('hold the earlier ones and the new ones, each once', () => {
+    const keys = CATALOGUE.map((t) => t.key);
     for (const key of [
       'newOwner',
       'archiveInactive',
@@ -117,6 +112,8 @@ describe('the templates (PLT-086)', () => {
       'ownerOnMove',
       'restrictOnMove',
       'labelByPeople',
+      'sendPublished',
+      'readyForReview',
     ]) {
       expect(keys.filter((k) => k === key)).toHaveLength(1);
     }

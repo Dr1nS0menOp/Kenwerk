@@ -208,6 +208,9 @@ type Input struct {
 	FromTemplate *string `json:"from_template"`
 	// TakeOverReason says why the caller takes the rule over, and is needed with TakeOver (PLT-083).
 	TakeOverReason string `json:"take_over_reason"`
+	// builtFromTemplate says that the server built the definition from the catalogue (CreateFrom). It has no
+	// JSON name, so no request, file or token can set it.
+	builtFromTemplate bool
 }
 
 // errHeld answers someone who may manage a rule but does not hold it, and tries to
@@ -689,6 +692,8 @@ func (s *Service) scheduleFrom(d Definition) *time.Time {
 type newRule struct {
 	rule Rule
 	raw  []byte
+	// builtFromTemplate is copied from the Input: the audit log says it of a rule the server built.
+	builtFromTemplate bool
 }
 
 // prepare checks a rule that someone who may manage rules there wants to add, and gives it its
@@ -725,7 +730,7 @@ func (s *Service) prepare(ctx context.Context, c identity.Caller, spaceID *uuid.
 		}
 	}
 	raw, err := json.Marshal(in.Definition)
-	return newRule{rule: r, raw: raw}, err
+	return newRule{rule: r, raw: raw, builtFromTemplate: in.builtFromTemplate}, err
 }
 
 // insert stores a checked rule, and records that it was made, in the transaction of the caller.
@@ -738,13 +743,28 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, c identity.Caller, n ne
 		r.Description, r.Labels, r.WhoMayChange, r.FailureNotice, r.FromTemplate); err != nil {
 		return err
 	}
-	if err := s.recordChange(ctx, tx, c, "rule.created", r); err != nil {
+	if err := s.recordWith(ctx, tx, c, "rule.created", r, createdDetails(r, n.builtFromTemplate)); err != nil {
 		return err
 	}
 	if len(r.Labels) == 0 {
 		return nil
 	}
 	return s.recordLabelsChanged(ctx, tx, c, r, detailChange{added: r.Labels})
+}
+
+// createdDetails are what the audit event of a new rule says: the same as for any change, and the key of the
+// template the rule was made from, which names a catalogue entry and never a person's text. A rule the
+// server built from the template says so too; one that only names a template, as the editor does after a
+// person changed the steps, does not.
+func createdDetails(r Rule, builtFromTemplate bool) map[string]any {
+	details := map[string]any{"name": r.Name, "enabled": r.Enabled, "format": r.Definition.Format()}
+	if r.FromTemplate != "" {
+		details["from_template"] = r.FromTemplate
+	}
+	if builtFromTemplate {
+		details["built_from_template"] = true
+	}
+	return details
 }
 
 // recordLabelsChanged records which labels a rule gained and lost, with the labels themselves:
@@ -767,6 +787,11 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, spaceID *uuid.U
 	if err := s.mayManage(ctx, c, spaceID); err != nil {
 		return Rule{}, err
 	}
+	return s.createChecked(ctx, c, spaceID, in)
+}
+
+// createChecked adds a rule for a caller whom mayManage let through.
+func (s *Service) createChecked(ctx context.Context, c identity.Caller, spaceID *uuid.UUID, in Input) (Rule, error) {
 	made, err := s.prepare(ctx, c, spaceID, in)
 	if err != nil {
 		return Rule{}, err
