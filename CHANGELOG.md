@@ -3,6 +3,11 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: the nightly checks pass again (wave FX24)
+- **The text of a failed request is made safe for the log.** A request that fails with an error of the server logs the text of the error with every line break, other control character and separator of lines made harmless, so text taken from a request, such as the name of a kind of task, can never start a line the server did not write, whatever handler writes the log. The log of the app is JSON, which escaped these already; what changes for a reader is that the text of an error of several lines, such as a database error with a detail, now reads as one line with `\n` where a line broke
+- **The nightly mutation check runs in sixteen shares** instead of six: its 3,100 mutations had outgrown the 150 minutes of a share, and it was cancelled at the limit every night. Every mutation still runs, against its own tests, in exactly one share. The nightly fuzz job lists the fuzz target of the strict search query, which it had refused for lack of it
+- Upgrade impact: none to do. No migration, route, setting or dependency changed
+
 ### Added: templates of rules on the server, in six sections (spec 127, wave AT1)
 - **The templates of rules are one catalogue on the server.** `GET /api/v1/rule-templates?scope=space|instance` lists them with their section, trigger, steps, tools, whether they are dangerous, and the choices each leaves open. The screen reads the same list. There are now 29 templates in the sections Keep order, Work together, Keep people informed, Other tools and Care and safety; the section With AI waits for its own wave
 - **A rule can be made from a template through the API.** `POST` to the rules of a space or of the instance takes `from_template` and `choices`. A choice fills only a field the template names; a name the template does not list, a value of the wrong kind, or a request that carries a definition, an account, a take-over, a confirmation or a switch is refused. The rule is saved switched off and acts as the person who asks

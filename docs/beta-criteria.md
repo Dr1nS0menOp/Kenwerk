@@ -80,7 +80,7 @@ Several nodes, PgBouncer, a NATS cluster and 5,000 people are **not** beta crite
 | # | Criterion | How it is checked | Evidence | Today |
 |---|---|---|---|---|
 | C1 | `main` is green for **14 days in a row** before the tag: every run on a push and every nightly run (fuzzing, the full mutation check, the restore drill) passed | The GitHub Actions history of `main` | A link to that history in the beta notes | **Not recorded** |
-| C2 | The nightly run holds the **full** mutation check (`make mutation`, without `MUTATION_CHANGED`), and every mutation is caught | `.github/workflows/ci.yml`, job `nightly-mutation`: six shares on six runners, which together run every mutation once (`MUTATION_SHARD`) | [faster mutations](reports/2026-11-09-faster-mutations.md): the shortcut never replaces the full run in CI | **Met** as a gate; its results are C1 |
+| C2 | The nightly run holds the **full** mutation check (`make mutation`, without `MUTATION_CHANGED`), and every mutation is caught | `.github/workflows/ci.yml`, job `nightly-mutation`: sixteen shares on sixteen runners, which together run every mutation once (`MUTATION_SHARD`) | [faster mutations](reports/2026-11-09-faster-mutations.md): the shortcut never replaces the full run in CI | **Met** as a gate; its results are C1 |
 | C3 | Two builds of the release are the same byte for byte, and the `.deb` and `.rpm` install (OPS-095) | CI job `release-dry-run` | `.github/workflows/ci.yml` | **Met** as a gate |
 
 ## Summary today

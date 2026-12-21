@@ -7056,6 +7056,16 @@ mutate "a rule built from a template is not said to be" internal/automation/temp
 mutate "a key that names no template is kept on a rule" internal/automation/details.go \
   's.replace("if _, known := templateByKey(key); !known {", "if false {")' $app -run '^TestOnlyARuleTheServerBuiltFromATemplateIsSaidToBeBuiltFromIt$'
 
+# Wave FX24: the text of a failed request is made safe for a line of the log (CodeQL go/log-injection).
+mutate "a failed request logs the text of its error as it is" internal/httpapi/server.go \
+  's.replace("\"error\", logText(fmt.Sprint(err)),", "\"error\", fmt.Sprint(err),")' ./internal/httpapi/ -run '^TestALineBreakInTheTextOfAnErrorCannotStartAForgedLogLine$'
+mutate "a line break in the text of an error stays a line break" internal/httpapi/logtext.go \
+  's.replace("return strings.ReplaceAll(strings.ReplaceAll(text, \"\\n\", `\\n`), \"\\r\", `\\r`)", "return text")' ./internal/httpapi/ -run '^TestALineBreakInTheTextOfAnErrorCannotStartAForgedLogLine$'
+mutate "other control characters stay in the text of an error" internal/httpapi/logtext.go \
+  's.replace("unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp)", "unicode.In(r, unicode.Zl, unicode.Zp)")' ./internal/httpapi/ -run '^TestALineBreakInTheTextOfAnErrorCannotStartAForgedLogLine$'
+mutate "the separators of lines stay in the text of an error" internal/httpapi/logtext.go \
+  's.replace("unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp)", "unicode.In(r, unicode.Cc)")' ./internal/httpapi/ -run '^TestALineBreakInTheTextOfAnErrorCannotStartAForgedLogLine$'
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
