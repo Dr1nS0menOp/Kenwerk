@@ -138,21 +138,26 @@ func checkBoardPicture(source string, label bool) error {
 	if !ok || !slices.Contains(pictureTypes, declared) || len(data) > base64.StdEncoding.EncodedLen(maxBoardPicture) {
 		return bad
 	}
+	if !isPictureOfType(data, declared) {
+		return bad
+	}
+	return nil
+}
+
+// isPictureOfType decodes the content of a picture and says whether it is what it says it is.
+func isPictureOfType(data, declared string) bool {
 	raw, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		raw, err = base64.RawStdEncoding.DecodeString(data)
 	}
 	if err != nil || len(raw) > maxBoardPicture {
-		return bad
+		return false
 	}
 	if declared == svgType {
-		if !isSVG(raw) {
-			return bad
-		}
-	} else if found := http.DetectContentType(raw); found == svgType || !slices.Contains(pictureTypes, found) {
-		return bad
+		return isSVG(raw)
 	}
-	return nil
+	found := http.DetectContentType(raw)
+	return found != svgType && slices.Contains(pictureTypes, found)
 }
 
 func isSVG(raw []byte) bool {
@@ -177,24 +182,29 @@ func checkStencil(value string) error {
 		return bad
 	}
 	text, err := inflate(packed, maxStencilText)
-	if err != nil {
+	if err != nil || !isPlainStencil(text) {
 		return bad
 	}
+	return nil
+}
+
+// isPlainStencil says whether a stencil reads as XML that names no picture and no address.
+func isPlainStencil(text string) bool {
 	decoder := xml.NewDecoder(strings.NewReader(text))
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
-			return nil
+			return true
 		}
 		if err != nil {
-			return bad
+			return false
 		}
 		switch t := token.(type) {
 		case xml.Directive:
-			return bad
+			return false
 		case xml.StartElement:
 			if strings.EqualFold(t.Name.Local, "image") || slices.ContainsFunc(t.Attr, func(a xml.Attr) bool { return looksLikeAddress(a.Value) }) {
-				return bad
+				return false
 			}
 		}
 	}

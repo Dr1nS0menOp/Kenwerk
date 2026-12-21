@@ -65,10 +65,7 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err != nil {
 		return Draft{}, err
 	}
-	if p.Kind == KindWhiteboard {
-		return Draft{}, errWhiteboardText()
-	}
-	if err := checkDocumentKind(p.Kind, doc); err != nil {
+	if err := checkDraftKind(p.Kind, doc); err != nil {
 		return Draft{}, err
 	}
 	if err := s.checkDraftProposals(ctx, c, id, in.Level, doc); err != nil {

@@ -183,7 +183,12 @@ func checkCreateArgs(kind string, a args) error {
 		return errors.New("a link entry needs link, the address it opens")
 	case kind != kindLink && a["link"] != nil:
 		return fmt.Errorf("a %s has no address: leave link out", kind)
-	case kind != kindWhiteboard && a["diagram"] != nil:
+	}
+	return checkDrawingArg(kind, a)
+}
+
+func checkDrawingArg(kind string, a args) error {
+	if kind != kindWhiteboard && a["diagram"] != nil {
 		return fmt.Errorf("a %s has no drawing: leave diagram out", kind)
 	}
 	return nil
