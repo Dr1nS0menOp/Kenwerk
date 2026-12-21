@@ -17,6 +17,7 @@ DELETE /api/v1/admin/permission-sets/{id}                      session-only perm
 DELETE /api/v1/admin/roles/{id}                                session-only permission:administrator scope:admin.permissions:write classic:admin:write ask
 DELETE /api/v1/admin/scim-tokens/{id}                          session-only permission:administrator scope:admin.tokens:write classic:admin:write ask
 DELETE /api/v1/admin/settings/retention/lowering               session-only permission:administrator scope:admin.settings:write classic:admin:write ask
+DELETE /api/v1/admin/tool-connections/{id}                     sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 DELETE /api/v1/admin/users/{id}/signing                        session-only permission:administrator scope:admin.users:write classic:admin:write ask
 DELETE /api/v1/approvals/{id}/people/{user}                    authenticated scope:workflow:write classic:content:write
 DELETE /api/v1/attachments/{id}                                object:attachment.delete scope:attachment:delete classic:content:delete
@@ -33,6 +34,7 @@ DELETE /api/v1/me/passkeys/{id}                                sensitive authent
 DELETE /api/v1/me/picture                                      session-only authenticated scope:profile:write classic:account:write
 DELETE /api/v1/me/sessions/{id}                                session-only authenticated scope:none
 DELETE /api/v1/me/tokens/{id}                                  session-only authenticated scope:none
+DELETE /api/v1/me/tools/nextcloud                              session-only authenticated scope:none
 DELETE /api/v1/pages/{id}                                      object:page.delete scope:page:delete classic:content:delete
 DELETE /api/v1/pages/{id}/draft                                object:page.view scope:page:write classic:content:write
 DELETE /api/v1/pages/{id}/favourite                            object:page.view scope:watch:write classic:content:write
@@ -127,6 +129,7 @@ GET /api/v1/admin/system                                       permission:admini
 GET /api/v1/admin/template-review                              permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/templates                                    permission:administrator scope:admin.content:read classic:admin:read
 GET /api/v1/admin/tokens                                       permission:administrator scope:admin.tokens:read classic:admin:read
+GET /api/v1/admin/tool-connections                             permission:system_administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/trash/spaces                                 session-only permission:administrator scope:admin.overview:read classic:admin:read
 GET /api/v1/admin/upgrades                                     permission:administrator scope:admin.system:read classic:admin:system
 GET /api/v1/admin/users                                        session-only permission:administrator scope:admin.users:read classic:admin:read
@@ -193,6 +196,7 @@ GET /api/v1/me/sessions                                        session-only auth
 GET /api/v1/me/spaces                                          authenticated scope:space:read classic:content:read
 GET /api/v1/me/tasks                                           authenticated scope:task:read classic:content:read
 GET /api/v1/me/tokens                                          session-only authenticated scope:none
+GET /api/v1/me/tools                                           session-only authenticated scope:none
 GET /api/v1/me/watches                                         authenticated scope:preference:read classic:account:read
 GET /api/v1/oauth/consent                                      session-only authenticated scope:none
 GET /api/v1/openapi.json                                       authenticated scope:installation:read classic:content:read
@@ -342,6 +346,7 @@ GET /api/v1/templates/{id}/rights                              authenticated sco
 GET /api/v1/templates/{id}/versions                            authenticated scope:template:read classic:content:read
 GET /api/v1/templates/{id}/versions/{number}/changes           authenticated scope:template:read classic:content:read
 GET /api/v1/templates/{id}/versions/{number}/sets              authenticated scope:template:read classic:content:read
+GET /api/v1/tools/nextcloud/callback                           public
 GET /api/v1/webhooks/{id}                                      object:space.automation scope:automation:read classic:content:read
 GET /api/v1/webhooks/{id}/deliveries                           object:space.automation scope:automation:read classic:content:read
 GET /api/v1/workflow-templates                                 authenticated scope:workflow:read classic:content:read
@@ -414,6 +419,8 @@ POST /api/v1/admin/storage/unused                              session-only perm
 POST /api/v1/admin/templates                                   session-only permission:administrator scope:admin.content:write classic:admin:write ask
 POST /api/v1/admin/templates/import                            session-only permission:administrator scope:admin.content:write classic:admin:write ask
 POST /api/v1/admin/tokens/{id}/revoke                          sensitive permission:administrator scope:admin.tokens:write classic:admin:write ask
+POST /api/v1/admin/tool-connections                            sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
+POST /api/v1/admin/tool-connections/{id}/check                 session-only permission:system_administrator scope:none
 POST /api/v1/admin/users                                       session-only permission:administrator scope:admin.users:write classic:admin:write ask
 POST /api/v1/admin/users/bulk                                  session-only permission:administrator scope:admin.users:write classic:admin:write ask
 POST /api/v1/admin/users/import                                session-only permission:administrator scope:admin.users:write classic:admin:write ask
@@ -483,6 +490,8 @@ POST /api/v1/me/sessions/end-others                            session-only auth
 POST /api/v1/me/sign-in-prompt/later                           session-only authenticated scope:none
 POST /api/v1/me/tokens                                         session-only authenticated scope:none
 POST /api/v1/me/tokens/revoke-all                              sensitive authenticated scope:none
+POST /api/v1/me/tools/nextcloud/confirm                        session-only authenticated scope:none
+POST /api/v1/me/tools/nextcloud/link                           session-only authenticated scope:none
 POST /api/v1/me/totp/begin                                     session-only authenticated scope:none
 POST /api/v1/me/totp/confirm                                   session-only authenticated scope:none
 POST /api/v1/me/totp/disable                                   sensitive authenticated scope:none
@@ -637,6 +646,7 @@ PUT /api/v1/admin/settings/{section}                           session-only perm
 PUT /api/v1/admin/settings/{section}/confirmed                 sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/spaces/{id}/storage-limit                    session-only permission:administrator scope:admin.content:write classic:admin:write ask
 PUT /api/v1/admin/template-review                              session-only permission:administrator scope:admin.settings:write classic:admin:write ask
+PUT /api/v1/admin/tool-connections/{id}                        sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/users/{id}/expiry                            session-only permission:administrator scope:admin.users:write classic:admin:write ask
 PUT /api/v1/admin/users/{id}/permissions                       sensitive permission:administrator scope:admin.permissions:write classic:admin:write ask
 PUT /api/v1/admin/users/{id}/signing                           sensitive permission:administrator scope:admin.users:write classic:admin:write ask

@@ -127,7 +127,8 @@ func newSecretEnv(t *testing.T) *secretEnv {
 var connectionColumn = map[string]string{
 	connectionPurposes[0]: "connections.oidc_client_secret_sealed",
 	connectionPurposes[1]: "connections.pdf_password_sealed",
-	connectionPurposes[2]: "connections.metrics_token_sealed",
+	connectionPurposes[2]: "connections.office_password_sealed",
+	connectionPurposes[3]: "connections.metrics_token_sealed",
 }
 
 // storedQuery reads one sealed column of the environment; each of its tables holds one row.
@@ -138,6 +139,7 @@ var storedQuery = map[string]string{ //nolint:gosec // G101: queries of column n
 	"webhook_endpoints.old_secret":          "SELECT old_secret FROM webhook_endpoints",
 	"connections.oidc_client_secret_sealed": "SELECT oidc_client_secret_sealed FROM connections",
 	"connections.pdf_password_sealed":       "SELECT pdf_password_sealed FROM connections",
+	"connections.office_password_sealed":    "SELECT office_password_sealed FROM connections",
 	"connections.metrics_token_sealed":      "SELECT metrics_token_sealed FROM connections",
 }
 

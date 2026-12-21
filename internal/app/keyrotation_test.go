@@ -294,10 +294,11 @@ func TestResealReachesTheMailServerPassword(t *testing.T) {
 	}
 }
 
-// The three secrets of the connections are sealed values like the others: the check counts
+// The four secrets of the connections are sealed values like the others: the check counts
 // them and a new key reaches them (spec 101).
-// connectionPurposes are the purposes of the three sealed columns of connections, in their order.
-var connectionPurposes = []string{connections.ClientSecretContext, connections.PDFPasswordContext, connections.MetricsTokenContext}
+// connectionPurposes are the purposes of the four sealed columns of connections, in their order.
+var connectionPurposes = []string{connections.ClientSecretContext, connections.PDFPasswordContext,
+	connections.OfficePasswordContext, connections.MetricsTokenContext}
 
 // storeConnectionSecrets seals one value per purpose into the row of connections.
 func storeConnectionSecrets(t *testing.T, k *keyEnv) {
@@ -312,7 +313,8 @@ func storeConnectionSecrets(t *testing.T, k *keyEnv) {
 		}
 	}
 	if _, err := tools.Pool.Exec(context.Background(), `INSERT INTO connections (id, oidc_client_secret_sealed,
-		pdf_password_sealed, metrics_token_sealed) VALUES (true, $1, $2, $3)`, sealed[0], sealed[1], sealed[2]); err != nil {
+		pdf_password_sealed, office_password_sealed, metrics_token_sealed) VALUES (true, $1, $2, $3, $4)`,
+		sealed[0], sealed[1], sealed[2], sealed[3]); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -325,16 +327,16 @@ func TestResealReachesTheSecretsOfTheConnections(t *testing.T) {
 	storeConnectionSecrets(t, k)
 	oldID := k.check(false).CurrentKey
 	k.newKey()
-	if rep := k.check(false); rep.Values[oldID] != 4 {
-		t.Fatalf("the check does not count the three secrets: %+v", rep)
+	if rep := k.check(false); rep.Values[oldID] != 5 {
+		t.Fatalf("the check does not count the four secrets: %+v", rep)
 	}
-	if rep := k.resealAll(); rep.Values != 4 || rep.Skipped != 0 {
-		t.Fatalf("the TOTP seed and the three secrets must be sealed again: %+v", rep)
+	if rep := k.resealAll(); rep.Values != 5 || rep.Skipped != 0 {
+		t.Fatalf("the TOTP seed and the four secrets must be sealed again: %+v", rep)
 	}
 	tools := k.tools()
 	defer tools.Close()
-	if err := tools.Pool.QueryRow(ctx, `SELECT oidc_client_secret_sealed, pdf_password_sealed, metrics_token_sealed
-		FROM connections`).Scan(&sealed[0], &sealed[1], &sealed[2]); err != nil {
+	if err := tools.Pool.QueryRow(ctx, `SELECT oidc_client_secret_sealed, pdf_password_sealed, office_password_sealed,
+		metrics_token_sealed FROM connections`).Scan(&sealed[0], &sealed[1], &sealed[2], &sealed[3]); err != nil {
 		t.Fatal(err)
 	}
 	for i, purpose := range purposes {
@@ -440,16 +442,18 @@ func countPlain(t *testing.T, files []string) int {
 // below as not stored.
 func TestEverySealedColumnIsKnown(t *testing.T) {
 	known := map[string]string{ //nolint:gosec // G101: file paths and the columns they seal, no credentials
-		"identity/factors.go":    "totp_credentials.secret_sealed",
-		"webhooks/webhooks.go":   "webhook_endpoints.secret and old_secret",
-		"automation/outgoing.go": "automation_secrets.secret and old_secret",
-		"automation/incoming.go": "automation_hooks.secret and old_secret",
-		"app/account_mail.go":    "mail_queue.sealed",
-		"mail/server.go":         "mail_server.password_sealed",
-		"settings/secret.go":     "seals for its callers: the three sealed columns of connections",
-		"notify/unsubscribe.go":  "not stored: the token is in a mail, and stops working once its key is retired",
-		"storage/encrypted.go":   "stored files, which CheckKeys and ResealKeys walk",
-		"app/keyrotation.go":     "seals the places above again with a new key",
+		"identity/factors.go":     "totp_credentials.secret_sealed",
+		"webhooks/webhooks.go":    "webhook_endpoints.secret and old_secret",
+		"automation/outgoing.go":  "automation_secrets.secret and old_secret",
+		"automation/incoming.go":  "automation_hooks.secret and old_secret",
+		"app/account_mail.go":     "mail_queue.sealed",
+		"mail/server.go":          "mail_server.password_sealed",
+		"nextcloud/connection.go": "tool_connections.client_secret_sealed",
+		"nextcloud/link.go":       "tool_accounts.access_token_sealed and refresh_token_sealed",
+		"settings/secret.go":      "seals for its callers: the four sealed columns of connections",
+		"notify/unsubscribe.go":   "not stored: the token is in a mail, and stops working once its key is retired",
+		"storage/encrypted.go":    "stored files, which CheckKeys and ResealKeys walk",
+		"app/keyrotation.go":      "seals the places above again with a new key",
 	}
 	seal := regexp.MustCompile(`\.Seal\(`)
 	root := filepath.Join("..")
@@ -466,7 +470,7 @@ func TestEverySealedColumnIsKnown(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if seal.Match(src) && strings.Contains(string(src), "keyring") || seal.Match(src) && strings.Contains(string(src), "sealer") {
+		if seal.Match(src) && (strings.Contains(string(src), "keyring") || strings.Contains(string(src), "sealer") || strings.Contains(string(src), "Sealer")) {
 			if _, ok := known[rel]; !ok {
 				t.Errorf("%s seals a value; add its column to sealedColumns in keyrotation.go, or list it here", rel)
 			}

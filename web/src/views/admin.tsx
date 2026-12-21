@@ -71,6 +71,7 @@ import { differs, SaveReset } from '../components/save-reset';
 import { ControlTab } from './admin-control';
 import { MailServerPart } from './admin-mail';
 import { HelperServicesParts } from './admin-connections';
+import { ToolConnectionsTab } from './admin-tool-connections';
 import { AssistantsTab } from './admin-assistants';
 import { TableBox, TableEmpty } from '../components/table-box';
 import {
@@ -1572,6 +1573,8 @@ function SectionContent({ id, me, automationTab }: { id: string; me: Me; automat
       return <OrganisingTab />;
     case 'mail':
       return <MailTab me={me} />;
+    case 'connections':
+      return <ToolConnectionsTab isSystem={me.global_permissions.includes('system_administrator')} />;
     case 'templates':
       return <TemplatesTab />;
     case 'control':

@@ -42,6 +42,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/metrics"
+	"github.com/kenwerk/kenwerk/internal/nextcloud"
 	"github.com/kenwerk/kenwerk/internal/notify"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/pages"
@@ -100,6 +101,8 @@ type Deps struct {
 	SSO *sso.Switch
 	// Connections are the outside services in force and their part of the administration.
 	Connections *connections.Service
+	// Nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
+	Nextcloud   *nextcloud.Service
 	Comments    *comments.Service
 	Watches     *watches.Service
 	Tasks       *tasks.Service
@@ -170,8 +173,10 @@ type Server struct {
 	cookieName string
 	// flowCookie binds a login through the identity provider to the browser that started it.
 	flowCookie string
-	loginByIP  *limiter
-	loginByAcc *limiter
+	// nextcloudCookie binds a round trip through Nextcloud's sign-in to the browser that started it.
+	nextcloudCookie string
+	loginByIP       *limiter
+	loginByAcc      *limiter
 	// loginByAllIPs counts tries on one account from every address together.
 	loginByAllIPs *limiter
 	tokenCalls    *limiter
@@ -233,6 +238,7 @@ func New(d Deps) (*Server, error) {
 		deps:             d,
 		cookieName:       "kenwerk_session",
 		flowCookie:       oidcCookie,
+		nextcloudCookie:  nextcloudCookie,
 		loginByIP:        newLimiter(loginTriesPerAddress, loginWindow),
 		loginByAcc:       newLimiter(loginTriesPerAccountAtAddress, loginWindow),
 		tokenCalls:       newLimiter(tokenCallsPerMinute, time.Minute),
@@ -271,6 +277,10 @@ func New(d Deps) (*Server, error) {
 		// The flow cookie has a path of its own, so __Host- does not fit; __Secure- still
 		// makes a browser take it only from a secure page (SEC-153).
 		s.flowCookie = "__Secure-" + oidcCookie
+		// The Nextcloud flow cookie lives at the root so it can take __Host-: a neighbouring site
+		// could set a __Secure- cookie for this host, and so put its own round trip in a browser
+		// (spec 127, D54).
+		s.nextcloudCookie = "__Host-" + nextcloudCookie
 	}
 	s.router = newRouter(s.enforce, routeScopes)
 	s.registerRoutes()

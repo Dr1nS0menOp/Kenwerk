@@ -198,7 +198,12 @@ type MemberGroup struct {
 
 // GroupsOf lists the groups a person is in or owns, for their own profile.
 func (s *Service) GroupsOf(ctx context.Context, userID uuid.UUID) ([]MemberGroup, error) {
-	rows, err := s.pool.Query(ctx, `SELECT g.id, g.name, EXISTS (SELECT 1 FROM group_owners o WHERE o.group_id = g.id AND o.user_id = $1)
+	return s.GroupsOfIn(ctx, s.pool, userID)
+}
+
+// GroupsOfIn is GroupsOf through q, for code that decides inside a transaction (spec 127).
+func (s *Service) GroupsOfIn(ctx context.Context, q db.Querier, userID uuid.UUID) ([]MemberGroup, error) {
+	rows, err := q.Query(ctx, `SELECT g.id, g.name, EXISTS (SELECT 1 FROM group_owners o WHERE o.group_id = g.id AND o.user_id = $1)
 		FROM groups g
 		WHERE EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = $1)
 		   OR EXISTS (SELECT 1 FROM group_owners o WHERE o.group_id = g.id AND o.user_id = $1)

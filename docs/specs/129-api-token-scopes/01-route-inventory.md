@@ -625,7 +625,7 @@ Paths are relative to `/api/v1`.
 | `PUT /admin/roles/{id}` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/roles/{id}/preview` | `admin.permissions:write` | `admin:write` | permission:administrator, session |
 
-### `admin.settings` (48 routes: admin.settings:read, admin.settings:write)
+### `admin.settings` (52 routes: admin.settings:read, admin.settings:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -645,6 +645,7 @@ Paths are relative to `/api/v1`.
 | `GET /admin/settings` | `admin.settings:read` | `admin:read` | permission:administrator, session |
 | `GET /admin/settings/{section}` | `admin.settings:read` | `admin:read` | permission:administrator, session |
 | `GET /admin/template-review` | `admin.settings:read` | `admin:read` | permission:administrator |
+| `GET /admin/tool-connections` | `admin.settings:read` | `admin:read` | permission:system_administrator |
 | `GET /admin/virus-scanner` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `PUT /admin/analytics` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/analytics/data` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
@@ -676,6 +677,9 @@ Paths are relative to `/api/v1`.
 | `PUT /admin/settings/login` | `admin.settings:write` | `admin:write` | permission:administrator, sensitive, ask |
 | `DELETE /admin/settings/retention/lowering` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/template-review` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
+| `POST /admin/tool-connections` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
+| `DELETE /admin/tool-connections/{id}` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
+| `PUT /admin/tool-connections/{id}` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
 | `POST /admin/virus-scanner/files/{id}/scan` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 
 ### `admin.content` (22 routes: admin.content:read, admin.content:write)
@@ -779,7 +783,7 @@ Paths are relative to `/api/v1`.
 
 ## Routes outside the scope model
 
-102 routes take no scope, and keep their rule unchanged (spec 129, D11):
+108 routes take no scope, and keep their rule unchanged (spec 129, D11):
 
 | Route | Kind | Rule |
 |---|---|---|
@@ -792,6 +796,7 @@ Paths are relative to `/api/v1`.
 | `DELETE /admin/assistants/grants/{id}` | `scope:none`, never a credential (class N) | permission:administrator, session |
 | `POST /admin/backups/restore/code` | `scope:none`, never a credential (class N) | permission:system_administrator, session |
 | `POST /admin/backups/schedule/code` | `scope:none`, never a credential (class N) | permission:system_administrator, session |
+| `POST /admin/tool-connections/{id}/check` | `scope:none`, never a credential (class N) | permission:system_administrator, session |
 | `POST /admin/worker-tasks/{id}/code` | `scope:none`, never a credential (class N) | permission:system_administrator, session |
 | `GET /auth/oidc/sign` | `scope:none`, never a credential (class N) | authenticated, session |
 | `POST /auth/reauth` | `scope:none`, never a credential (class N) | authenticated, session |
@@ -816,6 +821,10 @@ Paths are relative to `/api/v1`.
 | `POST /me/tokens` | `scope:none`, never a credential (class N) | authenticated, session |
 | `DELETE /me/tokens/{id}` | `scope:none`, never a credential (class N) | authenticated, session |
 | `POST /me/tokens/revoke-all` | `scope:none`, never a credential (class N) | authenticated, sensitive |
+| `GET /me/tools` | `scope:none`, never a credential (class N) | authenticated, session |
+| `DELETE /me/tools/nextcloud` | `scope:none`, never a credential (class N) | authenticated, session |
+| `POST /me/tools/nextcloud/confirm` | `scope:none`, never a credential (class N) | authenticated, session |
+| `POST /me/tools/nextcloud/link` | `scope:none`, never a credential (class N) | authenticated, session |
 | `POST /me/totp/begin` | `scope:none`, never a credential (class N) | authenticated, session |
 | `POST /me/totp/confirm` | `scope:none`, never a credential (class N) | authenticated, session |
 | `POST /me/totp/disable` | `scope:none`, never a credential (class N) | authenticated, sensitive |
@@ -856,6 +865,7 @@ Paths are relative to `/api/v1`.
 | `POST /mail/unsubscribe/{token}` | public |  |
 | `GET /setup` | public |  |
 | `POST /setup` | public |  |
+| `GET /tools/nextcloud/callback` | public |  |
 | `GET /collab` | public |  |
 | `POST /collab/authorize` | public |  |
 | `GET /collab/documents/{id}` | public |  |
@@ -886,4 +896,4 @@ Paths are relative to `/api/v1`.
 | `PATCH /scim/v2/Users/{id}` | SCIM token only |  |
 | `PUT /scim/v2/Users/{id}` | SCIM token only |  |
 
-In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes now name a granular scope; a test holds the route table to this inventory.
+In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes named a granular scope. Wave NC1 added ten routes (D32): four of Administration with `admin.settings`, five that only a session reaches (`scope:none`) and one public, so 606 routes now name a granular scope and 108 sit outside the model; a test holds the route table to this inventory.

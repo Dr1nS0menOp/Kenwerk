@@ -37,12 +37,15 @@ const (
 	// ExperimentalVirusScanner holds every new file in quarantine until a virus scanner passed it
 	// (spec 111).
 	ExperimentalVirusScanner = "virus_scanner"
+	// ExperimentalNextcloud is the connection to an existing Nextcloud and the accounts people link
+	// to it (spec 127, wave NC1).
+	ExperimentalNextcloud = "nextcloud"
 )
 
 // ExperimentalParts lists every part that the experimental switch covers.
 var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, ExperimentalBundles, ExperimentalConsoleRestore,
 	ExperimentalPublishing, ExperimentalGuidedTemplates, ExperimentalSecurityOverview, ExperimentalHeaderFooter,
-	ExperimentalRuleCards, ExperimentalSuggestMode, ExperimentalVirusScanner}
+	ExperimentalRuleCards, ExperimentalSuggestMode, ExperimentalVirusScanner, ExperimentalNextcloud}
 
 // partsHeldForOlderReleases are parts that a previous release, still running beside this
 // one during an upgrade, would damage: it drops what it does not know of a guided template

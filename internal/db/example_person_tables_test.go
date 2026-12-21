@@ -37,6 +37,7 @@ var guardedTables = map[string]string{
 	"recovery_codes":        "example_person_refused",
 	"sessions":              "example_person_refused",
 	"signing_confirmations": "example_person_refused",
+	"tool_accounts":         "example_person_refused",
 	"totp_credentials":      "example_person_refused",
 	"user_identities":       "example_person_refused",
 	"webauthn_credentials":  "example_person_refused",

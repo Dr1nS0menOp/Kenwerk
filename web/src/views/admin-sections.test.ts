@@ -68,6 +68,8 @@ const ADDED_IN_TK1 = ['tokens'];
 const ADDED_IN_PQ1 = ['cryptography'];
 /** Spec 118: the workers of the installation (CSL-700). */
 const ADDED_IN_CS2A = ['worker'];
+/** Spec 127: the connection to an existing Nextcloud, behind its experimental switch (D24). */
+const ADDED_IN_NC1 = ['connections'];
 
 const ALL_ON: Capabilities = Object.fromEntries(
   Object.keys(NOTHING_ON).map((name) => [name, true]),
@@ -90,6 +92,7 @@ describe('the sections of the administration', () => {
       ...ADDED_IN_TK1,
       ...ADDED_IN_PQ1,
       ...ADDED_IN_CS2A,
+      ...ADDED_IN_NC1,
     ];
     for (const id of [...ADDRESSES_BEFORE_SC4, ...added]) expect(adminSection(id)?.id).toBe(id);
     expect(ADMIN_SECTIONS).toHaveLength(ADDRESSES_BEFORE_SC4.length + added.length);
@@ -133,6 +136,7 @@ describe('the sections of the administration', () => {
       'rules',
       'organising',
       'mail',
+      'connections',
       'templates',
       'control',
     ]);

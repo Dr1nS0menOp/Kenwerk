@@ -83,6 +83,9 @@ type Config struct {
 	CollabToken string
 	// MetricsToken is the secret a scraper sends. Empty means no /metrics at all.
 	MetricsToken string
+	// NextcloudClientSecret is the secret of the OAuth client the Nextcloud connection uses (spec 127).
+	// When set it wins over the one stored in the administration, which then shows it locked.
+	NextcloudClientSecret string
 	// PDFURL is the helper process that makes PDF files. Empty = no PDF.
 	PDFURL string
 	// PDFPassword is what the PDF helper asks for, sent as basic authentication. Empty =
@@ -325,6 +328,7 @@ func (l *loader) load() Config {
 		CollabURL:              l.str("COLLAB_URL", ""),
 		CollabToken:            l.str("COLLAB_TOKEN", ""),
 		MetricsToken:           l.str("METRICS_TOKEN", ""),
+		NextcloudClientSecret:  l.str("NEXTCLOUD_CLIENT_SECRET", ""),
 		PDFURL:                 l.str("PDF_URL", ""),
 		PDFPassword:            l.str("PDF_PASSWORD", ""),
 		CollaboraURL:           l.str("COLLABORA_URL", ""),

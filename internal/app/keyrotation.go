@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +21,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
+	"github.com/kenwerk/kenwerk/internal/nextcloud"
 	"github.com/kenwerk/kenwerk/internal/storage"
 	"github.com/kenwerk/kenwerk/internal/webhooks"
 )
@@ -94,10 +96,48 @@ var sealedColumns = []sealedColumn{
 		readPage: `SELECT id::text, pdf_password_sealed FROM connections
 			WHERE pdf_password_sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
 		reseal: `UPDATE connections SET pdf_password_sealed = $2 WHERE id::text = $1 AND pdf_password_sealed = $3`},
+	{table: "connections", column: "office_password_sealed", id: "id", context: fixedContext(connections.OfficePasswordContext),
+		readPage: `SELECT id::text, office_password_sealed FROM connections
+			WHERE office_password_sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
+		reseal: `UPDATE connections SET office_password_sealed = $2 WHERE id::text = $1 AND office_password_sealed = $3`},
 	{table: "connections", column: "metrics_token_sealed", id: "id", context: fixedContext(connections.MetricsTokenContext),
 		readPage: `SELECT id::text, metrics_token_sealed FROM connections
 			WHERE metrics_token_sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
 		reseal: `UPDATE connections SET metrics_token_sealed = $2 WHERE id::text = $1 AND metrics_token_sealed = $3`},
+	// The Nextcloud connection's client secret, and each linked person's tokens, sealed for their
+	// connection and person (spec 127, D49).
+	{table: "tool_connections", column: "client_secret_sealed", id: "id",
+		context: func(id string) (string, error) { return nextcloud.ClientSecretContext(id), nil },
+		readPage: `SELECT id::text, client_secret_sealed FROM tool_connections
+			WHERE client_secret_sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
+		reseal: `UPDATE tool_connections SET client_secret_sealed = $2 WHERE id::text = $1 AND client_secret_sealed = $3`},
+	{table: "tool_accounts", column: "access_token_sealed", id: toolAccountID, context: toolAccountContext(nextcloud.AccessTokenContext),
+		readPage: `SELECT (connection_id::text || '/' || user_id::text)::text, access_token_sealed FROM tool_accounts
+			WHERE access_token_sealed IS NOT NULL AND (connection_id::text || '/' || user_id::text)::text > $1
+			ORDER BY (connection_id::text || '/' || user_id::text)::text LIMIT $2`,
+		reseal: `UPDATE tool_accounts SET access_token_sealed = $2
+			WHERE (connection_id::text || '/' || user_id::text)::text = $1 AND access_token_sealed = $3`},
+	{table: "tool_accounts", column: "refresh_token_sealed", id: toolAccountID, context: toolAccountContext(nextcloud.RefreshTokenContext),
+		readPage: `SELECT (connection_id::text || '/' || user_id::text)::text, refresh_token_sealed FROM tool_accounts
+			WHERE refresh_token_sealed IS NOT NULL AND (connection_id::text || '/' || user_id::text)::text > $1
+			ORDER BY (connection_id::text || '/' || user_id::text)::text LIMIT $2`,
+		reseal: `UPDATE tool_accounts SET refresh_token_sealed = $2
+			WHERE (connection_id::text || '/' || user_id::text)::text = $1 AND refresh_token_sealed = $3`},
+}
+
+// toolAccountID names a linked account by its connection and person, the two its tokens are
+// sealed for.
+const toolAccountID = "(connection_id::text || '/' || user_id::text)"
+
+// toolAccountContext reads the connection and the person back from a toolAccountID.
+func toolAccountContext(of func(connection, person string) string) func(string) (string, error) {
+	return func(id string) (string, error) {
+		connection, person, found := strings.Cut(id, "/")
+		if !found {
+			return "", fmt.Errorf("app: %q is not a linked account", id)
+		}
+		return of(connection, person), nil
+	}
 }
 
 // keyPageSize is how many rows a check or reseal reads at once, so memory stays flat.

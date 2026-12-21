@@ -86,6 +86,10 @@ var neverRoutes = []neverGroup{
 		"DELETE /api/v1/admin/assistants/clients/{id}", "GET /api/v1/admin/assistants/grants",
 		"DELETE /api/v1/admin/assistants/grants/{id}",
 	}},
+	{"Linking a Nextcloud account and the sign-in of a check go through Nextcloud's sign-in in the person's own browser, and so does ending the link (spec 127).", []string{
+		"GET /api/v1/me/tools", "POST /api/v1/me/tools/nextcloud/link", "POST /api/v1/me/tools/nextcloud/confirm", "DELETE /api/v1/me/tools/nextcloud",
+		"POST /api/v1/admin/tool-connections/{id}/check",
+	}},
 	{"Approving or refusing what an assistant asked is the person's own step, in the browser, with a fresh login.", []string{
 		"GET /api/v1/pending-actions", "GET /api/v1/pending-actions/{id}", "POST /api/v1/pending-actions/{id}/approve",
 		"POST /api/v1/pending-actions/{id}/refuse",

@@ -28,8 +28,8 @@ describe('the sections of Your account', () => {
     ]);
   });
 
-  it('puts Tokens, Sessions and Connected apps below Security, not among the tabs', () => {
-    for (const id of ['tokens', 'sessions', 'apps']) {
+  it('puts Tokens, Sessions, Connected apps and Connected tools below Security, not among the tabs', () => {
+    for (const id of ['tokens', 'sessions', 'apps', 'tools']) {
       const section = ACCOUNT_SECTIONS.find((s) => s.id === id);
       expect(section?.parent).toBe('security');
       expect(accountTabs().map((s) => s.id)).not.toContain(id);

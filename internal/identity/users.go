@@ -396,7 +396,7 @@ func (s *Service) SetUserStatus(ctx context.Context, c Caller, id uuid.UUID, sta
 		action := "user.enabled"
 		if status == StatusDisabled {
 			action = "user.disabled"
-			if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", id); err != nil {
+			if err := endSessionsAndTools(ctx, tx, id); err != nil {
 				return err
 			}
 			if err := s.keepsAnAdministrator(ctx, tx, c); err != nil {
@@ -836,7 +836,7 @@ func (s *Service) UpdateExternalUser(ctx context.Context, c Caller, id uuid.UUID
 			return err
 		}
 		if status == StatusDisabled {
-			if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", id); err != nil {
+			if err := endSessionsAndTools(ctx, tx, id); err != nil {
 				return err
 			}
 		}
@@ -849,4 +849,15 @@ func (s *Service) UpdateExternalUser(ctx context.Context, c Caller, id uuid.UUID
 		}
 		return s.record(ctx, tx, c, action, "user", id.String(), map[string]any{"source": fmt.Sprint(c.System)})
 	})
+}
+
+// endSessionsAndTools ends a disabled account's sessions and deletes the tokens of the tools it
+// linked, in the transaction that disables it, so nothing acts for the person after they leave
+// (spec 127, D53).
+func endSessionsAndTools(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", id); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "DELETE FROM tool_accounts WHERE user_id = $1", id)
+	return err
 }
