@@ -11214,8 +11214,9 @@
         "tags": [
           "rule-templates"
         ],
-        "x-access": "authenticated scope:content:read",
-        "x-scope": "content:read"
+        "x-access": "authenticated scope:automation:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "automation:read"
       }
     },
     "/api/v1/rule-values": {

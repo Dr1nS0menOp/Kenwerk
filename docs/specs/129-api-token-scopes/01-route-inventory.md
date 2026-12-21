@@ -440,7 +440,7 @@ Paths are relative to `/api/v1`.
 | `GET /spaces/{id}/releases/as-of` | `release:read` | `content:read` | object:space.release |
 | `GET /spaces/{id}/releases/history` | `release:read` | `content:read` | object:space.release |
 
-### `automation` (26 routes: automation:manage, automation:read, automation:write)
+### `automation` (27 routes: automation:manage, automation:read, automation:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -461,6 +461,7 @@ Paths are relative to `/api/v1`.
 | `GET /rules/{id}/runs` | `automation:read` | `content:read` | object:space.automation |
 | `GET /rules/{id}/runs/{run}` | `automation:read` | `content:read` | object:space.automation |
 | `GET /rules/{id}/runs/{run}/steps/{key}/pages` | `automation:read` | `content:read` | object:space.automation |
+| `GET /rule-templates` | `automation:read` | `content:read` | authenticated |
 | `GET /rule-values` | `automation:read` | `content:read` | authenticated |
 | `GET /spaces/{id}/automation/usage` | `automation:read` | `content:read` | object:space.automation |
 | `GET /spaces/{id}/rules` | `automation:read` | `content:read` | object:space.automation |
@@ -883,4 +884,4 @@ Paths are relative to `/api/v1`.
 | `PATCH /scim/v2/Users/{id}` | SCIM token only |  |
 | `PUT /scim/v2/Users/{id}` | SCIM token only |  |
 
-In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30); a test holds the route table to this inventory.
+In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31), so 600 routes now name a granular scope; a test holds the route table to this inventory.

@@ -7112,6 +7112,8 @@ mutate "deleting a comment moves to page:delete" internal/httpapi/scopes.go \
   's.replace(/("DELETE \/api\/v1\/comments\/\{id\}":\s+)"comment:delete"/, "$1\"page:delete\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
 mutate "changing who is an administrator needs only the users scope" internal/httpapi/scopes.go \
   's.replace(/("PUT \/api\/v1\/admin\/users\/\{id\}\/permissions":\s+)"admin\.permissions:write"/, "$1\"admin.users:write\"")' $httpapi -run '^(TestChangingAGlobalPermissionNeedsThePermissionsScope|TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames)$'
+mutate "the rule templates move to the page templates" internal/httpapi/scopes.go \
+  's.replace(/("GET \/api\/v1\/rule-templates":\s+)"automation:read"/, "$1\"template:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
 mutate "a connection holds content:write beside what it was granted" internal/identity/tokens.go \
   's.replace("granted: GrantedScopes(stored),", "granted: GrantedScopes(append(stored, ScopeContentWrite)),")' $app -run '^TestAConnectionThatChangesSomethingStillNeedsTheScopeOfTheRoute$'
 mutate "a read-only instance leaves an assistant its exports" internal/httpapi/credentials.go \
