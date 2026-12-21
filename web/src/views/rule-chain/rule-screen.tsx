@@ -17,10 +17,10 @@ import { SplitButton } from '../../components/split-button';
 import { Tabs } from '../../components/tabs';
 import { useToast } from '../../components/toast';
 import { ConfirmDialog, Dialog, ErrorNote, Loading } from '../../components/ui';
-import { guardLeaving, navigate } from '../../router';
+import { guardLeaving, navigate, useLocation } from '../../router';
 import { AdminFrame } from '../admin-lazy';
+import { ruleTemplatesQuery } from '../automation/rule-templates';
 import {
-  RULE_TEMPLATES,
   SWITCH_ON_ASKS,
   ruleCheckPath,
   ruleListPath,
@@ -116,16 +116,22 @@ export function NewRuleChainView({
   const { t } = useTranslation();
   const capabilities = useKnownCapabilities();
   const space = useQuery({ ...spaceByKeyQuery(spaceKey ?? ''), enabled: spaceKey !== null });
+  // The templates are the server's catalogue (PLT-190): the editor starts from the one the link names.
+  const catalogue = useQuery({
+    ...ruleTemplatesQuery(spaceKey === null ? 'instance' : 'space'),
+    enabled: template !== null && !!capabilities?.rule_cards,
+  });
   if (!capabilities || (spaceKey !== null && !space.data && !space.error)) return <Loading />;
   if (!capabilities.rule_cards) return <ExperimentalOff />;
-  if (space.error) {
+  if (space.error || catalogue.error) {
     return (
       <main id="main" className="plain reading">
-        <ErrorNote error={space.error} />
+        <ErrorNote error={space.error ?? catalogue.error} />
       </main>
     );
   }
-  const chosen = RULE_TEMPLATES.find((tpl) => tpl.key === template);
+  if (template !== null && !catalogue.data) return <Loading />;
+  const chosen = catalogue.data?.templates.find((tpl) => tpl.key === template);
   const start = chosen ? toChain(chosen.definition) : emptyChain();
   const startName = chosen ? t(`rules2.template_${chosen.key}`) : t('rules2.newName');
   // A template says in a line what it does and what is left for the person to choose (PLT-088).
@@ -140,6 +146,7 @@ export function NewRuleChainView({
           startName={startName}
           startDescription={startDescription}
           templateKey={chosen?.key ?? ''}
+          dangerousTemplate={chosen?.dangerous ?? false}
         />
       )}
     </RuleFrame>
@@ -241,6 +248,7 @@ function RuleEditor({
   startName,
   startDescription = '',
   templateKey = '',
+  dangerousTemplate = false,
 }: {
   place: Place;
   saved: Rule | null;
@@ -252,10 +260,14 @@ function RuleEditor({
   startDescription?: string;
   /** The key of the template a new rule starts from; empty when it starts from nothing. */
   templateKey?: string;
+  /** The template has steps that change or send things: opening it says that the rule goes on only after a test (PLT-194). */
+  dangerousTemplate?: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const toast = useToast();
+  // The address of a template rule that was just saved asks for its test first (PLT-194).
+  const askedToTest = useLocation().searchParams.get('test') === '1';
   const history = useDraft({
     chain: start,
     name: startName,
@@ -335,7 +347,8 @@ function RuleEditor({
     if (!saved) {
       // The draft's address gives way to the rule's, so Back does not return to an empty draft (point 3).
       guardLeaving(null);
-      navigate(`/rules/${rule.id}`, true);
+      // A rule made from a template opens on Runs, with the test offered first (PLT-194).
+      navigate(templateKey ? `${ruleTabAddress(rule.id, 'runs')}?test=1` : `/rules/${rule.id}`, true);
     }
   };
 
@@ -508,6 +521,7 @@ function RuleEditor({
           {t(saved.you_may_change ? 'ruleChain.heldByOpen' : 'ruleChain.heldBy', { name: saved.owner_name })}
         </Notice>
       )}
+      {!saved && dangerousTemplate && <Notice kind="info">{t('ruleChain.templateDangerous')}</Notice>}
       {check.isError && <p className="muted">{t('ruleChain.checkStale')}</p>}
       <div
         id={TAB_PANEL_ID}
@@ -515,7 +529,12 @@ function RuleEditor({
         aria-labelledby={saved ? `${TAB_PANEL_ID}-tab-${tab}` : undefined}
       >
         {saved && tab === 'runs' && (
-          <RuleRunsTab ruleId={saved.id} changed={dirty} onTest={() => setAsking('test')} />
+          <RuleRunsTab
+            ruleId={saved.id}
+            changed={dirty}
+            testFirst={askedToTest && !saved.enabled}
+            onTest={() => setAsking('test')}
+          />
         )}
         {saved && tab === 'settings' && (
           <RuleSettingsTab

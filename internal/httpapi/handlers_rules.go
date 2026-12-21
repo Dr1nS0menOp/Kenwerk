@@ -32,8 +32,7 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("POST /api/v1/spaces/{id}/rules", manage, on(s.handleSpaceRuleCreate))
 	r.HandleFunc("POST /api/v1/spaces/{id}/rules/check", manage, cards(s.handleSpaceRuleCheck))
 	r.HandleFunc("POST /api/v1/admin/rules/check", admin, cards(s.handleInstanceRuleCheck))
-	// Which values a step may write, for the help and for those who write rules through the API (spec 121).
-	r.HandleFunc("GET /api/v1/rule-values", Authenticated(), on(s.handleRuleValues))
+	s.registerRuleHelpRoutes(on)
 	r.HandleFunc("GET /api/v1/rules/{id}", manage, on(s.handleRule))
 	r.HandleFunc("PUT /api/v1/rules/{id}", manage, on(s.handleRuleUpdate))
 	r.HandleFunc("DELETE /api/v1/rules/{id}", manage, on(s.handleRuleDelete))
@@ -62,6 +61,16 @@ func (s *Server) registerRuleRoutes() {
 	s.registerAutomationScreenRoutes()
 }
 
+// registerRuleHelpRoutes registers the two reads that help someone write a rule: the values a step
+// may write, and the templates a rule may start from.
+func (s *Server) registerRuleHelpRoutes(on func(http.HandlerFunc) http.HandlerFunc) {
+	r := s.router
+	// Which values a step may write, for the help and for those who write rules through the API (spec 121).
+	r.HandleFunc("GET /api/v1/rule-values", Authenticated(), on(s.handleRuleValues))
+	// The one catalogue the screen, the API and MCP read (spec 127, AT1).
+	r.HandleFunc("GET /api/v1/rule-templates", Authenticated(), on(s.handleRuleTemplates))
+}
+
 func (s *Server) writeRules(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
 	filter, err := parseRuleFilter(r.URL.Query())
 	if err != nil {
@@ -77,12 +86,12 @@ func (s *Server) writeRules(w http.ResponseWriter, r *http.Request, spaceID *uui
 }
 
 func (s *Server) createRule(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
-	var in automation.Input
+	var in automation.Request
 	if decodeJSON(w, r, maxSmallBody, &in) != nil {
 		badBody(w)
 		return
 	}
-	rule, err := s.deps.Automation.Create(r.Context(), s.caller(r), spaceID, in)
+	rule, err := s.deps.Automation.CreateFrom(r.Context(), s.caller(r), spaceID, in)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -124,6 +133,17 @@ func (s *Server) checkRule(w http.ResponseWriter, r *http.Request, spaceID *uuid
 // exist, so it is open to anyone who is signed in.
 func (s *Server) handleRuleValues(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"values": automation.Catalogue()})
+}
+
+// handleRuleTemplates lists the templates a rule of a space, or of the instance, may start from. Like the
+// list of values it names no content, so it is open to anyone who is signed in.
+func (s *Server) handleRuleTemplates(w http.ResponseWriter, r *http.Request) {
+	place := automation.TemplatePlace(r.URL.Query().Get("scope"))
+	if place != automation.ForSpace && place != automation.ForInstance {
+		writeError(w, http.StatusBadRequest, "bad_request", "scope must be space or instance")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sections": automation.TemplateSections, "templates": automation.TemplatesFor(place, s.deps.Automation.Capabilities())})
 }
 
 func (s *Server) handleSpaceRuleCheck(w http.ResponseWriter, r *http.Request) {

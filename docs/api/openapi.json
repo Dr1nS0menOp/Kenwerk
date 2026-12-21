@@ -10770,6 +10770,25 @@
         "x-scope": "content:read"
       }
     },
+    "/api/v1/rule-templates": {
+      "get": {
+        "operationId": "get /api/v1/rule-templates",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "rule-templates"
+        ],
+        "x-access": "authenticated scope:content:read",
+        "x-scope": "content:read"
+      }
+    },
     "/api/v1/rule-values": {
       "get": {
         "operationId": "get /api/v1/rule-values",

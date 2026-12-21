@@ -21,11 +21,14 @@ import { TabHead } from '../automation/tab-head';
 export function RuleRunsTab({
   ruleId,
   changed,
+  testFirst,
   onTest,
 }: {
   ruleId: string;
   /** The draft differs from the saved rule. */
   changed: boolean;
+  /** The rule came from a template with steps that change or send things: it asks to be tested first. */
+  testFirst: boolean;
   onTest: () => void;
 }) {
   const { t } = useTranslation();
@@ -54,6 +57,14 @@ export function RuleRunsTab({
           <MenuItem onClick={onTest}>{t('ruleChain.test')}</MenuItem>
         </Menu>
       </TabHead>
+      {testFirst && (
+        <Notice kind="info">
+          {t('ruleRuns.testFirst')}{' '}
+          <button type="button" className="boxed" autoFocus onClick={onTest}>
+            {t('ruleChain.test')}
+          </button>
+        </Notice>
+      )}
       {changed && <Notice kind="info">{t('ruleRuns.savedRunsOnly')}</Notice>}
       <ToolRow label={t('automation.findRuns')} filters={filters} count={count} />
       <ErrorNote error={q.error} />

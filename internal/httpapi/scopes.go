@@ -259,6 +259,7 @@ var routeScopes = map[string]string{
 	"GET /api/v1/posts":                                         identity.ScopeContentRead,
 	"GET /api/v1/roles":                                         identity.ScopeContentRead,
 	"GET /api/v1/rule-values":                                   identity.ScopeContentRead,
+	"GET /api/v1/rule-templates":                                identity.ScopeContentRead,
 	"GET /api/v1/rules/{id}":                                    identity.ScopeContentRead,
 	"GET /api/v1/rules/{id}/runs":                               identity.ScopeContentRead,
 	"GET /api/v1/rules/{id}/runs/{run}":                         identity.ScopeContentRead,

@@ -172,7 +172,10 @@ func cleanRuleLabels(raw []string) ([]string, error) {
 	return out, nil
 }
 
-// cleanTemplateKey checks the name of the template a rule was made from. An empty key is none.
+// cleanTemplateKey checks the name of the template a rule was made from. An empty key is none. A key
+// that names no template of the catalogue is dropped and not kept: a request, a file of rules or a
+// release that no longer has the template cannot make the badge and the audit log say a rule came from
+// something that is not there.
 func cleanTemplateKey(raw string) (string, error) {
 	key := strings.TrimSpace(raw)
 	if key == "" {
@@ -180,6 +183,9 @@ func cleanTemplateKey(raw string) (string, error) {
 	}
 	if utf8.RuneCountInString(key) > maxTemplateKeyRunes || !templateKey.MatchString(key) {
 		return "", apperr.Invalid("A template is named by letters and digits, at most 40.")
+	}
+	if _, known := templateByKey(key); !known {
+		return "", nil
 	}
 	return key, nil
 }

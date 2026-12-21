@@ -4,6 +4,8 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,7 +19,12 @@ import (
 // Automation rules, databases, bundles and restore from the console are experimental for
 // 1.0 (spec 069, ADR-043): off on a new installation, on after an upgrade that used them.
 
-const experimentalMigration = 54
+const (
+	experimentalMigration = 54
+	// newInstallationMigration is the name of the file that turns automation and its cards on for a new
+	// installation (spec 127, D28), without its number, so a renumbering of the file changes nothing here.
+	newInstallationMigration = "experimental_automation_for_new_installations"
+)
 
 func noSettings(*config.Config) {}
 
@@ -36,12 +43,15 @@ func databaseBody(space string) map[string]any {
 	return map[string]any{"space_id": space, "title": "Sums", "kind": "database"}
 }
 
-func TestANewInstallationRefusesEveryExperimentalPart(t *testing.T) {
+func TestANewInstallationRefusesEveryExperimentalPartThatStartsOff(t *testing.T) {
 	e := newInstalledEnv(t, noSettings)
 	root := admin(e)
 	space, _ := root.space("EXP")
 	page := root.page(space, nil, "Plan", "x")
 	rule := map[string]any{"name": "Tag", "enabled": true, "definition": onComment(map[string]any{"type": "add_label", "label": "x"})}
+	// Automation and the chain of cards start on (spec 127, D28); the others start off. Switching
+	// automation off is what makes its routes refuse.
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
 	refused := []struct {
 		method, path string
 		body         any
@@ -51,6 +61,7 @@ func TestANewInstallationRefusesEveryExperimentalPart(t *testing.T) {
 		{"GET", "/api/v1/admin/rules", nil},
 		{"POST", "/api/v1/admin/rules", rule},
 		{"GET", "/api/v1/admin/automation", nil},
+		{"GET", "/api/v1/rule-templates?scope=space", nil},
 		{"POST", "/hooks/" + strings.Repeat("a", 64), "{}"},
 		{"POST", "/api/v1/pages", databaseBody(space)},
 		{"POST", "/api/v1/spaces/" + space + "/bundles", nil},
@@ -75,14 +86,19 @@ func TestANewInstallationRefusesEveryExperimentalPart(t *testing.T) {
 	}
 }
 
-func TestANewInstallationStartsWithEveryExperimentalPartOff(t *testing.T) {
+func TestANewInstallationStartsWithOnlyAutomationAndItsCardsOn(t *testing.T) {
 	e := newInstalledEnv(t, noSettings)
 	root := admin(e)
-	if on := experimentalOn(root); len(on) != 0 {
+	if on := experimentalOn(root); !slices.Equal(on, []string{"automation", "rule_cards"}) {
 		t.Fatalf("on at the start: %v", on)
 	}
 	capabilities := root.ok("GET", "/api/v1/system/capabilities", nil)
-	for _, part := range []string{"automation", "databases", "bundles", "console_restore"} {
+	for _, part := range []string{"automation", "rule_cards"} {
+		if capabilities[part] != true {
+			t.Errorf("the screens do not offer %s: %v", part, capabilities[part])
+		}
+	}
+	for _, part := range []string{"databases", "bundles", "console_restore"} {
 		if capabilities[part] != false {
 			t.Errorf("the screens offer %s: %v", part, capabilities[part])
 		}
@@ -105,7 +121,7 @@ func TestOnlyAnExperimentalPartCanBeTurnedOn(t *testing.T) {
 	if status, _ := member.do("PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{"databases"}}); status != http.StatusForbidden {
 		t.Fatalf("a member turned a part on: %d", status)
 	}
-	if on := experimentalOn(root); len(on) != 0 {
+	if on := experimentalOn(root); !slices.Equal(on, []string{"automation", "rule_cards"}) {
 		t.Fatalf("on after two refusals: %v", on)
 	}
 }
@@ -161,21 +177,55 @@ func TestADatabaseOutlivesTheSwitch(t *testing.T) {
 
 // rerunExperimentalMigration runs migration 0054 again, as an upgrade from the release
 // before it does. It may run again by design, after a restore of an older backup.
-func rerunExperimentalMigration(t *testing.T, e *env) {
+func rerunExperimentalMigration(t *testing.T, e *env) { rerunMigration(t, e, experimentalMigration) }
+
+func rerunMigration(t *testing.T, e *env, version int) {
+	t.Helper()
+	rerunMigrationWhere(t, e, fmt.Sprintf("%04d", version), func(m db.Migration) bool { return m.Version == version })
+}
+
+// rerunNewInstallationMigration runs the migration that starts a new installation with automation on
+// again. It finds the file by its name, and sees that it is the one: a test that ran another file would
+// pass for the wrong reason, as a "nothing changes" test does.
+func rerunNewInstallationMigration(t *testing.T, e *env) {
+	t.Helper()
+	rerunMigrationWhere(t, e, newInstallationMigration, func(m db.Migration) bool {
+		return m.Name == newInstallationMigration && strings.Contains(m.SQL, "rule_cards")
+	})
+}
+
+func rerunMigrationWhere(t *testing.T, e *env, what string, match func(db.Migration) bool) {
 	t.Helper()
 	migs, err := db.Migrations()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range migs {
-		if m.Version == experimentalMigration {
+		if match(m) {
 			if _, err := e.app.Pool().Exec(context.Background(), m.SQL); err != nil {
 				t.Fatal(err)
 			}
 			return
 		}
 	}
-	t.Fatal("migration 0054 is missing")
+	t.Fatalf("migration %s is missing", what)
+}
+
+// storedExperimental reads the list the settings hold, with no one signed in.
+func storedExperimental(t *testing.T, e *env) []string {
+	t.Helper()
+	var raw []byte
+	if err := e.app.Pool().QueryRow(context.Background(), `SELECT value FROM settings WHERE key = $1`, "experimental").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var stored struct {
+		On []string `json:"on"`
+	}
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(stored.On)
+	return stored.On
 }
 
 func forgetExperimental(t *testing.T, e *env) {
@@ -248,5 +298,60 @@ func TestTheExampleShowsItsDatabaseWhileDatabasesAreOn(t *testing.T) {
 	e.tick()
 	if n := e.count("SELECT count(*) FROM pages WHERE kind = 'database'"); n != 1 {
 		t.Fatalf("databases in the example: %d", n)
+	}
+}
+
+// The migration for new installations (spec 127, D28): an installation that has no account yet, which is every new one,
+// starts with automation and its cards on; one that has people keeps what it has.
+
+func TestAnInstallationWithNoOneInItStartsWithAutomationAndItsCardsOn(t *testing.T) {
+	e := newInstalledEnv(t, noSettings)
+	if got := storedExperimental(t, e); !slices.Equal(got, []string{"automation", "rule_cards"}) {
+		t.Fatalf("stored on a new installation: %v", got)
+	}
+}
+
+func TestAnInstallationWhoseAdministratorTurnedEverythingOffKeepsThatWhenTheMigrationRunsAgain(t *testing.T) {
+	e := newInstalledEnv(t, noSettings)
+	root := admin(e)
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
+	rerunNewInstallationMigration(t, e)
+	if got := storedExperimental(t, e); len(got) != 0 {
+		t.Fatalf("the choice of the administrator was undone: %v", got)
+	}
+}
+
+func TestAnUpgradedInstallationWithPeopleAndNothingOnStaysAsItIs(t *testing.T) {
+	e := newEnv(t)
+	owner, _, _, _ := ruleTeam(t, e)
+	// What migration 0054 wrote for an installation that used nothing, and the people it has.
+	if _, err := e.app.Pool().Exec(context.Background(), `UPDATE settings SET value = '{"on": []}' WHERE key = 'experimental'`); err != nil {
+		t.Fatal(err)
+	}
+	rerunNewInstallationMigration(t, e)
+	if on := experimentalOn(owner); len(on) != 0 {
+		t.Fatalf("an installation with people was given parts it had not chosen: %v", on)
+	}
+}
+
+func TestTheMigrationLeavesAChoiceOfOtherPartsAlone(t *testing.T) {
+	e := newInstalledEnv(t, noSettings)
+	root := admin(e)
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{"databases"}})
+	rerunNewInstallationMigration(t, e)
+	if got := storedExperimental(t, e); !slices.Equal(got, []string{"databases"}) {
+		t.Fatalf("on after the migration: %v", got)
+	}
+}
+
+func TestTheMigrationLeavesAListThatIsNotEmptyAloneEvenBeforeAnyoneIsThere(t *testing.T) {
+	e := newInstalledEnv(t, noSettings)
+	// A restore or a copy of a database can hold a list while no account exists yet.
+	if _, err := e.app.Pool().Exec(context.Background(), `UPDATE settings SET value = '{"on": ["databases"]}' WHERE key = 'experimental'`); err != nil {
+		t.Fatal(err)
+	}
+	rerunNewInstallationMigration(t, e)
+	if got := storedExperimental(t, e); !slices.Equal(got, []string{"databases"}) {
+		t.Fatalf("on after the migration: %v", got)
 	}
 }

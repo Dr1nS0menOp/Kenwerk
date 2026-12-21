@@ -1,0 +1,1045 @@
+[
+  {
+    "key": "remindOwner",
+    "section": "order",
+    "title": "Remind the owner of pages not updated for a year",
+    "description": "Every week, tells the owner of each page that has not changed for a year.",
+    "trigger": "schedule",
+    "steps": [
+      "find_pages",
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "weekly",
+        "at": "09:00"
+      },
+      "actions": [
+        {
+          "type": "find_pages",
+          "older_days": 365
+        },
+        {
+          "type": "notify",
+          "text": "{found.title} has not changed for a year.",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "labelNew",
+    "section": "order",
+    "title": "Label new pages",
+    "description": "Puts the label new on every page that is published.",
+    "trigger": "page.published",
+    "steps": [
+      "add_label"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "actions": [
+        {
+          "type": "add_label",
+          "label": "new"
+        }
+      ]
+    }
+  },
+  {
+    "key": "askReview",
+    "section": "order",
+    "title": "Ask for review when a status changes",
+    "description": "Tells the owner when the status of a page changes.",
+    "trigger": "page.status_changed",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.status_changed"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "Please review {page.title}.",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "archiveInactive",
+    "section": "order",
+    "title": "Archive pages that have not been active for a chosen time",
+    "description": "Every week, archives pages that have not changed for a year. You choose how long.",
+    "trigger": "schedule",
+    "steps": [
+      "find_pages",
+      "archive"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "days",
+        "kind": "days",
+        "about": "days",
+        "optional": true
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "weekly",
+        "at": "09:00"
+      },
+      "actions": [
+        {
+          "type": "find_pages",
+          "older_days": 365
+        },
+        {
+          "type": "archive"
+        }
+      ]
+    }
+  },
+  {
+    "key": "replaceLabel",
+    "section": "order",
+    "title": "Replace one label by another",
+    "description": "Every week, finds pages with one label and gives them another. You choose both labels.",
+    "trigger": "schedule",
+    "steps": [
+      "find_pages",
+      "remove_label",
+      "add_label"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "from",
+        "kind": "label",
+        "about": "label",
+        "optional": false
+      },
+      {
+        "name": "to",
+        "kind": "label",
+        "about": "label",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "weekly",
+        "at": "09:00"
+      },
+      "actions": [
+        {
+          "type": "find_pages"
+        },
+        {
+          "type": "remove_label"
+        },
+        {
+          "type": "add_label"
+        }
+      ]
+    }
+  },
+  {
+    "key": "archiveLabelled",
+    "section": "order",
+    "title": "Archive the pages labelled archive",
+    "description": "Every night, archives every page of the space that someone labelled archive.",
+    "trigger": "schedule",
+    "steps": [
+      "for_each",
+      "archive"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "daily",
+        "at": "02:00"
+      },
+      "actions": [
+        {
+          "type": "for_each",
+          "set": {
+            "kind": "scope",
+            "criteria": [
+              {
+                "kind": "label",
+                "value": "archive"
+              }
+            ],
+            "of": "criteria"
+          },
+          "steps": [
+            {
+              "type": "archive"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "key": "reviewOnPublish",
+    "section": "order",
+    "title": "Set a review date on every new page",
+    "description": "Sets the next review of every page that is published to half a year ahead.",
+    "trigger": "page.published",
+    "steps": [
+      "set_review"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "actions": [
+        {
+          "type": "set_review",
+          "mode": "set",
+          "days": 180
+        }
+      ]
+    }
+  },
+  {
+    "key": "markOutdated",
+    "section": "order",
+    "title": "Mark pages nobody touched for a year as outdated",
+    "description": "Every week, gives pages that have not been active for 12 months the status Outdated, and tells their owners.",
+    "trigger": "schedule",
+    "steps": [
+      "for_each",
+      "set_status",
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "weekly",
+        "at": "09:00"
+      },
+      "actions": [
+        {
+          "type": "for_each",
+          "set": {
+            "kind": "inactive",
+            "months": 12
+          },
+          "steps": [
+            {
+              "type": "set_status",
+              "text": "Outdated"
+            },
+            {
+              "type": "notify",
+              "text": "{page.title} was marked as outdated.",
+              "to": "owner"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "key": "labelMeetingNotes",
+    "section": "order",
+    "title": "Label pages that are meeting notes",
+    "description": "Puts the label meeting-notes on every page that is published with a word of your choice in its title.",
+    "trigger": "page.published",
+    "steps": [
+      "add_label"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "word",
+        "kind": "text",
+        "about": "word",
+        "optional": true
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "conditions": {
+        "kind": "title_contains",
+        "value": "meeting"
+      },
+      "actions": [
+        {
+          "type": "add_label",
+          "label": "meeting-notes"
+        }
+      ]
+    }
+  },
+  {
+    "key": "fileMeetingNotes",
+    "section": "order",
+    "title": "Move new meeting notes under one page",
+    "description": "Moves each published page that has the label meeting-notes below the page you choose.",
+    "trigger": "page.published",
+    "steps": [
+      "move"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "page",
+        "kind": "id",
+        "about": "page",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "conditions": {
+        "kind": "has_label",
+        "value": "meeting-notes"
+      },
+      "actions": [
+        {
+          "type": "move"
+        }
+      ]
+    }
+  },
+  {
+    "key": "closeCommentsArchived",
+    "section": "order",
+    "title": "Close the comments of a page when it is archived",
+    "description": "When a page is archived, closes its comments.",
+    "trigger": "page.archived",
+    "steps": [
+      "comments_closed"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.archived"
+      },
+      "actions": [
+        {
+          "type": "comments_closed",
+          "mode": "close"
+        }
+      ]
+    }
+  },
+  {
+    "key": "newOwner",
+    "section": "together",
+    "title": "Give pages a new owner when their owner is disabled",
+    "description": "Every day, goes through the pages whose owner is disabled. You choose the new owner.",
+    "trigger": "schedule",
+    "steps": [
+      "for_each",
+      "set_owner"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "owner",
+        "kind": "id",
+        "about": "person",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "daily",
+        "at": "09:00"
+      },
+      "actions": [
+        {
+          "type": "for_each",
+          "set": {
+            "kind": "owner_disabled"
+          },
+          "steps": [
+            {
+              "type": "set_owner"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "key": "ownerOnMove",
+    "section": "together",
+    "title": "Change the owner of a page that is moved",
+    "description": "When a page is moved, makes someone else its owner. You choose who.",
+    "trigger": "page.moved",
+    "steps": [
+      "set_owner"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "owner",
+        "kind": "id",
+        "about": "person",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.moved"
+      },
+      "actions": [
+        {
+          "type": "set_owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "labelByPeople",
+    "section": "together",
+    "title": "Label the pages that chosen people publish",
+    "description": "Adds a label to pages published by the people you choose. You choose the people and the label.",
+    "trigger": "page.published",
+    "steps": [
+      "add_label"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "people",
+        "kind": "ids",
+        "about": "people",
+        "optional": false
+      },
+      {
+        "name": "label",
+        "kind": "label",
+        "about": "label",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "conditions": {
+        "kind": "person",
+        "who": "author"
+      },
+      "actions": [
+        {
+          "type": "add_label"
+        }
+      ]
+    }
+  },
+  {
+    "key": "approvalOnLabel",
+    "section": "together",
+    "title": "Ask for approval when a page is labelled needs-approval",
+    "description": "When a page gets the label needs-approval, asks the approvers of the space to look at it.",
+    "trigger": "page.labelled",
+    "steps": [
+      "ask_approval"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.labelled"
+      },
+      "conditions": {
+        "kind": "has_label",
+        "value": "needs-approval"
+      },
+      "actions": [
+        {
+          "type": "ask_approval",
+          "text": "{page.title} is waiting for your approval."
+        }
+      ]
+    }
+  },
+  {
+    "key": "watchBranch",
+    "section": "together",
+    "title": "Make a person watch every new page below a page",
+    "description": "When a page is published below the page you choose, makes the person you choose watch it.",
+    "trigger": "page.published",
+    "steps": [
+      "add_watcher"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "page",
+        "kind": "id",
+        "about": "page",
+        "optional": false
+      },
+      {
+        "name": "person",
+        "kind": "id",
+        "about": "person",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "conditions": {
+        "kind": "below_page"
+      },
+      "actions": [
+        {
+          "type": "add_watcher",
+          "to": "user"
+        }
+      ]
+    }
+  },
+  {
+    "key": "checklistOnRequirements",
+    "section": "together",
+    "title": "Add a checklist to new requirements pages",
+    "description": "Adds a comment with a short checklist to each page published with the label requirements.",
+    "trigger": "page.published",
+    "steps": [
+      "add_comment"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "conditions": {
+        "kind": "has_label",
+        "value": "requirements"
+      },
+      "actions": [
+        {
+          "type": "add_comment",
+          "text": "Before this goes further: can each requirement be tested, does each have an owner, and is each one clear?"
+        }
+      ]
+    }
+  },
+  {
+    "key": "tellOnPost",
+    "section": "informed",
+    "title": "Tell the owner about a new blog post",
+    "description": "Tells the owner when a blog post is published.",
+    "trigger": "blog.published",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "blog.published"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "New blog post: {page.title}",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "manyComments",
+    "section": "informed",
+    "title": "Tell the owner about new comments",
+    "description": "Tells the owner when a page gets a comment.",
+    "trigger": "page.commented",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.commented"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "{page.title} has a new comment.",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "tellOwnerArchived",
+    "section": "informed",
+    "title": "Tell the owner when their page is archived",
+    "description": "Tells the owner of a page when someone archives it.",
+    "trigger": "page.archived",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.archived"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "{page.title} was archived.",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "readyForReview",
+    "section": "informed",
+    "title": "Tell a group when a page is ready for review",
+    "description": "When the status of a page becomes Ready for review, tells the group you choose.",
+    "trigger": "page.status_changed",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "group",
+        "kind": "id",
+        "about": "group",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.status_changed"
+      },
+      "conditions": {
+        "kind": "has_status",
+        "value": "Ready for review"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "{page.title} is ready for review.",
+          "to": "group"
+        }
+      ]
+    }
+  },
+  {
+    "key": "openTasksWeekly",
+    "section": "informed",
+    "title": "Remind owners of pages with open tasks",
+    "description": "Every week, tells the owner of each page that still holds open tasks.",
+    "trigger": "schedule",
+    "steps": [
+      "for_each",
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "weekly",
+        "at": "09:00"
+      },
+      "actions": [
+        {
+          "type": "for_each",
+          "set": {
+            "kind": "pages_with_tasks"
+          },
+          "steps": [
+            {
+              "type": "notify",
+              "text": "{page.title} still has open tasks.",
+              "to": "owner"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "key": "sendPublished",
+    "section": "tools",
+    "title": "Send every published page to another system",
+    "description": "When a page is published, sends its title and link to the web address you choose.",
+    "trigger": "page.published",
+    "steps": [
+      "webhook"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk",
+      "webhooks"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "address",
+        "kind": "text",
+        "about": "address",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.published"
+      },
+      "actions": [
+        {
+          "type": "webhook",
+          "body": "{\"title\": \"{page.title}\", \"url\": \"{page.url}\"}"
+        }
+      ]
+    }
+  },
+  {
+    "key": "chatOnBranch",
+    "section": "tools",
+    "title": "Post to a chat room when a page below a page changes",
+    "description": "When a page below the page you choose is edited, posts a line to the chat room you choose.",
+    "trigger": "page.edited",
+    "steps": [
+      "chat"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk",
+      "webhooks"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "page",
+        "kind": "id",
+        "about": "page",
+        "optional": false
+      },
+      {
+        "name": "address",
+        "kind": "text",
+        "about": "address",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.edited"
+      },
+      "conditions": {
+        "kind": "below_page"
+      },
+      "actions": [
+        {
+          "type": "chat",
+          "text": "{page.title} changed: {page.url}"
+        }
+      ]
+    }
+  },
+  {
+    "key": "sendToChatByHand",
+    "section": "tools",
+    "title": "Let readers send a page to a chat room",
+    "description": "Adds a manual run to every page that posts the title and link of the page to the chat room you choose.",
+    "trigger": "manual",
+    "steps": [
+      "chat"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk",
+      "webhooks"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "address",
+        "kind": "text",
+        "about": "address",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "manual"
+      },
+      "actions": [
+        {
+          "type": "chat",
+          "text": "{page.title}: {page.url}"
+        }
+      ]
+    }
+  },
+  {
+    "key": "newDatabaseNote",
+    "section": "tools",
+    "title": "Ask for a description of every new database",
+    "description": "Adds a comment to each new database that asks what each column holds.",
+    "trigger": "database.created",
+    "steps": [
+      "add_comment"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "database.created"
+      },
+      "actions": [
+        {
+          "type": "add_comment",
+          "text": "Say what each column holds."
+        }
+      ]
+    }
+  },
+  {
+    "key": "restrictOnMove",
+    "section": "care",
+    "title": "Change who may see a page that is moved",
+    "description": "When a page is moved, restricts who may see it. You choose the group.",
+    "trigger": "page.moved",
+    "steps": [
+      "restrict"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "group",
+        "kind": "id",
+        "about": "group",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.moved"
+      },
+      "actions": [
+        {
+          "type": "restrict",
+          "restricted": "view"
+        }
+      ]
+    }
+  },
+  {
+    "key": "restrictConfidential",
+    "section": "care",
+    "title": "Restrict a page labelled confidential",
+    "description": "When a page gets the label confidential, restricts viewing to the group you choose and tells the owner.",
+    "trigger": "page.labelled",
+    "steps": [
+      "restrict",
+      "notify"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "group",
+        "kind": "id",
+        "about": "group",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.labelled"
+      },
+      "conditions": {
+        "kind": "has_label",
+        "value": "confidential"
+      },
+      "actions": [
+        {
+          "type": "restrict",
+          "restricted": "view"
+        },
+        {
+          "type": "notify",
+          "text": "{page.title} is now restricted.",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "guestEditTellsOwner",
+    "section": "care",
+    "title": "Tell the owner when a guest changes a page",
+    "description": "When a person of the group you choose edits a page, tells the owner.",
+    "trigger": "page.edited",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "group",
+        "kind": "id",
+        "about": "group",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "page.edited"
+      },
+      "conditions": {
+        "kind": "person",
+        "who": "editor"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "{page.title} was changed by a guest.",
+          "to": "owner"
+        }
+      ]
+    }
+  }
+]

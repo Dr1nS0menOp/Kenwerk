@@ -2884,6 +2884,23 @@ test.describe('the look of every kind of screen', () => {
           await page.context().close();
         });
 
+        test('RuleScreen: the runs of a rule just made from a template ask for its test first', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          // The rule of the other pictures is on; a rule just made from a template is off.
+          await page.route(`**/api/v1/rules/${ruleId}`, async (route) => {
+            const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+            return route.fulfill({ json: { ...real, enabled: false } });
+          });
+          await page.goto(`/rules/${ruleId}/runs?test=1`);
+          await expect(page.getByRole('button', { name: 'Test this rule' }).first()).toBeFocused();
+          await fixRunCells(page, 5);
+          await picture(page, 'rule-runs-test-first', [page.locator(ruleRunCells), page.locator('time')]);
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
         test('RuleScreen: a run of one rule opened, with the pages of a step', async ({ browser }) => {
           const page = await newReaderPage(browser, 'light');
           await page.goto(`/rules/${ruleId}/runs`);
@@ -3094,6 +3111,17 @@ test.describe('the look of every kind of screen', () => {
           await page.goto(`/spaces/${spaceKey}/settings/automation/new`);
           await expect(page.getByRole('heading', { name: 'When does this rule run?' })).toBeFocused();
           await picture(page, 'rule-chain-new');
+          await checkAccessibility(page);
+          await page.context().close();
+        });
+
+        test('NewRuleChainView: a template with dangerous steps says so before it is saved', async ({
+          browser,
+        }) => {
+          const page = await newReaderPage(browser, 'light');
+          await page.goto(`/spaces/${spaceKey}/settings/automation/new?template=archiveInactive`);
+          await expect(page.getByText(/^This rule has steps that change or send things\./)).toBeVisible();
+          await picture(page, 'rule-chain-template-dangerous');
           await checkAccessibility(page);
           await page.context().close();
         });

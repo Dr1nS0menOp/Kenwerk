@@ -3,6 +3,13 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: templates of rules on the server, in six sections (spec 127, wave AT1)
+- **The templates of rules are one catalogue on the server.** `GET /api/v1/rule-templates?scope=space|instance` lists them with their section, trigger, steps, tools, whether they are dangerous, and the choices each leaves open. The screen reads the same list. There are now 29 templates in the sections Keep order, Work together, Keep people informed, Other tools and Care and safety; the section With AI waits for its own wave
+- **A rule can be made from a template through the API.** `POST` to the rules of a space or of the instance takes `from_template` and `choices`. A choice fills only a field the template names; a name the template does not list, a value of the wrong kind, or a request that carries a definition, an account, a take-over, a confirmation or a switch is refused. The rule is saved switched off and acts as the person who asks
+- **The library has a word search, a tool filter and the word Dangerous.** The search matches the words of the title, the line, the trigger and the steps; a template with a dangerous step says so on its card, and after saving a rule from a template its screen opens on Runs with Test this rule in focus. The filter once called Category is now called Section (`category` stays in the address)
+- **Automation and Rules as a chain of cards start on for a new installation.** An installation that already has people, and one where an administrator chose, keeps its choice
+- Upgrade impact: one expand migration (it changes the setting of the experimental parts only on an installation with no people yet); a new route `GET /api/v1/rule-templates`; no setting or dependency changed
+
 ### Changed: one create menu for every place that creates an item (spec 127, wave CR1)
 - **The plus of the Content heading offers Start from template, a line, Page and Database (while that part is on), a line, then Folder and Link.** An entry a person may not use is absent, and a line between a group and nothing is not drawn. Folder is new in the menu: it asks for a name and makes a folder at once. Link was called Add a link
 - **The arrow of the top bar offers the same entries in the same order,** then a line, Blog post and New space. One catalogue feeds both menus, so they cannot disagree
