@@ -1,0 +1,318 @@
+{
+  "png": {
+    "ms": 50,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "format",
+      "message",
+      "xml"
+    ],
+    "format": "png",
+    "dataType": "string",
+    "dataLength": 15590,
+    "dataStart": "data:image/png;base64,...",
+    "xmlFieldLength": 2128,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\">\n  <diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">\n    <mxG",
+    "xmlFieldCompressed": false,
+    "pngBytes": 11674,
+    "pngSize": {
+      "width": 488,
+      "height": 171
+    },
+    "pngHasXmlChunk": false
+  },
+  "pngScaled": {
+    "ms": 33,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "format",
+      "message",
+      "xml"
+    ],
+    "format": "png",
+    "dataType": "string",
+    "dataLength": 40762,
+    "dataStart": "data:image/png;base64,...",
+    "xmlFieldLength": 2128,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\">\n  <diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">\n    <mxG",
+    "xmlFieldCompressed": false,
+    "pngBytes": 30555,
+    "pngSize": {
+      "width": 1016,
+      "height": 382
+    },
+    "pngHasXmlChunk": false
+  },
+  "pngTransparent": {
+    "ms": 24,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "format",
+      "message",
+      "xml"
+    ],
+    "format": "png",
+    "dataType": "string",
+    "dataLength": 15590,
+    "dataStart": "data:image/png;base64,...",
+    "xmlFieldLength": 2128,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\">\n  <diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">\n    <mxG",
+    "xmlFieldCompressed": false,
+    "pngBytes": 11674,
+    "pngSize": {
+      "width": 488,
+      "height": 171
+    },
+    "pngHasXmlChunk": false
+  },
+  "xmlpng": {
+    "ms": 29,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "format",
+      "message",
+      "xml"
+    ],
+    "format": "xmlpng",
+    "dataType": "string",
+    "dataLength": 20042,
+    "dataStart": "data:image/png;base64,...",
+    "xmlFieldLength": 2128,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\">\n  <diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">\n    <mxG",
+    "xmlFieldCompressed": false,
+    "pngBytes": 15015,
+    "pngSize": {
+      "width": 488,
+      "height": 171
+    },
+    "pngHasXmlChunk": true
+  },
+  "svg": {
+    "ms": 26,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "message",
+      "xml",
+      "format"
+    ],
+    "format": "svg",
+    "dataType": "string",
+    "dataLength": 74170,
+    "dataStart": "data:image/svg+xml;base64,...",
+    "xmlFieldLength": 1641,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\"><diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">tVZdd6I6FP01",
+    "xmlFieldCompressed": true,
+    "svgBytes": 55608,
+    "svgAddresses": [
+      "http://www.w3.org/2000/svg",
+      "http://www.w3.org/1999/xlink",
+      "http://www.w3.org/TR/SVG11/feature#Extensibility",
+      "http://www.w3.org/1999/xhtml",
+      "https://www.drawio.com/doc/faq/svg-export-text-problems"
+    ],
+    "svgHasFontFace": true,
+    "svgHasForeignObject": true,
+    "svgHasEmbeddedImage": true,
+    "svgFontFace": [],
+    "svgFontFamilies": [
+      "",
+      "'Architects Daughter'",
+      "Helvetica"
+    ]
+  },
+  "svgEmbedFonts": {
+    "ms": 16,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "message",
+      "xml",
+      "format"
+    ],
+    "format": "svg",
+    "dataType": "string",
+    "dataLength": 74170,
+    "dataStart": "data:image/svg+xml;base64,...",
+    "xmlFieldLength": 1641,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\"><diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">tVZdd6I6FP01",
+    "xmlFieldCompressed": true,
+    "svgBytes": 55608,
+    "svgAddresses": [
+      "http://www.w3.org/2000/svg",
+      "http://www.w3.org/1999/xlink",
+      "http://www.w3.org/TR/SVG11/feature#Extensibility",
+      "http://www.w3.org/1999/xhtml",
+      "https://www.drawio.com/doc/faq/svg-export-text-problems"
+    ],
+    "svgHasFontFace": true,
+    "svgHasForeignObject": true,
+    "svgHasEmbeddedImage": true,
+    "svgFontFace": [],
+    "svgFontFamilies": [
+      "",
+      "'Architects Daughter'",
+      "Helvetica"
+    ]
+  },
+  "xml": {
+    "ms": 6,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "message",
+      "xml",
+      "format"
+    ],
+    "format": "xml",
+    "dataType": "undefined",
+    "dataLength": null,
+    "dataStart": null,
+    "xmlFieldLength": 2128,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\">\n  <diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">\n    <mxG",
+    "xmlFieldCompressed": false
+  },
+  "xmlCompressed": {
+    "ms": 31,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "message",
+      "xml",
+      "format"
+    ],
+    "format": "xml",
+    "dataType": "undefined",
+    "dataLength": null,
+    "dataStart": null,
+    "xmlFieldLength": 2128,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\">\n  <diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">\n    <mxG",
+    "xmlFieldCompressed": false
+  },
+  "jpeg": {
+    "ms": 29,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "message",
+      "xml",
+      "format"
+    ],
+    "format": "svg",
+    "dataType": "string",
+    "dataLength": 74170,
+    "dataStart": "data:image/svg+xml;base64,...",
+    "xmlFieldLength": 1641,
+    "xmlFieldStart": "<mxfile host=\"drawio-policy\"><diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\">tVZdd6I6FP01",
+    "xmlFieldCompressed": true,
+    "svgBytes": 55608,
+    "svgAddresses": [
+      "http://www.w3.org/2000/svg",
+      "http://www.w3.org/1999/xlink",
+      "http://www.w3.org/TR/SVG11/feature#Extensibility",
+      "http://www.w3.org/1999/xhtml",
+      "https://www.drawio.com/doc/faq/svg-export-text-problems"
+    ],
+    "svgHasFontFace": true,
+    "svgHasForeignObject": true,
+    "svgHasEmbeddedImage": true,
+    "svgFontFace": [],
+    "svgFontFamilies": [
+      "",
+      "'Architects Daughter'",
+      "Helvetica"
+    ]
+  },
+  "html": {
+    "ms": 3,
+    "keys": [
+      "event",
+      "pageVisible",
+      "translate",
+      "bounds",
+      "currentPage",
+      "scale",
+      "page",
+      "modelBounds",
+      "containerSize",
+      "message",
+      "xml",
+      "format"
+    ],
+    "format": "html",
+    "dataType": "string",
+    "dataLength": 3839,
+    "dataStart": "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n<head>\n<ti",
+    "xmlFieldLength": 1935,
+    "xmlFieldStart": "<mxfile><diagram id=\"DiGBk2A58AWSDmJV9Ei_\" name=\"Page-1\"><mxGraphModel dx=\"1176\" dy=\"766\" ",
+    "xmlFieldCompressed": false
+  },
+  "rejected": []
+}

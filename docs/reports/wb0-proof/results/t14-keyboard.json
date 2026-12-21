@@ -1,0 +1,49 @@
+{
+  "keyD_rectangle": {
+    "cellsBefore": 0,
+    "cellsAfter": 1,
+    "newest": [
+      "shape"
+    ]
+  },
+  "keyS_note": {
+    "cellsBefore": 1,
+    "cellsAfter": 1,
+    "newest": [
+      "shape"
+    ]
+  },
+  "keyF_ellipse": {
+    "cellsBefore": 1,
+    "cellsAfter": 1,
+    "newest": [
+      "shape"
+    ]
+  },
+  "altShiftArrow_cloneConnected": {
+    "cellsBefore": 1,
+    "cellsAfter": 3,
+    "newest": [
+      "shape",
+      "shape"
+    ]
+  },
+  "f2_editLabel_then_type": {
+    "cellsBefore": 3,
+    "cellsAfter": 3,
+    "newest": [
+      "shape",
+      "shape"
+    ]
+  },
+  "labelTypedSaved": true,
+  "tabbing": {
+    "hostFocusAfterEachTab": [
+      "HOST:BODY",
+      "IFRAME"
+    ],
+    "everLeftTheFrame": false,
+    "activeInsideAfter60": "INPUT:Connection Points"
+  },
+  "focusableCount": 609
+}

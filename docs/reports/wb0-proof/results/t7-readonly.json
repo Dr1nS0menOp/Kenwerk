@@ -1,0 +1,144 @@
+{
+  "loadReadOnlyCamel": {
+    "autosavesWhenTrying": {
+      "selectAllArrow": 0,
+      "selectAllDelete": 0,
+      "undoDelete": 0,
+      "toolbarRectangle": 0
+    },
+    "boardUnchangedAfterTrying": true,
+    "ui": {
+      "bodyClass": "geEditor geEmbed geSketch geSimple",
+      "visibleToolbars": [
+        "geToolbarContainer geSketchMainMenu",
+        "geToolbarContainer geFooterToolbar",
+        "geToolbarContainer geVerticalToolbar",
+        "geToolbarContainer",
+        "geSidebarContainer geFormatContainer"
+      ]
+    },
+    "loadScale": 1
+  },
+  "loadReadonlyLower": {
+    "autosavesWhenTrying": {
+      "selectAllArrow": 1,
+      "selectAllDelete": 1,
+      "undoDelete": 1,
+      "toolbarRectangle": 1
+    },
+    "boardUnchangedAfterTrying": false,
+    "ui": {
+      "bodyClass": "geEditor geEmbed geSketch geSimple",
+      "visibleToolbars": [
+        "geToolbarContainer geSketchMainMenu",
+        "geToolbarContainer geFooterToolbar",
+        "geToolbarContainer geVerticalToolbar",
+        "geToolbarContainer",
+        "geSidebarContainer geFormatContainer"
+      ]
+    },
+    "loadScale": 1
+  },
+  "chrome0": {
+    "autosavesWhenTrying": {
+      "selectAllArrow": 0,
+      "selectAllDelete": 0,
+      "undoDelete": 0,
+      "toolbarRectangle": 0
+    },
+    "boardUnchangedAfterTrying": true,
+    "ui": {
+      "bodyClass": "geEditor geClassic geEmbed",
+      "visibleToolbars": []
+    },
+    "loadScale": 1
+  },
+  "chrome0ReadOnly": {
+    "autosavesWhenTrying": {
+      "selectAllArrow": 0,
+      "selectAllDelete": 0,
+      "undoDelete": 0,
+      "toolbarRectangle": 0
+    },
+    "boardUnchangedAfterTrying": true,
+    "ui": {
+      "bodyClass": "geEditor geClassic geEmbed",
+      "visibleToolbars": []
+    },
+    "loadScale": 1
+  },
+  "control": {
+    "autosavesWhenTrying": {
+      "selectAllArrow": 1,
+      "selectAllDelete": 1,
+      "undoDelete": 1,
+      "toolbarRectangle": 1
+    },
+    "boardUnchangedAfterTrying": false,
+    "ui": {
+      "bodyClass": "geEditor geEmbed geSketch geSimple",
+      "visibleToolbars": [
+        "geToolbarContainer geSketchMainMenu",
+        "geToolbarContainer geFooterToolbar",
+        "geToolbarContainer geVerticalToolbar",
+        "geToolbarContainer",
+        "geSidebarContainer geFormatContainer"
+      ]
+    },
+    "loadScale": 1
+  },
+  "reloadKeepsView": {
+    "v0": {
+      "scrollLeft": 1191,
+      "scrollTop": 1346,
+      "secondLeft": 889,
+      "secondTop": -282,
+      "secondWidth": 85,
+      "hasAddedLater": false,
+      "zoom": null
+    },
+    "afterLoad": {
+      "scrollLeft": 871,
+      "scrollTop": 745,
+      "secondLeft": 735,
+      "secondTop": 164,
+      "secondWidth": 41,
+      "hasAddedLater": true,
+      "zoom": null
+    },
+    "zoomedAgain": {
+      "scrollLeft": 930,
+      "scrollTop": 819,
+      "secondLeft": 764,
+      "secondTop": 119,
+      "secondWidth": 49,
+      "hasAddedLater": false,
+      "zoom": null
+    },
+    "afterMerge": {
+      "scrollLeft": 871,
+      "scrollTop": 745,
+      "secondLeft": 735,
+      "secondTop": 164,
+      "secondWidth": 41,
+      "hasAddedLater": true,
+      "zoom": null
+    },
+    "loadEvents": 2,
+    "mergeAnswer": {
+      "event": "merge",
+      "message": {
+        "action": "merge",
+        "xml": "<mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>\n<mxCell id=\"a\" value=\"First note\" style=\"shape=note;whiteSpace=wrap;html=1;fillColor=#FFF9B2;\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"80\" y=\"80\" width=\"160\" height=\"160\" as=\"geometry\"/></mxCell>\n<mxCell id=\"b\" value=\"Second\" style=\"rounded=0;whiteSpace=wrap;html=1;\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"400\" y=\"120\" width=\"120\" height=\"60\" as=\"geometry\"/></mxCell>\n<mxCell id=\"c\" value=\"Added later\" style=\"rounded=0;whiteSpace=wrap;html=1;\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"400\" y=\"300\" width=\"120\" height=\"60\" as=\"geometry\"/></mxCell></root></mxGraphModel>"
+      }
+    },
+    "events": [
+      "configure",
+      "init",
+      "load",
+      "load",
+      "load",
+      "merge"
+    ]
+  }
+}

@@ -1,0 +1,246 @@
+{
+  "coldLoad": {
+    "unthrottled": [
+      {
+        "initMs": 869,
+        "boardShownMs": 1042,
+        "requests": 16,
+        "transferredKiB": 22611,
+        "byType": {
+          "document": 4,
+          "stylesheet": 379,
+          "script": 21990,
+          "xhr": 194,
+          "image": 6,
+          "font": 37
+        }
+      },
+      {
+        "initMs": 813,
+        "boardShownMs": 984,
+        "requests": 16,
+        "transferredKiB": 22611,
+        "byType": {
+          "document": 4,
+          "stylesheet": 379,
+          "script": 21990,
+          "xhr": 194,
+          "image": 6,
+          "font": 37
+        }
+      },
+      {
+        "initMs": 827,
+        "boardShownMs": 1006,
+        "requests": 16,
+        "transferredKiB": 22611,
+        "byType": {
+          "document": 4,
+          "stylesheet": 379,
+          "script": 21990,
+          "xhr": 194,
+          "image": 6,
+          "font": 37
+        }
+      }
+    ],
+    "about50Mbit20ms": [
+      {
+        "initMs": 4872,
+        "boardShownMs": 5042,
+        "requests": 16,
+        "transferredKiB": 22611,
+        "byType": {
+          "document": 4,
+          "stylesheet": 379,
+          "script": 21990,
+          "xhr": 194,
+          "image": 6,
+          "font": 37
+        }
+      },
+      {
+        "initMs": 4817,
+        "boardShownMs": 4991,
+        "requests": 16,
+        "transferredKiB": 22611,
+        "byType": {
+          "document": 4,
+          "stylesheet": 379,
+          "script": 21990,
+          "xhr": 194,
+          "image": 6,
+          "font": 37
+        }
+      },
+      {
+        "initMs": 4843,
+        "boardShownMs": 5023,
+        "requests": 16,
+        "transferredKiB": 22611,
+        "byType": {
+          "document": 4,
+          "stylesheet": 379,
+          "script": 21990,
+          "xhr": 194,
+          "image": 6,
+          "font": 37
+        }
+      }
+    ]
+  },
+  "warmSecondFrame": {
+    "newRequests": 12
+  },
+  "boardSizes": [
+    {
+      "picture": {
+        "default": {
+          "ms": 37,
+          "pngKiB": 40,
+          "width": 1790,
+          "height": 171
+        },
+        "widthOption4096": {
+          "ms": 25,
+          "pngKiB": 40,
+          "width": 1790,
+          "height": 171
+        },
+        "scaleHalf": {
+          "ms": 21,
+          "pngKiB": 14,
+          "width": 895,
+          "height": 86
+        }
+      },
+      "notes": 10,
+      "edges": 5,
+      "cells": 16,
+      "xmlKiB": 7,
+      "bytesPerCell": 449,
+      "gzipKiB": 0.8
+    },
+    {
+      "picture": {
+        "default": {
+          "ms": 88,
+          "pngKiB": 182,
+          "width": 3590,
+          "height": 531
+        },
+        "widthOption4096": {
+          "ms": 74,
+          "pngKiB": 182,
+          "width": 3590,
+          "height": 531
+        },
+        "scaleHalf": {
+          "ms": 56,
+          "pngKiB": 60,
+          "width": 1795,
+          "height": 266
+        }
+      },
+      "notes": 50,
+      "edges": 30,
+      "cells": 81,
+      "xmlKiB": 33.6,
+      "bytesPerCell": 424,
+      "gzipKiB": 1.5
+    },
+    {
+      "picture": {
+        "default": {
+          "ms": 201,
+          "pngKiB": 517,
+          "width": 3590,
+          "height": 1431
+        },
+        "widthOption4096": {
+          "ms": 185,
+          "pngKiB": 517,
+          "width": 3590,
+          "height": 1431
+        },
+        "scaleHalf": {
+          "ms": 157,
+          "pngKiB": 170,
+          "width": 1795,
+          "height": 716
+        }
+      },
+      "notes": 150,
+      "edges": 100,
+      "cells": 251,
+      "xmlKiB": 101.8,
+      "bytesPerCell": 415,
+      "gzipKiB": 3.1
+    },
+    {
+      "picture": {
+        "default": {
+          "ms": 705,
+          "pngKiB": 1675,
+          "width": 3591,
+          "height": 4491
+        },
+        "widthOption4096": {
+          "ms": 589,
+          "pngKiB": 1409,
+          "width": 2457,
+          "height": 3073
+        },
+        "scaleHalf": {
+          "ms": 499,
+          "pngKiB": 550,
+          "width": 1796,
+          "height": 2246
+        }
+      },
+      "notes": 500,
+      "edges": 300,
+      "cells": 801,
+      "xmlKiB": 332.9,
+      "bytesPerCell": 426,
+      "gzipKiB": 8.5
+    },
+    {
+      "picture": {
+        "default": {
+          "ms": 1816,
+          "pngKiB": 5025,
+          "width": 3591,
+          "height": 13492
+        },
+        "widthOption4096": {
+          "ms": 1075,
+          "pngKiB": 756,
+          "width": 818,
+          "height": 3072
+        },
+        "scaleHalf": {
+          "ms": 1598,
+          "pngKiB": 1642,
+          "width": 1796,
+          "height": 6746
+        }
+      },
+      "notes": 1500,
+      "edges": 900,
+      "cells": 2401,
+      "xmlKiB": 1000.1,
+      "bytesPerCell": 427,
+      "gzipKiB": 23.6
+    }
+  ],
+  "exitAfterStatusSaved": {
+    "exitEvents": [
+      {
+        "event": "exit",
+        "modified": false
+      }
+    ],
+    "discardDialogShown": false
+  }
+}
