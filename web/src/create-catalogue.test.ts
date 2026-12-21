@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from 'vitest';
+import { itemGroups, topBarGroups } from './create-catalogue';
+
+const writer = { 'page.create': true };
+const everything = { 'page.create': true, 'database.create': true, 'post.create': true };
+const withDatabases = { databasesOn: true };
+const noDatabases = { databasesOn: false };
+
+describe('the entries of the create menu', () => {
+  it('offers nothing to someone who may make nothing, and draws no line', () => {
+    expect(itemGroups({ can: undefined, ...withDatabases })).toEqual([]);
+    expect(itemGroups({ can: { 'page.edit': true }, ...withDatabases })).toEqual([]);
+  });
+
+  it('offers only a database to someone who may only make databases, with no line', () => {
+    expect(itemGroups({ can: { 'database.create': true }, ...withDatabases })).toEqual([['database']]);
+  });
+
+  it('leaves the database out while that experimental part is off, whoever asks', () => {
+    expect(itemGroups({ can: everything, ...noDatabases }).flat()).not.toContain('database');
+    expect(itemGroups({ can: { 'database.create': true }, ...noDatabases })).toEqual([]);
+  });
+
+  it('keeps the order of SPC-163 in three groups: help, kinds, structure', () => {
+    expect(itemGroups({ can: everything, ...withDatabases })).toEqual([
+      ['template'],
+      ['page', 'database'],
+      ['folder', 'link'],
+    ]);
+  });
+
+  it('closes up the groups around one that has nothing to offer', () => {
+    expect(itemGroups({ can: writer, ...noDatabases })).toEqual([['template'], ['page'], ['folder', 'link']]);
+  });
+
+  it('offers no template, page, folder or link without page.create', () => {
+    const groups = itemGroups({ can: { 'database.create': true, 'post.create': true }, ...withDatabases });
+    expect(groups.flat()).toEqual(['database']);
+  });
+});
+
+describe('the entries of the top bar', () => {
+  const blogAndSpace = { blog: true, canCreateSpace: true };
+
+  it('shows the same entries as the sidebar, then a line, Blog post and New space', () => {
+    expect(topBarGroups({ can: everything, ...withDatabases }, blogAndSpace)).toEqual([
+      ['template'],
+      ['page', 'database'],
+      ['folder', 'link'],
+      ['post', 'space'],
+    ]);
+  });
+
+  it('draws no line before Blog post when the person may make nothing else', () => {
+    expect(topBarGroups({ can: { 'post.create': true }, ...withDatabases }, blogAndSpace)).toEqual([
+      ['post', 'space'],
+    ]);
+  });
+
+  it('leaves Blog post out of a space with no blog, and New space out for who may not make one', () => {
+    expect(
+      topBarGroups({ can: everything, ...withDatabases }, { blog: false, canCreateSpace: false }).flat(),
+    ).toEqual(['template', 'page', 'database', 'folder', 'link']);
+  });
+
+  it('leaves Blog post out without post.create', () => {
+    expect(
+      topBarGroups({ can: writer, ...withDatabases }, { blog: true, canCreateSpace: false }).flat(),
+    ).not.toContain('post');
+  });
+
+  it('offers only New space when there is no space to make anything in', () => {
+    expect(topBarGroups({ can: undefined, ...withDatabases }, { blog: true, canCreateSpace: true })).toEqual([
+      ['space'],
+    ]);
+  });
+
+  it('offers nothing at all to someone who may make nothing', () => {
+    expect(topBarGroups({ can: undefined, ...noDatabases }, { blog: false, canCreateSpace: false })).toEqual(
+      [],
+    );
+  });
+});

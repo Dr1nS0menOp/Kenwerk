@@ -1800,6 +1800,33 @@ test.describe('the look of every kind of screen', () => {
     await page.context().close();
   });
 
+  test('the create menus: the plus of the Content heading and the arrow of the top bar', async ({
+    browser,
+  }) => {
+    const page = await newReaderPage(browser, 'light');
+    await page.goto(`/pages/${pageId}`);
+    await page.getByRole('button', { name: 'Create in this space' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Folder', exact: true })).toBeVisible();
+    await picture(page, 'create-menu');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'More to create' }).click();
+    await expect(
+      page.getByRole('menu', { name: 'More to create' }).getByRole('menuitem', { name: 'Link' }),
+    ).toBeVisible();
+    await picture(page, 'create-menu-top-bar');
+    await page.context().close();
+  });
+
+  test('the dialog of a new folder', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
+    await page.goto(`/pages/${pageId}`);
+    await page.getByRole('button', { name: 'Create in this space' }).click();
+    await page.getByRole('menuitem', { name: 'Folder', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'New folder' })).toBeVisible();
+    await picture(page, 'create-folder');
+    await page.context().close();
+  });
+
   test('customising the sidebar', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await page.goto('/tasks');
@@ -2006,7 +2033,7 @@ test.describe('the look of every kind of screen', () => {
     const page = await newReaderPage(browser, 'light');
     await page.goto(`/pages/${pageId}`);
     await page.getByRole('button', { name: 'More to create' }).click();
-    await page.getByRole('menuitem', { name: 'From a template' }).click();
+    await page.getByRole('menuitem', { name: 'Start from template' }).click();
     const dialog = page.getByRole('dialog', { name: 'Start from a template' });
     await expect(dialog.getByRole('option').first()).toBeVisible();
     await expect(dialog.locator('.prose')).toBeVisible();
@@ -2179,7 +2206,7 @@ test.describe('the look of every kind of screen', () => {
     const open = async (page: Page) => {
       await page.goto(`/pages/${pageId}`);
       await page.getByRole('button', { name: 'More to create' }).click();
-      await page.getByRole('menuitem', { name: 'From a template' }).click();
+      await page.getByRole('menuitem', { name: 'Start from template' }).click();
       const gallery = page.getByRole('dialog', { name: 'Start from a template' });
       await gallery.getByRole('combobox', { name: 'Find a template' }).fill('Joining');
       // Enter uses the template the preview loaded, so the preview comes first.
@@ -2349,7 +2376,7 @@ test.describe('the look of every kind of screen', () => {
     await login(small, READER.email, PASSWORD);
     await small.goto(`/pages/${pageId}`);
     await small.getByRole('button', { name: 'More to create' }).click();
-    await small.getByRole('menuitem', { name: 'From a template' }).click();
+    await small.getByRole('menuitem', { name: 'Start from template' }).click();
     const gallery = small.getByRole('dialog', { name: 'Start from a template' });
     await gallery.getByRole('combobox', { name: 'Find a template' }).fill('Site visit');
     await expect(gallery.locator('.prose')).toBeVisible();

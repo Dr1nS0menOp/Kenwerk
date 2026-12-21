@@ -267,6 +267,14 @@
     "recent": "Latest changes",
     "noRecent": "Nothing has been published here yet."
   },
+  "createMenu": {
+    "template": "Start from template",
+    "page": "Page",
+    "database": "Database",
+    "folder": "Folder",
+    "link": "Link",
+    "newFolder": "New folder"
+  },
   "tree": {
     "filter": "Filter pages",
     "showMore": "Show more pages",

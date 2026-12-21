@@ -243,6 +243,11 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 	if tool.Name == "call_api" {
 		out["method"], out["path"] = "DELETE", "/api/v1/pages/"+id
 	}
+	if tool.Name == "create_page" {
+		// markdown is optional since create_page takes a kind, but a page needs it, and
+		// the tool refuses the call before sending it otherwise.
+		out["markdown"] = "x"
+	}
 	return out
 }
 
@@ -357,6 +362,58 @@ func TestAnAssistantWritesPagesThroughMCPAndTheAuditNamesItsToken(t *testing.T) 
 	}
 	if byAssistant := e.assistantEvents(page); byAssistant < 3 {
 		t.Fatalf("only %d events name the assistant's token", byAssistant)
+	}
+}
+
+// madeThroughMCP makes an item with create_page and returns its id; a refusal fails the test.
+func (c *mcpClient) madeThroughMCP(t *testing.T, arguments map[string]any) string {
+	t.Helper()
+	made, failed := c.call("create_page", arguments)
+	if failed {
+		t.Fatal(made)
+	}
+	return w3id(t, made)
+}
+
+// TestAnAssistantMakesAFolderAndALinkEntryThroughMCP (spec 127, D6, CR1): create_page with a kind
+// makes the item through the same route as the menu, published at once, below its parent.
+func TestAnAssistantMakesAFolderAndALinkEntryThroughMCP(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, _ := owner.space("KIN")
+	scopes := []string{"content:read", "content:write"}
+	c := e.mcpClient(assistantToken(owner, scopes, ""), scopes)
+
+	folder := c.madeThroughMCP(t, map[string]any{"space_id": space, "title": "Policies", "kind": "folder"})
+	if got := owner.ok("GET", "/api/v1/pages/"+folder, nil); got["kind"] != "folder" || got["status"] != "published" {
+		t.Fatalf("the folder is %v", got)
+	}
+	link := c.madeThroughMCP(t, map[string]any{"space_id": space, "parent_id": folder, "title": "Handbook",
+		"kind": "link", "link": "https://example.com/handbook"})
+	got := owner.ok("GET", "/api/v1/pages/"+link, nil)
+	if got["kind"] != "link" || got["link_target"] != "https://example.com/handbook" || got["parent_id"] != folder {
+		t.Fatalf("the link entry is %v", got)
+	}
+	if byAssistant := e.assistantEvents(link); byAssistant < 1 {
+		t.Fatal("no event of the link entry names the assistant's token")
+	}
+	database := c.madeThroughMCP(t, map[string]any{"space_id": space, "title": "Sheet", "kind": "database"})
+	if got := owner.ok("GET", "/api/v1/pages/"+database, nil); got["kind"] != "database" {
+		t.Fatalf("the database is %v", got)
+	}
+}
+
+// TestTheServerRefusesAnAddressThatIsNotWebForALinkMadeThroughMCP: the server's own rule for a
+// link entry's address reaches the assistant in words, and nothing is made.
+func TestTheServerRefusesAnAddressThatIsNotWebForALinkMadeThroughMCP(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, _ := owner.space("KIN")
+	scopes := []string{"content:read", "content:write"}
+	c := e.mcpClient(assistantToken(owner, scopes, ""), scopes)
+	text, failed := c.call("create_page", map[string]any{"space_id": space, "title": "Bad", "kind": "link", "link": "javascript:alert(1)"})
+	if !failed || !strings.Contains(text, "http") {
+		t.Fatalf("an address that is not http or https was accepted: %v %s", failed, text)
 	}
 }
 

@@ -121,7 +121,7 @@ test('a viewer sees no edit controls, and an editor does', async ({ page, browse
   await e.goto(`/pages/${id}`);
   await expect(e.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
   await e.getByRole('button', { name: 'Create in this space' }).click();
-  await expect(e.getByRole('menuitem', { name: 'New page' })).toBeVisible();
+  await expect(e.getByRole('menuitem', { name: 'Page', exact: true })).toBeVisible();
 });
 
 test('space settings: details, roles, archive', async ({ page }) => {

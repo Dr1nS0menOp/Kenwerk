@@ -36,8 +36,11 @@ test('someone who may only write blog posts is offered a post and nothing else',
   await more.click();
   const menu = blogger.getByRole('menu');
   await expect(menu.getByRole('menuitem', { name: 'Blog post' })).toBeVisible();
-  for (const name of ['New page', 'New database', 'From a template']) {
-    await expect(menu.getByRole('menuitem', { name })).toHaveCount(0);
+  // Nothing else is offered, so no line is drawn and the Content heading has no plus (SPC-163).
+  await expect(menu.getByRole('separator')).toHaveCount(0);
+  await expect(blogger.getByRole('button', { name: 'Create in this space' })).toHaveCount(0);
+  for (const name of ['Page', 'Database', 'Start from template', 'Folder', 'Link']) {
+    await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
   }
   await blogger.keyboard.press('Escape');
 
@@ -61,9 +64,9 @@ test('someone who makes pages but not databases is not offered a database', asyn
   await writer.goto(`/spaces/${space.key}`);
   await writer.getByRole('button', { name: 'More to create' }).click();
   const menu = writer.getByRole('menu');
-  await expect(menu.getByRole('menuitem', { name: 'New page' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Page', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Blog post' })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: 'New database' })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Database', exact: true })).toHaveCount(0);
 });
 
 test('databases off in the console are offered nowhere, and on again they are back (spec 069)', async ({
@@ -86,8 +89,8 @@ test('databases off in the console are offered nowhere, and on again they are ba
     await page.goto(`/spaces/${space.key}`);
     await page.getByRole('button', { name: 'More to create' }).click();
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem', { name: 'New page' })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'New database' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Page', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Database', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
   } finally {
     // The other suites test databases, so scripts/e2e turns every part on.
@@ -97,7 +100,7 @@ test('databases off in the console are offered nowhere, and on again they are ba
   await expect(page.getByRole('checkbox', { name: 'Databases on' })).toBeChecked();
   await page.goto(`/spaces/${space.key}`);
   await page.getByRole('button', { name: 'More to create' }).click();
-  await expect(page.getByRole('menu').getByRole('menuitem', { name: 'New database' })).toBeVisible();
+  await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Database', exact: true })).toBeVisible();
 });
 
 test('the role editor lists posts and databases beside pages', async ({ page }) => {

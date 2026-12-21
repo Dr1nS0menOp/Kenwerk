@@ -3,6 +3,11 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: one create menu for every place that creates an item (spec 127, wave CR1)
+- **The plus of the Content heading offers Start from template, a line, Page and Database (while that part is on), a line, then Folder and Link.** An entry a person may not use is absent, and a line between a group and nothing is not drawn. Folder is new in the menu: it asks for a name and makes a folder at once. Link was called Add a link
+- **The arrow of the top bar offers the same entries in the same order,** then a line, Blog post and New space. One catalogue feeds both menus, so they cannot disagree
+- **MCP's `create_page` takes `kind`** (page, folder, link or database) and `link` for the address of a link entry. A call without `kind` is a page from Markdown as before; an argument that does not go with the kind is refused before anything is sent
+- Upgrade impact: none to do. No migration, route, setting or dependency changed
 
 ## 0.2.0 (2026-12-20)
 The second public test release of Kenwerk, made before 1.0. Like 0.1.0 it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)). It is the state of `main` on this day, with every change made since 0.1.0 listed below. It holds the stored form of suggest mode (wave SG2), so that every node and browser can read and keep a proposal; writing proposals comes in a later release, never in this one.

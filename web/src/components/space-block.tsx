@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type BlogPost, type PageSummary, type Shortcut, type Space } from '../api';
 import { useCapabilities } from '../capabilities';
+import { itemGroups, type ItemEntry } from '../create-catalogue';
 import { mayCreate } from '../create-permission';
 import { pageTitle } from '../page-name';
 import { Link, navigate, useLocation } from '../router';
@@ -17,7 +18,8 @@ import { DeleteDialog, RenameDialog } from '../views/page-dialogs';
 import { ExportDialog } from '../views/exchange';
 import { DeleteSpaceDialog } from '../views/space-organise';
 import { mayOpenSpaceSettings } from '../views/space-sections';
-import { NewDatabaseDialog, NewLinkDialog, NewPageDialog, NewPostDialog } from './create';
+import { NewDatabaseDialog, NewFolderDialog, NewLinkDialog, NewPageDialog, NewPostDialog } from './create';
+import { CreateEntries } from './create-entries';
 import {
   IconApps,
   IconArchive,
@@ -32,10 +34,8 @@ import {
   IconInfo,
   IconLink,
   IconMore,
-  IconPage,
   IconPeople,
   IconPlus,
-  IconSheet,
   IconSliders,
   IconStar,
   IconStarFilled,
@@ -46,6 +46,7 @@ import { Menu, MenuItem, MenuLink, MenuSeparator } from './menu';
 import { shortcutsQuery, ShortcutsForm } from './shortcut-links';
 import { useCopy } from './toast';
 import { PagesSection, type RowDialog } from './tree';
+import { TemplateGallery } from './template-gallery';
 import { ConfirmDialog, Dialog, ErrorNote, SpaceBadge } from './ui';
 
 const MENU_ICON_SIZE = 18;
@@ -400,40 +401,20 @@ function RowDialogs({
   return <DeleteDialog page={page} onClose={onClose} />;
 }
 
-type Making = 'page' | 'database' | 'link' | null;
-
 /** Content: what can be made at the top of the tree, and the tree itself (SPC-101, D13). */
 function ContentGroup({ space, current, parent }: { space: Space; current?: string; parent: string | null }) {
-  const { t } = useTranslation();
   const { databases, publishing } = useCapabilities();
-  const [making, setMaking] = useState<Making>(null);
+  const [making, setMaking] = useState<ItemEntry | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [rowDialog, setRowDialog] = useState<{ page: PageSummary; dialog: RowDialog } | null>(null);
   const home = space.home_page_id;
   const canCreate = mayCreate(space.can, 'page');
-  const canMakeDatabase = databases && mayCreate(space.can, 'database');
   const under = parent ?? home;
   const close = () => setMaking(null);
+  // One catalogue feeds this menu and the top bar's (SPC-163, SPC-164).
+  const groups = itemGroups({ can: space.can, databasesOn: databases });
   const createItems =
-    canCreate || canMakeDatabase ? (
-      <>
-        {canCreate && (
-          <MenuItem onClick={() => setMaking('page')}>
-            <IconPage size={MENU_ICON_SIZE} /> {t('space.newPage')}
-          </MenuItem>
-        )}
-        {canMakeDatabase && (
-          <MenuItem onClick={() => setMaking('database')}>
-            <IconSheet size={MENU_ICON_SIZE} /> {t('sheet.new')}
-          </MenuItem>
-        )}
-        {canCreate && (
-          <MenuItem onClick={() => setMaking('link')}>
-            <IconLink size={MENU_ICON_SIZE} /> {t('tree.addLink')}
-          </MenuItem>
-        )}
-      </>
-    ) : undefined;
+    groups.length > 0 ? <CreateEntries groups={groups} withIcons onChoose={setMaking} /> : undefined;
   return (
     <>
       <PagesSection
@@ -447,15 +428,16 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
         onDialog={(page, dialog) => setRowDialog({ page, dialog })}
         draftSpace={publishing && space.pair_role === 'draft'}
       />
+      {making === 'template' && <TemplateGallery space={space} parent={under} onClose={close} />}
       {making === 'page' && <NewPageDialog space={space} parent={under} onClose={close} />}
       {making === 'database' && <NewDatabaseDialog space={space} parent={under} onClose={close} />}
+      {making === 'folder' && <NewFolderDialog space={space} parent={under} onClose={close} />}
       {making === 'link' && <NewLinkDialog space={space} parent={under} onClose={close} />}
       {adding && <NewPageDialog space={space} parent={adding} onClose={() => setAdding(null)} />}
       {rowDialog && <RowDialogs open={rowDialog} onClose={() => setRowDialog(null)} />}
     </>
   );
 }
-
 /**
  * Once the sidebar has scrolled, a control floats over its top that brings it back and puts the
  * focus on the space's header row (SPC-102).

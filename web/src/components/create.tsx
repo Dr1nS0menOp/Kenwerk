@@ -214,6 +214,50 @@ export function NewLinkDialog({
   );
 }
 
+/** A folder: it holds other items and has nothing to write, so it is published at once. */
+export function NewFolderDialog({
+  space,
+  parent,
+  onClose,
+}: {
+  space: Space;
+  parent: string | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [title, setTitle] = useState('');
+  const create = useMutation({
+    mutationFn: () =>
+      api.post<Page>('/pages', { space_id: space.id, parent_id: parent, title, kind: 'folder' }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['tree', space.id] });
+      onClose();
+    },
+  });
+  const start = useOneAtATime(create.mutate);
+  return (
+    <Dialog title={t('createMenu.newFolder')} onClose={onClose}>
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          start();
+        }}
+      >
+        <ErrorNote error={create.error} />
+        <Field label={t('common.name')}>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+        </Field>
+        <div className="dialog-actions">
+          <button type="submit" className="primary" disabled={create.isPending}>
+            {t('common.create')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** The text a new space starts with: in the person's language, so it comes from here (D16). */
 function starterDocument(words: { welcome: string; next: string }) {
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
