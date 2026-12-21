@@ -82,6 +82,8 @@ func TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard(t *testing
 	owner.want(http.StatusBadRequest, "POST", "/api/v1/pages/"+page+"/publish", words)
 	owner.want(http.StatusBadRequest, "PUT", "/api/v1/pages/"+page+"/draft", words)
 
+	owner.want(http.StatusBadRequest, "POST", "/api/v1/saved-blocks", map[string]any{"name": "Board", "document": boardText("x")})
+
 	owner.ok("PATCH", "/api/v1/pages/"+id, map[string]any{"title": "Plans"})
 	owner.ok("POST", "/api/v1/pages/"+id+"/versions/1/restore", map[string]any{})
 }
@@ -149,4 +151,18 @@ func TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace(t *testing.T) {
 	if copied["kind"] != "whiteboard" {
 		t.Fatalf("a copy of a whiteboard is a whiteboard: %v", copied)
 	}
+}
+
+// A node of the previous release serves a board as if it were a page, so the part waits.
+func TestWhiteboardsStayOffWhileAnOlderReleaseRuns(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	on := map[string]any{"on": []string{"whiteboards"}}
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
+	e.sql(`INSERT INTO nodes (id, role, version, max_migration, last_seen_at) VALUES (gen_random_uuid(), 'all', 'older', 86, now())`)
+	if out := root.want(http.StatusConflict, "PUT", "/api/v1/admin/experimental", on); !strings.Contains(out, "older_release_running") {
+		t.Fatalf("refusal: %s", out)
+	}
+	e.sql(`UPDATE nodes SET last_seen_at = now() - interval '1 hour' WHERE version = 'older'`)
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", on)
 }

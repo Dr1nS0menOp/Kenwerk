@@ -92,6 +92,10 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, name string, ra
 	if err != nil {
 		return Block{}, err
 	}
+	// A board is the whole text of a whiteboard, never a part to insert elsewhere (spec 128, 6.2).
+	if document.HasBoard(doc) {
+		return Block{}, apperr.Invalid("Only a whiteboard holds a board.")
+	}
 	stored, err := document.Marshal(doc)
 	if err != nil {
 		return Block{}, err

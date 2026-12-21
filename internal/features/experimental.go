@@ -56,8 +56,8 @@ var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, 
 // closes every connection to it (spec 105, section 4.8), and it serves a file that waits for the
 // virus scanner, because it does not know the quarantine (spec 111, D11). They cannot be turned on
 // while such a release runs. It also lists and opens a whiteboard as if it were a page.
-var partsHeldForOlderReleases = []string{ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner,
-	ExperimentalWhiteboards}
+var partsHeldForOlderReleases = []string{ExperimentalWhiteboards,
+	ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}
 
 // experimentalKey holds the parts an administrator turned on. Migration 0054 writes it
 // on upgrade from what the installation already used; without it, every part is off.
