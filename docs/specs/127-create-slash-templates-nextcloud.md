@@ -53,7 +53,7 @@ Decided on the product owner's behalf on 2026-12-20, and open to being overruled
 - **D7. No new permission.** Every entry creates a row of `pages` through `pages.Service.Create`, which checks the kind's permission in the module.
 - **D8. A live document publishes itself:** an automatic version two minutes after the last change and at the latest every fifteen minutes while writing goes on. Readers see the latest automatic version; they do not join the collaboration service. It needs that service, and a space under document control has none.
 - **D9. A smart link is a link entry that opens as a card inside Kenwerk,** stored as `kind: link` with `link_display: card`, so a link entry and a smart link turn into each other.
-- **D14. The whiteboard gets a study of its own,** with Excalidraw (MIT) as its engine, which the product owner allowed on 2026-12-20 (question 4). Until its waves land, its entry is absent.
+- **D14. The whiteboard gets a study of its own,** with Excalidraw (MIT) as its engine, which the product owner allowed on 2026-12-20 (question 4). Until its waves land, its entry is absent. *Superseded on 2026-12-20 by spec 128 D35: the product owner chose draw.io as the only engine.*
 - **D15. Slides follows spec 126's contract:** items of kind `office`, shown while the server reports the capability `office_documents`, with spec 126's Document and Spreadsheet entries after Slides. This spec only puts them in the shared catalogue (CR5, after spec 126's wave OF2).
 - **D19. With no AI connected, system administrators still see the entry, as "Connect an AI",** which opens the AI model section of the administration; everyone else does not see it (the product owner, question 2).
 - **D22. The preview gateway fetches nothing by default.** An administrator allows domains; a fetch is https, without redirects, read up to 512 KiB, kept 24 hours, at most 30 a minute for the instance; pictures are re-encoded and served from Kenwerk.
@@ -90,7 +90,7 @@ Decided on the product owner's behalf on 2026-12-20, and open to being overruled
 1. **The AI connection: three families.** Any OpenAI-compatible provider (address, key, model); Anthropic's Claude Messages API, natively; and Google's Gemini API, natively. The menu shows the name the administrator gives the connection. Built as one provider interface with three adapters, each on a widely used, maintained SDK or on plain HTTP (part 1, "The provider interface"). **Open check for the product owner:** he asked for "the third most popular AI API, an independent one"; this spec reads that as the most used native API that is neither in the OpenAI format nor Anthropic's, which is Google's Gemini API. If another was meant, only the third adapter changes.
 2. **With no AI connected, administrators see the entry** with a hint to connect an AI (D19).
 3. Readers of a live document see the latest automatic version, as recommended.
-4. **Excalidraw is allowed** as the whiteboard's engine; the WB study stays.
+4. **Excalidraw is allowed** as the whiteboard's engine; the WB study stays. *Superseded on 2026-12-20: after the study's comparison the product owner chose draw.io only (spec 128 D35).*
 5. Spec 126's three office entries are kept, Slides first, with their second line, as recommended.
 6. The difference between a Link entry and a smart link stays as recommended.
 7. **The experimental parts *automation* and *rule_cards* start on** (D28).
@@ -142,7 +142,7 @@ The product owner decided on 2026-12-20 that every wave comes before 1.0. The ta
 | 11 | **SL3** | The link card node and the choice on paste, kept from the withdrawn slash request because NC3 needs them; no embed | EDT-067 (cards), EDT-245 (Link card), EDT-246, BLK-092 | M | CR2, SG5 | **Opus, the whole wave**: a new node in the document format |
 | 12 | **NC3** | Pasted Nextcloud addresses as cards, and share links | PLT-202, PLT-203 | M | NC2, SL3 | Sonnet. Opus review of making and ending a share (the writer's token, session only, the address sealed and shown only to signed-in readers of the page, nothing stored of the password) |
 | 13 | **CR5** | Spec 126's Slides, Document and Spreadsheet entries in the shared catalogue | SPC-163 (office entries) | S | spec 126's OF2 | Sonnet. No Opus review |
-| 14 | **WB** | A study of whiteboards with Excalidraw, then its waves, before 1.0 as well | OTH-006, OTH-007, OTH-009, OTH-025 to OTH-027 | study | none | Opus for the study |
+| 14 | **WB** | A study of whiteboards, then its waves, before 1.0 as well. Done on 2026-12-20: spec 128 plans WB0 to WB5, in draw.io | OTH-006, OTH-007, OTH-009, OTH-025 to OTH-027 | study | none | Opus for the study |
 
 13 build waves, about 94 hours: CR5 is S (4), CR1, CR4b, AT2, AT3, SL3 and NC3 are M (36), AT1, NC1, CR2, CR3, CR4 and NC2 are L (54). The whiteboard's waves come from its study.
 

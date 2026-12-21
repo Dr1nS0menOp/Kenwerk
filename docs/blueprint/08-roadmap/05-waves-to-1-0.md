@@ -420,7 +420,7 @@ The waves of this chapter keep their lines: SPC-111, SPC-112, SPC-115 and SPC-11
 | 11 | SL3 | M | Opus, whole wave | CR2 and SG5 have landed |
 | 12 | NC3 | M | Sonnet, Opus review of share links | NC2 and SL3 have landed |
 | 13 | CR5 | S | Sonnet | spec 126's OF2 has landed |
-| 14 | WB | study | Opus | now; its waves follow it |
+| 14 | WB | study | Opus | done 2026-12-20: spec 128, its waves in 5.13 |
 
 ## 5.12 The waves of spec 129 (study TK, 2026-12-20)
 
@@ -431,6 +431,19 @@ Study TK planned scopes for API tokens in two styles: the thirteen scopes of spe
 | 1 | TK2 | L | Opus, whole wave (the authorization core) | now |
 | 2 | TK3 | M | Sonnet, Opus review of the consent rules and the challenge | TK2 has landed |
 | 3 | TK4 | L | Sonnet | TK2 has landed; the consent screen after TK3 |
+
+## 5.13 The waves of spec 128 (study WB, 2026-12-20)
+
+Study WB planned whiteboards in draw.io, the editor Kenwerk already runs for drawings in pages, which the product owner chose on 2026-12-20 as the only engine, for its shapes (spec 128 D35, ADR-063). A whiteboard is a new kind of item whose body holds the draw.io diagram behind a gate of its own. One person edits it at a time, behind a lock with a heartbeat and takeover, which the product owner decided the same day (D38); draw.io's autosave saves the board, readers see the latest save, and each editing session becomes one version. A picture of the board feeds pages, the API and exports, and the board can be shown in a page. The other decisions are taken on the product owner's behalf; nine questions wait for an answer (spec 128, section 15). By spec 127 D26 every wave comes before 1.0, behind the waves already ordered above. WB3 needs the catalogue of CR1; WB4 adds a node to the format, so it waits for SG5 and builds alone, like ED1, BK1, BK2, DB1, NC2 and SL3. Nothing waits for CR3. Six waves with the proof, about 43 hours.
+
+| # | Wave | Size | Model | Starts when |
+|---|---|---|---|---|
+| 1 | WB0 | S | Sonnet | now; no product code |
+| 2 | WB1 | L | Sonnet, Opus review of the board's gate, the `perm_*` branches and the migration | WB0 has landed |
+| 3 | WB2 | L | Opus, whole wave | WB1 has landed |
+| 4 | WB3 | L | Sonnet, Opus review of the picture route and the frame's messages | WB2 and CR1 have landed |
+| 5 | WB4 | M | Opus, whole wave | WB3 and SG5 have landed |
+| 6 | WB5 | M | Sonnet | WB3 has landed |
 
 ## Sources
 

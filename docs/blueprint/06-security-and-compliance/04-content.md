@@ -78,6 +78,15 @@ Everything a person can put into a wiki is hostile until proven otherwise. That 
 - **SEC-364** · built · `document.ToHTML` escapes everything, and is built on the allow-list. The instance itself never serves that HTML to a browser.
 - **SEC-365** · built · PDF goes through Gotenberg with only HTML we made (see chapter 6).
 
+## 4.5a Whiteboards
+
+**What can go wrong:** a drawing carries an entity, a script in a label, an outside image or a link that runs code; a compressed drawing inflates without end; readers now open the diagram editor, where before only editors of a drawing did; a picture a browser sends is a decompression bomb or something other than a picture; two people both believe they hold a board, or a save after a takeover overwrites the new editor.
+
+- **SEC-366** · new · A whiteboard's drawing (draw.io's XML) passes a gate of its own on the server before it is stored by any path (a save, the API, imports, restore, layouts): no document type declaration and no entities; element names from an allow-list; compressed diagrams inflated only up to a cap; HTML labels reduced to an allow-list; links held to the rule of 4.2, with draw.io's own page links allowed and custom link actions removed; pictures only as `data:` pictures of listed types, checked by their bytes and size, or draw.io's own relative library paths, with every outside address refused; limits on cells, pages, label length, depth and size. Medium. Spec 128, wave WB1.
+- **SEC-367** · new · A whiteboard opens only in the existing draw.io frame on the diagram service's own origin, with `offline`, `stealth` and `plugins=0` and every message checked for its window and origin (SEC-521, SEC-523, SEC-525), under the policy of that origin (spec 115 D8); it adds no origin and does not change the app's content policy. Its read-only mode is a view only: the instance checks the right to view on every read and the lock and the right to edit on every save. Medium. Spec 128, waves WB0 and WB3.
+- **SEC-368** · new · A picture of a whiteboard that a browser or a script sends is taken only from the holder of its lock, or from a token that may edit while the lock is free, only as PNG within limits of bytes and of dimensions read before decoding, and what is stored is the instance's own encoding of its pixels; an SVG is never stored or served. Medium. Spec 128, wave WB3.
+- **SEC-369** · new · One person at a time holds a whiteboard's lock: taking, renewing, taking over and releasing are conditional statements the database decides across nodes, each checking the right to edit again; every save carries the lock's token, kept only as a hash, and is refused once the lease has run out or another person took over; writes through the API are refused while a person holds the lock; takeovers are audited. Medium. Spec 128, wave WB2.
+
 ## 4.6 Public sites
 
 **What can go wrong:** something secret goes public, a restricted page slips in, an old page stays online, the site leads back into the instance.

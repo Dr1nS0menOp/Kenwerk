@@ -169,7 +169,7 @@ Nothing exists. A whiteboard is an endless canvas that several people change at 
 This study fixes only the entry and the dependency, and plans a study of its own (series WB, the next free spec number), before 1.0 like every wave of this spec:
 
 - **Entry.** Shown once the part exists and is on. It creates an item of a new kind `whiteboard` at the chosen place and opens it.
-- **Engine.** Excalidraw (MIT licence, widely used, maintained) as a lazily loaded part of the web app, its scene stored as JSON behind a gate of its own on the server, edited together through the existing collaboration service with Yjs. tldraw is ruled out by its licence; a canvas of our own would be the largest piece of hand-written code in the product. The product owner allowed the dependency on 2026-12-20 (question 4); the WB study settles how it is used.
+- **Engine.** Excalidraw (MIT licence, widely used, maintained) as a lazily loaded part of the web app, its scene stored as JSON behind a gate of its own on the server, edited together through the existing collaboration service with Yjs. tldraw is ruled out by its licence; a canvas of our own would be the largest piece of hand-written code in the product. The product owner allowed the dependency on 2026-12-20 (question 4); the WB study settles how it is used. *Superseded on 2026-12-20: the product owner chose draw.io as the only engine (spec 128 D35), so the fallback below is what is built, as an item of the tree.*
 - **The fallback that needed no dependency,** a free board in the optional diagram service (OTH-027), is not needed now that Excalidraw is allowed.
 
 Until the WB study lands, the entry is absent.
