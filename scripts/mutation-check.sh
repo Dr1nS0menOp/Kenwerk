@@ -7171,6 +7171,10 @@ mutate "the board of a page someone may not see is read" internal/pages/whiteboa
 mutate "the read routes answer while whiteboards are off" internal/pages/whiteboard.go \
   's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
 
+mutate "whiteboards are turned on while an older release runs" internal/features/experimental.go \
+  's.replace("[]string{ExperimentalWhiteboards,\n", "[]string{\n")' $app -run '^(TestWhiteboardsStayOffWhileAnOlderReleaseRuns)$'
+mutate "a saved block holds a board" internal/savedblocks/savedblocks.go \
+  's.replace("if document.HasBoard(doc) {", "if false {")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

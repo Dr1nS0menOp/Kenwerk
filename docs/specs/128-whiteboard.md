@@ -562,6 +562,8 @@ Taken on the product owner's behalf on 2026-12-20 and open to being overruled, e
 - **D65. A whiteboard is not governed, released, shared publicly or saved as a template.** It has no workflow kind, is not part of the release of a published space or of a public site, and is not listed with blog posts. Putting a space under document control leaves its boards as they are.
 - **D66. The hidden files of a board are WB2's.** The column `attachments.hidden` exists from WB1; no code writes it yet, and WB2 filters every list of files, the search by file name included, in the wave that first writes one.
 - **D67. The read routes take `{id}`,** as the other routes of an item do, not `{page}` as section 12 writes. Lock and picture fields come with WB2 and WB4.
+- **D68. A node of the previous release hides a whiteboard in its tree only,** not as section 6.5 reads. The permission functions are shared through the database, so its search and its page view would show a board as a block it does not know. The part is held while such a node runs, so this concerns a rollback only; the upgrade job checks the tree.
+- **D69. A saved block holds no board.** Comments and pages already refuse one.
 
 ## 15. Questions for the product owner
 

@@ -237,12 +237,12 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if p.Kind == KindWhiteboard {
-			return errWhiteboardText()
-		}
 		head, err := headVersion(ctx, tx, p)
 		if err != nil {
 			return err
+		}
+		if p.Kind == KindWhiteboard {
+			return errWhiteboardText()
 		}
 		if head != in.BaseVersion && !in.Overwrite {
 			return apperr.Conflict("version_conflict", "Someone else published this page while you were editing.")
