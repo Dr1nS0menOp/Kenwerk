@@ -18,19 +18,22 @@ describe('the row of tools (EDT-168, EDT-007)', () => {
       'link',
       'undo',
       'history',
+      'suggest',
       'last',
     ]);
   });
 
   it('folds nothing while everything fits', () => {
-    expect(foldedGroups(widths(10), FOLD_ORDER, 110, 40).size).toBe(0);
+    expect(foldedGroups(widths(10), FOLD_ORDER, 120, 40).size).toBe(0);
   });
 
-  it('folds the last group first, then History, link and the direct buttons from the end', () => {
-    expect([...foldedGroups(widths(10), FOLD_ORDER, 109, 0)]).toEqual(['last']);
-    expect([...foldedGroups(widths(10), FOLD_ORDER, 80, 0)]).toEqual(['last', 'history', 'link']);
+  it('folds the last group first, then Suggest changes, History, link and the direct buttons from the end', () => {
+    expect([...foldedGroups(widths(10), FOLD_ORDER, 119, 0)]).toEqual(['last']);
+    expect([...foldedGroups(widths(10), FOLD_ORDER, 100, 0)]).toEqual(['last', 'suggest']);
+    expect([...foldedGroups(widths(10), FOLD_ORDER, 80, 0)]).toEqual(['last', 'suggest', 'history', 'link']);
     expect([...foldedGroups(widths(10), FOLD_ORDER, 50, 0)]).toEqual([
       'last',
+      'suggest',
       'history',
       'link',
       'insert',
@@ -39,9 +42,19 @@ describe('the row of tools (EDT-168, EDT-007)', () => {
     ]);
   });
 
+  // The product owner keeps History apart from Suggest changes (spec 105, D12).
+  it('keeps History in the row where only Suggest changes must make room', () => {
+    const row = [
+      { id: 'style', width: 50 },
+      { id: 'history', width: 20 },
+      { id: 'suggest', width: 20 },
+    ];
+    expect([...foldedGroups(row, FOLD_ORDER, 85, 0)]).toEqual(['suggest']);
+  });
+
   it('makes room for the More button that folding brings', () => {
-    // 110 wide with room for 105: one group would fit, but More needs 40, so a fifth goes.
-    expect(foldedGroups(widths(10), FOLD_ORDER, 105, 40).size).toBe(5);
+    // 120 wide with room for 115: one group would fit, but More needs 40, so a fifth goes.
+    expect(foldedGroups(widths(10), FOLD_ORDER, 115, 40).size).toBe(5);
   });
 
   it('never folds the text style, which says where the cursor is', () => {

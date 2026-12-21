@@ -68,6 +68,8 @@ func TestAMoveTakesEveryRowOfTheBranchAlong(t *testing.T) {
 		VALUES ($1, $2, 'x', 'x', $3, $4, 'x', $5)`, uuid.New(), owner.id, child, space, uuid.New())
 	exec(`INSERT INTO access_requests (id, page_id, space_id, requester_id, kind, asked_id) VALUES ($1, $2, $3, $4, 'view', $5)`,
 		uuid.New(), child, space, editor.id, owner.id)
+	exec(`INSERT INTO page_proposals (id, origin_instance_id, page_id, space_id, author_id, kind) VALUES ($1, $2, $3, $4, $5, 'insert')`,
+		uuid.New(), uuid.New(), child, space, editor.id)
 
 	owner.ok("POST", "/api/v1/pages/"+top+"/move", map[string]any{"space_id": target})
 
@@ -88,7 +90,7 @@ func TestAMoveTakesEveryRowOfTheBranchAlong(t *testing.T) {
 		tables = append(tables, name)
 	}
 	rows.Close()
-	for _, want := range []string{"comments", "page_tasks", "notifications", "access_requests", "attachments"} {
+	for _, want := range []string{"comments", "page_tasks", "notifications", "access_requests", "attachments", "page_proposals"} {
 		if !has(tables, want) {
 			t.Fatalf("%s should be in the walk: %v", want, tables)
 		}

@@ -34,6 +34,7 @@ export function EditStrip({
   title,
   emoji,
   changed,
+  suggesting,
   together,
   link,
   state,
@@ -48,6 +49,8 @@ export function EditStrip({
   emoji: string;
   /** Whether a published page has changes that are not published yet. */
   changed: boolean;
+  /** Suggest changes is on: the mode shows in words, at every width (spec 105, 6.1). */
+  suggesting: boolean;
   together: Together | null;
   link: LinkState;
   state: SaveState;
@@ -66,6 +69,7 @@ export function EditStrip({
           {title || t('editor.titlePlaceholder')}
         </span>
         {changed && <span className="lozenge">{t('editor.unpublishedChanges')}</span>}
+        {suggesting && <span className="lozenge">{t('suggest.lozenge')}</span>}
         <PublicMark pageId={page.id} />
       </div>
       <div className="edit-strip-end">

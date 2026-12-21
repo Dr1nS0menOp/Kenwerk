@@ -412,6 +412,27 @@ a.file-tile:hover {
   text-decoration: line-through;
 }
 
+/* A paragraph break proposed, or proposed to go, sits before the block that carries it: a
+   pilcrow there in the added or removed colour. The card names it in words. */
+.prose [data-proposal='split']::before,
+.prose [data-proposal='join']::before {
+  content: '¶';
+  margin-inline-end: var(--space-1);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius);
+}
+
+.prose [data-proposal='split']::before {
+  color: var(--color-text-green);
+  background: var(--color-added);
+}
+
+.prose [data-proposal='join']::before {
+  color: var(--color-text-red);
+  background: var(--color-removed);
+  text-decoration: line-through;
+}
+
 /* The editor: a strip with the page's fate, the tools, then an open sheet. */
 .focus {
   min-inline-size: 0;

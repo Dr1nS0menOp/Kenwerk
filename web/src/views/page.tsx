@@ -13,6 +13,7 @@ import { CommentSection, CommentsPanel, commentsQuery } from '../components/comm
 import { NewThread, SelectionBar } from '../components/comments/selection-bar';
 import { commentsKey } from '../components/comments/thread';
 import { DocumentView } from '../components/editor/editor';
+import { ProposalsLine } from '../components/editor/proposal-tools';
 import { InstanceNote } from '../components/instance-note';
 import { contentsOf, jumpToComment, jumpToHeading, nextThread } from '../components/editor/outline';
 import { LabelBar } from '../components/page-labels';
@@ -356,6 +357,7 @@ export function PageView({ pageId }: { pageId: string }) {
             <Link href={pagePath(page.id, { screen: 'edit' })}>{t('page.draftExists')}</Link>
           </p>
         )}
+        {page.status !== 'draft' && <ProposalsLine page={page} />}
         {page.kind === 'link' && (
           <p>
             <a href={page.link_target} target="_blank" rel="noopener noreferrer">

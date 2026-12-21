@@ -14,18 +14,21 @@ export const ROW_GROUPS = [
   'link',
   'undo',
   'history',
+  'suggest',
   'last',
 ] as const;
 
 export type RowGroup = (typeof ROW_GROUPS)[number];
 
 /**
- * The order in which groups fold: the last group first, then History, link and the direct
- * buttons from the end (behaviour 13), then what is left from the end. The text style never
- * folds, because it says where the cursor is.
+ * The order in which groups fold: the last group first, then Suggest changes, History, link and
+ * the direct buttons from the end (behaviour 13), then what is left from the end. The text style
+ * never folds, because it says where the cursor is. Suggest changes folds before History so that
+ * a narrow row keeps History where it was before suggest mode (spec 105, D12).
  */
 export const FOLD_ORDER: RowGroup[] = [
   'last',
+  'suggest',
   'history',
   'link',
   'insert',

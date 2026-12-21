@@ -680,6 +680,29 @@ mutate "the dry run checks other answers than the real run" internal/templates/s
   's.replace("func (s *Service) CheckSet(ctx context.Context, c identity.Caller, id uuid.UUID, in SetInput) (SetCheck, error) {", "func (s *Service) CheckSet(ctx context.Context, c identity.Caller, id uuid.UUID, in SetInput) (SetCheck, error) {\n\tdelete(in.Answers, \"Size\")")' $app -run TestTheDryRunAndTheRealRunAgree
 mutate "the real run titles its pages otherwise than the dry run" internal/templates/sets.go \
   's.replace("Title: pp.Title,", "Title: strings.ToUpper(pp.Title),")' $app -run TestTheDryRunAndTheRealRunAgree
+# Suggest mode in the browser (spec 105, wave SG3): every own edit becomes a proposal while it is
+# on, what comes from elsewhere is left alone, the limit holds, own proposals are withdrawn, words
+# typed in another's proposal are not part of it, and a new shared draft is filled outside Undo.
+mutate_web "an edit in suggest mode is applied directly" src/components/editor/suggest-mode.ts \
+  's.replace("if (!this.storage.on) {", "if (true) {")' src/components/editor/suggest-mode.test.ts
+mutate_web "typing that the shared document brings is rewritten" src/components/editor/suggest-mode.ts \
+  's.replace("!tr.getMeta(ySyncPluginKey) \x26\x26", "")' src/components/editor/suggest-mode.test.ts
+mutate_web "a page takes more than 500 open proposals" src/components/editor/suggest-mode.ts \
+  's.replace("countProposals(result.tr.doc) > OPEN_LIMIT", "countProposals(result.tr.doc) > OPEN_LIMIT + 1")' src/components/editor/suggest-mode.test.ts
+mutate_web "words typed inside another person's proposal take its mark" src/components/editor/suggest-mode.ts \
+  's.replace("next(withoutInherited(state, transaction));", "next(transaction);")' src/components/editor/suggest-mode.test.ts
+mutate_web "rejecting one's own proposal is reported as a rejection" src/components/editor/proposal-facts.ts \
+  's.replace("withdraw: ids(found.filter((p) => p.by === me)),", "withdraw: [],")' src/components/editor/proposal-facts.test.ts
+mutate_web "a new shared draft is filled inside Undo" src/components/editor/together.tsx \
+  's.replace(".setMeta(\x27addToHistory\x27, false)", "")' src/components/editor/shared-base.test.ts
+mutate_web "one's own new paragraph turned into a heading loses its proposal" src/components/editor/suggest.ts \
+  's.replace("if (asPart) return asPart;", "")' src/components/editor/suggest.test.ts
+mutate_web "what the editor adds after one's own edit stays unmarked" src/components/editor/suggest-mode.ts \
+  's.replace("return tr.setMeta(SUGGEST_SKIP, true);", "return null;")' src/components/editor/suggest-mode.test.ts
+mutate_web "what the editor adds after another's edit is marked as well" src/components/editor/suggest-mode.ts \
+  's.replace("!isOwnEdit(root) ||", "")' src/components/editor/suggest-mode.test.ts
+mutate_web "History folds into More before Suggest changes does" src/components/editor/tool-fold.ts \
+  's.replace("\x27suggest\x27,\n  \x27history\x27,", "\x27history\x27,\n  \x27suggest\x27,")' src/components/editor/toolbar.test.ts
 mutate_web "the form lets a number over its highest through" src/template-fields.ts \
   's.replace("if (s.max !== undefined && parsed.n > s.max)", "if (false)")' src/template-fields.test.ts
 mutate_web "the form lets a link of any scheme through" src/template-fields.ts \
@@ -2550,7 +2573,7 @@ mutate "the Files screen orders names by date alone" internal/attachments/versio
 mutate "the box finds no near file names" internal/attachments/attachments.go \
   's.replace("len(found) >= limit || !search.NearLength(text)", "len(found) >= 0")' $app -run TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen
 mutate_web "a floating bar shows in a code block" src/components/editor/floating-bars.tsx \
-  's.replace("if (facts.empty || facts.inCode) return null;", "if (facts.empty) return null;")' src/components/editor/floating-bars.test.ts
+  's.replace("  if (facts.inCode) return null;\n", "")' src/components/editor/floating-bars.test.ts
 mutate_web "a new shared draft notes no version, so it agrees with any" src/components/editor/together.tsx \
   's.replace("meta.set(BASE_KEY, from.version);", "")' src/components/editor/shared-base.test.ts
 mutate_web "a shared draft trusts a noted value that is not a version" src/components/editor/together.tsx \
@@ -2566,7 +2589,7 @@ mutate_web "the editor notes no version after a publish of the shared draft" src
 mutate_web "a publish of the shared draft does not say it is one" src/components/editor/together.tsx \
   's.replace("shared_draft: together !== null,", "shared_draft: false,")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \
-  's.replace("if (facts.empty || facts.inCode) return null;", "if (facts.inCode) return null;")' src/components/editor/floating-bars.test.ts
+  's.replace("if (facts.node !== null || facts.empty) return", "if (facts.node !== null) return")' src/components/editor/floating-bars.test.ts
 mutate_web "a touch screen gets the bar over its own menu" src/components/editor/floating-bars.tsx \
   's.replace("placement: coarse ? (\x27bottom\x27 as const) : (\x27top\x27 as const),", "placement: \x27top\x27 as const,")' src/components/editor/floating-bars.test.ts
 mutate_web "the bar may cover the sticky row" src/components/editor/floating-bars.tsx \
@@ -4804,6 +4827,44 @@ mutate "an approver sees the proposals of a draft" internal/pages/approvals.go \
   's.replace("\t\tdoc, err = withoutProposals(doc)\n", "")' $app -run '^TestAnApprovalRoundAsksAboutADraftWithoutItsProposals$'
 mutate "suggest mode is turned on while an older release runs" internal/features/experimental.go \
   's.replace("ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}", "ExperimentalGuidedTemplates, ExperimentalVirusScanner}")' $app -run '^TestSuggestModeStaysOffWhileAnOlderReleaseRuns$'
+# Suggest mode, deciding (spec 105, wave SG3): only someone who may edit lists or decides; the
+# decider is always the caller; only its author withdraws a proposal; a closed proposal takes a
+# decision only from its closer and only soon after; a decision still in the text after five
+# seconds was undone; a credential never reports decisions as applied in an editor; a final
+# decision changes only soon after it; its decider may change their mind; a report that changes
+# nothing records nothing; a moved page records its decisions, and keeps its rows, in its new space.
+mutate "deciding without the edit check" internal/proposals/service.go \
+  's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestOnlySomeoneWhoMayEditListsOrDecidesProposals$'
+mutate "the list of proposals for someone who may not edit" internal/proposals/service.go \
+  's.replace("s.perms.RequirePage(ctx, s.pool, c.UserID, pageID, permissions.PageEdit, uuid.Nil)", "s.perms.RequirePage(ctx, s.pool, c.UserID, pageID, permissions.ActionPageView, uuid.Nil)")' $app -run '^TestOnlySomeoneWhoMayEditListsOrDecidesProposals$'
+mutate "a decision is recorded for another person than the caller" internal/proposals/decisions.go \
+  's.replace("outcome{state: stateOpen, decision: decision, by: caller}", "outcome{state: stateOpen, decision: decision, by: row.author}")' $app -run '^TestAReportBeforeTheStoreThatSeesTheProposalLeaveMakesItAccepted$'
+mutate "someone withdraws another person's proposal" internal/proposals/decisions.go \
+  's.replace("if row, ok := rows[id]; ok \x26\x26 row.author != caller {", "if row, ok := rows[id]; false \x26\x26 ok \x26\x26 row.author != caller {")' $app -run '^TestOnlyItsAuthorWithdrawsAProposal$'
+mutate "a closed proposal takes the decision of someone who did not close it" internal/proposals/decisions.go \
+  's.replace("if !slices.Contains(row.closers, caller) || !row.recent {", "if !row.recent {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
+mutate "a closed proposal takes a decision long after it closed" internal/proposals/decisions.go \
+  's.replace("if !slices.Contains(row.closers, caller) || !row.recent {", "if !slices.Contains(row.closers, caller) {")' $app -run '^TestAReportAfterTheStoreClosedAProposalUpgradesItOnlyForItsCloserAndSoon$'
+mutate "a final decision is replaced long after it" internal/proposals/decisions.go \
+  's.replace("if !row.recent || !replaces(row, decision, caller) {", "if !replaces(row, decision, caller) {")' $app -run '^TestAFinalDecisionIsReplacedOnlySoonAfterIt$'
+mutate "the person who decided cannot change their mind" internal/proposals/decisions.go \
+  's.replace("\tcase row.decidedBy == caller:\n\t\treturn true\n", "")' $app -run '^TestThePersonWhoDecidedMayChangeTheirMind$'
+mutate "a report that changes nothing is counted and audited" internal/proposals/decisions.go \
+  's.replace("\tcase row.decision == decision:\n\t\treturn false\n", "")' $app -run '^TestAReportThatChangesNothingRecordsNothing$'
+mutate "a decision is recorded without the space the page is in" internal/proposals/decisions.go \
+  's.replace("space, err := spaceOfPage(ctx, tx, r.PageID)", "space, err := uuid.Nil, error(nil)")' $app -run '^TestADecisionAfterAMoveIsRecordedInTheNewSpace$'
+mutate "the rows of proposals stay in the old space after a move" internal/proposals/proposals.go \
+  's.replace("UPDATE page_proposals SET space_id = $2 WHERE page_id = ANY($1)", "UPDATE page_proposals SET space_id = space_id WHERE page_id = ANY($1)")' $app -run '^TestAMoveTakesEveryRowOfTheBranchAlong$'
+mutate "a store right after a decision undoes it" internal/proposals/proposals.go \
+  's.replace("if r.decision == \x22\x22 || !r.staleDecision {", "if r.decision == \x22\x22 {")' $app -run '^TestAReportBeforeTheStoreThatSeesTheProposalLeaveMakesItAccepted$'
+mutate "a decision undone in the editor stays and credits its decider" internal/proposals/proposals.go \
+  's.replace("if r.decision == \x22\x22 || !r.staleDecision {", "if true {")' $app -run '^TestADecisionStillInTheTextAfterFiveSecondsWasUndone$'
+mutate "a later acceptance keeps the words a rejection removed" internal/proposals/decisions.go \
+  's.replace("return earlier == decisionAccepted \x26\x26 later == decisionRejected", "return false")' $app -run '^TestOfTwoDecisionsOnOneProposalTheOneThatRemovesWordsCounts$'
+mutate "a token reports decisions as applied in an editor" internal/httpapi/handlers_proposals.go \
+  's.replace("if in.Applied != nil \x26\x26 (p.ViaToken || p.Approved != nil) {", "if in.Applied != nil \x26\x26 p.Approved != nil {")' $app -run '^TestOnlyABrowserReportsDecisionsItApplied$'
+mutate "an approved pending run reports decisions as applied in an editor" internal/httpapi/handlers_proposals.go \
+  's.replace("(p.ViaToken || p.Approved != nil)", "p.ViaToken")' $httpapi -run '^TestOnlyABrowsersOwnRequestSaysItAppliedDecisions$'
 mutate_web "the editor keeps the words of a rejected addition" src/components/editor/proposals.ts \
   's.replace("if (removesText) goes = true;", "if (removesText) goes = false;")' src/components/editor/proposals.test.ts
 mutate_web "the editor joins no paragraph break that goes" src/components/editor/proposals.ts \
@@ -7114,6 +7175,8 @@ mutate "changing who is an administrator needs only the users scope" internal/ht
   's.replace(/("PUT \/api\/v1\/admin\/users\/\{id\}\/permissions":\s+)"admin\.permissions:write"/, "$1\"admin.users:write\"")' $httpapi -run '^(TestChangingAGlobalPermissionNeedsThePermissionsScope|TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames)$'
 mutate "the rule templates move to the page templates" internal/httpapi/scopes.go \
   's.replace(/("GET \/api\/v1\/rule-templates":\s+)"automation:read"/, "$1\"template:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
+mutate "the decisions on proposals move to page:read" internal/httpapi/scopes.go \
+  's.replace(/("POST \/api\/v1\/pages\/\{id\}\/proposals\/decisions":\s+)"page:write"/, "$1\"page:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
 mutate "a connection holds content:write beside what it was granted" internal/identity/tokens.go \
   's.replace("granted: GrantedScopes(stored),", "granted: GrantedScopes(append(stored, ScopeContentWrite)),")' $app -run '^TestAConnectionThatChangesSomethingStillNeedsTheScopeOfTheRoute$'
 mutate "a read-only instance leaves an assistant its exports" internal/httpapi/credentials.go \
