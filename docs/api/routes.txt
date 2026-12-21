@@ -617,7 +617,7 @@ PUT /api/v1/admin/export-policy                                session-only perm
 PUT /api/v1/admin/features                                     session-only permission:administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/groups/{id}/members/{user}                   session-only permission:administrator scope:admin.groups:write classic:admin:write ask
 PUT /api/v1/admin/groups/{id}/owners                           session-only permission:administrator scope:admin.groups:write classic:admin:write ask
-PUT /api/v1/admin/groups/{id}/permissions                      session-only permission:administrator scope:admin.groups:write classic:admin:write ask
+PUT /api/v1/admin/groups/{id}/permissions                      session-only permission:administrator scope:admin.permissions:write classic:admin:write ask
 PUT /api/v1/admin/header-footer                                sensitive permission:administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/log-level                                    session-only permission:administrator scope:admin.system:write classic:admin:write ask
 PUT /api/v1/admin/log-level/confirmed                          sensitive permission:system_administrator scope:admin.system:write classic:admin:write ask
@@ -635,7 +635,7 @@ PUT /api/v1/admin/settings/{section}/confirmed                 sensitive permiss
 PUT /api/v1/admin/spaces/{id}/storage-limit                    session-only permission:administrator scope:admin.content:write classic:admin:write ask
 PUT /api/v1/admin/template-review                              session-only permission:administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/users/{id}/expiry                            session-only permission:administrator scope:admin.users:write classic:admin:write ask
-PUT /api/v1/admin/users/{id}/permissions                       sensitive permission:administrator scope:admin.users:write classic:admin:write ask
+PUT /api/v1/admin/users/{id}/permissions                       sensitive permission:administrator scope:admin.permissions:write classic:admin:write ask
 PUT /api/v1/admin/users/{id}/signing                           sensitive permission:administrator scope:admin.users:write classic:admin:write ask
 PUT /api/v1/admin/workflow-templates/{id}                      session-only permission:administrator scope:admin.automation:write classic:admin:write ask
 PUT /api/v1/approvals/{id}/answer                              authenticated scope:workflow:write classic:content:write

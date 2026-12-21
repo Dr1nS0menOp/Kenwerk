@@ -166,9 +166,9 @@ The 74 scopes. "Routes" counts every route that names it, "token now" those a to
 | `notification` | read (3, 3), write (4, 4) | account | Your notifications and their settings | |
 | `preference` | read (4, 4), write (2, 2) | account | Your preferences, favourites, watches list, pulse | |
 | `admin.overview` | read (8, 4) | admin:read | Attention, summary, reports, security overview | administrator |
-| `admin.users` | read (7, 0), write (19, 0) | admin:read, admin:write | Users, sessions, invitations | administrator |
-| `admin.groups` | read (3, 0), write (7, 0) | admin | Groups | administrator |
-| `admin.permissions` | read (4, 1), write (7, 0) | admin | Global permissions, permission sets, roles | administrator |
+| `admin.users` | read (7, 0), write (18, 0) | admin:read, admin:write | Users, sessions, invitations; writing includes resetting a person's password and second factors and ending their sessions | administrator |
+| `admin.groups` | read (3, 0), write (6, 0) | admin | Groups, their members and owners | administrator |
+| `admin.permissions` | read (4, 1), write (9, 0) | admin | Global permissions of people and groups (who is an administrator), permission sets, roles | administrator |
 | `admin.settings` | read (17, 15), write (31, 0) | admin | Settings, features, look, mail, connections, contact, analytics | administrator, system_administrator |
 | `admin.content` | read (6, 4), write (16, 2) | admin | Templates of the instance, bundles, example space, recovering pages and spaces, storage, imports from Confluence | administrator |
 | `admin.automation` | read (7, 5), write (7, 0) | admin | Rules, runs and webhooks of the instance, workflow templates | administrator |
@@ -458,6 +458,7 @@ Decided on the product owner's behalf on 2026-12-20 while building TK2, may be o
 - **D27. Until TK3, MCP keeps the classic scopes of its tools.** A granular token is offered `call_api` (in its read-only form when it changes nothing), `get_pending_action`, and the tools whose classic scopes it holds; `describe_api` lists a route when the connection holds its granular scope or its classic scope and prints both. Every tool is an inner request under the router's own check, so a granular token reaches through `/mcp` exactly what it reaches through the API.
 - **D28. Connected apps stay classic until TK3.** `OfferedScopes`, the consent screen and `scopes_supported` keep the classic scopes; the granular scopes a new token may hold are a list of their own, so TK2 offers apps nothing new. The OAuth flow of `openapi.json` with the words of every scope comes with TK3.
 - **D29. What a new token stores.** The names chosen, each once, classic scopes first in their fixed order and granular ones in the catalogue's; `can_write` says whether it writes content in any way, through `content:write` or a granular scope inside it.
+- **D30. Changing someone's global permissions needs `admin.permissions:write`, not the scope of users or groups.** `PUT /admin/users/{id}/permissions` and `PUT /admin/groups/{id}/permissions` decide who is an administrator, so they sit with the other permission routes; a token of `admin.users:write` or `admin.groups:write` alone cannot ask for that. Both scopes keep the parent `admin:write`, so no classic token changes. Because a granular scope is exact (D6), moving a route later would take a right from tokens already made; this is the last cheap moment, before any granular token exists. The words of `admin.users` now say that writing includes resetting a person's password and second factors and ending their sessions, the levers to take over an account. Decided on the product owner's behalf on 2026-12-21, after the review of TK2.
 
 ## Questions for the product owner
 

@@ -271,7 +271,7 @@ Paths are relative to `/api/v1`.
 | `POST /imports/{id}/undo` | `import:write` | `content:write` | authenticated |
 | `POST /spaces/{id}/imports` | `import:write` | `content:write` | object:page.create |
 
-### `installation` (10 routes: installation:read)
+### `installation` (11 routes: installation:read)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -282,6 +282,7 @@ Paths are relative to `/api/v1`.
 | `GET /jobs/{id}` | `installation:read` | `content:read` | object:job.owner |
 | `GET /openapi.json` | `installation:read` | `content:read` | authenticated |
 | `GET /roles` | `installation:read` | `content:read` | authenticated |
+| `GET /scopes` | `installation:read` | (new in TK2) | authenticated |
 | `GET /start` | `installation:read` | `content:read` | authenticated |
 | `GET /system/capabilities` | `installation:read` | `content:read` | permission:use_product |
 | `GET /system/info` | `installation:read` | `content:read` | permission:use_product |
@@ -559,7 +560,7 @@ Paths are relative to `/api/v1`.
 | `GET /admin/summary` | `admin.overview:read` | `admin:read` | permission:administrator, session |
 | `GET /admin/trash/spaces` | `admin.overview:read` | `admin:read` | permission:administrator, session |
 
-### `admin.users` (26 routes: admin.users:read, admin.users:write)
+### `admin.users` (25 routes: admin.users:read, admin.users:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -581,7 +582,6 @@ Paths are relative to `/api/v1`.
 | `POST /admin/users/{id}/enable` | `admin.users:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/users/{id}/expiry` | `admin.users:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/users/{id}/handover` | `admin.users:write` | `admin:write` | permission:administrator, session, ask |
-| `PUT /admin/users/{id}/permissions` | `admin.users:write` | `admin:write` | permission:administrator, sensitive, ask |
 | `POST /admin/users/{id}/reset-mfa` | `admin.users:write` | `admin:write` | permission:administrator, sensitive, ask |
 | `POST /admin/users/{id}/reset-password` | `admin.users:write` | `admin:write` | permission:administrator, sensitive, ask |
 | `DELETE /admin/users/{id}/signing` | `admin.users:write` | `admin:write` | permission:administrator, session, ask |
@@ -590,7 +590,7 @@ Paths are relative to `/api/v1`.
 | `POST /admin/users/bulk` | `admin.users:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/users/import` | `admin.users:write` | `admin:write` | permission:administrator, session, ask |
 
-### `admin.groups` (10 routes: admin.groups:read, admin.groups:write)
+### `admin.groups` (9 routes: admin.groups:read, admin.groups:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -603,9 +603,8 @@ Paths are relative to `/api/v1`.
 | `DELETE /admin/groups/{id}/members/{user}` | `admin.groups:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/groups/{id}/members/{user}` | `admin.groups:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/groups/{id}/owners` | `admin.groups:write` | `admin:write` | permission:administrator, session, ask |
-| `PUT /admin/groups/{id}/permissions` | `admin.groups:write` | `admin:write` | permission:administrator, session, ask |
 
-### `admin.permissions` (11 routes: admin.permissions:read, admin.permissions:write)
+### `admin.permissions` (13 routes: admin.permissions:read, admin.permissions:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -615,6 +614,8 @@ Paths are relative to `/api/v1`.
 | `GET /admin/roles/{id}/holders` | `admin.permissions:read` | `admin:read` | permission:administrator |
 | `PUT /admin/permission-sets` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/permission-sets/{id}` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
+| `PUT /admin/users/{id}/permissions` | `admin.permissions:write` | `admin:write` | permission:administrator, sensitive, ask |
+| `PUT /admin/groups/{id}/permissions` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/role-assignments` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/roles` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/roles/{id}` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
@@ -882,4 +883,4 @@ Paths are relative to `/api/v1`.
 | `PATCH /scim/v2/Users/{id}` | SCIM token only |  |
 | `PUT /scim/v2/Users/{id}` | SCIM token only |  |
 
-In all: 598 routes with a granular scope and 102 outside the model, 700 routes.
+In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30); a test holds the route table to this inventory.

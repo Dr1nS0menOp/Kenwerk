@@ -3824,9 +3824,9 @@ mutate "/mcp takes a token of a connection past its end" internal/assistants/gra
 mutate "/mcp takes a token of a disabled person" internal/assistants/grants.go \
   's.replace("AND u.status = '"'"'active'"'"' AND (u.expires_at", "AND (u.expires_at")' $app -run '^TestAnEndedOrExpiredConnectionIsRefusedAtMCP$'
 mutate "a connection reaches every space" internal/assistants/grants.go \
-  's.replace("identity.ExpandScopes(g.Scopes), g.Spaces)", "identity.ExpandScopes(g.Scopes), nil)")' $app -run '^TestAConnectionReachesNoMoreThanItsScopesAndSpaces$'
+  's.replace("\t\tg.Scopes, g.Spaces)", "\t\tg.Scopes, nil)")' $app -run '^TestAConnectionReachesNoMoreThanItsScopesAndSpaces$'
 mutate "a connection holds more scopes than approved" internal/assistants/grants.go \
-  's.replace("identity.ExpandScopes(g.Scopes), g.Spaces)", "identity.ExpandScopes(append(g.Scopes, \"content:write\")), g.Spaces)")' $app -run '^TestAConnectionReachesNoMoreThanItsScopesAndSpaces$'
+  's.replace("\t\tg.Scopes, g.Spaces)", "\t\tappend(g.Scopes, \"content:write\"), g.Spaces)")' $app -run '^TestAConnectionReachesNoMoreThanItsScopesAndSpaces$'
 mutate "consent gives a scope the screen did not offer" internal/assistants/consent.go \
   's.replace("\t\tif !slices.Contains(offered, scope) {\n", "\t\tif false {\n")' $app -run '^TestReadingAdministrationIsOfferedOnlyToATrustedApp$'
 mutate "Cancel connects the app" internal/assistants/consent.go \
@@ -7106,6 +7106,16 @@ mutate "the classic filter lists tokens that hold granular scopes" internal/iden
   's.replace("($11 = \x27classic\x27 AND NOT t.scopes \x26\x26 $12::text[])", "($11 = \x27classic\x27 AND t.scopes \x26\x26 $12::text[])")' $app -run '^TestTheAdministrationListFiltersTokensByStyle$'
 mutate "the granular filter lists mixed tokens" internal/identity/token_list.go \
   's.replace("t.scopes \x26\x26 $12::text[] AND NOT t.scopes \x26\x26 $13::text[])", "t.scopes \x26\x26 $12::text[])")' $app -run '^TestTheAdministrationListFiltersTokensByStyle$'
+mutate "a granular scope of Administration passes a space limit" internal/identity/scope_catalogue.go \
+  's.replace("\tif family == familyAdministration {\n\t\tc |= ClassAdministration", "\tif false {\n\t\tc |= ClassAdministration")' $app -run '^TestAStoredGranularScopeOfAdministrationNeverPassesASpaceLimit$'
+mutate "deleting a comment moves to page:delete" internal/httpapi/scopes.go \
+  's.replace(/("DELETE \/api\/v1\/comments\/\{id\}":\s+)"comment:delete"/, "$1\"page:delete\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
+mutate "changing who is an administrator needs only the users scope" internal/httpapi/scopes.go \
+  's.replace(/("PUT \/api\/v1\/admin\/users\/\{id\}\/permissions":\s+)"admin\.permissions:write"/, "$1\"admin.users:write\"")' $httpapi -run '^(TestChangingAGlobalPermissionNeedsThePermissionsScope|TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames)$'
+mutate "a connection holds content:write beside what it was granted" internal/identity/tokens.go \
+  's.replace("granted: GrantedScopes(stored),", "granted: GrantedScopes(append(stored, ScopeContentWrite)),")' $app -run '^TestAConnectionThatChangesSomethingStillNeedsTheScopeOfTheRoute$'
+mutate "a read-only instance leaves an assistant its exports" internal/httpapi/credentials.go \
+  's.replace("\tcase mode == settings.AssistantsReadOnly \x26\x26 identity.ScopeIs(scope, identity.ClassExports):\n", "\tcase false:\n")' $app -run '^TestAReadOnlyInstanceRefusesAnAssistantEveryExport$'
 mutate "describe_api offers a route only by its granular scope" internal/mcp/catalogue_api.go \
   's.replace(" || slices.Contains(held, r.ClassicScope)", "")' $app -run '^TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches$'
 

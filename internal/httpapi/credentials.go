@@ -90,7 +90,7 @@ func (s *Server) tokenMayGoOn(w http.ResponseWriter, r *http.Request, a Access, 
 	if p.Spaces != nil && (spaceBoundless[r.Pattern] || identity.IsAdminScope(a.scope)) {
 		return s.refuseToken(w, r, p, a.scope, "token_spaces", "This token is limited to some spaces, and this is not in one.")
 	}
-	if p.Assistant && !s.assistantMayGoOn(w, r) {
+	if p.Assistant && !s.assistantMayGoOn(w, r, a.scope) {
 		return false
 	}
 	p.UsesOldWrite = p.HeldThroughOldWrite(a.scope)
@@ -98,8 +98,10 @@ func (s *Server) tokenMayGoOn(w http.ResponseWriter, r *http.Request, a Access, 
 }
 
 // assistantMayGoOn applies what holds for every credential of an assistant, whatever its scopes:
-// the instance's switch (spec 096, D30). It answers the request when it refuses.
-func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request) bool {
+// the instance's switch (spec 096, D30). A read-only instance leaves an assistant what neither
+// changes nor exports (spec 129, D22), so an export is refused though it is a read. It answers the
+// request when it refuses.
+func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request, scope string) bool {
 	mode, err := s.assistantsMode(r.Context())
 	if err != nil {
 		s.internalError(w, r, err)
@@ -109,6 +111,8 @@ func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request) bool {
 	case mode == settings.AssistantsOff:
 		writeError(w, http.StatusForbidden, "assistants_off", "An administrator turned assistants off.")
 	case mode == settings.AssistantsReadOnly && !isRead(r):
+		writeError(w, http.StatusForbidden, "assistants_read_only", "An administrator set assistants to read only.")
+	case mode == settings.AssistantsReadOnly && identity.ScopeIs(scope, identity.ClassExports):
 		writeError(w, http.StatusForbidden, "assistants_read_only", "An administrator set assistants to read only.")
 	default:
 		return true

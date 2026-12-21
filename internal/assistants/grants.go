@@ -272,7 +272,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (identity.Prin
 		return identity.Principal{}, err
 	}
 	p := identity.GrantPrincipal(u, identity.GrantRef{ID: g.ID, ClientID: g.ClientID, ClientName: g.ClientName},
-		identity.ExpandScopes(g.Scopes), g.Spaces)
+		g.Scopes, g.Spaces)
 	if g.LastUsedAt == nil || time.Since(*g.LastUsedAt) > grantUseEvery {
 		if err := s.noteUse(ctx, p); err != nil {
 			return identity.Principal{}, err

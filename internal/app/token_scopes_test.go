@@ -299,6 +299,30 @@ func TestAReadOnlyInstanceTreatsAGranularAssistantAsItsClassicEqual(t *testing.T
 	}
 }
 
+// TestAReadOnlyInstanceRefusesAnAssistantEveryExport: the switch leaves an assistant what neither
+// changes nor exports (spec 129, D22), so an export is refused though it is a GET, for both styles.
+func TestAReadOnlyInstanceRefusesAnAssistantEveryExport(t *testing.T) {
+	e := newEnv(t)
+	w := e.scopeWorld()
+	root := e.user("root@example.com", identity.AllGlobalPermissions...)
+	granular := assistantToken(w.owner, []string{"page:read", "page:export", "space:export", "template:export", "space-audit:export"}, "")
+	classic := assistantToken(w.owner, []string{"content:read", "content:export"}, "")
+	root.ok("PUT", "/api/v1/admin/settings/assistants", map[string]any{"mode": "read_only"})
+	some := ids.New().String()
+	for _, path := range []string{"/api/v1/pages/" + w.page + "/export.zip", "/api/v1/pages/" + w.page + "/export.md",
+		"/api/v1/spaces/" + w.space + "/export.zip", "/api/v1/exports/" + some + "/file", "/api/v1/templates/" + some + "/export",
+		"/api/v1/spaces/" + w.space + "/auditor-export"} {
+		for style, token := range map[string]string{"granular": granular, "classic": classic} {
+			if status, out := e.bearer("GET", path, token, ""); status != 403 || !strings.Contains(out, "assistants_read_only") {
+				t.Errorf("a %s assistant exports %s on a read-only instance: %d %.120s", style, path, status, out)
+			}
+		}
+	}
+	if status, out := e.bearer("GET", "/api/v1/pages/"+w.page, granular, ""); status != 200 {
+		t.Fatalf("a read is refused on a read-only instance: %d %.120s", status, out)
+	}
+}
+
 func TestAStoredGranularScopeOfAdministrationNeverPassesASpaceLimit(t *testing.T) {
 	e := newEnv(t)
 	admin := e.user("admin@example.com", identity.PermUseProduct, identity.PermCreateSpace, identity.PermAdministrator)

@@ -63,6 +63,72 @@ func TestEveryRouteScopeLiesInsideTheClassicScopeTheRouteHadBefore(t *testing.T)
 	}
 }
 
+// routeInventory is the path of spec 129's table of every route and its granular scope.
+const routeInventory = "../../docs/specs/129-api-token-scopes/01-route-inventory.md"
+
+// inventoryScopes reads the granular scope the inventory names for each route, keyed as the
+// route table keys it.
+func inventoryScopes(t *testing.T) map[string]string {
+	t.Helper()
+	f, err := os.Open(routeInventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	out := map[string]string{}
+	lines := bufio.NewScanner(f)
+	for lines.Scan() {
+		// A row of a resource: | `METHOD /path` | `resource:action` | ...
+		cells := strings.Split(lines.Text(), "|")
+		if len(cells) < 4 {
+			continue
+		}
+		route, scope := strings.Trim(strings.TrimSpace(cells[1]), "`"), strings.Trim(strings.TrimSpace(cells[2]), "`")
+		method, path, found := strings.Cut(route, " ")
+		if !found || !identity.IsGranularScope(scope) {
+			continue
+		}
+		out[method+" /api/v1"+path] = scope
+	}
+	if err := lines.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames freezes the granular table as the
+// classic copy freezes the parents: a route moved to another scope inside the same parent, such
+// as comment:delete to page:delete, changes the inventory of the spec too, or fails here.
+func TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames(t *testing.T) {
+	listed := inventoryScopes(t)
+	if len(listed) < 590 {
+		t.Fatalf("the inventory names %d routes with a granular scope; is %s still a table?", len(listed), routeInventory)
+	}
+	for pattern, scope := range routeScopes {
+		if !identity.IsGranularScope(scope) {
+			continue
+		}
+		if listed[pattern] != scope {
+			t.Errorf("%s has %s, the inventory names %q", pattern, scope, listed[pattern])
+		}
+	}
+	for pattern, scope := range listed {
+		if _, ok := routeScopes[pattern]; !ok {
+			t.Errorf("the inventory names %s (%s), which the route table does not hold", pattern, scope)
+		}
+	}
+}
+
+// TestChangingAGlobalPermissionNeedsThePermissionsScope: who may be an administrator is a change
+// of permissions, not of a user or a group (spec 129, D30).
+func TestChangingAGlobalPermissionNeedsThePermissionsScope(t *testing.T) {
+	for _, pattern := range []string{"PUT /api/v1/admin/users/{id}/permissions", "PUT /api/v1/admin/groups/{id}/permissions"} {
+		if got := routeScopes[pattern]; got != "admin.permissions:write" {
+			t.Errorf("%s needs %s, want admin.permissions:write", pattern, got)
+		}
+	}
+}
+
 // TestEveryRouteIsClassified: every line of the table names a granular scope of the catalogue,
 // scope:none or scope:any, and never a classic scope or a name the catalogue does not know.
 func TestEveryRouteIsClassified(t *testing.T) {

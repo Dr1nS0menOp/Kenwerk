@@ -1622,10 +1622,10 @@
         "tags": [
           "admin"
         ],
-        "x-access": "session-only permission:administrator scope:admin.groups:write classic:admin:write ask",
+        "x-access": "session-only permission:administrator scope:admin.permissions:write classic:admin:write ask",
         "x-ask": true,
         "x-classic-scope": "admin:write",
-        "x-scope": "admin.groups:write"
+        "x-scope": "admin.permissions:write"
       }
     },
     "/api/v1/admin/header-footer": {
@@ -3825,10 +3825,10 @@
         "tags": [
           "admin"
         ],
-        "x-access": "sensitive permission:administrator scope:admin.users:write classic:admin:write ask",
+        "x-access": "sensitive permission:administrator scope:admin.permissions:write classic:admin:write ask",
         "x-ask": true,
         "x-classic-scope": "admin:write",
-        "x-scope": "admin.users:write"
+        "x-scope": "admin.permissions:write"
       }
     },
     "/api/v1/admin/users/{id}/reach": {
