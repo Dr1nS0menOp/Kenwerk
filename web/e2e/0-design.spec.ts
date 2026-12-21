@@ -2673,11 +2673,45 @@ test.describe('the look of every kind of screen', () => {
           key: string;
         };
         spaceKey = space.key;
+        // A rule runs for every event it finds when the event is handled, which is a moment after the
+        // change that made it. A rule made right after a page is published would run for that page, and
+        // its list would show a Last run where the picture shows Never. This one is made first, never
+        // acts, and goes once it has seen the page: the rule of the pictures is made after that.
+        const barrier = await setup.request.post(`/api/v1/spaces/${spaceId}/rules`, {
+          data: {
+            name: 'Wait for the events',
+            enabled: true,
+            definition: {
+              trigger: { kind: 'page.published' },
+              conditions: { kind: 'title_contains', value: 'no page has this title' },
+              actions: [{ type: 'add_label', label: 'new' }],
+            },
+          },
+        });
+        expect(barrier.status(), await barrier.text()).toBe(201);
+        const barrierId = ((await barrier.json()) as { id: string }).id;
         reportedPage = await publishedPage(setup, spaceId, 'Coffee rota', 'x');
         const reader = await newReaderPage(browser, 'light');
         const viewed = await reader.request.post(`/api/v1/pages/${reportedPage}/views`, { data: {} });
         expect(viewed.ok(), await viewed.text()).toBeTruthy();
         await reader.context().close();
+        await expect
+          .poll(
+            async () => {
+              const res = await setup.request.get(`/api/v1/spaces/${spaceId}/runs`);
+              const { runs } = (await res.json()) as {
+                runs: { rule_id: string; page_id?: string; finished_at: string | null }[];
+              };
+              return runs.some(
+                (run) =>
+                  run.rule_id === barrierId && run.page_id === reportedPage && run.finished_at !== null,
+              );
+            },
+            { timeout: 30_000 },
+          )
+          .toBe(true);
+        const gone = await setup.request.delete(`/api/v1/rules/${barrierId}`);
+        expect(gone.ok(), await gone.text()).toBeTruthy();
         const made = await setup.request.post(`/api/v1/spaces/${spaceId}/rules`, {
           data: {
             name: 'Label new pages',
