@@ -2473,13 +2473,119 @@ mutate_web "the create menu offers a page to anyone who may not create pages" sr
 mutate_web "the create menu draws a line around a group with nothing in it" src/create-catalogue.ts \
   's.replace("groups.filter((group) => group.length > 0)", "groups")' src/create-catalogue.test.ts
 mutate_web "the create menu puts the folder and the link before the kinds" src/create-catalogue.ts \
-  's.replace("[[\x27template\x27], [\x27page\x27, \x27database\x27], [\x27folder\x27, \x27link\x27]]", "[[\x27template\x27], [\x27folder\x27, \x27link\x27], [\x27page\x27, \x27database\x27]]")' src/create-catalogue.test.ts
+  's.replace("[[\x27template\x27], [\x27page\x27, \x27database\x27, \x27smartLink\x27], [\x27folder\x27, \x27link\x27]]", "[[\x27template\x27], [\x27folder\x27, \x27link\x27], [\x27page\x27, \x27database\x27, \x27smartLink\x27]]")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a blog post to anyone who may not write one" src/create-catalogue.ts \
   's.replace("if (extras.blog \x26\x26 mayCreate(scope.can, \x27post\x27)) added", "if (extras.blog) added")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a blog post in a space with no blog" src/create-catalogue.ts \
   's.replace("if (extras.blog \x26\x26 mayCreate(scope.can, \x27post\x27)) added", "if (mayCreate(scope.can, \x27post\x27)) added")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a new space to anyone who may not make one" src/create-catalogue.ts \
   's.replace("if (extras.canCreateSpace) added", "added")' src/create-catalogue.test.ts
+
+# Wave CR2 (spec 127): smart links and the preview gateway.
+mutate "a preview is fetched over plain http" internal/outward/preview.go \
+  's.replace("u.Scheme != \"https\" || u.Opaque", "u.Opaque")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
+mutate "a preview takes an address with a name and a password" internal/outward/preview.go \
+  's.replace("|| u.User != nil ||", "||")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
+mutate "a preview takes any port" internal/outward/preview.go \
+  's.replace(" || (u.Port() != \"\" && u.Port() != \"443\")", "")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
+mutate "a preview is fetched from an address in numbers" internal/outward/preview.go \
+  's.replace("netip.ParseAddr(host); err == nil {", "netip.ParseAddr(host); err == nil \x26\x26 host == \"\" {")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused|TestADomainForPreviewsIsOneNameAnOrganisationHolds)$'
+mutate "a name that ends in a number is a domain" internal/outward/preview.go \
+  's.replace("len(labels) > 1 && top[0] >= \x27a\x27 && top[0] <= \x27z\x27", "len(labels) > 1 && top != \"\"")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused|TestADomainForPreviewsIsOneNameAnOrganisationHolds)$'
+mutate "an allowed domain covers a name that only ends the same" internal/outward/preview.go \
+  's.replace("strings.HasSuffix(host, \".\"+d)", "strings.HasSuffix(host, d)")' ./internal/outward/ -run '^(TestAPreviewAddressOutsideTheAllowedDomainsIsRefused|TestAnAllowedDomainCoversItselfAndEveryNameBelowIt)$'
+mutate "a preview is fetched from a domain nobody allowed" internal/outward/preview.go \
+  's.replace("\tif domain == \"\" {", "\tif len(domain) < 0 {")' ./internal/outward/ -run '^(TestAPreviewAddressOutsideTheAllowedDomainsIsRefused)$'
+mutate "a preview is fetched from this installation" internal/outward/preview.go \
+  's.replace("if s.isOwnOrUnclear(u) || s.options.isThisMachine(host) {", "if false {")' ./internal/outward/ -run '^(TestThePreviewOfThisInstallationIsRefused)$'
+mutate "the picture of a preview comes from any allowed domain" internal/outward/preview.go \
+  's.replace("\tif len(reference) > maxPreviewAddress {", "\tif u, err := a.url.Parse(reference); err == nil {\n\t\treturn PreviewAddress{url: u, domain: a.domain}, nil\n\t}\n\tif len(reference) > maxPreviewAddress {")' ./internal/outward/ -run '^(TestAPictureOfAPreviewStaysWithinTheDomainOfItsPage)$'
+mutate "an ending under which anyone registers is allowed for previews" internal/outward/preview.go \
+  's.replace("managed && ending == host", "managed && ending == \"\"")' ./internal/outward/ -run '^(TestADomainForPreviewsIsOneNameAnOrganisationHolds)$'
+mutate "the own host is allowed for previews" internal/outward/preview.go \
+  's.replace("s.ownHost == \"\" || host == s.ownHost ||", "s.ownHost == \"\" ||")' ./internal/outward/ -run '^(TestADomainForPreviewsIsOneNameAnOrganisationHolds|TestThePreviewOfThisInstallationIsRefused)$'
+mutate "a preview reaches a private address where other calls may" internal/outward/preview.go \
+  's.replace("s.connection(a.url, false)", "s.connection(a.url, s.options.AllowPrivate)")' ./internal/outward/ -run '^(TestAPreviewReachesOnlyPublicAddressesWhateverTheInstanceAllows)$'
+mutate "a preview reaches this machine" internal/outward/preview.go \
+  's.replace("\tc.o.RefuseLoopback = true\n", "")' ./internal/outward/ -run '^(TestAPreviewReachesOnlyPublicAddressesWhateverTheInstanceAllows)$'
+mutate "a preview fills the book of TLS notes" internal/outward/preview.go \
+  's.replace("\tc.o.TLSNotes = nil\n", "")' ./internal/outward/ -run '^(TestAPreviewLeavesNoNoteOfItsTLS)$'
+mutate "a preview asks for a compressed answer" internal/outward/preview.go \
+  's.replace("\"Accept-Encoding\": {\"identity\"}", "\"Accept-Encoding\": {\"gzip\"}")' ./internal/outward/ -run '^(TestAPreviewSendsNothingButTheAddressAndFixedHeaders)$'
+mutate "a compressed answer is taken for a page" internal/outward/preview.go \
+  's.replace("return PreviewCompressed\n", "return nil\n")' ./internal/outward/ -run '^(TestAnAnswerThatIsNotThePageItselfIsRefused)$'
+mutate "a redirect is taken for a page that is not there" internal/outward/preview.go \
+  's.replace("return PreviewRedirected\n", "return PreviewStatus\n")' ./internal/outward/ -run '^(TestAnAnswerThatIsNotThePageItselfIsRefused)$'
+mutate "an answer other than 200 is a preview" internal/outward/preview.go \
+  's.replace("\tcase resp.StatusCode != http.StatusOK:", "\tcase resp.StatusCode < 0:")' ./internal/outward/ -run '^(TestAnAnswerThatIsNotThePageItselfIsRefused)$'
+mutate "a page over the limit is a preview" internal/outward/preview.go \
+  's.replace("if int64(len(body)) > want.most {", "if len(body) < 0 {")' ./internal/outward/ -run '^(TestAnAnswerThatIsNotThePageItselfIsRefused)$'
+mutate "a file that is no page is read as one" internal/outward/preview.go \
+  's.replace("\t}\n\treturn PreviewWrongContent\n}", "\t}\n\treturn nil\n}")' ./internal/outward/ -run '^(TestAnAnswerThatIsNotThePageItselfIsRefused)$'
+mutate "a preview waits for a site without end" internal/outward/preview.go \
+  's.replace("c.previewTransport(), PreviewTime)", "c.previewTransport(), 0)")' ./internal/outward/ -run '^(TestASlowAnswerEndsWithTheTimeOfThePreview)$'
+mutate "a refused address gives a preview" internal/linkpreview/linkpreview.go \
+  's.replace("return a, err == nil, nil", "return a, true, nil")' ./internal/linkpreview/ -run '^(TestAnAddressOutsideTheListIsNotAsked)$'
+mutate "more than thirty fetches go out in a minute" internal/linkpreview/linkpreview.go \
+  's.replace("maxFetchesAMinute = 30", "maxFetchesAMinute = 31")' ./internal/linkpreview/ -run '^(TestThe31stFetchInAMinuteIsNotMade)$'
+mutate "a picture does not count as a fetch" internal/linkpreview/linkpreview.go \
+  's.replace("\tif err := s.takeTurn(ctx); err != nil {\n\t\treturn nil, err\n\t}\n", "")' ./internal/linkpreview/ -run '^(TestThe31stFetchInAMinuteIsNotMade|TestAPreviewWithoutItsPictureForTheLimitIsTriedAgainAfterAnHour)$'
+mutate "a node fetches without a bound at once" internal/linkpreview/linkpreview.go \
+  's.replace("make(chan struct{}, maxAtOnce)", "make(chan struct{}, 1000)")' ./internal/linkpreview/ -run '^(TestANodeFetchesAFewAtATimeAndMakesNobodyWait)$'
+mutate "a reader who leaves ends the fetch" internal/linkpreview/linkpreview.go \
+  's.replace("context.WithTimeout(context.WithoutCancel(ctx), leaseFor)", "context.WithTimeout(ctx, leaseFor)")' ./internal/linkpreview/ -run '^(TestAFetchGoesOnWhenItsReaderLeaves)$'
+mutate "a failed fetch is kept for a day" internal/linkpreview/linkpreview.go \
+  's.replace("return found{keep: keptShort}, nil", "return found{keep: keptFor}, nil")' ./internal/linkpreview/ -run '^(TestAPageThatIsRefusedGivesNothingAndIsNotAskedAgainAtOnce)$'
+mutate "two readers of a card fetch its page twice" internal/linkpreview/store.go \
+  's.replace(" AND (link_previews.fetching_until IS NULL OR link_previews.fetching_until <= now())`", "`")' ./internal/linkpreview/ -run '^(TestTwoReadersOfACardFetchItsPageOnce)$'
+mutate "the picture of a domain off the list is still served" internal/linkpreview/store.go \
+  's.replace("\tif !ok {\n\t\treturn nil, \"\", apperr.NotFound()\n\t}\n\terr = s.pool", "\t_ = ok\n\terr = s.pool")' ./internal/linkpreview/ -run '^(TestADomainThatLeavesTheListTakesItsPreviewsAlong|TestWithNoDomainAllowedNothingOutsideIsAsked)$'
+mutate "a domain stays on the list after it was taken off" internal/linkpreview/store.go \
+  's.replace("DELETE FROM link_preview_domains WHERE NOT domain = ANY ($1)", "DELETE FROM link_preview_domains WHERE false AND NOT domain = ANY ($1)")' ./internal/linkpreview/ -run '^(TestADomainThatLeavesTheListTakesItsPreviewsAlong|TestTheListOfDomainsIsCheckedBoundedAndRecorded)$'
+mutate "a change of the preview domains is recorded under another name" internal/linkpreview/store.go \
+  's.replace("\"link_previews.domains_changed\"", "\"link_previews.changed\"")' ./internal/linkpreview/ -run '^(TestTheListOfDomainsIsCheckedBoundedAndRecorded)$'
+mutate "the list of preview domains has no limit" internal/linkpreview/store.go \
+  's.replace("if len(domains) > maxDomains {", "if len(domains) < 0 {")' ./internal/linkpreview/ -run '^(TestTheListOfDomainsIsCheckedBoundedAndRecorded)$'
+mutate "old previews are never removed" internal/linkpreview/store.go \
+  's.replace("DELETE FROM link_previews WHERE expires_at <= now()", "DELETE FROM link_previews WHERE false AND expires_at <= now()")' ./internal/linkpreview/ -run '^(TestOldPreviewsAreRemoved)$'
+mutate "the body of a page names its card" internal/linkpreview/parse.go \
+  's.replace("return t.DataAtom == atom.Body ||", "return")' ./internal/linkpreview/ -run '^(TestOnlyTheHeadOfAPageNamesItsCard)$'
+mutate "a page keeps its reading order marks in a card" internal/linkpreview/parse.go \
+  's.replace("plaintext.WithoutDirectionMarks(text)", "plaintext.WithoutDirectionMarks(\"\")+text")' ./internal/linkpreview/ -run '^(TestTheWordsOfAPageAreOneLineOfPlainText)$'
+mutate "a long text of a page is kept whole" internal/linkpreview/parse.go \
+  's.replace("len(runes) > maxWords", "len(runes) < 0")' ./internal/linkpreview/ -run '^(TestALongTextOfAPageIsCut)$'
+mutate "a page without an end of its head is read whole" internal/linkpreview/parse.go \
+  's.replace("for range maxTokens {", "for {")' ./internal/linkpreview/ -run '^(TestAPageThatNeverEndsItsHeadIsReadUpToALimit)$'
+mutate "a picture is decoded whatever its size" internal/linkpreview/picture.go \
+  's.replace("if err != nil || !isShownSize(size) {", "if err != nil {")' ./internal/linkpreview/ -run '^(TestAFileThatIsNoPictureOfAShownSizeIsRefused)$'
+mutate "a picture may hold any number of pixels" internal/linkpreview/picture.go \
+  's.replace(" &&\n\t\tsize.Width*size.Height <= maxPicturePixels", "")' ./internal/linkpreview/ -run '^(TestAFileThatIsNoPictureOfAShownSizeIsRefused)$'
+mutate "drawing a picture goes on after its time" internal/linkpreview/picture.go \
+  's.replace("\tif err := u.ctx.Err(); err != nil {\n\t\treturn 0, err\n\t}\n", "")' ./internal/linkpreview/ -run '^(TestDrawingAPictureEndsWithTheTimeOfThePreview)$'
+mutate "someone who may not make a smart link causes a fetch" internal/pages/smart_link.go \
+  's.replace("if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, in.SpaceID, permissions.CreatePermission(in.Kind)); err != nil {", "if err := error(nil); err != nil {")' $app -run '^(TestOnlyThoseWhoMayMakeOrSeeASmartLinkCauseAFetch)$'
+mutate "someone who may not see a smart link sees its preview" internal/pages/smart_link.go \
+  's.replace("if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^(TestOnlyThoseWhoMayMakeOrSeeASmartLinkCauseAFetch|TestADeletedEntryAndADomainOffTheListShowNothingMore)$'
+mutate "an ordinary link entry has a preview" internal/pages/smart_link.go \
+  's.replace("p.Kind != KindLink || p.LinkDisplay != DisplayCard", "p.Kind != KindLink")' $app -run '^(TestAnEntryThatIsNoSmartLinkHasNoPreview)$'
+mutate "a reader turns a link entry into a smart link" internal/pages/smart_link.go \
+  's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^(TestALinkEntryAndASmartLinkTurnIntoEachOther)$'
+mutate "a page becomes a smart link by its display alone" internal/pages/smart_link.go \
+  's.replace("\t\tif p.Kind != KindLink {\n\t\t\treturn apperr.Conflict", "\t\tif len(p.Kind) < 0 {\n\t\t\treturn apperr.Conflict")' $app -run '^(TestALinkEntryAndASmartLinkTurnIntoEachOther)$'
+mutate "a copy of a smart link is an ordinary link" internal/pages/tree.go \
+  's.replace("link: p.LinkTarget, display: p.LinkDisplay", "link: p.LinkTarget")' $app -run '^(TestACopyOfASmartLinkIsASmartLink)$'
+mutate "anyone changes the preview domains" internal/httpapi/handlers_previews.go \
+  's.replace("\"PUT /api/v1/admin/link-preview-domains\", SessionOnly(system)", "\"PUT /api/v1/admin/link-preview-domains\", SessionOnly(Authenticated())")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
+mutate "a token changes the preview domains" internal/httpapi/handlers_previews.go \
+  's.replace("SessionOnly(system)", "system")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
+mutate "a body without a list empties the preview domains" internal/httpapi/handlers_previews.go \
+  's.replace("\tif in.Domains == nil {\n\t\ts.fail(w, r, apperr.Invalid(\"Send the list of domains, empty for none.\"))\n\t\treturn\n\t}\n", "\tif in.Domains == nil {\n\t\tin.Domains = &[]string{}\n\t}\n")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
+mutate_web "a smart link opens its address from the tree" src/components/tree-model.ts \
+  's.replace("node.kind === \x27link\x27 && node.link_display !== \x27card\x27", "node.kind === \x27link\x27")' src/components/tree.test.ts
+mutate_web "an address that only begins like this installation is one here" src/addresses.ts \
+  's.replace("startsWith(`${origin}/`)", "startsWith(origin)")' src/addresses.test.ts
+mutate_web "the create menu forgets the smart link" src/create-catalogue.ts \
+  's.replace(", \x27smartLink\x27]", "]")' src/create-catalogue.test.ts
 
 # Wave SX (spec 046): the witness of the audit log outside the database, and the stop
 # on password login after 100 wrong passwords in a row (ADR-038, ADR-039).

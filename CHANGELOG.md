@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Added: smart links, and previews of outside pages that an administrator allows (wave CR2)
+- **Smart link** in the create menu, after Database: an item of the tree that opens in Kenwerk as a card with the title, description and picture of the page it leads to, and an **Open** button. A link and a smart link turn into each other from their menu. For a page of Kenwerk itself the card shows only what its reader may see
+- **Nothing outside is read until a system administrator allows a domain,** under Administration, Outgoing calls. Kenwerk's own server then reads the title, description and picture, keeps them for a day and serves the picture itself, so a reader's browser never asks the other site. Redirects, private addresses, large answers and pictures other than PNG, JPEG or GIF are refused, and the card then shows the plain address ([administration.md](docs/guide/administration.md#outgoing-calls))
+- API: `display` when making a link and in `POST /pages/{id}/kind`, `GET /pages/{id}/preview` and its picture, and `GET` and `PUT /admin/link-preview-domains`. An assistant makes a smart link with `create_page`
+- The setting "Outside addresses allowed in link cards and embeds" is now called "Outside addresses allowed in embeds"; what it holds is unchanged
+- Upgrade impact: migration 0120 adds a column and three tables and runs by itself. Nothing is read from outside until a domain is allowed. A firewall on the way out must let the server reach the domains you allow, on port 443
+
 ## 0.2.1 (2026-12-22)
 The third public test release of Kenwerk, made before 1.0. Like 0.2.0 it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)). It is the state of `main` on this day. It brings a security update of Node, and also everything that was added since 0.2.0.
 

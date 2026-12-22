@@ -188,6 +188,9 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `automation_secrets` | S | `secret`, `old_secret`: the signing secrets of the outgoing calls of a rule, sealed with the rule's id (spec 121, AU10) |
 | `automation_hooks` | S | `token_hash` |
 | `outgoing_hosts` | O | `added_by` is P |
+| `link_preview_domains` | O | The domains an administrator allowed for link previews (spec 127) |
+| `link_previews` | C | `title`, `description`, `site_name`, `picture`: what an outside page says of itself, for about a day. The address is kept as a hash, and no person |
+| `link_preview_pace` | O | The times of the last fetches |
 | `outbox_events`, `event_log`, `event_cursors`, `event_head`, `event_retries`, `event_transport` | O | Ids and small fields, never text (SEC-009) |
 | `event_failures` | O | `payload`, `error` |
 | `jobs` | O | `payload`, `result`; `created_by` is P |

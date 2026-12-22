@@ -127,7 +127,7 @@
 - **ADM-021** · built · Which features are on: comments, reactions, blogs, invitations, personal spaces, self sign-up, analytics, automation.
 - **ADM-022** · partly · Default language and time zone for new users. Built: the setting. Still open: giving it to new people, since empty means the zone of the device.
 - **ADM-023** · built · The default set of permissions for new spaces.
-- **ADM-024** · built · Allowed outside addresses for link cards and embeds (EDT-067), empty by default.
+- **ADM-024** · built · Allowed outside addresses for embeds, and the domains smart links and link cards may show (EDT-067), each a list of its own that is empty by default.
 - **ADM-025** · built · Audit retention: at least one year by default, adjustable by a system administrator.
 - **ADM-026** · built · Draft retention (PAG-019).
 - **ADM-027** · built · Whether notifications may contain text from pages (COL-076). It is the setting `mail_excerpts`.
