@@ -337,6 +337,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.spaces.BeforePurge(a.automation.ForgetRulesOfSpace)
 	a.webhooks = webhooks.NewService(a.pools, a.perms, a.identity, outward.NewService(a.pools, a.ruleCallOptions()), a.keyring, a.notify)
 	a.collab = collab.NewService(a.pools, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
+		LiveStored: a.pages.NoteLiveStore,
 		InstanceID: a.instanceID, Parts: a.features})
 	a.pages.SetSharedDrafts(a.collab)
 	a.exchange = exchange.NewService(a.pools, a.perms, a.pages, a.attach, a.store, a.jobs, a.settings,
@@ -952,6 +953,9 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "audit-checkpoint", Every: checkpointEvery, Run: a.signCheckpoint},
 		{Name: "contract-migrations", Every: time.Minute, Run: a.runContractMigrations},
 		{Name: "publish-scheduled", Every: time.Minute, Run: a.pages.PublishDue},
+		{Name: "publish-live", Every: 30 * time.Second, Run: a.pages.PublishLive},
+		{Name: "live-digests", Every: 5 * time.Minute, Run: a.pages.SendLiveDigests},
+		{Name: "thin-live-versions", Every: 24 * time.Hour, Run: a.pages.ThinLiveVersions},
 		{Name: "remind-reviews", Every: 24 * time.Hour, Run: a.pages.RemindReviews},
 		// Due dates, reminders, escalation, review dates and late readers of document control
 		// (spec 064, DC5); each worker runs it, and it claims each item once.

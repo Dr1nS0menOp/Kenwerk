@@ -63,6 +63,13 @@ func (s *Service) SetKind(ctx context.Context, c identity.Caller, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		if p.Live && p.Kind == KindPage {
+			if kind != KindPage {
+				return apperr.Conflict("live_document", "Turn the live document into a page first.")
+			}
+			out, err = s.stopLive(ctx, tx, c, p)
+			return err
+		}
 		// Turning a page into a blog post makes a post, and back makes a page, so each asks
 		// for what making that kind asks (spec 045). A folder is a page in this sense.
 		if made := permissions.CreatePermission(kind); made != permissions.CreatePermission(p.Kind) {

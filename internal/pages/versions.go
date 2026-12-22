@@ -185,6 +185,9 @@ type PublishInput struct {
 	SetStage   bool
 	StageText  string
 	StageColor string
+	// SharedDraft says the content is the shared draft, which holds the automatic versions of a
+	// live document (spec 127, D78).
+	SharedDraft bool
 }
 
 func checkSummary(summary string) (string, error) {
@@ -239,7 +242,9 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 			return err
 		}
 		if head != in.BaseVersion && !in.Overwrite {
-			return apperr.Conflict("version_conflict", "Someone else published this page while you were editing.")
+			if err := checkOnlyAutomaticSince(ctx, tx, id, in); err != nil {
+				return err
+			}
 		}
 		if err := s.requireApprovedUnlessControlled(ctx, tx, p, title, doc); err != nil {
 			return err
@@ -258,10 +263,29 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 		if err := endSchedule(ctx, tx, c, id); err != nil {
 			return err
 		}
+		if p.Live && in.SharedDraft {
+			// The title of the shared draft is now the one a later rename is measured against.
+			if _, err := tx.Exec(ctx, "UPDATE live_documents SET published_title = $2 WHERE page_id = $1", id, title); err != nil {
+				return err
+			}
+		}
 		_, err = tx.Exec(ctx, "DELETE FROM drafts WHERE page_id = $1 AND user_id = $2", id, c.UserID)
 		return err
 	})
 	return out, err
+}
+
+// checkOnlyAutomaticSince refuses a publish that builds on an older version, unless it is the
+// shared draft and every version since was made from that draft by itself: nobody else's work
+// can be lost then, and the shared draft never learns the numbers of automatic versions.
+func checkOnlyAutomaticSince(ctx context.Context, tx pgx.Tx, id uuid.UUID, in PublishInput) error {
+	if in.SharedDraft {
+		changed, err := changedOutsideDraft(ctx, tx, id, in.BaseVersion)
+		if err != nil || !changed {
+			return err
+		}
+	}
+	return apperr.Conflict("version_conflict", "Someone else published this page while you were editing.")
 }
 
 func currentDocument(ctx context.Context, tx pgx.Tx, p Page) (document.Node, error) {
@@ -317,7 +341,7 @@ func (s *Service) Rename(ctx context.Context, c identity.Caller, id uuid.UUID, t
 		if err != nil {
 			return err
 		}
-		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID}); err != nil {
+		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID, TitleOnly: true}); err != nil {
 			return err
 		}
 		if out.working {
@@ -606,6 +630,11 @@ func (s *Service) SetTaskDone(ctx context.Context, c identity.Caller, taskID uui
 		p, err := lockPage(ctx, tx, pageID)
 		if err != nil {
 			return err
+		}
+		// A tick from outside would not reach the shared draft, so the next automatic version
+		// could not be made: in a live document a task is ticked in the text (D78).
+		if p.Live && p.Kind == KindPage {
+			return apperr.Conflict("live_document", "Tick a task of a live document in its editor.")
 		}
 		title, doc, err := headDocument(ctx, tx, p)
 		if err != nil {

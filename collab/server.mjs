@@ -85,6 +85,9 @@ const server = new Server({
   async onChange({ documentName, context }) {
     if (!context.user) return;
     if (!authors.has(documentName)) authors.set(documentName, new Set());
+    // Added again, so the one who wrote last stands last: a live document is published with
+    // that person's rights.
+    authors.get(documentName).delete(context.user.id);
     authors.get(documentName).add(context.user.id);
   },
 
