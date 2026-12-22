@@ -113,6 +113,8 @@ type Service struct {
 	lease       leaseTiming
 	beat        leaseTiming
 	interrupted map[string]Interrupted
+	// cancelled and retried are what the kinds do when a job is cancelled or put back in the queue.
+	cancelled, retried map[string]Changed
 	// groups bound how many jobs of some kinds run at once on the whole installation.
 	groups []Group
 	// waits and runs time the jobs of each kind: the wait in the queue, and the run of the handler
@@ -152,7 +154,7 @@ func (s *Service) OnInterrupted(kind string, f Interrupted) { s.interrupted[kind
 // NewService creates the service.
 func NewService(pool db.Pool, log *slog.Logger) *Service {
 	return &Service{pool: pool, renewals: pool, log: log, handlers: map[string]Handler{}, timeout: time.Hour, lease: taskLease, beat: jobBeat,
-		interrupted: map[string]Interrupted{}, lanes: map[string]Lane{},
+		interrupted: map[string]Interrupted{}, cancelled: map[string]Changed{}, retried: map[string]Changed{}, lanes: map[string]Lane{},
 		waits: metrics.NewHistogram("kenwerk_job_wait_seconds", "How long a job of a kind stood in the queue before its first claim.", "kind", jobWaitBounds),
 		runs:  metrics.NewHistogram("kenwerk_job_run_seconds", "How long the handler of a job of a kind ran, also when it failed.", "kind", jobRunBounds)}
 }
@@ -249,6 +251,18 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, kind string, payload a
 	return id, err
 }
 
+// EnqueueIn adds a job that is not taken before rest has passed. A rest of a second or less is none.
+func (s *Service) EnqueueIn(ctx context.Context, tx pgx.Tx, kind string, payload any, createdBy uuid.UUID, rest time.Duration) (uuid.UUID, error) {
+	id, err := s.Enqueue(ctx, tx, kind, payload, createdBy)
+	if err != nil || rest <= time.Second {
+		return id, err
+	}
+	// started_at marks when a job last tried, and the claim takes the job a second after it (see
+	// runClaimed, which rests a job the same way).
+	_, err = tx.Exec(ctx, `UPDATE jobs SET started_at = now() + make_interval(secs => $2) WHERE id = $1`, id, (rest - time.Second).Seconds())
+	return id, err
+}
+
 // LiveForRun says whether a job of a kind for a run (the run_id of its payload) waits or runs. It
 // reads in the caller's transaction, so a lock the caller holds covers the answer.
 func (s *Service) LiveForRun(ctx context.Context, tx pgx.Tx, kind string, runID uuid.UUID) (bool, error) {
@@ -333,12 +347,22 @@ func (s *Service) Recent(ctx context.Context) ([]Job, error) {
 
 func (s *Service) changeJob(ctx context.Context, c identity.Caller, id uuid.UUID, change jobChange) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE jobs SET status = $3, result = '{}', finished_at = NULL WHERE id = $1 AND status = $2", id, change.from, change.to)
+		var j Job
+		err := tx.QueryRow(ctx, `UPDATE jobs SET status = $3, result = '{}', finished_at = NULL WHERE id = $1 AND status = $2
+			RETURNING id, kind, status, payload, created_by, created_at`, id, change.from, change.to).
+			Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.Conflict("wrong_status", "This job is not "+change.from+".")
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return apperr.Conflict("wrong_status", "This job is not "+change.from+".")
+		// The kind of the job answers for what the job was for, in the transaction of the change: an
+		// error refuses the change, and a change that went through leaves nothing half done.
+		if hook, ok := change.hooks[j.Kind]; ok {
+			if err := hook(ctx, tx, j); err != nil {
+				return err
+			}
 		}
 		if _, err := audit.Record(ctx, tx, c.Event(change.action, "job", id.String(), "", nil)); err != nil {
 			return err
@@ -350,16 +374,29 @@ func (s *Service) changeJob(ctx context.Context, c identity.Caller, id uuid.UUID
 
 type jobChange struct {
 	from, to, action string
+	// hooks are what the kinds of job do about the change, by kind.
+	hooks map[string]Changed
 }
+
+// Changed is told of a job of its kind that an administrator cancelled or put back in the queue, in
+// the transaction of the change, so the module that queued it settles what the job was for. An error
+// refuses the change.
+type Changed func(ctx context.Context, tx pgx.Tx, j Job) error
+
+// OnCancelled sets what is done for a job of kind that is cancelled before it started.
+func (s *Service) OnCancelled(kind string, f Changed) { s.cancelled[kind] = f }
+
+// OnRetried sets what is done for a job of kind that is put back in the queue: it may refuse.
+func (s *Service) OnRetried(kind string, f Changed) { s.retried[kind] = f }
 
 // Retry puts a failed job back in the queue. The route requires administrator.
 func (s *Service) Retry(ctx context.Context, c identity.Caller, id uuid.UUID) error {
-	return s.changeJob(ctx, c, id, jobChange{from: StatusFailed, to: StatusQueued, action: "job.retried"})
+	return s.changeJob(ctx, c, id, jobChange{from: StatusFailed, to: StatusQueued, action: "job.retried", hooks: s.retried})
 }
 
 // Cancel ends a job that has not started. A running job cannot be stopped yet.
 func (s *Service) Cancel(ctx context.Context, c identity.Caller, id uuid.UUID) error {
-	return s.changeJob(ctx, c, id, jobChange{from: StatusQueued, to: StatusFailed, action: "job.cancelled"})
+	return s.changeJob(ctx, c, id, jobChange{from: StatusQueued, to: StatusFailed, action: "job.cancelled", hooks: s.cancelled})
 }
 
 // HoldWhile makes queued jobs wait for as long as the check says so. Maintenance mode

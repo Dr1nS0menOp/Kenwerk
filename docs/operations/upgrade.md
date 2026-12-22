@@ -251,6 +251,10 @@ Then `docker compose --profile pdf --profile office up -d --build`. Administrati
 
   Their holders make new addresses after the upgrade, and hand them to the senders again. A later release adds a check to the table that a row is signed or unsigned, never both (spec 121, D193).
 
+## Reading a space from a Confluence site (spec 125)
+
+- **During a rolling upgrade.** Do not start a read from a site until every node runs this release: a node of the previous release can end a read older than two hours, or leave one hanging after a crash, and does not wipe its token, which the hourly clean-up of an upgraded node does. Removing a connection can wait for a snapshot write that is under way.
+
 ## Rolling back
 
 Expand migrations leave the old structure in place, so the previous version runs on a database the new version has migrated. Roll back by starting the previous version.

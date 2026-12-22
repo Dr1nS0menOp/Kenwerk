@@ -34,7 +34,7 @@ func (s *Service) RecountReport(ctx context.Context, c identity.Caller, id uuid.
 		if err != nil {
 			return err
 		}
-		live, err := s.jobs.LiveForRun(ctx, tx, JobKindImportRead, id)
+		live, err := s.jobs.LiveForRun(ctx, tx, readJobKind(locked), id)
 		if err != nil {
 			return err
 		}
@@ -59,7 +59,7 @@ func countable(run ImportRun, readJobIsLive bool) bool {
 // the row.
 func (s *Service) startRecount(ctx context.Context, tx pgx.Tx, c identity.Caller, run ImportRun) (ImportRun, error) {
 	var err error
-	if run.JobID, err = s.jobs.Enqueue(ctx, tx, JobKindImportRead, importPayload{RunID: run.ID}, c.UserID); err != nil {
+	if run.JobID, err = s.jobs.Enqueue(ctx, tx, readJobKind(run), importPayload{RunID: run.ID}, c.UserID); err != nil {
 		return run, err
 	}
 	// The count's job is the one that may write the run now (D49).
@@ -74,6 +74,14 @@ func (s *Service) startRecount(ctx context.Context, tx pgx.Tx, c identity.Caller
 	}
 	run.State = importReading
 	return run, nil
+}
+
+// readJobKind is the kind of job that reads the backup or the snapshot of a run.
+func readJobKind(run ImportRun) string {
+	if run.Source == SourceSite {
+		return JobKindSiteRead
+	}
+	return JobKindImportRead
 }
 
 // isRecount says whether a job reads a backup that was read before. The first read of a run has

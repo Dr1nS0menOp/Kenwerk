@@ -183,12 +183,14 @@ Mapping (D15):
 
 | Answer | Class | What the import does |
 |---|---|---|
-| 401 | credential | Stops the run as failed with "The token was refused: it expired, was revoked, or the address and e-mail do not belong together." A new token resumes the run (D9). |
+| 401, or 404 on a call that checks the connection (the current user, the list of spaces) | credential | Stops the run as failed with "The token was refused, or it has no access to the site: it expired, was revoked, or the address and e-mail do not belong together." Confluence Cloud answers a wrong or missing credential with 404 (not found) and not with 401, so a 404 on those first calls is read as a token that was not accepted, never as a site that was not found. A new token resumes the run (D9). |
 | 403 on a call the scopes should allow | scope | Stops with the scope it lacked. |
+| 401 with `X-Failure-Category: FAILURE_CLIENT_SCOPE_CHECK` | scope | Stops: the token lacks a scope, which the answer does not name, so the sentence lists every scope the import needs. When the account call passed and the spaces call fails so, the token has classic scopes and the sentence says to make one with granular read scopes. |
+| 401 with `WWW-Authenticate: OAuth` on the address of a site | gateway | Stops: a token with scopes works only through the gateway; the sentence asks for the cloud id, which the site shows at `/_edge/tenant_info`. |
 | 403 or 404 on one item | not visible | Counted per kind as "could not be read" and left out; a page below it goes to the top with a warning (as spec 119's missing parent). The report says the token's account may not see everything. |
-| 404 on the space | gone | Stops: the space was deleted. |
-| 429, 503 with `Retry-After` | pace | Waits, as D17; never a failure. |
-| 5xx without `Retry-After`, a timeout, a cut connection | transient | Three retries with backoff, then the item is a warning and the run goes on; ten failures in a row stop the run, resumable. |
+| 404 on the space | gone | Stops: the space was deleted, the token no longer sees it, or the site no longer accepts the token. |
+| 429, 503 with `Retry-After` | pace | Waits, as D17, at most ten minutes at a time; a site that asks for twelve pauses in a row stops the read, which then rests (D51). |
+| 5xx without `Retry-After`, a timeout, a cut connection | transient | Three retries with backoff, then the item is a warning and the run goes on; ten failures in a row stop the read, which then rests (D51). |
 | 400 | our mistake | Stops the run with the path (never the query) in the log: the API changed or the importer is wrong. |
 | An answer that is not the JSON expected, or too large | hostile or changed | The item is a warning; the body is never logged (SEC-357). |
 
@@ -222,7 +224,7 @@ The scopes: read scopes only, never a write scope. CI2a takes the exact list cal
 
 **What Kenwerk stores, and how (D9, SEC-356):**
 
-- The token, the e-mail address that goes with it and, when given, the organisation administrator's key, each sealed with the installation's keyring (`Keyring.Seal`, both layers of spec 112 D16) in a context bound to the run's id, in the run's row. Never read back: a form only says keep, replace or remove (spec 098 D2, `settings.SecretChange`).
+- The token, the e-mail address that goes with it and, when given, the organisation administrator's key, each sealed with the installation's keyring (`Keyring.Seal`, both layers of spec 112 D16) in a context bound to the run, its owner and the site, in the run's row. Never read back: a form only says keep, replace or remove (spec 098 D2, `settings.SecretChange`).
 - Never in a log, an error, the audit, a job's arguments or result, the report, the outbox or an answer of the API; the audit records that a credential was set or removed, never which.
 - Wiped when the run ends, is purged, or an administrator removes it; a finished run keeps no credential.
 - The site address is kept as the run's source, shown to administrators only.
@@ -294,6 +296,20 @@ Decided on the product owner's behalf on 2026-12-20, may be overruled:
 - **D27. The vendor's blueprints are not imported;** templates of the space are (CI2e).
 - **D28. An optional test against a real site, never in CI.** A Go test behind a build tag (`confluencelive`) and an environment variable that names a credential file, which reads one space of a Confluence Cloud site that the operator provides and checks counts. It never runs in `make check` or CI, prints counts only, writes nothing into the repository, and refuses to run unless a second variable names the site.
 
+Decided on the product owner's behalf on 2026-12-20 while building CI2a, may be overruled:
+
+- **D48. The read state is a snapshot.** One object of the run (`imports/<id>`) holds the state of the read and the spool of bodies together. It is saved at the end of each list, every five minutes, when a job hands the rest to a fresh one, and when the worker stops. A resumed read, the recount of the report and the write of CI2b work from it and need no token.
+- **D49. A run from a site is a run of spec 119.** Same kind (`confluence`), same read job, with `source = 'site'` and the address in `source_site`. The connection is its own row (`import_connections`), and its id is the id of the run, which is what binds the sealed token to one run. Until CI2b, running a space read from a site is refused with a sentence that says writing comes later.
+- **D50. The token is wiped when the read ends, however it ends.** Ready, failed, removed by the administrator, purged: each deletes the row in the transaction that ends the run. The write (CI2b) asks for a new token, and the route that sets the token of an existing run arrives with it. A connection that no run took up is wiped after 24 hours, and no connection lives longer than 24 hours from its creation: a read still going at that point fails and its token is wiped.
+- **D51. A read that a stopped worker left goes on** in a fresh job from its snapshot, up to three times; the fourth time it fails and the token is wiped. A read stopped for ten failed calls in a row or twelve pauses in a row is given its rest instead: the same job goes back to the queue for half an hour and goes on from the snapshot, up to six times, counted apart from the three tries of a stopped worker; the seventh time it fails and the token is wiped. The fresh job of a stopped worker waits a minute before it is taken. A read whose connection is removed (by any administrator, with an audit entry), whose job is cancelled, whose starter is no longer an administrator or whose connection is 24 hours old ends as failed at once, and its snapshot goes. A retry of a read is refused when its run is over or another job of the run is waiting or running.
+- **D52. Restrictions before CI2c are the more closed reading.** An item whose restriction state is not open comes in closed to everyone but the importer, with no subject named, so it counts as a closed page. Who may read it is read in CI2c.
+- **D53. Sizes of files come from the list of files of a page.** The planner of spec 119 asks the index for the size of a file, which is the entry of an archive for a backup and the size the site listed for a site. The content is fetched by CI2b.
+- **D54. The scopes are listed per call.** They come from the security blocks of the published OpenAPI documents read on 2026-12-20, with two added that the security blocks of the calls do not show, `search:confluence` and `readonly:content.attachment:confluence`, which the search and the download of a file need. The list is not yet confirmed call by call against a scoped token (V6). For a call of the older v1 interface the document names the granular scope as the second form beside a classic one; a scoped token holds the granular form. The screen and the guide list the 19 scopes of the whole import, which only read, and two optional ones, `read:custom-content:confluence` and `read:label:confluence`, which the import runs without. A refusal (403) of a call that is not about one item names the scope it lacks; the same refusal five times in a row on one kind of call about items says so too. A token with scopes works only through the gateway of the vendor (`https://api.atlassian.com/ex/confluence/<cloud id>`, the cloud id being at the address of the site followed by `/_edge/tenant_info`): on the address of a site it gets a 401 with the challenge `WWW-Authenticate: OAuth`, which the import reads as "this token must use the gateway". On the gateway a 401 with the header `X-Failure-Category: FAILURE_CLIENT_SCOPE_CHECK` means the token lacks a scope; the answer never names it, so the screen lists every scope the import needs. A token with classic scopes is known by the pair of answers v1 `/user/current` 200 and v2 `/spaces` 401 with that header, and the screen says to make a token with granular read scopes.
+- **D55. Where it calls.** An address is accepted when it is https (http only where the installation allows private addresses, for a test double), at a host under `.atlassian.net` on the normal port, or the gateway of the vendor with the cloud id of the site. The host goes on the list of hosts the installation calls only after the administrator confirms it in the browser (a token never does) and the two calls that check the token have passed, in the transaction that keeps the connection, with an audit entry. A list is followed by its cursor only: the link to the next page is read for its `cursor` and nothing else, so a link to another host is never followed. A list whose cursor comes back, or that is longer than 2,000 pages, ends the read as hostile.
+- **D56. The pace.** Set by the administrator from 60 to 1,200 calls a minute (default 300) and kept on the connection; at most two calls at once; `Retry-After` always obeyed, as seconds or as a date, and never for longer than ten minutes at a time, with twelve pauses in a row the most the read bears (it then rests, D51); before every call that is sent again the read asks whether its connection still lives, so a removed or old connection is not used again; a 429 without it waits 30 seconds, doubling to ten minutes, with up to a quarter more at random; the near-limit header halves the pace until its reset; a call that failed without a pause asked for is tried again three times after 1, 2 and 4 seconds, and ten failed calls in a row stop the read, which then rests as D51 says. Confluence Cloud answers a wrong or missing credential with 404 (not found) and not with 401, so a 404 on the calls that check a connection, the current user and the list of spaces, is the class credential: the screen says the token was refused or has no access, and never that the site was not found.
+- **D57. One site is read at a time, and replies wait.** Two reads would share the pace the site allows one token, so a second start is refused while one is reading. The lists of comments hold the top-level comments of a page; their replies come with CI2b, where the comments are written. The report of a read from a site adds the counts of D26 under `confluence.site`, with warnings made of counts only.
+- **D58. A read of a site is a job of its own kind, and a finished read is not lost to a stop.** The reads and counts of a site are `import_read_site` jobs. A node of the previous release leaves a kind it does not know, and so never takes a snapshot for an uploaded file. A stop of the worker while the report of a first read is made keeps the run, its snapshot and its token; the job that goes on makes the report from the finished snapshot.
+
 ## Wave plan
 
 Every wave keeps spec 119's acceptance criteria green and adds its own. "Sonnet builds, Opus reviews" means Opus reads the functions the wave names for its security or permission part. All six come before 1.0 (the product owner, 2026-12-20).
@@ -337,7 +353,7 @@ Memory stays as spec 119's budget (index about 25 MiB per 100,000 rows; one page
 
 | Threat | Answer |
 |---|---|
-| The token leaks from Kenwerk | Sealed in both layers, bound to the run; never read back, logged, audited, put in a job or the report; wiped when the run ends (SEC-356) |
+| The token leaks from Kenwerk | Sealed in both layers, bound to the run, its owner and the site; never read back, logged, audited, put in a job or the report; wiped when the run ends (SEC-356) |
 | A stolen database opens the token later | Two layers of spec 112; the token is gone once the run is done; a scoped, expiring token limits what it could do |
 | The token is sent where it should not go | Only to the site's address and the gateway, both allowed hosts; one redirect, only to the vendor's file host, never with credentials (SEC-357) |
 | The site address points inside the network | `outward` refuses private and loopback addresses and hosts not allowed |
@@ -352,16 +368,16 @@ Memory stays as spec 119's budget (index about 25 MiB per 100,000 rows; one page
 
 ## Permissions and audit
 
-- New routes (planned): `POST /api/v1/admin/confluence-connections` (save a credential and check it; administrator, `admin:write`, approval class: it hands a credential to the installation), `GET /api/v1/admin/confluence-connections/{id}/spaces` (administrator, `admin:read`), `POST /api/v1/admin/confluence-connections/{id}/imports` (choose a space and read; administrator, `admin:write`), `PUT` and `DELETE` of the credential of a run (`admin:write`, approval class). The mapping, recount and run routes of spec 119 serve the run as they are.
+- New routes, built in CI2a: `POST /api/v1/admin/confluence-connections` (save a credential and check it; administrator, `admin:write`, approval class: it hands a credential to the installation, and the field named `token` makes an assistant's request refuse to wait, so the person enters it in the browser), `GET /api/v1/admin/confluence-connections/{id}/spaces` (administrator, `admin:read`), `POST /api/v1/admin/confluence-connections/{id}/imports` (choose a space and read; administrator, `admin:write`), `DELETE /api/v1/admin/confluence-connections/{id}` (wipe the token; `admin:write`), `GET /api/v1/admin/confluence-scopes` (the read scopes a scoped token needs; `admin:read`). `PUT` of the credential of a run arrives with CI2b (D50). The mapping, recount and run routes of spec 119 serve the run as they are, except that a run read from a site is not carried out before CI2b (D49). A connection and its spaces belong to the administrator who made them: for anyone else they do not exist.
 - Audit: `import.connection_set` and `import.connection_removed` (never the token; the address of the site only), `import.started`, `import.read`, `import.mapped`, `import.finished`, `import.caught_up` (counts only).
 - MCP: the general API tool reaches every route; setting a credential through a token is a change that asks approval (ADR-053), as the upload of a backup is.
 
 ## Acceptance criteria (planned)
 
-- [ ] A credential is sealed, never read back, wiped with the run, and never in a log, audit detail, job, report or answer (CI2a).
-- [ ] The redirect of a download is followed once, only to the vendor's file host, without credentials; any other redirect is refused (CI2a).
-- [ ] A read that stops goes on from its cursor; a write that stops goes on from the next page, with nothing twice (CI2a, CI2b).
-- [ ] 429 waits for `Retry-After`; the pace never passes the setting; a 401 stops with its sentence; one hidden item is counted, not fatal (CI2a).
+- [x] A credential is sealed, never read back, wiped with the run, and never in a log, audit detail, job, report or answer (CI2a).
+- [x] The redirect of a download is followed once, only to the vendor's file host, without credentials; any other redirect is refused (CI2a: the rule is built and tested in `outward`; the first download is CI2b).
+- [ ] A read that stops goes on from its cursor (done in CI2a); a write that stops goes on from the next page, with nothing twice (CI2b).
+- [x] 429 waits for `Retry-After`; the pace never passes the setting; a 401 stops with its sentence; one hidden item is counted, not fatal (CI2a).
 - [ ] The same invented space as backup and as API answers imports alike (CI2b).
 - [ ] An account with an address is only suggested; an unconfirmed account and group open nothing; restrictions follow D13 in each state; roles give at most Editor (CI2c).
 - [ ] An inline comment keeps its words as its anchor and its resolved state; a dangling one quotes its words (CI2d).
@@ -372,7 +388,7 @@ Memory stays as spec 119's budget (index about 25 MiB per 100,000 rows; one page
 ## How the product owner tests it
 
 1. Make a scoped API token (or a service account with one) that may read a space.
-2. Administration, Import a space, From Confluence: choose "Connect to a site", give the address and the token. The screen says which account it is and lists the spaces it sees.
+2. Administration, Import a space, From a Confluence Cloud site: give the address and the token, and press Connect. The screen says which account it is and lists the spaces it sees.
 3. Choose a space and press Read. The report shows the same counts as for a backup, now with the names of the people and their addresses where known.
 4. Confirm the suggested people and groups, then Import. Watch the count of pages.
 5. Open a page that had an inline comment: the comment sits on its words, resolved if it was.

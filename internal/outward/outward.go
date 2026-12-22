@@ -67,14 +67,18 @@ type Service struct {
 	pool    db.Pool
 	options Options
 	client  *http.Client
+	// fetch makes the streaming calls of imports (stream.go).
+	fetch *fetcher
 	// ownHost is the host of this installation in the form canonicalHost gives; empty when it is
 	// not known, and then no address passes.
 	ownHost string
+	// trusted are hosts that pass as if they were on the list; see Trusting.
+	trusted []string
 }
 
 // NewService creates the service.
 func NewService(pool db.Pool, o Options) *Service {
-	s := &Service{pool: pool, options: o, client: newClient(o)}
+	s := &Service{pool: pool, options: o, client: newClient(o), fetch: newFetcher(o)}
 	if o.PublicURL != nil {
 		// A host that cannot be put in the one form leaves ownHost empty: the service then refuses
 		// everything, which is the safe way to fail.
@@ -309,34 +313,54 @@ func newClient(o Options) *http.Client { return o.Client(callTimeout) }
 // an address the server reaches is the one that was checked. The helpers and the identity
 // provider a system administrator sets use it too (spec 101, D4).
 func (o Options) Client(timeout time.Duration) *http.Client {
-	dialer := o.Dialer(timeout)
+	return o.clientOver(o.transport(timeout), timeout)
+}
+
+// transport is the transport of Client before the notes of TLS wrap it, so that a caller that needs
+// more timeouts sets them on it: once wrapped, it can no longer be reached.
+func (o Options) transport(dialTimeout time.Duration) *http.Transport {
+	return &http.Transport{
+		DialContext:       o.Dialer(dialTimeout).DialContext,
+		DisableKeepAlives: true,
+		Proxy:             nil,
+		// The hybrid key exchanges of ML-KEM first, by name (spec 112, D17).
+		TLSClientConfig: tlsnote.Harden(nil),
+	}
+}
+
+func (o Options) clientOver(base *http.Transport, timeout time.Duration) *http.Client {
 	return &http.Client{
-		Timeout: timeout,
-		Transport: o.TLSNotes.Transport(&http.Transport{
-			DialContext:       dialer.DialContext,
-			DisableKeepAlives: true,
-			Proxy:             nil,
-			// The hybrid key exchanges of ML-KEM first, by name (spec 112, D17).
-			TLSClientConfig: tlsnote.Harden(nil),
-		}),
+		Timeout:       timeout,
+		Transport:     o.TLSNotes.Transport(base),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
-// Target checks an address before it is stored or called.
-func (s *Service) Target(ctx context.Context, address string) (*url.URL, error) {
+// checkedAddress is an address that a streaming call may go to. Only check and redirectTarget make
+// one, so that what send calls has passed one of the two, by the shape of the code and not by the
+// care of whoever calls it (SEC-357). Its zero value is no address.
+type checkedAddress struct{ u *url.URL }
+
+// check holds an address to the rules of a call: its form, not this installation, a listed host.
+func (s *Service) check(ctx context.Context, address string) (checkedAddress, error) {
 	u, err := s.parseTarget(address)
 	if err != nil {
-		return nil, err
+		return checkedAddress{}, err
 	}
 	allowed, err := s.allowed(ctx, u.Hostname())
 	if err != nil {
-		return nil, err
+		return checkedAddress{}, err
 	}
 	if !allowed {
-		return nil, errHostNotAllowed()
+		return checkedAddress{}, errHostNotAllowed()
 	}
-	return u, nil
+	return checkedAddress{u}, nil
+}
+
+// Target checks an address before it is stored or called.
+func (s *Service) Target(ctx context.Context, address string) (*url.URL, error) {
+	checked, err := s.check(ctx, address)
+	return checked.u, err
 }
 
 func errHostNotAllowed() error {
@@ -407,6 +431,9 @@ func (s *Service) checkSchemeAndPort(u *url.URL) error {
 }
 
 func (s *Service) allowed(ctx context.Context, host string) (bool, error) {
+	if slices.Contains(s.trusted, strings.ToLower(host)) {
+		return true, nil
+	}
 	var found bool
 	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM outgoing_hosts WHERE host = lower($1))", host).Scan(&found)
 	return found, err

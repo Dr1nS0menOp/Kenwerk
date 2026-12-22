@@ -20,6 +20,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/connections"
+	"github.com/kenwerk/kenwerk/internal/exchange"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
@@ -294,6 +295,57 @@ func TestResealReachesTheMailServerPassword(t *testing.T) {
 	}
 }
 
+// The token of a read from a Confluence Cloud site is sealed for its run, and a new key reaches
+// it while the run lives (spec 125, SEC-356).
+func TestResealReachesTheTokenOfASiteRead(t *testing.T) {
+	k := newKeyEnv(t)
+	ctx := context.Background()
+	run := uuid.New()
+	tools := k.tools()
+	owner, site := uuid.MustParse(k.owner.id), "https://invented.example"
+	sealed, err := tools.Keyring.Seal([]byte(`{"token":"synthetic-token"}`), exchange.ConnectionSealContext(run, owner, site))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tools.Pool.Exec(ctx, `INSERT INTO import_connections (id, created_by, site, credential)
+		VALUES ($1, $2, $3, $4)`, run, k.owner.id, site, sealed); err != nil {
+		t.Fatal(err)
+	}
+	tools.Close()
+	oldID := k.check(false).CurrentKey
+	k.newKey()
+	if rep := k.check(false); rep.Values[oldID] != 2 {
+		t.Fatalf("the check does not count the token of a read: %+v", rep)
+	}
+	if rep := k.resealAll(); rep.Values != 2 || rep.Skipped != 0 {
+		t.Fatalf("the TOTP seed and the token must be sealed again: %+v", rep)
+	}
+	tools = k.tools()
+	defer tools.Close()
+	var again []byte
+	if err := tools.Pool.QueryRow(ctx, "SELECT credential FROM import_connections WHERE id = $1", run).Scan(&again); err != nil {
+		t.Fatal(err)
+	}
+	if plain, err := tools.Keyring.Open(again, exchange.ConnectionSealContext(run, owner, site)); err != nil || !strings.Contains(string(plain), "synthetic-token") {
+		t.Fatalf("the resealed token did not open for its run, owner and site: %v", err)
+	}
+	opensForOthers(t, tools.Keyring, again, run, owner, site)
+}
+
+// opensForOthers fails the test when a sealed token of a read opens for another site, owner or run.
+func opensForOthers(t *testing.T, keyring *keys.Keyring, sealed []byte, run, owner uuid.UUID, site string) {
+	t.Helper()
+	for name, purpose := range map[string]string{
+		"another site":  exchange.ConnectionSealContext(run, owner, "https://other.example"),
+		"another owner": exchange.ConnectionSealContext(run, uuid.New(), site),
+		"another run":   exchange.ConnectionSealContext(uuid.New(), owner, site),
+	} {
+		if _, err := keyring.Open(sealed, purpose); err == nil {
+			t.Fatalf("the resealed token opened for %s", name)
+		}
+	}
+}
+
 // The four secrets of the connections are sealed values like the others: the check counts
 // them and a new key reaches them (spec 101).
 // connectionPurposes are the purposes of the four sealed columns of connections, in their order.
@@ -442,18 +494,19 @@ func countPlain(t *testing.T, files []string) int {
 // below as not stored.
 func TestEverySealedColumnIsKnown(t *testing.T) {
 	known := map[string]string{ //nolint:gosec // G101: file paths and the columns they seal, no credentials
-		"identity/factors.go":     "totp_credentials.secret_sealed",
-		"webhooks/webhooks.go":    "webhook_endpoints.secret and old_secret",
-		"automation/outgoing.go":  "automation_secrets.secret and old_secret",
-		"automation/incoming.go":  "automation_hooks.secret and old_secret",
-		"app/account_mail.go":     "mail_queue.sealed",
-		"mail/server.go":          "mail_server.password_sealed",
-		"nextcloud/connection.go": "tool_connections.client_secret_sealed",
-		"nextcloud/link.go":       "tool_accounts.access_token_sealed and refresh_token_sealed",
-		"settings/secret.go":      "seals for its callers: the four sealed columns of connections",
-		"notify/unsubscribe.go":   "not stored: the token is in a mail, and stops working once its key is retired",
-		"storage/encrypted.go":    "stored files, which CheckKeys and ResealKeys walk",
-		"app/keyrotation.go":      "seals the places above again with a new key",
+		"identity/factors.go":               "totp_credentials.secret_sealed",
+		"webhooks/webhooks.go":              "webhook_endpoints.secret and old_secret",
+		"automation/outgoing.go":            "automation_secrets.secret and old_secret",
+		"automation/incoming.go":            "automation_hooks.secret and old_secret",
+		"app/account_mail.go":               "mail_queue.sealed",
+		"mail/server.go":                    "mail_server.password_sealed",
+		"nextcloud/connection.go":           "tool_connections.client_secret_sealed",
+		"nextcloud/link.go":                 "tool_accounts.access_token_sealed and refresh_token_sealed",
+		"exchange/confluence_credential.go": "import_connections.credential",
+		"settings/secret.go":                "seals for its callers: the four sealed columns of connections",
+		"notify/unsubscribe.go":             "not stored: the token is in a mail, and stops working once its key is retired",
+		"storage/encrypted.go":              "stored files, which CheckKeys and ResealKeys walk",
+		"app/keyrotation.go":                "seals the places above again with a new key",
 	}
 	seal := regexp.MustCompile(`\.Seal\(`)
 	root := filepath.Join("..")

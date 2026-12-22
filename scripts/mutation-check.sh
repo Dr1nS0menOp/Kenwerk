@@ -1408,7 +1408,7 @@ mutate "a count that ends late writes over the run" internal/exchange/import.go 
 mutate "a count lengthens the life of the accounts it lists" internal/exchange/import.go \
   's.replace("COALESCE(finished_at, now())", "now()")' $app -run TestACountDoesNotLengthenTheLifeOfTheReport
 mutate "a count that fails costs the report and the upload" internal/exchange/confluence.go \
-  's.replace("if err != nil && isRecount(run) {", "if false {")' $app -run TestACountThatFailsKeepsTheReportTheAccountsAndTheUpload
+  's.replace("if isRecount(run) {", "if false {")' $app -run TestACountThatFailsKeepsTheReportTheAccountsAndTheUpload
 mutate "counting again needs no administration scope" internal/httpapi/scopes.go \
   's.replace(/("POST \/api\/v1\/imports\/\{id\}\/recount":\s+)"admin\.content:write"/, "$1\"import:write\"")' $app -run TestCountingAgainNeedsAnAdministratorWhoMadeTheImport
 # Wave CI1c, second pass: a parameter that reads as less than it said, a list that a block cuts,
@@ -6878,7 +6878,7 @@ mutate "a read ends a run that is carried out" internal/exchange/import.go \
 mutate "a carry-out ends a run that is read" internal/exchange/import.go \
   's.replace("return importEnd{from: importRunning, state: state, cause: cause}", "return importEnd{from: importReading, state: state, cause: cause}")' $app -run '^TestAFailedConfluenceImportCanBeStartedAgain$'
 mutate "the clean-up removes the upload of a run it did not change" internal/exchange/import.go \
-  's.replace("if tag.RowsAffected() == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tif err := s.recordPurge(", "_ = tag\n\t\tif err := s.recordPurge(")' $app -run '^TestACleanUpLeavesARunThatWasTakenUpAgainAfterItWasListed$'
+  's.replace("if tag.RowsAffected() == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tif err := wipeCredential(", "_ = tag\n\t\tif err := wipeCredential(")' $app -run '^TestACleanUpLeavesARunThatWasTakenUpAgainAfterItWasListed$'
 mutate "a first read that no job makes is cleared at once" internal/exchange/import.go \
   's.replace("const stuckReadLimit = 2 * time.Hour", "const stuckReadLimit = 15 * time.Minute")' $app -run '^TestAFirstReadThatNoJobMakesIsClearedWithItsUpload$'
 mutate "a first read is cleared while its job waits" internal/exchange/import.go \
@@ -6896,7 +6896,7 @@ mutate "a carry-out that comes late writes its pages" internal/exchange/import.g
 mutate "the clean-up of an upload is not audited" internal/exchange/import.go \
   's.replace("if err := s.recordPurge(ctx, tx, run); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
 mutate "the clean-up of an upload queues no event" internal/exchange/import.go \
-  's.replace("_, err := outbox.Enqueue(ctx, tx, action, map[string]any{\"import_id\": run.ID, \"space_id\": run.SpaceID})\n\treturn err", "return nil")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
+  's.replace("map[string]any{\"import\": run.ID})); err != nil {\n\t\treturn err\n\t}\n\t_, err := outbox.Enqueue(ctx, tx, action, map[string]any{\"import_id\": run.ID, \"space_id\": run.SpaceID})\n\treturn err", "map[string]any{\"import\": run.ID})); err != nil {\n\t\treturn err\n\t}\n\treturn nil")' $app -run '^TestTheCleanUpOfAnUploadIsRecordedWithoutNames$'
 # Wave FX22: the heartbeat and the end of a job match the claim that started it (spec 122, D50).
 mutate "a holder renews the heartbeat of a job claimed again" internal/jobs/jobs.go \
   's.replace("\"UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND \"+heldBy, j.ID, j.claimedAt", "\"UPDATE jobs SET heartbeat_at = now() WHERE id = $1 AND status = \x27running\x27 AND $2::timestamptz IS NOT NULL\", j.ID, j.claimedAt")' $jobs -run '^TestAFrozenHolderCannotRenewTheHeartbeatOfAJobClaimedAgain$'
@@ -7183,6 +7183,250 @@ mutate "a read-only instance leaves an assistant its exports" internal/httpapi/c
   's.replace("\tcase mode == settings.AssistantsReadOnly \x26\x26 identity.ScopeIs(scope, identity.ClassExports):\n", "\tcase false:\n")' $app -run '^TestAReadOnlyInstanceRefusesAnAssistantEveryExport$'
 mutate "describe_api offers a route only by its granular scope" internal/mcp/catalogue_api.go \
   's.replace(" || slices.Contains(held, r.ClassicScope)", "")' $app -run '^TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches$'
+# Wave CI2a: the read of a Confluence Cloud site (spec 125). The download redirect goes to one host,
+# once, without a credential; the token is sealed for one run and wiped at the end; the pace obeys the site.
+mutate "a download redirect goes to any host" internal/outward/stream.go \
+  's.replace("err != nil || host != f.downloadHost {", "err != nil || host == \"\\x00\" {")' ./internal/outward/ -run '^TestARedirectToAnyOtherHostIsRefused$'
+mutate "a download redirect may use plain http" internal/outward/stream.go \
+  's.replace("u.Scheme != \"https\" || u.User != nil", "u.User != nil")' ./internal/outward/ -run '^TestARedirectToAnyOtherHostIsRefused$'
+mutate "a download redirect may name another port" internal/outward/stream.go \
+  's.replace("port != \"\" \x26\x26 port != httpsPort", "port == \"\\x00\"")' ./internal/outward/ -run '^TestARedirectToAnyOtherHostIsRefused$'
+mutate "a call that follows no redirect follows one" internal/outward/stream.go \
+  's.replace("if rule != DownloadHostOnly {", "if false {")' ./internal/outward/ -run '^TestARedirectIsRefusedByACallThatAllowsNone$'
+mutate "a download redirect carries the credential" internal/outward/stream.go \
+  's.replace("f.send(ctx, target, \"\")", "f.send(ctx, target, first.Request.Header.Get(\"Authorization\"))")' ./internal/outward/ -run '^TestTheRedirectCarriesNoCredentials$'
+mutate "a second download redirect is followed" internal/outward/stream.go \
+  's.replace("if isRedirect(second.StatusCode) {", "if false {")' ./internal/outward/ -run '^TestASecondRedirectIsRefused$'
+mutate "a page of a list follows a link without its cursor" internal/confluenceapi/client.go \
+  's.replace("return \"\", errors.New(\"confluenceapi: a next page without a cursor\")", "return \"\", nil")' ./internal/confluenceapi/ -run '^TestANextLinkWithoutACursorIsNotFollowed$'
+mutate "a Retry-After of the site is not obeyed" internal/confluenceapi/client.go \
+  's.replace("wait, said := retryAfter(a.header.Get(\"Retry-After\"), c.clock.Now())", "wait, said := time.Duration(0), false")' ./internal/confluenceapi/ -run '^(TestARetryAfterIsObeyedExactlyAndNeverFails|TestARetryAfterAsADateIsObeyed)$'
+mutate "a wait without a Retry-After has no ceiling" internal/confluenceapi/client.go \
+  's.replace("wait = min(firstPause<<min(n, 10), longestPause)", "wait = firstPause << min(n, 10)")' ./internal/confluenceapi/ -run '^TestA429WithoutRetryAfterWaitsThirtySecondsThenDoublesToTenMinutes$'
+mutate "a refusal on an item is never a missing scope" internal/confluenceapi/client.go \
+  's.replace("if !call.Item || c.denied[call.Kind] >= deniedInARow {", "if !call.Item {")' ./internal/confluenceapi/ -run '^TestFiveRefusals403InARowOfOneKindOfCallAreAMissingScope$'
+mutate "a 404 on the first calls is a site that was not found" internal/confluenceapi/client.go \
+  's.replace("if call.First {", "if false {")' ./internal/confluenceapi/ -run '^TestA404OnTheFirstCallsSaysTheTokenWasNotAcceptedAndIsNotRetried$'
+mutate "a token with scopes on the address of a site is a token refused" internal/confluenceapi/client.go \
+  's.replace("case !c.viaGateway \x26\x26 strings.HasPrefix(", "case false \x26\x26 strings.HasPrefix(")' ./internal/confluenceapi/ -run '^TestAScopedTokenSentToTheAddressOfASiteIsToldToUseTheGateway$'
+mutate "a 401 of the gateway that says OAuth is a token to send to the gateway" internal/confluenceapi/client.go \
+  's.replace("case !c.viaGateway \x26\x26 strings.HasPrefix(", "case strings.HasPrefix(")' ./internal/confluenceapi/ -run '^TestThe401OfTheGatewayThatSaysOAuthIsATokenThatWasRefused$'
+mutate "a failed scope check is a token refused" internal/confluenceapi/client.go \
+  's.replace("case a.header.Get(\"X-Failure-Category\") == scopeCheckCategory:", "case false:")' ./internal/confluenceapi/ -run '^TestAFailedScopeCheckSaysTheTokenLacksAScopeAndListsThemAll$'
+mutate "a token with classic scopes is told nothing of granular scopes" internal/exchange/confluence_connect.go \
+  's.replace("e.Class == confluenceapi.ClassScope \x26\x26 e.ScopeCheck {", "false {")' $app -run '^TestATokenWithClassicScopesIsToldToMakeOneWithGranularScopes$'
+mutate "a failure of the site is not tried again" internal/confluenceapi/client.go \
+  's.replace("if attempt < transientRetries {", "if false {")' ./internal/confluenceapi/ -run '^TestAServerFailureThatPassesIsRetriedWithBackoff$'
+mutate "failures in a row never stop the run" internal/confluenceapi/client.go \
+  's.replace("tooMany := c.failed >= failuresInARow", "tooMany := false")' ./internal/confluenceapi/ -run '^TestTenFailuresInARowStopTheRunAndASuccessStartsTheCountAgain$'
+mutate "a good answer does not start the count of failures again" internal/confluenceapi/client.go \
+  's.replace("c.failed, c.pauses, c.denied[call.Kind] = 0, 0, 0", "c.pauses = 0")' ./internal/confluenceapi/ -run '^(TestTenFailuresInARowStopTheRunAndASuccessStartsTheCountAgain|TestASuccessBetweenRefusalsStartsTheCountAgain)$'
+mutate "calls are not spaced by the pace" internal/confluenceapi/pace.go \
+  's.replace("p.next = start.Add(gap)", "p.next = start")' ./internal/confluenceapi/ -run '^TestCallsAreSpacedSoThePaceNeverPassesTheSetting$'
+mutate "near the limit the pace is not halved" internal/confluenceapi/pace.go \
+  's.replace("gap *= 2", "gap *= 1")' ./internal/confluenceapi/ -run '^TestNearTheLimitHalvesThePaceUntilTheReset$'
+mutate "more calls are in flight than the limit" internal/confluenceapi/pace.go \
+  's.replace("maxInFlight = 2", "maxInFlight = 20")' ./internal/confluenceapi/ -run '^(TestNoMoreCallsAreInFlightThanTheLimit|TestAClientNeverHasMoreThanTwoCallsOnTheirWay)$'
+mutate "a sealed token opens for any run" internal/exchange/confluence_credential.go \
+  's.replace("\"import-connection:\" + run.String() + \":\" + owner.String()", "\"import-connection:\" + owner.String()")' ./internal/exchange/ -run '^TestACredentialSealedForOneRunOwnerAndSiteDoesNotOpenForAnother$'
+mutate "the end of a read keeps the token" internal/exchange/import.go \
+  's.replace("wipeCredential(ctx, tx, run.ID); err != nil {\n\t\treturn false, err", "error(nil); err != nil {\n\t\treturn false, err")' $app -run '^(TestATokenIsNeverKeptInTheClearAnywhereAfterASiteIsRead|TestAReadThatTheSiteRefusesEndsFailedAndWipesTheToken)$'
+mutate "a read that stopped too often keeps the token" internal/exchange/confluence_connect.go \
+  's.replace("return run, true, wipeCredential(ctx, tx, id)", "return run, true, nil")' $app -run '^TestAReadThatAStoppedWorkerLeftGoesOnAndFailsAfterThreeTries$'
+mutate "a read of a site is settled as a read of a file" internal/exchange/exchange.go \
+  's.replace("s.settleSiteImportRead)", "s.settleRead)")' $app -run '^TestAReadThatAStoppedWorkerLeftGoesOnFromWhereItWas$'
+mutate "a read of a file is settled as a read of a site" internal/exchange/exchange.go \
+  's.replace("jb.OnInterrupted(JobKindImportRead, s.settleRead)", "jb.OnInterrupted(JobKindImportRead, s.settleSiteRead)")' $app -run '^TestAReadAStoppedWorkerLeftIsSettled$'
+mutate "a job that does not own the run settles it" internal/exchange/confluence_connect.go \
+  's.replace("WHERE id = $1 AND source = $2 AND state = $3 AND `+ownedBy(\"$4\"),", "WHERE id = $1 AND source = $2 AND state = $3 AND $4::uuid IS NOT NULL`,")' $app -run '^TestAJobThatDoesNotOwnTheRunOfASiteLeavesItAlone$'
+mutate "an interrupted count of a site read stays reading" internal/exchange/confluence_connect.go \
+  's.replace("if counting {", "if counting \x26\x26 false {")' $app -run '^TestAnInterruptedCountOfASiteReadGoesBackToItsReport$'
+mutate "a cancelled count of a site read ends the run" internal/exchange/confluence_connect.go \
+  's.replace("if counting {\n\t\treturn s.settleRead(ctx, tx, j)\n\t}\n\t_, _, err", "if counting \x26\x26 false {\n\t\treturn s.settleRead(ctx, tx, j)\n\t}\n\t_, _, err")' $app -run '^TestACancelledCountOfASiteReadKeepsItsReport$'
+mutate "a job that lost the run writes the progress of a site read" internal/exchange/confluence_site_read.go \
+  's.replace("err = r.whileOwned(ctx, func(", "err = pgx.BeginFunc(ctx, r.s.pool, func(")' $app -run '^TestAJobThatLostTheRunOfASiteWritesNoProgress$'
+mutate "a job that lost the run of a site goes on after its progress" internal/exchange/confluence_site_read.go \
+  's.replace("if errors.Is(err, errNotOwned) {", "if errors.Is(err, errNotOwned) \x26\x26 false {")' $app -run '^TestAJobThatLostTheRunOfASiteWritesNoProgress$'
+mutate "a job that lost the run writes the snapshot of a site read" internal/exchange/confluence_site_read.go \
+  's.replace("if err := r.whileOwned(ctx, write); err != nil {", "if err := write(nil); err != nil {")' $app -run '^TestAJobThatLostTheRunOfASiteWritesNoSnapshot$'
+mutate "a hand-over of a site read whose claim was taken over queues a job" internal/exchange/confluence_site_read.go \
+  's.replace("if !held {", "if !held \x26\x26 false {")' $app -run '^TestAHandOverOfASiteReadWhoseClaimWasTakenOverQueuesNothing$'
+mutate "a hand-over of a site read takes the run from another job" internal/exchange/confluence_site_read.go \
+  's.replace("ownedBy(\"$4\"),", "\"$4::uuid IS NOT NULL\",")' $app -run '^TestAHandOverOfASiteReadAfterAnotherJobTookTheRunQueuesNothing$'
+mutate "a site read names no job at its start" internal/exchange/confluence_connect.go \
+  's.replace("run.SourceSiteAddress, run.JobID)", "run.SourceSiteAddress, nil)")' $app -run '^TestARunOfASiteNamesTheJobThatReadsIt$'
+mutate "a site read that goes on names no job" internal/exchange/confluence_connect.go \
+  's.replace("runID, next)", "runID, []any{next, nil}[1])")' $app -run '^TestARunOfASiteNamesTheJobThatReadsIt$'
+mutate "a job that lost the run of a site fails" internal/exchange/confluence_connect.go \
+  's.replace("errors.Is(err, errSiteRemoved), errors.Is(err, errNotOwned):", "errors.Is(err, errSiteRemoved):")' $app -run '^TestAJobThatLostTheRunOfASiteWritesNoProgress$'
+mutate "a removed connection queues no removal of the snapshot" internal/exchange/confluence_connect.go \
+  's.replace("if run.objectKey != \"\" {\n\t\tif err := storage.QueueDeletion", "if run.objectKey == \"-\" {\n\t\tif err := storage.QueueDeletion")' $app -run '^TestRemovingAConnectionQueuesTheRemovalOfTheSnapshot$'
+mutate "a removed connection leaves the run pointing at its snapshot" internal/exchange/confluence_connect.go \
+  's.replace("finished_at = now(), object_key = \x27\x27, people_map", "finished_at = now(), people_map")' $app -run '^TestRemovingAConnectionQueuesTheRemovalOfTheSnapshot$'
+mutate "a removed connection keeps the choices of who people are" internal/exchange/confluence_connect.go \
+  's.replace("people_map = \x27{}\x27,\n\t\treport", "report")' $app -run '^TestRemovingAConnectionForgetsWhoTheAccountsWere$'
+mutate "a removed connection keeps who the accounts were" internal/exchange/confluence_connect.go \
+  's.replace("(report #- \x27{confluence,accounts}\x27 #- \x27{confluence,groups}\x27)", "report")' $app -run '^TestRemovingAConnectionForgetsWhoTheAccountsWere$'
+mutate "a read put back is not the job of its run" internal/exchange/confluence_connect.go \
+  's.replace("in.RunID, j.ID)\n\treturn err", "in.RunID, nil)\n\treturn err")' $app -run '^TestAReadPutBackIsTheJobTheRunNames$'
+mutate "a failed start gives up the lock before it takes its snapshot away" internal/exchange/confluence_connect.go \
+  's.replace("err = pgx.BeginFunc(start, tx, func(tx pgx.Tx) error { return s.queueSiteRead(start, tx, c, \x26run) })", "err = s.queueSiteRead(start, tx, c, \x26run)")' $app -run '^TestAFailedStartTakesItsSnapshotAwayWhileItHoldsTheLock$'
+mutate "a failed start leaves its snapshot" internal/exchange/confluence_connect.go \
+  's.replace("\t\t\ts.removeUpload(start, run)\n", "")' $app -run '^TestAFailedStartTakesItsSnapshotAwayWhileItHoldsTheLock$'
+mutate "a client that goes away cuts the start of a read short" internal/exchange/confluence_connect.go \
+  's.replace("context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)", "context.WithTimeout(ctx, finishTimeout)")' $app -run '^TestAStartWhoseClientWentAwayLeavesNoSnapshotWithoutARun$'
+mutate "a site read is a job of the kind of a file" internal/exchange/confluence_connect.go \
+  's.replace("s.jobs.Enqueue(ctx, tx, JobKindSiteRead,", "s.jobs.Enqueue(ctx, tx, JobKindImportRead,")' $app -run '^TestAReadOfASiteAndItsCountAreJobsOfAKindOfTheirOwn$'
+mutate "a count of a site read is a job of the kind of a file" internal/exchange/confluence_recount.go \
+  's.replace("return JobKindSiteRead", "return JobKindImportRead")' $app -run '^TestAReadOfASiteAndItsCountAreJobsOfAKindOfTheirOwn$'
+mutate "the clean-up takes a site read whose job waits" internal/exchange/import.go \
+  's.replace("[]string{JobKindImportRead, JobKindSiteRead}", "[]string{JobKindImportRead}")' $app -run '^TestTheCleanUpLeavesAnOldReadOfASiteWhoseJobWaits$'
+mutate "a stop of the worker during the report ends a site read" internal/exchange/confluence.go \
+  's.replace("\x26\x26 ctx.Err() != nil {", "\x26\x26 ctx.Err() != nil \x26\x26 false {")' $app -run '^TestAWorkerThatStopsWhileTheReportIsMadeKeepsTheReadOfASite$'
+mutate "a report is made from a snapshot that is not done" internal/exchange/confluence_site_state.go \
+  's.replace(" || st.Phase != phaseDone {", " {")' $app -run '^TestAReportIsNotMadeFromASnapshotThatIsNotDone$'
+mutate "a job that lost the run of a site calls it again" internal/exchange/confluence_site_read.go \
+  's.replace("if !owns {\n\t\treturn errNotOwned", "if !owns \x26\x26 false {\n\t\treturn errNotOwned")' $app -run '^TestAJobThatLostTheRunOfASiteSendsNoFurtherCall$'
+mutate "the rest of a site read is handed to a job of the kind of a file" internal/exchange/confluence_site_read.go \
+  's.replace("r.s.jobs.Enqueue(ctx, tx, JobKindSiteRead,", "r.s.jobs.Enqueue(ctx, tx, JobKindImportRead,")' $app -run '^TestAHandOverOfASiteReadQueuesAJobOfTheKindOfASite$'
+mutate "a site read that goes on after a stop is a job of the kind of a file" internal/exchange/confluence_connect.go \
+  's.replace("s.jobs.EnqueueIn(ctx, tx, JobKindSiteRead,", "s.jobs.EnqueueIn(ctx, tx, JobKindImportRead,")' $app -run '^TestARunOfASiteNamesTheJobThatReadsIt$'
+mutate "a hand-over after the end of a list reads the list again" internal/exchange/confluence_site_read.go \
+  's.replace("if cursor == \"\" {\n", "if cursor == \"-\" {\n")' $app -run '^TestAHandOverOfASiteReadQueuesAJobOfTheKindOfASite$'
+mutate "a connection wiped without a run leaves its snapshot" internal/exchange/confluence_connect.go \
+  's.replace("if !hasRun {", "if !hasRun \x26\x26 false {")' $app -run '^TestWipingAConnectionWithoutARunQueuesTheRemovalOfItsSnapshot$'
+mutate "a connection removed without a run leaves its snapshot" internal/exchange/confluence_connect.go \
+  's.replace("if err := queueRunlessSnapshot(ctx, tx, id); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestRemovingAConnectionWithoutARunQueuesTheRemovalOfItsSnapshot$'
+mutate "a half read page is kept when it is read again" internal/exchange/confluence_site_read.go \
+  's.replace("\trec.Comments, rec.Files, rec.Labels, rec.Properties = nil, nil, nil, nil\n", "")' $app -run '^TestAPageReadAgainAfterAStopIsCountedOnce$'
+mutate "what a half read page counted is counted again" internal/exchange/confluence_site_read.go \
+  's.replace("r.st.Counts.restorePages(*r.beforePage)", "r.st.Counts.restorePages(r.st.Counts.ofPages())")' $app -run '^TestAPageReadAgainAfterAStopIsCountedOnce$'
+mutate "a parent asked for is asked for again after a stop" internal/exchange/confluence_site_read.go \
+  's.replace("\t\tr.st.Tried[rec.Parent] = true\n", "")' $app -run '^TestAParentThatCouldNotBeReadIsNotAskedForAgainAfterAStop$'
+mutate "a streaming call skips the check of its address" internal/outward/stream.go \
+  's.replace("to, err := s.check(ctx, req.URL)", "u, err := s.parseTarget(req.URL)\n\tto := checkedAddress{u}")' ./internal/outward/ -run '^TestAGetForAHostThatIsNotListedMakesNoRequest$'
+mutate "an address that was never checked is called" internal/outward/stream.go \
+  's.replace("if u == nil {", "if u == nil \x26\x26 false {")' ./internal/outward/ -run '^TestTheZeroCheckedAddressIsNeverCalled$'
+mutate "a download redirect may name a person" internal/outward/stream.go \
+  's.replace(" || u.User != nil", "")' ./internal/outward/ -run '^TestARedirectToAnyOtherHostIsRefused$'
+mutate "a call goes through the proxy of the environment" internal/outward/outward.go \
+  's.replace("Proxy:             nil,", "Proxy:             http.ProxyFromEnvironment,")' ./internal/outward/ -run '^TestNoOutgoingCallUsesAProxy$'
+mutate "a call may go over plain http" internal/outward/outward.go \
+  's.replace("u.Scheme != \"https\" \x26\x26 !(s.options.AllowPrivate \x26\x26 u.Scheme == \"http\")", "u.Scheme != \"https\" \x26\x26 u.Scheme != \"http\"")' ./internal/outward/ -run '^TestAnAddressOnAnotherPortOrOverPlainHTTPIsRefused$'
+mutate "a call may go to another port" internal/outward/outward.go \
+  's.replace("port != \"\" \x26\x26 port != \"443\" \x26\x26 !s.options.AllowPrivate", "port == \"\\x00\"")' ./internal/outward/ -run '^TestAnAddressOnAnotherPortOrOverPlainHTTPIsRefused$'
+mutate "a host that only ends like a site is one" internal/exchange/confluence_connect.go \
+  's.replace("strings.HasSuffix(host, siteHostSuffix)", "strings.HasSuffix(host, siteHostSuffix[1:])")' ./internal/exchange/ -run '^TestAnAddressThatIsNoSiteOfTheCloudProductIsRefused$'
+mutate "a host that only holds the name of a site is one" internal/exchange/confluence_connect.go \
+  's.replace("strings.HasSuffix(host, siteHostSuffix)", "strings.Contains(host, siteHostSuffix)")' ./internal/exchange/ -run '^TestAnAddressThatIsNoSiteOfTheCloudProductIsRefused$'
+mutate "a site without a name is one" internal/exchange/confluence_connect.go \
+  's.replace(" \x26\x26 len(host) > len(siteHostSuffix)", "")' ./internal/exchange/ -run '^TestAnAddressThatIsNoSiteOfTheCloudProductIsRefused$'
+mutate "a site is read on another port" internal/exchange/confluence_connect.go \
+  's.replace("case port != \"\" || !isASCII(host)", "case !isASCII(host)")' ./internal/exchange/ -run '^TestAnAddressThatIsNoSiteOfTheCloudProductIsRefused$'
+mutate "a site is at any path" internal/exchange/confluence_connect.go \
+  's.replace("(path == \"\" || path == \"/wiki\")", "path != \"\\x00\"")' ./internal/exchange/ -run '^TestAnAddressThatIsNoSiteOfTheCloudProductIsRefused$'
+mutate "an address with a zone is a site" internal/exchange/confluence_connect.go \
+  's.replace(" || strings.ContainsAny(host, \":%\")", "")' ./internal/exchange/ -run '^TestAnAddressThatIsNoSiteOfTheCloudProductIsRefused$'
+
+mutate "a read taken up again without a limit" internal/exchange/confluence_connect.go \
+  's.replace("maxResumes = 3", "maxResumes = 300")' $app -run '^TestAReadThatAStoppedWorkerLeftGoesOnAndFailsAfterThreeTries$'
+mutate "a token that no run took up is never wiped" internal/exchange/confluence_connect.go \
+  's.replace("c.created_at < now() - $2::interval", "c.created_at < now() + $2::interval")' $app -run '^TestAConnectionThatNoRunTookUpIsWipedAfterADay$'
+mutate "anyone connects to a site" internal/exchange/confluence_connect.go \
+  's.replace("if err := s.requireAdministrator(ctx, c); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestTheServiceRefusesAnyoneButAnAdministratorWhateverTheRoute$'
+mutate "a removed connection leaves its token" internal/exchange/confluence_connect.go \
+  's.replace("DELETE FROM import_connections WHERE id = $1 RETURNING created_by", "UPDATE import_connections SET resumes = resumes WHERE id = $1 RETURNING created_by")' $app -run '^TestAReadWhoseConnectionIsRemovedEndsAndWipesTheToken$'
+# Wave CI2a, after review: the limits of a read, who opens a token, and what a cancel or a retry does.
+mutate "a sealed token opens for any owner" internal/exchange/confluence_credential.go \
+  's.replace("run.String() + \":\" + owner.String() + \":\" + site", "run.String() + \":\" + site")' ./internal/exchange/ -run '^TestACredentialSealedForOneRunOwnerAndSiteDoesNotOpenForAnother$'
+mutate "a sealed token opens for any site" internal/exchange/confluence_credential.go \
+  's.replace("owner.String() + \":\" + site", "owner.String()")' ./internal/exchange/ -run '^TestACredentialSealedForOneRunOwnerAndSiteDoesNotOpenForAnother$'
+mutate "the change of key names a token for no site" internal/exchange/confluence_credential.go \
+  's.replace("return ConnectionSealContext(run, owner, parts[2]), nil", "return ConnectionSealContext(run, owner, \"\"), nil")' $app -run '^TestResealReachesTheTokenOfASiteRead$'
+mutate "a connection opens for anyone who asks" internal/exchange/confluence_connect.go \
+  's.replace("err == nil \x26\x26 (stored.owner != c.UserID || stored.expired(s.now()))", "err == nil \x26\x26 (stored.expired(s.now()))")' $app -run '^(TestOnlyAnAdministratorConnectsToASite|TestTheConnectionOfSomeoneElseIsNotOpenedForThePersonWhoAsks)$'
+mutate "a connection is opened before its owner is checked" internal/exchange/confluence_connect.go \
+  's.replace("stored, err := s.storedConnectionOf(ctx, id)\n\tif errors.Is(err, errNoCredential) ||", "stored, err := s.storedConnectionOf(ctx, id)\n\tif _, openErr := s.open(stored); err == nil \x26\x26 openErr != nil {\n\t\treturn siteConnection{}, openErr\n\t}\n\tif errors.Is(err, errNoCredential) ||")' $app -run '^TestTheConnectionOfSomeoneElseIsNotOpenedForThePersonWhoAsks$'
+mutate "a connection that lived past its day is offered" internal/exchange/confluence_connect.go \
+  's.replace(" || stored.expired(s.now()))", " || stored.expired(s.now()) \x26\x26 false)")' $app -run '^TestAConnectionThatLivedPastItsDayIsNotOfferedAnyMore$'
+mutate "the clean-up of a read that no job waits for keeps its token" internal/exchange/import.go \
+  's.replace("\t\tif err := wipeCredential(ctx, tx, run.ID); err != nil {", "\t\tif err := error(nil); err != nil {")' $app -run '^TestAReadThatNoJobWaitsForIsClearedAndItsTokenWiped$'
+mutate "the clean-up keeps the token of a run that ended" internal/exchange/confluence_connect.go \
+  's.replace("r.id = c.id AND r.state <> $1)", "r.id = c.id AND r.state <> $1 AND false)")' $app -run '^TestTheCleanUpWipesTheTokenOfARunThatEndedWhateverEndedIt$'
+mutate "the clean-up does not end a read past its day" internal/exchange/confluence_connect.go \
+  's.replace("c.created_at < now() - $3::interval", "c.created_at < now() + $3::interval")' $app -run '^(TestTheCleanUpEndsAReadWhoseConnectionIsOlderThanADayWhateverItsJobDoes|TestAConnectionThatIsYoungKeepsItsReadWhenTheCleanUpComes)$'
+mutate "a read past the day of its connection goes on" internal/exchange/confluence_site_read.go \
+  's.replace("if s.now().Sub(connectedAt) > connectionTTL {", "if false {")' $app -run '^(TestAReadWhoseConnectionIsOlderThanADayFailsAndWipesTheToken|TestAReadThatCrossesTheEndOfTheDayOfItsConnectionStops)$'
+mutate "a read of someone who is no administrator goes on" internal/exchange/confluence_site_read.go \
+  's.replace("if !administers {", "if !administers \x26\x26 false {")' $app -run '^TestAReadStopsWhenTheAdministratorWhoStartedItIsNoneAnyMore$'
+mutate "a cancelled read keeps its token" internal/jobs/jobs.go \
+  's.replace("action: \"job.cancelled\", hooks: s.cancelled}", "action: \"job.cancelled\"}")' $app -run '^TestACancelledReadOfASiteWipesItsTokenAtOnceAndEndsFailed$'
+mutate "a job that failed is put back whatever its read is" internal/jobs/jobs.go \
+  's.replace("action: \"job.retried\", hooks: s.retried}", "action: \"job.retried\"}")' $app -run '^(TestAFailedReadOfASiteCannotBePutBackWhenItsRunIsOver|TestAFailedReadThatGoesOnInAnotherJobCannotBePutBackAtTheSameTime)$'
+mutate "the hook of a job that changed is not asked" internal/jobs/jobs.go \
+  's.replace("if hook, ok := change.hooks[j.Kind]; ok {", "if hook, ok := change.hooks[j.Kind]; ok \x26\x26 false {")' $app -run '^(TestACancelledReadOfASiteWipesItsTokenAtOnceAndEndsFailed|TestAFailedReadOfASiteCannotBePutBackWhenItsRunIsOver)$'
+mutate "a read that is ended by a cancel keeps its token" internal/exchange/confluence_connect.go \
+  's.replace("return run, true, wipeCredential(ctx, tx, id)", "return run, true, nil")' $app -run '^(TestACancelledReadOfASiteWipesItsTokenAtOnceAndEndsFailed|TestAReadThatNoJobWaitsForIsClearedAndItsTokenWiped|TestTheCleanUpEndsAReadWhoseConnectionIsOlderThanADayWhateverItsJobDoes)$'
+mutate "a read that is over is put back" internal/exchange/confluence_connect.go \
+  's.replace("if !reading || goesOn {", "if goesOn {")' $app -run '^TestAFailedReadOfASiteCannotBePutBackWhenItsRunIsOver$'
+mutate "a read that goes on in another job is put back" internal/exchange/confluence_connect.go \
+  's.replace("if !reading || goesOn {", "if !reading {")' $app -run '^TestAFailedReadThatGoesOnInAnotherJobCannotBePutBackAtTheSameTime$'
+mutate "a read stopped by the pauses of the site ends for good" internal/exchange/confluence_connect.go \
+  's.replace("siteErr.Resumable()", "siteErr.Resumable() \x26\x26 false")' $app -run '^TestASiteThatKeepsAskingForPausesIsGivenItsRestAndTheReadEndsAfterAFewRests$'
+mutate "a read stopped by the pauses of the site loses what it read" internal/exchange/confluence_site_read.go \
+  's.replace("errors.As(err, \x26e) \x26\x26 e.Resumable()", "false")' $app -run '^TestASiteThatKeepsAskingForPausesIsGivenItsRestAndTheReadEndsAfterAFewRests$'
+mutate "a token puts a host on the list through the connection route" internal/httpapi/handlers_site_import.go \
+  's.replace("p != nil \x26\x26 p.ViaToken {", "p != nil \x26\x26 p.ViaToken \x26\x26 false {")' ./internal/httpapi/ -run '^TestATokenIsRefusedWhenItAsksTheConnectionRouteToPutAHostOnTheList$'
+mutate "a host is never put on the list with its connection" internal/exchange/confluence_connect.go \
+  's.replace("if len(t.unlisted) > 0 {\n\t\t\tif err := s.outward.AddHostsIn", "if false {\n\t\t\tif err := s.outward.AddHostsIn")' $app -run '^TestTheHostOfASiteIsOnTheListOnlyWhenTheCheckOfTheSitePassed$'
+mutate "the check of a confirmed host is made without trusting it" internal/exchange/confluence_connect.go \
+  's.replace("door = s.outward.Trusting(t.unlisted)", "door = s.outward")' $app -run '^TestTheHostOfASiteIsOnTheListOnlyWhenTheCheckOfTheSitePassed$'
+mutate "a service that trusts a host trusts none" internal/outward/outward.go \
+  's.replace("if slices.Contains(s.trusted, strings.ToLower(host)) {", "if false {")' ./internal/outward/ -run '^TestAServiceThatTrustsAHostPassesItAndStillRefusesTheInstanceItself$'
+mutate "the switch for private networks opens any host over http" internal/exchange/confluence_connect.go \
+  's.replace("siteBase(in.Address, in.CloudID, s.plainSites)", "siteBase(in.Address, in.CloudID, true)")' $app -run '^TestTheSwitchOfAnOperatorForPrivateNetworksDoesNotOpenAnyHostOverHttp$'
+mutate "a second start of a connection goes on" internal/exchange/confluence_connect.go \
+  's.replace("case started:", "case started \x26\x26 false:")' $app -run '^TestASecondStartOfAConnectionKeepsTheSnapshotOfTheReadThatGoesOn$'
+mutate "a second start of a connection takes the snapshot of the first" internal/exchange/confluence_connect.go \
+  's.replace("if err := s.claimSiteSlot(start, tx, run.ID); err != nil {", "if err := s.claimSiteSlot(start, tx, run.ID); err != nil {\n\t\t\ts.removeUpload(start, run)")' $app -run '^TestASecondStartOfAConnectionKeepsTheSnapshotOfTheReadThatGoesOn$'
+mutate "only the owner removes a connection" internal/exchange/confluence_connect.go \
+  's.replace("DELETE FROM import_connections WHERE id = $1 RETURNING created_by", "DELETE FROM import_connections WHERE id = $1 AND false RETURNING created_by")' $app -run '^TestAnyAdministratorMayRemoveAConnectionAndTheAuditSaysWhoseItWas$'
+mutate "a token with a control character is kept" internal/exchange/confluence_connect.go \
+  's.replace("len(token) > maxTokenBytes || hasControlOrSpace(token)", "len(token) > maxTokenBytes || strings.Contains(token, \" \")")' ./internal/exchange/ -run '^TestATokenOrAPaceThatCannotBeUsedIsRefusedBeforeAnythingIsCalled$'
+mutate "an address with a colon goes into the header of a credential" internal/exchange/confluence_connect.go \
+  's.replace(" || strings.Contains(email, \":\")", "")' ./internal/exchange/ -run '^TestATokenOrAPaceThatCannotBeUsedIsRefusedBeforeAnythingIsCalled$'
+mutate "a download address with an opaque part is not refused as such" internal/outward/stream.go \
+  's.replace(" || u.Opaque != \"\"", "")' ./internal/outward/ -run '^TestAnAddressWithAnOpaquePartIsRefusedAsNotPlain$'
+mutate "a call of the API may follow a redirect" internal/confluenceapi/client.go \
+  's.replace("Redirect: outward.NoRedirect", "Redirect: outward.DownloadHostOnly")' ./internal/confluenceapi/ -run '^TestTheTokenIsSentOnlyAsTheAuthorizationAndIsInNoErrorOrLog$'
+mutate "a Retry-After in seconds has no ceiling" internal/confluenceapi/client.go \
+  's.replace("return min(time.Duration(min(seconds, int64(longestPause/time.Second)))*time.Second, longestPause), true", "return time.Duration(seconds) * time.Second, true")' ./internal/confluenceapi/ -run '^TestAHugeRetryAfterIsHeldToTheLongestPause$'
+mutate "a Retry-After as a date has no ceiling" internal/confluenceapi/client.go \
+  's.replace("return min(max(at.Sub(now), 0), longestPause), true", "return max(at.Sub(now), 0), true")' ./internal/confluenceapi/ -run '^TestAHugeRetryAfterIsHeldToTheLongestPause$'
+mutate "a negative Retry-After is obeyed" internal/confluenceapi/client.go \
+  's.replace("err == nil \x26\x26 seconds >= 0", "err == nil")' ./internal/confluenceapi/ -run '^TestANegativeRetryAfterIsNotObeyedAndTheDoublingWaitApplies$'
+mutate "pauses in a row never stop the read" internal/confluenceapi/client.go \
+  's.replace("if n >= pausesInARow {", "if false {")' ./internal/confluenceapi/ -run '^TestASiteThatKeepsAskingForPausesStopsTheReadAndItCanGoOnLater$'
+mutate "an answer does not start the count of pauses again" internal/confluenceapi/client.go \
+  's.replace("c.failed, c.pauses, c.denied[call.Kind] = 0, 0, 0", "c.failed, c.denied[call.Kind] = 0, 0")' ./internal/confluenceapi/ -run '^TestAnAnswerBetweenPausesStartsTheCountOfPausesAgain$'
+mutate "a list that names a cursor again is followed" internal/confluenceapi/types.go \
+  's.replace("if seen[page.Next] \x26\x26 page.Next != \"\" {", "if false {")' ./internal/confluenceapi/ -run '^(TestAListThatNamesACursorItHadAlreadyIsStoppedAsHostile|TestAListThatNamesTheCursorItWasStartedFromIsStoppedAsHostile)$'
+mutate "a list is followed without a limit of pages" internal/confluenceapi/types.go \
+  's.replace("if pages >= maxPagesPerList {", "if false {")' ./internal/confluenceapi/ -run '^TestAListIsFollowedNoFurtherThanItsPageLimit$'
+mutate "the pauses of the site are no reason to take a read up again" internal/confluenceapi/errors.go \
+  's.replace("return e.Class == ClassTooManyFailures || e.Class == ClassTooManyPauses", "return false")' ./internal/confluenceapi/ -run '^TestASiteThatKeepsAskingForPausesStopsTheReadAndItCanGoOnLater$'
+mutate "a refused dial names its address in the sentence" internal/confluenceapi/errors.go \
+  's.replace("return refusedSentence", "return e.cause.Error()")' ./internal/confluenceapi/ -run '^TestADialRefusalNamesNoAddressInItsSentence$'
+mutate "a secret prints its text" internal/confluenceapi/client.go \
+  's.replace("func (Secret) String() string { return \"\" }", "func (s Secret) String() string { return string(s) }")' ./internal/confluenceapi/ -run '^TestASecretPrintsAsNothingInAnyFormat$'
+mutate "a secret logs its text" internal/confluenceapi/client.go \
+  's.replace("func (Secret) LogValue() slog.Value { return slog.StringValue(\"\") }", "func (s Secret) LogValue() slog.Value { return slog.StringValue(string(s)) }")' ./internal/confluenceapi/ -run '^TestASecretPrintsAsNothingInAnyFormat$'
+mutate "a secret is written out as JSON" internal/confluenceapi/client.go \
+  's.replace("func (Secret) MarshalJSON() ([]byte, error) { return []byte(`\"\"`), nil }", "func (s Secret) MarshalJSON() ([]byte, error) { return []byte(strconv.Quote(string(s))), nil }")' ./internal/exchange/ -run '^TestARequestThatHoldsATokenPrintsWithoutIt$'
+mutate "a call that never gets its headers waits for ever" internal/outward/stream.go \
+  's.replace("\tt.ResponseHeaderTimeout = patience\n", "")' ./internal/outward/ -run '^TestACallToAHostThatNeverSendsHeadersEnds$'
+mutate "a call whose handshake stalls waits for ever" internal/outward/stream.go \
+  's.replace("\tt.TLSHandshakeTimeout = patience\n", "")' ./internal/outward/ -run '^TestACallToAHostThatStallsTheHandshakeEnds$'
 
 # Wave NC1: the outward exception of one Nextcloud host, the flow cookie, the refresh under a lease,
 # and the tokens that go when the connection moves or the person leaves.
@@ -7691,6 +7935,36 @@ mutate "the session of a file is forgotten while a token may still use it" inter
   's.replace("sessionsKept = tokenLife + time.Hour", "sessionsKept = tokenLife")' $app -run '^TestTokensAndSessionsAreForgottenAfterTheirTime$'
 mutate "sessions of files stay for ever" internal/officedocs/tokens.go \
   's.replace("DELETE FROM office_sessions WHERE opened_at <", "DELETE FROM office_sessions WHERE false AND opened_at <")' $app -run '^TestTokensAndSessionsAreForgottenAfterTheirTime$'
+
+# Wave CI2a, after the second look: a call is asked about before it is sent again, the locks of a run come first, the clean-up goes on, and a site is given its rest.
+mutate "a call is sent again without asking whether it is still wanted" internal/confluenceapi/client.go \
+  's.replace("if attempt == 0 || c.beforeRetry == nil {", "if true {")' ./internal/confluenceapi/ -run '^TestTheClientStopsBeforeARetryWhenItsCallerNoLongerWantsTheCall$'
+mutate "the first call is asked about too" internal/confluenceapi/client.go \
+  's.replace("if attempt == 0 || c.beforeRetry == nil {", "if c.beforeRetry == nil {")' ./internal/confluenceapi/ -run '^TestTheClientDoesNotAskItsCallerBeforeTheFirstCall$'
+mutate "the read is not asked whether its connection lives before it sends a call again" internal/exchange/confluence_site_read.go \
+  's.replace("client.BeforeRetry(r.stillWanted)", "client.BeforeRetry(nil)")' $app -run '^TestAReadThatIsPausedByTheSiteStopsWhenItsConnectionIsRemovedMeanwhile$'
+mutate "the removal of a connection does not lock the run first" internal/exchange/confluence_connect.go \
+  's.replace("`SELECT 1 FROM import_runs WHERE id = $1 FOR UPDATE`, id); err != nil {", "`SELECT 1 FROM import_runs WHERE id = $1`, id); err != nil {")' $app -run '^TestRemovingAConnectionLocksTheRunBeforeTheConnection$'
+mutate "a retry of a read does not lock the run" internal/exchange/confluence_connect.go \
+  's.replace("if locked, err := lockRun(ctx, tx, in.RunID, forWrite); err != nil || !locked {\n\t\treturn err\n\t}\n\tvar reading, goesOn bool", "var reading, goesOn bool")' $app -run '^(TestARetryOfAReadWaitsForTheLockOfItsRun|TestTwoRetriesOfAReadAtTheSameTimeQueueOneJob)$'
+mutate "the clean-up stops at the first read it cannot end" internal/exchange/confluence_connect.go \
+  's.replace("failed = append(failed, fmt.Errorf(\"ending the read of import %s past its day: %w\", id, err))", "return err")' $app -run '^TestTheCleanUpGoesOnWhenItCannotEndOneRead$'
+mutate "the clean-up wipes no token when it cannot end a read" internal/exchange/confluence_connect.go \
+  's.replace("overdueErr := s.failOverdueReads(ctx)", "if e := s.failOverdueReads(ctx); e != nil {\n\t\treturn e\n\t}\n\tvar overdueErr error")' $app -run '^TestTheCleanUpGoesOnWhenItCannotEndOneRead$'
+mutate "the clean-up does not say that it could not end a read" internal/exchange/confluence_connect.go \
+  's.replace("return errors.Join(overdueErr, err)", "_ = overdueErr; return err")' $app -run '^TestTheCleanUpGoesOnWhenItCannotEndOneRead$'
+mutate "a read that a stopped worker left is taken up again at once" internal/exchange/confluence_connect.go \
+  's.replace("importPayload{RunID: runID}, createdBy, resumeRest)", "importPayload{RunID: runID}, createdBy, 0)")' $app -run '^TestAReadThatAStoppedWorkerLeftIsTakenUpAgainAfterAWhile$'
+mutate "a site that asks for pauses uses up the tries of a stopped worker" internal/exchange/confluence_connect.go \
+  's.replace("return result, jobs.NotYetFor(siteRest)", "return result, err")' $app -run '^(TestASiteThatKeepsAskingForPausesIsGivenItsRestAndTheReadEndsAfterAFewRests|TestTheRestsOfASiteDoNotUseUpTheTriesOfAStoppedWorker)$'
+mutate "the rests of a site are not counted" internal/exchange/confluence_site_read.go \
+  's.replace("\tr.st.SiteRests++\n", "")' $app -run '^TestASiteThatKeepsAskingForPausesIsGivenItsRestAndTheReadEndsAfterAFewRests$'
+mutate "a site is given one rest too many" internal/exchange/confluence_site_read.go \
+  's.replace("if r.st.SiteRests > maxSiteRests {", "if r.st.SiteRests > maxSiteRests+1 {")' $app -run '^TestASiteThatKeepsAskingForPausesIsGivenItsRestAndTheReadEndsAfterAFewRests$'
+mutate "a job queued for later is queued for now" internal/jobs/jobs.go \
+  's.replace("err != nil || rest <= time.Second {", "err != nil || true {")' ./internal/jobs/ -run '^TestAJobQueuedForLaterIsNotTakenBeforeItsTime$'
+mutate "a job queued for later is queued for a second" internal/jobs/jobs.go \
+  's.replace(", (rest - time.Second).Seconds())", ", 0.0)")' ./internal/jobs/ -run '^TestAJobQueuedForLaterIsNotTakenBeforeItsTime$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

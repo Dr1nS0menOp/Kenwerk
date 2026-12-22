@@ -31,7 +31,9 @@ const (
 	// databaseNote is the text of the page that stands for a database, whose rows are not in a
 	// space backup; appNote that of a page that stands for content of an app, named by its key.
 	databaseNote = "In Confluence, this was a database. Its rows are not in the backup, so only its title and the pages below it come along."
-	appNote      = "In Confluence, this was content of the app %s. It is not in the backup in a form that can be read here, so only its title and the pages below it come along."
+	// databaseSiteNote is the same for a database read from a site, whose rows come in a later release.
+	databaseSiteNote = "In Confluence, this was a database. Its rows do not come along yet, so only its title and the pages below it come along."
+	appNote          = "In Confluence, this was content of the app %s. It is not in the backup in a form that can be read here, so only its title and the pages below it come along."
 	// emptyComment stands for a comment that holds nothing a comment can hold, such as a drawing.
 	emptyComment = "(This comment held nothing that can be shown here.)"
 )
@@ -41,6 +43,9 @@ const (
 func placeholderText(it *cfItem) string {
 	switch it.placeholder {
 	case "database":
+		if it.fromSite {
+			return databaseSiteNote
+		}
 		return databaseNote
 	case "custom":
 		return fmt.Sprintf(appNote, it.plugin)
@@ -299,13 +304,13 @@ func (p *cfPlanner) fileFor(page *cfItem, name, onPage string) (uuid.UUID, bool)
 
 // usable says whether a file comes along: it is in the archive and within the upload limit.
 func (p *cfPlanner) usable(f *cfItem) bool {
-	entry := p.x.entryOf(f)
-	return entry != nil && withinLimit(entry, p.maxUpload)
+	size, present := p.x.fileSize(f)
+	return present && withinLimit(size, p.maxUpload)
 }
 
-// withinLimit says whether an entry unpacks to at most limit bytes.
-func withinLimit(entry *zip.File, limit int64) bool {
-	return limit >= 0 && entry.UncompressedSize64 <= uint64(limit) // #nosec G115 -- limit is checked not negative just before.
+// withinLimit says whether a file of this size is at most limit bytes.
+func withinLimit(size uint64, limit int64) bool {
+	return limit >= 0 && size <= uint64(limit) // #nosec G115 -- limit is checked not negative just before.
 }
 
 func (p *cfPlanner) links(page *cfItem) storageLinks {
@@ -468,16 +473,16 @@ func (p *cfPlanner) filesOf(it *cfItem) []cfFilePlan {
 	var out []cfFilePlan
 	used := map[string]bool{}
 	for _, f := range p.x.files[it.id] {
-		entry := p.x.entryOf(f)
+		size, present := p.x.fileSize(f)
 		switch {
-		case entry == nil:
+		case !present:
 			p.counts.missingFiles++
 			continue
-		case !withinLimit(entry, p.maxUpload):
+		case !withinLimit(size, p.maxUpload):
 			p.counts.largeFiles++
 			continue
 		}
-		out = append(out, cfFilePlan{id: p.target(cfFile, f.id), name: unique(used, safeName(f.title)), author: p.author(f.creator), entry: entry})
+		out = append(out, cfFilePlan{id: p.target(cfFile, f.id), name: unique(used, safeName(f.title)), author: p.author(f.creator), entry: p.x.entryOf(f)})
 	}
 	return out
 }

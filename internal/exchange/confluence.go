@@ -88,6 +88,8 @@ type ConfluenceReport struct {
 	Folders   int            `json:"folders"`
 	Databases int            `json:"databases"`
 	Plugins   map[string]int `json:"plugins"`
+	// Site is what a read from a site adds (spec 125, D26); a backup has none.
+	Site *SiteReport `json:"site,omitempty"`
 }
 
 // StartConfluenceImport stores a space backup from Confluence and reads it for the report.
@@ -189,6 +191,9 @@ func (s *Service) readConfluenceSource(ctx context.Context, run ImportRun) (conf
 	if err != nil {
 		return confluenceSource{done: func() {}}, err
 	}
+	if run.Source == SourceSite {
+		return s.siteSource(ctx, run, maxUnpacked)
+	}
 	files, root, done, err := s.openConfluence(ctx, run)
 	if err != nil {
 		return confluenceSource{done: func() {}}, err
@@ -228,19 +233,34 @@ func (s *Service) readConfluence(ctx context.Context, j jobs.Job, run ImportRun)
 		return emptyResult(), nil
 	}
 	result := emptyResult()
-	err := s.inspectConfluence(ctx, run, result)
-	if err != nil && isRecount(run) {
-		endErr := s.keepReport(ctx, j, run, err)
-		return withoutAccounts(&run.Report), errors.Join(err, endErr)
+	var err error
+	if run.Source == SourceSite && !isRecount(run) {
+		if err = s.fetchSite(ctx, j, run); err != nil {
+			return s.siteReadStopped(ctx, j, run, result, err)
+		}
 	}
-	if err != nil {
-		// A first read that failed cannot be carried out, so its upload goes with its end: it is never
-		// taken up again (D49).
-		_, endErr := s.endImport(ctx, j, run, result, endsRead(importFailed, err).withoutUpload())
-		return withoutAccounts(result), errors.Join(err, endErr)
+	if err = s.inspectConfluence(ctx, run, result); err != nil {
+		return s.reportNotMade(ctx, j, run, result, err)
 	}
 	_, err = s.endImport(ctx, j, run, result, endsRead(importReady, nil))
 	return withoutAccounts(result), err
+}
+
+// reportNotMade settles a read job whose report could not be made because of err.
+func (s *Service) reportNotMade(ctx context.Context, j jobs.Job, run ImportRun, result *ImportResult, err error) (any, error) {
+	if isRecount(run) {
+		endErr := s.keepReport(ctx, j, run, err)
+		return withoutAccounts(&run.Report), errors.Join(err, endErr)
+	}
+	// A stop of the worker or the limit of a job does not end a first read of a site: hours of reading
+	// are in its snapshot, and the job that takes it up again goes straight to the report.
+	if run.Source == SourceSite && ctx.Err() != nil {
+		return withoutAccounts(result), err
+	}
+	// A first read that failed cannot be carried out, so its upload goes with its end: it is never
+	// taken up again (D49).
+	_, endErr := s.endImport(ctx, j, run, result, endsRead(importFailed, err).withoutUpload())
+	return withoutAccounts(result), errors.Join(err, endErr)
 }
 
 // withoutAccounts is the result of a job: the report with its counts, but not the list of who
@@ -384,6 +404,10 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 		if count.Stopped && len(result.Warnings) < maxWarnings {
 			result.Warnings = append(result.Warnings, "A table of this export could not be read to its end.")
 		}
+	}
+	if x.site != nil {
+		report.Site = siteReportOf(x.site)
+		result.Warnings = append(result.Warnings, siteWarnings(x.site)...)
 	}
 	if _, everyone := p.spaceAccess(); everyone {
 		result.Warnings = append(result.Warnings, "The space was open to everyone there. Here, that would mean other people, so it is not.")
@@ -723,6 +747,12 @@ func (w *confluenceWriter) holdRun(ctx context.Context, tx pgx.Tx) error {
 // claimed again, or failed for good, still names the job, so only the claim tells that the job is no
 // longer the one that may write.
 func (s *Service) requireRunning(ctx context.Context, tx pgx.Tx, j jobs.Job, runID uuid.UUID, mode string) error {
+	return s.requireOwned(ctx, tx, j, runID, importRunning, mode)
+}
+
+// requireOwned is requireRunning for a run in any state: a read of a site writes while its run is being
+// read.
+func (s *Service) requireOwned(ctx context.Context, tx pgx.Tx, j jobs.Job, runID uuid.UUID, state string, mode string) error {
 	locked, err := lockRun(ctx, tx, runID, mode)
 	if err != nil {
 		return err
@@ -732,7 +762,7 @@ func (s *Service) requireRunning(ctx context.Context, tx pgx.Tx, j jobs.Job, run
 	}
 	var owned bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE id = $1 AND state = $2 AND `+ownedBy("$3")+`)`,
-		runID, importRunning, j.ID).Scan(&owned)
+		runID, state, j.ID).Scan(&owned)
 	if err != nil {
 		return err
 	}

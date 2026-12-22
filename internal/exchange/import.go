@@ -36,6 +36,7 @@ import (
 const (
 	JobKindImport     = "markdown_import"
 	JobKindImportRead = "import_read"
+	JobKindSiteRead   = "import_read_site"
 )
 
 // The kinds of file an import reads.
@@ -99,19 +100,23 @@ type ImportResult struct {
 
 // ImportRun is an import and its state.
 type ImportRun struct {
-	ID        uuid.UUID    `json:"id"`
-	JobID     uuid.UUID    `json:"job_id"`
-	SpaceID   *uuid.UUID   `json:"space_id"`
-	ParentID  *uuid.UUID   `json:"parent_id"`
-	Kind      string       `json:"kind"`
-	State     string       `json:"state"`
-	Filename  string       `json:"filename"`
-	Report    ImportResult `json:"report"`
-	Touched   []string     `json:"touched"`
-	CreatedAt time.Time    `json:"created_at"`
-	objectKey string
-	createdBy uuid.UUID
-	peopleMap []byte
+	ID       uuid.UUID  `json:"id"`
+	JobID    uuid.UUID  `json:"job_id"`
+	SpaceID  *uuid.UUID `json:"space_id"`
+	ParentID *uuid.UUID `json:"parent_id"`
+	Kind     string     `json:"kind"`
+	State    string     `json:"state"`
+	Filename string     `json:"filename"`
+	// Source says where the content comes from: SourceUpload, or SourceSite for a read of a site
+	// (spec 125). SourceSiteAddress is the address the administrator gave for the second.
+	Source            string       `json:"source"`
+	SourceSiteAddress string       `json:"source_site"`
+	Report            ImportResult `json:"report"`
+	Touched           []string     `json:"touched"`
+	CreatedAt         time.Time    `json:"created_at"`
+	objectKey         string
+	createdBy         uuid.UUID
+	peopleMap         []byte
 }
 
 type importPayload struct {
@@ -196,12 +201,19 @@ func (s *Service) storeImport(ctx context.Context, c identity.Caller, run Import
 	return run, err
 }
 
-const importColumns = `id, space_id, parent_id, kind, state, object_key, filename, report, people_map, created_by, created_at`
+const importColumns = `id, space_id, parent_id, kind, state, object_key, filename, report, people_map, created_by, created_at, source, source_site`
+
+// The places an import's content comes from.
+const (
+	SourceUpload = "upload"
+	SourceSite   = "site"
+)
 
 func scanImport(row pgx.Row) (ImportRun, error) {
 	var r ImportRun
 	var report []byte
-	err := row.Scan(&r.ID, &r.SpaceID, &r.ParentID, &r.Kind, &r.State, &r.objectKey, &r.Filename, &report, &r.peopleMap, &r.createdBy, &r.CreatedAt)
+	err := row.Scan(&r.ID, &r.SpaceID, &r.ParentID, &r.Kind, &r.State, &r.objectKey, &r.Filename, &report, &r.peopleMap, &r.createdBy, &r.CreatedAt,
+		&r.Source, &r.SourceSiteAddress)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, apperr.NotFound()
 	}
@@ -271,10 +283,8 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err != nil {
 		return run, err
 	}
-	if run.Kind == KindBundle {
-		if err := s.checkBundleTrust(ctx, run); err != nil {
-			return run, err
-		}
+	if err := s.mayCarryOut(ctx, run); err != nil {
+		return run, err
 	}
 	from := []string{importReady}
 	// An import from Confluence that stopped goes on where it stopped (spec 119, D8): after a
@@ -309,6 +319,18 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 	}
 	run.State = importRunning
 	return run, nil
+}
+
+// mayCarryOut refuses a run that cannot be carried out now: one read from a site, which this release
+// only reads and reports (spec 125), and a bundle whose key is not trusted.
+func (s *Service) mayCarryOut(ctx context.Context, run ImportRun) error {
+	if run.Source == SourceSite {
+		return apperr.Conflict("import_site_write_later", "A space read from a site can be written in a later release. This release reads and reports.")
+	}
+	if run.Kind == KindBundle {
+		return s.checkBundleTrust(ctx, run)
+	}
+	return nil
 }
 
 // entry is one file of an import.
@@ -685,6 +707,12 @@ func (s *Service) writeEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run Impor
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
+	// The end of a read, in any way, is the end of the token of a run from a site (spec 125, D9), in the
+	// same transaction, so a run never ends and keeps its token. A job that did not write the end wipes
+	// nothing: the token belongs to the job that has the run.
+	if err := wipeCredential(ctx, tx, run.ID); err != nil {
+		return false, err
+	}
 	// The key is the one the job read: while the job owns the run and it is in the job's state, the
 	// clean-up of uploads leaves it alone, so nothing else has changed it.
 	if end.dropUpload && run.objectKey != "" {
@@ -736,6 +764,9 @@ func (s *Service) removeUpload(ctx context.Context, run ImportRun) {
 // PurgeImports removes uploads that were read and never carried out, and those of imports
 // from Confluence that stopped and were not taken up again (spec 119, D8).
 func (s *Service) PurgeImports(ctx context.Context) error {
+	if err := s.purgeConnections(ctx); err != nil {
+		return err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT `+importColumns+` FROM import_runs WHERE `+runIsDue, purgeArgs()...)
 	if err != nil {
 		return err
@@ -775,11 +806,11 @@ const runIsDue = `((finished_at < now() - $2::interval AND (state = $1
 		AND ` + noReadJobWaits + `))`
 
 // noReadJobWaits is true for a run whose read job is neither queued nor running.
-const noReadJobWaits = `NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $6 AND status IN ('queued', 'running')
+const noReadJobWaits = `NOT EXISTS (SELECT 1 FROM jobs WHERE kind = ANY($6) AND status IN ('queued', 'running')
 	AND payload->>'run_id' = import_runs.id::text)`
 
 func purgeArgs() []any {
-	return []any{importReady, reportLifetime.String(), importFailed, KindConfluence, importReading, JobKindImportRead, stuckReadLimit.String()}
+	return []any{importReady, reportLifetime.String(), importFailed, KindConfluence, importReading, []string{JobKindImportRead, JobKindSiteRead}, stuckReadLimit.String()}
 }
 
 // purgeRun removes the upload of a run and ends it, if it is still due once its row is locked. The
@@ -808,6 +839,9 @@ func (s *Service) purgeRun(ctx context.Context, run ImportRun) error {
 		}
 		if tag.RowsAffected() == 0 {
 			return nil
+		}
+		if err := wipeCredential(ctx, tx, run.ID); err != nil {
+			return err
 		}
 		if err := s.recordPurge(ctx, tx, run); err != nil {
 			return err

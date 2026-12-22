@@ -7,6 +7,7 @@ DELETE /api/v1/admin/assistants/clients/{id}                   session-only perm
 DELETE /api/v1/admin/assistants/grants/{id}                    session-only permission:administrator scope:none
 DELETE /api/v1/admin/backups/restore                           session-only permission:system_administrator scope:admin.system:write classic:admin:write ask
 DELETE /api/v1/admin/categories/{id}                           session-only permission:administrator scope:admin.settings:write classic:admin:write ask
+DELETE /api/v1/admin/confluence-connections/{id}               session-only permission:administrator scope:admin.content:write classic:admin:write ask
 DELETE /api/v1/admin/example-space                             session-only permission:administrator scope:admin.content:write classic:admin:write ask
 DELETE /api/v1/admin/groups/{id}                               session-only permission:administrator scope:admin.groups:write classic:admin:write ask
 DELETE /api/v1/admin/groups/{id}/members/{user}                session-only permission:administrator scope:admin.groups:write classic:admin:write ask
@@ -82,6 +83,8 @@ GET /api/v1/admin/automation/usage                             permission:admini
 GET /api/v1/admin/backups                                      permission:administrator scope:admin.system:read classic:admin:system
 GET /api/v1/admin/bundles/key                                  permission:administrator scope:admin.content:read classic:admin:read
 GET /api/v1/admin/configuration                                permission:administrator scope:admin.system:read classic:admin:system
+GET /api/v1/admin/confluence-connections/{id}/spaces           permission:administrator scope:admin.content:read classic:admin:read
+GET /api/v1/admin/confluence-scopes                            permission:administrator scope:admin.content:read classic:admin:read
 GET /api/v1/admin/connections                                  permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/contact                                      permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/cryptography                                 permission:administrator scope:admin.settings:read classic:admin:read
@@ -392,6 +395,8 @@ POST /api/v1/admin/backups/restore/code                        session-only perm
 POST /api/v1/admin/backups/schedule/code                       session-only permission:system_administrator scope:none
 POST /api/v1/admin/bundles                                     session-only permission:administrator scope:admin.content:write classic:admin:write ask
 POST /api/v1/admin/categories                                  session-only permission:administrator scope:admin.settings:write classic:admin:write ask
+POST /api/v1/admin/confluence-connections                      session-only permission:administrator scope:admin.content:write classic:admin:write ask
+POST /api/v1/admin/confluence-connections/{id}/imports         session-only permission:administrator scope:admin.content:write classic:admin:write ask
 POST /api/v1/admin/confluence-imports                          session-only permission:administrator scope:admin.content:write classic:admin:write ask
 POST /api/v1/admin/event-failures/{id}/replay                  session-only permission:administrator scope:admin.system:write classic:admin:write ask
 POST /api/v1/admin/example-space                               session-only permission:administrator scope:admin.content:write classic:admin:write ask

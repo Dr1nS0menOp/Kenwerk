@@ -18,6 +18,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/automation"
 	"github.com/kenwerk/kenwerk/internal/connections"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/exchange"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
@@ -104,6 +105,13 @@ var sealedColumns = []sealedColumn{
 		readPage: `SELECT id::text, metrics_token_sealed FROM connections
 			WHERE metrics_token_sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
 		reseal: `UPDATE connections SET metrics_token_sealed = $2 WHERE id::text = $1 AND metrics_token_sealed = $3`},
+	// The token of a read from a Confluence Cloud site lives while the run reads, at most the day of
+	// exchange.connectionTTL, sealed for its run, its owner and its site (spec 125, SEC-356). The row
+	// is named by those three, which is what the context is made of.
+	{table: "import_connections", column: "credential", id: exchange.ConnectionRowKey, context: exchange.ConnectionRowContext,
+		readPage: `SELECT ` + exchange.ConnectionRowKey + `::text, credential FROM import_connections
+			WHERE credential IS NOT NULL AND ` + exchange.ConnectionRowKey + `::text > $1 ORDER BY ` + exchange.ConnectionRowKey + `::text LIMIT $2`,
+		reseal: `UPDATE import_connections SET credential = $2 WHERE ` + exchange.ConnectionRowKey + `::text = $1 AND credential = $3`},
 	// The Nextcloud connection's client secret, and each linked person's tokens, sealed for their
 	// connection and person (spec 127, D49).
 	{table: "tool_connections", column: "client_secret_sealed", id: "id",
