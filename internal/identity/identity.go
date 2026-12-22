@@ -156,7 +156,7 @@ type Service struct {
 	// administration can change while the process runs (spec 101).
 	issuerName func(context.Context) (string, error)
 
-	idleSetting      func(context.Context) time.Duration
+	idleSetting      func(context.Context, db.Querier) time.Duration
 	secondFactorRule func(context.Context, db.Querier) string
 	// providerOnlyRule says whether accounts of the identity provider sign in only through it
 	// (spec 117); contextWords are the names of the instance a password may not hold (SEC-106).
@@ -580,7 +580,7 @@ func (s *Service) sessionWhere(ctx context.Context, condition string, arg any) (
 	}
 	now := s.now()
 	accountEnded := accountEnds != nil && !now.Before(*accountEnds)
-	if p.User.Status != StatusActive || accountEnded || s.pastAbsoluteLimit(now, created, expires) || !now.Before(lastSeen.Add(s.idleLimit(ctx))) {
+	if p.User.Status != StatusActive || accountEnded || s.pastAbsoluteLimit(now, created, expires) || !now.Before(lastSeen.Add(s.idleLimit(ctx, s.pool))) {
 		_, _ = s.pool.Exec(ctx, "DELETE FROM sessions WHERE id = $1", p.SessionID)
 		return Principal{}, time.Time{}, ErrNoSession
 	}
@@ -593,9 +593,9 @@ func (s *Service) sessionWhere(ctx context.Context, condition string, arg any) (
 }
 
 // idleLimit is the idle time an administrator chose, or the configured one.
-func (s *Service) idleLimit(ctx context.Context) time.Duration {
+func (s *Service) idleLimit(ctx context.Context, q db.Querier) time.Duration {
 	if s.idleSetting != nil {
-		if d := s.idleSetting(ctx); d > 0 {
+		if d := s.idleSetting(ctx, q); d > 0 {
 			return d
 		}
 	}
@@ -631,6 +631,31 @@ func (s *Service) PeekSessionByID(ctx context.Context, id uuid.UUID) (Principal,
 	}
 	p, _, err := s.sessionWhere(ctx, sessionByID, id)
 	return p, err
+}
+
+// HoldSession says when a login of a person ends, through q, for a change that rests on that login:
+// the login cannot be ended before the transaction of q is, so a logout and the change have an order.
+// ErrNoSession means the login is over, also by its idle limit, is someone else's, or still waits for
+// a second factor. Holding a login does not count as activity.
+func (s *Service) HoldSession(ctx context.Context, q db.Querier, id, userID uuid.UUID) (time.Time, error) {
+	var created, expires, lastSeen time.Time
+	err := q.QueryRow(ctx, `SELECT s.created_at, s.expires_at, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.id = $1 AND s.user_id = $2 AND NOT s.needs_second_factor AND u.status = $3 AND (u.expires_at IS NULL OR u.expires_at > now())
+		FOR KEY SHARE OF s`, id, userID, StatusActive).Scan(&created, &expires, &lastSeen)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, ErrNoSession
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	now := s.now()
+	if s.pastAbsoluteLimit(now, created, expires) || !now.Before(lastSeen.Add(s.idleLimit(ctx, q))) {
+		return time.Time{}, ErrNoSession
+	}
+	if limit := created.Add(s.maxAge); limit.Before(expires) {
+		return limit, nil
+	}
+	return expires, nil
 }
 
 // Logout ends the principal's current session.

@@ -110,6 +110,8 @@ func (g *gate) leave() { <-g.slots }
 // admission keeps the order of work for one node.
 type admission struct {
 	gates [4]*gate
+	// transfers are the places of the files the office engine reads and saves (spec 126, D43).
+	transfers *gate
 }
 
 // newAdmission divides a pool of the given size. Saving may use it all; reading leaves a
@@ -123,7 +125,7 @@ func newAdmission(poolSize int) *admission {
 		classRead:   newGate(read, 4*max(poolSize, 1), 3*time.Second, "2"),
 		classHeavy:  newGate(min(quarter, read), 2*quarter, time.Second, "2"),
 		classSignIn: newGate(quarter, 8*quarter, 5*time.Second, "2"),
-	}}
+	}, transfers: newGate(quarter, 8*quarter, 15*time.Second, "5")}
 }
 
 // unqueued are probes and metrics, because a probe that waits on a full node reports too
@@ -159,6 +161,19 @@ func (a *admission) innerMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// engineMiddleware admits a call of the office engine. A file may take minutes to come in, so sending
+// one never takes a place of the people who save and read: the files have a quarter of their own, and
+// wait there as long as a save does. A connection is held only around the file, not while it comes.
+func (a *admission) engineMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, engineContents) {
+			serveBehind([]*gate{a.transfers}, next, w, r)
+			return
+		}
+		a.serveInClass(classOf(r), next, w, r)
+	})
+}
+
 // serveInClass runs next while the request holds the places of its class, or says "busy".
 func (a *admission) serveInClass(class workClass, next http.Handler, w http.ResponseWriter, r *http.Request) {
 	// A heavy read also holds a place among the reads, so together they never reach
@@ -167,6 +182,11 @@ func (a *admission) serveInClass(class workClass, next http.Handler, w http.Resp
 	if class == classHeavy {
 		taken = append(taken, a.gates[classRead])
 	}
+	serveBehind(taken, next, w, r)
+}
+
+// serveBehind runs next while the request holds a place at every gate, or says "busy".
+func serveBehind(taken []*gate, next http.Handler, w http.ResponseWriter, r *http.Request) {
 	for i, g := range taken {
 		if !g.enter(r) {
 			for _, held := range taken[:i] {

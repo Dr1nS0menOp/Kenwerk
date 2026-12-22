@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -38,8 +39,11 @@ func (r Role) RunsWorker() bool { return r == RoleAll || r == RoleWorker }
 
 // Config is the complete runtime configuration.
 type Config struct {
-	Role               Role
-	HTTPAddr           string
+	Role     Role
+	HTTPAddr string
+	// WOPIAddr is where the office engine calls Kenwerk to read and save files (spec 126). Load always
+	// sets it; a Config built by hand without it opens no such listener.
+	WOPIAddr           string
 	PublicURL          *url.URL
 	InstanceName       string
 	DatabaseURL        string
@@ -303,11 +307,29 @@ func Inspect(lookup LookupFunc) (Config, []Setting, error) {
 	return c, l.settings, nil
 }
 
+// oneAddress reads an address to listen on that names one host. "Every address" is refused: the app
+// stands on several networks, and this listener is for one of them (spec 126, D27). What a name
+// resolves to is known only when the listener opens, and is checked there.
+func (l *loader) oneAddress(key, def string) string {
+	address := l.str(key, def)
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || port == "" {
+		l.fail(key, fmt.Errorf("must be a host and a port, such as %s", def))
+		return address
+	}
+	ip, err := netip.ParseAddr(host)
+	if host == "" || (err == nil && ip.Unmap().WithZone("").IsUnspecified()) {
+		l.fail(key, errors.New("must name one address, not every address of the machine"))
+	}
+	return address
+}
+
 // load reads every setting. Every setting it asks for is a key the file may hold.
 func (l *loader) load() Config {
 	c := Config{
 		Role:                   Role(l.str("ROLE", string(RoleAll))),
 		HTTPAddr:               l.str("HTTP_ADDR", ":8080"),
+		WOPIAddr:               l.oneAddress("WOPI_ADDR", "127.0.0.1:8081"),
 		InstanceName:           l.str("INSTANCE_NAME", "Kenwerk"),
 		DatabaseURL:            l.str("DATABASE_URL", ""),
 		MigrateDatabaseURL:     l.str("MIGRATE_DATABASE_URL", ""),

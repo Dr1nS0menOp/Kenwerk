@@ -120,7 +120,8 @@ func (s *Service) tellOfChange(ctx context.Context, q db.Querier, userID uuid.UU
 // Policy holds the rules an administrator sets. The settings package depends on
 // this one, so the rules are handed in as functions.
 type Policy struct {
-	IdleLimit    func(context.Context) time.Duration
+	// IdleLimit reads through q, because a change that rests on a login asks inside its transaction.
+	IdleLimit    func(context.Context, db.Querier) time.Duration
 	SecondFactor func(context.Context, db.Querier) string
 	// ProviderOnly says whether accounts of the identity provider sign in only through it
 	// (spec 117). It reads through q, so a login asks inside the transaction it holds.

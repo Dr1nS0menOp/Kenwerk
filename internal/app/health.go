@@ -261,10 +261,15 @@ func (a *App) HealthChecks(ctx context.Context) ([]health.Check, error) {
 // with a nearly full disk stays ready, because text still saves (spec 051, D5). It reads
 // only the guard's cached room, so a probe never waits for the database.
 func (a *App) ReadyNotes(ctx context.Context) []string {
+	var notes []string
 	if a.guard != nil && a.guard.Refusing(ctx) {
-		return []string{"disk_low"}
+		notes = append(notes, "disk_low")
 	}
-	return nil
+	// A taken port matters only to an installation that uses the add-on.
+	if a.office.HasEngine() && a.EngineListenerState() == engineListenerDown {
+		notes = append(notes, "office_listener_down")
+	}
+	return notes
 }
 
 // sampleDatabaseSize measures the database once an hour (spec 051, D3).

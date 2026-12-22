@@ -23,6 +23,7 @@ The binary stays simple only if its inside stays strict. This chapter says who o
 | `permissions` | The access rule, space grants, restrictions, `perm_*` SQL functions | built |
 | `document` | The document format: gate, text, Markdown, comparison, links. No tables | built |
 | `attachments` | Files on pages and their versions | built |
+| `officedocs` | Office files that are open in an engine beside Kenwerk: the engine's tokens, the session and lock of each file (`office_tokens`, `office_sessions`), the adapters of the engines (spec 126) | the server core built (wave OF1) |
 | `storage` | Where bytes live. No knowledge of pages | built |
 | `pages` | Pages, tree, versions, drafts, look, personal lists, links between pages | built |
 | `spaces` | Spaces, shortcuts, the directory | built |

@@ -614,7 +614,7 @@ type SessionInfo struct {
 func (s *Service) Sessions(ctx context.Context, userID, current uuid.UUID) ([]SessionInfo, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, created_at, last_seen_at, ip, user_agent FROM sessions
 		WHERE user_id = $1 AND expires_at > $2 AND last_seen_at > $2 - make_interval(secs => $3)
-		ORDER BY last_seen_at DESC`, userID, s.now(), s.idleLimit(ctx).Seconds())
+		ORDER BY last_seen_at DESC`, userID, s.now(), s.idleLimit(ctx, s.pool).Seconds())
 	if err != nil {
 		return nil, err
 	}

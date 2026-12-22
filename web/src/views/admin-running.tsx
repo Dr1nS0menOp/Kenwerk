@@ -610,6 +610,7 @@ const WHY_NOT_HERE: Record<string, string> = {
   LISTEN_DATABASE_URL: 'start',
   PUBLIC_URL: 'start',
   HTTP_ADDR: 'start',
+  WOPI_ADDR: 'start',
   ROLE: 'start',
   DATA_DIR: 'start',
   MASTER_KEY_FILE: 'start',

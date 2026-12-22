@@ -45,6 +45,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/metrics"
 	"github.com/kenwerk/kenwerk/internal/nextcloud"
 	"github.com/kenwerk/kenwerk/internal/notify"
+	"github.com/kenwerk/kenwerk/internal/officedocs"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/pending"
@@ -129,6 +130,8 @@ type Deps struct {
 	HeaderFooter *headerfooter.Service
 	// Contact is the way to reach the administrators (spec 107).
 	Contact *contact.Service
+	// Office lets people edit office files in an engine beside Kenwerk (spec 126).
+	Office *officedocs.Service
 	// Assistants is the authorization server for the apps of assistants (spec 096, MC4b).
 	Assistants *assistants.Service
 	// Pending keeps the requests of credentials that wait for a person's approval (spec 096, MC5).
@@ -230,6 +233,10 @@ type Server struct {
 	inner http.Handler
 	// catalogue is the tools of /mcp, built with the routes and only read after that.
 	catalogue *mcp.Catalogue
+	// engineRouter and engineHandler are the listener of the office engine, apart from everything
+	// people reach (spec 126, D18).
+	engineRouter  *Router
+	engineHandler http.Handler
 }
 
 // New builds the API.
@@ -324,6 +331,7 @@ func New(d Deps) (*Server, error) {
 		withReadFreshness,
 		s.withMaintenance,
 	)...)
+	s.buildEngineListener()
 	return s, nil
 }
 
@@ -336,7 +344,7 @@ func (s *Server) Routes() []Route { return s.router.Routes() }
 // enforce wraps a handler with its access rule.
 func (s *Server) enforce(a Access, h http.Handler) http.Handler {
 	base := s.enforceKind(a, h)
-	if a.kind == accessPublic || a.kind == accessSCIM {
+	if a.kind == accessPublic || a.kind == accessSCIM || a.kind == accessWOPI {
 		return base
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -433,6 +441,8 @@ func (s *Server) enforceKind(a Access, h http.Handler) http.Handler {
 			c.Meta = metaFrom(r)
 			h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxSCIMCaller, c)))
 		})
+	case accessWOPI:
+		return s.requireEngineCall(h)
 	default:
 		panic("httpapi: unknown access kind")
 	}

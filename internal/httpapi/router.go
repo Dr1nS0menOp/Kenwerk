@@ -23,6 +23,7 @@ const (
 	accessPermission
 	accessObject
 	accessSCIM
+	accessWOPI
 )
 
 // Access is the rule a route enforces before its handler runs. The zero value
@@ -36,7 +37,7 @@ type Access struct {
 	// sensitive also asks for proof of who you are, at most 10 minutes old.
 	sensitive bool
 	// scope is the granular scope a credential needs for the route (spec 096, spec 129). The
-	// router sets it from its table when the route is registered; public and SCIM routes have none.
+	// router sets it from its table when the route is registered; public, SCIM and engine routes have none.
 	scope string
 	// ask puts the route in the approval class: a credential that must ask gets a pending action
 	// the person approves, not the route (spec 096, wave MC5).
@@ -89,6 +90,11 @@ func Sensitive(a Access) Access {
 // ScimToken requires a valid SCIM bearer token. There is no session: identity
 // providers call these routes.
 func ScimToken() Access { return Access{kind: accessSCIM} }
+
+// WopiToken requires a call of the office engine in force, with a token Kenwerk made. There is no
+// session: the module behind it checks the call (spec 126). Only the listener of the engine has such
+// routes.
+func WopiToken() Access { return Access{kind: accessWOPI} }
 
 func (a Access) String() string {
 	rule := a.base()
@@ -149,6 +155,8 @@ func (a Access) base() string {
 		return "object:" + a.permission
 	case accessSCIM:
 		return "scim-token"
+	case accessWOPI:
+		return "wopi-token"
 	default:
 		return "unset"
 	}
@@ -231,7 +239,7 @@ var selfRoutes = []string{"GET /api/v1/me/credential", "GET /api/v1/pending-acti
 // of the catalogue: a classic scope, or a name the catalogue does not know, does not start either
 // (spec 129, D4).
 func (r *Router) withScope(pattern string, a Access) Access {
-	if a.kind == accessPublic || a.kind == accessSCIM {
+	if a.kind == accessPublic || a.kind == accessSCIM || a.kind == accessWOPI {
 		return a
 	}
 	scope, ok := r.scopes[pattern]

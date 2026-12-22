@@ -362,6 +362,18 @@ func listNodes(ctx context.Context, q db.Querier) ([]NodeStatus, error) {
 	return nodes, err
 }
 
+// ownState says how the node that answers finds its file store and whether it takes traffic.
+func (a *App) ownState(ctx context.Context) (storageState, ready string) {
+	storageState, ready = "ok", "ready"
+	if err := a.store.Healthy(ctx); err != nil {
+		storageState = "error"
+	}
+	if err := a.Ready(ctx); err != nil {
+		ready = err.Error()
+	}
+	return storageState, ready
+}
+
 // SystemStatus is what the admin console shows under system health.
 func (a *App) SystemStatus(ctx context.Context) (any, error) {
 	nodes, err := listNodes(ctx, a.pools)
@@ -385,13 +397,7 @@ func (a *App) SystemStatus(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	storageState, ready := "ok", "ready"
-	if err := a.store.Healthy(ctx); err != nil {
-		storageState = "error"
-	}
-	if err := a.Ready(ctx); err != nil {
-		ready = err.Error()
-	}
+	storageState, ready := a.ownState(ctx)
 	helpers, err := a.HelperStates(ctx)
 	if err != nil {
 		return nil, err
@@ -403,5 +409,7 @@ func (a *App) SystemStatus(ctx context.Context) (any, error) {
 		"outbox_unpublished": unpublished, "jobs_queued": queuedJobs, "jobs_failed_7d": failedJobs,
 		"storage_queue": storageQueue, "trash_items": trashItems,
 		"oidc_configured": a.sso.Provider() != nil,
+		// Of the node that answers, as ready and storage are.
+		"office_listener": a.EngineListenerState(),
 	}, nil
 }

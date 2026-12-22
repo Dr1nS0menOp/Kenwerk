@@ -34,6 +34,27 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+// The listener of the office engine is for one network (spec 126, D27): an address that opens it on
+// every network of the machine stops the start.
+func TestTheListenerOfTheOfficeEngineNamesOneAddress(t *testing.T) {
+	load := func(address string) (Config, error) {
+		return Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_WOPI_ADDR": address}))
+	}
+	if c, err := load(""); err != nil || c.WOPIAddr != "127.0.0.1:8081" {
+		t.Fatalf("by default it listens on %q, %v", c.WOPIAddr, err)
+	}
+	for _, address := range []string{"172.30.0.2:8081", "[fd00::2]:8081", "kenwerk.engine:8081"} {
+		if c, err := load(address); err != nil || c.WOPIAddr != address {
+			t.Errorf("%q: %q, %v", address, c.WOPIAddr, err)
+		}
+	}
+	for _, address := range []string{":8081", "0.0.0.0:8081", "[::]:8081", "[::ffff:0.0.0.0]:8081", "[::%lo]:8081", "[::%1]:8081", "127.0.0.1", "127.0.0.1:", "8081"} {
+		if _, err := load(address); err == nil || !strings.Contains(err.Error(), "WOPI_ADDR") {
+			t.Errorf("%q was taken: %v", address, err)
+		}
+	}
+}
+
 // A session ends 8 hours after it started, however busy (spec 117, D16). An operator who set
 // only a longer idle time keeps a server that starts, with that time as the absolute limit too;
 // one who set both the wrong way round is told.

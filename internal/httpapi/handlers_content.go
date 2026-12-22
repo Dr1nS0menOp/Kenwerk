@@ -119,25 +119,31 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			}
 		}
 	}
-	status := http.StatusBadRequest
-	switch e.Kind {
-	case apperr.KindNotFound:
-		status = http.StatusNotFound
-	case apperr.KindForbidden:
-		status = http.StatusForbidden
-	case apperr.KindConflict:
-		status = http.StatusConflict
-	case apperr.KindTooLarge:
-		status = http.StatusRequestEntityTooLarge
-	case apperr.KindBusy:
-		status = http.StatusServiceUnavailable
+	if e.Kind == apperr.KindBusy {
 		w.Header().Set("Retry-After", busyRetrySeconds)
-	case apperr.KindNoRoom:
-		status = http.StatusInsufficientStorage
-	case apperr.KindTooMany:
-		status = http.StatusTooManyRequests
 	}
-	writeErrorFields(w, status, e.Code, e.Message, e.Fields)
+	writeErrorFields(w, statusOf(e.Kind), e.Code, e.Message, e.Fields)
+}
+
+// statusOf is the status an expected error answers with.
+func statusOf(kind apperr.Kind) int {
+	switch kind {
+	case apperr.KindNotFound:
+		return http.StatusNotFound
+	case apperr.KindForbidden:
+		return http.StatusForbidden
+	case apperr.KindConflict:
+		return http.StatusConflict
+	case apperr.KindTooLarge:
+		return http.StatusRequestEntityTooLarge
+	case apperr.KindBusy:
+		return http.StatusServiceUnavailable
+	case apperr.KindNoRoom:
+		return http.StatusInsufficientStorage
+	case apperr.KindTooMany:
+		return http.StatusTooManyRequests
+	}
+	return http.StatusBadRequest
 }
 
 // busyRetrySeconds is how soon a refused request can come back.
