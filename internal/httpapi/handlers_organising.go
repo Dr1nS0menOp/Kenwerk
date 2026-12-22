@@ -402,11 +402,20 @@ func (s *Server) handlePageKind(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Kind string `json:"kind"`
+		// PublishDraft agrees to publish the shared draft once, when a page becomes a live
+		// document and the draft holds text readers do not have (spec 127).
+		PublishDraft bool `json:"publish_draft"`
 	}
 	if !body(w, r, &in) {
 		return
 	}
-	p, err := s.deps.Pages.SetKind(r.Context(), s.caller(r), id, in.Kind)
+	change := func() (pages.Page, error) {
+		if in.Kind == pages.KindLive {
+			return s.deps.Pages.MakeLive(r.Context(), s.caller(r), id, in.PublishDraft)
+		}
+		return s.deps.Pages.SetKind(r.Context(), s.caller(r), id, in.Kind)
+	}
+	p, err := change()
 	if err != nil {
 		s.fail(w, r, err)
 		return

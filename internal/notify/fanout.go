@@ -79,6 +79,8 @@ type payload struct {
 	Decision string `json:"decision"`
 	// Failure says why a scheduled publish did not go out (spec 106, D10).
 	Failure string `json:"failure"`
+	// Editors are who wrote in a live document since its last digest (spec 127).
+	Editors []uuid.UUID `json:"editors"`
 }
 
 // Handle turns one event into notifications. It runs in the worker, and may run more
@@ -100,6 +102,8 @@ func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
 func (s *Service) eventHandlers() map[string]func(context.Context, uuid.UUID, payload) error {
 	return map[string]func(context.Context, uuid.UUID, payload) error{
 		"page.published":        s.onPublished,
+		"page.live_digest":      s.onLiveDigest,
+		"page.live_mentions":    s.onLiveMentions,
 		"comment.created":       s.onComment,
 		"comment.edited":        s.onCommentEdited,
 		"reaction.added":        s.onReaction,

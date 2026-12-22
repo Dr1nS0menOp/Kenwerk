@@ -549,6 +549,8 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	}
 	publish := pages.PublishInput{Title: in.Title, Document: in.Document,
 		BaseVersion: in.BaseVersion, Summary: in.Summary, Overwrite: in.Overwrite, Silent: in.Silent}
+	// A token never joins a shared draft (spec 067), so what it publishes is never one.
+	publish.SharedDraft = in.SharedDraft && !PrincipalFrom(r.Context()).ViaToken
 	if in.Stage != nil {
 		publish.SetStage, publish.StageText, publish.StageColor = true, in.Stage.Text, in.Stage.Color
 	}
@@ -557,8 +559,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// A token never joins a shared draft (spec 067), so what it publishes is never one.
-	if in.SharedDraft && !PrincipalFrom(r.Context()).ViaToken {
+	if publish.SharedDraft {
 		if !s.publishedTogether(w, r, id, p.CurrentVersion) {
 			return
 		}

@@ -25,13 +25,13 @@ var pageTools = []toolSpec{
 	{name: "get_page_version", description: "Read one published version of a page as Markdown.",
 		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, scopes: []string{identity.ScopeContentRead}, run: runGetVersion,
 		args: []arg{pageID(), version()}},
-	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a folder, a link entry (with the address it opens) or a database instead; a database needs the experimental part Databases to be on.",
+	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a live document (published by itself while people write in it; markdown is optional), a folder, a link entry (with the address it opens) or a database instead; a database needs the experimental part Databases to be on, and a live document needs editing together to be installed.",
 		routes: []string{"POST /api/v1/pages", "POST /api/v1/pages/{id}/publish"}, scopes: []string{identity.ScopeContentWrite}, run: runCreatePage,
 		args: []arg{{name: "space_id", kind: argID, place: inTool, required: true, about: aboutSpace},
 			{name: "parent_id", kind: argID, place: inTool, about: "The parent page; the top of the space when left out."},
 			{name: "title", kind: argText, place: inTool, required: true, about: "The title."},
-			{name: "kind", kind: argText, place: inTool, options: createKinds, about: "What to make: page when left out, or folder, link or database."},
-			{name: "markdown", kind: argText, place: inTool, about: "The text of the page, as Markdown. Needed for a page, and for nothing else."},
+			{name: "kind", kind: argText, place: inTool, options: createKinds, about: "What to make: page when left out, or live, folder, link or database."},
+			{name: "markdown", kind: argText, place: inTool, about: "The text, as Markdown. Needed for a page, optional for a live document, and left out otherwise."},
 			{name: "link", kind: argText, place: inTool, about: "The address a link entry opens: an address in this instance, or an http or https address. Needed for a link, and for nothing else."}}},
 	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again.",
 		routes: []string{"GET /api/v1/pages/{id}", "POST /api/v1/pages/{id}/publish"}, scopes: []string{identity.ScopeContentRead, identity.ScopeContentWrite},
@@ -134,9 +134,10 @@ const (
 	kindFolder   = "folder"
 	kindLink     = "link"
 	kindDatabase = "database"
+	kindLive     = "live"
 )
 
-var createKinds = []string{kindPage, kindFolder, kindLink, kindDatabase}
+var createKinds = []string{kindPage, kindLive, kindFolder, kindLink, kindDatabase}
 
 // checkCreateArgs refuses arguments that do not go with the kind, in words that name them, so a
 // mistaken call is told what to change and sends nothing.
@@ -145,7 +146,7 @@ func checkCreateArgs(kind string, a args) error {
 	switch {
 	case kind == kindPage && !hasText:
 		return errors.New("a page needs markdown, its text")
-	case kind != kindPage && hasText:
+	case kind != kindPage && kind != kindLive && hasText:
 		return fmt.Errorf("a %s has no text: leave markdown out", kind)
 	case kind == kindLink && a.text("link") == "":
 		return errors.New("a link entry needs link, the address it opens")
@@ -179,7 +180,9 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if kind != kindPage {
+	// A live document is published empty as it is made, so its text is the version after that.
+	_, hasText := a["markdown"]
+	if kind != kindPage && !(kind == kindLive && hasText) {
 		return map[string]any{"page": created}, nil
 	}
 	var page struct {
@@ -193,7 +196,11 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return publish(ctx, s, id, map[string]any{"title": a.text("title"), "base_version": 0}, a.text("markdown"))
+	base := 0
+	if kind == kindLive {
+		base = 1
+	}
+	return publish(ctx, s, id, map[string]any{"title": a.text("title"), "base_version": base}, a.text("markdown"))
 }
 func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
 	page, err := readPage(ctx, s, a)

@@ -76,12 +76,17 @@ func triggersFor(eventType string, payload map[string]any) []string {
 			out = append(out, "page.published", "blog.published")
 		}
 	}
-	if eventType == "page.published" || eventType == "comment.created" {
+	// A live document starts no rule with each automatic version: its hourly digest says it
+	// changed (spec 127).
+	if eventType == "page.live_digest" {
+		out = append(out, "page.edited")
+	}
+	if eventType == "page.published" || eventType == "comment.created" || eventType == "page.live_digest" {
 		if hasEntries(payload, "mentions") {
 			out = append(out, "person.mentioned")
 		}
 	}
-	if eventType == "page.published" && hasEntries(payload, "assigned") {
+	if (eventType == "page.published" || eventType == "page.live_digest") && hasEntries(payload, "assigned") {
 		out = append(out, "task.created")
 	}
 	return append(out, triggersByKind(eventType, payload)...)

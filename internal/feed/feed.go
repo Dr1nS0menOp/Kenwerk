@@ -172,7 +172,17 @@ func changesOver(source, spaces string) string {
 		  AND ` + visible("v.page_id", spaces) + `
 		  AND NOT ` + byRun("v") + `
 		UNION ALL ` + runItems + `
+		UNION ALL ` + liveItems(spaces) + `
 	)` + changesTail
+}
+
+// liveItems are the digests of live documents: one item for each, when its last digest went out.
+// Their automatic versions are silent, so they are not items themselves. A version that was not
+// silent and came later is the newer item (spec 127).
+func liveItems(spaces string) string {
+	return `SELECT l.page_id, l.told_by, l.told_at, 'changed', NULL::text, 0 FROM live_documents l
+		WHERE l.told_at IS NOT NULL AND ($3::timestamptz IS NULL OR l.told_at <= $3) AND ` + visible("l.page_id", spaces) + `
+		  AND NOT EXISTS (SELECT 1 FROM page_versions n WHERE n.page_id = l.page_id AND NOT n.silent AND n.created_at >= l.told_at)`
 }
 
 // byRun asks whether a run of a release of many pages wrote a version. Such a run is one item
@@ -222,6 +232,7 @@ var forYouSQL = `WITH candidates AS (
 			ORDER BY n.number DESC LIMIT 1) v
 		WHERE ` + visible("v.page_id", "$8") + ` AND NOT ` + byRun("v") + `
 		UNION ALL ` + runItems + ` AND pub.id IN (SELECT w.target_id FROM watches w WHERE w.user_id = $1 AND w.target_type = 'space')
+		UNION ALL ` + liveItems("$8") + ` AND l.page_id IN (SELECT page_id FROM candidates)
 	)` + changesTail
 
 // approvedByAPerson is a controlled page whose version readers see was approved by a person.
