@@ -75,6 +75,21 @@ func TestTheLoadOfLiveDocuments(t *testing.T) {
 	l.publishTask()
 	t.Logf("a claim with nothing due: %v", time.Since(started))
 
+	// The feed with a digest of every one of them.
+	feedTime := func(tab string) time.Duration {
+		began := time.Now()
+		for range 7 {
+			l.reader.ok("GET", "/api/v1/feed?tab="+tab, nil)
+		}
+		return time.Since(began) / 7
+	}
+	without := map[string]time.Duration{"recent": feedTime("recent"), "for_you": feedTime("for_you")}
+	l.exec("UPDATE live_documents SET told_at = now(), told_version = agreed_version + 1, told_by = $1", l.editor.id)
+	l.exec("ANALYZE")
+	for tab, before := range without {
+		t.Logf("feed %s: %v without digests, %v with %d", tab, before, feedTime(tab), liveLoadDocuments)
+	}
+
 	// An old history: a version every hour, far enough back that most of it goes.
 	l.exec(`INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id, summary, automatic, created_at)
 		SELECT gen_random_uuid(), v.origin_instance_id, v.page_id, 2 + n, v.title, v.document, v.schema_version, v.author_id, '', true,

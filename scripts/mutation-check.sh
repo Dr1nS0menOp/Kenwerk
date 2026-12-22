@@ -7392,6 +7392,46 @@ mutate "a reader who leaves counts as a failure of the helper" internal/exchange
 mutate "a verdict rests on a file whose error wraps the end" internal/virusscan/virusscan.go \
   's.replace("if readErr == io.EOF {", "if errors.Is(readErr, io.EOF) {")' $vscan -run '^TestAFileIsSentToItsEndOrGivesItsError$'
 
+# Live documents (spec 127, wave CR3).
+mutate "a live document publishes with the rights its writer once had" internal/pages/live_publish.go \
+  's.replace("err := s.perms.RequirePage(ctx, tx, writer.UserID, p.ID, permissions.PageEdit, uuid.Nil)", "var err error")' $app -run '^TestTheLastWriterPublishesWithTheRightsOfTheMoment$'
+mutate "a live document under control publishes by itself" internal/pages/live_publish.go \
+  's.replace("if err != nil || blocked {", "if err != nil {")' $app -run '^TestALiveDocumentThatComesUnderControlStopsPublishingByItself$'
+mutate "typed text replaces a version made another way" internal/pages/live_publish.go \
+  's.replace("if err != nil || changed {", "if err != nil {")' $app -run '^TestAVersionMadeAnotherWayPausesAndARenameDoesNot$'
+mutate "a shared draft an older node stored is published under the writer before" internal/pages/live_publish.go \
+  's.replace("!state.storedAt.Equal(draft.StoredAt)", "false")' $app -run '^TestAStoreByAnOlderNodeWaitsForAWriter$'
+mutate "a live document gets a version of the same text" internal/pages/live_publish.go \
+  's.replace("if same {", "if same \x26\x26 false {")' $app -run '^TestAChangeBecomesOneAutomaticVersion$'
+mutate "a pending suggestion reaches readers by itself" internal/pages/live.go \
+  's.replace("if doc, err = document.ForPublish(doc); err != nil {", "if false {")' $app -run '^TestASuggestionNeverReachesReadersByItself$'
+mutate "a task of a live document is another task in each version" internal/pages/live_publish.go \
+  's.replace("document.CarryTaskIDs(head, \x26doc)", "_ = head")' $app -run '^TestATaskKeepsItsIdentityFromOneVersionToTheNext$'
+mutate "an automatic version writes the event of a publication" internal/pages/live_publish.go \
+  's.replace("Automatic: true, Silent: true,", "Silent: true,")' $app -run '^TestAChangeBecomesOneAutomaticVersion$'
+mutate "writing without a pause puts the version off for ever" internal/pages/live.go \
+  's.replace("due_at = LEAST(EXCLUDED.due_at,", "due_at = GREATEST(EXCLUDED.due_at,")' $app -run '^TestTheQuietTimeIsTwoMinutesAndNeverMoreThanFifteen$'
+mutate "a live document is made without the editing service" internal/pages/live.go \
+  's.replace("if !s.liveCanRun() {\n\t\treturn errLiveNeedsService()", "if false {\n\t\treturn errLiveNeedsService()")' $app -run '^TestALiveDocumentNeedsTheServiceAndNoDocumentControl$'
+mutate "a live document is made in a controlled space" internal/pages/live.go \
+  's.replace("if blocked {\n\t\treturn errLiveControlled()", "if false {\n\t\treturn errLiveControlled()")' $app -run '^TestALiveDocumentNeedsTheServiceAndNoDocumentControl$'
+mutate "turning a page into a live document publishes unasked" internal/pages/live.go \
+  's.replace("if !confirmed {", "if false {")' $app -run '^TestTurningAPageIntoALiveDocumentAndBack$'
+mutate "the digest goes out without waiting the hour" internal/pages/live_publish.go \
+  's.replace("liveDigestWait.Seconds()", "0")' $app -run '^TestWatchersHearOnceAnHourAndTheFeedShowsTheDigest$'
+mutate "thinning removes a version a person made" internal/pages/live_thin.go \
+  's.replace("WHERE page_id = $1 AND automatic AND created_at", "WHERE page_id = $1 AND created_at").replace(" AND v.automatic`", "`")' $app -run '^TestThinningKeepsOneAutomaticVersionADayAndEveryPersonsVersion$'
+mutate "thinning removes a version something points to" internal/pages/live_thin.go \
+  's.replace("x.seen_version = o.number)", "x.seen_version = -1)")' $app -run '^TestThinningKeepsOneAutomaticVersionADayAndEveryPersonsVersion$'
+mutate "thinning thins a controlled page" internal/pages/live_thin.go \
+  's.replace("AND NOT EXISTS (SELECT 1 FROM page_control x WHERE x.page_id = $1)", "")' $app -run '^TestThinningKeepsOneAWeekAfterNinetyDaysAndNothingOfAControlledPage$'
+mutate "the feed shows a live document the reader may not see" internal/feed/feed.go \
+  's.replace("($3::timestamptz IS NULL OR l.told_at <= $3) AND ` + visible(\"l.page_id\", spaces) + `", "($3::timestamptz IS NULL OR l.told_at <= $3)")' $app -run '^TestARestrictedLiveDocumentIsHiddenLikeARestrictedPage$'
+mutate "a live document is on a public site" internal/sites/rule.go \
+  's.replace("AND NOT p.live\n", "\n")' $app -run '^TestALiveDocumentIsNeverOnAPublicSite$'
+mutate "a token publishes over automatic versions as if from the editor" internal/httpapi/handlers_content.go \
+  's.replace("publish.SharedDraft = in.SharedDraft \x26\x26 !", "publish.SharedDraft = in.SharedDraft || !")' $app -run '^TestOnlyASessionPublishesOverAutomaticVersionsAsTheSharedDraft$'
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

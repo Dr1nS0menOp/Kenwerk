@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -590,5 +591,61 @@ func TestThinningKeepsOneAWeekAfterNinetyDaysAndNothingOfAControlledPage(t *test
 	governed.editor.ok("PUT", "/api/v1/pages/"+governed.doc+"/workflow", map[string]any{"workflow_id": flow})
 	if got := governed.thinned(); got != 5 {
 		t.Fatalf("a controlled page keeps every version: %d", got)
+	}
+}
+
+// govern puts the team's space under a workflow.
+func (l liveTeam) govern() {
+	l.e.t.Helper()
+	flow := l.editor.ok("POST", "/api/v1/spaces/"+l.space+"/workflows", map[string]any{"name": "Review", "definition": reviewFlow()})["id"].(string)
+	l.editor.ok("PUT", "/api/v1/spaces/"+l.space+"/workflow", map[string]any{"workflow_id": flow, "kinds": []string{"page"}})
+}
+
+func TestALiveDocumentThatComesUnderControlStopsPublishingByItself(t *testing.T) {
+	l := newLiveTeam(t)
+	l.store("Notes", liveParagraph("waiting"), l.editor)
+	l.govern()
+	l.run()
+	if l.versions() != 1 || l.paused() != "controlled" {
+		t.Fatalf("versions %d, paused %q", l.versions(), l.paused())
+	}
+}
+
+func TestALiveDocumentIsNeitherScheduledNorTurnedIntoAFolder(t *testing.T) {
+	l := newLiveTeam(t)
+	at := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	body := map[string]any{"at": at, "title": "Notes", "document": liveParagraph("later"), "base_version": 1}
+	if got := l.editor.want(409, "PUT", "/api/v1/pages/"+l.doc+"/schedule", body); !strings.Contains(got, "live_document") {
+		t.Fatalf("a schedule: %s", got)
+	}
+	if got := l.editor.want(409, "POST", "/api/v1/pages/"+l.doc+"/kind", map[string]any{"kind": "folder"}); !strings.Contains(got, "live_document") {
+		t.Fatalf("a folder: %s", got)
+	}
+}
+
+func TestOnlyASessionPublishesOverAutomaticVersionsAsTheSharedDraft(t *testing.T) {
+	l := newLiveTeam(t)
+	l.store("Notes", liveParagraph("typed"), l.editor)
+	l.run()
+	secret := l.editor.ok("POST", "/api/v1/me/tokens", map[string]any{"name": "script", "scopes": []string{"read", "write"}})["secret"].(string)
+	body := map[string]any{"title": "Notes", "document": liveParagraph("script"), "base_version": 1, "shared_draft": true}
+	if status, got := l.e.doToken(secret, "POST", "/api/v1/pages/"+l.doc+"/publish", body); status != 409 {
+		t.Fatalf("a token that claims the shared draft: %d %s", status, got)
+	}
+}
+
+func TestALiveDocumentIsNeverOnAPublicSite(t *testing.T) {
+	s := siteSetup(t)
+	page := s.owner.page(s.space, nil, "Running notes", "not for the world")
+	s.choose(page)
+	if _, err := s.app.Pool().Exec(context.Background(), "UPDATE pages SET live = true WHERE id = $1", page); err != nil {
+		t.Fatal(err)
+	}
+	s.publish()
+	if s.live("running-notes.html") != "" || strings.Contains(s.live("index.html"), "Running notes") {
+		t.Fatal("a live document is on a public site")
+	}
+	if choices := mustJSON(t, s.owner.ok("GET", "/api/v1/sites/"+s.site+"/pages", nil)); strings.Contains(choices, page) {
+		t.Fatalf("a live document is offered for a site: %s", choices)
 	}
 }
