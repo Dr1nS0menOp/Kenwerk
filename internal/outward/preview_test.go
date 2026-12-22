@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/tlsnote"
 )
 
 var allowedForTests = []string{"example.org", "docs.example.org", "xn--bcher-kva.example"}
@@ -249,6 +252,13 @@ func TestASlowAnswerEndsWithTheTimeOfThePreview(t *testing.T) {
 	}
 }
 
+func TestTheClientOfAPreviewHasItsTime(t *testing.T) {
+	s := connectionService(t, false)
+	if got := s.previewClient(previewOf(t, s, "https://example.org/")).Timeout; got != PreviewTime {
+		t.Fatalf("the client waits %v, want %v", got, PreviewTime)
+	}
+}
+
 // Nothing of the reader or the installation goes out: the request holds these headers and no others.
 func TestAPreviewSendsNothingButTheAddressAndFixedHeaders(t *testing.T) {
 	var got *http.Request
@@ -299,6 +309,7 @@ func TestAPreviewOfASiteWithAnotherCertificateIsRefused(t *testing.T) {
 // The name of the site is noted nowhere: any writer may choose it, and the book of TLS is bounded.
 func TestAPreviewLeavesNoNoteOfItsTLS(t *testing.T) {
 	s := connectionService(t, false)
+	s.options.TLSNotes = tlsnote.NewBook(slog.New(slog.DiscardHandler))
 	if s.previewFence(previewOf(t, s, "https://example.org/")).o.TLSNotes != nil {
 		t.Fatal("a preview would note its host in the book of TLS")
 	}

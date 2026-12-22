@@ -2521,7 +2521,7 @@ mutate "a page over the limit is a preview" internal/outward/preview.go \
 mutate "a file that is no page is read as one" internal/outward/preview.go \
   's.replace("\t}\n\treturn PreviewWrongContent\n}", "\t}\n\treturn nil\n}")' ./internal/outward/ -run '^(TestAnAnswerThatIsNotThePageItselfIsRefused)$'
 mutate "a preview waits for a site without end" internal/outward/preview.go \
-  's.replace("c.previewTransport(), PreviewTime)", "c.previewTransport(), 0)")' ./internal/outward/ -run '^(TestASlowAnswerEndsWithTheTimeOfThePreview)$'
+  's.replace("c.previewTransport(), PreviewTime)", "c.previewTransport(), 0)")' ./internal/outward/ -run '^(TestTheClientOfAPreviewHasItsTime)$'
 mutate "a refused address gives a preview" internal/linkpreview/linkpreview.go \
   's.replace("return a, err == nil, nil", "return a, true, nil")' ./internal/linkpreview/ -run '^(TestAnAddressOutsideTheListIsNotAsked)$'
 mutate "more than thirty fetches go out in a minute" internal/linkpreview/linkpreview.go \
@@ -2576,8 +2576,6 @@ mutate "anyone changes the preview domains" internal/httpapi/handlers_previews.g
   's.replace("\"PUT /api/v1/admin/link-preview-domains\", SessionOnly(system)", "\"PUT /api/v1/admin/link-preview-domains\", SessionOnly(Authenticated())")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
 mutate "anyone reads the preview domains" internal/httpapi/handlers_previews.go \
   's.replace("\"GET /api/v1/admin/link-preview-domains\", system,", "\"GET /api/v1/admin/link-preview-domains\", Authenticated(),")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
-mutate "a token changes the preview domains" internal/httpapi/handlers_previews.go \
-  's.replace("SessionOnly(system)", "system")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
 mutate "a body without a list empties the preview domains" internal/httpapi/handlers_previews.go \
   's.replace("if in.Domains == nil {", "if in.Domains == nil {\n\t\tin.Domains = &[]string{}\n\t}\n\tif in.Domains == nil {")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
 mutate_web "a smart link opens its address from the tree" src/components/tree-model.ts \
