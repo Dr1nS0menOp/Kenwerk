@@ -12,6 +12,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/keys"
+	"github.com/kenwerk/kenwerk/internal/linkpreview"
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/publishing"
@@ -30,6 +31,12 @@ func (a *App) InstallationKeysForTest() audit.SwitchKeys {
 		panic(err)
 	}
 	return keys
+}
+
+// PreviewsFromForTest has the preview gateway of a running server ask outside instead of the open
+// internet, which no test reaches.
+func (a *App) PreviewsFromForTest(outside linkpreview.Outside) {
+	*a.linkPreviews = *linkpreview.NewService(a.pools, outside, a.log)
 }
 
 // RunAlertsForTest runs the rules of the alerts once, as the periodic task does (spec 113).

@@ -461,13 +461,14 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		Untitled bool       `json:"untitled"`
 		Kind     string     `json:"kind"`
 		Link     string     `json:"link"`
+		Display  string     `json:"display"`
 	}
 	if decodeJSON(w, r, maxSmallBody, &in) != nil {
 		badBody(w)
 		return
 	}
 	p, err := s.deps.Pages.Create(r.Context(), s.caller(r), pages.NewPage{SpaceID: in.SpaceID, ParentID: in.ParentID, Title: in.Title,
-		Untitled: in.Untitled, Kind: in.Kind, Link: in.Link})
+		Untitled: in.Untitled, Kind: in.Kind, Link: in.Link, Display: in.Display})
 	if err != nil {
 		s.fail(w, r, err)
 		return

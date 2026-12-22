@@ -6,7 +6,7 @@ Paths are relative to `/api/v1`.
 
 ## Content
 
-### `page` (67 routes: page:delete, page:export, page:read, page:share, page:write)
+### `page` (69 routes: page:delete, page:export, page:read, page:share, page:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -29,6 +29,8 @@ Paths are relative to `/api/v1`.
 | `GET /pages/{id}/mention-candidates` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/move-impact` | `page:read` | `content:read` | object:page.edit |
 | `GET /pages/{id}/placeholders` | `page:read` | `content:read` | object:page.view |
+| `GET /pages/{id}/preview` | `page:read` | `content:read` | object:page.view |
+| `GET /pages/{id}/preview/picture` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/proposals` | `page:read` | `content:read` | object:page.edit |
 | `GET /pages/{id}/public-link` | `page:read` | `content:read` | object:site.publish |
 | `GET /pages/{id}/public-state` | `page:read` | `content:read` | object:page.view |
@@ -625,7 +627,7 @@ Paths are relative to `/api/v1`.
 | `PUT /admin/roles/{id}` | `admin.permissions:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/roles/{id}/preview` | `admin.permissions:write` | `admin:write` | permission:administrator, session |
 
-### `admin.settings` (52 routes: admin.settings:read, admin.settings:write)
+### `admin.settings` (54 routes: admin.settings:read, admin.settings:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
@@ -638,6 +640,7 @@ Paths are relative to `/api/v1`.
 | `GET /admin/features` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `GET /admin/header-footer` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `GET /admin/instance-name` | `admin.settings:read` | `admin:read` | permission:administrator |
+| `GET /admin/link-preview-domains` | `admin.settings:read` | `admin:read` | permission:system_administrator |
 | `GET /admin/mail` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `GET /admin/mail/server` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `GET /admin/organising` | `admin.settings:read` | `admin:read` | permission:administrator |
@@ -666,6 +669,7 @@ Paths are relative to `/api/v1`.
 | `PUT /admin/export-policy` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/features` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/header-footer` | `admin.settings:write` | `admin:write` | permission:administrator, sensitive, ask |
+| `PUT /admin/link-preview-domains` | `admin.settings:write` | `admin:write` | permission:system_administrator, session, ask |
 | `PUT /admin/mail/server` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
 | `POST /admin/mail/test` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 | `PUT /admin/organising` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
@@ -896,4 +900,4 @@ Paths are relative to `/api/v1`.
 | `PATCH /scim/v2/Users/{id}` | SCIM token only |  |
 | `PUT /scim/v2/Users/{id}` | SCIM token only |  |
 
-In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes named a granular scope. Wave NC1 added ten routes (D32): four of Administration with `admin.settings`, five that only a session reaches (`scope:none`) and one public, so 606 routes now name a granular scope and 108 sit outside the model; a test holds the route table to this inventory.
+In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes named a granular scope. Wave NC1 added ten routes (D32): four of Administration with `admin.settings`, five that only a session reaches (`scope:none`) and one public, so 606 routes named a granular scope and 108 sat outside the model. Wave CR2 added the two routes of the preview of a smart link with `page:read` (D75) and the two of the domains for link previews with `admin.settings` (D76), so 610 routes now name a granular scope and 108 sit outside the model; a test holds the route table to this inventory.

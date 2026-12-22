@@ -90,7 +90,7 @@ var (
 	rowsByID = `SELECT p.id, p.parent_id, p.position, p.title, p.status, p.emoji,
 			EXISTS (SELECT 1 FROM page_restrictions r WHERE r.page_id = p.id),
 			d.page_id IS NOT NULL, p.updated_at, COALESCE(u.display_name, ''), rp.viewed_at,
-			p.kind, p.link_target, COALESCE(o.display_name, ''), p.stage_text, p.stage_color,
+			p.kind, p.link_target, p.link_display, COALESCE(o.display_name, ''), p.stage_text, p.stage_color,
 			EXISTS (SELECT 1 FROM pages c WHERE c.parent_id = p.id AND ` + listed("c") + `)
 		FROM pages p
 		JOIN (SELECT v.page_id FROM perm_listed_pages(@user, @spaces) v WHERE v.page_id = ANY(@ids)) v ON v.page_id = p.id
@@ -114,7 +114,7 @@ func scanNode(r pgx.CollectableRow) (Node, error) {
 	var n Node
 	err := r.Scan(&n.ID, &n.ParentID, &n.Position, &n.Title, &n.Status, &n.Emoji,
 		&n.Restricted, &n.HasDraft, &n.UpdatedAt, &n.UpdatedByName, &n.VisitedAt,
-		&n.Kind, &n.LinkTarget, &n.OwnerName, &n.StageText, &n.StageColor, &n.HasChildren)
+		&n.Kind, &n.LinkTarget, &n.LinkDisplay, &n.OwnerName, &n.StageText, &n.StageColor, &n.HasChildren)
 	return n, err
 }
 

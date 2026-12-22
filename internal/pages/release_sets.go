@@ -269,18 +269,20 @@ func (s *Service) insertTwins(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	titles := make([]string, 0, len(list))
 	kinds := make([]string, 0, len(list))
 	links := make([]string, 0, len(list))
+	displays := make([]string, 0, len(list))
 	for _, t := range list {
 		newIDs, parents = append(newIDs, t.ID), append(parents, t.Parent)
 		titles, kinds, links = append(titles, t.Src.Title), append(kinds, kindOrPage(t.Src.Kind)), append(links, t.Src.LinkTarget)
+		displays = append(displays, displayOrOpen(t.Src.LinkDisplay))
 	}
 	rows, err := tx.Query(ctx, `INSERT INTO pages (id, origin_instance_id, space_id, parent_id, position, title, status,
-			created_by, updated_by, owner_id, kind, link_target, title_align)
-		SELECT t.id, $2, $3, t.parent, t.position, t.title, 'draft', $4, $4, $4, t.kind, t.link, (SELECT title_align FROM spaces WHERE id = $3)
-		FROM unnest($1::uuid[], $5::uuid[], $6::int[], $7::text[], $8::text[], $9::text[])
-			WITH ORDINALITY AS t(id, parent, position, title, kind, link, ord)
+			created_by, updated_by, owner_id, kind, link_target, link_display, title_align)
+		SELECT t.id, $2, $3, t.parent, t.position, t.title, 'draft', $4, $4, $4, t.kind, t.link, t.display, (SELECT title_align FROM spaces WHERE id = $3)
+		FROM unnest($1::uuid[], $5::uuid[], $6::int[], $7::text[], $8::text[], $9::text[], $10::text[])
+			WITH ORDINALITY AS t(id, parent, position, title, kind, link, display, ord)
 		ORDER BY t.ord
 		RETURNING `+pageColumns,
-		newIDs, s.instanceID, spaceID, c.UserID, parents, positions, titles, kinds, links)
+		newIDs, s.instanceID, spaceID, c.UserID, parents, positions, titles, kinds, links, displays)
 	if err != nil {
 		return nil, err
 	}

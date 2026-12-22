@@ -40,6 +40,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/health"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/jobs"
+	"github.com/kenwerk/kenwerk/internal/linkpreview"
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/metrics"
 	"github.com/kenwerk/kenwerk/internal/nextcloud"
@@ -101,6 +102,8 @@ type Deps struct {
 	SSO *sso.Switch
 	// Connections are the outside services in force and their part of the administration.
 	Connections *connections.Service
+	// LinkPreviews fetches and keeps what cards show of outside pages (spec 127, EDT-067).
+	LinkPreviews *linkpreview.Service
 	// Nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
 	Nextcloud   *nextcloud.Service
 	Comments    *comments.Service

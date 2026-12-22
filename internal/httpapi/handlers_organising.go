@@ -402,11 +402,19 @@ func (s *Server) handlePageKind(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Kind string `json:"kind"`
+		// Display goes with the kind link: how the entry opens.
+		Display string `json:"display"`
 	}
 	if !body(w, r, &in) {
 		return
 	}
-	p, err := s.deps.Pages.SetKind(r.Context(), s.caller(r), id, in.Kind)
+	change := func() (pages.Page, error) { return s.deps.Pages.SetKind(r.Context(), s.caller(r), id, in.Kind) }
+	if in.Kind == pages.KindLink && in.Display != "" {
+		change = func() (pages.Page, error) {
+			return s.deps.Pages.SetLinkDisplay(r.Context(), s.caller(r), id, in.Display)
+		}
+	}
+	p, err := change()
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -49,6 +49,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/instance"
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/keys"
+	"github.com/kenwerk/kenwerk/internal/linkpreview"
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/nextcloud"
 	"github.com/kenwerk/kenwerk/internal/notify"
@@ -151,6 +152,8 @@ type App struct {
 	sso        *sso.Switch
 	// connections are the outside services in force (spec 101).
 	connections *connections.Service
+	// linkPreviews fetches and keeps what cards show of outside pages (spec 127, EDT-067).
+	linkPreviews *linkpreview.Service
 	// nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
 	nextcloud  *nextcloud.Service
 	comments   *comments.Service
@@ -339,6 +342,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.collab = collab.NewService(a.pools, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
 		InstanceID: a.instanceID, Parts: a.features})
 	a.pages.SetSharedDrafts(a.collab)
+	a.linkPreviews = linkpreview.NewService(a.pools, outward.NewService(a.pools, a.ruleCallOptions()), a.log)
+	a.pages.SetAddressNames(a.linkPreviews)
 	a.exchange = exchange.NewService(a.pools, a.perms, a.pages, a.attach, a.store, a.jobs, a.settings,
 		exchange.Options{TempDir: cfg.DataDir, PDFURL: cfg.PDFURL, PDFPassword: cfg.PDFPassword, CollaboraURL: cfg.CollaboraURL,
 			OfficeURL: cfg.OfficeURL, OfficePassword: cfg.OfficePassword, Log: log, Keyring: a.keyring, InstanceID: a.instanceID,
@@ -406,7 +411,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pools, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
 			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
-			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
+			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, LinkPreviews: a.linkPreviews, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			Proposals: proposals.NewService(a.pools, a.perms), SystemStatus: a.SystemStatus,
@@ -960,6 +965,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "task-reminders", Every: time.Hour, Run: a.notify.RemindDue},
 		{Name: "notification-digests", Every: time.Hour, Run: a.notify.SendDigests},
 		{Name: "purge-notifications", Every: 24 * time.Hour, Run: a.notify.Purge},
+		// Previews of outside pages that nobody renewed (spec 127, EDT-067).
+		{Name: "purge-link-previews", Every: time.Hour, Run: a.linkPreviews.Purge},
 		{Name: "purge-exports", Every: 10 * time.Minute, Run: a.exchange.PurgeExports},
 		{Name: "purge-previews", Every: 24 * time.Hour, Run: a.exchange.PurgePreviews},
 		{Name: "purge-imports", Every: time.Hour, Run: a.exchange.PurgeImports},

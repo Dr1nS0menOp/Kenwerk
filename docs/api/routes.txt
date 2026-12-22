@@ -102,6 +102,7 @@ GET /api/v1/admin/insights/search                              permission:admini
 GET /api/v1/admin/instance-name                                permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/invitations                                  session-only permission:administrator scope:admin.users:read classic:admin:read
 GET /api/v1/admin/jobs                                         permission:administrator scope:admin.system:read classic:admin:system
+GET /api/v1/admin/link-preview-domains                         permission:system_administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/log-level                                    permission:administrator scope:admin.system:read classic:admin:system
 GET /api/v1/admin/mail                                         permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/mail/server                                  permission:administrator scope:admin.settings:read classic:admin:read
@@ -225,6 +226,8 @@ GET /api/v1/pages/{id}/labels                                  object:page.view 
 GET /api/v1/pages/{id}/mention-candidates                      object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/move-impact                             object:page.edit scope:page:read classic:content:read
 GET /api/v1/pages/{id}/placeholders                            object:page.view scope:page:read classic:content:read
+GET /api/v1/pages/{id}/preview                                 object:page.view scope:page:read classic:content:read
+GET /api/v1/pages/{id}/preview/picture                         object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/proposals                               object:page.edit scope:page:read classic:content:read
 GET /api/v1/pages/{id}/public-link                             object:site.publish scope:page:read classic:content:read
 GET /api/v1/pages/{id}/public-state                            object:page.view scope:page:read classic:content:read
@@ -631,6 +634,7 @@ PUT /api/v1/admin/groups/{id}/members/{user}                   session-only perm
 PUT /api/v1/admin/groups/{id}/owners                           session-only permission:administrator scope:admin.groups:write classic:admin:write ask
 PUT /api/v1/admin/groups/{id}/permissions                      session-only permission:administrator scope:admin.permissions:write classic:admin:write ask
 PUT /api/v1/admin/header-footer                                sensitive permission:administrator scope:admin.settings:write classic:admin:write ask
+PUT /api/v1/admin/link-preview-domains                         session-only permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/log-level                                    session-only permission:administrator scope:admin.system:write classic:admin:write ask
 PUT /api/v1/admin/log-level/confirmed                          sensitive permission:system_administrator scope:admin.system:write classic:admin:write ask
 PUT /api/v1/admin/mail/server                                  sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
