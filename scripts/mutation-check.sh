@@ -3726,7 +3726,7 @@ mutate "create_page gives a folder or a link entry text it cannot hold" internal
 mutate "create_page makes a link entry with no address" internal/mcp/catalogue_pages.go \
   's.replace("case kind == kindLink \x26\x26 a.text(\"link\") == \"\":", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page gives a page or a folder an address it cannot hold" internal/mcp/catalogue_pages.go \
-  's.replace("case kind != kindLink \x26\x26 a[\"link\"] != nil:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+  's.replace("case !holdsAddress(kind) \x26\x26 a[\"link\"] != nil:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page takes a kind that is none" internal/mcp/tools.go \
   's.replace("s.Enum = append(s.Enum, option)", "_ = option")' $mcp -run '^TestCreatePage(RefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything|OffersTheKindsAThePersonCanMake)$'
 mutate "the token follows a redirect" internal/mcp/caller.go \

@@ -61,6 +61,20 @@ func TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest(t *testing.T) {
 		})
 	}
 }
+
+// A smart link is a link entry shown as a card, so the API gets that kind and how it opens.
+func TestCreatePageMakesASmartLinkAsALinkEntryShownAsACard(t *testing.T) {
+	api := &fakeAPI{answer: madeItem}
+	if text, failed := createWith(t, api, map[string]any{"kind": "smart_link", "link": "https://example.com/handbook"}); failed {
+		t.Fatal(text)
+	}
+	sent := api.requests()
+	want := map[string]any{"title": "Made", "space_id": pageID1, "parent_id": pageID1, "kind": "link", "display": "card", "link": "https://example.com/handbook"}
+	if len(sent) != 1 || !maps.Equal(bodyOf(t, sent[0]), want) {
+		t.Errorf("create_page sent %+v, want one request with %v", sent, want)
+	}
+}
+
 func TestCreatePageWithoutAKindStillMakesAPageFromMarkdownAndPublishesIt(t *testing.T) {
 	api := &fakeAPI{answer: madeItem}
 	text, failed := callTool(t, connect(t, api, everyScope), "create_page",
@@ -86,6 +100,8 @@ func TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything(t *t
 		"a page without text":          {map[string]any{}, "markdown"},
 		"a page of a kind named page":  {map[string]any{"kind": "page"}, "markdown"},
 		"a link entry without address": {map[string]any{"kind": "link"}, "link"},
+		"a smart link without address": {map[string]any{"kind": "smart_link"}, "link"},
+		"text on a smart link":         {map[string]any{"kind": "smart_link", "link": "https://example.com", "markdown": "x"}, "markdown"},
 		"an address on a page":         {map[string]any{"markdown": "x", "link": "https://example.com"}, "link"},
 		"an address on a folder":       {map[string]any{"kind": "folder", "link": "https://example.com"}, "link"},
 		"text on a folder":             {map[string]any{"kind": "folder", "markdown": "x"}, "markdown"},
@@ -130,7 +146,7 @@ func createPageSchema(t *testing.T) (required []string, properties map[string]ma
 
 func TestCreatePageOffersTheKindsAThePersonCanMake(t *testing.T) {
 	required, properties := createPageSchema(t)
-	if kinds, _ := properties["kind"]["enum"].([]any); !slices.Equal(kinds, []any{"page", "folder", "link", "database"}) {
+	if kinds, _ := properties["kind"]["enum"].([]any); !slices.Equal(kinds, []any{"page", "folder", "link", "smart_link", "database"}) {
 		t.Errorf("the kinds offered are %v", kinds)
 	}
 	for _, name := range []string{"markdown", "kind", "link"} {
