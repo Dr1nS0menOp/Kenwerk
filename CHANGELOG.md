@@ -3,6 +3,15 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: stored files are whole, and which addresses calls out reach (wave FX26)
+- **A file is stored only when its source ended.** When what sends a file breaks off, in whatever way, the store keeps nothing and an earlier file under the same name stays as it was. A PDF preview of which only a part arrived is not kept: the reader is asked to try again later, and the next request makes it again.
+- **An import from Confluence stops on a damaged file in its archive**
+- **Every PDF preview of an office file is made again,** once, when someone next opens the file. The previews kept before are removed by the daily clean-up, in small batches
+- **A virus scan counts only for a whole file.** When reading the file breaks off, the scan gives no verdict, and the file waits and is tried again
+- **Calls out refuse more addresses that are not on the open internet:** the NAT64 prefixes of a network (`64:ff9b:1::/48`), 6to4 (`2002::/16`), Teredo (`2001::/32`), site-local addresses (`fec0::/10`), IPv4-compatible addresses (`::/96`), and the addresses at which a cloud platform answers its own machines, also when written with a zone
+- **`KENWERK_OUTWARD_ALLOW_PRIVATE` opens your own network and nothing else.** Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the addresses of a cloud platform's own services stay refused with it, also inside a NAT64 or 6to4 address, and for a Nextcloud on the internal network. So do IPv4-compatible addresses other than the loopback. A rule or an event webhook that may not call this machine may not do so through a NAT64 or 6to4 address either
+- Upgrade impact: **Act if** a mail server, identity provider, helper or webhook set in Kenwerk is reached at a link-local address: give it an address of your network, or, for what the environment can set, set it there. **Act if** your network has only IPv6 and a NAT64 prefix inside `64:ff9b:1::/48`: calls to hosts that have only IPv4 need `KENWERK_OUTWARD_ALLOW_PRIVATE=true`, and a connection to a Nextcloud behind such a prefix is not supported for now. **Act if** you imported from an archive that you know was damaged: import it again. The first opening of an office file as a PDF takes as long as its conversion does, once per file. During a rolling upgrade a node of the previous release goes on with its own previews. No migration, route, setting or dependency changed
+
 ### Changed: the newest Node in the service for editing together (wave FX27)
 - The image of the service for editing together (`collab`) moves from Node 26.15.0 to 26.15.1, the new digest of its base image, which fixes CVE-2026-143945 in Node
 - Upgrade impact: update the editing service's image: pull or build `collab` again and restart that service. No migration or setting

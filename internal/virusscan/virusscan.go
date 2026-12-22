@@ -175,17 +175,18 @@ func cleanFinding(name string) string {
 }
 
 // eachChunk reads file in pieces of at most size bytes and hands each to send, until the end of
-// the file or the first error.
+// the file or the first error. Only io.EOF itself is the end: a file that breaks off any other way was
+// not read whole, so no verdict may rest on what was sent.
 func eachChunk(file io.Reader, size int, send func(chunk []byte) error) error {
 	buf := make([]byte, size)
 	for {
-		n, readErr := io.ReadFull(file, buf)
+		n, readErr := file.Read(buf)
 		if n > 0 {
 			if err := send(buf[:n]); err != nil {
 				return err
 			}
 		}
-		if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+		if readErr == io.EOF {
 			return nil
 		}
 		if readErr != nil {

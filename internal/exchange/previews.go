@@ -4,11 +4,13 @@ package exchange
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,6 +21,18 @@ import (
 // leave them out, and dropping them only costs a conversion.
 const previewPrefix = "previews/"
 
+// PreviewForm ends the key of a kept PDF, and the tag a browser keeps it by. A new form has every PDF
+// made again, each when someone next opens its file; the one before it then becomes earlierPreviewForm.
+const PreviewForm = "-pdf2"
+
+// How the PDFs of the earlier form go. The age leaves alone what a node of the previous release has just
+// written and is about to read, during a rolling upgrade.
+const (
+	earlierPreviewForm   = "-pdf"
+	earlierPreviewMinAge = 24 * time.Hour
+	earlierPreviewBatch  = 100
+)
+
 // maxPreviewBytes bounds what a helper may hand back.
 const maxPreviewBytes = 512 << 20
 
@@ -27,10 +41,10 @@ const maxPreviewBytes = 512 << 20
 // allowed to read the source file, and the PDF holds nothing that file does not.
 func previewKey(sha256Hex string) (string, error) {
 	raw, err := hex.DecodeString(sha256Hex)
-	if err != nil || len(raw) != 32 {
+	if err != nil || len(raw) != sha256.Size {
 		return "", fmt.Errorf("exchange: preview of a file without a valid hash")
 	}
-	return previewPrefix + hex.EncodeToString(raw) + "-pdf", nil
+	return previewPrefix + hex.EncodeToString(raw) + PreviewForm, nil
 }
 
 // OfficePreview hands the PDF of an office file to write. The first request converts it and keeps
@@ -61,25 +75,35 @@ func (s *Service) OfficePreview(ctx context.Context, sha256Hex, filename string,
 	return write(kept)
 }
 
-// PurgePreviews removes kept PDFs whose source no version of any file has any more.
+// previewHash is the hash of the source that key names, when key is a kept PDF of this form.
+func previewHash(key, form string) ([]byte, bool) {
+	name, isPreview := strings.CutPrefix(key, previewPrefix)
+	name, isForm := strings.CutSuffix(name, form)
+	raw, err := hex.DecodeString(name)
+	return raw, isPreview && isForm && err == nil && len(raw) == sha256.Size
+}
+
+// PurgePreviews removes kept PDFs whose source no version of any file has any more, and those of the
+// earlier form. A name that is neither is left for a person to look at.
 func (s *Service) PurgePreviews(ctx context.Context) error {
 	listed, err := s.store.List(ctx)
 	if err != nil {
 		return err
 	}
+	if err := s.purgeUnusedPreviews(ctx, listed); err != nil {
+		return err
+	}
+	return earlierPreviews{store: s.store, before: time.Now().Add(-earlierPreviewMinAge), pause: pauseBetweenBatches}.purge(ctx, listed)
+}
+
+func (s *Service) purgeUnusedPreviews(ctx context.Context, listed []storage.Listed) error {
 	kept := map[string]string{} // hash in hex to key
 	hashes := [][]byte{}
 	for _, obj := range listed {
-		if !strings.HasPrefix(obj.Key, previewPrefix) {
-			continue
+		if raw, ok := previewHash(obj.Key, PreviewForm); ok {
+			kept[hex.EncodeToString(raw)] = obj.Key
+			hashes = append(hashes, raw)
 		}
-		hash := strings.TrimSuffix(strings.TrimPrefix(obj.Key, previewPrefix), "-pdf")
-		raw, err := hex.DecodeString(hash)
-		if err != nil {
-			continue // not a name this code makes; leave it for a person to look at
-		}
-		kept[hash] = obj.Key
-		hashes = append(hashes, raw)
 	}
 	if len(hashes) == 0 {
 		return nil
@@ -102,4 +126,44 @@ func (s *Service) PurgePreviews(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// earlierPreviews are the kept PDFs of the earlier form that were written before a time.
+type earlierPreviews struct {
+	store  storage.Store
+	before time.Time
+	// pause is the rest between two batches.
+	pause func(context.Context) error
+}
+
+// purge removes them, a batch at a time, so the disk stays free for people. No node of this release
+// reads them. It looks again at every run, because a node of the previous release writes them during a
+// rolling upgrade; that node makes a PDF again when it misses one.
+func (p earlierPreviews) purge(ctx context.Context, listed []storage.Listed) error {
+	removed := 0
+	for _, obj := range listed {
+		if _, ok := previewHash(obj.Key, earlierPreviewForm); !ok || !obj.Modified.Before(p.before) {
+			continue
+		}
+		if removed > 0 && removed%earlierPreviewBatch == 0 {
+			if err := p.pause(ctx); err != nil {
+				return err
+			}
+		}
+		if err := p.store.Delete(ctx, obj.Key); err != nil {
+			return err
+		}
+		removed++
+	}
+	return nil
+}
+
+// pauseBetweenBatches waits a second, or until ctx ends.
+func pauseBetweenBatches(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Second):
+		return nil
+	}
 }

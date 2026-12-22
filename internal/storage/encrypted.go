@@ -203,8 +203,8 @@ func (e *Encrypted) Open(ctx context.Context, key string) (io.ReadSeekCloser, er
 		return nil, err
 	}
 	head := make([]byte, magicSize)
-	n, err := io.ReadFull(f, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+	n, err := readUpTo(f, head)
+	if err != nil {
 		_ = f.Close()
 		return nil, err
 	}
@@ -245,8 +245,8 @@ func (e *Encrypted) storedLayout(ctx context.Context, key string) (layout, bool,
 	}
 	defer func() { _ = f.Close() }()
 	head := make([]byte, magicSize)
-	n, err := io.ReadFull(f, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+	n, err := readUpTo(f, head)
+	if err != nil {
 		return 0, false, err
 	}
 	l, encrypted := layoutOf(head[:n])
@@ -294,8 +294,8 @@ func (e *Encrypted) WrappedKey(ctx context.Context, key string) ([]byte, error) 
 	}
 	defer func() { _ = f.Close() }()
 	head := make([]byte, magicSize)
-	n, err := io.ReadFull(f, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+	n, err := readUpTo(f, head)
+	if err != nil {
 		return nil, err
 	}
 	if _, encrypted := layoutOf(head[:n]); !encrypted {
@@ -596,11 +596,29 @@ func (r *encryptingReader) fill() error {
 	return nil
 }
 
+// readUpTo fills buf from r, or reads less when r ends first, and says how much. Only io.EOF itself is
+// the end, as for io.Copy: io.ReadFull gives io.ErrUnexpectedEOF both for a short end and for a source
+// that broke off, such as an HTTP body, so its answer cannot tell a whole file from a part of one.
+func readUpTo(r io.Reader, buf []byte) (int, error) {
+	n := 0
+	for n < len(buf) {
+		m, err := r.Read(buf[n:])
+		n += m
+		if err == io.EOF {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
 // readChunk reads up to one full chunk of plain bytes, counting and hashing them.
 func (r *encryptingReader) readChunk() ([]byte, error) {
 	r.next = r.next[:chunkPlain]
-	n, err := io.ReadFull(r.src, r.next)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+	n, err := readUpTo(r.src, r.next)
+	if err != nil {
 		return nil, err
 	}
 	r.plainSize += int64(n)

@@ -70,7 +70,7 @@ The environment wins as a whole and the administration shows it locked, with the
 | Metrics token | 32 to 256 characters of the bearer token alphabet (RFC 6750, `token68`) |
 | Name | Look's existing rule: one line, at most 200 characters, no `<` or `>` |
 
-An address of this machine or of a private network is refused when saving (`localhost`, `*.localhost`, a loopback, private, link-local or reserved number), unless `KENWERK_OUTWARD_ALLOW_PRIVATE` is on; a name that resolves to one is refused when connecting. The drawing service is reached by the browser, not the server, so it keeps the rule of the environment.
+An address of this machine or of a private network is refused when saving (`localhost`, `*.localhost`, a loopback, private or reserved number), unless `KENWERK_OUTWARD_ALLOW_PRIVATE` is on; a link-local number or one of a cloud platform's own services is refused either way (spec 015, D26); a name that resolves to one is refused when connecting. The drawing service is reached by the browser, not the server, so it keeps the rule of the environment.
 
 ### When a change takes effect
 
