@@ -8,8 +8,8 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - **Nobody's proposal goes unasked.** When someone shared or decided proposals in between, the person who publishes is told how many proposals of whom would be left out, can look at the shared text, and chooses to keep editing or to publish anyway. What was decided since stays decided. The authors of proposals that were left out are told in the app
 - **Turning the editing service on or off later keeps every proposal.** The first person to open a page moves its shared proposals into the shared draft; without the service, the next person starts from what was last typed together
 - `GET /api/v1/pages/{id}/proposals/shared` gives the shared text to someone who may edit the page. Publishing takes `proposal_generation`, `over_generation`, `only_proposals` and `proposal_decisions` from a signed-in browser, and answers `published`
-- **Fixed:** the clearing up of files no longer offers a file that only the text people type together holds
-- **Fixed:** deleting the block before a proposed paragraph break no longer stops the text from being stored
+- A file in the text people type together, or in a shared proposal, counts as in use and is not offered for clearing up
+- When the block before a proposed paragraph break goes, the break is a proposal no more and the text is stored as usual
 - Upgrade impact: none to do. One expand migration adds the table `page_proposal_texts` and two nullable columns on `drafts`. The part stays off until an administrator turns it on. While nodes of two releases run side by side, a node of the previous release refuses to share proposals and the draft is kept; press Publish again
 
 ### Added: a connection to an existing Nextcloud, and Connected tools (spec 127, wave NC1)

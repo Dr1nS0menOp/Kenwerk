@@ -562,8 +562,11 @@ func TestAScheduledPublishSharesTheProposalsOfTheDraft(t *testing.T) {
 	}
 }
 
-func TestAFileOfASharedProposalIsNotOfferedForClearing(t *testing.T) {
-	p := newTurns(t)
+// clearableFile uploads a file that no text of the page holds, and gives its id with a function that
+// says whether it is offered for clearing up.
+func (p turns) clearableFile() (id string, clearable func() bool) {
+	t := p.e.t
+	t.Helper()
 	status, out := p.anna.upload(p.page, "kept.txt", "words")
 	if status != http.StatusCreated {
 		t.Fatalf("upload: %d %s", status, out)
@@ -573,16 +576,22 @@ func TestAFileOfASharedProposalIsNotOfferedForClearing(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.e.sql("UPDATE attachments SET created_at = now() - interval '2 days'")
-	doc := proposing(added(proposalID(1), p.anna.id))
-	doc["content"] = append(doc["content"].([]any), map[string]any{"type": "image", "attrs": map[string]any{"attachment_id": file.ID,
-		"proposal": map[string]any{"change": "insert", "id": proposalID(2), "by": p.anna.id}}})
-	clearable := func() bool {
+	clearable = func() bool {
 		rows := p.anna.ok("GET", "/api/v1/pages/"+p.page+"/attachments", nil)
 		return strings.Contains(mustJSON(t, rows), `"clearable":true`)
 	}
 	if !clearable() {
 		t.Fatal("a file nothing holds is not offered, so this test shows nothing")
 	}
+	return file.ID, clearable
+}
+
+func TestAFileOfASharedProposalIsNotOfferedForClearing(t *testing.T) {
+	p := newTurns(t)
+	file, clearable := p.clearableFile()
+	doc := proposing(added(proposalID(1), p.anna.id))
+	doc["content"] = append(doc["content"].([]any), map[string]any{"type": "image", "attrs": map[string]any{"attachment_id": file,
+		"proposal": map[string]any{"change": "insert", "id": proposalID(2), "by": p.anna.id}}})
 	p.share(p.anna, sharing(1, 0, doc))
 	if clearable() {
 		t.Fatal("a file in a shared proposal is offered for clearing")

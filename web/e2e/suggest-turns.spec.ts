@@ -113,6 +113,7 @@ test.describe('taking turns on proposals', () => {
 
     const publishing = await openStep(page, 'Publish');
     await publishing.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(editor(page)).toHaveCount(0);
     await expect(page.locator('.prose')).toContainText('Start. One.');
     expect((await versionOf(page, target)).current_version).toBe(2);
     const listed = await page.request.get(`/api/v1/pages/${target}/proposals?state=decided`);
@@ -121,7 +122,10 @@ test.describe('taking turns on proposals', () => {
     await colleague.context().close();
   });
 
-  test('a decision survives a reload, and rejecting everything changes no page', async ({ browser, page }) => {
+  test('a decision survives a reload, and rejecting everything changes no page', async ({
+    browser,
+    page,
+  }) => {
     const colleague = await asPerson(browser, colleagueEmail);
     await suggesting(colleague, target);
     await typeAtEnd(colleague, ' One.');
@@ -190,6 +194,7 @@ test.describe('taking turns on proposals', () => {
     const step = await openStep(page, 'Publish');
     await expect(step.getByText('Share them')).toBeVisible();
     await step.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(editor(page)).toHaveCount(0);
     await expect(page.locator('.prose')).toContainText('Direct. Start.');
     const published = await versionOf(page, target);
     expect(published.current_version).toBe(2);

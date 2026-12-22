@@ -11,13 +11,7 @@ import { useCapabilities } from '../../capabilities';
 import { Link } from '../../router';
 import { IconSuggest } from '../icons';
 import { useToast } from '../toast';
-import {
-  proposalAt,
-  proposalsIn,
-  reportOf,
-  type DecisionReport,
-  type FoundProposal,
-} from './proposal-facts';
+import { proposalAt, proposalsIn, reportOf, type DecisionReport, type FoundProposal } from './proposal-facts';
 import { Tool, TOOL_ICON_SIZE } from './tool';
 import { connectedName, endUndoStep, type Together } from './together';
 

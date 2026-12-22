@@ -168,7 +168,7 @@ func TestABreakWithNothingBeforeItAnyMoreIsLeftOutAndTheTextIsTaken(t *testing.T
 		if err != nil {
 			t.Fatalf("%s: %v", change, err)
 		}
-		if document.HasProposals(n) || document.Text(n) != "Second." {
+		if document.HasProposals(n) || document.Text(n) != "Second.\n" {
 			t.Fatalf("%s: %+v", change, n)
 		}
 		n, err = document.NormalizeWorking([]byte(`{"type":"doc","content":[{"type":"paragraph"},` + block(change) + `]}`))

@@ -200,11 +200,7 @@ export function PublishStep({
   // The dialog moves the focus to its first control when it opens; the summary comes first.
   useEffect(() => summary.current?.focus(), []);
   const cancel = useMutation({ mutationFn: onCancelSchedule });
-  const primary = sharesOnly
-    ? t('suggest.share')
-    : choices.at
-      ? t('organise.schedule')
-      : t('editor.publish');
+  const primary = sharesOnly ? t('suggest.share') : choices.at ? t('organise.schedule') : t('editor.publish');
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onPublish();

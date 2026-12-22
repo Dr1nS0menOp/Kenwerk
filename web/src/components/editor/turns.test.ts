@@ -3,7 +3,7 @@
 import { getSchema } from '@tiptap/core';
 import { describe, expect, it } from 'vitest';
 import { ApiError, type Draft, type Json } from '../../api';
-import { documentExtensions } from './editor';
+import { documentExtensions } from './extensions';
 import {
   conflictOf,
   decisionsFor,
@@ -108,7 +108,7 @@ describe('the decisions of a draft', () => {
 });
 
 describe('a text that only proposes', () => {
-  const schema = getSchema(documentExtensions({ fileAddress: () => '' }));
+  const schema = getSchema(documentExtensions());
   const node = (json: Json) => schema.nodeFromJSON(json);
 
   it('is the published text once its proposals are left out', () => {

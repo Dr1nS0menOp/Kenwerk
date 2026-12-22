@@ -4933,6 +4933,8 @@ mutate "a decision is recorded before the text it changed is shared" internal/ht
   's.replace("by = proposals.AppliedInDraft", "by = proposals.AppliedInEditor")' $app -run '^TestADecisionIsRecordedOnlyWithTheTextItChanged$'
 mutate "a file of a shared proposal is offered for clearing" internal/attachments/details.go \
   's.replace("\tOR EXISTS (SELECT 1 FROM page_proposal_texts t WHERE t.page_id = a.page_id AND t.document::text LIKE \x27%\x27 || a.id::text || \x27%\x27)\n", "")' $app -run '^TestAFileOfASharedProposalIsNotOfferedForClearing$'
+mutate "a file of the shared draft is offered for clearing" internal/attachments/details.go \
+  's.replace("\tOR EXISTS (SELECT 1 FROM collab_documents t WHERE t.page_id = a.page_id AND t.document::text LIKE \x27%\x27 || a.id::text || \x27%\x27)\n", "")' $app -run '^TestAFileOfTheSharedDraftIsNotOfferedForClearing$'
 mutate "a reader hears of dropped proposals" internal/notify/fanout.go \
   's.replace("Event: event, NeedsEdit: true}\n\treturn s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeProposalsDropped", "Event: event}\n\treturn s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeProposalsDropped")' $app -run '^TestAnAuthorWhoMayOnlyReadIsNotToldOfProposals$'
 mutate "a proposed break with nothing before it stays" internal/document/proposals.go \

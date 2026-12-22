@@ -193,8 +193,19 @@ func TestProposalsOfTheSharedDraftGoOnWhenTheServiceIsTakenAway(t *testing.T) {
 	if i.loads() {
 		t.Fatal("the text from before came back beside the shared one")
 	}
-	i.share(i.anna, sharing(2, generation+1, para("Start. "), "proposal_decisions", deciding(nil, []string{proposalID(1)}), "overwrite", true))
+	i.share(i.owner, sharing(2, generation+1, para("Start. "), "proposal_decisions", deciding(nil, []string{proposalID(1)}), "overwrite", true))
 	i.wantState(proposalID(1), "rejected")
+}
+
+func TestAFileOfTheSharedDraftIsNotOfferedForClearing(t *testing.T) {
+	i := newInstallation(t)
+	file, clearable := i.clearableFile()
+	doc := para("Start. ")
+	doc["content"] = append(doc["content"].([]any), map[string]any{"type": "image", "attrs": map[string]any{"attachment_id": file}})
+	i.mustStore(doc, 1, i.anna.id)
+	if clearable() {
+		t.Fatal("a file that people put in the shared draft is offered for clearing")
+	}
 }
 
 // Both texts hold proposals: what one lacks, the other has.
