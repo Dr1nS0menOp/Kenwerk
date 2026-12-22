@@ -359,6 +359,13 @@ func TestPublishingTheSharedDraftAfterAutomaticVersionsIsNoConflict(t *testing.T
 	}
 	body["shared_draft"] = true
 	l.editor.ok("POST", "/api/v1/pages/"+l.doc+"/publish", body)
+
+	// A new name is somebody's work too: it is never replaced by an editor that has not seen it.
+	l.editor.ok("PATCH", "/api/v1/pages/"+l.doc, map[string]any{"title": "Renamed"})
+	body["base_version"] = 3
+	if got := l.editor.want(409, "POST", "/api/v1/pages/"+l.doc+"/publish", body); !strings.Contains(got, "version_conflict") {
+		t.Fatalf("a publish over a rename: %s", got)
+	}
 }
 
 func TestTwoNodesMakeOneVersion(t *testing.T) {
@@ -614,7 +621,7 @@ func TestALiveDocumentThatComesUnderControlStopsPublishingByItself(t *testing.T)
 func TestALiveDocumentIsNeitherScheduledNorTurnedIntoAFolder(t *testing.T) {
 	l := newLiveTeam(t)
 	at := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	body := map[string]any{"at": at, "title": "Notes", "document": liveParagraph("later"), "base_version": 1}
+	body := map[string]any{"at": at}
 	if got := l.editor.want(409, "PUT", "/api/v1/pages/"+l.doc+"/schedule", body); !strings.Contains(got, "live_document") {
 		t.Fatalf("a schedule: %s", got)
 	}

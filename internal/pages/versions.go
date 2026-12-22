@@ -242,7 +242,7 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 			return err
 		}
 		if head != in.BaseVersion && !in.Overwrite {
-			if err := checkOnlyAutomaticSince(ctx, tx, id, in); err != nil {
+			if err := checkOnlyAutomaticSince(ctx, tx, p, in); err != nil {
 				return err
 			}
 		}
@@ -276,12 +276,14 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 }
 
 // checkOnlyAutomaticSince refuses a publish that builds on an older version, unless it is the
-// shared draft and every version since was made from that draft by itself: nobody else's work
-// can be lost then, and the shared draft never learns the numbers of automatic versions.
-func checkOnlyAutomaticSince(ctx context.Context, tx pgx.Tx, id uuid.UUID, in PublishInput) error {
-	if in.SharedDraft {
-		changed, err := changedOutsideDraft(ctx, tx, id, in.BaseVersion)
-		if err != nil || !changed {
+// shared draft of a live document and every version since was made from that draft by itself:
+// nobody else's work can be lost then, and the editor never learns the numbers of those versions.
+func checkOnlyAutomaticSince(ctx context.Context, tx pgx.Tx, p Page, in PublishInput) error {
+	if p.Live && in.SharedDraft {
+		var other bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM page_versions WHERE page_id = $1 AND number > $2 AND NOT automatic)`,
+			p.ID, in.BaseVersion).Scan(&other)
+		if err != nil || !other {
 			return err
 		}
 	}

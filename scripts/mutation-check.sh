@@ -7429,6 +7429,8 @@ mutate "the feed shows a live document the reader may not see" internal/feed/fee
   's.replace("($3::timestamptz IS NULL OR l.told_at <= $3) AND ` + visible(\"l.page_id\", spaces) + `", "($3::timestamptz IS NULL OR l.told_at <= $3)")' $app -run '^TestARestrictedLiveDocumentIsHiddenLikeARestrictedPage$'
 mutate "a live document is on a public site" internal/sites/rule.go \
   's.replace("AND NOT p.live\n", "\n")' $app -run '^TestALiveDocumentIsNeverOnAPublicSite$'
+mutate "a shared draft of an ordinary page publishes over a newer version" internal/pages/versions.go \
+  's.replace("if p.Live \x26\x26 in.SharedDraft {", "if in.SharedDraft {")' $app -run '^TestAScheduledSharedDraftBehindTheHeadIsNotPublished$'
 mutate "a token publishes over automatic versions as if from the editor" internal/httpapi/handlers_content.go \
   's.replace("publish.SharedDraft = in.SharedDraft \x26\x26 !", "publish.SharedDraft = in.SharedDraft || !")' $app -run '^TestOnlyASessionPublishesOverAutomaticVersionsAsTheSharedDraft$'
 
