@@ -332,8 +332,18 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, c Caller, action, objTy
 	if _, err := audit.Record(ctx, tx, c.Event(action, objType, objID, "", details)); err != nil {
 		return err
 	}
-	_, err := outbox.Enqueue(ctx, tx, action, map[string]any{"object_id": objID})
+	_, err := outbox.Enqueue(ctx, tx, action, eventPayload(action, objID, details))
 	return err
+}
+
+// eventPayload is what the event of a change tells: ids only. A change of the members of a group
+// names the member as well, so a rule can tell that person (spec 127, wave AT2).
+func eventPayload(action, objID string, details map[string]any) map[string]any {
+	payload := map[string]any{"object_id": objID}
+	if strings.HasPrefix(action, "group.member_") {
+		payload["user_id"] = details["user_id"]
+	}
+	return payload
 }
 
 // UpdateUser is what can be changed about an account.

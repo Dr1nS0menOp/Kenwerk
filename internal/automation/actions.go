@@ -32,12 +32,15 @@ func comment(text string) (json.RawMessage, error) {
 func (s *Service) act(ctx context.Context, r *run, d doing) (string, error) {
 	a, page := d.action, d.page
 	values, audience, err := s.values(ctx, r, a, page)
-	if errors.Is(err, errNoValue) || audience.editorsOnly && !isMessage(a.Type) {
-		// A word kept for editors may only be told to editors, which only a message can make sure of.
+	if errors.Is(err, errNoValue) {
 		return noteValueNotAvailable, nil
 	}
 	if err != nil {
 		return "", err
+	}
+	r.keepForEditors(&audience)
+	if kept, err := s.keptFromStep(ctx, r, a, audience); err != nil || kept {
+		return noteValueNotAvailable, err
 	}
 	if r.dry {
 		return s.preview(ctx, r, a, page)
@@ -48,7 +51,7 @@ func (s *Service) act(ctx context.Context, r *run, d doing) (string, error) {
 	case ActNotify, ActMail:
 		return s.message(ctx, r, a, sending{page: page, values: values, audience: audience})
 	case ActTemplate:
-		return "", s.fromTemplate(ctx, r, a, values)
+		return s.fromTemplate(ctx, r, a, values)
 	}
 	if page == nil {
 		return "no_page", nil
@@ -99,17 +102,33 @@ func (s *Service) addComment(ctx context.Context, r *run, page uuid.UUID, text s
 	return err
 }
 
-func (s *Service) fromTemplate(ctx context.Context, r *run, a Action, values map[string]string) error {
+func (s *Service) fromTemplate(ctx context.Context, r *run, a Action, values map[string]string) (string, error) {
 	space := r.rule.SpaceID
 	if a.SpaceID != nil {
 		space = a.SpaceID
 	}
+	if a.Mode == ModeTriggerSpace {
+		space = r.context.SpaceID
+		// A new personal space lets only its owner make pages: that is a step skipped, not a
+		// rule that fails every time someone joins.
+		if may, err := s.mayCreateIn(ctx, r, space); err != nil || !may {
+			return "account_may_not", err
+		}
+	}
 	if space == nil {
-		return apperr.Invalid("Choose the space of the new page.")
+		return "", apperr.Invalid("Choose the space of the new page.")
 	}
 	// A rule uses the version approved when it runs, and answers no question (spec 074, TPL-604).
 	_, err := s.Templates.UseForRule(ctx, r.caller, *a.TargetID, templates.UseInput{SpaceID: *space, ParentID: a.ParentID, Title: expand(a.Title, values)})
-	return err
+	return "", err
+}
+
+func (s *Service) mayCreateIn(ctx context.Context, r *run, space *uuid.UUID) (bool, error) {
+	if space == nil {
+		return false, nil
+	}
+	d, err := s.Perms.CheckSpace(ctx, s.Pool, r.caller.UserID, *space, permissions.PageCreate)
+	return d.Allowed, err
 }
 
 // previewTemplate warns in a test run about a template the rule could not use: one that asks
@@ -128,9 +147,14 @@ func (s *Service) previewTemplate(ctx context.Context, r *run, a Action) (string
 	return "would_" + a.Type, nil
 }
 
-// recipients resolves who a step is for.
-func (s *Service) recipients(ctx context.Context, a Action, page *uuid.UUID) ([]uuid.UUID, error) {
+// recipients resolves who a step is for. A word it does not know is nobody, never the owner.
+func (s *Service) recipients(ctx context.Context, r *run, a Action, page *uuid.UUID) ([]uuid.UUID, error) {
 	switch a.To {
+	case ToPerson:
+		if r.context.PersonID == nil {
+			return nil, nil
+		}
+		return []uuid.UUID{*r.context.PersonID}, nil
 	case ToUser:
 		return []uuid.UUID{*a.TargetID}, nil
 	case ToGroup:
@@ -139,6 +163,9 @@ func (s *Service) recipients(ctx context.Context, a Action, page *uuid.UUID) ([]
 			return nil, err
 		}
 		return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	case ToOwner, ToAuthor:
+	default:
+		return nil, nil
 	}
 	if page == nil {
 		return nil, nil
@@ -154,7 +181,7 @@ func (s *Service) recipients(ctx context.Context, a Action, page *uuid.UUID) ([]
 }
 
 func (s *Service) watchers(ctx context.Context, r *run, a Action, page uuid.UUID) (string, error) {
-	people, err := s.recipients(ctx, a, &page)
+	people, err := s.recipients(ctx, r, a, &page)
 	if err != nil {
 		return "", err
 	}
@@ -187,10 +214,19 @@ func (s *Service) mayReceive(ctx context.Context, r *run, person uuid.UUID, m se
 		if id == nil {
 			continue
 		}
-		d, err := s.Perms.CheckPage(ctx, s.Pool, person, *id, permissions.ActionPageView, uuid.Nil)
-		if err != nil || !d.Allowed {
+		seen, err := s.seesPage(ctx, r, person, *id)
+		if err != nil || !seen {
 			return false, err
 		}
+	}
+	if r.context.AttachmentID != nil {
+		// The message is about the file also when no word of it is written.
+		if seen, err := s.seesNewest(ctx, person, r.context.AttachmentID); err != nil || !seen {
+			return false, err
+		}
+	}
+	if may, err := s.mayHearRemoval(ctx, r, person); err != nil || !may {
+		return false, err
 	}
 	return s.mayHearWords(ctx, person, m)
 }
@@ -198,13 +234,24 @@ func (s *Service) mayReceive(ctx context.Context, r *run, person uuid.UUID, m se
 // mayHearWords says whether a person may be told the words of a message, which is more than seeing
 // the pages it hangs on: see mayReceive.
 func (s *Service) mayHearWords(ctx context.Context, person uuid.UUID, m sending) (bool, error) {
-	if m.audience.editorsOnly {
-		d, err := s.Perms.CheckPage(ctx, s.Pool, person, *m.page, permissions.PageEdit, uuid.Nil)
+	for _, space := range m.audience.spaces {
+		d, err := s.Perms.CheckSpace(ctx, s.Pool, person, space, permissions.SpaceView)
 		if err != nil || !d.Allowed {
 			return false, err
 		}
 	}
-	for _, named := range m.audience.named {
+
+	if m.audience.editorsOnly {
+		if may, err := s.mayEdit(ctx, person, m.audience.editorsPage); err != nil || !may {
+			return false, err
+		}
+	}
+	return s.maySeeNamed(ctx, person, m.audience.named)
+}
+
+// maySeeNamed says whether a person may see everyone a message names.
+func (s *Service) maySeeNamed(ctx context.Context, person uuid.UUID, people []uuid.UUID) (bool, error) {
+	for _, named := range people {
 		if named == person {
 			continue
 		}
@@ -216,14 +263,15 @@ func (s *Service) mayHearWords(ctx context.Context, person uuid.UUID, m sending)
 	return true, nil
 }
 
-// message sends a notification or a mail. E-mail only ever goes to people on the
-// instance, through the mail queue, and a message always hangs on a page.
+// message sends a notification or a mail. E-mail only ever goes to people on the instance,
+// through the mail queue. It hangs on the page of its step; a step of a trigger without a page
+// goes on no page (message_pageless.go).
 func (s *Service) message(ctx context.Context, r *run, a Action, m sending) (string, error) {
 	page, values := m.page, m.values
 	if page == nil {
-		return "no_page", nil
+		return s.messageWithoutPage(ctx, r, a, m)
 	}
-	people, err := s.recipients(ctx, a, page)
+	people, err := s.recipients(ctx, r, a, page)
 	if err != nil {
 		return "", err
 	}
@@ -243,6 +291,8 @@ func (s *Service) message(ctx context.Context, r *run, a Action, m sending) (str
 		row := notify.Row{UserID: person, Type: notify.TypeRule, Reason: "rule", ActorID: r.rule.AccountID, PageID: *page, SpaceID: space,
 			Event: uuid.NewSHA1(r.id, []byte(fmt.Sprintf("%s:%s:%s", a.Type, page, person))), ForceMail: a.Type == ActMail,
 			Data: map[string]any{"rule": r.rule.Name, "text": expand(a.Text, values)}}
+		r.markTrashed(&row, *page)
+		r.keepRowFor(&row, m.audience)
 		if err := s.Notify.Deliver(ctx, s.Pool, row); err != nil {
 			return "", err
 		}
@@ -256,7 +306,7 @@ func (s *Service) message(ctx context.Context, r *run, a Action, m sending) (str
 
 // assignTask adds a task to the page, through publishing like a person would.
 func (s *Service) assignTask(ctx context.Context, r *run, a Action, page uuid.UUID, values map[string]string) (string, error) {
-	people, err := s.recipients(ctx, a, &page)
+	people, err := s.recipients(ctx, r, a, &page)
 	if err != nil || len(people) == 0 {
 		return "nobody_may_hear", err
 	}

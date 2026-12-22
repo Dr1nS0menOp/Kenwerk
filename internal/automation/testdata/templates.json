@@ -623,6 +623,70 @@
     }
   },
   {
+    "key": "weeklyMeetingPage",
+    "section": "together",
+    "title": "Start a page for the weekly meeting",
+    "description": "Every week at 08:00, makes a page for the meeting from the template you choose, with the day in its title.",
+    "trigger": "schedule",
+    "steps": [
+      "new_from_template"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "template",
+        "kind": "id",
+        "about": "template",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "schedule",
+        "every": "weekly",
+        "at": "08:00"
+      },
+      "actions": [
+        {
+          "type": "new_from_template",
+          "title": "Team meeting {run.date}"
+        }
+      ]
+    }
+  },
+  {
+    "key": "reviewDueTask",
+    "section": "together",
+    "title": "Give the owner a task when a page is due for review",
+    "description": "When the review date of a page arrives, gives its owner a task on the page.",
+    "trigger": "page.review_due",
+    "steps": [
+      "assign_task"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.review_due"
+      },
+      "actions": [
+        {
+          "type": "assign_task",
+          "text": "Review {page.title}",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
     "key": "tellOnPost",
     "section": "informed",
     "title": "Tell the owner about a new blog post",
@@ -673,6 +737,34 @@
         {
           "type": "notify",
           "text": "{page.title} has a new comment.",
+          "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "tellOwnerDeleted",
+    "section": "informed",
+    "title": "Tell the owner when their page is deleted",
+    "description": "Tells the owner of a page when someone moves it to the trash.",
+    "trigger": "page.deleted",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [],
+    "definition": {
+      "trigger": {
+        "kind": "page.deleted"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "{page.title} went to the trash.",
           "to": "owner"
         }
       ]
@@ -785,6 +877,41 @@
     }
   },
   {
+    "key": "mailSpaceArchived",
+    "section": "informed",
+    "title": "Mail a group when a space is archived",
+    "description": "When a space is archived, sends an e-mail to the group you choose.",
+    "trigger": "space.archived",
+    "steps": [
+      "email"
+    ],
+    "dangerous": true,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "group",
+        "kind": "id",
+        "about": "group",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "space.archived"
+      },
+      "actions": [
+        {
+          "type": "email",
+          "text": "{space.name} was archived.",
+          "to": "group"
+        }
+      ]
+    }
+  },
+  {
     "key": "sendPublished",
     "section": "tools",
     "title": "Send every published page to another system",
@@ -859,6 +986,48 @@
         {
           "type": "chat",
           "text": "{page.title} changed: {page.url}"
+        }
+      ]
+    }
+  },
+  {
+    "key": "incomingNotice",
+    "section": "tools",
+    "title": "Tell a group when another system calls",
+    "description": "When another system calls the address of the rule, tells the group you choose the summary it sent.",
+    "trigger": "incoming",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk",
+      "webhooks"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "group",
+        "kind": "id",
+        "about": "group",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "incoming",
+        "fields": [
+          {
+            "name": "summary",
+            "path": "/summary"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "{hook.summary}",
+          "to": "group"
         }
       ]
     }
@@ -1038,6 +1207,79 @@
           "type": "notify",
           "text": "{page.title} was changed by a guest.",
           "to": "owner"
+        }
+      ]
+    }
+  },
+  {
+    "key": "welcomeMember",
+    "section": "informed",
+    "title": "Welcome a person who joins a group",
+    "description": "When a person is added to the group you choose, sends that person a welcome.",
+    "trigger": "group.member_added",
+    "steps": [
+      "notify"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "group",
+        "kind": "id",
+        "about": "group",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "group.member_added"
+      },
+      "conditions": {
+        "kind": "group_is"
+      },
+      "actions": [
+        {
+          "type": "notify",
+          "text": "Welcome, {person.name}.",
+          "to": "person"
+        }
+      ]
+    }
+  },
+  {
+    "key": "starterPagesInNewSpace",
+    "section": "care",
+    "title": "Put a starting page into every new space",
+    "description": "When a space is made, adds a page from the template you choose. The person who holds the rule must be allowed to make pages there.",
+    "trigger": "space.created",
+    "steps": [
+      "new_from_template"
+    ],
+    "dangerous": false,
+    "tools": [
+      "kenwerk"
+    ],
+    "needs": "",
+    "choices": [
+      {
+        "name": "template",
+        "kind": "id",
+        "about": "template",
+        "optional": false
+      }
+    ],
+    "definition": {
+      "trigger": {
+        "kind": "space.created"
+      },
+      "actions": [
+        {
+          "type": "new_from_template",
+          "title": "Start here",
+          "mode": "trigger_space"
         }
       ]
     }

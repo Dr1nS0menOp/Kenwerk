@@ -156,8 +156,14 @@ describe('the second line of every card', () => {
       expect(filled.tone, a.type).not.toBe('needs');
       expectWhole(cardSentence(action({ type: a.type }), {}));
     }
-    for (const to of ['owner', 'author', 'user'])
+    for (const to of ['owner', 'author', 'user', 'person'])
       expectWhole(cardSentence(action({ type: 'notify', to, target_id: ID, text: 'x' }), {}));
+    expectWhole(
+      cardSentence(
+        action({ type: 'new_from_template', mode: 'trigger_space', target_id: ID, title: 'T' }),
+        {},
+      ),
+    );
     expectWhole(cardSentence(action({ type: 'move', space_id: ID }), {}));
     expectWhole(cardSentence(action({ type: 'restrict', restricted: 'edit', target_id: ID }), {}));
     expectWhole(cardSentence(action({ type: 'find_pages', label: 'x' }), {}));
@@ -378,6 +384,9 @@ describe('the words of a problem', () => {
       'field_name_twice',
       'field_path_not_valid',
       'value_in_address',
+      'person_needs_person',
+      'space_needs_new_space',
+      'group_needs_group',
     ];
     for (const code of codes) expect(words(problemKey(code)), code).toBeTruthy();
   });

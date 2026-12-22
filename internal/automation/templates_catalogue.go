@@ -72,6 +72,22 @@ func (d Definition) when(c Condition) Definition {
 
 func notifyOwner(text string) Action { return Action{Type: ActNotify, To: ToOwner, Text: text} }
 
+// needs marks a template that only an installation with the capability can use.
+func (t Template) needs(capability string) Template {
+	t.Needs = capability
+	return t
+}
+
+// groupOfStep is the choice of the group the first step tells.
+func groupOfStep() Slot {
+	return idChoice("group", "group", func(d *Definition, id *uuid.UUID) { d.Actions[0].TargetID = id })
+}
+
+// pageTemplateOfStep is the choice of the template the first step makes a page from.
+func pageTemplateOfStep() Slot {
+	return idChoice("template", "template", func(d *Definition, id *uuid.UUID) { d.Actions[0].TargetID = id })
+}
+
 // forEachOf is a For each step over a set, doing the steps inside it on each page.
 func forEachOf(set Set, steps ...Action) Action {
 	return Action{Type: ActForEach, Set: &set, Steps: steps}
@@ -182,6 +198,18 @@ var ruleTemplates = []Template{
 				when(Condition{Kind: CondLabel, Value: "requirements"})
 		}},
 
+	{Key: "weeklyMeetingPage", Section: SectionTogether, Place: ForSpace, Title: "Start a page for the weekly meeting",
+		Description: "Every week at 08:00, makes a page for the meeting from the template you choose, with the day in its title.",
+		Slots:       []Slot{pageTemplateOfStep()},
+		build: func() Definition {
+			return scheduleRule(EveryWeek, "08:00", Action{Type: ActTemplate, Title: "Team meeting {run.date}"})
+		}},
+	{Key: "reviewDueTask", Section: SectionTogether, Title: "Give the owner a task when a page is due for review",
+		Description: "When the review date of a page arrives, gives its owner a task on the page.",
+		build: func() Definition {
+			return eventRule(TriggerReviewDue, Action{Type: ActTask, To: ToOwner, Text: "Review {page.title}"})
+		}},
+
 	// Keep people informed
 	{Key: "tellOnPost", Section: SectionInformed, Title: "Tell the owner about a new blog post",
 		Description: "Tells the owner when a blog post is published.",
@@ -189,6 +217,11 @@ var ruleTemplates = []Template{
 	{Key: "manyComments", Section: SectionInformed, Title: "Tell the owner about new comments",
 		Description: "Tells the owner when a page gets a comment.",
 		build:       func() Definition { return eventRule("page.commented", notifyOwner("{page.title} has a new comment.")) }},
+	{Key: "tellOwnerDeleted", Section: SectionInformed, Title: "Tell the owner when their page is deleted",
+		Description: "Tells the owner of a page when someone moves it to the trash.",
+		build: func() Definition {
+			return eventRule("page.deleted", notifyOwner("{page.title} went to the trash."))
+		}},
 	{Key: "tellOwnerArchived", Section: SectionInformed, Title: "Tell the owner when their page is archived",
 		Description: "Tells the owner of a page when someone archives it.",
 		build:       func() Definition { return eventRule("page.archived", notifyOwner("{page.title} was archived.")) }},
@@ -203,6 +236,20 @@ var ruleTemplates = []Template{
 		Description: "Every week, tells the owner of each page that still holds open tasks.",
 		build: func() Definition {
 			return scheduleRule(EveryWeek, "09:00", forEachOf(Set{Kind: SetWithTasks}, notifyOwner("{page.title} still has open tasks.")))
+		}},
+
+	{Key: "welcomeMember", Section: SectionInformed, Place: ForInstance, Title: "Welcome a person who joins a group",
+		Description: "When a person is added to the group you choose, sends that person a welcome.",
+		Slots:       []Slot{idChoice("group", "group", func(d *Definition, id *uuid.UUID) { d.Conditions.Value = id.String() })},
+		build: func() Definition {
+			return eventRule("group.member_added", Action{Type: ActNotify, To: ToPerson, Text: "Welcome, {person.name}."}).
+				when(Condition{Kind: CondGroupIs})
+		}},
+	{Key: "mailSpaceArchived", Section: SectionInformed, Title: "Mail a group when a space is archived",
+		Description: "When a space is archived, sends an e-mail to the group you choose.",
+		Slots:       []Slot{groupOfStep()},
+		build: func() Definition {
+			return eventRule("space.archived", Action{Type: ActMail, To: ToGroup, Text: "{space.name} was archived."})
 		}},
 
 	// Other tools
@@ -220,6 +267,14 @@ var ruleTemplates = []Template{
 		},
 		build: func() Definition {
 			return eventRule("page.edited", Action{Type: ActChat, Text: "{page.title} changed: {page.url}"}).when(Condition{Kind: CondBelow})
+		}},
+	{Key: "incomingNotice", Section: SectionTools, Title: "Tell a group when another system calls",
+		Description: "When another system calls the address of the rule, tells the group you choose the summary it sent.",
+		Slots:       []Slot{groupOfStep()},
+		build: func() Definition {
+			d := eventRule(TriggerIncoming, Action{Type: ActNotify, To: ToGroup, Text: "{hook.summary}"})
+			d.Trigger.Fields = []BodyField{{Name: "summary", Path: "/summary"}}
+			return d
 		}},
 	{Key: "sendToChatByHand", Section: SectionTools, Title: "Let readers send a page to a chat room",
 		Description: "Adds a manual run to every page that posts the title and link of the page to the chat room you choose.",
@@ -250,5 +305,17 @@ var ruleTemplates = []Template{
 		Slots:       []Slot{idChoice("group", "group", func(d *Definition, id *uuid.UUID) { d.Conditions.Groups = []uuid.UUID{*id} })},
 		build: func() Definition {
 			return eventRule("page.edited", notifyOwner("{page.title} was changed by a guest.")).when(Condition{Kind: CondPerson, Who: WhoEditor})
+		}},
+	Template{Key: "refusedFileAlert", Section: SectionCare, Title: "Tell a group when the virus scanner refuses a file",
+		Description: "When the virus scanner refuses a file, tells the group you choose which page it was on.",
+		Slots:       []Slot{groupOfStep()},
+		build: func() Definition {
+			return eventRule(TriggerScanRejected, Action{Type: ActNotify, To: ToGroup, Text: "A file on {page.title} was refused by the virus scanner."})
+		}}.needs(needVirusScanner),
+	{Key: "starterPagesInNewSpace", Section: SectionCare, Place: ForInstance, Title: "Put a starting page into every new space",
+		Description: "When a space is made, adds a page from the template you choose. The person who holds the rule must be allowed to make pages there.",
+		Slots:       []Slot{pageTemplateOfStep()},
+		build: func() Definition {
+			return eventRule("space.created", Action{Type: ActTemplate, Mode: ModeTriggerSpace, Title: "Start here"})
 		}},
 }

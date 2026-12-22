@@ -28,6 +28,16 @@ type RuleView struct {
 	Words string
 }
 
+// KeptForEditors says whether a comment is for those who may edit its page only. It asks no
+// right: it narrows who hears of a run, and tells nothing of the comment.
+func (s *Service) KeptForEditors(ctx context.Context, id uuid.UUID) (bool, error) {
+	v, err := load(ctx, s.pool, id)
+	if err != nil {
+		return false, err
+	}
+	return v.EditorsOnly, nil
+}
+
 // ForRule reads a comment for the values of a rule, as the caller may see it: someone who may not
 // read the page, or may not read a thread kept for editors, is told it is not found, as they are
 // in the page's own list. A comment that was removed is not found either.

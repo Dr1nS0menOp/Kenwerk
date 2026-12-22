@@ -63,6 +63,12 @@ export function armOf(card: Card): string | undefined {
   return card.kind === 'trigger' ? undefined : card.arm;
 }
 
+/** The trigger the rule has now, or "" while none is chosen. */
+export function triggerKindOf(chain: Chain): string {
+  const first = chain.cards[0];
+  return first?.kind === 'trigger' ? first.trigger.kind : '';
+}
+
 /** Whether a card is inside the arm of a For each step. */
 export function isInArm(card: Card): boolean {
   return armOf(card) !== undefined;

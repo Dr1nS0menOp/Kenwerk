@@ -470,6 +470,9 @@ var crossings = map[crossing]int{
 	// comment it shows in one query, under the rule of the mail excerpt, and the tab For me
 	// asks which pages a person owns (spec 079); through comments' API that would be one
 	// permission check and query per item.
+	// A row about a file of a rule asks where the file is and whether it is still there, in the
+	// one query that lists, counts and mails.
+	{"internal/notify", "attachments"}:      2,
 	{"internal/notify", "comments"}:         2,
 	{"internal/notify", "group_members"}:    1,
 	{"internal/notify", "pages"}:            4,

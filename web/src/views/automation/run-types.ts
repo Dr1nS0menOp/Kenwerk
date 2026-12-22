@@ -90,6 +90,8 @@ const KNOWN_NOTES = [
   'template_asks',
   'template_not_offered',
   'template_not_approved',
+  'value_not_available',
+  'nobody_may_hear',
 ] as const;
 
 const FOUND_NOTE = /^(\d+) found$/;

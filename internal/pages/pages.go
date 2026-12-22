@@ -139,6 +139,8 @@ type Service struct {
 	confirmations Confirmations
 	// sharedDrafts is editing together, for a scheduled publish (spec 106, D8).
 	sharedDrafts SharedDrafts
+	// reviewCap is how many runs a rule may make in an hour (spec 127, wave AT2).
+	reviewCap func(context.Context) (int, error)
 }
 
 // NewService creates the service.

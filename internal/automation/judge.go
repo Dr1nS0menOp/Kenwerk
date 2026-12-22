@@ -21,6 +21,8 @@ type facts struct {
 	authorID  uuid.UUID
 	createdAt time.Time
 	groups    []uuid.UUID // of the author
+	// eventGroup is the group whose membership started the run.
+	eventGroup uuid.UUID
 
 	// The rest is for the conditions of wave AU6, and is loaded only when the conditions of the
 	// run use it, so a rule without them costs what it did before (spec 121, "Load budget").
@@ -124,6 +126,8 @@ func (j *judging) holds(c Condition) bool {
 		return j.now.Sub(f.createdAt) > time.Duration(c.Days)*24*time.Hour
 	case CondInGroup:
 		return hasID(f.groups, c.Value)
+	case CondGroupIs:
+		return f.eventGroup != uuid.Nil && c.Value == f.eventGroup.String()
 	}
 	return j.valueCondition(c)
 }

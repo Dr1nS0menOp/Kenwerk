@@ -336,10 +336,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.analytics = analytics.NewService(a.pools, a.perms, a.features)
 	a.presence = presence.NewService(a.pools, a.perms, a.identity, a.settings)
 	a.outward = outward.NewService(a.pools, a.outwardOptions())
-	a.automation = automation.NewService(automation.Deps{Pool: a.pools, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
+	a.automation = automation.NewService(automation.Deps{Pool: a.pools, Settings: a.settings, Perms: a.perms, Identity: a.identity, Pages: a.pages, Spaces: a.spaces,
 		Tasks: a.tasks, Comments: a.comments, Attachments: a.attach, Watches: a.watches, Templates: a.templates, Notify: a.notify, Jobs: a.jobs, Features: a.features,
 		Outward: outward.NewService(a.pools, a.ruleCallOptions()), Search: a.search, Keyring: a.keyring, Origin: cfg.PublicOrigin(), Log: a.log})
 	a.spaces.BeforePurge(a.automation.ForgetRulesOfSpace)
+	a.pages.SetReviewCap(a.automation.RunsPerHour)
 	a.webhooks = webhooks.NewService(a.pools, a.perms, a.identity, outward.NewService(a.pools, a.ruleCallOptions()), a.keyring, a.notify)
 	a.collab = collab.NewService(a.pools, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
 		InstanceID: a.instanceID, Parts: a.features})
@@ -985,7 +986,7 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "audit-checkpoint", Every: checkpointEvery, Run: a.signCheckpoint},
 		{Name: "contract-migrations", Every: time.Minute, Run: a.runContractMigrations},
 		{Name: "publish-scheduled", Every: time.Minute, Run: a.pages.PublishDue},
-		{Name: "remind-reviews", Every: 24 * time.Hour, Run: a.pages.RemindReviews},
+		{Name: "remind-reviews", Every: pages.ReviewsEvery, Run: a.pages.RemindReviews},
 		// Due dates, reminders, escalation, review dates and late readers of document control
 		// (spec 064, DC5); each worker runs it, and it claims each item once.
 		{Name: "control-due", Every: time.Minute, Run: a.pages.RunControlDue},

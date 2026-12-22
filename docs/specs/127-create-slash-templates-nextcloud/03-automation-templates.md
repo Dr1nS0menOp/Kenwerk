@@ -163,8 +163,8 @@ Unchanged. Seeing the gallery needs what the Automation screen needs (`space.aut
 |---|---|
 | The gallery | one request; the catalogue is a constant in the binary, so no statement beyond the session and the capability check |
 | Creating from a template | as creating a rule today |
-| `page.review_due` | one indexed query a day for the pages whose review date passed since the last run, and one event per such page; the task skips the query when no rule listens to the trigger (the matcher's existing early exit) |
+| `page.review_due` | one indexed query every 65 minutes for at most 50 pages whose review date passed and were not told of, and one event per such page (D62). The event also serves the owner's reminder, so the task runs whether or not a rule listens |
 | `attachment.scan_rejected` | one event per refused file, from an outbox event that exists; refusals are rare |
-| `run.date`, the recipient `person`, the target space | no statement beyond the event already read |
+| `run.date`, the recipient `person`, the target space | one read of the instance's time zone for `run.date`, and the permission checks of the recipient as for any message |
 
 None of this adds work per page view, so 4x more people leave it as it is.

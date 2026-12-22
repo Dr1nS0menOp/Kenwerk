@@ -100,7 +100,9 @@ describe('the templates (PLT-086)', () => {
   it('start only from a trigger that is offered, the schedule, or the button', () => {
     for (const template of CATALOGUE) {
       const kind = template.definition.trigger.kind;
-      expect(['schedule', 'manual'].includes(kind) || OFFERED_EVENT_TRIGGERS.includes(kind)).toBe(true);
+      expect(['schedule', 'manual', 'incoming'].includes(kind) || OFFERED_EVENT_TRIGGERS.includes(kind)).toBe(
+        true,
+      );
     }
   });
   it('hold the earlier ones and the new ones, each once', () => {

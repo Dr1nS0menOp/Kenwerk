@@ -109,7 +109,8 @@ type stored struct {
 // page (spec 064, DOC-603, DOC-604). A row about a template hangs on its hidden page, and
 // comes back while the person owns the template or looks after it (spec 074, TPL-722). A row about
 // no page, such as a notice of a rule of the instance, is the person's own and always comes back.
-func visibleRows(spaces string) string {
+// among narrows the rows as in ruleKeptRow, and must hold for every row the caller reads.
+func visibleRows(spaces, among string) string {
 	nobody := "'" + uuid.Nil.String() + "'::uuid"
 	return `SELECT n.id, n.type, n.reason, COALESCE(u.display_name, ''), COALESCE(n.page_id, ` + nobody + `), COALESCE(p.title, ''),
 		COALESCE(n.space_id, ` + nobody + `), COALESCE(sp.name, ''), n.comment_id, n.read_at IS NOT NULL, n.created_at, n.data, n.group_key,
@@ -120,9 +121,54 @@ func visibleRows(spaces string) string {
 	LEFT JOIN pages p ON p.id = n.page_id
 	LEFT JOIN spaces sp ON sp.id = n.space_id
 	LEFT JOIN users u ON u.id = n.actor_id
-	WHERE n.user_id = $1 AND n.hidden_at IS NULL AND (n.page_id IS NULL OR v.page_id IS NOT NULL)
-	  AND (NOT n.needs_edit OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, ` + spaces + `) e WHERE e.page_id = n.page_id)) `
+	WHERE n.user_id = $1 AND n.hidden_at IS NULL AND (n.page_id IS NULL OR v.page_id IS NOT NULL
+	    OR (` + aboutTrashedRow + ` AND n.page_id IN (SELECT t.page_id FROM perm_trash_notice_pages($1, ` + spaces + `) t WHERE t.page_id = n.page_id)))
+	  AND (NOT (` + ruleOfSpaceRow + `) OR n.space_id IN (SELECT vs.space_id FROM perm_spaces($1, 'space.view', ` + spaces + `) vs))
+	  AND (NOT n.needs_edit OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, ` + spaces + `) e WHERE e.page_id = n.page_id))
+	  AND ` + ruleKeptRow(spaces, among) + ` `
 }
+
+// ruleKeptRow holds a message of a rule to the rights it was sent by (spec 127, D59): one about a
+// comment kept for editors of another page than its own is listed only while its reader may edit
+// that page, and one about a file only while the file is there and its reader sees it where it is
+// now. Only the rule engine writes the two keys. among narrows which of the person's rows m name a
+// file to judge, for a caller that reads only some rows.
+func ruleKeptRow(spaces, among string) string {
+	return `(n.type <> 'rule' OR n.data->>'edit_page' IS NULL OR (n.data->>'edit_page')::uuid IN (
+			SELECT e.page_id FROM perm_editable_pages($1, ` + spaces + `) e WHERE e.page_id = (n.data->>'edit_page')::uuid))
+	  AND (n.type <> 'rule' OR n.data->>'file' IS NULL OR ` + seenFileRow(spaces, among) + `)`
+}
+
+// seenFileRow judges the files of all those rows together, once for the query. A person can have
+// thousands of rows about files, and judging each row's file on its own took seconds where pages
+// pin their files or are restricted.
+func seenFileRow(spaces, among string) string {
+	files := `ARRAY(SELECT (m.data->>'file')::uuid FROM notifications m
+		WHERE m.user_id = $1 AND m.type = 'rule' AND m.data ? 'file'` + among + `)`
+	pages := `ARRAY(SELECT fa.page_id FROM attachments fa WHERE fa.id = ANY (` + files + `))`
+	return `(n.data->>'file')::uuid IN (SELECT f.id ` + seenFiles(spaces, files, pages) + `)`
+}
+
+// seenFiles selects, of the files in the array files, those the reader may hear of: the file is
+// active on a page the reader may see, and is not held to an older version for that reader. A
+// reviewer of the open round of that page sees the working version, so nothing is held back from
+// them. pages is an array that holds the pages of those files.
+func seenFiles(spaces, files, pages string) string {
+	reviewed := `SELECT fr.page_id FROM perm_review_pages($1, ` + spaces + `) fr`
+	return `FROM attachments f WHERE f.id = ANY (` + files + `) AND f.status = 'active'
+		  AND (f.page_id IN (SELECT fv.page_id FROM perm_visible_pages($1, ` + spaces + `) fv WHERE fv.page_id = ANY (` + pages + `))
+		    OR f.page_id IN (` + reviewed + `))
+		  AND (f.id NOT IN (SELECT x.attachment_id FROM perm_unpinned_files($1, ` + pages + `) x)
+		    OR f.page_id IN (` + reviewed + `))`
+}
+
+// The rows of a rule (spec 127, wave AT2) that are seen by another rule than their page: one
+// about a page in the trash, and one about no page that is about a space. Only the rule engine
+// writes these keys, so a text of a person never makes a row one of them.
+const (
+	aboutTrashedRow = `n.type = 'rule' AND n.data->>'trashed' = 'true'`
+	ruleOfSpaceRow  = `n.type = 'rule' AND n.reason = 'rule' AND n.page_id IS NULL AND n.space_id IS NOT NULL`
+)
 
 func scanStored(r pgx.CollectableRow) (stored, error) {
 	var v stored
@@ -209,7 +255,7 @@ func (s *Service) List(ctx context.Context, c identity.Caller, q Query) ([]Item,
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, visibleRows("$11")+`
+	rows, err := s.pool.Query(ctx, visibleRows("$11", "")+`
 		AND (NOT $2 OR n.read_at IS NULL)
 		AND ($3 = '' OR n.type = $3)
 		AND ($4::uuid IS NULL OR n.space_id = $4)
@@ -240,14 +286,18 @@ func (s *Service) Count(ctx context.Context, c identity.Caller) (int, error) {
 	// The bell asks often, so the rule is asked only about the pages of unread rows: a
 	// few, where perm_visible_pages over every page cost tens of milliseconds (spec 050).
 	err := s.pool.QueryRow(ctx, `WITH unread AS MATERIALIZED (
-			SELECT n.group_key, n.page_id FROM notifications n
+			SELECT n.group_key, n.page_id, `+aboutTrashedRow+` AS trashed FROM notifications n
 			WHERE n.user_id = $1 AND n.read_at IS NULL AND n.hidden_at IS NULL
-			  AND (NOT n.needs_edit OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, $2) e WHERE e.page_id = n.page_id)))
+			  AND (NOT (`+ruleOfSpaceRow+`) OR n.space_id IN (SELECT vs.space_id FROM perm_spaces($1, 'space.view', $2) vs))
+			  AND (NOT n.needs_edit OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, $2) e WHERE e.page_id = n.page_id))
+			  AND `+ruleKeptRow("$2", " AND m.read_at IS NULL")+`)
 		SELECT count(DISTINCT r.group_key) FROM unread r
 		WHERE r.page_id IS NULL
 		   OR r.page_id IN (SELECT v.page_id FROM perm_visible_pages($1, $2) v
 			WHERE v.page_id = ANY (ARRAY(SELECT DISTINCT page_id FROM unread WHERE page_id IS NOT NULL)))
-		   OR r.page_id IN (SELECT tp.page_id FROM perm_template_notice_pages($1, $2) tp)`, c.UserID, permissions.CredentialSpaces(ctx)).Scan(&n)
+		   OR r.page_id IN (SELECT tp.page_id FROM perm_template_notice_pages($1, $2) tp)
+		   OR (r.trashed AND r.page_id IN (SELECT t.page_id FROM perm_trash_notice_pages($1, $2) t
+				WHERE t.page_id = ANY (ARRAY(SELECT page_id FROM unread WHERE trashed))))`, c.UserID, permissions.CredentialSpaces(ctx)).Scan(&n)
 	return n, err
 }
 

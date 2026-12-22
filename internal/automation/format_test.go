@@ -330,6 +330,7 @@ func everyCondition() []Condition {
 		{Kind: CondPage, Criteria: []PageCriterion{{Field: FieldTitle, Value: "x"}}},
 		{Kind: CondPerson, Who: WhoAuthor, People: []uuid.UUID{person}, Groups: []uuid.UUID{group}},
 		{Kind: CondQuery, Language: LanguageSearch, Value: "label:archive"},
+		{Kind: CondGroupIs, Value: someGroup.String()},
 	}
 }
 
@@ -338,6 +339,10 @@ func TestEveryConditionHasAReadyFixture(t *testing.T) {
 	for _, c := range everyCondition() {
 		kinds = append(kinds, c.Kind)
 		d := onPublish(Action{Type: ActArchive})
+		if c.Kind == CondGroupIs {
+			d = Definition{Trigger: Trigger{Kind: "group.member_added"},
+				Actions: []Action{{Type: ActNotify, To: ToPerson, Text: "x"}}}
+		}
 		d.Conditions = &c
 		if got := d.Problems(); len(got) != 0 {
 			t.Errorf("the fixture of %s is not ready: %+v", c.Kind, got)
@@ -419,11 +424,11 @@ func TestEveryNewTriggerHasAFormatAboveOne(t *testing.T) {
 	}
 }
 
-func TestARuleWithANewTriggerIsFormatTwoSoAnOldNodeRunsNothing(t *testing.T) {
+func TestARuleWithANewTriggerHasItsFormatSoAnOldNodeRunsNothing(t *testing.T) {
 	previous := loadPrevious(t)
-	for kind := range triggerFormats {
+	for kind, format := range triggerFormats {
 		d := Definition{Trigger: Trigger{Kind: kind}, Actions: []Action{{Type: ActArchive}}}
-		if d.Format() != 2 || !unknownToPrevious(previous, d) {
+		if d.Format() != format || format <= formatOne || !unknownToPrevious(previous, d) {
 			t.Errorf("%s: format %d, unknown to the previous release: %v", kind, d.Format(), unknownToPrevious(previous, d))
 		}
 	}

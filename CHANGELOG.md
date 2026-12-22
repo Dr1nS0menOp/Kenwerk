@@ -3,6 +3,15 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: eight more rule templates, and what they needed (spec 127, wave AT2)
+- **Two triggers:** a page is due for review, and the virus scanner refused a file. **A recipient:** the person the trigger names, such as a new group member. **A condition:** which group. **A value:** `{run.date}`, the day of the run. **A target:** a new page from a template in a space that was just made
+- **Messages without a page** can now be sent to a person or a group, and a rule that only notifies can say that a page went to the trash
+- **Eight templates** use them: the weekly meeting page, a task when a page is due for review, telling the owner of a deleted page, welcoming a new group member, mailing a group about an archived space, a message from an incoming call, a refused file, and a starting page in every new space
+- Nobody is told of a page or a file they cannot see. A file is told of only to who sees its newest version, and anything about a comment kept for editors only to who may edit that page
+- A message about a file stays in the list, the count and the mail only while the file is there and its reader sees it on the page it is on now. The removal of a file that the readers of a page never had is told only to who sees the working version
+- Review reminders are now sent every 65 minutes, at most 50 pages at a time and no more than a rule may run in an hour, instead of once a day
+- Upgrade impact: two expand migrations (a function, and an index built without blocking writes). No route or setting added. A node of the previous release runs none of the new parts. **Upgrade all nodes together** for messages of rules about comments and files: what this release says about who hears of them holds on updated nodes only
+
 ### Added: read a space straight from a Confluence Cloud site (spec 125, wave CI2a)
 - **Administration, Import a space, From a Confluence Cloud site.** An administrator gives the address of a site and a token (the token of a person with an e-mail address, or of a service account without; a token with scopes goes through the gateway of the vendor with the cloud id of the site). Kenwerk checks it, says which account it is, lists the spaces it sees and reads the one chosen into the same report as a space backup, with counts of what the token could not read, whiteboards, databases and parts made by the newer editor. This release reads and reports; writing the space comes with the next wave, and a space read from a site cannot be carried out yet
 - **The token is sealed while a space is read and wiped when the read ends,** whether it ends well, fails, is removed by the administrator or is cleared by the clean-up. It is never shown again, never in a log, an audit entry, a job or a report, and a request that carries one cannot wait for an assistant's approval: the person enters it in the browser. A connection that no read took up is wiped after 24 hours

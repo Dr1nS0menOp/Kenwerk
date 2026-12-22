@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
@@ -44,18 +45,31 @@ func (s *Service) CreateFrom(ctx context.Context, c identity.Caller, spaceID *uu
 	if err := s.mayManage(ctx, c, spaceID); err != nil {
 		return Rule{}, err
 	}
-	in, err := inputFromTemplate(req, placeOf(spaceID), s.Capabilities())
+	have, err := s.Capabilities(ctx)
+	if err != nil {
+		return Rule{}, err
+	}
+	in, err := inputFromTemplate(req, placeOf(spaceID), have)
 	if err != nil {
 		return Rule{}, err
 	}
 	return s.createChecked(ctx, c, spaceID, in)
 }
 
-// Capabilities says what this installation has, for the templates that need something. No template
-// needs anything in this wave, so none is there: a template that does is left out of the list and
-// refused until the capability it names is answered here (deny by default).
-func (s *Service) Capabilities() Capabilities {
-	return func(string) bool { return false }
+// needVirusScanner is the capability of an installation whose files are scanned for viruses.
+const needVirusScanner = "virus_scanner"
+
+// Capabilities says what this installation has, for the templates that need something. A template
+// that needs what is not answered here is left out of the list and refused (deny by default).
+func (s *Service) Capabilities(ctx context.Context) (Capabilities, error) {
+	if s == nil {
+		return func(string) bool { return false }, nil
+	}
+	scans, err := s.Features.ExperimentalOn(ctx, s.Pool, features.ExperimentalVirusScanner)
+	if err != nil {
+		return nil, err
+	}
+	return func(need string) bool { return need == needVirusScanner && scans }, nil
 }
 
 func placeOf(spaceID *uuid.UUID) TemplatePlace {

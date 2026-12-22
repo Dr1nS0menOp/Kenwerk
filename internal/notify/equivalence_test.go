@@ -281,6 +281,30 @@ func TestNobodyWhoMayNotSeeAPageIsToldOfIt(t *testing.T) {
 	}
 }
 
+// noticePeople are the people the cases of the notices are about.
+type noticePeople struct{ member, member2, guest uuid.UUID }
+
+type noticeCase struct {
+	name string
+	row  Row
+	want bool
+}
+
+func noticeCases(people noticePeople, draft, template, trashed uuid.UUID) []noticeCase {
+	member, member2, guest := people.member, people.member2, people.guest
+	return []noticeCase{
+		{"a member hears of a page in the trash", Row{UserID: member, PageID: trashed, AboutTrashed: true}, true},
+		{"a page in the trash is not viewed", Row{UserID: member, PageID: trashed}, false},
+		{"a reviewer is asked to review", Row{UserID: member, PageID: draft, NeedsReview: true}, true},
+		{"the reviewer may not view it", Row{UserID: member, PageID: draft}, false},
+		{"a guest asked to review hears nothing", Row{UserID: guest, PageID: draft, NeedsReview: true}, false},
+		{"somebody who is not asked hears nothing", Row{UserID: member2, PageID: draft, NeedsReview: true}, false},
+		{"the owner of a template hears of it", Row{UserID: member2, PageID: template, AboutTemplate: true}, true},
+		{"the owner may not view the page of a template", Row{UserID: member2, PageID: template}, false},
+		{"somebody else hears nothing of a template", Row{UserID: member, PageID: template, AboutTemplate: true}, false},
+	}
+}
+
 // A person who is asked to review a page that readers do not see, and the owner of a template, hear
 // of what concerns them in the same call as people who only ask to view, and the others do not.
 func TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre(t *testing.T) {
@@ -292,19 +316,9 @@ func TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre(t *testing.T) {
 	w.askToReview(draft, "draft", c.member.id, c.guest.id)
 	template := w.addRandomPageIn(space, "published", "template")
 	w.makeTemplate(template, space, c.member2.id)
-	cases := []struct {
-		name string
-		row  Row
-		want bool
-	}{
-		{"a reviewer is asked to review", Row{UserID: c.member.id, PageID: draft, NeedsReview: true}, true},
-		{"the reviewer may not view it", Row{UserID: c.member.id, PageID: draft}, false},
-		{"a guest asked to review hears nothing", Row{UserID: c.guest.id, PageID: draft, NeedsReview: true}, false},
-		{"somebody who is not asked hears nothing", Row{UserID: c.member2.id, PageID: draft, NeedsReview: true}, false},
-		{"the owner of a template hears of it", Row{UserID: c.member2.id, PageID: template, AboutTemplate: true}, true},
-		{"the owner may not view the page of a template", Row{UserID: c.member2.id, PageID: template}, false},
-		{"somebody else hears nothing of a template", Row{UserID: c.member.id, PageID: template, AboutTemplate: true}, false},
-	}
+	trashed := w.addRandomPageIn(space, "trashed", "page")
+	w.exec("UPDATE pages SET pre_trash_status = 'published' WHERE id = $1", trashed)
+	cases := noticeCases(noticePeople{c.member.id, c.member2.id, c.guest.id}, draft, template, trashed)
 	rows := make([]Row, len(cases))
 	for i, one := range cases {
 		rows[i] = one.row

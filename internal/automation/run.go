@@ -133,7 +133,7 @@ const reportNoPage = "conditions_need_page"
 // cannotJudge says whether the conditions of a rule cannot be judged for a run: they
 // look at a page and the run has none. A condition that cannot be judged does not hold.
 func cannotJudge(d Definition, pageID *uuid.UUID) bool {
-	return d.Conditions != nil && pageID == nil
+	return d.Conditions != nil && pageID == nil && !d.judgesWithoutPage()
 }
 
 // run is one execution of a rule.
@@ -150,6 +150,10 @@ type run struct {
 	// mayName says whether the person the run reads as may look at profiles; asked once, for the
 	// queries of the conditions.
 	mayName *bool
+	// started is when the run was made: run.date is its day, also for a step done later.
+	started time.Time
+	// trashed says that the page of the trigger is in the trash (see trash.go).
+	trashed bool
 }
 
 func (r *run) finished(key string) bool {
@@ -181,8 +185,9 @@ func (s *Service) loadRun(ctx context.Context, id uuid.UUID) (*run, string, erro
 	var state string
 	var rawContext, rawSteps []byte
 	var ruleID uuid.UUID
-	err := s.Pool.QueryRow(ctx, "SELECT rule_id, state, context, steps FROM automation_runs WHERE id = $1", id).
-		Scan(&ruleID, &state, &rawContext, &rawSteps)
+	var event *uuid.UUID
+	err := s.Pool.QueryRow(ctx, "SELECT rule_id, state, context, steps, created_at, event_id FROM automation_runs WHERE id = $1", id).
+		Scan(&ruleID, &state, &rawContext, &rawSteps, &r.started, &event)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The run went with its rule, which was deleted while the run waited.
 		return nil, "", fmt.Errorf("automation: run %s: %w", id, jobs.ErrCancelled)
@@ -194,6 +199,9 @@ func (s *Service) loadRun(ctx context.Context, id uuid.UUID) (*run, string, erro
 		return nil, "", err
 	}
 	if err := json.Unmarshal(rawSteps, &r.steps); err != nil {
+		return nil, "", err
+	}
+	if err := s.restore(ctx, &r.context, event); err != nil {
 		return nil, "", err
 	}
 	if r.rule, err = s.load(ctx, s.Pool, ruleID); err != nil {
@@ -404,7 +412,8 @@ func pageOfNotice(ctx context.Context, tx pgx.Tx, r Rule, pageID *uuid.UUID) (pa
 	if pageID == nil {
 		return uuid.Nil, uuid.Nil, nil
 	}
-	err = tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", *pageID).Scan(&space)
+	// A page in the trash is no place for a notice: nobody can open it there.
+	err = tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1 AND status <> 'trashed'", *pageID).Scan(&space)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, uuid.Nil, nil // the page went with the run
 	}
@@ -438,19 +447,39 @@ func (s *Service) perform(ctx context.Context, r *run) (string, error) {
 	if !active {
 		return "account_disabled", s.stopForDisabledOwner(ctx, r.rule)
 	}
-	if r.context.PageID != nil {
-		f, reason, err := s.factsFor(ctx, r, *r.context.PageID)
-		if err != nil || reason != "" {
-			return reason, err
-		}
-		if reason := verdict(r.rule.Definition.Conditions.holds(f, s.now())); reason != "" {
-			return reason, nil
-		}
+	if reason, err := s.judgeTrigger(ctx, r); err != nil || reason != "" {
+		return reason, err
 	}
 	if r.rule.Definition.sweepStep() >= 0 {
 		return s.startSweep(ctx, r)
 	}
 	return "", s.runSteps(ctx, r)
+}
+
+// judgeTrigger checks what the trigger of a run is about, as the account of the rule sees it, and
+// the conditions of the rule. It answers with the reason the run does nothing, or "".
+func (s *Service) judgeTrigger(ctx context.Context, r *run) (string, error) {
+	if reason, err := s.mayUseTriggerFile(ctx, r); err != nil || reason != "" {
+		return reason, err
+	}
+	if r.context.PageID == nil {
+		if !r.rule.Definition.judgesWithoutPage() {
+			return "", nil
+		}
+		f := facts{}
+		if r.context.GroupID != nil {
+			f.eventGroup = *r.context.GroupID
+		}
+		return verdict(r.rule.Definition.Conditions.holds(f, s.now())), nil
+	}
+	if reason, err := s.readTrashed(ctx, r); err != nil || reason != "" || r.trashed {
+		return reason, err
+	}
+	f, reason, err := s.factsFor(ctx, r, *r.context.PageID)
+	if err != nil || reason != "" {
+		return reason, err
+	}
+	return verdict(r.rule.Definition.Conditions.holds(f, s.now())), nil
 }
 
 func (s *Service) accountActive(ctx context.Context, rule Rule) (bool, error) {
@@ -796,7 +825,7 @@ func (s *Service) Test(ctx context.Context, c identity.Caller, id uuid.UUID, pag
 	if !held {
 		r.caller.UserID = c.UserID
 	}
-	if pageID != nil {
+	if pageID != nil && !rule.Definition.judgesWithoutPage() {
 		f, reason, err := s.factsFor(ctx, r, *pageID)
 		if err != nil {
 			return out, err

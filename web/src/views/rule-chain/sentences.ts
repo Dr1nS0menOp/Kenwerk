@@ -99,8 +99,9 @@ function leafSentence(c: Condition, names: Names): Sentence {
         ? line('condition_created_by', 'muted', { name: named(names, value, 'person') })
         : needs('person');
     case 'member_of':
+    case 'group_is':
       return filled(value)
-        ? line('condition_member_of', 'muted', { name: named(names, value, 'group') })
+        ? line(`condition_${c.kind}`, 'muted', { name: named(names, value, 'group') })
         : needs('group');
     case 'compare':
       return compareSentence(c);
@@ -205,6 +206,7 @@ function recipient(a: RuleAction, names: Names): SentenceValue | null {
   switch (a.to) {
     case 'owner':
     case 'author':
+    case 'person':
       return { key: `ruleChain.who.${a.to}` };
     case 'user':
       return a.target_id ? named(names, a.target_id, 'person') : null;
@@ -241,10 +243,14 @@ function placedSentence(a: RuleAction, names: Names): Sentence {
     default:
       if (!a.target_id) return needs('template');
       if (!filled(a.title)) return needs('title');
-      return line('action_new_from_template', 'plain', {
-        title: a.title ?? '',
-        name: named(names, a.target_id, 'template'),
-      });
+      return line(
+        a.mode === 'trigger_space' ? 'action_new_from_template_new_space' : 'action_new_from_template',
+        'plain',
+        {
+          title: a.title ?? '',
+          name: named(names, a.target_id, 'template'),
+        },
+      );
   }
 }
 

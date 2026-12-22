@@ -34,6 +34,9 @@ func actionTypes(d Definition) []string {
 	return out
 }
 
+// everyCapability is an installation that has whatever a template needs.
+func everyCapability(string) bool { return true }
+
 // firstPlace is a place where the template may be made.
 func (t Template) firstPlace() TemplatePlace {
 	if t.Place == ForInstance {
@@ -101,7 +104,7 @@ func TestTheCatalogueKeepsTheKeysOfTheTemplatesOfBefore(t *testing.T) {
 func TestEveryTemplateIsARuleOnceItsChoicesAreMade(t *testing.T) {
 	for _, tpl := range ruleTemplates {
 		for _, place := range tpl.places() {
-			d, err := BuildFromTemplate(tpl.Key, place, nil, testChoices(t, tpl))
+			d, err := BuildFromTemplate(tpl.Key, place, everyCapability, testChoices(t, tpl))
 			if err != nil {
 				t.Errorf("%s in %s: %v", tpl.Key, place, err)
 				continue
@@ -117,7 +120,7 @@ func TestATemplateLacksOnlyWhatItsChoicesGive(t *testing.T) {
 	// Every problem a bare template has is one a choice would settle: its card says "choose", and
 	// no other thing is open. A template whose slots are all optional has no problem at all.
 	for _, tpl := range ruleTemplates {
-		d, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), nil, nil)
+		d, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), everyCapability, nil)
 		if err != nil {
 			t.Errorf("%s: %v", tpl.Key, err)
 			continue

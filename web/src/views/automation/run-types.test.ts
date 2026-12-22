@@ -11,6 +11,10 @@ describe('the note of a step', () => {
     expect(stepNote('conditions_not_met')).toEqual({ key: 'conditions_not_met' });
     expect(stepNote('limit_of_actions')).toEqual({ key: 'limit_of_actions' });
   });
+  it('has words for a step that wrote no value and for a message with no reader', () => {
+    expect(stepNote('value_not_available')).toEqual({ key: 'value_not_available' });
+    expect(stepNote('nobody_may_hear')).toEqual({ key: 'nobody_may_hear' });
+  });
   it('leaves out a code it has no words for, so an error code never shows as it is', () => {
     expect(stepNote('internal_error_42')).toBeNull();
     expect(stepNote('3 found, then more')).toBeNull();
