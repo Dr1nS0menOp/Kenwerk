@@ -3,6 +3,12 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: granular scopes for MCP and connected apps (spec 129, wave TK3)
+- **Tools follow their routes.** Each MCP tool now needs exactly the granular scopes of the routes it calls, taken from the route table, so a token for an assistant with only granular scopes is offered the task tools and `describe_api` it can use. The page resource needs `page:read` and the tree of a space `space:read`. Classic tokens and connected apps are offered exactly the tools and resources they were offered before, which a test walks over every set of classic scopes
+- **A call that lacks a scope is told which.** At `/mcp`, calling a tool or reading a resource without its scopes answers `403` with `WWW-Authenticate: Bearer error="insufficient_scope"` naming every granular scope the call needs, in one challenge, so an app can ask for them; the body names those that are lacking. Before, the answer was that the tool is unknown
+- **Apps may ask for granular scopes.** The discovery documents list both styles. An app that names a granular scope is offered only what it asked for, as far as the person may give it: the person can turn scopes off and never add one. An app that asks only for classic scopes gets the screen it got before. Administration's rules for apps hold for granular scopes as for classic ones. The consent screen and the list of connected apps show a granular scope by its words from the catalogue, such as "Read pages"; translated words and a layout of their own come with the screens for granular scopes
+- `openapi.json` describes how an app connects, with the words of every scope
+- Upgrade impact: none to do. No migration. Existing connections keep their scopes and their tools
 
 ## 0.2.1 (2026-12-22)
 The third public test release of Kenwerk, made before 1.0. Like 0.2.0 it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)). It is the state of `main` on this day. It brings a security update of Node, and also everything that was added since 0.2.0.

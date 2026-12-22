@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,13 +20,32 @@ const (
 	treeResourceSuffix  = "/tree"
 )
 
-func addResources(srv *sdk.Server, s *session) {
-	srv.AddResourceTemplate(&sdk.ResourceTemplate{Name: "page", Title: "A page as Markdown", MIMEType: "text/markdown",
+// The names of the two resource templates.
+const (
+	pageResource = "page"
+	treeResource = "space-tree"
+)
+
+// addResources adds those of the two resources that names holds.
+func addResources(srv *sdk.Server, s *session, names []string) {
+	if slices.Contains(names, pageResource) {
+		addPageResource(srv, s)
+	}
+	if slices.Contains(names, treeResource) {
+		addTreeResource(srv, s)
+	}
+}
+
+func addPageResource(srv *sdk.Server, s *session) {
+	srv.AddResourceTemplate(&sdk.ResourceTemplate{Name: pageResource, Title: "A page as Markdown", MIMEType: "text/markdown",
 		URITemplate: pageResourcePrefix + "{id}", Description: "A page of Kenwerk as Markdown, under the rules of the API."},
 		func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
 			return readPageResource(ctx, s, req.Params.URI)
 		})
-	srv.AddResourceTemplate(&sdk.ResourceTemplate{Name: "space-tree", Title: "The pages of a space", MIMEType: "application/json",
+}
+
+func addTreeResource(srv *sdk.Server, s *session) {
+	srv.AddResourceTemplate(&sdk.ResourceTemplate{Name: treeResource, Title: "The pages of a space", MIMEType: "application/json",
 		URITemplate: spaceResourcePrefix + "{id}" + treeResourceSuffix, Description: "The tree of pages of a space of Kenwerk."},
 		func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
 			return readTreeResource(ctx, s, req.Params.URI)

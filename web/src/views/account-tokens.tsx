@@ -11,7 +11,16 @@ import { useCopy, useToast } from '../components/toast';
 import { ConfirmButton, Dialog, ErrorNote, Field, RelativeTime } from '../components/ui';
 import { Notice } from '../components/notice';
 import { TableBox, TableEmpty } from '../components/table-box';
-import { atTokenLimit, offeredScopes, revokeAllShown, scopeSummary, type ScopePart } from './tokens-model';
+import {
+  atTokenLimit,
+  offeredScopes,
+  revokeAllShown,
+  scopeKey,
+  scopeSummary,
+  scopeText,
+  type ScopePart,
+  type ScopeText,
+} from './tokens-model';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_TOKEN_DAYS = 90;
@@ -23,8 +32,16 @@ const READ_SCOPES = ['content:read', 'people:read', 'account:read'];
 const MAX_TOKEN_SPACES = 50;
 const TOKENS_KEY = ['tokens'];
 
-/** The translation key of a scope: a colon would split it into a namespace. */
-export const scopeKey = (scope: string) => `account.scope_${scope.replace(':', '_')}`;
+/** The text of a scope an app or a token holds, classic or granular (spec 129). */
+export function useScopeText() {
+  const { t } = useTranslation();
+  const catalogue = useQuery({
+    queryKey: ['scopes'],
+    queryFn: () => api.get<{ scopes: ScopeText[] }>('/scopes'),
+    staleTime: Infinity,
+  });
+  return (scope: string) => scopeText(scope, catalogue.data?.scopes ?? [], (key) => t(key));
+}
 
 /** The summary of a token's scopes in words, such as "Read and write, Export". */
 export function useScopeWords() {

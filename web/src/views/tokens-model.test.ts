@@ -7,6 +7,7 @@ import {
   offeredScopes,
   revokeAllShown,
   scopeSummary,
+  scopeText,
 } from './tokens-model';
 
 const DAY = 86_400_000;
@@ -61,5 +62,22 @@ describe('what the screen offers', () => {
     expect(offeredScopes(['use_product'])).not.toContain('admin:system');
     expect(offeredScopes(['use_product', 'administrator'])).toContain('admin:system');
     expect(offeredScopes(['use_product'])).toContain('content:read');
+  });
+});
+
+describe('scopeText', () => {
+  const catalogue = [{ name: 'page:read', style: 'granular' as const, words: 'Read pages' }];
+  const translate = (key: string) => `translated ${key}`;
+
+  it('translates a classic scope', () => {
+    expect(scopeText('content:read', catalogue, translate)).toBe('translated account.scope_content_read');
+  });
+
+  it('uses the words of the catalogue for a granular scope', () => {
+    expect(scopeText('page:read', catalogue, translate)).toBe('Read pages');
+  });
+
+  it('shows the name, never a translation key, while the words are not there', () => {
+    expect(scopeText('page:write', [], translate)).toBe('page:write');
   });
 });

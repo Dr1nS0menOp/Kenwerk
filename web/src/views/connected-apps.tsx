@@ -9,7 +9,7 @@ import { useDates } from '../dates';
 import { AccountSectionHead } from '../components/account-frame';
 import { TableBox, TableEmpty } from '../components/table-box';
 import { ConfirmButton, ErrorNote } from '../components/ui';
-import { scopeKey } from './account-tokens';
+import { useScopeText } from './account-tokens';
 
 export interface Grant {
   id: string;
@@ -45,6 +45,7 @@ export function GrantRow({
   withPerson?: boolean;
 }) {
   const { t } = useTranslation();
+  const scopeText = useScopeText();
   const dates = useDates();
   const host = clientHost(grant.client_id);
   return (
@@ -56,7 +57,7 @@ export function GrantRow({
         </span>
       </td>
       {withPerson && <td>{grant.person?.display_name}</td>}
-      <td>{grant.scopes.map((scope) => t(scopeKey(scope))).join(', ')}</td>
+      <td>{grant.scopes.map(scopeText).join(', ')}</td>
       <td>
         {grant.spaces.length === 0
           ? t('account.tokenEverySpaceShort')

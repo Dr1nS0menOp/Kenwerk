@@ -71,3 +71,26 @@ export function offeredScopes(globalPermissions: readonly string[]): string[] {
   const admin = globalPermissions.includes(ADMINISTRATOR);
   return TOKEN_SCOPES.filter((scope) => admin || !scope.startsWith(ADMIN_PREFIX));
 }
+
+/** A scope as GET /scopes lists it, as far as its words need. */
+export interface ScopeText {
+  name: string;
+  style: 'classic' | 'granular';
+  words: string;
+}
+
+/** The translation key of a scope: a colon would split it into a namespace. */
+export const scopeKey = (scope: string) => `account.scope_${scope.replace(':', '_')}`;
+
+/**
+ * The text of one scope: the translation of a classic one, the server's words of a granular one,
+ * and its name while those words are not there, never a translation key.
+ */
+export function scopeText(
+  scope: string,
+  catalogue: readonly ScopeText[],
+  translate: (key: string) => string,
+): string {
+  if (TOKEN_SCOPES.some((classic) => classic === scope)) return translate(scopeKey(scope));
+  return catalogue.find((s) => s.name === scope && s.style === 'granular')?.words ?? scope;
+}

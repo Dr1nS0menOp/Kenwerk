@@ -10,6 +10,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/kenwerk/kenwerk/internal/httpapi"
 	"github.com/kenwerk/kenwerk/internal/mcp"
 	"github.com/kenwerk/kenwerk/internal/version"
 )
@@ -63,10 +64,14 @@ func mcpServer(ctx context.Context, caller mcp.Caller, stderr io.Writer) (*sdk.S
 	if credential.Kind != "token" || !credential.Assistant {
 		return nil, errNotForAnAssistant
 	}
-	srv, err := mcp.NewServer(mcp.Options{Caller: caller, Scopes: credential.Scopes, Version: version.Version})
+	catalogue, err := mcp.NewCatalogue(httpapi.RouteScope)
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(stderr, "kenwerk mcp: %d tools for scopes %v\n", len(mcp.ToolsFor(credential.Scopes)), credential.Scopes)
+	srv, err := mcp.NewServer(mcp.Options{Caller: caller, Scopes: credential.Scopes, Catalogue: catalogue, Version: version.Version})
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(stderr, "kenwerk mcp: %d tools for scopes %v\n", len(catalogue.ToolsFor(credential.Scopes)), credential.Scopes)
 	return srv, nil
 }

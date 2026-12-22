@@ -6,7 +6,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/kenwerk/kenwerk/internal/assistants"
+	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 // openAPIVersion is the version of the description, which grows with the API.
@@ -48,6 +52,21 @@ func operation(method, path string, a Access) map[string]any {
 	return op
 }
 
+// appScheme is how an app of an assistant connects, with the words of every scope it may ask for
+// (spec 129, section 12).
+func appScheme() map[string]any {
+	words := map[string]string{}
+	for _, info := range identity.Catalogue() {
+		if slices.Contains(assistants.OfferedScopes, info.Name) {
+			words[info.Name] = info.Words
+		}
+	}
+	return map[string]any{"type": "oauth2",
+		"description": "An app of an assistant connects with a person's consent. Its access tokens work at /mcp only, not on the routes below /api/v1.",
+		"flows": map[string]any{"authorizationCode": map[string]any{"authorizationUrl": assistants.AuthorizePath,
+			"tokenUrl": assistants.TokenPath, "refreshUrl": assistants.TokenPath, "scopes": words}}}
+}
+
 // OpenAPI describes the API from the route table, so no route can go missing and no
 // entry can outlive its route (spec 015, D19). It covers routes and rules, and not
 // every field.
@@ -70,7 +89,8 @@ func OpenAPI(routes []Route) ([]byte, error) {
 		"servers": []any{map[string]any{"url": "/"}},
 		"components": map[string]any{"securitySchemes": map[string]any{
 			"token":   map[string]any{"type": "http", "scheme": "bearer"},
-			"session": map[string]any{"type": "apiKey", "in": "cookie", "name": "kenwerk_session"}}},
+			"session": map[string]any{"type": "apiKey", "in": "cookie", "name": "kenwerk_session"},
+			"app":     appScheme()}},
 		"paths": paths,
 	}, "", "  ")
 	if err != nil {

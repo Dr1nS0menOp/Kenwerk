@@ -46,7 +46,8 @@ type Consent struct {
 	// Requested are the scopes the app asked for, as far as the person may give them; the
 	// screen starts with these on.
 	Requested []string `json:"requested"`
-	// Offered are every scope the person may give this app.
+	// Offered are every scope the person may give this app; for an app that named a granular
+	// scope, only those it asked for (spec 129, D61).
 	Offered []string `json:"offered"`
 	// ReadOnly says the instance lets assistants only read.
 	ReadOnly    bool   `json:"read_only"`
@@ -99,12 +100,13 @@ func (s *Service) Prepare(ctx context.Context, who Person, query string) (Consen
 		return Consent{}, s.errorRedirect(ctx, ar, oauth2.ErrAccessDenied.WithHint("An administrator turned assistants off.")), nil
 	}
 	name, kind, trusted := clientFor(ar.GetClient())
-	offered := offeredScopes(who, trusted, a)
-	requested := slices.DeleteFunc(slices.Clone([]string(ar.GetRequestedScopes())), func(scope string) bool {
-		return !slices.Contains(offered, scope)
-	})
+	asked := []string(ar.GetRequestedScopes())
+	offered := offeredScopes(who, trusted, a, asked)
+	requested := among(asked, offered)
+	// The read-only proposal is for an app that asked for nothing on offer. For an app that named
+	// a granular scope, offered holds only what it asked, so the proposal adds nothing to it.
 	if len(requested) == 0 {
-		requested = slices.DeleteFunc(slices.Clone(proposedScopes), func(scope string) bool { return !slices.Contains(offered, scope) })
+		requested = among(proposedScopes, offered)
 	}
 	redirectHost := ""
 	if u := ar.GetRedirectURI(); u != nil {
@@ -141,7 +143,8 @@ func (s *Service) Decide(ctx context.Context, c identity.Caller, who Person, d D
 		return s.errorRedirect(ctx, ar, oauth2.ErrAccessDenied.WithHint("An administrator turned assistants off.")), nil
 	}
 	_, _, trusted := clientFor(ar.GetClient())
-	scopes, err := validDecision(d, offeredScopes(who, trusted, a), who)
+	// What the app asked comes from its request, which the ticket binds, never from the answer.
+	scopes, err := validDecision(d, offeredScopes(who, trusted, a, ar.GetRequestedScopes()), who)
 	if err != nil {
 		return "", err
 	}
@@ -189,21 +192,49 @@ func clientHost(kind, id string) string {
 	return hostOf(id)
 }
 
-// offeredScopes are the scopes this person may give this app: Administration only to an
-// administrator, for an app an administrator trusted for it (D9), and asking for its changes
-// only while administration through assistants is on (D10, D59); on a read-only instance only
-// the scopes that read.
-func offeredScopes(who Person, trustedAdmin bool, a settings.Assistants) []string {
+// offeredScopes are the scopes this person may give an app that asked for asked. Of everything
+// an app may ask for: Administration only to an administrator, for an app an administrator
+// trusted for it (D9), and asking for its changes only while administration through assistants is
+// on (D10, D59); on a read-only instance only the scopes that read. An app that named a granular
+// scope is offered nothing it did not ask for, so the person narrows and never widens (spec 129,
+// D15); an app that named none keeps the screen of spec 096, with the classic scopes (D61).
+func offeredScopes(who Person, trustedAdmin bool, a settings.Assistants, asked []string) []string {
+	leftOut := leftOutBy(asked)
 	return slices.DeleteFunc(slices.Clone(OfferedScopes), func(scope string) bool {
+		if leftOut(scope) {
+			return true
+		}
 		if identity.IsAdminScope(scope) && (!trustedAdmin || !who.Administrator) {
 			return true
 		}
-		if scope == identity.ScopeAdminWrite && !a.AdministrationAllowed() {
+		// admin:write and every granular scope inside it.
+		if identity.ClassicScopeOf(scope) == identity.ScopeAdminWrite && !a.AdministrationAllowed() {
 			return true
 		}
 		// A read-only instance offers only the scopes that read (spec 129, D9).
 		return a.InForce() == settings.AssistantsReadOnly && !identity.ScopeIs(scope, identity.ClassReads)
 	})
+}
+
+// leftOutBy says which scopes a request of an app leaves off the screen: one that names a granular
+// scope, everything it did not ask for; any other, the granular ones.
+func leftOutBy(asked []string) func(scope string) bool {
+	if slices.ContainsFunc(asked, identity.IsGranularScope) {
+		return func(scope string) bool { return !slices.Contains(asked, scope) }
+	}
+	return identity.IsGranularScope
+}
+
+// among are the names of want that offered holds, in want's order and never nil, as the screen
+// reads it as a list.
+func among(want, offered []string) []string {
+	out := []string{}
+	for _, name := range want {
+		if slices.Contains(offered, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // validDecision checks the person's answer against what the screen offered, and returns the

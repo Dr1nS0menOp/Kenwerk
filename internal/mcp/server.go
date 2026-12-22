@@ -42,8 +42,10 @@ func ReadCredential(ctx context.Context, c Caller) (Credential, error) {
 type Options struct {
 	Caller Caller
 	// Scopes are what the connection's credential holds; the server offers only tools it can use.
-	Scopes  []string
-	Version string
+	Scopes []string
+	// Catalogue is every tool, from NewCatalogue.
+	Catalogue *Catalogue
+	Version   string
 	// ProtocolVersions narrows the revisions the server speaks; empty is every one the SDK knows.
 	ProtocolVersions []string
 }
@@ -57,51 +59,30 @@ func allTools() []toolSpec {
 	return append(out, describeAPI, callAPI, callAPIReadOnly, getPendingAction)
 }
 
-// Catalogue describes every tool, both forms of call_api included, for tests and documentation.
-func Catalogue() []ToolInfo {
-	var out []ToolInfo
-	for _, t := range allTools() {
-		out = append(out, t.info())
-	}
-	return out
-}
-
 // canChange says whether a credential holding scopes can change anything at all, a change of
 // Administration that a person approves included.
 func canChange(scopes []string) bool {
 	return slices.ContainsFunc(scopes, func(s string) bool { return identity.ScopeIs(s, identity.ClassChanges) })
 }
 
-// toolsFor are the tools a credential holding scopes can use: those whose every scope it
-// holds, and call_api in its read-only form when it can change nothing (AC-13).
-func toolsFor(scopes []string) []toolSpec {
-	changes := canChange(scopes)
-	var out []toolSpec
-	for _, t := range allTools() {
-		if t.offered(scopes, changes) {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-// offered says whether a credential holding scopes gets the tool; changes says whether it can
+// offered says whether a credential holding held gets the tool; changes says whether it can
 // change anything at all.
-func (t toolSpec) offered(scopes []string, changes bool) bool {
+func (t toolSpec) offered(held identity.ScopeSet, changes bool) bool {
 	if t.methods != nil {
 		readOnlyForm := slices.Equal(t.methods, readMethods)
 		return readOnlyForm != changes
 	}
-	return !slices.ContainsFunc(t.scopes, func(s string) bool { return s != identity.ScopeAny && !slices.Contains(scopes, s) })
+	return len(t.lacking(held)) == 0
 }
 
-// ToolsFor names the tools a credential holding scopes is offered.
-func ToolsFor(scopes []string) []string {
-	var out []string
-	for _, t := range toolsFor(scopes) {
-		out = append(out, t.name)
-	}
-	return out
+// needed are the granular scopes of the tool's routes.
+func (t toolSpec) needed() []string {
+	return slices.DeleteFunc(slices.Clone(t.scopes), func(s string) bool { return s == identity.ScopeAny })
+}
+
+// lacking are the scopes of the tool's routes that held does not have.
+func (t toolSpec) lacking(held identity.ScopeSet) []string {
+	return slices.DeleteFunc(t.needed(), held.Contains)
 }
 
 // NewServer makes the server of one connection.
@@ -109,16 +90,13 @@ func NewServer(o Options) (*sdk.Server, error) {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "kenwerk", Title: "Kenwerk", Version: o.Version},
 		&sdk.ServerOptions{Instructions: serverInstructions, SupportedProtocolVersions: o.ProtocolVersions})
 	s := &session{caller: o.Caller, scopes: o.Scopes}
-	tools, err := offeredTools(o.Scopes)
-	if err != nil {
-		return nil, err
+	if o.Catalogue == nil {
+		return nil, errors.New("mcp: a server needs a catalogue")
 	}
-	for _, t := range tools {
+	for _, t := range o.Catalogue.offeredTools(o.Scopes) {
 		srv.AddTool(t.tool, t.spec.handler(s, t.resolved))
 	}
-	if slices.Contains(o.Scopes, identity.ScopeContentRead) {
-		addResources(srv, s)
-	}
+	addResources(srv, s, o.Catalogue.ResourcesFor(o.Scopes))
 	return srv, nil
 }
 

@@ -12,8 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 // What a tool does with a request the server keeps for the person's approval (spec 096, wave
@@ -44,7 +42,7 @@ type pendingRef struct {
 // getPendingAction reads what became of a request that waited for approval.
 var getPendingAction = toolSpec{name: "get_pending_action",
 	description: "Learn what became of a request that waited for the person's approval in Kenwerk: still waiting, refused, ended, or approved with Kenwerk's answer.",
-	routes:      []string{"GET /api/v1/pending-actions/{id}/result"}, scopes: []string{identity.ScopeAny}, run: runPendingAction,
+	routes:      []string{"GET /api/v1/pending-actions/{id}/result"}, run: runPendingAction,
 	args: []arg{{name: "pending_action_id", kind: argID, place: inPath, field: "id", required: true,
 		about: "The id of the pending action, as the refusal that asked for approval gave it."}}}
 

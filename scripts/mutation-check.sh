@@ -3697,7 +3697,7 @@ mutate "call_api sends a path that is not clean" internal/mcp/catalogue_api.go \
 mutate "call_api of a read-only connection changes something" internal/mcp/catalogue_api.go \
   's.replace("\treturn runCall(ctx, s, a, readMethods)\n", "\treturn runCall(ctx, s, a, callMethods)\n")' $mcp -run '^TestAReadOnlyConnectionIsOfferedOnlyReadTools$'
 mutate "a read-only connection is offered tools that change" internal/mcp/server.go \
-  's.replace("\treturn !slices.ContainsFunc(t.scopes, func(s string) bool { return s != identity.ScopeAny \x26\x26 !slices.Contains(scopes, s) })\n", "\treturn true\n")' $mcp -run '^TestAReadOnlyConnectionIsOfferedOnlyReadTools$'
+  's.replace("\treturn len(t.lacking(held)) == 0\n", "\treturn true\n")' $mcp -run '^TestAReadOnlyConnectionIsOfferedOnlyReadTools$'
 mutate "content is not marked as data" internal/mcp/results.go \
   's.replace("out, err := encode(withoutSecrets(content), ContentNotice)", "out, err := encode(withoutSecrets(content), \"\")")' $mcp -run '^(TestAPageComesAsMarkdownMarkedAsDataWrittenByPeople|TestEveryResultWithContentStartsWithTheNotice)$'
 mutate "a secret field reaches the result" internal/mcp/results.go \
@@ -3796,7 +3796,7 @@ mutate "a secret is kept for the credential" internal/httpapi/pending_run.go \
 mutate "administration through assistants is turned on without a confirmed change" internal/settings/assistants.go \
   's.replace("if a.Administration \x26\x26 !stored.(*Assistants).Administration \x26\x26 !c.Confirmed {", "if false {")' $app -run '^TestAdministrationThroughAssistantsIsOffUntilAConfirmedChange$'
 mutate "an app is offered admin:write while administration through assistants is off" internal/assistants/consent.go \
-  's.replace("if scope == identity.ScopeAdminWrite \x26\x26 !a.AdministrationAllowed() {", "if false {")' $app -run '^TestAdminWriteIsOfferedOnlyWhileAdministrationThroughAssistantsIsAllowed$'
+  's.replace("if identity.ClassicScopeOf(scope) == identity.ScopeAdminWrite \x26\x26 !a.AdministrationAllowed() {", "if false {")' $app -run '^TestAdminWriteIsOfferedOnlyWhileAdministrationThroughAssistantsIsAllowed$'
 mutate "an ended connection's action is approved" internal/assistants/grants.go \
   's.replace("WHERE g.id = $1 AND g.ended_at IS NULL AND g.ends_at > now()", "WHERE g.id = $1")' $app -run '^TestAConnectionOfAnAppAsksAndThePersonApproves$'
 mutate "a request with a field ending in a secret's name waits for approval" internal/httpapi/pending_ask.go \
@@ -7156,7 +7156,7 @@ mutate "a token holds content:write beside what it stores" internal/identity/tok
 mutate "the scope check of a token takes the classic scope" internal/httpapi/credentials.go \
   's.replace("if a.scope != identity.ScopeAny \x26\x26 !p.Holds(a.scope) {", "if a.scope != identity.ScopeAny \x26\x26 !p.Holds(identity.ClassicScopeOf(a.scope)) {")' $app -run '^(TestAGranularTokenAddsACommentButMayNotEditThePage|TestATokenReachesOnlyWhatItsScopesAndSpacesAllow)$'
 mutate "the challenge names the classic scope" internal/httpapi/credentials.go \
-  's.replace("+scope+\x60\"\x60)", "+classic+\x60\"\x60)")' $app -run '^TestARefusalForAMissingScopeNamesTheGranularScopeAndTheClassicOne$'
+  's.replace("+strings.Join(refusal.named, \" \")+", "+classic+")' $app -run '^TestARefusalForAMissingScopeNamesTheGranularScopeAndTheClassicOne$'
 mutate "a read-only instance keeps the scopes that change" internal/httpapi/credentials.go \
   's.replace("\t\treturn changes(scope) || identity.ScopeIs(scope, identity.ClassExports)\n", "\t\treturn identity.ScopeIs(scope, identity.ClassExports)\n")' $httpapi -run '^TestAReadOnlyInstanceLeavesOnlyWhatNeitherChangesNorExports$'
 mutate "a route asks by its granular scope" internal/httpapi/router.go \
@@ -7391,6 +7391,57 @@ mutate "a reader who leaves counts as a failure of the helper" internal/exchange
   's.replace("if err != nil \x26\x26 parent.Err() != nil {", "if false {")' $app -run '^TestAReaderWhoLeavesDuringAConversionIsNoFailureOfTheHelper$'
 mutate "a verdict rests on a file whose error wraps the end" internal/virusscan/virusscan.go \
   's.replace("if readErr == io.EOF {", "if errors.Is(readErr, io.EOF) {")' $vscan -run '^TestAFileIsSentToItsEndOrGivesItsError$'
+
+# Spec 129, wave TK3: MCP's tools need the granular scopes of their routes, a refusal at /mcp names
+# every scope that is lacking, and an app that asks for granular scopes gets no more than it asked.
+mutate "an app is offered a granular change of Administration while administration through assistants is off" internal/assistants/consent.go \
+  's.replace("if identity.ClassicScopeOf(scope) == identity.ScopeAdminWrite \x26\x26", "if scope == identity.ScopeAdminWrite \x26\x26")' $app -run '^TestGranularScopesOfAdministrationKeepTheRulesOfTheirClassicScope$'
+mutate "an app that asked for granular scopes is given more" internal/assistants/consent.go \
+  's.replace("return !slices.Contains(asked, scope) }", "return false }")' $app -run '^(TestAnAppAskingGranularScopesGetsNothingItDidNotAskFor|TestAMixedRequestIsNarrowedAndNeverWidened)$'
+mutate "a request of classic scopes is offered granular ones" internal/assistants/consent.go \
+  's.replace("\treturn identity.IsGranularScope\n", "\treturn func(string) bool { return false }\n")' $app -run '^TestAClassicRequestKeepsItsScreenAndOffersNoGranularScope$'
+mutate "what an app asked for is read from the answer" internal/assistants/consent.go \
+  's.replace("offeredScopes(who, trusted, a, ar.GetRequestedScopes())", "offeredScopes(who, trusted, a, d.Scopes)")' $app -run '^TestAnAppAskingGranularScopesGetsNothingItDidNotAskFor$'
+mutate "a read-only instance offers an app a granular change" internal/assistants/consent.go \
+  's.replace("return a.InForce() == settings.AssistantsReadOnly \x26\x26", "return false \x26\x26")' $app -run '^TestAReadOnlyInstanceOffersOnlyGranularScopesThatRead$'
+mutate "apps may ask only for classic scopes" internal/assistants/clients.go \
+  's.replace("slices.Concat(identity.ChoosableScopes, identity.ChoosableGranularScopes())", "identity.ChoosableScopes")' $app -run '^TestAnAppReadsBothStylesInTheDiscoveryDocuments$'
+mutate "a tool needs only the first scope of its routes" internal/mcp/catalogue.go \
+  's.replace("\t\tt.scopes = scopes\n", "\t\tt.scopes = scopes[:min(1, len(scopes))]\n")' $httpapi -run '^TestAToolIsOfferedOnlyWithEveryScopeOfItsRoutes$'
+mutate "a tool is built for a route without a scope" internal/mcp/catalogue.go \
+  's.replace("\x26\x26 !identity.IsGranularScope(scope) {", "\x26\x26 false {")' $mcp -run '^TestACatalogueIsNotBuiltForARouteWithoutAScope$'
+mutate "the tree of a space needs the scope of a page" internal/mcp/catalogue.go \
+  's.replace("if held.Contains(c.treeScope) {", "if held.Contains(c.pageScope) {")' $mcp -run '^TestEachResourceNeedsTheScopeOfItsOwnRoute$'
+mutate "a tool that changes says it only reads" internal/mcp/tools.go \
+  's.replace("!identity.ScopeIs(s, identity.ClassReads)", "false")' $httpapi -run '^TestEveryClassicCredentialIsOfferedExactlyTheToolsItHadBefore$'
+mutate "a call without its scopes is not challenged" internal/httpapi/handlers_mcp.go \
+  's.replace("if !s.mcpScopesHeld(", "if false \x26\x26 !s.mcpScopesHeld(")' $app -run '^TestAConnectionOfAnAppIsChallengedAsAToken$'
+mutate "a challenge names only the first scope lacking" internal/httpapi/credentials.go \
+  's.replace("strings.Join(refusal.named, \" \")+\x60", "refusal.named[0]+\x60")' $app -run '^TestAToolOfSeveralRoutesIsRefusedWithEveryScopeItLacksInOneChallenge$'
+mutate "the challenge of /mcp names no resource" internal/httpapi/mcp_challenge.go \
+  's.replace("parameter: s.deps.Assistants.ResourceMetadataParameter()", "parameter: \"\"")' $app -run '^TestAToolOfSeveralRoutesIsRefusedWithEveryScopeItLacksInOneChallenge$'
+mutate "a scope a read-only instance withholds is asked for" internal/httpapi/mcp_challenge.go \
+  's.replace("if len(scopesInMode(demand.Needed, mode)) < len(demand.Needed) {", "if false \x26\x26 len(scopesInMode(demand.Needed, mode)) < len(demand.Needed) {")' $app -run '^TestOnlyAMissingScopeIsChallenged$'
+mutate "a challenged call does not count against the limits" internal/httpapi/mcp_challenge.go \
+  's.replace("limit != \"\" {", "limit == \"x\" {")' $app -run '^TestAChallengedCallCountsAgainstTheLimitsOfTheToken$'
+mutate "a challenge names only the scopes that are lacking" internal/httpapi/mcp_challenge.go \
+  's.replace("named: demand.Needed,", "named: demand.Lacking,")' $app -run '^TestAnAppThatAsksForWhatTheChallengeNamesCanThenCallTheTool$'
+mutate "a refused read counts as a change" internal/httpapi/mcp_challenge.go \
+  's.replace("read.Method = http.MethodGet", "read.Method = http.MethodPost")' $app -run '^TestARefusedReadIsNotCountedAsAChange$'
+mutate "a tool without routes or methods is built" internal/mcp/catalogue.go \
+  's.replace("if len(t.routes) == 0 \x26\x26 t.methods == nil {", "if false \x26\x26 t.methods == nil {")' $mcp -run '^TestACatalogueIsNotBuiltForAToolWithoutRoutesOrMethods$'
+mutate "a message is read without regard to the case of its keys" internal/mcp/catalogue.go \
+  's.replace("raw, held := object[key]\n", "raw, held := object[key]\n\tfor other, value := range object {\n\t\tif strings.EqualFold(other, key) \x26\x26 other != key {\n\t\t\traw, held = value, true\n\t\t}\n\t}\n")' $mcp -run '^TestAMessageIsReadByItsExactKeys$'
+mutate "an app nobody trusted is offered Administration" internal/assistants/consent.go \
+  's.replace("(!trustedAdmin || !who.Administrator)", "(!who.Administrator)")' $app -run '^TestAnUntrustedAppIsOfferedNoGranularScopeOfAdministration$'
+mutate "someone who is no administrator gives Administration" internal/assistants/consent.go \
+  's.replace("(!trustedAdmin || !who.Administrator)", "(!trustedAdmin)")' $app -run '^TestATrustedAppGivesNoAdministrationToSomeoneWhoIsNotAnAdministrator$'
+mutate "a stale login gives Administration to an app" internal/assistants/consent.go \
+  's.replace("case time.Since(who.ConfirmedAt) > identity.ReauthWindow:", "case false \x26\x26 time.Since(who.ConfirmedAt) > identity.ReauthWindow:")' $app -run '^TestAGranularReadOfAdministrationNeedsAFreshLogin$'
+mutate "a connection that reaches Administration lasts 90 days" internal/assistants/consent.go \
+  's.replace("case d.Days > maxAdminGrantDays:", "case false:")' $app -run '^TestGranularScopesOfAdministrationKeepTheRulesOfTheirClassicScope$'
+mutate "a connection limited to spaces reaches Administration" internal/assistants/consent.go \
+  's.replace("case len(d.Spaces) > 0:", "case false:")' $app -run '^TestGranularScopesOfAdministrationKeepTheRulesOfTheirClassicScope$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

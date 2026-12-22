@@ -54,7 +54,7 @@ var everyScope = []string{identity.ScopeContentRead, identity.ScopeContentWrite,
 
 func connect(t *testing.T, api Caller, scopes []string) *sdk.ClientSession {
 	t.Helper()
-	srv, err := NewServer(Options{Caller: api, Scopes: scopes, Version: "test"})
+	srv, err := NewServer(Options{Caller: api, Scopes: scopes, Catalogue: testCatalogue(t), Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

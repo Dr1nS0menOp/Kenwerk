@@ -384,8 +384,7 @@ func TestAGranularAssistantDoesNoMoreThroughMCPThanThroughTheAPI(t *testing.T) {
 	}
 }
 
-// TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches: describe_api is offered with content:read
-// until wave TK3 derives the scopes of a tool from its routes; a token of both styles lists what
+// TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches: a token of both styles lists what
 // either style reaches.
 func TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches(t *testing.T) {
 	e := newEnv(t)

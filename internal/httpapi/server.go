@@ -41,6 +41,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/mail"
+	"github.com/kenwerk/kenwerk/internal/mcp"
 	"github.com/kenwerk/kenwerk/internal/metrics"
 	"github.com/kenwerk/kenwerk/internal/nextcloud"
 	"github.com/kenwerk/kenwerk/internal/notify"
@@ -227,6 +228,8 @@ type Server struct {
 	// inner runs a request a tool of /mcp makes: the router behind the parts of the chain that
 	// belong to each request, after the message itself was authenticated and admitted (spec 096).
 	inner http.Handler
+	// catalogue is the tools of /mcp, built with the routes and only read after that.
+	catalogue *mcp.Catalogue
 }
 
 // New builds the API.

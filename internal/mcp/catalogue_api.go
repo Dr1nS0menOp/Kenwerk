@@ -24,7 +24,7 @@ const maxCallBody = 6 << 20
 // makes from its own route table, so it is never behind the server it talks to.
 var describeAPI = toolSpec{name: "describe_api",
 	description: "List the routes of the Kenwerk API this connection may reach with call_api, with the scope and rule of each. Without a tag it lists the tags and how many routes each has; with a tag, the routes of that tag.",
-	routes:      []string{"GET /api/v1/openapi.json"}, scopes: []string{identity.ScopeContentRead}, run: runDescribe, plain: true,
+	routes:      []string{"GET /api/v1/openapi.json"}, run: runDescribe, plain: true,
 	args: []arg{{name: "tag", kind: argText, place: inTool, about: "The first part of the path after /api/v1/, such as pages or spaces."}}}
 
 // callAPI runs any route of the API as an inner request, under its rules (spec 096). The never
