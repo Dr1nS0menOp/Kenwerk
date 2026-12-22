@@ -195,7 +195,12 @@ test('a workflow is built by keyboard only, and the validator speaks beside its 
   const space = await newSpace(page, 'Keyboard');
   await page.goto(`/spaces/${space.key}/settings?section=workflows`);
   const press = async (name: string) => {
-    await page.getByRole('button', { name, exact: true }).focus();
+    const button = page.getByRole('button', { name, exact: true });
+    // The editor checks each change on the server, and the answer on screen may be an older one
+    // that still holds Save back. A disabled button takes no focus, so Enter would go nowhere.
+    await expect(button).toBeEnabled();
+    await button.focus();
+    await expect(button).toBeFocused();
     await page.keyboard.press('Enter');
   };
   const typeInto = async (field: ReturnType<typeof page.getByLabel>, text: string) => {
@@ -237,6 +242,9 @@ test('a workflow is built by keyboard only, and the validator speaks beside its 
     for (let n = 0; n < to; n++) await page.keyboard.press('ArrowDown');
   }
   await expect(page.getByText('From In review, Approve leads to Approved.')).toBeVisible();
+  // An older answer can name a transition by the id it had while its name was typed: then Save
+  // is held back with no alert. Only once Save is enabled does the count of alerts say anything.
+  await expect(page.getByRole('button', { name: 'Save workflow' })).toBeEnabled();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await press('Save workflow');
   await expect(page.getByRole('cell', { name: 'Draft, In review, Approved' })).toBeVisible();
