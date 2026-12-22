@@ -68,7 +68,10 @@ func TestTheExampleShowsEverythingTheFormatCanHold(t *testing.T) {
 	// A value of a template makes its template a guided one (spec 074), which a new
 	// installation does not offer while that experimental part is off, so the example's
 	// template stays plain. A section a condition shows makes it guided as well.
-	notWritten := map[string]bool{document.TypeUnknownBlock: true, document.TypeTemplateValue: true, document.TypeConditional: true}
+	// A board is the whole text of a whiteboard, never a block of a page, and the example holds
+	// no whiteboard while the part has no screen (spec 128).
+	notWritten := map[string]bool{document.TypeUnknownBlock: true, document.TypeTemplateValue: true, document.TypeConditional: true,
+		document.TypeBoard: true}
 	missing := []string{}
 	for _, name := range document.NodeTypes() {
 		if !s.nodes[name] && !notWritten[name] {
