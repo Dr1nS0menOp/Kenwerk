@@ -21,6 +21,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 	"github.com/kenwerk/kenwerk/internal/tasks"
 )
 
@@ -32,6 +33,10 @@ type Draft struct {
 	SchemaVersion int             `json:"schema_version"`
 	BaseVersion   int             `json:"base_version"`
 	UpdatedAt     time.Time       `json:"updated_at"`
+	// ProposalGeneration is that of the shared proposals the draft started from, and
+	// ProposalDecisions what its writer decided about them (spec 105, section 2.12).
+	ProposalGeneration *int                 `json:"proposal_generation"`
+	ProposalDecisions  *proposals.Decisions `json:"proposal_decisions"`
 }
 
 // DraftInput is what autosave sends.
@@ -41,6 +46,10 @@ type DraftInput struct {
 	BaseVersion int
 	// Level is the format level the browser states (spec 105, section 4.8).
 	Level int
+	// ProposalGeneration and ProposalDecisions are kept as they were when they are nil, so a browser
+	// or a node that does not know them does not lose them.
+	ProposalGeneration *int
+	ProposalDecisions  *proposals.Decisions
 }
 
 // SaveDraft overwrites the user's draft. Drafts are private and autosaved, so
@@ -72,11 +81,14 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 		return Draft{}, err
 	}
 	d := Draft{PageID: id, Title: title, Document: raw, SchemaVersion: document.SchemaVersion, BaseVersion: in.BaseVersion}
-	err = s.pool.QueryRow(ctx, `INSERT INTO drafts (page_id, user_id, title, document, schema_version, base_version)
-		VALUES ($1, $2, $3, $4, $5, $6)
+	err = s.pool.QueryRow(ctx, `INSERT INTO drafts (page_id, user_id, title, document, schema_version, base_version, proposal_generation, proposal_decisions)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (page_id, user_id) DO UPDATE SET title = EXCLUDED.title, document = EXCLUDED.document,
-			schema_version = EXCLUDED.schema_version, base_version = EXCLUDED.base_version, updated_at = now(), warned_at = NULL
-		RETURNING updated_at`, id, c.UserID, title, raw, document.SchemaVersion, in.BaseVersion).Scan(&d.UpdatedAt)
+			schema_version = EXCLUDED.schema_version, base_version = EXCLUDED.base_version, updated_at = now(), warned_at = NULL,
+			proposal_generation = COALESCE(EXCLUDED.proposal_generation, drafts.proposal_generation),
+			proposal_decisions = COALESCE(EXCLUDED.proposal_decisions, drafts.proposal_decisions)
+		RETURNING updated_at, proposal_generation, proposal_decisions`, id, c.UserID, title, raw, document.SchemaVersion, in.BaseVersion,
+		in.ProposalGeneration, in.ProposalDecisions).Scan(&d.UpdatedAt, &d.ProposalGeneration, &d.ProposalDecisions)
 	return d, err
 }
 
@@ -107,30 +119,41 @@ func (s *Service) checkDraftProposals(ctx context.Context, c identity.Caller, pa
 	if level < document.FormatLevelProposals && (document.HasProposals(doc) || document.HasProposals(stored)) {
 		return document.ReloadNeeded()
 	}
-	return s.checkNewDraftProposals(ctx, c, stored, doc)
+	return s.checkNewDraftProposals(ctx, c, pageID, stored, doc)
 }
 
-// checkNewDraftProposals holds each proposal new to a draft to its writer, and takes one only while
-// suggest mode is on.
-func (s *Service) checkNewDraftProposals(ctx context.Context, c identity.Caller, stored, doc document.Node) error {
+// checkNewDraftProposals holds each proposal new to a draft to its writer, or to the author the
+// index of the page knows for one that was shared, and takes one only while suggest mode is on.
+func (s *Service) checkNewDraftProposals(ctx context.Context, c identity.Caller, pageID uuid.UUID, stored, doc document.Node) error {
 	known := map[uuid.UUID]bool{}
 	for _, p := range document.Proposals(stored) {
 		known[p.ID] = true
 	}
-	for _, p := range document.Proposals(doc) {
-		if known[p.ID] {
-			continue
-		}
+	added := slices.DeleteFunc(document.Proposals(doc), func(p document.Proposal) bool { return known[p.ID] })
+	if len(added) == 0 {
+		return nil
+	}
+	others := []uuid.UUID{}
+	for _, p := range added {
 		if p.By != c.UserID {
+			others = append(others, p.ID)
+		}
+	}
+	standings, err := proposals.Standings(ctx, s.pool, pageID, others)
+	if err != nil {
+		return err
+	}
+	for _, p := range added {
+		if p.By != c.UserID && standings[p.ID].Author != p.By {
 			return apperr.Invalid("A new proposal in your draft must be your own.")
 		}
-		on, err := s.features.ExperimentalOn(ctx, s.pool, features.ExperimentalSuggestMode)
-		if err != nil {
-			return err
-		}
-		if !on {
-			return apperr.Invalid("Suggest mode is off on this installation, so a new proposal is not kept.")
-		}
+	}
+	on, err := s.features.ExperimentalOn(ctx, s.pool, features.ExperimentalSuggestMode)
+	if err != nil {
+		return err
+	}
+	if !on {
+		return apperr.Invalid("Suggest mode is off on this installation, so a new proposal is not kept.")
 	}
 	return nil
 }
@@ -142,22 +165,28 @@ func (s *Service) GetDraft(ctx context.Context, c identity.Caller, id uuid.UUID,
 		return Draft{}, err
 	}
 	d := Draft{PageID: id}
-	err := s.pool.QueryRow(ctx, `SELECT title, document, schema_version, base_version, updated_at FROM drafts
-		WHERE page_id = $1 AND user_id = $2`, id, c.UserID).
-		Scan(&d.Title, &d.Document, &d.SchemaVersion, &d.BaseVersion, &d.UpdatedAt)
+	err := s.pool.QueryRow(ctx, `SELECT title, document, schema_version, base_version, updated_at, proposal_generation, proposal_decisions
+		FROM drafts WHERE page_id = $1 AND user_id = $2`, id, c.UserID).
+		Scan(&d.Title, &d.Document, &d.SchemaVersion, &d.BaseVersion, &d.UpdatedAt, &d.ProposalGeneration, &d.ProposalDecisions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, apperr.NotFound()
 	}
 	if err != nil {
 		return d, err
 	}
-	if level < document.FormatLevelProposals {
-		doc, err := document.Parse(d.Document)
-		if err != nil {
+	doc, err := document.Parse(d.Document)
+	if err != nil {
+		return Draft{}, err
+	}
+	if document.HasProposals(doc) {
+		if level < document.FormatLevelProposals {
+			return Draft{}, document.ReloadNeeded()
+		}
+		if doc, err = s.draftFor(ctx, c, id, doc); err != nil {
 			return Draft{}, err
 		}
-		if document.HasProposals(doc) {
-			return Draft{}, document.ReloadNeeded()
+		if d.Document, err = document.Marshal(doc); err != nil {
+			return Draft{}, err
 		}
 	}
 	d.Document, err = s.withNames(ctx, d.Document)
@@ -185,6 +214,9 @@ type PublishInput struct {
 	SetStage   bool
 	StageText  string
 	StageColor string
+	// Proposals shares the proposals of the text (spec 105, section 2.12). Nil leaves the shared
+	// proposals of the page as they are, which every caller but the editor does.
+	Proposals *ShareInput
 }
 
 func checkSummary(summary string) (string, error) {
@@ -209,12 +241,14 @@ var errVersionWithProposal = errors.New("pages: a version cannot hold a proposal
 
 // Publish creates a new version from the given content. The content is working text, so it may
 // hold proposals; ForPublish leaves them out, and they never reach the version (spec 105, D52).
+// A publish that only shares proposals makes no version: the page comes back with OnlyShared.
 func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, in PublishInput) (Page, error) {
-	doc, err := document.NormalizeWorking(in.Document)
+	working, err := document.NormalizeWorking(in.Document)
 	if err != nil {
 		return Page{}, err
 	}
-	if doc, err = document.ForPublish(doc); err != nil {
+	doc, err := document.ForPublish(working)
+	if err != nil {
 		return Page{}, err
 	}
 	title, err := cleanTitle(in.Title)
@@ -238,30 +272,63 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if head != in.BaseVersion && !in.Overwrite {
-			return apperr.Conflict("version_conflict", "Someone else published this page while you were editing.")
-		}
-		if err := s.requireApprovedUnlessControlled(ctx, tx, p, title, doc); err != nil {
+		share, err := s.openSharing(ctx, tx, c, id, in, working)
+		if err != nil {
 			return err
 		}
-		if in.SetStage {
-			if err := s.applyStage(ctx, tx, c, p, in.StageText, in.StageColor); err != nil {
+		if share != nil {
+			if err := share.refuseStale(ctx, tx, head != in.BaseVersion); err != nil {
 				return err
 			}
 		}
-		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID, Summary: summary, Silent: in.Silent}); err != nil {
+		if head != in.BaseVersion && !in.Overwrite {
+			return apperr.Conflict("version_conflict", "Someone else published this page while you were editing.")
+		}
+		if share != nil {
+			if doc, err = share.prepare(ctx, tx); err != nil {
+				return err
+			}
+			only, err := share.onlyShares(ctx, tx, in, title, doc)
+			if err != nil {
+				return err
+			}
+			if only {
+				out, out.onlyShared = p, true
+				return s.shareOnly(ctx, tx, share, title, in.BaseVersion)
+			}
+		}
+		if out, err = s.publishVersion(ctx, tx, c, p, in, newVersion{Title: title, Doc: doc, Author: c.UserID, Summary: summary, Silent: in.Silent}); err != nil {
 			return err
 		}
-		if err := endRoundsOnPublish(ctx, tx, id, out.CurrentVersion, title, doc); err != nil {
-			return err
+		if share != nil {
+			if err := s.shareWithVersion(ctx, tx, share, title, out.CurrentVersion); err != nil {
+				return err
+			}
 		}
-		if err := endSchedule(ctx, tx, c, id); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, "DELETE FROM drafts WHERE page_id = $1 AND user_id = $2", id, c.UserID)
-		return err
+		return s.endDraft(ctx, tx, c, in, working, out)
 	})
 	return out, err
+}
+
+// publishVersion writes the version of a publish, and ends what waited for it: the rounds of
+// approval of the text before and the schedule.
+func (s *Service) publishVersion(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, in PublishInput, v newVersion) (Page, error) {
+	if err := s.requireApprovedUnlessControlled(ctx, tx, p, v.Title, v.Doc); err != nil {
+		return Page{}, err
+	}
+	if in.SetStage {
+		if err := s.applyStage(ctx, tx, c, p, in.StageText, in.StageColor); err != nil {
+			return Page{}, err
+		}
+	}
+	out, err := s.appendVersion(ctx, tx, c, p, v)
+	if err != nil {
+		return out, err
+	}
+	if err := endRoundsOnPublish(ctx, tx, p.ID, out.CurrentVersion, v.Title, v.Doc); err != nil {
+		return out, err
+	}
+	return out, endSchedule(ctx, tx, c, p.ID)
 }
 
 func currentDocument(ctx context.Context, tx pgx.Tx, p Page) (document.Node, error) {

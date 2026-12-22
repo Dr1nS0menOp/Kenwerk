@@ -18,6 +18,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 )
 
@@ -29,6 +30,18 @@ const (
 	stateOpen    = "open"
 	stateWaiting = "waiting"
 	stateClosed  = "closed"
+	stateDropped = "dropped"
+)
+
+// Ending is what becomes of an open proposal that left the text without a recorded decision.
+type Ending string
+
+const (
+	// EndClosed is the ending of a store that saw it leave, and of the zero Store.
+	EndClosed Ending = ""
+	// EndDropped is the ending when someone chose to publish over shared proposals, having been
+	// told whose would go (spec 105, section 2.12).
+	EndDropped Ending = stateDropped
 )
 
 // ErrRefused says a store of working text named proposals the server cannot accept: an author who
@@ -49,6 +62,14 @@ type Store struct {
 	PartOn bool
 	// MayEdit says whether a person may edit the page now.
 	MayEdit func(ctx context.Context, userID uuid.UUID) (bool, error)
+	// Elsewhere says whether an open proposal lives in another text of the page, so it did not
+	// vanish for being absent from this one. Nil means there is no other text.
+	Elsewhere func(id uuid.UUID) bool
+	// Ending is what becomes of the ones that vanished.
+	Ending Ending
+	// By is the person whose request this store is; nil for a store of the editing service, which
+	// speaks for several people.
+	By *identity.Caller
 }
 
 // row is a proposal the index holds.
@@ -266,6 +287,9 @@ func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
 			decided[state] = append(decided[state], id)
 			continue
 		}
+		if f.Elsewhere != nil && f.Elsewhere(id) {
+			continue
+		}
 		f.closed = append(f.closed, id)
 	}
 	for state, ids := range decided {
@@ -281,8 +305,34 @@ func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
 		closers = closers[:maxClosers]
 	}
 	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = $2, closed_by = $3, decided_at = now() WHERE id = ANY($1)`,
-		f.closed, stateClosed, closers)
+		f.closed, f.endState(), closers)
 	return err
+}
+
+func (f *follower) endState() string {
+	if f.Ending == EndDropped {
+		return stateDropped
+	}
+	return stateClosed
+}
+
+// droppedAuthors are the people whose proposals the store ended, each once.
+func (f *follower) droppedAuthors() []uuid.UUID {
+	out := []uuid.UUID{}
+	for _, id := range f.closed {
+		if author := f.known[id].author; !slices.Contains(out, author) {
+			out = append(out, author)
+		}
+	}
+	return out
+}
+
+// ended is the audit event of the proposals that left the text without a decision.
+func (f *follower) ended() audit.Event {
+	if f.Ending == EndDropped {
+		return f.event("", "proposal.dropped", f.closed, map[string]any{"authors": f.droppedAuthors()})
+	}
+	return f.event("", "proposal.closed", f.closed, map[string]any{"editing": f.Editors})
 }
 
 // record writes the audit events of the store: one per author for what they made, one for what
@@ -299,7 +349,7 @@ func (f *follower) record(ctx context.Context, tx pgx.Tx) error {
 		events = append(events, f.event("", "proposal.reopened", f.undone, map[string]any{"decision_undone": true}))
 	}
 	if len(f.closed) > 0 {
-		events = append(events, f.event("", "proposal.closed", f.closed, map[string]any{"editing": f.Editors}))
+		events = append(events, f.ended())
 	}
 	if len(events) == 0 {
 		return nil
@@ -325,7 +375,14 @@ func (f *follower) announce(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	return nil
+	if f.Ending != EndDropped || len(f.closed) == 0 {
+		return nil
+	}
+	// Whoever dropped them knows; the other authors are told.
+	told := slices.DeleteFunc(f.droppedAuthors(), f.editing)
+	_, err := outbox.Enqueue(ctx, tx, "proposal.dropped", map[string]any{"page_id": f.PageID, "space_id": f.spaceID,
+		"actor_id": f.By.UserID, "user_ids": told, "count": len(f.closed)})
+	return err
 }
 
 // maxAuditIDs is how many ids one event names.
@@ -337,6 +394,9 @@ func (f *follower) event(actor, action string, ids []uuid.UUID, details map[stri
 	}
 	details["count"] = len(ids)
 	details["ids"] = ids[:min(len(ids), maxAuditIDs)]
+	if f.By != nil {
+		return f.By.Event(action, "page", f.PageID.String(), "", details)
+	}
 	e := audit.Event{ActorType: audit.ActorSystem, Action: action, ObjectType: "page", ObjectID: f.PageID.String(),
 		Result: audit.ResultSuccess, Details: details}
 	if actor != "" {

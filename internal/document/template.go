@@ -148,6 +148,9 @@ func stripInstructions(n Node) Node {
 	return n
 }
 
+// WithoutInstructions leaves out the instruction text of a template, which is for its writer.
+func WithoutInstructions(n Node) Node { return stripInstructions(n) }
+
 // ForPublish makes a draft fit for readers: open proposals and instruction text go, and a field
 // nobody filled in stops the publish. What is left passes the refusing gate again, so a version
 // can never hold a proposal (spec 105, section 4.4).

@@ -110,6 +110,7 @@ func (s *Service) eventHandlers() map[string]func(context.Context, uuid.UUID, pa
 		"access.recovered":      s.onAccessRecovered,
 		"page.draft_expiring":   s.onDraftExpiring,
 		"page.schedule_failed":  s.onScheduleFailed,
+		"proposal.dropped":      s.onProposalsDropped,
 		"page.review_asked":     s.onReviewAsked,
 		"page.review_answered":  s.onReviewAnswered,
 		"page.review_ended":     s.onReviewEnded,
@@ -456,6 +457,13 @@ func (s *Service) onDraftExpiring(ctx context.Context, event uuid.UUID, p payloa
 func (s *Service) onScheduleFailed(ctx context.Context, event uuid.UUID, p payload) error {
 	return s.tellAuthor(ctx, Row{UserID: p.UserID, Type: TypeScheduleFailed, Reason: ReasonAuthor, ActorID: p.ActorID, PageID: p.PageID,
 		Event: event, Data: map[string]any{"failure": p.Failure}})
+}
+
+// onProposalsDropped tells the authors of shared proposals that someone published over them. A
+// proposal is working text, so only someone who may still edit the page hears of it.
+func (s *Service) onProposalsDropped(ctx context.Context, event uuid.UUID, p payload) error {
+	base := Row{ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event, NeedsEdit: true}
+	return s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeProposalsDropped, ReasonAuthor))
 }
 
 // tellAuthor delivers a row about a person's own work on a page, in the page's space. A page

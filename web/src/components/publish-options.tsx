@@ -33,12 +33,24 @@ export const NO_CHOICES: PublishChoices = {
   proposals: 'leave',
 };
 
+/** The open proposals of the text that is published. */
+export interface ProposalsToPublish {
+  count: number;
+  /**
+   * Where the open ones go: they stay in the draft everyone shares, or, without the editing
+   * service, publishing shares them with everyone who may edit the page (spec 105, 2.12).
+   */
+  goTo: 'draft' | 'everyone';
+  /** Whether the text differs from the published page by nothing else, so no version is made. */
+  only: boolean;
+}
+
 function ProposalsChoice({
-  count,
+  proposals: { count, goTo },
   choices,
   onChange,
 }: {
-  count: number;
+  proposals: ProposalsToPublish;
   choices: PublishChoices;
   onChange: (next: PublishChoices) => void;
 }) {
@@ -49,13 +61,17 @@ function ProposalsChoice({
       value={choices.proposals}
       onChange={(proposals) => onChange({ ...choices, proposals })}
       tiles={[
-        { value: 'leave', title: t('suggest.leaveOpen'), help: t('suggest.leaveOpenHelp') },
+        goTo === 'everyone'
+          ? { value: 'leave', title: t('suggest.shareThem'), help: t('suggest.shareThemHelp') }
+          : { value: 'leave', title: t('suggest.leaveOpen'), help: t('suggest.leaveOpenHelp') },
         { value: 'acceptAll', title: t('suggest.acceptAll'), help: t('suggest.acceptAllHelp') },
         { value: 'rejectAll', title: t('suggest.rejectAll'), help: t('suggest.rejectAllHelp') },
       ]}
     />
   );
 }
+
+const NO_PROPOSALS: ProposalsToPublish = { count: 0, goTo: 'draft', only: false };
 
 interface DocNode {
   type?: string;
@@ -145,7 +161,8 @@ function StageChoice({
 
 /**
  * The publish step: the summary first, then the options of PAG-024, then the actions, with
- * Discard draft apart at the start side. Its primary button reads Schedule while a date is set.
+ * Discard draft apart at the start side. Its primary button reads Schedule while a date is set, and
+ * Share proposals, without the options of a version, while nothing else would be published.
  */
 export function PublishStep({
   page,
@@ -159,7 +176,7 @@ export function PublishStep({
   onPreview,
   onMove,
   onClose,
-  openProposals = 0,
+  proposals = NO_PROPOSALS,
 }: {
   page: PageDetail;
   choices: PublishChoices;
@@ -174,48 +191,68 @@ export function PublishStep({
   onPreview: () => void;
   onMove: () => void;
   onClose: () => void;
-  /** How many open proposals the draft holds; the step asks about them only when there are any. */
-  openProposals?: number;
+  /** The open proposals of the draft; the step asks about them only when there are any. */
+  proposals?: ProposalsToPublish;
 }) {
   const { t } = useTranslation();
+  const sharesOnly = proposals.only && choices.proposals === 'leave';
   const summary = useRef<HTMLInputElement>(null);
   // The dialog moves the focus to its first control when it opens; the summary comes first.
   useEffect(() => summary.current?.focus(), []);
   const cancel = useMutation({ mutationFn: onCancelSchedule });
+  const primary = sharesOnly
+    ? t('suggest.share')
+    : choices.at
+      ? t('organise.schedule')
+      : t('editor.publish');
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onPublish();
   };
   return (
-    <Dialog title={t('editor.publish')} onClose={onClose}>
+    <Dialog title={sharesOnly ? t('suggest.share') : t('editor.publish')} onClose={onClose}>
       <form className="publish-step" onSubmit={submit}>
         <ErrorNote error={cancel.error} />
-        <Field label={t('editor.summary')}>
-          <input
-            ref={summary}
-            value={choices.summary}
-            maxLength={SUMMARY_MAX}
-            onChange={(e) => onChange({ ...choices, summary: e.target.value })}
-          />
-        </Field>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={!choices.silent}
-            onChange={(e) => onChange({ ...choices, silent: !e.target.checked })}
-          />
-          {t('organise.notifyWatchers')}
-        </label>
-        {/* A page under a workflow shows its state, never a status (DOC-007). */}
-        {!page.control && <StageChoice page={page} choices={choices} onChange={onChange} />}
-        {openProposals > 0 && <ProposalsChoice count={openProposals} choices={choices} onChange={onChange} />}
-        <Field label={t('organise.publishAt')} help={t('organise.publishAtHelp')}>
-          <input
-            type="datetime-local"
-            value={choices.at}
-            onChange={(e) => onChange({ ...choices, at: e.target.value })}
-          />
-        </Field>
+        {sharesOnly ? (
+          <p>
+            {proposals.count > 0
+              ? t('suggest.shareText', { count: proposals.count })
+              : t('suggest.shareDecisionsText')}
+          </p>
+        ) : (
+          <>
+            <Field label={t('editor.summary')}>
+              <input
+                ref={summary}
+                value={choices.summary}
+                maxLength={SUMMARY_MAX}
+                onChange={(e) => onChange({ ...choices, summary: e.target.value })}
+              />
+            </Field>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={!choices.silent}
+                onChange={(e) => onChange({ ...choices, silent: !e.target.checked })}
+              />
+              {t('organise.notifyWatchers')}
+            </label>
+            {/* A page under a workflow shows its state, never a status (DOC-007). */}
+            {!page.control && <StageChoice page={page} choices={choices} onChange={onChange} />}
+          </>
+        )}
+        {proposals.count > 0 && (
+          <ProposalsChoice proposals={proposals} choices={choices} onChange={onChange} />
+        )}
+        {!sharesOnly && (
+          <Field label={t('organise.publishAt')} help={t('organise.publishAtHelp')}>
+            <input
+              type="datetime-local"
+              value={choices.at}
+              onChange={(e) => onChange({ ...choices, at: e.target.value })}
+            />
+          </Field>
+        )}
         <div className="row">
           <button type="button" onClick={onPreview}>
             {t('organise.preview')}
@@ -240,7 +277,7 @@ export function PublishStep({
             {t('common.cancel')}
           </button>
           <button type="submit" className="primary">
-            {choices.at ? t('organise.schedule') : t('editor.publish')}
+            {primary}
           </button>
         </div>
       </form>

@@ -1301,6 +1301,9 @@ export interface Draft {
   document: Json;
   base_version: number;
   updated_at: string;
+  /** What the draft knows of the shared proposals of the page (spec 105, section 2.12). */
+  proposal_generation?: number | null;
+  proposal_decisions?: { accept: string[] | null; reject: string[] | null; withdraw: string[] | null } | null;
 }
 
 export interface Version {

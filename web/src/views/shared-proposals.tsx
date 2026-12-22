@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the editor says about the shared proposals of a page (spec 105, section 2.12, wave SG5): the
+// question before publishing over them, and the offer to bring them into a shared draft.
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { pagePath } from '../addresses';
+import { api, type Json } from '../api';
+import type { SharedProposals, TurnConflict } from '../components/editor/turns';
+import { FORMAT_LEVEL } from '../components/editor/proposals';
+import { PreviewDialog } from '../components/publish-options';
+import { Dialog, ErrorNote } from '../components/ui';
+import { Link } from '../router';
+
+export const readShared = (pageId: string) =>
+  api.get<SharedProposals>(`/pages/${pageId}/proposals/shared?level=${FORMAT_LEVEL}`);
+
+/** Opens the shared text of now in the preview. */
+function SeeShared({ pageId }: { pageId: string }) {
+  const { t } = useTranslation();
+  const [shown, setShown] = useState<Json | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const open = async () => {
+    setError(null);
+    try {
+      const shared = await readShared(pageId);
+      setShown(shared.document ?? { type: 'doc', content: [{ type: 'paragraph' }] });
+    } catch (e) {
+      setError(e);
+    }
+  };
+  return (
+    <>
+      <ErrorNote error={error} />
+      <button type="button" onClick={() => void open()}>
+        {t('suggest.seeShared')}
+      </button>
+      {shown && <PreviewDialog document={shown} onClose={() => setShown(null)} />}
+    </>
+  );
+}
+
+/**
+ * Someone shared or decided proposals while this person was editing. Their text is safe; publishing
+ * it anyway leaves out what the dialog names, and nothing else.
+ */
+export function SharedConflictDialog({
+  pageId,
+  conflict,
+  onPublishAnyway,
+  onClose,
+}: {
+  pageId: string;
+  conflict: TurnConflict;
+  onPublishAnyway: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog title={t('suggest.conflictTitle')} onClose={onClose}>
+      <p>{t(conflict.versionChanged ? 'suggest.conflictVersionToo' : 'suggest.conflictText')}</p>
+      {conflict.leftOut.length > 0 && (
+        <>
+          <p>{t('suggest.conflictLeftOut')}</p>
+          <ul>
+            {conflict.leftOut.map((author, i) => (
+              <li key={i}>
+                {t('suggest.leftOutOf', {
+                  count: author.count,
+                  name: author.name || t('suggest.someone'),
+                })}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {conflict.typedTogether && <p>{t('suggest.conflictTyped')}</p>}
+      {conflict.settled > 0 && <p>{t('suggest.conflictSettled', { count: conflict.settled })}</p>}
+      <div className="dialog-actions">
+        <SeeShared pageId={pageId} />
+        {conflict.versionChanged && (
+          <Link className="button" href={pagePath(pageId, { screen: 'history' })}>
+            {t('editor.compare')}
+          </Link>
+        )}
+        <button type="button" className="danger" onClick={onPublishAnyway}>
+          {t('editor.overwrite')}
+        </button>
+        <button type="button" className="primary" onClick={onClose}>
+          {t('editor.keepEditing')}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * Proposals shared before people edited this page together, which the shared draft does not hold
+ * because it has words of its own. They stay kept until someone brings them in or decides them.
+ */
+export function SharedOffer({ shared, onUse }: { shared: Json; onUse: () => void }) {
+  const { t } = useTranslation();
+  const [looking, setLooking] = useState(false);
+  return (
+    <p role="status" className="note">
+      {t('suggest.sharedOffer')}{' '}
+      <button type="button" className="ghost" onClick={() => setLooking(true)}>
+        {t('suggest.seeShared')}
+      </button>
+      <button type="button" className="ghost" onClick={onUse}>
+        {t('suggest.useShared')}
+      </button>
+      {looking && <PreviewDialog document={shared} onClose={() => setLooking(false)} />}
+    </p>
+  );
+}

@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+// Taking turns on shared proposals without the editing service (spec 105, wave SG5).
+import { getSchema } from '@tiptap/core';
+import { describe, expect, it } from 'vitest';
+import { ApiError, type Draft, type Json } from '../../api';
+import { documentExtensions } from './editor';
+import {
+  conflictOf,
+  decisionsFor,
+  draftTurn,
+  lacksShared,
+  NO_DECISIONS,
+  onlyProposes,
+  publishTurn,
+  startOf,
+  withDecisions,
+  type SharedProposals,
+} from './turns';
+
+const ONE = '01937a1e-0000-7000-8000-000000000001';
+const TWO = '01937a1e-0000-7000-8000-000000000002';
+const ANNA = '01937a1e-0000-7000-8000-00000000a11c';
+
+function textWith(...ids: string[]): Json {
+  return {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'Start. ' },
+          ...ids.map((id) => ({
+            type: 'text',
+            text: `word ${id.slice(-1)} `,
+            marks: [{ type: 'proposedInsertion', attrs: { id, by: ANNA } }],
+          })),
+        ],
+      },
+    ],
+  };
+}
+
+const PUBLISHED = { title: 'Page', document: textWith(), base: 3 };
+const SHARED: SharedProposals = { generation: 4, base_version: 2, title: 'Page', document: textWith(ONE) };
+const DRAFT: Draft = {
+  title: 'Mine',
+  document: textWith(TWO),
+  base_version: 1,
+  updated_at: '2026-12-22T00:00:00Z',
+  proposal_generation: null,
+  proposal_decisions: null,
+};
+
+describe('the text an editor starts from', () => {
+  it('is the shared text, with its own version and generation', () => {
+    const { text, turn } = startOf(PUBLISHED, null, SHARED);
+    expect(text).toEqual({ title: 'Page', document: SHARED.document, base: 2 });
+    expect(turn).toEqual({ generation: 4, decisions: NO_DECISIONS });
+  });
+
+  it('is the published page when nothing is shared any more, and still knows the generation', () => {
+    const { text, turn } = startOf(PUBLISHED, null, { ...SHARED, document: null });
+    expect(text).toBe(PUBLISHED);
+    expect(turn?.generation).toBe(4);
+  });
+
+  it("is the person's draft, on the generation the draft started from and not the one of now", () => {
+    const { text, turn } = startOf(PUBLISHED, { ...DRAFT, proposal_generation: 3 }, SHARED);
+    expect(text.document).toBe(DRAFT.document);
+    expect(turn?.generation).toBe(3);
+    expect(startOf(PUBLISHED, DRAFT, SHARED).turn?.generation).toBe(0);
+  });
+
+  it('says nothing of shared proposals while the part is off', () => {
+    expect(startOf(PUBLISHED, DRAFT, null).turn).toBeNull();
+    expect(draftTurn(null, textWith())).toEqual({});
+    expect(publishTurn(null, textWith(), { only: true })).toEqual({});
+  });
+});
+
+describe('the decisions of a draft', () => {
+  it('leave out a proposal an Undo brought back, and count it again after a Redo', () => {
+    const decided = { accept: [ONE], reject: [TWO], withdraw: [] };
+    expect(decisionsFor(decided, textWith(ONE))).toEqual({ accept: [], reject: [TWO], withdraw: [] });
+    expect(decisionsFor(decided, textWith())).toEqual(decided);
+  });
+
+  it('hold the last decision on a proposal only', () => {
+    const before = { accept: [ONE], reject: [], withdraw: [] };
+    expect(withDecisions(before, { accept: [], reject: [ONE], withdraw: [TWO] })).toEqual({
+      accept: [],
+      reject: [ONE],
+      withdraw: [TWO],
+    });
+  });
+
+  it('go along with a publish, which names the generation chosen over only when one was', () => {
+    const turn = { generation: 4, decisions: { accept: [ONE], reject: [], withdraw: [] } };
+    expect(publishTurn(turn, textWith(), {})).toEqual({
+      proposal_generation: 4,
+      proposal_decisions: turn.decisions,
+    });
+    expect(publishTurn(turn, textWith(), { over: 0, only: true })).toMatchObject({
+      over_generation: 0,
+      only_proposals: true,
+    });
+  });
+});
+
+describe('a text that only proposes', () => {
+  const schema = getSchema(documentExtensions({ fileAddress: () => '' }));
+  const node = (json: Json) => schema.nodeFromJSON(json);
+
+  it('is the published text once its proposals are left out', () => {
+    expect(onlyProposes(node(textWith(ONE, TWO)), textWith())).toBe(true);
+  });
+
+  it('is not one with an edit of its own, however small', () => {
+    const edited = JSON.parse(JSON.stringify(textWith(ONE)).replace('Start.', 'Start!')) as Json;
+    expect(onlyProposes(node(edited), textWith())).toBe(false);
+  });
+
+  it('is never promised about a page this browser cannot read', () => {
+    expect(onlyProposes(node(textWith()), { type: 'doc', content: [{ type: 'unheard-of' }] })).toBe(false);
+  });
+});
+
+describe('a refused publish', () => {
+  it('names whose proposals would go, and the generation to publish over', () => {
+    const refusal = new ApiError(409, 'proposals_conflict', 'Someone shared.', [
+      {
+        field: 'proposals',
+        problem: 'changed',
+        params: { generation: '7', settled: '1', version_changed: 'true', typed_together: 'false' },
+        message: '',
+      },
+      { field: 'author', problem: 'left_out', params: { name: 'Anna', count: '2' }, message: 'Anna: 2' },
+    ]);
+    expect(conflictOf(refusal)).toEqual({
+      generation: 7,
+      versionChanged: true,
+      typedTogether: false,
+      settled: 1,
+      leftOut: [{ name: 'Anna', count: 2 }],
+    });
+  });
+
+  it('for a new version alone is not one about proposals', () => {
+    expect(conflictOf(new ApiError(409, 'version_conflict', ''))).toBeNull();
+  });
+});
+
+it('a shared draft lacks shared proposals until it holds every one', () => {
+  expect(lacksShared(textWith(ONE), textWith(ONE, TWO))).toBe(true);
+  expect(lacksShared(textWith(TWO, ONE), textWith(ONE, TWO))).toBe(false);
+  expect(lacksShared(textWith(), textWith())).toBe(false);
+});

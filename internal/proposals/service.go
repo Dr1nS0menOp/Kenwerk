@@ -51,6 +51,10 @@ const (
 	AppliedInEditor Applier = "editor"
 	// AppliedByServer asks the server to apply them, which comes with wave SG6 (section 4.9).
 	AppliedByServer Applier = "server"
+	// AppliedInDraft is a browser that applied them in a private draft, where the editing service
+	// is not installed. They count once that text is shared or published, which carries them
+	// (section 2.12): recorded before, they would say of the shared text what it does not show.
+	AppliedInDraft Applier = "draft"
 )
 
 // Decide records the decisions on a page the caller may edit. Only decisions a browser applied in
@@ -60,6 +64,9 @@ func (s *Service) Decide(ctx context.Context, c identity.Caller, pageID uuid.UUI
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {
 			return err
+		}
+		if by == AppliedInDraft {
+			return apperr.Conflict("decisions_come_with_the_text", "Your decisions are recorded when you share or publish this text.")
 		}
 		if by != AppliedInEditor {
 			return &apperr.Error{Kind: apperr.KindInvalid, Code: "server_decisions_not_yet",
@@ -142,7 +149,7 @@ type Listing struct {
 const filterWhere = ` WHERE p.page_id = $1 AND ($2::uuid IS NULL OR p.author_id = $2)
 	AND CASE $3::text
 		WHEN 'open' THEN p.state = 'open' AND p.decision IS NULL
-		WHEN 'decided' THEN p.state IN ('accepted', 'rejected', 'withdrawn', 'closed') OR (p.state = 'open' AND p.decision IS NOT NULL)
+		WHEN 'decided' THEN p.state IN ('accepted', 'rejected', 'withdrawn', 'closed', 'dropped') OR (p.state = 'open' AND p.decision IS NOT NULL)
 		ELSE true END`
 
 // List lists the proposals of a page for someone who may edit it, oldest first. Someone who may

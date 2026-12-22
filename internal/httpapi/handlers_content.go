@@ -20,6 +20,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 	"github.com/kenwerk/kenwerk/internal/search"
 	"github.com/kenwerk/kenwerk/internal/spaces"
 )
@@ -542,6 +543,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		Stage       *pages.Stage    `json:"stage"`
 		// SharedDraft says the editor publishes the shared draft (spec 106, D12).
 		SharedDraft bool `json:"shared_draft"`
+		sharingBody
 	}
 	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
 		badBody(w)
@@ -551,6 +553,11 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		BaseVersion: in.BaseVersion, Summary: in.Summary, Overwrite: in.Overwrite, Silent: in.Silent}
 	if in.Stage != nil {
 		publish.SetStage, publish.StageText, publish.StageColor = true, in.Stage.Text, in.Stage.Color
+	}
+	var err error
+	if publish.Proposals, err = in.share(PrincipalFrom(r.Context())); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	p, err := s.deps.Pages.Publish(r.Context(), s.caller(r), id, publish)
 	if err != nil {
@@ -563,7 +570,11 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, p)
+	writeJSON(w, http.StatusOK, struct {
+		pages.Page
+		// Published is false when only proposals were shared, so there is no new version.
+		Published bool `json:"published"`
+	}{p, !p.OnlyShared()})
 }
 
 func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
@@ -659,13 +670,22 @@ func (s *Server) handleDraftSave(w http.ResponseWriter, r *http.Request) {
 		BaseVersion int             `json:"base_version"`
 		// Level is the format level the browser states (spec 105, section 4.8).
 		Level int `json:"level"`
+		// What the draft knows of the shared proposals of the page (section 2.12).
+		ProposalGeneration *int                 `json:"proposal_generation"`
+		ProposalDecisions  *proposals.Decisions `json:"proposal_decisions"`
 	}
 	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
 		badBody(w)
 		return
 	}
+	if in.ProposalDecisions != nil {
+		if err := in.ProposalDecisions.Check(); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	d, err := s.deps.Pages.SaveDraft(r.Context(), s.caller(r), id, pages.DraftInput{Title: in.Title, Document: in.Document,
-		BaseVersion: in.BaseVersion, Level: in.Level})
+		BaseVersion: in.BaseVersion, Level: in.Level, ProposalGeneration: in.ProposalGeneration, ProposalDecisions: in.ProposalDecisions})
 	if err != nil {
 		s.fail(w, r, err)
 		return

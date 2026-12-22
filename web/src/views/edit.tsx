@@ -54,11 +54,25 @@ import { MoveDialog } from './move-dialogs';
 import { pageTitle } from '../page-name';
 import { EditStrip, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
-import { FORMAT_LEVEL } from '../components/editor/proposals';
-import { useCapabilities } from '../capabilities';
+import { FORMAT_LEVEL, SUGGEST_SKIP } from '../components/editor/proposals';
+import { useKnownCapabilities } from '../capabilities';
 import { proposalsIn } from '../components/editor/proposal-facts';
-import { decideAndReport, type SuggestOffer } from '../components/editor/proposal-tools';
+import { decideAndReport, reportNow, type SuggestOffer } from '../components/editor/proposal-tools';
 import { countProposals } from '../components/editor/suggest-mode';
+import {
+  conflictOf,
+  countDecisions,
+  decisionsFor,
+  draftTurn,
+  lacksShared,
+  onlyProposes,
+  publishTurn,
+  startOf,
+  withDecisions,
+  type Turn,
+  type TurnConflict,
+} from '../components/editor/turns';
+import { readShared, SharedConflictDialog, SharedOffer } from './shared-proposals';
 
 const AUTOSAVE_MS = 1500;
 const EDITORS_CHECK_MS = 60_000;
@@ -72,12 +86,20 @@ interface Loaded {
   collab: CollabInfo | null;
   /** A private draft from before, offered once when the shared one starts. */
   privateDraft: Json | null;
+  /** Whether suggest mode is on for this page. */
+  suggest: boolean;
+  /** What this person's text knows of the shared proposals; null while the part is off. */
+  turn: Turn | null;
+  /** Proposals shared before the page was edited together, for the shared draft to take in. */
+  sharedBefore: Json | null;
 }
 
 interface Backup {
   title: string;
   document: Json;
   at: string;
+  /** What the text knew of the shared proposals, so a text from before does not pass for one of now. */
+  turn?: Turn | null;
 }
 
 /** What the browser kept of a text that never reached the server. */
@@ -86,46 +108,39 @@ export function readBackup(stored: string | null): Backup | null {
   try {
     const value = JSON.parse(stored) as Partial<Backup>;
     if (typeof value.title !== 'string' || typeof value.at !== 'string' || !value.document) return null;
-    return { title: value.title, document: value.document, at: value.at };
+    return {
+      title: value.title,
+      document: value.document,
+      at: value.at,
+      ...(value.turn ? { turn: value.turn } : {}),
+    };
   } catch {
     // Something else wrote here: there is no text to offer back.
     return null;
   }
 }
 
-async function load(id: string): Promise<Loaded> {
+async function load(id: string, suggestModeOn: boolean): Promise<Loaded> {
   const page = await api.get<PageDetail>(`/pages/${id}`);
   const info = await api.get<CollabInfo>(`/pages/${id}/collab?level=${FORMAT_LEVEL}`);
   // A sheet has no shared draft: editing together works on the text of a document.
   const collab = info.enabled && page.kind !== 'database' ? info : null;
-  if (page.has_draft) {
-    const d = await api.get<Draft>(`/pages/${id}/draft?level=${FORMAT_LEVEL}`);
-    if (collab) {
-      return {
-        page,
-        title: page.title,
-        document: page.document,
-        base: page.current_version,
-        collab,
-        privateDraft: d.document,
-      };
-    }
-    return {
-      page,
-      title: d.title || page.title,
-      document: d.document,
-      base: d.base_version,
-      collab,
-      privateDraft: null,
-    };
-  }
+  const suggest = suggestModeOn && page.kind !== 'database' && (page.can['page.edit'] ?? false);
+  const draft = page.has_draft ? await api.get<Draft>(`/pages/${id}/draft?level=${FORMAT_LEVEL}`) : null;
+  const shared = suggest ? await readShared(id) : null;
+  const published = { title: page.title, document: page.document, base: page.current_version };
+  // Editing together, a private draft is only offered, and the shared text fills a new shared draft.
+  const { text, turn } = startOf(published, collab ? null : draft, shared);
   return {
     page,
-    title: page.title,
-    document: page.document,
-    base: page.current_version,
+    title: text.title,
+    document: text.document,
+    base: text.base,
     collab,
-    privateDraft: null,
+    privateDraft: collab && draft ? draft.document : null,
+    suggest,
+    turn: collab ? null : turn,
+    sharedBefore: collab && shared ? shared.document : null,
   };
 }
 
@@ -228,11 +243,19 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const toast = useToast();
   const { page } = data;
   const look = usePageLook(page);
-  const backupKey = unsavedKey(usePerson(), page.id);
+  const person = usePerson();
+  const backupKey = unsavedKey(person, page.id);
+  const turn = useRef(data.turn);
   const [title, setTitle] = useState(data.title);
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<unknown>(null);
   const [conflict, setConflict] = useState(false);
+  const [turnConflict, setTurnConflict] = useState<TurnConflict | null>(null);
+  // Whether the text differs from the published page only by proposals, as the step last found.
+  const [onlyShares, setOnlyShares] = useState(false);
+  // Set once the server saw a difference this browser did not, so the step stops promising none.
+  const differs = useRef(false);
+  const [offerShared, setOfferShared] = useState(false);
   const [stepOpen, setStepOpen] = useState(false);
   const [scheduled, setScheduled] = useState(!!page.scheduled);
   const [previewing, setPreviewing] = useState(false);
@@ -249,7 +272,6 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const [offerDraft, setOfferDraft] = useState(!!data.privateDraft);
   const [suggesting, setSuggesting] = useState(false);
   const [openProposals, setOpenProposals] = useState(0);
-  const capabilities = useCapabilities();
   const sharedEditor = useRef<Editor | null>(null);
   const titleField = useRef<HTMLTextAreaElement>(null);
   useSharedTitle(together, setTitle);
@@ -264,7 +286,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const dirty = useRef(false);
 
   const keepInBrowser = useCallback(() => {
-    const kept: Backup = { title: titleRef.current, document: doc.current, at: new Date().toISOString() };
+    const kept: Backup = {
+      title: titleRef.current,
+      document: doc.current,
+      at: new Date().toISOString(),
+      turn: turn.current,
+    };
     localStorage.setItem(backupKey, JSON.stringify({ ...kept, saved: Date.now() }));
   }, [backupKey]);
 
@@ -282,6 +309,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         document: doc.current,
         base_version: data.base,
         level: FORMAT_LEVEL,
+        ...draftTurn(turn.current, doc.current),
       });
       localStorage.removeItem(backupKey);
       setState('saved');
@@ -355,6 +383,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       document: doc.current,
       base_version: data.base,
       level: FORMAT_LEVEL,
+      ...draftTurn(turn.current, doc.current),
     };
     api.put(`/pages/${page.id}/draft`, draft).then(
       () => localStorage.removeItem(backupKey),
@@ -398,40 +427,47 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     else toast({ message: t('comments.selectFirst') });
   };
 
-  const publish = async (over: PublishOver) => {
+  const publish = async (over: PublishOver, choice: { over?: number; only?: boolean } = {}) => {
     clearTimeout(timer.current);
     dirty.current = false;
     setError(null);
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
       // is compared like any other (spec 106).
-      await publishDraft(together, data.base, over, (basis) =>
-        api.post<PageDetail>(`/pages/${page.id}/publish`, {
+      const made = await publishDraft(together, data.base, over, (basis) =>
+        api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
           title,
           document: doc.current,
           ...basis,
           summary: choices.summary,
           silent: choices.silent,
           ...(choices.stage ? { stage: choices.stage } : {}),
+          ...publishTurn(turn.current, doc.current, choice),
         }),
       );
       localStorage.removeItem(backupKey);
+      await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
-      if (page.status !== 'published') {
+      if (!made.published) {
+        toast({ message: t('suggest.shared') });
+      } else if (page.status !== 'published') {
         toast({
           message: t('editor.publishedShare'),
           action: { label: t('share.button'), run: () => navigate(pagePath(page.id, { query: '?share=1' })) },
         });
       }
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'version_conflict') {
+      const others = e instanceof ApiError ? conflictOf(e) : null;
+      if (others || (e instanceof ApiError && e.code === 'version_conflict')) {
         // The service keeps a shared draft: saving would start a private draft beside it.
         if (!together) {
           dirty.current = true;
           await save();
         }
-        setConflict(true);
+        if (others) setTurnConflict(others);
+        else setConflict(true);
       } else {
+        if (e instanceof ApiError && e.code === 'not_only_proposals') differs.current = true;
         dirty.current = true;
         setError(e);
       }
@@ -465,7 +501,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const publishFromStep = () => {
     setStepOpen(false);
     void decideOpenProposals().then(() => {
-      if (choices.at) void publishLater();
+      if (sharesOnly) void publish('ask', { only: true });
+      else if (choices.at) void publishLater();
       else void publish('ask');
     });
   };
@@ -476,13 +513,14 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
    */
   const decideOpenProposals = async () => {
     const editor = sharedEditor.current;
-    if (choices.proposals === 'leave' || !editor || !together) return;
+    if (choices.proposals === 'leave' || !editor || suggest.kind !== 'offered') return;
     const { doc: text } = editor.state;
     const found = proposalsIn(text, 0, text.content.size);
     const outcome = choices.proposals === 'acceptAll' ? 'accept' : 'reject';
     setChoices({ ...choices, proposals: 'leave' });
     try {
-      await decideAndReport(editor, { pageId: page.id, me: together.userId, found, outcome });
+      await decideAndReport(editor, { me: suggest.me, report: suggest.report, found, outcome });
+      doc.current = editor.getJSON() as Json;
     } catch {
       toast({ message: t('suggest.notRecorded') });
     }
@@ -490,7 +528,20 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const openStep = () => {
     const editor = sharedEditor.current;
-    setOpenProposals(editor ? countProposals(editor.state.doc) : 0);
+    const open = editor ? countProposals(editor.state.doc) : 0;
+    const known = turn.current;
+    const something = open > 0 || (known && countDecisions(decisionsFor(known.decisions, doc.current)) > 0);
+    setOpenProposals(open);
+    setOnlyShares(
+      !!editor &&
+        !!known &&
+        !!something &&
+        !differs.current &&
+        published &&
+        data.base === page.current_version &&
+        title.trim() === page.title &&
+        onlyProposes(editor.state.doc, page.document),
+    );
     setStepOpen(true);
   };
 
@@ -512,6 +563,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const restoreBackup = (kept: Backup) => {
     doc.current = kept.document;
+    // What it does not say it did not know: the server then tells what it would leave out.
+    if (turn.current)
+      turn.current = kept.turn ?? { generation: 0, decisions: { accept: [], reject: [], withdraw: [] } };
     setTitle(kept.title);
     setStart({ document: kept.document, generation: start.generation + 1 });
     setBackup(null);
@@ -523,9 +577,16 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       if (together)
         seed(together, editor, { document: data.document, title: data.title, version: data.base });
       sharedEditor.current = editor;
+      setOfferShared(!!data.sharedBefore && lacksShared(editor.getJSON() as Json, data.sharedBefore));
     },
-    [together, data.document, data.title, data.base],
+    [together, data.document, data.title, data.base, data.sharedBefore],
   );
+  const bringSharedIn = () => {
+    // The proposals keep their authors, so this is never itself a proposal.
+    if (data.sharedBefore)
+      sharedEditor.current?.chain().setMeta(SUGGEST_SKIP, true).setContent(data.sharedBefore).run();
+    setOfferShared(false);
+  };
   const usePrivateDraft = () => {
     if (data.privateDraft) sharedEditor.current?.commands.setContent(data.privateDraft);
     dropPrivateDraft();
@@ -539,10 +600,27 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const changed = published && (page.has_draft || state !== 'idle');
   const showOffer = !published && !typing && isEmptyDocument(data.document) && page.kind === 'page';
   const isDatabase = page.kind === 'database';
-  // Proposals need a text several people share, so in wave SG3 only with the editing service.
+  const sharesOnly = onlyShares && choices.proposals === 'leave';
   const suggest: SuggestOffer =
-    capabilities.suggest_mode && together && !isDatabase
-      ? { kind: 'offered', on: suggesting, onToggle: () => setSuggesting(!suggesting) }
+    data.suggest && (together || data.turn)
+      ? {
+          kind: 'offered',
+          on: suggesting,
+          onToggle: () => setSuggesting(!suggesting),
+          me: together?.userId ?? person,
+          // Without the editing service nobody sees a decision before the text is shared, so it
+          // goes along with the text (spec 105, 2.12).
+          report: together
+            ? reportNow(page.id)
+            : (step) => {
+                if (turn.current)
+                  turn.current = {
+                    ...turn.current,
+                    decisions: withDecisions(turn.current.decisions, step),
+                  };
+                return Promise.resolve();
+              },
+        }
       : { kind: 'none' };
   // Editing together there is no draft of this person to throw away (spec 082, 5).
   const discardOffer: DiscardOffer = together ? { kind: 'none' } : { kind: published ? 'revert' : 'discard' };
@@ -602,6 +680,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       <ErrorNote error={error} />
       {together && <p className="note">{t('together.sharedDraft')}</p>}
       {offerDraft && <PrivateDraftOffer onUse={usePrivateDraft} onDrop={dropPrivateDraft} />}
+      {offerShared && data.sharedBefore && <SharedOffer shared={data.sharedBefore} onUse={bringSharedIn} />}
       {backup && (
         <BackupNote
           backup={backup}
@@ -678,7 +757,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           onCancelSchedule={cancelSchedule}
           onPreview={() => setPreviewing(true)}
           onMove={() => setMoving(true)}
-          openProposals={openProposals}
+          proposals={{
+            count: openProposals,
+            goTo: together ? 'draft' : 'everyone',
+            only: onlyShares,
+          }}
           onClose={() => {
             setStepOpen(false);
             publishButton.current?.focus();
@@ -707,6 +790,18 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           </div>
         </Dialog>
       )}
+      {turnConflict && (
+        <SharedConflictDialog
+          pageId={page.id}
+          conflict={turnConflict}
+          onPublishAnyway={() => {
+            const { generation, versionChanged } = turnConflict;
+            setTurnConflict(null);
+            void publish(versionChanged ? 'replace' : 'ask', { over: generation });
+          }}
+          onClose={() => setTurnConflict(null)}
+        />
+      )}
       {conflict && (
         <Dialog title={t('editor.conflictTitle')} onClose={() => setConflict(false)}>
           <p>{t('editor.conflictText')}</p>
@@ -728,10 +823,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 }
 
 export function EditView({ pageId }: { pageId: string }) {
+  const capabilities = useKnownCapabilities();
   // Loaded once per visit: a refetch must not replace what the user is typing.
   const q = useQuery({
     queryKey: ['edit', pageId],
-    queryFn: () => load(pageId),
+    enabled: capabilities !== undefined,
+    queryFn: () => load(pageId, capabilities?.suggest_mode ?? false),
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',

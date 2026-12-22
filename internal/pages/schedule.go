@@ -17,6 +17,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 )
 
 const (
@@ -97,6 +98,13 @@ type duePublication struct {
 type SharedDrafts interface {
 	SharedDraft(ctx context.Context, pageID uuid.UUID) (collab.SharedDraft, bool, error)
 	Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error
+	// Installed says whether people edit together, so no page has a shared text of its own (spec 105).
+	Installed() bool
+	// LeftBehind and TakeOver are the text the service left when it was taken away.
+	LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID) (proposals.SharedText, bool, error)
+	TakeOver(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error
+	// NameAccepted names the people whose accepted proposals a version holds.
+	NameAccepted(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, version int) error
 }
 
 // SetSharedDrafts connects editing together. It is set once while the application is put
@@ -116,6 +124,8 @@ type scheduledText struct {
 	doc    json.RawMessage
 	base   int
 	shared bool
+	// proposals is what a private draft knows of the shared proposals; nil when it knows nothing.
+	proposals *ShareInput
 }
 
 // textToPublish is the text of the due moment (PAG-026): the shared draft when people edit the
@@ -138,13 +148,16 @@ func (s *Service) textToPublish(ctx context.Context, due duePublication) (schedu
 	var title string
 	var doc json.RawMessage
 	var base int
-	err = s.pool.QueryRow(ctx, "SELECT title, document, base_version FROM drafts WHERE page_id = $1 AND user_id = $2",
-		due.page, due.user).Scan(&title, &doc, &base)
+	var generation *int
+	var decisions []byte
+	err = s.pool.QueryRow(ctx, "SELECT title, document, base_version, proposal_generation, proposal_decisions FROM drafts WHERE page_id = $1 AND user_id = $2",
+		due.page, due.user).Scan(&title, &doc, &base, &generation, &decisions)
 	if err == nil {
 		if title == "" {
 			title = p.Title
 		}
-		return scheduledText{title: title, doc: doc, base: base}, nil
+		share, err := s.scheduledShare(ctx, generation, decisions)
+		return scheduledText{title: title, doc: doc, base: base, proposals: share}, err
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return scheduledText{}, err
@@ -178,7 +191,7 @@ func (s *Service) publishDue(ctx context.Context, due duePublication) error {
 		// Under the rights of this moment, as the person who asked for it, and never over a
 		// version made since (spec 106, D7).
 		made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page, PublishInput{Title: text.title, Document: text.doc,
-			BaseVersion: text.base, Silent: due.silent})
+			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals})
 	}
 	if err == nil {
 		if text.shared {
@@ -191,7 +204,7 @@ func (s *Service) publishDue(ctx context.Context, due duePublication) error {
 		return err
 	}
 	failure := scheduleRefused
-	if refusal.Code == "version_conflict" {
+	if refusal.Code == "version_conflict" || refusal.Code == codeProposalsConflict {
 		failure = scheduleChangedSince
 	}
 	// Refused: it stops here, the draft stays, and the person is told why.

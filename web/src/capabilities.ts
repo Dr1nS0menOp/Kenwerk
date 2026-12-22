@@ -26,7 +26,7 @@ export interface Capabilities {
   rule_cards: boolean;
   /** New files wait in quarantine for the virus scanner (spec 111). */
   virus_scanner: boolean;
-  /** Suggest mode (spec 105): offered in the editor only while editing together, in wave SG3. */
+  /** Suggest mode (spec 105), with the editing service and without it. */
   suggest_mode: boolean;
   /** The connection to an existing Nextcloud and the accounts linked to it (spec 127). */
   nextcloud: boolean;

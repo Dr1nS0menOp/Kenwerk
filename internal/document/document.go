@@ -302,7 +302,7 @@ func (g *gate) cleanChild(parentType string, child *Node, depth, index int) erro
 		}
 		child.Marks = nil
 	}
-	return checkBreakProposal(*child, index)
+	return cleanBreakProposal(child, index)
 }
 
 func contains(list []string, s string) bool {

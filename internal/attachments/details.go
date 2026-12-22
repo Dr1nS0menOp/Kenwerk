@@ -40,9 +40,12 @@ const (
 )
 
 // heldSQL says whether anything still needs a file: any version of any page, because a
-// moved file leaves its tiles behind, and on its own page a draft, a comment or a header.
+// moved file leaves its tiles behind, and on its own page a draft, the text people share (typed
+// together, or with their proposals in it), a comment or a header.
 const heldSQL = `(EXISTS (SELECT 1 FROM attachment_refs r WHERE r.attachment_id = a.id)
 	OR EXISTS (SELECT 1 FROM drafts d WHERE d.page_id = a.page_id AND d.document::text LIKE '%' || a.id::text || '%')
+	OR EXISTS (SELECT 1 FROM collab_documents t WHERE t.page_id = a.page_id AND t.document::text LIKE '%' || a.id::text || '%')
+	OR EXISTS (SELECT 1 FROM page_proposal_texts t WHERE t.page_id = a.page_id AND t.document::text LIKE '%' || a.id::text || '%')
 	OR EXISTS (SELECT 1 FROM comments m WHERE m.page_id = a.page_id
 		AND (m.body::text LIKE '%' || a.id::text || '%' OR COALESCE(m.anchor::text, '') LIKE '%' || a.id::text || '%'))
 	OR EXISTS (SELECT 1 FROM pages h WHERE h.header_attachment_id = a.id))`
