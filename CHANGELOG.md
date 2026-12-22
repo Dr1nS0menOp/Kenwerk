@@ -3,6 +3,15 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: suggest changes without the editing service (spec 105, wave SG5)
+- **People take turns.** Suggest changes now also works on an installation without the editing service, where the experimental part `suggest_mode` is on. A person suggests in their own draft and presses Publish; when the text differs from the published page by proposals only, the step reads **Share proposals** and the published page does not change. The next person who opens the editor sees them in the text, accepts or rejects each one, and publishes or shares in turn. Direct edits and proposals in one draft go in one step: the edits are published and the proposals shared
+- **Nobody's proposal goes unasked.** When someone shared or decided proposals in between, the person who publishes is told how many proposals of whom would be left out, can look at the shared text, and chooses to keep editing or to publish anyway. What was decided since stays decided. The authors of proposals that were left out are told in the app
+- **Turning the editing service on or off later keeps every proposal.** The first person to open a page moves its shared proposals into the shared draft; without the service, the next person starts from what was last typed together
+- `GET /api/v1/pages/{id}/proposals/shared` gives the shared text to someone who may edit the page. Publishing takes `proposal_generation`, `over_generation`, `only_proposals` and `proposal_decisions` from a signed-in browser, and answers `published`
+- **Fixed:** the clearing up of files no longer offers a file that only the text people type together holds
+- **Fixed:** deleting the block before a proposed paragraph break no longer stops the text from being stored
+- Upgrade impact: none to do. One expand migration adds the table `page_proposal_texts` and two nullable columns on `drafts`. The part stays off until an administrator turns it on. While nodes of two releases run side by side, a node of the previous release refuses to share proposals and the draft is kept; press Publish again
+
 ### Added: a connection to an existing Nextcloud, and Connected tools (spec 127, wave NC1)
 - **Connect the Nextcloud your organisation runs.** A system administrator adds it under **Administration, Instance, Connections**, with the OAuth client that Nextcloud's administrator registered for the redirection address the section shows, and presses **Check**: Kenwerk reads the version and signs in at Nextcloud with the administrator's own account, keeping nothing of that sign-in. Every change needs a fresh login and a second factor. Kenwerk never runs Nextcloud. One Nextcloud per instance
 - **People link their own account** under **Your account, Security, Connected tools**, through Nextcloud's own sign-in. Kenwerk keeps the tokens sealed and never shows them, renews them by itself, and deletes them on Unlink, when the connection is removed or moves to another server, and when the account is disabled, ends or is anonymised. Nothing in pages uses the link yet: picking and linking files come in the next waves

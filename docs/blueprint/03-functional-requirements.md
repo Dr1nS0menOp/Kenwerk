@@ -62,6 +62,8 @@ Wave TK2 (spec 129) built ACC-177, ACC-178, ACC-179 and ACC-185, and built ACC-1
 
 Wave NC1 (spec 127) built PLT-156, PLT-197 and PLT-198, which were new: the connection's own fenced client, the one host on the internal network, and linking an account with its tokens. It moved PLT-153, PLT-154 and PLT-196 from new to partly: with one Nextcloud per instance (D24) the section is one form rather than a list with a row menu, and who may link, the spaces, copying and share links are stored but not yet in the form. Three more built, three more partly and six less new, so of the 1866 lines 1134 are built, 128 partly and 375 new (counted from the sentence above).
 
+Wave SG5 (spec 105) built COL-139, which was new, and EDT-224, which was partly: suggest mode works with and without the editing service. So two more built, one less partly and one less new than the sentences above count.
+
 ## Words we use
 
 | Word | Means |

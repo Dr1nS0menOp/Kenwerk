@@ -4820,9 +4820,9 @@ mutate "an older browser saves over a draft that holds a proposal" internal/page
 mutate "an older browser reads a draft that holds a proposal" internal/pages/versions.go \
   's.replace("if level \x3c document.FormatLevelProposals {", "if false {")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
 mutate "a draft takes a proposal in another person's name" internal/pages/versions.go \
-  's.replace("if p.By != c.UserID {", "if false {")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
+  's.replace("if p.By != c.UserID \x26\x26 standings[p.ID].Author != p.By {", "if false \x26\x26 standings[p.ID].Author != p.By {")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
 mutate "a draft takes a new proposal while the part is off" internal/pages/versions.go \
-  's.replace("\t\tif !on {\n", "\t\tif !on \x26\x26 false {\n")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
+  's.replace("\tif !on {\n\t\treturn apperr.Invalid(\x22Suggest mode is off", "\tif !on \x26\x26 false {\n\t\treturn apperr.Invalid(\x22Suggest mode is off")' $app -run '^TestADraftThatHoldsAProposalIsKeptFromABrowserThatDoesNotKnowThem$'
 mutate "an approver sees the proposals of a draft" internal/pages/approvals.go \
   's.replace("\t\tdoc, err = withoutProposals(doc)\n", "")' $app -run '^TestAnApprovalRoundAsksAboutADraftWithoutItsProposals$'
 mutate "suggest mode is turned on while an older release runs" internal/features/experimental.go \
@@ -4869,6 +4869,82 @@ mutate_web "the editor keeps the words of a rejected addition" src/components/ed
   's.replace("if (removesText) goes = true;", "if (removesText) goes = false;")' src/components/editor/proposals.test.ts
 mutate_web "the editor joins no paragraph break that goes" src/components/editor/proposals.ts \
   's.replace("tr.join(pos);", "tr.setNodeAttribute(pos, PROPOSAL_ATTRIBUTE, null);")' src/components/editor/proposals.test.ts
+# Suggest mode without the editing service (spec 105, wave SG5): people take turns on the shared
+# proposals of a page. Whoever is on an older generation is told whose would go, and chooses that for
+# exactly the shared text they were shown; what was decided since stays decided; a share is no
+# publish; a draft holds nobody else's name; and nothing goes when the service comes or goes.
+mutate "a person on an older generation is not told" internal/pages/share_proposals.go \
+  's.replace("if h.Generation == h.shared.Generation || h.replaces() {", "if true {")' $app -run '^TestAPersonOnAnOlderGenerationIsToldWhoseProposalsWouldGo$'
+mutate "a choice about one shared text counts for the next" internal/pages/share_proposals.go \
+  's.replace("h.Over != nil \x26\x26 *h.Over == h.shared.Generation", "h.Over != nil")' $app -run '^TestAPersonOnAnOlderGenerationIsToldWhoseProposalsWouldGo$'
+mutate "a decision made since is not told" internal/pages/share_proposals.go \
+  's.replace("if len(authors) == 0 \x26\x26 settled == 0 {", "if len(authors) == 0 {")' $app -run '^TestADecisionAgainstOneMadeSinceIsTold$'
+mutate "publishing anyway brings decided proposals back" internal/pages/share_proposals.go \
+  's.replace("if h.replaces() {\n\t\th.working", "if false {\n\t\th.working")' $app -run '^TestPublishingAnywayKeepsWhatWasDecidedSince$'
+mutate "a publish changes the page for someone told it would not" internal/pages/share_proposals.go \
+  's.replace("if h.Only \x26\x26 !same {", "if false \x26\x26 !same {")' $app -run '^TestSharingOnlyProposalsNeverPublishesATextThatDiffers$'
+mutate "a page takes more than 500 shared proposals" internal/pages/share_proposals.go \
+  's.replace("if len(found) > proposals.OpenLimit \x26\x26 len(found) > len(h.held) {", "if false {")' $app -run '^TestAPageHoldsAtMostFiveHundredSharedProposals$'
+mutate "a share closes proposals that only the shared draft holds" internal/pages/share_proposals.go \
+  's.replace("Elsewhere: func(id uuid.UUID) bool { return !held[id] },", "")' $app -run '^TestSharingDoesNotCloseProposalsThatOnlyTheSharedDraftHolds$'
+mutate "proposals published over are only closed, and nobody is told" internal/pages/share_proposals.go \
+  's.replace("ending = proposals.EndDropped", "ending = proposals.EndClosed")' $app -run '^TestTheAuthorsOfDroppedProposalsAreTold$'
+mutate "the shared text for someone who may only read" internal/pages/share_proposals.go \
+  's.replace("s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.PageEdit, uuid.Nil)", "s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil)")' $app -run '^TestOnlySomeoneWhoMayEditReadsOrChangesSharedProposals$'
+mutate "an older browser gets the shared text" internal/pages/share_proposals.go \
+  's.replace("if level \x3c document.FormatLevelProposals {", "if false {")' $app -run '^TestABrowserThatDoesNotKnowProposalsDoesNotGetTheSharedText$'
+mutate "a draft shows proposals of others to someone who may no longer edit" internal/pages/share_proposals.go \
+  's.replace("if !may.Allowed {", "if !may.Allowed \x26\x26 false {")' $app -run '^TestSomeoneWhoMayNoLongerEditReadsNoOneElsesProposalInTheirDraft$'
+mutate "a draft brings a decided proposal into the shared draft" internal/pages/share_proposals.go \
+  's.replace("return settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
+mutate "a publish that says nothing of proposals drops those of the draft" internal/pages/share_proposals.go \
+  's.replace("if in.Proposals != nil || s.together() || !document.HasProposals(working) {", "if true {")' $app -run '^TestTurningThePartOffKeepsEveryProposal$'
+mutate "a draft kept after a publish names someone else" internal/pages/share_proposals.go \
+  's.replace("if len(others) == 0 {\n\t\treturn n, nil", "if true {\n\t\treturn n, nil")' $app -run '^TestADraftKeptAfterAPublishHoldsNoProposalInAnothersName$'
+mutate "proposals are shared while the part is off" internal/pages/share_proposals.go \
+  's.replace("if !on {\n\t\treturn nil, apperr", "if !on \x26\x26 false {\n\t\treturn nil, apperr")' $app -run '^TestTurningThePartOffKeepsEveryProposal$'
+mutate "a draft is published past the shared draft" internal/pages/share_proposals.go \
+  's.replace("if s.together() {\n\t\treturn nil, apperr", "if false {\n\t\treturn nil, apperr")' $app -run '^TestADraftWithSharedProposalsIsNotPublishedPastTheSharedDraft$'
+mutate "the text the service left stays beside the shared one" internal/pages/share_proposals.go \
+  's.replace("return s.sharedDrafts.TakeOver(ctx, tx, h.pageID)", "return nil")' $app -run '^TestProposalsOfTheSharedDraftGoOnWhenTheServiceIsTakenAway$'
+mutate "a version does not name whose shared proposals it took" internal/pages/share_proposals.go \
+  's.replace("return s.sharedDrafts.NameAccepted(ctx, tx, h.caller, h.pageID, version)", "return nil")' $app -run '^TestTheNextPersonDecidesTheSharedProposals$'
+mutate "a scheduled publish leaves the proposals of the draft behind" internal/pages/schedule.go \
+  's.replace(", Proposals: text.proposals}", "}")' $app -run '^TestAScheduledPublishSharesTheProposalsOfTheDraft$'
+mutate "a draft gives a shared proposal another author" internal/pages/versions.go \
+  's.replace("standings[p.ID].Author != p.By {", "standings[p.ID].Author == uuid.Nil {")' $app -run '^TestNobodyIsNamedAsTheAuthorOfProposalsTheyDidNotMake$'
+mutate "an older tab makes a draft forget where it started" internal/pages/versions.go \
+  's.replace("COALESCE(EXCLUDED.proposal_generation, drafts.proposal_generation)", "EXCLUDED.proposal_generation")' $app -run '^TestADraftStartedFromSharedProposalsKeepsThemAndItsDecisions$'
+mutate "an older tab makes a draft forget its decisions" internal/pages/versions.go \
+  's.replace("COALESCE(EXCLUDED.proposal_decisions, drafts.proposal_decisions)", "EXCLUDED.proposal_decisions")' $app -run '^TestADraftStartedFromSharedProposalsKeepsThemAndItsDecisions$'
+mutate "shared proposals never reach the shared draft" internal/collab/collab.go \
+  's.replace("if shared.Document != nil {\n\t\treturn nil, nil", "if false {\n\t\treturn nil, nil")' $app -run '^TestASharedDocumentThatOnlyRepeatsAVersionMakesWayForSharedProposals$'
+mutate "words typed together are put aside for shared proposals" internal/collab/collab.go \
+  's.replace("if err != nil || ownWords {", "if err != nil {")' $app -run '^TestASharedDocumentThatOnlyRepeatsAVersionMakesWayForSharedProposals$'
+mutate "the shared draft closes shared proposals it never held" internal/proposals/texts.go \
+  's.replace("return absent[id] }", "return false }")' $app -run '^TestAStoreWithoutTheSharedProposalsDoesNotCloseThem$'
+mutate "the shared text is given up with an open proposal in it" internal/proposals/texts.go \
+  's.replace("if standing.Open {", "if false \x26\x26 standing.Open {")' $app -run '^TestAStoreWithoutTheSharedProposalsDoesNotCloseThem$'
+mutate "a token shares proposals" internal/httpapi/handlers_proposals.go \
+  's.replace("if p.ViaToken || p.Approved != nil {\n\t\treturn nil, \x26apperr", "if p.Approved != nil {\n\t\treturn nil, \x26apperr")' $app -run '^TestACredentialNeverSharesOrDecidesProposals$'
+mutate "an approved pending run shares proposals" internal/httpapi/handlers_proposals.go \
+  's.replace("if p.ViaToken || p.Approved != nil {\n\t\treturn nil, \x26apperr", "if p.ViaToken {\n\t\treturn nil, \x26apperr")' $httpapi -run '^TestOnlyABrowsersOwnRequestSharesProposals$'
+mutate "a decision is recorded before the text it changed is shared" internal/httpapi/handlers_proposals.go \
+  's.replace("by = proposals.AppliedInDraft", "by = proposals.AppliedInEditor")' $app -run '^TestADecisionIsRecordedOnlyWithTheTextItChanged$'
+mutate "a file of a shared proposal is offered for clearing" internal/attachments/details.go \
+  's.replace("\tOR EXISTS (SELECT 1 FROM page_proposal_texts t WHERE t.page_id = a.page_id AND t.document::text LIKE \x27%\x27 || a.id::text || \x27%\x27)\n", "")' $app -run '^TestAFileOfASharedProposalIsNotOfferedForClearing$'
+mutate "a reader hears of dropped proposals" internal/notify/fanout.go \
+  's.replace("Event: event, NeedsEdit: true}\n\treturn s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeProposalsDropped", "Event: event}\n\treturn s.deliverEvent(ctx, rowsFor(p.UserIDs, base, TypeProposalsDropped")' $app -run '^TestAnAuthorWhoMayOnlyReadIsNotToldOfProposals$'
+mutate "a proposed break with nothing before it stays" internal/document/proposals.go \
+  's.replace("if index == 0 {\n\t\tdelete(n.Attrs, AttrProposal)", "if false {\n\t\tdelete(n.Attrs, AttrProposal)")' ./internal/document/ -run '^TestABreakWithNothingBeforeItAnyMoreIsLeftOutAndTheTextIsTaken$'
+mutate_web "a draft passes for one that knows the shared proposals of now" src/components/editor/turns.ts \
+  's.replace("draft.proposal_generation ?? 0", "shared.generation")' src/components/editor/turns.test.ts
+mutate_web "a decision an Undo took back is sent" src/components/editor/turns.ts \
+  's.replace("ids.filter((id) => !written.includes(id));", "ids.filter((id) => written !== id);")' src/components/editor/turns.test.ts
+mutate_web "an earlier decision on a proposal is sent beside the last" src/components/editor/turns.ts \
+  's.replace("ids.filter((id) => !decided.has(id));", "ids.filter(() => decided.size >= 0);")' src/components/editor/turns.test.ts
+mutate_web "a text with an edit of its own is called a share" src/components/editor/turns.ts \
+  's.replace(".doc.eq(was);", ".doc.childCount >= was.childCount;")' src/components/editor/turns.test.ts
 mutate_web "the scope of Administration is offered to everyone" src/views/tokens-model.ts \
   's.replace("return TOKEN_SCOPES.filter((scope) => admin || !scope.startsWith(ADMIN_PREFIX));", "return [...TOKEN_SCOPES];")' src/views/tokens-model.test.ts
 mutate_web "Revoke all tokens shows with no token" src/views/tokens-model.ts \
@@ -7177,6 +7253,8 @@ mutate "the rule templates move to the page templates" internal/httpapi/scopes.g
   's.replace(/("GET \/api\/v1\/rule-templates":\s+)"automation:read"/, "$1\"template:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
 mutate "the decisions on proposals move to page:read" internal/httpapi/scopes.go \
   's.replace(/("POST \/api\/v1\/pages\/\{id\}\/proposals\/decisions":\s+)"page:write"/, "$1\"page:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
+mutate "the shared proposals of a page need only what a space needs" internal/httpapi/scopes.go \
+  's.replace(/("GET \/api\/v1\/pages\/\{id\}\/proposals\/shared":\s+)"page:read"/, "$1\"space:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
 mutate "a connection holds content:write beside what it was granted" internal/identity/tokens.go \
   's.replace("granted: GrantedScopes(stored),", "granted: GrantedScopes(append(stored, ScopeContentWrite)),")' $app -run '^TestAConnectionThatChangesSomethingStillNeedsTheScopeOfTheRoute$'
 mutate "a read-only instance leaves an assistant its exports" internal/httpapi/credentials.go \

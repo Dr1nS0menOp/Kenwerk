@@ -268,6 +268,20 @@ func TestTheAuthorsOfDroppedProposalsAreTold(t *testing.T) {
 	}
 }
 
+// Proposals are working text: someone who may only read the page hears nothing of them, not even
+// that their own from before went.
+func TestAnAuthorWhoMayOnlyReadIsNotToldOfProposals(t *testing.T) {
+	p := newTurns(t)
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id))))
+	p.owner.restrict(p.page, "edit", p.owner.id, p.bruno.id)
+	p.share(p.bruno, sharing(1, 0, proposing(added(proposalID(2), p.bruno.id)), "over_generation", 1))
+	p.wantState(proposalID(1), "dropped")
+	deliver(t, p.e)
+	if got := notificationCount(p.e, p.anna, "proposals_dropped"); got != 0 {
+		t.Fatalf("a reader heard %d times of working text", got)
+	}
+}
+
 func TestOneAnswerNamesBothTheNewVersionAndTheNewProposals(t *testing.T) {
 	p := newTurns(t)
 	doc := proposing(added(proposalID(1), p.anna.id))
@@ -388,9 +402,24 @@ func TestNobodyIsNamedAsTheAuthorOfProposalsTheyDidNotMake(t *testing.T) {
 	p.bruno.want(http.StatusBadRequest, "PUT", "/api/v1/pages/"+p.page+"/draft", map[string]any{"title": "Page", "document": forged, "base_version": 1, "level": 2})
 	p.e.wantRows(0, "SELECT count(*) FROM page_proposals")
 	p.share(p.anna, sharing(1, 0, forged))
-	// The author of a shared proposal cannot be changed either.
+	// The author of a shared proposal cannot be changed either, in a draft or in a share.
+	p.bruno.want(http.StatusBadRequest, "PUT", "/api/v1/pages/"+p.page+"/draft",
+		map[string]any{"title": "Page", "document": proposing(added(proposalID(1), p.owner.id)), "base_version": 1, "level": 2})
 	p.bruno.want(http.StatusBadRequest, "POST", "/api/v1/pages/"+p.page+"/publish", sharing(1, 1, proposing(added(proposalID(1), p.bruno.id))))
 	p.wantState(proposalID(1), "open")
+}
+
+// The draft a publish leaves behind is held to the same rule as one the person saved.
+func TestADraftKeptAfterAPublishHoldsNoProposalInAnothersName(t *testing.T) {
+	p := newTurns(t)
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id))))
+	doc := proposing(added(proposalID(1), p.anna.id), added(proposalID(2), p.anna.id), added(proposalID(3), p.bruno.id))
+	doc["content"] = append(doc["content"].([]any), para("Direct words.")["content"].([]any)...)
+	p.bruno.publish(p.page, "Page", 1, doc)
+	text := mustJSON(t, p.bruno.ok("GET", "/api/v1/pages/"+p.page+"/draft?level=2", nil)["document"])
+	if !strings.Contains(text, "word01") || strings.Contains(text, "word02") || !strings.Contains(text, "word03") {
+		t.Fatalf("draft: %s", text)
+	}
 }
 
 func TestAPublishThatSaysNothingOfProposalsLeavesTheSharedOnes(t *testing.T) {

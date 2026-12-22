@@ -2416,6 +2416,52 @@ test.describe('the look of every kind of screen', () => {
     await page.context().close();
   });
 
+  // Where the editing service is not installed, as here (spec 105, wave SG5).
+  test('the step that shares proposals, and the question when they changed since', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
+    const id = await publishedPage(page, spaceId, 'Visitors', 'Visitors report at the desk.');
+    const start = { type: 'text', text: 'Visitors report at the desk.' };
+    const proposed = (proposal: string, by: string, text: string) => ({
+      type: 'text',
+      text,
+      marks: [{ type: 'proposedInsertion', attrs: { id: proposal, by } }],
+    });
+    const share = (words: object, generation: number) => ({
+      title: 'Visitors',
+      document: { type: 'doc', content: [{ type: 'paragraph', content: [start, words] }] },
+      base_version: 1,
+      proposal_generation: generation,
+    });
+    const saved = await page.request.put(`/api/v1/pages/${id}/draft`, {
+      data: {
+        ...share(proposed('5a000000-0000-4000-8000-000000000001', readerId, ' They wear a badge.'), 0),
+        level: 2,
+      },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+    await page.goto(`/pages/${id}/edit`);
+    await expect(page.locator('.prose.editing ins.diff-ins')).toHaveText([' They wear a badge.']);
+    await page.getByRole('button', { name: 'Publish…', exact: true }).click();
+    const step = page.getByRole('dialog', { name: 'Share proposals', exact: true });
+    await expect(step).toBeVisible();
+    await picture(page, 'share-proposals-step');
+    await checkAccessibility(page);
+
+    const { api, close } = await adminRequest(browser);
+    const { user: me } = (await (await api.get('/api/v1/me')).json()) as { user: { id: string } };
+    const other = await api.post(`/api/v1/pages/${id}/publish`, {
+      data: share(proposed('5a000000-0000-4000-8000-000000000002', me.id, ' A colleague meets them.'), 0),
+    });
+    expect(other.ok(), await other.text()).toBeTruthy();
+    await step.getByRole('button', { name: 'Share proposals' }).click();
+    await expect(page.getByRole('dialog', { name: 'The proposals on this page changed' })).toBeVisible();
+    await picture(page, 'share-proposals-conflict');
+    await checkAccessibility(page);
+    await close();
+    await page.request.delete(`/api/v1/pages/${id}`);
+    await page.context().close();
+  });
+
   test('a folder with its pages, dark', async ({ browser }) => {
     const page = await newReaderPage(browser, 'dark');
     const space = (await (await page.request.get('/api/v1/space-keys/HANDBOOK')).json()) as {

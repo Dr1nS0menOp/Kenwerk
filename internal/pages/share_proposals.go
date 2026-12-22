@@ -370,6 +370,10 @@ func (s *Service) endDraft(ctx context.Context, tx pgx.Tx, c identity.Caller, in
 		_, err := tx.Exec(ctx, "DELETE FROM drafts WHERE page_id = $1 AND user_id = $2", made.ID, c.UserID)
 		return err
 	}
+	working, err := withoutForged(ctx, tx, c.UserID, made.ID, working)
+	if err != nil {
+		return err
+	}
 	raw, err := document.Marshal(working)
 	if err != nil {
 		return err
@@ -380,6 +384,37 @@ func (s *Service) endDraft(ctx context.Context, tx pgx.Tx, c identity.Caller, in
 			schema_version = EXCLUDED.schema_version, base_version = EXCLUDED.base_version, updated_at = now(), warned_at = NULL`,
 		made.ID, c.UserID, made.Title, raw, document.SchemaVersion, made.CurrentVersion)
 	return err
+}
+
+// withoutForged leaves out the proposals a text names another person for, unless that person shared
+// them on the page. The text of a publish is not held to that anywhere else when it shares nothing.
+func withoutForged(ctx context.Context, tx pgx.Tx, person, pageID uuid.UUID, n document.Node) (document.Node, error) {
+	others := map[string]uuid.UUID{}
+	ids := []uuid.UUID{}
+	for _, p := range document.Proposals(n) {
+		if p.By != person {
+			others[p.ID.String()] = p.By
+			ids = append(ids, p.ID)
+		}
+	}
+	standings, err := proposals.Standings(ctx, tx, pageID, ids)
+	if err != nil {
+		return document.Node{}, err
+	}
+	for id, standing := range standings {
+		if others[id.String()] == standing.Author {
+			delete(others, id.String())
+		}
+	}
+	if len(others) == 0 {
+		return n, nil
+	}
+	return document.Decide(n, func(id string) document.Outcome {
+		if _, forged := others[id]; forged {
+			return document.Reject
+		}
+		return document.Open
+	}), nil
 }
 
 // SharedProposals is the text the next editor starts from, for someone who may edit the page.

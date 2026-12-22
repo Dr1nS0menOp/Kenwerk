@@ -1,6 +1,6 @@
 # 105: Suggest mode: proposals in the text, which a person accepts or rejects
 
-Status: study and plan, 2026-11-29 (wave SG1). Wave SG2 built on 2026-11-30: the format, inert, and gate G1 passed (GO). Wave SG3 built on 2026-12-20: suggesting and deciding in the editor, where the editing service runs; gates G2, G3 and G4 are still open (section 12). Build waves SG4 to SG9 below.
+Status: study and plan, 2026-11-29 (wave SG1). Wave SG2 built on 2026-11-30: the format, inert, and gate G1 passed (GO). Wave SG3 built on 2026-12-20: suggesting and deciding in the editor, where the editing service runs; gates G2, G3 and G4 are still open (section 12). Wave SG5 built on 2026-12-22: sharing proposals in turns where the editing service is not installed. Build waves SG4 and SG6 to SG9 below.
 Phase: before 1.0, asked for by the product owner on 2026-11-29 as an exception to the feature freeze (ADR-043, recorded in ADR-054).
 
 For the product owner: section 16 holds twelve questions, each with a recommendation, and the answers given on 2026-11-29. Section 15 holds the 51 decisions made on the product owner's behalf, each of which may be overruled. Section 14 says how to try it.
@@ -98,7 +98,7 @@ Suggest mode covers pages and blog posts. Databases, whiteboards and live docume
 4. There is no setting per page in the first release (D5).
 5. Leaving the editor, publishing or a reload ends the visit; the next visit starts from the space's setting.
 6. A person who may only suggest (wave SG8) has no switch: their editor is always suggesting.
-7. Where the part `suggest_mode` is off, none of this is offered and its routes answer 404 `experimental_off`. Where the installation has no editing service and wave SG5 is not built yet, the tool is shown inactive with one line: suggesting needs editing together.
+7. Where the part `suggest_mode` is off, none of this is offered and its routes answer 404 `experimental_off`. Where the installation has no editing service, the tool works the same and people take turns (section 2.12).
 
 ### 2.2 What each kind of change becomes
 
@@ -192,7 +192,7 @@ A person who may edit the page sees one quiet line under the byline of the publi
 
 - **Publishing with open proposals is allowed.** The version is the working text without its open proposals: added content left out, removed content kept, formatting and settings as they were. What was accepted and what was typed directly is in it.
 - The publish step says how many proposals are open and that readers get the text without them. A person who may decide chooses there: **Leave them open** (the start), **Accept all, then publish**, or **Reject all, then publish**. `Ctrl Enter` publishes and leaves them open.
-- When the working text differs from the published text only by open proposals, there is nothing to publish. With the editing service, Publish says so. Without it, the button reads **Share proposals** (section 2.12).
+- When the working text differs from the published text only by open proposals, there is nothing to publish. With the editing service, Publish says so. Without it, the step reads **Share proposals** (section 2.12, D84).
 - After publishing, the open proposals are still in the working text, for the next visit.
 - **The version names everyone whose accepted proposal is in it**, beside the people who typed (COL-092), so contributors (PAG-106) count them.
 - Scheduled publishing (PAG-026) publishes the working text of that moment in the same way.
@@ -241,12 +241,13 @@ A person who may edit the page sees one quiet line under the byline of the publi
 Without the editing service every person has a private draft, and there is no text that several people share. Tracked changes need such a text. Wave SG5 gives a page one: the **shared proposals** of the page, kept on the server beside its versions.
 
 1. A person turns on Suggest changes and edits. Their draft holds their proposals, and is private as always.
-2. **Publish** reads **Share proposals** when the draft differs from the published text only by proposals. The step says: "Your 5 proposals go to the people who can edit this page. The published page does not change." When the draft also holds direct edits, Publish publishes those and shares the proposals in one step.
+2. The step that **Publish** opens reads **Share proposals** when the draft differs from the published text only by proposals (D84). It says: "5 proposals go to the people who can edit this page. The published page does not change." When the draft also holds direct edits, Publish publishes those and shares the proposals in one step.
 3. The next person who opens the editor, and has no draft of their own, starts from the published text with the shared proposals in it. They decide, add proposals of their own, and publish or share in turn.
 4. **People take turns, as with all editing without the service.** If someone else published or shared proposals in between, the person is told at their own publish, with the choices of today (PAG-023): compare, keep editing, or publish anyway. Publish anyway replaces the shared proposals with those of this draft; the step names how many proposals of which people would be left out, only a person who may decide can do it, and their authors are told.
-5. When the editing service is installed later, the first person to open a page moves its shared proposals into the shared draft.
+5. Accepting and rejecting change the person's own draft. The others see it once that person shares or publishes (D75).
+6. When the editing service is installed later, the first person to open a page moves its shared proposals into the shared draft (D81). When it is taken away later, the next person starts from what was last typed together, if that holds proposals (D82). Neither way loses a proposal.
 
-Whether the product owner wants this wave is question 2. Without it, suggest mode is offered only where the editing service runs.
+The product owner answered question 2 with yes.
 
 ### 2.13 Proposals made outside the editor
 
@@ -277,7 +278,7 @@ No grant means no access. Every check is in the module (`permissions.Require...`
 | Accept or reject | A person who may edit the page | Also their own proposal (D26). An edit restriction that excludes a person stops deciding, as it stops editing |
 | Withdraw a proposal | Its author, while they may still view the page | |
 | Comment on a proposal | A person who may see the proposal and holds `comment.add` | |
-| Share proposals without the editing service (SG5) | A person who may edit the page | "Publish anyway" over other people's proposals needs the same right and names them |
+| Share proposals without the editing service (SG5) | A person who may edit the page | "Publish anyway" over other people's proposals needs the same right and names them. Whoever may only view gets `403` and no number or name; whoever may not view gets `404` |
 | Suggest without the right to edit (SG8) | A person who holds the new space permission **Suggest changes** (`page.suggest`) and may view the page | They see their own proposals only |
 | Set "Edits start as proposals" for a space | `space.administer` | Audited with what changed (spec 090) |
 | Turn the part `suggest_mode` on or off | An administrator, in a signed-in session | As every experimental part (spec 069, ADR-052) |
@@ -429,7 +430,7 @@ Indexes: `(page_id)` for the states `open`, `waiting` and `unplaced`; `(author_i
 6. `before`, `after` and `kind` are rewritten only when they changed.
 7. While the part is off, a store that brings a new id is refused: what is stored is kept, and nothing is added.
 
-**`page_proposal_texts`** (wave SG5, only used without the editing service): `page_id`, `base_version`, `generation`, `title`, `document`, `updated_by`, `updated_at`: the published text with the shared proposals in it. `drafts` gains `proposal_generation`, the generation a draft started from.
+**`page_proposal_texts`** (wave SG5, only used without the editing service): `page_id`, `base_version`, `generation`, `title`, `document`, `updated_by`, `updated_at`: the published text with the shared proposals in it. `document` is null when nothing is shared (D74). `drafts` gains `proposal_generation`, the generation a draft started from, and `proposal_decisions`, what its writer decided (D75).
 
 Decided rows are removed after 90 days by a worker's task (D22). Comment threads on them keep their own quote and stay.
 
@@ -478,7 +479,8 @@ Every route goes through `httpapi.Router` with its rule and has one scope in `ro
 | `DELETE /pages/{id}/proposals/{proposal}` | authenticated; the module asks that the caller is its author and may view the page, and of an assistant that the proposal was made through an assistant's credential | `content:write` | no | SG6 | Withdraws one's own proposal |
 | `PATCH /pages/{id}/proposals-closed` | object:`page.edit` | `content:write` | no | SG8 | Closes or opens the page for proposals from people who may not edit it |
 | `GET /me/proposals` | authenticated | `content:read` | no | SG8 | The caller's own proposals on every page, with what became of them |
-| `POST /pages/{id}/publish` (exists) | object:`page.edit` | `content:write` | no | SG3, SG5 | Takes a text with proposals and publishes it without them. Without the editing service it also shares them, takes `proposal_generation`, and answers `"published": false` when only proposals were shared. Refused to an assistant under Assistants only propose |
+| `GET /pages/{id}/proposals/shared` | object:`page.edit` | `content:read` | no | SG5 | The shared text where the editing service is not installed: `generation`, `base_version`, `title` and `document` (null when nothing is shared). Takes `level`, as a draft does |
+| `POST /pages/{id}/publish` (exists) | object:`page.edit` | `content:write` | no | SG3, SG5 | Takes a text with proposals and publishes it without them. Without the editing service it also shares them, takes `proposal_generation`, `over_generation`, `only_proposals` and `proposal_decisions` from a signed-in browser only (D80), and answers `"published": false` when only proposals were shared. Refused to an assistant under Assistants only propose |
 | `PUT /pages/{id}/draft` (exists) | object:`page.edit`; from SG8 also `page.suggest`, for a private copy | `content:write` | no | SG2 | Takes and keeps a text with proposals, with `level` |
 | `POST /pages/{id}/comments` (exists) | object:`comment.add` | `content:write` | no | SG4 | An anchor of kind `proposal` with the proposal's id; the module asks that the caller may see the proposal |
 | The settings of a space (exists) | `space.administer` | `spaces:manage` | no | SG4 | `edits_start_as_proposals` |
@@ -553,7 +555,7 @@ Everything is built from the frames, components and tokens of `docs/design/READM
 - **The strip.** While Suggest changes is on, the lozenge **Suggesting** follows the title, after Unpublished changes. It is words, so the mode shows without colour and at every width.
 - **The title.** While suggesting, the title field is read-only, with one muted line under it (until wave SG7).
 - **Tools that do not work while suggesting** (section 2.2) stay in their place, inactive, with the line that says why, as a button whose form is incomplete does (ADM-094).
-- **The part is on and the installation has no way to share proposals** (no editing service, wave SG5 not built): Suggest changes is inactive and says that it needs editing together (the state of ADM-115).
+- **The part is on and the installation has no editing service:** Suggest changes works as with it, and people take turns (section 2.12, D84).
 
 ### 6.2 Proposals in the text
 
@@ -659,7 +661,7 @@ All expand, each in its wave, numbered when it is built. None rewrites a table (
 | Wave | Migration |
 |---|---|
 | SG2 | `page_proposals` with its indexes and the grants of the application role |
-| SG5 | `page_proposal_texts`; `drafts.proposal_generation`, a nullable column without a default |
+| SG5 | `page_proposal_texts`; `drafts.proposal_generation` and `drafts.proposal_decisions`, nullable columns without a default |
 | SG8 | The `perm_*` functions with `page.suggest`; `pages.proposals_closed`, a boolean with a constant default |
 
 `collab_documents` does not change, unless the measurement of section 7 asks for its flag. No document is rewritten: a text without proposals is the same bytes as before.
@@ -975,6 +977,18 @@ Each was decided on the product owner's behalf on 2026-11-29, and each may be ov
 | D71 | **Restoring a version waits while suggesting,** with a line that says so; the title is read-only with a muted line under it (section 6.1). Importing a Word file and merging, splitting or sorting cells are not made inactive in SG3: what they change falls to a replacement or to a refusal | A whole version as one replacement; the other tools inactive | One proposal the size of the page would bury every other one and could only be taken or left whole. The other tools change one block or one table, which a replacement shows well; whatever the rewriting cannot express becomes a replacement or a refusal, never a silent edit |
 | D72 | **The line on the published page counts what the index knows,** which follows the shared draft at each store (within a few seconds) | Count in the shared document | The page view has no shared document; the index is the server's record |
 | D73 | **One's own new block stays one addition whatever it is turned into** (a markdown shortcut, a table put in it), and **what the editor itself adds after one's own edit** (the empty paragraph it keeps after a closing table) **becomes one's own addition** too | Leave the editor's own additions plain | Both were found in the browser: rejecting everything left empty paragraphs behind, so the text did not come back as it was |
+| D74 | **The shared text keeps its row and its generation for ever,** also when nothing is shared any more: then `document` is null. The generation only rises | Delete the row when the last proposal is decided | A draft that started at generation 3 must not meet a new row at generation 3 that holds something else |
+| D75 | **Decisions travel with the text.** Without the editing service, accepting and rejecting change the person's own draft; `drafts.proposal_decisions` keeps them, and the publish or share that carries the text records them. A report on its own is answered `409 decisions_come_with_the_text` | Record each decision at once, as with the service | The shared text would still show the proposal as open, and a draft thrown away would leave decisions nobody applied |
+| D76 | **Publish anyway names the generation the person was shown** (`over_generation`). When someone shares again while the dialog stands open, they are told again. Overwriting a version (`overwrite`) says nothing of proposals | One flag for both | A choice made about one text is not a choice about the next |
+| D77 | **The warning comes only when something is at stake:** a proposal of the shared text would be left out or go back to an older wording, or a proposal this text holds or decides was decided since. Otherwise an older generation is no conflict | A conflict at every newer generation | A colleague who only added a proposal that this text also holds took nothing away |
+| D78 | **Publishing anyway keeps what was decided since.** A proposal of someone else that was accepted is accepted in this text too, and one that was rejected, withdrawn or closed goes. The person's own may come back, as their author may propose again | Bring them back open | The index would refuse the text, or a decision would be undone in silence |
+| D79 | **Only proposals** means: the title and the text without its proposals are those of the version the draft started from. The browser that said "The published page does not change" sends `only_proposals`, and the server refuses (`409 not_only_proposals`) when its own comparison finds a difference | Trust the browser, or make a version anyway | The promise is made in words before the person presses the button |
+| D80 | **A publish that says nothing of proposals leaves the shared ones as they are** (as D25), and keeps the proposals of that person's draft in the draft. This is what the API, a credential, an older browser and an installation with the part off send. Only a signed-in browser's own request shares or decides (`400 proposals_from_a_browser_only`) | Take the proposals of any publish | A script would share or drop proposals in the name of a person who never saw them |
+| D81 | **When the editing service comes later,** the first browser fills the shared draft from the shared proposals. A shared draft from before that only repeats a version makes way for them; one with words of its own is never put aside, and the editor offers to bring the shared proposals in. Until the shared draft holds them or someone decided them, no store closes them. A private draft with proposals is brought in by hand, as every private draft, without what was decided since | Write the shared draft on the server at once | The server cannot make a shared document before SG6, and two texts that both hold words cannot be merged without a person |
+| D82 | **When the editing service goes later,** the text it last stored is what the next person starts from, if it holds open proposals, and the first share takes it over. The warning says that it also holds words typed together that were never published | Leave it behind | Its proposals are open in the index and would be shown nowhere |
+| D83 | **A proposed paragraph break with nothing before it any more is left out** by the working gate, instead of refusing the text | Refuse the text | Deleting the block before it, or accepting that it goes, is an ordinary act and must not stop anyone's text from being stored |
+| D84 | **The step says Share proposals, not the button in the strip.** Suggest changes shows without the editing service as with it. The strip keeps Publish, and the step it opens has the title and the button Share proposals, and no summary, status or date, while only proposals or decisions would be shared. This settles what D61 left open | The word on the strip's button, or the inactive tool of section 6.1 | The text would be compared with the published page at every key; the step compares once, when it opens |
+| D85 | **Someone who published over shared proposals is told whose, and the authors are told by a notification of its own kind,** `proposals_dropped`, in the app and without a choice, as `schedule_failed` (spec 106, D10). An author who may no longer edit the page hears nothing. The mail and the other kinds stay with SG4 | Wait for SG4 | Words of a person that go without a word to them are what this wave must prevent |
 
 ## 16. Questions only the product owner can answer
 
