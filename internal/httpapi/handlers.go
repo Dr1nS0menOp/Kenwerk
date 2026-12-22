@@ -62,6 +62,7 @@ func (s *Server) registerRoutes() {
 	s.registerTogetherRoutes()
 	s.registerMailRoutes()
 	s.registerConnectionRoutes()
+	s.registerNextcloudRoutes()
 	s.registerSavedBlockRoutes()
 	s.registerIdentityRoutes()
 	s.registerProviderOnlyRoutes()
@@ -161,6 +162,14 @@ func identityKey(email string) string {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	// A round trip through Nextcloud that the person left open ends with the session, so no one who
+	// signs in next on this browser finishes it (spec 127, D54).
+	if s.deps.Nextcloud != nil {
+		if err := s.deps.Nextcloud.EndRoundTrips(r.Context(), PrincipalFrom(r.Context()).User.ID); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+	}
 	if err := s.deps.Identity.Logout(r.Context(), *PrincipalFrom(r.Context()), metaFrom(r)); err != nil {
 		s.internalError(w, r, err)
 		return
@@ -244,6 +253,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"guided_templates":  slices.Contains(experimental.On, features.ExperimentalGuidedTemplates),
 		"security_overview": slices.Contains(experimental.On, features.ExperimentalSecurityOverview),
 		"header_footer":     slices.Contains(experimental.On, features.ExperimentalHeaderFooter),
+		"nextcloud":         slices.Contains(experimental.On, features.ExperimentalNextcloud),
 		// On whether a scanner answers or not: a scanner that is down holds files, never lets them out (spec 111).
 		"virus_scanner": slices.Contains(experimental.On, features.ExperimentalVirusScanner),
 		// The cards are a way of showing rules, so they are on only while rules are (spec 091).

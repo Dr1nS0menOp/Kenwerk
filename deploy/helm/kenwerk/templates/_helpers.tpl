@@ -276,6 +276,14 @@ securityContext:
           name: {{ $root.Values.existingSecret }}
           key: metrics-token
           optional: true
+    # When set, the client secret of the Nextcloud connection comes from here and the screen only
+    # shows that it is set (spec 127, D50).
+    - name: KENWERK_NEXTCLOUD_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: {{ $root.Values.existingSecret }}
+          key: nextcloud-client-secret
+          optional: true
     {{- if $root.Values.pdfHelper.enabled }}
     {{- include "kenwerk.helperEnv" (dict "root" $root "name" "pdf" "prefix" "KENWERK_PDF" "section" $root.Values.pdfHelper) | nindent 4 }}
     {{- end }}

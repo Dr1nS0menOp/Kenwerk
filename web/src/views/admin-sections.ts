@@ -45,7 +45,7 @@ export type AdminWidth = 'column' | 'full';
 /** The experimental parts that hide a section while they are off (spec 069, D8). */
 type ExperimentalPart = keyof Pick<
   Capabilities,
-  'automation' | 'bundles' | 'header_footer' | 'security_overview' | 'virus_scanner'
+  'automation' | 'bundles' | 'header_footer' | 'security_overview' | 'virus_scanner' | 'nextcloud'
 >;
 
 export type AdminIcon = (props: { size?: number }) => ReactElement;
@@ -120,6 +120,14 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'rules', group: 'admin-instance', width: 'column', doc: REGULATED },
   { id: 'organising', group: 'admin-instance', width: 'column', doc: ADMIN_GUIDE },
   { id: 'mail', group: 'admin-instance', width: 'column', doc: ADMIN_GUIDE },
+  // The connection to an existing Nextcloud (spec 127, D24).
+  {
+    id: 'connections',
+    group: 'admin-instance',
+    width: 'column',
+    experimental: 'nextcloud',
+    doc: 'operations/nextcloud.md',
+  },
   { id: 'templates', group: 'admin-instance', width: 'column', doc: 'operations/templates.md' },
   { id: 'control', group: 'admin-instance', width: 'column', doc: REGULATED },
   {

@@ -50,6 +50,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/mail"
+	"github.com/kenwerk/kenwerk/internal/nextcloud"
 	"github.com/kenwerk/kenwerk/internal/notify"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/outward"
@@ -150,23 +151,25 @@ type App struct {
 	sso        *sso.Switch
 	// connections are the outside services in force (spec 101).
 	connections *connections.Service
-	comments    *comments.Service
-	watches     *watches.Service
-	tasks       *tasks.Service
-	failures    *failures.Service
-	setup       *setup.Service
-	notify      *notify.Service
-	backups     *backups.Service
-	worktasks   *worktask.Service
-	mail        *mail.Service
-	sharing     *sharing.Service
-	feed        *feed.Service
-	keyring     *keys.Keyring
-	nodeID      uuid.UUID
-	api         *httpapi.Server
-	instanceID  uuid.UUID
-	migrations  []db.Migration
-	draining    atomic.Bool
+	// nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
+	nextcloud  *nextcloud.Service
+	comments   *comments.Service
+	watches    *watches.Service
+	tasks      *tasks.Service
+	failures   *failures.Service
+	setup      *setup.Service
+	notify     *notify.Service
+	backups    *backups.Service
+	worktasks  *worktask.Service
+	mail       *mail.Service
+	sharing    *sharing.Service
+	feed       *feed.Service
+	keyring    *keys.Keyring
+	nodeID     uuid.UUID
+	api        *httpapi.Server
+	instanceID uuid.UUID
+	migrations []db.Migration
+	draining   atomic.Bool
 	// healthCache keeps the facts of the health checks for 30 seconds (spec 051).
 	healthCache healthCache
 	// security keeps the security overview as long as the health facts it rests on (spec 088).
@@ -388,6 +391,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.scim = scim.NewService(a.pools, a.identity, cfg.PublicOrigin(), log)
 	a.sso = sso.NewSwitch(a.pools, a.identity)
 	a.useConnections(ctx)
+	a.useNextcloud()
 	if a.assistants, err = a.newAssistants(cfg, log); err != nil {
 		a.Close()
 		return nil, err
@@ -402,7 +406,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pools, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
 			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
-			SCIM: a.scim, SSO: a.sso, Connections: a.connections, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
+			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			Proposals: proposals.NewService(a.pools, a.perms), SystemStatus: a.SystemStatus,

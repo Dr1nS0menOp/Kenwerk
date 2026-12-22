@@ -522,7 +522,7 @@ mutate "the app role can change audit events" internal/db/db.go \
 mutate "contract migrations ignore older nodes" internal/app/ops.go \
   's.replace("if oldest < pending[len(pending)-1].Version {", "if oldest < 0 {")' $app -run TestContract
 mutate "disabled users keep their sessions" internal/identity/users.go \
-  's.replace("if _, err := tx.Exec(ctx, \"DELETE FROM sessions WHERE user_id = $1\", id); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif err := s.keepsAnAdministrator", "if err := s.keepsAnAdministrator")' $app -run TestAdminUserManagement
+  's.replace("\tif _, err := tx.Exec(ctx, \"DELETE FROM sessions WHERE user_id = $1\", id); err != nil {\n\t\treturn err\n\t}\n\t_, err := tx.Exec(ctx, \"DELETE FROM tool_accounts", "\t_, err := tx.Exec(ctx, \"DELETE FROM tool_accounts")' $app -run TestAdminUserManagement
 
 mutate "links reveal hidden pages" internal/pages/details.go \
   's.replace("return `JOIN perm_listed_pages($1, ` + spaces + `) v ON v.page_id = p.id", "return `JOIN (SELECT $1::uuid AS u, ` + spaces + `::uuid[] AS c) v ON true")' $app -run TestDetailsNeverRevealHiddenPages
@@ -7183,6 +7183,111 @@ mutate "a read-only instance leaves an assistant its exports" internal/httpapi/c
   's.replace("\tcase mode == settings.AssistantsReadOnly \x26\x26 identity.ScopeIs(scope, identity.ClassExports):\n", "\tcase false:\n")' $app -run '^TestAReadOnlyInstanceRefusesAnAssistantEveryExport$'
 mutate "describe_api offers a route only by its granular scope" internal/mcp/catalogue_api.go \
   's.replace(" || slices.Contains(held, r.ClassicScope)", "")' $app -run '^TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches$'
+
+# Wave NC1: the outward exception of one Nextcloud host, the flow cookie, the refresh under a lease,
+# and the tokens that go when the connection moves or the person leaves.
+mutate "the client of a connection follows a redirect" internal/outward/host.go \
+  's.replace("CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },", "")' ./internal/outward/ -run '^TestTheClientOfAConnectionFollowsNoRedirect$'
+mutate "a connection on the internal network reaches this machine" internal/outward/host.go \
+  's.replace("\t\treturn !c.o.RefuseLoopback\n", "\t\treturn true\n")' ./internal/outward/ -run '^(TestTheExceptionOfOneHostReachesPrivateButNeverTheMachine|TestTheHostOfAConnectionThatResolvesToTheMachineIsRefused)$'
+mutate "a connection on the internal network reaches any address" internal/outward/host.go \
+  's.replace("\t\treturn isPublic(a) || private\n", "\t\treturn a.IsValid()\n")' ./internal/outward/ -run '^TestTheExceptionOfOneHostReachesPrivateButNeverTheMachine$'
+mutate "the client of a connection sends to another host" internal/outward/host.go \
+  's.replace("if err != nil || req.URL.Scheme != h.c.scheme || net.JoinHostPort(host, portOf(req.URL)) != h.c.hostPort {", "if err != nil || net.JoinHostPort(host, portOf(req.URL)) == \"\" {")' ./internal/outward/ -run '^TestTheClientOfAConnectionTalksToItsHostOnly$'
+mutate "the client of a connection dials another host" internal/outward/host.go \
+  's.replace("if err != nil || net.JoinHostPort(canonical, port) != c.hostPort || strings.HasPrefix(c.hostPort, \":\") {", "if err != nil || net.JoinHostPort(canonical, port) == \"\" || strings.HasPrefix(c.hostPort, \":\") {")' ./internal/outward/ -run '^(TestTheClientOfAConnectionTalksToItsHostOnly|TestTheExceptionDoesNotOpenPrivateAddressesForOtherCalls)$'
+mutate "a return is taken without its flow cookie" internal/nextcloud/link.go \
+  's.replace("if in.Binding == \"\" || subtle.ConstantTimeCompare([]byte(in.Binding), []byte(f.Binding)) != 1 {", "if in.Binding == \"\" || subtle.ConstantTimeCompare([]byte(in.Binding), []byte(f.Binding)) == 2 {")' ./internal/nextcloud/ -run '^TestAReturnWithAForeignFlowCookieIsRefused$'
+mutate "the return of a check needs no system administrator" internal/nextcloud/link.go \
+  's.replace("\t\tif err != nil || ok {\n\t\t\treturn \"\", err", "\t\tif err != nil || ok || !ok {\n\t\t\treturn \"\", err")' ./internal/nextcloud/ -run '^TestTheReturnOfACheckNeedsASystemAdministrator$'
+mutate "a link stores its account for a connection that moved" internal/nextcloud/confirm.go \
+  's.replace("if address != conn.Address || clientID != conn.ClientID {", "if false {")' ./internal/nextcloud/ -run '^TestAChangeCommittingWhileTheLinkIsStoredRefusesIt$'
+mutate "a link stores its account for a person who left" internal/nextcloud/confirm.go \
+  's.replace("\terr = s.MayLink(ctx, tx, person, conn)\n", "\terr = nil\n")' ./internal/nextcloud/ -run '^(TestALinkFinishingAfterTheWorldChangedStoresNothing|TestAChangeCommittingWhileTheLinkIsStoredRefusesIt)$'
+mutate "two nodes refresh at once" internal/nextcloud/token.go \
+  's.replace(" AND (refreshing_until IS NULL OR refreshing_until < now())", "")' ./internal/nextcloud/ -run '^(TestTwoNodesRefreshingAtOnceSpendTheRefreshTokenOnce|TestNoRowLockIsHeldWhileNextcloudAnswersARefresh)$'
+mutate "a node writes its pair after its lease ran out" internal/nextcloud/token.go \
+  's.replace("AND connection_id = $2 AND refreshing_until = $6`,", "AND connection_id = $2 AND $6::timestamptz IS NOT NULL`,")' ./internal/nextcloud/ -run '^TestANodeWhoseLeaseWasTakenOverWritesNothing$'
+mutate "any failed refresh asks to link again" internal/nextcloud/token.go \
+  's.replace("\tcase reasonInvalidGrant:\n\t\treturn \"\", s.markRelink(", "\tcase reasonInvalidGrant, reasonRefused, reasonUnreachable:\n\t\treturn \"\", s.markRelink(")' ./internal/nextcloud/ -run '^TestAnUnreachableNextcloudDoesNotAskToLinkAgain$'
+mutate "a connection that moved keeps its accounts" internal/nextcloud/connection.go \
+  's.replace("\tif moved {\n\t\ttag, err := tx.Exec(", "\tif false {\n\t\ttag, err := tx.Exec(")' ./internal/nextcloud/ -run '^TestMovingTheConnectionNeedsTheSecretAndRemovesTheAccounts$'
+mutate "a disabled person keeps the tokens of linked tools" internal/identity/users.go \
+  's.replace("\t_, err := tx.Exec(ctx, \"DELETE FROM tool_accounts WHERE user_id = $1\", id)\n\treturn err", "\treturn nil")' $app -run '^TestLeavingDeletesTheTokensOfLinkedTools$'
+mutate "an expired account keeps the tokens of linked tools" internal/identity/lifecycle.go \
+  's.replace("\"DELETE FROM tool_accounts WHERE user_id = ANY($1)\", ended)", "\"SELECT $1::uuid[]\", ended)")' $app -run '^TestLeavingDeletesTheTokensOfLinkedTools$'
+mutate "the Nextcloud routes answer while their part is off" internal/httpapi/handlers_nextcloud.go \
+  's.replace("return s.experimental(features.ExperimentalNextcloud, next)", "_ = features.ExperimentalNextcloud\n\t\treturn next")' $app -run '^TestNextcloudAnswersNotFoundWhileItsExperimentalPartIsOff$'
+# Wave NC1, review findings fixed: the address fence, the confirmation from the session, the lease
+# guards, the slots of a node, PKCE, and the sealed columns.
+mutate "a connection in plain http reaches the internet" internal/outward/host.go \
+  's.replace("\t\treturn c.internal && private\n", "\t\treturn c.internal\n")' ./internal/outward/ -run '^TestPlainHTTPNeedsTheInstanceWideSettingAndTheInternalNetwork$'
+mutate "plain http needs only the setting of the instance" internal/outward/host.go \
+  's.replace("scheme == \"http\" && internal && s.options.AllowPrivate", "scheme == \"http\" && s.options.AllowPrivate")' ./internal/outward/ -run '^TestPlainHTTPNeedsTheInstanceWideSettingAndTheInternalNetwork$'
+mutate "a connection off the internal network reaches private addresses" internal/outward/host.go \
+  's.replace("\tdefault:\n\t\treturn isPublic(a)\n", "\tdefault:\n\t\treturn isPublic(a) || private\n")' ./internal/outward/ -run '^TestAConnectionOffTheInternalNetworkReachesOnlyTheInternetWhateverTheInstanceAllows$'
+mutate "a connection moves while the operator holds the secret" internal/nextcloud/connection.go \
+  's.replace("\t\tif moved {\n\t\t\treturn nil, errMovedUnderLock", "\t\tif false {\n\t\t\treturn nil, errMovedUnderLock")' ./internal/nextcloud/ -run '^TestAConnectionDoesNotMoveWhileTheOperatorHoldsTheSecret$'
+mutate "another person confirms a waiting link" internal/nextcloud/confirm.go \
+  's.replace("if *person == c.UserID {", "if *person == c.UserID || true {")' ./internal/nextcloud/ -run '^(TestAnotherPersonOnTheSameBrowserCannotTakeTheLink|TestATossedFlowCookieLinksNothingToTheVictim)$'
+mutate "a link is stored without holding the connection" internal/nextcloud/confirm.go \
+  's.replace("WHERE id = $1 FOR SHARE\", conn.ID)", "WHERE id = $1\", conn.ID)")' ./internal/nextcloud/ -run '^TestAChangeCommittingWhileTheLinkIsStoredRefusesIt$'
+mutate "a link is stored without holding the person" internal/nextcloud/confirm.go \
+  's.replace("SELECT 1 FROM users WHERE id = $1 FOR SHARE\", person)", "SELECT 1 FROM users WHERE id = $1\", person)")' ./internal/nextcloud/ -run '^TestAChangeCommittingWhileTheLinkIsStoredRefusesIt$'
+mutate "a new link keeps the lease of a refresh" internal/nextcloud/confirm.go \
+  's.replace("access_expires_at = EXCLUDED.access_expires_at, refreshing_until = NULL, needs_relink", "access_expires_at = EXCLUDED.access_expires_at, needs_relink")' ./internal/nextcloud/ -run '^TestALinkDuringARefreshIsNotOverwritten$'
+mutate "a return is taken for a connection added again" internal/nextcloud/link.go \
+  's.replace("return conn.ID.String() == f.Connection && conn.Address", "return conn.Address")' ./internal/nextcloud/ -run '^(TestAWaitingLinkIsConfirmedOnlyForItsOwnConnection|TestALinkStartedForAnotherConnectionIsRefused)$'
+mutate "a return is taken for another address" internal/nextcloud/link.go \
+  's.replace("conn.Address == f.Address && conn.ClientID == f.ClientID", "true")' ./internal/nextcloud/ -run '^(TestAWaitingLinkIsConfirmedOnlyForItsOwnConnection|TestAReturnAfterTheAddressChangedIsRefused)$'
+mutate "the sign-in carries no PKCE challenge" internal/nextcloud/link.go \
+  's.replace("oauth2.S256ChallengeOption(f.Verifier)", "oauth2.SetAuthURLParam(\"code_challenge\", f.Verifier)")' ./internal/nextcloud/ -run '^TestUnlinkingDeletesTheTokens$'
+mutate "the exchange sends no PKCE verifier" internal/nextcloud/remote.go \
+  's.replace("oauth2.VerifierOption(g.verifier)", "oauth2.SetAuthURLParam(\"code_check\", g.verifier)")' ./internal/nextcloud/ -run '^TestUnlinkingDeletesTheTokens$'
+mutate "a refresh that keeps the old refresh token is stored" internal/nextcloud/remote.go \
+  's.replace("if pair.refresh == refreshToken {", "if false {")' ./internal/nextcloud/ -run '^TestARefreshThatKeepsTheOldRefreshTokenStoresNothing$'
+mutate "Connected tools offers an account the person may no longer use" internal/nextcloud/link.go \
+  's.replace("\tcase isForbidden(err):\n\t\tmayLink = false", "\tcase isForbidden(err):\n\t\tmayLink = true")' ./internal/nextcloud/ -run '^TestAPersonNoLongerLetInCannotUseTheirAccount$'
+mutate "a person no longer let in cannot see their account to unlink it" internal/nextcloud/link.go \
+  's.replace("if !mayLink && account == nil {", "if !mayLink {")' ./internal/nextcloud/ -run '^(TestAPersonNoLongerLetInCannotUseTheirAccount|TestAPersonNoLongerLetInCanUnlinkTheirAccount)$'
+mutate "Connected tools shows the tool to a guest without an account" internal/nextcloud/link.go \
+  's.replace("if !mayLink && account == nil {", "if false {")' ./internal/nextcloud/ -run '^TestConnectedToolsShowsWhatThePersonMayLink$'
+mutate "a person no longer let in uses their account" internal/nextcloud/token.go \
+  's.replace("\tif err := s.MayLink(ctx, s.pool, person, conn); err != nil {\n\t\treturn \"\", err", "\tif err := s.MayLink(ctx, s.pool, person, conn); err == errNotLinked {\n\t\treturn \"\", err")' ./internal/nextcloud/ -run '^TestAPersonNoLongerLetInCannotUseTheirAccount$'
+mutate "a request that ends stops its refresh" internal/nextcloud/token.go \
+  's.replace("context.WithTimeout(context.WithoutCancel(ctx), spendTimeout)", "context.WithTimeout(ctx, spendTimeout)")' ./internal/nextcloud/ -run '^TestARequestThatEndsDuringARefreshStillStoresTheNewPair$'
+mutate "a request waiting for another node holds a slot" internal/nextcloud/token.go \
+  's.replace("\tif errors.Is(err, pgx.ErrNoRows) {\n\t\t<-s.refreshing\n\t\treturn s.awaitOther(ctx, conn, person)\n\t}\n\tdefer func() { <-s.refreshing }()", "\tdefer func() { <-s.refreshing }()\n\tif errors.Is(err, pgx.ErrNoRows) {\n\t\treturn s.awaitOther(ctx, conn, person)\n\t}")' ./internal/nextcloud/ -run '^TestWaitingForAnotherNodeHoldsNoSlot$'
+mutate "a node runs more refreshes at once" internal/nextcloud/nextcloud.go \
+  's.replace("make(chan struct{}, maxRefreshesPerNode)", "make(chan struct{}, maxRefreshesPerNode+1)")' ./internal/nextcloud/ -run '^TestANodeRunsAtMostFourRefreshesAtOnce$'
+mutate "a node without its lease asks to link again" internal/nextcloud/token.go \
+  's.replace("AND refreshing_until = $3`,\n\t\t\tperson, conn, lease)", "AND $3::timestamptz IS NOT NULL`,\n\t\t\tperson, conn, lease)")' ./internal/nextcloud/ -run '^TestANodeWithoutItsLeaseLeavesTheAccountAsItIs$'
+mutate "a node without its lease ends the lease of another" internal/nextcloud/token.go \
+  's.replace("AND refreshing_until = $3`, person, conn, lease)", "AND $3::timestamptz IS NOT NULL`, person, conn, lease)")' ./internal/nextcloud/ -run '^TestANodeWithoutItsLeaseLeavesTheAccountAsItIs$'
+mutate "a lease taken over says the account is gone" internal/nextcloud/token.go \
+  's.replace("\tif linked {\n\t\treturn errMoment", "\tif linked {\n\t\treturn errNotLinked")' ./internal/nextcloud/ -run '^TestANodeWhoseLeaseWasTakenOverWritesNothing$'
+mutate "logging out leaves the round trips through Nextcloud open" internal/httpapi/handlers.go \
+  's.replace("\tif s.deps.Nextcloud != nil {\n\t\tif err := s.deps.Nextcloud.EndRoundTrips(", "\tif false {\n\t\tif err := s.deps.Nextcloud.EndRoundTrips(")' $app -run '^TestLoggingOutEndsARoundTripThroughNextcloud$'
+mutate "the Nextcloud connection changes without a fresh login" internal/httpapi/handlers_nextcloud.go \
+  's.replace("system := Sensitive(Permission(identity.PermSystemAdministrator))", "system := SessionOnly(Permission(identity.PermSystemAdministrator))")' $app -run '^TestChangingTheNextcloudConnectionNeedsAFreshLogin$'
+mutate "anonymising keeps the tokens of linked tools" internal/identity/lifecycle.go \
+  's.replace("\"signing_confirmations\", \"tool_accounts\"}", "\"signing_confirmations\"}")' $app -run '^TestAnonymisingDeletesTheTokensOfLinkedTools$'
+mutate "the Nextcloud flow cookie may be set from a neighbouring site" internal/httpapi/server.go \
+  's.replace("s.nextcloudCookie = \"__Host-\" + nextcloudCookie", "s.nextcloudCookie = \"__Secure-\" + nextcloudCookie")' $app -run '^TestTheNextcloudFlowCookieIsAHostCookieOnHTTPS$'
+mutate "the Nextcloud flow cookie leaves the root" internal/nextcloud/nextcloud.go \
+  's.replace("const FlowCookiePath = \"/\"", "const FlowCookiePath = \"/api/v1/tools/nextcloud\"")' $app -run '^TestTheNextcloudFlowCookieIsAHostCookieOnHTTPS$'
+mutate "a new master key leaves the office password sealed with the old one" internal/app/keyrotation.go \
+  's.replace("WHERE id::text = $1 AND office_password_sealed = $3`}", "WHERE id::text = $1 AND office_password_sealed = $3 AND false`}")' $app -run '^TestResealReachesTheSecretsOfTheConnections$'
+# Wave NC1, rebased onto TK2: the routes of the connection keep the scopes of spec 129, D32.
+mutate "the Nextcloud connection is read with the system scope" internal/httpapi/scopes.go \
+  's.replace(/("GET \/api\/v1\/admin\/tool-connections":\s+)"admin\.settings:read"/, "$1\"admin.system:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
+mutate "a token links a Nextcloud account" internal/httpapi/scopes.go \
+  's.replace(/("POST \/api\/v1\/me\/tools\/nextcloud\/link":\s+)identity\.ScopeNone/, "$1\"profile:write\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
+# Wave NC1, after Semgrep: a return from Nextcloud lands only on a fixed path, whatever it carries.
+mutate "a return from Nextcloud goes where its query says" internal/httpapi/handlers_nextcloud.go \
+  's.replace("http.Redirect(w, r, path, http.StatusFound)", "http.Redirect(w, r, path+r.URL.Query().Get(\"return\"), http.StatusFound)")' $app -run '^TestAHostileReturnFromNextcloudLandsOnlyOnAFixedPath$'
+mutate "an unknown landing of a Nextcloud return has no fixed path" internal/httpapi/handlers_nextcloud.go \
+  's.replace("\tpath := nextcloud.PathLinkFailed\n", "\tpath := \"\"\n")' $httpapi -run '^TestEveryLandingOfANextcloudReturnIsAFixedPath$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

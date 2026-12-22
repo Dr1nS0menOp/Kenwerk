@@ -10,6 +10,7 @@ import { SECURITY_SECTION, type AccountSection } from './account-sections';
 import { SecurityView } from './account-security';
 import { SessionsView } from './account-sessions';
 import { ConnectedAppsView } from './connected-apps';
+import { ConnectedToolsView } from './connected-tools';
 import { NotificationSettingsView, WatchList } from './notifications';
 import { PreferencesView } from './preferences';
 
@@ -39,6 +40,8 @@ function Section({ me, section }: { me: Me; section: AccountSection }) {
       return <SessionsView />;
     case 'apps':
       return <ConnectedAppsView />;
+    case 'tools':
+      return <ConnectedToolsView />;
   }
 }
 

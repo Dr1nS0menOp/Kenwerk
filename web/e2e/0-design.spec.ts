@@ -6472,3 +6472,177 @@ test.describe('help and the contact page', () => {
     await page.context().close();
   });
 });
+
+// Spec 127, NC1: the connection to an existing Nextcloud and Connected tools. The test installation
+// has no Nextcloud, so the screens get fixed answers.
+test.describe('the Nextcloud connection', () => {
+  const CONNECTION = 'a1b2c3d4-0000-4000-8000-000000000127';
+  const WORKING = {
+    id: CONNECTION,
+    kind: 'nextcloud',
+    name: 'Company files',
+    address: 'https://cloud.example.com',
+    client_id: 'kenwerk',
+    client_secret_set: true,
+    client_secret_locked: null,
+    internal_network: false,
+    link_who: 'everyone_but_guests',
+    link_groups: null,
+    spaces_where: 'every',
+    spaces: null,
+    allow_copy: true,
+    share_links: false,
+    share_max_days: 30,
+    share_password_required: false,
+    status: 'working',
+    version: '31.0.2',
+    checked_at: '2026-12-20T09:00:00Z',
+    linked_accounts: 3,
+  };
+
+  async function nextcloudPage(browser: Browser, perms: string[], colorScheme: 'light' | 'dark' = 'light') {
+    const email = `${unique('cloud')}@example.com`;
+    await createUser(browser, email, 'member', perms);
+    const page = await (
+      await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme })
+    ).newPage();
+    await page.route('**/api/v1/admin/health', (route) => route.fulfill({ json: { checks: [] } }));
+    // The part is off on the test installation.
+    await page.route('**/api/v1/system/capabilities', async (route) => {
+      const response = await route.fetch();
+      route.fulfill({ response, json: { ...(await response.json()), nextcloud: true } });
+    });
+    await login(page, email, PASSWORD);
+    return page;
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`AdminView: Connections with a working Nextcloud, ${colorScheme}`, async ({ browser }) => {
+      const page = await nextcloudPage(
+        browser,
+        ['use_product', 'administrator', 'system_administrator'],
+        colorScheme,
+      );
+      await page.route('**/api/v1/admin/tool-connections', (route) =>
+        route.fulfill({
+          json: {
+            connections: [WORKING],
+            redirect_address: 'https://wiki.example.com/api/v1/tools/nextcloud/callback',
+          },
+        }),
+      );
+      await page.goto('/admin/connections');
+      await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+      await expect(page.getByText('Working', { exact: true })).toBeVisible();
+      await page.mouse.move(0, 0);
+      await picture(page, `admin-connections-${colorScheme}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test('AdminView: Connections before a Nextcloud is added', async ({ browser }) => {
+    const page = await nextcloudPage(browser, ['use_product', 'administrator', 'system_administrator']);
+    await page.route('**/api/v1/admin/tool-connections', (route) =>
+      route.fulfill({
+        json: {
+          connections: [],
+          redirect_address: 'https://wiki.example.com/api/v1/tools/nextcloud/callback',
+        },
+      }),
+    );
+    await page.goto('/admin/connections');
+    await expect(page.getByRole('heading', { name: 'Add a Nextcloud', level: 2 })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await picture(page, 'admin-connections-empty');
+    await page.context().close();
+  });
+
+  test('ConnectedToolsView: linked, under Your account', async ({ browser }) => {
+    const page = await nextcloudPage(browser, ['use_product']);
+    await page.route('**/api/v1/me/tools', (route) =>
+      route.fulfill({
+        json: {
+          tools: [
+            {
+              connection_id: CONNECTION,
+              name: 'Company files',
+              address: 'https://cloud.example.com',
+              may_link: true,
+              account: {
+                remote_user: 'robin',
+                linked_at: '2026-12-20T09:00:00Z',
+                last_used_at: '2026-12-20T10:00:00Z',
+                needs_relink: false,
+              },
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto('/me/tools');
+    await expect(page.getByRole('heading', { name: 'Connected tools', level: 1 })).toBeVisible();
+    await expect(page.getByText('Linked as robin')).toBeVisible();
+    await page.mouse.move(0, 0);
+    await picture(page, 'connected-tools');
+    await checkAccessibility(page);
+    await page.setViewportSize(NARROW_SCREEN);
+    await picture(page, 'connected-tools-narrow');
+    await page.context().close();
+  });
+
+  test('ConnectedToolsView: no longer let in, only Unlink', async ({ browser }) => {
+    const page = await nextcloudPage(browser, ['use_product']);
+    await page.route('**/api/v1/me/tools', (route) =>
+      route.fulfill({
+        json: {
+          tools: [
+            {
+              connection_id: CONNECTION,
+              name: 'Company files',
+              address: 'https://cloud.example.com',
+              may_link: false,
+              account: {
+                remote_user: 'robin',
+                linked_at: '2026-12-20T09:00:00Z',
+                last_used_at: '2026-12-20T10:00:00Z',
+                needs_relink: false,
+              },
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto('/me/tools');
+    await expect(page.getByText('no longer let you use this tool', { exact: false })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await picture(page, 'connected-tools-barred');
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+
+  test('ConnectedToolsView: back from Nextcloud, to finish linking', async ({ browser }) => {
+    const page = await nextcloudPage(browser, ['use_product']);
+    await page.route('**/api/v1/me/tools', (route) =>
+      route.fulfill({
+        json: {
+          tools: [
+            {
+              connection_id: CONNECTION,
+              name: 'Company files',
+              address: 'https://cloud.example.com',
+              may_link: true,
+              account: null,
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto('/me/tools?link=confirm');
+    await expect(page.getByRole('button', { name: 'Finish linking' })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await picture(page, 'connected-tools-confirm');
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+});

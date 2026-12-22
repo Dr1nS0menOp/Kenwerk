@@ -3443,6 +3443,132 @@
         "x-scope": "admin.tokens:write"
       }
     },
+    "/api/v1/admin/tool-connections": {
+      "get": {
+        "operationId": "get /api/v1/admin/tool-connections",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:system_administrator scope:admin.settings:read classic:admin:read",
+        "x-classic-scope": "admin:read",
+        "x-scope": "admin.settings:read"
+      },
+      "post": {
+        "operationId": "post /api/v1/admin/tool-connections",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      }
+    },
+    "/api/v1/admin/tool-connections/{id}": {
+      "delete": {
+        "operationId": "delete /api/v1/admin/tool-connections/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      },
+      "put": {
+        "operationId": "put /api/v1/admin/tool-connections/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      }
+    },
+    "/api/v1/admin/tool-connections/{id}/check": {
+      "post": {
+        "operationId": "post /api/v1/admin/tool-connections/{id}/check",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:system_administrator scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
     "/api/v1/admin/trash/spaces": {
       "get": {
         "operationId": "get /api/v1/admin/trash/spaces",
@@ -7493,6 +7619,86 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/me/tools": {
+      "get": {
+        "operationId": "get /api/v1/me/tools",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/me/tools/nextcloud": {
+      "delete": {
+        "operationId": "delete /api/v1/me/tools/nextcloud",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/me/tools/nextcloud/confirm": {
+      "post": {
+        "operationId": "post /api/v1/me/tools/nextcloud/confirm",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "me"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/me/tools/nextcloud/link": {
+      "post": {
+        "operationId": "post /api/v1/me/tools/nextcloud/link",
+        "parameters": [],
         "responses": {
           "200": {
             "description": "Done. Most routes answer with JSON."
@@ -17003,6 +17209,24 @@
         "x-access": "authenticated scope:template:write classic:content:write",
         "x-classic-scope": "content:write",
         "x-scope": "template:write"
+      }
+    },
+    "/api/v1/tools/nextcloud/callback": {
+      "get": {
+        "operationId": "get /api/v1/tools/nextcloud/callback",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "tools"
+        ],
+        "x-access": "public"
       }
     },
     "/api/v1/trash/{id}": {

@@ -327,6 +327,12 @@ func (s *Service) DeclineEmailProposal(ctx context.Context, c Caller) error {
 	})
 }
 
+// DeleteChallengesOf drops a person's open challenges of the given kinds, such as the round trips
+// through another tool that end when the person logs out (spec 127).
+func (s *Service) DeleteChallengesOf(ctx context.Context, userID uuid.UUID, kinds ...string) error {
+	return deleteChallengesOf(ctx, s.pool, userID, kinds...)
+}
+
 // deleteChallengesOf drops a person's challenges of the given kinds.
 func deleteChallengesOf(ctx context.Context, q db.Querier, userID uuid.UUID, kinds ...string) error {
 	_, err := q.Exec(ctx, "DELETE FROM auth_challenges WHERE user_id = $1 AND kind = ANY($2)", userID, kinds)

@@ -25,6 +25,7 @@ The chart holds no secret. It reads a Secret, `kenwerk` by default, with:
 | `backup-key` | The key that encrypts the backups: `head -c 32 /dev/urandom \| base64 > backup-key`. Only the worker reads it. Without it no backup is made |
 | `database-ca.pem` | Optional: the certificate of the database's CA |
 | `metrics-token` | Optional: turns on `/metrics` |
+| `nextcloud-client-secret` | Optional: the client secret of the Nextcloud connection, as `KENWERK_NEXTCLOUD_CLIENT_SECRET`; the screen then only shows that it is set |
 | `pdf-password` | With `pdfHelper.enabled`: a long password for the PDF helper |
 | `office-password` | With `officeHelper.enabled`: a long password for the office helper, another than the PDF helper's |
 

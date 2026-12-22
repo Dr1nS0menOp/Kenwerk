@@ -22,7 +22,7 @@ type Setting struct {
 var secretKeys = map[string]bool{
 	"DATABASE_URL": true, "MIGRATE_DATABASE_URL": true, "LISTEN_DATABASE_URL": true, "SMTP_PASSWORD": true,
 	"OIDC_CLIENT_SECRET": true, "COLLAB_TOKEN": true, "METRICS_TOKEN": true, "PDF_PASSWORD": true,
-	"OFFICE_PASSWORD": true,
+	"OFFICE_PASSWORD": true, "NEXTCLOUD_CLIENT_SECRET": true,
 }
 
 // addressKeys are the secrets whose value is an address worth seeing without its password.

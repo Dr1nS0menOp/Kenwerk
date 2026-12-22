@@ -28,6 +28,8 @@ worker:
 #                         head -c 32 /dev/urandom | base64. Only the worker gets it. Without it the
 #                         worker migrates, but makes no backup and signs no audit checkpoint
 #   metrics-token         optional: turns on /metrics
+#   nextcloud-client-secret  optional: the client secret of the Nextcloud connection, which
+#                         the screen then only shows as set
 #   pdf-password          with pdfHelper.enabled: the password of the PDF helper
 #   office-password       with officeHelper.enabled: the password of the office helper,
 #                         another than the PDF helper's

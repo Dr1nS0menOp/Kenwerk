@@ -155,6 +155,8 @@ var tableOwners = map[string]string{
 	"mail_queue":             "internal/mail",
 	"mail_server":            "internal/mail",
 	"connections":            "internal/connections",
+	"tool_connections":       "internal/nextcloud",
+	"tool_accounts":          "internal/nextcloud",
 	"access_requests":        "internal/sharing",
 	"invitation_requests":    "internal/sharing",
 	"page_presence":          "internal/presence",
@@ -277,13 +279,17 @@ var crossings = map[crossing]int{
 	{"internal/app", "local_credentials"}:     1,
 	{"internal/app", "mail_queue"}:            6,
 	{"internal/app", "mail_server"}:           2,
-	{"internal/app", "connections"}:           6,
+	{"internal/app", "connections"}:           8,
 	{"internal/app", "outbox_events"}:         4,
 	{"internal/app", "sessions"}:              1,
 	{"internal/app", "storage_deletions"}:     2,
 	{"internal/app", "totp_credentials"}:      2,
 	{"internal/app", "trash_items"}:           1,
 	{"internal/app", "webhook_endpoints"}:     4,
+	// Key rotation seals the client secret of a tool connection and the tokens of linked accounts
+	// again, as it does every sealed column (spec 127, D49).
+	{"internal/app", "tool_accounts"}:    4,
+	{"internal/app", "tool_connections"}: 2,
 
 	// attachments: file lists show the page, space and uploader; files hang on drafts and
 	// comments; removed files are queued for deletion in the same transaction (spec 032). The
@@ -441,11 +447,19 @@ var crossings = map[crossing]int{
 	{"internal/identity", "role_assignments"}:    1,
 	{"internal/identity", "space_grants"}:        1,
 	{"internal/identity", "spaces"}:              4,
+	// Disabling a person and the end of an expired account delete the tokens of linked tools in
+	// the transaction that ends their sessions, and erasing names it among their tables (spec 127, D53).
+	{"internal/identity", "tool_accounts"}: 2,
 
 	// labels: whether the fixed list of a space allows a label; labels sits below pages and
 	// spaces, which both import it.
 	{"internal/labels", "space_fixed_labels"}: 1,
 	{"internal/labels", "spaces"}:             1,
+
+	// nextcloud: the transaction that stores a linked account holds the person's row, so a disable
+	// that commits meanwhile comes either first and refuses the link, or after and deletes the
+	// account (spec 127, D50, D53).
+	{"internal/nextcloud", "users"}: 1,
 
 	// notify: who is told, and the words of the notice. The panel reads the start of every
 	// comment it shows in one query, under the rule of the mail excerpt, and the tab For me

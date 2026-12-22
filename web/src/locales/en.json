@@ -6114,6 +6114,10 @@
     "apps": {
       "name": "Connected apps",
       "intro": "The apps of assistants you connected to your account. Each acts as you, within what you approved."
+    },
+    "tools": {
+      "name": "Connected tools",
+      "intro": "Your accounts in the tools this instance connects to, such as Nextcloud. Kenwerk reaches a tool only with an account you linked yourself."
     }
   },
   "connectedApps": {
@@ -6129,6 +6133,30 @@
     "neverUsed": "Not yet",
     "end": "End",
     "endConfirm": "End the connection of {{name}}? The app stops on its next request, and has to be connected again."
+  },
+  "connectedTools": {
+    "part": "Connected tools",
+    "partIntro": "Your accounts in tools such as Nextcloud, which you link through the tool's own sign-in.",
+    "manage": "See connected tools",
+    "help": "Linking lets Kenwerk reach the tool as you, with your rights there and nothing more. You sign in at the tool itself; Kenwerk never sees your password there, and keeps what the tool gives it sealed.",
+    "none": "This instance connects to no tool.",
+    "tool": "Tool",
+    "account": "Your account",
+    "linkedAs": "Linked as {{user}}",
+    "linkedAt": "since {{moment}}",
+    "notLinked": "Not linked",
+    "notOpen": "Your administrators no longer let you use this tool. Kenwerk does not use the link; unlink it to delete what Kenwerk keeps.",
+    "link": "Link your account",
+    "linkAgain": "Link again",
+    "unlink": "Unlink",
+    "unlinkConfirm": "Unlink your account in {{name}}? Kenwerk deletes what it keeps for it at once.",
+    "linkConfirm": "Nextcloud sent you back. Finish linking to keep the account you signed in with there.",
+    "linkFinish": "Finish linking",
+    "linkDone": "Your account is linked.",
+    "linkFailed": "Your account could not be linked. Try again, or ask your administrators whether the connection works.",
+    "needsRelinkTitle": "Link again",
+    "needsRelink": "Your link to {{name}} stopped working, for example because the access was removed there. Link again to go on.",
+    "removeThere": "Unlinking deletes what Kenwerk keeps. To remove Kenwerk's access in the tool as well, open your security settings there."
   },
   "consent": {
     "titlePlain": "Connect an app",
@@ -6215,6 +6243,7 @@
     "DELETE /api/v1/admin/roles/{id}": "Delete a role",
     "DELETE /api/v1/admin/scim-tokens/{id}": "Revoke a provisioning token",
     "DELETE /api/v1/admin/settings/retention/lowering": "Take back a shorter time for the audit log",
+    "DELETE /api/v1/admin/tool-connections/{id}": "Remove the Nextcloud connection and every linked account",
     "DELETE /api/v1/admin/users/{id}/signing": "Take away a person's right to sign",
     "PATCH /api/v1/admin/groups/{id}": "Change a group",
     "PATCH /api/v1/admin/users/{id}": "Change a person's account",
@@ -6249,6 +6278,7 @@
     "POST /api/v1/admin/templates": "Add a template for the whole instance",
     "POST /api/v1/admin/templates/import": "Import templates",
     "POST /api/v1/admin/tokens/{id}/revoke": "Revoke someone's token",
+    "POST /api/v1/admin/tool-connections": "Add the Nextcloud connection",
     "POST /api/v1/admin/users": "Add a person",
     "POST /api/v1/admin/users/bulk": "Change many people at once",
     "POST /api/v1/admin/users/import": "Import people",
@@ -6296,6 +6326,7 @@
     "PUT /api/v1/admin/settings/{section}/confirmed": "Change a setting so that it lets more through",
     "PUT /api/v1/admin/spaces/{id}/storage-limit": "Change the storage limit of a space",
     "PUT /api/v1/admin/template-review": "Change how templates are reviewed",
+    "PUT /api/v1/admin/tool-connections/{id}": "Change the Nextcloud connection",
     "PUT /api/v1/admin/users/{id}/expiry": "Change when a person's account ends",
     "PUT /api/v1/admin/users/{id}/permissions": "Change the global permissions of a person",
     "PUT /api/v1/admin/users/{id}/signing": "Give a person the right to sign",
@@ -6418,6 +6449,57 @@
     "tokenMake": "Make a token",
     "tokenShown": "Copy it into the scraper now: after saving it is never shown again."
   },
+  "toolConnections": {
+    "onlySystem": "Only a system administrator sees and changes the connection to Nextcloud.",
+    "off": "The connection to Nextcloud is an experimental part, and it is off on this installation. An administrator turns it on under Organising, Experimental parts.",
+    "registerTitle": "Register Kenwerk in Nextcloud",
+    "registerIntro": "First ask Nextcloud's administrator to add Kenwerk as an OAuth 2.0 client, under Administration settings, Security, with this redirection address. Nextcloud then shows a client ID and a secret to enter below.",
+    "redirectAddress": "Redirection address",
+    "noScopes": "Nextcloud gives a client the whole reach of the account that links it, without narrower scopes. Kenwerk uses it only for what a person asks of it.",
+    "addTitle": "Add a Nextcloud",
+    "changeTitle": "The Nextcloud",
+    "add": "Add the connection",
+    "name": "Name",
+    "nameHelp": "The name people see, such as Company files.",
+    "address": "Address",
+    "addressHelp": "The address of the Nextcloud, such as https://cloud.example.com, with a port or a path if it has one.",
+    "clientId": "Client ID",
+    "clientIdHelp": "As Nextcloud shows it after adding the client.",
+    "clientSecret": "Client secret",
+    "clientSecretSet": "A client secret is set. It is never shown.",
+    "clientSecretNotSet": "No client secret is set.",
+    "clientSecretKeep": "Keep the client secret",
+    "clientSecretNone": "No client secret",
+    "clientSecretChange": "Set a new client secret",
+    "clientSecretRemove": "Remove the client secret",
+    "clientSecretNew": "New client secret",
+    "internalNetwork": "Nextcloud is on our own network",
+    "internalNetworkHelp": "Lets Kenwerk reach this one host at a private address of your network. It never reaches this machine, and it opens nothing to rules or webhooks.",
+    "moveNote": "Another address or client ID needs the secret again, and unlinks every account: their links belong to the old one.",
+    "confirmNote": "Every change of the connection needs a code from your authenticator app or a recovery code, because it decides where people's access to their files goes.",
+    "version": "Nextcloud {{version}}",
+    "checkedAt": "checked {{moment}}",
+    "linkedAccounts_one": "{{count}} linked account",
+    "linkedAccounts_other": "{{count}} linked accounts",
+    "status": {
+      "not_checked": "Not checked",
+      "working": "Working",
+      "not_reachable": "Not reachable",
+      "refused": "Refused by Nextcloud"
+    },
+    "checkTitle": "Check",
+    "checkIntro": "Reads the version Nextcloud reports, then signs you in at Nextcloud with your own account to prove the client ID, the secret and the redirection address. Nothing of that sign-in is kept.",
+    "check": "Check",
+    "checkNoAnswerTitle": "Nextcloud did not answer",
+    "checkNoAnswer": "The sign-in was not started. After three checks in a row without an answer the status says Not reachable.",
+    "checkWorked": "The sign-in worked: the connection is ready.",
+    "checkFailed": "The sign-in did not work. Compare the client ID, the secret and the redirection address with what Nextcloud shows.",
+    "removeTitle": "Remove the connection",
+    "removeIntro_one": "Removes the connection and the {{count}} linked account, with what Kenwerk keeps for it.",
+    "removeIntro_other": "Removes the connection and the {{count}} linked accounts, with what Kenwerk keeps for them.",
+    "remove": "Remove the connection",
+    "removeConfirm": "Remove the connection to {{name}}? Every linked account is unlinked."
+  },
   "adminSections": {
     "summary": {
       "name": "Summary",
@@ -6502,6 +6584,10 @@
     "mail": {
       "name": "Mail",
       "intro": "The mail server the instance sends through, what it sends, and the mail that waits to be sent."
+    },
+    "connections": {
+      "name": "Connections",
+      "intro": "The Nextcloud this instance connects to, so people can link their account there. Kenwerk never runs Nextcloud itself."
     },
     "templates": {
       "name": "Templates",

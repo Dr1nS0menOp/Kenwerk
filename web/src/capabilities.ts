@@ -28,6 +28,8 @@ export interface Capabilities {
   virus_scanner: boolean;
   /** Suggest mode (spec 105): offered in the editor only while editing together, in wave SG3. */
   suggest_mode: boolean;
+  /** The connection to an existing Nextcloud and the accounts linked to it (spec 127). */
+  nextcloud: boolean;
 }
 
 /** Until the answer is there, nothing is offered: better a moment late than a broken button. */
@@ -47,6 +49,7 @@ export const NOTHING_ON: Capabilities = {
   rule_cards: false,
   virus_scanner: false,
   suggest_mode: false,
+  nextcloud: false,
 };
 
 const CAPABILITIES_STALE_MS = 60_000;
