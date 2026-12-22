@@ -190,7 +190,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in Input) (Spac
 	home := document.Empty()
 	if len(in.Document) > 0 {
 		var err error
-		if home, err = document.Normalize(in.Document); err != nil {
+		if home, err = document.NormalizeText(in.Document); err != nil {
 			return Space{}, err
 		}
 	}

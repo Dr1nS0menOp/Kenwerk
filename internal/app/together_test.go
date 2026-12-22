@@ -456,8 +456,28 @@ func TestAllowingAccessNamesEveryLevelAndNeedsThemAll(t *testing.T) {
 	manager.ok("POST", "/api/v1/access-requests/"+id+"/allow", map[string]any{})
 	reader.want(200, "GET", "/api/v1/pages/"+leaf, nil)
 	reader.want(200, "GET", "/api/v1/pages/"+middle, nil)
+	// Opening the restrictions was enough: a viewer of the space stays one.
+	reader.want(403, "POST", "/api/v1/pages", map[string]any{"space_id": space, "title": "Mine"})
 }
 
+// An archived page takes no change from anybody, so a grant on the space would open nothing:
+// only the restriction is what allowing changes.
+func TestAllowingAnEditOfAnArchivedPageOffersNoGrantOnTheSpace(t *testing.T) {
+	e := newEnv(t)
+	owner, editor, _, space := e.team("ENG")
+	owner.answerOf(space, "no_access_ask")
+	page := owner.page(space, nil, "Old", "x")
+	owner.restrict(page, "edit", owner.id)
+	owner.ok("POST", "/api/v1/pages/"+page+"/archive", map[string]any{})
+
+	editor.ok("POST", "/api/v1/pages/"+page+"/access-requests", map[string]any{"kind": "edit"})
+	open := owner.ok("GET", "/api/v1/pages/"+page+"/access-requests", nil)["requests"].([]any)[0].(map[string]any)
+	if open["effect"] != "restriction" {
+		t.Fatalf("the editor of the space needs no grant on it: %v", open)
+	}
+}
+
+// TestAllowingOpensTheSpaceAndEveryRestriction: nothing less would let the person in.
 func TestAllowingOpensTheSpaceAndEveryRestriction(t *testing.T) {
 	e := newEnv(t)
 	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)

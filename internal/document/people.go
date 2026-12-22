@@ -274,7 +274,7 @@ func NormalizeComment(raw json.RawMessage) (Node, error) {
 	if len(raw) > MaxCommentBytes {
 		return Node{}, apperr.TooLarge("A comment can be at most 100 KiB.")
 	}
-	n, err := Normalize(raw)
+	n, err := NormalizeText(raw)
 	if err != nil {
 		return Node{}, err
 	}

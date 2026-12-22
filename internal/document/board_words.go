@@ -68,7 +68,7 @@ func cellWords(element *boardElement) boardCell {
 		label, _ = element.attr("label")
 		out.label.Link, _ = element.attr("link")
 		tooltip, _ := element.attr("tooltip")
-		out.extra.Text = plainWords(tooltip, holdsTag(tooltip))
+		out.extra.Text = plainWords(tooltip, opensMarkup(tooltip))
 	}
 	out.label.Text = plainWords(label, isHTMLStyle(style))
 	for _, geometry := range cell.children {

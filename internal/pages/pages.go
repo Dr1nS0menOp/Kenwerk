@@ -141,8 +141,8 @@ type Service struct {
 	confirmations Confirmations
 	// sharedDrafts is editing together, for a scheduled publish (spec 106, D8).
 	sharedDrafts SharedDrafts
-	// hasDrawingService says a draw.io service is set up (SetDrawingService).
-	hasDrawingService bool
+	// hasDrawingService says a draw.io service is set up now (SetDrawingService).
+	hasDrawingService func() bool
 }
 
 // NewService creates the service.
@@ -343,7 +343,13 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 	if err != nil {
 		return Page{}, err
 	}
-	// The gate runs before the transaction: reading a large drawing holds no connection.
+	// The gate runs before the transaction: reading a large drawing holds no connection. Who
+	// cannot make a board is told so before it runs.
+	if in.Kind == KindWhiteboard && in.Drawing != "" {
+		if err := s.mayMakeWhiteboard(ctx, c, in.SpaceID); err != nil {
+			return Page{}, err
+		}
+	}
 	first, err := in.firstDocument()
 	if err != nil {
 		return Page{}, err
@@ -369,10 +375,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 			return err
 		}
 		if in.Kind == KindWhiteboard {
-			if !s.hasDrawingService {
-				return apperr.Conflict("no_drawing_service", "Whiteboards need the drawing service, which is not set up.")
-			}
-			if err := s.requireWhiteboardIn(ctx, tx, in.SpaceID); err != nil {
+			if err := s.requireWhiteboardService(ctx, tx, in.SpaceID); err != nil {
 				return err
 			}
 		}

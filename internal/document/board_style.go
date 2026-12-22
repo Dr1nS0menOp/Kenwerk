@@ -45,7 +45,7 @@ var styleAddressKeys = []string{"image", "indicatorImage", "backgroundImage"}
 
 // cleanBoardStyle checks the style of a cell. draw.io lets the last of two equal keys win, so
 // only that one is kept, and every kept value is checked.
-func cleanBoardStyle(style string) (string, error) {
+func cleanBoardStyle(style string, stencil func(string) error) (string, error) {
 	if strings.ContainsFunc(style, unicode.IsControl) {
 		return "", errors.New("a style of the board holds control characters")
 	}
@@ -64,7 +64,7 @@ func cleanBoardStyle(style string) (string, error) {
 		if !pair {
 			value = key
 		}
-		if err := checkStyleValue(key, value, pair); err != nil {
+		if err := checkStyleValue(key, value, pair, stencil); err != nil {
 			return "", err
 		}
 		kept = append(kept, part)
@@ -76,18 +76,37 @@ func cleanBoardStyle(style string) (string, error) {
 	return out, nil
 }
 
-func checkStyleValue(key, value string, pair bool) error {
-	switch {
-	case pair && slices.Contains(styleAddressKeys, key):
-		return checkBoardPicture(value, false)
-	case pair && key == "fontSource":
-		if value != boardFontSource {
-			return errors.New("a board cannot load a font from elsewhere")
+func checkStyleValue(key, value string, pair bool, stencil func(string) error) error {
+	if pair {
+		switch {
+		case slices.Contains(styleAddressKeys, key):
+			return checkBoardPicture(value, false)
+		case key == "html":
+			return checkStyleSwitch(value)
+		case key == "fontSource":
+			return checkBoardFont(value)
+		case key == "shape" && strings.HasPrefix(value, "stencil("):
+			return stencil(value)
 		}
-	case pair && key == "shape" && strings.HasPrefix(value, "stencil("):
-		return checkStencil(value)
-	case looksLikeAddress(value):
+	}
+	if looksLikeAddress(value) {
 		return errors.New("a style of the board holds an address")
+	}
+	return nil
+}
+
+// checkStyleSwitch holds html to 0 or 1, so that the gate and draw.io agree on which labels
+// are HTML.
+func checkStyleSwitch(value string) error {
+	if value != "0" && value != "1" {
+		return errors.New("html in a style of the board is 0 or 1")
+	}
+	return nil
+}
+
+func checkBoardFont(value string) error {
+	if value != boardFontSource {
+		return errors.New("a board cannot load a font from elsewhere")
 	}
 	return nil
 }
@@ -156,8 +175,7 @@ func isPictureOfType(data, declared string) bool {
 	if declared == svgType {
 		return isSVG(raw)
 	}
-	found := http.DetectContentType(raw)
-	return found != svgType && slices.Contains(pictureTypes, found)
+	return http.DetectContentType(raw) == declared
 }
 
 func isSVG(raw []byte) bool {
@@ -173,42 +191,56 @@ func isSVG(raw []byte) bool {
 	}
 }
 
-// checkStencil reads a shape that the drawing defines itself. draw.io draws it on its own
-// origin, and a stencil can name a picture, so one that does is refused.
-func checkStencil(value string) error {
-	bad := errors.New("a custom shape of the board cannot be read, is larger than 64 KiB or names a picture")
-	packed, ok := strings.CutSuffix(strings.TrimPrefix(value, "stencil("), ")")
-	if !ok || len(packed) > maxStencil {
-		return bad
+// checkStencil reads a shape that the drawing defines itself, once per shape.
+func (c *boardCleaner) checkStencil(value string) error {
+	found, known := c.stencils[value]
+	if !known {
+		found = c.readStencil(value)
+		c.stencils[value] = found
 	}
-	text, err := inflate(packed, maxStencilText)
-	if err != nil || !isPlainStencil(text) {
-		return bad
-	}
-	return nil
+	return found
 }
 
-// isPlainStencil says whether a stencil reads as XML that names no picture and no address.
-func isPlainStencil(text string) bool {
+// readStencil unpacks a custom shape. draw.io draws it on its own origin, and it can name a
+// picture, so one that does is refused.
+func (c *boardCleaner) readStencil(value string) error {
+	packed, ok := strings.CutSuffix(strings.TrimPrefix(value, "stencil("), ")")
+	if !ok || len(packed) > maxStencil {
+		return errors.New("a custom shape of the board is larger than 64 KiB or not closed")
+	}
+	text, err := c.reader.inflate(packed, maxStencilText)
+	if err != nil {
+		return errors.New("a custom shape of the board cannot be unpacked within its limit")
+	}
+	return checkStencilXML(text)
+}
+
+// checkStencilXML says whether a stencil reads as XML that names no picture and no address.
+func checkStencilXML(text string) error {
 	decoder := xml.NewDecoder(strings.NewReader(text))
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
-			return true
+			return nil
 		}
 		if err != nil {
-			return false
+			return errors.New("a custom shape of the board is not XML that can be read")
 		}
 		switch t := token.(type) {
 		case xml.Directive:
-			return false
+			return errors.New("a custom shape of the board has a document type declaration")
 		case xml.StartElement:
-			if strings.EqualFold(t.Name.Local, "image") || slices.ContainsFunc(t.Attr, func(a xml.Attr) bool { return looksLikeAddress(a.Value) }) {
-				return false
+			if strings.EqualFold(t.Name.Local, "image") {
+				return errors.New("a custom shape of the board holds a picture")
+			}
+			if slices.ContainsFunc(t.Attr, func(a xml.Attr) bool { return looksLikeAddress(a.Value) }) {
+				return errors.New("a custom shape of the board holds an address")
 			}
 		}
 	}
 }
+
+var linkEscapes = strings.NewReplacer("<", "%3C", ">", "%3E", `"`, "%22", "'", "%27")
 
 // boardLink takes a link of a shape or a label: a link of a document, or one to another page of
 // the board. Anything else, a custom action of draw.io among them, is left out.
@@ -216,6 +248,7 @@ func boardLink(link string) (string, bool) {
 	if id, ok := strings.CutPrefix(link, boardPageLink); ok {
 		return link, boardPageID.MatchString(id)
 	}
-	safe, err := SafeHref(link)
+	// What an element is made of is percent encoded: a link can be put into a text.
+	safe, err := SafeHref(linkEscapes.Replace(link))
 	return safe, err == nil
 }

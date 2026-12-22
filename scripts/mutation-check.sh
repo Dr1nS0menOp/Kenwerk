@@ -2084,7 +2084,7 @@ mutate "anyone deletes a saved block" internal/savedblocks/savedblocks.go \
 mutate "anyone shares a saved block" internal/savedblocks/savedblocks.go \
   's.replace("UPDATE saved_blocks SET shared = $3 WHERE id = $1 AND owner_id = $2", "UPDATE saved_blocks SET shared = $3 WHERE id = $1 AND $2::uuid IS NOT NULL")' $app -run TestOnlyTheOwnerChangesASavedBlock
 mutate "a saved block skips the document gate" internal/savedblocks/savedblocks.go \
-  's.replace("doc, err := document.Normalize(raw)\n\tif err != nil {\n\t\treturn Block{}, err\n\t}\n\tstored, err := document.Marshal(doc)", "doc, _ := document.Normalize(raw)\n\tstored, err := document.Marshal(doc)\n\tstored = raw")' $app -run TestASavedBlockPassesTheDocumentGate
+  's.replace("doc, err := document.NormalizeText(raw)\n\tif err != nil {\n\t\treturn Block{}, err\n\t}\n\tstored, err := document.Marshal(doc)", "doc, _ := document.NormalizeText(raw)\n\tstored, err := document.Marshal(doc)\n\tstored = raw")' $app -run TestASavedBlockPassesTheDocumentGate
 mutate "a spotlight button takes any address" internal/document/attrs.go \
   's.replace("safe, err := SafeHref(href)\n\tif err != nil {\n\t\treturn err\n\t}\n\tkeepText(in, out, \"button_text\", maxButtonBytes)", "safe := href\n\tkeepText(in, out, \"button_text\", maxButtonBytes)")' ./internal/document/
 mutate "an image link takes any address" internal/document/attrs.go \
@@ -3604,7 +3604,7 @@ mutate "a restore is asked for while it is off" internal/httpapi/handlers_runnin
 mutate "a database is made while databases are off" internal/pages/pages.go \
   's.replace("if in.Kind == KindDatabase {\n\t\t\tif err := s.features.RequireExperimental", "if false {\n\t\t\tif err := s.features.RequireExperimental")' $app -run 'TestANewInstallationRefusesEveryExperimentalPart|TestADatabaseOutlivesTheSwitch'
 mutate "the screens are offered databases while they are off" internal/httpapi/handlers.go \
-  's.replace("slices.Contains(experimental.On, features.ExperimentalDatabases)", "true")' $app -run TestANewInstallationStartsWithEveryExperimentalPartOff
+  's.replace("slices.Contains(experimental.On, features.ExperimentalDatabases)", "true")' $app -run '^TestANewInstallationStartsWithOnlyAutomationAndItsCardsOn$'
 mutate "the example makes a database while databases are off" internal/example/example.go \
   's.replace("if !databases {", "if !databases \x26\x26 false {")' $app -run TestTheExampleLeavesItsDatabaseOutWhileDatabasesAreOff
 mutate "the example leaves its database out while databases are on" internal/example/example.go \
@@ -7306,7 +7306,7 @@ mutate "SQL: an unknown kind is edited as a page" internal/db/migrations/0119_wh
 mutate "SQL: an unknown kind is authored as a page" internal/db/migrations/0119_whiteboards.sql \
   's.replace(/(FUNCTION perm_control_hidden_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
 mutate "a style of a board may hold an address" internal/document/board_style.go \
-  's.replace("case looksLikeAddress(value):", "case false:")' $boards -run '^(TestTheBoardGateRefuses)$'
+  's.replace("if looksLikeAddress(value) {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a board loads any font" internal/document/board_style.go \
   's.replace("if value != boardFontSource {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "an element off the list stays in a board" internal/document/board.go \
@@ -7314,9 +7314,9 @@ mutate "an element off the list stays in a board" internal/document/board.go \
 mutate "a board takes a document type" internal/document/board.go \
   's.replace("return errors.New(\"a board has no document type or entity declarations\")", "return nil")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a picture of a board is not what it says" internal/document/board_style.go \
-  's.replace("found != svgType \x26\x26 slices.Contains(pictureTypes, found)", "found != \"\"")' $boards -run '^(TestTheBoardGateRefuses)$'
+  's.replace("return http.DetectContentType(raw) == declared", "return http.DetectContentType(raw) != \"\"")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a custom shape of a board names a picture" internal/document/board_style.go \
-  's.replace("strings.EqualFold(t.Name.Local, \"image\") || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+  's.replace("if strings.EqualFold(t.Name.Local, \"image\") {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a compressed page inflates without a limit" internal/document/board.go \
   's.replace("io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(raw)), int64(limit)+1))", "io.ReadAll(flate.NewReader(bytes.NewReader(raw)))")' $boards -run '^(TestABoardBombIsNotReadToItsEnd)$'
 mutate "a page takes a board" internal/pages/kinds.go \
@@ -7325,8 +7325,8 @@ mutate "a whiteboard is published like a page" internal/pages/versions.go \
   's.replace("\t\tif p.Kind == KindWhiteboard {\n\t\t\treturn errWhiteboardText()\n\t\t}", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a whiteboard takes a draft" internal/pages/kinds.go \
   's.replace("\tif kind == KindWhiteboard {\n\t\treturn errWhiteboardText()\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
-mutate "a whiteboard is made without the drawing service" internal/pages/pages.go \
-  's.replace("if !s.hasDrawingService {", "if false {")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
+mutate "a whiteboard is made without the drawing service" internal/pages/whiteboard.go \
+  's.replace("if s.hasDrawingService == nil || !s.hasDrawingService() {", "if false {")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
 mutate "a whiteboard is made in a controlled space" internal/pages/whiteboard.go \
   's.replace("return refuseControlledSpace(ctx, q, spaceID)\n}\n\nfunc refuseControlledSpace", "return nil\n}\n\nfunc refuseControlledSpace")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
 mutate "a whiteboard moves into a controlled space" internal/pages/whiteboard.go \
@@ -7341,7 +7341,119 @@ mutate "the read routes answer while whiteboards are off" internal/pages/whitebo
 mutate "whiteboards are turned on while an older release runs" internal/features/experimental.go \
   's.replace("[]string{ExperimentalWhiteboards,\n", "[]string{\n")' $app -run '^(TestWhiteboardsStayOffWhileAnOlderReleaseRuns)$'
 mutate "a saved block holds a board" internal/savedblocks/savedblocks.go \
-  's.replace("if document.HasBoard(doc) {", "if false {")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+  's.replace("document.NormalizeText(raw)", "document.Normalize(raw)")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a board of any size is read" internal/document/board.go \
+  's.replace("if len(drawing) > MaxBytes {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board is taken in any bytes" internal/document/board.go \
+  's.replace("if !utf8.ValidString(drawing) {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an element of a board holds any number of attributes" internal/document/board.go \
+  's.replace("len(t.Attr) > maxBoardAttributes", "false")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an element of a board holds an attribute twice" internal/document/board.go \
+  's.replace("if seen[a.Name.Local] {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board declares a namespace" internal/document/board.go \
+  's.replace("local == \"xmlns\" || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board uses a namespace" internal/document/board.go \
+  's.replace("name.Space != \"\" || local", "local")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a name of a board starts with a colon" internal/document/board.go \
+  's.replace(" || strings.HasPrefix(local, \":\") || strings.HasSuffix(local, \":\")", "")' $boards -run '^(TestAttributesNamingANamespaceAreRefused)$'
+mutate "what is compressed in a board has a limit each" internal/document/board.go \
+  's.replace("min(limit, r.left)", "limit")' $boards -run '^(TestCustomShapesAndPagesShareOneLimit)$'
+mutate "a custom shape is unpacked for every cell" internal/document/board_style.go \
+  's.replace("if !known {", "if !known || true {")' $boards -run '^(TestCustomShapesAndPagesShareOneLimit)$'
+mutate "a drawing has many roots" internal/document/board.go \
+  's.replace("if len(model.children) != 1 {", "if len(model.children) != 1 \x26\x26 false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a page of a board holds many drawings" internal/document/board.go \
+  's.replace("if len(page.children) > 1 {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a shape holds many cells" internal/document/board.go \
+  's.replace("len(e.children) > 1", "false")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an id of a board is of any length" internal/document/board.go \
+  's.replace("len(id) > maxBoardIDBytes || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an id of a board holds controls" internal/document/board.go \
+  's.replace("strings.ContainsFunc(id, unicode.IsControl) || ", "strings.ContainsFunc(id, unicode.IsControl) \x26\x26 false || ")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an id of a board holds brackets" internal/document/board.go \
+  's.replace(" || strings.ContainsAny(id, `<>\"\x27`)", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a number of a board is none" internal/document/board.go \
+  's.replace(" || math.IsNaN(number)", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a number of a board has no end" internal/document/board.go \
+  's.replace(" || math.IsInf(number, 0)", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "the background of a board is an address" internal/document/board.go \
+  's.replace("return errors.New(\"the background of a page is a colour\")", "return nil")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a style of a board holds controls" internal/document/board_style.go \
+  's.replace("if strings.ContainsFunc(style, unicode.IsControl) {", "if strings.ContainsFunc(style, unicode.IsControl) \x26\x26 false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an address without a scheme is taken" internal/document/board_style.go \
+  's.replace("strings.Contains(lower, \"//\") || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an address encoded often enough is taken" internal/document/board_style.go \
+  's.replace("return true // encoded", "return false // encoded")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an indicator picture comes from elsewhere" internal/document/board_style.go \
+  's.replace("\"indicatorImage\", ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a background picture comes from elsewhere" internal/document/board_style.go \
+  's.replace(", \"backgroundImage\"}", "}")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "html of a style is written any way" internal/document/board_style.go \
+  's.replace("if value != \"0\" \x26\x26 value != \"1\" {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a link to a page takes any id" internal/document/board_style.go \
+  's.replace("return link, boardPageID.MatchString(id)", "return link, id != \"\"")' $boards -run '^(TestALinkToAPageWithAnIDThatIsNoneIsDropped)$'
+mutate "a link holds what an element is made of" internal/document/board_style.go \
+  's.replace("SafeHref(linkEscapes.Replace(link))", "SafeHref(link)")' $boards -run '^(TestALinkCannotHoldAnElement)$'
+mutate "a custom shape is of any size" internal/document/board_style.go \
+  's.replace("len(packed) > maxStencil", "false")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a custom shape unpacks to any size" internal/document/board_style.go \
+  's.replace("c.reader.inflate(packed, maxStencilText)", "c.reader.inflate(packed, MaxBytes)")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a custom shape declares a document type" internal/document/board_style.go \
+  's.replace("return errors.New(\"a custom shape of the board has a document type declaration\")", "continue")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a custom shape names an address" internal/document/board_style.go \
+  's.replace("looksLikeAddress(a.Value) }) {", "false \x26\x26 looksLikeAddress(a.Value) }) {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board sits beside other blocks" internal/document/document.go \
+  's.replace("case !IsBoardDocument(n):", "case false:")' $boards -run '^(TestABoardThatCannotStayIsRefusedBeforeItIsRead)$'
+mutate "a template reads a board" internal/document/document.go \
+  's.replace("case g.noBoard || g.working:", "case g.working:")' $boards -run '^(TestABoardThatCannotStayIsRefusedBeforeItIsRead)$'
+mutate "a draft reads a board" internal/document/document.go \
+  's.replace("case g.noBoard || g.working:", "case g.noBoard:")' $boards -run '^(TestABoardThatCannotStayIsRefusedBeforeItIsRead)$'
+mutate "a label is parsed at any length" internal/document/board_label.go \
+  's.replace("if err := checkLabelLength(label, pictureData, drawn); err != nil {", "if err := checkLabelLength(label, pictureData, drawn); err != nil \x26\x26 false {")' $boards -run '^(TestALabelIsMeasuredBeforeItIsParsed)$'
+mutate "a cleaned label is of any length" internal/document/board_label.go \
+  's.replace("return clean, checkLabelLength(clean, pictureSource, opensMarkup(clean))", "return clean, nil")' $boards -run '^(TestALabelOfQuotesPassesTheGateAgainOrNotAtAll)$'
+mutate "a picture address in plain words does not count" internal/document/board_label.go \
+  's.replace("drawn := isHTML \x26\x26 opensMarkup(label)", "drawn := true")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
+mutate "markup after a picture address does not count" internal/document/board_label.go \
+  's.replace("s<>]*`)", "s]*`)")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
+mutate "a label that reads another way is kept" internal/document/board_label.go \
+  's.replace("if cleanLabelHTML(clean) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label holds a character XML cannot" internal/document/board_label.go \
+  's.replace("xmlText(cleanLabelHTML(label))", "cleanLabelHTML(label)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "an attribute of a label holds an address" internal/document/board_label.go \
+  's.replace("ok = !looksLikeAddress(a.Val)", "ok = true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label link opens any target" internal/document/board_label.go \
+  's.replace("ok = a.Val == \"_blank\"", "ok = true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label takes any style property" internal/document/board_label.go \
+  's.replace("!slices.Contains(styleProperties, property) || ", "")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label style calls any function" internal/document/board_label.go \
+  's.replace("if !slices.Contains(styleFunctions, call[1]) {", "if !slices.Contains(styleFunctions, call[1]) \x26\x26 false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label style holds a comment" internal/document/board_label.go \
+  's.replace("strings.Contains(value, \"/*\") || ", "")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label style holds any character" internal/document/board_label.go \
+  's.replace("!styleValue.MatchString(value) || ", "")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "an element that is not closed is not cleaned" internal/document/board_label.go \
+  's.replace("`<[a-zA-Z!/?]`", "`<[a-zA-Z!/?][^<>]*>`")' $boards -run '^(TestHTMLInTheValuesOfAShapeIsCleanedHoweverItIsWritten)$'
+mutate "a shape names where its data is" internal/document/board.go \
+  's.replace("strings.HasPrefix(name, \"dataSource\") || ", "")' $boards -run '^(TestDataAndRulesThatCanNameAnAddressAreDropped)$'
+mutate "a shape names its style rules" internal/document/board.go \
+  's.replace("\"styleRules\", ", "")' $boards -run '^(TestDataAndRulesThatCanNameAnAddressAreDropped)$'
+mutate "a value put into a text keeps its brackets" internal/document/board.go \
+  's.replace("if c.placeholders \x26\x26 !isText {", "if false {")' $boards -run '^(TestValuesPutIntoATextCannotJoinIntoAnElement)$'
+mutate "a text that values are put into is not cleaned" internal/document/board.go \
+  's.replace(" || c.placeholders \x26\x26 isText", "")' $boards -run '^(TestValuesPutIntoATextCannotJoinIntoAnElement)$'
+mutate "the name of a page keeps its brackets" internal/document/board.go \
+  's.replace("e.name == elDiagram \x26\x26 a.Name.Local == \"name\"", "false")' $boards -run '^(TestValuesPutIntoATextCannotJoinIntoAnElement)$'
+mutate "the drawing service of the administration does not count" internal/app/app.go \
+  's.replace("a.connections.InForce().DrawingOrigin != \"\"", "cfg.DrawingURL != nil")' $app -run '^(TestADrawingServiceSetInTheAdministrationMakesWhiteboards)$'
+mutate "a drawing is read for who cannot make a board" internal/pages/pages.go \
+  's.replace("if in.Kind == KindWhiteboard \x26\x26 in.Drawing != \"\" {", "if false {")' $app -run '^(TestWhoCannotMakeAWhiteboardIsToldBeforeTheDrawingIsRead)$'
+mutate "a bundle puts a whiteboard under control" internal/pages/whiteboard.go \
+  's.replace("if board {", "if false {")' $app -run '^(TestABundleCannotPutAWhiteboardUnderDocumentControl)$'
+mutate "an opened page of a request loses its kind" internal/sharing/sharing.go \
+  's.replace("open := page\n", "open := permissions.PageFacts{ID: page.ID, Status: page.Status, CreatedBy: page.CreatedBy}\n")' $app -run '^(TestAllowingAccessNamesEveryLevelAndNeedsThemAll)$'
+mutate "an archived page of a request offers a grant on the space" internal/sharing/sharing.go \
+  's.replace("open.Archived, open.ControlHidden = false, false\n", "\n")' $app -run '^(TestAllowingAnEditOfAnArchivedPageOffersNoGrantOnTheSpace)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

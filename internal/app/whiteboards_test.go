@@ -3,12 +3,18 @@
 package app_test
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/kenwerk/kenwerk/internal/config"
+	"github.com/kenwerk/kenwerk/internal/pages"
+	"github.com/kenwerk/kenwerk/internal/workflow"
 )
 
 // The whiteboard as an item kind (spec 128, wave WB1).
@@ -71,9 +77,13 @@ func TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard(t *testing
 	if tree := owner.want(http.StatusOK, "GET", "/api/v1/spaces/"+space+"/tree", nil); !strings.Contains(tree, "Ideas") {
 		t.Errorf("not in the tree: %s", tree)
 	}
-	publish := map[string]any{"title": "Ideas", "document": boardText("x"), "base_version": 1}
+	publish := map[string]any{"title": "Ideas", "document": docOf(paraOf(textOf("x"))), "base_version": 1}
 	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+id+"/publish", publish)
 	owner.want(http.StatusConflict, "PUT", "/api/v1/pages/"+id+"/draft", publish)
+	// A text people work on holds no board, whatever its page is.
+	publish["document"] = boardText("x")
+	owner.want(http.StatusBadRequest, "POST", "/api/v1/pages/"+id+"/publish", publish)
+	owner.want(http.StatusBadRequest, "PUT", "/api/v1/pages/"+id+"/draft", publish)
 	owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+id+"/kind", map[string]any{"kind": "page"})
 	owner.want(http.StatusBadRequest, "POST", "/api/v1/pages/"+id+"/save-as-template", map[string]any{"name": "Board"})
 
@@ -178,4 +188,82 @@ func TestWhiteboardsStayOffWhileAnOlderReleaseRuns(t *testing.T) {
 	}
 	e.sql(`UPDATE nodes SET last_seen_at = now() - interval '1 hour' WHERE version = 'older'`)
 	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", on)
+}
+
+// Who cannot make a whiteboard is told so before the drawing is read: each of these drawings
+// would be refused by its gate.
+func TestWhoCannotMakeAWhiteboardIsToldBeforeTheDrawingIsRead(t *testing.T) {
+	unreadable := func(space string) map[string]any {
+		body := whiteboardBody(space)
+		body["diagram"] = "<svg/>"
+		return body
+	}
+	off := newInstalledEnv(t, withDrawingService)
+	root := admin(off)
+	space, _ := root.space("OFF")
+	root.want(http.StatusNotFound, "POST", "/api/v1/pages", unreadable(space))
+
+	bare := newEnv(t)
+	owner, _, _, noService := bare.team("ENG")
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages", unreadable(noService))
+
+	e := newEnvWith(t, withDrawingService)
+	owner, _, viewer, open := e.team("ENG")
+	viewer.want(http.StatusForbidden, "POST", "/api/v1/pages", unreadable(open))
+	controlled, _ := owner.space("CTL")
+	controlSpace(owner, controlled)
+	owner.want(http.StatusConflict, "POST", "/api/v1/pages", unreadable(controlled))
+}
+
+func TestACommentNeverHoldsABoard(t *testing.T) {
+	e := newEnvWith(t, withDrawingService)
+	owner, _, _, space := e.team("ENG")
+	page := owner.page(space, nil, "Words", "text")
+	out := owner.want(http.StatusBadRequest, "POST", "/api/v1/pages/"+page+"/comments", map[string]any{"body": boardText("x")})
+	if !strings.Contains(out, "cannot hold a board") {
+		t.Errorf("the refusal does not say why: %s", out)
+	}
+}
+
+// The drawing service an administrator sets up while the node runs counts as one set at the
+// start.
+func TestADrawingServiceSetInTheAdministrationMakesWhiteboards(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	space, _ := root.space("ENG")
+	root.want(http.StatusConflict, "POST", "/api/v1/pages", whiteboardBody(space))
+	_, recovery := root.enrolTOTP()
+	root.ok("PUT", connectionsRoute+"/drawing", addressChange("https://draw.example.com", recovery[0]))
+	root.ok("POST", "/api/v1/pages", whiteboardBody(space))
+}
+
+// A bundle cannot do what no screen or route does: put a whiteboard under document control.
+func TestABundleCannotPutAWhiteboardUnderDocumentControl(t *testing.T) {
+	e := newEnvWith(t, withDrawingService)
+	owner, _, _, space := e.team("ENG")
+	board := uuid.MustParse(owner.ok("POST", "/api/v1/pages", whiteboardBody(space))["id"].(string))
+	raw, err := json.Marshal(reviewFlow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var definition workflow.Definition
+	if err := json.Unmarshal(raw, &definition); err != nil {
+		t.Fatal(err)
+	}
+	flow := uuid.New()
+	rec := pages.ControlRecord{
+		Workflows: []pages.BundledWorkflow{{ID: flow, Name: "Review", Definition: definition}},
+		Pages:     []pages.BundledControl{{PageID: board, WorkflowID: flow, HeadVersion: 1}},
+	}
+	ctx := context.Background()
+	tx, err := e.app.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	err = e.app.Pages().InsertImportedControl(ctx, tx, uuid.MustParse(space), rec, func(id uuid.UUID) uuid.UUID { return id },
+		pages.People{Importer: uuid.MustParse(owner.id)}, uuid.New())
+	if err == nil || !strings.Contains(err.Error(), "cannot be under document control") {
+		t.Fatalf("got %v", err)
+	}
 }
