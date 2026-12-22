@@ -3,6 +3,10 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Changed: the newest Node in the service for editing together (wave FX27)
+- The image of the service for editing together (`collab`) moves from Node 26.15.0 to 26.15.1, the new digest of its base image, which fixes CVE-2026-143945 in Node
+- Upgrade impact: update the editing service's image: pull or build `collab` again and restart that service. No migration or setting
+
 ### Added: a connection to an existing Nextcloud, and Connected tools (spec 127, wave NC1)
 - **Connect the Nextcloud your organisation runs.** A system administrator adds it under **Administration, Instance, Connections**, with the OAuth client that Nextcloud's administrator registered for the redirection address the section shows, and presses **Check**: Kenwerk reads the version and signs in at Nextcloud with the administrator's own account, keeping nothing of that sign-in. Every change needs a fresh login and a second factor. Kenwerk never runs Nextcloud. One Nextcloud per instance
 - **People link their own account** under **Your account, Security, Connected tools**, through Nextcloud's own sign-in. Kenwerk keeps the tokens sealed and never shows them, renews them by itself, and deletes them on Unlink, when the connection is removed or moves to another server, and when the account is disabled, ends or is anonymised. Nothing in pages uses the link yet: picking and linking files come in the next waves
