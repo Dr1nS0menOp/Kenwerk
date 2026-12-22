@@ -55,7 +55,7 @@ import { pageTitle } from '../page-name';
 import { EditStrip, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
 import { FORMAT_LEVEL, SUGGEST_SKIP } from '../components/editor/proposals';
-import { useKnownCapabilities } from '../capabilities';
+import { readCapabilities } from '../capabilities';
 import { proposalsIn } from '../components/editor/proposal-facts';
 import { decideAndReport, reportNow, type SuggestOffer } from '../components/editor/proposal-tools';
 import { countProposals } from '../components/editor/suggest-mode';
@@ -823,12 +823,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 }
 
 export function EditView({ pageId }: { pageId: string }) {
-  const capabilities = useKnownCapabilities();
+  const client = useQueryClient();
   // Loaded once per visit: a refetch must not replace what the user is typing.
   const q = useQuery({
     queryKey: ['edit', pageId],
-    enabled: capabilities !== undefined,
-    queryFn: () => load(pageId, capabilities?.suggest_mode ?? false),
+    queryFn: async () => load(pageId, (await readCapabilities(client)).suggest_mode),
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',
