@@ -7428,8 +7428,6 @@ mutate "a date mask with its sign twice stays one" internal/document/board_label
   's.replace("for strings.Contains(label, dateMaskOpening) {", "if true {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
 mutate "percent signs are dropped without placeholders" internal/document/board_label.go \
   's.replace("f == textsAsWritten || ", "")' $boards -run '^(TestADrawingWithoutPlaceholdersKeepsItsPercentSigns)$'
-mutate "a text without markup keeps its quotes under placeholders" internal/document/board.go \
-  's.replace("value = quoteEscapes.Replace(value)", "_ = quoteEscapes")' $boards -run '^(TestQuotesOfATextWithoutMarkupAreEscapedWherePlaceholdersAreUsed)$'
 mutate "a comment of a bundle holds a board" internal/exchange/bundlein.go \
   's.replace("document.NormalizeText(", "document.Normalize(")' $app -run '^(TestACommentOfABundleHoldsNoBoard)$'
 mutate "markup after a picture address does not count" internal/document/board_label.go \

@@ -235,11 +235,18 @@ func TestPlaceholdersInTextsAndPlainPercentagesStay(t *testing.T) {
 	wantAll(t, kept, "%owner% %date{yyyy}%", "width: 50%; height: 40%;")
 }
 
-func TestQuotesOfATextWithoutMarkupAreEscapedWherePlaceholdersAreUsed(t *testing.T) {
-	kept := keptObject(t, `placeholders="1" label="`+xmlAttr(`said "a"`)+`" labelx="`+xmlAttr(`'b'`)+`" tooltip="`+xmlAttr(`"c"`)+`"`, "html=1")
-	wantAll(t, kept, `label="said &amp;#34;a&amp;#34;"`, `labelx="&amp;#39;b&amp;#39;"`, `tooltip="&amp;#34;c&amp;#34;"`)
+func TestAPlainLabelKeepsItsQuotesAsTyped(t *testing.T) {
+	const typed = `D'Arcy said "yes"`
+	kept := keptObject(t, `placeholders="1" owner="`+xmlAttr(typed)+`" label="`+xmlAttr(typed+` %owner%`)+`"`, "html=0")
+	for _, shape := range shapeValues(t, kept) {
+		if shape["owner"] != typed || shape["label"] != typed+" %owner%" {
+			t.Errorf("the quotes are changed: %q and %q", shape["owner"], shape["label"])
+		}
+	}
+	if len(shapeValues(t, kept)) != 1 {
+		t.Errorf("want one shape: %s", kept)
+	}
 }
-
 func TestADrawingWithoutPlaceholdersKeepsItsPercentSigns(t *testing.T) {
 	kept := keptObject(t, `label="`+xmlAttr(`<b align="%a%">x</b>`)+`"`, "html=1")
 	wantAll(t, kept, "align=&quot;%a%&quot;")

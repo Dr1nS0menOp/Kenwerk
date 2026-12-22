@@ -549,10 +549,6 @@ func (c *boardCleaner) shapeData(name, value string) (clean string, keep bool, e
 		clean, err = cleanBoardLabel(placeholderEscapes.Replace(value), false, c.filling())
 		return clean, true, err
 	}
-	// A text without markup is kept as it is written, so its quotes are escaped here.
-	if c.placeholders && !opensMarkup(value) {
-		value = quoteEscapes.Replace(value)
-	}
 	clean, err = cleanBoardLabel(value, opensMarkup(value) || c.placeholders && isText, c.filling())
 	return clean, true, err
 }
@@ -565,11 +561,8 @@ func (c *boardCleaner) filling() textFilling {
 	return textsAsWritten
 }
 
-// quoteEscapes writes quotes as characters that only show.
-var quoteEscapes = strings.NewReplacer(`"`, "&#34;", "'", "&#39;")
-
 // placeholderEscapes writes the characters an element is made of as ones that only show.
-var placeholderEscapes = strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;")
+var placeholderEscapes = strings.NewReplacer("<", "&lt;", ">", "&gt;")
 
 // xmlEscapes writes an attribute value, with line breaks kept as they are.
 var xmlEscapes = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;",

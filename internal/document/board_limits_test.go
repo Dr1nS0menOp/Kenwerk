@@ -178,9 +178,9 @@ func TestHTMLInTheValuesOfAShapeIsCleanedHoweverItIsWritten(t *testing.T) {
 
 func TestValuesPutIntoATextCannotJoinIntoAnElement(t *testing.T) {
 	kept := keptObject(t, `placeholders="1" label="`+xmlAttr(`<%a%img src=x onerror=top.x>`)+`" a="" open="`+xmlAttr("<")+
-		`" quote="`+xmlAttr(`x" onerror="y`)+`" tooltip="`+xmlAttr("a < b")+`"`, "html=1")
+		`" tooltip="`+xmlAttr("a < b")+`"`, "html=1")
 	// Written in XML, a value that still holds a "<" reads &lt; and one escaped reads &amp;lt;.
-	for _, want := range []string{`open="&amp;lt;"`, `quote="x&amp;#34; onerror=&amp;#34;y"`, `tooltip="a &amp;lt; b"`} {
+	for _, want := range []string{`open="&amp;lt;"`, `tooltip="a &amp;lt; b"`} {
 		if !strings.Contains(kept, want) {
 			t.Errorf("want %s in %s", want, kept)
 		}
