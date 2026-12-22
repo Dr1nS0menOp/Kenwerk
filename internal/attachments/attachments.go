@@ -463,23 +463,10 @@ func (s *Service) AddVersion(ctx context.Context, c identity.Caller, id uuid.UUI
 	}
 	var out Attachment
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := s.changeable(ctx, tx, c, id)
-		if err != nil {
+		if err := s.addReceived(ctx, tx, c, id, in); err != nil {
 			return err
 		}
-		if err := requireRoom(ctx, tx, a.SpaceID, in.size); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `UPDATE attachments SET current_version = current_version + 1, updated_at = now()
-			WHERE id = $1 RETURNING current_version`, id).Scan(&a.Version); err != nil {
-			return err
-		}
-		if err := s.addVersion(ctx, tx, c, a, in); err != nil {
-			return err
-		}
-		if err := s.fileChanged(ctx, tx, c, a.PageID, id); err != nil {
-			return err
-		}
+		var err error
 		out, err = get(ctx, tx, id)
 		return err
 	})

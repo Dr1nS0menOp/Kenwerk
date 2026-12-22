@@ -2707,7 +2707,7 @@ mutate "the guard lets every file through" internal/storage/guard.go \
 mutate "the guard reads the disk on every file" internal/storage/guard.go \
   's.replace("g.now().Sub(g.readAt) >= roomFreshFor", "g.now().Sub(g.readAt) >= 0")' ./internal/storage/ -run TestTheRoomIsReadAtMostEveryThirtySeconds
 mutate "a refused file is a bad request" internal/httpapi/handlers_content.go \
-  's.replace("\tcase apperr.KindNoRoom:\n\t\tstatus = http.StatusInsufficientStorage\n", "")' $app -run TestANearlyFullDiskRefusesFilesButTextStillSaves
+  's.replace("\tcase apperr.KindNoRoom:\n\t\treturn http.StatusInsufficientStorage\n", "")' $app -run TestANearlyFullDiskRefusesFilesButTextStillSaves
 mutate "a nearly full disk leaves no note on readyz" internal/app/health.go \
   's.replace("if a.guard != nil \x26\x26 a.guard.Refusing(ctx) {", "if false {")' $app -run TestANearlyFullDiskRefusesFilesButTextStillSaves
 mutate "readyz drops its notes" internal/httpapi/server.go \
@@ -4996,7 +4996,7 @@ mutate "a preview shows a secret without a warning" internal/sites/build.go \
 mutate "the people of a space are ranked by their views" internal/analytics/reports.go \
   's.replace("ORDER BY 2, 1 LIMIT $3", "ORDER BY 6 DESC, 2 LIMIT $3")' $app -run '^TestThePeopleOfASpaceAreListedByNameNotByActivity$'
 mutate "the clean-up of sessions uses the configured idle time only" internal/identity/factors.go \
-  's.replace("s.idleLimit(ctx).Seconds(), s.maxAge", "s.idle.Seconds(), s.maxAge")' $app -run '^TestTheSessionCleanUpFollowsTheIdleTimeOfTheSettings$'
+  's.replace("s.idleLimit(ctx, s.pool).Seconds(), s.maxAge", "s.idle.Seconds(), s.maxAge")' $app -run '^TestTheSessionCleanUpFollowsTheIdleTimeOfTheSettings$'
 mutate "a draft goes before its warning has run its course" internal/pages/schedule.go \
   's.replace("\n\t\t\tAND warned_at IS NOT NULL AND warned_at < now() - make_interval(days => $2)`, days, draftWarningDays)", "`, days)")' $app -run '^TestADraftIsNeverRemovedBeforeItsWarningHasRunItsCourse$'
 mutate "a read of the audit log leaves out the object it was read for" internal/httpapi/handlers.go \
@@ -7443,6 +7443,254 @@ mutate "a connection that reaches Administration lasts 90 days" internal/assista
 mutate "a connection limited to spaces reaches Administration" internal/assistants/consent.go \
   's.replace("case len(d.Spaces) > 0:", "case false:")' $app -run '^TestGranularScopesOfAdministrationKeepTheRulesOfTheirClassicScope$'
 
+# Spec 126, wave OF1: every check on a call of the office engine, what a save rests on, and the listener.
+office=./internal/officedocs/
+mutate "a call without a proof of the engine passes" internal/officedocs/calls.go \
+  's.replace("if err := engine.Incoming(ctx, in); err != nil {", "if err := engine.Incoming(ctx, in); err != nil \x26\x26 false {")' $app -run '^TestACallTheEngineDidNotMakeIsRefused$'
+mutate "a token nobody made goes on to the proof" internal/officedocs/calls.go \
+  's.replace("\tif !found {\n", "\tif false \x26\x26 !found {\n")' $app -run '^TestAStrangerCannotMakeKenwerkCallTheEngine$'
+mutate "an expired token of the engine works" internal/officedocs/calls.go \
+  's.replace("if t.expired {", "if false \x26\x26 t.expired {")' $app -run '^TestAnExpiredTokenIsRefused$'
+mutate "a token of an ended session works" internal/officedocs/calls.go \
+  's.replace("if t.ended {", "if false \x26\x26 t.ended {")' $app -run '^TestEndingTheSessionOfAFileCutsEveryoneOff$'
+mutate "a token knows no end of the session of its file" internal/officedocs/tokens.go \
+  's.replace("s.file_id IS DISTINCT FROM t.file_id", "false")' $app -run '^TestEndingTheSessionOfAFileCutsEveryoneOff$'
+mutate "a token of the engine outlives its login" internal/officedocs/calls.go \
+  's.replace("if errors.Is(err, identity.ErrNoSession) {", "if false \x26\x26 errors.Is(err, identity.ErrNoSession) {")' $app -run '^TestATokenEndsWithTheLoginThatMadeIt$'
+mutate "a token of the engine works on the login of someone else" internal/officedocs/calls.go \
+  's.replace("if p.User.ID != t.userID || p.NeedsSecondFactor {", "if p.NeedsSecondFactor {")' $app -run '^TestATokenEndsWithTheLoginThatMadeIt$'
+mutate "a token of the engine works on half a login" internal/officedocs/calls.go \
+  's.replace("if p.User.ID != t.userID || p.NeedsSecondFactor {", "if p.User.ID != t.userID {")' $app -run '^TestATokenEndsWithTheLoginThatMadeIt$'
+mutate "a token of the engine reaches another file" internal/officedocs/calls.go \
+  's.replace("if in.File != t.fileName() {", "if false \x26\x26 in.File != t.fileName() {")' $app -run '^(TestATokenReachesNoFileButItsOwn|TestAnOlderVersionOpensToReadUnderANameOfItsOwn)$'
+mutate "a call of the engine asks no right to view" internal/officedocs/calls.go \
+  's.replace("s.files.VersionFor(ctx, c, t.attachmentID, t.viewedVersion)", "s.files.Newest(ctx, s.pool, t.attachmentID)")' $app -run '^TestAPersonWhoMayNoLongerViewThePageLosesTheFileAtOnce$'
+mutate "a token to view changes the file" internal/officedocs/calls.go \
+  's.replace("if call.token.mode != ModeEdit {", "if false \x26\x26 call.token.mode != ModeEdit {")' $app -run '^TestATokenToViewNeverChangesTheFile$'
+mutate "a person without the right to edit changes the file through the engine" internal/officedocs/calls.go \
+  's.replace("\tif !allowed {\n", "\tif false \x26\x26 !allowed {\n")' $app -run '^TestAPersonWhoMayNoLongerEditThePageOnlyReadsIt$'
+mutate "refused calls fill the audit log" internal/officedocs/refusals.go \
+  's.replace("n > s.refusals.max {", "n > 1000 {")' $app -run '^TestRefusedCallsCannotFillTheAuditLog$'
+mutate "calls of strangers use up the refusals of known tokens" internal/officedocs/refusals.go \
+  's.replace("s.refusals.take(c.caller.UserID, time.Now())", "s.refusals.take(uuid.Nil, time.Now())")' $app -run '^(TestRefusedCallsCannotFillTheAuditLog|TestTheRefusalsOfOnePersonHideNobodyElse)$'
+mutate "editing in the engine asks no right to add files" internal/officedocs/officedocs.go \
+  's.replace("return allowed(permissions.PageEdit) \x26\x26 allowed(permissions.AttachmentAdd), nil", "return allowed(permissions.PageEdit), nil")' $app -run '^TestEditingTakesTheRightToAddFilesToo$'
+mutate "editing in the engine asks no right to edit the page" internal/officedocs/officedocs.go \
+  's.replace("return allowed(permissions.PageEdit) \x26\x26 allowed(permissions.AttachmentAdd), nil", "return allowed(permissions.AttachmentAdd), nil")' $app -run '^(TestEditingTakesTheRightToAddFilesToo|TestAPersonWhoMayNoLongerEditThePageOnlyReadsIt)$'
+mutate "an API token opens a file in the engine" internal/officedocs/tokens.go \
+  's.replace("if !ok || p.ViaToken || ", "if !ok || ")' $app -run '^TestAnAPITokenOpensNoFileInTheEngine$'
+mutate "half a login opens a file in the engine" internal/officedocs/tokens.go \
+  's.replace(" || p.NeedsSecondFactor {", " {")' $app -run '^TestAnAPITokenOpensNoFileInTheEngine$'
+mutate "a file in quarantine opens in the engine" internal/officedocs/tokens.go \
+  's.replace("attachments.RequireOutOfQuarantine(file); err != nil {", "attachments.RequireOutOfQuarantine(file); err != nil \x26\x26 false {")' $app -run '^TestAFileInQuarantineReachesNoEngine$'
+mutate "an older version opens to edit" internal/officedocs/tokens.go \
+  's.replace("if in.Version != 0 {", "if false \x26\x26 in.Version != 0 {")' $app -run '^TestAnOlderVersionOpensToReadUnderANameOfItsOwn$'
+mutate "a token of the engine lives as long as its login" internal/officedocs/tokens.go \
+  's.replace("limit.Before(expires) {", "false \x26\x26 limit.Before(expires) {")' $app -run '^TestATokenLivesNoLongerThanItsLogin$'
+mutate "a person holds any number of tokens of the engine" internal/officedocs/tokens.go \
+  's.replace("ORDER BY created_at DESC, id DESC OFFSET $2)", "ORDER BY created_at DESC, id DESC OFFSET $2 + 100)")' $app -run '^TestTheSixthOpenFileEndsTheFirst$'
+mutate "a person closes the token of someone else" internal/officedocs/tokens.go \
+  's.replace("WHERE token_hash = $1 AND user_id = $2", "WHERE token_hash = $1 AND $2::uuid IS NOT NULL")' $app -run '^TestTheEngineStillSavesShortlyAfterItsPersonLeft$'
+mutate "a file keeps its name in the engine when its session ends" internal/officedocs/tokens.go \
+  's.replace("SET file_id = $2, lock_value", "SET file_id = COALESCE(file_id, $2), lock_value")' $app -run '^TestEndingTheSessionOfAFileCutsEveryoneOff$'
+mutate "a new session starts under the lock of the old one" internal/officedocs/tokens.go \
+  's.replace("SET file_id = $2, lock_value = NULL, lock_expires_at = NULL", "SET file_id = $2")' $app -run '^TestEndingTheSessionOfAFileCutsEveryoneOff$'
+mutate "a lock is taken from whoever holds it" internal/officedocs/locks.go \
+  's.replace(" AND (lock_value IS NULL OR lock_expires_at <= now() OR lock_value = $3)", "")' $app -run '^TestLocksFollowTheProtocolAndBelongToNoPerson$'
+mutate "a call of an ended session locks the next one" internal/officedocs/locks.go \
+  's.replace("WHERE attachment_id = $1 AND file_id = $2 AND (lock_value", "WHERE attachment_id = $1 AND $2::uuid IS NOT NULL AND (lock_value")' $app -run '^TestACallFromBeforeTheEndOfASessionTakesNoLockInTheNext$'
+mutate "a lock that ran out is refreshed" internal/officedocs/locks.go \
+  's.replace("lock_value = $3 AND lock_expires_at > now()`\n\treplaceLockSQL", "lock_value = $3`\n\treplaceLockSQL")' $app -run '^TestALockThatRanOutHoldsNothing$'
+mutate "a lock that ran out is replaced" internal/officedocs/locks.go \
+  's.replace("lock_value = $5 AND lock_expires_at > now()", "lock_value = $5")' $app -run '^TestALockThatRanOutHoldsNothing$'
+mutate "a lock that ran out still shows" internal/officedocs/locks.go \
+  's.replace("SELECT CASE WHEN lock_expires_at > now() THEN lock_value ELSE \x27\x27 END", "SELECT lock_value")' $app -run '^TestALockThatRanOutHoldsNothing$'
+mutate "anything is a lock" internal/officedocs/locks.go \
+  's.replace("\tif !validLock(value) {", "\tif false \x26\x26 !validLock(value) {")' $app -run '^TestWhatIsNoLockAndNoCallOfTheProtocolIsRefused$'
+mutate "a lock is changed without the right to edit" internal/officedocs/locks.go \
+  's.replace("s.requireEdit(ctx, s.pool, call, call.file.PageID); err != nil {", "s.requireEdit(ctx, s.pool, call, call.file.PageID); err != nil \x26\x26 false {")' $app -run '^(TestATokenToViewNeverChangesTheFile|TestAPersonWhoMayNoLongerEditThePageOnlyReadsIt)$'
+mutate "a save is decided only before its body" internal/officedocs/save.go \
+  's.replace("\t\t\treturn s.allowSave(ctx, tx, call, in, current)\n", "\t\t\treturn nil\n")' $app -run '^(TestASaveIsDecidedAgainAfterItsBody|TestTwoSavesOfOneVersionAtOnceDoNotBothGoThrough)$'
+mutate "a save is decided only after its body" internal/officedocs/save.go \
+  's.replace("s.allowSave(ctx, s.pool, call, in, call.file); err != nil {", "s.allowSave(ctx, s.pool, call, in, call.file); err != nil \x26\x26 false {")' $app -run '^TestATokenToViewNeverChangesTheFile$'
+mutate "a save goes into the session after its own" internal/officedocs/save.go \
+  's.replace(" || (err == nil \x26\x26 fileID != call.token.fileID)", "")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "a save goes on after its token expired" internal/officedocs/save.go \
+  's.replace("\tif !open {\n", "\tif false \x26\x26 !open {\n")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "the lock changes between the check of a save and its version" internal/officedocs/save.go \
+  's.replace("WHERE attachment_id = $1 FOR UPDATE`", "WHERE attachment_id = $1`")' $app -run '^TestNothingComesBetweenTheChecksOfASaveAndItsVersion$'
+mutate "a save ignores the lock" internal/officedocs/save.go \
+  's.replace("if held != \"\" \x26\x26 in.Lock != held {", "if false \x26\x26 in.Lock != held {")' $app -run '^(TestASaveUnderAnotherLockIsRefusedWithTheLockThatHolds|TestASaveIsDecidedAgainAfterItsBody)$'
+mutate "a save goes over a change from outside" internal/officedocs/save.go \
+  's.replace("if in.LoadedStamp != current {", "if false \x26\x26 in.LoadedStamp != current {")' $app -run '^(TestASaveOverAChangeFromOutsideAsksThePeople|TestTwoSavesOfOneVersionAtOnceDoNotBothGoThrough)$'
+mutate "a save overwrites without a lock that holds" internal/officedocs/save.go \
+  's.replace("if in.LoadedStamp == \"\" \x26\x26 held != \"\" {", "if in.LoadedStamp == \"\" {")' $office -run '^TestASaveMeetsTheLockAndTheVersionThatHold$'
+mutate "anyone ends the session of a file" internal/officedocs/save.go \
+  's.replace("permissions.RestrictionManage, uuid.Nil); err != nil {", "permissions.RestrictionManage, uuid.Nil); err != nil \x26\x26 false {")' $app -run '^TestOnlySomeoneWhoDecidesWhoReachesThePageEndsASession$'
+mutate "a file past the upload limit is handed out" internal/officedocs/files.go \
+  's.replace("if call.file.Size > limit {", "if false \x26\x26 call.file.Size > limit {")' $app -run '^TestAFilePastTheUploadLimitIsNeitherSavedNorHandedOut$'
+mutate "the engine is told that a token to view may write" internal/officedocs/files.go \
+  's.replace("if call.token.mode == ModeEdit {", "if call.token.mode != \"\" {")' $app -run '^TestATokenToViewNeverChangesTheFile$'
+mutate "an old proof is taken" internal/officedocs/proof.go \
+  's.replace("at.Before(now.Add(-maxProofAge)) || ", "")' $office -run '^TestAProofIsTakenOnlyAroundItsMoment$'
+mutate "a proof of the future is taken" internal/officedocs/proof.go \
+  's.replace(" || at.After(now.Add(maxProofAhead))", "")' $office -run '^TestAProofIsTakenOnlyAroundItsMoment$'
+mutate "any signature is a proof" internal/officedocs/proof.go \
+  's.replace("digest[:], signature) == nil", "digest[:], signature) != errNoProof")' $office -run '^TestACallSignedForSomethingElseIsNotProved$'
+mutate "the address is signed as it is written" internal/officedocs/proof.go \
+  's.replace("[]byte(strings.ToUpper(address))", "[]byte(strings.TrimSpace(address))")' $office -run '^TestTheSignedBytesAreThoseOfTheProtocol$'
+mutate "the present key of the engine does not count" internal/officedocs/proof.go \
+  's.replace("return verifies(k.current, call.digest, call.proof) ||\n\t\t", "return ")' $office -run '^TestWhileKeysChangeEitherSideMayBeOneKeyBehind$'
+mutate "a proof with the key before does not count" internal/officedocs/proof.go \
+  's.replace("\t\tverifies(k.current, call.digest, call.oldProof) ||\n", "")' $office -run '^TestWhileKeysChangeEitherSideMayBeOneKeyBehind$'
+mutate "the key before the present one does not count" internal/officedocs/proof.go \
+  's.replace("call.oldProof) ||\n\t\tverifies(k.previous, call.digest, call.proof)", "call.oldProof)")' $office -run '^TestWhileKeysChangeEitherSideMayBeOneKeyBehind$'
+mutate "a discovery of any size is taken" internal/officedocs/discovery.go \
+  's.replace("if len(body) > maxDiscoveryBytes {", "if false \x26\x26 len(body) > maxDiscoveryBytes {")' $office -run '^TestADiscoveryThatCannotBeTrustedIsRefused$'
+mutate "a small key proves calls" internal/officedocs/discovery.go \
+  's.replace("key.N.BitLen() < minProofKeyBits || ", "")' $office -run '^TestADiscoveryThatCannotBeTrustedIsRefused$'
+mutate "an exponent of one proves calls" internal/officedocs/discovery.go \
+  's.replace("exp.Int64() < 3 || ", "")' $office -run '^TestADiscoveryThatCannotBeTrustedIsRefused$'
+mutate "a page of the engine off the paths of the relay is offered" internal/officedocs/discovery.go \
+  's.replace("err == nil \x26\x26 relayPaths.MatchString(u.EscapedPath())", "err == nil")' $office -run '^TestAPageOutsideThePathsOfTheRelayIsNotOffered$'
+mutate "a discovery is followed elsewhere" internal/officedocs/wopi.go \
+  's.replace("return http.ErrUseLastResponse", "return nil")' $office -run '^TestADiscoveryThatCannotBeTrustedIsRefused$'
+mutate "an engine without a key keeps the one it had" internal/officedocs/wopi.go \
+  's.replace("if errors.Is(err, errNoProofKey) {", "if false \x26\x26 errors.Is(err, errNoProofKey) {")' $office -run '^TestAnEngineThatIsAwayKeepsItsKeysAndOneWithoutAKeyLosesThem$'
+mutate "a call outside the files is proved" internal/officedocs/wopi.go \
+  's.replace("if !strings.HasPrefix(call.RequestURI, FilesPath) {", "if false \x26\x26 !strings.HasPrefix(call.RequestURI, FilesPath) {")' $office -run '^TestAnAddressOutsideTheFilesIsNotProved$'
+mutate "a call passes once the keys of the engine are known" internal/officedocs/wopi.go \
+  's.replace("if known != nil \x26\x26 known.keys.proves(signed) {", "if known != nil {")' $office -run '^TestACallSignedForSomethingElseIsNotProved$'
+mutate "a call passes once the keys were fetched again" internal/officedocs/wopi.go \
+  's.replace("if !fresh.keys.proves(signed) {", "if false \x26\x26 !fresh.keys.proves(signed) {")' $office -run '^TestACallSignedForSomethingElseIsNotProved$'
+mutate "every wrong proof asks the engine for its keys" internal/officedocs/wopi.go \
+  's.replace("if time.Since(w.refetchedAt) < refetchEvery {", "if false \x26\x26 time.Since(w.refetchedAt) < refetchEvery {")' $office -run '^TestWrongProofsAskTheEngineForItsKeysAtMostOnceInAWhile$'
+mutate "a call that waited fetches the keys once more" internal/officedocs/wopi.go \
+  's.replace("found != nil \x26\x26 found != known {", "false \x26\x26 found != nil \x26\x26 found != known {")' $office -run '^TestACallThatWaitedForTheKeysUsesThoseAnotherCallFetched$'
+mutate "a fetch of the keys ends with its call" internal/officedocs/wopi.go \
+  's.replace("w.fetch(context.WithoutCancel(ctx))", "w.fetch(ctx)")' $office -run '^TestAFetchOfTheKeysOutlivesTheCallThatStartedIt$'
+mutate "a reader of a controlled page opens a version that is not approved" internal/attachments/stored.go \
+  's.replace("if pinnedVersion \x26\x26 number != a.Version {", "if false \x26\x26 pinnedVersion \x26\x26 number != a.Version {")' $app -run '^TestAReaderOfAControlledPageOpensOnlyTheApprovedVersion$'
+mutate "two saves of one version both see it as the newest" internal/attachments/stored.go \
+  's.replace("SELECT 1 FROM attachments WHERE id = $1 FOR NO KEY UPDATE", "SELECT 1 FROM attachments WHERE id = $1")' $app -run '^TestTwoSavesOfOneVersionAtOnceDoNotBothGoThrough$'
+mutate "a refused save leaves its bytes behind" internal/attachments/stored.go \
+  's.replace("return StoredVersion{}, errors.Join(err, storage.QueueRolledBack(ctx, s.pool, []string{in.key}))", "return StoredVersion{}, err")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "a save holds on to the login of someone else" internal/identity/identity.go \
+  's.replace("WHERE s.id = $1 AND s.user_id = $2 AND NOT s.needs_second_factor AND u.status = $3 AND", "WHERE s.id = $1 AND $2::uuid IS NOT NULL AND NOT s.needs_second_factor AND u.status = $3 AND")' $app -run '^TestAnAPITokenOpensNoFileInTheEngine$'
+mutate "a save goes on when its login asks a second factor" internal/identity/identity.go \
+  's.replace("s.user_id = $2 AND NOT s.needs_second_factor AND u.status = $3 AND", "s.user_id = $2 AND u.status = $3 AND")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "a save goes on when its account is shut" internal/identity/identity.go \
+  's.replace("NOT s.needs_second_factor AND u.status = $3 AND", "NOT s.needs_second_factor AND $3::text IS NOT NULL AND")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "a save goes on past the limit of its login" internal/identity/identity.go \
+  's.replace("\tif s.pastAbsoluteLimit(now, created, expires) || !now.Before(lastSeen.Add(s.idleLimit(ctx, q))) {", "\tif !now.Before(lastSeen.Add(s.idleLimit(ctx, q))) {")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "a logout comes between the check of a save and its version" internal/identity/identity.go \
+  's.replace("\n\t\tFOR KEY SHARE OF s`", "`")' $app -run '^TestNothingComesBetweenTheChecksOfASaveAndItsVersion$'
+mutate "the listener of the engine answers without an engine" internal/httpapi/engine_listener.go \
+  's.replace("if s.deps.Office == nil || !s.deps.Office.HasEngine() {", "if s.deps.Office == nil {")' $app -run '^TestTheEngineListenerAnswersNothingWhileNoEngineIsInForce$'
+mutate "a route of the engine checks no call" internal/httpapi/server.go \
+  's.replace("return s.requireEngineCall(h)", "return h")' $app -run '^TestEveryRouteOfTheEngineTakesOnlyItsCalls$'
+mutate "a call with two tokens is taken by its first" internal/httpapi/engine_listener.go \
+  's.replace("len(tokens) == 1 {", "len(tokens) > 0 {")' $app -run '^TestAStrangerCannotMakeKenwerkCallTheEngine$'
+mutate "the engine saves during maintenance" internal/httpapi/engine_listener.go \
+  's.replace("\t\twithPermissionMemo,\n\t\ts.withMaintenance,\n", "\t\twithPermissionMemo,\n")' $app -run '^TestMaintenanceHoldsSavesAndLetsReading$'
+mutate "the listener of the engine may be on every address" internal/config/config.go \
+  's.replace("ip.Unmap().WithZone(\"\").IsUnspecified()", "ip.IsMulticast()")' ./internal/config/ -run '^TestTheListenerOfTheOfficeEngineNamesOneAddress$'
+mutate "the listener of the engine may be on every address written as IPv6" internal/config/config.go \
+  's.replace("ip.Unmap().WithZone(\"\").IsUnspecified()", "ip.WithZone(\"\").IsUnspecified()")' ./internal/config/ -run '^TestTheListenerOfTheOfficeEngineNamesOneAddress$'
+mutate "the listener of the engine needs no host" internal/config/config.go \
+  's.replace("if host == \"\" || (err == nil", "if (err == nil")' ./internal/config/ -run '^TestTheListenerOfTheOfficeEngineNamesOneAddress$'
+mutate "the listener of the engine leaves out the host it is given" internal/app/engine_listener.go \
+  's.replace("newEngineListener(a.cfg.WOPIAddr, ", "newEngineListener(\"127.0.0.1\"+a.cfg.WOPIAddr[len(\"127.0.0.2\"):], ")' $app -run '^TestTheEngineListenerIsReachedOnlyAtItsOwnAddress$'
+mutate "a save goes on past the idle limit of its login" internal/identity/identity.go \
+  's.replace(" || !now.Before(lastSeen.Add(s.idleLimit(ctx, q))) {", " {")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "a save waits for a second connection to read the idle limit" internal/identity/identity.go \
+  's.replace("s.idleLimit(ctx, q)", "s.idleLimit(ctx, s.pool)")' $app -run '^TestASaveNeedsNoSecondConnection$'
+mutate "a save goes on after its account ended" internal/identity/identity.go \
+  's.replace("u.status = $3 AND (u.expires_at IS NULL OR u.expires_at > now())\n\t\tFOR KEY SHARE", "u.status = $3\n\t\tFOR KEY SHARE")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
+mutate "a zone hides that the listener of the engine is on every address" internal/config/config.go \
+  's.replace("ip.Unmap().WithZone(\"\").IsUnspecified()", "ip.Unmap().IsUnspecified()")' ./internal/config/ -run '^TestTheListenerOfTheOfficeEngineNamesOneAddress$'
+mutate "a host name puts the listener of the engine on every address" internal/app/engine_listener.go \
+  's.replace("!ok || at.IP.IsUnspecified() {", "!ok || at == nil {")' $app -run '^TestTheEngineListenerNeverOpensOnEveryAddress$'
+mutate "a listener of the engine that cannot open is given up" internal/app/engine_listener.go \
+  's.replace("\t\twait = min(2*wait, l.lastRetry)\n", "\t\treturn\n")' $app -run '^(TestTheEngineListenerOpensOnceItsPortIsFree|TestTheEngineListenerOpensAgainAfterItBroke)$'
+mutate "the tries of the listener of the engine come no further apart" internal/app/engine_listener.go \
+  's.replace("wait = min(2*wait, l.lastRetry)", "wait = l.firstRetry")' $app -run '^TestTheTriesOfTheEngineListenerComeFurtherApartUpToALimit$'
+mutate "the listener of the engine says it is open before it is" internal/app/engine_listener.go \
+  's.replace("\tln, err := l.listen(l.address)\n", "\tl.up.Store(true)\n\tln, err := l.listen(l.address)\n")' $app -run '^(TestTheEngineListenerOpensOnceItsPortIsFree|TestAnAdministratorSeesThatTheEngineCannotReachTheNode)$'
+mutate "the listener of the engine says it is open after it closed" internal/app/engine_listener.go \
+  's.replace("\tdefer l.up.Store(false)\n", "")' $app -run '^(TestTheEngineListenerOpensOnceItsPortIsFree|TestTheEngineListenerOpensAgainAfterItBroke)$'
+mutate "a probe is told of the listener of the engine without an engine" internal/app/health.go \
+  's.replace("if a.office.HasEngine() \x26\x26 a.EngineListenerState()", "if a.EngineListenerState()")' $app -run '^TestAnAdministratorSeesThatTheEngineCannotReachTheNode$'
+mutate "a probe is not told that the engine cannot reach a node" internal/app/health.go \
+  's.replace("a.EngineListenerState() == engineListenerDown", "a.EngineListenerState() == engineListenerOff")' $app -run '^TestAnAdministratorSeesThatTheEngineCannotReachTheNode$'
+mutate "the listener of the engine waits for headers without end" internal/app/engine_listener.go \
+  's.replace("ReadHeaderTimeout: 10 * time.Second", "ReadHeaderTimeout: 0")' $app -run '^TestTheEngineListenerWaitsForNobodyWithoutEnd$'
+mutate "the listener of the engine waits for a call without end" internal/app/engine_listener.go \
+  's.replace("ReadTimeout:       60 * time.Second", "ReadTimeout:       0")' $app -run '^TestTheEngineListenerWaitsForNobodyWithoutEnd$'
+mutate "the listener of the engine answers without end" internal/app/engine_listener.go \
+  's.replace("WriteTimeout:      120 * time.Second", "WriteTimeout:      0")' $app -run '^TestTheEngineListenerWaitsForNobodyWithoutEnd$'
+mutate "the listener of the engine keeps an unused connection" internal/app/engine_listener.go \
+  's.replace("IdleTimeout:       120 * time.Second", "IdleTimeout:       0")' $app -run '^TestTheEngineListenerWaitsForNobodyWithoutEnd$'
+mutate "a caller of the engine's listener names its own address" internal/httpapi/engine_listener.go \
+  's.replace("withClientIP(nil)", "withClientIP(s.deps.Config.TrustedProxies)")' $app -run '^TestACallOfTheEngineIsRecordedUnderTheAddressItCameFrom$'
+mutate "the refusals of one person hide those of another" internal/officedocs/refusals.go \
+  's.replace("s.refusals.take(c.caller.UserID, time.Now())", "s.refusals.take(uuid.Max, time.Now())")' $app -run '^TestTheRefusalsOfOnePersonHideNobodyElse$'
+mutate "nobody hears how many refusals the audit log left out" internal/officedocs/refusals.go \
+  's.replace("s.recordLeftOut(last, s.refusals.close())", "s.recordLeftOut(last, s.refusals.leftOut(time.Now()))")' $app -run '^TestTheRefusalsOfOnePersonHideNobodyElse$'
+mutate "a new minute forgets the refusals that were left out" internal/officedocs/refusals.go \
+  's.replace("b.over[person] += n - b.max", "b.over[person] = 0")' $office -run '^TestWhatTheAuditLogLeavesOutIsCountedOncePerPerson$'
+mutate "the log does not say whose call was left out" internal/officedocs/refusals.go \
+  's.replace("\"user_id\", c.caller.UserID, \"attachment_id\", c.attachmentID, ", "")' $app -run '^TestTheRefusalsOfOnePersonHideNobodyElse$'
+mutate "a refusal does not say which name was tried" internal/officedocs/refusals.go \
+  's.replace("\"reason\": r.Reason, \"file\": file}", "\"reason\": r.Reason, \"file\": \"\"}")' $app -run '^TestARefusedCallIsRecordedWithTheNameItTried$'
+mutate "the name a refused call tried is kept as it came" internal/officedocs/refusals.go \
+  's.replace("escaped := url.PathEscape(name[:min(len(name), maxTriedName)])", "escaped := url.PathEscape(\"\") + name")' $office -run '^TestATriedNameIsKeptShortAndPlain$'
+mutate "the files of the engine take the places of people who save" internal/httpapi/admission.go \
+  's.replace("\t\tif strings.HasSuffix(r.URL.Path, engineContents) {", "\t\tif false \x26\x26 strings.HasSuffix(r.URL.Path, engineContents) {")' ./internal/httpapi/ -run '^TestTheFilesOfTheEngineTakeNoPlaceOfThePeopleWhoSave$'
+mutate "the listener of the engine uses the places of people" internal/httpapi/engine_listener.go \
+  's.replace("s.admission.engineMiddleware", "s.admission.middleware")' $app -run '^TestASlowSaveOfTheEngineHoldsAPlaceOfItsOwn$'
+mutate "the engine saves an empty file" internal/officedocs/save.go \
+  's.replace("if _, err := r.Peek(1); errors.Is(err, io.EOF) {", "if _, err := r.Peek(1); false \x26\x26 errors.Is(err, io.EOF) {")' $app -run '^TestASaveOfNoBytesIsRefused$'
+mutate "a save goes on without the rest of its file" internal/httpapi/engine_listener.go \
+  's.replace("officedocs.SaveRequest{Body: r.Body,", "officedocs.SaveRequest{Body: io.LimitReader(r.Body, 100),")' $app -run '^TestASaveThatBreaksOffMakesNoVersion$'
+mutate "a lock nobody can release holds the next person up" internal/officedocs/tokens.go \
+  's.replace("AND lock_value IS NOT NULL AND NOT EXISTS (", "AND lock_value IS NULL AND NOT EXISTS (")' $app -run '^TestALockNobodyCanReleaseIsGoneWhenTheFileOpensAgain$'
+mutate "whoever opens a file takes its lock away" internal/officedocs/tokens.go \
+  's.replace("t.mode = \x27edit\x27 AND t.expires_at > now())", "t.mode = \x27edit\x27 AND t.expires_at IS NULL)")' $app -run '^TestALockNobodyCanReleaseIsGoneWhenTheFileOpensAgain$'
+mutate "a token that expired keeps the lock of the engine" internal/officedocs/tokens.go \
+  's.replace("t.mode = \x27edit\x27 AND t.expires_at > now())", "t.mode = \x27edit\x27)")' $app -run '^TestALockNobodyCanReleaseIsGoneWhenTheFileOpensAgain$'
+mutate "a login that ended keeps the lock of the engine" internal/officedocs/tokens.go \
+  's.replace("FROM office_tokens t JOIN sessions s ON s.id = t.session_id\n\t\t\tWHERE t.attachment_id", "FROM office_tokens t\n\t\t\tWHERE t.attachment_id")' $app -run '^TestOnlyATokenThatCanReleaseTheLockKeepsIt$'
+mutate "a token to view keeps the lock of the engine" internal/officedocs/tokens.go \
+  's.replace(" AND t.mode = \x27edit\x27 AND t.expires_at", " AND t.expires_at")' $app -run '^TestOnlyATokenThatCanReleaseTheLockKeepsIt$'
+mutate "the lock goes while the engine may still save for who left" internal/officedocs/tokens.go \
+  's.replace(" AND t.mode = \x27edit\x27 AND t.expires_at", " AND t.mode = \x27edit\x27 AND NOT t.closing AND t.expires_at")' $app -run '^TestOnlyATokenThatCanReleaseTheLockKeepsIt$'
+mutate "calls without a token fill the log of the server" internal/officedocs/refusals.go \
+  's.replace("if c.caller.UserID != uuid.Nil || n == s.refusals.max+1 {", "if n > s.refusals.max {")' $app -run '^TestRefusedCallsCannotFillTheAuditLog$'
+mutate "the log keeps one call of a known person past the limit" internal/officedocs/refusals.go \
+  's.replace("if c.caller.UserID != uuid.Nil || n == s.refusals.max+1 {", "if n == s.refusals.max+1 {")' $app -run '^TestTheRefusalsOfOnePersonHideNobodyElse$'
+mutate "the listener of the engine stops after the one for people" internal/app/app.go \
+  's.replace("go func() { engineStopped <- stopEngineListener(shutdownCtx) }()", "go func() { _ = srv.Shutdown(shutdownCtx); engineStopped <- stopEngineListener(shutdownCtx) }()")' $app -run '^TestTheEngineListenerStopsBesideTheListenerForPeople$'
+mutate "a call of an ended session refreshes the lock of the next" internal/officedocs/locks.go \
+  's.replace("file_id = $2 AND lock_value = $3 AND lock_expires_at > now()`\n\treplaceLockSQL", "$2::uuid IS NOT NULL AND lock_value = $3 AND lock_expires_at > now()`\n\treplaceLockSQL")' $app -run '^TestACallFromBeforeTheEndOfASessionLeavesTheLockOfTheNextAlone$'
+mutate "a call of an ended session replaces the lock of the next" internal/officedocs/locks.go \
+  's.replace("file_id = $2 AND lock_value = $5", "$2::uuid IS NOT NULL AND lock_value = $5")' $app -run '^TestACallFromBeforeTheEndOfASessionLeavesTheLockOfTheNextAlone$'
+mutate "a call of an ended session releases the lock of the next" internal/officedocs/locks.go \
+  's.replace("file_id = $2 AND lock_value = $3 AND lock_expires_at > now()`\n\treadLockSQL", "$2::uuid IS NOT NULL AND lock_value = $3 AND lock_expires_at > now()`\n\treadLockSQL")' $app -run '^TestACallFromBeforeTheEndOfASessionLeavesTheLockOfTheNextAlone$'
+mutate "a lock is replaced without naming the old one" internal/officedocs/locks.go \
+  's.replace("if !validLock(old) {", "if false \x26\x26 !validLock(old) {")' $app -run '^TestWhatIsNoLockAndNoCallOfTheProtocolIsRefused$'
+mutate "the engine has no time to save after its person left" internal/officedocs/tokens.go \
+  's.replace("closingGrace = 2 * time.Minute", "closingGrace = 2 * time.Second")' $app -run '^TestTheEngineStillSavesShortlyAfterItsPersonLeft$'
+mutate "a token of the engine goes on long after its person left" internal/officedocs/tokens.go \
+  's.replace("closingGrace = 2 * time.Minute", "closingGrace = 20 * time.Minute")' $app -run '^TestTheEngineStillSavesShortlyAfterItsPersonLeft$'
+mutate "an expired token of the engine is forgotten too soon" internal/officedocs/tokens.go \
+  's.replace("expiredTokensKept = time.Hour", "expiredTokensKept = time.Minute")' $app -run '^TestTokensAndSessionsAreForgottenAfterTheirTime$'
+mutate "expired tokens of the engine stay for ever" internal/officedocs/tokens.go \
+  's.replace("DELETE FROM office_tokens WHERE expires_at <", "DELETE FROM office_tokens WHERE false AND expires_at <")' $app -run '^TestTokensAndSessionsAreForgottenAfterTheirTime$'
+mutate "the session of a file is forgotten while a token may still use it" internal/officedocs/tokens.go \
+  's.replace("sessionsKept = tokenLife + time.Hour", "sessionsKept = tokenLife")' $app -run '^TestTokensAndSessionsAreForgottenAfterTheirTime$'
+mutate "sessions of files stay for ever" internal/officedocs/tokens.go \
+  's.replace("DELETE FROM office_sessions WHERE opened_at <", "DELETE FROM office_sessions WHERE false AND opened_at <")' $app -run '^TestTokensAndSessionsAreForgottenAfterTheirTime$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

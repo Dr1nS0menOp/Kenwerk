@@ -141,6 +141,8 @@ var tableOwners = map[string]string{
 	"pending_file_copies": "internal/attachments",
 	"attachment_pins":     "internal/attachments",
 	"file_quarantine":     "internal/attachments",
+	"office_sessions":     "internal/officedocs",
+	"office_tokens":       "internal/officedocs",
 	"storage_deletions":   "internal/storage",
 
 	// working together.
@@ -471,6 +473,11 @@ var crossings = map[crossing]int{
 	{"internal/notify", "spaces"}:           1,
 	{"internal/notify", "user_preferences"}: 2,
 	{"internal/notify", "users"}:            2,
+
+	// officedocs: a lock is let go once no token is left that can release it, and a token counts
+	// only while its login is still there. One statement, so nobody logs in or out halfway
+	// (spec 126, D45).
+	{"internal/officedocs", "sessions"}: 1,
 
 	// pages: lists show spaces and people; a move or copy carries restrictions and trash
 	// rows, and space settings for approval live on spaces (spec 032).

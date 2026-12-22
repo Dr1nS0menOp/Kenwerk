@@ -69,7 +69,7 @@ From `internal/config/config.go`: each is a variable `KENWERK_<NAME>`, a key of 
 |---|---|---|
 | CSL-150 | `CONFIG_FILE` | The YAML file of settings |
 | CSL-151 | `ROLE` | `all`, `api` or `worker` |
-| CSL-152 | `HTTP_ADDR` | Where the process listens |
+| CSL-152 | `HTTP_ADDR` | Where the process listens. Since spec 126 `WOPI_ADDR` says where it listens for the office engine: one address, `127.0.0.1:8081` by default |
 | CSL-153 | `PUBLIC_URL` | The address people type; cookies, origin checks, passkeys, OIDC redirect |
 | CSL-154 | `INSTANCE_NAME` | The installation's name; typed to confirm a restore. When set, it is the one name and Look shows it read-only; without it Look's name is in force (spec 101) |
 | CSL-155 | `TRUSTED_PROXIES` | Whose `X-Forwarded-For` is believed |

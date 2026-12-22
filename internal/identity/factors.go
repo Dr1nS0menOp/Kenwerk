@@ -569,7 +569,7 @@ type Beginner interface {
 // after the idle time in force, the same one a request checks, and at the absolute limit in force counted from its start.
 func (s *Service) PurgeExpired(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - make_interval(secs => $1)
-		OR ($2 > 0 AND created_at < now() - make_interval(secs => $2))`, s.idleLimit(ctx).Seconds(), s.maxAge.Seconds()); err != nil {
+		OR ($2 > 0 AND created_at < now() - make_interval(secs => $2))`, s.idleLimit(ctx, s.pool).Seconds(), s.maxAge.Seconds()); err != nil {
 		return err
 	}
 	if _, err := s.pool.Exec(ctx, "DELETE FROM auth_challenges WHERE expires_at < now()"); err != nil {

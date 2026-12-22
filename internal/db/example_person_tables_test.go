@@ -32,6 +32,7 @@ var guardedTables = map[string]string{
 	"auth_challenges":       "example_person_refused",
 	"group_members":         "example_person_refused",
 	"known_devices":         "example_person_refused",
+	"office_tokens":         "example_person_refused",
 	"local_credentials":     "example_person_refused",
 	"pending_actions":       "example_person_refused",
 	"recovery_codes":        "example_person_refused",

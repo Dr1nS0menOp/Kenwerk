@@ -52,6 +52,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/nextcloud"
 	"github.com/kenwerk/kenwerk/internal/notify"
+	"github.com/kenwerk/kenwerk/internal/officedocs"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/pacing"
@@ -152,24 +153,27 @@ type App struct {
 	// connections are the outside services in force (spec 101).
 	connections *connections.Service
 	// nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
-	nextcloud  *nextcloud.Service
-	comments   *comments.Service
-	watches    *watches.Service
-	tasks      *tasks.Service
-	failures   *failures.Service
-	setup      *setup.Service
-	notify     *notify.Service
-	backups    *backups.Service
-	worktasks  *worktask.Service
-	mail       *mail.Service
-	sharing    *sharing.Service
-	feed       *feed.Service
-	keyring    *keys.Keyring
-	nodeID     uuid.UUID
-	api        *httpapi.Server
-	instanceID uuid.UUID
-	migrations []db.Migration
-	draining   atomic.Bool
+	nextcloud *nextcloud.Service
+	comments  *comments.Service
+	watches   *watches.Service
+	tasks     *tasks.Service
+	failures  *failures.Service
+	setup     *setup.Service
+	notify    *notify.Service
+	backups   *backups.Service
+	worktasks *worktask.Service
+	mail      *mail.Service
+	sharing   *sharing.Service
+	office    *officedocs.Service
+	// engineListener is the listener of the office engine once Serve started it.
+	engineListener atomic.Pointer[engineListener]
+	feed           *feed.Service
+	keyring        *keys.Keyring
+	nodeID         uuid.UUID
+	api            *httpapi.Server
+	instanceID     uuid.UUID
+	migrations     []db.Migration
+	draining       atomic.Bool
 	// healthCache keeps the facts of the health checks for 30 seconds (spec 051).
 	healthCache healthCache
 	// security keeps the security overview as long as the health facts it rests on (spec 088).
@@ -326,6 +330,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// A message for the administrators goes only while account mail can (spec 107, D6).
 	a.contact = contact.NewService(a.pools, a.identity, contactMailer{keyring: a.keyring, ready: a.identity.MailReady})
 	a.alerts = alerts.NewService(a.pools, a.identity, alertMailer{keyring: a.keyring, ready: a.identity.MailReady}, cfg.PublicOrigin()+"/admin")
+	a.office = officedocs.NewService(officedocs.Deps{Pool: a.pools, Perms: a.perms, Identity: a.identity, Files: a.attach, Settings: a.settings, Log: log})
 	a.sharing = sharing.NewService(a.pools, a.perms, a.identity, a.settings, a.notify, a.spaces)
 	a.search = search.NewService(a.pools)
 	a.analytics = analytics.NewService(a.pools, a.perms, a.features)
@@ -406,7 +411,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pools, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
 			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
-			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, HeaderFooter: a.headerFooter, Contact: a.contact, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
+			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, HeaderFooter: a.headerFooter, Contact: a.contact, Office: a.office, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			Proposals: proposals.NewService(a.pools, a.perms), SystemStatus: a.SystemStatus,
@@ -440,8 +445,8 @@ func (a *App) accessPolicy() identity.Policy {
 		return v
 	}
 	return identity.Policy{
-		IdleLimit: func(ctx context.Context) time.Duration {
-			return time.Duration(read(ctx, a.pools).IdleMinutes) * time.Minute
+		IdleLimit: func(ctx context.Context, q db.Querier) time.Duration {
+			return time.Duration(read(ctx, q).IdleMinutes) * time.Minute
 		},
 		// Login asks inside its transaction, so the rule is read through it (spec 050).
 		SecondFactor: func(ctx context.Context, q db.Querier) string {
@@ -601,6 +606,25 @@ func (a *App) Handler() http.Handler {
 	return httpapi.HealthOnly(a.Ready, a.ReadyNotes, a.log)
 }
 
+// EngineHandler answers the office engine on its own listener, or is nil for role=worker.
+func (a *App) EngineHandler() http.Handler {
+	if a.api == nil {
+		return nil
+	}
+	return a.api.EngineHandler()
+}
+
+// EngineRoutes lists the routes of that listener (nil for role=worker).
+func (a *App) EngineRoutes() []httpapi.Route {
+	if a.api == nil {
+		return nil
+	}
+	return a.api.EngineRoutes()
+}
+
+// Office exposes the office add-on (used by tests).
+func (a *App) Office() *officedocs.Service { return a.office }
+
 // Ready reports whether this node should receive traffic.
 // needsQueueToBeReady says whether a queue outage takes this node out of service.
 // An API node only writes to the outbox, which waits in the database, so it can go
@@ -700,7 +724,8 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		}
 	}
 
-	wg.Add(4)
+	wg.Add(5)
+	go func() { defer wg.Done(); a.office.SummariseRefusals(workCtx) }()
 	go func() { defer wg.Done(); a.runSearchTerms(workCtx) }()
 	go func() { defer wg.Done(); a.watchCascadeSwitch(workCtx) }()
 	go func() { defer wg.Done(); a.runRuntime(workCtx) }()
@@ -715,6 +740,7 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          slog.NewLogLogger(a.log.Handler(), slog.LevelWarn),
 	}
+	stopEngineListener := a.serveEngine()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 	a.log.Info("kenwerk started", "version", version.Version, "role", a.cfg.Role, "addr", ln.Addr().String(),
@@ -746,7 +772,10 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil && runErr == nil {
+	// Side by side, so a save of the office engine has all of this time, however long people's requests take.
+	engineStopped := make(chan error, 1)
+	go func() { engineStopped <- stopEngineListener(shutdownCtx) }()
+	if err := errors.Join(srv.Shutdown(shutdownCtx), <-engineStopped); err != nil && runErr == nil {
 		runErr = err
 	}
 	stopWork()
@@ -943,6 +972,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-assistants", Every: 10 * time.Minute, Run: a.assistants.Purge},
 		// Pending actions past their time, cut-off runs, and answers kept past their hour (spec 096).
 		{Name: "purge-pending-actions", Every: 5 * time.Minute, Run: a.pending.Purge},
+		// The tokens and sessions of files that were open in the office engine (spec 126).
+		{Name: "purge-office-tokens", Every: 10 * time.Minute, Run: a.office.Purge},
 		{Name: "end-expired-accounts", Every: 10 * time.Minute, Run: a.identity.EndExpiredAccounts},
 		{Name: "purge-outbox", Every: time.Hour, Run: func(ctx context.Context) error {
 			return outbox.PurgePublished(ctx, a.pools, 7*24*time.Hour)

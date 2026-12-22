@@ -10,8 +10,8 @@ cmd/kenwerk gosec 16
 internal/app funlen 176
 internal/app gocyclo 185
 internal/app gosec 36
-internal/attachments funlen 7
-internal/attachments gocyclo 7
+internal/attachments funlen 6
+internal/attachments gocyclo 6
 internal/audit funlen 8
 internal/audit gocyclo 18
 internal/audit gosec 1
@@ -34,7 +34,7 @@ internal/exchange funlen 12
 internal/exchange gocyclo 17
 internal/exchange gosec 2
 internal/httpapi funlen 11
-internal/httpapi gocyclo 7
+internal/httpapi gocyclo 6
 internal/httpapi gosec 6
 internal/identity funlen 13
 internal/identity gocyclo 22
