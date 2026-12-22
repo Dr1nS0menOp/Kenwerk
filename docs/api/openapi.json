@@ -9711,6 +9711,35 @@
         "x-scope": "page:write"
       }
     },
+    "/api/v1/pages/{id}/proposals/shared": {
+      "get": {
+        "operationId": "get /api/v1/pages/{id}/proposals/shared",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pages"
+        ],
+        "x-access": "object:page.edit scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
     "/api/v1/pages/{id}/public-link": {
       "delete": {
         "operationId": "delete /api/v1/pages/{id}/public-link",

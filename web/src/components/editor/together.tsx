@@ -9,6 +9,7 @@ import * as Y from 'yjs';
 import type { Json } from '../../api';
 import { Avatar } from '../ui';
 import { FORMAT_LEVEL, SUGGEST_SKIP } from './proposals';
+import { lacksShared, type SharedProposals } from './turns';
 
 const ACCESS_ENDED = 'access-ended';
 const TITLE_KEY = 'title';
@@ -108,6 +109,32 @@ export function seed(together: Together, editor: Editor, from: SeedText) {
   // The filling is nobody's edit: kept out of Undo, or an Undo within a moment would empty the
   // new shared draft for everyone, and never a proposal, also for someone suggesting.
   editor.chain().setMeta('addToHistory', false).setMeta(SUGGEST_SKIP, true).setContent(from.document).run();
+}
+
+/**
+ * Puts another text in the place of the shared draft, with the version and the title it belongs to.
+ * The version goes first: a text noted on an older version than it holds only asks once more at
+ * publishing, and one noted on a newer version would undo that version unasked. The proposals in it
+ * keep their authors, so this is never itself a proposal.
+ */
+export function replaceShared(together: Together, editor: Editor, from: SeedText) {
+  noteSharedBase(together.doc, from.version);
+  if (from.title) writeSharedTitle(together, from.title);
+  editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();
+}
+
+/**
+ * Puts the shared proposals in the place of the shared draft. It reads them anew: since the editor
+ * opened, someone else may have brought them in, decided some and typed on, and then it does nothing.
+ */
+export async function bringSharedIn(
+  together: Together,
+  editor: Editor,
+  read: () => Promise<SharedProposals>,
+) {
+  const { document, title, base_version: version } = await read();
+  if (editor.isDestroyed || !document || !lacksShared(editor.getJSON() as Json, document)) return;
+  replaceShared(together, editor, { document, title, version });
 }
 
 /**

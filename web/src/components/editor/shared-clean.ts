@@ -6,6 +6,7 @@
 // everyone. So every honest browser takes them out of the shared document as soon as they arrive.
 import type { MarkType, NodeType, Schema } from '@tiptap/pm/model';
 import * as Y from 'yjs';
+import { isAboutABreak, PROPOSAL_ATTRIBUTE } from './proposals';
 
 /** Where links and addresses may lead, as in the link rules of the editor and the server's gate. */
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
@@ -100,7 +101,20 @@ function cleanChildren(parent: Y.XmlFragment | Y.XmlElement, schema: Schema): bo
       changed = cleanChildren(child, schema) || changed;
     }
   }
-  return changed;
+  return cleanFirstBreak(parent) || changed;
+}
+
+/**
+ * Takes the proposal of a paragraph break off a block with nothing before it any more. The server
+ * leaves it out of what it stores and closes it, so once another block came above, it would refuse
+ * the proposal that came back, and with it the text of everyone (spec 105, D83).
+ */
+function cleanFirstBreak(parent: Y.XmlFragment | Y.XmlElement): boolean {
+  const first: unknown = parent.length > 0 ? parent.get(0) : null;
+  if (!(first instanceof Y.XmlElement) || !isAboutABreak(first.getAttribute(PROPOSAL_ATTRIBUTE)))
+    return false;
+  first.removeAttribute(PROPOSAL_ATTRIBUTE);
+  return true;
 }
 
 /** Takes out of a shared document what the schema does not allow. Answers whether anything changed. */
@@ -114,8 +128,8 @@ export function cleanShared(doc: Y.Doc, schema: Schema, fragmentName = 'default'
 
 /**
  * Cleans the shared document now, and again after each change from elsewhere. Changes of this
- * browser's own editor already passed its schema, so only those from others are looked at.
- * Answers a function that stops it.
+ * browser's own editor already passed its schema and its rules, so only those from others are looked
+ * at, and an Undo, which brings back what no rule saw. Answers a function that stops it.
  */
 export function keepSharedClean(doc: Y.Doc, schema: Schema, fragmentName = 'default'): () => void {
   let queued = false;
@@ -124,7 +138,8 @@ export function keepSharedClean(doc: Y.Doc, schema: Schema, fragmentName = 'defa
     cleanShared(doc, schema, fragmentName);
   };
   const onTransaction = (transaction: Y.Transaction) => {
-    if (transaction.local || transaction.origin === CLEAN_ORIGIN || queued) return;
+    const own = transaction.local && !(transaction.origin instanceof Y.UndoManager);
+    if (own || transaction.origin === CLEAN_ORIGIN || queued) return;
     queued = true;
     // After the editor has drawn the change, so both see the same document.
     queueMicrotask(clean);

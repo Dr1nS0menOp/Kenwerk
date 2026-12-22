@@ -12,6 +12,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/proposals"
 )
@@ -29,6 +30,7 @@ func (s *Server) registerProposalRoutes() {
 	}
 	edit := Object(permissions.PageEdit)
 	r.HandleFunc("GET /api/v1/pages/{id}/proposals", edit, on(s.handleProposals))
+	r.HandleFunc("GET /api/v1/pages/{id}/proposals/shared", edit, on(s.handleSharedProposals))
 	r.HandleFunc("POST /api/v1/pages/{id}/proposals/decisions", edit, on(s.handleProposalDecisions))
 }
 
@@ -53,6 +55,21 @@ func (s *Server) handleProposals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, listing)
+}
+
+// handleSharedProposals gives the text the next editor starts from where people take turns
+// (spec 105, section 2.12).
+func (s *Server) handleSharedProposals(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	shared, err := s.deps.Pages.SharedProposals(r.Context(), s.caller(r), id, formatLevel(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, shared)
 }
 
 // decisionsBody is a report of decisions. The lists stay raw until read, so "all", which the
@@ -123,10 +140,46 @@ func (s *Server) handleProposalDecisions(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
+	if by == proposals.AppliedInEditor && !s.deps.Collab.Installed() {
+		by = proposals.AppliedInDraft
+	}
 	counts, err := s.deps.Proposals.Decide(r.Context(), s.caller(r), id, d, by)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, counts)
+}
+
+// sharingBody is what the editor sends along with a publish where people take turns on the shared
+// proposals of a page (spec 105, section 2.12).
+type sharingBody struct {
+	// ProposalGeneration is that of the shared text the editor started from.
+	ProposalGeneration *int `json:"proposal_generation"`
+	// OverGeneration is the generation the person was shown when they chose to publish anyway.
+	OverGeneration *int `json:"over_generation"`
+	// OnlyProposals says the person was told that the published page does not change.
+	OnlyProposals     bool                 `json:"only_proposals"`
+	ProposalDecisions *proposals.Decisions `json:"proposal_decisions"`
+}
+
+// share reads what a publish shares; nil for one that says nothing of proposals. Only a signed-in
+// browser's own request shares or decides: a credential, or a run of a pending action, would do so
+// in a person's name on a text that person never saw (section 5.2).
+func (in sharingBody) share(p *identity.Principal) (*pages.ShareInput, error) {
+	if in == (sharingBody{}) {
+		return nil, nil
+	}
+	if p.ViaToken || p.Approved != nil {
+		return nil, &apperr.Error{Kind: apperr.KindInvalid, Code: "proposals_from_a_browser_only",
+			Message: "Only a signed-in browser shares proposals or decides them. Leave out the fields about proposals."}
+	}
+	if in.ProposalGeneration == nil {
+		return nil, apperr.Invalid("Name the proposal_generation this text started from.")
+	}
+	out := &pages.ShareInput{Generation: *in.ProposalGeneration, Over: in.OverGeneration, Only: in.OnlyProposals}
+	if in.ProposalDecisions != nil {
+		out.Decisions = *in.ProposalDecisions
+	}
+	return out, out.Decisions.Check()
 }

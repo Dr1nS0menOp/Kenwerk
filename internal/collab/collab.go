@@ -220,14 +220,37 @@ func (s *Service) For(ctx context.Context, p identity.Principal, pageID uuid.UUI
 	return Info{Enabled: person.Allowed, UserID: person.UserID, Name: person.Name}, nil
 }
 
-// State reads the shared document. Nil means none exists yet.
+// State reads the shared document. Nil means none exists yet, and the first browser fills it.
+//
+// It also answers nil for a shared document that only repeats a version, on a page whose
+// proposals were shared while the service was not installed: the browser then fills it from
+// those (spec 105, section 2.12). A shared document with words of its own, or of a newer version than
+// theirs, is never put aside; the editor offers the shared proposals beside it instead.
 func (s *Service) State(ctx context.Context, pageID uuid.UUID) ([]byte, error) {
 	var state []byte
-	err := s.pool.QueryRow(ctx, "SELECT state FROM collab_documents WHERE page_id = $1", pageID).Scan(&state)
+	var ownWords bool
+	var base int
+	err := s.pool.QueryRow(ctx, `SELECT c.state, v.number IS NULL, COALESCE(c.base_version, 0) FROM collab_documents c
+		LEFT JOIN page_versions v ON v.page_id = c.page_id AND v.number = c.base_version AND v.title = c.title AND v.document = c.document
+		WHERE c.page_id = $1`, pageID).Scan(&state, &ownWords, &base)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
-	return state, err
+	if err != nil || ownWords {
+		return state, err
+	}
+	on, err := s.suggestModeOn(ctx)
+	if err != nil || !on {
+		return state, err
+	}
+	shared, err := proposals.ReadShared(ctx, s.pool, pageID)
+	if err != nil {
+		return nil, err
+	}
+	if shared.Document != nil && shared.BaseVersion >= base {
+		return nil, nil
+	}
+	return state, nil
 }
 
 // Stored is what the service sends after people typed.
@@ -292,7 +315,7 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 		if tag.RowsAffected() == 0 {
 			return apperr.NotFound()
 		}
-		return proposals.Follow(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
+		return proposals.FollowTogether(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
 			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(pageID)})
 	})
 	if errors.Is(err, proposals.ErrRefused) {
@@ -328,6 +351,50 @@ func (s *Service) Published(ctx context.Context, c identity.Caller, pageID uuid.
 		_, err = tx.Exec(ctx, "UPDATE collab_documents SET authors = '{}' WHERE page_id = $1", pageID)
 		return err
 	})
+}
+
+// NameAccepted names, in the transaction of the publish, the person who published and the authors of
+// the proposals the version accepted, on a page nobody edits through the service (section 2.8).
+func (s *Service) NameAccepted(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, version int) error {
+	accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, version)
+	if err != nil || len(accepted) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO page_version_authors (page_id, number, user_id)
+		SELECT $1, $2, a FROM unnest(array_append($4::uuid[], $3::uuid)) AS a ON CONFLICT DO NOTHING`, pageID, version, c.UserID, accepted)
+	return err
+}
+
+// LeftBehind is the text people last typed together on a page, when it holds proposals and the
+// service is no longer installed. The next person starts from it, as they would have with the
+// service, and the first share takes it over (spec 105, section 2.12). Its generation is the time
+// it was stored, so a text stored later never passes for this one.
+func (s *Service) LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID) (proposals.SharedText, bool, error) {
+	var t proposals.SharedText
+	if s.Installed() {
+		return t, false, nil
+	}
+	open, err := proposals.HasOpen(ctx, q, pageID)
+	if err != nil || !open {
+		return t, false, err
+	}
+	err = q.QueryRow(ctx, `SELECT title, document, COALESCE(base_version, 0), (extract(epoch FROM updated_at) * 1000)::bigint
+		FROM collab_documents WHERE page_id = $1 AND document IS NOT NULL`, pageID).Scan(&t.Title, &t.Document, &t.BaseVersion, &t.Generation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return proposals.SharedText{}, false, nil
+	}
+	if err != nil {
+		return proposals.SharedText{}, false, err
+	}
+	held, err := t.Proposals()
+	return t, err == nil && len(held) > 0, err
+}
+
+// TakeOver removes the text LeftBehind gave, once a person who started from it, or was told of it,
+// has put another in its place. Kept, it would bring decided proposals back with the service.
+func (s *Service) TakeOver(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
+	_, err := tx.Exec(ctx, "DELETE FROM collab_documents WHERE page_id = $1", pageID)
+	return err
 }
 
 // SharedDraft is the text people type together on a page, as the service last stored it.

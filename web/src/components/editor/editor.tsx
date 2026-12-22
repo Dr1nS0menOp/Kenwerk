@@ -677,7 +677,7 @@ export function DocumentEditor({
   useEffect(() => (sharedDoc ? keepSharedClean(sharedDoc, editor.schema) : undefined), [sharedDoc, editor]);
   // Suggest mode lives in the editor's extension, which is told who edits and whether to suggest.
   const suggesting = suggest.kind === 'offered' && suggest.on;
-  const editorId = together?.userId ?? '';
+  const editorId = suggest.kind === 'offered' ? suggest.me : (together?.userId ?? '');
   useEffect(() => {
     const storage = editor.storage.suggestMode;
     storage.by = editorId;

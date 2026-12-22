@@ -18,6 +18,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 )
 
@@ -29,6 +30,7 @@ const (
 	stateOpen    = "open"
 	stateWaiting = "waiting"
 	stateClosed  = "closed"
+	stateDropped = "dropped"
 )
 
 // ErrRefused says a store of working text named proposals the server cannot accept: an author who
@@ -49,6 +51,17 @@ type Store struct {
 	PartOn bool
 	// MayEdit says whether a person may edit the page now.
 	MayEdit func(ctx context.Context, userID uuid.UUID) (bool, error)
+	// Elsewhere says whether an open proposal lives in another text of the page, so it did not
+	// vanish for being absent from this one. Nil means there is no other text.
+	Elsewhere func(id uuid.UUID) bool
+	// By is the person whose request this store is; nil for a store of the editing service, which
+	// speaks for several people. What such a person left out without a decision they were told of
+	// first: a proposal of someone else is dropped, and its author hears it, while one of their own
+	// is closed (spec 105, section 2.12).
+	By *identity.Caller
+	// PutBack names the proposals of others in Found whose words By put back to older ones, after being
+	// told. They stay open, and their authors hear of it as of a dropped one.
+	PutBack []uuid.UUID
 }
 
 // row is a proposal the index holds.
@@ -146,8 +159,10 @@ type follower struct {
 	made     map[uuid.UUID][]uuid.UUID
 	reopened []uuid.UUID
 	// undone holds open proposals whose reported decision an Undo in the editor took back.
-	undone  []uuid.UUID
+	undone []uuid.UUID
+	// closed and dropped left the text without a decision; dropped when someone published over them.
 	closed  []uuid.UUID
+	dropped []uuid.UUID
 	spaceID uuid.UUID
 }
 
@@ -254,35 +269,69 @@ func (f *follower) undoStale(ctx context.Context, tx pgx.Tx, r *row) error {
 
 // closeVanished ends every open proposal of the page that left the text (rule 3): one with a
 // reported decision takes that decision as its state, keeping who decided and when; the others
-// are closed, naming up to five of the people who were editing.
+// are closed or dropped, naming up to five of the people who were editing.
 func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
+	for state, ids := range f.vanished() {
+		if _, err := tx.Exec(ctx, "UPDATE page_proposals SET state = $2 WHERE id = ANY($1)", ids, state); err != nil {
+			return err
+		}
+	}
+	closers := f.Editors[:min(len(f.Editors), maxClosers)]
+	for state, ids := range map[string][]uuid.UUID{stateClosed: f.closed, stateDropped: f.dropped} {
+		if len(ids) == 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE page_proposals SET state = $2, closed_by = $3, decided_at = now() WHERE id = ANY($1)`,
+			ids, state, closers); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// vanished sorts the open proposals that left the text: the decided ones it gives by the state they
+// end in, the others it notes as closed or dropped.
+func (f *follower) vanished() map[string][]uuid.UUID {
 	decided := map[string][]uuid.UUID{}
 	for id, r := range f.known {
 		if r.page != f.PageID || r.state != stateOpen || slices.Contains(f.seen, id) {
 			continue
 		}
-		if r.decision != "" {
+		switch {
+		case r.decision != "":
 			state := finalState(r.decision, r.decidedBy, r.author)
 			decided[state] = append(decided[state], id)
-			continue
-		}
-		f.closed = append(f.closed, id)
-	}
-	for state, ids := range decided {
-		if _, err := tx.Exec(ctx, "UPDATE page_proposals SET state = $2 WHERE id = ANY($1)", ids, state); err != nil {
-			return err
+		case f.Elsewhere != nil && f.Elsewhere(id):
+		case f.By != nil && r.author != f.By.UserID:
+			f.dropped = append(f.dropped, id)
+		default:
+			f.closed = append(f.closed, id)
 		}
 	}
-	if len(f.closed) == 0 {
-		return nil
+	return decided
+}
+
+// authorsOf are the people who made the named proposals, each once.
+func (f *follower) authorsOf(ids []uuid.UUID) []uuid.UUID {
+	out := []uuid.UUID{}
+	for _, id := range ids {
+		if author := f.known[id].author; !slices.Contains(out, author) {
+			out = append(out, author)
+		}
 	}
-	closers := f.Editors
-	if len(closers) > maxClosers {
-		closers = closers[:maxClosers]
+	return out
+}
+
+// lossEvents are the audit events of what others lost to this store: whole proposals, or their newer words.
+func (f *follower) lossEvents() []audit.Event {
+	events := []audit.Event{}
+	if len(f.dropped) > 0 {
+		events = append(events, f.event("", "proposal.dropped", f.dropped, map[string]any{"authors": f.authorsOf(f.dropped)}))
 	}
-	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = $2, closed_by = $3, decided_at = now() WHERE id = ANY($1)`,
-		f.closed, stateClosed, closers)
-	return err
+	if len(f.PutBack) > 0 {
+		events = append(events, f.event("", "proposal.put_back", f.PutBack, map[string]any{"authors": f.authorsOf(f.PutBack)}))
+	}
+	return events
 }
 
 // record writes the audit events of the store: one per author for what they made, one for what
@@ -301,6 +350,7 @@ func (f *follower) record(ctx context.Context, tx pgx.Tx) error {
 	if len(f.closed) > 0 {
 		events = append(events, f.event("", "proposal.closed", f.closed, map[string]any{"editing": f.Editors}))
 	}
+	events = append(events, f.lossEvents()...)
 	if len(events) == 0 {
 		return nil
 	}
@@ -325,7 +375,13 @@ func (f *follower) announce(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	return nil
+	lost := slices.Concat(f.dropped, f.PutBack)
+	if len(lost) == 0 {
+		return nil
+	}
+	_, err := outbox.Enqueue(ctx, tx, "proposal.dropped", map[string]any{"page_id": f.PageID, "space_id": f.spaceID,
+		"actor_id": f.By.UserID, "user_ids": f.authorsOf(lost), "count": len(lost)})
+	return err
 }
 
 // maxAuditIDs is how many ids one event names.
@@ -337,6 +393,9 @@ func (f *follower) event(actor, action string, ids []uuid.UUID, details map[stri
 	}
 	details["count"] = len(ids)
 	details["ids"] = ids[:min(len(ids), maxAuditIDs)]
+	if f.By != nil {
+		return f.By.Event(action, "page", f.PageID.String(), "", details)
+	}
 	e := audit.Event{ActorType: audit.ActorSystem, Action: action, ObjectType: "page", ObjectID: f.PageID.String(),
 		Result: audit.ResultSuccess, Details: details}
 	if actor != "" {

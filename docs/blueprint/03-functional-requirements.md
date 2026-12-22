@@ -64,6 +64,8 @@ Wave NC1 (spec 127) built PLT-156, PLT-197 and PLT-198, which were new: the conn
 
 Wave CI2a (spec 125) built EXC-093, EXC-094, SEC-356 and SEC-357, which were new, and moved EXC-095 from new to partly (the read is built, the write and the new token for it come with CI2b): four more built, one more partly and five less new, so of the 1866 lines 1138 are built, 129 partly and 370 new (counted from the sentence above).
 
+Wave SG5 (spec 105) built COL-139, which was new, and EDT-224, which was partly: suggest mode works with and without the editing service. So two more built, one less partly and one less new: of the 1866 lines 1140 are built, 128 partly and 369 new (counted from the sentence above).
+
 ## Words we use
 
 | Word | Means |

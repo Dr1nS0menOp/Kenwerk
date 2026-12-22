@@ -41,6 +41,9 @@ const (
 	// TypeScheduleFailed tells a person that their scheduled publish did not go out, and why. It
 	// answers something they asked for, so like TypeExportReady it has no choice (spec 106, D10).
 	TypeScheduleFailed = "schedule_failed"
+	// TypeProposalsDropped tells the author of shared proposals that someone published over them
+	// (spec 105, section 2.12). It says that words of theirs are gone, so it has no choice either.
+	TypeProposalsDropped = "proposals_dropped"
 	// TypeReviewAsked asks a reviewer of document control for their answer (DOC-600).
 	TypeReviewAsked = "review_asked"
 	// TypeReviewAnswered tells the authors of a change what a reviewer said (DOC-602).
@@ -186,7 +189,7 @@ func (v Settings) validate() error {
 }
 
 func (v Settings) channel(kind string) string {
-	if kind == TypeExportReady || kind == TypeScheduleFailed {
+	if kind == TypeExportReady || kind == TypeScheduleFailed || kind == TypeProposalsDropped {
 		return ChannelApp
 	}
 	if c, ok := v.Channels[kind]; ok {

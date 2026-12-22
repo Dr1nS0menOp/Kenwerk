@@ -140,7 +140,6 @@ func TestTheWorkingGateRefusesEachMalformedProposal(t *testing.T) {
 			`","was":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}}`),
 		"a was with more than ten marks": wordWith(`{"type":"proposedFormat","attrs":{"id":"` + proposalID(1) + `","by":"` + alice +
 			`","was":[` + strings.Repeat(`{"type":"bold"},`, 10) + `{"type":"bold"}]}}`),
-		"a split on the first block": `{"type":"doc","content":[{"type":"paragraph","attrs":{"proposal":{"change":"split","id":"` + proposalID(1) + `","by":"` + alice + `"}}}]}`,
 		"a join on a block that holds no text": `{"type":"doc","content":[{"type":"paragraph"},{"type":"blockquote","attrs":{"proposal":{"change":"join","id":"` +
 			proposalID(1) + `","by":"` + alice + `"}},"content":[{"type":"paragraph"}]}]}`,
 		"a proposal on the page itself":   `{"type":"doc","attrs":{"proposal":{"change":"delete","id":"` + proposalID(1) + `","by":"` + alice + `"}},"content":[{"type":"paragraph"}]}`,
@@ -155,6 +154,49 @@ func TestTheWorkingGateRefusesEachMalformedProposal(t *testing.T) {
 		if _, err := document.NormalizeWorking([]byte(raw)); err == nil {
 			t.Errorf("%s was taken", name)
 		}
+	}
+}
+
+// Deleting the first block, or accepting that it goes, leaves the break before the second with
+// nothing before it. The store of a shared draft must take that text, or everyone editing loses it.
+func TestABreakWithNothingBeforeItAnyMoreIsLeftOutAndTheTextIsTaken(t *testing.T) {
+	for _, change := range []string{"split", "join"} {
+		n, err := document.NormalizeWorking([]byte(`{"type":"doc","content":[` + breakBlock(change) + `]}`))
+		if err != nil {
+			t.Fatalf("%s: %v", change, err)
+		}
+		if document.HasProposals(n) || document.Text(n) != "Second.\n" {
+			t.Fatalf("%s: %+v", change, n)
+		}
+		n, err = document.NormalizeWorking([]byte(`{"type":"doc","content":[{"type":"paragraph"},` + breakBlock(change) + `]}`))
+		if err != nil || !document.HasProposals(n) {
+			t.Fatalf("%s after a paragraph is not kept: %v", change, err)
+		}
+	}
+}
+
+// breakBlock is a paragraph with a proposal about the break before it.
+func breakBlock(change string) string {
+	return `{"type":"paragraph","attrs":{"proposal":{"change":"` + change + `","id":"` + proposalID(1) + `","by":"` + alice + `"}},"content":[{"type":"text","text":"Second."}]}`
+}
+
+func TestAcceptingThatTheBlockBeforeABreakGoesGivesATextTheGateTakes(t *testing.T) {
+	raw := `{"type":"doc","content":[{"type":"paragraph","attrs":{"proposal":{"change":"delete","id":"` + proposalID(2) + `","by":"` + alice + `"}}},` + breakBlock("split") + `]}`
+	n, err := document.NormalizeWorking([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decided, err := document.Marshal(document.Decide(n, func(id string) document.Outcome {
+		if id == proposalID(2) {
+			return document.Accept
+		}
+		return document.Open
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := document.NormalizeWorking(decided); err != nil {
+		t.Fatalf("a decision makes a text the gate refuses: %v", err)
 	}
 }
 
@@ -348,10 +390,10 @@ func FuzzWhatTheWorkingGateTakesDecidesIntoWhatTheRefusingGateTakes(f *testing.F
 }
 
 // The working gate is called from the stores of working text alone: saving a draft, storing the
-// shared draft, and publishing, which takes proposals out before a version is written (spec 105,
-// section 4.4, AC-5). A new caller must be named here on purpose.
+// shared draft, and publishing, which takes proposals out before a version is written and passes the
+// text once more after settling what others decided (spec 105, section 4.4, AC-5). A new caller must be named here on purpose.
 func TestOnlyTheStoresOfWorkingTextCallTheWorkingGate(t *testing.T) {
-	want := map[string]int{"collab/collab.go": 1, "pages/versions.go": 2}
+	want := map[string]int{"collab/collab.go": 1, "pages/share_proposals.go": 1, "pages/versions.go": 2}
 	got := map[string]int{}
 	internal := os.DirFS("..")
 	err := fs.WalkDir(internal, ".", func(path string, d fs.DirEntry, err error) error {

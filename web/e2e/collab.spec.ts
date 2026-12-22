@@ -1010,6 +1010,152 @@ test.describe('editing together', () => {
       await colleague.context().close();
     });
 
+    test('bringing in proposals of an older version takes their version and title along, so publishing asks', async ({
+      page,
+    }) => {
+      await openEditor(page, target);
+      await typeAtEnd(page, ' Newer.');
+      await publishFromEditor(page);
+      await expect.poll(() => publishedText(page, target), SYNC).toContain('Newer.');
+      await openEditor(page, target);
+      await typeAtEnd(page, ' Typed together.');
+      await everyoneLeaves([page]);
+      // What was shared while the service was away, on the version before.
+      const by = await myId(page);
+      const id = crypto.randomUUID();
+      const kept = {
+        type: 'text',
+        text: ' Kept.',
+        marks: [{ type: 'proposedInsertion', attrs: { id, by } }],
+      };
+      const content = [{ type: 'paragraph', content: [{ type: 'text', text: 'Start.' }, kept] }];
+      await page.route('**/proposals/shared*', (route) =>
+        route.fulfill({
+          json: {
+            generation: 1,
+            base_version: 1,
+            title: 'Earlier title',
+            document: { type: 'doc', content },
+            also_typed_together: false,
+          },
+        }),
+      );
+      await openEditor(page, target);
+      await expect(
+        page.getByText('they are in the text of an older version', { exact: false }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Replace this draft with them' }).click();
+      await expect(editorOf(page).locator('ins.diff-ins')).toHaveText(' Kept.');
+      await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Earlier title');
+      await publishFromEditor(page);
+      await expect(conflictOf(page)).toBeVisible(SYNC);
+      expect(await publishedText(page, target)).toContain('Newer.');
+    });
+
+    test('a second person who brings shared proposals in later undoes no words and no decision', async ({
+      browser,
+      page,
+    }) => {
+      // A shared draft with words of its own does not make way, so the editor offers.
+      await openEditor(page, target);
+      await typeAtEnd(page, ' Typed together.');
+      await everyoneLeaves([page]);
+      const by = await myId(page);
+      const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+      const word = (text: string, id: string) => ({
+        type: 'text',
+        text,
+        marks: [{ type: 'proposedInsertion', attrs: { id, by } }],
+      });
+      // What was shared while the service was away, and what is left of it after a decision.
+      let words = [word(' First.', first), word(' Second.', second)];
+      const colleague = await asPerson(browser, colleagueEmail);
+      for (const who of [page, colleague])
+        await who.route('**/proposals/shared*', (route) =>
+          route.fulfill({
+            json: {
+              generation: 1,
+              base_version: 1,
+              title: 'Shared',
+              document: {
+                type: 'doc',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start.' }, ...words] }],
+              },
+              also_typed_together: false,
+            },
+          }),
+        );
+      const offer = (who: Page) => who.getByRole('button', { name: 'Replace this draft with them' });
+      await openEditor(page, target);
+      await openEditor(colleague, target);
+      await expect(offer(colleague)).toBeVisible();
+
+      await offer(page).click();
+      await expect(editorOf(page).locator('ins.diff-ins')).toHaveText([' First.', ' Second.']);
+      await page.evaluate((id) => {
+        const { editor } = document.querySelector('.prose.editing') as unknown as { editor: Editor };
+        editor.commands.decideProposals([], [id]);
+      }, first);
+      words = [word(' Second.', second)];
+      await typeAtEnd(page, ' Typed on.');
+      await expect(editorOf(colleague)).toContainText('Typed on.', SYNC);
+
+      await offer(colleague).click();
+      await expect(offer(colleague)).toHaveCount(0);
+      for (const who of [page, colleague]) {
+        await expect(editorOf(who)).toContainText('Second.');
+        await expect(editorOf(who)).toContainText('Typed on.');
+        await expect(editorOf(who)).not.toContainText('First.');
+      }
+      await colleague.context().close();
+    });
+
+    test('a proposed break whose paragraph before it went stays gone when a third person writes above it', async ({
+      browser,
+      page,
+    }) => {
+      const thirdEmail = `${unique('third')}@example.com`;
+      await grant(page, spaceId, { type: 'user', id: await createUser(browser, thirdEmail) }, EDITOR);
+      const colleague = await asPerson(browser, colleagueEmail);
+      await openEditor(colleague, target);
+      await startSuggesting(colleague);
+      await editorOf(colleague).focus();
+      await colleague.evaluate(() => {
+        const { editor } = document.querySelector('.prose.editing') as unknown as { editor: Editor };
+        editor.commands.setTextSelection(3);
+      });
+      await colleague.keyboard.press('Enter');
+      await expect(editorOf(colleague).locator('[data-proposal="split"]')).toHaveCount(1);
+      await openEditor(page, target);
+      await expect(editorOf(page).locator('[data-proposal="split"]')).toHaveCount(1);
+      // The service has stored the proposal before the colleague goes.
+      await everyoneLeaves([colleague]);
+      await colleague.context().close();
+      await page.evaluate(() => {
+        const { editor } = document.querySelector('.prose.editing') as unknown as { editor: Editor };
+        editor.commands.deleteRange({ from: 0, to: editor.state.doc.firstChild!.nodeSize });
+      });
+      await expect(editorOf(page).locator('[data-proposal="split"]')).toHaveCount(0);
+      await everyoneLeaves([page]);
+
+      const third = await asPerson(browser, thirdEmail);
+      await openEditor(third, target);
+      await third.evaluate(() => {
+        const { editor } = document.querySelector('.prose.editing') as unknown as { editor: Editor };
+        editor.commands.insertContentAt(0, {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Above.' }],
+        });
+      });
+      await third.waitForTimeout(4000); // past the store of the service, which would end the connection
+      await expect(third.getByText('Saved for everyone')).toBeVisible();
+      await expect(editorOf(third).locator('[data-proposal="split"]')).toHaveCount(0);
+      await everyoneLeaves([third]);
+      await openEditor(page, target);
+      await expect(editorOf(page)).toContainText('Above.');
+      await third.context().close();
+    });
+
     test('a version from the API is not published over without the choice, and the proposals stay after either choice', async ({
       browser,
       page,

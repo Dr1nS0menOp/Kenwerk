@@ -84,7 +84,12 @@ type Page struct {
 	// working says this is the head of a controlled page as its authors see it, which
 	// readers do not see yet (spec 064). What follows a change must not tell watchers.
 	working bool
+	// onlyShared says a publish shared proposals and made no version (spec 105, section 2.12).
+	onlyShared bool
 }
+
+// OnlyShared says whether the publish that gave this page only shared proposals.
+func (p Page) OnlyShared() bool { return p.onlyShared }
 
 // Crumb is one step of the breadcrumb trail.
 type Crumb struct {

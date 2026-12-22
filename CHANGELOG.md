@@ -3,6 +3,15 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: suggest changes without the editing service (spec 105, wave SG5)
+- **People take turns.** Suggest changes now also works on an installation without the editing service, where the experimental part `suggest_mode` is on. A person suggests in their own draft and presses Publish; when the text differs from the published page by proposals only, the step reads **Share proposals** and the published page does not change. The next person who opens the editor sees them in the text, accepts or rejects each one, and publishes or shares in turn. Direct edits and proposals in one draft go in one step: the edits are published and the proposals shared
+- **Nobody's proposal goes unasked.** When someone shared or decided proposals in between, the person who publishes is told how many proposals of whom would be left out, can look at the shared text, and chooses to keep editing or to publish anyway. What was decided since stays decided. The authors of proposals that were left out are told in the app
+- **Turning the editing service on or off later keeps every proposal.** The first person to open a page moves its shared proposals into the shared draft; without the service, the next person starts from what was last typed together
+- `GET /api/v1/pages/{id}/proposals/shared` gives the shared text to someone who may edit the page. Publishing takes `proposal_generation`, `over_generation`, `only_proposals` and `proposal_decisions` from a signed-in browser, and answers `published`
+- A file in the text people type together, or in a shared proposal, counts as in use and is not offered for clearing up
+- When the block before a proposed paragraph break goes, the break is a proposal no more and the text is stored as usual
+- Upgrade impact: none to do. One expand migration adds the table `page_proposal_texts`, two nullable columns on `drafts` and one on `page_proposals`. The part stays off until an administrator turns it on. While nodes of two releases run side by side, a node of the previous release refuses to share proposals and the draft is kept; press Publish again
+
 ### Added: eight more rule templates, and what they needed (spec 127, wave AT2)
 - **Two triggers:** a page is due for review, and the virus scanner refused a file. **A recipient:** the person the trigger names, such as a new group member. **A condition:** which group. **A value:** `{run.date}`, the day of the run. **A target:** a new page from a template in a space that was just made
 - **Messages without a page** can now be sent to a person or a group, and a rule that only notifies can say that a page went to the trash

@@ -2,7 +2,7 @@
 // What optional helpers are on, in one answer (ARC-071). A screen asks this before it
 // offers something a helper does, so it never offers what would fail. A helper that is
 // set up but did not answer its last check counts as off (ARC-072).
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api } from './api';
 
 export interface Capabilities {
@@ -26,7 +26,7 @@ export interface Capabilities {
   rule_cards: boolean;
   /** New files wait in quarantine for the virus scanner (spec 111). */
   virus_scanner: boolean;
-  /** Suggest mode (spec 105): offered in the editor only while editing together, in wave SG3. */
+  /** Suggest mode (spec 105), with the editing service and without it. */
   suggest_mode: boolean;
   /** The connection to an existing Nextcloud and the accounts linked to it (spec 127). */
   nextcloud: boolean;
@@ -71,6 +71,9 @@ export function useCapabilities(): Capabilities {
 export function useKnownCapabilities(): Capabilities | undefined {
   return useQuery(capabilitiesQuery).data;
 }
+
+/** The answer for a screen that loads once and must know it, so a failure shows as one. */
+export const readCapabilities = (client: QueryClient) => client.fetchQuery(capabilitiesQuery);
 
 /** The parts of a list a helper makes possible, and which helper each needs. */
 const NEEDS: Record<string, keyof Capabilities> = {
