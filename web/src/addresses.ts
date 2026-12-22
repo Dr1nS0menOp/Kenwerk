@@ -64,6 +64,15 @@ export function pageOfAddress(href: string): string | null {
   return found?.[1] ?? null;
 }
 
+/**
+ * The path of an address in this installation, whether it is written in full or not, or null for an
+ * address elsewhere. The origin is that of the installation, such as window.location.origin.
+ */
+export function pathHere(address: string, origin: string): string | null {
+  if (address.startsWith('/') && !address.startsWith('//')) return address;
+  return address.startsWith(`${origin}/`) ? address.slice(origin.length) : null;
+}
+
 /** What a page screen knows of its page once it may show it. */
 export interface ShownPage {
   id: string;

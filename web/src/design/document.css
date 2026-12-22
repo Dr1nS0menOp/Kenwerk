@@ -188,6 +188,30 @@ button.link-placeholder {
   font-size: var(--text-small);
 }
 
+/* A smart link: what the page there shows of itself, then one way to open it. */
+.smart-link {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  max-inline-size: var(--size-image-medium);
+}
+
+.smart-link > p {
+  margin-block: 0;
+}
+
+.smart-link-title,
+.smart-link-address {
+  overflow-wrap: anywhere;
+}
+
+.smart-link-picture {
+  inline-size: 100%;
+  max-block-size: 16rem;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+
 .prose img {
   max-inline-size: 100%;
   block-size: auto;

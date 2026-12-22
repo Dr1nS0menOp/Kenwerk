@@ -17,6 +17,7 @@ import {
   expect,
   grant,
   login,
+  newSpace,
   paragraph,
   PASSWORD,
   publishedPage,
@@ -1811,7 +1812,7 @@ test.describe('the look of every kind of screen', () => {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'More to create' }).click();
     await expect(
-      page.getByRole('menu', { name: 'More to create' }).getByRole('menuitem', { name: 'Link' }),
+      page.getByRole('menu', { name: 'More to create' }).getByRole('menuitem', { name: 'Link', exact: true }),
     ).toBeVisible();
     await picture(page, 'create-menu-top-bar');
     await page.context().close();
@@ -1824,6 +1825,16 @@ test.describe('the look of every kind of screen', () => {
     await page.getByRole('menuitem', { name: 'Folder', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'New folder' })).toBeVisible();
     await picture(page, 'create-folder');
+    await page.context().close();
+  });
+
+  test('the dialog of a new smart link', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
+    await page.goto(`/pages/${pageId}`);
+    await page.getByRole('button', { name: 'Create in this space' }).click();
+    await page.getByRole('menuitem', { name: 'Smart link', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'New smart link' })).toBeVisible();
+    await picture(page, 'create-smart-link');
     await page.context().close();
   });
 
@@ -6645,4 +6656,50 @@ test.describe('the Nextcloud connection', () => {
     await checkAccessibility(page);
     await page.context().close();
   });
+});
+
+// Last in this file, in a space of its own, so no tree in another picture changes.
+test('the card of a smart link: the plain address, and with a preview', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'Garden');
+  const made = await page.request.post('/api/v1/pages', {
+    data: {
+      space_id: space.id,
+      parent_id: space.home_page_id,
+      title: 'Seasons',
+      kind: 'link',
+      display: 'card',
+      link: 'https://example.com/seasons',
+    },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  await page.goto(`/pages/${id}`);
+  const card = page.getByRole('region', { name: 'Smart link' });
+  await expect(card).toHaveAttribute('aria-busy', 'false');
+  await expect(card.getByText('https://example.com/seasons')).toBeVisible();
+  await picture(page, 'smart-link-plain');
+  await checkAccessibility(page);
+
+  // The gateway of a test installation refuses every address it could reach, so the answer is given here.
+  await page.route('**/api/v1/pages/*/preview', (route) =>
+    route.fulfill({
+      json: {
+        preview: {
+          title: 'A year in the garden',
+          description: 'What to sow, plant and harvest, month by month.',
+          site_name: 'Example garden',
+          picture: 'c0ffee',
+        },
+      },
+    }),
+  );
+  await page.route('**/api/v1/pages/*/preview/picture?*', (route) =>
+    route.fulfill({ path: 'e2e/fixtures/drawing-outside-image.png' }),
+  );
+  await page.reload();
+  await expect(card.getByText('A year in the garden')).toBeVisible();
+  await expect(card.locator('img')).not.toHaveJSProperty('naturalWidth', 0);
+  await picture(page, 'smart-link-card');
+  await checkAccessibility(page);
 });

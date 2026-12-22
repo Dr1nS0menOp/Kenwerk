@@ -78,7 +78,8 @@ export function useLinkFact(id: string | null) {
   return { fact: asked.data ?? null, isPending: asked.isPending && id !== null };
 }
 
-function HiddenPage() {
+/** Neutral words for a page this reader may not see, with nothing of the page in them. */
+export function HiddenPage() {
   const { t } = useTranslation();
   return (
     <span className="link-gone" title={t('page.linkGone')}>

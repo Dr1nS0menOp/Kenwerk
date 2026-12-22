@@ -906,6 +906,8 @@ export interface TreeNode {
   visited_at: string | null;
   kind: string;
   link_target: string;
+  /** How a link entry opens: `open` goes to its address, `card` shows a card of it (spec 127). */
+  link_display: string;
   owner_name: string;
   stage_text: string;
   stage_color: string;
@@ -954,6 +956,8 @@ export interface Page extends PageLook {
   archived_at: string | null;
   published_at: string | null;
   link_target: string;
+  /** How a link entry opens: `open` goes to its address, `card` shows a card of it (spec 127). */
+  link_display: string;
 }
 
 /** A page without its text: enough for a menu or a dialog. */

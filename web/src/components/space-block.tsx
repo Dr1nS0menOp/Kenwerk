@@ -13,12 +13,19 @@ import { mayCreate } from '../create-permission';
 import { pageTitle } from '../page-name';
 import { Link, navigate, useLocation } from '../router';
 import { CopyDialog, MoveDialog } from '../views/move-dialogs';
-import { ArchiveDialog, KindDialog, SortChildrenDialog } from '../views/page-actions';
+import { ArchiveDialog, isNewKind, KindDialog, SortChildrenDialog } from '../views/page-actions';
 import { DeleteDialog, RenameDialog } from '../views/page-dialogs';
 import { ExportDialog } from '../views/exchange';
 import { DeleteSpaceDialog } from '../views/space-organise';
 import { mayOpenSpaceSettings } from '../views/space-sections';
-import { NewDatabaseDialog, NewFolderDialog, NewLinkDialog, NewPageDialog, NewPostDialog } from './create';
+import {
+  NewDatabaseDialog,
+  NewFolderDialog,
+  NewLinkDialog,
+  NewPageDialog,
+  NewPostDialog,
+  NewSmartLinkDialog,
+} from './create';
 import { CreateEntries } from './create-entries';
 import {
   IconApps,
@@ -395,7 +402,7 @@ function RowDialogs({
   if (dialog === 'copy') return <CopyDialog page={page} onClose={onClose} />;
   if (dialog === 'archive') return <ArchiveDialog page={page} onClose={onClose} />;
   if (dialog === 'sort') return <SortChildrenDialog page={page} onClose={onClose} />;
-  if (dialog === 'folder' || dialog === 'page') {
+  if (isNewKind(dialog)) {
     return <KindDialog page={page} kind={dialog} onClose={onClose} />;
   }
   return <DeleteDialog page={page} onClose={onClose} />;
@@ -431,6 +438,7 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
       {making === 'template' && <TemplateGallery space={space} parent={under} onClose={close} />}
       {making === 'page' && <NewPageDialog space={space} parent={under} onClose={close} />}
       {making === 'database' && <NewDatabaseDialog space={space} parent={under} onClose={close} />}
+      {making === 'smartLink' && <NewSmartLinkDialog space={space} parent={under} onClose={close} />}
       {making === 'folder' && <NewFolderDialog space={space} parent={under} onClose={close} />}
       {making === 'link' && <NewLinkDialog space={space} parent={under} onClose={close} />}
       {adding && <NewPageDialog space={space} parent={adding} onClose={() => setAdding(null)} />}

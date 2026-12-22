@@ -214,6 +214,62 @@ export function NewLinkDialog({
   );
 }
 
+/** A link that shows a card of its page. Its title may be left to the page it leads to. */
+export function NewSmartLinkDialog({
+  space,
+  parent,
+  onClose,
+}: {
+  space: Space;
+  parent: string | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [link, setLink] = useState('');
+  const [title, setTitle] = useState('');
+  const create = useMutation({
+    mutationFn: () =>
+      api.post<Page>('/pages', {
+        space_id: space.id,
+        parent_id: parent,
+        title,
+        kind: 'link',
+        display: 'card',
+        link,
+      }),
+    onSuccess: async (p) => {
+      await client.invalidateQueries({ queryKey: ['tree', space.id] });
+      onClose();
+      navigate(pagePath(p.id));
+    },
+  });
+  const start = useOneAtATime(create.mutate);
+  return (
+    <Dialog title={t('smartLink.new')} onClose={onClose}>
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          start();
+        }}
+      >
+        <ErrorNote error={create.error} />
+        <Field label={t('tree.linkAddress')}>
+          <input type="url" value={link} onChange={(e) => setLink(e.target.value)} required autoFocus />
+        </Field>
+        <Field label={t('page.title')} help={t('smartLink.titleHelp')}>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+        <div className="dialog-actions">
+          <button type="submit" className="primary" disabled={create.isPending}>
+            {t('common.create')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** A folder: it holds other items and has nothing to write, so it is published at once. */
 export function NewFolderDialog({
   space,

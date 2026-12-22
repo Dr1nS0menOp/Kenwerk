@@ -189,7 +189,7 @@ test('each moved part shows at its new address and no longer at its old one', as
     ['export', 'import-space', 'Bundles'],
     ['permissions', 'organising', 'Space categories'],
     ['organising', 'templates', 'Space templates'],
-    ['rules', 'outgoing', 'Outside addresses allowed in link cards and embeds'],
+    ['rules', 'outgoing', 'Outside addresses allowed in embeds'],
   ];
   for (const [before, after, heading] of moved) {
     await page.goto(`/admin/${after}`);

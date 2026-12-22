@@ -38,6 +38,7 @@ import {
 import { Menu, MenuItem, MenuLink, MenuSeparator, MenuSub } from '../components/menu';
 import { useShortcut } from '../components/shortcuts';
 import { useToast } from '../components/toast';
+import type { NewKind } from './page-actions';
 
 const MENU_ICON_SIZE = 18;
 
@@ -57,9 +58,7 @@ export type PageDialog =
   | 'verify'
   | 'archive'
   | 'template'
-  | 'folder'
-  | 'page'
-  | 'post'
+  | NewKind
   | 'release'
   | 'leave_out'
   | 'take_off';
@@ -364,16 +363,13 @@ export function PageMenu({
 }
 
 /** The kinds this page may change into, as Convert offers them (PAG-131). */
-function convertibleKinds(
-  page: PageDetail,
-  canEdit: boolean,
-  published: boolean,
-): ('folder' | 'page' | 'post')[] {
+function convertibleKinds(page: PageDetail, canEdit: boolean, published: boolean): NewKind[] {
   if (!canEdit) return [];
   if (page.kind === 'page') {
     return !published && mayCreate(page.can, 'post') ? ['folder', 'post'] : ['folder'];
   }
   if (page.kind === 'folder') return ['page'];
+  if (page.kind === 'link') return page.link_display === 'card' ? ['link'] : ['smartLink'];
   if (page.kind === 'post' && !published && mayCreate(page.can, 'page')) return ['page'];
   return [];
 }

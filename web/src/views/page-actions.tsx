@@ -52,20 +52,35 @@ export function ArchiveDialog({ page, onClose }: { page: PageSummary; onClose: (
   );
 }
 
-/** Folder, page or post. Says what happens to the place in the tree first. */
+const NEW_KINDS = ['page', 'folder', 'post', 'smartLink', 'link'] as const;
+
+/** What an item can turn into. A smart link and a link are one kind, shown in two ways (spec 127). */
+export type NewKind = (typeof NEW_KINDS)[number];
+
+export function isNewKind(dialog: string | null): dialog is NewKind {
+  return (NEW_KINDS as readonly (string | null)[]).includes(dialog);
+}
+
+function kindBody(kind: NewKind) {
+  if (kind === 'smartLink') return { kind: 'link', display: 'card' };
+  if (kind === 'link') return { kind: 'link', display: 'open' };
+  return { kind };
+}
+
+/** Says what happens to the item first. */
 export function KindDialog({
   page,
   kind,
   onClose,
 }: {
   page: PageSummary;
-  kind: 'page' | 'folder' | 'post';
+  kind: NewKind;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const refresh = useTreeRefresh(page);
   const change = useMutation({
-    mutationFn: () => api.post(`/pages/${page.id}/kind`, { kind }),
+    mutationFn: () => api.post(`/pages/${page.id}/kind`, kindBody(kind)),
     onSuccess: async () => {
       await refresh();
       onClose();

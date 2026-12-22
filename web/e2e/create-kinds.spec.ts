@@ -39,7 +39,7 @@ test('someone who may only write blog posts is offered a post and nothing else',
   // Nothing else is offered, so no line is drawn and the Content heading has no plus (SPC-163).
   await expect(menu.getByRole('separator')).toHaveCount(0);
   await expect(blogger.getByRole('button', { name: 'Create in this space' })).toHaveCount(0);
-  for (const name of ['Page', 'Database', 'Start from template', 'Folder', 'Link']) {
+  for (const name of ['Page', 'Database', 'Smart link', 'Start from template', 'Folder', 'Link']) {
     await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
   }
   await blogger.keyboard.press('Escape');
