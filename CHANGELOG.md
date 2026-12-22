@@ -3,6 +3,29 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+
+## 0.2.1 (2026-12-22)
+The third public test release of Kenwerk, made before 1.0. Like 0.2.0 it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)). It is the state of `main` on this day. It brings a security update of Node, and also everything that was added since 0.2.0.
+
+**If you run the service for editing together (`collab`), update its image.** It moves from Node 26.15.0 to 26.15.1, which fixes CVE-2026-143945 in Node. The image of 0.1.0, with Node 26.13.1, needs the update too. Pull or build `collab` again and restart that service.
+
+**Read before you upgrade:**
+- **Act if** a mail server, identity provider, helper or webhook set in Kenwerk is reached at a link-local address: calls to such an address are now refused
+- **Act if** your network has only IPv6 and a NAT64 prefix inside `64:ff9b:1::/48`: calls to hosts that have only IPv4 need a setting
+- **Act if** you imported from an archive that you know was damaged: import it again
+
+What to do in the first two cases is in the `Upgrade impact` line of wave FX26 below.
+
+**New, and off until an administrator turns it on:** suggesting changes in the editor, and the connection to a Nextcloud you already run. Both are experimental parts. Tokens can also hold granular scopes, through the API; existing tokens keep working as they did.
+
+**Coming from 0.2.0:** upgrade as [upgrade.md](docs/operations/upgrade.md) describes: pull or build the new images (the backup service and `collab` too), and start them. The one new migration, 0119, is an expand migration and runs by itself, so a node of 0.2.0 keeps working beside the new release during a rolling upgrade. Keep a recent backup: an upgrade refuses to start when none was noted in the last 24 hours.
+
+**Coming from 0.1.0:** read the notes of 0.2.0 as well, and plan a short stop: this upgrade passes over a release, so stop the old nodes first, then start the new ones.
+
+### Changed: the newest Node in the service for editing together (wave FX27)
+- The image of the service for editing together (`collab`) moves from Node 26.15.0 to 26.15.1, the new digest of its base image, which fixes CVE-2026-143945 in Node
+- Upgrade impact: update the editing service's image: pull or build `collab` again and restart that service. No migration or setting
+
 ### Changed: stored files are whole, and which addresses calls out reach (wave FX26)
 - **A file is stored only when its source ended.** When what sends a file breaks off, in whatever way, the store keeps nothing and an earlier file under the same name stays as it was. A PDF preview of which only a part arrived is not kept: the reader is asked to try again later, and the next request makes it again.
 - **An import from Confluence stops on a damaged file in its archive**
@@ -11,10 +34,6 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - **Calls out refuse more addresses that are not on the open internet:** the NAT64 prefixes of a network (`64:ff9b:1::/48`), 6to4 (`2002::/16`), Teredo (`2001::/32`), site-local addresses (`fec0::/10`), IPv4-compatible addresses (`::/96`), and the addresses at which a cloud platform answers its own machines, also when written with a zone
 - **`KENWERK_OUTWARD_ALLOW_PRIVATE` opens your own network and nothing else.** Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the addresses of a cloud platform's own services stay refused with it, also inside a NAT64 or 6to4 address, and for a Nextcloud on the internal network. So do IPv4-compatible addresses other than the loopback. A rule or an event webhook that may not call this machine may not do so through a NAT64 or 6to4 address either
 - Upgrade impact: **Act if** a mail server, identity provider, helper or webhook set in Kenwerk is reached at a link-local address: give it an address of your network, or, for what the environment can set, set it there. **Act if** your network has only IPv6 and a NAT64 prefix inside `64:ff9b:1::/48`: calls to hosts that have only IPv4 need `KENWERK_OUTWARD_ALLOW_PRIVATE=true`, and a connection to a Nextcloud behind such a prefix is not supported for now. **Act if** you imported from an archive that you know was damaged: import it again. The first opening of an office file as a PDF takes as long as its conversion does, once per file. During a rolling upgrade a node of the previous release goes on with its own previews. No migration, route, setting or dependency changed
-
-### Changed: the newest Node in the service for editing together (wave FX27)
-- The image of the service for editing together (`collab`) moves from Node 26.15.0 to 26.15.1, the new digest of its base image, which fixes CVE-2026-143945 in Node
-- Upgrade impact: update the editing service's image: pull or build `collab` again and restart that service. No migration or setting
 
 ### Added: a connection to an existing Nextcloud, and Connected tools (spec 127, wave NC1)
 - **Connect the Nextcloud your organisation runs.** A system administrator adds it under **Administration, Instance, Connections**, with the OAuth client that Nextcloud's administrator registered for the redirection address the section shows, and presses **Check**: Kenwerk reads the version and signs in at Nextcloud with the administrator's own account, keeping nothing of that sign-in. Every change needs a fresh login and a second factor. Kenwerk never runs Nextcloud. One Nextcloud per instance
