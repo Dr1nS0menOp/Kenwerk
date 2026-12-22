@@ -24,7 +24,6 @@ func TestTheLoadOfLiveDocuments(t *testing.T) {
 		t.Skip("set KENWERK_LOAD_BUDGET to measure")
 	}
 	l := newLiveTeam(t)
-	ctx := context.Background()
 	l.exec(`WITH made AS (
 			INSERT INTO pages (id, origin_instance_id, space_id, parent_id, position, title, status, current_version,
 				created_by, updated_by, owner_id, kind, published_at)
@@ -40,6 +39,15 @@ func TestTheLoadOfLiveDocuments(t *testing.T) {
 	for len(docs) < liveLoadDocuments {
 		docs = append(docs, l.editor.ok("POST", "/api/v1/pages", map[string]any{"space_id": l.space, "title": "Notes", "kind": "live"})["id"].(string))
 	}
+	l.measurePublishing(docs)
+	l.measureFeed()
+	l.measureThinning()
+}
+
+// measurePublishing stores the text of every document, then times the claim and the versions.
+func (l liveTeam) measurePublishing(docs []string) {
+	t, ctx := l.e.t, context.Background()
+	t.Helper()
 	text := strings.Repeat("A sentence of ordinary length that somebody typed during a meeting. ", 60)
 	started := time.Now()
 	for _, doc := range docs {
@@ -75,6 +83,12 @@ func TestTheLoadOfLiveDocuments(t *testing.T) {
 	l.publishTask()
 	t.Logf("a claim with nothing due: %v", time.Since(started))
 
+}
+
+// measureFeed times the feed without and with a digest of every document.
+func (l liveTeam) measureFeed() {
+	t := l.e.t
+	t.Helper()
 	// The feed with a digest of every one of them.
 	feedTime := func(tab string) time.Duration {
 		began := time.Now()
@@ -89,7 +103,12 @@ func TestTheLoadOfLiveDocuments(t *testing.T) {
 	for tab, before := range without {
 		t.Logf("feed %s: %v without digests, %v with %d", tab, before, feedTime(tab), liveLoadDocuments)
 	}
+}
 
+// measureThinning gives every document an old history and times thinning it.
+func (l liveTeam) measureThinning() {
+	t, ctx := l.e.t, context.Background()
+	t.Helper()
 	// An old history: a version every hour, far enough back that most of it goes.
 	l.exec(`INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id, summary, automatic, created_at)
 		SELECT gen_random_uuid(), v.origin_instance_id, v.page_id, 2 + n, v.title, v.document, v.schema_version, v.author_id, '', true,
@@ -100,11 +119,11 @@ func TestTheLoadOfLiveDocuments(t *testing.T) {
 	l.exec(`UPDATE collab_documents SET base_version = $1`, liveLoadHistory+2)
 	l.exec("ANALYZE")
 	before := l.e.count("SELECT count(*) FROM page_versions WHERE automatic")
-	started = time.Now()
+	started := time.Now()
 	if err := l.e.app.Pages().ThinLiveVersions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	took = time.Since(started)
+	took := time.Since(started)
 	gone := before - l.e.count("SELECT count(*) FROM page_versions WHERE automatic")
 	t.Logf("thinning: %d of %d automatic versions removed in %v (%v a document)", gone, before, took, took/liveLoadDocuments)
 }

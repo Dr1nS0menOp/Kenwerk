@@ -7394,7 +7394,7 @@ mutate "a verdict rests on a file whose error wraps the end" internal/virusscan/
 
 # Live documents (spec 127, wave CR3).
 mutate "a live document publishes with the rights its writer once had" internal/pages/live_publish.go \
-  's.replace("*state.writer, p.ID, permissions.PageEdit", "*state.writer, p.ID, permissions.PageView")' $app -run '^TestTheLastWriterPublishesWithTheRightsOfTheMoment$'
+  's.replace("*state.writer, p.ID, permissions.PageEdit", "*state.writer, p.ID, permissions.ActionPageView")' $app -run '^TestTheLastWriterPublishesWithTheRightsOfTheMoment$'
 mutate "a live document under control publishes by itself" internal/pages/live_publish.go \
   's.replace("if err != nil || blocked {", "if err != nil || blocked \x26\x26 false {")' $app -run '^TestALiveDocumentThatComesUnderControlStopsPublishingByItself$'
 mutate "typed text replaces a version made another way" internal/pages/live_publish.go \
@@ -7431,8 +7431,6 @@ mutate_web "the create menu offers a live document where the space refuses it" s
   's.replace("if (entry === \x27live\x27 \x26\x26 !scope.can?.[\x27page.live\x27]) return false;", "")' src/create-catalogue.test.ts
 mutate "a live document is on a public site" internal/sites/rule.go \
   's.replace("AND NOT p.live\n", "\n")' $app -run '^TestALiveDocumentIsNeverOnAPublicSite$'
-mutate "a shared draft of an ordinary page publishes over a newer version" internal/pages/versions.go \
-  's.replace("if p.Live \x26\x26 in.SharedDraft {", "if in.SharedDraft {")' $app -run '^TestAScheduledSharedDraftBehindTheHeadIsNotPublished$'
 mutate "a token publishes over automatic versions as if from the editor" internal/httpapi/handlers_content.go \
   's.replace("publish.SharedDraft = in.SharedDraft \x26\x26 !", "publish.SharedDraft = in.SharedDraft || !")' $app -run '^TestOnlyASessionPublishesOverAutomaticVersionsAsTheSharedDraft$'
 

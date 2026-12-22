@@ -596,6 +596,8 @@ func TestThinningKeepsOneAWeekAfterNinetyDaysAndNothingOfAControlledPage(t *test
 	governed.aged(20)
 	flow := governed.editor.ok("POST", "/api/v1/spaces/"+governed.space+"/workflows", map[string]any{"name": "Review", "definition": reviewFlow()})["id"].(string)
 	governed.editor.ok("PUT", "/api/v1/pages/"+governed.doc+"/workflow", map[string]any{"workflow_id": flow})
+	// Its first approval round would protect it by itself; document control alone has to as well.
+	governed.exec("DELETE FROM workflow_rounds WHERE page_id = $1", governed.doc)
 	if got := governed.thinned(); got != 5 {
 		t.Fatalf("a controlled page keeps every version: %d", got)
 	}
@@ -654,5 +656,16 @@ func TestALiveDocumentIsNeverOnAPublicSite(t *testing.T) {
 	}
 	if choices := mustJSON(t, s.owner.ok("GET", "/api/v1/sites/"+s.site+"/pages", nil)); strings.Contains(choices, page) {
 		t.Fatalf("a live document is offered for a site: %s", choices)
+	}
+}
+
+func TestAPageTurnedBackRefusesAStaleSharedDraft(t *testing.T) {
+	l := newLiveTeam(t)
+	l.store("Notes", liveParagraph("typed"), l.editor)
+	l.run()
+	l.editor.ok("POST", "/api/v1/pages/"+l.doc+"/kind", map[string]any{"kind": "page"})
+	body := map[string]any{"title": "Notes", "document": liveParagraph("stale"), "base_version": 1, "shared_draft": true}
+	if got := l.editor.want(409, "POST", "/api/v1/pages/"+l.doc+"/publish", body); !strings.Contains(got, "version_conflict") {
+		t.Fatalf("an ordinary page takes no stale shared draft: %s", got)
 	}
 }
