@@ -86,6 +86,8 @@ type Row struct {
 	// hangs on, or look after it (spec 074, TPL-722).
 	AboutTemplate bool
 	ForceMail     bool // a rule sends an e-mail: mail unless the person turned this type off
+	// AboutTrashed reaches a person who may see its page in the trash (spec 127, wave AT2).
+	AboutTrashed bool
 }
 
 // groupKey puts rows on one line. Each answer to an invitation has its own address and
@@ -104,6 +106,12 @@ func (s *Service) mayHear(ctx context.Context, q db.Querier, r Row) (bool, error
 	if r.AboutTemplate {
 		var may bool
 		err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM perm_template_notice_pages($1, $3) t WHERE t.page_id = $2)`,
+			r.UserID, r.PageID, permissions.CredentialSpaces(ctx)).Scan(&may)
+		return may, err
+	}
+	if r.AboutTrashed {
+		var may bool
+		err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM perm_trash_notice_pages($1, $3) t WHERE t.page_id = $2)`,
 			r.UserID, r.PageID, permissions.CredentialSpaces(ctx)).Scan(&may)
 		return may, err
 	}
@@ -141,8 +149,8 @@ func (s *Service) Deliver(ctx context.Context, q db.Querier, r Row) error {
 		channel = ChannelMail
 	}
 	// A row about no page, such as a notice of a rule of the instance, has no page to open from a mail
-	// or a digest, so it stays in the app.
-	if r.PageID == uuid.Nil {
+	// or a digest, so it stays in the app. A rule that sends e-mail is mailed all the same.
+	if r.PageID == uuid.Nil && !r.ForceMail {
 		channel = ChannelApp
 	}
 	allowed, err := s.mayHear(ctx, q, r)

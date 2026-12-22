@@ -1553,6 +1553,8 @@ export interface Notification {
     export_id?: string;
     filename?: string;
     email?: string;
+    /** A message of a rule about a page in the trash. */
+    trashed?: boolean;
     answer?: 'approved' | 'refused';
     reason?: string;
     /** What became of an approval release (PUB-820). */

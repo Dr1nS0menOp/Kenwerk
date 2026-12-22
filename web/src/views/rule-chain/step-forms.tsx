@@ -9,6 +9,7 @@ import { IconClose, IconPlus } from '../../components/icons';
 import { PagePicker, SubjectPicker } from '../../components/picker';
 import { Field } from '../../components/ui';
 import {
+  PERSON_TRIGGERS,
   SCHEDULES,
   type Condition,
   type Problem,
@@ -17,7 +18,15 @@ import {
   type Trigger,
 } from '../rule-definition';
 import { freshCondition } from './chain-types';
-import { isForEach, isGroup, setCard, valuesPlace, type Card, type Chain } from './chain-model';
+import {
+  isForEach,
+  isGroup,
+  setCard,
+  triggerKindOf,
+  valuesPlace,
+  type Card,
+  type Chain,
+} from './chain-model';
 import { cardSentence, type Names } from './sentences';
 import type { Offered } from './value-picker';
 import { PageStepFields } from './step-forms-pages';
@@ -233,13 +242,16 @@ function OldLeafFields({ condition, names, errorOf, onSet }: LeafProps) {
       );
     case 'created_by':
     case 'member_of':
+    case 'group_is':
       return (
         <>
           {chosen}
           <SubjectPicker
-            label={required(t(`ruleChain.field.${condition.kind}`))}
+            label={required(
+              t(`ruleChain.field.${condition.kind === 'group_is' ? 'member_of' : condition.kind}`),
+            )}
             usersOnly={condition.kind === 'created_by'}
-            groupsOnly={condition.kind === 'member_of'}
+            groupsOnly={condition.kind !== 'created_by'}
             onPick={(entry) => onSet({ ...condition, value: entry.id })}
           />
           {errorOf('value') && <p className="field-error">{errorOf('value')}</p>}
@@ -255,6 +267,7 @@ const UNSEEN_OF: Record<string, string> = {
   below_page: 'page',
   created_by: 'person',
   member_of: 'group',
+  group_is: 'group',
 };
 
 function ConditionForm({
@@ -293,6 +306,7 @@ const GROUP_ITEM_KINDS = [
   'title_contains',
   'text_contains',
   'older_than',
+  'group_is',
   ...NEW_CONDITION_KINDS,
 ];
 
@@ -396,6 +410,17 @@ function GroupForm({
 const RECIPIENT_STEPS = ['notify', 'email', 'assign_task', 'add_watcher', 'remove_watcher'];
 const TEXT_STEPS = ['add_comment', 'notify', 'email', 'assign_task', 'chat'];
 
+/**
+ * Whom a step can be for. The person in the trigger is offered to a message of a trigger that
+ * names one, and stays listed where a rule already says so, so the form shows what is stored.
+ */
+function recipientsFor(action: RuleAction, trigger: string): string[] {
+  const base = ['owner', 'author', 'user', 'group'];
+  const tells = action.type === 'notify' || action.type === 'email';
+  const offered = tells && PERSON_TRIGGERS.includes(trigger);
+  return offered || action.to === 'person' ? [...base, 'person'] : base;
+}
+
 function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }> }) {
   const { chain, card, index, names, place, problems, offered, onChange, onSay } = props;
   const { t } = useTranslation();
@@ -480,7 +505,7 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
               onChange={(e) => set({ to: e.target.value, target_id: undefined })}
             >
               <option value="">{t('rules2.chooseWho')}</option>
-              {['owner', 'author', 'user', 'group'].map((r) => (
+              {recipientsFor(action, triggerKindOf(chain)).map((r) => (
                 <option key={r} value={r}>
                   {t(`ruleChain.to_${r}`)}
                 </option>
@@ -624,6 +649,19 @@ function ActionForm(props: FormProps & { card: Extract<Card, { kind: 'action' }>
       )}
       {action.type === 'new_from_template' && (
         <>
+          {(triggerKindOf(chain) === 'space.created' || action.mode === 'trigger_space') && (
+            <Field label={t('ruleChain.newPageIn')} error={errorOf('place')}>
+              <select
+                value={action.mode === 'trigger_space' ? action.mode : ''}
+                onChange={(e) =>
+                  set({ mode: e.target.value || undefined, space_id: undefined, parent_id: undefined })
+                }
+              >
+                <option value="">{t('ruleChain.newPageHere')}</option>
+                <option value="trigger_space">{t('ruleChain.newPageInNewSpace')}</option>
+              </select>
+            </Field>
+          )}
           <Field label={required(t('ruleChain.field.template'))} error={errorOf('template')}>
             <select
               value={action.target_id ?? ''}

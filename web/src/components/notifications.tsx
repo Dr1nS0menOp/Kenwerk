@@ -42,6 +42,9 @@ export function notificationLink(n: Notification): string {
   // The address the server read with the row carries the page's space (spec 094).
   // A notice about a rule of the instance hangs on no page, so it points at the rule.
   if (n.type === 'rule' && !n.address && n.data.rule_id) return `/rules/${n.data.rule_id}`;
+  // A rule's message about no page, or about a page in the trash, leads to the space it is about.
+  if (n.type === 'rule' && (!n.address || n.data.trashed))
+    return n.space_key ? `/spaces/${encodeURIComponent(n.space_key)}` : '/';
   const at = n.address || pagePath(n.page_id);
   if (n.type === 'access_request') return `${at}?share=1`;
   if (n.type === 'export_ready') return `/exports/${n.data.export_id}`;
@@ -130,6 +133,7 @@ export function useNotificationSentence() {
       const what = n.data.what === 'failed' && !n.address ? 'failed_nopage' : n.data.what;
       return t(`notifications.rule_${what}`, { rule: n.data.rule, page });
     }
+    if (n.type === 'rule' && !n.address) return t('notifications.type_rule_nopage');
     const words = t(`notifications.type_${n.type}`, { name, page, file: n.data.filename });
     // One mention for a whole set of pages says how many more of them mention the person (TPL-721).
     if (n.type === 'mention' && Array.isArray(n.data.pages) && n.data.pages.length > 1) {

@@ -436,8 +436,8 @@ func TestApprovalNotificationsTellWhoMayDecideAndTheAuthor(t *testing.T) {
 	if rows(tt.owner, "template_proposed") != 1 || rows(tt.manager, "template_proposed") != 1 || rows(tt.editor, "template_proposed") != 0 {
 		t.Fatal("a proposal tells each who may decide, once, and not its author")
 	}
-	if !strings.Contains(tt.manager.want(200, "GET", "/api/v1/me/notifications", nil), "template_proposed") {
-		t.Fatal("the bell shows the proposal to an approver")
+	if !strings.Contains(tt.manager.want(200, "GET", "/api/v1/me/notifications", nil), "template_proposed") || tt.manager.unread() != 1 {
+		t.Fatal("the bell shows and counts the proposal for an approver")
 	}
 	if strings.Contains(tt.colleague.want(200, "GET", "/api/v1/me/notifications", nil), "template_") {
 		t.Fatal("a member was told of a template")

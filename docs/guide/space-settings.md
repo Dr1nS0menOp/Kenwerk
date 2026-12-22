@@ -14,6 +14,8 @@ A text in a step can hold values, written between braces, such as `{page.title}`
 
 Two things are kept apart on purpose. A value that does not exist, such as `{page.titel}`, is a problem shown beside its field, and the rule cannot be switched on until it is fixed. A value that exists but is about something the account of the rule may not see, such as a comment for editors only when the account may not edit, or the name of a person the account may not see (one it shares no space with, when it may not view profiles), is never filled in: the step is skipped, and the log says that a value was not available, without saying what it was. A text of a value is cut at 1,000 characters.
 
+A message about a comment kept for editors goes only to people who may edit the page of that comment, whatever it says, and a message about a file only to people who see that file as it is now. Both leave the recipient's list again when that right goes, and a message about a file also when the file goes to the trash or moves where the recipient may not see it. Another step is skipped when it would write something of such a comment, or of a file that readers do not have yet.
+
 | Value | What it holds | Given when the trigger is about |
 |---|---|---|
 | `{starter.name}` | The name of the person who started this | a page, a comment, a file, a task or a space |
@@ -25,9 +27,10 @@ Two things are kept apart on purpose. A value that does not exist, such as `{pag
 | `{task.text}`, `{task.person}`, `{task.due}`, `{task.state}` | The words of the task, the person it is for, the day it is due, and open or done | a task ticked |
 | `{attachment.name}`, `{attachment.type}`, `{attachment.size}`, `{attachment.url}` | The name, type, size and address of the file | a file added (a file removed gives none: it is in the trash) |
 | `{label.name}` | The label put on the page last | a label added |
-| `{person.name}`, `{person.profile}` | The name of the person, and the address of their profile | a person mentioned, a task given, a new owner |
+| `{person.name}`, `{person.profile}` | The name of the person, and the address of their profile | a person mentioned, a task given, a new owner, a member added to or removed from a group |
 | `{found.title}`, `{found.url}`, `{found.author}`, `{found.owner}` | The same of the page a Find pages step found | a step after a Find pages step |
 | `{rule.name}` | The name of the rule | always |
+| `{run.date}` | The day the rule runs, as 2026-12-22, in the time zone of the instance | always |
 
 When an event names several people, the value is the first one it names. The text of a page, `{page.text}`, is given only to a step that asks for it.
 A rule can rename a page, bring an archived page back, set or clear the next review, ask the fixed

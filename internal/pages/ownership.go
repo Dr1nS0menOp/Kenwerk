@@ -5,6 +5,7 @@ package pages
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -357,14 +358,44 @@ func (s *Service) SetReviewDefault(ctx context.Context, c identity.Caller, space
 	})
 }
 
-// RemindReviews tells owners about pages past their date, once for each date. It
-// is an event: wave C turns it into a notification.
+// ReviewsPerRun bounds the pages one run of RemindReviews tells about. Rules start from each
+// (spec 127, wave AT2), so an import that dates a whole space is spread over the passes, at most
+// 1,100 a day. A pass also tells of no more pages than a rule may run in an hour (SetReviewCap).
+const ReviewsPerRun = 50
+
+// ReviewsEvery is how often RemindReviews runs: more than the hour in which the runs of a rule are
+// counted, so that one pass is no longer counted when the next one tells its pages.
+const ReviewsEvery = 65 * time.Minute
+
+// SetReviewCap gives the module the number of runs a rule may make in an hour.
+func (s *Service) SetReviewCap(limit func(context.Context) (int, error)) { s.reviewCap = limit }
+
+// reviewsAtOnce is how many pages one pass tells of.
+func (s *Service) reviewsAtOnce(ctx context.Context) (int, error) {
+	if s.reviewCap == nil {
+		return ReviewsPerRun, nil
+	}
+	limit, err := s.reviewCap(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("pages: read how often a rule may run: %w", err)
+	}
+	return min(ReviewsPerRun, limit), nil
+}
+
+// RemindReviews tells owners about pages past their date, once for each date, the oldest date
+// first and at most ReviewsPerRun at a time. It is an event: wave C turns it into a notification.
 func (s *Service) RemindReviews(ctx context.Context) error {
+	atOnce, err := s.reviewsAtOnce(ctx)
+	if err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE pages SET review_reminded_on = review_on
-			WHERE review_on <= current_date AND review_reminded_on IS DISTINCT FROM review_on
-			  AND status = 'published' AND archived_at IS NULL
-			RETURNING id, space_id, COALESCE(owner_id, created_by)`)
+			WHERE id = ANY (ARRAY(SELECT id FROM pages
+				WHERE review_on <= current_date AND review_reminded_on IS DISTINCT FROM review_on
+				  AND status = 'published' AND archived_at IS NULL
+				ORDER BY review_on, id LIMIT $1 FOR UPDATE SKIP LOCKED))
+			RETURNING id, space_id, COALESCE(owner_id, created_by)`, atOnce)
 		if err != nil {
 			return err
 		}

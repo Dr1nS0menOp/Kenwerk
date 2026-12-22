@@ -317,6 +317,8 @@ func choiceFor(slot map[string]any, w templateWorld) any {
 			return w.group
 		case "page":
 			return w.page
+		case "template":
+			return w.template
 		}
 		return w.owner.id
 	case "ids":
@@ -334,6 +336,15 @@ type templateWorld struct {
 	owner       *user
 	space, page string
 	group       string
+	// template is a page template of the space, for the choice of one.
+	template string
+}
+
+// newTemplateWorld is a space with what the choices of the templates name.
+func newTemplateWorld(owner *user, space, page string) templateWorld {
+	owner.e.t.Helper()
+	template := owner.ok("POST", "/api/v1/spaces/"+space+"/templates", map[string]any{"name": "Minutes", "document": para("x")})["id"].(string)
+	return templateWorld{owner: owner, space: space, page: page, group: owner.groupWith("Everyone", owner), template: template}
 }
 
 // onlyHostsNotAllowed says whether every problem of a rule is that its address is not allowed on this
@@ -350,7 +361,7 @@ func onlyHostsNotAllowed(problems []any) bool {
 func TestEveryTemplateMakesARuleThatPassesTheServersCheckOnceItsChoicesAreMade(t *testing.T) {
 	e := newEnv(t)
 	owner, _, space, page := ruleTeam(t, e)
-	w := templateWorld{owner: owner, space: space, page: page, group: owner.groupWith("Everyone", owner)}
+	w := newTemplateWorld(owner, space, page)
 	for _, scope := range []string{"space", "instance"} {
 		_, byKey, order := templatesOf(t, owner, scope)
 		path := "/api/v1/spaces/" + space + "/rules"
@@ -377,7 +388,7 @@ func TestEveryTemplateMakesARuleThatPassesTheServersCheckOnceItsChoicesAreMade(t
 func TestEveryTemplateRunsAsATestOnData(t *testing.T) {
 	e := newEnv(t)
 	owner, _, space, page := ruleTeam(t, e)
-	w := templateWorld{owner: owner, space: space, page: page, group: owner.groupWith("Everyone", owner)}
+	w := newTemplateWorld(owner, space, page)
 	_, byKey, order := templatesOf(t, owner, "space")
 	for _, key := range order {
 		choices := map[string]any{}
@@ -403,9 +414,30 @@ func TestEveryTemplateRunsAsATestOnData(t *testing.T) {
 	}
 }
 
-// Two of the three templates that were the least certain when they were written (spec 127, part 3) are
-// in this wave, and are run for real, not only tried. The third, that tells the owner of a deleted page,
-// could not be: the rule cannot read a page in the trash ("gone"), so it waits for AT2.
+// The templates that were the least certain when they were written (spec 127, part 3) are run for
+// real, not only tried; the one that tells the owner of a deleted page is in rule_at2_flows_test.go.
+
+// The template about a refused file is listed only while the virus scanner is on (wave AT2).
+func TestTheTemplateAboutARefusedFileNeedsTheVirusScanner(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	listed := func() bool {
+		_, byKey, _ := templatesOf(t, root, "instance")
+		_, found := byKey["refusedFileAlert"]
+		return found
+	}
+	body := fromTemplate("refusedFileAlert", nil)
+	if listed() {
+		t.Fatal("listed without a scanner")
+	}
+	if out := root.want(http.StatusBadRequest, "POST", "/api/v1/admin/rules", body); errorCode(t, out) != "template_needs_virus_scanner" {
+		t.Fatal(out)
+	}
+	setScanning(root, true)
+	if !listed() {
+		t.Fatal("not listed with a scanner")
+	}
+}
 
 func ruleDefinitionOf(u *user, id string) map[string]any {
 	return u.ok("GET", "/api/v1/rules/"+id, nil)["definition"].(map[string]any)

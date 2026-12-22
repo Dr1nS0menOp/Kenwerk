@@ -3,6 +3,7 @@
 package automation
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -89,6 +90,13 @@ var slotFields = map[string][]string{
 	"restrictOnMove/group":       {"/actions/0/target_id"},
 	"restrictConfidential/group": {"/actions/0/target_id"},
 	"guestEditTellsOwner/group":  {"/conditions/groups"},
+	"weeklyMeetingPage/template": {"/actions/0/target_id"},
+	"welcomeMember/group":        {"/conditions/value"},
+	"mailSpaceArchived/group":    {"/actions/0/target_id"},
+	"incomingNotice/group":       {"/actions/0/target_id"},
+	"refusedFileAlert/group":     {"/actions/0/target_id"},
+
+	"starterPagesInNewSpace/template": {"/actions/0/target_id"},
 }
 
 // leavesOf lists every value of the JSON of a definition by its path, the items of a list by their place.
@@ -148,7 +156,7 @@ func lies(changed string, declared []string) bool {
 func TestEachChoiceChangesTheFieldsItDeclaresAndNothingElse(t *testing.T) {
 	seen := 0
 	for _, tpl := range ruleTemplates {
-		bare, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), nil, nil)
+		bare, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), everyCapability, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.Key, err)
 		}
@@ -171,7 +179,7 @@ func TestEachChoiceChangesTheFieldsItDeclaresAndNothingElse(t *testing.T) {
 // changedByOneChoice lists the paths that differ from the bare template when only this choice is made.
 func changedByOneChoice(t *testing.T, tpl Template, slot Slot, bare Definition) []string {
 	t.Helper()
-	filled, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), nil, choicesOf(t, map[string]any{slot.Name: testChoice(t, tpl, slot)}))
+	filled, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), everyCapability, choicesOf(t, map[string]any{slot.Name: testChoice(t, tpl, slot)}))
 	if err != nil {
 		t.Fatalf("%s/%s: %v", tpl.Key, slot.Name, err)
 	}
@@ -227,7 +235,8 @@ func TestATemplateThatNeedsACapabilityIsBuiltAndListedWithIt(t *testing.T) {
 }
 
 func TestAnInstallationHasNoCapabilityUntilOneIsNamed(t *testing.T) {
-	if (*Service)(nil).Capabilities()("ai") {
+	have, err := (*Service)(nil).Capabilities(context.Background())
+	if err != nil || have("ai") {
 		t.Fatal("a capability nobody gave is there")
 	}
 	if !Capabilities(nil).has("") {

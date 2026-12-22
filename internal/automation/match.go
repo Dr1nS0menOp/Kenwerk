@@ -32,10 +32,19 @@ type runContext struct {
 	Trigger string      `json:"trigger"`
 	// What the event is about besides the page, for the values of a step (spec 121). Ids only:
 	// the words are read when a step needs them, as the account of the rule sees them.
-	CommentID    *uuid.UUID `json:"comment_id,omitempty"`
+	CommentID *uuid.UUID `json:"comment_id,omitempty"`
+	// EditorsOnly says the event is about a comment kept for those who may edit its page, which is
+	// the page of the run: whatever the run tells of it is for them alone.
+	// It is set, true or false, for every event of a comment; nil on such a run means a node of an
+	// earlier release queued it, and loading the run reads it again.
+	EditorsOnly  *bool      `json:"editors_only,omitempty"`
 	TaskID       *uuid.UUID `json:"task_id,omitempty"`
 	AttachmentID *uuid.UUID `json:"attachment_id,omitempty"`
-	PersonID     *uuid.UUID `json:"person_id,omitempty"`
+	// RemovedID is the file that a removal is about. It is no value of a step.
+	RemovedID *uuid.UUID `json:"removed_id,omitempty"`
+	PersonID  *uuid.UUID `json:"person_id,omitempty"`
+	// GroupID is the group whose membership changed.
+	GroupID *uuid.UUID `json:"group_id,omitempty"`
 	// MessageID is the webhook-id of the signed call that started the run, which is all a run keeps
 	// of the call (spec 121, PLT-181).
 	MessageID string `json:"message_id,omitempty"`
@@ -43,6 +52,9 @@ type runContext struct {
 	// removed from the run when it ends, and a run recorded as skipped never holds them (D174).
 	Hook map[string]string `json:"hook,omitempty"`
 }
+
+// forEditors says whether the run is about a comment kept for those who may edit its page.
+func (rc runContext) forEditors() bool { return rc.EditorsOnly != nil && *rc.EditorsOnly }
 
 // logged is the context as the log keeps it once nothing will run: without the words of a body.
 func (rc runContext) logged() runContext {
@@ -59,6 +71,7 @@ var eventsToTriggers = map[string][]string{
 	"task.reopened":      {"task.reopened", "task.changed"},
 	"group.member_added": {"group.member_added"}, "group.member_removed": {"group.member_removed"},
 	"space.created": {"space.created"}, "space.archived": {"space.archived"},
+	TriggerReviewDue: {TriggerReviewDue}, TriggerScanRejected: {TriggerScanRejected},
 }
 
 func hasEntries(payload map[string]any, key string) bool {

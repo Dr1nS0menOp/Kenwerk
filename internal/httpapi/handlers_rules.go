@@ -143,7 +143,12 @@ func (s *Server) handleRuleTemplates(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "scope must be space or instance")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sections": automation.TemplateSections, "templates": automation.TemplatesFor(place, s.deps.Automation.Capabilities())})
+	have, err := s.deps.Automation.Capabilities(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sections": automation.TemplateSections, "templates": automation.TemplatesFor(place, have)})
 }
 
 func (s *Server) handleSpaceRuleCheck(w http.ResponseWriter, r *http.Request) {

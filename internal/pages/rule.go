@@ -62,6 +62,29 @@ func (s *Service) ForRule(ctx context.Context, c identity.Caller, id uuid.UUID) 
 		AuthorID: p.CreatedBy, OwnerID: p.OwnerID}, nil
 }
 
+// InTrash says whether a page is in the trash; a page that is not there is not found. It checks no
+// access and tells nothing else of the page.
+func (s *Service) InTrash(ctx context.Context, id uuid.UUID) (bool, error) {
+	var trashed bool
+	err := s.pool.QueryRow(ctx, "SELECT status = 'trashed' FROM pages WHERE id = $1", id).Scan(&trashed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, apperr.NotFound()
+	}
+	return trashed, err
+}
+
+// TitleOfTrashed reads the title and the people of a page in the trash, for a rule that was told
+// it went there. It checks no access: the caller asked perm_trash_notice_pages first.
+func (s *Service) TitleOfTrashed(ctx context.Context, id uuid.UUID) (RuleView, error) {
+	var v RuleView
+	err := s.pool.QueryRow(ctx, `SELECT title, created_by, COALESCE(owner_id, created_by) FROM pages
+		WHERE id = $1 AND status = 'trashed'`, id).Scan(&v.Title, &v.AuthorID, &v.OwnerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return v, apperr.NotFound()
+	}
+	return v, err
+}
+
 // DocumentForRule reads the document of the current version of a page, for the one value that is its
 // text, as the caller may see it. A page that was never published has an empty document.
 func (s *Service) DocumentForRule(ctx context.Context, c identity.Caller, id uuid.UUID) (json.RawMessage, error) {

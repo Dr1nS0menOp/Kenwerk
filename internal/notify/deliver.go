@@ -124,7 +124,9 @@ func (s *Service) mayHearAll(ctx context.Context, q db.Querier, rows []Row) ([]b
 }
 
 // asksOnePerson says that a row needs more than the right to view its page.
-func asksOnePerson(r Row) bool { return r.AboutTemplate || r.NeedsEdit || r.NeedsReview }
+func asksOnePerson(r Row) bool {
+	return r.AboutTemplate || r.AboutTrashed || r.NeedsEdit || r.NeedsReview
+}
 
 // readersOfPages marks, among the rows at the places given, those whose person may view the
 // page of the row: one question for each page, of all the people of its rows.

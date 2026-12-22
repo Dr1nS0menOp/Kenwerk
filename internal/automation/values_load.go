@@ -50,10 +50,15 @@ type valueLoader struct {
 // but a message goes to other people, and a word taken from something that only some may read must
 // reach only those.
 type valueAudience struct {
-	// editorsOnly: a word comes from a comment kept for those who may edit the page.
+	// editorsOnly: what is told is about a comment kept for those who may edit its page, which is
+	// editorsPage. That is not the page the step acts on after Find pages or in For each.
 	editorsOnly bool
+	editorsPage *uuid.UUID
 	// named are the people whose names the values hold.
 	named []uuid.UUID
+	// spaces are what the values name besides the pages: who may not see them is not told about
+	// them. A file a value names is the file of the run, which every message asks about.
+	spaces []uuid.UUID
 }
 
 // values reads the placeholders of a step, as the account sees the things they are about (spec 121,
@@ -99,8 +104,7 @@ func containsSubject(list []subject, one subject) bool {
 func (l *valueLoader) load(ctx context.Context, subj subject) error {
 	switch subj {
 	case subjectNone, subjectHook:
-		l.loadHeld()
-		return nil
+		return l.loadHeld(ctx)
 	case subjectPage:
 		return l.loadPage(ctx)
 	case subjectSpace:
@@ -125,13 +129,19 @@ func (l *valueLoader) load(ctx context.Context, subj subject) error {
 // the fields of the body of the call that started the run, as the run's context holds them while
 // it runs (D174). A run without a body, such as one of an unsigned address, gives those empty:
 // they came from outside and say nothing of what the account may see.
-func (l *valueLoader) loadHeld() {
+func (l *valueLoader) loadHeld(ctx context.Context) error {
 	l.out["rule.name"] = l.r.rule.Name
 	for name := range l.used {
 		if field, ok := strings.CutPrefix(name, hookValuePrefix); ok {
 			l.out[name] = l.r.context.Hook[field]
 		}
 	}
+	if !l.wants(valueRunDate) {
+		return nil
+	}
+	day, err := l.s.dayOf(ctx, l.r.started)
+	l.out[valueRunDate] = day
+	return err
 }
 
 // wants says whether the step writes a value that costs more to give than the rest.
@@ -151,6 +161,9 @@ func (l *valueLoader) pageAddress(ctx context.Context, id uuid.UUID) (string, er
 func (l *valueLoader) loadPage(ctx context.Context) error {
 	if l.page == nil {
 		return errNoValue
+	}
+	if l.r.isTrashedPage(*l.page) {
+		return l.loadTrashedPage(ctx)
 	}
 	v, err := l.s.Pages.ForRule(ctx, l.r.caller, *l.page)
 	if err != nil {
@@ -210,6 +223,7 @@ func (l *valueLoader) loadSpace(ctx context.Context) error {
 		return asNoValue(err)
 	}
 	l.out["space.name"], l.out["space.key"], l.out["space.url"] = v.Name, v.Key, l.s.Origin+"/spaces/"+v.Key
+	l.aud.spaces = append(l.aud.spaces, *id)
 	return nil
 }
 
@@ -263,7 +277,9 @@ func (l *valueLoader) loadComment(ctx context.Context) error {
 		return asNoValue(err)
 	}
 	l.out["comment.text"], l.out["comment.words"] = clipValue(v.Text), clipValue(v.Words)
-	l.aud.editorsOnly = v.EditorsOnly && (l.wants("comment.text") || l.wants("comment.words"))
+	if v.EditorsOnly {
+		l.aud.editorsOnly, l.aud.editorsPage = true, &v.PageID
+	}
 	if l.wants("comment.author") {
 		name, _, err := l.namePerson(ctx, &v.AuthorID)
 		if err != nil {
@@ -326,6 +342,7 @@ func (l *valueLoader) loadAttachment(ctx context.Context) error {
 	if err != nil {
 		return asNoValue(err)
 	}
+
 	l.out["attachment.name"], l.out["attachment.type"] = v.Filename, v.ContentType
 	l.out["attachment.size"] = humanSize(v.Size)
 	l.out["attachment.url"] = l.s.Origin + "/api/v1/attachments/" + id.String() + "/content"
@@ -371,17 +388,44 @@ func (rc *runContext) takeSubjects(payload map[string]any) {
 	switch rc.Trigger {
 	case "page.commented", "blog.commented":
 		rc.CommentID = uuidField(payload, "comment_id")
+		rc.EditorsOnly = boolField(payload, "editors_only")
+	case "attachment.removed", "attachment.removed_page", "attachment.removed_post":
+		rc.RemovedID = uuidField(payload, "attachment_id")
 	case "task.ticked", "task.reopened", "task.changed":
 		rc.TaskID = uuidField(payload, "task_id")
 	case "attachment.added", "attachment.added_page", "attachment.added_post":
 		rc.AttachmentID = uuidField(payload, "attachment_id")
+	case "group.member_added", "group.member_removed":
+		// An event of the previous release names no person: then nobody is the person.
+		rc.PersonID, rc.GroupID = uuidField(payload, "user_id"), uuidField(payload, "object_id")
+	case TriggerScanRejected:
+		rc.AttachmentID = uuidField(payload, "attachment_id")
 	case "person.mentioned":
 		rc.PersonID = firstID(payload, "mentions")
+		rc.EditorsOnly = mentionForEditors(payload)
 	case "task.created":
 		rc.PersonID = firstID(payload, "assigned")
 	case "page.owner_changed":
 		rc.PersonID = uuidField(payload, "owner_id")
 	}
+}
+
+// mentionForEditors reads it from the event of a mention: one of a page is for whoever reads the
+// page, and one of a comment says so itself.
+func mentionForEditors(payload map[string]any) *bool {
+	if uuidField(payload, "comment_id") == nil {
+		return new(bool)
+	}
+	return boolField(payload, "editors_only")
+}
+
+// boolField reads a yes or no of a payload, nil when the payload does not say.
+func boolField(payload map[string]any, key string) *bool {
+	v, ok := payload[key].(bool)
+	if !ok {
+		return nil
+	}
+	return &v
 }
 
 // firstID reads the first id of a list in a payload.

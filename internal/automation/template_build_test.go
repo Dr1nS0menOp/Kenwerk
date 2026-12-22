@@ -250,11 +250,11 @@ func TestOnlyTheFieldsAChoiceNamesChange(t *testing.T) {
 	// For every template, filling every choice changes no step type, no trigger, no number of steps
 	// and no scope: a choice fills a value, never the shape of the rule.
 	for _, tpl := range ruleTemplates {
-		bare, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), nil, nil)
+		bare, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), everyCapability, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.Key, err)
 		}
-		filled, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), nil, testChoices(t, tpl))
+		filled, err := BuildFromTemplate(tpl.Key, tpl.firstPlace(), everyCapability, testChoices(t, tpl))
 		if err != nil {
 			t.Fatalf("%s: %v", tpl.Key, err)
 		}

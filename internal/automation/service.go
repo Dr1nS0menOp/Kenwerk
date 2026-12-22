@@ -62,6 +62,7 @@ const (
 // Deps are the modules a rule acts through.
 type Deps struct {
 	Pool        db.Pool
+	Settings    *settings.Service
 	Perms       *permissions.Service
 	Identity    *identity.Service
 	Pages       *pages.Service

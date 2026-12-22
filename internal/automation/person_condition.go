@@ -38,7 +38,7 @@ func (c Condition) personProblem() fault {
 // givesActor says whether a run of this trigger has a person who caused it: everything but a
 // schedule and an incoming call.
 func (t Trigger) givesActor() bool {
-	return t.Kind != TriggerSchedule && t.Kind != TriggerIncoming
+	return !slices.Contains([]string{TriggerSchedule, TriggerIncoming, TriggerReviewDue, TriggerScanRejected}, t.Kind)
 }
 
 // usesActor says whether the condition, or one inside it, tests the person who caused the trigger.

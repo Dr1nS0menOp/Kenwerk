@@ -68,6 +68,9 @@ var templateDecisions = map[string]string{
 	"withdrawn": "%s withdrew the template %s",
 }
 
+// ruleWithoutPage are the words of a rule's message about no page (spec 127, wave AT2).
+const ruleWithoutPage = "A rule sent a message"
+
 // orphanedMany are the words of TypeRestrictionOrphaned for more than one page (spec 114, D2).
 const orphanedMany = "%d restricted pages in the space of %s have nobody left who can open them"
 
@@ -91,7 +94,7 @@ const (
 
 var mailPage = template.Must(template.New("mail").Parse(`<!DOCTYPE html>
 <html><body>
-{{range .Spaces}}<h2>{{.Name}}</h2><ul>{{range .Lines}}<li><a href="{{.Link}}">{{.Words}}</a>{{if .Excerpt}}<br>{{.Excerpt}}{{end}}{{if .ChangesHTML}}<div>{{.ChangesHTML}}</div>{{end}}{{if .Stop}}<br><a href="{{.Stop}}">{{.StopLabel}}</a>{{end}}</li>{{end}}</ul>{{end}}
+{{range .Spaces}}{{if .Name}}<h2>{{.Name}}</h2>{{end}}<ul>{{range .Lines}}<li><a href="{{.Link}}">{{.Words}}</a>{{if .Excerpt}}<br>{{.Excerpt}}{{end}}{{if .ChangesHTML}}<div>{{.ChangesHTML}}</div>{{end}}{{if .Stop}}<br><a href="{{.Stop}}">{{.StopLabel}}</a>{{end}}</li>{{end}}</ul>{{end}}
 <p><a href="{{.Settings}}">{{.SettingsLabel}}</a> | <a href="{{.Stop}}">{{.StopLabel}}</a></p>
 </body></html>`))
 
@@ -124,28 +127,34 @@ func sentence(i Item) string {
 	if len(i.Actors) > 0 {
 		actor = strings.Join(i.Actors, ", ")
 	}
-	words := sentences[i.Type]
-	switch i.Type {
-	case TypeTemplateDecided:
-		decision, _ := i.Data["decision"].(string)
-		if w, ok := templateDecisions[decision]; ok {
-			words = w
-		}
-	case TypeTemplateSet:
-		if ready, _ := i.Data["ready"].(bool); ready {
-			words = setReady
-		}
-	case TypeRestrictionOrphaned:
-		if pages := orphanedCount(i); pages > 1 {
-			return fmt.Sprintf(orphanedMany, pages, i.PageTitle)
-		}
+	if i.Type == TypeRule && i.PageID == uuid.Nil {
+		return ruleWithoutPage
 	}
-	out := fmt.Sprintf(words, actor, i.PageTitle)
+	if i.Type == TypeRestrictionOrphaned && orphanedCount(i) > 1 {
+		return fmt.Sprintf(orphanedMany, orphanedCount(i), i.PageTitle)
+	}
+	out := fmt.Sprintf(wordsOf(i), actor, i.PageTitle)
 	// One mention for a whole set names how many more of its pages mention the person (TPL-721).
 	if pages, _ := i.Data["pages"].([]any); i.Type == TypeMention && len(pages) > 1 {
 		out += fmt.Sprintf(setMorePages, len(pages)-1)
 	}
 	return out
+}
+
+// wordsOf is the sentence of a row: its type's, unless its data says which of several it is.
+func wordsOf(i Item) string {
+	switch i.Type {
+	case TypeTemplateDecided:
+		decision, _ := i.Data["decision"].(string)
+		if w, ok := templateDecisions[decision]; ok {
+			return w
+		}
+	case TypeTemplateSet:
+		if ready, _ := i.Data["ready"].(bool); ready {
+			return setReady
+		}
+	}
+	return sentences[i.Type]
 }
 
 // orphanedCount is the number of pages a row of TypeRestrictionOrphaned counts: a number in
@@ -163,6 +172,10 @@ func (s *Service) link(i Item) string {
 	if id, ok := i.Data["template_id"].(string); ok && (i.Type == TypeTemplateProposed || i.Type == TypeTemplateDecided) {
 		return fmt.Sprintf("%s/templates/%s/settings?section=versions", s.options.PublicOrigin, id)
 	}
+	// A rule's message about no page, or about a page in the trash, leads to the space it is about.
+	if leadsToSpace(i) {
+		return s.spaceLink(i.SpaceKey)
+	}
 	address := s.options.PublicOrigin + i.Address
 	if i.CommentID != nil {
 		address += "#comment-" + i.CommentID.String()
@@ -170,11 +183,26 @@ func (s *Service) link(i Item) string {
 	return address
 }
 
+func leadsToSpace(i Item) bool {
+	trashed, _ := i.Data["trashed"].(bool)
+	return i.Type == TypeRule && (i.PageID == uuid.Nil || trashed)
+}
+
+// spaceLink is the address of a space, or of the front page when there is none.
+func (s *Service) spaceLink(key string) string {
+	if key == "" {
+		return s.options.PublicOrigin + "/"
+	}
+	return fmt.Sprintf("%s/spaces/%s", s.options.PublicOrigin, url.PathEscape(key))
+}
+
 // mailRows reads what a mail may still say. Rows the person lost access to do not come
 // back. A digest also leaves out what was read in the meantime.
 func (s *Service) mailRows(ctx context.Context, j mail.Job) ([]stored, error) {
-	// A row about no page is never mailed (Deliver keeps it in the app); it has no page to open.
-	rows, err := s.pool.Query(ctx, visibleRows("$4")+`AND n.page_id IS NOT NULL AND n.id = ANY($2) AND ($3 = 'instant' OR n.read_at IS NULL)
+	// A row about no page is mailed only when a rule sends e-mail (Deliver keeps the others in the
+	// app): the message of a trigger without a page.
+	rows, err := s.pool.Query(ctx, visibleRows("$4", " AND m.id = ANY($2)")+`AND (n.page_id IS NOT NULL OR n.type = 'rule' AND n.reason = 'rule')
+			AND n.id = ANY($2) AND ($3 = 'instant' OR n.read_at IS NULL)
 		ORDER BY n.created_at DESC`, j.UserID, j.NotificationIDs, j.Kind, permissions.CredentialSpaces(ctx))
 	if err != nil {
 		return nil, err

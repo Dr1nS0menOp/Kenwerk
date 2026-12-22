@@ -34,6 +34,7 @@ import {
   isPlaceholder,
   mayCopy,
   setCard,
+  triggerKindOf,
   type Card,
   type Chain,
   type PlacedProblems,
@@ -302,7 +303,9 @@ function TypeList({
       }))
       .filter((section) => section.rows.length > 0);
   } else {
-    const kinds = [...CONDITION_KINDS, 'any'];
+    // Which group it is can only be asked of a change of group members (spec 127).
+    const aboutGroup = triggerKindOf(chain).startsWith('group.');
+    const kinds = [...CONDITION_KINDS.filter((k) => k !== 'group_is' || aboutGroup), 'any'];
     sections = [
       {
         id: 'conditions',

@@ -35,7 +35,17 @@ var eventTriggers = []string{
 	// triggers for files above keep working for the rules that have them, and are not offered any more.
 	"database.created", "folder.created", "task.reopened", "task.changed",
 	"attachment.added_page", "attachment.added_post", "attachment.removed_page", "attachment.removed_post",
+	// Wave AT2 (spec 127). A node of the previous release reads them as unknown (format.go).
+	TriggerReviewDue, TriggerScanRejected,
 }
+
+// The triggers of wave AT2 that code outside the lists asks about.
+const (
+	TriggerReviewDue    = "page.review_due"
+	TriggerScanRejected = "attachment.scan_rejected"
+	// triggerTrashed is the only trigger whose page may be in the trash when its rule runs.
+	triggerTrashed = "page.deleted"
+)
 
 // instanceOnlyTriggers have no space, so a rule of a space never hears them.
 var instanceOnlyTriggers = []string{"group.member_added", "group.member_removed", "space.created"}
@@ -75,10 +85,12 @@ const (
 	// The kinds of wave AU6 (spec 121): compare two values, a page with criteria, a person, and a
 	// query in the search language. Each is a kind of its own, never a new field on an old kind, so
 	// the previous release reads it as unknown and runs nothing (see format.go).
-	CondCompare  = "compare"
-	CondPage     = "page"
-	CondPerson   = "person"
-	CondQuery    = "query"
+	CondCompare = "compare"
+	CondPage    = "page"
+	CondPerson  = "person"
+	CondQuery   = "query"
+	// CondGroupIs holds for one group: the group whose membership changed (spec 127, wave AT2).
+	CondGroupIs  = "group_is"
 	maxCondDepth = 5
 	maxCondCount = 50
 )
@@ -144,6 +156,8 @@ const (
 	ModeClear = "clear"
 	ModeClose = "close"
 	ModeOpen  = "open"
+	// ModeTriggerSpace makes a new page in the space that was just made (spec 127, wave AT2).
+	ModeTriggerSpace = "trigger_space"
 
 	// maxReviewDays is as far ahead as a rule sets the next review: ten years.
 	maxReviewDays = 3650
@@ -155,6 +169,9 @@ const (
 	ToAuthor = "author"
 	ToUser   = "user"
 	ToGroup  = "group"
+	// ToPerson is the person the trigger names, such as the new member of a group. Only a
+	// message goes to them (spec 127, wave AT2).
+	ToPerson = "person"
 )
 
 // Action is one step. Which fields count depends on the type, and validate says so.
@@ -304,7 +321,7 @@ func (c Condition) problem(depth int, count *int) fault {
 			return fault{code: "give_days", message: "Give the number of days."}
 		}
 		return fault{}
-	case CondSpace, CondBelow, CondAuthor, CondInGroup:
+	case CondSpace, CondBelow, CondAuthor, CondInGroup, CondGroupIs:
 		if _, err := uuid.Parse(c.Value); err != nil {
 			return fault{code: "choose_subject", message: "Choose who or what this is about."}
 		}
@@ -459,6 +476,9 @@ func (a Action) templateProblem() fault {
 	if a.TargetID == nil {
 		return fault{code: "choose_template", message: "Choose a template."}
 	}
+	if a.Mode == ModeTriggerSpace && (a.SpaceID != nil || a.ParentID != nil) {
+		return fault{code: "choose_place", message: "Choose where the page goes."}
+	}
 	if strings.TrimSpace(a.Title) == "" {
 		return fault{code: "needs_title", message: "A new page needs a title."}
 	}
@@ -484,6 +504,10 @@ func (a Action) recipientProblem() fault {
 			return fault{code: "choose_recipient", message: "Choose who this is for."}
 		}
 		return fault{}
+	case ToPerson:
+		if isMessage(a.Type) {
+			return fault{}
+		}
 	}
 	return fault{code: "choose_recipient", message: "Choose who this is for."}
 }
@@ -504,7 +528,7 @@ func (d Definition) Problems() []Problem {
 		// Conditions are judged once, on the page the run starts with, so a Find pages
 		// step does not help them (spec 092 D5). Conditions inside a For each step have the
 		// page of each item (spec 121, D1).
-		if !d.Trigger.bringsPage() {
+		if !d.Trigger.bringsPage() && !d.judgesWithoutPage() {
 			out = append(out, Problem{Step: stepConditions, Where: whereConditions, Kind: kindFit, Code: "conditions_need_page",
 				Message: "Conditions look at a page, and this trigger brings none. Choose a trigger that gives a page, or put them inside a For each step."})
 		}
@@ -513,6 +537,7 @@ func (d Definition) Problems() []Problem {
 		out = append(out, fault{code: "too_many_queries", message: "A rule holds at most 3 query conditions."}.at(stepConditions, whereConditions))
 	}
 	out = append(out, d.stepProblems()...)
+	out = append(out, d.triggerPartProblems()...)
 	return append(out, d.sweepProblems()...)
 }
 
@@ -526,7 +551,6 @@ func (d Definition) stepProblems() []Problem {
 	if d.stepCount() > maxActions {
 		out = append(out, fault{code: "too_many_steps", message: "A rule holds at most 50 steps, inside For each steps or not."}.at(maxActions, whereSteps))
 	}
-	hasPage := d.Trigger.bringsPage()
 	for i, a := range d.Actions {
 		// A For each step gives its pages to the steps inside it only, never to those after it.
 		if a.Type == ActForEach {
@@ -537,8 +561,7 @@ func (d Definition) stepProblems() []Problem {
 			out = append(out, f.at(i, whereStep(i)))
 			continue
 		}
-		hasPage = hasPage || a.Type == ActFind
-		if needsPage(a.Type) && !hasPage {
+		if needsPage(a.Type) && !d.hasPageAt(i) && !a.tellsWithoutPage() {
 			out = append(out, Problem{Step: i, Where: whereStep(i), Kind: kindFit, Code: "needs_page",
 				Message: "This step needs a page. Choose a trigger that gives a page, add a Find pages step before it, or put it inside a For each step."})
 		}

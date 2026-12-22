@@ -989,7 +989,7 @@ mutate "a notification reaches someone who cannot see the page" internal/notify/
 mutate "the bell shows a page you lost" internal/notify/list.go \
   's.replaceAll("JOIN (SELECT page_id FROM perm_visible_pages($1, ` + spaces + `) UNION SELECT page_id FROM perm_review_pages($1, ` + spaces + `)\n\t\tUNION SELECT page_id FROM perm_template_notice_pages($1, ` + spaces + `)) v ON v.page_id = n.page_id", "JOIN (SELECT id AS page_id FROM pages, (SELECT $1::uuid) x) v ON v.page_id = n.page_id")' $app -run TestWatchersHearOnceAndLosingAccessEndsIt
 mutate "mail about a page you lost still goes out" internal/notify/render.go \
-  's.replace("s.pool.Query(ctx, visibleRows(\"$4\")+", "s.pool.Query(ctx, strings.Replace(visibleRows(\"$4\"), \"JOIN (SELECT page_id FROM perm_visible_pages($1, $4) UNION SELECT page_id FROM perm_review_pages($1, $4)\\n\\t\\tUNION SELECT page_id FROM perm_template_notice_pages($1, $4)) v ON v.page_id = n.page_id\", \"JOIN (SELECT id AS page_id FROM pages, (SELECT $1::uuid) x) v ON v.page_id = n.page_id\", 1)+")' $app -run TestMailIsWrittenWhenSentAndChecksAccessAgain
+  's.replace("s.pool.Query(ctx, visibleRows(\"$4\", \" AND m.id = ANY($2)\")+", "s.pool.Query(ctx, strings.Replace(visibleRows(\"$4\", \" AND m.id = ANY($2)\"), \"JOIN (SELECT page_id FROM perm_visible_pages($1, $4) UNION SELECT page_id FROM perm_review_pages($1, $4)\\n\\t\\tUNION SELECT page_id FROM perm_template_notice_pages($1, $4)) v ON v.page_id = n.page_id\", \"JOIN (SELECT id AS page_id FROM pages, (SELECT $1::uuid) x) v ON v.page_id = n.page_id\", 1)+")' $app -run TestMailIsWrittenWhenSentAndChecksAccessAgain
 mutate "people hear about their own actions" internal/notify/notify.go \
   's.replace("(r.UserID == r.ActorID && !choices.NotifyOwn)", "(len(r.Type) < 0 && !choices.NotifyOwn)")' ./internal/notify/ -run '^TestDeliverAllStoresWhatDeliverStoresRowAfterRow$'
 # Wave PF2b (spec 122, M2): an event is delivered to all its people at once. Deliver, which asks
@@ -1027,9 +1027,9 @@ mutate "an event about a page that is gone fails for a row that needs more than 
 mutate "a group named twice counts its members twice" internal/notify/fanout.go \
   's.replace("groups = distinct(groups)", "groups = slices.Clone(groups)")' ./internal/notify/ -run '^TestAGroupNamedTwiceIsExpandedOnceAndKeepsItsLimit$'
 mutate "a row that asks for a review is asked as a reading" internal/notify/deliver.go \
-  's.replace("return r.AboutTemplate || r.NeedsEdit || r.NeedsReview", "return r.AboutTemplate || r.NeedsEdit")' ./internal/notify/ -run '^TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre$'
+  's.replace("return r.AboutTemplate || r.AboutTrashed || r.NeedsEdit || r.NeedsReview", "return r.AboutTemplate || r.AboutTrashed || r.NeedsEdit")' ./internal/notify/ -run '^TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre$'
 mutate "a row about a template is asked as a reading" internal/notify/deliver.go \
-  's.replace("return r.AboutTemplate || r.NeedsEdit || r.NeedsReview", "return r.NeedsEdit || r.NeedsReview")' ./internal/notify/ -run '^TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre$'
+  's.replace("return r.AboutTemplate || r.AboutTrashed || r.NeedsEdit || r.NeedsReview", "return r.AboutTrashed || r.NeedsEdit || r.NeedsReview")' ./internal/notify/ -run '^TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre$'
 mutate "a forged unsubscribe token works" internal/notify/unsubscribe.go \
   's.replace("raw, err := s.options.Keyring.Open(sealed, tokenContext)\n\tif err != nil {\n\t\treturn apperr.NotFound()\n\t}", "raw, err := s.options.Keyring.Open(sealed, tokenContext)\n\tif err != nil {\n\t\traw = sealed\n\t}")' $app -run TestUnsubscribeNeedsNoSessionAndCannotBeForged
 mutate "mail goes out without TLS" internal/mail/smtp.go \
@@ -1159,7 +1159,7 @@ mutate "added text in a mail is not escaped" internal/document/changes.go \
 mutate "a mail shows changes without the setting" internal/notify/render.go \
   's.replace("if !allowed || (i.Type != TypePageChanged \x26\x26 i.Type != TypeVersionApproved) || from \x3c 1 {", "if (i.Type != TypePageChanged \x26\x26 i.Type != TypeVersionApproved) || from \x3c 1 {")' $app -run TestAMailShowsNoChanges
 mutate "a mail of changes reads through access" internal/notify/list.go \
-  's.replace("AND (n.page_id IS NULL OR v.page_id IS NOT NULL)", "AND true")' $app -run TestAMailAboutAChangeGoesNowhere
+  's.replace("AND (n.page_id IS NULL OR v.page_id IS NOT NULL", "AND (true OR v.page_id IS NOT NULL")' $app -run TestAMailAboutAChangeGoesNowhere
 
 mutate "a move leaves comments behind" internal/pages/move.go \
   's.replace("var tablesWithSpace = []string{\"comments\", ", "var tablesWithSpace = []string{")' $app -run TestAMoveTakesEveryRowOfTheBranchAlong
@@ -1549,7 +1549,7 @@ mutate "a person is named to an account that may not see them" internal/automati
 mutate "a refusal of a module fails the step instead of leaving the value out" internal/automation/values_load.go \
   's.replace("ok \x26\x26 (e.Code == apperr.NotFound().Code || e.Code == apperr.Forbidden().Code) {", "ok \x26\x26 len(e.Code) < 0 {")' $app -run TestAnEditorsOnlyCommentIsNeverFilledInForAnAccountThatMayNotEdit
 mutate "a step with a value left out still runs" internal/automation/actions.go \
-  's.replace("if errors.Is(err, errNoValue) ||", "if errors.Is(err, errNoValue) \x26\x26 len(a.Type) < 0 ||")' $app -run TestAnEditorsOnlyCommentIsNeverFilledInForAnAccountThatMayNotEdit
+  's.replace("if errors.Is(err, errNoValue) {", "if errors.Is(err, errNoValue) \x26\x26 len(a.Type) < 0 {")' $app -run TestAnEditorsOnlyCommentIsNeverFilledInForAnAccountThatMayNotEdit
 mutate "a placeholder that does not exist is no problem" internal/automation/values.go \
   's.replace("case !exists:", "case !exists \x26\x26 len(name) < 0:")' $app -run TestAValueThatDoesNotExistIsAProblemBesideItsField
 mutate "a value that nothing gives at that step is no problem" internal/automation/values.go \
@@ -1576,8 +1576,8 @@ mutate "a comment that was purged is given to a rule" internal/comments/rule.go 
   's.replace("if v.trashed || v.purged {", "if v.trashed {")' $app -run TestACommentThatWasRemovedIsNotGivenToARule
 mutate "a word for editors goes to someone who may not edit" internal/automation/actions.go \
   's.replace("if m.audience.editorsOnly {", "if m.audience.editorsOnly \x26\x26 len(m.values) < 0 {")' $app -run TestAnEditorsOnlyWordIsSentOnlyToThoseWhoMayEdit
-mutate "a word for editors goes into a comment" internal/automation/actions.go \
-  's.replace("|| audience.editorsOnly \x26\x26 !isMessage(a.Type) {", "|| audience.editorsOnly \x26\x26 !isMessage(a.Type) \x26\x26 len(a.Type) < 0 {")' $app -run TestAnEditorsOnlyWordNeverGoesIntoAComment
+mutate "a word for editors goes into a comment" internal/automation/message_audience.go \
+  's.replace("if aud.editorsOnly \x26\x26 slices", "if len(a.Type) < 0 \x26\x26 aud.editorsOnly \x26\x26 slices")' $app -run TestAnEditorsOnlyWordNeverGoesIntoAComment
 mutate "a person is named in a message to someone who may not see them" internal/automation/actions.go \
   's.replace("if err != nil || !seen {", "if err != nil || !seen \x26\x26 len(m.values) < 0 {")' $app -run TestAPersonIsNamedInAMessageOnlyToThoseWhoMaySeeThem
 mutate "the label after a lookup is the label of the page found" internal/automation/values_load.go \
@@ -3362,7 +3362,7 @@ mutate "a working change reaches a watcher who may only read" internal/notify/fa
 mutate "a mail shows a reader a version nobody approved" internal/notify/render.go \
   's.replace("\tif err != nil || (reader \x26\x26 (i.Type != TypeVersionApproved || newest \x3e current)) {", "\tif err != nil || (reader \x26\x26 newest \x3e current \x26\x26 false) {")' $app -run TestEveryNotificationKindForAReaderHoldsNoWorkingText
 mutate "a notice for editors stays with someone who lost the right" internal/notify/list.go \
-  's.replace("v.page_id IS NOT NULL)\n\t  AND (NOT n.needs_edit OR", "v.page_id IS NOT NULL)\n\t  AND (true OR")' $app -run TestWatchersWhoAreReadersHearOnlyOfApprovedVersions
+  's.replace("AND (NOT n.needs_edit OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, ` + spaces", "AND (true OR n.page_id IN (SELECT e.page_id FROM perm_editable_pages($1, ` + spaces")' $app -run TestWatchersWhoAreReadersHearOnlyOfApprovedVersions
 mutate "a held mention is told twice" internal/notify/fanout.go \
   's.replace("\t\tif !d.Allowed \x26\x26 !slices.Contains(out, person) {", "\t\tif (d.Allowed || !d.Allowed) \x26\x26 !slices.Contains(out, person) {")' $app -run TestAMentionInAWorkingVersionWaitsForTheApproval
 mutate "the feed hides an approval" internal/feed/feed.go \
@@ -3898,7 +3898,7 @@ mutate "a test step asks what the rule's account may do" internal/automation/act
 mutate "conditions without a page hold" internal/automation/run.go \
   's.replace("return d.Conditions != nil \x26\x26 pageID == nil", "return false")' $app -run '^TestARunWithoutAPageDoesNothingWhenTheRuleHasConditions$'
 mutate "conditions under a trigger without a page are no problem" internal/automation/definition.go \
-  's.replace("\t\tif !d.Trigger.bringsPage() {\n", "\t\tif false {\n")' ./internal/automation/ -run '^TestConditionsNeedATriggerThatBringsAPage$'
+  's.replace("if !d.Trigger.bringsPage() \x26\x26 !d.judgesWithoutPage() {", "if false {")' ./internal/automation/ -run '^TestConditionsNeedATriggerThatBringsAPage$'
 # Spec 093: only the holder of a rule gives it an incoming address or starts it by hand.
 mutate "someone who does not hold a rule makes its incoming address" internal/automation/service.go \
   's.replace("\tif err := s.requireHolder(ctx, c, r); err != nil {\n\t\treturn \"\", err\n\t}\n", "")' $app -run '^TestOnlyTheHolderOfARuleMakesItsIncomingAddress$'
@@ -4080,7 +4080,7 @@ mutate "a page condition is of format 1" internal/automation/format.go \
 mutate "a person condition is of format 1" internal/automation/format.go \
   's.replace("CondPerson: 2,", "CondPerson: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 mutate "a query condition is of format 1" internal/automation/format.go \
-  's.replace("CondQuery: 2}", "CondQuery: 1}")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
+  's.replace("CondQuery: 2,", "CondQuery: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 mutate "the format of a rule ignores its conditions" internal/automation/format.go \
   's.replace("\td.walkConditions(func(c Condition) { format = max(format, conditionFormats[c.Kind]) })\n", "")' $app -run '^TestARuleOfTheNewConditionsWaitsWhileAnOlderReleaseRuns$'
 mutate_web "a placeholder action is saved" src/views/rule-chain/chain-model.ts \
@@ -5248,7 +5248,7 @@ mutate "the attention list forgets accounts disabled long ago" internal/httpapi/
 mutate "a page nobody can open links to the page itself" internal/notify/render.go \
   's.replace("if i.Type == TypeRestrictionOrphaned && i.SpaceKey != \"\" {", "if false {")' ./internal/notify/ -run '^TestAPageNobodyCanOpenLinksToTheContentOfItsSpace$'
 mutate "a row of many pages nobody can open says one" internal/notify/render.go \
-  's.replace("if pages := orphanedCount(i); pages > 1 {", "if pages := orphanedCount(i); pages > 99 {")' ./internal/notify/ -run '^TestAPageNobodyCanOpenIsNamedByItsSpaceAndCounted$'
+  's.replace("orphanedCount(i) > 1 {", "orphanedCount(i) > 99 {")' ./internal/notify/ -run '^TestAPageNobodyCanOpenIsNamedByItsSpaceAndCounted$'
 mutate_web "the search for a name ends at a quote in it" src/views/name-search.ts \
   's.replace("name.replaceAll(\x27\"\x27, \x27 \x27)", "name")' src/views/name-search.test.ts
 mutate_web "the search for a name in comments searches everything" src/views/name-search.ts \
@@ -6245,7 +6245,7 @@ mutate "the pass of skipped values hides the rule it could not tell" internal/au
 mutate "the holder of an instance rule is told nothing" internal/automation/run.go \
   's.replace("\treturn s.Notify.Deliver(ctx, tx, row)\n}\n\n// pageOfNotice", "\tif row.PageID == uuid.Nil {\n\t\treturn nil\n\t}\n\treturn s.Notify.Deliver(ctx, tx, row)\n}\n\n// pageOfNotice")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
 mutate "a notice without a page is not in the list" internal/notify/list.go \
-  's.replace("AND (n.page_id IS NULL OR v.page_id IS NOT NULL)", "AND v.page_id IS NOT NULL")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
+  's.replace("AND (n.page_id IS NULL OR v.page_id IS NOT NULL", "AND (v.page_id IS NOT NULL")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
 mutate "a notice without a page is not counted on the bell" internal/notify/list.go \
   's.replace("WHERE r.page_id IS NULL\n\t\t   OR r.page_id IN", "WHERE r.page_id IN")' $app -run '^TestTheHolderOfAnInstanceRuleIsToldWithoutAPageToHangTheNoticeOn$'
 mutate "notices without a page are put on one line" internal/notify/notify.go \
@@ -7071,7 +7071,7 @@ mutate "a rule from a template may bring a confirmation" internal/automation/tem
 mutate "a rule from a template may be switched on at once" internal/automation/template_create.go \
   's.replace("if asked.Enabled {", "if false {")' $app -run '^TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi$'
 mutate "a rule from a template is made without the rule on rules" internal/automation/template_create.go \
-  's.replace("\tif err := s.mayManage(ctx, c, spaceID); err != nil {\n\t\treturn Rule{}, err\n\t}\n\tin, err := inputFromTemplate", "\tin, err := inputFromTemplate")' $app -run '^TestSomeoneWhoMayNotManageRulesCannotMakeOneFromATemplate$'
+  's.replace("\tif err := s.mayManage(ctx, c, spaceID); err != nil {\n\t\treturn Rule{}, err\n\t}\n\thave, err", "\thave, err")' $app -run '^TestSomeoneWhoMayNotManageRulesCannotMakeOneFromATemplate$'
 mutate "choices without a template are dropped" internal/automation/template_create.go \
   's.replace("return r.Choices != nil || (named \x26\x26 r.Definition.isBlank())", "return named \x26\x26 r.Definition.isBlank()")' $app -run '^TestAChoiceCannotReachAStepATriggerAnAccountOrAScopeThroughTheApi$'
 mutate "a template named alone is made as a rule with no definition" internal/automation/template_create.go \
@@ -7965,6 +7965,207 @@ mutate "a job queued for later is queued for now" internal/jobs/jobs.go \
   's.replace("err != nil || rest <= time.Second {", "err != nil || true {")' ./internal/jobs/ -run '^TestAJobQueuedForLaterIsNotTakenBeforeItsTime$'
 mutate "a job queued for later is queued for a second" internal/jobs/jobs.go \
   's.replace(", (rest - time.Second).Seconds())", ", 0.0)")' ./internal/jobs/ -run '^TestAJobQueuedForLaterIsNotTakenBeforeItsTime$'
+
+# Wave AT2 (spec 127): the parts eight templates needed from the rule engine.
+at2=./internal/automation/
+mutate "a task without a page goes to a group" internal/automation/trigger_parts.go \
+  's.replace("return isMessage(a.Type) && slices", "return slices")' $at2 -run '^TestAMessageWithoutAPageGoesOnlyToSomeoneNamedWithoutOne$'
+mutate "a message without a page goes to the owner of it" internal/automation/trigger_parts.go \
+  's.replace("[]string{ToUser, ToGroup, ToPerson}", "[]string{ToUser, ToGroup, ToPerson, ToOwner, ToAuthor}")' $at2 -run '^TestAMessageWithoutAPageGoesOnlyToSomeoneNamedWithoutOne$'
+mutate "every trigger offers the person" internal/automation/trigger_parts.go \
+  's.replace("!d.Trigger.givesPersonToTell()", "false")' $at2 -run '^TestOnlyATriggerThatNamesAPersonOffersThePerson$'
+mutate "any trigger gives the space of a new space" internal/automation/trigger_parts.go \
+  's.replace("d.Trigger.Kind != \"space.created\"", "false")' $at2 -run '^TestOnlyANewSpaceGivesTheSpaceOfTheNewPage$'
+mutate "which group is asked of any trigger" internal/automation/trigger_parts.go \
+  's.replace("d.Trigger.aboutGroup() && ", "")' $at2 -run '^TestWhichGroupIsAskedOnlyOfAChangeOfMembersAlone$'
+mutate "an empty set of conditions counts as asking only the group" internal/automation/trigger_parts.go \
+  's.replace("len(c.Items) > 0 &&", "")' $at2 -run '^TestWhichGroupIsAskedOnlyOfAChangeOfMembersAlone$'
+mutate "a group condition that cannot be judged is saved" internal/automation/trigger_parts.go \
+  's.replace("d.Conditions != nil && d.Conditions.asksTheGroup() && !d.judgesWithoutPage()", "false")' $at2 -run '^TestWhichGroupIsAskedOnlyOfAChangeOfMembersAlone$'
+mutate "every group is the chosen group" internal/automation/judge.go \
+  's.replace("f.eventGroup != uuid.Nil && c.Value == f.eventGroup.String()", "true")' $app -run '^TestOnlyTheChosenGroupStartsTheWelcome$'
+mutate "the person recipient is format one" internal/automation/format.go \
+  's.replace("a.To == ToPerson || ", "")' $at2 -run '^TestTheNewPartsAreFormatThreeSoAnOldNodeRunsNothing$'
+mutate "the target of a new space is format one" internal/automation/format.go \
+  's.replace("a.Type == ActTemplate && a.Mode == ModeTriggerSpace ||", "")' $at2 -run '^TestTheNewPartsAreFormatThreeSoAnOldNodeRunsNothing$'
+mutate "the day of a run is format one" internal/automation/format.go \
+  's.replace("slices.Contains(a.usedValues(), valueRunDate)", "slices.Contains(a.usedValues(), \"\")")' $at2 -run '^TestTheNewPartsAreFormatThreeSoAnOldNodeRunsNothing$'
+mutate "a page has two places at once" internal/automation/definition.go \
+  's.replace("a.Mode == ModeTriggerSpace && (a.SpaceID != nil || a.ParentID != nil)", "false")' $at2 -run '^TestOnlyANewSpaceGivesTheSpaceOfTheNewPage$'
+mutate "somebody started a review that is due" internal/automation/person_condition.go \
+  's.replace("TriggerIncoming, TriggerReviewDue, TriggerScanRejected}", "TriggerIncoming}")' $at2 -run '^TestNobodyStartedAPageDueForReviewOrARefusedFile$'
+mutate "a rule with conditions reads the trash" internal/automation/trash.go \
+  's.replace("d.Conditions == nil &&", "")' $at2 -run '^TestOnlyARuleThatOnlyTellsReadsAPageInTheTrash$'
+mutate "a rule that mails reads the trash" internal/automation/trash.go \
+  's.replace("a.Type != ActNotify", "a.Type == ActWebhook")' $at2 -run '^TestOnlyARuleThatOnlyTellsReadsAPageInTheTrash$'
+mutate "the account need not see the page in the trash" internal/automation/trash.go \
+  's.replace("if !seen {", "if !seen && seen {")' $app -run '^TestAPageInTheTrashThatTheAccountOfTheRuleMayNotSeeIsNotNamed$'
+mutate "everyone sees a page in the trash" internal/automation/trash.go \
+  's.replace("return seen, err", "return seen || true, err")' $app -run '^TestAPageInTheTrashThatTheAccountOfTheRuleMayNotSeeIsNotNamed$'
+mutate "a page in the trash has an address" internal/automation/trash.go \
+  's.replace("\"page.url\", ", "")' $app -run '^TestThereIsNoAddressToGiveForAPageInTheTrash$'
+mutate "SQL: restrictions hide nothing in the trash" internal/db/migrations/0122_trash_notice_pages.sql \
+  's.replace("AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "")' $app -run '^TestARecipientWhoMayNotSeeThePageInTheTrashIsNotToldOfIt$|^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
+mutate "SQL: a controlled page in the trash is named" internal/db/migrations/0122_trash_notice_pages.sql \
+  's.replace("AND NOT EXISTS (SELECT 1 FROM page_control pc WHERE pc.page_id = p.id)", "")' $app -run '^TestAControlledPageInTheTrashIsNotNamed$'
+mutate "SQL: a draft of another person in the trash is named" internal/db/migrations/0122_trash_notice_pages.sql \
+  's.replace(" AND p.created_by = u))", "))")' $app -run '^TestADraftOfAnotherPersonInTheTrashIsNotNamedToItsOwner$'
+mutate "SQL: the trash needs no right to view the space" internal/db/migrations/0122_trash_notice_pages.sql \
+  's.replace("AND p.space_id IN (SELECT ps.space_id FROM perm_spaces(u, \x27space.view\x27, allowed) ps)", "")' $app -run '^TestTheOwnerOfAPageThatGoesToTheTrashIsToldItsTitle$'
+mutate "a notice about a rule hangs on a page in the trash" internal/automation/run.go \
+  's.replace("SELECT space_id FROM pages WHERE id = $1 AND status <> \x27trashed\x27", "SELECT space_id FROM pages WHERE id = $1")' $app -run '^TestAnInterruptedRunOfADeletedPageStillTellsItsOwner$'
+mutate "a message without a page names the account of its rule" internal/automation/message_pageless.go \
+  's.replace("Reason: \"rule\", NoCheck: true,", "Reason: \"rule\", ActorID: r.rule.AccountID, NoCheck: true,")' $app -run '^TestAMessageWithoutAPageNamesNoAccountToItsReader$'
+mutate "the account need not see the space of a message without a page" internal/automation/message_pageless.go \
+  's.replace("s.seesSpace(ctx, r.caller.UserID, space)", "s.seesSpace(ctx, r.caller.UserID, nil)")' $app -run '^TestARuleWhoseAccountMayNotSeeTheSpaceTellsNobodyOfIt$'
+mutate "a recipient need not see the space of a message without a page" internal/automation/message_pageless.go \
+  's.replace("s.seesSpace(ctx, person, space)", "s.seesSpace(ctx, person, nil)")' $app -run '^TestAnArchivedSpaceIsToldToTheMembersWhoMaySeeIt$'
+mutate "the day of a run is the day in UTC" internal/automation/message_pageless.go \
+  's.replace("general.Zone()", "\"UTC\"")' $app -run '^TestTheDayIsTheOneOfTheZoneOfTheInstance$'
+mutate "the account of a rule need not see the refused file" internal/automation/message_pageless.go \
+  's.replace("if err != nil || seen {", "if err != nil || seen || true {")' $app -run '^TestARuleWhoseAccountReadsTheApprovedVersionHearsNothingOfAWorkingFile$'
+mutate "a reader sees the working version of a file" internal/attachments/rule.go \
+  's.replace("return err == nil && !pinned, err", "return err == nil || pinned && false, err")' $app -run '^TestANewVersionOfAPinnedFileIsNotToldToAReader$'
+mutate "the name of a space goes to anyone who sees the page" internal/automation/actions.go \
+  's.replace("range m.audience.spaces {", "range m.audience.spaces[:0] {")' $app -run '^TestTheNameOfASpaceTheRecipientMayNotSeeIsNotSent$'
+mutate "a page is made in a space the account may not write in" internal/automation/actions.go \
+  's.replace("return d.Allowed, err\n}\n\n// previewTemplate", "return d.Allowed || true, err\n}\n\n// previewTemplate")' $app -run '^TestANewSpaceGetsAPageFromTheTemplateWhenTheAccountMayMakeOne$'
+mutate "a group event names the group as the person" internal/identity/users.go \
+  's.replace("payload[\"user_id\"] = details[\"user_id\"]", "payload[\"user_id\"] = objID")' $app -run '^TestThePersonRecipientIsThePersonOfTheTriggerAndNobodyElse$'
+mutate "a notice about a page in the trash is not listed" internal/notify/list.go \
+  's.replace("OR (` + aboutTrashedRow + ` AND", "OR (false AND")' $app -run '^TestTheOwnerOfAPageThatGoesToTheTrashIsToldItsTitle$'
+mutate "a notice about a space is listed without the space" internal/notify/list.go \
+  's.replace("AND (NOT (` + ruleOfSpaceRow + `) OR", "AND (true OR")' $app -run '^TestAnArchivedSpaceIsToldToTheMembersWhoMaySeeIt$'
+mutate "a notice about a space is counted without the space" internal/notify/list.go \
+  's.replace("AND (NOT (`+ruleOfSpaceRow+`) OR", "AND (true OR")' $app -run '^TestAnArchivedSpaceIsToldToTheMembersWhoMaySeeIt$'
+mutate "a notice about a page in the trash is not counted" internal/notify/list.go \
+  's.replace("OR (r.trashed AND", "OR (false AND")' $app -run '^TestTheOwnerOfAPageThatGoesToTheTrashIsToldItsTitle$'
+mutate "a mail step without a page sends no mail" internal/notify/notify.go \
+  's.replace("r.PageID == uuid.Nil && !r.ForceMail", "r.PageID == uuid.Nil")' $app -run '^TestAMailOfAnArchivedSpaceLeadsToTheSpaceAndGoesToMembersOnly$'
+mutate "the mail of a message without a page is empty" internal/notify/render.go \
+  's.replace("OR n.type = \x27rule\x27 AND n.reason = \x27rule\x27)", "OR false)")' $app -run '^TestAMailOfAnArchivedSpaceLeadsToTheSpaceAndGoesToMembersOnly$'
+mutate "a message without a page leads nowhere" internal/notify/render.go \
+  's.replace("i.PageID == uuid.Nil || trashed", "trashed")' $app -run '^TestAMailOfAnArchivedSpaceLeadsToTheSpaceAndGoesToMembersOnly$'
+mutate "a message without a page is said to be about one" internal/notify/render.go \
+  's.replace("if i.Type == TypeRule && i.PageID == uuid.Nil {", "if false {")' $app -run '^TestAMailOfAnArchivedSpaceLeadsToTheSpaceAndGoesToMembersOnly$'
+mutate "every page due for review is told of at once" internal/pages/ownership.go \
+  's.replace("const ReviewsPerRun = 50", "const ReviewsPerRun = 5000")' $app -run '^TestOnePassTellsOfFiftyDuePagesAndTheNextOfTheRest$'
+mutate "the template about a refused file is offered without a scanner" internal/automation/template_create.go \
+  's.replace("return need == needVirusScanner && scans", "return need == needVirusScanner || scans")' $app -run '^TestTheTemplateAboutARefusedFileNeedsTheVirusScanner$'
+
+# Wave AT2: who hears of a comment for editors and of a file, and the limits of the new parts.
+mutate "a new member is named to anyone" internal/automation/message_pageless.go \
+  's.replace("return s.mayHearWords(ctx, person, m)", "return true, nil")' $app -run '^TestANewMemberIsNotNamedToAPersonWhoMayNotSeeThem$'
+mutate "a deactivated person is told of a group" internal/automation/message_pageless.go \
+  's.replace("errors.Is(err, identity.ErrInvalidCredentials) {\n\t\treturn false, nil", "errors.Is(err, identity.ErrInvalidCredentials) {\n\t\terr = nil")' $app -run '^TestAChangeOfAGroupTellsNoDeactivatedPerson$'
+mutate "SQL: a restriction above is forgotten in the trash" internal/db/migrations/0122_trash_notice_pages.sql \
+  's.replace("AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "")' $app -run '^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
+mutate "a message about a file goes to anyone who sees its page" internal/automation/actions.go \
+  's.replace("if r.context.AttachmentID != nil {", "if false {")' $app -run '^(TestARefusedFileOfAWorkingVersionIsNotNamedToAReader|TestAMessageAboutAFileReadersDoNotHaveYetIsNotForThem)$'
+mutate "only a refused file needs an account that sees it" internal/automation/message_pageless.go \
+  's.replace("if r.context.AttachmentID == nil {", "if r.context.Trigger != TriggerScanRejected {")' $app -run '^TestARuleWhoseAccountMayNotSeeAnAddedFileDoesNothing$'
+mutate "a step writes a file readers do not have" internal/automation/message_audience.go \
+  's.replace("return !theirs, err", "return !theirs && false, err")' $app -run '^TestAStepThatIsNoMessageWritesNothingOfAFileReadersDoNotHave$'
+mutate "readers have every file" internal/attachments/rule.go \
+  's.replace("return ok && at.version == a.Version && at.filename == a.Filename, nil", "return ok || at.version > -1, nil")' $app -run '^TestAStepThatIsNoMessageWritesNothingOfAFileReadersDoNotHave$'
+mutate "editing the page of the step is enough for a word for editors" internal/automation/actions.go \
+  's.replace("s.mayEdit(ctx, person, m.audience.editorsPage)", "s.mayEdit(ctx, person, m.page)")' $app -run '^TestAWordForEditorsAsksForEditingThePageOfTheComment$'
+mutate "a comment for editors is not carried from its event" internal/automation/values_load.go \
+  's.replace("rc.EditorsOnly = boolField(payload, \"editors_only\")", "rc.EditorsOnly = new(bool)")' $app -run '^TestEveryMessageAboutACommentForEditorsIsForEditors$'
+mutate "a mention for editors is not carried from its event" internal/automation/values_load.go \
+  's.replace("rc.EditorsOnly = mentionForEditors(payload)", "rc.EditorsOnly = new(bool)")' $app -run '^TestEveryMessageAboutACommentForEditorsIsForEditors$'
+mutate "a message of its own words about a comment for editors is for anyone" internal/automation/message_audience.go \
+  's.replace("if !r.context.forEditors() {", "if true {")' $app -run '^TestEveryMessageAboutACommentForEditorsIsForEditors$'
+mutate "a comment closed to readers later gives its author" internal/automation/values_load.go \
+  's.replace("if v.EditorsOnly {", "if v.EditorsOnly && l.wants(\"comment.text\") {")' $app -run '^TestTheAuthorOfACommentClosedToReadersLaterIsForEditors$'
+mutate "another step names who wrote a comment for editors" internal/automation/message_audience.go \
+  's.replace("strings.HasPrefix(name, \"starter.\") || ", "")' $app -run '^TestAStepThatIsNoMessageGetsNothingOfACommentForEditors$'
+mutate "another step writes a comment for editors" internal/automation/message_audience.go \
+  's.replace("aud.editorsOnly && slices", "false && slices")' $app -run '^TestAStepThatIsNoMessageGetsNothingOfACommentForEditors$'
+mutate "a message about a comment for editors outlasts the right" internal/automation/message_audience.go \
+  's.replace("row.NeedsEdit = true", "row.NeedsEdit = false")' $app -run '^TestAMessageAboutAWordForEditorsGoesWithTheRightToEdit$'
+mutate "a message on another page than the comment outlasts the right" internal/automation/message_audience.go \
+  's.replace("row.Data[dataEditPage] = ", "_ = ")' $app -run '^TestAMessageAboutAWordForEditorsGoesWithTheRightToEdit$'
+mutate "a message about a file outlasts the right to see it" internal/automation/message_audience.go \
+  's.replace("row.Data[dataFile] = ", "_ = ")' $app -run '^TestAMessageAboutAFileReadersDoNotHaveYetIsNotForThem$'
+mutate "the list forgets the rights of a rule message" internal/notify/list.go \
+  's.replace("AND ` + ruleKeptRow(spaces, among) + ` `", "`")' $app -run '^TestAMessageAboutAWordForEditorsGoesWithTheRightToEdit$'
+mutate "the count forgets the rights of a rule message" internal/notify/list.go \
+  's.replace("AND `+ruleKeptRow(\"$2\", \" AND m.read_at IS NULL\")+`)", ")")' $app -run '^TestAMessageAboutAWordForEditorsGoesWithTheRightToEdit$'
+mutate "the bell counts the rows of everyone" internal/notify/list.go \
+  's.replace("WHERE n.user_id = $1 AND n.read_at IS NULL", "WHERE $1::uuid IS NOT NULL AND n.read_at IS NULL")' $app -run '^TestTheCountAndTheListOfTheBellAgreeOnEveryKindOfRow$'
+mutate "the bell counts what was read" internal/notify/list.go \
+  's.replace("n.user_id = $1 AND n.read_at IS NULL", "n.user_id = $1 AND n.read_at IS NOT NULL")' $app -run '^TestTheCountAndTheListOfTheBellAgreeOnEveryKindOfRow$'
+mutate "the bell counts hidden rows" internal/notify/list.go \
+  's.replace("n.read_at IS NULL AND n.hidden_at IS NULL\n\t\t\t", "n.read_at IS NULL\n\t\t\t")' $app -run '^TestTheCountAndTheListOfTheBellAgreeOnEveryKindOfRow$'
+mutate "the bell counts a notice for editors for a reader" internal/notify/list.go \
+  's.replace("perm_editable_pages($1, $2) e WHERE e.page_id = n.page_id))", "perm_editable_pages($1, $2) e WHERE e.page_id = n.page_id) OR true)")' $app -run '^TestTheCountAndTheListOfTheBellAgreeOnEveryKindOfRow$'
+mutate "the bell forgets a notice about a template" internal/notify/list.go \
+  's.replace("OR r.page_id IN (SELECT tp.page_id FROM perm_template_notice_pages($1, $2) tp)", "")' $app -run '^TestApprovalNotificationsTellWhoMayDecideAndTheAuthor$'
+mutate "the bell counts a page in the trash for who lost it" internal/notify/list.go \
+  's.replace("OR (r.trashed AND r.page_id IN (", "OR (r.trashed OR r.page_id IN (")' $app -run '^TestTheOwnerOfAPageThatGoesToTheTrashIsToldItsTitle$'
+mutate "the bell counts each row of a line" internal/notify/list.go \
+  's.replace("count(DISTINCT r.group_key)", "count(r.group_key)")' $app -run '^TestTheCountAndTheListOfTheBellAgreeOnEveryKindOfRow$'
+mutate "the bell judges the files of the read rows" internal/notify/list.go \
+  's.replace(" AND m.read_at IS NULL\")", " AND m.read_at IS NOT NULL\")")' $app -run '^TestTheCountAndTheListOfTheBellAgreeOnEveryKindOfRow$'
+mutate "a mail does not judge the files of the rows it sends" internal/notify/render.go \
+  's.replace(" AND m.id = ANY($2)", " AND NOT m.id = ANY($2)")' $app -run '^TestAMailAndTheListOfTheBellAgreeOnEveryKindOfRow$'
+mutate "a row about a file is listed whatever the file" internal/notify/list.go \
+  's.replace("IS NULL OR ` + seenFileRow(spaces, among) + `)`", "IS NULL OR true)`")' $app -run '^TestAMessageAboutAFileInTheTrashIsNotListed$'
+mutate "a set of rows asks to view a page in the trash" internal/notify/deliver.go \
+  's.replace("r.AboutTrashed || ", "")' ./internal/notify/ -run '^TestRowsThatNeedReviewOrTemplateRightsAreAskedAsTheyAre$'
+mutate "a message without a page is format one" internal/automation/format.go \
+  's.replace("if d.tellsWithoutAPage() {", "if false {")' $at2 -run '^TestAMessageWithoutAPageIsFormatThreeWhateverItsTrigger$'
+mutate "a message with a page is said to have none" internal/automation/trigger_parts.go \
+  's.replace("a.tellsWithoutPage() && !d.hasPageAt(i)", "a.tellsWithoutPage() && (d.hasPageAt(i) || true)")' $at2 -run '^TestAMessageWithoutAPageIsFormatThreeWhateverItsTrigger$'
+mutate "the pages of a For each step ask which group" internal/automation/trigger_parts.go \
+  's.replace("a.When != nil && a.When.asksTheGroup()", "a.When != nil && false")' $at2 -run '^TestWhichGroupIsNotAskedOfThePagesOfAForEachStep$'
+mutate "a pass tells of more pages than a rule may run" internal/pages/ownership.go \
+  's.replace("return min(ReviewsPerRun, limit), nil", "return max(ReviewsPerRun, limit), nil")' $app -run '^TestAPassOfDuePagesKeepsARuleUnderItsLimit$'
+mutate "a pass does not know the limit of a rule" internal/app/app.go \
+  's.replace("a.pages.SetReviewCap(a.automation.RunsPerHour)", "")' $app -run '^TestAPassOfDuePagesKeepsARuleUnderItsLimit$'
+mutate "passes follow each other within the hour" internal/pages/ownership.go \
+  's.replace("const ReviewsEvery = 65 * time.Minute", "const ReviewsEvery = time.Hour")' ./internal/pages/ -run '^TestPassesOfDuePagesAreMoreThanAnHourApart$'
+# Wave AT2: a message about a file where the file is, and runs an earlier release queued.
+mutate "a message about a file in the trash stays" internal/notify/list.go \
+  's.replace(" AND f.status = \x27active\x27", "")' $app -run '^TestAMessageAboutAFileInTheTrashIsNotListed$'
+mutate "a message about a file asks no right to view its page" internal/notify/list.go \
+  's.replace("AND (f.page_id IN (SELECT fv.page_id", "AND (true OR f.page_id IN (SELECT fv.page_id")' $app -run '^(TestAMessageAboutAFileGoesWithTheRightToSeeThePageOfTheFile|TestAMessageAboutAMovedFileFollowsThePageTheFileIsOn)$'
+mutate "a message about a file outlasts the version its reader is held to" internal/notify/list.go \
+  's.replace("AND (f.id NOT IN", "AND (true OR f.id NOT IN")' $app -run '^TestAMessageAboutAFileChangedSinceTheReadersVersionIsNotListed$'
+mutate "a reviewer does not read of a file of a page under review only" internal/notify/list.go \
+  's.replace("fv.page_id = ANY (` + pages + `))\n\t\t    OR f.page_id IN (` + reviewed + `))", "fv.page_id = ANY (` + pages + `)))")' $app -run '^TestAReviewerReadsTheMessageAboutAFileOfAPageNeverApproved$'
+mutate "a reviewer is held to the readers' version of a file" internal/notify/list.go \
+  's.replace("OR f.page_id IN (` + reviewed + `))`\n}", ")`\n}")' $app -run '^TestAReviewerReadsTheMessageAboutAFileOfTheRound$'
+mutate "a comment for editors of an earlier run is for readers" internal/automation/run_restore.go \
+  's.replace("case rc.EditorsOnly == nil \x26\x26 slices.Contains(commentTriggers, rc.Trigger):", "case false \x26\x26 slices.Contains(commentTriggers, rc.Trigger):")' $app -run '^TestARunOfAnEarlierReleaseAboutACommentForEditorsIsForEditors$'
+mutate "a mention for editors of an earlier run is for readers" internal/automation/run_restore.go \
+  's.replace("case rc.EditorsOnly == nil \x26\x26 rc.Trigger == \"person.mentioned\":", "case false:")' $app -run '^TestARunOfAnEarlierReleaseAboutACommentForEditorsIsForEditors$'
+mutate "a comment that is gone counts as one for readers" internal/automation/run_restore.go \
+  's.replace("kept = kept || err != nil", "_ = err")' $app -run '^TestARunOfAnEarlierReleaseAboutACommentForEditorsIsForEditors$'
+mutate "a mention whose event is gone counts as one for readers" internal/automation/run_restore.go \
+  's.replace("return s.restoreFromComment(ctx, rc, nil)", "rc.EditorsOnly = new(bool)\n\t\treturn nil")' $app -run '^TestARunOfAnEarlierReleaseAboutACommentForEditorsIsForEditors$'
+mutate "a mention of a page of an earlier run is for editors" internal/automation/run_restore.go \
+  's.replace("rc.EditorsOnly = new(bool)\n\treturn nil\n}\n\n// restoreRemoved", "kept := true\n\trc.EditorsOnly = \x26kept\n\treturn nil\n}\n\n// restoreRemoved")' $app -run '^TestARunOfAnEarlierReleaseStillReachesReaders$'
+mutate "the file of a removal of an earlier run is not read" internal/automation/run_restore.go \
+  's.replace("case rc.RemovedID == nil \x26\x26 slices.Contains(removalTriggers, rc.Trigger):", "case false \x26\x26 slices.Contains(removalTriggers, rc.Trigger):")' $app -run '^TestTheRemovalOfAFileReadersNeverHadIsNotForThem$'
+mutate "a removal whose event is gone is for readers" internal/automation/run_restore.go \
+  's.replace("rc.RemovedID = \x26uuid.Nil", "_ = uuid.Nil")' $app -run '^TestTheRemovalOfAFileReadersNeverHadIsNotForThem$'
+mutate "a recipient hears of the removal of a file readers never had" internal/automation/actions.go \
+  's.replace("s.mayHearRemoval(ctx, r, person); err", "true, error(nil); err")' $app -run '^TestTheRemovalOfAFileReadersNeverHadIsNotForThem$'
+mutate "an account hears of the removal of a file it cannot see" internal/automation/message_pageless.go \
+  's.replace("s.mayHearRemoval(ctx, r, r.caller.UserID); err", "true, error(nil); err")' $app -run '^TestARuleWhoseAccountSeesNoWorkingVersionHearsNothingOfARemovedDraftFile$'
+mutate "readers have had every removed file" internal/attachments/rule.go \
+  's.replace("return held, nil", "return held || true, nil")' $app -run '^TestTheRemovalOfAFileReadersNeverHadIsNotForThem$'
+mutate "a removed file of a plain page was never its readers" internal/attachments/rule.go \
+  's.replace("return err == nil, err\n\t}\n\t_, held", "return false, err\n\t}\n\t_, held")' $app -run '^TestTheRemovalOfAFileOfAPlainPageIsForItsReaders$'
+mutate "a run that cannot read who its comment is for goes on" internal/automation/run.go \
+  's.replace("if err := s.restore(ctx, \x26r.context, event); err != nil {", "if err := s.restore(ctx, \x26r.context, event); false \x26\x26 err != nil {")' $app -run '^TestARunThatCannotReadWhoItsCommentIsForSendsNothing$'
+mutate_web "a step that wrote no value says nothing" src/views/automation/run-types.ts \
+  's.replace("\x27value_not_available\x27,", "")' src/views/automation/run-types.test.ts
+mutate_web "a message with no reader says nothing" src/views/automation/run-types.ts \
+  's.replace("\x27nobody_may_hear\x27,", "")' src/views/automation/run-types.test.ts
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

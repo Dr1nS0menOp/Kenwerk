@@ -27,6 +27,8 @@ const (
 	KindPerson     = "person"
 	// KindHook is a field of the body of an incoming call, named by the holder (PLT-181).
 	KindHook = "hook"
+	// KindRun is about this one run.
+	KindRun = "run"
 )
 
 // hookValuePrefix starts the name of a value of the body of an incoming call: {hook.<name>}.
@@ -121,7 +123,11 @@ var catalogue = []valueDef{
 	{name: "found.author", kind: KindPage, needs: subjectFound},
 	{name: "found.owner", kind: KindPage, needs: subjectFound},
 	{name: "rule.name", kind: KindRule, needs: subjectNone, inCondition: true},
+	{name: valueRunDate, kind: KindRun, needs: subjectNone},
 }
+
+// valueRunDate is the day of the run, in the time zone of the instance (spec 127, wave AT2).
+const valueRunDate = "run.date"
 
 func byName(name string) (valueDef, bool) {
 	i := slices.IndexFunc(catalogue, func(v valueDef) bool { return v.name == name })
@@ -176,9 +182,9 @@ var triggerSubjects = map[string]subject{
 	"attachment.added":    aboutPage | subjectAttachment,
 	// A removed file is in the trash and is not found by the readers of values, so it gives none of its own.
 	"attachment.removed": aboutPage,
-	// A group event names no person and no actor in the event, so it gives nothing.
-	"group.member_added":   subjectNone,
-	"group.member_removed": subjectNone,
+	// A group event names the person added or removed (wave AT2), and no actor.
+	"group.member_added":   subjectPerson,
+	"group.member_removed": subjectPerson,
 	"space.created":        subjectSpace | subjectStarter,
 	"space.archived":       subjectSpace | subjectStarter,
 	// Wave AU11 (PLT-059, PLT-060). A file that was removed is in the trash, as above.
@@ -190,6 +196,9 @@ var triggerSubjects = map[string]subject{
 	"attachment.added_post":   aboutPage | subjectAttachment,
 	"attachment.removed_page": aboutPage,
 	"attachment.removed_post": aboutPage,
+	// Wave AT2: nobody caused these, so they give no starter.
+	TriggerReviewDue:    subjectPage | subjectSpace,
+	TriggerScanRejected: subjectPage | subjectSpace | subjectAttachment,
 }
 
 // foundFrom says which Find pages step before this one gives its pages to the step, as "step/<n>",

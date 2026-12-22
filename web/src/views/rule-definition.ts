@@ -334,6 +334,18 @@ export const EVENT_TRIGGERS = [
   'attachment.added_post',
   'attachment.removed_page',
   'attachment.removed_post',
+  // Wave AT2 (spec 127).
+  'page.review_due',
+  'attachment.scan_rejected',
+];
+
+/** The triggers that name one person, whom a message can go to as "the person in the trigger". */
+export const PERSON_TRIGGERS = [
+  'page.owner_changed',
+  'task.created',
+  'person.mentioned',
+  'group.member_added',
+  'group.member_removed',
 ];
 
 /**
@@ -376,6 +388,7 @@ export const CONDITION_KINDS = [
   'below_page',
   'created_by',
   'member_of',
+  'group_is',
 ];
 
 export const ACTIONS = [

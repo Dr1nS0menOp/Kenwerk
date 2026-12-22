@@ -432,7 +432,7 @@ func TestTheFormatIsWorkedOutNeverTaken(t *testing.T) {
 		t.Fatalf("%d audit entries carry format 2", got)
 	}
 	tooNew := ruleBody("Future", false, onComment(labelStep("x")))
-	tooNew["format"] = 3
+	tooNew["format"] = 4
 	if code := errorCode(t, owner.want(400, "POST", "/api/v1/spaces/"+space+"/rules", tooNew)); code != "format_too_new" {
 		t.Fatalf("a rule of a newer format got %s", code)
 	}
