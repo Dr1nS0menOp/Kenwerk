@@ -53,8 +53,8 @@ func TestAFileThatIsNoPictureOfAShownSizeIsRefused(t *testing.T) {
 		"a cut file":            good[:len(good)-30],
 		"only the first bytes":  []byte("\x89PNG\r\n\x1a\n"),
 		"markup after a start":  []byte("GIF89a<script>alert(1)</script>"),
-		"a side too long":       claimedPNG(t, maxPictureSide+1, 1),
-		"too many pixels":       claimedPNG(t, 3000, 2001),
+		"a side too long":       asPNG(t, plainPicture(maxPictureSide+1, 1)),
+		"too many pixels":       asPNG(t, plainPicture(3000, 2001)),
 		"a size that overflows": claimedPNG(t, 0x7fffffff, 0x7fffffff),
 	} {
 		if out, err := redraw(context.Background(), file); err == nil {

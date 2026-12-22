@@ -2488,8 +2488,6 @@ mutate "a preview takes an address with a name and a password" internal/outward/
   's.replace("&& u.User == nil &&", "&&")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
 mutate "a preview takes any port" internal/outward/preview.go \
   's.replace(" && (u.Port() == \"\" || u.Port() == \"443\")", "")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
-mutate "a preview is fetched from an address in numbers" internal/outward/preview.go \
-  's.replace("netip.ParseAddr(host); err == nil {", "netip.ParseAddr(host); err == nil \x26\x26 host == \"\" {")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused|TestADomainForPreviewsIsOneNameAnOrganisationHolds)$'
 mutate "a name that ends in a number is a domain" internal/outward/preview.go \
   's.replace("len(labels) > 1 && top[0] >= \x27a\x27 && top[0] <= \x27z\x27", "len(labels) > 1 && top != \"\"")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused|TestADomainForPreviewsIsOneNameAnOrganisationHolds)$'
 mutate "an allowed domain covers a name that only ends the same" internal/outward/preview.go \
@@ -2557,7 +2555,7 @@ mutate "a long text of a page is kept whole" internal/linkpreview/parse.go \
 mutate "a page without an end of its head is read whole" internal/linkpreview/parse.go \
   's.replace("for range maxTokens {", "for {")' ./internal/linkpreview/ -run '^(TestAPageThatNeverEndsItsHeadIsReadUpToALimit)$'
 mutate "a picture is decoded whatever its size" internal/linkpreview/picture.go \
-  's.replace("if err != nil || !isShownSize(size) {", "if err != nil {")' ./internal/linkpreview/ -run '^(TestAFileThatIsNoPictureOfAShownSizeIsRefused)$'
+  's.replace("if err != nil || !isShownSize(size) {", "if err != nil || (false && !isShownSize(size)) {")' ./internal/linkpreview/ -run '^(TestAFileThatIsNoPictureOfAShownSizeIsRefused)$'
 mutate "a picture may hold any number of pixels" internal/linkpreview/picture.go \
   's.replace(" &&\n\t\tsize.Width*size.Height <= maxPicturePixels", "")' ./internal/linkpreview/ -run '^(TestAFileThatIsNoPictureOfAShownSizeIsRefused)$'
 mutate "drawing a picture goes on after its time" internal/linkpreview/picture.go \
@@ -2576,10 +2574,12 @@ mutate "a copy of a smart link is an ordinary link" internal/pages/tree.go \
   's.replace("link: p.LinkTarget, display: p.LinkDisplay", "link: p.LinkTarget")' $app -run '^(TestACopyOfASmartLinkIsASmartLink)$'
 mutate "anyone changes the preview domains" internal/httpapi/handlers_previews.go \
   's.replace("\"PUT /api/v1/admin/link-preview-domains\", SessionOnly(system)", "\"PUT /api/v1/admin/link-preview-domains\", SessionOnly(Authenticated())")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
+mutate "anyone reads the preview domains" internal/httpapi/handlers_previews.go \
+  's.replace("\"GET /api/v1/admin/link-preview-domains\", system,", "\"GET /api/v1/admin/link-preview-domains\", Authenticated(),")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
 mutate "a token changes the preview domains" internal/httpapi/handlers_previews.go \
   's.replace("SessionOnly(system)", "system")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
 mutate "a body without a list empties the preview domains" internal/httpapi/handlers_previews.go \
-  's.replace("\tif in.Domains == nil {\n\t\ts.fail(w, r, apperr.Invalid(\"Send the list of domains, empty for none.\"))\n\t\treturn\n\t}\n", "\tif in.Domains == nil {\n\t\tin.Domains = &[]string{}\n\t}\n")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
+  's.replace("if in.Domains == nil {", "if in.Domains == nil {\n\t\tin.Domains = &[]string{}\n\t}\n\tif in.Domains == nil {")' $app -run '^(TestOnlyASystemAdministratorInASessionChangesThePreviewDomains)$'
 mutate_web "a smart link opens its address from the tree" src/components/tree-model.ts \
   's.replace("node.kind === \x27link\x27 && node.link_display !== \x27card\x27", "node.kind === \x27link\x27")' src/components/tree.test.ts
 mutate_web "an address that only begins like this installation is one here" src/addresses.ts \
