@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import * as Y from 'yjs';
+import { SUGGEST_SKIP } from './proposals';
 import { noteSharedBase, publishBasis, publishDraft, seed, sharedBase, type Together } from './together';
 
 const SEEDER = 'seeder-id';
@@ -18,8 +19,11 @@ function newSharedDocument(): Y.Doc {
   return doc;
 }
 
-function editorStub(): Editor {
-  return { commands: { setContent: vi.fn() } } as unknown as Editor;
+function editorStub() {
+  const chain = { setMeta: vi.fn(), setContent: vi.fn(), run: vi.fn() };
+  chain.setMeta.mockReturnValue(chain);
+  chain.setContent.mockReturnValue(chain);
+  return { editor: { chain: () => chain } as unknown as Editor, chain };
 }
 
 const PAGE = { type: 'doc', content: [{ type: 'paragraph' }] };
@@ -39,20 +43,30 @@ describe('the version a shared draft agrees with', () => {
 
   it('is the version the shared draft was filled from', () => {
     const doc = newSharedDocument();
-    seed(togetherOn(doc), editorStub(), { document: PAGE, title: 'Plan', version: 4 });
+    seed(togetherOn(doc), editorStub().editor, { document: PAGE, title: 'Plan', version: 4 });
     expect(sharedBase(doc)).toBe(4);
+  });
+
+  // Undo right after the filling would otherwise empty the new shared draft for everyone (SG2).
+  it('is filled in a step Undo never takes back, and not as a proposal', () => {
+    const { editor, chain } = editorStub();
+    seed(togetherOn(newSharedDocument()), editor, { document: PAGE, title: 'Plan', version: 1 });
+    expect(chain.setMeta).toHaveBeenCalledWith('addToHistory', false);
+    expect(chain.setMeta).toHaveBeenCalledWith(SUGGEST_SKIP, true);
+    expect(chain.setContent).toHaveBeenCalledWith(PAGE);
+    expect(chain.run).toHaveBeenCalled();
   });
 
   it('is not changed by a browser that was not asked to fill the shared draft', () => {
     const doc = newSharedDocument();
     noteSharedBase(doc, 2);
-    seed(togetherOn(doc, 'someone-else'), editorStub(), { document: PAGE, title: 'Plan', version: 5 });
+    seed(togetherOn(doc, 'someone-else'), editorStub().editor, { document: PAGE, title: 'Plan', version: 5 });
     expect(sharedBase(doc)).toBe(2);
   });
 
   it('follows each publish of the shared draft', () => {
     const doc = newSharedDocument();
-    seed(togetherOn(doc), editorStub(), { document: PAGE, title: 'Plan', version: 1 });
+    seed(togetherOn(doc), editorStub().editor, { document: PAGE, title: 'Plan', version: 1 });
     noteSharedBase(doc, 2);
     expect(sharedBase(doc)).toBe(2);
   });

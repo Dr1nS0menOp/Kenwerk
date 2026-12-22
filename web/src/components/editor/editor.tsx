@@ -81,6 +81,8 @@ import { CellHint, QuietCellMenu } from './table-cells';
 import { insertDefaultTable, TableSizeDialog } from './table-size';
 import { FloatingBars } from './floating-bars';
 import { Toolbar } from './toolbar';
+import { SuggestMode } from './suggest-mode';
+import { useDeciding, type SuggestOffer } from './proposal-tools';
 import { TypingHelp } from './typing';
 import { EditorHelp } from './editor-help';
 import { pickWordFile } from './word';
@@ -373,6 +375,7 @@ function ImagesHint({ editor }: { editor: Editor }) {
 
 /** Below this, an upload is gone before anyone could read a number (spec 024, D21). */
 const SHOWN_PROGRESS_BYTES = 1 << 20;
+const NO_SUGGESTING: SuggestOffer = { kind: 'none' };
 
 const carriesFiles = (transfer: DataTransfer | null) => transfer?.types.includes('Files') ?? false;
 
@@ -400,6 +403,7 @@ export function DocumentEditor({
   templateValues,
   templateConditions,
   history,
+  suggest = NO_SUGGESTING,
 }: {
   pageId: string;
   initial: Json;
@@ -430,6 +434,8 @@ export function DocumentEditor({
   templateConditions?: ConditionScope;
   /** The History tool of a page, which opens its panel (EDT-172); a template has none. */
   history?: { open: boolean; onToggle: () => void };
+  /** Suggest changes, where suggest mode is on for this installation (spec 105, wave SG3). */
+  suggest?: SuggestOffer;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -601,6 +607,7 @@ export function DocumentEditor({
       CellHint,
       QuietCellMenu,
       PastedWordLists,
+      SuggestMode,
     ],
     // A document even when empty: a string would be parsed as HTML, which our policy blocks.
     content: together
@@ -668,6 +675,16 @@ export function DocumentEditor({
   // What another client sends past the editor's rules leaves the shared document here (SEC-546).
   const sharedDoc = together?.doc;
   useEffect(() => (sharedDoc ? keepSharedClean(sharedDoc, editor.schema) : undefined), [sharedDoc, editor]);
+  // Suggest mode lives in the editor's extension, which is told who edits and whether to suggest.
+  const suggesting = suggest.kind === 'offered' && suggest.on;
+  const editorId = together?.userId ?? '';
+  useEffect(() => {
+    const storage = editor.storage.suggestMode;
+    storage.by = editorId;
+    storage.onRefused = (reason) => toast({ message: t(`suggest.refused_${reason}`) });
+    editor.commands.setSuggesting(suggesting && editorId !== '');
+  }, [editor, editorId, suggesting, toast, t]);
+  const deciding = useDeciding(editor, pageId, together ?? null, suggest);
 
   actions.current = {
     pickFiles: () => fileInput.current?.click(),
@@ -764,8 +781,9 @@ export function DocumentEditor({
         onInsert={() => setInserting({ query: '' })}
         onFiles={(files) => void addFiles(files)}
         history={history}
+        suggest={suggest}
       />
-      <FloatingBars editor={editor} actions={actions.current} onComment={onComment} />
+      <FloatingBars editor={editor} actions={actions.current} onComment={onComment} deciding={deciding} />
       {finding && <FindBar editor={editor} onClose={() => setFinding(false)} />}
       <div
         ref={sheet}

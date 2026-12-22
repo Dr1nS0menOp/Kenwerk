@@ -8,7 +8,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import * as Y from 'yjs';
 import type { Json } from '../../api';
 import { Avatar } from '../ui';
-import { FORMAT_LEVEL } from './proposals';
+import { FORMAT_LEVEL, SUGGEST_SKIP } from './proposals';
 
 const ACCESS_ENDED = 'access-ended';
 const TITLE_KEY = 'title';
@@ -105,7 +105,9 @@ export function seed(together: Together, editor: Editor, from: SeedText) {
     meta.set(BASE_KEY, from.version);
     together.doc.getText(TITLE_KEY).insert(0, from.title);
   });
-  editor.commands.setContent(from.document);
+  // The filling is nobody's edit: kept out of Undo, or an Undo within a moment would empty the
+  // new shared draft for everyone, and never a proposal, also for someone suggesting.
+  editor.chain().setMeta('addToHistory', false).setMeta(SUGGEST_SKIP, true).setContent(from.document).run();
 }
 
 /**
@@ -202,6 +204,11 @@ function editorsOf(together: Together): PresentEditor[] {
     if (user && user.id !== together.userId) seen.set(user.id, user.name);
   });
   return [...seen].map(([id, name]) => ({ id, name }));
+}
+
+/** The name of a person connected to this document now, if they are. */
+export function connectedName(together: Together, id: string): string | undefined {
+  return editorsOf(together).find((p) => p.id === id)?.name;
 }
 
 function jumpTo(id: string) {

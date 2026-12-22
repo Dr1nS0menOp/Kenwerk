@@ -221,6 +221,7 @@ GET /api/v1/pages/{id}/labels                                  object:page.view 
 GET /api/v1/pages/{id}/mention-candidates                      object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/move-impact                             object:page.edit scope:page:read classic:content:read
 GET /api/v1/pages/{id}/placeholders                            object:page.view scope:page:read classic:content:read
+GET /api/v1/pages/{id}/proposals                               object:page.edit scope:page:read classic:content:read
 GET /api/v1/pages/{id}/public-link                             object:site.publish scope:page:read classic:content:read
 GET /api/v1/pages/{id}/public-state                            object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/reactions                               object:page.view scope:page:read classic:content:read
@@ -503,6 +504,7 @@ POST /api/v1/pages/{id}/kind                                   object:page.edit 
 POST /api/v1/pages/{id}/labels                                 object:page.edit scope:label:write classic:content:write
 POST /api/v1/pages/{id}/move                                   object:page.edit scope:page:write classic:content:write
 POST /api/v1/pages/{id}/placeholders                           object:page.view scope:page:write classic:content:write
+POST /api/v1/pages/{id}/proposals/decisions                    object:page.edit scope:page:write classic:content:write
 POST /api/v1/pages/{id}/publish                                object:page.edit scope:page:write classic:content:write
 POST /api/v1/pages/{id}/read-confirmation                      session-only authenticated scope:none
 POST /api/v1/pages/{id}/release                                object:space.release scope:release:manage classic:spaces:manage

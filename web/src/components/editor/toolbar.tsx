@@ -52,6 +52,7 @@ import { useRovingFocus } from './roving-focus';
 import { SelectionTools } from './selection-tools';
 import { Tool, ToolSeparator, TOOL_ICON_SIZE } from './tool';
 import { ROW_GROUPS, useToolFolding, type RowGroup } from './tool-fold';
+import { SuggestTool, type SuggestOffer } from './proposal-tools';
 
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 const ARROW_ICON_SIZE = 14;
@@ -495,6 +496,7 @@ export function Toolbar({
   onInsert,
   onFiles,
   history,
+  suggest,
 }: {
   editor: Editor;
   canAttach: boolean;
@@ -507,6 +509,8 @@ export function Toolbar({
   onFiles: (files: File[]) => void;
   /** The History panel of a page; left out where there are no versions, such as in a template. */
   history?: { open: boolean; onToggle: () => void };
+  /** Suggest changes, a group of its own after History (spec 105, 6.1 and D12). */
+  suggest: SuggestOffer;
 }) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
@@ -554,6 +558,7 @@ export function Toolbar({
         <IconClock size={TOOL_ICON_SIZE} />
       </Tool>
     ),
+    suggest: suggest.kind !== 'none' && <SuggestTool editor={editor} offer={suggest} />,
     last: (
       <>
         <ToolSeparator />

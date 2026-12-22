@@ -34,6 +34,8 @@ const line = (path: string) => {
 };
 
 export const IconPencil = line('M4 20l1-4L16 5l3 3L8 19l-4 1zM14 7l3 3');
+/** Suggest changes: a pencil that writes beside the line rather than over it. */
+export const IconSuggest = line('M4 20l1-4L14 7l3 3-9 9-4 1zM12 9l3 3M14 20h6');
 export const IconStar = line('M12 3.6l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.9z');
 export const IconLock = line('M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z');
 /** The lock of a page without restrictions of its own: the shackle stands open. */

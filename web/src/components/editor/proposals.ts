@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Proposals in the working text (spec 105, section 4.3): three marks on text, and one attribute on
 // every other node. They live only in the text people are still working on; a version never holds
-// one. This module knows the format, draws it and decides it. Nothing here makes a proposal yet:
-// rewriting edits into proposals is wave SG3.
+// one. This module knows the format, draws it and decides it. Rewriting edits into proposals is
+// suggest.ts, and suggest mode in the editor is suggest-mode.ts (wave SG3).
 //
 // The resolver follows the same rules, in the same order, as `document.Decide` in Go, and both are
 // held to the shared cases in internal/document/testdata/proposals.
@@ -25,6 +25,12 @@ export const FORMAT_LEVEL = 2;
 
 /** The attribute that carries a proposal on a node that is not text. */
 export const PROPOSAL_ATTRIBUTE = 'proposal';
+
+/**
+ * Marks a transaction that is no person's edit, such as a decision or the filling of a new shared
+ * draft, so suggest mode does not rewrite it into proposals (wave SG3).
+ */
+export const SUGGEST_SKIP = 'suggestSkip';
 
 /** What a proposal on a node says. */
 export type NodeChange = 'insert' | 'delete' | 'attrs' | 'split' | 'join';
@@ -142,10 +148,13 @@ export const ProposalAttribute = Extension.create({
         ({ tr, dispatch }) => {
           const accepted = new Set(accept);
           const rejected = new Set(reject);
-          if (dispatch)
+          if (dispatch) {
+            // Deciding is not an edit to be proposed, also while suggesting.
+            tr.setMeta(SUGGEST_SKIP, true);
             decideProposals(tr, (id) =>
               accepted.has(id) ? 'accept' : rejected.has(id) ? 'reject' : undefined,
             );
+          }
           return true;
         },
     };

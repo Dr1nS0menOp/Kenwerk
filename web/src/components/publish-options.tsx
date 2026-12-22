@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, type Json, type PageDetail, type Stage } from '../api';
+import { ChoiceTiles } from './choice-tiles';
 import { DocumentView } from './editor/editor';
 import { ConfirmDialog, Dialog, ErrorNote, Field } from './ui';
 
@@ -17,9 +18,44 @@ export interface PublishChoices {
   stage: Stage | null;
   /** A moment in the form of a datetime-local field; empty publishes now. */
   at: string;
+  /** What happens to the open proposals of the draft before it is published (spec 105, 6.5). */
+  proposals: OpenProposals;
 }
 
-export const NO_CHOICES: PublishChoices = { summary: '', silent: false, stage: null, at: '' };
+/** Open proposals stay in the draft, or are all decided one way before publishing. */
+export type OpenProposals = 'leave' | 'acceptAll' | 'rejectAll';
+
+export const NO_CHOICES: PublishChoices = {
+  summary: '',
+  silent: false,
+  stage: null,
+  at: '',
+  proposals: 'leave',
+};
+
+function ProposalsChoice({
+  count,
+  choices,
+  onChange,
+}: {
+  count: number;
+  choices: PublishChoices;
+  onChange: (next: PublishChoices) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ChoiceTiles<OpenProposals>
+      legend={t('suggest.open', { count })}
+      value={choices.proposals}
+      onChange={(proposals) => onChange({ ...choices, proposals })}
+      tiles={[
+        { value: 'leave', title: t('suggest.leaveOpen'), help: t('suggest.leaveOpenHelp') },
+        { value: 'acceptAll', title: t('suggest.acceptAll'), help: t('suggest.acceptAllHelp') },
+        { value: 'rejectAll', title: t('suggest.rejectAll'), help: t('suggest.rejectAllHelp') },
+      ]}
+    />
+  );
+}
 
 interface DocNode {
   type?: string;
@@ -123,6 +159,7 @@ export function PublishStep({
   onPreview,
   onMove,
   onClose,
+  openProposals = 0,
 }: {
   page: PageDetail;
   choices: PublishChoices;
@@ -137,6 +174,8 @@ export function PublishStep({
   onPreview: () => void;
   onMove: () => void;
   onClose: () => void;
+  /** How many open proposals the draft holds; the step asks about them only when there are any. */
+  openProposals?: number;
 }) {
   const { t } = useTranslation();
   const summary = useRef<HTMLInputElement>(null);
@@ -169,6 +208,7 @@ export function PublishStep({
         </label>
         {/* A page under a workflow shows its state, never a status (DOC-007). */}
         {!page.control && <StageChoice page={page} choices={choices} onChange={onChange} />}
+        {openProposals > 0 && <ProposalsChoice count={openProposals} choices={choices} onChange={onChange} />}
         <Field label={t('organise.publishAt')} help={t('organise.publishAtHelp')}>
           <input
             type="datetime-local"

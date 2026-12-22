@@ -18,6 +18,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/outbox"
 )
 
 // maxClosers is how many of the people editing a closed proposal names.
@@ -57,7 +58,18 @@ type row struct {
 	kind             string
 	before, after    string
 	closers          []uuid.UUID
+	// decision is what a browser reported for an open proposal, empty when nothing was reported,
+	// and decidedBy who reported it.
+	decision  string
+	decidedBy uuid.UUID
+	// staleDecision says the reported decision is older than undoAfter.
+	staleDecision bool
 }
+
+// undoAfter is how long a reported decision waits for the store that sees its proposal leave the
+// text. A store whose snapshot predates the decision can land just after the report; a proposal
+// still in the text after this long was brought back by an Undo in the editor.
+const undoAfter = 5 * time.Second
 
 // HasOpen says whether the working text of a page holds a proposal, as the index last saw it.
 func HasOpen(ctx context.Context, q db.Querier, pageID uuid.UUID) (bool, error) {
@@ -89,7 +101,10 @@ func Follow(ctx context.Context, tx pgx.Tx, s Store) error {
 	if err := f.closeVanished(ctx, tx); err != nil {
 		return err
 	}
-	return f.record(ctx, tx)
+	if err := f.record(ctx, tx); err != nil {
+		return err
+	}
+	return f.announce(ctx, tx)
 }
 
 // loadRows reads, and locks for the store, the rows of every id the text holds and every proposal
@@ -100,15 +115,20 @@ func loadRows(ctx context.Context, tx pgx.Tx, s Store) (map[uuid.UUID]*row, erro
 	for _, p := range s.Found {
 		ids = append(ids, p.ID)
 	}
+	// The rows are locked in the order of their ids, as a report of decisions locks them, so the
+	// two never wait on each other in a circle.
 	rows, err := tx.Query(ctx, `SELECT id, page_id, author_id, state, kind, before, after,
-			array_remove(closed_by || ARRAY[decided_by], NULL)
-		FROM page_proposals WHERE id = ANY($1) OR (page_id = $2 AND state = 'open') FOR UPDATE`, ids, s.PageID)
+			array_remove(closed_by || ARRAY[decided_by], NULL), COALESCE(decision, ''),
+			COALESCE(decided_by, '00000000-0000-0000-0000-000000000000'), COALESCE(decided_at < now() - make_interval(secs => $3), false)
+		FROM page_proposals WHERE id = ANY($1) OR (page_id = $2 AND state = 'open') ORDER BY id FOR UPDATE`,
+		ids, s.PageID, undoAfter.Seconds())
 	if err != nil {
 		return nil, err
 	}
 	known := map[uuid.UUID]*row{}
 	var r row
-	_, err = pgx.ForEachRow(rows, []any{&r.id, &r.page, &r.author, &r.state, &r.kind, &r.before, &r.after, &r.closers}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&r.id, &r.page, &r.author, &r.state, &r.kind, &r.before, &r.after, &r.closers,
+		&r.decision, &r.decidedBy, &r.staleDecision}, func() error {
 		copied := r
 		known[r.id] = &copied
 		return nil
@@ -122,11 +142,13 @@ type follower struct {
 	known map[uuid.UUID]*row
 	// seen holds the ids the text holds.
 	seen []uuid.UUID
-	// made, reopened and closed collect what the audit log records, per person for made.
+	// made, reopened, undone and closed collect what the audit log records, per person for made.
 	made     map[uuid.UUID][]uuid.UUID
 	reopened []uuid.UUID
-	closed   []uuid.UUID
-	spaceID  uuid.UUID
+	// undone holds open proposals whose reported decision an Undo in the editor took back.
+	undone  []uuid.UUID
+	closed  []uuid.UUID
+	spaceID uuid.UUID
 }
 
 func (f *follower) editing(person uuid.UUID) bool { return slices.Contains(f.Editors, person) }
@@ -143,6 +165,9 @@ func (f *follower) take(ctx context.Context, tx pgx.Tx, p document.Proposal) err
 	}
 	switch r.state {
 	case stateOpen:
+		if err := f.undoStale(ctx, tx, r); err != nil {
+			return err
+		}
 		return f.refresh(ctx, tx, r, p)
 	case stateWaiting:
 		_, err := tx.Exec(ctx, "UPDATE page_proposals SET state = 'open' WHERE id = $1", p.ID) // rule 5
@@ -186,7 +211,24 @@ func (f *follower) readSpace(ctx context.Context, tx pgx.Tx) error {
 	if f.spaceID != uuid.Nil {
 		return nil
 	}
-	return tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", f.PageID).Scan(&f.spaceID)
+	var err error
+	f.spaceID, err = spaceOfPage(ctx, tx, f.PageID)
+	return err
+}
+
+// spaceOfPage is the space a page is in now. Rows of the index keep a space too, but a report and a
+// store read the page's, so a page that was moved is recorded in the space it is in.
+func spaceOfPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (uuid.UUID, error) {
+	var space uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", pageID).Scan(&space)
+	return space, err
+}
+
+// MoveToSpace keeps the rows of moved pages in step with the space they are in now; the move of a
+// page calls it in its own transaction.
+func MoveToSpace(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+	_, err := tx.Exec(ctx, "UPDATE page_proposals SET space_id = $2 WHERE page_id = ANY($1)", pageIDs, spaceID)
+	return err
 }
 
 // refresh rewrites what an open proposal says, only when it changed (rule 6).
@@ -198,14 +240,38 @@ func (f *follower) refresh(ctx context.Context, tx pgx.Tx, r *row, p document.Pr
 	return err
 }
 
-// closeVanished closes every open proposal of the page that left the text without a decision,
-// naming up to five of the people who were editing (rule 3).
+// undoStale clears a reported decision of a proposal that is still in the text after undoAfter:
+// the decider's Undo brought it back (spec 105, section 4.5). A younger one is kept, because a
+// store whose snapshot predates the decision can land just after the report.
+func (f *follower) undoStale(ctx context.Context, tx pgx.Tx, r *row) error {
+	if r.decision == "" || !r.staleDecision {
+		return nil
+	}
+	f.undone = append(f.undone, r.id)
+	_, err := tx.Exec(ctx, "UPDATE page_proposals SET decision = NULL, decided_by = NULL, decided_at = NULL WHERE id = $1", r.id)
+	return err
+}
+
+// closeVanished ends every open proposal of the page that left the text (rule 3): one with a
+// reported decision takes that decision as its state, keeping who decided and when; the others
+// are closed, naming up to five of the people who were editing.
 func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
+	decided := map[string][]uuid.UUID{}
 	for id, r := range f.known {
 		if r.page != f.PageID || r.state != stateOpen || slices.Contains(f.seen, id) {
 			continue
 		}
+		if r.decision != "" {
+			state := finalState(r.decision, r.decidedBy, r.author)
+			decided[state] = append(decided[state], id)
+			continue
+		}
 		f.closed = append(f.closed, id)
+	}
+	for state, ids := range decided {
+		if _, err := tx.Exec(ctx, "UPDATE page_proposals SET state = $2 WHERE id = ANY($1)", ids, state); err != nil {
+			return err
+		}
 	}
 	if len(f.closed) == 0 {
 		return nil
@@ -214,8 +280,8 @@ func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
 	if len(closers) > maxClosers {
 		closers = closers[:maxClosers]
 	}
-	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = $2, closed_by = $3, decided_at = $4 WHERE id = ANY($1)`,
-		f.closed, stateClosed, closers, time.Now().UTC())
+	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = $2, closed_by = $3, decided_at = now() WHERE id = ANY($1)`,
+		f.closed, stateClosed, closers)
 	return err
 }
 
@@ -229,6 +295,9 @@ func (f *follower) record(ctx context.Context, tx pgx.Tx) error {
 	if len(f.reopened) > 0 {
 		events = append(events, f.event("", "proposal.reopened", f.reopened, nil))
 	}
+	if len(f.undone) > 0 {
+		events = append(events, f.event("", "proposal.reopened", f.undone, map[string]any{"decision_undone": true}))
+	}
 	if len(f.closed) > 0 {
 		events = append(events, f.event("", "proposal.closed", f.closed, map[string]any{"editing": f.Editors}))
 	}
@@ -241,6 +310,18 @@ func (f *follower) record(ctx context.Context, tx pgx.Tx) error {
 	for _, e := range events {
 		e.SpaceID = f.spaceID.String()
 		if _, err := audit.Record(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// announce tells other modules, such as the notifications and webhooks of later waves, of the new
+// proposals of each author: ids and counts only. record has read the space by then.
+func (f *follower) announce(ctx context.Context, tx pgx.Tx) error {
+	for author, ids := range f.made {
+		if _, err := outbox.Enqueue(ctx, tx, "proposal.made", map[string]any{"page_id": f.PageID, "space_id": f.spaceID,
+			"author_id": author, "count": len(ids)}); err != nil {
 			return err
 		}
 	}

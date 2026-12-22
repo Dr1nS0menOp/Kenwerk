@@ -180,6 +180,12 @@
   box-shadow: var(--shadow-menu);
 }
 
+/* The card of a proposal (spec 105, 6.3): what it does and by whom, then its buttons. */
+.proposal-card-what {
+  align-self: center;
+  padding-inline: var(--space-2);
+}
+
 .tool-level {
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);

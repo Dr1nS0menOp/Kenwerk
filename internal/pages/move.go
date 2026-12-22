@@ -16,6 +16,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 )
 
 const (
@@ -108,7 +109,7 @@ func inheritedChange(ctx context.Context, q db.Querier, p Page, parent *uuid.UUI
 }
 
 // tablesWithSpace keep a space_id beside their page. A test walks the schema, so a new
-// table cannot be forgotten here.
+// table cannot be forgotten here. The proposals module moves its own rows (MoveToSpace).
 var tablesWithSpace = []string{"comments", "page_tasks", "notifications", "access_requests"}
 
 // moveRowsOfPages keeps what belongs to moved pages in step with them, also what is
@@ -119,6 +120,9 @@ func moveRowsOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceI
 		if _, err := tx.Exec(ctx, sql, pageIDs, spaceID); err != nil {
 			return err
 		}
+	}
+	if err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {
+		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE trash_items SET space_id = $2
 		WHERE object_id = ANY($1)
