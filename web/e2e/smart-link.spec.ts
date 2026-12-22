@@ -107,7 +107,7 @@ test('an administrator allows a domain and takes it off again', async ({ page })
   await login(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/outgoing');
   await expect(page.getByRole('heading', { name: 'Domains that smart links may show' })).toBeVisible();
-  const domain = page.getByLabel('Domain', { exact: true });
+  const domain = page.getByLabel(/^Domain/);
   await domain.fill('localhost');
   await page.getByRole('button', { name: 'Allow this domain' }).click();
   await expect(page.getByRole('alert')).toBeVisible();
