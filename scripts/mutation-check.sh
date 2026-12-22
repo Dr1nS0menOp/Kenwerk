@@ -7306,19 +7306,19 @@ mutate "SQL: an unknown kind is edited as a page" internal/db/migrations/0119_wh
 mutate "SQL: an unknown kind is authored as a page" internal/db/migrations/0119_whiteboards.sql \
   's.replace(/(FUNCTION perm_control_hidden_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
 mutate "a style of a board may hold an address" internal/document/board_style.go \
-  's.replace("case looksLikeAddress(value):", "case false:")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("case looksLikeAddress(value):", "case false:")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a board loads any font" internal/document/board_style.go \
-  's.replace("if value != boardFontSource {", "if false {")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("if value != boardFontSource {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "an element off the list stays in a board" internal/document/board.go \
-  's.replace("!known || t.Name.Space != \"\"", "!known \\x26\\x26 false")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("!known || t.Name.Space != \"\"", "!known \x26\x26 false")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a board takes a document type" internal/document/board.go \
-  's.replace("return errors.New(\"a board has no document type or entity declarations\")", "return nil")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("return errors.New(\"a board has no document type or entity declarations\")", "return nil")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a picture of a board is not what it says" internal/document/board_style.go \
-  's.replace("found != svgType \x26\x26 slices.Contains(pictureTypes, found)", "found != \"\"")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("found != svgType \x26\x26 slices.Contains(pictureTypes, found)", "found != \"\"")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a custom shape of a board names a picture" internal/document/board_style.go \
-  's.replace("strings.EqualFold(t.Name.Local, \"image\") || ", "")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("strings.EqualFold(t.Name.Local, \"image\") || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
 mutate "a compressed page inflates without a limit" internal/document/board.go \
-  's.replace("io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(raw)), int64(limit)+1))", "io.ReadAll(flate.NewReader(bytes.NewReader(raw)))")' $boards -run '^(TestTheGateRefusesWhatABoardMayNotHold)$'
+  's.replace("io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(raw)), int64(limit)+1))", "io.ReadAll(flate.NewReader(bytes.NewReader(raw)))")' $boards -run '^(TestABoardBombIsNotReadToItsEnd)$'
 mutate "a page takes a board" internal/pages/kinds.go \
   's.replace("if kind != KindWhiteboard \x26\x26 document.HasBoard(doc) {", "if false {")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a whiteboard is published like a page" internal/pages/versions.go \
@@ -7334,9 +7334,9 @@ mutate "a whiteboard moves into a controlled space" internal/pages/whiteboard.go
 mutate "a whiteboard is copied into a controlled space" internal/pages/whiteboard.go \
   's.replace("if p.Kind != KindWhiteboard {\n\t\treturn nil\n\t}", "if true {\n\t\treturn nil\n\t}")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
 mutate "the board of a page someone may not see is read" internal/pages/whiteboard.go \
-  's.replace("if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
+  's.replace("permissions.ActionPageView, uuid.Nil); err != nil {", "permissions.ActionPageView, uuid.Nil); err != nil \x26\x26 false {")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
 mutate "the read routes answer while whiteboards are off" internal/pages/whiteboard.go \
-  's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
+  's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestSwitchingWhiteboardsOffClosesTheirRoutesAndKeepsTheBoards)$'
 
 mutate "whiteboards are turned on while an older release runs" internal/features/experimental.go \
   's.replace("[]string{ExperimentalWhiteboards,\n", "[]string{\n")' $app -run '^(TestWhiteboardsStayOffWhileAnOlderReleaseRuns)$'

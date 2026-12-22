@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -132,6 +133,9 @@ var refusedBoards = map[string]func(t testing.TB) string{
 	"a stencil with a picture": func(t testing.TB) string {
 		return boardOf(vertex("2", "", "shape=stencil("+compressed(t, `<shape><foreground><image src="https://t.example/a.png"/></foreground></shape>`)+")"))
 	},
+	"a stencil with a picture of its own folder": func(t testing.TB) string {
+		return boardOf(vertex("2", "", "shape=stencil("+compressed(t, `<shape><foreground><image src="a.png"/></foreground></shape>`)+")"))
+	},
 	"a stencil that cannot be read": func(testing.TB) string { return boardOf(vertex("2", "", "shape=stencil(bm90IGRlZmxhdGU=)")) },
 	"a stencil over 64 KiB": func(testing.TB) string {
 		return boardOf(vertex("2", "", "shape=stencil("+strings.Repeat("A", 64<<10+1)+")"))
@@ -170,6 +174,22 @@ var refusedBoards = map[string]func(t testing.TB) string{
 	"a broken document":       func(testing.TB) string { return `<mxfile><diagram>` },
 }
 
+// TestABoardBombIsNotReadToItsEnd measures what the gate allocates for a page that inflates far
+// past the limit: refusing it after reading all of it would still take the memory.
+func TestABoardBombIsNotReadToItsEnd(t *testing.T) {
+	const bombBytes, allowedBytes = 64 << 20, 48 << 20
+	bomb := `<mxfile><diagram>` + compressed(t, strings.Repeat("a", bombBytes)) + `</diagram></mxfile>`
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := document.NormalizeBoard(bomb)
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Fatal("a bomb was taken")
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > allowedBytes {
+		t.Errorf("refusing it allocated %d bytes, want at most %d", used, allowedBytes)
+	}
+}
 func mustBase64(s string) []byte {
 	b, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
