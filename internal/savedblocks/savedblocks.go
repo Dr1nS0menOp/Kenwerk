@@ -88,17 +88,14 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, name string, ra
 	if err != nil {
 		return Block{}, err
 	}
-	doc, err := document.Normalize(raw)
+	// A board is the whole text of a whiteboard, never a part to insert elsewhere (spec 128, 6.2).
+	doc, err := document.NormalizeText(raw)
 	if err != nil {
 		return Block{}, err
 	}
 	stored, err := document.Marshal(doc)
 	if err != nil {
 		return Block{}, err
-	}
-	// A board is the whole text of a whiteboard, never a part to insert elsewhere (spec 128, 6.2).
-	if document.HasBoard(doc) {
-		return Block{}, apperr.Invalid("Only a whiteboard holds a board.")
 	}
 	b := Block{ID: ids.New(), OwnerID: c.UserID, Name: clean, Document: stored, Shared: shared, IsOwn: true}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

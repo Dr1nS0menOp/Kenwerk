@@ -20,7 +20,7 @@ import (
 
 // SetDrawingService says whether a draw.io service is set up. Without one no whiteboard is
 // made, since nobody could open it (spec 128, D12). Call it before the service is used.
-func (s *Service) SetDrawingService(configured bool) { s.hasDrawingService = configured }
+func (s *Service) SetDrawingService(configured func() bool) { s.hasDrawingService = configured }
 
 // errWhiteboardText refuses the routes that write a page's text on a whiteboard, whose
 // drawing changes only through the whiteboard's own saves (spec 128, section 7).
@@ -45,6 +45,35 @@ func refuseControlledSpace(ctx context.Context, q db.Querier, spaceID uuid.UUID)
 	}
 	if controlled {
 		return apperr.Conflict("controlled_space", "A space under document control holds no whiteboards.")
+	}
+	return nil
+}
+
+// mayMakeWhiteboard answers whether the caller can make a board in a space, before its drawing
+// is read. Create asks again under its locks.
+func (s *Service) mayMakeWhiteboard(ctx context.Context, c identity.Caller, spaceID uuid.UUID) error {
+	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, spaceID, permissions.CreatePermission(KindWhiteboard)); err != nil {
+		return err
+	}
+	return s.requireWhiteboardService(ctx, s.pool, spaceID)
+}
+
+// requireWhiteboardService asks for all a new board needs apart from a permission.
+func (s *Service) requireWhiteboardService(ctx context.Context, q db.Querier, spaceID uuid.UUID) error {
+	if s.hasDrawingService == nil || !s.hasDrawingService() {
+		return apperr.Conflict("no_drawing_service", "Whiteboards need the drawing service, which is not set up.")
+	}
+	return s.requireWhiteboardIn(ctx, q, spaceID)
+}
+
+// refuseControlledBoard keeps a whiteboard out of document control (spec 128, D65).
+func refuseControlledBoard(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
+	var board bool
+	if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE id = $1 AND kind = $2)", pageID, KindWhiteboard).Scan(&board); err != nil {
+		return err
+	}
+	if board {
+		return apperr.Invalid("A whiteboard cannot be under document control.")
 	}
 	return nil
 }

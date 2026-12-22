@@ -66,7 +66,7 @@ type boardElement struct {
 	attrs    []xml.Attr
 	children []*boardElement
 	// text is the compressed content of a diagram; no other element holds text.
-	text string
+	text []byte
 }
 
 func (e *boardElement) attr(name string) (string, bool) {
@@ -121,6 +121,9 @@ var boardNumbers = []string{"dx", "dy", "grid", "gridSize", "guides", "tooltips"
 // it. It reads the XML without entities, inflates a compressed page, keeps only the elements and
 // attributes of the lists, cleans labels and links, refuses every outside address and writes the
 // drawing again from what it read. Its answer passes it unchanged.
+//
+// Its work grows with the size of the drawing only: all that is compressed in it shares one
+// limit of MaxBytes, so a drawing of any content is answered within a few seconds of one core.
 func NormalizeBoard(drawing string) (string, error) {
 	out, err := normalizeBoard(drawing)
 	var tooLarge *boardTooLarge
@@ -158,7 +161,8 @@ func normalizeBoard(drawing string) (string, error) {
 			return "", err
 		}
 	}
-	if err := cleanBoardElement(file); err != nil {
+	cleaner := &boardCleaner{reader: reader, placeholders: usesPlaceholders(file), stencils: map[string]error{}}
+	if err := cleaner.element(file); err != nil {
 		return "", err
 	}
 	return storableBoard(file)
@@ -183,7 +187,8 @@ func storableBoard(file *boardElement) (string, error) {
 
 // boardReader reads the XML of one board.
 type boardReader struct {
-	// left is how many bytes the compressed pages may still inflate to, all together.
+	// left is how many bytes all that is compressed may still inflate to, pages and custom
+	// shapes together.
 	left int
 }
 
@@ -276,7 +281,8 @@ func boardText(open []*boardElement, data xml.CharData) error {
 	if len(open) == 0 || open[len(open)-1].name != elDiagram {
 		return errors.New("a board has no text between its elements")
 	}
-	open[len(open)-1].text += string(data)
+	diagram := open[len(open)-1]
+	diagram.text = append(diagram.text, data...)
 	return nil
 }
 
@@ -289,30 +295,42 @@ func startBoardElement(t xml.StartElement) (*boardElement, error) {
 	}
 	seen := map[string]bool{}
 	for _, a := range t.Attr {
-		if a.Name.Space != "" || a.Name.Local == "xmlns" || seen[a.Name.Local] {
-			return nil, fmt.Errorf("the attribute %q is not allowed", truncate(a.Name.Local, 40))
+		if err := checkAttributeName(a.Name); err != nil {
+			return nil, err
+		}
+		if seen[a.Name.Local] {
+			return nil, fmt.Errorf("an element of a board holds the attribute %q twice", truncate(a.Name.Local, 40))
 		}
 		seen[a.Name.Local] = true
 	}
 	return &boardElement{name: t.Name.Local, attrs: slices.Clone(t.Attr)}, nil
 }
 
+// checkAttributeName refuses a name that declares or uses a namespace: it would be written
+// back without it, and mean something else.
+func checkAttributeName(name xml.Name) error {
+	local := name.Local
+	if name.Space != "" || local == "xmlns" || strings.HasPrefix(local, ":") || strings.HasSuffix(local, ":") {
+		return fmt.Errorf("the attribute %q names a namespace, which a board has none of", truncate(local, 40))
+	}
+	return nil
+}
+
 // open turns a compressed page into its elements, and holds every page to one model.
 func (r *boardReader) open(page *boardElement) error {
-	if page.text != "" {
+	if len(page.text) > 0 {
 		if len(page.children) > 0 {
 			return errors.New("a page of a board is either compressed or not")
 		}
-		text, err := inflate(page.text, r.left)
+		text, err := r.inflate(string(page.text), r.left)
 		if err != nil {
 			return err
 		}
-		r.left -= len(text)
 		model, err := r.read(text, elModel)
 		if err != nil {
 			return err
 		}
-		page.children, page.text = []*boardElement{model}, ""
+		page.children, page.text = []*boardElement{model}, nil
 	}
 	if len(page.children) > 1 {
 		return errors.New("a page of a board holds one drawing")
@@ -323,6 +341,16 @@ func (r *boardReader) open(page *boardElement) error {
 		}
 	}
 	return nil
+}
+
+// inflate is inflate within what the drawing has left, which the result is taken from.
+func (r *boardReader) inflate(packed string, limit int) (string, error) {
+	text, err := inflate(packed, min(limit, r.left))
+	if err != nil {
+		return "", err
+	}
+	r.left -= len(text)
+	return text, nil
 }
 
 // inflate reads draw.io's compressed form, base64 of raw deflate of URL encoded text, and
@@ -347,32 +375,52 @@ func inflate(packed string, limit int) (string, error) {
 	return text, nil
 }
 
-// cleanBoardElement rebuilds the attributes of an element and of everything below it.
-func cleanBoardElement(e *boardElement) error {
-	switch e.name {
-	case elObject, elUser:
-		if err := cleanBoardObject(e); err != nil {
-			return err
-		}
-	case elCell:
-		if err := cleanBoardCell(e); err != nil {
-			return err
-		}
-	default:
-		if err := cleanBoardAttributes(e); err != nil {
-			return err
+// boardCleaner rebuilds the attributes of one drawing that has been read.
+type boardCleaner struct {
+	reader *boardReader
+	// placeholders says a shape of the drawing puts values into its texts, so no value may be
+	// part of an element once it is put there.
+	placeholders bool
+	// stencils holds what each custom shape was found to be, so one that many cells use is
+	// read once.
+	stencils map[string]error
+}
+
+// usesPlaceholders says whether any shape below e has draw.io replace %name% in its texts. A
+// name can be answered by a shape around it or by the page, so it holds for the whole drawing.
+func usesPlaceholders(e *boardElement) bool {
+	if e.name == elObject || e.name == elUser {
+		if on, ok := e.attr("placeholders"); ok && on != "" && on != "0" {
+			return true
 		}
 	}
+	return slices.ContainsFunc(e.children, usesPlaceholders)
+}
+
+// element rebuilds the attributes of an element and of everything below it.
+func (c *boardCleaner) element(e *boardElement) error {
+	var err error
+	switch e.name {
+	case elObject, elUser:
+		err = c.object(e)
+	case elCell:
+		err = c.cell(e)
+	default:
+		err = c.attributes(e)
+	}
+	if err != nil {
+		return err
+	}
 	for _, child := range e.children {
-		if err := cleanBoardElement(child); err != nil {
+		if err := c.element(child); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// cleanBoardAttributes keeps the listed attributes of an element and checks their values.
-func cleanBoardAttributes(e *boardElement) error {
+// attributes keeps the listed attributes of an element and checks their values.
+func (c *boardCleaner) attributes(e *boardElement) error {
 	listed := boardRules[e.name].attrs
 	e.attrs = slices.DeleteFunc(e.attrs, func(a xml.Attr) bool { return !slices.Contains(listed, a.Name.Local) })
 	if names, named := boardNames[e.name]; named {
@@ -380,7 +428,12 @@ func cleanBoardAttributes(e *boardElement) error {
 			return fmt.Errorf("%q cannot be %q", e.name, truncate(as, 40))
 		}
 	}
-	for _, a := range e.attrs {
+	for i := range e.attrs {
+		a := &e.attrs[i]
+		// A shape can ask for the name of its page.
+		if c.placeholders && e.name == elDiagram && a.Name.Local == "name" {
+			a.Value = placeholderEscapes.Replace(a.Value)
+		}
 		if err := checkBoardValue(a.Name.Local, a.Value); err != nil {
 			return err
 		}
@@ -416,22 +469,22 @@ func checkBoardNumber(name, value string) error {
 }
 
 func checkBoardID(id string) error {
-	if len(id) > maxBoardIDBytes || strings.ContainsFunc(id, unicode.IsControl) {
-		return errors.New("an id of the board is too long or holds control characters")
+	if len(id) > maxBoardIDBytes || strings.ContainsFunc(id, unicode.IsControl) || strings.ContainsAny(id, `<>"'`) {
+		return errors.New("an id of the board is too long or holds characters an id has none of")
 	}
 	return nil
 }
 
-// cleanBoardCell checks a cell: its style, and its label by what the style says it is.
-func cleanBoardCell(e *boardElement) error {
-	if err := cleanBoardAttributes(e); err != nil {
+// cell checks a cell: its style, and its label by what the style says it is.
+func (c *boardCleaner) cell(e *boardElement) error {
+	if err := c.attributes(e); err != nil {
 		return err
 	}
 	for i := range e.attrs {
 		if e.attrs[i].Name.Local != "style" {
 			continue
 		}
-		clean, err := cleanBoardStyle(e.attrs[i].Value)
+		clean, err := cleanBoardStyle(e.attrs[i].Value, c.checkStencil)
 		if err != nil {
 			return err
 		}
@@ -450,20 +503,18 @@ func cleanBoardCell(e *boardElement) error {
 	return nil
 }
 
-// cleanBoardObject cleans the data of a shape. Its label is drawn as HTML when the style of its
-// cell says so, and any of its values may be put into that label or a tooltip.
-func cleanBoardObject(e *boardElement) error {
+// object cleans the data of a shape. Any of its values may be drawn as HTML, in its label or
+// in a tooltip.
+func (c *boardCleaner) object(e *boardElement) error {
 	if len(e.children) > 1 {
 		return errors.New("a shape of the board has one cell")
 	}
-	html := false
-	for _, cell := range e.children {
-		style, _ := cell.attr("style")
-		html = isHTMLStyle(style)
-	}
 	kept := e.attrs[:0]
 	for _, a := range e.attrs {
-		value, keep, err := cleanShapeData(a.Name.Local, a.Value, html)
+		if isAddressData(a.Name.Local) {
+			continue
+		}
+		value, keep, err := c.shapeData(a.Name.Local, a.Value)
 		if err != nil {
 			return err
 		}
@@ -477,8 +528,14 @@ func cleanBoardObject(e *boardElement) error {
 	return nil
 }
 
-// cleanShapeData cleans one value of the data of a shape; a link that is not safe is not kept.
-func cleanShapeData(name, value string, html bool) (clean string, keep bool, err error) {
+// isAddressData says whether draw.io reads an attribute of a shape as rules or as where to
+// fetch data from.
+func isAddressData(name string) bool {
+	return strings.HasPrefix(name, "dataSource") || slices.Contains([]string{"styleRules", "dataKey", "dataColumns", "dataMissing"}, name)
+}
+
+// shapeData cleans one value of the data of a shape; a link that is not safe is not kept.
+func (c *boardCleaner) shapeData(name, value string) (clean string, keep bool, err error) {
 	switch name {
 	case "link":
 		link, ok := boardLink(value)
@@ -486,9 +543,18 @@ func cleanShapeData(name, value string, html bool) (clean string, keep bool, err
 	case "id":
 		return value, true, checkBoardID(value)
 	}
-	clean, err = cleanBoardLabel(value, html && name == "label" || holdsTag(value))
+	isText := strings.HasPrefix(name, "label") || strings.HasPrefix(name, "tooltip")
+	// Nothing that is put into a text is part of its markup.
+	if c.placeholders && !isText {
+		clean, err = cleanBoardLabel(placeholderEscapes.Replace(value), false)
+		return clean, true, err
+	}
+	clean, err = cleanBoardLabel(value, opensMarkup(value) || c.placeholders && isText)
 	return clean, true, err
 }
+
+// placeholderEscapes writes the characters an element is made of as ones that only show.
+var placeholderEscapes = strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;")
 
 // xmlEscapes writes an attribute value, with line breaks kept as they are.
 var xmlEscapes = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;",

@@ -333,6 +333,9 @@ func importSignature(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, sig Bundl
 // importControl puts one page under the copy of its workflow, as a page workflow.
 func (s *Service) importControl(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, pc BundledControl, workflowID uuid.UUID, def workflow.Definition,
 	people People) error {
+	if err := refuseControlledBoard(ctx, tx, pageID); err != nil {
+		return err
+	}
 	approved := pc.ApprovedVersion != nil && pc.HeadVersion == *pc.ApprovedVersion
 	state, ok := def.State(pc.StateID)
 	if !approved || !ok || state.Kind != workflow.KindApproved {

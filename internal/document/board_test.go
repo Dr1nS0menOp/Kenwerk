@@ -90,10 +90,10 @@ var refusedBoards = map[string]func(t testing.TB) string{
 	},
 	"a prefixed element": func(testing.TB) string { return boardOf(`<x:mxCell id="2"/>`) },
 	"a namespace declaration": func(testing.TB) string {
-		return boardOf(`<mxCell id="2" xmlns="urn:x"/>`)
+		return boardOf(`<mxCell id="2" xmlns=""/>`)
 	},
 	"a namespaced attribute": func(testing.TB) string { return boardOf(`<mxCell id="2" xml:space="preserve"/>`) },
-	"a duplicate attribute":  func(testing.TB) string { return boardOf(`<mxCell id="2" style="a" style="image=x"/>`) },
+	"a duplicate attribute":  func(testing.TB) string { return boardOf(`<mxCell id="2" vertex="1" vertex="1"/>`) },
 	"a geometry under another name": func(testing.TB) string {
 		return boardOf(`<mxCell id="2"><mxGeometry as="__proto__"/></mxCell>`)
 	},
@@ -137,10 +137,16 @@ var refusedBoards = map[string]func(t testing.TB) string{
 		return boardOf(vertex("2", "", "shape=stencil("+compressed(t, `<shape><foreground><image src="a.png"/></foreground></shape>`)+")"))
 	},
 	"a stencil that cannot be read": func(testing.TB) string { return boardOf(vertex("2", "", "shape=stencil(bm90IGRlZmxhdGU=)")) },
-	"a stencil over 64 KiB": func(testing.TB) string {
-		return boardOf(vertex("2", "", "shape=stencil("+strings.Repeat("A", 64<<10+1)+")"))
+	"a stencil over 64 KiB": func(t testing.TB) string {
+		return stencilOf(t, `<shape name="`+incompressible(70000)+`"/>`)
 	},
-	"a label over 10000 characters": func(testing.TB) string { return boardOf(vertex("2", strings.Repeat("a", 10001), "")) },
+	"a stencil that unpacks past its limit": func(t testing.TB) string {
+		return stencilOf(t, `<shape>`+strings.Repeat("a", 300<<10)+`</shape>`)
+	},
+	"a stencil with a document type": func(t testing.TB) string { return stencilOf(t, `<!DOCTYPE shape><shape/>`) },
+	"a stencil with an address":      func(t testing.TB) string { return stencilOf(t, `<shape a="//t.example"/>`) },
+	"a stencil that is not XML":      func(t testing.TB) string { return stencilOf(t, `<shape>`) },
+	"a label over 10000 characters":  func(testing.TB) string { return boardOf(vertex("2", strings.Repeat("a", 10001), "")) },
 	"more than 50 pages": func(testing.TB) string {
 		return `<mxfile>` + strings.Repeat(`<diagram>`+emptyModel+`</diagram>`, 51) + `</mxfile>`
 	},
@@ -157,8 +163,9 @@ var refusedBoards = map[string]func(t testing.TB) string{
 		return `<mxfile><diagram>` + bomb + `</diagram></mxfile>`
 	},
 	"compressed diagrams that together pass the cap": func(t testing.TB) string {
-		half := compressed(t, `<mxGraphModel><root>`+strings.Repeat(" ", document.MaxBytes/2)+`</root></mxGraphModel>`)
-		return `<mxfile><diagram>` + half + `</diagram><diagram>` + half + `</diagram></mxfile>`
+		// The comment is left out of the board, so only what was unpacked is too much.
+		most := compressed(t, `<mxGraphModel><root><!--`+strings.Repeat("a", document.MaxBytes*6/10)+`--></root></mxGraphModel>`)
+		return `<mxfile><diagram>` + most + `</diagram><diagram>` + most + `</diagram></mxfile>`
 	},
 	"a compressed diagram inside a compressed one": func(t testing.TB) string {
 		return `<mxfile><diagram>` + compressed(t, `<diagram>`+compressed(t, emptyModel)+`</diagram>`) + `</diagram></mxfile>`
@@ -172,6 +179,92 @@ var refusedBoards = map[string]func(t testing.TB) string{
 	"no diagram":              func(testing.TB) string { return `<mxfile/>` },
 	"another character set":   func(testing.TB) string { return `<?xml version="1.0" encoding="utf-7"?>` + boardOf("") },
 	"a broken document":       func(testing.TB) string { return `<mxfile><diagram>` },
+	"an input over the limit": func(testing.TB) string {
+		return boardOf(`<!--` + strings.Repeat("a", document.MaxBytes) + `-->`)
+	},
+	"bytes that are not UTF-8": func(testing.TB) string { return boardOf("<!--\xff-->") },
+	"too many attributes": func(testing.TB) string {
+		var b strings.Builder
+		for i := range 101 {
+			fmt.Fprintf(&b, ` a%d="1"`, i)
+		}
+		return boardOf(`<mxCell` + b.String() + `/>`)
+	},
+	"a declared namespace": func(testing.TB) string { return boardOf(`<mxCell xmlns:y="urn:y"/>`) },
+	"two roots in a drawing": func(testing.TB) string {
+		return `<mxfile><diagram><mxGraphModel><root/><root/></mxGraphModel></diagram></mxfile>`
+	},
+	"two cells in a shape":     func(testing.TB) string { return boardOf(`<object id="2"><mxCell/><mxCell/></object>`) },
+	"a number that is not one": func(testing.TB) string { return boardOf(`<mxCell><mxGeometry x="NaN" as="geometry"/></mxCell>`) },
+	"a number without an end":  func(testing.TB) string { return boardOf(`<mxCell><mxGeometry x="Inf" as="geometry"/></mxCell>`) },
+	"an id that is too long":   func(testing.TB) string { return boardOf(`<mxCell id="` + strings.Repeat("a", 201) + `"/>`) },
+	"an id with a control":     func(testing.TB) string { return boardOf(`<mxCell parent="a&#x9;b"/>`) },
+	"an id with a bracket":     func(testing.TB) string { return boardOf(`<mxCell id="a&lt;b"/>`) },
+	"a background with an address": func(testing.TB) string {
+		return strings.Replace(boardOf(""), `shadow="0"`, `shadow="0" background="url(x.png)"`, 1)
+	},
+	"a style with a control": func(testing.TB) string {
+		return strings.Replace(boardOf(vertex("2", "", "a=b~")), "~", "&#x9;", 1)
+	},
+	"an address without a scheme":  func(testing.TB) string { return boardOf(vertex("2", "", "foo=//t.example")) },
+	"an address encoded too often": func(testing.TB) string { return boardOf(vertex("2", "", "foo=%2525252541")) },
+	"an indicator picture from elsewhere": func(testing.TB) string {
+		return boardOf(vertex("2", "", "indicatorImage=https://t.example/a.png"))
+	},
+	"a background picture from elsewhere": func(testing.TB) string {
+		return boardOf(vertex("2", "", "backgroundImage=https://t.example/a.png"))
+	},
+	"html written as 01":  func(testing.TB) string { return boardOf(vertex("2", "", "html=01")) },
+	"html written as 1.0": func(testing.TB) string { return boardOf(vertex("2", "", "html=1.0")) },
+}
+
+// stencilOf is a board whose one cell draws the custom shape given.
+func stencilOf(t testing.TB, shape string) string {
+	return boardOf(vertex("2", "", "shape=stencil("+compressed(t, shape)+")"))
+}
+
+// refusalReasons is what the answer for each refused board must say, so that no case passes
+// because of another check than the one it is about.
+var refusalReasons = map[string]string{
+	"a document type declaration": "no document type", "an entity declaration": "no document type",
+	"an undeclared entity": "not XML", "a processing instruction": "processing instructions",
+	"no mxfile": "one mxfile element", "two roots": "one mxfile element", "text after the root": "no text between",
+	"text between elements": "no text between", "an element not listed": "unknown element",
+	"an element out of place": "cannot contain", "a namespaced element": "unknown element",
+	"a prefixed element": "unknown element", "a namespace declaration": "names a namespace",
+	"a declared namespace": "names a namespace", "a namespaced attribute": "names a namespace",
+	"a duplicate attribute": "twice", "a geometry under another name": "cannot be",
+	"a number that is none": "must be a number", "a number that is not one": "must be a number",
+	"a number without an end": "must be a number", "an outside picture": "a picture of a board",
+	"a protocol-relative one": "a picture of a board", "a relative one elsewhere": "a picture of a board",
+	"a library path upwards": "a picture of a board", "another font source": "load a font",
+	"the font address in another key": "holds an address", "an address encoded twice": "holds an address",
+	"an address with a backslash": "holds an address", "a url function": "holds an address",
+	"a script scheme": "holds an address", "a picture that is none": "a picture of a board",
+	"a picture of another type": "a picture of a board", "a picture that is no base64": "a picture of a board",
+	"an SVG that is none": "a picture of a board", "a picture over 2 MiB": "a picture of a board",
+	"a stencil with a picture": "holds a picture", "a stencil with a picture of its own folder": "holds a picture",
+	"a stencil that cannot be read": "cannot be unpacked", "a stencil over 64 KiB": "larger than 64 KiB",
+	"a stencil that unpacks past its limit": "cannot be unpacked", "a stencil with a document type": "document type declaration",
+	"a stencil with an address": "holds an address", "a stencil that is not XML": "not XML",
+	"a label over 10000 characters": "at most 10000", "more than 50 pages": "1 to 50 pages",
+	"more than 20000 cells": "at most 20000 cells", "a board over the limit": "larger than the limit",
+	"a board whose stored form is over the limit":     "larger than the limit",
+	"a compressed diagram that inflates past the cap": "larger than the limit",
+	"compressed diagrams that together pass the cap":  "larger than the limit",
+	"a compressed diagram inside a compressed one":    "one mxGraphModel element",
+	"a hostile element inside a compressed diagram":   "unknown element",
+	"a diagram that is text":                          "cannot be read", "a diagram that is both": "either compressed or not",
+	"two models in a diagram": "holds one drawing", "no diagram": "1 to 50 pages", "another character set": "not XML",
+	"a broken document": "not XML", "an input over the limit": "larger than the limit",
+	"bytes that are not UTF-8": "not valid UTF-8", "too many attributes": "at most 100 attributes",
+	"two roots in a drawing": "a drawing has one root", "two cells in a shape": "has one cell",
+	"an id that is too long": "an id of the board", "an id with a control": "an id of the board",
+	"an id with a bracket": "an id of the board", "a background with an address": "the background of a page",
+	"a style with a control": "control characters", "an address without a scheme": "holds an address",
+	"an address encoded too often": "holds an address", "an indicator picture from elsewhere": "a picture of a board",
+	"a background picture from elsewhere": "a picture of a board", "html written as 01": "0 or 1",
+	"html written as 1.0": "0 or 1",
 }
 
 // TestABoardBombIsNotReadToItsEnd measures what the gate allocates for a page that inflates far
@@ -201,9 +294,15 @@ func mustBase64(s string) []byte {
 func TestTheBoardGateRefuses(t *testing.T) {
 	for name, board := range refusedBoards {
 		t.Run(name, func(t *testing.T) {
-			if out, err := document.NormalizeBoard(board(t)); err == nil {
+			reason, named := refusalReasons[name]
+			if !named {
+				t.Fatal("the case names no reason")
+			}
+			out, err := document.NormalizeBoard(board(t))
+			if err == nil {
 				t.Fatalf("taken: %.300s", out)
 			}
+			wantRefusal(t, err, reason)
 		})
 	}
 }
@@ -389,7 +488,7 @@ func boardDocument(t *testing.T, xml string) []byte {
 
 // Every path that stores a document passes the board through its gate, and search reads it.
 func TestTheDocumentGatePassesABoardThroughItsOwn(t *testing.T) {
-	for _, gate := range []func([]byte) (document.Node, error){document.Normalize, document.NormalizeWorking} {
+	for _, gate := range []func([]byte) (document.Node, error){document.Normalize} {
 		if _, err := gate(boardDocument(t, boardOf(vertex("2", "", "image=https://t.example/a.png")))); err == nil {
 			t.Fatal("a hostile board passed the document gate")
 		}
@@ -470,6 +569,7 @@ func offTheList(board string) error {
 // its own output, and its output parses into nothing off the lists.
 func FuzzNormalizeBoard(f *testing.F) {
 	f.Add(boardOf(vertex("2", "Note", boardNoteStyle)))
+	f.Add(boardOf(htmlCell("<b>" + strings.Repeat(`"`, 3000) + "</b>")))
 	f.Add(boardOf(htmlCell(`<p onclick=x>a<table><li><a href="javascript:x">b</a></table><math><style>`)))
 	f.Add(`<mxfile><diagram>` + compressed(f, emptyModel) + `</diagram></mxfile>`)
 	f.Add(boardOf(`<object id="2" label="a" x="&lt;b&gt;"><mxCell style="html=1" vertex="1"/></object>`))
@@ -498,4 +598,44 @@ func FuzzNormalizeBoard(f *testing.F) {
 		}
 		_ = document.BoardPages(out)
 	})
+}
+
+// What a label keeps is listed: each of these is cleaned by one rule of its own.
+func TestTheBoardGateCleansEachPartOfALabel(t *testing.T) {
+	picture := "data:image/png;base64," + boardPNG
+	for name, c := range map[string]struct{ label, gone, stays string }{
+		"an attribute holding an address": {`<img src="` + picture + `" alt="https://t.example/x">`, "t.example", "img"},
+		"a target that is not a new one":  {`<a href="https://example.org/a" target="_top">a</a>`, "_top", "href"},
+		"a property that is not listed":   {`<b style="position: fixed; color: red">a</b>`, "position", "color: red"},
+		"a function that is not listed":   {`<b style="width: calc(1px); color: red">a</b>`, "calc", "color: red"},
+		"a comment in a style":            {`<b style="color: red /*x; width: 1px">a</b>`, "/*", "width: 1px"},
+		"characters no value has":         {`<b style="color: a=b; width: 1px">a</b>`, "a=b", "width: 1px"},
+		"a form that reads another way":   {`<h1><listing><h1>word</h1></h1>`, "h1", "word"},
+		"a reference to a control":        {`<b>a&#1;b</b>`, "\x01", "ab"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := document.NormalizeBoard(boardOf(htmlCell(c.label)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, value, _ := strings.Cut(out, `value="`)
+			value, _, _ = strings.Cut(value, `"`)
+			if strings.Contains(value, c.gone) || !strings.Contains(value, c.stays) {
+				t.Errorf("%s became %s", c.label, value)
+			}
+			if again, err := document.NormalizeBoard(out); err != nil || again != out {
+				t.Errorf("a second pass: %v", err)
+			}
+		})
+	}
+}
+
+func TestALinkToAPageWithAnIDThatIsNoneIsDropped(t *testing.T) {
+	out, err := document.NormalizeBoard(boardOf(`<object id="2" label="a" link="data:page/id,a b"><mxCell vertex="1" parent="1"/></object>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "link=") {
+		t.Errorf("the link stays: %s", out)
+	}
 }

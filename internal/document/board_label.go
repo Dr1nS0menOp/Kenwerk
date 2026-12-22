@@ -14,15 +14,19 @@ import (
 )
 
 var (
-	// tagOpening finds markup in a value that is not known to be drawn as HTML.
-	tagOpening = regexp.MustCompile(`<[a-zA-Z!/?][^<>]*>`)
+	// markupOpening is what an HTML parser reads as the start of something: an element, its
+	// end or a comment. It need not be closed within the value.
+	markupOpening = regexp.MustCompile(`<[a-zA-Z!/?]`)
 	// pictureData is a picture inside a label, which does not count as text.
-	pictureData = regexp.MustCompile(`data:image/[^"'\s>]*`)
-	styleValue  = regexp.MustCompile(`^[a-zA-Z0-9 #%.,()'"+*/_!:-]*$`)
-	styleCall   = regexp.MustCompile(`([a-z-]*)\(`)
+	pictureData = regexp.MustCompile(`data:image/[^"'\s<>]*`)
+	// pictureSource is such a picture as the gate writes it; a quote in the words of a label is
+	// written as &#34;, so words cannot look like it.
+	pictureSource = regexp.MustCompile(`src="data:image/[^"]*"`)
+	styleValue    = regexp.MustCompile(`^[a-zA-Z0-9 #%.,()'"+*/_!:-]*$`)
+	styleCall     = regexp.MustCompile(`([a-z-]*)\(`)
 )
 
-func holdsTag(s string) bool { return tagOpening.MatchString(s) }
+func opensMarkup(s string) bool { return markupOpening.MatchString(s) }
 
 // The elements a label keeps. Others are left out and their words kept, except those of
 // droppedElements, which go with everything in them.
@@ -62,25 +66,46 @@ var styleProperties = []string{"background", "background-color", "border", "bord
 var styleFunctions = []string{"", "rgb", "rgba", "hsl", "hsla", "light-dark"}
 
 // cleanBoardLabel checks the length of a text of a shape and, when it is drawn as HTML, keeps
-// only the listed elements and attributes.
+// only the listed elements and attributes. What it gives back passes it unchanged.
 func cleanBoardLabel(label string, isHTML bool) (string, error) {
-	if utf8.RuneCountInString(pictureData.ReplaceAllString(label, "")) > maxBoardText {
-		return "", fmt.Errorf("a text of the board has at most %d characters", maxBoardText)
+	drawn := isHTML && opensMarkup(label)
+	// Checked before cleaning, so that the parser is never given more.
+	if err := checkLabelLength(label, pictureData, drawn); err != nil {
+		return "", err
 	}
 	if !isHTML || !strings.Contains(label, "<") {
 		return label, nil
 	}
-	clean := cleanLabelHTML(label)
+	clean := xmlText(cleanLabelHTML(label))
 	// A browser can read what was written back in another way than it was built, so the clean
 	// form has to stay the same when it is read again. One that does not is kept as words.
-	again := cleanLabelHTML(clean)
-	if again != clean {
-		if cleanLabelHTML(again) != again {
-			return html.EscapeString(labelWords(clean)), nil
-		}
-		clean = again
+	if cleanLabelHTML(clean) != clean {
+		clean = html.EscapeString(labelWords(clean))
 	}
-	return clean, nil
+	// Cleaning can write a text longer than it was, a quote as &#34; for one.
+	return clean, checkLabelLength(clean, pictureSource, opensMarkup(clean))
+}
+
+// checkLabelLength counts the characters of a label; in one drawn as HTML a picture that
+// matches picture does not count.
+func checkLabelLength(label string, picture *regexp.Regexp, drawn bool) error {
+	if drawn {
+		label = picture.ReplaceAllString(label, "")
+	}
+	if utf8.RuneCountInString(label) > maxBoardText {
+		return fmt.Errorf("a text of the board has at most %d characters", maxBoardText)
+	}
+	return nil
+}
+
+// xmlText leaves out the characters XML cannot hold: an HTML reference can name one.
+func xmlText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 func cleanLabelHTML(label string) string {
@@ -110,7 +135,8 @@ func keptLabelNodes(node *html.Node) []*html.Node {
 	default:
 		return nil
 	}
-	if node.Namespace != "" || slices.Contains(droppedElements, node.Data) {
+	// Only svg and math open another namespace, and both are on the list.
+	if slices.Contains(droppedElements, node.Data) {
 		return nil
 	}
 	var children []*html.Node
@@ -134,7 +160,7 @@ func keptLabelNodes(node *html.Node) []*html.Node {
 func keptLabelAttributes(node *html.Node) []html.Attribute {
 	var out []html.Attribute
 	for _, a := range node.Attr {
-		if a.Namespace != "" || !slices.Contains(labelAttributes, a.Key) && !slices.Contains(labelElementAttributes[node.Data], a.Key) {
+		if !slices.Contains(labelAttributes, a.Key) && !slices.Contains(labelElementAttributes[node.Data], a.Key) {
 			continue
 		}
 		ok := true
@@ -175,8 +201,8 @@ func cleanStyleAttribute(style string) string {
 }
 
 func safeStyleValue(value string) bool {
-	// No backslash, so a function cannot be spelled with an escape, and no "//" or comment.
-	if !styleValue.MatchString(value) || strings.Contains(value, "//") || strings.Contains(value, "/*") || looksLikeAddress(value) {
+	// No backslash, so a function cannot be spelled with an escape, and no comment.
+	if !styleValue.MatchString(value) || strings.Contains(value, "/*") || looksLikeAddress(value) {
 		return false
 	}
 	for _, call := range styleCall.FindAllStringSubmatch(strings.ToLower(value), -1) {
