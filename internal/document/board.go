@@ -493,7 +493,7 @@ func (c *boardCleaner) cell(e *boardElement) error {
 	style, _ := e.attr("style")
 	for i := range e.attrs {
 		if e.attrs[i].Name.Local == "value" {
-			label, err := cleanBoardLabel(e.attrs[i].Value, isHTMLStyle(style))
+			label, err := cleanBoardLabel(e.attrs[i].Value, isHTMLStyle(style), c.filling())
 			if err != nil {
 				return err
 			}
@@ -546,12 +546,27 @@ func (c *boardCleaner) shapeData(name, value string) (clean string, keep bool, e
 	isText := strings.HasPrefix(name, "label") || strings.HasPrefix(name, "tooltip")
 	// Nothing that is put into a text is part of its markup.
 	if c.placeholders && !isText {
-		clean, err = cleanBoardLabel(placeholderEscapes.Replace(value), false)
+		clean, err = cleanBoardLabel(placeholderEscapes.Replace(value), false, c.filling())
 		return clean, true, err
 	}
-	clean, err = cleanBoardLabel(value, opensMarkup(value) || c.placeholders && isText)
+	// A text without markup is kept as it is written, so its quotes are escaped here.
+	if c.placeholders && !opensMarkup(value) {
+		value = quoteEscapes.Replace(value)
+	}
+	clean, err = cleanBoardLabel(value, opensMarkup(value) || c.placeholders && isText, c.filling())
 	return clean, true, err
 }
+
+// filling says what draw.io does with the texts of this drawing.
+func (c *boardCleaner) filling() textFilling {
+	if c.placeholders {
+		return textsFilled
+	}
+	return textsAsWritten
+}
+
+// quoteEscapes writes quotes as characters that only show.
+var quoteEscapes = strings.NewReplacer(`"`, "&#34;", "'", "&#39;")
 
 // placeholderEscapes writes the characters an element is made of as ones that only show.
 var placeholderEscapes = strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;")

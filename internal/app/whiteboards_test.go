@@ -267,3 +267,31 @@ func TestABundleCannotPutAWhiteboardUnderDocumentControl(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A comment of a bundle is a text: one that is a board stays out.
+func TestACommentOfABundleHoldsNoBoard(t *testing.T) {
+	e, admin, owner, space := bundleSetup(t)
+	raw, err := json.Marshal(boardText("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.sql(`UPDATE comments SET body = $1`, raw)
+	status, got := admin.post("/api/v1/admin/bundles?filename=b.zip", bundleOf(t, owner, space))
+	if status != http.StatusAccepted {
+		t.Fatalf("%d %v", status, got)
+	}
+	e.runJobs()
+	id := got["id"].(string)
+	admin.ok("PUT", "/api/v1/imports/"+id+"/mapping", map[string]any{"space_key": "COPY"})
+	if done := admin.carryOut(id); done["state"] != "done" {
+		t.Fatalf("%+v", done)
+	}
+	var comments int
+	if err := e.app.Pool().QueryRow(context.Background(), `SELECT count(*) FROM comments c JOIN spaces s ON s.id = c.space_id
+		WHERE s.key = 'COPY'`).Scan(&comments); err != nil {
+		t.Fatal(err)
+	}
+	if comments != 0 {
+		t.Errorf("%d comments came in", comments)
+	}
+}

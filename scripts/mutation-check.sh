@@ -7320,7 +7320,7 @@ mutate "a custom shape of a board names a picture" internal/document/board_style
 mutate "a compressed page inflates without a limit" internal/document/board.go \
   's.replace("io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(raw)), int64(limit)+1))", "io.ReadAll(flate.NewReader(bytes.NewReader(raw)))")' $boards -run '^(TestABoardBombIsNotReadToItsEnd)$'
 mutate "a page takes a board" internal/pages/kinds.go \
-  's.replace("if kind != KindWhiteboard \x26\x26 document.HasBoard(doc) {", "if false {")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+  's.replace("if kind != KindWhiteboard \x26\x26 document.HasBoard(doc) {", "if false {")' ./internal/pages/ -run '^(TestOnlyAWhiteboardTakesABoard)$'
 mutate "a whiteboard is published like a page" internal/pages/versions.go \
   's.replace("\t\tif p.Kind == KindWhiteboard {\n\t\t\treturn errWhiteboardText()\n\t\t}", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a whiteboard takes a draft" internal/pages/kinds.go \
@@ -7414,16 +7414,34 @@ mutate "a cleaned label is of any length" internal/document/board_label.go \
   's.replace("return clean, checkLabelLength(clean, pictureSource, opensMarkup(clean))", "return clean, nil")' $boards -run '^(TestALabelOfQuotesPassesTheGateAgainOrNotAtAll)$'
 mutate "a picture address in plain words does not count" internal/document/board_label.go \
   's.replace("drawn := isHTML \x26\x26 opensMarkup(label)", "drawn := true")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
+mutate "an attribute of a label holds a placeholder" internal/document/board_label.go \
+  's.replace("if ok \x26\x26 (a.Key == \"style\" || filling.mayHold(a.Val)) {", "if ok {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "a style declaration holds a placeholder" internal/document/board_label.go \
+  's.replace(" || !filling.mayHold(value) {", " {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "two percentages in a style are a placeholder" internal/document/board_label.go \
+  's.replace("a.Key == \"style\" || ", "")' $boards -run '^(TestPlaceholdersInTextsAndPlainPercentagesStay)$'
+mutate "an attribute opens a date mask" internal/document/board_label.go \
+  's.replace(" \x26\x26 !strings.Contains(value, dateMaskOpening)", "")' $boards -run '^(TestAnAttributeThatOpensADateMaskIsDropped)$'
+mutate "a date mask reaches over an element" internal/document/board_label.go \
+  's.replace("clean = withoutMasksOverMarkup(clean)", "_ = withoutMasksOverMarkup")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "a date mask with its sign twice stays one" internal/document/board_label.go \
+  's.replace("for strings.Contains(label, dateMaskOpening) {", "if true {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "percent signs are dropped without placeholders" internal/document/board_label.go \
+  's.replace("f == textsAsWritten || ", "")' $boards -run '^(TestADrawingWithoutPlaceholdersKeepsItsPercentSigns)$'
+mutate "a text without markup keeps its quotes under placeholders" internal/document/board.go \
+  's.replace("value = quoteEscapes.Replace(value)", "_ = quoteEscapes")' $boards -run '^(TestQuotesOfATextWithoutMarkupAreEscapedWherePlaceholdersAreUsed)$'
+mutate "a comment of a bundle holds a board" internal/exchange/bundlein.go \
+  's.replace("document.NormalizeText(", "document.Normalize(")' $app -run '^(TestACommentOfABundleHoldsNoBoard)$'
 mutate "markup after a picture address does not count" internal/document/board_label.go \
   's.replace("s<>]*`)", "s]*`)")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
 mutate "a label that reads another way is kept" internal/document/board_label.go \
-  's.replace("if cleanLabelHTML(clean) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("if cleanLabelHTML(clean, filling) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label holds a character XML cannot" internal/document/board_label.go \
-  's.replace("xmlText(cleanLabelHTML(label))", "cleanLabelHTML(label)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("xmlText(cleanLabelHTML(label, filling))", "cleanLabelHTML(label, filling)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "an attribute of a label holds an address" internal/document/board_label.go \
-  's.replace("ok = !looksLikeAddress(a.Val)", "ok = true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("return a.Val, !looksLikeAddress(a.Val)", "return a.Val, true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label link opens any target" internal/document/board_label.go \
-  's.replace("ok = a.Val == \"_blank\"", "ok = true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("return a.Val, a.Val == \"_blank\"", "return a.Val, true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label takes any style property" internal/document/board_label.go \
   's.replace("!slices.Contains(styleProperties, property) || ", "")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label style calls any function" internal/document/board_label.go \
