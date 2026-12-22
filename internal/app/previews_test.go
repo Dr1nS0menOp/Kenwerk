@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/kenwerk/kenwerk/internal/config"
+	"github.com/kenwerk/kenwerk/internal/storage"
 )
 
 // keptPreview is an office file on a page, with a helper that counts its conversions, and the
@@ -24,12 +27,19 @@ type keptPreview struct {
 	calls    *atomic.Int32
 }
 
+const keptPreviewContent = "word content for the tag"
+
 func newKeptPreview(t *testing.T) keptPreview {
 	t.Helper()
-	e := newEnv(t)
+	return newKeptPreviewWith(t, func(*config.Config) {})
+}
+
+func newKeptPreviewWith(t *testing.T, configure func(*config.Config)) keptPreview {
+	t.Helper()
+	e := newEnvWith(t, configure)
 	owner, _, viewer, space := e.team("PVW")
 	page := owner.page(space, nil, "P", "x")
-	report := owner.file(page, "report.docx", "word content for the tag")
+	report := owner.file(page, "report.docx", keptPreviewContent)
 	calls := &atomic.Int32{}
 	helper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -152,5 +162,77 @@ func TestAnOfficePreviewIsMadeOncePerVersionAndDroppedWhenUnused(t *testing.T) {
 	}
 	if n := calls.Load(); n != 3 {
 		t.Fatalf("a PDF nothing used must be gone after a purge: %d", n)
+	}
+}
+
+// earlierPreview is an office file with the helper of newKeptPreview, and the keys of its PDF in the form
+// of the previous release and in this one.
+type earlierPreview struct {
+	keptPreview
+	dataDir, hash, earlier, current string
+}
+
+func newEarlierPreview(t *testing.T) earlierPreview {
+	t.Helper()
+	var dataDir string
+	p := newKeptPreviewWith(t, func(c *config.Config) { dataDir = c.DataDir })
+	sum := sha256.Sum256([]byte(keptPreviewContent))
+	hash := hex.EncodeToString(sum[:])
+	return earlierPreview{keptPreview: p, dataDir: dataDir, hash: hash,
+		earlier: "previews/" + hash + "-pdf", current: "previews/" + hash + "-pdf2"}
+}
+
+// putEarlier keeps a PDF as a node of the previous release does.
+func (p earlierPreview) putEarlier(t *testing.T) {
+	t.Helper()
+	if _, err := p.e.app.StoreGuard().Put(context.Background(), p.earlier, strings.NewReader("%PDF-old"), 100); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cleanUp runs the daily job two days on, and fails the test unless the earlier PDF is gone.
+func (p earlierPreview) cleanUp(t *testing.T) {
+	t.Helper()
+	ageStoredFiles(t, p.dataDir)
+	if err := p.e.app.Exchange().PurgePreviews(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.e.app.StoreGuard().Open(context.Background(), p.earlier); err != storage.ErrNotFound {
+		t.Errorf("the PDF of the earlier form after the clean-up: %v", err)
+	}
+}
+
+// A PDF of the earlier form is not shown any more, from the store or from a browser: opening the file
+// makes it again, once.
+func TestAPreviewOfTheEarlierFormIsMadeAgainWhenTheFileIsOpened(t *testing.T) {
+	p := newEarlierPreview(t)
+	p.putEarlier(t)
+	p.get(t, 200, "%PDF-made", "If-None-Match", `W/"`+p.hash+`-pdf"`)
+	p.get(t, 200, "%PDF-made")
+	if n := p.calls.Load(); n != 1 {
+		t.Errorf("the helper was asked %d times, want 1", n)
+	}
+}
+
+// The clean-up converts nothing, takes the PDFs of the earlier form, also one that a node of the previous
+// release writes after a first run, and leaves the file and its new PDF.
+func TestTheCleanUpTakesEarlierPreviewsAndLeavesTheFileAndItsNewOne(t *testing.T) {
+	p := newEarlierPreview(t)
+	p.putEarlier(t)
+	p.cleanUp(t)
+	if n := p.calls.Load(); n != 0 {
+		t.Fatalf("the clean-up had %d files converted", n)
+	}
+	p.get(t, 200, "%PDF-made")
+	p.putEarlier(t)
+	p.cleanUp(t)
+	kept, err := p.e.app.StoreGuard().Open(context.Background(), p.current)
+	if err != nil {
+		t.Fatalf("the new PDF after the clean-up: %v", err)
+	}
+	_ = kept.Close()
+	content := strings.TrimSuffix(p.address, "preview.pdf") + "content"
+	if resp, body := p.e.do(p.viewer.c, http.MethodGet, content, ""); resp.StatusCode != 200 || body != keptPreviewContent {
+		t.Errorf("the file itself after the clean-up: %d %q", resp.StatusCode, body)
 	}
 }

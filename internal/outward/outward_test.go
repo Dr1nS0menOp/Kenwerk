@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"testing"
+	"time"
 )
 
 // ownService is a service for an installation at address, which needs no database: an address
@@ -250,5 +251,86 @@ func TestHostsAreNamesOnly(t *testing.T) {
 	}
 	if got, err := cleanHost(" Hooks.Example.COM "); err != nil || got != "hooks.example.com" {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+// Ranges that carry another address inside them, or that were given up, are not the open internet;
+// nor is the address of a platform's own services, whatever range it is in.
+func TestAddressesThatLeadElsewhereAreNotPublic(t *testing.T) {
+	for _, s := range []string{
+		"64:ff9b::808:808", "64:ff9b:1::1", "64:ff9b:1:ffff::1", "2002::1", "2002:808:808::1", "2001::1", "2001:0:808:808::1",
+		"fec0::1", "feff::1", "168.63.129.16", "::ffff:168.63.129.16", "100.100.100.200",
+		"fec0::1%eth0", "2002:808:808::1%eth0", "64:ff9b::808:808%eth0", "::8.8.8.8", "::2", "::8.8.8.8%eth0",
+	} {
+		if (Options{}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was allowed", s)
+		}
+	}
+	for _, s := range []string{"64:ff9b:2::1", "::1:0:0", "2003::1", "2001:1::1", "2001:4860:4860::8888", "168.63.129.15", "168.63.129.17"} {
+		if !(Options{}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused", s)
+		}
+	}
+}
+
+// platformForms are link-local addresses and those of the platforms' own services, in every
+// form that reaches them.
+var platformForms = []string{
+	"169.254.169.254", "169.254.170.2", "169.254.0.1", "169.254.255.254", "fe80::1", "fe80::1%eth0", "febf::1",
+	"::ffff:169.254.169.254", "168.63.129.16", "::ffff:168.63.129.16", "100.100.100.200",
+	"fd00:ec2::254", "fd00:ec2::23", "fd20:ce::254", "fd00:c1::a9fe:a9fe", "fd00:42::42", "fd00:ec2::254%eth0",
+	"64:ff9b::a9fe:a9fe", "64:ff9b::a9fe:a9fe%eth0", "64:ff9b::a83f:8110", "2002:a9fe:a9fe::1",
+	"64:ff9b:1::a9fe:a9fe", "64:ff9b:1:a83f:81:1000::", "64:ff9b:1:a9fe:a9:fe00::", "64:ff9b:1:a9:fe:a9fe::", "64:ff9b:1:0:a9:fea9:fe00:0",
+}
+
+// A setting for private networks opens the operator's own network, never the link-local range or
+// the services of the platform the server runs on.
+func TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays(t *testing.T) {
+	for _, o := range []Options{{}, {AllowPrivate: true}, newMachine().options(true)} {
+		for _, s := range platformForms {
+			if o.Allows(netip.MustParseAddr(s)) {
+				t.Errorf("%s was allowed (private %v)", s, o.AllowPrivate)
+			}
+		}
+	}
+	dial := Options{AllowPrivate: true}.Dialer(time.Second)
+	if err := dial.Control("tcp", "169.254.169.254:80", nil); !errors.Is(err, ErrRefused) {
+		t.Errorf("the dialer let a link-local address through: %v", err)
+	}
+	for _, s := range []string{"10.1.2.3", "172.16.0.9", "192.168.1.1", "100.64.0.1", "fd12::9", "fd00:ec2::1", "127.0.0.1", "::1",
+		"64:ff9b::a01:203", "64:ff9b:1::a01:203", "2002:a01:203::1", "8.8.8.8"} {
+		if !(Options{AllowPrivate: true}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused although private addresses are allowed", s)
+		}
+	}
+}
+
+// An IPv4-compatible address reaches nothing that is in use, so no options open it; the loopback of IPv6,
+// which lies in the same range, stays open to the mail server.
+func TestAnIPv4CompatibleAddressIsRefusedWhateverPrivateSays(t *testing.T) {
+	for _, s := range []string{"::2", "::10.1.2.3", "::169.254.169.254", "::8.8.8.8", "::10.1.2.3%eth0"} {
+		if (Options{AllowPrivate: true}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was allowed", s)
+		}
+	}
+	for _, s := range []string{"::1", "::", "::1%lo"} {
+		if !(Options{AllowPrivate: true}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused although private addresses are allowed", s)
+		}
+	}
+}
+
+// The internal network of one connection does not hold them either.
+func TestAConnectionOnTheInternalNetworkNeverReachesThePlatformsAddresses(t *testing.T) {
+	for _, allowPrivate := range []bool{false, true} {
+		s := connectionService(t, allowPrivate)
+		for _, base := range []string{"https://cloud.internal.example", "http://cloud.internal.example"} {
+			c := s.connection(mustURL(t, base), true)
+			for _, a := range platformForms {
+				if c.allows(netip.MustParseAddr(a)) {
+					t.Errorf("%s was allowed for %s (private %v)", a, base, allowPrivate)
+				}
+			}
+		}
 	}
 }

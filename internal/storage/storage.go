@@ -145,6 +145,9 @@ func (d *Disk) Put(ctx context.Context, key string, r io.Reader, maxBytes int64)
 	return Object{Size: n, SHA256: h.Sum(nil)}, nil
 }
 
+// contextReader ends with the error of its context once that is done. A source that fails because its
+// context ended, such as the body of a request the browser gave up on, gives the context's error too, so
+// the caller can tell that from a fault.
 type contextReader struct {
 	ctx context.Context
 	r   io.Reader
@@ -154,7 +157,11 @@ func (c contextReader) Read(p []byte) (int, error) {
 	if err := c.ctx.Err(); err != nil {
 		return 0, err
 	}
-	return c.r.Read(p)
+	n, err := c.r.Read(p)
+	if err != nil && err != io.EOF && c.ctx.Err() != nil {
+		return n, c.ctx.Err()
+	}
+	return n, err
 }
 
 // Open opens an object for reading.

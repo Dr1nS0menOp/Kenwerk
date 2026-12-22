@@ -47,8 +47,17 @@ func (s *Service) OfficeAvailable() bool {
 }
 
 // OfficeToPDF sends a file to the helper and hands the PDF to write. The helper only gets
-// the extension, which it needs to read the file, and not the name someone gave it.
+// the extension, which it needs to read the file, and not the name someone gave it. When parent ended,
+// such as by a reader who left, a failure is the error of parent and not one of the helper.
 func (s *Service) OfficeToPDF(parent context.Context, filename string, file io.Reader, write func(pdf io.Reader) error) error {
+	err := s.convertOffice(parent, filename, file, write)
+	if err != nil && parent.Err() != nil {
+		return parent.Err()
+	}
+	return err
+}
+
+func (s *Service) convertOffice(parent context.Context, filename string, file io.Reader, write func(pdf io.Reader) error) error {
 	route, ok := s.inForce().officeHelper()
 	if !ok {
 		return apperr.Conflict("no_preview", "No helper is connected to open this file as a PDF.")
@@ -81,5 +90,25 @@ func (s *Service) OfficeToPDF(parent context.Context, filename string, file io.R
 	if resp.StatusCode != http.StatusOK {
 		return apperr.Invalid("The PDF helper could not read this file. Try again later, or ask an administrator.")
 	}
-	return write(resp.Body)
+	pdf := &helperAnswer{body: resp.Body}
+	err = write(pdf)
+	if pdf.broke {
+		return apperr.Invalid("The PDF helper stopped before the whole PDF arrived. Try again later, or ask an administrator.")
+	}
+	return err
+}
+
+// helperAnswer is the body a helper sends, and remembers whether reading it failed, so a helper that
+// broke off is told from a store that could not keep the PDF. Only io.EOF itself is its end.
+type helperAnswer struct {
+	body  io.Reader
+	broke bool
+}
+
+func (a *helperAnswer) Read(p []byte) (int, error) {
+	n, err := a.body.Read(p)
+	if err != nil && err != io.EOF {
+		a.broke = true
+	}
+	return n, err
 }

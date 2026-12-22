@@ -49,7 +49,7 @@ func newMachine() *machineWith {
 func TestTheAddressesOfTheMachinesOwnInterfacesAreRefusedWhateverPrivateSays(t *testing.T) {
 	for _, allowPrivate := range []bool{false, true} {
 		o := newMachine().options(allowPrivate)
-		for _, own := range []string{"192.0.2.7", "10.9.8.7", "2001:db8::7", "fe80::7", "::ffff:192.0.2.7", "fe80::7%eth0"} {
+		for _, own := range []string{"192.0.2.7", "10.9.8.7", "2001:db8::7", "fe80::7", "::ffff:192.0.2.7", "fe80::7%eth0", "2001:db8::7%eth0"} {
 			if o.Allows(netip.MustParseAddr(own)) {
 				t.Errorf("%s, an address of this machine, was allowed (private %v)", own, allowPrivate)
 			}
@@ -67,12 +67,32 @@ func TestTheAddressesOfTheMachinesOwnInterfacesAreRefusedWhateverPrivateSays(t *
 // call to any of them to the machine, and some systems treat them so.
 func TestTheWholeOfTheThisNetworkRangesIsRefusedWhateverPrivateSays(t *testing.T) {
 	o := newMachine().options(true)
-	for _, a := range []string{"0.0.0.0", "0.1.2.3", "0.255.255.255", "::", "::2", "::1.2.3.4", "::ffff:0.1.2.3"} {
+	for _, a := range []string{"0.0.0.0", "0.1.2.3", "0.255.255.255", "::", "::2", "::1.2.3.4", "::ffff:0.1.2.3", "::1.2.3.4%eth0"} {
 		if o.Allows(netip.MustParseAddr(a)) {
 			t.Errorf("%s was allowed", a)
 		}
 	}
 	for _, a := range []string{"1.0.0.1", "10.1.2.3", "::1:0:0", "2606:4700::1111"} {
+		if !o.Allows(netip.MustParseAddr(a)) {
+			t.Errorf("%s was refused", a)
+		}
+	}
+}
+
+// An IPv6 address that carries an address of this machine is refused as that address is, and one that
+// carries another address is not.
+func TestAnAddressThatCarriesOneOfThisMachineIsRefusedWhateverPrivateSays(t *testing.T) {
+	o := newMachine().options(true)
+	for _, a := range []string{
+		"2002:c000:207::1", "2002:7f00:1::1", "2002::1", "2002:a09:807::1%eth0",
+		"64:ff9b::192.0.2.7", "64:ff9b::10.9.8.7", "64:ff9b::127.0.0.1", "64:ff9b::0.0.0.0", "64:ff9b::10.9.8.7%eth0",
+		"64:ff9b:1::10.9.8.7", "64:ff9b:1::127.0.0.1", "64:ff9b:1:a09:8:700::", "64:ff9b:1:a:9:807::", "64:ff9b:1:0:a:908:700:0",
+	} {
+		if o.Allows(netip.MustParseAddr(a)) {
+			t.Errorf("%s was allowed", a)
+		}
+	}
+	for _, a := range []string{"2002:a09:808::1", "64:ff9b::10.9.8.8", "64:ff9b:1::10.9.8.8", "64:ff9b:1::10.1.2.3"} {
 		if !o.Allows(netip.MustParseAddr(a)) {
 			t.Errorf("%s was refused", a)
 		}
@@ -88,7 +108,8 @@ func TestALiteralAddressOfTheMachineIsRefusedAsAnAddressToCall(t *testing.T) {
 	}
 	s := NewService(nil, newMachine().options(false))
 	s.ownHost, _ = canonicalHost(public.Hostname())
-	for _, address := range []string{"https://192.0.2.7/x", "https://[::ffff:192.0.2.7]/x", "https://[2001:db8::7]/x", "https://0.9.9.9/x"} {
+	for _, address := range []string{"https://192.0.2.7/x", "https://[::ffff:192.0.2.7]/x", "https://[2001:db8::7]/x", "https://0.9.9.9/x",
+		"https://[::9.9.9.9]/x", "https://[::9.9.9.9%25eth0]/x"} {
 		if _, err := s.parseTarget(address); err == nil || err.Error() != errOwnOrigin().Error() {
 			t.Errorf("%s: got %v, want the refusal of the machine itself", address, err)
 		}

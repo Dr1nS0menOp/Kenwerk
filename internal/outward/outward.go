@@ -146,25 +146,101 @@ var thisNetwork = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8"), netip.MustP
 // isLoopbackOrUnspecified says whether a is in the loopback range, or in a range that names no
 // machine but this one.
 func isLoopbackOrUnspecified(a netip.Addr) bool {
-	a = a.Unmap()
+	a = plainAddress(a)
 	return a.IsLoopback() || slices.ContainsFunc(thisNetwork, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // isPublic refuses every kind of address that is not on the open internet.
 func isPublic(a netip.Addr) bool {
-	a = a.Unmap()
-	return a.IsValid() && a.IsGlobalUnicast() && !a.IsPrivate() && !a.IsLoopback() && !a.IsLinkLocalUnicast() &&
+	a = plainAddress(a)
+	return a.IsValid() && a.IsGlobalUnicast() && !a.IsPrivate() && !a.IsLoopback() && !isLinkLocalOrPlatform(a) &&
 		!isSharedOrReserved(a)
 }
 
+// reserved holds the ranges that are not on the open internet, and those that carry another address
+// inside them, of which the check of the outer address says nothing.
 var reserved = []netip.Prefix{
+	ipv4Compatible,
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
+	nat64,
+	nat64Local,
+	netip.MustParsePrefix("2001::/32"), // Teredo (RFC 4380)
 	netip.MustParsePrefix("2001:db8::/32"),
+	sixToFour,
+	netip.MustParsePrefix("fec0::/10"), // site-local, given up by RFC 3879
+}
+
+// The ranges of IPv6 that carry an IPv4 address: NAT64 (RFC 6052), the NAT64 prefixes of a network's
+// own (RFC 8215) and 6to4 (RFC 3056).
+var (
+	nat64      = netip.MustParsePrefix("64:ff9b::/96")
+	nat64Local = netip.MustParsePrefix("64:ff9b:1::/48")
+	sixToFour  = netip.MustParsePrefix("2002::/16")
+)
+
+// ipv4Compatible is the first form in which IPv6 carried an IPv4 address, given up by RFC 4291, section
+// 2.5.5.1. The loopback and the unspecified address of IPv6 lie in it.
+var ipv4Compatible = netip.MustParsePrefix("::/96")
+
+// platformAddresses are where a cloud platform answers its own machines, outside the link-local range:
+// credentials and settings of the machine, which no call of this server may fetch. Each is the address
+// in the platform's documentation.
+var platformAddresses = []netip.Addr{
+	netip.MustParseAddr("168.63.129.16"),      // Azure
+	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud
+	netip.MustParseAddr("fd00:ec2::254"),      // AWS, instance metadata
+	netip.MustParseAddr("fd00:ec2::23"),       // AWS, credentials of a pod
+	netip.MustParseAddr("fd20:ce::254"),       // Google Cloud
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), // Oracle Cloud
+	netip.MustParseAddr("fd00:42::42"),        // Scaleway
+}
+
+// isLinkLocalOrPlatform says whether a is a link-local address or one of a cloud platform's own
+// services, also when an IPv6 address carries it. No setting opens these: a private network of an
+// organisation is never one of them.
+func isLinkLocalOrPlatform(a netip.Addr) bool {
+	a = plainAddress(a)
+	if a.IsLinkLocalUnicast() || slices.Contains(platformAddresses, a) {
+		return true
+	}
+	return slices.ContainsFunc(carriedIPv4(a), isLinkLocalOrPlatform)
+}
+
+// isGivenUp says whether a is an IPv4-compatible address, which no network uses any more, other than the
+// loopback and the unspecified address, by which a relay on this machine may be set.
+func isGivenUp(a netip.Addr) bool {
+	a = plainAddress(a)
+	return ipv4Compatible.Contains(a) && !a.IsLoopback() && !a.IsUnspecified()
+}
+
+// carriedIPv4 gives the IPv4 addresses an address may carry. A network chooses the length of its own
+// NAT64 prefix, which decides where the IPv4 address sits (RFC 6052, section 2.2), so each place counts.
+func carriedIPv4(a netip.Addr) []netip.Addr {
+	if !a.Is6() {
+		return nil
+	}
+	b := a.As16()
+	switch {
+	case sixToFour.Contains(a):
+		return []netip.Addr{netip.AddrFrom4([4]byte(b[2:6]))}
+	case nat64.Contains(a):
+		return []netip.Addr{netip.AddrFrom4([4]byte(b[12:16]))}
+	case nat64Local.Contains(a):
+		places := []netip.Addr{
+			netip.AddrFrom4([4]byte{b[6], b[7], b[9], b[10]}),
+			netip.AddrFrom4([4]byte{b[7], b[9], b[10], b[11]}),
+			netip.AddrFrom4([4]byte(b[9:13])),
+			netip.AddrFrom4([4]byte(b[12:16])),
+		}
+		// Three of the four are not where the address sits. Such a place often holds zeros, which must
+		// not read as an address of this network (0.0.0.0/8), or every address would carry one.
+		return slices.DeleteFunc(places, func(place netip.Addr) bool { return place.As4()[0] == 0 })
+	}
+	return nil
 }
 
 func isSharedOrReserved(a netip.Addr) bool {
@@ -178,18 +254,20 @@ func isSharedOrReserved(a netip.Addr) bool {
 
 // Allows reports whether these options let a connection reach a. Options that refuse the loopback
 // never reach the machine itself (loopback and unspecified addresses, all of 0.0.0.0/8 and ::/96, and
-// every address of the machine's own interfaces), whatever AllowPrivate says.
+// every address of the machine's own interfaces), whatever AllowPrivate says. No options reach a
+// link-local address, a cloud platform's own services or an IPv4-compatible address.
 func (o Options) Allows(a netip.Addr) bool {
 	if o.RefuseLoopback && o.isThisMachineAddress(a) {
 		return false
 	}
-	return o.AllowPrivate || isPublic(a)
+	return isPublic(a) || (o.AllowPrivate && !isLinkLocalOrPlatform(a) && !isGivenUp(a))
 }
 
-// isThisMachineAddress says whether a is an address the machine itself answers to. It also says so
-// when the machine's interfaces could not be read, and then the log says why a call went nowhere.
+// isThisMachineAddress says whether a is an address the machine itself answers to, or an IPv6 address
+// that carries one. It also says so when the machine's interfaces could not be read, and then the log
+// says why a call went nowhere.
 func (o Options) isThisMachineAddress(a netip.Addr) bool {
-	if isLoopbackOrUnspecified(a) {
+	if isLoopbackOrUnspecified(a) || slices.ContainsFunc(carriedIPv4(plainAddress(a)), o.isThisMachineAddress) {
 		return true
 	}
 	own, unread := o.machine().refuses(a)

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/attachments"
+	"github.com/kenwerk/kenwerk/internal/exchange"
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
@@ -339,9 +340,10 @@ func (s *Server) handleFilePDF(w http.ResponseWriter, r *http.Request) {
 
 // previewTag is the entity tag of the PDF of a file. It is weak on purpose: the PDF is kept per
 // hash, but it is made again if every version with that hash was removed and the file comes back,
-// perhaps by a newer converter. The pages look the same, which is what a weak tag promises.
+// perhaps by a newer converter. The pages look the same, which is what a weak tag promises. The tag
+// changes with the form of the kept PDFs, so a browser asks again for one of an earlier form.
 func previewTag(sha256Hex string) string {
-	return `W/"` + sha256Hex + `-pdf"`
+	return `W/"` + sha256Hex + exchange.PreviewForm + `"`
 }
 
 // tagMatches reports whether an If-None-Match header lists the tag, or "*", comparing weakly

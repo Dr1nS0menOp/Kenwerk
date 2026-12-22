@@ -41,9 +41,11 @@ Phase: wave W, blueprint 04 outside chapter 8. Wave V builds load protection bes
 
 ## Derived files (ARC-093, ARC-195, ARC-196)
 
-The PDF of an office file is kept as `previews/<sha256 of the source>-pdf`. The first view converts it and keeps it; later views and copies of the same content read the kept file. Whoever asks has already been allowed to read the source, and the PDF holds nothing the source does not. The job `purge-previews` runs daily and removes kept PDFs whose hash no version of any file has, in one query for all of them. A preview is made on the first view rather than in a job: the result is the same once per version, without a queue.
+The PDF of an office file is kept as `previews/<sha256 of the source>-pdf2`. The first view converts it and keeps it; later views and copies of the same content read the kept file. Whoever asks has already been allowed to read the source, and the PDF holds nothing the source does not. The job `purge-previews` runs daily and removes kept PDFs whose hash no version of any file has, in one query for all of them. A preview is made on the first view rather than in a job: the result is the same once per version, without a queue.
 
-**Load budget.** A view of a kept PDF is one file read. The purge is one listing and one query a day.
+The end of the name is the form of the kept PDFs (`PreviewForm` in `internal/exchange/previews.go`), and the browser's tag ends in it too. A new form has every PDF made again, each when someone next opens its file and never all at once. It was `-pdf` until wave FX26. The same daily job removes PDFs of the earlier form that are more than a day old, 100 at a time with a second between, and takes no other name. A node of the previous release keeps reading and writing its own form during a rolling upgrade: it makes a PDF again when it misses one, leaves the new form alone, and what it wrote last goes at a later run.
+
+**Load budget.** A view of a kept PDF is one file read. The purge is one listing and one query a day; the earlier form adds a removal per file, at most 100 a second, until none is left.
 
 ## Cursors (ARC-133)
 

@@ -1529,7 +1529,7 @@ mutate "a chain runs on" internal/automation/match.go \
 mutate "a redirect is followed" internal/outward/outward.go \
   's.replace("CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },", "")' ./internal/outward/ -run TestARedirectIsNotFollowed
 mutate "a private address is allowed" internal/outward/outward.go \
-  's.replace("return o.AllowPrivate || isPublic(a)", "return o.AllowPrivate || a.IsValid()")' ./internal/outward/ -run TestAConnectionToAPrivateAddressIsRefusedAtConnectTime
+  's.replace("return isPublic(a) || (o.AllowPrivate", "return a.IsValid() || (o.AllowPrivate")' ./internal/outward/ -run TestAConnectionToAPrivateAddressIsRefusedAtConnectTime
 mutate "a delivery goes unsigned" internal/webhooks/webhooks.go \
   's.replace("\"webhook-signature\": signature", "\"webhook-signature\": \"\"+signature[:0]")' $app -run TestAWebhookIsSignedAndHoldsNoText
 mutate "a hook token is not checked" internal/automation/match.go \
@@ -5845,7 +5845,7 @@ mutate "the calls of rules may reach the loopback" internal/app/app.go \
 mutate "the unspecified address is reached" internal/outward/outward.go \
   's.replace("var thisNetwork = []netip.Prefix{netip.MustParsePrefix(\"0.0.0.0/8\"), netip.MustParsePrefix(\"::/96\")}", "var thisNetwork = []netip.Prefix{netip.MustParsePrefix(\"0.0.0.1/32\"), netip.MustParsePrefix(\"::1/128\")}")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
 mutate "a loopback address in the mapped form is reached" internal/outward/outward.go \
-  's.replace("func isLoopbackOrUnspecified(a netip.Addr) bool {\n\ta = a.Unmap()\n", "func isLoopbackOrUnspecified(a netip.Addr) bool {\n")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
+  's.replace("func isLoopbackOrUnspecified(a netip.Addr) bool {\n\ta = plainAddress(a)\n", "func isLoopbackOrUnspecified(a netip.Addr) bool {\n")' ./internal/outward/ -run '^TestLoopbackAndUnspecifiedAddressesAreRefusedWhateverPrivateSays$'
 mutate "a name below localhost is not the machine" internal/outward/outward.go \
   's.replace("host == \"localhost\" || strings.HasSuffix(host, \".localhost\")", "host == \"localhost\"")' ./internal/outward/ -run '^TestTheNamesAndLiteralsOfTheLoopbackAreRefusedWhenPrivateIsAllowed$'
 mutate "the names of the loopback are not refused before a call" internal/outward/outward.go \
@@ -6066,7 +6066,7 @@ mutate "a literal address of the machine is called when it is written in an addr
 mutate "the rest of this network is reached" internal/outward/outward.go \
   's.replace("var thisNetwork = []netip.Prefix{netip.MustParsePrefix(\"0.0.0.0/8\"), netip.MustParsePrefix(\"::/96\")}", "var thisNetwork = []netip.Prefix{}")' ./internal/outward/ -run '^TestTheWholeOfTheThisNetworkRangesIsRefusedWhateverPrivateSays$'
 mutate "the compatible range of IPv6 is reached" internal/outward/outward.go \
-  's.replace("netip.MustParsePrefix(\"::/96\")}", "netip.MustParsePrefix(\"::/128\")}")' ./internal/outward/ -run '^TestTheWholeOfTheThisNetworkRangesIsRefusedWhateverPrivateSays$'
+  's.replace("netip.MustParsePrefix(\"::/96\")}", "netip.MustParsePrefix(\"::/128\")}")' ./internal/outward/ -run '^(TestTheWholeOfTheThisNetworkRangesIsRefusedWhateverPrivateSays|TestALiteralAddressOfTheMachineIsRefusedAsAnAddressToCall)$'
 mutate "the addresses of the machine are never read again" internal/outward/machine.go \
   's.replace("o.set == nil || o.now().Sub(o.readAt) >= ownAddressesFresh", "o.set == nil")' ./internal/outward/ -run '^TestTheAddressesOfTheMachineAreReadAgainAfterAMinute$'
 mutate "the addresses of the machine are read at every call" internal/outward/machine.go \
@@ -7288,6 +7288,109 @@ mutate "a return from Nextcloud goes where its query says" internal/httpapi/hand
   's.replace("http.Redirect(w, r, path, http.StatusFound)", "http.Redirect(w, r, path+r.URL.Query().Get(\"return\"), http.StatusFound)")' $app -run '^TestAHostileReturnFromNextcloudLandsOnlyOnAFixedPath$'
 mutate "an unknown landing of a Nextcloud return has no fixed path" internal/httpapi/handlers_nextcloud.go \
   's.replace("\tpath := nextcloud.PathLinkFailed\n", "\tpath := \"\"\n")' $httpapi -run '^TestEveryLandingOfANextcloudReturnIsAFixedPath$'
+# Wave FX26: only the end of a source ends a file, and which addresses no call out reaches.
+mutate "a source that breaks off is a whole file" internal/storage/encrypted.go \
+  's.replace("if err == io.EOF {", "if err == io.EOF || err == io.ErrUnexpectedEOF {")' ./internal/storage/ -run '^TestASourceThatBreaksOff(StoresNothing|LeavesTheEarlierFile)$'
+mutate "an error that wraps the end is the end" internal/storage/encrypted.go \
+  's.replace("if err == io.EOF {", "if errors.Is(err, io.EOF) {")' ./internal/storage/ -run '^TestASourceThatBreaksOffStoresNothing$'
+mutate "a file whose start cannot be read opens as a plain one" internal/storage/encrypted.go \
+  's.replace("\tn, err := readUpTo(f, head)\n\tif err != nil {\n\t\t_ = f.Close()\n\t\treturn nil, err\n", "\tn, err := readUpTo(f, head)\n\tif false \x26\x26 err != nil {\n\t\t_ = f.Close()\n\t\treturn nil, err\n")' ./internal/storage/ -run '^TestAStoredFileWhoseStartCannotBeReadIsNotTakenForAPlainOne$'
+mutate "a file whose start cannot be read counts as not encrypted" internal/storage/encrypted.go \
+  's.replace("\tn, err := readUpTo(f, head)\n\tif err != nil {\n\t\treturn 0, false, err\n", "\tn, err := readUpTo(f, head)\n\tif false \x26\x26 err != nil {\n\t\treturn 0, false, err\n")' ./internal/storage/ -run '^TestAStoredFileWhoseStartCannotBeReadIsNotTakenForAPlainOne$'
+mutate "a file whose start cannot be read has no wrapped key" internal/storage/encrypted.go \
+  's.replace("\tn, err := readUpTo(f, head)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif _, encrypted", "\tn, err := readUpTo(f, head)\n\tif false \x26\x26 err != nil {\n\t\treturn nil, err\n\t}\n\tif _, encrypted")' ./internal/storage/ -run '^TestAStoredFileWhoseStartCannotBeReadIsNotTakenForAPlainOne$'
+mutate "a verdict rests on a part of a file" internal/virusscan/virusscan.go \
+  's.replace("if readErr == io.EOF {", "if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {")' $vscan -run '^TestAFileIsSentToItsEndOrGivesItsError$'
+mutate "a helper that breaks off is not named" internal/exchange/office.go \
+  's.replace("\t\ta.broke = true\n", "\t\ta.broke = false\n")' $app -run '^TestAPreviewThatStopsEarlyIsMadeAgain$'
+mutate "a part of a preview is kept" internal/storage/encrypted.go \
+  's.replace("if err == io.EOF {", "if err == io.EOF || err == io.ErrUnexpectedEOF {")' $app -run '^(TestAPreviewThatStopsEarlyIsMadeAgain|TestAFileCutShortInsideAnArchiveIsNotImported)$'
+mutate "a source that fails with its context counts as a fault" internal/storage/storage.go \
+  's.replace("err != nil \x26\x26 err != io.EOF \x26\x26 c.ctx.Err() != nil", "false")' ./internal/storage/ -run '^TestASourceThatFailsWithItsContextGivesTheErrorOfTheContext$'
+mutate "the NAT64 prefixes of a network count as public" internal/outward/outward.go \
+  's.replace("\tnat64Local,\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "Teredo counts as public" internal/outward/outward.go \
+  's.replace("\tnetip.MustParsePrefix(\"2001::/32\"), // Teredo (RFC 4380)\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "6to4 counts as public" internal/outward/outward.go \
+  's.replace("\tsixToFour,\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "site-local addresses count as public" internal/outward/outward.go \
+  's.replace("\tnetip.MustParsePrefix(\"fec0::/10\"), // site-local, given up by RFC 3879\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "a zone makes a reserved address public" internal/outward/outward.go \
+  's.replace("\ta = plainAddress(a)\n\treturn a.IsValid()", "\ta = a.Unmap()\n\treturn a.IsValid()")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "the services of a platform count as public" internal/outward/outward.go \
+  's.replace("!a.IsLoopback() \x26\x26 !isLinkLocalOrPlatform(a) \x26\x26", "!a.IsLoopback() \x26\x26 !a.IsLinkLocalUnicast() \x26\x26")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "the setting for private networks opens every address" internal/outward/outward.go \
+  's.replace("(o.AllowPrivate \x26\x26 !isLinkLocalOrPlatform(a) \x26\x26 !isGivenUp(a))", "o.AllowPrivate")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a link-local address counts as one of a private network" internal/outward/outward.go \
+  's.replace("a.IsLinkLocalUnicast() || slices.Contains(platformAddresses, a)", "slices.Contains(platformAddresses, a)")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a zone hides an address of a platform" internal/outward/outward.go \
+  's.replace("\ta = plainAddress(a)\n\tif a.IsLinkLocalUnicast()", "\ta = a.Unmap()\n\tif a.IsLinkLocalUnicast()")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "an address of a platform is reached inside another" internal/outward/outward.go \
+  's.replace("return slices.ContainsFunc(carriedIPv4(a), isLinkLocalOrPlatform)", "return false")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "6to4 hides the address it carries" internal/outward/outward.go \
+  's.replace("\tcase sixToFour.Contains(a):\n\t\treturn []netip.Addr{netip.AddrFrom4([4]byte(b[2:6]))}\n", "")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "NAT64 hides the address it carries" internal/outward/outward.go \
+  's.replace("\tcase nat64.Contains(a):\n\t\treturn []netip.Addr{netip.AddrFrom4([4]byte(b[12:16]))}\n", "")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a connection on the internal network reaches the services of a platform" internal/outward/host.go \
+  's.replace("!isSharedOrReserved(a) \x26\x26 !isLinkLocalOrPlatform(a)", "!isSharedOrReserved(a)")' ./internal/outward/ -run '^TestAConnectionOnTheInternalNetworkNeverReachesThePlatformsAddresses$'
+mutate "a zone hides an address of this machine's own ranges" internal/outward/outward.go \
+  's.replace("func isLoopbackOrUnspecified(a netip.Addr) bool {\n\ta = plainAddress(a)\n", "func isLoopbackOrUnspecified(a netip.Addr) bool {\n\ta = a.Unmap()\n")' ./internal/outward/ -run '^(TestTheWholeOfTheThisNetworkRangesIsRefusedWhateverPrivateSays|TestALiteralAddressOfTheMachineIsRefusedAsAnAddressToCall)$'
+mutate "a NAT64 prefix of a network of 48 bits hides an address" internal/outward/outward.go \
+  's.replace("\t\t\tnetip.AddrFrom4([4]byte{b[6], b[7], b[9], b[10]}),\n", "")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a NAT64 prefix of a network of 56 bits hides an address" internal/outward/outward.go \
+  's.replace("\t\t\tnetip.AddrFrom4([4]byte{b[7], b[9], b[10], b[11]}),\n", "")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a NAT64 prefix of a network of 64 bits hides an address" internal/outward/outward.go \
+  's.replace("\t\t\tnetip.AddrFrom4([4]byte(b[9:13])),\n", "")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a NAT64 prefix of a network of 96 bits hides an address" internal/outward/outward.go \
+  's.replace("\t\t\tnetip.AddrFrom4([4]byte(b[9:13])),\n\t\t\tnetip.AddrFrom4([4]byte(b[12:16])),\n", "\t\t\tnetip.AddrFrom4([4]byte(b[9:13])),\n")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "the address of Azure is reached" internal/outward/outward.go \
+  's.replace("\tnetip.MustParseAddr(\"168.63.129.16\"),", "\t")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "the address of Alibaba Cloud is reached" internal/outward/outward.go \
+  's.replace("\tnetip.MustParseAddr(\"100.100.100.200\"),", "\t")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "the address of AWS, instance metadata is reached" internal/outward/outward.go \
+  's.replace("\tnetip.MustParseAddr(\"fd00:ec2::254\"),", "\t")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "the address of AWS, credentials of a pod is reached" internal/outward/outward.go \
+  's.replace("\tnetip.MustParseAddr(\"fd00:ec2::23\"),", "\t")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "the address of Google Cloud is reached" internal/outward/outward.go \
+  's.replace("\tnetip.MustParseAddr(\"fd20:ce::254\"),", "\t")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "the address of Oracle Cloud is reached" internal/outward/outward.go \
+  's.replace("\tnetip.MustParseAddr(\"fd00:c1::a9fe:a9fe\"),", "\t")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a preview of the earlier form is shown" internal/exchange/previews.go \
+  's.replace("hex.EncodeToString(raw) + PreviewForm, nil", "hex.EncodeToString(raw) + earlierPreviewForm, nil")' $app -run '^TestAPreviewOfTheEarlierFormIsMadeAgainWhenTheFileIsOpened$'
+mutate "a browser keeps a preview of the earlier form" internal/httpapi/handlers_files.go \
+  's.replace("sha256Hex + exchange.PreviewForm", "sha256Hex + strings.TrimSuffix(exchange.PreviewForm, \"2\")")' $httpapi -run '^TestAPreviewTagMatchesTheTagOrAStarAndNothingElse$'
+mutate "the clean-up of previews takes files elsewhere" internal/exchange/previews.go \
+  's.replace("isPreview \x26\x26 isForm", "(isPreview || true) \x26\x26 isForm")' ./internal/exchange/ -run '^TestTheCleanUpOfEarlierPreviewsTakesNothingElse$'
+mutate "the clean-up of previews takes names of another form" internal/exchange/previews.go \
+  's.replace("isPreview \x26\x26 isForm", "isPreview \x26\x26 (isForm || true)")' ./internal/exchange/ -run '^TestTheCleanUpOfEarlierPreviewsTakesNothingElse$'
+mutate "the clean-up of previews takes a name with another hash" internal/exchange/previews.go \
+  's.replace(" \x26\x26 len(raw) == sha256.Size", "")' ./internal/exchange/ -run '^TestTheCleanUpOfEarlierPreviewsTakesNothingElse$'
+mutate "the clean-up takes the previews of this release" internal/exchange/previews.go \
+  's.replace("previewHash(obj.Key, earlierPreviewForm)", "previewHash(obj.Key, PreviewForm)")' ./internal/exchange/ -run '^TestTheCleanUpOfEarlierPreviewsTakesNothingElse$'
+mutate "the clean-up takes a preview that was just written" internal/exchange/previews.go \
+  's.replace(" || !obj.Modified.Before(p.before)", "")' ./internal/exchange/ -run '^TestTheCleanUpOfEarlierPreviewsTakesNothingElse$'
+mutate "the clean-up of previews never rests" internal/exchange/previews.go \
+  's.replace("removed > 0 \x26\x26 removed%earlierPreviewBatch == 0", "false")' ./internal/exchange/ -run '^TestEarlierPreviewsGoABatchAtATime$'
+mutate "the clean-up of previews hides an error" internal/exchange/previews.go \
+  's.replace("if err := p.store.Delete(ctx, obj.Key); err != nil {", "if err := p.store.Delete(ctx, obj.Key); err != nil \x26\x26 false {")' ./internal/exchange/ -run '^TestACleanUpOfEarlierPreviewsThatFailsSaysSo$'
+mutate "previews of the earlier form stay for ever" internal/exchange/previews.go \
+  's.replace("return earlierPreviews{store: s.store, before: time.Now().Add(-earlierPreviewMinAge), pause: pauseBetweenBatches}.purge(ctx, listed)", "return nil")' $app -run '^TestTheCleanUpTakesEarlierPreviewsAndLeavesTheFileAndItsNewOne$'
+mutate "an IPv4-compatible address counts as public" internal/outward/outward.go \
+  's.replace("\tipv4Compatible,\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "the setting for private networks opens IPv4-compatible addresses" internal/outward/outward.go \
+  's.replace(" \x26\x26 !isGivenUp(a)", "")' ./internal/outward/ -run '^TestAnIPv4CompatibleAddressIsRefusedWhateverPrivateSays$'
+mutate "the loopback of IPv6 counts as given up" internal/outward/outward.go \
+  's.replace(" \x26\x26 !a.IsLoopback() \x26\x26 !a.IsUnspecified()\n}", "\n}")' ./internal/outward/ -run '^TestAnIPv4CompatibleAddressIsRefusedWhateverPrivateSays$'
+mutate "an address of this machine is reached inside another" internal/outward/outward.go \
+  's.replace(" || slices.ContainsFunc(carriedIPv4(plainAddress(a)), o.isThisMachineAddress)", "")' ./internal/outward/ -run '^TestAnAddressThatCarriesOneOfThisMachineIsRefusedWhateverPrivateSays$'
+mutate "an empty place of a NAT64 address reads as this machine" internal/outward/outward.go \
+  's.replace("return slices.DeleteFunc(places, func(place netip.Addr) bool { return place.As4()[0] == 0 })", "return places")' ./internal/outward/ -run '^TestAnAddressThatCarriesOneOfThisMachineIsRefusedWhateverPrivateSays$'
+mutate "the address of Scaleway is reached" internal/outward/outward.go \
+  's.replace("\tnetip.MustParseAddr(\"fd00:42::42\"),", "\t")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
+mutate "a reader who leaves counts as a failure of the helper" internal/exchange/office.go \
+  's.replace("if err != nil \x26\x26 parent.Err() != nil {", "if false {")' $app -run '^TestAReaderWhoLeavesDuringAConversionIsNoFailureOfTheHelper$'
+mutate "a verdict rests on a file whose error wraps the end" internal/virusscan/virusscan.go \
+  's.replace("if readErr == io.EOF {", "if errors.Is(readErr, io.EOF) {")' $vscan -run '^TestAFileIsSentToItsEndOrGivesItsError$'
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

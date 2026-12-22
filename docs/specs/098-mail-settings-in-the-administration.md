@@ -65,7 +65,7 @@ Spec 058 kept the password out of the database because a database copy would car
 ### The server in use
 
 8. A saved change is used by the node that saved it at once, and by every other node within 5 seconds, without a restart; the queue, account mail, backup failure mails and the "mail off" lines of the console follow it.
-9. With the server from the section, a connection goes only to an address that `internal/outward` allows: never to a loopback, private, link-local or reserved address, unless `KENWERK_OUTWARD_ALLOW_PRIVATE` is on. Saving already refuses `localhost`, a name under `.localhost`, and such an address written as a number; a name that resolves to one is refused when connecting, so a name that changes between saving and sending gains nothing. A server from the environment is not limited, as before.
+9. With the server from the section, a connection goes only to an address that `internal/outward` allows: never to a loopback, private or reserved address, unless `KENWERK_OUTWARD_ALLOW_PRIVATE` is on, and never to a link-local address or a cloud platform's own services (spec 015, D26). Saving already refuses `localhost`, a name under `.localhost`, and such an address written as a number; a name that resolves to one is refused when connecting, so a name that changes between saving and sending gains nothing. A server from the environment is not limited, as before.
 10. Encryption "none" takes no user name or password: they would cross the network in plain text, and `net/smtp` refuses to send them anyway.
 
 ### Limits

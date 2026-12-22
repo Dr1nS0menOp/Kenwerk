@@ -116,7 +116,8 @@ func portOf(u *url.URL) string {
 // allows says whether the connection may reach a at connect time. Off the internal network it is an
 // address on the open internet only, whatever the instance allows other calls. On the internal
 // network it is also a private one (RFC 1918 and unique local IPv6), and in plain http only a private
-// one. Never the machine itself, the loopback, link-local, shared or reserved ranges (spec 127, D47).
+// one. Never the machine itself, also when an IPv6 address carries its address, the loopback,
+// link-local, shared or reserved ranges, or a cloud platform's own services (spec 127, D47).
 func (c connection) allows(a netip.Addr) bool {
 	a = a.Unmap()
 	if c.o.isThisMachineAddress(a) {
@@ -124,7 +125,7 @@ func (c connection) allows(a netip.Addr) bool {
 		// loads, lets a connection reach a stub on this machine.
 		return !c.o.RefuseLoopback
 	}
-	private := a.IsPrivate() && !isSharedOrReserved(a)
+	private := a.IsPrivate() && !isSharedOrReserved(a) && !isLinkLocalOrPlatform(a)
 	switch {
 	case c.scheme == "http":
 		return c.internal && private
