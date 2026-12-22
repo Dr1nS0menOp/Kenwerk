@@ -1,0 +1,49 @@
+# The tools of the MCP catalogue as they were before wave TK3 (spec 129), with the classic scopes
+# each needed and its marks: read-only, destructive, open-world. Taken from main a81a9247. Never edit
+# or regenerate it: it is what a classic token and an existing connected app were offered, and the
+# test holds the derived catalogue to it. call_api stands twice, in its full and read-only form.
+search|content:read|read
+list_page_versions|content:read|read
+compare_versions|content:read|read
+list_spaces|content:read|read
+get_space|content:read|read
+list_space_tree|content:read|read
+list_attachments|content:read|read
+get_attachment_text|content:read|read
+list_labels|content:read|read
+find_pages_by_label|content:read|read
+my_tasks|content:read|read
+recent_pages|content:read|read
+list_templates|content:read|read
+feed|content:read|read
+find_people|people:read|read
+get_person|people:read|read
+who_am_i|account:read|read
+list_notifications|account:read|read
+list_favourites|account:read|read
+get_page|content:read|read
+get_page_version|content:read|read
+create_page|content:write|
+update_page|content:read,content:write|
+list_comments|content:read|read
+add_comment|content:write|
+rename_page|content:write|
+move_page|content:write|
+copy_page|content:write|
+restore_version|content:write|
+delete_page|content:delete|destructive
+archive_page|content:delete|destructive
+resolve_comment|content:write|
+reopen_comment|content:write|
+delete_comment|content:delete|destructive
+complete_task|content:write|
+add_label|content:write|
+remove_label|content:write|
+watch_page|content:write|
+unwatch_page|content:write|
+use_template|content:write|
+mark_notification_read|account:write|
+describe_api|content:read|read
+call_api||destructive,open-world
+call_api||read
+get_pending_action|any|read

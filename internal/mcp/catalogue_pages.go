@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-
-	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 func markdownArg(about string) arg {
@@ -20,13 +18,13 @@ func markdownArg(about string) arg {
 // turns a document into Markdown and back. It is data.
 var pageTools = []toolSpec{
 	{name: "get_page", description: "Read a page as Markdown, with its title, space, version and who changed it last. A long page comes in parts of 200 kB; ask for the next part with part.",
-		routes: []string{"GET /api/v1/pages/{id}"}, scopes: []string{identity.ScopeContentRead}, run: runGetPage, args: []arg{pageID(),
+		routes: []string{"GET /api/v1/pages/{id}"}, run: runGetPage, args: []arg{pageID(),
 			{name: "part", kind: argNumber, place: inTool, about: "Which part of a long page, from 1."}}},
 	{name: "get_page_version", description: "Read one published version of a page as Markdown.",
-		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, scopes: []string{identity.ScopeContentRead}, run: runGetVersion,
+		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, run: runGetVersion,
 		args: []arg{pageID(), version()}},
 	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a folder, a link entry (with the address it opens) or a database instead; a database needs the experimental part Databases to be on.",
-		routes: []string{"POST /api/v1/pages", "POST /api/v1/pages/{id}/publish"}, scopes: []string{identity.ScopeContentWrite}, run: runCreatePage,
+		routes: []string{"POST /api/v1/pages", "POST /api/v1/pages/{id}/publish"}, run: runCreatePage,
 		args: []arg{{name: "space_id", kind: argID, place: inTool, required: true, about: aboutSpace},
 			{name: "parent_id", kind: argID, place: inTool, about: "The parent page; the top of the space when left out."},
 			{name: "title", kind: argText, place: inTool, required: true, about: "The title."},
@@ -34,17 +32,17 @@ var pageTools = []toolSpec{
 			{name: "markdown", kind: argText, place: inTool, about: "The text of the page, as Markdown. Needed for a page, and for nothing else."},
 			{name: "link", kind: argText, place: inTool, about: "The address a link entry opens: an address in this instance, or an http or https address. Needed for a link, and for nothing else."}}},
 	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again.",
-		routes: []string{"GET /api/v1/pages/{id}", "POST /api/v1/pages/{id}/publish"}, scopes: []string{identity.ScopeContentRead, identity.ScopeContentWrite},
-		run: runUpdatePage, args: []arg{pageID(),
+		routes: []string{"GET /api/v1/pages/{id}", "POST /api/v1/pages/{id}/publish"},
+		run:    runUpdatePage, args: []arg{pageID(),
 			{name: "base_version", kind: argNumber, place: inTool, required: true, about: "The version you read with get_page."},
 			markdownArg("The whole new text of the page, as Markdown."),
 			{name: "title", kind: argText, place: inTool, about: "A new title; the current one when left out."},
 			{name: "summary", kind: argText, place: inTool, about: "A short note of what changed."}}},
 	{name: "list_comments", description: "List the comments of a page, with their author, state and text as Markdown.",
-		routes: []string{"GET /api/v1/pages/{id}/comments"}, scopes: []string{identity.ScopeContentRead}, run: runListComments,
+		routes: []string{"GET /api/v1/pages/{id}/comments"}, run: runListComments,
 		args: []arg{pageID(), listLimit(), listOffset()}},
 	{name: "add_comment", description: "Add a comment to a page, or a reply to a comment, from Markdown.",
-		routes: []string{"POST /api/v1/pages/{id}/comments"}, scopes: []string{identity.ScopeContentWrite}, run: runAddComment, args: []arg{pageID(),
+		routes: []string{"POST /api/v1/pages/{id}/comments"}, run: runAddComment, args: []arg{pageID(),
 			markdownArg("The text of the comment, as Markdown."),
 			{name: "reply_to", kind: argID, place: inTool, about: "The comment this answers; a new thread when left out."}}},
 }

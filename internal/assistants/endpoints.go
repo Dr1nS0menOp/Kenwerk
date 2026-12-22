@@ -104,6 +104,12 @@ func (s *Service) ProtectedResourceMetadata() ProtectedResourceMetadata {
 // ProtectedResourceMetadataPath is where RFC 9728 puts the document of /mcp.
 const ProtectedResourceMetadataPath = "/.well-known/oauth-protected-resource" + MCPPath
 
+// ResourceMetadataParameter is the part of a challenge at /mcp that names where the document of
+// the resource is (RFC 9728), with the comma before it.
+func (s *Service) ResourceMetadataParameter() string {
+	return `, resource_metadata="` + s.origin + ProtectedResourceMetadataPath + `"`
+}
+
 // Challenge is the WWW-Authenticate of a 401 at /mcp: where the document of the resource is, and
 // the scopes of a read-only connection, which a client asks for first (spec 096).
 func (s *Service) Challenge() string {

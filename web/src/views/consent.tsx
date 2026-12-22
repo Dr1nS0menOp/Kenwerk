@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { LoginCard } from './login';
-import { scopeKey, TokenSpaces } from './account-tokens';
+import { TokenSpaces, useScopeText } from './account-tokens';
 import { ChoiceTiles } from '../components/choice-tiles';
 import { Notice } from '../components/notice';
 import { Switch } from '../components/switch';
@@ -50,6 +50,7 @@ function goTo(address: string) {
 
 function ConsentForm({ query, consent }: { query: string; consent: Consent }) {
   const { t } = useTranslation();
+  const scopeText = useScopeText();
   const [scopes, setScopes] = useState<string[]>(consent.requested);
   const [readOnly, setReadOnly] = useState(consent.requested.every((s) => READING.includes(s)));
   const [spaces, setSpaces] = useState<string[] | null>(null);
@@ -100,7 +101,7 @@ function ConsentForm({ query, consent }: { query: string; consent: Consent }) {
             disabled={spaces !== null && scope.startsWith('admin:')}
             onChange={(on) => setScopes(on ? [...scopes, scope] : scopes.filter((s) => s !== scope))}
           >
-            {t(scopeKey(scope))}
+            {scopeText(scope)}
           </Switch>
         ))}
       </fieldset>

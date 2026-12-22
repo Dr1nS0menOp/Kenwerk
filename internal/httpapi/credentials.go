@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -167,19 +168,44 @@ func scopesInMode(scopes []string, mode string) []string {
 // challenge names the granular scope, the least that would do, so a client that asks again asks
 // for no more; the body names the classic scope that would do as well (spec 129, D16).
 func (s *Server) refuseScope(w http.ResponseWriter, r *http.Request, p *identity.Principal, scope string) bool {
-	if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, scope); err != nil {
-		s.fail(w, r, err)
-		return false
+	return s.refuseScopes(w, r, p, scopeRefusal{lacking: []string{scope}, named: []string{scope}})
+}
+
+// scopeRefusal is what a refusal for missing scopes says: the scopes that are lacking, and those
+// the challenge names, which are all that the call needs. parameter is added to the challenge as
+// it is, and is never made of anything a request holds.
+type scopeRefusal struct {
+	lacking, named []string
+	parameter      string
+}
+
+// refuseScopes is refuseScope for every scope a call lacks, in one challenge.
+func (s *Server) refuseScopes(w http.ResponseWriter, r *http.Request, p *identity.Principal, refusal scopeRefusal) bool {
+	scopes := refusal.lacking
+	var classics []string
+	for _, scope := range scopes {
+		if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, scope); err != nil {
+			s.fail(w, r, err)
+			return false
+		}
+		if classic := identity.ClassicScopeOf(scope); !slices.Contains(classics, classic) {
+			classics = append(classics, classic)
+		}
 	}
-	classic := identity.ClassicScopeOf(scope)
-	code, message := "token_scope", "This token lacks the scope "+scope+" (part of "+classic+")."
-	if changes(scope) && !p.Granted().ContainsFunc(changes) {
+	named, classic := strings.Join(scopes, " "), strings.Join(classics, " ")
+	lacks := "the scope "
+	if len(scopes) > 1 {
+		lacks = "the scopes "
+	}
+	lacks += strings.Join(scopes, ", ") + " (part of " + strings.Join(classics, ", ") + ")."
+	code, message := "token_scope", "This token lacks "+lacks
+	if slices.ContainsFunc(scopes, changes) && !p.Granted().ContainsFunc(changes) {
 		// A token that changes nothing says so in the words it always used.
-		code, message = "token_read_only", "This token can only read. It lacks the scope "+scope+" (part of "+classic+")."
+		code, message = "token_read_only", "This token can only read. It lacks "+lacks
 	}
-	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`"`)
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+strings.Join(refusal.named, " ")+`"`+refusal.parameter)
 	var b errorBody
-	b.Error.Code, b.Error.Message, b.Error.Scope, b.Error.ClassicScope = code, message, scope, classic
+	b.Error.Code, b.Error.Message, b.Error.Scope, b.Error.ClassicScope = code, message, named, classic
 	writeJSON(w, http.StatusForbidden, b)
 	return false
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,37 @@ func TestThePolicyOfTheAdministrationHoldsBeforeAnythingIsFetched(t *testing.T) 
 		_, redirect, err := s.Prepare(context.Background(), Person{UserID: uuid.New(), SessionID: uuid.New()}, authorizeQuery(id))
 		if err == nil || redirect != "" || fetched != 0 {
 			t.Errorf("%s: %v %q, fetched %d times", name, err, redirect, fetched)
+		}
+	}
+}
+
+// TestAnAppThatPublishesItsDetailsIsHeldToTheScopesOfItsDocument (spec 129, D63): a challenge of
+// /mcp names granular scopes, which such an app can ask for only when its document lists them.
+func TestAnAppThatPublishesItsDetailsIsHeldToTheScopesOfItsDocument(t *testing.T) {
+	for name, c := range map[string]struct {
+		listed, asked string
+		refused       bool
+	}{
+		"a granular scope beside a classic list":  {"content:read content:write", "page:write", true},
+		"the classic scope that holds it, listed": {"content:read content:write", "content:write", false},
+		"a granular scope the document lists":     {"content:read page:write", "page:write", false},
+		"a document that lists no scope":          {"", "content:read", true},
+	} {
+		srv, id := publishedApp(t, func(doc map[string]any, _ string) {
+			if c.listed != "" {
+				doc["scope"] = c.listed
+			}
+		})
+		s := newTestService(t, srv.Client())
+		consent, redirect, err := s.Prepare(context.Background(), Person{UserID: uuid.New(), SessionID: uuid.New()},
+			authorizeQuery(id)+"&scope="+url.QueryEscape(c.asked))
+		switch {
+		case err != nil:
+			t.Errorf("%s: %v", name, err)
+		case c.refused && !strings.Contains(redirect, "error=invalid_scope"):
+			t.Errorf("%s: %q %v", name, redirect, consent.Offered)
+		case !c.refused && (redirect != "" || !slices.Contains(consent.Offered, c.asked)):
+			t.Errorf("%s: %q %v", name, redirect, consent.Offered)
 		}
 	}
 }

@@ -40,9 +40,10 @@ const (
 	KindMetadata   = "metadata"
 )
 
-// OfferedScopes are the scopes an app may ask for: those a token may hold. offline_access is
-// accepted for apps that ask for it, and means nothing more, as every connection refreshes.
-var OfferedScopes = identity.ChoosableScopes
+// OfferedScopes are the scopes an app may ask for: those a token may hold, of both styles (spec
+// 129, D15). offline_access is accepted for apps that ask for it, and means nothing more, as every
+// connection refreshes.
+var OfferedScopes = slices.Concat(identity.ChoosableScopes, identity.ChoosableGranularScopes())
 
 const scopeOfflineAccess = "offline_access"
 

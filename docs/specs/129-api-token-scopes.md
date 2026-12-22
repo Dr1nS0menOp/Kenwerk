@@ -1,6 +1,6 @@
 # 129: Scopes for API tokens in two styles, classic and granular (waves TK2 to TK4)
 
-Status: TK2, the authorization core, built (2026-12-20); TK3 and TK4 planned. The product owner decided on 2026-12-20 that tokens get scopes in two styles, a few broad ones and fine ones per resource and action, and that this comes **before 1.0**. Every other decision below was made on the product owner's behalf on 2026-12-20 and may be overruled; the questions at the end ask for the ones that matter most.
+Status: TK2, the authorization core, built (2026-12-20); TK3, MCP and connected apps, built (2026-12-21); TK4 planned. The product owner decided on 2026-12-20 that tokens get scopes in two styles, a few broad ones and fine ones per resource and action, and that this comes **before 1.0**. Every other decision below was made on the product owner's behalf on 2026-12-20 and may be overruled; the questions at the end ask for the ones that matter most.
 Phase: 1.0 (the product owner, 2026-12-20).
 Lines: ACC-019, ACC-079, ACC-083, ADM-194, ADM-195 (extended); ACC-177 to ACC-185 (new); PLT-037, PLT-047 (the scopes of connected apps and of MCP, extended).
 ADR: ADR-064 (provisional; ADR-063 and spec 128 may be taken by a study written the same day, and the lander renumbers).
@@ -302,7 +302,7 @@ WWW-Authenticate: Bearer error="insufficient_scope", scope="comment:write"
 
 - The header names the **granular** scope: it is the least that would do, and a client that asks again for what the header names (step-up, as the MCP specification describes) asks for no more than it needs. The body names both, so a person with a classic token knows which classic scope would also do.
 - `token_read_only` keeps its code for a token that changes nothing, and now also names the scope.
-- At `/mcp`, a tool that calls several routes refuses with every granular scope it lacks, in one challenge, which closes the open MC6 point.
+- At `/mcp`, a tool that calls several routes refuses in one challenge, which closes the open MC6 point: the header names every granular scope the tool needs, the body those the credential lacks (D63).
 - `token_spaces`, `approval_required` and the person's own refusals (`403 forbidden`, `404`) are unchanged and never name a scope.
 - `errorBody` gains two optional fields, `scope` and `classic_scope`; no other answer carries them.
 
@@ -324,7 +324,7 @@ Unchanged in substance (D17): every token ends, at most 366 days after it is mad
 - Tool marks come from the classes: read-only when every scope reads, destructive when one is risky, open-world when one is outward. `call_api` stays destructive and open-world except in its read-only form.
 - `describe_api` lists only the routes whose granular scope is held, and prints both scopes of each route.
 - The two resources need `page:read` and `space:read`.
-- The `401` of `/mcp` proposes the granular reads of a read-only connection, `page:read space:read comment:read attachment:read label:read task:read person:read profile:read`, and keeps accepting the classic three.
+- The `401` of `/mcp` keeps proposing the classic three, `content:read people:read account:read` (D62).
 - `GET /me/credential` answers `scopes` (as stored), `granular` (the expansion) and `style`.
 
 ## 12. Through the API
@@ -354,6 +354,7 @@ The rule: leave room for four times today's database work, and say each feature'
 |---|---|---|
 | Every API and `/mcp` request with a token | none added: the token is read in the one query of `AuthenticateToken` as today | expanding the stored names into a set of 74 bits and the list of names, measured in TK2 at about 2 µs and 4 allocations per authenticated request; the route's scope is fixed at registration, and the check is a bit test of about 20 ns |
 | Refusal for scope | as today: one audit insert at most once a minute per token | |
+| A message to `/mcp` with a token (TK3) | none added for a call that is let through: the scopes come from the catalogue built at start, and the message, at most 8 MB, is read and decoded once more to find the tool it names. A refused call is audited under the limits of the token, as a refused request of the API is | |
 | `POST /me/tokens`, the service account's token | as today | validating up to 87 names against the catalogue |
 | `GET /scopes` | none: the catalogue is data in the binary | one JSON answer, cacheable for the life of the release |
 | `GET /admin/tokens` with `style` | the same two statements; the style test is an array test on the stored names, as the reach filter is | |
@@ -402,10 +403,10 @@ The parent rule skipped; a granular scope expanded to its parent (wider); a clas
 - [x] A token, assistant token or grant reaches a route only with the route's granular scope, held directly or through a classic scope or older word, and only when its person may; nothing else changes the outcome (TK2).
 - [x] Every token made before this release reaches exactly what it reached (TK2).
 - [x] A granular token never gains a scope added after it was made; a classic token does (TK2).
-- [ ] Every guard of section 1.2 decides by class, and a granular token is treated as its classic equal (TK2, TK3). TK2: every guard but the screens' summary (TK4) and the scopes of MCP's tools (TK3).
-- [ ] A refusal for scope names the granular scope in the challenge and both scopes in the body; at `/mcp`, every missing scope of a tool (TK2, TK3). TK2: at `/api/v1`.
-- [ ] Apps may ask for granular scopes, and the consent screen shows and narrows them (TK3).
-- [ ] MCP tools need exactly their routes' granular scopes; a granular token sees exactly the tools it can use (TK3).
+- [ ] Every guard of section 1.2 decides by class, and a granular token is treated as its classic equal (TK2, TK3). Built but for the screens' summary (TK4).
+- [x] A refusal for scope names the granular scope in the challenge and both scopes in the body; at `/mcp`, every missing scope of a tool (TK2, TK3).
+- [ ] Apps may ask for granular scopes, and the consent screen shows and narrows them (TK3, TK4). TK3: the server; the words of the screen's rows are TK4's.
+- [x] MCP tools need exactly their routes' granular scopes; a granular token sees exactly the tools it can use (TK3).
 - [ ] Create token offers Classic and Granular as described, for a person and for a service account, with pictures (TK4).
 - [ ] The lists show the style; Administration, Tokens filters by it (TK4).
 - [x] `GET /scopes` answers the catalogue; `routes.txt` and `openapi.json` print both scopes (TK2).
@@ -463,6 +464,14 @@ Decided on the product owner's behalf on 2026-12-20 while building TK2, may be o
 - **D32. The routes of wave NC1, the connection to an existing Nextcloud (spec 127), follow their neighbours.** `GET /admin/tool-connections` needs `admin.settings:read`, and adding, changing and removing the connection (`POST /admin/tool-connections`, `PUT` and `DELETE /admin/tool-connections/{id}`) need `admin.settings:write`, as `GET /admin/connections` and `PUT /admin/connections/*` do: a connection to an outside tool is a setting of the installation, so the classic scopes are `admin:read` and `admin:write`, the changes ask for a person's approval, and the catalogue needs no new resource. The routes a person uses to link their own Nextcloud account (`GET /me/tools`, `POST /me/tools/nextcloud/link`, `POST /me/tools/nextcloud/confirm` and `DELETE /me/tools/nextcloud`) are `scope:none` (class N), like `/me/connected-apps`: a token must never link or unlink an outside account in a person's name, and the round trip runs through Nextcloud's sign-in in the person's own browser. `POST /admin/tool-connections/{id}/check` is `scope:none` too, although it is a route of Administration: after asking whether Nextcloud answers, the check signs in to Nextcloud with the administrator's own Nextcloud account in this browser and comes back through the public callback with a flow cookie bound to that browser, so a token could start it but never finish it, and a pending action would have nobody to sign in. The callback, `GET /tools/nextcloud/callback`, is public: the browser comes back from Nextcloud without the session cookie. The resource `admin.settings` now has 52 routes, and the route table 606 with a granular scope. Decided on the product owner's behalf on 2026-12-21, when NC1 was rebased onto TK2.
 - **D33. The proposals of suggest mode, which wave SG3 added, need `page:read` to list and `page:write` to decide.** Listing the proposals of a page reads the page, and deciding on them changes its text, as publishing does; both needed `content:read` and `content:write` before TK2, and the two granular scopes lie inside them, so every classic token keeps its reach. The page resource now has 67 routes, and the route table 602 with a granular scope. Decided on the product owner's behalf on 2026-12-21, when SG3 was landed after TK2.
 
+Decided on the product owner's behalf on 2026-12-21 while building TK3, may be overruled:
+
+- **D60. A tool's scopes are taken from the route table when the catalogue is built,** not written beside the tool: `mcp.NewCatalogue` is given `httpapi.RouteScope`, also by `kenwerk mcp`, which holds the same table as the server of its release. A tool whose route names no granular scope stops the catalogue from being built, and so stops the server from starting. Each of the two resources needs the scope of its own route. `describe_api` needs `installation:read`, the scope of the route it reads.
+- **D61. "Never widen" holds for a request that names a granular scope.** Such an app is offered only what it asked for, as far as the person may give it; when the person may give none of it, the screen offers nothing and never the read-only proposal. A request of classic scopes alone, or of none, keeps the screen of spec 096: the classic scopes the person may give, among them ones the app did not name, and no granular one. Narrowing those too would leave every app that asks for the read-only scopes of the `401` with no way to be given writing, because a tool it lacks is not listed. (Question 6.)
+- **D62. The `401` of `/mcp` keeps proposing the classic three,** not the eight granular reads of section 11. Those eight lack `installation:read`, `template:read`, `notification:read` and `preference:read`, so an app connecting again would lose `describe_api` and three tools it has today, and the consent screen has no words for granular scopes before TK4.
+- **D63. The challenge of `/mcp` is answered before the server of the message,** for a tool call or a resource read whose scopes the credential lacks: `403`, a header naming every granular scope the call needs, held or not, in the catalogue's order, `resource_metadata`, and the body of section 8 naming those that are lacking. Revision 2026-07-28 of the protocol asks for every scope the operation requires and has the client add them to what it asked before; a client of 2025-11-25 may ask for the header's scopes alone, and must then be able to make the call. It counts against the token's limits as the request would have (a call that only reads as a read, one that deletes or shares as such), and each lacking scope is audited. `call_api` is never challenged: it is offered to every credential, and its inner request names the scope in the tool's answer. A scope a read-only instance would take away again is not challenged. An app that publishes its own client details may ask only for the scopes that document lists, so the request for a challenged granular scope ends in `invalid_scope` unless the document names it: such an app lists the granular scopes, or asks for the `classic_scope` of the body, listed the same way. One whose document has no `scope` can name none, and the person chooses on the screen of D61.
+- **D64. `openapi.json` lists the OAuth flow as a security scheme `app`,** with the words of every scope an app may ask for, and says that its tokens work at `/mcp` only.
+
 ## Questions for the product owner
 
 1. **Is "classic" today's thirteen scopes (`content:read` and so on), or should it be fewer and broader, such as read, write and admin?** Recommendation: today's thirteen (D1). They are already the broad style, every existing token keeps its exact meaning, and a smaller set cannot represent today's tokens without changing what they reach. The four words read, write, export and admin keep working for old tokens.
@@ -470,6 +479,7 @@ Decided on the product owner's behalf on 2026-12-20 while building TK2, may be o
 3. **Should some actions be split further now, such as publishing a page apart from writing it?** Recommendation: not now (D3). The six actions keep the matrix readable; a split can come later without breaking any token.
 4. **Granular in the same dialog, or on a screen of its own?** Recommendation: the same dialog (D13), as ACC-083 asks for one Create with the scope in its form; the matrix of 33 rows scrolls inside it.
 5. **Should a token's owner get a mail a week before it ends?** Recommendation: not in these waves; the lists already mark a token that ends soon, and the longest life per group belongs to the login policies (ACC-091).
+6. **May a person give an app that asks for classic scopes more than it asked?** Recommendation: yes, as today (D61). Saying no is safer on paper, but it needs a way for an app to learn of the tools it was not given, which means listing tools a connection cannot use.
 
 ## Waves
 

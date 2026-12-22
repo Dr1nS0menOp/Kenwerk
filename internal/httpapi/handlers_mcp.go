@@ -29,6 +29,13 @@ const (
 var errInnerAnswerTooLarge = errors.New("the answer of the server is larger than 16 MB")
 
 func (s *Server) registerMCPRoutes() {
+	// A tool of a route without a scope is a mistake in the code, as a route without one is: the
+	// server does not start with it (spec 129, D60).
+	catalogue, err := mcp.NewCatalogue(RouteScope)
+	if err != nil {
+		panic("httpapi: " + err.Error())
+	}
+	s.catalogue = catalogue
 	r := s.router
 	// Public: the handler reads no session at all, only a bearer token for an assistant, and
 	// answers 401 without one. Each tool then runs as requests of the API under that token's
@@ -76,8 +83,11 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(withAssistantsMode(r.Context(), mode))
+	if !s.mcpScopesHeld(w, r, p, s.catalogue) {
+		return
+	}
 	srv, err := mcp.NewServer(mcp.Options{Caller: &innerCaller{s: s, outer: r}, Scopes: scopesInMode(p.Scopes, mode),
-		Version: version.Version, ProtocolVersions: mcp.HTTPProtocolVersions()})
+		Catalogue: s.catalogue, Version: version.Version, ProtocolVersions: mcp.HTTPProtocolVersions()})
 	if err != nil {
 		s.internalError(w, r, err)
 		return

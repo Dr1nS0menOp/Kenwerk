@@ -65,8 +65,8 @@ type runFunc func(ctx context.Context, s *session, a args) (any, error)
 type toolSpec struct {
 	name        string
 	description string
-	// routes are the route patterns the tool calls; scopes are the scopes they need, held
-	// against the route table by a test.
+	// routes are the route patterns the tool calls. scopes are those routes' scopes, which
+	// NewCatalogue takes from the route table: no tool names them itself (spec 129, D60).
 	routes []string
 	scopes []string
 	// methods are set instead of routes for call_api, which reaches any route it may send with
@@ -102,8 +102,8 @@ type ToolInfo struct {
 	OpenWorld   bool
 }
 
-// info describes the tool, with annotations that follow its routes: a tool is read-only when it
-// only reads, and destructive when it may delete, reach outside or change access. call_api may
+// info describes the tool, with annotations that follow the scopes of its routes: a tool is
+// read-only when every scope reads, and destructive when it may delete, reach outside or change access. call_api may
 // reach any route it sends, so it is destructive unless it sends GET alone.
 func (t toolSpec) info() ToolInfo {
 	out := ToolInfo{Name: t.name, Description: t.description, Routes: t.routes, Scopes: t.scopes}
@@ -112,9 +112,8 @@ func (t toolSpec) info() ToolInfo {
 		out.Destructive, out.OpenWorld = !out.ReadOnly, !out.ReadOnly
 		return out
 	}
-	out.ReadOnly = !slices.ContainsFunc(t.routes, func(pattern string) bool {
-		method, _, _ := strings.Cut(pattern, " ")
-		return method != http.MethodGet
+	out.ReadOnly = !slices.ContainsFunc(t.scopes, func(s string) bool {
+		return s != identity.ScopeAny && !identity.ScopeIs(s, identity.ClassReads)
 	})
 	// A scope of what deletes, reaches outside or changes access makes a tool destructive, and one that
 	// reaches outside makes it open-world (spec 129, D9).

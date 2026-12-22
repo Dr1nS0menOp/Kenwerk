@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,17 +18,153 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
-func offered(t *testing.T, scopes []string) []builtTool {
+// documentedScopes reads the scope of each route from the route table as it is documented, which
+// a test of internal/httpapi holds to the router's own. This package cannot import the router.
+func documentedScopes(t *testing.T) func(string) string {
 	t.Helper()
-	tools, err := offeredTools(scopes)
+	raw, err := os.ReadFile("../../docs/api/routes.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tools
+	table := map[string]string{}
+	for line := range strings.Lines(string(raw)) {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || strings.HasPrefix(line, "#") {
+			continue
+		}
+		for _, field := range fields[2:] {
+			if scope, found := strings.CutPrefix(field, "scope:"); found {
+				table[fields[0]+" "+fields[1]] = scope
+			}
+		}
+	}
+	return func(pattern string) string { return table[pattern] }
+}
+
+// testCatalogue is the catalogue of the documented route table.
+func testCatalogue(t *testing.T) *Catalogue {
+	t.Helper()
+	c, err := NewCatalogue(documentedScopes(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// A tool cannot be built for a route that names no scope a credential can hold: it would be
+// offered to every credential.
+func TestACatalogueIsNotBuiltForARouteWithoutAScope(t *testing.T) {
+	table := documentedScopes(t)
+	for _, scope := range []string{"", "content:read", identity.ScopeNone, "page:reed"} {
+		for _, route := range []string{"GET /api/v1/search", treeResourceRoute} {
+			_, err := NewCatalogue(func(pattern string) string {
+				if pattern == route {
+					return scope
+				}
+				return table(pattern)
+			})
+			if err == nil {
+				t.Errorf("a catalogue was built with the scope %q on %s", scope, route)
+			}
+		}
+	}
+}
+
+func TestEachResourceNeedsTheScopeOfItsOwnRoute(t *testing.T) {
+	c := testCatalogue(t)
+	for held, want := range map[string][]string{
+		"page:read":    {"page"},
+		"space:read":   {"space-tree"},
+		"content:read": {"page", "space-tree"},
+		"page:write":   nil,
+		"account:read": nil,
+	} {
+		if got := c.ResourcesFor([]string{held}); !slices.Equal(got, want) {
+			t.Errorf("%s: resources %v, want %v", held, got, want)
+		}
+		res, err := connect(t, &fakeAPI{answer: aPage}, []string{held}).ListResourceTemplates(context.Background(), nil)
+		if err != nil {
+			// A server without resources does not offer the method at all.
+			if len(want) == 0 {
+				continue
+			}
+			t.Fatal(err)
+		}
+		if len(res.ResourceTemplates) != len(want) {
+			t.Errorf("%s: the server lists %d resources, want %d", held, len(res.ResourceTemplates), len(want))
+		}
+	}
+}
+
+func TestOnlyACallOrAReadThatLacksAScopeNamesOne(t *testing.T) {
+	c := testCatalogue(t)
+	held := identity.GrantedScopes([]string{"page:read"})
+	for message, want := range map[string][]string{
+		`{"method":"tools/call","params":{"name":"update_page"}}`:                          {"page:write"},
+		`{"method":"tools/call","params":{"name":"get_page"}}`:                             nil,
+		`{"method":"tools/call","params":{"name":"call_api"}}`:                             nil,
+		`{"method":"tools/call","params":{"name":"get_pending_action"}}`:                   nil,
+		`{"method":"tools/call","params":{"name":"no_such_tool"}}`:                         nil,
+		`{"method":"tools/list","params":{"name":"update_page"}}`:                          nil,
+		`{"method":"resources/read","params":{"uri":"kenwerk://spaces/x/tree"}}`:           {"space:read"},
+		`{"method":"resources/read","params":{"uri":"kenwerk://pages/x"}}`:                 nil,
+		`{"method":"resources/read","params":{"uri":"kenwerk://spaces/x"}}`:                nil,
+		`{"method":"resources/read","params":{"uri":"https://example.com/spaces/x/tree"}}`: nil,
+	} {
+		got, err := c.Demand(held, []byte(message))
+		if err != nil || !slices.Equal(got.Lacking, want) {
+			t.Errorf("%s: %v %v, want %v", message, got.Lacking, err, want)
+		}
+	}
+	// What the call needs holds what is held too, so a challenge can name it.
+	got, err := c.Demand(held, []byte(`{"method":"tools/call","params":{"name":"update_page"}}`))
+	if err != nil || !slices.Equal(got.Needed, []string{"page:read", "page:write"}) {
+		t.Errorf("what update_page needs: %v %v", got.Needed, err)
+	}
+}
+
+// TestAMessageIsReadByItsExactKeys: a second spelling of a key neither hides a call nor makes one,
+// and only what the method needs is read.
+func TestAMessageIsReadByItsExactKeys(t *testing.T) {
+	c := testCatalogue(t)
+	held := identity.GrantedScopes([]string{"page:read"})
+	for message, want := range map[string][]string{
+		`{"method":"tools/call","params":{"name":"delete_page","Name":"get_page"}}`:                          {"page:delete"},
+		`{"method":"tools/call","params":{"Name":"delete_page"}}`:                                            nil,
+		`{"Method":"tools/call","params":{"name":"delete_page"}}`:                                            nil,
+		`{"method":"tools/call","Params":{"name":"delete_page"}}`:                                            nil,
+		`{"method":"tools/call","params":{"name":"delete_page","uri":7}}`:                                    {"page:delete"},
+		`{"method":"resources/read","params":{"uri":"kenwerk://spaces/x/tree","URI":"kenwerk://pages/x"}}`:   {"space:read"},
+		`{"method":"resources/read","params":{"uri":"kenwerk://spaces/x/tree","name":["not","a","string"]}}`: {"space:read"},
+	} {
+		got, err := c.Demand(held, []byte(message))
+		if err != nil || !slices.Equal(got.Lacking, want) {
+			t.Errorf("%s: %v %v, want %v", message, got.Lacking, err, want)
+		}
+	}
+}
+
+// TestWhatIsNoMessageNamesNoScope: also when what the method needs has the wrong type; the server
+// of the protocol refuses it itself.
+func TestWhatIsNoMessageNamesNoScope(t *testing.T) {
+	c := testCatalogue(t)
+	held := identity.GrantedScopes([]string{"page:read"})
+	for _, broken := range []string{`{"method":"resources/read","params":{"uri":7}}`,
+		`{"method":"tools/call","params":{"name":{}}}`, `{"method":7}`, `{"method":"tools/call","params":[]}`} {
+		if got, err := c.Demand(held, []byte(broken)); err == nil || got.Needed != nil {
+			t.Errorf("%s was read as a message: %v", broken, got)
+		}
+	}
+	for _, broken := range []string{"", "{", `[{"method":"tools/call"}]`} {
+		if got, err := c.Demand(held, []byte(broken)); err == nil || got.Needed != nil || got.Lacking != nil {
+			t.Errorf("%q was read as a message: %v", broken, got)
+		}
+	}
 }
 
 func TestTheCatalogueIsBuiltOnceAndEveryServerOffersTheSameTools(t *testing.T) {
-	first, second := offered(t, everyScope), offered(t, everyScope)
+	c := testCatalogue(t)
+	first, second := c.offeredTools(everyScope), c.offeredTools(everyScope)
 	if len(first) == 0 || len(first) != len(second) {
 		t.Fatalf("%d and %d tools are offered", len(first), len(second))
 	}
@@ -35,10 +173,10 @@ func TestTheCatalogueIsBuiltOnceAndEveryServerOffersTheSameTools(t *testing.T) {
 			t.Fatalf("tool %s was built again for another server", first[i].spec.name)
 		}
 	}
-	if got, want := len(first), len(ToolsFor(everyScope)); got != want {
+	if got, want := len(first), len(c.ToolsFor(everyScope)); got != want {
 		t.Fatalf("%d tools are offered, ToolsFor names %d", got, want)
 	}
-	if reader := offered(t, []string{identity.ScopeContentRead}); len(reader) >= len(first) {
+	if reader := c.offeredTools([]string{identity.ScopeContentRead}); len(reader) >= len(first) {
 		t.Fatalf("a credential that only reads is offered %d of %d tools", len(reader), len(first))
 	}
 }
@@ -161,4 +299,13 @@ func equalJSON(t *testing.T, a, b any) bool {
 		t.Fatal(err)
 	}
 	return bytes.Equal(left, right)
+}
+
+// TestACatalogueIsNotBuiltForAToolWithoutRoutesOrMethods: such a tool would need no scope.
+func TestACatalogueIsNotBuiltForAToolWithoutRoutesOrMethods(t *testing.T) {
+	scopeOf := func(string) string { return "page:read" }
+	bare := toolSpec{name: "reaches_nothing", description: "A tool without routes."}
+	if _, err := newCatalogue([]toolSpec{bare}, scopeOf); err == nil || !strings.Contains(err.Error(), "reaches_nothing") {
+		t.Errorf("a tool without routes or methods: %v", err)
+	}
 }

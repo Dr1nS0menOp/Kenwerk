@@ -25,6 +25,16 @@ import (
 // The tools for assistants (spec 096, wave MC3): every tool is requests of the API with the
 // connection's token, so a token never does more through MCP than through the API.
 
+// mcpTools is the catalogue of this release's tools.
+func mcpTools(t *testing.T) *mcp.Catalogue {
+	t.Helper()
+	c, err := mcp.NewCatalogue(httpapi.RouteScope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 // recordingCaller passes every request of a tool to the API, and keeps it.
 type recordingCaller struct {
 	inner mcp.Caller
@@ -57,7 +67,7 @@ type mcpClient struct {
 func (e *env) mcpClient(token string, scopes []string) *mcpClient {
 	e.t.Helper()
 	caller := &recordingCaller{inner: mcp.NewHTTPCaller(e.srv.URL, token, "test")}
-	srv, err := mcp.NewServer(mcp.Options{Caller: caller, Scopes: scopes, Version: "test"})
+	srv, err := mcp.NewServer(mcp.Options{Caller: caller, Scopes: scopes, Catalogue: mcpTools(e.t), Version: "test"})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -146,7 +156,7 @@ func TestTheCatalogueFollowsTheRouteTable(t *testing.T) {
 	for _, r := range e.app.Routes() {
 		table[r.Pattern] = r
 	}
-	for _, tool := range mcp.Catalogue() {
+	for _, tool := range mcpTools(t).Tools() {
 		checkTool(t, tool, table)
 	}
 	never := mcp.NeverPatterns()
@@ -194,9 +204,8 @@ func routesOf(t *testing.T, tool mcp.ToolInfo, table map[string]httpapi.Route) t
 		case r.Access.Asks():
 			t.Errorf("%s calls %s, which waits for approval: only call_api sends such a route", tool.Name, pattern)
 		}
-		// Until wave TK3 derives a tool's granular scopes from its routes, a tool names the classic
-		// scopes its routes lie inside (spec 129).
-		out.scopes = append(out.scopes, r.Access.ClassicScope())
+		// A tool needs exactly the granular scopes of its routes (spec 129, D60).
+		out.scopes = append(out.scopes, r.Access.Scope())
 		out.readOnly = out.readOnly && method == http.MethodGet
 		out.destructive = out.destructive || slices.Contains(riskyRouteScopes, r.Access.ClassicScope())
 	}
@@ -297,7 +306,7 @@ func TestEveryRequestOfAToolIsOneOfItsRoutes(t *testing.T) {
 	w := e.twoSpaces()
 	c := e.mcpClient(assistantToken(w.owner, everyChoosableScope, ""), everyChoosableScope)
 	match, offered := newRouteMatcher(e.app.Routes()), c.tools()
-	for _, tool := range mcp.Catalogue() {
+	for _, tool := range mcpTools(t).Tools() {
 		listed := slices.IndexFunc(offered, func(x *sdk.Tool) bool { return x.Name == tool.Name })
 		if tool.Name == "call_api" || listed < 0 {
 			continue

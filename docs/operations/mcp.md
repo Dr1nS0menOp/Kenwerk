@@ -114,6 +114,8 @@ claude mcp add kenwerk --env KENWERK_URL=https://kenwerk.example.org \
 
 **The whole API:** `describe_api` lists the routes the token may reach, with their scope and rule, and `call_api` calls one of them. A token that can only read gets `call_api` in a form that only reads.
 
+**Scopes of the tools:** each tool needs the granular scopes of the routes it calls, such as `page:read` and `page:write` for `update_page`; a classic scope holds them. Calling a tool without them answers `403` with `WWW-Authenticate: Bearer error="insufficient_scope"` naming every scope the call needs; the body names those that are lacking. An app that publishes its own client details may ask only for the scopes its document lists under `scope`: it lists the granular scopes it may need, or asks for the `classic_scope` of the body and lists that one. A document without `scope` names none; such an app connects without asking for scopes, and the person chooses on the screen.
+
 **Resources:** `kenwerk://pages/{id}` (a page as Markdown) and `kenwerk://spaces/{id}/tree`.
 
 The assistant is offered only the tools its token can use. Each tool says whether it only reads, and whether it deletes or reaches outside (`readOnlyHint`, `destructiveHint`), so a client can ask the person before such a call.
