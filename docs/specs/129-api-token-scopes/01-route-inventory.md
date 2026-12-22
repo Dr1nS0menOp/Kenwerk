@@ -682,17 +682,22 @@ Paths are relative to `/api/v1`.
 | `PUT /admin/tool-connections/{id}` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
 | `POST /admin/virus-scanner/files/{id}/scan` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 
-### `admin.content` (22 routes: admin.content:read, admin.content:write)
+### `admin.content` (27 routes: admin.content:read, admin.content:write)
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
 | `GET /admin/bundles/key` | `admin.content:read` | `admin:read` | permission:administrator |
+| `GET /admin/confluence-connections/{id}/spaces` | `admin.content:read` | `admin:read` | permission:administrator |
+| `GET /admin/confluence-scopes` | `admin.content:read` | `admin:read` | permission:administrator |
 | `GET /admin/example-space` | `admin.content:read` | `admin:read` | permission:administrator |
 | `GET /admin/spaces` | `admin.content:read` | `admin:read` | permission:administrator, session |
 | `GET /admin/storage/unused` | `admin.content:read` | `admin:read` | permission:administrator, session |
 | `GET /admin/templates` | `admin.content:read` | `admin:read` | permission:administrator |
 | `GET /imports/{id}/mapping` | `admin.content:read` | `admin:read` | permission:administrator |
 | `POST /admin/bundles` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
+| `POST /admin/confluence-connections` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
+| `DELETE /admin/confluence-connections/{id}` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
+| `POST /admin/confluence-connections/{id}/imports` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/confluence-imports` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/example-space` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/example-space` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
@@ -896,4 +901,4 @@ Paths are relative to `/api/v1`.
 | `PATCH /scim/v2/Users/{id}` | SCIM token only |  |
 | `PUT /scim/v2/Users/{id}` | SCIM token only |  |
 
-In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes named a granular scope. Wave NC1 added ten routes (D32): four of Administration with `admin.settings`, five that only a session reaches (`scope:none`) and one public, so 606 routes now name a granular scope and 108 sit outside the model; a test holds the route table to this inventory.
+In all: 598 routes with a granular scope and 102 outside the model, 700 routes. Wave TK2 added `GET /scopes` and moved the two routes that change global permissions of a person or a group to `admin.permissions:write` (spec 129, D30), and gave `GET /rule-templates` of wave AT1 `automation:read` (D31); wave SG3 added the two routes of proposals, `GET /pages/{id}/proposals` with `page:read` and `POST /pages/{id}/proposals/decisions` with `page:write` (D33), so 602 routes named a granular scope. Wave NC1 added ten routes (D32): four of Administration with `admin.settings`, five that only a session reaches (`scope:none`) and one public, so 606 routes named a granular scope and 108 sat outside the model. Wave CI2a added five routes of the import of a space from a site (spec 125) to `admin.content`, so 611 routes now name a granular scope and 108 sit outside the model; a test holds the route table to this inventory.

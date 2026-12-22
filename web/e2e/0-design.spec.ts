@@ -1509,6 +1509,43 @@ test.describe('the look of every kind of screen', () => {
     await picture(page, 'admin-import-space', [fingerprint]);
   });
 
+  test('ImportSpaceTab: a space read from a Confluence Cloud site, once connected', async ({ page }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const connection = '11111111-1111-4111-8111-111111111111';
+    // The test installation calls no other host, so the answers about the invented site are routed.
+    await page.route('**/api/v1/admin/confluence-connections', (route) =>
+      route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: connection,
+          account: 'Invented Reader',
+          host: 'invented.example',
+          scopes: [],
+        }),
+      }),
+    );
+    await page.route(`**/api/v1/admin/confluence-connections/${connection}/spaces`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          spaces: [{ id: '9001', key: 'INV', name: 'Invented space', type: 'global' }],
+        }),
+      }),
+    );
+    await page.goto('/admin/import-space');
+    await page.getByLabel(/^Address of the site/).fill('https://invented.example');
+    await page.getByLabel('Token', { exact: true }).fill('invented');
+    await page.getByRole('button', { name: 'Connect' }).click();
+    const connected = page.getByText('Connected to invented.example as Invented Reader.');
+    await expect(connected).toBeVisible();
+    // With a space chosen the button is enabled, which does not ease in as a disabled one does.
+    await page.getByRole('combobox', { name: 'Space' }).selectOption({ label: 'INV: Invented space' });
+    await expect(page.getByRole('button', { name: 'Read this space' })).toBeEnabled();
+    await picture(page, 'admin-import-site', [page.getByText(/The fingerprint of this instance: \S/)]);
+  });
+
   test('ImportSpaceTab: the people and the Jira sites of a Confluence backup, before it runs', async ({
     page,
   }) => {

@@ -59,6 +59,7 @@ func (s *Server) registerExchangeRoutes() {
 	// A space backup from Confluence makes a new space; the module checks administration again
 	// (spec 119, D2). It is no experimental part, so it stays while bundles are off.
 	r.HandleFunc("POST /api/v1/admin/confluence-imports", admin, s.handleConfluenceImport)
+	s.registerSiteImportRoutes()
 	// What a page that chooses a file needs to say before it sends one (spec 119, behaviour 7).
 	r.HandleFunc("GET /api/v1/import-limit", me, s.handleImportLimit)
 	r.HandleFunc("GET /api/v1/admin/export-policy", admin, s.handleExportPolicy)

@@ -1770,11 +1770,39 @@ export interface ImportTarget {
   space_key: string;
 }
 
+/** What an administrator gives to connect to a Confluence Cloud site (spec 125). */
+export interface SiteRequest {
+  address: string;
+  cloud_id: string;
+  email: string;
+  token: string;
+  /** 0 asks for the usual pace. */
+  calls_per_minute: number;
+  allow_hosts: boolean;
+}
+
+/** A connection to a site. It never holds the token. */
+export interface SiteConnection {
+  id: string;
+  account: string;
+  host: string;
+  scopes: string[];
+}
+
+export interface SiteSpace {
+  id: string;
+  key: string;
+  name: string;
+  type: string;
+}
+
 export interface ImportRun {
   id: string;
   kind: string;
   state: string;
   filename: string;
+  /** Where the content comes from: an upload, or a read of a site (spec 125). */
+  source?: 'upload' | 'site';
   /** The space the import made, once it made one. */
   space_id: string | null;
   touched: string[] | null;

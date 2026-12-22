@@ -89,6 +89,8 @@ type cfItem struct {
 	placeholder string
 	// plugin is the technical name of the app that made a row of app content (D25).
 	plugin string
+	// fromSite says the row was read from a site, which words what a placeholder says.
+	fromSite bool
 }
 
 // author is who made this version: the last to change it, else who made it.
@@ -153,10 +155,23 @@ type cfIndex struct {
 	// content, by the technical name of the app (D25).
 	folders, databases int
 	plugins            map[string]int
+	// site is what the read of a site counted, and fileSizes the size of each file it listed; both
+	// are empty for a backup (spec 125).
+	site      *siteCounts
+	fileSizes map[int64]int64
 
 	spool    *os.File
 	budget   *unpackBudget
 	interned map[string]string
+}
+
+// newConfluenceIndex is an index with nothing in it, which a backup or a read of a site fills.
+func newConfluenceIndex(budget *unpackBudget) *cfIndex {
+	return &cfIndex{items: map[int64]*cfItem{}, versions: map[int64][]*cfItem{}, comments: map[int64][]*cfItem{},
+		files: map[int64][]*cfItem{}, labels: map[int64][]string{}, restrictions: map[int64][]cfRestriction{},
+		directory: newDirectory(), extras: newExtras(), entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
+		budget: budget, interned: map[string]string{}, statuses: map[string]int{},
+		otherKinds: map[string]int{}, parentGaps: map[string]int{}, gone: map[int64]string{}, others: map[int64]*cfItem{}, plugins: map[string]int{}}
 }
 
 func (x *cfIndex) close() {
@@ -265,11 +280,7 @@ type cfStep struct {
 // bodies of those rows, labels, restrictions and the grants of the space. Bodies go to a
 // spool file in dir.
 func readConfluenceIndex(files map[string]*zip.File, root string, budget *unpackBudget, dir string) (*cfIndex, error) {
-	x := &cfIndex{items: map[int64]*cfItem{}, versions: map[int64][]*cfItem{}, comments: map[int64][]*cfItem{},
-		files: map[int64][]*cfItem{}, labels: map[int64][]string{}, restrictions: map[int64][]cfRestriction{},
-		directory: newDirectory(), extras: newExtras(), entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
-		budget: budget, interned: map[string]string{}, statuses: map[string]int{},
-		otherKinds: map[string]int{}, parentGaps: map[string]int{}, gone: map[int64]string{}, others: map[int64]*cfItem{}, plugins: map[string]int{}}
+	x := newConfluenceIndex(budget)
 	spool, err := os.CreateTemp(dir, "import-confluence-*")
 	if err != nil {
 		return nil, err
@@ -694,6 +705,19 @@ func (x *cfIndex) indexFiles(files map[string]*zip.File, root string) {
 		}
 		x.entries[id][version] = f
 	}
+}
+
+// fileSize says how large a file is, and whether it is there to be read: an entry of the backup, or
+// a file that the site listed.
+func (x *cfIndex) fileSize(f *cfItem) (uint64, bool) {
+	if size, listed := x.fileSizes[f.id]; listed {
+		return uint64(max(size, 0)), true
+	}
+	entry := x.entryOf(f)
+	if entry == nil {
+		return 0, false
+	}
+	return entry.UncompressedSize64, true
 }
 
 // entryOf is the archive's file for a file of a page: its own version, else the highest.

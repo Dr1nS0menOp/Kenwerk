@@ -347,6 +347,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.exchange = exchange.NewService(a.pools, a.perms, a.pages, a.attach, a.store, a.jobs, a.settings,
 		exchange.Options{TempDir: cfg.DataDir, PDFURL: cfg.PDFURL, PDFPassword: cfg.PDFPassword, CollaboraURL: cfg.CollaboraURL,
 			OfficeURL: cfg.OfficeURL, OfficePassword: cfg.OfficePassword, Log: log, Keyring: a.keyring, InstanceID: a.instanceID,
+			// The read of a site calls out like a rule does: never the machine itself (spec 125, SEC-357).
+			Outward: outward.NewService(a.pools, a.ruleCallOptions()), PlainSites: cfg.OutwardAllowLoopbackInTests,
 			IsAdministrator: func(ctx context.Context, userID uuid.UUID) (bool, error) {
 				return a.identity.HasGlobalPermission(ctx, userID, identity.PermAdministrator)
 			}})

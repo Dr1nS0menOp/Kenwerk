@@ -29,6 +29,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/outbox"
+	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/pacing"
 	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
@@ -69,6 +70,13 @@ type Service struct {
 	// administrator may start (spec 119, D2). Nil refuses everyone.
 	isAdministrator func(ctx context.Context, userID uuid.UUID) (bool, error)
 	handOverAfter   time.Duration
+	// clock is the time of the life of a connection (connectionTTL); nil is the real time. Tests set it.
+	clock atomic.Pointer[func() time.Time]
+	// outward makes the calls to a Confluence site (spec 125); nil makes an import from a site
+	// impossible.
+	outward *outward.Service
+	// plainSites says that any host over plain http is the address of a site (Options.PlainSites).
+	plainSites bool
 	// pacer makes an import give way to people before each page (spec 122, M6); nil never yields.
 	pacer *pacing.Pacer
 }
@@ -97,6 +105,22 @@ func (s *Service) SetLeftOutMarks(m LeftOutMarks) { s.leftOut = &m }
 // takes the rest (spec 119, D8). Tests make it tiny, to prove that a run goes on where it stopped.
 func (s *Service) SetHandOverAfter(d time.Duration) { s.handOverAfter = d }
 
+// SetClock sets the time by which a connection is found to have lived as long as it may. Tests move
+// it a day on, to prove that a read stops there whatever the size of what it reads.
+func (s *Service) SetClock(now func() time.Time) { s.clock.Store(&now) }
+
+// now is the time of the life of a connection.
+func (s *Service) now() time.Time {
+	if f := s.clock.Load(); f != nil {
+		return (*f)()
+	}
+	return time.Now()
+}
+
+// WrapStore puts wrap around the store of the service. Tests use it to watch the writes and removals of
+// the objects of imports.
+func (s *Service) WrapStore(wrap func(storage.Store) storage.Store) { s.store = wrap(s.store) }
+
 // SetTwinControl gives the module the reader of what a file of a published page of a controlled
 // page says of its approval (spec 073, PUB-731). The publishing module owns it; nil says nothing.
 func (s *Service) SetTwinControl(read func(ctx context.Context, pageID uuid.UUID) (*pages.ExportControl, error)) {
@@ -121,6 +145,12 @@ type Options struct {
 	InstanceID uuid.UUID
 	// IsAdministrator says whether a person administers the instance.
 	IsAdministrator func(ctx context.Context, userID uuid.UUID) (bool, error)
+	// Outward is the one door of the installation to other hosts, for the import from a site.
+	Outward *outward.Service
+	// PlainSites lets the address of a site be any host over plain http, which only a test double of
+	// a site needs. It follows the switch of tests that reach this machine, and never the switch
+	// of an operator for private networks, which lets calls go inside a network and no further.
+	PlainSites bool
 }
 
 // NewService creates the service.
@@ -128,13 +158,19 @@ func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, att
 	store storage.Store, jb *jobs.Service, st *settings.Service, o Options) *Service {
 	s := &Service{pool: pool, perms: perms, pages: pg, attachments: att, store: store, jobs: jb, settings: st,
 		log: o.Log, tempDir: o.TempDir, keyring: o.Keyring, instanceID: o.InstanceID, isAdministrator: o.IsAdministrator,
-		handOverAfter: confluenceHandOver}
+		handOverAfter: confluenceHandOver, outward: o.Outward, plainSites: o.PlainSites}
 	s.UseHelpers(Helpers{PDFURL: o.PDFURL, PDFPassword: o.PDFPassword, CollaboraURL: o.CollaboraURL,
 		OfficeURL: o.OfficeURL, OfficePassword: o.OfficePassword})
 	jb.RegisterLong(JobKindImport, s.runImport)
 	jb.RegisterLong(JobKindImportRead, s.readImport)
 	jb.OnInterrupted(JobKindImport, s.settleCarryOut)
 	jb.OnInterrupted(JobKindImportRead, s.settleRead)
+	// The reads of a site and their counts are a kind of their own: a node of an earlier release
+	// leaves a kind it does not know, and so never takes a snapshot for an uploaded file.
+	jb.RegisterLong(JobKindSiteRead, s.readImport)
+	jb.OnInterrupted(JobKindSiteRead, s.settleSiteImportRead)
+	jb.OnCancelled(JobKindSiteRead, s.cancelSiteRead)
+	jb.OnRetried(JobKindSiteRead, s.retrySiteRead)
 	jb.RegisterLong(JobKindExport, s.runExport)
 	jb.RegisterLong(JobKindBundle, s.runBundle)
 	return s

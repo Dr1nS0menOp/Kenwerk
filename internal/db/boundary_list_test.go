@@ -192,6 +192,7 @@ var tableOwners = map[string]string{
 	"export_policy":      "internal/exchange",
 	"space_pdf_design":   "internal/exchange",
 	"import_runs":        "internal/exchange",
+	"import_connections": "internal/exchange",
 	"import_items":       "internal/exchange",
 	"import_sources":     "internal/exchange",
 	"public_sites":       "internal/sites",
@@ -276,6 +277,7 @@ var crossings = map[crossing]int{
 	{"internal/app", "backup_restore_checks"}: 2,
 	{"internal/app", "backup_runs"}:           2,
 	{"internal/app", "event_failures"}:        1,
+	{"internal/app", "import_connections"}:    2,
 	{"internal/app", "instance"}:              1,
 	{"internal/app", "jobs"}:                  7,
 	{"internal/app", "local_credentials"}:     1,
@@ -405,8 +407,9 @@ var crossings = map[crossing]int{
 	// The cleanup of import runs leaves a run whose read job still waits or runs, in the same
 	// statement and snapshot as the subquery for the import job (spec 119, CI1c). A run may be
 	// written by the job it names, or by the job that has it when it names none that waits or runs,
-	// tested in the statement that writes it (spec 119, D49).
-	{"internal/exchange", "jobs"}:              4,
+	// tested in the statement that writes it (spec 119, D49). A retry of a read of a site asks the same
+	// of the other jobs of its run, in the transaction of the retry (spec 125).
+	{"internal/exchange", "jobs"}:              5,
 	{"internal/exchange", "page_labels"}:       3,
 	{"internal/exchange", "page_restrictions"}: 5,
 	{"internal/exchange", "page_tree"}:         5,

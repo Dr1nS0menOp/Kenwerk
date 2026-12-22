@@ -28,6 +28,7 @@ import { differs, SaveReset } from '../components/save-reset';
 import { pageTitle } from '../page-name';
 import { uploadFailureKind } from '../upload-failure';
 import { ConfluenceChoices } from './confluence-choices';
+import { SiteImport } from './confluence-site';
 
 const POLL_MS = 1500;
 const ENDED = ['done', 'failed', 'expired'];
@@ -544,7 +545,7 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
   if (!data || !IMPORT_ENDED.includes(data.state)) {
     const total = data?.report.total ?? 0;
     const done = data?.report.done ?? 0;
-    if (data?.state === 'running' && total > 0) {
+    if ((data?.state === 'running' || data?.source === 'site') && total > 0) {
       return (
         <div>
           <progress aria-label={t('exchange.importing')} value={done} max={total} />
@@ -563,8 +564,10 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
   const confluence = data.kind === 'confluence';
   // An import from Confluence that failed goes on where it stopped; one that made no space yet
   // may still change its key (spec 119, D8).
-  const mayGoOn = confluence && data.state === 'failed';
-  const mayChooseKey = confluence && (data.state === 'ready' || (mayGoOn && !data.space_id));
+  // A space read from a site is reported and not written yet (spec 125, wave CI2a).
+  const fromSite = data.source === 'site';
+  const mayGoOn = confluence && !fromSite && data.state === 'failed';
+  const mayChooseKey = confluence && !fromSite && (data.state === 'ready' || (mayGoOn && !data.space_id));
   return (
     <div>
       <ErrorNote error={run.error ?? undo.error} />
@@ -594,7 +597,12 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
       <ReportTree run={data} />
       {data.kind === 'bundle' && data.state === 'ready' && <PeopleTable run={data} onDone={refresh} />}
       {mayChooseKey && <ConfluenceChoices run={data} onDone={refresh} />}
-      {(data.state === 'ready' || mayGoOn) && (
+      {fromSite && data.state === 'ready' && (
+        <p role="status" className="note">
+          {t('exchange.siteWriteLater')}
+        </p>
+      )}
+      {!fromSite && (data.state === 'ready' || mayGoOn) && (
         <p>
           <button type="button" className="primary" disabled={run.isPending} onClick={() => run.mutate()}>
             {mayGoOn ? t('exchange.goOn') : t('exchange.runImport')}
@@ -753,6 +761,7 @@ export function ImportSpaceTab() {
   return (
     <>
       <ConfluenceImport />
+      <SiteConfluenceImport />
       {capabilities.bundles ? <BundleImport /> : <ExperimentalOff />}
     </>
   );
@@ -778,6 +787,11 @@ function ConfluenceImport() {
       {id && <ImportSteps id={id} />}
     </section>
   );
+}
+
+/** The scoped token of a site: read from the site, reported, and written in a later release. */
+function SiteConfluenceImport() {
+  return <SiteImport steps={(id) => <ImportSteps id={id} />} />;
 }
 
 function BundleImport() {

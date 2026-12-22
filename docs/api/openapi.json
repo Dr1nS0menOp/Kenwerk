@@ -946,6 +946,116 @@
         "x-scope": "admin.system:read"
       }
     },
+    "/api/v1/admin/confluence-connections": {
+      "post": {
+        "operationId": "post /api/v1/admin/confluence-connections",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin.content:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.content:write"
+      }
+    },
+    "/api/v1/admin/confluence-connections/{id}": {
+      "delete": {
+        "operationId": "delete /api/v1/admin/confluence-connections/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin.content:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.content:write"
+      }
+    },
+    "/api/v1/admin/confluence-connections/{id}/imports": {
+      "post": {
+        "operationId": "post /api/v1/admin/confluence-connections/{id}/imports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin.content:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.content:write"
+      }
+    },
+    "/api/v1/admin/confluence-connections/{id}/spaces": {
+      "get": {
+        "operationId": "get /api/v1/admin/confluence-connections/{id}/spaces",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin.content:read classic:admin:read",
+        "x-classic-scope": "admin:read",
+        "x-scope": "admin.content:read"
+      }
+    },
     "/api/v1/admin/confluence-imports": {
       "post": {
         "operationId": "post /api/v1/admin/confluence-imports",
@@ -965,6 +1075,26 @@
         "x-ask": true,
         "x-classic-scope": "admin:write",
         "x-scope": "admin.content:write"
+      }
+    },
+    "/api/v1/admin/confluence-scopes": {
+      "get": {
+        "operationId": "get /api/v1/admin/confluence-scopes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin.content:read classic:admin:read",
+        "x-classic-scope": "admin:read",
+        "x-scope": "admin.content:read"
       }
     },
     "/api/v1/admin/connections": {
