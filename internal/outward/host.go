@@ -166,15 +166,23 @@ func (c connection) dialContext(ctx context.Context, network, address string) (n
 }
 
 func (c connection) client(timeout time.Duration) *http.Client {
-	transport := c.o.TLSNotes.Transport(&http.Transport{
+	return c.clientOver(c.transport(), timeout)
+}
+
+// transport connects through the fence only: no proxy, and no connection kept for another request.
+func (c connection) transport() *http.Transport {
+	return &http.Transport{
 		DialContext:       c.dialContext,
 		DisableKeepAlives: true,
 		Proxy:             nil,
 		TLSClientConfig:   tlsnote.Harden(nil),
-	})
+	}
+}
+
+func (c connection) clientOver(transport *http.Transport, timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:       timeout,
-		Transport:     hostOnly{c: c, next: transport},
+		Transport:     hostOnly{c: c, next: c.o.TLSNotes.Transport(transport)},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
