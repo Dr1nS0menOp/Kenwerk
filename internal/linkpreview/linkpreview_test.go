@@ -158,18 +158,23 @@ func TestAnAllowedPageGivesItsTitleDescriptionAndPictureOnceADay(t *testing.T) {
 	if first == nil || len(first.Picture) != 64 {
 		t.Fatalf("got %+v", first)
 	}
-	if words := (Preview{Title: first.Title, Description: first.Description}); words != (Preview{Title: "One", Description: "About one"}) {
-		t.Errorf("the words are %+v", words)
+	if want := (Preview{Title: "One", Description: "About one", Picture: first.Picture}); *first != want {
+		t.Errorf("got %+v, want %+v", *first, want)
 	}
 	if again := w.of(site + "#part"); again == nil || *again != *first {
 		t.Errorf("the second reader got %+v", again)
 	}
-	picture, hash, err := w.svc.Picture(w.ctx, site)
-	if err != nil || hash != first.Picture || !bytes.HasPrefix(picture, []byte("\x89PNG")) {
-		t.Errorf("the picture has %d bytes and hash %q: %v", len(picture), hash, err)
-	}
 	if w.site.asked() != 2 || w.site.pictures[0] != "https://news.example.org/p.png" {
 		t.Errorf("asked %v and %v", w.site.pages, w.site.pictures)
+	}
+}
+
+func TestThePictureOfAPreviewIsGivenWithItsHash(t *testing.T) {
+	w := newWorld(t, "example.org")
+	p := w.of(site)
+	picture, hash, err := w.svc.Picture(w.ctx, site)
+	if err != nil || hash != p.Picture || !bytes.HasPrefix(picture, []byte("\x89PNG")) {
+		t.Errorf("the picture has %d bytes and hash %q: %v", len(picture), hash, err)
 	}
 }
 
