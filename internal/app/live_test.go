@@ -465,7 +465,7 @@ func TestTurningAPageIntoALiveDocumentAndBack(t *testing.T) {
 		t.Fatal("a page is published by hand")
 	}
 	c.editor.ok("POST", "/api/v1/pages/"+c.page+"/publish",
-		map[string]any{"title": "Shared", "document": liveParagraph("by hand"), "base_version": 2, "shared_draft": true})
+		map[string]any{"title": "Shared", "document": liveParagraph("by hand"), "base_version": 3, "shared_draft": true})
 }
 
 func TestThinningKeepsOneAutomaticVersionADayAndEveryPersonsVersion(t *testing.T) {
