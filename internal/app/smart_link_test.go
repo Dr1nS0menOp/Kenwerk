@@ -134,22 +134,33 @@ func TestASmartLinkTakesItsTitleFromItsAddressAndShowsItsPreview(t *testing.T) {
 	if p["title"] != "One" || p["description"] != "About one" || p["picture"] == "" {
 		t.Fatalf("the card shows %v", p)
 	}
-	resp, body := w.e.do(w.viewer.c, "GET", "/api/v1/pages/"+page+"/preview/picture", "")
-	h := resp.Header
-	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\x89PNG") || h.Get("Content-Type") != "image/png" ||
-		h.Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") ||
-		h.Get("Cache-Control") != "private, no-cache" || h.Get("ETag") != `"`+p["picture"].(string)+`"` {
-		t.Errorf("the picture answers %d with %v", resp.StatusCode, h)
-	}
-	again, _ := w.e.do(w.viewer.c, "GET", "/api/v1/pages/"+page+"/preview/picture", "", "If-None-Match", h.Get("ETag"))
-	if again.StatusCode != http.StatusNotModified {
-		t.Errorf("the same picture again answers %d", again.StatusCode)
-	}
+	w.viewer.ok("GET", "/api/v1/pages/"+page+"/preview", nil)
 	if n := w.site.requests(); n != 2 {
 		t.Errorf("%d requests went out, want the page and its picture once", n)
 	}
 	if _, titled := w.smartLink(w.editor, map[string]any{"title": "My words"}); titled["title"] != "My words" {
 		t.Errorf("a given title became %v", titled["title"])
+	}
+}
+
+// The picture is a file this server drew, and it is served with the same care as an attachment.
+func TestThePictureOfASmartLinkIsServedFromHere(t *testing.T) {
+	w := newSmartWorld(t, "example.org")
+	page, _ := w.smartLink(w.editor, nil)
+	picture := "/api/v1/pages/" + page + "/preview/picture"
+	etag := `"` + previewOf(w.viewer, page)["picture"].(string) + `"`
+	resp, body := w.e.do(w.viewer.c, "GET", picture, "")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\x89PNG") {
+		t.Fatalf("the picture answers %d", resp.StatusCode)
+	}
+	for name, want := range map[string]string{"Content-Type": "image/png", "X-Content-Type-Options": "nosniff",
+		"Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, no-cache", "ETag": etag} {
+		if got := resp.Header.Get(name); got != want {
+			t.Errorf("%s is %q, want %q", name, got, want)
+		}
+	}
+	if again, _ := w.e.do(w.viewer.c, "GET", picture, "", "If-None-Match", etag); again.StatusCode != http.StatusNotModified {
+		t.Errorf("the same picture again answers %d", again.StatusCode)
 	}
 }
 

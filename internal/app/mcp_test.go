@@ -399,13 +399,23 @@ func TestAnAssistantMakesAFolderAndALinkEntryThroughMCP(t *testing.T) {
 	if byAssistant := e.assistantEvents(link); byAssistant < 1 {
 		t.Fatal("no event of the link entry names the assistant's token")
 	}
-	smart := c.madeThroughMCP(t, map[string]any{"space_id": space, "title": "Site", "kind": "smart_link", "link": "https://example.com/site"})
-	if got := owner.ok("GET", "/api/v1/pages/"+smart, nil); got["kind"] != "link" || got["link_display"] != "card" || got["link_target"] != "https://example.com/site" {
-		t.Fatalf("the smart link is %v", got)
-	}
 	database := c.madeThroughMCP(t, map[string]any{"space_id": space, "title": "Sheet", "kind": "database"})
 	if got := owner.ok("GET", "/api/v1/pages/"+database, nil); got["kind"] != "database" {
 		t.Fatalf("the database is %v", got)
+	}
+}
+
+// TestAnAssistantMakesASmartLinkThroughMCP (spec 127, D73): the kind smart_link is a link entry that
+// shows a card.
+func TestAnAssistantMakesASmartLinkThroughMCP(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, _ := owner.space("KIN")
+	scopes := []string{"content:read", "content:write"}
+	c := e.mcpClient(assistantToken(owner, scopes, ""), scopes)
+	smart := c.madeThroughMCP(t, map[string]any{"space_id": space, "title": "Site", "kind": "smart_link", "link": "https://example.com/site"})
+	if got := owner.ok("GET", "/api/v1/pages/"+smart, nil); got["kind"] != "link" || got["link_display"] != "card" || got["link_target"] != "https://example.com/site" {
+		t.Fatalf("the smart link is %v", got)
 	}
 }
 

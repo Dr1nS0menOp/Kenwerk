@@ -2483,11 +2483,11 @@ mutate_web "the top bar offers a new space to anyone who may not make one" src/c
 
 # Wave CR2 (spec 127): smart links and the preview gateway.
 mutate "a preview is fetched over plain http" internal/outward/preview.go \
-  's.replace("u.Scheme != \"https\" || u.Opaque", "u.Opaque")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
+  's.replace("u.Scheme == \"https\" && u.Opaque", "u.Opaque")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
 mutate "a preview takes an address with a name and a password" internal/outward/preview.go \
-  's.replace("|| u.User != nil ||", "||")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
+  's.replace("&& u.User == nil &&", "&&")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
 mutate "a preview takes any port" internal/outward/preview.go \
-  's.replace(" || (u.Port() != \"\" && u.Port() != \"443\")", "")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
+  's.replace(" && (u.Port() == \"\" || u.Port() == \"443\")", "")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused)$'
 mutate "a preview is fetched from an address in numbers" internal/outward/preview.go \
   's.replace("netip.ParseAddr(host); err == nil {", "netip.ParseAddr(host); err == nil \x26\x26 host == \"\" {")' ./internal/outward/ -run '^(TestAPreviewAddressOfAnotherFormIsRefused|TestADomainForPreviewsIsOneNameAnOrganisationHolds)$'
 mutate "a name that ends in a number is a domain" internal/outward/preview.go \
@@ -3830,7 +3830,7 @@ mutate "create_page makes a page with no text" internal/mcp/catalogue_pages.go \
 mutate "create_page gives a folder or a link entry text it cannot hold" internal/mcp/catalogue_pages.go \
   's.replace("case kind != kindPage \x26\x26 hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page makes a link entry with no address" internal/mcp/catalogue_pages.go \
-  's.replace("case kind == kindLink \x26\x26 a.text(\"link\") == \"\":", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+  's.replace("case holdsAddress(kind) \x26\x26 a.text(\"link\") == \"\":", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page gives a page or a folder an address it cannot hold" internal/mcp/catalogue_pages.go \
   's.replace("case !holdsAddress(kind) \x26\x26 a[\"link\"] != nil:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page takes a kind that is none" internal/mcp/tools.go \

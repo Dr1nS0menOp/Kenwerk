@@ -155,8 +155,11 @@ func TestAnAddressOutsideTheListIsNotAsked(t *testing.T) {
 func TestAnAllowedPageGivesItsTitleDescriptionAndPictureOnceADay(t *testing.T) {
 	w := newWorld(t, "example.org")
 	first := w.of(site)
-	if first == nil || first.Title != "One" || first.Description != "About one" || len(first.Picture) != 64 {
+	if first == nil || len(first.Picture) != 64 {
 		t.Fatalf("got %+v", first)
+	}
+	if words := (Preview{Title: first.Title, Description: first.Description}); words != (Preview{Title: "One", Description: "About one"}) {
+		t.Errorf("the words are %+v", words)
 	}
 	if again := w.of(site + "#part"); again == nil || *again != *first {
 		t.Errorf("the second reader got %+v", again)
@@ -168,9 +171,14 @@ func TestAnAllowedPageGivesItsTitleDescriptionAndPictureOnceADay(t *testing.T) {
 	if w.site.asked() != 2 || w.site.pictures[0] != "https://news.example.org/p.png" {
 		t.Errorf("asked %v and %v", w.site.pages, w.site.pictures)
 	}
+}
+
+func TestAPreviewPastItsTimeIsFetchedAgain(t *testing.T) {
+	w := newWorld(t, "example.org")
+	w.of(site)
 	w.sql("UPDATE link_previews SET expires_at = now() - interval '1 second'")
 	w.site.page = "<title>Two</title>"
-	if p := w.of(site); p == nil || p.Title != "Two" || p.Picture != "" || p.Description != "" {
+	if p := w.of(site); p == nil || *p != (Preview{Title: "Two"}) {
 		t.Errorf("after a day: %+v", p)
 	}
 }

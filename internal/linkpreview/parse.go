@@ -41,7 +41,7 @@ func describe(page []byte, contentType string) described {
 		if kind == html.ErrorToken {
 			break
 		}
-		if kind != html.StartTagToken && kind != html.SelfClosingTagToken && kind != html.EndTagToken {
+		if !isTag(kind) {
 			continue
 		}
 		tag := z.Token()
@@ -61,6 +61,10 @@ func describe(page []byte, contentType string) described {
 	return described{title: firstOf(plain(named["og:title"]), title),
 		description: plain(firstOf(named["og:description"], named["description"])),
 		siteName:    plain(named["og:site_name"]), picture: strings.TrimSpace(named["og:image"])}
+}
+
+func isTag(kind html.TokenType) bool {
+	return kind == html.StartTagToken || kind == html.SelfClosingTagToken || kind == html.EndTagToken
 }
 
 func endsHead(t html.Token) bool {

@@ -152,10 +152,8 @@ func checkCreateArgs(kind string, a args) error {
 		return errors.New("a page needs markdown, its text")
 	case kind != kindPage && hasText:
 		return fmt.Errorf("a %s has no text: leave markdown out", kind)
-	case kind == kindLink && a.text("link") == "":
-		return errors.New("a link entry needs link, the address it opens")
-	case kind == kindSmartLink && a.text("link") == "":
-		return errors.New("a smart_link needs link, the address it shows a card of")
+	case holdsAddress(kind) && a.text("link") == "":
+		return fmt.Errorf("a %s needs link, the address it leads to", kind)
 	case !holdsAddress(kind) && a["link"] != nil:
 		return fmt.Errorf("a %s has no address: leave link out", kind)
 	}

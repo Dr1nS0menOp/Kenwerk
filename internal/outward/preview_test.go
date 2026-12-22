@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -259,18 +260,17 @@ func TestAPreviewSendsNothingButTheAddressAndFixedHeaders(t *testing.T) {
 	})
 	for range 2 {
 		body, contentType, err := fetchPreview(context.Background(), client, a, pageForTests)
-		if err != nil || len(body) != maxPreviewPage || contentType != "text/html; charset=iso-8859-1" {
-			t.Fatalf("%d bytes of %q: %v", len(body), contentType, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(body) != maxPreviewPage || contentType != "text/html; charset=iso-8859-1" {
+			t.Fatalf("%d bytes of %q", len(body), contentType)
 		}
 	}
-	if got.Method != http.MethodGet || got.URL.String() != "/page?q=1" || got.Host != "example.org" {
-		t.Errorf("sent %s %s to %s", got.Method, got.URL, got.Host)
+	if sent := got.Method + " " + got.Host + got.URL.String(); sent != "GET example.org/page?q=1" {
+		t.Errorf("sent %s", sent)
 	}
-	names := []string{}
-	for name := range got.Header {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(got.Header))
 	// Connection: close comes from the client that keeps no connection.
 	if want := []string{"Accept", "Accept-Encoding", "Connection", "User-Agent"}; !slices.Equal(names, want) {
 		t.Errorf("sent the headers %v, want %v", names, want)

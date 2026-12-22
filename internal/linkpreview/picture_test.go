@@ -5,6 +5,7 @@ package linkpreview
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"hash/crc32"
 	"image"
@@ -12,7 +13,6 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
-	"math/rand/v2"
 	"testing"
 )
 
@@ -74,7 +74,8 @@ func TestDrawingAPictureEndsWithTheTimeOfThePreview(t *testing.T) {
 }
 
 func TestAPictureIsDrawnAgainAsASmallPNGWithoutWhatItCarried(t *testing.T) {
-	secret := []byte("GPS 52.37 4.89")
+	const words = "GPS 52.37 4.89"
+	secret := []byte(words)
 	large := plainPicture(1200, 630)
 	large.Set(0, 0, color.NRGBA{R: 1, A: 255})
 	var asJPEG, asGIF bytes.Buffer
@@ -84,7 +85,7 @@ func TestAPictureIsDrawnAgainAsASmallPNGWithoutWhatItCarried(t *testing.T) {
 	if err := gif.Encode(&asGIF, large, nil); err != nil {
 		t.Fatal(err)
 	}
-	comment := append([]byte{0xff, 0xfe, 0, byte(len(secret) + 2)}, secret...)
+	comment := append([]byte{0xff, 0xfe, 0, byte(len(words) + 2)}, secret...)
 	withComment := append(append([]byte{0xff, 0xd8}, comment...), asJPEG.Bytes()[2:]...)
 	for name, file := range map[string][]byte{"png": append(asPNG(t, large), secret...), "jpeg": withComment, "gif": asGIF.Bytes()} {
 		out, err := redraw(context.Background(), file)
@@ -127,11 +128,11 @@ func TestAMovingPictureShowsItsFirstFrame(t *testing.T) {
 // Noise does not compress, so the largest size tried would not fit the table.
 func TestAPictureThatStaysLargeIsDrawnSmaller(t *testing.T) {
 	noise := plainPicture(900, 900)
-	r := rand.New(rand.NewPCG(1, 2))
-	for i := range noise.Pix {
-		if i%4 != 3 {
-			noise.Pix[i] = byte(r.UintN(256))
-		}
+	if _, err := rand.Read(noise.Pix); err != nil {
+		t.Fatal(err)
+	}
+	for i := 3; i < len(noise.Pix); i += 4 {
+		noise.Pix[i] = 0xff
 	}
 	out, err := redraw(context.Background(), asPNG(t, noise))
 	if err != nil || len(out) > maxStoredPicture {

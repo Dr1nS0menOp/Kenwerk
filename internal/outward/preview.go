@@ -97,7 +97,7 @@ func (s *Service) PreviewAddress(address string, domains []string) (PreviewAddre
 }
 
 func (s *Service) previewAddress(u *url.URL, domains []string) (PreviewAddress, error) {
-	if u.Scheme != "https" || u.Opaque != "" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
+	if !isPlainHTTPS(u) {
 		return PreviewAddress{}, PreviewAddressForm
 	}
 	host, err := canonicalHost(u.Hostname())
@@ -114,6 +114,11 @@ func (s *Service) previewAddress(u *url.URL, domains []string) (PreviewAddress, 
 	}
 	clean := &url.URL{Scheme: "https", Host: host, Path: u.Path, RawPath: u.RawPath, RawQuery: u.RawQuery}
 	return PreviewAddress{url: clean, domain: domain}, nil
+}
+
+// isPlainHTTPS says whether an address is https on its normal port, with nothing to log in with.
+func isPlainHTTPS(u *url.URL) bool {
+	return u.Scheme == "https" && u.Opaque == "" && u.User == nil && (u.Port() == "" || u.Port() == "443")
 }
 
 // coveringDomain is the longest of the domains that is the host itself or a name above it, on
@@ -252,10 +257,14 @@ func (want previewAnswer) refuses(resp *http.Response) error {
 	case resp.ContentLength > want.most:
 		return PreviewTooLarge
 	}
+	return want.refusesKind(resp.Header.Get("Content-Type"))
+}
+
+func (want previewAnswer) refusesKind(contentType string) error {
 	if len(want.kinds) == 0 {
 		return nil
 	}
-	kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	kind, _, err := mime.ParseMediaType(contentType)
 	if err != nil {
 		return PreviewWrongContent
 	}
