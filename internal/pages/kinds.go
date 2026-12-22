@@ -64,10 +64,7 @@ func (s *Service) SetKind(ctx context.Context, c identity.Caller, id uuid.UUID, 
 			return err
 		}
 		if p.Live && p.Kind == KindPage {
-			if kind != KindPage {
-				return apperr.Conflict("live_document", "Turn the live document into a page first.")
-			}
-			out, err = s.stopLive(ctx, tx, c, p)
+			out, err = s.leaveLive(ctx, tx, c, p, kind)
 			return err
 		}
 		// Turning a page into a blog post makes a post, and back makes a page, so each asks

@@ -283,31 +283,12 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 		return err
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The row written says whether the page is a live document, so an ordinary page costs no
-		// statement more.
-		var live bool
-		err := tx.QueryRow(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
-			SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
-			ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
-				document = EXCLUDED.document, base_version = EXCLUDED.base_version,
-				authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')
-			RETURNING (SELECT live FROM pages WHERE id = $1)`,
-			pageID, in.State, in.Title, in.Authors, text, notedVersion(in.Base)).Scan(&live)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.NotFound()
-		}
+		live, err := writeShared(ctx, tx, pageID, in, text)
 		if err != nil {
 			return err
 		}
-		if live && s.options.LiveStored != nil {
-			// The service names who wrote since its last store, the latest writer last.
-			writer := uuid.Nil
-			if len(in.Authors) > 0 {
-				writer = in.Authors[len(in.Authors)-1]
-			}
-			if err := s.options.LiveStored(ctx, tx, pageID, writer); err != nil {
-				return err
-			}
+		if err := s.tellLiveStored(ctx, tx, pageID, live, in.Authors); err != nil {
+			return err
 		}
 		return proposals.Follow(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
 			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(pageID)})
@@ -316,6 +297,36 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}
 	return err
+}
+
+// writeShared writes the shared draft of a page and says whether the page is a live document. The
+// row written answers that, so an ordinary page costs no statement more.
+func writeShared(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, in Stored, document []byte) (bool, error) {
+	var live bool
+	err := tx.QueryRow(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
+		SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
+		ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
+			document = EXCLUDED.document, base_version = EXCLUDED.base_version,
+			authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')
+		RETURNING (SELECT live FROM pages WHERE id = $1)`,
+		pageID, in.State, in.Title, in.Authors, document, notedVersion(in.Base)).Scan(&live)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, apperr.NotFound()
+	}
+	return live, err
+}
+
+// tellLiveStored tells the pages of a change to a live document and who wrote last: the service
+// names who wrote since its last store, the latest writer last (spec 127, D76).
+func (s *Service) tellLiveStored(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, live bool, authors []uuid.UUID) error {
+	if !live || s.options.LiveStored == nil {
+		return nil
+	}
+	writer := uuid.Nil
+	if len(authors) > 0 {
+		writer = authors[len(authors)-1]
+	}
+	return s.options.LiveStored(ctx, tx, pageID, writer)
 }
 
 // mayEdit says whether a person may edit a page now, for binding the author of a proposal.

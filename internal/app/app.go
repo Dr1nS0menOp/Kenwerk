@@ -953,9 +953,6 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "audit-checkpoint", Every: checkpointEvery, Run: a.signCheckpoint},
 		{Name: "contract-migrations", Every: time.Minute, Run: a.runContractMigrations},
 		{Name: "publish-scheduled", Every: time.Minute, Run: a.pages.PublishDue},
-		{Name: "publish-live", Every: 30 * time.Second, Run: a.pages.PublishLive},
-		{Name: "live-digests", Every: 5 * time.Minute, Run: a.pages.SendLiveDigests},
-		{Name: "thin-live-versions", Every: 24 * time.Hour, Run: a.pages.ThinLiveVersions},
 		{Name: "remind-reviews", Every: 24 * time.Hour, Run: a.pages.RemindReviews},
 		// Due dates, reminders, escalation, review dates and late readers of document control
 		// (spec 064, DC5); each worker runs it, and it claims each item once.
@@ -984,7 +981,17 @@ func (a *App) PeriodicTasks() []jobs.Task {
 	}
 	// Always there: the setting of the administration may turn it on (spec 104), and once decided
 	// a check reads one row.
+	tasks = append(tasks, a.liveTasks()...)
 	return append(tasks, jobs.Task{Name: "example-space", Every: exampleSpaceCheck, Run: a.example.OnNewInstance})
+}
+
+// liveTasks are the periodic work of live documents (spec 127).
+func (a *App) liveTasks() []jobs.Task {
+	return []jobs.Task{
+		{Name: "publish-live", Every: 30 * time.Second, Run: a.pages.PublishLive},
+		{Name: "live-digests", Every: 5 * time.Minute, Run: a.pages.SendLiveDigests},
+		{Name: "thin-live-versions", Every: 24 * time.Hour, Run: a.pages.ThinLiveVersions},
+	}
 }
 
 // Close releases connections.

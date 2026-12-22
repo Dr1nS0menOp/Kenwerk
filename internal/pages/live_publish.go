@@ -81,16 +81,11 @@ func (s *Service) publishLiveDocument(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		var state liveState
-		err = tx.QueryRow(ctx, `SELECT writer_id, stored_at, published_title, agreed_version FROM live_documents
-			WHERE page_id = $1 AND due_at <= now() FOR UPDATE`, id).Scan(&state.writer, &state.storedAt, &state.title, &state.agreed)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // another node did it, or a change moved it
+		state, due, err := claimLive(ctx, tx, id)
+		if err != nil || !due {
+			return err // not due: another node did it, or a change moved it
 		}
-		if err != nil {
-			return err
-		}
-		if !found || !p.Live || p.Kind != KindPage || p.Status != StatusPublished || p.ArchivedAt != nil {
+		if !found || !stillPublishes(p) {
 			return settleLive(ctx, tx, p, "")
 		}
 		reason, err := s.liveVersion(ctx, tx, p, draft, state)
@@ -102,6 +97,22 @@ func (s *Service) publishLiveDocument(ctx context.Context, id uuid.UUID) error {
 		}
 		return nil
 	})
+}
+
+// claimLive takes the waiting change of a live document, when it is still due.
+func claimLive(ctx context.Context, tx pgx.Tx, id uuid.UUID) (liveState, bool, error) {
+	var state liveState
+	err := tx.QueryRow(ctx, `SELECT writer_id, stored_at, published_title, agreed_version FROM live_documents
+		WHERE page_id = $1 AND due_at <= now() FOR UPDATE`, id).Scan(&state.writer, &state.storedAt, &state.title, &state.agreed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return state, false, nil
+	}
+	return state, err == nil, err
+}
+
+// stillPublishes says whether a page is still a live document that readers have.
+func stillPublishes(p Page) bool {
+	return p.Live && p.Kind == KindPage && p.Status == StatusPublished && p.ArchivedAt == nil
 }
 
 // settleLive records that nothing waits.
@@ -127,39 +138,49 @@ func pauseLive(ctx context.Context, tx pgx.Tx, p Page, reason string, writer *uu
 	return recordAudit(ctx, tx, identity.SystemCaller("live"), "page.live_paused", "page", p.ID, p.SpaceID, details)
 }
 
-// liveVersion makes the next version of a live document from its shared draft, with the rights
-// its last writer has at this moment, or answers why it does not. The reason is never an error:
-// whatever cannot be published now waits for the next change.
-func (s *Service) liveVersion(ctx context.Context, tx pgx.Tx, p Page, draft collab.SharedDraft, state liveState) (string, error) {
+// checkLiveWriter answers why the shared draft cannot go out under its last writer, or nothing.
+// The rights are those of this moment: a person who lost the right, was disabled or was
+// anonymised is refused (D77).
+func (s *Service) checkLiveWriter(ctx context.Context, tx pgx.Tx, p Page, draft collab.SharedDraft, state liveState) (string, error) {
 	if draft.Document == nil || state.storedAt == nil || !state.storedAt.Equal(draft.StoredAt) {
 		return PauseStale, nil
 	}
 	if state.writer == nil {
 		return PauseWriter, nil
 	}
-	writer := identity.Caller{UserID: *state.writer}
-	// Read fresh: a person who lost the right, was disabled or was anonymised is refused.
-	err := s.perms.RequirePage(ctx, tx, writer.UserID, p.ID, permissions.PageEdit, uuid.Nil)
+	err := s.perms.RequirePage(ctx, tx, *state.writer, p.ID, permissions.PageEdit, uuid.Nil)
 	if _, refused := apperr.As(err); refused {
 		return PauseWriter, nil
 	}
-	if err != nil {
-		return "", err
-	}
+	return "", err
+}
+
+// checkLivePage answers why nothing may publish this page by itself now, or nothing: it came
+// under document control (D79), or it got a version the shared draft never had (D78).
+func checkLivePage(ctx context.Context, tx pgx.Tx, p Page, since int) (string, error) {
 	blocked, err := liveBlocked(ctx, tx, p.SpaceID, &p.ID)
 	if err != nil || blocked {
 		return PauseControlled, err
 	}
-	changed, err := changedOutsideDraft(ctx, tx, p.ID, max(draft.Base, state.agreed))
+	changed, err := changedOutsideDraft(ctx, tx, p.ID, since)
 	if err != nil || changed {
 		return PauseChanged, err
 	}
-	// A rename leaves the title of the shared draft as it was: the newer name stays.
-	title := draft.Title
-	if title == "" || (state.title != nil && title == *state.title) {
-		title = p.Title
+	return "", nil
+}
+
+// liveVersion makes the next version of a live document from its shared draft, with the rights
+// its last writer has at this moment, or answers why it does not. The reason is never an error:
+// whatever cannot be published now waits for the next change.
+func (s *Service) liveVersion(ctx context.Context, tx pgx.Tx, p Page, draft collab.SharedDraft, state liveState) (string, error) {
+	if reason, err := s.checkLiveWriter(ctx, tx, p, draft, state); err != nil || reason != "" {
+		return reason, err
 	}
-	title, doc, err := publishable(title, draft.Document)
+	if reason, err := checkLivePage(ctx, tx, p, max(draft.Base, state.agreed)); err != nil || reason != "" {
+		return reason, err
+	}
+	writer := identity.Caller{UserID: *state.writer}
+	title, doc, err := publishable(liveTitle(p, draft, state), draft.Document)
 	if _, refused := apperr.As(err); refused {
 		return PauseRefused, nil
 	}
@@ -175,6 +196,15 @@ func (s *Service) liveVersion(ctx context.Context, tx pgx.Tx, p Page, draft coll
 	}
 	document.CarryTaskIDs(head, &doc)
 	return s.writeLiveVersion(ctx, tx, writer, p, draft, title, doc)
+}
+
+// liveTitle is the title of the next version. A rename leaves the title of the shared draft as it
+// was, so the newer name stays.
+func liveTitle(p Page, draft collab.SharedDraft, state liveState) string {
+	if draft.Title == "" || (state.title != nil && draft.Title == *state.title) {
+		return p.Title
+	}
+	return draft.Title
 }
 
 // writeLiveVersion writes the automatic version in a transaction of its own inside tx, so a

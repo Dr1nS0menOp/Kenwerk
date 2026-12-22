@@ -177,13 +177,16 @@ func changesOver(source, spaces string) string {
 }
 
 // liveItems are the digests of live documents: one item for each, when its last digest went out.
-// Their automatic versions are silent, so they are not items themselves. A version that was not
+// Their automatic versions are silent, so they are not items themselves. They are few beside all
+// pages, so visibility is asked for them by a join the planner may walk from their side, not by
+// one more set of every page the person may see. A version that was not
 // silent and came later is the newer item (spec 127). That is asked with a scalar query, which
 // reads only the versions after the told one: written as NOT EXISTS, the planner read every
 // version of the installation for it.
 func liveItems(spaces string) string {
 	return `SELECT l.page_id, l.told_by, l.told_at, 'changed', NULL::text, 0 FROM live_documents l
-		WHERE l.told_at IS NOT NULL AND ($3::timestamptz IS NULL OR l.told_at <= $3) AND ` + visible("l.page_id", spaces) + `
+		WHERE l.told_at IS NOT NULL AND ($3::timestamptz IS NULL OR l.told_at <= $3)
+		  AND EXISTS (SELECT 1 FROM perm_visible_pages($1, ` + spaces + `) seen WHERE seen.page_id = l.page_id)
 		  AND (SELECT 1 FROM page_versions n WHERE n.page_id = l.page_id AND n.number > l.told_version AND NOT n.silent LIMIT 1) IS NULL`
 }
 

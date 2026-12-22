@@ -197,30 +197,35 @@ func (s *Service) MakeLive(ctx context.Context, c identity.Caller, id uuid.UUID,
 			out = p
 			return nil
 		}
-		if err := s.checkMayBecomeLive(ctx, tx, p); err != nil {
-			return err
-		}
-		agreed := liveAgreement{title: p.Title, version: p.CurrentVersion}
-		draft, found, err := s.sharedDrafts.LockDraft(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if found {
-			if p, agreed, err = s.publishDraftOnce(ctx, tx, c, p, draft, publishDraft); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, "UPDATE pages SET live = true, updated_at = now() WHERE id = $1", id); err != nil {
-			return err
-		}
-		p.Live = true
-		if err := agreeLive(ctx, tx, id, agreed); err != nil {
-			return err
-		}
-		out = p
-		return record(ctx, tx, c, "page.kind_changed", p, map[string]any{"from": KindPage, "to": KindLive})
+		out, err = s.becomeLive(ctx, tx, c, p, publishDraft)
+		return err
 	})
 	return out, err
+}
+
+// becomeLive turns a locked page that is not live yet into a live document.
+func (s *Service) becomeLive(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, publishDraft bool) (Page, error) {
+	if err := s.checkMayBecomeLive(ctx, tx, p); err != nil {
+		return p, err
+	}
+	agreed := liveAgreement{title: p.Title, version: p.CurrentVersion}
+	draft, found, err := s.sharedDrafts.LockDraft(ctx, tx, p.ID)
+	if err != nil {
+		return p, err
+	}
+	if found {
+		if p, agreed, err = s.publishDraftOnce(ctx, tx, c, p, draft, publishDraft); err != nil {
+			return p, err
+		}
+	}
+	if _, err := tx.Exec(ctx, "UPDATE pages SET live = true, updated_at = now() WHERE id = $1", p.ID); err != nil {
+		return p, err
+	}
+	p.Live = true
+	if err := agreeLive(ctx, tx, p.ID, agreed); err != nil {
+		return p, err
+	}
+	return p, record(ctx, tx, c, "page.kind_changed", p, map[string]any{"from": KindPage, "to": KindLive})
 }
 
 func (s *Service) checkMayBecomeLive(ctx context.Context, tx pgx.Tx, p Page) error {
@@ -278,6 +283,14 @@ func (s *Service) publishDraftOnce(ctx context.Context, tx pgx.Tx, c identity.Ca
 		return p, agreed, err
 	}
 	return out, agreed, endRoundsOnPublish(ctx, tx, p.ID, out.CurrentVersion, title, doc)
+}
+
+// leaveLive changes the kind of a live document, which can only go back to being a page.
+func (s *Service) leaveLive(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, kind string) (Page, error) {
+	if kind != KindPage {
+		return p, apperr.Conflict("live_document", "Turn the live document into a page first.")
+	}
+	return s.stopLive(ctx, tx, c, p)
 }
 
 // stopLive turns a live document back into a page. Its last version stays what readers see, the

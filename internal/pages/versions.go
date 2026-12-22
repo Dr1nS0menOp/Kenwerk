@@ -617,6 +617,16 @@ func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid
 	return out, err
 }
 
+// lockTickable locks a page whose tasks can be ticked from outside its editor. A tick from
+// outside would not reach the shared draft of a live document, so there it is refused (D78).
+func lockTickable(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (Page, error) {
+	p, err := lockPage(ctx, tx, pageID)
+	if err == nil && p.Live && p.Kind == KindPage {
+		err = apperr.Conflict("live_document", "Tick a task of a live document in its editor.")
+	}
+	return p, err
+}
+
 // SetTaskDone ticks a task. The document is the truth, so a tick publishes a silent
 // version: it is a change, and it is not news (spec 010, D8).
 func (s *Service) SetTaskDone(ctx context.Context, c identity.Caller, taskID uuid.UUID, done bool) (Page, error) {
@@ -629,14 +639,9 @@ func (s *Service) SetTaskDone(ctx context.Context, c identity.Caller, taskID uui
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {
 			return err
 		}
-		p, err := lockPage(ctx, tx, pageID)
+		p, err := lockTickable(ctx, tx, pageID)
 		if err != nil {
 			return err
-		}
-		// A tick from outside would not reach the shared draft, so the next automatic version
-		// could not be made: in a live document a task is ticked in the text (D78).
-		if p.Live && p.Kind == KindPage {
-			return apperr.Conflict("live_document", "Tick a task of a live document in its editor.")
 		}
 		title, doc, err := headDocument(ctx, tx, p)
 		if err != nil {
