@@ -95,6 +95,12 @@ func TestSQLFunctionsDenyAnUnknownKind(t *testing.T) {
 	check("perm_listed_pages", has+"perm_listed_pages($1) WHERE page_id = $2)", true, false)
 	check("perm_editable_pages", has+"perm_editable_pages($1) WHERE page_id = $2)", true, false)
 	check("perm_page_readers", has+"perm_page_readers($2, ARRAY[$1::uuid]))", true, false)
+
+	// The editing list reads the visible one, which would hide what its own rule lets through.
+	// Hand it every page, so that its own rule is asked.
+	w.exec(t, `CREATE OR REPLACE FUNCTION perm_visible_pages(u uuid, allowed uuid[]) RETURNS TABLE (page_id uuid)
+		LANGUAGE sql STABLE AS 'SELECT id FROM pages'`)
+	check("perm_editable_pages over a list that holds everything", has+"perm_editable_pages($1) WHERE page_id = $2)", true, false)
 }
 
 // TestEveryFunctionThatNamesKindsIsCovered fails when a later migration adds a perm_
