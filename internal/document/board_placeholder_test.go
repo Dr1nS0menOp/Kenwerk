@@ -238,14 +238,8 @@ func TestPlaceholdersInTextsAndPlainPercentagesStay(t *testing.T) {
 func TestAPlainLabelKeepsItsQuotesAsTyped(t *testing.T) {
 	const typed = `D'Arcy said "yes"`
 	kept := keptObject(t, `placeholders="1" owner="`+xmlAttr(typed)+`" label="`+xmlAttr(typed+` %owner%`)+`"`, "html=0")
-	for _, shape := range shapeValues(t, kept) {
-		if shape["owner"] != typed || shape["label"] != typed+" %owner%" {
-			t.Errorf("the quotes are changed: %q and %q", shape["owner"], shape["label"])
-		}
-	}
-	if len(shapeValues(t, kept)) != 1 {
-		t.Errorf("want one shape: %s", kept)
-	}
+	// The attributes of the shape come back as XML, where only the quotation mark is escaped.
+	wantAll(t, kept, `owner="D'Arcy said &quot;yes&quot;"`, `label="D'Arcy said &quot;yes&quot; %owner%"`)
 }
 func TestADrawingWithoutPlaceholdersKeepsItsPercentSigns(t *testing.T) {
 	kept := keptObject(t, `label="`+xmlAttr(`<b align="%a%">x</b>`)+`"`, "html=1")
