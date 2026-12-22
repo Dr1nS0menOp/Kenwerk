@@ -24,7 +24,30 @@ var (
 	pictureSource = regexp.MustCompile(`src="data:image/[^"]*"`)
 	styleValue    = regexp.MustCompile(`^[a-zA-Z0-9 #%.,()'"+*/_!:-]*$`)
 	styleCall     = regexp.MustCompile(`([a-z-]*)\(`)
+	// placeholder is what draw.io replaces in a text: a name between percent signs, or a date
+	// mask. It takes more than draw.io 32.8.0 does, which also leaves a name with a quote, "="
+	// or ";" alone, and a mask with a brace in it.
+	placeholder = regexp.MustCompile(`%(date\{.*\}|[^%{}]+)%`)
+	// dateMaskOverMarkup is a date mask with an element inside it.
+	dateMaskOverMarkup = regexp.MustCompile(`%date\{.*<.*\}%`)
 )
+
+// dateMaskOpening starts a date mask, which draw.io rewrites letter by letter.
+const dateMaskOpening = "%date{"
+
+// textFilling says whether draw.io puts values into the texts of a drawing.
+type textFilling int
+
+const (
+	textsAsWritten textFilling = iota
+	textsFilled
+)
+
+// mayHold says whether an attribute of a label may have a value: where texts are
+// filled, a placeholder stands only in the text of a label.
+func (f textFilling) mayHold(value string) bool {
+	return f == textsAsWritten || !placeholder.MatchString(value) && !strings.Contains(value, dateMaskOpening)
+}
 
 func opensMarkup(s string) bool { return markupOpening.MatchString(s) }
 
@@ -67,7 +90,7 @@ var styleFunctions = []string{"", "rgb", "rgba", "hsl", "hsla", "light-dark"}
 
 // cleanBoardLabel checks the length of a text of a shape and, when it is drawn as HTML, keeps
 // only the listed elements and attributes. What it gives back passes it unchanged.
-func cleanBoardLabel(label string, isHTML bool) (string, error) {
+func cleanBoardLabel(label string, isHTML bool, filling textFilling) (string, error) {
 	drawn := isHTML && opensMarkup(label)
 	// Checked before cleaning, so that the parser is never given more.
 	if err := checkLabelLength(label, pictureData, drawn); err != nil {
@@ -76,14 +99,31 @@ func cleanBoardLabel(label string, isHTML bool) (string, error) {
 	if !isHTML || !strings.Contains(label, "<") {
 		return label, nil
 	}
-	clean := xmlText(cleanLabelHTML(label))
+	clean := xmlText(cleanLabelHTML(label, filling))
 	// A browser can read what was written back in another way than it was built, so the clean
 	// form has to stay the same when it is read again. One that does not is kept as words.
-	if cleanLabelHTML(clean) != clean {
+	if cleanLabelHTML(clean, filling) != clean {
 		clean = html.EscapeString(labelWords(clean))
+	}
+	// A date mask is rewritten as a whole, so none may reach over an element.
+	if filling == textsFilled {
+		clean = withoutMasksOverMarkup(clean)
 	}
 	// Cleaning can write a text longer than it was, a quote as &#34; for one.
 	return clean, checkLabelLength(clean, pictureSource, opensMarkup(clean))
+}
+
+// withoutMasksOverMarkup takes the percent sign off every date mask of a label in which one
+// holds an element.
+func withoutMasksOverMarkup(label string) string {
+	if !dateMaskOverMarkup.MatchString(label) {
+		return label
+	}
+	// Taking one off can leave another behind it.
+	for strings.Contains(label, dateMaskOpening) {
+		label = strings.ReplaceAll(label, dateMaskOpening, dateMaskOpening[1:])
+	}
+	return label
 }
 
 // checkLabelLength counts the characters of a label; in one drawn as HTML a picture that
@@ -108,7 +148,7 @@ func xmlText(s string) string {
 	}, s)
 }
 
-func cleanLabelHTML(label string) string {
+func cleanLabelHTML(label string, filling textFilling) string {
 	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
 	nodes, err := html.ParseFragment(strings.NewReader(label), body)
 	if err != nil {
@@ -116,7 +156,7 @@ func cleanLabelHTML(label string) string {
 	}
 	var b strings.Builder
 	for _, node := range nodes {
-		for _, kept := range keptLabelNodes(node) {
+		for _, kept := range keptLabelNodes(node, filling) {
 			// Writing to a builder cannot fail, and the tree holds only listed elements.
 			if err := html.Render(&b, kept); err != nil {
 				return html.EscapeString(label)
@@ -127,7 +167,7 @@ func cleanLabelHTML(label string) string {
 }
 
 // keptLabelNodes gives what stays of a node: itself rebuilt, its children, or nothing.
-func keptLabelNodes(node *html.Node) []*html.Node {
+func keptLabelNodes(node *html.Node, filling textFilling) []*html.Node {
 	switch node.Type {
 	case html.TextNode:
 		return []*html.Node{{Type: html.TextNode, Data: node.Data}}
@@ -141,13 +181,13 @@ func keptLabelNodes(node *html.Node) []*html.Node {
 	}
 	var children []*html.Node
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		children = append(children, keptLabelNodes(child)...)
+		children = append(children, keptLabelNodes(child, filling)...)
 	}
 	if !slices.Contains(labelElements, node.Data) {
 		return children
 	}
 	kept := &html.Node{Type: html.ElementNode, Data: node.Data, DataAtom: atom.Lookup([]byte(node.Data)),
-		Attr: keptLabelAttributes(node)}
+		Attr: keptLabelAttributes(node, filling)}
 	if node.Data == "img" && !slices.ContainsFunc(kept.Attr, func(a html.Attribute) bool { return a.Key == "src" }) {
 		return nil
 	}
@@ -157,42 +197,49 @@ func keptLabelNodes(node *html.Node) []*html.Node {
 	return []*html.Node{kept}
 }
 
-func keptLabelAttributes(node *html.Node) []html.Attribute {
+func keptLabelAttributes(node *html.Node, filling textFilling) []html.Attribute {
 	var out []html.Attribute
 	for _, a := range node.Attr {
 		if !slices.Contains(labelAttributes, a.Key) && !slices.Contains(labelElementAttributes[node.Data], a.Key) {
 			continue
 		}
-		ok := true
-		switch a.Key {
-		case "style":
-			a.Val = cleanStyleAttribute(a.Val)
-			ok = a.Val != ""
-		case "href":
-			a.Val, ok = boardLink(a.Val)
-		case "src":
-			ok = checkBoardPicture(a.Val, true) == nil
-		case "target":
-			ok = a.Val == "_blank"
-		default:
-			ok = !looksLikeAddress(a.Val)
-		}
-		if ok {
+		var ok bool
+		a.Val, ok = cleanLabelAttribute(a, filling)
+		// A style is held to the rule declaration by declaration, as two percentages in two of
+		// them are no placeholder.
+		if ok && (a.Key == "style" || filling.mayHold(a.Val)) {
 			out = append(out, a)
 		}
 	}
 	return out
 }
 
+// cleanLabelAttribute gives what a listed attribute keeps of its value, and whether it stays.
+func cleanLabelAttribute(a html.Attribute, filling textFilling) (string, bool) {
+	switch a.Key {
+	case "style":
+		style := cleanStyleAttribute(a.Val, filling)
+		return style, style != ""
+	case "href":
+		return boardLink(a.Val)
+	case "src":
+		return a.Val, checkBoardPicture(a.Val, true) == nil
+	case "target":
+		return a.Val, a.Val == "_blank"
+	default:
+		return a.Val, !looksLikeAddress(a.Val)
+	}
+}
+
 // cleanStyleAttribute keeps the declarations of a style that set a listed property to a value
 // that can load nothing.
-func cleanStyleAttribute(style string) string {
+func cleanStyleAttribute(style string, filling textFilling) string {
 	var kept []string
 	for declaration := range strings.SplitSeq(style, ";") {
 		property, value, ok := strings.Cut(declaration, ":")
 		property = strings.ToLower(strings.TrimSpace(property))
 		value = strings.TrimSpace(value)
-		if !ok || value == "" || !slices.Contains(styleProperties, property) || !safeStyleValue(value) {
+		if !ok || value == "" || !slices.Contains(styleProperties, property) || !safeStyleValue(value) || !filling.mayHold(value) {
 			continue
 		}
 		kept = append(kept, property+": "+value+";")

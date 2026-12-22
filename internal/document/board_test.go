@@ -573,6 +573,9 @@ func FuzzNormalizeBoard(f *testing.F) {
 	f.Add(boardOf(htmlCell(`<p onclick=x>a<table><li><a href="javascript:x">b</a></table><math><style>`)))
 	f.Add(`<mxfile><diagram>` + compressed(f, emptyModel) + `</diagram></mxfile>`)
 	f.Add(boardOf(`<object id="2" label="a" x="&lt;b&gt;"><mxCell style="html=1" vertex="1"/></object>`))
+	for _, shape := range placeholderCases {
+		f.Add(boardOf(shape))
+	}
 	for _, board := range refusedBoards {
 		if in := board(f); len(in) < 4096 {
 			f.Add(in)
@@ -596,6 +599,7 @@ func FuzzNormalizeBoard(f *testing.F) {
 		if err := offTheList(out); err != nil {
 			t.Fatalf("%v: %q", err, out)
 		}
+		checkDrawnTexts(t, out)
 		_ = document.BoardPages(out)
 	})
 }

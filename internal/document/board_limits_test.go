@@ -241,6 +241,8 @@ func TestPictureAddressesInTheWordsOfALabelCount(t *testing.T) {
 		"an HTML label":       htmlCell(long),
 		"words in an element": htmlCell("<div>" + long + "</div>"),
 		"elements after it":   htmlCell("data:image/" + strings.Repeat("<b>", 4000)),
+		// Cleaning leaves little of this one, so only the check before it can refuse it.
+		"elements that go": htmlCell("data:image/" + strings.Repeat("<wbr>", 2500)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := document.NormalizeBoard(boardOf(cell))
