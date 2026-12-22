@@ -16,6 +16,7 @@ import {
   NewDatabaseDialog,
   NewFolderDialog,
   NewLinkDialog,
+  NewLiveDialog,
   NewPageDialog,
   NewPostDialog,
   NewSpaceDialog,
@@ -203,6 +204,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         <SiteNotes me={me} />
         <HelpRoom>{children}</HelpRoom>
         <IdleWarning minutes={me.idle_minutes} />
+        {creating === 'live' && target && (
+          <NewLiveDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
         {creating === 'page' && target && (
           <NewPageDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
         )}

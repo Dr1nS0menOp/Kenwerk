@@ -18,7 +18,14 @@ import { DeleteDialog, RenameDialog } from '../views/page-dialogs';
 import { ExportDialog } from '../views/exchange';
 import { DeleteSpaceDialog } from '../views/space-organise';
 import { mayOpenSpaceSettings } from '../views/space-sections';
-import { NewDatabaseDialog, NewFolderDialog, NewLinkDialog, NewPageDialog, NewPostDialog } from './create';
+import {
+  NewDatabaseDialog,
+  NewFolderDialog,
+  NewLinkDialog,
+  NewLiveDialog,
+  NewPageDialog,
+  NewPostDialog,
+} from './create';
 import { CreateEntries } from './create-entries';
 import {
   IconApps,
@@ -429,6 +436,7 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
         draftSpace={publishing && space.pair_role === 'draft'}
       />
       {making === 'template' && <TemplateGallery space={space} parent={under} onClose={close} />}
+      {making === 'live' && <NewLiveDialog space={space} parent={under} onClose={close} />}
       {making === 'page' && <NewPageDialog space={space} parent={under} onClose={close} />}
       {making === 'database' && <NewDatabaseDialog space={space} parent={under} onClose={close} />}
       {making === 'folder' && <NewFolderDialog space={space} parent={under} onClose={close} />}

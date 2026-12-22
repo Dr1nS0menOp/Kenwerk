@@ -209,13 +209,16 @@ export function PublishStep({
         {/* A page under a workflow shows its state, never a status (DOC-007). */}
         {!page.control && <StageChoice page={page} choices={choices} onChange={onChange} />}
         {openProposals > 0 && <ProposalsChoice count={openProposals} choices={choices} onChange={onChange} />}
-        <Field label={t('organise.publishAt')} help={t('organise.publishAtHelp')}>
-          <input
-            type="datetime-local"
-            value={choices.at}
-            onChange={(e) => onChange({ ...choices, at: e.target.value })}
-          />
-        </Field>
+        {/* A live document is not scheduled: it publishes by itself. */}
+        {!page.live && (
+          <Field label={t('organise.publishAt')} help={t('organise.publishAtHelp')}>
+            <input
+              type="datetime-local"
+              value={choices.at}
+              onChange={(e) => onChange({ ...choices, at: e.target.value })}
+            />
+          </Field>
+        )}
         <div className="row">
           <button type="button" onClick={onPreview}>
             {t('organise.preview')}

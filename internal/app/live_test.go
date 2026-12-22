@@ -378,6 +378,19 @@ func TestTwoNodesMakeOneVersion(t *testing.T) {
 	}
 }
 
+// changedInFeed counts the feed entries that say the live document changed.
+func (l liveTeam) changedInFeed(u *user) int {
+	l.e.t.Helper()
+	n := 0
+	for _, raw := range u.ok("GET", "/api/v1/feed?tab=recent", nil)["items"].([]any) {
+		item := raw.(map[string]any)
+		if item["page_id"] == l.doc && item["kind"] == "changed" {
+			n++
+		}
+	}
+	return n
+}
+
 func TestWatchersHearOnceAnHourAndTheFeedShowsTheDigest(t *testing.T) {
 	l := newLiveTeam(t)
 	l.reader.ok("PUT", "/api/v1/pages/"+l.doc+"/watch", map[string]any{"watching": true})
@@ -388,6 +401,9 @@ func TestWatchersHearOnceAnHourAndTheFeedShowsTheDigest(t *testing.T) {
 	l.run()
 	l.store("Notes", liveParagraph("two"), l.editor)
 	l.run()
+	if l.changedInFeed(l.reader) != 0 {
+		t.Fatal("an automatic version is no feed entry")
+	}
 	if err := l.e.app.Pages().SendLiveDigests(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -403,9 +419,8 @@ func TestWatchersHearOnceAnHourAndTheFeedShowsTheDigest(t *testing.T) {
 	if len(got) != 1 || len(got[0]["actors"].([]any)) != 2 {
 		t.Fatalf("one notice that names both: %v", got)
 	}
-	feed := mustJSON(t, l.reader.ok("GET", "/api/v1/feed?tab=recent", nil))
-	if !strings.Contains(feed, l.doc) {
-		t.Fatalf("the feed shows the digest: %s", feed)
+	if got := l.changedInFeed(l.reader); got != 1 {
+		t.Fatalf("the feed shows the digest once, got %d", got)
 	}
 }
 
@@ -462,6 +477,10 @@ func TestThinningKeepsOneAutomaticVersionADayAndEveryPersonsVersion(t *testing.T
 			l.doc, number, day, at)
 		l.exec("ALTER TABLE page_versions ENABLE TRIGGER page_versions_no_update")
 	}
+	// Version 4 was published by a person.
+	l.exec("ALTER TABLE page_versions DISABLE TRIGGER page_versions_no_update")
+	l.exec("UPDATE page_versions SET automatic = false WHERE page_id = $1 AND number = 4", l.doc)
+	l.exec("ALTER TABLE page_versions ENABLE TRIGGER page_versions_no_update")
 	// Version 3 is what a comment names, and 7 is current.
 	l.exec("INSERT INTO recent_pages (user_id, page_id, seen_version) VALUES ($1, $2, 3) ON CONFLICT (user_id, page_id) DO UPDATE SET seen_version = 3",
 		l.reader.id, l.doc)
@@ -472,12 +491,104 @@ func TestThinningKeepsOneAutomaticVersionADayAndEveryPersonsVersion(t *testing.T
 	if err := l.e.app.Pool().QueryRow(context.Background(), "SELECT array_agg(number ORDER BY number) FROM page_versions WHERE page_id = $1", l.doc).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	// 1 is a person's, 3 is pointed to, 5 is the last of its day, 6 and 7: 7 is the last of the other day.
-	want := []int{1, 3, 5, 7}
+	// 1 and 4 are a person's, 3 is pointed to, 5 is the last automatic one of its day, 7 of the other.
+	want := []int{1, 3, 4, 5, 7}
 	if mustJSON(t, left) != mustJSON(t, want) {
 		t.Fatalf("left %v, want %v", left, want)
 	}
 	if l.e.auditActions("page.versions_thinned") != 1 {
 		t.Fatal("one audit event for the document")
+	}
+}
+
+func TestASpaceSaysWhetherItTakesLiveDocuments(t *testing.T) {
+	c := newCollabTeam(t)
+	offered := func(u *user, space string) any {
+		return u.ok("GET", "/api/v1/spaces/"+space, nil)["can"].(map[string]any)["page.live"]
+	}
+	if offered(c.editor, c.space) != true {
+		t.Fatal("offered where a page can be made")
+	}
+	if offered(c.reader, c.space) != nil {
+		t.Fatal("nothing for a reader")
+	}
+	flow := c.editor.ok("POST", "/api/v1/spaces/"+c.space+"/workflows", map[string]any{"name": "Review", "definition": reviewFlow()})["id"].(string)
+	c.editor.ok("PUT", "/api/v1/spaces/"+c.space+"/workflow", map[string]any{"workflow_id": flow, "kinds": []string{"page"}})
+	if offered(c.editor, c.space) != false {
+		t.Fatal("never in a controlled space")
+	}
+
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, _ := owner.space("ENG")
+	if offered(owner, space) != false {
+		t.Fatal("not without the service")
+	}
+}
+
+func TestARestrictedLiveDocumentIsHiddenLikeARestrictedPage(t *testing.T) {
+	l := newLiveTeam(t)
+	l.reader.ok("PUT", "/api/v1/pages/"+l.doc+"/watch", nil)
+	l.store("Notes", liveParagraph("zanzibar"), l.editor)
+	l.run()
+	found := func(u *user) bool {
+		return strings.Contains(mustJSON(t, u.ok("GET", "/api/v1/search?q=zanzibar", nil)["results"]), l.doc)
+	}
+	if !found(l.reader) {
+		t.Fatal("an automatic version is found by its words")
+	}
+	l.editor.ok("PUT", "/api/v1/pages/"+l.doc+"/restrictions", map[string]any{"kind": "view",
+		"subjects": []any{map[string]any{"type": "user", "id": l.editor.id}}})
+	l.digest()
+	if found(l.reader) {
+		t.Fatal("search shows a restricted live document")
+	}
+	l.reader.want(404, "GET", "/api/v1/pages/"+l.doc, nil)
+	if feed := mustJSON(t, l.reader.ok("GET", "/api/v1/feed?tab=recent", nil)); strings.Contains(feed, l.doc) {
+		t.Fatalf("the feed shows a restricted live document: %s", feed)
+	}
+	if got := l.reader.notifications(); len(got) != 0 {
+		t.Fatalf("a watcher who may not see it hears of it: %v", got)
+	}
+}
+
+// aged puts the automatic versions 2 to 4 on days a number of weeks ago.
+func (l liveTeam) aged(weeks int) {
+	l.e.t.Helper()
+	for _, words := range []string{"a", "b", "c", "d"} {
+		l.store("Notes", liveParagraph(words), l.editor)
+		l.run()
+	}
+	l.exec("ALTER TABLE page_versions DISABLE TRIGGER page_versions_no_update")
+	l.exec(`UPDATE page_versions SET created_at = date_trunc('week', now() - make_interval(weeks => $2)) + make_interval(days => number - 2, hours => 8)
+		WHERE page_id = $1 AND number BETWEEN 2 AND 4`, l.doc, weeks)
+	l.exec("ALTER TABLE page_versions ENABLE TRIGGER page_versions_no_update")
+}
+
+func (l liveTeam) thinned() int {
+	l.e.t.Helper()
+	if err := l.e.app.Pages().ThinLiveVersions(context.Background()); err != nil {
+		l.e.t.Fatal(err)
+	}
+	return l.versions()
+}
+
+func TestThinningKeepsOneAWeekAfterNinetyDaysAndNothingOfAControlledPage(t *testing.T) {
+	recent := newLiveTeam(t)
+	recent.aged(3)
+	if got := recent.thinned(); got != 5 {
+		t.Fatalf("three days of one week are three versions within ninety days: %d", got)
+	}
+	old := newLiveTeam(t)
+	old.aged(20)
+	if got := old.thinned(); got != 3 {
+		t.Fatalf("one of that week is left: %d", got)
+	}
+	governed := newLiveTeam(t)
+	governed.aged(20)
+	flow := governed.editor.ok("POST", "/api/v1/spaces/"+governed.space+"/workflows", map[string]any{"name": "Review", "definition": reviewFlow()})["id"].(string)
+	governed.editor.ok("PUT", "/api/v1/pages/"+governed.doc+"/workflow", map[string]any{"workflow_id": flow})
+	if got := governed.thinned(); got != 5 {
+		t.Fatalf("a controlled page keeps every version: %d", got)
 	}
 }

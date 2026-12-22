@@ -166,6 +166,51 @@ export function NewDatabaseDialog({
   );
 }
 
+/** A live document: it is there for readers at once, and the editor opens on it. */
+export function NewLiveDialog({
+  space,
+  parent,
+  onClose,
+}: {
+  space: Space;
+  parent: string | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [title, setTitle] = useState('');
+  const create = useMutation({
+    mutationFn: () =>
+      api.post<Page>('/pages', { space_id: space.id, parent_id: parent, title, kind: 'live' }),
+    onSuccess: async (p) => {
+      await client.invalidateQueries({ queryKey: ['tree', space.id] });
+      onClose();
+      navigate(pagePath(p.id, { screen: 'edit' }));
+    },
+  });
+  const start = useOneAtATime(create.mutate);
+  return (
+    <Dialog title={t('createMenu.newLive')} onClose={onClose}>
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          start();
+        }}
+      >
+        <ErrorNote error={create.error} />
+        <Field label={t('page.title')}>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
+        </Field>
+        <div className="dialog-actions">
+          <button type="submit" className="primary" disabled={create.isPending}>
+            {t('common.create')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** A tree entry that opens an address outside this space. */
 export function NewLinkDialog({
   space,

@@ -349,9 +349,10 @@ func FuzzWhatTheWorkingGateTakesDecidesIntoWhatTheRefusingGateTakes(f *testing.F
 
 // The working gate is called from the stores of working text alone: saving a draft, storing the
 // shared draft, and publishing, which takes proposals out before a version is written (spec 105,
-// section 4.4, AC-5). A new caller must be named here on purpose.
+// section 4.4, AC-5). A new caller must be named here on purpose. The automatic versions of a
+// live document read the shared draft as a publish does (spec 127).
 func TestOnlyTheStoresOfWorkingTextCallTheWorkingGate(t *testing.T) {
-	want := map[string]int{"collab/collab.go": 1, "pages/versions.go": 2}
+	want := map[string]int{"collab/collab.go": 1, "pages/live.go": 1, "pages/versions.go": 2}
 	got := map[string]int{}
 	internal := os.DirFS("..")
 	err := fs.WalkDir(internal, ".", func(path string, d fs.DirEntry, err error) error {

@@ -48,6 +48,8 @@ export const IconChevronRight = line('M9 6l6 6-6 6');
 export const IconChevronLeft = line('M15 6l-6 6 6 6');
 export const IconArrowBack = line('M19 12H5M11 6l-6 6 6 6');
 export const IconPage = line('M7 3h7l4 4v14H7zM14 3v4h4');
+/** A live document: a page with a line that moves through it. */
+export const IconLive = line('M7 3h7l4 4v14H7zM14 3v4h4M9.5 15l2-4 2 5 2-3');
 export const IconSliders = line('M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4');
 export const IconTrash = line('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13');
 export const IconClock = line('M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z');

@@ -93,6 +93,7 @@ var tableOwners = map[string]string{
 	"page_includes":          "internal/pages",
 	"page_placeholders":      "internal/pages",
 	"page_verifications":     "internal/pages",
+	"live_documents":         "internal/pages",
 	"scheduled_publications": "internal/pages",
 	"removed_versions":       "internal/pages",
 	"space_fixed_labels":     "internal/pages",
@@ -349,7 +350,9 @@ var crossings = map[crossing]int{
 	{"internal/blocks", "watches"}:              1,
 
 	// collab: the authors of a version are recorded only for a page that exists, and named.
-	{"internal/collab", "pages"}: 1,
+	// The statement that stores a shared draft asks in the same row whether the page is a live
+	// document, so an ordinary page costs nothing more (spec 127).
+	{"internal/collab", "pages"}: 2,
 	{"internal/collab", "users"}: 1,
 
 	// comments: files named in a comment must be on the page, and the space of the page is
@@ -421,7 +424,9 @@ var crossings = map[crossing]int{
 	// page_versions: the window of the newest versions that "recent" reads first, and the query
 	// for where that window ends (spec 122, D4), and the newest version of each page of one space,
 	// with the count of the pages of a space, for the feed of a space that is quiet (spec 122, D14).
-	{"internal/feed", "page_versions"}:    6,
+	{"internal/feed", "page_versions"}: 7,
+	// The digest of a live document is a feed item of its own (spec 127).
+	{"internal/feed", "live_documents"}:   1,
 	{"internal/feed", "pages"}:            7,
 	{"internal/feed", "reactions"}:        2,
 	{"internal/feed", "search_documents"}: 2,
@@ -470,20 +475,29 @@ var crossings = map[crossing]int{
 	{"internal/notify", "pages"}:            4,
 	{"internal/notify", "spaces"}:           1,
 	{"internal/notify", "user_preferences"}: 2,
-	{"internal/notify", "users"}:            2,
+	{"internal/notify", "users"}:            3,
 
 	// pages: lists show spaces and people; a move or copy carries restrictions and trash
 	// rows, and space settings for approval live on spaces (spec 032).
 	// A condition of a step counts the files of the page (spec 064, DOC-120).
-	{"internal/pages", "attachments"}:       4,
-	{"internal/pages", "comments"}:          2,
-	{"internal/pages", "page_restrictions"}: 8,
+	{"internal/pages", "attachments"}: 4,
+	{"internal/pages", "comments"}:    3,
+	// Thinning of live documents keeps every version something points to, and reads who does in
+	// the one statement that deletes, so none can be taken between a look and the delete
+	// (spec 127, D82). A shared draft differing from the head is read when a page is converted.
+	{"internal/pages", "collab_documents"}:     1,
+	{"internal/pages", "import_items"}:         1,
+	{"internal/pages", "page_pairs"}:           1,
+	{"internal/pages", "page_version_authors"}: 1,
+	{"internal/pages", "page_view_people"}:     1,
+	{"internal/pages", "public_links"}:         1,
+	{"internal/pages", "page_restrictions"}:    8,
 	// The move from today's approvals reads the rule of the space (spec 064, DOC-1101). A page
 	// reads the key of its space for its address in the query it runs anyway (spec 094), and so does the
 	// lean read of a page for a rule (spec 121, D64), which does not run Get. The twins of a release
 	// made and published set by set read the title alignment and the review period of their space
 	// in the statement that writes them, as makeTwin and makeCurrent do for one (spec 122, PF2g).
-	{"internal/pages", "spaces"}:      34,
+	{"internal/pages", "spaces"}:      35,
 	{"internal/pages", "trash_items"}: 1,
 	// The control history and the auditor's export name the author of each version (DOC-1010).
 	// Delegation, absence, reminders, reports and the reading list name and check active

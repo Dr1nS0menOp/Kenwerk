@@ -178,11 +178,13 @@ func changesOver(source, spaces string) string {
 
 // liveItems are the digests of live documents: one item for each, when its last digest went out.
 // Their automatic versions are silent, so they are not items themselves. A version that was not
-// silent and came later is the newer item (spec 127).
+// silent and came later is the newer item (spec 127). That is asked with a scalar query, which
+// reads only the versions after the told one: written as NOT EXISTS, the planner read every
+// version of the installation for it.
 func liveItems(spaces string) string {
 	return `SELECT l.page_id, l.told_by, l.told_at, 'changed', NULL::text, 0 FROM live_documents l
 		WHERE l.told_at IS NOT NULL AND ($3::timestamptz IS NULL OR l.told_at <= $3) AND ` + visible("l.page_id", spaces) + `
-		  AND NOT EXISTS (SELECT 1 FROM page_versions n WHERE n.page_id = l.page_id AND NOT n.silent AND n.created_at >= l.told_at)`
+		  AND (SELECT 1 FROM page_versions n WHERE n.page_id = l.page_id AND n.number > l.told_version AND NOT n.silent LIMIT 1) IS NULL`
 }
 
 // byRun asks whether a run of a release of many pages wrote a version. Such a run is one item

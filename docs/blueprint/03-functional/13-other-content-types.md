@@ -4,14 +4,14 @@ The study also found content types beyond pages and blog posts. None of these is
 
 ## 13.1 Always-live documents
 
-- **OTH-001** · new · A document with no publish step: edits are visible at once to everyone with access. Planned in spec 127, wave CR3: writers see each other at once, readers see the latest automatic version, at most about two minutes behind (OTH-053).
-- **OTH-002** · new · Versions are made automatically after a pause in editing, and can be compared and restored. Planned in spec 127 (OTH-053).
-- **OTH-003** · new · A reader can switch to a read-only view to avoid accidental edits. Planned in spec 127, wave CR3.
-- **OTH-004** · new · A live document can become a normal page, and back, with its history kept. Planned in spec 127, wave CR3.
-- **OTH-005** · new · It needs editing at the same time (COL-088) first. Editing together is built (COL-088); a live document needs the editing service installed (spec 127).
-- **OTH-053** · new · A live document gets an automatic version two minutes after the last change, and at the latest every fifteen minutes while writing goes on, only when its text changed. Readers see the latest automatic version without joining the editing service; its header shows the word Live and its byline when the last version was made. An automatic version sets off no rules, webhooks or feed entries of its own; one hourly digest per live document does. Automatic versions older than a week are thinned to one a day, older than 90 days to one a week, never those made by a person (spec 127).
-- **OTH-054** · new · A live document is created from the create menu, the API (`kind: live`) and MCP, and is offered only while the editing service is installed and never in a space under document control (spec 127).
-- **OTH-055** · new · Watchers of a live document get at most one notification an hour for it, naming who changed it, never one per automatic version (spec 127).
+- **OTH-001** · built · A document with no publish step: edits are visible at once to everyone with access. Planned in spec 127, wave CR3: writers see each other at once, readers see the latest automatic version, at most about two minutes behind (OTH-053).
+- **OTH-002** · built · Versions are made automatically after a pause in editing, and can be compared and restored. Planned in spec 127 (OTH-053).
+- **OTH-003** · partly · A reader can switch to a read-only view to avoid accidental edits. A live document opens for reading and is edited only after Edit; a remembered switch is not built (spec 127, D84).
+- **OTH-004** · built · A live document can become a normal page, and back, with its history kept. Planned in spec 127, wave CR3.
+- **OTH-005** · built · It needs editing at the same time (COL-088) first. Editing together is built (COL-088); a live document needs the editing service installed (spec 127).
+- **OTH-053** · built · A live document gets an automatic version two minutes after the last change, and at the latest every fifteen minutes while writing goes on, only when its text changed. Readers see the latest automatic version without joining the editing service; its header shows the word Live and its byline when the last version was made. An automatic version sets off no rules, webhooks or feed entries of its own; one hourly digest per live document does. Automatic versions older than a week are thinned to one a day, older than 90 days to one a week, never those made by a person (spec 127).
+- **OTH-054** · built · A live document is created from the create menu, the API (`kind: live`) and MCP, and is offered only while the editing service is installed and never in a space under document control (spec 127).
+- **OTH-055** · built · Watchers of a live document get at most one notification an hour for it, naming who changed it, never one per automatic version (spec 127).
 
 ## 13.2 Whiteboards
 

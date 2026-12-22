@@ -5,7 +5,7 @@
 import { Fragment, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CreateEntry } from '../create-catalogue';
-import { IconFileText, IconFolder, IconLink, IconPage, IconSheet } from './icons';
+import { IconFileText, IconFolder, IconLink, IconLive, IconPage, IconSheet } from './icons';
 import { MenuItem, MenuSeparator } from './menu';
 
 const ENTRY_ICON_SIZE = 18;
@@ -13,6 +13,7 @@ const ENTRY_ICON_SIZE = 18;
 /** The translation key of each entry's name. */
 const ENTRY_NAME: Record<CreateEntry, string> = {
   template: 'createMenu.template',
+  live: 'createMenu.live',
   page: 'createMenu.page',
   database: 'createMenu.database',
   folder: 'createMenu.folder',
@@ -24,6 +25,7 @@ const ENTRY_NAME: Record<CreateEntry, string> = {
 /** The icon of each entry that has one in the sidebar's menu. */
 const ENTRY_ICON: Partial<Record<CreateEntry, ComponentType<{ size?: number }>>> = {
   template: IconFileText,
+  live: IconLive,
   page: IconPage,
   database: IconSheet,
   folder: IconFolder,

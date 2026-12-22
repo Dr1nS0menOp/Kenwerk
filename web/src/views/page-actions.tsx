@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, type DirectoryEntry, type PageDetail, type PageSummary } from '../api';
+import { api, ApiError, type DirectoryEntry, type PageDetail, type PageSummary } from '../api';
 import { navigate } from '../router';
 import { SubjectPicker } from '../components/picker';
 import { useToast } from '../components/toast';
@@ -52,35 +52,44 @@ export function ArchiveDialog({ page, onClose }: { page: PageSummary; onClose: (
   );
 }
 
-/** Folder, page or post. Says what happens to the place in the tree first. */
+/** What Convert turns a page into; `unlive` is a live document turning back into a page. */
+export type ConvertTarget = 'page' | 'folder' | 'post' | 'live' | 'unlive';
+
+/** Folder, page, post or live document. Says what happens first. */
 export function KindDialog({
   page,
   kind,
   onClose,
 }: {
   page: PageSummary;
-  kind: 'page' | 'folder' | 'post';
+  kind: ConvertTarget;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const refresh = useTreeRefresh(page);
   const change = useMutation({
-    mutationFn: () => api.post(`/pages/${page.id}/kind`, { kind }),
+    mutationFn: (publishDraft: boolean) =>
+      api.post(`/pages/${page.id}/kind`, {
+        kind: kind === 'unlive' ? 'page' : kind,
+        ...(publishDraft ? { publish_draft: true } : {}),
+      }),
     onSuccess: async () => {
       await refresh();
       onClose();
     },
   });
+  // Text that readers do not see is published only after the person says so.
+  const needsPublish = change.error instanceof ApiError && change.error.code === 'publish_needed';
   return (
     <Dialog title={t(`organise.turnInto_${kind}`)} onClose={onClose}>
-      <ErrorNote error={change.error} />
+      {needsPublish ? <p role="alert">{t('organise.publishNeeded')}</p> : <ErrorNote error={change.error} />}
       <p>{t(`organise.kindHelp_${kind}`)}</p>
       <div className="dialog-actions">
         <button type="button" className="quiet" onClick={onClose}>
           {t('common.cancel')}
         </button>
-        <button type="button" className="primary" onClick={() => change.mutate()}>
-          {t(`organise.turnInto_${kind}`)}
+        <button type="button" className="primary" onClick={() => change.mutate(needsPublish)}>
+          {needsPublish ? t('organise.publishAndTurn') : t(`organise.turnInto_${kind}`)}
         </button>
       </div>
     </Dialog>

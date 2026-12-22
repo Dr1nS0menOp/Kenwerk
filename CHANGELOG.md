@@ -4,6 +4,12 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Live documents
+
+A page that needs no publishing. People write together, a version is made by itself two minutes after the last change (at the latest every fifteen minutes), and readers see it without joining the editing service. Watchers hear of it at most once an hour, and webhooks, rules and the feed hear an hourly digest (page.live_digest). Old automatic versions are thinned to one a day after a week and one a week after ninety days; versions a person made stay. A page can be turned into a live document and back. It needs the service for editing together and is not offered under document control.
+
+Upgrade impact: a database migration adds columns, a table and an index; no action needed. Automatic versions start once every node runs this release. If you run the service for editing together, update its image too.
+
 ## 0.2.1 (2026-12-22)
 The third public test release of Kenwerk, made before 1.0. Like 0.2.0 it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)). It is the state of `main` on this day. It brings a security update of Node, and also everything that was added since 0.2.0.
 

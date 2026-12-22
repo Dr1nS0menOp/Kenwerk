@@ -17,7 +17,7 @@ import { Menu, MenuLink } from '../components/menu';
 import { StageControl, VerifiedMark } from '../components/page-marks';
 import { PresencePeople, type PresentPerson } from '../components/presence';
 import { useCopy } from '../components/toast';
-import { Avatar, ErrorNote } from '../components/ui';
+import { Avatar, ErrorNote, RelativeTime } from '../components/ui';
 import { PublicMark } from './exchange';
 import { pageTitle } from '../page-name';
 
@@ -150,6 +150,7 @@ export function PageHeaderRow({
       <Breadcrumbs page={page} space={space} />
       <div className="page-actions">
         {!personalHome && <PublishState page={page} />}
+        {page.live && <span className="lozenge">{t('page.liveMark')}</span>}
         <PresencePeople people={present} />
         {page.can['page.edit'] && (
           <Link className="button" href={pagePath(page.id, { screen: 'edit' })}>
@@ -252,6 +253,11 @@ export function Byline({
         {t('page.byline', { name: author })}
       </button>
       {page.owner_disabled && <span className="muted">{t('content.noLongerActive')}</span>}
+      {page.live_info?.automatic_at && (
+        <span className="byline-part">
+          {t('page.automaticVersion')} <RelativeTime value={page.live_info.automatic_at} />
+        </span>
+      )}
       {views !== null && (
         <Link className="byline-part" href={pagePath(page.id, { screen: 'insights' })}>
           <IconEye size={ROW_ICON_SIZE} /> {t('insights.viewCount', { count: views })}

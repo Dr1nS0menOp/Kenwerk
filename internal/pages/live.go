@@ -72,6 +72,16 @@ func liveBlocked(ctx context.Context, q db.Querier, spaceID uuid.UUID, page *uui
 	return blocked, err
 }
 
+// LiveOffered reports whether a live document can be made in a space: editing together is
+// installed and no document control governs the space. Without the service it asks nothing.
+func (s *Service) LiveOffered(ctx context.Context, spaceID uuid.UUID) (bool, error) {
+	if !s.liveCanRun() {
+		return false, nil
+	}
+	blocked, err := liveBlocked(ctx, s.pool, spaceID, nil)
+	return !blocked, err
+}
+
 // checkLiveAllowed refuses a live document where it cannot be, before anything is written.
 func (s *Service) checkLiveAllowed(ctx context.Context, q db.Querier, spaceID uuid.UUID, page *uuid.UUID) error {
 	if !s.liveCanRun() {

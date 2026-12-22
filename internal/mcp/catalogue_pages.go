@@ -202,6 +202,7 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	}
 	return publish(ctx, s, id, map[string]any{"title": a.text("title"), "base_version": base}, a.text("markdown"))
 }
+
 func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
 	page, err := readPage(ctx, s, a)
 	if err != nil {

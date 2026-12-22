@@ -236,7 +236,7 @@ func (s *Server) handleSpaceGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sp)
+	s.writeSpace(w, r, sp)
 }
 
 func (s *Server) handleSpaceByKey(w http.ResponseWriter, r *http.Request) {
@@ -244,6 +244,24 @@ func (s *Server) handleSpaceByKey(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	s.writeSpace(w, r, sp)
+}
+
+// canMakeLive names, in what a space says a person may do, whether a live document can be
+// made there (spec 127, D79). It is not a permission: the menus read it beside page.create.
+const canMakeLive = "page.live"
+
+// writeSpace answers with a space. Whether it takes live documents is added here, because the
+// pages service holds the workflows of a space.
+func (s *Server) writeSpace(w http.ResponseWriter, r *http.Request, sp spaces.Space) {
+	if sp.Can[permissions.PageCreate] {
+		offered, err := s.deps.Pages.LiveOffered(r.Context(), sp.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		sp.Can[canMakeLive] = offered
 	}
 	writeJSON(w, http.StatusOK, sp)
 }
