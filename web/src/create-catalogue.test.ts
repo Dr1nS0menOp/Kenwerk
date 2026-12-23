@@ -25,16 +25,20 @@ describe('the entries of the create menu', () => {
   it('keeps the order of SPC-163 in three groups: help, kinds, structure', () => {
     expect(itemGroups({ can: everything, ...withDatabases })).toEqual([
       ['template'],
-      ['page', 'database'],
+      ['page', 'database', 'smartLink'],
       ['folder', 'link'],
     ]);
   });
 
   it('closes up the groups around one that has nothing to offer', () => {
-    expect(itemGroups({ can: writer, ...noDatabases })).toEqual([['template'], ['page'], ['folder', 'link']]);
+    expect(itemGroups({ can: writer, ...noDatabases })).toEqual([
+      ['template'],
+      ['page', 'smartLink'],
+      ['folder', 'link'],
+    ]);
   });
 
-  it('offers no template, page, folder or link without page.create', () => {
+  it('offers no template, page, smart link, folder or link without page.create', () => {
     const groups = itemGroups({ can: { 'database.create': true, 'post.create': true }, ...withDatabases });
     expect(groups.flat()).toEqual(['database']);
   });
@@ -46,7 +50,7 @@ describe('the entries of the top bar', () => {
   it('shows the same entries as the sidebar, then a line, Blog post and New space', () => {
     expect(topBarGroups({ can: everything, ...withDatabases }, blogAndSpace)).toEqual([
       ['template'],
-      ['page', 'database'],
+      ['page', 'database', 'smartLink'],
       ['folder', 'link'],
       ['post', 'space'],
     ]);
@@ -61,7 +65,7 @@ describe('the entries of the top bar', () => {
   it('leaves Blog post out of a space with no blog, and New space out for who may not make one', () => {
     expect(
       topBarGroups({ can: everything, ...withDatabases }, { blog: false, canCreateSpace: false }).flat(),
-    ).toEqual(['template', 'page', 'database', 'folder', 'link']);
+    ).toEqual(['template', 'page', 'database', 'smartLink', 'folder', 'link']);
   });
 
   it('leaves Blog post out without post.create', () => {

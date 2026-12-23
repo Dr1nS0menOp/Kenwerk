@@ -460,6 +460,10 @@ func (s *Server) handleTrashPurge(w http.ResponseWriter, r *http.Request) {
 	s.spaceAction(w, r, func(c identity.Caller, id uuid.UUID) error { return s.deps.Trash.Purge(r.Context(), c, id) })
 }
 
+// titlesOfAddressesPerMinute leaves at least 10 of the 30 fetches of a minute to others on a node:
+// naming a smart link takes one for the page and one for its picture, so ten of them take 20.
+const titlesOfAddressesPerMinute = 10
+
 func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SpaceID  uuid.UUID  `json:"space_id"`
@@ -468,6 +472,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		Untitled bool       `json:"untitled"`
 		Kind     string     `json:"kind"`
 		Link     string     `json:"link"`
+		Display  string     `json:"display"`
 		// Diagram is the drawing a new whiteboard starts with (spec 128, section 12).
 		Diagram string `json:"diagram"`
 	}
@@ -476,8 +481,13 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		badBody(w)
 		return
 	}
-	p, err := s.deps.Pages.Create(r.Context(), s.caller(r), pages.NewPage{SpaceID: in.SpaceID, ParentID: in.ParentID, Title: in.Title,
-		Untitled: in.Untitled, Kind: in.Kind, Link: in.Link, Drawing: in.Diagram})
+	c := s.caller(r)
+	page := pages.NewPage{SpaceID: in.SpaceID, ParentID: in.ParentID, Title: in.Title, Untitled: in.Untitled, Kind: in.Kind, Link: in.Link, Display: in.Display, Drawing: in.Diagram}
+	if page.TakesTitleOfAddress() && !s.titlesOfAddresses.allow(c.UserID.String()) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many smart links without a title. Give this one a title, or wait a minute.")
+		return
+	}
+	p, err := s.deps.Pages.Create(r.Context(), c, page)
 	if err != nil {
 		s.fail(w, r, err)
 		return

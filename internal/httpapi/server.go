@@ -40,6 +40,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/health"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/jobs"
+	"github.com/kenwerk/kenwerk/internal/linkpreview"
 	"github.com/kenwerk/kenwerk/internal/mail"
 	"github.com/kenwerk/kenwerk/internal/mcp"
 	"github.com/kenwerk/kenwerk/internal/metrics"
@@ -103,6 +104,8 @@ type Deps struct {
 	SSO *sso.Switch
 	// Connections are the outside services in force and their part of the administration.
 	Connections *connections.Service
+	// LinkPreviews fetches and keeps what cards show of outside pages (spec 127, EDT-067).
+	LinkPreviews *linkpreview.Service
 	// Nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
 	Nextcloud   *nextcloud.Service
 	Comments    *comments.Service
@@ -212,6 +215,9 @@ type Server struct {
 	// person, and for the instance as one key (spec 107, D7).
 	contactByPerson *limiter
 	contactAll      *limiter
+	// titlesOfAddresses limits the smart links one person leaves to be named after their address, since
+	// each may fetch a page and the fetches of a minute are for everyone (spec 127, D68).
+	titlesOfAddresses *limiter
 	// emailChanges limits the changes of address one account asks for (spec 108, D6).
 	emailChanges *limiter
 	// cspReportsByAddress and cspReportsAll limit the reports of the Content Security Policy:
@@ -270,6 +276,8 @@ func New(d Deps) (*Server, error) {
 		contactByPerson: newLimiter(contactPerPerson, contactWindow),
 		contactAll:      newLimiter(contactPerInstance, contactWindow),
 		emailChanges:    newLimiter(emailChangesPerAccount, loginWindow),
+
+		titlesOfAddresses: newLimiter(titlesOfAddressesPerMinute, time.Minute),
 
 		cspReportsByAddress: newLimiter(cspReportsPerAddress, cspReportWindow),
 		cspReportsAll:       newLimiter(cspReportsPerInstance, cspReportWindow),

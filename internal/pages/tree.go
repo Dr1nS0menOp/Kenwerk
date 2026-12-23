@@ -299,7 +299,7 @@ func (s *Service) copyOne(ctx context.Context, tx pgx.Tx, c identity.Caller, p P
 	}
 	// The row comes first so attachments have a page to belong to; the first
 	// version follows once images point at the copied files.
-	n, err := s.insert(ctx, tx, c, newPage{spaceID: plan.spaceID, parent: parent, title: title, author: c.UserID, kind: p.Kind, link: p.LinkTarget})
+	n, err := s.insert(ctx, tx, c, newPage{spaceID: plan.spaceID, parent: parent, title: title, author: c.UserID, kind: p.Kind, link: p.LinkTarget, display: p.LinkDisplay})
 	if err != nil {
 		return Page{}, err
 	}

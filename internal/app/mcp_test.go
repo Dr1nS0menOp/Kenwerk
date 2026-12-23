@@ -414,6 +414,20 @@ func TestAnAssistantMakesAFolderAndALinkEntryThroughMCP(t *testing.T) {
 	}
 }
 
+// TestAnAssistantMakesASmartLinkThroughMCP (spec 127, D73): the kind smart_link is a link entry that
+// shows a card.
+func TestAnAssistantMakesASmartLinkThroughMCP(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, _ := owner.space("KIN")
+	scopes := []string{"content:read", "content:write"}
+	c := e.mcpClient(assistantToken(owner, scopes, ""), scopes)
+	smart := c.madeThroughMCP(t, map[string]any{"space_id": space, "title": "Site", "kind": "smart_link", "link": "https://example.com/site"})
+	if got := owner.ok("GET", "/api/v1/pages/"+smart, nil); got["kind"] != "link" || got["link_display"] != "card" || got["link_target"] != "https://example.com/site" {
+		t.Fatalf("the smart link is %v", got)
+	}
+}
+
 // TestTheServerRefusesAnAddressThatIsNotWebForALinkMadeThroughMCP: the server's own rule for a
 // link entry's address reaches the assistant in words, and nothing is made.
 func TestTheServerRefusesAnAddressThatIsNotWebForALinkMadeThroughMCP(t *testing.T) {

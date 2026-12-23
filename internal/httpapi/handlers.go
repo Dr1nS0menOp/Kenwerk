@@ -55,6 +55,7 @@ func (s *Server) registerRoutes() {
 	s.registerReadingRoutes()
 	s.registerBlockRoutes()
 	s.registerLinkRoutes()
+	s.registerPreviewRoutes()
 	s.registerLeavingRoutes()
 	s.registerFileRoutes()
 	s.registerOrganisingRoutes()

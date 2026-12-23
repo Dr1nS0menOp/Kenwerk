@@ -6,6 +6,7 @@ import {
   collapseBranch,
   isBranchOpen,
   openBranch,
+  opensElsewhere,
   readBranchMemory,
   revealPage,
 } from './tree-model';
@@ -22,6 +23,7 @@ const node = (id: string, parent_id: string | null, position: number) => ({
   visited_at: null,
   kind: 'page',
   link_target: '',
+  link_display: 'open',
   owner_name: '',
   stage_text: '',
   stage_color: '',
@@ -38,6 +40,14 @@ describe('buildTree', () => {
   it('keeps a page whose parent is hidden at the top level', () => {
     const tree = buildTree([node('x', 'hidden', 0)]);
     expect(tree.map((n) => n.id)).toEqual(['x']);
+  });
+});
+
+describe('opensElsewhere', () => {
+  it('holds for a link, and not for a smart link or any other item', () => {
+    expect(opensElsewhere({ kind: 'link', link_display: 'open' })).toBe(true);
+    expect(opensElsewhere({ kind: 'link', link_display: 'card' })).toBe(false);
+    expect(opensElsewhere({ kind: 'page', link_display: 'open' })).toBe(false);
   });
 });
 

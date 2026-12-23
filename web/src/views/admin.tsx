@@ -1590,7 +1590,7 @@ function SectionContent({ id, me, automationTab }: { id: string; me: Me; automat
     case 'export':
       return <ExportTab />;
     case 'outgoing':
-      return <OutgoingTab />;
+      return <OutgoingTab isSystem={me.global_permissions.includes('system_administrator')} />;
     case 'assistants':
       return <AssistantsTab />;
     case 'virus-scanner':

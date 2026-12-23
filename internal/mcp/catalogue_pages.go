@@ -23,15 +23,15 @@ var pageTools = []toolSpec{
 	{name: "get_page_version", description: "Read one published version of a page as Markdown.",
 		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, run: runGetVersion,
 		args: []arg{pageID(), version()}},
-	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a folder, a link entry (with the address it opens), a database or a whiteboard instead; a database needs the experimental part Databases to be on, and a whiteboard the part Whiteboards.",
+	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a folder, a link entry (with the address it opens), a smart link (a card of an address), a database or a whiteboard instead; a database needs the experimental part Databases to be on, and a whiteboard the part Whiteboards.",
 		routes: []string{"POST /api/v1/pages", "POST /api/v1/pages/{id}/publish"}, run: runCreatePage,
 		args: []arg{{name: "space_id", kind: argID, place: inTool, required: true, about: aboutSpace},
 			{name: "parent_id", kind: argID, place: inTool, about: "The parent page; the top of the space when left out."},
 			{name: "title", kind: argText, place: inTool, required: true, about: "The title."},
-			{name: "kind", kind: argText, place: inTool, options: createKinds, about: "What to make: page when left out, or folder, link, database or whiteboard."},
+			{name: "kind", kind: argText, place: inTool, options: createKinds, about: "What to make: page when left out, or folder, link, smart_link, database or whiteboard."},
 			{name: "diagram", kind: argText, place: inTool, about: "The draw.io XML a new whiteboard starts with; an empty board when left out. For a whiteboard only."},
 			{name: "markdown", kind: argText, place: inTool, about: "The text of the page, as Markdown. Needed for a page, and for nothing else."},
-			{name: "link", kind: argText, place: inTool, about: "The address a link entry opens: an address in this instance, or an http or https address. Needed for a link, and for nothing else."}}},
+			{name: "link", kind: argText, place: inTool, about: "The address a link entry opens or a smart link shows a card of: an address in this instance, or an http or https address. Needed for a link and a smart_link, and for nothing else."}}},
 	{name: "read_whiteboard", description: "Read the words on a whiteboard, page by page in reading order, with the links they carry. With diagram, also give the drawing file (draw.io XML).",
 		routes: []string{"GET /api/v1/whiteboards/{id}/text", "GET /api/v1/whiteboards/{id}/diagram"}, run: runReadWhiteboard,
 		args: []arg{pageID(),
@@ -164,9 +164,14 @@ const (
 	kindLink       = "link"
 	kindDatabase   = "database"
 	kindWhiteboard = "whiteboard"
+	// kindSmartLink is a link entry shown as a card (spec 127, D9); the API knows it as a link.
+	kindSmartLink = "smart_link"
 )
 
-var createKinds = []string{kindPage, kindFolder, kindLink, kindDatabase, kindWhiteboard}
+var createKinds = []string{kindPage, kindFolder, kindLink, kindSmartLink, kindDatabase, kindWhiteboard}
+
+// holdsAddress says whether an item of this kind has an address.
+func holdsAddress(kind string) bool { return kind == kindLink || kind == kindSmartLink }
 
 // checkCreateArgs refuses arguments that do not go with the kind, in words that name them, so a
 // mistaken call is told what to change and sends nothing.
@@ -177,9 +182,9 @@ func checkCreateArgs(kind string, a args) error {
 		return errors.New("a page needs markdown, its text")
 	case kind != kindPage && hasText:
 		return fmt.Errorf("a %s has no text: leave markdown out", kind)
-	case kind == kindLink && a.text("link") == "":
-		return errors.New("a link entry needs link, the address it opens")
-	case kind != kindLink && a["link"] != nil:
+	case holdsAddress(kind) && a.text("link") == "":
+		return fmt.Errorf("a %s needs link, the address it leads to", kind)
+	case !holdsAddress(kind) && a["link"] != nil:
 		return fmt.Errorf("a %s has no address: leave link out", kind)
 	}
 	return checkDrawingArg(kind, a)
@@ -201,11 +206,14 @@ func newItem(kind string, a args) map[string]any {
 	if kind != kindPage {
 		made["kind"] = kind
 	}
-	if kind == kindLink {
+	if holdsAddress(kind) {
 		made["link"] = a.text("link")
 	}
 	if kind == kindWhiteboard && a.text("diagram") != "" {
 		made["diagram"] = a.text("diagram")
+	}
+	if kind == kindSmartLink {
+		made["kind"], made["display"] = kindLink, "card"
 	}
 	return made
 }

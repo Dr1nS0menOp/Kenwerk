@@ -28,13 +28,14 @@ import { useCloseWhenHelpOpens, useHelpPanel } from '../components/help-panel';
 import { SheetReader } from '../components/sheet/editor';
 import { ShareDialog } from '../components/share-dialog';
 import { useShortcut } from '../components/shortcuts';
+import { SmartLinkCard } from '../components/smart-link';
 import { useToast } from '../components/toast';
 import { ErrorNote, Loading } from '../components/ui';
 import { Lightbox, Presentation, type ShownImage } from '../components/viewers';
 import { useDocumentTitle, useScrollMemory } from '../page-title';
 import { ExportDialog, PublicLinkDialog } from './exchange';
 import { CopyDialog, MoveDialog } from './move-dialogs';
-import { ArchiveDialog, KindDialog, SaveTemplateDialog } from './page-actions';
+import { ArchiveDialog, isNewKind, KindDialog, SaveTemplateDialog } from './page-actions';
 import { usePresence, useViewCount } from '../components/presence';
 import { AttachmentsDialog, DeleteDialog, RenameDialog, RestrictionsDialog } from './page-dialogs';
 import { Byline, PageHeaderRow, useSpaceOf } from './page-head';
@@ -358,7 +359,8 @@ export function PageView({ pageId }: { pageId: string }) {
           </p>
         )}
         {page.status !== 'draft' && <ProposalsLine page={page} />}
-        {page.kind === 'link' && (
+        {page.kind === 'link' && page.link_display === 'card' && <SmartLinkCard page={page} />}
+        {page.kind === 'link' && page.link_display !== 'card' && (
           <p>
             <a href={page.link_target} target="_blank" rel="noopener noreferrer">
               {page.link_target}
@@ -440,9 +442,7 @@ export function PageView({ pageId }: { pageId: string }) {
       <ReleaseDialogs dialog={dialog} page={page} status={release.data} onClose={close} />
       {dialog === 'archive' && <ArchiveDialog page={page} onClose={close} />}
       {dialog === 'template' && <SaveTemplateDialog page={page} onClose={close} />}
-      {(dialog === 'folder' || dialog === 'page' || dialog === 'post') && (
-        <KindDialog page={page} kind={dialog} onClose={close} />
-      )}
+      {isNewKind(dialog) && <KindDialog page={page} kind={dialog} onClose={close} />}
       {details && <DetailsPanel page={page} onClose={closeDetails} />}
       {reviewOpen && <ReviewPanel page={page} onClose={closeReview} />}
       {threads.panel.open && (

@@ -2124,6 +2124,45 @@
         "x-scope": "admin.system:write"
       }
     },
+    "/api/v1/admin/link-preview-domains": {
+      "get": {
+        "operationId": "get /api/v1/admin/link-preview-domains",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:system_administrator scope:admin.settings:read classic:admin:read",
+        "x-classic-scope": "admin:read",
+        "x-scope": "admin.settings:read"
+      },
+      "put": {
+        "operationId": "put /api/v1/admin/link-preview-domains",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      }
+    },
     "/api/v1/admin/log-level": {
       "delete": {
         "operationId": "delete /api/v1/admin/log-level",
@@ -9651,6 +9690,64 @@
         "x-access": "object:page.view scope:page:write classic:content:write",
         "x-classic-scope": "content:write",
         "x-scope": "page:write"
+      }
+    },
+    "/api/v1/pages/{id}/preview": {
+      "get": {
+        "operationId": "get /api/v1/pages/{id}/preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pages"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
+    "/api/v1/pages/{id}/preview/picture": {
+      "get": {
+        "operationId": "get /api/v1/pages/{id}/preview/picture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pages"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
       }
     },
     "/api/v1/pages/{id}/proposals": {

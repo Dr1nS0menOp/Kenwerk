@@ -29,6 +29,7 @@ import {
   IconEye,
   IconFolder,
   IconSheet,
+  IconSmartLink,
   IconLink,
   IconLocate,
   IconLock,
@@ -53,6 +54,7 @@ import {
   collapseEverything,
   matchParts,
   openBranch,
+  opensElsewhere,
   PAGE_DRAG_TYPE,
   rangeOfRows,
   readBranchMemory,
@@ -70,6 +72,7 @@ import { useTreeParts, type MoreRows } from './tree-data';
 import { chooseFound, findLocally, treeIsWhole } from './tree-local';
 import { ErrorNote, Loading, RelativeTime } from './ui';
 import { pageTitle } from '../page-name';
+import type { NewKind } from '../views/page-actions';
 
 const ROW_ICON_SIZE = 16;
 const MARK_ICON_SIZE = 14;
@@ -84,7 +87,7 @@ const TYPE_AHEAD_MS = 700;
 const SCROLL_EDGE_PX = 40;
 const SCROLL_STEP_PX = 12;
 
-export type RowDialog = 'rename' | 'move' | 'copy' | 'delete' | 'archive' | 'sort' | 'folder' | 'page';
+export type RowDialog = 'rename' | 'move' | 'copy' | 'delete' | 'archive' | 'sort' | NewKind;
 
 /** Collapsed branches stay collapsed while the reader moves through the space. */
 function useBranchMemory(spaceId: string): [BranchMemory, (next: BranchMemory) => void] {
@@ -176,6 +179,7 @@ function RowActions({
               <IconPage size={MENU_ICON_SIZE} /> {t('organise.turnInto_page')}
             </MenuItem>
           )}
+          {page.can['page.edit'] && page.kind === 'link' && <LinkKindEntry page={page} onDialog={onDialog} />}
           {page.can['page.edit'] && (
             <MenuItem onClick={() => onDialog(page, 'sort')}>
               <IconSortDown size={MENU_ICON_SIZE} /> {t('organise.sortLevel')}
@@ -200,6 +204,29 @@ function RowActions({
   );
 }
 
+/** Turns a link into a smart link, or back. */
+function LinkKindEntry({
+  page,
+  onDialog,
+}: {
+  page: PageSummary;
+  onDialog: (page: PageSummary, dialog: RowDialog) => void;
+}) {
+  const { t } = useTranslation();
+  if (page.link_display === 'card') {
+    return (
+      <MenuItem onClick={() => onDialog(page, 'link')}>
+        <IconLink size={MENU_ICON_SIZE} /> {t('organise.turnInto_link')}
+      </MenuItem>
+    );
+  }
+  return (
+    <MenuItem onClick={() => onDialog(page, 'smartLink')}>
+      <IconSmartLink size={MENU_ICON_SIZE} /> {t('organise.turnInto_smartLink')}
+    </MenuItem>
+  );
+}
+
 function RowTitle({ node, filter }: { node: TreeNode; filter: string }) {
   const { t } = useTranslation();
   return (
@@ -216,7 +243,7 @@ function RowMarks({ node }: { node: TreeNode }) {
   return (
     <>
       {node.status === 'draft' && <span className="visually-hidden">{t('tree.unpublished')}</span>}
-      {node.kind === 'link' && (
+      {opensElsewhere(node) && (
         <span className="node-mark" title={t('space.opensNewTab')}>
           <IconExternal size={MARK_ICON_SIZE} />
           <span className="visually-hidden">{t('space.opensNewTab')}</span>
@@ -335,7 +362,7 @@ function RowLink({ node, current, filter, tabStop, onFocusRow, card, picking, pi
       onPick(node.id, e.shiftKey);
     },
   };
-  if (node.kind === 'link') {
+  if (opensElsewhere(node)) {
     return (
       <a {...shared} href={node.link_target} target="_blank" rel="noopener noreferrer">
         <RowTitle node={node} filter={filter} />
@@ -415,8 +442,10 @@ function RowIcon({ node }: { node: TreeNode }) {
         <span className="page-emoji" aria-hidden="true">
           {node.emoji}
         </span>
-      ) : node.kind === 'link' ? (
+      ) : opensElsewhere(node) ? (
         <IconLink size={ROW_ICON_SIZE} />
+      ) : node.kind === 'link' ? (
+        <IconSmartLink size={ROW_ICON_SIZE} />
       ) : (
         plain
       )}

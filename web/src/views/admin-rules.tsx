@@ -225,7 +225,7 @@ function GeneralForm() {
 }
 
 /**
- * The outside addresses that link cards and embeds may show (ADM-024). They are part of the
+ * The outside addresses that embeds may show (ADM-024). They are part of the
  * general settings, and sit with the outgoing calls because both say what may leave (D20).
  */
 export function EmbedHostsForm() {

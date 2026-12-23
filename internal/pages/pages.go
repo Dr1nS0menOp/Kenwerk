@@ -80,6 +80,7 @@ type Page struct {
 	ArchivedBy     *uuid.UUID `json:"archived_by"`
 	PublishedAt    *time.Time `json:"published_at"`
 	LinkTarget     string     `json:"link_target"`
+	LinkDisplay    string     `json:"link_display"`
 	CommentsClosed bool       `json:"comments_closed"`
 	Look
 
@@ -150,6 +151,8 @@ type Service struct {
 	reviewCap func(context.Context) (int, error)
 	// hasDrawingService says a draw.io service is set up now (SetDrawingService).
 	hasDrawingService func() bool
+	// addressNames names a smart link that got no title (spec 127, D9).
+	addressNames AddressNames
 }
 
 // NewService creates the service.
@@ -179,7 +182,7 @@ func cleanTitle(title string) (string, error) {
 const pageColumns = `id, space_id, parent_id, position, title, status, current_version, created_by, updated_by, created_at, updated_at,
 	comments_closed, emoji, full_width, title_align, hide_children, header_attachment_id, header_position, language,
 	kind, COALESCE(owner_id, created_by), stage_text, stage_color, COALESCE(to_char(review_on, 'YYYY-MM-DD'), ''),
-	archived_at, archived_by, published_at, link_target`
+	archived_at, archived_by, published_at, link_target, link_display`
 
 func scanPage(r pgx.Row) (Page, error) {
 	return scanPageAnd(r)
@@ -191,7 +194,7 @@ func scanPageAnd(r pgx.Row, more ...any) (Page, error) {
 	err := r.Scan(append([]any{&p.ID, &p.SpaceID, &p.ParentID, &p.Position, &p.Title, &p.Status, &p.CurrentVersion,
 		&p.CreatedBy, &p.UpdatedBy, &p.CreatedAt, &p.UpdatedAt, &p.CommentsClosed,
 		&p.Emoji, &p.FullWidth, &p.TitleAlign, &p.HideChildren, &p.HeaderAttachmentID, &p.HeaderPosition, &p.Language,
-		&p.Kind, &p.OwnerID, &p.StageText, &p.StageColor, &p.ReviewOn, &p.ArchivedAt, &p.ArchivedBy, &p.PublishedAt, &p.LinkTarget}, more...)...)
+		&p.Kind, &p.OwnerID, &p.StageText, &p.StageColor, &p.ReviewOn, &p.ArchivedAt, &p.ArchivedBy, &p.PublishedAt, &p.LinkTarget, &p.LinkDisplay}, more...)...)
 	return p, err
 }
 
@@ -264,6 +267,8 @@ type newPage struct {
 	author  uuid.UUID
 	kind    string
 	link    string
+	// display is how a link entry opens; empty is DisplayOpen.
+	display string
 }
 
 // insert adds a page row and its closure rows, at the end of its siblings. Kinds
@@ -276,15 +281,16 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, c identity.Caller, in n
 	if in.kind == "" {
 		in.kind = KindPage
 	}
+	in.display = displayOrOpen(in.display)
 	var pos int
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(max(position) + 1, 0) FROM pages
 		WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND kind = ANY($3)`, in.spaceID, in.parent, treeKinds).Scan(&pos); err != nil {
 		return Page{}, err
 	}
 	p, err := scanPage(tx.QueryRow(ctx, `INSERT INTO pages (id, origin_instance_id, space_id, parent_id, position, title, status,
-			created_by, updated_by, owner_id, kind, link_target, title_align)
-		VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $7, $7, $8, $9, (SELECT title_align FROM spaces WHERE id = $3)) RETURNING `+pageColumns,
-		id, s.instanceID, in.spaceID, in.parent, pos, in.title, in.author, in.kind, in.link))
+			created_by, updated_by, owner_id, kind, link_target, link_display, title_align)
+		VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $7, $7, $8, $9, $10, (SELECT title_align FROM spaces WHERE id = $3)) RETURNING `+pageColumns,
+		id, s.instanceID, in.spaceID, in.parent, pos, in.title, in.author, in.kind, in.link, in.display))
 	if err != nil {
 		return p, err
 	}
@@ -312,6 +318,9 @@ type NewPage struct {
 	Link     string
 	// Drawing is the diagram a new whiteboard starts with; empty starts an empty board.
 	Drawing string
+	// Display is how a link entry opens: DisplayCard makes it a smart link, which may leave its title
+	// to the address. Empty is DisplayOpen, and the only one of the other kinds.
+	Display string
 }
 
 // placement is where an item of a kind goes: below parent, in a space.
@@ -342,11 +351,19 @@ func (s *Service) checkParent(ctx context.Context, q db.Querier, c identity.Call
 
 // Create starts a new unpublished page, visible only to its creator.
 func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Page, error) {
-	title, err := in.cleanedTitle()
-	if err != nil {
+	if err := in.checkDisplay(); err != nil {
 		return Page{}, err
 	}
 	link, err := in.cleanedLink()
+	if err != nil {
+		return Page{}, err
+	}
+	if in.TakesTitleOfAddress() {
+		if in.Title, err = s.titleOfAddress(ctx, c, in, link); err != nil {
+			return Page{}, err
+		}
+	}
+	title, err := in.cleanedTitle()
 	if err != nil {
 		return Page{}, err
 	}
@@ -391,7 +408,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 				return err
 			}
 		}
-		p, err = s.insert(ctx, tx, c, newPage{spaceID: in.SpaceID, parent: in.ParentID, title: title, author: c.UserID, kind: in.Kind, link: link})
+		p, err = s.insert(ctx, tx, c, newPage{spaceID: in.SpaceID, parent: in.ParentID, title: title, author: c.UserID, kind: in.Kind, link: link, display: in.Display})
 		if err != nil || first == nil {
 			return err
 		}
@@ -935,6 +952,7 @@ var treeKinds = []string{KindPage, KindFolder, KindLink, KindDatabase, KindWhite
 type Node struct {
 	Kind          string     `json:"kind"`
 	LinkTarget    string     `json:"link_target"`
+	LinkDisplay   string     `json:"link_display"`
 	OwnerName     string     `json:"owner_name"`
 	StageText     string     `json:"stage_text"`
 	StageColor    string     `json:"stage_color"`
@@ -962,7 +980,7 @@ func (s *Service) Tree(ctx context.Context, c identity.Caller, spaceID uuid.UUID
 	rows, err := s.pool.Query(ctx, `SELECT p.id, p.parent_id, p.position, p.title, p.status, p.emoji,
 			EXISTS (SELECT 1 FROM page_restrictions r WHERE r.page_id = p.id),
 			d.page_id IS NOT NULL, p.updated_at, COALESCE(u.display_name, ''), rp.viewed_at,
-			p.kind, p.link_target, COALESCE(o.display_name, ''), p.stage_text, p.stage_color
+			p.kind, p.link_target, p.link_display, COALESCE(o.display_name, ''), p.stage_text, p.stage_color
 		FROM pages p JOIN perm_listed_pages($1, $4) v ON v.page_id = p.id
 		LEFT JOIN users u ON u.id = p.updated_by
 		LEFT JOIN users o ON o.id = COALESCE(p.owner_id, p.created_by)
@@ -976,7 +994,7 @@ func (s *Service) Tree(ctx context.Context, c identity.Caller, spaceID uuid.UUID
 		var n Node
 		err := r.Scan(&n.ID, &n.ParentID, &n.Position, &n.Title, &n.Status, &n.Emoji,
 			&n.Restricted, &n.HasDraft, &n.UpdatedAt, &n.UpdatedByName, &n.VisitedAt,
-			&n.Kind, &n.LinkTarget, &n.OwnerName, &n.StageText, &n.StageColor)
+			&n.Kind, &n.LinkTarget, &n.LinkDisplay, &n.OwnerName, &n.StageText, &n.StageColor)
 		return n, err
 	})
 	if out == nil {

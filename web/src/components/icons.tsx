@@ -80,6 +80,8 @@ export const IconUnlink = line(
 export const IconLink = line(
   'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',
 );
+/** A smart link: an address shown as a card, with its picture above its words. */
+export const IconSmartLink = line('M4 5h16v14H4zM4 12h16M8 15.5h8M14 8h2.5v2.5M16.5 8L13 11.5');
 export const IconAttach = line(
   'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.7-8.7a3.3 3.3 0 0 1 4.700 4.700l-8.700 8.700a1.700 1.700 0 0 1-2.400-2.400l8-8',
 );
