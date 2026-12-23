@@ -390,6 +390,8 @@ OTLP metrics, OTLP logs and tracing from the browser stay after 1.0, as the prod
 
 **Answered on 2026-12-20 (spec 126, ADR-060).** The office add-on of study OF, waves OF0 to OF9, comes **before 1.0**, after the work 1.0 already needs, with Euro-Office (OF8) as an experimental engine beside Collabora. The waves and their order are in spec 126, section 15; they are not yet in the tables of this chapter, which the next re-cut of the waves places.
 
+**Answered on 2026-12-23 (ADR-065).** A bug report from inside Kenwerk becomes a public issue on GitHub without an administrator's approval; the person who reports first sees everything that will be sent. It starts with a study and has no wave yet.
+
 1. **Do waves marked "after 1.0" get built while 1.0 waves are still open?** Recommended: yes, but only by a builder that would otherwise stand idle or that runs on Sonnet, as 5.7 says. 1.0 is tagged when the waves of 5.4 and the planned series are done and proven, however many other waves landed.
 2. **Does a new optional part still start experimental and off?** Recommended: yes. ADR-055 lifts "no new parts before 1.0" and keeps the rule of ADR-043 that an optional part is experimental and off on a new installation. A wave that only completes or rearranges something that is on today changes nothing in that.
 3. **Which ways to install does 1.0 call supported?** The worker of spec 075 runs under Docker Compose only (CSL-006). Recommended: build CS2 and CS6 before 1.0, so the packages, LXC and Kubernetes get a worker too, and leave CS3 to CS5 for after. The other choice is a 1.0 that says Compose is the one supported way, which saves two waves.
