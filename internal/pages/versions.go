@@ -74,7 +74,7 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err != nil {
 		return Draft{}, err
 	}
-	if err := checkDocumentKind(p.Kind, doc); err != nil {
+	if err := checkDraftKind(p.Kind, doc); err != nil {
 		return Draft{}, err
 	}
 	if err := s.checkDraftProposals(ctx, c, id, in.Level, doc); err != nil {
@@ -349,6 +349,10 @@ func (s *Service) openPublish(ctx context.Context, tx pgx.Tx, w *publishing) (Pa
 	head, err := headVersion(ctx, tx, p)
 	if err != nil {
 		return p, nil, err
+	}
+	// A whiteboard has no text to publish, nor proposals to share with one.
+	if p.Kind == KindWhiteboard {
+		return p, nil, errWhiteboardText()
 	}
 	share, err := s.openSharing(ctx, tx, w)
 	if err != nil {
@@ -700,6 +704,13 @@ func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid
 		doc, err := document.Parse(raw)
 		if err != nil {
 			return err
+		}
+		// A board passes the gate every time it becomes current, so that a version stored by an
+		// earlier release follows the rules of this one (spec 128, D9).
+		if p.Kind == KindWhiteboard {
+			if doc, err = document.Normalize(raw); err != nil {
+				return err
+			}
 		}
 		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID, RestoredFrom: &number}); err != nil {
 			return err

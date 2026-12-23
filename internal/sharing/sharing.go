@@ -447,7 +447,11 @@ func (s *Service) effectOf(ctx context.Context, q db.Querier, user, pageID uuid.
 	if permissions.Evaluate(permissions.Input{User: u, Space: space, Page: &page, Action: action}).Allowed {
 		return EffectNone, nil
 	}
-	open := permissions.PageFacts{ID: page.ID, Status: page.Status, CreatedBy: page.CreatedBy}
+	// The same page with nothing that narrows it. Only the restrictions are what allowing
+	// lifts; a grant on the space would change nothing about an archive or a review either.
+	open := page
+	open.ViewChain, open.EditSubjects = nil, nil
+	open.Archived, open.ControlHidden = false, false
 	if permissions.Evaluate(permissions.Input{User: u, Space: space, Page: &open, Action: action}).Allowed {
 		return EffectRestrict, nil
 	}

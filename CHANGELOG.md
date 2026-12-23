@@ -3,6 +3,13 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: whiteboards as a kind of item, through the API and MCP (spec 128, wave WB1)
+- **A whiteboard is an item in the tree,** behind the experimental part `whiteboards`. `POST /api/v1/pages` with `kind: whiteboard` makes one, empty or from a draw.io diagram. There is no screen for it yet, and no live co-editing: one person will edit at a time.
+- **Every diagram passes a gate** that reads the XML without entities, keeps a fixed list of elements and attributes, cleans labels and links, refuses every outside address and limits the size.
+- **Reading.** `GET /api/v1/whiteboards/{id}`, `.../diagram` and `.../text`, search over the words of a board, and the MCP tools `create_page` (with `kind: whiteboard`) and `read_whiteboard`.
+- **An unknown kind is now denied** by every permission rule, instead of being treated as a page.
+- Upgrade impact: none to do. Migrations 0125 to 0127 add to the database and run beside the previous release. The part cannot be turned on while a node of the previous release runs.
+
 ### Added: suggest changes without the editing service (spec 105, wave SG5)
 - **People take turns.** Suggest changes now also works on an installation without the editing service, where the experimental part `suggest_mode` is on. A person suggests in their own draft and presses Publish; when the text differs from the published page by proposals only, the step reads **Share proposals** and the published page does not change. The next person who opens the editor sees them in the text, accepts or rejects each one, and publishes or shares in turn. Direct edits and proposals in one draft go in one step: the edits are published and the proposals shared
 - **Nobody's proposal goes unasked.** When someone shared or decided proposals in between, the person who publishes is told how many proposals of whom would be left out, can look at the shared text, and chooses to keep editing or to publish anyway. What was decided since stays decided. The authors of proposals that were left out are told in the app

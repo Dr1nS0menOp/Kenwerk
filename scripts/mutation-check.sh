@@ -553,10 +553,10 @@ mutate "archived pages stay writable" internal/permissions/evaluate.go \
   's.replace("if p.Archived && !worksOnArchivedPage(in.Action) {", "if p.Archived && len(in.Action) < 0 {")' $perms
 mutate "templates open as pages" internal/permissions/evaluate.go \
   's.replace("p.Kind != KindTemplate, true)", "true, true)")' $perms
-mutate "SQL: lists show archived pages" internal/db/migrations/0078_credential_limits.sql \
+mutate "SQL: lists show archived pages" internal/db/migrations/0125_whiteboards.sql \
   's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id", "      AND true\n      AND p.id NOT IN (SELECT h.page_id")' $perms
-mutate "SQL: templates show in lists" internal/db/migrations/0078_credential_limits.sql \
-  's.replace("AND p.kind <> \x27template\x27\n", "\n")' $perms
+mutate "SQL: templates show in lists" internal/db/migrations/0125_whiteboards.sql \
+  's.replace("AND p.kind <> \x27template\x27\n      AND p.kind IN (", "AND p.kind IN (\x27template\x27, ")' $perms
 mutate "a label reveals hidden pages" internal/pages/labels.go \
   's.replace("JOIN perm_listed_pages($1, $6) v ON v.page_id = l.page_id", "JOIN (SELECT $1::uuid AS u, $6::uuid[] AS c) v ON true")' $app -run TestLabelsAreCleanedAndNeverRevealHiddenPages
 mutate "a spelling suggestion uses hidden titles" internal/search/search.go \
@@ -1171,7 +1171,7 @@ mutate "search shows a thread for editors" internal/db/migrations/0078_credentia
   's.replace("AND (NOT c.editors_only OR c.page_id IN (SELECT e.page_id FROM perm_editable_pages(u, allowed) e))", "")' $app -run TestCommentSearchFollowsTheRuleOfAComment
 mutate "search shows a comment in the trash" internal/db/migrations/0078_credential_limits.sql \
   's.replace("WHERE c.trash_item_id IS NULL AND NOT c.purged", "WHERE NOT c.purged")' $app -run TestCommentSearchFollowsTheRuleOfAComment
-mutate "an edit restriction does not count for a thread" internal/db/migrations/0078_credential_limits.sql \
+mutate "an edit restriction does not count for a thread" internal/db/migrations/0125_whiteboards.sql \
   's.replace("WHERE r.kind = \x27edit\x27\n        GROUP BY r.page_id", "WHERE r.kind = \x27none\x27\n        GROUP BY r.page_id")' $app -run TestCommentVisibilityAgreesWithTheCheckOnOneComment
 mutate "a reaction works on an archived page" internal/permissions/evaluate.go \
   's.replace("case ActionPageView, ActionApprovalRead, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:", "case ActionPageView, ActionApprovalRead, ActionReact, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:")' $app -run TestAReactionChangesNothingOnAnArchivedPageOrInAnArchivedSpace
@@ -2084,7 +2084,7 @@ mutate "anyone deletes a saved block" internal/savedblocks/savedblocks.go \
 mutate "anyone shares a saved block" internal/savedblocks/savedblocks.go \
   's.replace("UPDATE saved_blocks SET shared = $3 WHERE id = $1 AND owner_id = $2", "UPDATE saved_blocks SET shared = $3 WHERE id = $1 AND $2::uuid IS NOT NULL")' $app -run TestOnlyTheOwnerChangesASavedBlock
 mutate "a saved block skips the document gate" internal/savedblocks/savedblocks.go \
-  's.replace("doc, err := document.Normalize(raw)\n\tif err != nil {\n\t\treturn Block{}, err\n\t}\n\tstored, err := document.Marshal(doc)", "doc, _ := document.Normalize(raw)\n\tstored, err := document.Marshal(doc)\n\tstored = raw")' $app -run TestASavedBlockPassesTheDocumentGate
+  's.replace("doc, err := document.NormalizeText(raw)\n\tif err != nil {\n\t\treturn Block{}, err\n\t}\n\tstored, err := document.Marshal(doc)", "doc, _ := document.NormalizeText(raw)\n\tstored, err := document.Marshal(doc)\n\tstored = raw")' $app -run TestASavedBlockPassesTheDocumentGate
 mutate "a spotlight button takes any address" internal/document/attrs.go \
   's.replace("safe, err := SafeHref(href)\n\tif err != nil {\n\t\treturn err\n\t}\n\tkeepText(in, out, \"button_text\", maxButtonBytes)", "safe := href\n\tkeepText(in, out, \"button_text\", maxButtonBytes)")' ./internal/document/
 mutate "an image link takes any address" internal/document/attrs.go \
@@ -2337,11 +2337,11 @@ mutate "a request from before a change uses kept facts" internal/permissions/fac
   's.replace("\treturn gen == c.gen\n", "\treturn gen <= c.gen\n")' $perms -run TestKeptFactsEndWithTheirGenerationAndTheirAge
 mutate "a purged page leaves its reactions" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW", "CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW WHEN (false)")' $app -run TestAPurgedPageLeavesNothingBehind
-mutate "a list shows a hidden page" internal/db/migrations/0078_credential_limits.sql \
+mutate "a list shows a hidden page" internal/db/migrations/0125_whiteboards.sql \
   's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "      AND p.archived_at IS NULL")' $app -run TestNoListShowsAHiddenPageOrWhatHangsOnIt
 mutate "a move out of a restricted branch needs no right to restrict" internal/pages/move.go \
   's.replace("\tif len(lost) \x3e 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {", "\tif len(lost) \x3c 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {")' $app -run TestNoPlaceChangeOpensAPage
-mutate "the faster list forgets the archive" internal/db/migrations/0078_credential_limits.sql \
+mutate "the faster list forgets the archive" internal/db/migrations/0125_whiteboards.sql \
   's.replace("      AND p.archived_at IS NULL\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "the faster hidden pages miss a group" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("OR (r.subject_type = '"'"'group'"'"' AND r.subject_id IN\n                   (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = u)))))", "OR false)))")' $perms -run TestMatrixSQLAgreesWithEvaluate
@@ -2609,8 +2609,8 @@ mutate "database.edit is not split off page.edit in Go" internal/permissions/eva
   's.replace("\tDatabaseEdit:      PageEdit,\n", "")' $perms -run TestTheSplitIsTheSameInGoAndSQL
 mutate "the built-in editor cannot edit databases" internal/permissions/manage.go \
   's.replace("PostCreate, DatabaseCreate,\n\t\tDatabaseEdit, TemplatePropose},", "PostCreate, DatabaseCreate, TemplatePropose},")' $perms -run TestBuiltInRolesMatchTheTemplates
-mutate "the editable list ignores the kind" internal/db/migrations/0078_credential_limits.sql \
-  's.replace("AND CASE WHEN p.kind = '"'"'database'"'"'", "AND CASE WHEN false")' $perms -run TestDatabasesAndPagesAreEditedApart
+mutate "the editable list ignores the kind" internal/db/migrations/0125_whiteboards.sql \
+  's.replace("AND CASE WHEN p.kind = '"'"'database'"'"'", "AND CASE WHEN false").replace("WHEN p.kind IN (", "WHEN p.kind IN ('"'"'database'"'"', ")' $perms -run TestDatabasesAndPagesAreEditedApart
 mutate "database.edit is not split off page.edit in SQL" internal/db/migrations/0070_template_rights.sql \
   's.replace("WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', '"'"'database.edit'"'"', ", "WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', ")' $perms -run TestTheSplitIsTheSameInGoAndSQL
 mutate "the migration gives editors no database editing" internal/db/migrations/0044_database_edit_and_role_names.sql \
@@ -3219,9 +3219,9 @@ mutate "a never-approved page shows to readers" internal/permissions/evaluate.go
   's.replace("\tif p.ControlHidden {", "\tif false {")' $perms -run TestMatrixEvaluate
 mutate "an edit restriction does not stop an author seeing the head" internal/permissions/evaluate.go \
   's.replace("return len(in.Page.EditSubjects) == 0 || in.User.matchesAny(in.Page.EditSubjects)", "return true")' $perms -run TestMatrixEvaluate
-mutate "the visible list shows hidden controlled pages" internal/db/migrations/0078_credential_limits.sql \
+mutate "the visible list shows hidden controlled pages" internal/db/migrations/0125_whiteboards.sql \
   's.replace("      AND p.id NOT IN (SELECT c.page_id FROM perm_control_hidden_pages(u) c)\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
-mutate "a withdrawn page shows to readers in SQL" internal/db/migrations/0051_document_control.sql \
+mutate "a withdrawn page shows to readers in SQL" internal/db/migrations/0125_whiteboards.sql \
   's.replace("WHERE pc.approved_version IS NULL OR pc.state_kind = \x27obsolete\x27))", "WHERE pc.approved_version IS NULL))")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "a change to approved content reaches readers" internal/pages/pages.go \
   's.replace("\tif controlled \x26\x26 ctl.approved() {\n\t\tworking := p", "\tif false {\n\t\tworking := p")' $app -run TestReadersSeeTheApprovedVersionWhileAChangeWaits
@@ -3604,7 +3604,7 @@ mutate "a restore is asked for while it is off" internal/httpapi/handlers_runnin
 mutate "a database is made while databases are off" internal/pages/pages.go \
   's.replace("if in.Kind == KindDatabase {\n\t\t\tif err := s.features.RequireExperimental", "if false {\n\t\t\tif err := s.features.RequireExperimental")' $app -run 'TestANewInstallationRefusesEveryExperimentalPart|TestADatabaseOutlivesTheSwitch'
 mutate "the screens are offered databases while they are off" internal/httpapi/handlers.go \
-  's.replace("slices.Contains(experimental.On, features.ExperimentalDatabases)", "true")' $app -run TestANewInstallationStartsWithEveryExperimentalPartOff
+  's.replace("slices.Contains(experimental.On, features.ExperimentalDatabases)", "true")' $app -run '^TestANewInstallationStartsWithOnlyAutomationAndItsCardsOn$'
 mutate "the example makes a database while databases are off" internal/example/example.go \
   's.replace("if !databases {", "if !databases \x26\x26 false {")' $app -run TestTheExampleLeavesItsDatabaseOutWhileDatabasesAreOff
 mutate "the example leaves its database out while databases are on" internal/example/example.go \
@@ -4204,7 +4204,7 @@ pub=./internal/publishing/
 docpkg=./internal/document/
 mutate "the managed rule lets an administrator edit" internal/permissions/evaluate.go \
   's.replace("check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished, false)", "check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished || holds(in, SpaceAdminister), false)")' $perms -run 'TestMatrixEvaluate$'
-mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0078_credential_limits.sql \
+mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0125_whiteboards.sql \
   's.replace("      AND s.pair_role IS DISTINCT FROM \x27published\x27\n", "")' $perms -run 'TestMatrixSQLAgreesWithEvaluate$'
 mutate "a refusal in a published space does not say why" internal/permissions/service.go \
   's.replace("} else if refusedOnlyAsManaged(d) {", "} else if false \x26\x26 refusedOnlyAsManaged(d) {")' $app -run '^TestNobodyWritesAPublishedSpaceByHand$'
@@ -8140,14 +8140,14 @@ mutate "everyone sees a page in the trash" internal/automation/trash.go \
   's.replace("return seen, err", "return seen || true, err")' $app -run '^TestAPageInTheTrashThatTheAccountOfTheRuleMayNotSeeIsNotNamed$'
 mutate "a page in the trash has an address" internal/automation/trash.go \
   's.replace("\"page.url\", ", "")' $app -run '^TestThereIsNoAddressToGiveForAPageInTheTrash$'
-mutate "SQL: restrictions hide nothing in the trash" internal/db/migrations/0122_trash_notice_pages.sql \
-  's.replace("AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "")' $app -run '^TestARecipientWhoMayNotSeeThePageInTheTrashIsNotToldOfIt$|^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
-mutate "SQL: a controlled page in the trash is named" internal/db/migrations/0122_trash_notice_pages.sql \
-  's.replace("AND NOT EXISTS (SELECT 1 FROM page_control pc WHERE pc.page_id = p.id)", "")' $app -run '^TestAControlledPageInTheTrashIsNotNamed$'
-mutate "SQL: a draft of another person in the trash is named" internal/db/migrations/0122_trash_notice_pages.sql \
-  's.replace(" AND p.created_by = u))", "))")' $app -run '^TestADraftOfAnotherPersonInTheTrashIsNotNamedToItsOwner$'
-mutate "SQL: the trash needs no right to view the space" internal/db/migrations/0122_trash_notice_pages.sql \
-  's.replace("AND p.space_id IN (SELECT ps.space_id FROM perm_spaces(u, \x27space.view\x27, allowed) ps)", "")' $app -run '^TestTheOwnerOfAPageThatGoesToTheTrashIsToldItsTitle$'
+mutate "SQL: restrictions hide nothing in the trash" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND p\.id NOT IN \(SELECT h\.page_id FROM perm_hidden_pages\(u\) h\)/, (all, before) => before)' $app -run '^TestARecipientWhoMayNotSeeThePageInTheTrashIsNotToldOfIt$|^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
+mutate "SQL: a controlled page in the trash is named" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND NOT EXISTS \(SELECT 1 FROM page_control pc WHERE pc\.page_id = p\.id\)/, (all, before) => before)' $app -run '^TestAControlledPageInTheTrashIsNotNamed$'
+mutate "SQL: a draft of another person in the trash is named" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?) AND p\.created_by = u\)\)/, (all, before) => before + "))")' $app -run '^TestADraftOfAnotherPersonInTheTrashIsNotNamedToItsOwner$'
+mutate "SQL: the trash needs no right to view the space" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND p\.space_id IN \(SELECT ps\.space_id FROM perm_spaces\(u, \x27space\.view\x27, allowed\) ps\)/, (all, before) => before)' $app -run '^TestTheOwnerOfAPageThatGoesToTheTrashIsToldItsTitle$'
 mutate "a notice about a rule hangs on a page in the trash" internal/automation/run.go \
   's.replace("SELECT space_id FROM pages WHERE id = $1 AND status <> \x27trashed\x27", "SELECT space_id FROM pages WHERE id = $1")' $app -run '^TestAnInterruptedRunOfADeletedPageStillTellsItsOwner$'
 mutate "a message without a page names the account of its rule" internal/automation/message_pageless.go \
@@ -8194,8 +8194,8 @@ mutate "a new member is named to anyone" internal/automation/message_pageless.go
   's.replace("return s.mayHearWords(ctx, person, m)", "return true, nil")' $app -run '^TestANewMemberIsNotNamedToAPersonWhoMayNotSeeThem$'
 mutate "a deactivated person is told of a group" internal/automation/message_pageless.go \
   's.replace("errors.Is(err, identity.ErrInvalidCredentials) {\n\t\treturn false, nil", "errors.Is(err, identity.ErrInvalidCredentials) {\n\t\terr = nil")' $app -run '^TestAChangeOfAGroupTellsNoDeactivatedPerson$'
-mutate "SQL: a restriction above is forgotten in the trash" internal/db/migrations/0122_trash_notice_pages.sql \
-  's.replace("AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "")' $app -run '^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
+mutate "SQL: a restriction above is forgotten in the trash" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND p\.id NOT IN \(SELECT h\.page_id FROM perm_hidden_pages\(u\) h\)/, (all, before) => before)' $app -run '^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
 mutate "a message about a file goes to anyone who sees its page" internal/automation/actions.go \
   's.replace("if r.context.AttachmentID != nil {", "if false {")' $app -run '^(TestARefusedFileOfAWorkingVersionIsNotNamedToAReader|TestAMessageAboutAFileReadersDoNotHaveYetIsNotForThem)$'
 mutate "only a refused file needs an account that sees it" internal/automation/message_pageless.go \
@@ -8302,6 +8302,189 @@ mutate_web "a step that wrote no value says nothing" src/views/automation/run-ty
 mutate_web "a message with no reader says nothing" src/views/automation/run-types.ts \
   's.replace("\x27nobody_may_hear\x27,", "")' src/views/automation/run-types.test.ts
 
+# The whiteboard as a kind of item and the gate of its drawing (spec 128, wave WB1).
+boards=./internal/document/
+mutate "an unknown kind of item is treated as a page" internal/permissions/evaluate.go \
+  's.replace("p.Kind == KindTemplate || slices.Contains(knownKinds, p.Kind), true)", "p.Kind != \"\", true)")' $perms -run '^(TestEvaluateDeniesAnUnknownKind)$'
+mutate "SQL: perm_visible_pages hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_visible_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: perm_listed_pages hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_listed_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: perm_review_pages hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_review_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: perm_page_readers hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_page_readers\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: an unknown kind is edited as a page" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_editable_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: perm_trash_notice_pages tells of a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+  's.replace("      AND p.kind IN (\x27page\x27, \x27post\x27, \x27folder\x27, \x27link\x27, \x27database\x27, \x27whiteboard\x27)\n      AND (p.pre_trash_status", "      AND (p.pre_trash_status")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: an unknown kind is authored as a page" internal/db/migrations/0125_whiteboards.sql \
+  's.replace(/(FUNCTION perm_control_hidden_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "a style of a board may hold an address" internal/document/board_style.go \
+  's.replace("if looksLikeAddress(value) {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board loads any font" internal/document/board_style.go \
+  's.replace("if value != boardFontSource {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an element off the list stays in a board" internal/document/board.go \
+  's.replace("!known || t.Name.Space != \"\"", "!known \x26\x26 false")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board takes a document type" internal/document/board.go \
+  's.replace("return errors.New(\"a board has no document type or entity declarations\")", "return nil")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a picture of a board is not what it says" internal/document/board_style.go \
+  's.replace("return http.DetectContentType(raw) == declared", "return http.DetectContentType(raw) != \"\"")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a custom shape of a board names a picture" internal/document/board_style.go \
+  's.replace("if strings.EqualFold(t.Name.Local, \"image\") {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a compressed page inflates without a limit" internal/document/board.go \
+  's.replace("io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(raw)), int64(limit)+1))", "io.ReadAll(flate.NewReader(bytes.NewReader(raw)))")' $boards -run '^(TestABoardBombIsNotReadToItsEnd)$'
+mutate "a page takes a board" internal/pages/kinds.go \
+  's.replace("if kind != KindWhiteboard \x26\x26 document.HasBoard(doc) {", "if false {")' ./internal/pages/ -run '^(TestOnlyAWhiteboardTakesABoard)$'
+mutate "a whiteboard is published like a page" internal/pages/versions.go \
+  's.replace("\tif p.Kind == KindWhiteboard {\n\t\treturn p, nil, errWhiteboardText()\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a whiteboard takes a draft" internal/pages/kinds.go \
+  's.replace("\tif kind == KindWhiteboard {\n\t\treturn errWhiteboardText()\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a whiteboard is made without the drawing service" internal/pages/whiteboard.go \
+  's.replace("if s.hasDrawingService == nil || !s.hasDrawingService() {", "if false {")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
+mutate "a whiteboard is made in a controlled space" internal/pages/whiteboard.go \
+  's.replace("return refuseControlledSpace(ctx, q, spaceID)\n}\n\nfunc refuseControlledSpace", "return nil\n}\n\nfunc refuseControlledSpace")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
+mutate "a whiteboard moves into a controlled space" internal/pages/whiteboard.go \
+  's.replace("if !holds {", "if true {")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
+mutate "a whiteboard is copied into a controlled space" internal/pages/whiteboard.go \
+  's.replace("if p.Kind != KindWhiteboard {\n\t\treturn nil\n\t}", "if true {\n\t\treturn nil\n\t}")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
+mutate "the board of a page someone may not see is read" internal/pages/whiteboard.go \
+  's.replace("permissions.ActionPageView, uuid.Nil); err != nil {", "permissions.ActionPageView, uuid.Nil); err != nil \x26\x26 false {")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
+mutate "the read routes answer while whiteboards are off" internal/pages/whiteboard.go \
+  's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestSwitchingWhiteboardsOffClosesTheirRoutesAndKeepsTheBoards)$'
+
+mutate "whiteboards are turned on while an older release runs" internal/features/experimental.go \
+  's.replace("[]string{ExperimentalWhiteboards,\n", "[]string{\n")' $app -run '^(TestWhiteboardsStayOffWhileAnOlderReleaseRuns)$'
+mutate "a saved block holds a board" internal/savedblocks/savedblocks.go \
+  's.replace("document.NormalizeText(raw)", "document.Normalize(raw)")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+mutate "a board of any size is read" internal/document/board.go \
+  's.replace("if len(drawing) > MaxBytes {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board is taken in any bytes" internal/document/board.go \
+  's.replace("if !utf8.ValidString(drawing) {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an element of a board holds any number of attributes" internal/document/board.go \
+  's.replace("len(t.Attr) > maxBoardAttributes", "false")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an element of a board holds an attribute twice" internal/document/board.go \
+  's.replace("if seen[a.Name.Local] {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board declares a namespace" internal/document/board.go \
+  's.replace("local == \"xmlns\" || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board uses a namespace" internal/document/board.go \
+  's.replace("name.Space != \"\" || local", "local")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a name of a board starts with a colon" internal/document/board.go \
+  's.replace(" || strings.HasPrefix(local, \":\") || strings.HasSuffix(local, \":\")", "")' $boards -run '^(TestAttributesNamingANamespaceAreRefused)$'
+mutate "what is compressed in a board has a limit each" internal/document/board.go \
+  's.replace("min(limit, r.left)", "limit")' $boards -run '^(TestCustomShapesAndPagesShareOneLimit)$'
+mutate "a custom shape is unpacked for every cell" internal/document/board_style.go \
+  's.replace("if !known {", "if !known || true {")' $boards -run '^(TestCustomShapesAndPagesShareOneLimit)$'
+mutate "a drawing has many roots" internal/document/board.go \
+  's.replace("if len(model.children) != 1 {", "if len(model.children) != 1 \x26\x26 false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a page of a board holds many drawings" internal/document/board.go \
+  's.replace("if len(page.children) > 1 {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a shape holds many cells" internal/document/board.go \
+  's.replace("len(e.children) > 1", "false")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an id of a board is of any length" internal/document/board.go \
+  's.replace("len(id) > maxBoardIDBytes || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an id of a board holds controls" internal/document/board.go \
+  's.replace("strings.ContainsFunc(id, unicode.IsControl) || ", "strings.ContainsFunc(id, unicode.IsControl) \x26\x26 false || ")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an id of a board holds brackets" internal/document/board.go \
+  's.replace(" || strings.ContainsAny(id, `<>\"\x27`)", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a number of a board is none" internal/document/board.go \
+  's.replace(" || math.IsNaN(number)", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a number of a board has no end" internal/document/board.go \
+  's.replace(" || math.IsInf(number, 0)", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "the background of a board is an address" internal/document/board.go \
+  's.replace("return errors.New(\"the background of a page is a colour\")", "return nil")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a style of a board holds controls" internal/document/board_style.go \
+  's.replace("if strings.ContainsFunc(style, unicode.IsControl) {", "if strings.ContainsFunc(style, unicode.IsControl) \x26\x26 false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an address without a scheme is taken" internal/document/board_style.go \
+  's.replace("strings.Contains(lower, \"//\") || ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an address encoded often enough is taken" internal/document/board_style.go \
+  's.replace("return true // encoded", "return false // encoded")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "an indicator picture comes from elsewhere" internal/document/board_style.go \
+  's.replace("\"indicatorImage\", ", "")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a background picture comes from elsewhere" internal/document/board_style.go \
+  's.replace(", \"backgroundImage\"}", "}")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "html of a style is written any way" internal/document/board_style.go \
+  's.replace("if value != \"0\" \x26\x26 value != \"1\" {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a link to a page takes any id" internal/document/board_style.go \
+  's.replace("return link, boardPageID.MatchString(id)", "return link, id != \"\"")' $boards -run '^(TestALinkToAPageWithAnIDThatIsNoneIsDropped)$'
+mutate "a link holds what an element is made of" internal/document/board_style.go \
+  's.replace("SafeHref(linkEscapes.Replace(link))", "SafeHref(link)")' $boards -run '^(TestALinkCannotHoldAnElement)$'
+mutate "a custom shape is of any size" internal/document/board_style.go \
+  's.replace("len(packed) > maxStencil", "false")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a custom shape unpacks to any size" internal/document/board_style.go \
+  's.replace("c.reader.inflate(packed, maxStencilText)", "c.reader.inflate(packed, MaxBytes)")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a custom shape declares a document type" internal/document/board_style.go \
+  's.replace("return errors.New(\"a custom shape of the board has a document type declaration\")", "continue")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a custom shape names an address" internal/document/board_style.go \
+  's.replace("looksLikeAddress(a.Value) }) {", "false \x26\x26 looksLikeAddress(a.Value) }) {")' $boards -run '^(TestTheBoardGateRefuses)$'
+mutate "a board sits beside other blocks" internal/document/document.go \
+  's.replace("case !IsBoardDocument(n):", "case false:")' $boards -run '^(TestABoardThatCannotStayIsRefusedBeforeItIsRead)$'
+mutate "a template reads a board" internal/document/document.go \
+  's.replace("case g.noBoard || g.working:", "case g.working:")' $boards -run '^(TestABoardThatCannotStayIsRefusedBeforeItIsRead)$'
+mutate "a draft reads a board" internal/document/document.go \
+  's.replace("case g.noBoard || g.working:", "case g.noBoard:")' $boards -run '^(TestABoardThatCannotStayIsRefusedBeforeItIsRead)$'
+mutate "a label is parsed at any length" internal/document/board_label.go \
+  's.replace("if err := checkLabelLength(label, pictureData, drawn); err != nil {", "if err := checkLabelLength(label, pictureData, drawn); err != nil \x26\x26 false {")' $boards -run '^(TestALabelIsMeasuredBeforeItIsParsed)$'
+mutate "a cleaned label is of any length" internal/document/board_label.go \
+  's.replace("return clean, checkLabelLength(clean, pictureSource, opensMarkup(clean))", "return clean, nil")' $boards -run '^(TestALabelOfQuotesPassesTheGateAgainOrNotAtAll)$'
+mutate "a picture address in plain words does not count" internal/document/board_label.go \
+  's.replace("drawn := isHTML \x26\x26 opensMarkup(label)", "drawn := true")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
+mutate "an attribute of a label holds a placeholder" internal/document/board_label.go \
+  's.replace("if ok \x26\x26 (a.Key == \"style\" || filling.mayHold(a.Val)) {", "if ok {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "a style declaration holds a placeholder" internal/document/board_label.go \
+  's.replace(" || !filling.mayHold(value) {", " {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "two percentages in a style are a placeholder" internal/document/board_label.go \
+  's.replace("a.Key == \"style\" || ", "")' $boards -run '^(TestPlaceholdersInTextsAndPlainPercentagesStay)$'
+mutate "an attribute opens a date mask" internal/document/board_label.go \
+  's.replace(" \x26\x26 !strings.Contains(value, dateMaskOpening)", "")' $boards -run '^(TestAnAttributeThatOpensADateMaskIsDropped)$'
+mutate "a date mask reaches over an element" internal/document/board_label.go \
+  's.replace("clean = withoutMasksOverMarkup(clean)", "_ = withoutMasksOverMarkup")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "a date mask with its sign twice stays one" internal/document/board_label.go \
+  's.replace("for strings.Contains(label, dateMaskOpening) {", "if true {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+mutate "percent signs are dropped without placeholders" internal/document/board_label.go \
+  's.replace("f == textsAsWritten || ", "")' $boards -run '^(TestADrawingWithoutPlaceholdersKeepsItsPercentSigns)$'
+mutate "a comment of a bundle holds a board" internal/exchange/bundlein.go \
+  's.replace("document.NormalizeText(", "document.Normalize(")' $app -run '^(TestACommentOfABundleHoldsNoBoard)$'
+mutate "markup after a picture address does not count" internal/document/board_label.go \
+  's.replace("s<>]*`)", "s]*`)")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
+mutate "a label that reads another way is kept" internal/document/board_label.go \
+  's.replace("if cleanLabelHTML(clean, filling) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label holds a character XML cannot" internal/document/board_label.go \
+  's.replace("xmlText(cleanLabelHTML(label, filling))", "cleanLabelHTML(label, filling)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "an attribute of a label holds an address" internal/document/board_label.go \
+  's.replace("return a.Val, !looksLikeAddress(a.Val)", "return a.Val, true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label link opens any target" internal/document/board_label.go \
+  's.replace("return a.Val, a.Val == \"_blank\"", "return a.Val, true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label takes any style property" internal/document/board_label.go \
+  's.replace("!slices.Contains(styleProperties, property) || ", "")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label style calls any function" internal/document/board_label.go \
+  's.replace("if !slices.Contains(styleFunctions, call[1]) {", "if !slices.Contains(styleFunctions, call[1]) \x26\x26 false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label style holds a comment" internal/document/board_label.go \
+  's.replace("strings.Contains(value, \"/*\") || ", "")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "a label style holds any character" internal/document/board_label.go \
+  's.replace("!styleValue.MatchString(value) || ", "")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "an element that is not closed is not cleaned" internal/document/board_label.go \
+  's.replace("`<[a-zA-Z!/?]`", "`<[a-zA-Z!/?][^<>]*>`")' $boards -run '^(TestHTMLInTheValuesOfAShapeIsCleanedHoweverItIsWritten)$'
+mutate "a shape names where its data is" internal/document/board.go \
+  's.replace("strings.HasPrefix(name, \"dataSource\") || ", "")' $boards -run '^(TestDataAndRulesThatCanNameAnAddressAreDropped)$'
+mutate "a shape names its style rules" internal/document/board.go \
+  's.replace("\"styleRules\", ", "")' $boards -run '^(TestDataAndRulesThatCanNameAnAddressAreDropped)$'
+mutate "a value put into a text keeps its brackets" internal/document/board.go \
+  's.replace("if c.placeholders \x26\x26 !isText {", "if false {")' $boards -run '^(TestValuesPutIntoATextCannotJoinIntoAnElement)$'
+mutate "a text that values are put into is not cleaned" internal/document/board.go \
+  's.replace(" || c.placeholders \x26\x26 isText", "")' $boards -run '^(TestValuesPutIntoATextCannotJoinIntoAnElement)$'
+mutate "the name of a page keeps its brackets" internal/document/board.go \
+  's.replace("e.name == elDiagram \x26\x26 a.Name.Local == \"name\"", "false")' $boards -run '^(TestValuesPutIntoATextCannotJoinIntoAnElement)$'
+mutate "the drawing service of the administration does not count" internal/app/app.go \
+  's.replace("a.connections.InForce().DrawingOrigin != \"\"", "cfg.DrawingURL != nil")' $app -run '^(TestADrawingServiceSetInTheAdministrationMakesWhiteboards)$'
+mutate "a drawing is read for who cannot make a board" internal/pages/pages.go \
+  's.replace("if in.Kind == KindWhiteboard \x26\x26 in.Drawing != \"\" {", "if false {")' $app -run '^(TestWhoCannotMakeAWhiteboardIsToldBeforeTheDrawingIsRead)$'
+mutate "a bundle puts a whiteboard under control" internal/pages/whiteboard.go \
+  's.replace("if board {", "if false {")' $app -run '^(TestABundleCannotPutAWhiteboardUnderDocumentControl)$'
+mutate "an opened page of a request loses its kind" internal/sharing/sharing.go \
+  's.replace("open := page\n", "open := permissions.PageFacts{ID: page.ID, Status: page.Status, CreatedBy: page.CreatedBy}\n")' $app -run '^(TestAllowingAccessNamesEveryLevelAndNeedsThemAll)$'
+mutate "an archived page of a request offers a grant on the space" internal/sharing/sharing.go \
+  's.replace("open.Archived, open.ControlHidden = false, false\n", "\n")' $app -run '^(TestAllowingAnEditOfAnArchivedPageOffersNoGrantOnTheSpace)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

@@ -269,6 +269,7 @@
   "calendar": "An optional part with its own data, turned on per space; explained on Parts that start switched off.",
   "nextcloud": "A connection to a Nextcloud the organisation already runs; the example cannot bring one, and an example person never links an account (spec 127).",
   "suggest_mode": "While suggest mode is experimental the space is made without it; once it is not, the space gets a page with proposals to try (spec 105, section 2.11).",
+  "whiteboards": "While whiteboards are experimental and have no screen, the space is made without one (spec 128); once they have, the space gets a board.",
   "virus_scanner": "A part for the operator: it needs a scanner beside the installation, and the example space is made at install, while every experimental part is off, so its files never wait (spec 111)."
  }
 }

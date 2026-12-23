@@ -88,7 +88,8 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, name string, ra
 	if err != nil {
 		return Block{}, err
 	}
-	doc, err := document.Normalize(raw)
+	// A board is the whole text of a whiteboard, never a part to insert elsewhere (spec 128, 6.2).
+	doc, err := document.NormalizeText(raw)
 	if err != nil {
 		return Block{}, err
 	}

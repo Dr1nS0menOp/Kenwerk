@@ -59,6 +59,14 @@ func marksOf(i mcp.ToolInfo) string {
 	return strings.Join(out, ",")
 }
 
+// addedSinceTK3 puts each tool added after the freeze where the catalogue has it, with the classic
+// scope of its routes: the frozen file itself never changes.
+func addedSinceTK3(frozen []frozenTool) []frozenTool {
+	after := slices.IndexFunc(frozen, func(f frozenTool) bool { return f.name == "create_page" })
+	readBoard := frozenTool{name: "read_whiteboard", marks: "read", scopes: []string{"content:read"}}
+	return slices.Insert(frozen, after+1, readBoard)
+}
+
 // offeredBefore are the tools a credential holding held was offered before TK3: those whose every
 // classic scope it holds by name, and call_api in its full form when it holds a scope that changes.
 func offeredBefore(frozen []frozenTool, held []string) []string {
@@ -111,7 +119,7 @@ func classicStored() [][]string {
 }
 
 func TestEveryClassicCredentialIsOfferedExactlyTheToolsItHadBefore(t *testing.T) {
-	frozen := frozenTools(t)
+	frozen := addedSinceTK3(frozenTools(t))
 	catalogue, err := mcp.NewCatalogue(RouteScope)
 	if err != nil {
 		t.Fatal(err)
