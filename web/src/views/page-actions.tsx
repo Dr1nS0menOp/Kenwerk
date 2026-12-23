@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, type DirectoryEntry, type PageDetail, type PageSummary } from '../api';
+import { api, ApiError, type DirectoryEntry, type PageDetail, type PageSummary } from '../api';
 import { navigate } from '../router';
 import { SubjectPicker } from '../components/picker';
 import { useToast } from '../components/toast';
@@ -52,9 +52,12 @@ export function ArchiveDialog({ page, onClose }: { page: PageSummary; onClose: (
   );
 }
 
-const NEW_KINDS = ['page', 'folder', 'post', 'smartLink', 'link'] as const;
+const NEW_KINDS = ['page', 'folder', 'post', 'smartLink', 'link', 'live', 'unlive'] as const;
 
-/** What an item can turn into. A smart link and a link are one kind, shown in two ways (spec 127). */
+/**
+ * What an item can turn into. A smart link and a link are one kind, shown in two ways, and
+ * `unlive` is a live document turning back into a page (spec 127).
+ */
 export type NewKind = (typeof NEW_KINDS)[number];
 
 export function isNewKind(dialog: string | null): dialog is NewKind {
@@ -64,6 +67,7 @@ export function isNewKind(dialog: string | null): dialog is NewKind {
 function kindBody(kind: NewKind) {
   if (kind === 'smartLink') return { kind: 'link', display: 'card' };
   if (kind === 'link') return { kind: 'link', display: 'open' };
+  if (kind === 'unlive') return { kind: 'page' };
   return { kind };
 }
 
@@ -80,22 +84,38 @@ export function KindDialog({
   const { t } = useTranslation();
   const refresh = useTreeRefresh(page);
   const change = useMutation({
-    mutationFn: () => api.post(`/pages/${page.id}/kind`, kindBody(kind)),
+    mutationFn: (consent: { publish_draft?: true; replace_newer?: true }) =>
+      api.post(`/pages/${page.id}/kind`, { ...kindBody(kind), ...consent }),
     onSuccess: async () => {
       await refresh();
       onClose();
     },
   });
+  // Text that readers do not see is published only after the person says so.
+  const refusal = change.error instanceof ApiError ? change.error.code : '';
+  // Newer published content is replaced only after a yes of its own.
+  const replacesNewer = refusal === 'newer_content_replaced';
+  const needsPublish = refusal === 'publish_needed';
+  const consent = replacesNewer
+    ? ({ publish_draft: true, replace_newer: true } as const)
+    : needsPublish
+      ? ({ publish_draft: true } as const)
+      : {};
+  const question = replacesNewer
+    ? t('organise.newerReplaced')
+    : needsPublish
+      ? t('organise.publishNeeded')
+      : '';
   return (
     <Dialog title={t(`organise.turnInto_${kind}`)} onClose={onClose}>
-      <ErrorNote error={change.error} />
+      {question ? <p role="alert">{question}</p> : <ErrorNote error={change.error} />}
       <p>{t(`organise.kindHelp_${kind}`)}</p>
       <div className="dialog-actions">
         <button type="button" className="quiet" onClick={onClose}>
           {t('common.cancel')}
         </button>
-        <button type="button" className="primary" onClick={() => change.mutate()}>
-          {t(`organise.turnInto_${kind}`)}
+        <button type="button" className="primary" onClick={() => change.mutate(consent)}>
+          {question ? t('organise.publishAndTurn') : t(`organise.turnInto_${kind}`)}
         </button>
       </div>
     </Dialog>

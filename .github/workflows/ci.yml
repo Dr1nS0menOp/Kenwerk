@@ -151,7 +151,7 @@ jobs:
       # The service for editing together turns every editor into a shared draft, so its tests
       # run apart, with the service started, and fail rather than skip without it (wave DV2).
       - name: editing together, with its service
-        run: E2E_COLLAB=1 bash scripts/e2e collab.spec.ts
+        run: E2E_COLLAB=1 bash scripts/e2e collab.spec.ts live.spec.ts
       # The real draw.io with the policy the guide gives it: a hostile drawing reaches nobody
       # outside (spec 115, D8). It fails rather than skips when the run asked for the service.
       - name: drawing, with the real draw.io

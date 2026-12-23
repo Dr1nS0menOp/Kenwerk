@@ -958,6 +958,17 @@ export interface Page extends PageLook {
   link_target: string;
   /** How a link entry opens: `open` goes to its address, `card` shows a card of it (spec 127). */
   link_display: string;
+  /** A page that needs no publishing: its versions are made by themselves (spec 127). */
+  live?: boolean;
+}
+
+/** Why a live document makes no versions by itself for now. */
+export type LivePause = 'writer' | 'controlled' | 'changed' | 'refused' | 'stale_draft' | 'service';
+
+/** What a live document says about its automatic versions. */
+export interface LiveInfo {
+  automatic_at: string | null;
+  paused?: LivePause;
 }
 
 /** A page without its text: enough for a menu or a dialog. */
@@ -974,6 +985,8 @@ export interface Features {
 }
 
 export interface PageDetail extends PageSummary {
+  /** Only on a live document. */
+  live_info?: LiveInfo;
   features: Features;
   document: Json;
   breadcrumbs: { id: string; title: string; emoji: string }[];

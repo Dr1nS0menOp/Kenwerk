@@ -3,6 +3,10 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: live documents (spec 127, wave CR3)
+- A page that needs no publishing. People write together, a version is made by itself two minutes after the last change (at the latest every fifteen minutes), and readers see it without joining the editing service. Watchers hear of it at most once an hour, and webhooks, rules and the feed hear an hourly digest (page.live_digest). Old automatic versions are thinned to one a day after a week and one a week after ninety days; versions a person made stay. A page can be turned into a live document and back. It needs the service for editing together and is not offered under document control.
+- Upgrade impact: where the service for editing together is used, update its image first, before the nodes ([upgrade.md](docs/operations/upgrade.md)). Without that service there is nothing to do. Two migrations add columns, a table and an index. Automatic versions start once every node runs this release
+
 ### Added: smart links, and previews of outside pages that an administrator allows (wave CR2)
 - **Smart link** in the create menu, after Database: an item of the tree that opens in Kenwerk as a card with the title, description and picture of the page it leads to, and an **Open** button. A link and a smart link turn into each other from their menu. For a page of Kenwerk itself the card shows only what its reader may see
 - **Nothing outside is read until a system administrator allows a domain,** under Administration, Outgoing calls. Kenwerk's own server then reads the title, description and picture, keeps them for a day and serves the picture itself, so a reader's browser never asks the other site. Redirects, private addresses, large answers and pictures other than PNG, JPEG or GIF are refused, and the card then shows the plain address ([administration.md](docs/guide/administration.md#outgoing-calls))

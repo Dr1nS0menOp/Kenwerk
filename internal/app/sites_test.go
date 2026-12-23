@@ -31,10 +31,15 @@ type siteEnv struct {
 	site  string
 }
 
-func siteSetup(t *testing.T) *siteEnv {
+func siteSetup(t *testing.T, more ...func(*config.Config)) *siteEnv {
 	t.Helper()
 	dir := t.TempDir()
-	e := newEnvWith(t, func(c *config.Config) { c.PublishDir = dir })
+	e := newEnvWith(t, func(c *config.Config) {
+		c.PublishDir = dir
+		for _, set := range more {
+			set(c)
+		}
+	})
 	admin := e.user("admin@example.com", identity.AllGlobalPermissions...)
 	admin.want(204, "PUT", "/api/v1/admin/export-policy", map[string]any{"rules": []any{}, "limits": map[string]any{
 		"max_export_mib": 100, "max_import_mib": 100, "public_sites_enabled": true, "public_links_enabled": true}})

@@ -9,7 +9,7 @@ import { mayCreate } from './create-permission';
 type Can = Record<string, boolean> | undefined;
 
 /** An entry that makes an item of the space's tree, or starts one from a template. */
-export type ItemEntry = 'template' | 'page' | 'database' | 'smartLink' | 'folder' | 'link';
+export type ItemEntry = 'template' | 'live' | 'page' | 'database' | 'smartLink' | 'folder' | 'link';
 
 /** Every entry of a create menu: the items, then what only the top bar's arrow adds. */
 export type CreateEntry = ItemEntry | 'post' | 'space';
@@ -29,7 +29,11 @@ export interface BarExtras {
 }
 
 /** The items in the order of SPC-163: the help to start, the kinds, then the structure. */
-const ITEM_GROUPS: ItemEntry[][] = [['template'], ['page', 'database', 'smartLink'], ['folder', 'link']];
+const ITEM_GROUPS: ItemEntry[][] = [
+  ['template'],
+  ['live', 'page', 'database', 'smartLink'],
+  ['folder', 'link'],
+];
 
 /**
  * A template, a page, a smart link, a folder and a link entry are made with page.create (a template
@@ -37,6 +41,9 @@ const ITEM_GROUPS: ItemEntry[][] = [['template'], ['page', 'database', 'smartLin
  */
 function isOffered(entry: ItemEntry, scope: ItemScope): boolean {
   if (entry === 'database') return scope.databasesOn && mayCreate(scope.can, 'database');
+  // The space says whether it takes live documents: it needs the editing service and no
+  // document control.
+  if (entry === 'live' && !scope.can?.['page.live']) return false;
   return mayCreate(scope.can, 'page');
 }
 

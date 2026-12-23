@@ -33,7 +33,7 @@ type collabTeam struct {
 	reached *atomic.Pointer[http.Header]
 }
 
-func newCollabTeam(t *testing.T) collabTeam {
+func newCollabTeam(t *testing.T, more ...func(*config.Config)) collabTeam {
 	t.Helper()
 	checked := &atomic.Int32{}
 	reached := &atomic.Pointer[http.Header]{}
@@ -48,7 +48,12 @@ func newCollabTeam(t *testing.T) collabTeam {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	t.Cleanup(service.Close)
-	e := newEnvWith(t, func(c *config.Config) { c.CollabURL, c.CollabToken = service.URL, collabToken })
+	e := newEnvWith(t, func(c *config.Config) {
+		c.CollabURL, c.CollabToken = service.URL, collabToken
+		for _, set := range more {
+			set(c)
+		}
+	})
 	editor := e.user("editor@example.com", identity.PermUseProduct, identity.PermCreateSpace)
 	reader := e.user("reader@example.com", identity.PermUseProduct)
 	space, _ := editor.space("COL")

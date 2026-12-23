@@ -60,6 +60,9 @@ func (s *Service) Schedule(ctx context.Context, c identity.Caller, id uuid.UUID,
 		if err != nil {
 			return err
 		}
+		if p.Live && p.Kind == KindPage {
+			return apperr.Conflict("live_document", "A live document publishes itself.")
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO scheduled_publications (page_id, user_id, publish_at, silent) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (page_id) DO UPDATE SET user_id = EXCLUDED.user_id, publish_at = EXCLUDED.publish_at, silent = EXCLUDED.silent`,
 			id, c.UserID, at, silent); err != nil {
@@ -93,18 +96,21 @@ type duePublication struct {
 	silent bool
 }
 
-// SharedDrafts is the side of editing together that a scheduled publish needs (spec 106, D8):
-// the shared draft of the due moment, and naming the people who typed it in the version.
+// SharedDrafts is the side of editing together that a scheduled publish and a live document need
+// (spec 106, D8; spec 127): the shared draft of the moment, and naming the people who typed it
+// in the version. The forms that take a transaction hold the draft until it ends.
 type SharedDrafts interface {
-	SharedDraft(ctx context.Context, pageID uuid.UUID) (collab.SharedDraft, bool, error)
-	Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error
 	// Installed says whether people edit together, so no page has a shared text of its own (spec 105).
 	Installed() bool
+	SharedDraft(ctx context.Context, pageID uuid.UUID) (collab.SharedDraft, bool, error)
+	LockDraft(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (collab.SharedDraft, bool, error)
+	Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error
 	// LeftBehind and TakeOver are the text the service left when it was taken away.
 	LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID) (proposals.SharedText, bool, error)
 	TakeOver(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error
 	// NameAccepted names the people whose accepted proposals a version holds.
 	NameAccepted(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, version int) error
+	PublishedIn(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, version int) error
 }
 
 // SetSharedDrafts connects editing together. It is set once while the application is put
@@ -191,7 +197,7 @@ func (s *Service) publishDue(ctx context.Context, due duePublication) error {
 		// Under the rights of this moment, as the person who asked for it, and never over a
 		// version made since (spec 106, D7).
 		made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page, PublishInput{Title: text.title, Document: text.doc,
-			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals})
+			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals, SharedDraft: text.shared})
 	}
 	if err == nil {
 		if text.shared {

@@ -40,9 +40,10 @@ func createWith(t *testing.T, api *fakeAPI, extra map[string]any) (string, bool)
 // request: a publish would conflict with the version they already have (spec 127, D6).
 func TestCreatePageMakesAFolderALinkAndADatabaseWithOneRequest(t *testing.T) {
 	for name, extra := range map[string]map[string]any{
-		"a folder":     {"kind": "folder"},
-		"a link entry": {"kind": "link", "link": "https://example.com/handbook"},
-		"a database":   {"kind": "database"},
+		"a folder":                     {"kind": "folder"},
+		"a link entry":                 {"kind": "link", "link": "https://example.com/handbook"},
+		"a database":                   {"kind": "database"},
+		"a live document without text": {"kind": "live"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := &fakeAPI{answer: madeItem}
@@ -88,6 +89,22 @@ func TestCreatePageWithoutAKindStillMakesAPageFromMarkdownAndPublishesIt(t *test
 	}
 	if body := bodyOf(t, sent[0]); body["kind"] != nil || body["link"] != nil {
 		t.Errorf("a plain page was sent with a kind or an address: %v", body)
+	}
+}
+
+// A live document is published empty as it is made, so its text goes out as the version after
+// that one.
+func TestCreatePageGivesALiveDocumentItsTextAsTheSecondVersion(t *testing.T) {
+	api := &fakeAPI{answer: madeItem}
+	if text, failed := createWith(t, api, map[string]any{"kind": "live", "markdown": "First."}); failed {
+		t.Fatal(text)
+	}
+	sent := api.requests()
+	if len(sent) != 2 || sent[1].Path != "/api/v1/pages/"+pageID1+"/publish" {
+		t.Fatalf("create_page sent %+v", sent)
+	}
+	if base := bodyOf(t, sent[1])["base_version"]; base != float64(1) {
+		t.Errorf("base_version %v, want 1", base)
 	}
 }
 
@@ -148,7 +165,7 @@ func createPageSchema(t *testing.T) (required []string, properties map[string]ma
 
 func TestCreatePageOffersTheKindsAThePersonCanMake(t *testing.T) {
 	required, properties := createPageSchema(t)
-	if kinds, _ := properties["kind"]["enum"].([]any); !slices.Equal(kinds, []any{"page", "folder", "link", "smart_link", "database", "whiteboard"}) {
+	if kinds, _ := properties["kind"]["enum"].([]any); !slices.Equal(kinds, []any{"page", "live", "folder", "link", "smart_link", "database", "whiteboard"}) {
 		t.Errorf("the kinds offered are %v", kinds)
 	}
 	for _, name := range []string{"markdown", "kind", "link", "diagram"} {

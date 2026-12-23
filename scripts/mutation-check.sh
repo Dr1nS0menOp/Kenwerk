@@ -571,7 +571,7 @@ mutate "a scheduled publish ignores lost rights" internal/pages/schedule.go \
   's.replace("made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page,", "var author uuid.UUID\n\t\t_ = s.pool.QueryRow(ctx, \"SELECT created_by FROM pages WHERE id = $1\", due.page).Scan(&author)\n\t\tmade, err = s.Publish(ctx, identity.Caller{UserID: author}, due.page,")' $app -run TestScheduledPublishingStopsWhenTheRightsAreGone
 # Wave DV2 (spec 106, D7 to D12): a scheduled publish, and who a version names.
 mutate "a publish replaces a newer version unasked" internal/pages/versions.go \
-  's.replace("if head != w.BaseVersion \x26\x26 !w.Overwrite {", "if false \x26\x26 head != w.BaseVersion \x26\x26 !w.Overwrite {")' $app -run '^(TestVersionsConflictRestoreCompare|TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked|TestAScheduledPublishNeverReplacesAVersionMadeSince)$'
+  's.replace("if w.isBehind(head) {", "if false \x26\x26 w.isBehind(head) {")' $app -run '^(TestVersionsConflictRestoreCompare|TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked|TestAScheduledPublishNeverReplacesAVersionMadeSince)$'
 mutate "a scheduled publish replaces a version made since" internal/pages/schedule.go \
   's.replace("BaseVersion: text.base, Silent: due.silent, Proposals", "BaseVersion: text.base, Overwrite: true, Silent: due.silent, Proposals")' $app -run '^(TestAScheduledPublishNeverReplacesAVersionMadeSince|TestAScheduledSharedDraftBehindTheHeadIsNotPublished)$'
 mutate "a scheduled publish ignores the shared draft" internal/pages/schedule.go \
@@ -585,9 +585,9 @@ mutate "a schedule ended by someone else's publish is not told" internal/pages/s
 mutate "a shared draft keeps a noted value that is not a version" internal/collab/collab.go \
   's.replace(" || v < 0 || v > math.MaxInt32 || v != math.Trunc(v) {", " || math.IsNaN(v) {")' $app -run '^TestASharedDraftNotesOnlyAVersionNumber$'
 mutate "every publish names the people of the shared draft" internal/httpapi/handlers_content.go \
-  's.replace("if in.SharedDraft \x26\x26 !PrincipalFrom(r.Context()).ViaToken {", "if true {")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
+  's.replace("if publish.SharedDraft {", "if true {")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
 mutate "a token's publish names the people of the shared draft" internal/httpapi/handlers_content.go \
-  's.replace("if in.SharedDraft \x26\x26 !PrincipalFrom(r.Context()).ViaToken {", "if in.SharedDraft {")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
+  's.replace("out.SharedDraft = in.SharedDraft \x26\x26 !p.ViaToken", "out.SharedDraft = in.SharedDraft")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
 mutate "handing over gives delete own" internal/permissions/service.go \
   's.replace("SELECT p.space_id, p.status, p.created_by, p.kind,", "SELECT p.space_id, p.status, COALESCE(p.owner_id, p.created_by), p.kind,")' $app -run TestHandingOverAPageGivesNoRightToDeleteIt
 mutate "a bulk job skips the check" internal/pages/content.go \
@@ -2473,7 +2473,7 @@ mutate_web "the create menu offers a page to anyone who may not create pages" sr
 mutate_web "the create menu draws a line around a group with nothing in it" src/create-catalogue.ts \
   's.replace("groups.filter((group) => group.length > 0)", "groups")' src/create-catalogue.test.ts
 mutate_web "the create menu puts the folder and the link before the kinds" src/create-catalogue.ts \
-  's.replace("[[\x27template\x27], [\x27page\x27, \x27database\x27, \x27smartLink\x27], [\x27folder\x27, \x27link\x27]]", "[[\x27template\x27], [\x27folder\x27, \x27link\x27], [\x27page\x27, \x27database\x27, \x27smartLink\x27]]")' src/create-catalogue.test.ts
+  's.replace("  [\x27live\x27, \x27page\x27, \x27database\x27, \x27smartLink\x27],\n  [\x27folder\x27, \x27link\x27],", "  [\x27folder\x27, \x27link\x27],\n  [\x27live\x27, \x27page\x27, \x27database\x27, \x27smartLink\x27],")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a blog post to anyone who may not write one" src/create-catalogue.ts \
   's.replace("if (extras.blog \x26\x26 mayCreate(scope.can, \x27post\x27)) added", "if (extras.blog) added")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a blog post in a space with no blog" src/create-catalogue.ts \
@@ -3848,7 +3848,7 @@ mutate "create_page makes a page of every kind" internal/mcp/catalogue_pages.go 
 mutate "create_page makes a page with no text" internal/mcp/catalogue_pages.go \
   's.replace("case kind == kindPage \x26\x26 !hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page gives a folder or a link entry text it cannot hold" internal/mcp/catalogue_pages.go \
-  's.replace("case kind != kindPage \x26\x26 hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
+  's.replace("case kind != kindPage \x26\x26 kind != kindLive \x26\x26 hasText:", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page makes a link entry with no address" internal/mcp/catalogue_pages.go \
   's.replace("case holdsAddress(kind) \x26\x26 a.text(\"link\") == \"\":", "case false:")' $mcp -run '^TestCreatePageRefusesArgumentsThatDoNotGoTogetherBeforeSendingAnything$'
 mutate "create_page gives a page or a folder an address it cannot hold" internal/mcp/catalogue_pages.go \
@@ -5036,7 +5036,7 @@ mutate "the text the service left stays beside the shared one" internal/pages/sh
 mutate "a version does not name whose shared proposals it took" internal/pages/share_proposals.go \
   's.replace("return s.sharedDrafts.NameAccepted(ctx, tx, h.caller, h.pageID, version)", "return nil")' $app -run '^TestTheNextPersonDecidesTheSharedProposals$'
 mutate "a scheduled publish leaves the proposals of the draft behind" internal/pages/schedule.go \
-  's.replace(", Proposals: text.proposals}", "}")' $app -run '^TestAScheduledPublishSharesTheProposalsOfTheDraft$'
+  's.replace("Proposals: text.proposals, ", "")' $app -run '^TestAScheduledPublishSharesTheProposalsOfTheDraft$'
 mutate "a draft gives a shared proposal another author" internal/pages/versions.go \
   's.replace("standings[p.ID].Author != p.By {", "standings[p.ID].Author == uuid.Nil {")' $app -run '^TestNobodyIsNamedAsTheAuthorOfProposalsTheyDidNotMake$'
 mutate "an older tab makes a draft forget where it started" internal/pages/versions.go \
@@ -8611,6 +8611,81 @@ mutate "an opened page of a request loses its kind" internal/sharing/sharing.go 
   's.replace("open := page\n", "open := permissions.PageFacts{ID: page.ID, Status: page.Status, CreatedBy: page.CreatedBy}\n")' $app -run '^(TestAllowingAccessNamesEveryLevelAndNeedsThemAll)$'
 mutate "an archived page of a request offers a grant on the space" internal/sharing/sharing.go \
   's.replace("open.Archived, open.ControlHidden = false, false\n", "\n")' $app -run '^(TestAllowingAnEditOfAnArchivedPageOffersNoGrantOnTheSpace)$'
+
+# Live documents (spec 127, wave CR3).
+mutate "a live document publishes with the rights its writer once had" internal/pages/live_publish.go \
+  's.replace("*state.writer, p.ID, permissions.PageEdit", "*state.writer, p.ID, permissions.ActionPageView")' $app -run '^TestTheLastWriterPublishesWithTheRightsOfTheMoment$'
+mutate "a live document under control publishes by itself" internal/pages/live_publish.go \
+  's.replace("if err != nil || blocked {", "if err != nil || blocked \x26\x26 false {")' $app -run '^TestALiveDocumentThatComesUnderControlStopsPublishingByItself$'
+mutate "typed text replaces a version made another way" internal/pages/live_publish.go \
+  's.replace("if err != nil || changed {", "if err != nil || changed \x26\x26 false {")' $app -run '^TestAVersionMadeAnotherWayPausesAndARenameDoesNot$'
+mutate "a shared draft an older node stored is published under the writer before" internal/pages/live_publish.go \
+  's.replace("!state.storedAt.Equal(draft.StoredAt)", "false")' $app -run '^TestAStoreByAnOlderNodeWaitsForAWriter$'
+mutate "a live document gets a version of the same text" internal/pages/live_publish.go \
+  's.replace("if same {", "if same \x26\x26 false {")' $app -run '^TestAChangeBecomesOneAutomaticVersion$'
+mutate "a pending suggestion reaches readers by itself" internal/pages/live.go \
+  's.replace("if doc, err = document.ForPublish(doc); err != nil {", "if false {")' $app -run '^TestASuggestionNeverReachesReadersByItself$'
+mutate "a task of a live document is another task in each version" internal/pages/live_publish.go \
+  's.replace("document.CarryTaskIDs(head, \x26doc)", "_ = head")' $app -run '^TestATaskKeepsItsIdentityFromOneVersionToTheNext$'
+mutate "an automatic version writes the event of a publication" internal/pages/live_publish.go \
+  's.replace("Automatic: true, Silent: true,", "Silent: true,")' $app -run '^TestAChangeBecomesOneAutomaticVersion$'
+mutate "writing without a pause puts the version off for ever" internal/pages/live.go \
+  's.replace("due_at = LEAST(EXCLUDED.due_at,", "due_at = GREATEST(EXCLUDED.due_at,")' $app -run '^TestTheQuietTimeIsTwoMinutesAndNeverMoreThanFifteen$'
+mutate "a live document is made without the editing service" internal/pages/live.go \
+  's.replace("if !s.liveCanRun() {\n\t\treturn errLiveNeedsService()", "if false {\n\t\treturn errLiveNeedsService()")' $app -run '^TestALiveDocumentNeedsTheServiceAndNoDocumentControl$'
+mutate "a live document is made in a controlled space" internal/pages/live.go \
+  's.replace("if blocked {\n\t\treturn errLiveControlled()", "if blocked \x26\x26 false {\n\t\treturn errLiveControlled()")' $app -run '^TestALiveDocumentNeedsTheServiceAndNoDocumentControl$'
+mutate "turning a page into a live document publishes unasked" internal/pages/live.go \
+  's.replace("if !consent.PublishDraft {", "if false {")' $app -run '^TestTurningAPageIntoALiveDocumentAndBack$'
+mutate "the digest goes out without waiting the hour" internal/pages/live_publish.go \
+  's.replace("liveDigestWait.Seconds()", "0")' $app -run '^TestWatchersHearOnceAnHourAndTheFeedShowsTheDigest$'
+mutate "thinning removes a version a person made" internal/pages/live_thin.go \
+  's.replace("WHERE page_id = $1 AND automatic AND created_at", "WHERE page_id = $1 AND created_at").replace(" AND v.automatic`", "`")' $app -run '^TestThinningKeepsOneAutomaticVersionADayAndEveryPersonsVersion$'
+mutate "thinning removes a version something points to" internal/pages/live_thin.go \
+  's.replace("x.seen_version = o.number)", "x.seen_version = -1)")' $app -run '^TestThinningKeepsOneAutomaticVersionADayAndEveryPersonsVersion$'
+mutate "thinning thins a controlled page" internal/pages/live_thin.go \
+  's.replace("AND NOT EXISTS (SELECT 1 FROM page_control x WHERE x.page_id = $1)", "")' $app -run '^TestThinningKeepsOneAWeekAfterNinetyDaysAndNothingOfAControlledPage$'
+mutate "the feed shows a live document the reader may not see" internal/feed/feed.go \
+  's.replace("AND EXISTS (SELECT 1 FROM perm_visible_pages($1, ` + spaces + `) seen WHERE seen.page_id = l.page_id)", "")' $app -run '^TestARestrictedLiveDocumentIsHiddenLikeARestrictedPage$'
+mutate_web "the create menu offers a live document where the space refuses it" src/create-catalogue.ts \
+  's.replace("if (entry === \x27live\x27 \x26\x26 !scope.can?.[\x27page.live\x27]) return false;", "")' src/create-catalogue.test.ts
+mutate "a live document is on a public site" internal/sites/rule.go \
+  's.replace("AND NOT p.live\n", "\n")' $app -run '^TestALiveDocumentIsNeverOnAPublicSite$'
+mutate "a token publishes over automatic versions as if from the editor" internal/httpapi/handlers_content.go \
+  's.replace("out.SharedDraft = in.SharedDraft \x26\x26 !", "out.SharedDraft = in.SharedDraft || !")' $app -run '^TestOnlyASessionPublishesOverAutomaticVersionsAsTheSharedDraft$'
+
+mutate "a conversion replaces newer content without a second yes" internal/pages/live.go \
+  's.replace("if newer \x26\x26 !consent.ReplaceNewer {", "if newer \x26\x26 false {")' $app -run '^TestConvertingAsksAgainBeforeAnOlderDraftReplacesNewerContent$'
+mutate "a conversion undoes a rename" internal/pages/live.go \
+  's.replace("if draft.Title == began {", "if draft.Title == began \x26\x26 false {")' $app -run '^TestConvertingKeepsANameGivenSinceTheDraft$'
+mutate "a conversion lets the next version undo a rename" internal/pages/live.go \
+  's.replace("cmp.Or(draft.Title, p.Title)", "cmp.Or(title, p.Title)")' $app -run '^TestConvertingKeepsANameGivenSinceTheDraft$'
+mutate "a noted version the page does not have is believed" internal/pages/live.go \
+  's.replace("if base > p.CurrentVersion {", "if false {")' $app -run '^(TestANotedVersionThatDoesNotExistIsIgnored|TestConvertingAsksAgainBeforeAnOlderDraftReplacesNewerContent)$'
+mutate "a publish builds on a version the page does not have" internal/pages/versions.go \
+  's.replace(" \x26\x26 in.BaseVersion <= p.CurrentVersion", "")' $app -run '^TestANotedVersionThatDoesNotExistIsIgnored$'
+mutate "a store that names nobody keeps the writer before" internal/pages/live.go \
+  's.replace("SET writer_id = EXCLUDED.writer_id,", "SET writer_id = COALESCE(EXCLUDED.writer_id, live_documents.writer_id),")' $app -run '^TestAStoreThatNamesNobodyDoesNotKeepTheWriterBefore$'
+mutate "an archived live document drops its waiting text in silence" internal/pages/live_publish.go \
+  's.replace("p.Status == StatusPublished\n}", "p.Status == StatusPublished \x26\x26 p.ArchivedAt == nil\n}")' $app -run '^TestArchivingWithTextWaitingPausesAndSaysSo$'
+mutate "a converted page stays public" internal/sites/rule.go \
+  's.replace("\"space.paired\", \"page.kind_changed\"}", "\"space.paired\"}")' $app -run '^TestConvertingTakesThePageOffItsSiteAndLink$'
+mutate "a live document is offered where approval is required" internal/pages/live.go \
+  's.replace("return !approval, err", "return true, err")' $app -run '^TestNoLiveDocumentIsOfferedWhereASpaceRequiresApproval$'
+mutate "a digest names who typed since" internal/pages/live_digest.go \
+  's.replace("(SELECT author_id FROM page_versions WHERE page_id = $1 AND automatic ORDER BY number DESC LIMIT 1)", "writer_id")' $app -run '^TestADigestNamesWhoWasPublishedNotWhoTypedSince$'
+mutate "thinning forgets who wrote in a removed version" internal/pages/live_thin.go \
+  's.replace("SELECT $1, number, user_id FROM authors ON CONFLICT", "SELECT $1, number, user_id FROM authors WHERE false ON CONFLICT")' $app -run '^TestThinningMovesTheWritersOfARemovedVersionToTheOneThatStays$'
+mutate "thinning removes a released draft version" internal/pages/live_thin.go \
+  's.replace("x.draft_page_id = $1 AND x.draft_version = o.number", "false")' $app -run '^TestThinningSparesEveryVersionThatSomethingPointsTo$'
+mutate "thinning removes a released twin version" internal/pages/live_thin.go \
+  's.replace("x.twin_page_id = $1 AND x.twin_version = o.number", "false")' $app -run '^TestThinningSparesEveryVersionThatSomethingPointsTo$'
+mutate "thinning removes the version a shared proposal text builds on" internal/pages/live_thin.go \
+  's.replace("page_proposal_texts x WHERE x.page_id = $1 AND x.base_version = o.number", "page_proposal_texts x WHERE false")' $app -run '^TestThinningSparesEveryVersionThatSomethingPointsTo$'
+mutate_collab "whoever types while a store runs is forgotten" authors.mjs \
+  's.replace("  authors.delete(name);\n  let stored", "  let stored").replace("  let stored = false;\n  try {\n    stored = await put(taken);", "  let stored = false;\n  try {\n    stored = await put(taken);\n    authors.delete(name);")' authors.test.mjs
+mutate_collab "a failed store forgets its writers" authors.mjs \
+  's.replace("if (!stored) {", "if (false) {")' authors.test.mjs
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

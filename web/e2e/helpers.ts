@@ -318,6 +318,18 @@ export async function publishedPage(
   return p.id;
 }
 
+/**
+ * Skips a test of editing together where the service does not run. Where the run asked for the
+ * service, a missing one is a failure: a skip there would pass in silence.
+ */
+export async function needsEditingService(page: Page, pageId: string) {
+  const info = await page.request.get(`/api/v1/pages/${pageId}/collab?level=2`);
+  const { enabled } = (await info.json()) as { enabled: boolean };
+  if (process.env.E2E_COLLAB)
+    expect(enabled, 'E2E_COLLAB is set, but the API knows no editing service').toBe(true);
+  test.skip(!enabled, 'the service is not running');
+}
+
 export async function grant(
   page: Page,
   spaceId: string,

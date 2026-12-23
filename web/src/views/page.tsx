@@ -311,6 +311,7 @@ export function PageView({ pageId }: { pageId: string }) {
         more={
           <PageMenu
             page={page}
+            canLive={pageSpace.data?.can?.['page.live'] ?? false}
             watching={watching}
             release={release.data}
             onOpen={setDialog}
@@ -359,6 +360,11 @@ export function PageView({ pageId }: { pageId: string }) {
           </p>
         )}
         {page.status !== 'draft' && <ProposalsLine page={page} />}
+        {page.live_info?.paused && page.can['page.edit'] && (
+          <p role="status" className="note">
+            {t(`page.livePaused_${page.live_info.paused}`)}
+          </p>
+        )}
         {page.kind === 'link' && page.link_display === 'card' && <SmartLinkCard page={page} />}
         {page.kind === 'link' && page.link_display !== 'card' && (
           <p>
@@ -383,7 +389,8 @@ export function PageView({ pageId }: { pageId: string }) {
             highlights={threads.highlights}
             onFound={threads.setFound}
             onHighlight={openComments}
-            onTask={page.can['page.edit'] ? (id, done) => tick.mutate({ id, done }) : undefined}
+            // A live document's tasks are ticked in its editor, where its text is.
+            onTask={page.can['page.edit'] && !page.live ? (id, done) => tick.mutate({ id, done }) : undefined}
             onView={keepView}
             checkLinks
             pageId={page.id}

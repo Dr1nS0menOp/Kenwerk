@@ -240,7 +240,8 @@ export function PublishStep({
         {proposals.count > 0 && (
           <ProposalsChoice proposals={proposals} choices={choices} onChange={onChange} />
         )}
-        {!sharesOnly && (
+        {/* A live document is not scheduled: it publishes by itself. */}
+        {!sharesOnly && !page.live && (
           <Field label={t('organise.publishAt')} help={t('organise.publishAtHelp')}>
             <input
               type="datetime-local"
