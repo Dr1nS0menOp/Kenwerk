@@ -27,7 +27,7 @@ var publicKinds = []string{pages.KindPage, pages.KindPost}
 // eventsThatCanHide are all that can take a page's right to be public away (GAP-015).
 var eventsThatCanHide = []string{"restriction.added", "permission.restriction.added", "page.moved", "page.archived", "page.trashed",
 	"page.purged", "page.version_removed", "space.archived", "space.trashed", "space.purged", "page.withdrawn", "page.controlled",
-	"space.paired"}
+	"space.paired", "page.kind_changed"}
 
 // mayBePublic is the one rule for what the world may see (PRM-096, PRM-098): chosen
 // pages of this space that are published, not archived, in a space that is in use,
@@ -39,6 +39,8 @@ var eventsThatCanHide = []string{"restriction.added", "permission.restriction.ad
 func (s *Service) mayBePublic(ctx context.Context, q db.Querier, spaceID uuid.UUID, list []uuid.UUID) (map[uuid.UUID]bool, error) {
 	rows, err := q.Query(ctx, `SELECT p.id FROM pages p JOIN spaces sp ON sp.id = p.space_id
 		WHERE p.id = ANY($1) AND p.space_id = $2 AND p.status = 'published' AND p.archived_at IS NULL AND sp.status = 'active' AND p.kind = ANY($3)
+		  -- A live document publishes itself, so it never reaches readers without a sign-in (spec 127, D79).
+		  AND NOT p.live
 		AND sp.pair_role IS DISTINCT FROM 'draft'
 		AND NOT EXISTS (SELECT 1 FROM page_tree t JOIN page_restrictions r ON r.page_id = t.ancestor_id AND r.kind = 'view'
 			WHERE t.descendant_id = p.id)

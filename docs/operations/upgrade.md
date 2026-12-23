@@ -291,3 +291,8 @@ It also writes across versions: the old version publishes a page, saves a draft,
 CI runs it on every pull request and every push to main, with the target branch or the previous commit of main as release N.
 
 Run on 2026-11-09 from the main branch of that day to this build: see [the report of wave O7](../reports/2026-11-09-wave-o7.md).
+
+## Live documents (spec 127)
+
+- **The collaboration service goes first:** upgrade `collab` before the nodes. A live document publishes with the rights of the person who wrote last, and only the service of this release lists that person last and names everyone who typed while it was storing.
+- **During the upgrade:** migrations 0129 and 0130 only add. A shared draft that a node of the previous release stores names no writer, so its live document gets its next version after the next change.

@@ -68,7 +68,9 @@ export function EditStrip({
         <span className="edit-title" aria-hidden="true">
           {title || t('editor.titlePlaceholder')}
         </span>
-        {changed && <span className="lozenge">{t('editor.unpublishedChanges')}</span>}
+        {page.live && <span className="lozenge">{t('page.liveMark')}</span>}
+        {/* A live document publishes by itself, so its waiting text is no thing to act on. */}
+        {changed && !page.live && <span className="lozenge">{t('editor.unpublishedChanges')}</span>}
         {suggesting && <span className="lozenge">{t('suggest.lozenge')}</span>}
         <PublicMark pageId={page.id} />
       </div>

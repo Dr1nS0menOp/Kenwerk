@@ -100,7 +100,17 @@ type Item struct {
 type stored struct {
 	Item
 	groupKey string
-	actor    string
+	actors   []string
+}
+
+// addActors adds the names that are not there yet.
+func addActors(list, names []string) []string {
+	for _, name := range names {
+		if name != "" && !slices.Contains(list, name) {
+			list = append(list, name)
+		}
+	}
+	return list
 }
 
 // visibleRows reads through perm_visible_pages: a row about a page the person may no
@@ -112,7 +122,10 @@ type stored struct {
 // among narrows the rows as in ruleKeptRow, and must hold for every row the caller reads.
 func visibleRows(spaces, among string) string {
 	nobody := "'" + uuid.Nil.String() + "'::uuid"
-	return `SELECT n.id, n.type, n.reason, COALESCE(u.display_name, ''), COALESCE(n.page_id, ` + nobody + `), COALESCE(p.title, ''),
+	// A digest of a live document names everyone who wrote in it, and stores their ids only.
+	return `SELECT n.id, n.type, n.reason, CASE WHEN n.data ? 'editors'
+			THEN ARRAY(SELECT e.display_name FROM users e WHERE e.id IN (SELECT jsonb_array_elements_text(n.data -> 'editors')::uuid) ORDER BY 1)
+			ELSE ARRAY[COALESCE(u.display_name, '')] END, COALESCE(n.page_id, ` + nobody + `), COALESCE(p.title, ''),
 		COALESCE(n.space_id, ` + nobody + `), COALESCE(sp.name, ''), n.comment_id, n.read_at IS NOT NULL, n.created_at, n.data, n.group_key,
 		COALESCE(p.kind, 'page'), COALESCE(sp.key, ''), n.page_id IS NOT NULL AND sp.home_page_id IS NOT DISTINCT FROM n.page_id
 	FROM notifications n
@@ -174,7 +187,7 @@ func scanStored(r pgx.CollectableRow) (stored, error) {
 	var v stored
 	var data []byte
 	var home bool
-	err := r.Scan(&v.ID, &v.Type, &v.Reason, &v.actor, &v.PageID, &v.PageTitle, &v.SpaceID, &v.SpaceName,
+	err := r.Scan(&v.ID, &v.Type, &v.Reason, &v.actors, &v.PageID, &v.PageTitle, &v.SpaceID, &v.SpaceName,
 		&v.CommentID, &v.Read, &v.At, &data, &v.groupKey, &v.PageKind, &v.SpaceKey, &home)
 	if err != nil {
 		return v, err
@@ -208,9 +221,7 @@ func grouped(rows []stored) []Item {
 	for _, r := range rows {
 		i, ok := at[r.groupKey]
 		if ok && !r.Read {
-			if r.actor != "" && !slices.Contains(out[i].Actors, r.actor) {
-				out[i].Actors = append(out[i].Actors, r.actor)
-			}
+			out[i].Actors = addActors(out[i].Actors, r.actors)
 			out[i].Count++
 			out[i].firstVersion = versionOf(r.Item)
 			continue
@@ -218,10 +229,7 @@ func grouped(rows []stored) []Item {
 		item := r.Item
 		item.Count = 1
 		item.firstVersion = versionOf(r.Item)
-		item.Actors = []string{}
-		if r.actor != "" {
-			item.Actors = []string{r.actor}
-		}
+		item.Actors = addActors([]string{}, r.actors)
 		if !r.Read {
 			at[r.groupKey] = len(out)
 		}

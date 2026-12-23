@@ -216,8 +216,11 @@ export function PageMenu({
   onComments,
   onWatch,
   onFavourite,
+  canLive,
 }: {
   page: PageDetail;
+  /** The page's space takes live documents. */
+  canLive: boolean;
   watching: WatchState | undefined;
   release: ReleaseStatus | undefined;
   onOpen: (dialog: PageDialog) => void;
@@ -248,7 +251,7 @@ export function PageMenu({
     },
   });
   const icon = (Icon: (props: { size?: number }) => ReactNode) => <Icon size={MENU_ICON_SIZE} />;
-  const kinds = convertibleKinds(page, canEdit, published);
+  const kinds = convertibleKinds(page, { canEdit, published, canLive });
   const mayArchive = page.can['page.archive'] === true && !page.archived_at;
   const mayDelete = page.can['page.delete'] === true;
 
@@ -363,10 +366,16 @@ export function PageMenu({
 }
 
 /** The kinds this page may change into, as Convert offers them (PAG-131). */
-function convertibleKinds(page: PageDetail, canEdit: boolean, published: boolean): NewKind[] {
+function convertibleKinds(
+  page: PageDetail,
+  { canEdit, published, canLive }: { canEdit: boolean; published: boolean; canLive: boolean },
+): NewKind[] {
   if (!canEdit) return [];
+  // A live document goes back to a page first.
+  if (page.live) return ['unlive'];
   if (page.kind === 'page') {
-    return !published && mayCreate(page.can, 'post') ? ['folder', 'post'] : ['folder'];
+    if (!published) return mayCreate(page.can, 'post') ? ['folder', 'post'] : ['folder'];
+    return canLive ? ['folder', 'live'] : ['folder'];
   }
   if (page.kind === 'folder') return ['page'];
   if (page.kind === 'link') return page.link_display === 'card' ? ['link'] : ['smartLink'];

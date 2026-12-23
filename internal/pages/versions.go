@@ -225,6 +225,9 @@ type PublishInput struct {
 	// Proposals shares the proposals of the text (spec 105, section 2.12). Nil leaves the shared
 	// proposals of the page as they are, which every caller but the editor does.
 	Proposals *ShareInput
+	// SharedDraft says the content is the shared draft, which holds the automatic versions of a
+	// live document (spec 127, D78).
+	SharedDraft bool
 }
 
 func checkSummary(summary string) (string, error) {
@@ -336,6 +339,10 @@ func (s *Service) publishIn(ctx context.Context, tx pgx.Tx, w *publishing) (Page
 	return out, s.endDraft(ctx, tx, w, out)
 }
 
+// isBehind says whether the publish builds on another version than the head and was not asked to
+// replace it.
+func (w *publishing) isBehind(head int) bool { return head != w.BaseVersion && !w.Overwrite }
+
 // openPublish locks the page for a publish and refuses one that would replace something the person did
 // not see. The sharing is nil for a publish that says nothing of proposals.
 func (s *Service) openPublish(ctx context.Context, tx pgx.Tx, w *publishing) (Page, *sharing, error) {
@@ -363,8 +370,10 @@ func (s *Service) openPublish(ctx context.Context, tx pgx.Tx, w *publishing) (Pa
 			return p, nil, err
 		}
 	}
-	if head != w.BaseVersion && !w.Overwrite {
-		return p, nil, apperr.Conflict("version_conflict", "Someone else published this page while you were editing.")
+	if w.isBehind(head) {
+		if err := checkOnlyAutomaticSince(ctx, tx, p, w.PublishInput); err != nil {
+			return p, nil, err
+		}
 	}
 	return p, share, nil
 }
@@ -387,8 +396,31 @@ func (s *Service) publishVersion(ctx context.Context, tx pgx.Tx, p Page, w *publ
 	if err := endRoundsOnPublish(ctx, tx, p.ID, out.CurrentVersion, w.title, w.asked); err != nil {
 		return out, err
 	}
+	if p.Live && w.SharedDraft {
+		// The title of the shared draft is now the one a later rename is measured against.
+		if _, err := tx.Exec(ctx, "UPDATE live_documents SET published_title = $2 WHERE page_id = $1", p.ID, w.title); err != nil {
+			return out, err
+		}
+	}
 	return out, endSchedule(ctx, tx, w.caller, p.ID)
 }
+
+// checkOnlyAutomaticSince refuses a publish that builds on an older version, unless it is the
+// shared draft of a live document and every version since was made from that draft by itself:
+// nobody else's work can be lost then, and the editor never learns the numbers of those versions.
+func checkOnlyAutomaticSince(ctx context.Context, tx pgx.Tx, p Page, in PublishInput) error {
+	// A base the page does not have is no base at all.
+	if p.Live && in.SharedDraft && in.BaseVersion <= p.CurrentVersion {
+		var other bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM page_versions WHERE page_id = $1 AND number > $2 AND NOT automatic)`,
+			p.ID, in.BaseVersion).Scan(&other)
+		if err != nil || !other {
+			return err
+		}
+	}
+	return apperr.Conflict("version_conflict", "Someone else published this page while you were editing.")
+}
+
 func currentDocument(ctx context.Context, tx pgx.Tx, p Page) (document.Node, error) {
 	var raw []byte
 	err := tx.QueryRow(ctx, "SELECT document FROM page_versions WHERE page_id = $1 AND number = $2", p.ID, p.CurrentVersion).Scan(&raw)
@@ -442,7 +474,7 @@ func (s *Service) Rename(ctx context.Context, c identity.Caller, id uuid.UUID, t
 		if err != nil {
 			return err
 		}
-		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID}); err != nil {
+		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID, TitleOnly: true}); err != nil {
 			return err
 		}
 		if out.working {
@@ -723,6 +755,16 @@ func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid
 	return out, err
 }
 
+// lockTickable locks a page whose tasks can be ticked from outside its editor. A tick from
+// outside would not reach the shared draft of a live document, so there it is refused (D78).
+func lockTickable(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (Page, error) {
+	p, err := lockPage(ctx, tx, pageID)
+	if err == nil && p.Live && p.Kind == KindPage {
+		err = apperr.Conflict("live_document", "Tick a task of a live document in its editor.")
+	}
+	return p, err
+}
+
 // SetTaskDone ticks a task. The document is the truth, so a tick publishes a silent
 // version: it is a change, and it is not news (spec 010, D8).
 func (s *Service) SetTaskDone(ctx context.Context, c identity.Caller, taskID uuid.UUID, done bool) (Page, error) {
@@ -735,7 +777,7 @@ func (s *Service) SetTaskDone(ctx context.Context, c identity.Caller, taskID uui
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {
 			return err
 		}
-		p, err := lockPage(ctx, tx, pageID)
+		p, err := lockTickable(ctx, tx, pageID)
 		if err != nil {
 			return err
 		}

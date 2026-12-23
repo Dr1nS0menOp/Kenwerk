@@ -164,6 +164,7 @@ var triggerSubjects = map[string]subject{
 	TriggerIncoming:       subjectHook,
 	TriggerManual:         aboutPage,
 	"page.published":      aboutPage,
+	"page.live_digest":    aboutPage,
 	"page.edited":         aboutPage,
 	"page.moved":          aboutPage,
 	"page.copied":         aboutPage,

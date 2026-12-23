@@ -83,6 +83,8 @@ type Page struct {
 	LinkDisplay    string     `json:"link_display"`
 	CommentsClosed bool       `json:"comments_closed"`
 	Look
+	// Live says the page is a live document: it needs no publishing (spec 127).
+	Live bool `json:"live"`
 
 	// working says this is the head of a controlled page as its authors see it, which
 	// readers do not see yet (spec 064). What follows a change must not tell watchers.
@@ -126,6 +128,8 @@ type Detail struct {
 	Approval    *Approval  `json:"approval"`
 	// Control is the workflow of a controlled page, nil for an ordinary page (spec 064).
 	Control *ControlInfo `json:"control"`
+	// LiveInfo is what a live document shows beyond a page, nil for any other.
+	LiveInfo *LiveInfo `json:"live_info,omitempty"`
 
 	Features map[string]bool `json:"features"`
 	// SpaceKey is the current key of the page's space, and Address the page's canonical address
@@ -182,7 +186,7 @@ func cleanTitle(title string) (string, error) {
 const pageColumns = `id, space_id, parent_id, position, title, status, current_version, created_by, updated_by, created_at, updated_at,
 	comments_closed, emoji, full_width, title_align, hide_children, header_attachment_id, header_position, language,
 	kind, COALESCE(owner_id, created_by), stage_text, stage_color, COALESCE(to_char(review_on, 'YYYY-MM-DD'), ''),
-	archived_at, archived_by, published_at, link_target, link_display`
+	archived_at, archived_by, published_at, link_target, link_display, live`
 
 func scanPage(r pgx.Row) (Page, error) {
 	return scanPageAnd(r)
@@ -194,7 +198,7 @@ func scanPageAnd(r pgx.Row, more ...any) (Page, error) {
 	err := r.Scan(append([]any{&p.ID, &p.SpaceID, &p.ParentID, &p.Position, &p.Title, &p.Status, &p.CurrentVersion,
 		&p.CreatedBy, &p.UpdatedBy, &p.CreatedAt, &p.UpdatedAt, &p.CommentsClosed,
 		&p.Emoji, &p.FullWidth, &p.TitleAlign, &p.HideChildren, &p.HeaderAttachmentID, &p.HeaderPosition, &p.Language,
-		&p.Kind, &p.OwnerID, &p.StageText, &p.StageColor, &p.ReviewOn, &p.ArchivedAt, &p.ArchivedBy, &p.PublishedAt, &p.LinkTarget, &p.LinkDisplay}, more...)...)
+		&p.Kind, &p.OwnerID, &p.StageText, &p.StageColor, &p.ReviewOn, &p.ArchivedAt, &p.ArchivedBy, &p.PublishedAt, &p.LinkTarget, &p.LinkDisplay, &p.Live}, more...)...)
 	return p, err
 }
 
@@ -378,6 +382,11 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 	if err != nil {
 		return Page{}, err
 	}
+	// A live document is a page with a flag: it asks for what a page asks for (D75).
+	live := in.Kind == KindLive
+	if live {
+		in.Kind = KindPage
+	}
 	var p Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.perms.RequireSpace(ctx, tx, c.UserID, in.SpaceID, permissions.CreatePermission(in.Kind)); err != nil {
@@ -395,6 +404,11 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 				return err
 			}
 		}
+		if live {
+			if err := s.checkLiveAllowed(ctx, tx, in.SpaceID, nil); err != nil {
+				return err
+			}
+		}
 		if err := lockTree(ctx, tx, in.SpaceID); err != nil {
 			return err
 		}
@@ -409,6 +423,10 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 			}
 		}
 		p, err = s.insert(ctx, tx, c, newPage{spaceID: in.SpaceID, parent: in.ParentID, title: title, author: c.UserID, kind: in.Kind, link: link, display: in.Display})
+		if err == nil && live {
+			p, err = s.startLive(ctx, tx, c, p)
+			return err
+		}
 		if err != nil || first == nil {
 			return err
 		}
@@ -420,7 +438,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 
 func (in NewPage) cleanedTitle() (string, error) {
 	switch in.Kind {
-	case "", KindPage, KindPost, KindFolder, KindLink, KindDatabase, KindWhiteboard:
+	case "", KindPage, KindPost, KindFolder, KindLink, KindDatabase, KindWhiteboard, KindLive:
 	default:
 		return "", apperr.Invalid("That is not a kind of page.")
 	}
@@ -500,6 +518,13 @@ type newVersion struct {
 	// Set is the template set that made the page, whose watchers hear of the set once
 	// (spec 074, TPL-720).
 	Set *uuid.UUID
+	// Automatic marks a version the worker made of a live document: it is audited, but it is no
+	// event for rules, webhooks or watchers (spec 127, D80).
+	Automatic bool
+	// TitleOnly marks a rename, which leaves the text as it was.
+	TitleOnly bool
+	// Told receives who an automatic version newly mentions and assigns.
+	Told *told
 }
 
 // syncMentions keeps the list of people and groups a page mentions, and returns those
@@ -570,9 +595,10 @@ func (s *Service) appendVersion(ctx context.Context, tx pgx.Tx, c identity.Calle
 	if err != nil {
 		return p, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id, summary, restored_from, silent)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		ids.New(), s.instanceID, p.ID, number, title, raw, document.SchemaVersion, author, in.Summary, in.RestoredFrom, in.Silent); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id, summary, restored_from, silent, automatic, title_only)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		ids.New(), s.instanceID, p.ID, number, title, raw, document.SchemaVersion, author, in.Summary, in.RestoredFrom, in.Silent,
+		in.Automatic, in.TitleOnly); err != nil {
 		return p, err
 	}
 	if err := attachments.RecordUse(ctx, tx, p.ID, number, doc); err != nil {
@@ -674,8 +700,33 @@ func (s *Service) makeCurrent(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if err := search.RefreshNames(ctx, tx, p.ID); err != nil {
 		return p, err
 	}
-	details, payload := publishedEvent(in, first, told{mentions: mentions, groups: mentionedGroups, assigned: assigned})
+	fresh := told{mentions: mentions, groups: mentionedGroups, assigned: assigned}
+	if in.version.Automatic {
+		if in.version.Told != nil {
+			*in.version.Told = fresh
+		}
+		return p, recordAutomatic(ctx, tx, c, p, number, fresh)
+	}
+	details, payload := publishedEvent(in, first, fresh)
 	return p, recordEvent(ctx, tx, c, "page.published", p, details, payload)
+}
+
+// recordAutomatic audits an automatic version, which writes no event of its own. A person who is
+// mentioned or given a task hears of it at once all the same: that is a message to one person,
+// and page.live_mentions reaches nothing but the notifications (D80).
+func recordAutomatic(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, number int, fresh told) error {
+	if err := recordAudit(ctx, tx, c, "page.published", "page", p.ID, p.SpaceID,
+		map[string]any{"version": number, "title": p.Title, "automatic": true}); err != nil {
+		return err
+	}
+	if len(fresh.mentions)+len(fresh.groups)+len(fresh.assigned) == 0 {
+		return nil
+	}
+	payload := map[string]any{"page_id": p.ID, "space_id": p.SpaceID, "actor_id": c.UserID, "version": number,
+		"mentions": fresh.mentions, "mentioned_groups": fresh.groups, "assigned": fresh.assigned}
+	c.Stamp(payload)
+	_, err := outbox.Enqueue(ctx, tx, "page.live_mentions", payload)
+	return err
 }
 
 // told is who a new current version tells: the people and groups it mentions first, and those
@@ -778,6 +829,11 @@ func (s *Service) Get(ctx context.Context, c identity.Caller, id uuid.UUID) (Det
 	}
 	if controlled {
 		if err := s.fillControl(ctx, c.UserID, &d); err != nil {
+			return d, err
+		}
+	}
+	if d.Live && d.Kind == KindPage && !reviewOnly {
+		if d.LiveInfo, err = s.liveInfo(ctx, p, d.Can[permissions.PageEdit]); err != nil {
 			return d, err
 		}
 	}

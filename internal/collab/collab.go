@@ -43,6 +43,9 @@ type Options struct {
 	InstanceID uuid.UUID
 	// Parts says whether suggest mode is on (spec 105).
 	Parts *features.Service
+	// LiveStored is told, inside the transaction of a store, that the shared draft of a live
+	// document changed, and who wrote last (spec 127).
+	LiveStored func(ctx context.Context, tx pgx.Tx, pageID, writer uuid.UUID) error
 }
 
 // Service answers the collab service.
@@ -303,17 +306,12 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 		return err
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
-			SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
-			ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
-				document = EXCLUDED.document, base_version = EXCLUDED.base_version,
-				authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')`,
-			pageID, in.State, in.Title, in.Authors, text, notedVersion(in.Base))
+		live, err := writeShared(ctx, tx, pageID, in, text)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return apperr.NotFound()
+		if err := s.tellLiveStored(ctx, tx, pageID, live, in.Authors); err != nil {
+			return err
 		}
 		return proposals.FollowTogether(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
 			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(pageID)})
@@ -322,6 +320,39 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}
 	return err
+}
+
+// writeShared writes the shared draft of a page and says whether the page is a live document. It
+// asks after the write: a store that waited for a conversion must see its result.
+func writeShared(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, in Stored, document []byte) (bool, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
+		SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
+		ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
+			document = EXCLUDED.document, base_version = EXCLUDED.base_version,
+			authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')`,
+		pageID, in.State, in.Title, in.Authors, document, notedVersion(in.Base))
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, apperr.NotFound()
+	}
+	var live bool
+	err = tx.QueryRow(ctx, "SELECT live FROM pages WHERE id = $1", pageID).Scan(&live)
+	return live, err
+}
+
+// tellLiveStored tells the pages of a change to a live document and who wrote last: the service
+// names who wrote since its last store, the latest writer last (spec 127, D76).
+func (s *Service) tellLiveStored(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, live bool, authors []uuid.UUID) error {
+	if !live || s.options.LiveStored == nil {
+		return nil
+	}
+	writer := uuid.Nil
+	if len(authors) > 0 {
+		writer = authors[len(authors)-1]
+	}
+	return s.options.LiveStored(ctx, tx, pageID, writer)
 }
 
 // mayEdit says whether a person may edit a page now, for binding the author of a proposal.
@@ -338,18 +369,7 @@ func (s *Service) mayEdit(pageID uuid.UUID) func(ctx context.Context, userID uui
 // (spec 105, section 2.8).
 func (s *Service) Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, version)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO page_version_authors (page_id, number, user_id)
-			SELECT $1, $2, a FROM unnest(
-				COALESCE((SELECT authors FROM collab_documents WHERE page_id = $1), '{}') || $3::uuid || $4::uuid[]) AS a
-			ON CONFLICT DO NOTHING`, pageID, version, c.UserID, accepted); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, "UPDATE collab_documents SET authors = '{}' WHERE page_id = $1", pageID)
-		return err
+		return s.PublishedIn(ctx, tx, c, pageID, version)
 	})
 }
 
@@ -397,6 +417,41 @@ func (s *Service) TakeOver(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) err
 	return err
 }
 
+// PublishedIn is Published inside the caller's transaction.
+func (s *Service) PublishedIn(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, version int) error {
+	accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, version)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO page_version_authors (page_id, number, user_id)
+		SELECT $1, $2, a FROM unnest(
+			COALESCE((SELECT authors FROM collab_documents WHERE page_id = $1), '{}') || $3::uuid || $4::uuid[]) AS a
+		ON CONFLICT DO NOTHING`, pageID, version, c.UserID, accepted); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE collab_documents SET authors = '{}' WHERE page_id = $1", pageID)
+	return err
+}
+
+// LockDraft reads the shared draft of a page and holds it until tx ends, so no store changes it
+// while a version is made of it. ok is false when the page has none.
+func (s *Service) LockDraft(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (SharedDraft, bool, error) {
+	var d SharedDraft
+	var base *int
+	err := tx.QueryRow(ctx, `SELECT title, document, base_version, updated_at, authors FROM collab_documents
+		WHERE page_id = $1 FOR UPDATE`, pageID).Scan(&d.Title, &d.Document, &base, &d.StoredAt, &d.Authors)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SharedDraft{}, false, nil
+	}
+	if err != nil {
+		return SharedDraft{}, false, err
+	}
+	if base != nil {
+		d.Base = *base
+	}
+	return d, true, nil
+}
+
 // SharedDraft is the text people type together on a page, as the service last stored it.
 type SharedDraft struct {
 	Title string
@@ -404,6 +459,10 @@ type SharedDraft struct {
 	Document json.RawMessage
 	// Base is the version the shared draft noted, 0 when it noted none (D4).
 	Base int
+	// StoredAt and Authors are read by LockDraft only: when it was stored, and who typed since
+	// the last version of it.
+	StoredAt time.Time
+	Authors  []uuid.UUID
 }
 
 // SharedDraft reads the shared draft of a page. ok is false when the page has none, or when the

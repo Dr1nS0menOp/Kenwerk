@@ -22,6 +22,7 @@ import {
   NewDatabaseDialog,
   NewFolderDialog,
   NewLinkDialog,
+  NewLiveDialog,
   NewPageDialog,
   NewPostDialog,
   NewSmartLinkDialog,
@@ -436,6 +437,7 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
         draftSpace={publishing && space.pair_role === 'draft'}
       />
       {making === 'template' && <TemplateGallery space={space} parent={under} onClose={close} />}
+      {making === 'live' && <NewLiveDialog space={space} parent={under} onClose={close} />}
       {making === 'page' && <NewPageDialog space={space} parent={under} onClose={close} />}
       {making === 'database' && <NewDatabaseDialog space={space} parent={under} onClose={close} />}
       {making === 'smartLink' && <NewSmartLinkDialog space={space} parent={under} onClose={close} />}

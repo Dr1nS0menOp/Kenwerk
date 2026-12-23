@@ -12,6 +12,6 @@ RUN npm ci --omit=dev --no-fund --no-audit
 FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json server.mjs access.mjs document.mjs presence.mjs ./
+COPY package.json server.mjs access.mjs authors.mjs document.mjs presence.mjs ./
 EXPOSE 1234
 CMD ["server.mjs"]

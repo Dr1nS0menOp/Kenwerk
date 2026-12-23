@@ -404,11 +404,22 @@ func (s *Server) handlePageKind(w http.ResponseWriter, r *http.Request) {
 		Kind string `json:"kind"`
 		// Display goes with the kind link: how the entry opens.
 		Display string `json:"display"`
+		// PublishDraft agrees to publish the shared draft once, when a page becomes a live
+		// document and the draft holds text readers do not have (spec 127).
+		PublishDraft bool `json:"publish_draft"`
+		// ReplaceNewer agrees that this replaces content published after the draft began.
+		ReplaceNewer bool `json:"replace_newer"`
 	}
 	if !body(w, r, &in) {
 		return
 	}
-	change := func() (pages.Page, error) { return s.deps.Pages.SetKind(r.Context(), s.caller(r), id, in.Kind) }
+	change := func() (pages.Page, error) {
+		if in.Kind == pages.KindLive {
+			return s.deps.Pages.MakeLive(r.Context(), s.caller(r), id,
+				pages.LiveConsent{PublishDraft: in.PublishDraft, ReplaceNewer: in.ReplaceNewer})
+		}
+		return s.deps.Pages.SetKind(r.Context(), s.caller(r), id, in.Kind)
+	}
 	if in.Kind == pages.KindLink && in.Display != "" {
 		change = func() (pages.Page, error) {
 			return s.deps.Pages.SetLinkDisplay(r.Context(), s.caller(r), id, in.Display)

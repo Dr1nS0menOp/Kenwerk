@@ -13,6 +13,7 @@ import {
   expect,
   grant,
   login,
+  needsEditingService,
   newSpace,
   paragraph,
   PASSWORD,
@@ -211,12 +212,7 @@ test.describe('editing together', () => {
     colleagueId = await createUser(browser, colleagueEmail);
     await grant(page, space.id, { type: 'user', id: colleagueId }, EDITOR);
     target = await publishedPage(page, space.id, 'Shared', 'Start.');
-    const info = await page.request.get(`/api/v1/pages/${target}/collab?level=2`);
-    const { enabled } = (await info.json()) as { enabled: boolean };
-    // Where the run asked for the service, a missing one is a failure: a skip there would pass in silence.
-    if (process.env.E2E_COLLAB)
-      expect(enabled, 'E2E_COLLAB is set, but the API knows no editing service').toBe(true);
-    test.skip(!enabled, 'the service is not running');
+    await needsEditingService(page, target);
   });
 
   test('two people type in one line, each sees the other, and nothing is lost', async ({ browser, page }) => {

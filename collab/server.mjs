@@ -5,6 +5,7 @@
 import { Server } from '@hocuspocus/server';
 import * as Y from 'yjs';
 import { createAccess, isTheAPI, ticketFrom } from './access.mjs';
+import { noteAuthor, storeNaming } from './authors.mjs';
 import { MAX_MESSAGE_BYTES, documentJSON, fitsTheStore, notedBase } from './document.mjs';
 import { bindPresence } from './presence.mjs';
 
@@ -84,8 +85,7 @@ const server = new Server({
 
   async onChange({ documentName, context }) {
     if (!context.user) return;
-    if (!authors.has(documentName)) authors.set(documentName, new Set());
-    authors.get(documentName).add(context.user.id);
+    noteAuthor(authors, documentName, context.user.id);
   },
 
   /** What the API tells the service, on the same port. Throwing ends the request here. */
@@ -110,23 +110,25 @@ const server = new Server({
       refuse();
       return;
     }
-    const res = await callAPI(`/documents/${documentName}`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        state: Buffer.from(state).toString('base64'),
-        title: document.getText('title').toString(),
-        document: documentJSON(document),
-        base: notedBase(document),
-        authors: [...(authors.get(documentName) ?? [])],
-      }),
+    await storeNaming(authors, documentName, async (named) => {
+      const res = await callAPI(`/documents/${documentName}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          state: Buffer.from(state).toString('base64'),
+          title: document.getText('title').toString(),
+          document: documentJSON(document),
+          base: notedBase(document),
+          authors: named,
+        }),
+      });
+      // A body the API cannot take answers 400, and it will not get smaller by trying again.
+      if (res.status === 422 || res.status === 400) {
+        refuse();
+        return false;
+      }
+      if (!res.ok) throw new Error('the document could not be stored');
+      return true;
     });
-    // A body the API cannot take answers 400, and it will not get smaller by trying again.
-    if (res.status === 422 || res.status === 400) {
-      refuse();
-      return;
-    }
-    if (!res.ok) throw new Error('the document could not be stored');
-    authors.delete(documentName);
   },
 });
 

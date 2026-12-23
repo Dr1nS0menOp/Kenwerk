@@ -44,6 +44,25 @@ describe('the entries of the create menu', () => {
   });
 });
 
+describe('the live document entry', () => {
+  const takesLive = { 'page.create': true, 'page.live': true };
+
+  it('stands before Page where the space takes live documents', () => {
+    expect(itemGroups({ can: takesLive, ...noDatabases })[1]).toEqual(['live', 'page', 'smartLink']);
+  });
+
+  it('is absent where the space refuses them or does not say', () => {
+    expect(itemGroups({ can: { ...writer, 'page.live': false }, ...noDatabases }).flat()).not.toContain(
+      'live',
+    );
+    expect(itemGroups({ can: writer, ...noDatabases }).flat()).not.toContain('live');
+  });
+
+  it('is absent without page.create', () => {
+    expect(itemGroups({ can: { 'page.live': true }, ...noDatabases })).toEqual([]);
+  });
+});
+
 describe('the entries of the top bar', () => {
   const blogAndSpace = { blog: true, canCreateSpace: true };
 
