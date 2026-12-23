@@ -206,12 +206,14 @@ var pageStates = []pageState{
 	{"folder", "published", false, false, "folder", false, ""},
 	{"link", "published", false, false, "link", false, ""},
 	{"database", "published", false, false, "database", false, ""},
+	{"whiteboard", "published", false, false, "whiteboard", false, ""},
 	{name: "no-page", noPage: true},
 	// Spec 064: what readers see of a controlled page.
 	{"controlled-never-approved", "published", false, false, "page", false, controlNever},
 	{"controlled-approved", "published", false, false, "page", false, controlApproved},
 	{"controlled-withdrawn", "published", false, false, "page", false, controlWithdrawn},
 	{"controlled-database-never-approved", "published", false, false, "database", false, controlNever},
+	{"controlled-whiteboard-never-approved", "published", false, false, "whiteboard", false, controlNever},
 	{"controlled-archived-never-approved", "published", false, true, "page", false, controlNever},
 }
 
@@ -308,7 +310,8 @@ func literalRule(u userCase, g grantCase, r restrictionCase, ps pageState, space
 	}
 	if !ps.noPage {
 		// Page state. A template is never a page, whoever asks.
-		if pageStatus == "trashed" || (pageStatus == "draft" && !ownPage) || ps.kind == "template" {
+		known := []string{"page", "post", "folder", "link", "database", "whiteboard"}
+		if pageStatus == "trashed" || (pageStatus == "draft" && !ownPage) || !slices.Contains(known, ps.kind) {
 			return false
 		}
 		// View restrictions on every ancestor including the page.
@@ -1223,12 +1226,12 @@ func TestDeniedVisibilityDecidesNotFoundVersusForbidden(t *testing.T) {
 	view := []permissions.Grant{{Subject: permissions.Subject{Type: permissions.SubjectUser, ID: me}, Permission: permissions.SpaceView}}
 
 	d := permissions.Evaluate(permissions.Input{User: u, Space: permissions.SpaceFacts{Status: "active", Grants: view},
-		Page: &permissions.PageFacts{ID: ids.New(), Status: "published"}, Action: permissions.PageEdit})
+		Page: &permissions.PageFacts{ID: ids.New(), Status: "published", Kind: "page"}, Action: permissions.PageEdit})
 	if d.Allowed || !d.Visible {
 		t.Fatalf("a viewer who may not edit must get forbidden, not not-found: %+v", d)
 	}
 	d = permissions.Evaluate(permissions.Input{User: u, Space: permissions.SpaceFacts{Status: "active"},
-		Page: &permissions.PageFacts{ID: ids.New(), Status: "published"}, Action: permissions.PageEdit})
+		Page: &permissions.PageFacts{ID: ids.New(), Status: "published", Kind: "page"}, Action: permissions.PageEdit})
 	if d.Allowed || d.Visible {
 		t.Fatalf("a user without view must get not-found: %+v", d)
 	}

@@ -830,7 +830,7 @@ func (in *bundleImport) files(ctx context.Context, tx pgx.Tx) error {
 
 func (in *bundleImport) comments(ctx context.Context, tx pgx.Tx) error {
 	for _, c := range in.content.comments {
-		doc, err := document.Normalize(bytes.Clone(in.ids.raw(c.Body)))
+		doc, err := document.NormalizeText(bytes.Clone(in.ids.raw(c.Body)))
 		if err != nil {
 			continue // a body the gate refuses stays out, and the report counts what came in
 		}

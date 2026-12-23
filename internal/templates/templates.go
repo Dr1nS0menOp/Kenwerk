@@ -163,7 +163,7 @@ func (in Input) document() (document.Node, error) {
 	if len(in.Document) == 0 {
 		return document.Empty(), nil
 	}
-	doc, err := document.Normalize(in.Document)
+	doc, err := document.NormalizeText(in.Document)
 	if err != nil {
 		return doc, err
 	}

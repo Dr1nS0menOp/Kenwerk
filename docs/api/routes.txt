@@ -353,6 +353,9 @@ GET /api/v1/templates/{id}/versions/{number}/sets              authenticated sco
 GET /api/v1/tools/nextcloud/callback                           public
 GET /api/v1/webhooks/{id}                                      object:space.automation scope:automation:read classic:content:read
 GET /api/v1/webhooks/{id}/deliveries                           object:space.automation scope:automation:read classic:content:read
+GET /api/v1/whiteboards/{id}                                   object:page.view scope:page:read classic:content:read
+GET /api/v1/whiteboards/{id}/diagram                           object:page.view scope:page:read classic:content:read
+GET /api/v1/whiteboards/{id}/text                              object:page.view scope:page:read classic:content:read
 GET /api/v1/workflow-templates                                 authenticated scope:workflow:read classic:content:read
 GET /api/v1/workflows/{id}                                     authenticated scope:workflow:read classic:content:read
 GET /api/v1/workflows/{id}/history                             authenticated scope:workflow:read classic:content:read

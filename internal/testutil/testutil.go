@@ -27,7 +27,7 @@ type TestDB struct {
 // AllExperimentalOn is the stored value that turns every experimental part on (spec 069), but
 // the one in ExperimentalOffInTests. It is written out here because the features package, which
 // owns the names, sits above this one; a test in features keeps the two equal.
-const AllExperimentalOn = `{"on": ["automation", "bundles", "console_restore", "databases", "guided_templates", "header_footer", "nextcloud", "publishing", "rule_cards", "security_overview", "suggest_mode"]}`
+const AllExperimentalOn = `{"on": ["automation", "bundles", "console_restore", "databases", "guided_templates", "header_footer", "nextcloud", "publishing", "rule_cards", "security_overview", "suggest_mode", "whiteboards"]}`
 
 // ExperimentalOffInTests is the one part the test database leaves off: the virus scanner holds
 // every new file until a scanner passes it, which would change every other suite that uploads.

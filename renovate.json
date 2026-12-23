@@ -8,5 +8,14 @@
     { "matchManagers": ["gomod"], "groupName": "go dependencies" },
     { "matchManagers": ["github-actions"], "groupName": "github actions" }
   ],
+  "customManagers": [
+    {
+      "description": "The draw.io image the end-to-end tests run (spec 128, D55)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/e2e$/"],
+      "matchStrings": ["DRAWIO_IMAGE=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "vulnerabilityAlerts": { "enabled": true, "schedule": ["at any time"] }
 }

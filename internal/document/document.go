@@ -109,7 +109,7 @@ var (
 
 // children says which node types may appear inside each node type.
 var children = map[string][]string{
-	TypeDoc:             append(slices.Clone(blockTypes), TypeSheet),
+	TypeDoc:             append(slices.Clone(blockTypes), TypeSheet, TypeBoard),
 	TypeParagraph:       inlineTypes,
 	TypeHeading:         inlineTypes,
 	TypeBulletList:      {TypeListItem},
@@ -144,6 +144,7 @@ var children = map[string][]string{
 	TypeAnchor:          {},
 	TypeChart:           {},
 	TypeSheet:           {},
+	TypeBoard:           {},
 	TypeMedia:           {},
 	TypePageLink:        {},
 	TypePageCard:        {},
@@ -185,10 +186,18 @@ func Normalize(raw []byte) (Node, error) {
 	return (&gate{}).normalize(raw)
 }
 
+// NormalizeText is Normalize for a text that never holds a board, such as a template.
+func NormalizeText(raw []byte) (Node, error) {
+	return (&gate{noBoard: true}).normalize(raw)
+}
+
 // gate is one pass of a check over a document.
 type gate struct {
 	// working lets proposals through, for the text people are still working on (spec 105).
 	working bool
+	// noBoard refuses a board before its gate runs, for a text that never holds one. A working
+	// text holds none either.
+	noBoard bool
 	// proposals holds the ids of the proposals seen, to bound how many a text holds.
 	proposals map[string]bool
 }
@@ -205,6 +214,9 @@ func (g *gate) normalize(raw []byte) (Node, error) {
 	if n.Type != TypeDoc {
 		return Node{}, apperr.Invalid("A document must have type doc at the top.")
 	}
+	if err := g.checkBoardPlace(n); err != nil {
+		return Node{}, apperr.Invalid(err.Error())
+	}
 	if err := g.clean(&n, 0); err != nil {
 		return Node{}, apperr.Invalid(err.Error())
 	}
@@ -219,6 +231,19 @@ func (g *gate) normalize(raw []byte) (Node, error) {
 		n.Content = []Node{{Type: TypeParagraph}}
 	}
 	return n, nil
+}
+
+// checkBoardPlace refuses a board that cannot stay, before any time is spent reading it.
+func (g *gate) checkBoardPlace(n Node) error {
+	switch {
+	case !HasBoard(n):
+		return nil
+	case g.noBoard || g.working:
+		return errors.New("this text cannot hold a board")
+	case !IsBoardDocument(n):
+		return errors.New("a board is the only block of its document")
+	}
+	return nil
 }
 
 func (g *gate) clean(n *Node, depth int) error {
@@ -420,6 +445,9 @@ func wordsOf(n Node) string {
 		return mentionText(n)
 	case TypeSheet:
 		return sheetText(n)
+	case TypeBoard:
+		drawing, _ := n.Attrs[attrBoardXML].(string)
+		return BoardText(drawing)
 	}
 	s, _ := n.Attrs[searchedAttrs[n.Type].own].(string)
 	return s
@@ -455,7 +483,7 @@ func BlockText(n Node) string {
 }
 
 // textBlocks are the blocks whose text is a line of Text.
-var textBlocks = []string{TypeParagraph, TypeHeading, TypeCodeBlock, TypeFile, TypeDecision, TypeSheet}
+var textBlocks = []string{TypeParagraph, TypeHeading, TypeCodeBlock, TypeFile, TypeDecision, TypeSheet, TypeBoard}
 
 // Text returns the plain text of a document, one line per text block, for search. The words a
 // block shows outside its content come first, on a line of their own (searchedAttrs).

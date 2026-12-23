@@ -51,7 +51,9 @@ const (
 	KindFolder   = "folder"
 	KindLink     = "link"
 	KindDatabase = "database"
-	KindTemplate = permissions.KindTemplate
+	// KindWhiteboard is a drawing on an open surface, edited by one person at a time (spec 128).
+	KindWhiteboard = "whiteboard"
+	KindTemplate   = permissions.KindTemplate
 )
 
 const maxTitleRunes = 255
@@ -146,6 +148,8 @@ type Service struct {
 	sharedDrafts SharedDrafts
 	// reviewCap is how many runs a rule may make in an hour (spec 127, wave AT2).
 	reviewCap func(context.Context) (int, error)
+	// hasDrawingService says a draw.io service is set up now (SetDrawingService).
+	hasDrawingService func() bool
 }
 
 // NewService creates the service.
@@ -306,6 +310,8 @@ type NewPage struct {
 	Untitled bool
 	Kind     string
 	Link     string
+	// Drawing is the diagram a new whiteboard starts with; empty starts an empty board.
+	Drawing string
 }
 
 // placement is where an item of a kind goes: below parent, in a space.
@@ -344,6 +350,17 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 	if err != nil {
 		return Page{}, err
 	}
+	// The gate runs before the transaction: reading a large drawing holds no connection. Who
+	// cannot make a board is told so before it runs.
+	if in.Kind == KindWhiteboard && in.Drawing != "" {
+		if err := s.mayMakeWhiteboard(ctx, c, in.SpaceID); err != nil {
+			return Page{}, err
+		}
+	}
+	first, err := in.firstDocument()
+	if err != nil {
+		return Page{}, err
+	}
 	var p Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.perms.RequireSpace(ctx, tx, c.UserID, in.SpaceID, permissions.CreatePermission(in.Kind)); err != nil {
@@ -364,22 +381,21 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 		if err := lockTree(ctx, tx, in.SpaceID); err != nil {
 			return err
 		}
+		if in.Kind == KindWhiteboard {
+			if err := s.requireWhiteboardService(ctx, tx, in.SpaceID); err != nil {
+				return err
+			}
+		}
 		if in.ParentID != nil {
 			if err := s.checkParent(ctx, tx, c, placement{spaceID: in.SpaceID, parent: *in.ParentID, kind: in.Kind}); err != nil {
 				return err
 			}
 		}
 		p, err = s.insert(ctx, tx, c, newPage{spaceID: in.SpaceID, parent: in.ParentID, title: title, author: c.UserID, kind: in.Kind, link: link})
-		if err != nil || (in.Kind != KindLink && in.Kind != KindFolder && in.Kind != KindDatabase) {
+		if err != nil || first == nil {
 			return err
 		}
-		// A link entry and a folder have nothing to write, so they are published at once.
-		// A database starts as an empty sheet, so it has its grid from the first moment.
-		doc := document.Empty()
-		if in.Kind == KindDatabase {
-			doc = document.EmptySheet(firstColumnName, secondColumnName)
-		}
-		p, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID})
+		p, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: *first, Author: c.UserID})
 		return err
 	})
 	return p, err
@@ -387,7 +403,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 
 func (in NewPage) cleanedTitle() (string, error) {
 	switch in.Kind {
-	case "", KindPage, KindPost, KindFolder, KindLink, KindDatabase:
+	case "", KindPage, KindPost, KindFolder, KindLink, KindDatabase, KindWhiteboard:
 	default:
 		return "", apperr.Invalid("That is not a kind of page.")
 	}
@@ -398,6 +414,35 @@ func (in NewPage) cleanedTitle() (string, error) {
 		return "", nil
 	}
 	return cleanTitle(in.Title)
+}
+
+// firstDocument is the text a new item is published with at once, or nil for an item that
+// starts as an unpublished draft. A link entry and a folder have nothing to write, a
+// database starts as an empty sheet and a whiteboard as a board.
+func (in NewPage) firstDocument() (*document.Node, error) {
+	if in.Drawing != "" && in.Kind != KindWhiteboard {
+		return nil, apperr.Invalid("Only a whiteboard starts with a diagram.")
+	}
+	var doc document.Node
+	switch in.Kind {
+	case KindLink, KindFolder:
+		doc = document.Empty()
+	case KindDatabase:
+		doc = document.EmptySheet(firstColumnName, secondColumnName)
+	case KindWhiteboard:
+		if in.Drawing == "" {
+			doc = document.EmptyBoard()
+			break
+		}
+		board, err := document.NewBoardDocument(in.Drawing)
+		if err != nil {
+			return nil, err
+		}
+		doc = board
+	default:
+		return nil, nil
+	}
+	return &doc, nil
 }
 
 func (in NewPage) cleanedLink() (string, error) {
@@ -883,7 +928,7 @@ func (s *Service) TrimRecent(ctx context.Context) error {
 }
 
 // treeKinds are the kinds that have a place in the tree.
-var treeKinds = []string{KindPage, KindFolder, KindLink, KindDatabase}
+var treeKinds = []string{KindPage, KindFolder, KindLink, KindDatabase, KindWhiteboard}
 
 // Node is one entry of the page tree, with what its row shows. HasDraft and
 // VisitedAt are about the person asking.

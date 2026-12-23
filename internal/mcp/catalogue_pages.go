@@ -23,14 +23,20 @@ var pageTools = []toolSpec{
 	{name: "get_page_version", description: "Read one published version of a page as Markdown.",
 		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, run: runGetVersion,
 		args: []arg{pageID(), version()}},
-	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a folder, a link entry (with the address it opens) or a database instead; a database needs the experimental part Databases to be on.",
+	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a folder, a link entry (with the address it opens), a database or a whiteboard instead; a database needs the experimental part Databases to be on, and a whiteboard the part Whiteboards.",
 		routes: []string{"POST /api/v1/pages", "POST /api/v1/pages/{id}/publish"}, run: runCreatePage,
 		args: []arg{{name: "space_id", kind: argID, place: inTool, required: true, about: aboutSpace},
 			{name: "parent_id", kind: argID, place: inTool, about: "The parent page; the top of the space when left out."},
 			{name: "title", kind: argText, place: inTool, required: true, about: "The title."},
-			{name: "kind", kind: argText, place: inTool, options: createKinds, about: "What to make: page when left out, or folder, link or database."},
+			{name: "kind", kind: argText, place: inTool, options: createKinds, about: "What to make: page when left out, or folder, link, database or whiteboard."},
+			{name: "diagram", kind: argText, place: inTool, about: "The draw.io XML a new whiteboard starts with; an empty board when left out. For a whiteboard only."},
 			{name: "markdown", kind: argText, place: inTool, about: "The text of the page, as Markdown. Needed for a page, and for nothing else."},
 			{name: "link", kind: argText, place: inTool, about: "The address a link entry opens: an address in this instance, or an http or https address. Needed for a link, and for nothing else."}}},
+	{name: "read_whiteboard", description: "Read the words on a whiteboard, page by page in reading order, with the links they carry. With diagram, also give the drawing file (draw.io XML).",
+		routes: []string{"GET /api/v1/whiteboards/{id}/text", "GET /api/v1/whiteboards/{id}/diagram"}, run: runReadWhiteboard,
+		args: []arg{pageID(),
+			{name: "version", kind: argNumber, place: inTool, about: "An earlier version; the current one when left out."},
+			{name: "diagram", kind: argFlag, place: inTool, about: "Also give the drawing file."}}},
 	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again.",
 		routes: []string{"GET /api/v1/pages/{id}", "POST /api/v1/pages/{id}/publish"},
 		run:    runUpdatePage, args: []arg{pageID(),
@@ -111,6 +117,31 @@ func runGetVersion(ctx context.Context, s *session, a args) (any, error) {
 	return v, nil
 }
 
+// runReadWhiteboard reads the words of a board, and its drawing file when asked.
+func runReadWhiteboard(ctx context.Context, s *session, a args) (any, error) {
+	id, err := pathValue(argID, a["page_id"])
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{}
+	if _, ok := a["version"]; ok {
+		query.Set("version", queryValue(a["version"]))
+	}
+	board := "/api/v1/whiteboards/" + id
+	words, err := s.get(ctx, board+"/text", query)
+	if err != nil {
+		return nil, err
+	}
+	if asked, _ := a["diagram"].(bool); !asked {
+		return words, nil
+	}
+	file, err := s.do(ctx, Request{Method: "GET", Path: board + "/diagram", Query: query})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"text": words, "diagram": string(file.Body)}, nil
+}
+
 // publish stores Markdown as the next version of a page.
 func publish(ctx context.Context, s *session, id string, body map[string]any, markdown string) (any, error) {
 	doc, warnings, err := documentOf(markdown)
@@ -128,13 +159,14 @@ func publish(ctx context.Context, s *session, id string, body map[string]any, ma
 // The kinds of item create_page makes (spec 127, D6). The server publishes a folder, a link entry
 // and a database as it creates them, so they have no text to write afterwards.
 const (
-	kindPage     = "page"
-	kindFolder   = "folder"
-	kindLink     = "link"
-	kindDatabase = "database"
+	kindPage       = "page"
+	kindFolder     = "folder"
+	kindLink       = "link"
+	kindDatabase   = "database"
+	kindWhiteboard = "whiteboard"
 )
 
-var createKinds = []string{kindPage, kindFolder, kindLink, kindDatabase}
+var createKinds = []string{kindPage, kindFolder, kindLink, kindDatabase, kindWhiteboard}
 
 // checkCreateArgs refuses arguments that do not go with the kind, in words that name them, so a
 // mistaken call is told what to change and sends nothing.
@@ -150,6 +182,13 @@ func checkCreateArgs(kind string, a args) error {
 	case kind != kindLink && a["link"] != nil:
 		return fmt.Errorf("a %s has no address: leave link out", kind)
 	}
+	return checkDrawingArg(kind, a)
+}
+
+func checkDrawingArg(kind string, a args) error {
+	if kind != kindWhiteboard && a["diagram"] != nil {
+		return fmt.Errorf("a %s has no drawing: leave diagram out", kind)
+	}
 	return nil
 }
 
@@ -164,6 +203,9 @@ func newItem(kind string, a args) map[string]any {
 	}
 	if kind == kindLink {
 		made["link"] = a.text("link")
+	}
+	if kind == kindWhiteboard && a.text("diagram") != "" {
+		made["diagram"] = a.text("diagram")
 	}
 	return made
 }

@@ -449,6 +449,7 @@ var attrCleaners = map[string]func(in, out map[string]any) error{
 	TypeAnchor:          cleanAnchor,
 	TypeChart:           cleanChart,
 	TypeSheet:           cleanSheet,
+	TypeBoard:           cleanBoard,
 	TypeMedia:           cleanMedia,
 	TypePageLink:        cleanPageLink,
 	TypePageCard:        cleanPageCard,

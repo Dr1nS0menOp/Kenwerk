@@ -30,11 +30,11 @@ const (
 // checkDocumentKind keeps a sheet where it belongs: a database is exactly one sheet,
 // and nothing else holds one. This is the one place all new text passes.
 func checkDocumentKind(kind string, doc document.Node) error {
-	if kind == KindDatabase && !document.IsSheetDocument(doc) {
-		return apperr.Invalid("A database holds one sheet and nothing else.")
+	if err := checkSheetKind(kind, doc); err != nil {
+		return err
 	}
-	if kind != KindDatabase && document.HasSheet(doc) {
-		return apperr.Invalid("Only a database holds a sheet.")
+	if err := checkBoardKind(kind, doc); err != nil {
+		return err
 	}
 	// A value of a template is filled in when a page is made; a leftover must never reach
 	// a draft or a reader (spec 074, TPL-211).
@@ -46,6 +46,34 @@ func checkDocumentKind(kind string, doc document.Node) error {
 		return apperr.Invalid("A section of a template that a condition shows cannot be part of a page. Remove it first.")
 	}
 	return nil
+}
+
+func checkSheetKind(kind string, doc document.Node) error {
+	if kind == KindDatabase && !document.IsSheetDocument(doc) {
+		return apperr.Invalid("A database holds one sheet and nothing else.")
+	}
+	if kind != KindDatabase && document.HasSheet(doc) {
+		return apperr.Invalid("Only a database holds a sheet.")
+	}
+	return nil
+}
+
+func checkBoardKind(kind string, doc document.Node) error {
+	if kind == KindWhiteboard && !document.IsBoardDocument(doc) {
+		return apperr.Invalid("A whiteboard holds one board and nothing else.")
+	}
+	if kind != KindWhiteboard && document.HasBoard(doc) {
+		return apperr.Invalid("Only a whiteboard holds a board.")
+	}
+	return nil
+}
+
+// checkDraftKind is checkDocumentKind for a draft, which a whiteboard does not have.
+func checkDraftKind(kind string, doc document.Node) error {
+	if kind == KindWhiteboard {
+		return errWhiteboardText()
+	}
+	return checkDocumentKind(kind, doc)
 }
 
 // SetKind turns a page into another kind. A folder keeps its old text in its
@@ -98,6 +126,9 @@ func (s *Service) checkKindChange(ctx context.Context, tx pgx.Tx, p Page, kind s
 	}
 	if p.Kind == KindDatabase {
 		return apperr.Conflict("database", "A database stays a database.")
+	}
+	if p.Kind == KindWhiteboard {
+		return apperr.Conflict("whiteboard", "A whiteboard stays a whiteboard.")
 	}
 	if kind == KindFolder {
 		home, err := isHomePage(ctx, tx, p)

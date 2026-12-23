@@ -55,6 +55,7 @@ const (
 
 // notAWayIn holds the tables that point at a person and hold no credential and no way in.
 var notAWayIn = map[string]string{
+	"whiteboard_locks":         "who is editing a whiteboard; its token saves only together with the person's own sign-in",
 	"absences":                 recordsThePerson,
 	"alert_administrators":     "who the alerts last saw holding administrator (spec 113); it grants nothing",
 	"access_requests":          recordsThePerson,
