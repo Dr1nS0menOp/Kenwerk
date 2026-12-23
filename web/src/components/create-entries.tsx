@@ -5,7 +5,7 @@
 import { Fragment, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CreateEntry } from '../create-catalogue';
-import { IconFileText, IconFolder, IconLink, IconPage, IconSheet } from './icons';
+import { IconFileText, IconFolder, IconLink, IconPage, IconSheet, IconSmartLink } from './icons';
 import { MenuItem, MenuSeparator } from './menu';
 
 const ENTRY_ICON_SIZE = 18;
@@ -15,6 +15,7 @@ const ENTRY_NAME: Record<CreateEntry, string> = {
   template: 'createMenu.template',
   page: 'createMenu.page',
   database: 'createMenu.database',
+  smartLink: 'createMenu.smartLink',
   folder: 'createMenu.folder',
   link: 'createMenu.link',
   post: 'blog.newPost',
@@ -26,6 +27,7 @@ const ENTRY_ICON: Partial<Record<CreateEntry, ComponentType<{ size?: number }>>>
   template: IconFileText,
   page: IconPage,
   database: IconSheet,
+  smartLink: IconSmartLink,
   folder: IconFolder,
   link: IconLink,
 };

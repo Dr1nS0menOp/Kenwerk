@@ -74,7 +74,7 @@ type General struct {
 	DefaultLanguage string `json:"default_language"`
 	DefaultTimeZone string `json:"default_time_zone"`
 	HelpURL         string `json:"help_url"`
-	// EmbedHosts are the outside addresses link cards and embeds may use. Empty by
+	// EmbedHosts are the outside addresses embeds may use; link previews have their own list. Empty by
 	// default: nothing outside is reached until an operator says so (ADM-024).
 	EmbedHosts []string `json:"embed_hosts"`
 	// WorkingDays are the days of the working week, as ISO days (1 is Monday), for due dates

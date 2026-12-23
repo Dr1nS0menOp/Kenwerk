@@ -208,6 +208,7 @@ describe('fromTree', () => {
     visited_at: null,
     kind: 'page',
     link_target: '',
+    link_display: 'open',
     owner_name: '',
     stage_text: '',
     stage_color: '',

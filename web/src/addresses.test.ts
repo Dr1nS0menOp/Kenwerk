@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { canonicalPath, pageOfAddress, pagePath, readPagePath, spacePath } from './addresses';
+import { canonicalPath, pageOfAddress, pagePath, pathHere, readPagePath, spacePath } from './addresses';
 
 const id = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 
@@ -37,6 +37,21 @@ describe('readPagePath', () => {
     expect(readPagePath('/spaces/Blue')).toBeNull();
     expect(readPagePath(`/spaces/Blue/pages/${id}/nonsense`)).toBeNull();
     expect(readPagePath(`/spaces/Blue/settings`)).toBeNull();
+  });
+});
+
+describe('pathHere', () => {
+  const origin = 'https://wiki.example.org';
+
+  it('gives nothing for an address elsewhere, also one that looks like this installation', () => {
+    expect(pathHere('https://example.com/pages/1', origin)).toBeNull();
+    expect(pathHere('https://wiki.example.org.example.com/pages/1', origin)).toBeNull();
+    expect(pathHere('//example.com/pages/1', origin)).toBeNull();
+  });
+
+  it('gives the path of an address here, written in full or not', () => {
+    expect(pathHere('/tasks?x=1', origin)).toBe('/tasks?x=1');
+    expect(pathHere(`${origin}/pages/${id}#part`, origin)).toBe(`/pages/${id}#part`);
   });
 });
 

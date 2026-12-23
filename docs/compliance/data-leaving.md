@@ -18,6 +18,7 @@ Nothing leaves by itself. Kenwerk has no telemetry and no update check, and the 
 | **Helpers**: PDF, office, drawing, editing together | The operator | The HTML of an export, files opened as a preview or drawing, shared drafts | Yes |
 | **Virus scanner** (clamd or ICAP) | The operator sets `KENWERK_VIRUS_SCANNER_URL`, an administrator turns on the part Virus scanner | Each new file, once, without its name, page or uploader (spec 111) | Yes |
 | **Nextcloud** | A system administrator adds the connection and turns on the part Nextcloud; each person links their own account | The sign-in of a person who links their account, and Kenwerk's requests as that person: the renewal of the token and the person's Nextcloud user id. No page content (spec 127) | Yes |
+| **Link previews** of smart links | A system administrator, who allows domains | This server asks for the page and its picture: the address of the smart link and three fixed headers. Nothing of the reader | Yes: the list starts empty |
 | **Embedded content** from allowed hosts | An administrator | The reader's browser asks that host | Yes: the list starts empty |
 | **Public sites** | Per space, once the operator sets `KENWERK_PUBLISH_DIR` and an administrator turns public sites on; another host serves the folder | The pages chosen, without author names unless chosen, and photos without their metadata | Yes |
 | **Traces** | The operator (`KENWERK_TRACING`) | Route patterns, timings, ids; no content | Yes |

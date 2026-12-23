@@ -353,7 +353,7 @@ A release build is tagged with the release, a build between releases with its da
 
 **Setting a helper in the administration.** A system administrator sets the PDF helper with its password, the office service and the drawing service under Administration, Instance, General, each with a code from the authenticator app; every node uses a change within 5 seconds, without a restart. The office service names its program: Kenwerk's office helper, with its own password, or Collabora, which takes none. Each password is stored encrypted with `master.key` and never shown again. A helper set there is reached only on a public address over https, unless `KENWERK_OUTWARD_ALLOW_PRIVATE=true`; the Compose helpers above live on a private network, so keep `KENWERK_PDF_URL` and `KENWERK_OFFICE_URL` in `.env` for them. A helper whose `KENWERK_PDF_URL`, `KENWERK_OFFICE_URL`, `KENWERK_COLLABORA_URL` or `KENWERK_DRAWING_URL` is set shows read-only there (specs 101 and 115).
 
-**The app itself** needs to reach only PostgreSQL, the mail server, the identity provider, and the addresses an administrator allowed under Outgoing calls. A firewall rule that allows only those, and nothing else on the way out, stops a mistake from becoming a leak (SEC-433).
+**The app itself** needs to reach only PostgreSQL, the mail server, the identity provider, and the addresses an administrator allowed under Outgoing calls, which include the domains of link previews (public addresses over https, on port 443). A firewall rule that allows only those, and nothing else on the way out, stops a mistake from becoming a leak (SEC-433).
 
 ## Health
 

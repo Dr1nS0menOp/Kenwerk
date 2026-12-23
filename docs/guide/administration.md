@@ -138,7 +138,9 @@ Which export formats are on, how large an export or import may be, and what may 
 
 ### Outgoing calls
 
-What may leave this instance: the hosts that rules and webhooks may call, and the addresses that link cards and embeds may show.
+What may leave this instance: the hosts that rules and webhooks may call, the domains that smart links may show, and the addresses that embeds may show. Every list starts empty.
+
+**Domains that smart links may show.** A smart link shows a card with the title, description and picture of an outside page. Kenwerk's server reads them, from the domains on this list only, and keeps them for a day; the site sees the address of the server and nothing about the reader. An entry such as `example.com` allows every name below it too. Taking a domain off the list removes what was kept of it at once. A card shows only the address when its domain is not allowed, when the site sends the server on to another address, does not answer within 10 seconds or answers with too much, or when more than 30 pages and pictures were asked for in a minute. The server's log says why. Only a system administrator sees and changes this list.
 
 ### Assistants
 

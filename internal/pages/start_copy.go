@@ -64,7 +64,7 @@ type StartCopy struct {
 // restrictions, labels and look of its source but no version yet: the version follows once every
 // copy exists, so links can lead from one copy to another (PUB-1310).
 func (s *Service) CopyRowForStart(ctx context.Context, tx pgx.Tx, c identity.Caller, src Page, spaceID uuid.UUID, parent *uuid.UUID) (StartCopy, error) {
-	n, err := s.insert(ctx, tx, c, newPage{spaceID: spaceID, parent: parent, title: src.Title, author: c.UserID, kind: src.Kind, link: src.LinkTarget})
+	n, err := s.insert(ctx, tx, c, newPage{spaceID: spaceID, parent: parent, title: src.Title, author: c.UserID, kind: src.Kind, link: src.LinkTarget, display: src.LinkDisplay})
 	if err != nil {
 		return StartCopy{}, err
 	}

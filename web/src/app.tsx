@@ -18,6 +18,7 @@ import {
   NewLinkDialog,
   NewPageDialog,
   NewPostDialog,
+  NewSmartLinkDialog,
   NewSpaceDialog,
 } from './components/create';
 import { CreateEntries } from './components/create-entries';
@@ -211,6 +212,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         )}
         {creating === 'database' && target && (
           <NewDatabaseDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'smartLink' && target && (
+          <NewSmartLinkDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
         )}
         {creating === 'folder' && target && (
           <NewFolderDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />

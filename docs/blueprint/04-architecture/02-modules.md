@@ -49,6 +49,7 @@ The binary stays simple only if its inside stays strict. This chapter says who o
 | `templates` | Page and space templates | wave D |
 | `blocks` | Answers for dynamic blocks, the indexes behind them | wave E |
 | `outward` | The only client for addresses people chose | wave H |
+| `linkpreview` | The preview gateway: the allowed domains, and the title, description and picture of outside pages, fetched through `outward` | wave CR2 |
 | `analytics` | Counts of reading | wave H |
 | `automation` | Rules and runs | wave H |
 | `webhooks` | Endpoints and deliveries | wave H |

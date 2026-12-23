@@ -27,6 +27,11 @@ export function buildTree(nodes: TreeNode[]): Branch[] {
   return [...roots.filter((b) => b.parent_id), ...roots.filter((b) => !b.parent_id)];
 }
 
+/** A link opens its address; a smart link is a page of Kenwerk with a card of it (spec 127). */
+export function opensElsewhere(node: Pick<TreeNode, 'kind' | 'link_display'>): boolean {
+  return node.kind === 'link' && node.link_display !== 'card';
+}
+
 export function ancestorsOf(nodes: TreeNode[], id: string | undefined): Set<string> {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const out = new Set<string>();

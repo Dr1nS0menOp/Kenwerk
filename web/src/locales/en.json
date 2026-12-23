@@ -271,9 +271,25 @@
     "template": "Start from template",
     "page": "Page",
     "database": "Database",
+    "smartLink": "Smart link",
     "folder": "Folder",
     "link": "Link",
     "newFolder": "New folder"
+  },
+  "smartLink": {
+    "new": "New smart link",
+    "titleHelp": "Leave it empty to use the title of the page there. Kenwerk reads that title only from domains an administrator allows; otherwise the name of the site is used.",
+    "card": "Smart link",
+    "open": "Open"
+  },
+  "linkPreviews": {
+    "title": "Domains that smart links may show",
+    "help": "Kenwerk itself reads the title, description and picture of a page on these domains, over https, and keeps them for a day. The site sees the address of this server, and nothing about the reader.",
+    "empty": "The list is empty, so smart links show plain addresses and nothing is read.",
+    "domain": "Domain",
+    "domainHelp": "Such as example.com, which allows every name below it as well.",
+    "add": "Allow this domain",
+    "remove": "Remove {{domain}}"
   },
   "tree": {
     "filter": "Filter pages",
@@ -3303,7 +3319,7 @@
     "helpUrl": "Help address",
     "securityContact": "Address for security reports",
     "securityContactHelp": "A role address such as mailto:security@example.com or an https page, never a person's own. It is published at /.well-known/security.txt for people who find a weakness. Empty publishes nothing.",
-    "embedHosts": "Outside addresses allowed in link cards and embeds",
+    "embedHosts": "Outside addresses allowed in embeds",
     "embedHostsHelp": "One per line. Empty means none.",
     "features": "Features",
     "featuresHelp": "Turning a feature off hides it, and deletes nothing.",
@@ -3514,7 +3530,11 @@
     "turnInto_folder": "Turn into folder",
     "turnInto_page": "Turn into page",
     "turnInto_post": "Turn into blog post",
+    "turnInto_smartLink": "Turn into smart link",
+    "turnInto_link": "Turn into link",
     "kindHelp_folder": "A folder groups pages. Its text stays in its versions.",
+    "kindHelp_smartLink": "It opens in Kenwerk and shows a card of the page it leads to.",
+    "kindHelp_link": "It opens its address in a new tab again.",
     "kindHelp_page": "It becomes a normal page again.",
     "kindHelp_post": "A blog post leaves the tree. It has no parent and no pages below.",
     "saveAsTemplate": "Save as template",
@@ -3541,6 +3561,8 @@
     "convert": "Convert",
     "convertTo_folder": "To a folder",
     "convertTo_page": "To a page",
+    "convertTo_smartLink": "To a smart link",
+    "convertTo_link": "To a link",
     "convertTo_post": "To a blog post"
   },
   "blog": {
@@ -6386,6 +6408,7 @@
     "PUT /api/v1/admin/groups/{id}/owners": "Change the owners of a group",
     "PUT /api/v1/admin/groups/{id}/permissions": "Change the global permissions of a group",
     "PUT /api/v1/admin/header-footer": "Change the header and footer of every page",
+    "PUT /api/v1/admin/link-preview-domains": "Change the domains smart links may show",
     "PUT /api/v1/admin/log-level": "Change the log level",
     "PUT /api/v1/admin/log-level/confirmed": "Change the log level to a quieter one",
     "PUT /api/v1/admin/mail/server": "Change the mail server",
@@ -6694,7 +6717,7 @@
     },
     "outgoing": {
       "name": "Outgoing calls",
-      "intro": "What may leave this instance: the hosts that rules and webhooks may call, and the addresses that link cards and embeds may show."
+      "intro": "What may leave this instance: the hosts that rules and webhooks may call, the domains that smart links may show, and the addresses that embeds may show."
     },
     "assistants": {
       "name": "Assistants",

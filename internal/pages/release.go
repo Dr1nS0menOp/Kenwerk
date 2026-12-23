@@ -171,7 +171,7 @@ func (s *Service) MakeTwin(ctx context.Context, tx pgx.Tx, c identity.Caller, sp
 	if err := lockTree(ctx, tx, spaceID); err != nil {
 		return Page{}, err
 	}
-	return s.insert(ctx, tx, c, newPage{spaceID: spaceID, parent: parent, title: src.Title, author: c.UserID, kind: src.Kind, link: src.LinkTarget})
+	return s.insert(ctx, tx, c, newPage{spaceID: spaceID, parent: parent, title: src.Title, author: c.UserID, kind: src.Kind, link: src.LinkTarget, display: src.LinkDisplay})
 }
 
 // SetTwinOwner names the person who answers for a twin that a run of the system made, which
