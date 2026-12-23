@@ -3,7 +3,8 @@
 // refusals in words, the limit of 500, and the two guards that hold with suggest mode off.
 import { describe, expect, it, vi } from 'vitest';
 import { Editor, type JSONContent } from '@tiptap/core';
-import { TextSelection, type Transaction } from '@tiptap/pm/state';
+import { history, undo } from '@tiptap/pm/history';
+import { EditorState, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Transform } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import '../../i18n';
@@ -16,6 +17,7 @@ import {
   plainSlice,
   rewriteEdit,
   SuggestMode,
+  withoutStrandedBreaks,
 } from './suggest-mode';
 
 const ALICE = '01937a1e-0000-7000-8000-00000000a11c';
@@ -57,6 +59,45 @@ function marksOf(editor: Editor, word: string): string[] {
   });
   return found;
 }
+
+describe('a proposed paragraph break whose block before it goes', () => {
+  const blocks: JSONContent[] = [
+    { type: 'paragraph', content: [text('Above')] },
+    {
+      type: 'paragraph',
+      attrs: { proposal: { change: 'split', id: proposalId(1), by: BRUNO } },
+      content: [text('Below')],
+    },
+  ];
+
+  // An editor without a DOM runs no plugins, so the rule runs in a state of its own.
+  const stateWith = (content: JSONContent[]) =>
+    EditorState.create({
+      doc: editorWith(content, false).state.doc,
+      plugins: [
+        history(),
+        new Plugin({ appendTransaction: (trs, _old, state) => withoutStrandedBreaks(trs, state) }),
+      ],
+    });
+
+  it('goes with it, in one step for Undo, with suggest mode off', () => {
+    let state = stateWith(blocks);
+    state = state.apply(state.tr.delete(0, 7));
+    expect(state.doc.childCount).toBe(1);
+    expect(countProposals(state.doc)).toBe(0);
+    undo(state, (tr) => {
+      state = state.apply(tr);
+    });
+    expect(state.doc.childCount).toBe(2);
+    expect(countProposals(state.doc)).toBe(1);
+  });
+
+  it('is left to the cleaning of the shared document when the change came from there', () => {
+    const state = stateWith(blocks);
+    const after = state.apply(state.tr.delete(0, 7).setMeta(ySyncPluginKey, { isChangeOrigin: true }));
+    expect(countProposals(after.doc)).toBe(1);
+  });
+});
 
 describe('suggest mode in the editor', () => {
   it('refuses an edit it cannot express, says why, and leaves the text as it was', () => {

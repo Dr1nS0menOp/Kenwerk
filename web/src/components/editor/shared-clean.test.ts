@@ -89,6 +89,43 @@ describe('keeping a shared document within the schema', () => {
     expect(cleanShared(doc, schema)).toBe(false);
   });
 
+  const split = {
+    change: 'split',
+    id: '01937a1e-0000-7000-8000-000000000001',
+    by: '01937a1e-0000-7000-8000-00000000a11c',
+  };
+
+  it('takes a proposed break off the first block, and leaves one that has a block before it', () => {
+    const doc = new Y.Doc();
+    paragraphWith(doc, 'One');
+    paragraphWith(doc, 'Two');
+    const blocks = doc.getXmlFragment('default').toArray() as Y.XmlElement[];
+    for (const block of blocks) block.setAttribute('proposal', split as never);
+    expect(cleanShared(doc, schema)).toBe(true);
+    expect(blocks.map((block) => !!block.getAttribute('proposal'))).toEqual([false, true]);
+  });
+
+  it('cleans what an Undo of its own person brings back', () => {
+    const doc = new Y.Doc();
+    const stop = keepSharedClean(doc, schema);
+    const undo = new Y.UndoManager(doc.getXmlFragment('default'), { captureTimeout: 0 });
+    paragraphWith(doc, 'Above');
+    paragraphWith(doc, 'Below');
+    const below = doc.getXmlFragment('default').get(1) as Y.XmlElement;
+    below.setAttribute('proposal', split as never);
+    below.removeAttribute('proposal');
+    doc.transact(() => {
+      doc.getXmlFragment('default').delete(0, 1);
+    }, 'not undone here');
+    undo.undo();
+    expect(below.getAttribute('proposal')).toBeDefined();
+    return Promise.resolve().then(() => {
+      expect(doc.getXmlFragment('default').get(0)).toBe(below);
+      expect(below.getAttribute('proposal')).toBeUndefined();
+      stop();
+    });
+  });
+
   it('cleans what arrives from another client, and leaves its own typing alone', () => {
     const doc = new Y.Doc();
     const stop = keepSharedClean(doc, schema);

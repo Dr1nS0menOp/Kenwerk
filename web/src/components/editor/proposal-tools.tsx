@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Suggest changes in the editor (spec 105, sections 6.1 and 6.3, wave SG3): the tool in the row,
+// Suggest changes in the editor (spec 105, sections 6.1 and 6.3, waves SG3 and SG5): the tool in the row,
 // the card of the proposal the cursor stands in, deciding, and who proposed what.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { closeHistory } from '@tiptap/pm/history';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { pagePath } from '../../addresses';
 import { api, type PageDetail } from '../../api';
@@ -10,17 +11,27 @@ import { useCapabilities } from '../../capabilities';
 import { Link } from '../../router';
 import { IconSuggest } from '../icons';
 import { useToast } from '../toast';
-import { proposalAt, proposalsIn, reportOf, type FoundProposal } from './proposal-facts';
+import { proposalAt, proposalsIn, reportOf, type DecisionReport, type FoundProposal } from './proposal-facts';
 import { Tool, TOOL_ICON_SIZE } from './tool';
 import { connectedName, endUndoStep, type Together } from './together';
 
 /** How the editor offers Suggest changes. */
 export type SuggestOffer =
-  /**
-   * Nothing shows: the part is off, or the editing service that shares proposals does not run
-   * here (wave SG3 offers the tool only with it; wave SG5 brings the rest).
-   */
-  { kind: 'none' } | { kind: 'offered'; on: boolean; onToggle: () => void };
+  /** Nothing shows: the part is off. */
+  | { kind: 'none' }
+  | {
+      kind: 'offered';
+      on: boolean;
+      onToggle: () => void;
+      /** The id of the person editing. */
+      me: string;
+      /** Tells the server what they decided, at once or with their text (spec 105, 2.12). */
+      report: (report: DecisionReport) => Promise<unknown>;
+    };
+
+/** Reports a decision at once, which editing together does: the text is everyone's already. */
+export const reportNow = (pageId: string) => (report: DecisionReport) =>
+  api.post(`/pages/${pageId}/proposals/decisions`, { ...report, applied: true });
 
 /** Suggest changes in the row of tools, after History (6.1). */
 export function SuggestTool({ editor, offer }: { editor: Editor; offer: SuggestOffer }) {
@@ -57,10 +68,10 @@ export interface Deciding {
   decide: (found: readonly FoundProposal[], outcome: 'accept' | 'reject') => void;
 }
 
-/** Who decides what, on which page. */
+/** Who decides what, and how the server hears of it. */
 export interface Decision {
-  pageId: string;
   me: string;
+  report: (report: DecisionReport) => Promise<unknown>;
   found: readonly FoundProposal[];
   outcome: 'accept' | 'reject';
 }
@@ -70,17 +81,23 @@ export interface Decision {
  * everyone sees it at once through the shared document; the report tells the server who decided
  * (spec 105, 4.6, rule 3). The report's promise fails when the server did not record it.
  */
-export function decideAndReport(editor: Editor, { pageId, me, found, outcome }: Decision): Promise<unknown> {
+export function decideAndReport(editor: Editor, { me, report, found, outcome }: Decision): Promise<unknown> {
   if (found.length === 0) return Promise.resolve();
-  const report = reportOf(found, me, outcome);
+  const lists = reportOf(found, me, outcome);
   endUndoStep(editor.state);
   editor
     .chain()
     .focus()
-    .decideProposals(report.accept, [...report.reject, ...report.withdraw])
+    // The history of a text that is not shared ends its step here, as endUndoStep does for one that is.
+    .command(({ tr }) => {
+      closeHistory(tr);
+      return true;
+    })
+    .decideProposals(lists.accept, [...lists.reject, ...lists.withdraw])
     .run();
+  editor.view.dispatch(closeHistory(editor.state.tr));
   endUndoStep(editor.state);
-  return api.post(`/pages/${pageId}/proposals/decisions`, { ...report, applied: true });
+  return report(lists);
 }
 
 /** Deciding in this editor, where suggest mode is offered. */
@@ -93,15 +110,17 @@ export function useDeciding(
   const { t } = useTranslation();
   const toast = useToast();
   const client = useQueryClient();
-  const names = useAuthorNames(pageId, together !== null && offer.kind === 'offered');
-  if (!together || offer.kind !== 'offered') return null;
-  const me = together.userId;
+  const names = useAuthorNames(pageId, offer.kind === 'offered');
+  if (offer.kind !== 'offered') return null;
+  const { me, report } = offer;
   return {
     me,
     nameOf: (id) =>
-      id === me ? t('suggest.you') : (names.get(id) ?? connectedName(together, id) ?? t('suggest.someone')),
+      id === me
+        ? t('suggest.you')
+        : (names.get(id) ?? (together && connectedName(together, id)) ?? t('suggest.someone')),
     decide: (found, outcome) => {
-      decideAndReport(editor, { pageId, me, found, outcome }).then(
+      decideAndReport(editor, { me, report, found, outcome }).then(
         () => client.invalidateQueries({ queryKey: ['proposals', pageId] }),
         () => toast({ message: t('suggest.notRecorded') }),
       );

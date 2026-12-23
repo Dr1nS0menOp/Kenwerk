@@ -493,8 +493,9 @@ func (s *Service) RemoveApprover(ctx context.Context, c identity.Caller, id, use
 }
 
 // requireApproved refuses a publish in a space that demands approval, unless this
-// exact text was approved.
-func (s *Service) requireApproved(ctx context.Context, tx pgx.Tx, p Page, title string, doc document.Node) error {
+// exact text was approved. The text is that of before its new tasks got their ids, as an approver
+// saw it.
+func (s *Service) requireApproved(ctx context.Context, tx pgx.Tx, p Page, title string, text json.RawMessage) error {
 	var required bool
 	if err := tx.QueryRow(ctx, "SELECT approval_required FROM spaces WHERE id = $1", p.SpaceID).Scan(&required); err != nil {
 		return err
@@ -502,16 +503,12 @@ func (s *Service) requireApproved(ctx context.Context, tx pgx.Tx, p Page, title 
 	if !required {
 		return nil
 	}
-	raw, err := document.Marshal(doc)
-	if err != nil {
-		return err
-	}
 	var approved bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM approval_rounds r
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM approval_rounds r
 		WHERE r.page_id = $1 AND r.status = 'approved' AND r.title = $2 AND r.document = $3::jsonb
 		  AND NOT EXISTS (SELECT 1 FROM space_approvers sa JOIN pages pg ON pg.id = r.page_id
 		                  WHERE sa.space_id = pg.space_id
-		                    AND sa.user_id NOT IN (SELECT user_id FROM approval_answers x WHERE x.round_id = r.id)))`, p.ID, title, raw).Scan(&approved)
+		                    AND sa.user_id NOT IN (SELECT user_id FROM approval_answers x WHERE x.round_id = r.id)))`, p.ID, title, text).Scan(&approved)
 	if err != nil {
 		return err
 	}
@@ -521,14 +518,11 @@ func (s *Service) requireApproved(ctx context.Context, tx pgx.Tx, p Page, title 
 	return nil
 }
 
-// endRoundsOnPublish ties an approved round to the version with its text.
-func endRoundsOnPublish(ctx context.Context, tx pgx.Tx, id uuid.UUID, version int, title string, doc document.Node) error {
-	raw, err := document.Marshal(doc)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `UPDATE approval_rounds SET approved_version = $2
-		WHERE page_id = $1 AND status = 'approved' AND approved_version IS NULL AND title = $3 AND document = $4::jsonb`, id, version, title, raw)
+// endRoundsOnPublish ties an approved round to the version with its text, which is compared as
+// requireApproved does.
+func endRoundsOnPublish(ctx context.Context, tx pgx.Tx, id uuid.UUID, version int, title string, text json.RawMessage) error {
+	_, err := tx.Exec(ctx, `UPDATE approval_rounds SET approved_version = $2
+		WHERE page_id = $1 AND status = 'approved' AND approved_version IS NULL AND title = $3 AND document = $4::jsonb`, id, version, title, text)
 	return err
 }
 

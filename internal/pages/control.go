@@ -267,12 +267,12 @@ func isControlled(ctx context.Context, q db.Querier, pageID uuid.UUID) (bool, er
 
 // requireApprovedUnlessControlled is the approval rule of the space for a publish, except on
 // a controlled page: there the workflow decides, and the publish starts its review.
-func (s *Service) requireApprovedUnlessControlled(ctx context.Context, tx pgx.Tx, p Page, title string, doc document.Node) error {
+func (s *Service) requireApprovedUnlessControlled(ctx context.Context, tx pgx.Tx, p Page, title string, text json.RawMessage) error {
 	controlled, err := isControlled(ctx, tx, p.ID)
 	if err != nil || controlled {
 		return err
 	}
-	return s.requireApproved(ctx, tx, p, title, doc)
+	return s.requireApproved(ctx, tx, p, title, text)
 }
 
 // requireUncontrolled refuses what the workflow of a controlled page replaces: the old way

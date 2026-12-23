@@ -43,6 +43,12 @@ export interface NodeProposal {
   was?: { type?: string; attrs?: Record<string, unknown> };
 }
 
+/** Whether the proposal of a node is about the break before it, which the first block of its parent lacks. */
+export function isAboutABreak(proposal: unknown): boolean {
+  const change = (proposal as NodeProposal | null | undefined)?.change;
+  return change === 'split' || change === 'join';
+}
+
 /** What happens to one proposal. */
 export type Outcome = 'accept' | 'reject';
 

@@ -261,15 +261,22 @@ func nodeProposal(n Node) (change, id string, ok bool) {
 	return change, id, change != "" && id != ""
 }
 
-// checkBreakProposal holds a proposed paragraph break, and one proposed to go, to a paragraph or
-// a heading that has a block before it.
-func checkBreakProposal(n Node, index int) error {
-	change, _, ok := nodeProposal(n)
+// cleanBreakProposal holds a proposed paragraph break, and one proposed to go, to a paragraph or a
+// heading. On the first block of its parent the proposal says nothing any more, because the block
+// before it went, so it is left out: refusing would refuse the whole text of everyone editing.
+func cleanBreakProposal(n *Node, index int) error {
+	change, _, ok := nodeProposal(*n)
 	if !ok || (change != ChangeSplit && change != ChangeJoin) {
 		return nil
 	}
-	if index == 0 || !slices.Contains(breakBlocks, n.Type) {
+	if !slices.Contains(breakBlocks, n.Type) {
 		return errors.New("a paragraph break can only be proposed between two paragraphs or headings")
+	}
+	if index == 0 {
+		delete(n.Attrs, AttrProposal)
+		if len(n.Attrs) == 0 {
+			n.Attrs = nil
+		}
 	}
 	return nil
 }

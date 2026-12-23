@@ -125,6 +125,7 @@ test('the row of tools has the order of the lines, and only the text style shows
     'Undo',
     'Redo',
     'History',
+    'Suggest changes',
     'Find',
     'Full width',
   ]);

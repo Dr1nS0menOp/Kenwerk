@@ -165,6 +165,7 @@ var tableOwners = map[string]string{
 	"page_version_authors":   "internal/collab",
 	"collab_documents":       "internal/collab",
 	"page_proposals":         "internal/proposals",
+	"page_proposal_texts":    "internal/proposals",
 	"saved_blocks":           "internal/savedblocks",
 
 	// templates, search, trash.
@@ -296,14 +297,16 @@ var crossings = map[crossing]int{
 	{"internal/app", "tool_connections"}: 2,
 
 	// attachments: file lists show the page, space and uploader; files hang on drafts and
-	// comments; removed files are queued for deletion in the same transaction (spec 032). The
+	// comments, and on the text people share on their page (spec 105); removed files are queued for deletion in the same transaction (spec 032). The
 	// quarantine of the virus scanner shows administrators the space and uploader of a file (spec 111).
-	{"internal/attachments", "comments"}:          1,
-	{"internal/attachments", "drafts"}:            1,
-	{"internal/attachments", "pages"}:             6,
-	{"internal/attachments", "spaces"}:            5,
-	{"internal/attachments", "storage_deletions"}: 6,
-	{"internal/attachments", "users"}:             6,
+	{"internal/attachments", "collab_documents"}:    1,
+	{"internal/attachments", "comments"}:            1,
+	{"internal/attachments", "drafts"}:              1,
+	{"internal/attachments", "page_proposal_texts"}: 1,
+	{"internal/attachments", "pages"}:               6,
+	{"internal/attachments", "spaces"}:              5,
+	{"internal/attachments", "storage_deletions"}:   6,
+	{"internal/attachments", "users"}:               6,
 
 	// automation: a rule matches pages, labels, groups and grants, and its runs name people. A person
 	// condition reads the groups of the few people it tests in one statement (spec 121, AU6). The
@@ -352,9 +355,12 @@ var crossings = map[crossing]int{
 	{"internal/blocks", "users"}:                16,
 	{"internal/blocks", "watches"}:              1,
 
-	// collab: the authors of a version are recorded only for a page that exists, and named.
-	{"internal/collab", "pages"}: 1,
-	{"internal/collab", "users"}: 1,
+	// collab: the authors of a version are recorded only for a page that exists, and named. A shared
+	// document that only repeats a version makes way for proposals shared without the service, which
+	// one join on the key of the version tells (spec 105, SG5).
+	{"internal/collab", "page_versions"}: 1,
+	{"internal/collab", "pages"}:         1,
+	{"internal/collab", "users"}:         1,
 
 	// comments: files named in a comment must be on the page, and the space of the page is
 	// audited; pages imports comments, so comments cannot call pages for these (ARC-036).

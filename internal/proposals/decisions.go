@@ -40,10 +40,13 @@ type ReportInput struct {
 
 // Decisions names the proposals a person accepted, rejected and withdrew.
 type Decisions struct {
-	Accept   []uuid.UUID
-	Reject   []uuid.UUID
-	Withdraw []uuid.UUID
+	Accept   []uuid.UUID `json:"accept"`
+	Reject   []uuid.UUID `json:"reject"`
+	Withdraw []uuid.UUID `json:"withdraw"`
 }
+
+// Check refuses lists no report may have: too long, or with an id in two of them.
+func (d Decisions) Check() error { return checkReport(&ReportInput{Decisions: d}) }
 
 // Counts says how many decisions of each kind a report recorded.
 type Counts struct {

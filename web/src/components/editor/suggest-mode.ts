@@ -11,7 +11,7 @@ import { Fragment, Slice, type Mark as PMMark, type Node as PMNode } from '@tipt
 import { Plugin, PluginKey, Selection, TextSelection, Transaction, type EditorState } from '@tiptap/pm/state';
 import { ReplaceStep, type Step } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
-import { PROPOSAL_ATTRIBUTE, PROPOSAL_MARKS, SUGGEST_SKIP } from './proposals';
+import { isAboutABreak, PROPOSAL_ATTRIBUTE, PROPOSAL_MARKS, SUGGEST_SKIP } from './proposals';
 import { changedRange, proposalOf, suggest, type Refusal } from './suggest';
 
 /** The most open proposals a page holds (spec 105, 2.14). */
@@ -210,6 +210,25 @@ export function markAppended(
   return tr.setMeta(SUGGEST_SKIP, true);
 }
 
+/**
+ * Takes the proposal of a paragraph break off a block that an edit made the first of its parent: there
+ * is no break before it any more. It is one step with that edit, so one Undo brings both back. What
+ * comes from the shared document is cleaned there, for everyone at once (shared-clean.ts).
+ */
+export function withoutStrandedBreaks(
+  transactions: readonly Transaction[],
+  state: EditorState,
+): Transaction | null {
+  if (!transactions.some((tr) => tr.docChanged) || transactions.some((tr) => tr.getMeta(ySyncPluginKey)))
+    return null;
+  const tr = state.tr;
+  state.doc.descendants((node, pos, _parent, index) => {
+    if (index === 0 && isAboutABreak(proposalOf(node))) tr.setNodeAttribute(pos, PROPOSAL_ATTRIBUTE, null);
+    return !node.isTextblock;
+  });
+  return tr.docChanged ? tr.setMeta(SUGGEST_SKIP, true) : null;
+}
+
 export const SuggestMode = Extension.create<object, SuggestStorage>({
   name: 'suggestMode',
   addStorage() {
@@ -256,6 +275,10 @@ export const SuggestMode = Extension.create<object, SuggestStorage>({
           const storage = editor.storage.suggestMode;
           return storage.on ? markAppended(transactions, state, storage) : null;
         },
+      }),
+      new Plugin({
+        key: new PluginKey('breaksHaveABlockBefore'),
+        appendTransaction: (transactions, _old, state) => withoutStrandedBreaks(transactions, state),
       }),
     ];
   },
