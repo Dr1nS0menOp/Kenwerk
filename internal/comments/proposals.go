@@ -179,6 +179,24 @@ func onProposal(ctx context.Context, q db.Querier, v row) (bool, error) {
 	return on, err
 }
 
+// titleInTrash names a comment in the trash of its space. The trash is read by people who run the
+// space, also by those who may not edit the page, so one on a proposal shows none of its words.
+func titleInTrash(ctx context.Context, q db.Querier, v row) (string, error) {
+	hidden, err := onProposal(ctx, q, v)
+	if err != nil || hidden {
+		return untitledComment, err
+	}
+	return trashTitle(v.Body), nil
+}
+
+// blankDecided takes the words out of the threads on decided proposals of a page: what one removed or
+// added may be the words that a removed version must take along. It gives the number of threads.
+func blankDecided(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (int, error) {
+	tag, err := tx.Exec(ctx, `UPDATE comments SET anchor = anchor - 'before' - 'after'
+		WHERE page_id = $1 AND proposal_id IS NOT NULL AND anchor ? 'outcome' AND (anchor ? 'before' OR anchor ? 'after')`, pageID)
+	return int(tag.RowsAffected()), err
+}
+
 func rootOf(v row) uuid.UUID {
 	if v.ParentID != nil {
 		return *v.ParentID

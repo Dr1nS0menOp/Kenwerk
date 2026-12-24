@@ -166,6 +166,7 @@ function Open({
   // Somebody else's proposals never come into view because those of the chosen person are all done.
   const people = authorsOf(of.list);
   if (by && !people.includes(by)) people.push(by);
+  const nameInList = (id: string) => (id === deciding.me ? t('suggest.youInList') : deciding.nameOf(id));
   const known = new Map(server.data?.proposals.map((p) => [p.id, p]) ?? []);
   const unshared = !of.together && !!server.data && shown.some((p) => !known.has(p.id));
   const canComment =
@@ -173,7 +174,7 @@ function Open({
   return (
     <>
       <div className="row proposals-choices">
-        <ByMenu people={people} by={by} nameOf={deciding.nameOf} onChange={setBy} />
+        <ByMenu people={people} by={by} nameOf={nameInList} onChange={setBy} />
         <Previews editor={of.editor} />
       </div>
       <ErrorNote error={server.error} />
@@ -301,7 +302,7 @@ function Rows({
   const tabStop = [stop, current, ids[0]].find((id) => id && ids.includes(id));
   const keys = (e: KeyboardEvent) => {
     if (!LIST_KEYS.includes(e.key)) return;
-    const items = Array.from(root.current?.querySelectorAll<HTMLElement>('.proposal-goto') ?? []);
+    const items = Array.from(root.current?.querySelectorAll<HTMLElement>('.history-entry') ?? []);
     const at = items.findIndex((item) => item.closest('li')?.contains(document.activeElement));
     const next = itemForKey(e.key, items, at);
     if (!next) return;
@@ -349,13 +350,13 @@ function OpenRow({
 }) {
   const { t } = useTranslation();
   const own = proposal.by === deciding.me;
-  const name = deciding.nameOf(proposal.by);
+  const name = own ? t('suggest.youInList') : deciding.nameOf(proposal.by);
   const comments = listed?.comments ?? 0;
   return (
     <div className="proposal-main" onFocus={onFocus}>
       <button
         type="button"
-        className="ghost history-entry proposal-goto"
+        className="ghost history-entry"
         tabIndex={tabIndex}
         aria-current={isCurrent || undefined}
         onClick={onGo}

@@ -577,14 +577,9 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, v.PageID, permissions.ActionCommentDelete, v.AuthorID); err != nil {
 			return err
 		}
-		title := trashTitle(v.Body)
-		// The trash shows titles to people who run the space, also those who may not edit the page.
-		hidden, err := onProposal(ctx, tx, v)
+		title, err := titleInTrash(ctx, tx, v)
 		if err != nil {
 			return err
-		}
-		if hidden {
-			title = untitledComment
 		}
 		item, err := trash.Add(ctx, tx, trash.Item{SpaceID: v.spaceID, ObjectType: trash.TypeComment, ObjectID: id,
 			Title: title, DeletedBy: c.UserID}, retention)
@@ -699,34 +694,38 @@ func scanAnchored(r pgx.CollectableRow) (anchored, error) {
 	return a, err
 }
 
+// quotingOnly names the threads of a page that quote words of one document and not of the other.
+func quotingOnly(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, removed, current document.Node) ([]uuid.UUID, error) {
+	rows, err := tx.Query(ctx, "SELECT id, anchor FROM comments WHERE page_id = $1 AND anchor ->> 'exact' IS NOT NULL", pageID)
+	if err != nil {
+		return nil, err
+	}
+	threads, err := pgx.CollectRows(rows, scanAnchored)
+	if err != nil {
+		return nil, err
+	}
+	quoting := []uuid.UUID{}
+	for _, t := range threads {
+		if document.HoldsQuote(removed, t.anchor.Exact) && !document.HoldsQuote(current, t.anchor.Exact) {
+			quoting = append(quoting, t.id)
+		}
+	}
+	return quoting, nil
+}
+
 // BlankQuotes takes the words of a removed version out of the threads that quote them.
 // An anchor copies text from the page, so otherwise the words live on after the version
 // is gone (SEC-407). The thread stays, and says its text is no longer in the page. Words
 // that are still in the current version stay too. Removing a version calls this.
 func BlankQuotes(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, removed, current document.Node) error {
-	rows, err := tx.Query(ctx, "SELECT id, anchor FROM comments WHERE page_id = $1 AND anchor ->> 'exact' IS NOT NULL", pageID)
+	blanked, err := quotingOnly(ctx, tx, pageID, removed, current)
 	if err != nil {
 		return err
 	}
-	threads, err := pgx.CollectRows(rows, scanAnchored)
-	if err != nil {
+	threadsBlanked, err := blankDecided(ctx, tx, pageID)
+	threadsBlanked += len(blanked)
+	if err != nil || threadsBlanked == 0 {
 		return err
-	}
-	blanked := []uuid.UUID{}
-	for _, t := range threads {
-		if document.HoldsQuote(removed, t.anchor.Exact) && !document.HoldsQuote(current, t.anchor.Exact) {
-			blanked = append(blanked, t.id)
-		}
-	}
-	// What a decided proposal removed or added may be the words that must go, so all of them go.
-	onDecided, err := tx.Exec(ctx, `UPDATE comments SET anchor = anchor - 'before' - 'after'
-		WHERE page_id = $1 AND proposal_id IS NOT NULL AND anchor ? 'outcome' AND (anchor ? 'before' OR anchor ? 'after')`, pageID)
-	if err != nil {
-		return err
-	}
-	threadsBlanked := len(blanked) + int(onDecided.RowsAffected())
-	if threadsBlanked == 0 {
-		return nil
 	}
 	if _, err := tx.Exec(ctx, "UPDATE comments SET anchor = anchor - 'exact' - 'prefix' - 'suffix' - 'offset' WHERE id = ANY($1)", blanked); err != nil {
 		return err

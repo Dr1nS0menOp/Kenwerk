@@ -5086,9 +5086,9 @@ mutate "an export holds the first comment on a proposal" internal/comments/propo
   's.replace("c.proposal_id IS NULL\n\tAND NOT EXISTS", "NOT EXISTS")' $app -run '^TestWhatLeavesTheInstallationHoldsNoThreadOnAProposal$'
 mutate "an export holds the answers in a thread on a proposal" internal/comments/proposals.go \
   's.replace("\n\tAND NOT EXISTS (SELECT 1 FROM comments pr WHERE pr.id = c.parent_id AND pr.proposal_id IS NOT NULL)", "")' $app -run '^TestWhatLeavesTheInstallationHoldsNoThreadOnAProposal$'
-mutate "the trash shows the words of a comment on a proposal" internal/comments/comments.go \
-  's.replace("\t\tif hidden {\n", "\t\tif false \x26\x26 hidden {\n")' $app -run '^TestTheTrashShowsNoWordsOfACommentOnAProposal$'
-mutate "a removed version lives on in a thread on a proposal" internal/comments/comments.go \
+mutate "the trash shows the words of a comment on a proposal" internal/comments/proposals.go \
+  's.replace("if err != nil || hidden {", "if err != nil || (false \x26\x26 hidden) {")' $app -run '^TestTheTrashShowsNoWordsOfACommentOnAProposal$'
+mutate "a removed version lives on in a thread on a proposal" internal/comments/proposals.go \
   's.replace("SET anchor = anchor - \x27before\x27 - \x27after\x27\n\t\tWHERE page_id = $1", "SET anchor = anchor\n\t\tWHERE page_id = $1")' $app -run '^TestRemovingAVersionTakesTheWordsOfDecidedProposals$'
 mutate "a removed version lives on in a decided proposal" internal/proposals/keeping.go \
   's.replace("SET before = \x27\x27, after = \x27\x27", "SET before = before, after = after")' $app -run '^TestRemovingAVersionTakesTheWordsOfDecidedProposals$'

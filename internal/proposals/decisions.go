@@ -179,12 +179,6 @@ func Report(ctx context.Context, tx pgx.Tx, r ReportInput) (Counts, error) {
 	if counts == (Counts{}) {
 		return counts, nil
 	}
-	if len(p.ended) > 0 {
-		change := comments.ProposalChange{PageID: r.PageID, SpaceID: space, Caller: &r.Caller}
-		if err := comments.ProposalsEnded(ctx, tx, change, p.ended); err != nil {
-			return Counts{}, err
-		}
-	}
 	return counts, p.record(ctx, tx, counts)
 }
 
@@ -304,9 +298,15 @@ func (o outcome) write(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return err
 }
 
-// record writes the audit events of a report, one per kind of decision that recorded any, and
-// one event for other modules. They hold ids and counts, never words (spec 105, section 8).
+// record lets the threads on the proposals follow, and writes the audit events of a report, one per
+// kind of decision that recorded any, and one event for other modules. They hold ids and counts, never words (spec 105, section 8).
 func (p *reporting) record(ctx context.Context, tx pgx.Tx, counts Counts) error {
+	if len(p.ended) > 0 {
+		change := comments.ProposalChange{PageID: p.PageID, SpaceID: p.space, Caller: &p.Caller}
+		if err := comments.ProposalsEnded(ctx, tx, change, p.ended); err != nil {
+			return err
+		}
+	}
 	for _, a := range p.acts {
 		if len(a.recorded) == 0 {
 			continue

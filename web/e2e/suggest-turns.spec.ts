@@ -394,7 +394,7 @@ test.describe('the Proposals panel', () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(`/pages/${target}/edit?panel=proposals`);
     const panel = page.getByRole('complementary', { name: 'Proposals' });
-    await panel.locator('.proposal-goto').click();
+    await panel.locator('.history-entry').click();
     await expect(panel).toHaveCount(0);
     await expect(page.getByRole('toolbar', { name: 'Proposal' })).toBeVisible();
     await expect(editor(page)).toBeFocused();

@@ -94,13 +94,14 @@ test('proposals wait in a live document too, and an accepted one is part of the 
   await page.keyboard.type(' Proposed.');
   const panel = page.getByRole('complementary', { name: 'Proposals' });
   await expect(panel.locator('.proposal-row')).toHaveCount(1);
+  const listed = async (state: string) => {
+    const res = await page.request.get(`/api/v1/pages/${id}/proposals?state=${state}`);
+    return ((await res.json()) as { proposals: { state: string }[] }).proposals.map((p) => p.state);
+  };
+  // One that was decided before the first store saw it leaves no record.
+  await expect.poll(() => listed('open'), SYNC).toEqual(['open']);
   await panel.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(page.locator('.prose.editing ins.diff-ins')).toHaveCount(0);
   await expect(page.locator('.prose.editing')).toHaveText('Start. Proposed.');
-  await expect
-    .poll(async () => {
-      const res = await page.request.get(`/api/v1/pages/${id}/proposals?state=decided`);
-      return ((await res.json()) as { proposals: { state: string }[] }).proposals.map((p) => p.state);
-    }, SYNC)
-    .toEqual(['accepted']);
+  await expect.poll(() => listed('decided'), SYNC).toEqual(['accepted']);
 });

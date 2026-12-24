@@ -106,18 +106,23 @@ func (s *Service) addProposals(ctx context.Context, items []Item) error {
 		return err
 	}
 	for n := range items {
-		i := &items[n]
-		if !aboutProposals(i.Type) {
-			continue
-		}
-		for _, id := range proposalsOf(*i) {
-			e := found[id]
-			if e.PageID == i.PageID && e.Before+e.After != "" && (e.Open || i.Type == TypeProposalsDecided) {
-				i.Proposals = append(i.Proposals, ProposalExcerpt{Before: e.Before, After: e.After})
-			}
+		if aboutProposals(items[n].Type) {
+			items[n].Proposals = excerptsFor(items[n], found)
 		}
 	}
 	return nil
+}
+
+// excerptsFor picks what a line shows of the proposals it names.
+func excerptsFor(i Item, found map[uuid.UUID]proposals.Excerpt) []ProposalExcerpt {
+	var out []ProposalExcerpt
+	for _, id := range proposalsOf(i) {
+		e := found[id]
+		if e.PageID == i.PageID && e.Before+e.After != "" && (e.Open || i.Type == TypeProposalsDecided) {
+			out = append(out, ProposalExcerpt{Before: e.Before, After: e.After})
+		}
+	}
+	return out
 }
 
 // proposalLines are the words of a mail about the proposals of a line.

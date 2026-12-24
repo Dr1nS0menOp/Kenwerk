@@ -2574,7 +2574,7 @@ test.describe('the look of every kind of screen', () => {
     await fixTimes(page);
     await picture(page, 'editor-proposals-panel');
     await checkAccessibility(page);
-    await panel.locator('.proposal-goto').filter({ hasText: 'opens at eight' }).click();
+    await panel.locator('.history-entry').filter({ hasText: 'opens at eight' }).click();
     await expect(page.getByRole('toolbar', { name: 'Proposal' })).toBeVisible();
     await picture(page, 'editor-proposal-card');
     await panel.getByRole('button', { name: '1 comment' }).click();
@@ -2597,6 +2597,17 @@ test.describe('the look of every kind of screen', () => {
     await fixTimes(dark);
     await picture(dark, 'editor-proposals-panel-narrow-dark');
     await dark.context().close();
+
+    const setup = await (
+      await browser.newContext({ baseURL: 'http://localhost:8080', viewport: { width: 1280, height: 720 } })
+    ).newPage();
+    await login(setup, ADMIN.email, ADMIN.password);
+    await setup.goto('/spaces/HANDBOOK/settings?section=statuses');
+    const starts = setup.getByRole('region', { name: 'Proposals' });
+    await expect(starts.getByRole('switch', { name: 'Edits start as proposals' })).toBeVisible();
+    await starts.scrollIntoViewIfNeeded();
+    await picture(setup, 'space-settings-proposals');
+    await setup.context().close();
     await api.delete(`/api/v1/pages/${id}`);
     await close();
   });

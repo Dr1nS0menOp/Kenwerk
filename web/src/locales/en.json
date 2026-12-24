@@ -5114,6 +5114,7 @@
     "kind_breakRemoved": "Removed paragraph break",
     "by": "{{kind}} by {{name}}",
     "you": "you",
+    "youInList": "You",
     "someone": "someone no longer here",
     "accept": "Accept",
     "reject": "Reject",

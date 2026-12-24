@@ -123,20 +123,23 @@ func (o *outcomes) add(state string, id uuid.UUID) {
 	}
 }
 
+// takeOutcomes takes, once, the proposals whose outcome can no longer change.
+const takeOutcomes = `WITH due AS (
+		SELECT id FROM page_proposals
+		WHERE outcome_told_at IS NULL AND state IN ('accepted', 'rejected', 'closed')
+		  AND decided_at <= now() - make_interval(secs => $1) AND decided_at > now() - make_interval(secs => $2)
+		ORDER BY decided_at, id LIMIT $3 FOR UPDATE SKIP LOCKED),
+	taken AS (UPDATE page_proposals p SET outcome_told_at = now() FROM due WHERE p.id = due.id
+		RETURNING p.id, p.page_id, p.author_id, p.state, p.decided_by, p.decided_at, p.closed_by)
+	SELECT id, page_id, author_id, state, COALESCE(decided_by, '00000000-0000-0000-0000-000000000000'),
+		state = 'closed' AND author_id = ANY (closed_by)
+	FROM taken ORDER BY decided_at, id`
+
 // tellOutcomes takes the proposals whose outcome is final and writes an event for each page, author
 // and decider. An author who was among the people editing when a proposal closed hears nothing of
 // that one: it may well have been their own doing.
 func tellOutcomes(ctx context.Context, tx pgx.Tx) (int, error) {
-	rows, err := tx.Query(ctx, `WITH due AS (
-			SELECT id FROM page_proposals
-			WHERE outcome_told_at IS NULL AND state IN ('accepted', 'rejected', 'closed')
-			  AND decided_at <= now() - make_interval(secs => $1) AND decided_at > now() - make_interval(secs => $2)
-			ORDER BY decided_at, id LIMIT $3 FOR UPDATE SKIP LOCKED),
-		taken AS (UPDATE page_proposals p SET outcome_told_at = now() FROM due WHERE p.id = due.id
-			RETURNING p.id, p.page_id, p.author_id, p.state, p.decided_by, p.decided_at, p.closed_by)
-		SELECT id, page_id, author_id, state, COALESCE(decided_by, '00000000-0000-0000-0000-000000000000'),
-			state = 'closed' AND author_id = ANY (closed_by)
-		FROM taken ORDER BY decided_at, id`, upgradeWithin.Seconds(), tellWithin.Seconds(), tellBatch)
+	rows, err := tx.Query(ctx, takeOutcomes, upgradeWithin.Seconds(), tellWithin.Seconds(), tellBatch)
 	if err != nil {
 		return 0, err
 	}
