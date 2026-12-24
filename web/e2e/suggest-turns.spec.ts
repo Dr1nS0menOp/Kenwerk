@@ -266,7 +266,7 @@ async function openPanel(page: Page, open: number) {
   const tool = page.getByRole('button', { name: `Proposals, ${open} open` });
   const more = row.getByRole('button', { name: 'More tools' });
   await expect(row).toBeVisible();
-  if (!(await tool.isVisible()) && (await more.isVisible())) await more.click();
+  if ((await more.isVisible()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
   await tool.click();
   const panel = page.getByRole('complementary', { name: 'Proposals' });
   await expect(panel).toBeVisible();

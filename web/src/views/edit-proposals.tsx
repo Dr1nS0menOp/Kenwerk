@@ -470,14 +470,15 @@ function Talk({ of, id, onBack }: { of: ProposalsOf; id: string; onBack: () => v
   const { page } = of;
   const q = useQuery(commentsQuery(page.id, 'oldest'));
   const server = useListedProposals(page.id, of.together ? of.list : []);
-  const refresh = async () => {
-    await client.invalidateQueries({ queryKey: commentsKey(page.id) });
-    await client.invalidateQueries({ queryKey: ['proposals', page.id] });
-  };
   const post = useMutation({
-    mutationFn: (body: Json) =>
+    mutationFn: ({ body }: { body: Json; clear: () => void }) =>
       api.post(`/pages/${page.id}/comments`, { body, anchor: { kind: 'proposal', proposal_id: id } }),
-    onSuccess: refresh,
+    // The box is emptied first: once the list is read again, the thread stands in its place.
+    onSuccess: async (_made, { clear }) => {
+      clear();
+      await client.invalidateQueries({ queryKey: commentsKey(page.id) });
+      await client.invalidateQueries({ queryKey: ['proposals', page.id] });
+    },
   });
   if (q.isPending || server.isPending) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
@@ -512,7 +513,7 @@ function Talk({ of, id, onBack }: { of: ProposalsOf; id: string; onBack: () => v
           busy={post.isPending}
           autoFocus
           canAttach={page.can['attachment.add']}
-          onSubmit={(body, clear) => post.mutate(body, { onSuccess: clear })}
+          onSubmit={(body, clear) => post.mutate({ body, clear })}
           onCancel={onBack}
         />
       ) : (

@@ -66,6 +66,7 @@ Wave CI2a (spec 125) built EXC-093, EXC-094, SEC-356 and SEC-357, which were new
 
 Wave SG5 (spec 105) built COL-139, which was new, and EDT-224, which was partly: suggest mode works with and without the editing service. So two more built, one less partly and one less new: of the 1866 lines 1140 are built, 128 partly and 369 new (counted from the sentence above).
 Wave CR2 (spec 127) built ORG-088 and parts of EDT-067 and ORG-087: smart links and the preview gateway. One more built, two more partly and three fewer new: of the 1866 lines 1141 are built, 130 partly and 366 new (counted from the sentence above).
+Wave SG4 (spec 105) built EDT-232, EDT-235, SPC-162 and COL-136 to COL-138, which were new, and EDT-233, EDT-234 and PAG-168, which were partly, and part of COL-135: the Proposals panel, its keys, the comments and notifications about proposals, and the space's setting. So nine more built, two fewer partly and seven fewer new: of the 1866 lines 1150 are built, 128 partly and 359 new (counted from the sentence above).
 
 ## Words we use
 

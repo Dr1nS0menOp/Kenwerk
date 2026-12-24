@@ -3,6 +3,13 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+### Added: the Proposals panel, comments on proposals, and hearing of them (spec 105, wave SG4)
+- **Proposals** beside History lists what waits in the text and what was decided in the last 90 days, with a filter by person, two previews, and Accept all and Reject all for what it shows. F8 and Shift F8 go from one proposal to the next, Ctrl F8 turns Suggest changes on or off
+- **A comment on a proposal** starts a thread for the people who may edit the page. Readers never see it, and it is in no export. The decision resolves it
+- **Notifications:** the owner and the watchers who may edit hear of proposals once they stood for five minutes, and an author hears what became of theirs. Both start in the digest
+- **Edits start as proposals** in the settings of a space, under Statuses and approvals, opens the editor with Suggest changes on
+- Upgrade impact: two migrations add columns, a constraint and an index and run by themselves. Decided proposals older than 90 days are removed once a day
+
 ### Added: live documents (spec 127, wave CR3)
 - A page that needs no publishing. People write together, a version is made by itself two minutes after the last change (at the latest every fifteen minutes), and readers see it without joining the editing service. Watchers hear of it at most once an hour, and webhooks, rules and the feed hear an hourly digest (page.live_digest). Old automatic versions are thinned to one a day after a week and one a week after ninety days; versions a person made stay. A page can be turned into a live document and back. It needs the service for editing together and is not offered under document control.
 - Upgrade impact: where the service for editing together is used, update its image first, before the nodes ([upgrade.md](docs/operations/upgrade.md)). Without that service there is nothing to do. Two migrations add columns, a table and an index. Automatic versions start once every node runs this release

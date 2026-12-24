@@ -48,6 +48,7 @@ Each sheet in the next chapters says which of these apply.
 | NATS stream | 7 days | Code | built |
 | Audit log | For ever, until pruned with the owner's role | Administrator policy, operator action | built, pruning wave F |
 | Notifications | 90 days | Code | wave C |
+| Decided proposals | 90 days, then only the audit log says who decided, without the words (spec 105) | Code | built |
 | Exports | 24 hours | Code | wave G |
 | Analytics days | 1 year by default | Administrator | wave H |
 | Analytics hashes and salt | Until the day closes | Code | wave H |

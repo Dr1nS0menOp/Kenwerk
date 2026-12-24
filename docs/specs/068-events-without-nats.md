@@ -63,8 +63,8 @@ module is also an event.
 | Module | Event types |
 |---|---|
 | pages | `<action>` for page changes (`page.created`, `page.published`, `page.moved`, `page.archived`, `page.trashed`, `page.labelled`, `page.stage_changed`, `page.owner_changed`, `page.withdrawn`, `page.controlled`, `page.version_removed`, `space.workflow_set`, `space.labels_fixed`, `space.label_renamed`, `space.stages_changed`, `space.review_changed`, `space.content_action`, `space.approval_rule_changed` and others), `page.approval_asked`, `page.approved`, `page.review_due`, `page.schedule_failed`, `page.draft_expiring`, `page.purged` |
-| proposals | `proposal.made`, `proposal.decided`, `proposal.dropped` |
-| comments | `<action>` (`comment.created`, `comment.edited`, …), `reaction.added` and the other reaction actions, `comment.purged`, `comment.quote_blanked` |
+| proposals | `proposal.made`, `proposal.decided`, `proposal.dropped`, `proposal.announced`, `proposal.told` |
+| comments | `<action>` (`comment.created`, `comment.edited`, …), `reaction.added` and the other reaction actions, `comment.purged`, `comment.quote_blanked`, `comment.resolved_with_proposal`, `comment.reopened_with_proposal` |
 | attachments | `attachment.uploaded`, `attachment.trashed`, `attachment.restored`, `attachment.purged`, version actions |
 | spaces | `<action>` (`space.created`, `space.archived`, `space.trashed`, `space.purged`, …), personal space actions |
 | permissions, sharing | `permission.*`, `restriction.*`, `page.shared`, `access.requested`, `access.allowed`, `access.refused`, `access.recovered`, invitation actions |
