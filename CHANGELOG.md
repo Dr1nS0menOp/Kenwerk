@@ -3,6 +3,20 @@
 Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
+
+## 0.2.2 (2026-12-24)
+The fourth public test release of Kenwerk, made before 1.0. Like the releases before it, it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)).
+
+**If you run the service for editing together (`collab`), update its image first, before the nodes** ([upgrade.md](docs/operations/upgrade.md)).
+
+**Read before you upgrade:**
+- **Upgrade all nodes together** if rules send messages about comments or files: what this release says about who hears of them holds on updated nodes only
+- **Act if** something else on the machine or in the container uses port 8081 of `127.0.0.1`: set another address in `KENWERK_WOPI_ADDR`
+- **Do not start a read from a Confluence Cloud site** until every node runs this release
+- Migrations up to 0130 run by themselves. They only add to the database
+
+**Also fixed:** the Helm chart of this release can be installed from the registry again. The charts of 0.2.0 and 0.2.1 were only on their release pages.
+
 ### Added: live documents (spec 127, wave CR3)
 - A page that needs no publishing. People write together, a version is made by itself two minutes after the last change (at the latest every fifteen minutes), and readers see it without joining the editing service. Watchers hear of it at most once an hour, and webhooks, rules and the feed hear an hourly digest (page.live_digest). Old automatic versions are thinned to one a day after a week and one a week after ninety days; versions a person made stay. A page can be turned into a live document and back. It needs the service for editing together and is not offered under document control.
 - Upgrade impact: where the service for editing together is used, update its image first, before the nodes ([upgrade.md](docs/operations/upgrade.md)). Without that service there is nothing to do. Two migrations add columns, a table and an index. Automatic versions start once every node runs this release
