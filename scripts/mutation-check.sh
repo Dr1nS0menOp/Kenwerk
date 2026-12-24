@@ -120,6 +120,8 @@ needed() {
   dir=$(dirname "${files[i]}")
   [ "${kinds[i]}" = web ] && dir="web/$dir"
   [ "${kinds[i]}" = collab ] && dir="collab/$dir"
+  # A file at the top of its folder has the folder ".", which no changed path names.
+  dir=${dir%/.}
   local -a args
   eval "args=(${argv[i]})"
   while IFS= read -r path; do
@@ -164,7 +166,7 @@ run_collab() {
   fi
   local -a args
   eval "args=(${argv[i]})"
-  if (cd "$dir/collab" && timeout 300 node --test "${args[@]}" >"$dir/out.txt" 2>&1); then
+  if (cd "$dir/collab" && timeout 300 node --test --test-reporter=tap "${args[@]}" >"$dir/out.txt" 2>&1); then
     echo "MISSED  ${names[i]}"
   elif grep -a -q -E '^# fail [1-9]' "$dir/out.txt"; then
     echo "caught  ${names[i]}"
@@ -426,7 +428,7 @@ mutate "others can read unpublished pages" internal/permissions/evaluate.go \
   's.replace(`p.Status != "draft" || p.CreatedBy == in.User.ID, true)`, "true, true)")' $perms
 mutate "SQL: restrictions hide nothing" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("HAVING NOT bool_or(", "HAVING false AND NOT bool_or(")' $perms
-mutate "SQL: guests count as all members" internal/db/migrations/0010_people.sql \
+mutate "SQL: guests count as all members" internal/db/migrations/0078_credential_limits.sql \
   's.replace(`(g.subject_type = '"'"'all_members'"'"' AND x.type = '"'"'member'"'"')`, `(g.subject_type = '"'"'all_members'"'"')`)' $perms
 mutate "reading a page skips the check" internal/pages/pages.go \
   's.replace("\tviewErr := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil)\n", "\tviewErr := error(nil)\n")' $app -run '^(TestADatabaseOnlyOpensForThoseWhoMaySeeIt|TestANamedApproverCanReadAnUnpublishedPage|TestAPageTheAccountCannotSeeStopsTheRun|TestARestoreBelowAnArchivedPageCannotDropARestriction|TestAdministratorsHaveNoContentAccessUntilRecovery|TestAllowingAccessNamesEveryLevelAndNeedsThemAll|TestAnApprovedInvitationGoesThroughTheQueueWithoutTheContent|TestAskingForAccessReachesSomeoneWhoMayGrantIt|TestDeleteRestoreAndPurge|TestDeletingAPageTakesArchivedPagesBelowItAlong|TestDeletingAParentAloneIsRefusedSoNothingFallsOpen|TestEveryObjectRouteIsProtected|TestGroups|TestMoveToAnotherSpaceTakesTheBranchAlong|TestRestrictionsAcrossTreeSearchFavouritesAndExport|TestSeveralWordFilesWaitUnderARestrictedPage|TestSharingOnlyNotifies|TestSpaceKeepsAnAdministratorAndGuestsAreNotMembers|TestStarterTemplatesAreThereAndCanBeHidden|TestUnpublishedPageIsPrivate)$'
@@ -4228,8 +4230,8 @@ mutate "the installation's key still verifies after the change" internal/audit/k
   's.replace("\t\tkey = e.public\n", "\t\t_ = e.public\n")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
 mutate "an anchor of a stranger's key passes" internal/audit/checkpoint.go \
   's.replace("if !c.knows(a.publicKey) {", "if false {")' ./internal/audit/ -run TestAnAnchorFollowsTheKeysOfTheChain
-mutate "the database takes a checkpoint of a key no longer in force" internal/db/migrations/0055_worker_keys_and_restore_codes.sql \
-  's.replace("IF in_force IS NOT NULL AND in_force <> NEW.public_key THEN", "IF false THEN")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
+mutate "the database takes a checkpoint of a key no longer in force" internal/db/migrations/0092_post_quantum.sql \
+  's.replace("IF in_force IS NOT NULL AND in_force <> NEW.public_key THEN", "IF false THEN")' ./internal/audit/ -run '^(TestEd25519SignsNothingAfterTheSwitch|TestTheInstallationKeySignsNothingAfterTheChange)$'
 mutate "a change of key leaves no record" internal/audit/keychain.go \
   's.replace("ActorID: \"backup\", Action: checkpointKeyChangedAction,", "ActorID: \"backup\", Action: \"audit.other\",")' ./internal/audit/ -run TestCheckpointsVerifyAcrossTheChangeOfKey
 mutate "a change of key lands on a signed position" internal/audit/keychain.go \
@@ -4489,7 +4491,7 @@ mutate "a silent run tells watchers" internal/notify/releases.go \
 mutate "the feed shows one item per page" internal/feed/feed.go \
   's.replace("\t\t  AND NOT ` + byRun(\"v\") + `\n", "\n")' $app -run '^TestARunIsOneFeedItemAndOneNotificationPerPerson$'
 mutate "a released task list makes task rows" internal/pages/pages.go \
-  's.replace("\tif in.version.Released {\n", "\tif false \x26\x26 in.version.Released {\n")' $app -run '^TestARunIsOneFeedItemAndOneNotificationPerPerson$'
+  's.replace("\tif in.version.Released {\n", "\tif false \x26\x26 in.version.Released {\n")' $app -run '^TestAReleaseOfOnePageMakesNoTaskRowsOnItsTwin$'
 mutate "the consistency check reports nothing" internal/publishing/check.go \
   's.replace("\tout.Found = append(out.Found, items...)", "\tout.Found = append(out.Found, items[:0]...)")' $app -run '^TestTheConsistencyCheckFindsAndFixesWhatDrifted$'
 mutate "the consistency check fixes what it only looks at" internal/publishing/check.go \

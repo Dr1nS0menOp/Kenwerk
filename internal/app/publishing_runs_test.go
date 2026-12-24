@@ -694,6 +694,25 @@ func TestTheConsistencyCheckFindsAndFixesWhatDrifted(t *testing.T) {
 	w.rel.want(http.StatusForbidden, "POST", base, map[string]any{})
 }
 
+// A release of one page writes its twin by another path than a run of many, and that path keeps no
+// task rows on the twin either (PUB-817).
+func TestAReleaseOfOnePageMakesNoTaskRowsOnItsTwin(t *testing.T) {
+	e := newEnv(t)
+	w := newPubWorld(e, "ONE")
+	page := w.page(w.writer, w.draftHome, "Note", "x")
+	w.edit(w.writer, page, "Note", docOf(map[string]any{"type": "taskList", "content": []any{map[string]any{"type": "taskItem",
+		"attrs": map[string]any{"checked": false}, "content": []any{paraOf(textOf("a task in a twin"))}}}}))
+	w.release(w.admin, page, "first")
+
+	rows := func(id string) int { return e.count("SELECT count(*) FROM page_tasks WHERE page_id = $1", id) }
+	if n := rows(page); n != 1 {
+		t.Fatalf("the draft has %d task rows", n)
+	}
+	if n := rows(w.twin(page)); n != 0 {
+		t.Fatalf("a released task list made %d task rows", n)
+	}
+}
+
 // TestARunIsOneFeedItemAndOneNotificationPerPerson is PUB-810, PUB-813, PUB-815, PUB-817,
 // PUB-818, PUB-821 and PUB-822.
 func TestARunIsOneFeedItemAndOneNotificationPerPerson(t *testing.T) {

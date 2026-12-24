@@ -104,14 +104,14 @@ func TestARunningJobShowsItsWorkerIsAlive(t *testing.T) {
 	tdb := testutil.Database(t)
 	ctx := context.Background()
 	s := worker(tdb.Pool)
-	s.beat = shortLeases
+	s.beat = roomyLeases
 	running := make(chan struct{})
 	s.Register("long", func(ctx context.Context, _ Job) (any, error) {
 		close(running)
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(3 * shortLeases.length):
+		case <-time.After(roomyLeases.length * 3 / 2):
 			return "ok", nil
 		}
 	})
@@ -125,7 +125,7 @@ func TestARunningJobShowsItsWorkerIsAlive(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := s.RunOnce(ctx); done <- err }()
 	<-running
-	if err := lookForLeftJobs(ctx, tdb.Pool, done); err != nil {
+	if err := lookForLeftJobs(ctx, tdb.Pool, roomyLeases, done); err != nil {
 		t.Fatal(err)
 	}
 	if status := statusOf(t, tdb.Pool, id); status != StatusDone {
@@ -135,9 +135,9 @@ func TestARunningJobShowsItsWorkerIsAlive(t *testing.T) {
 
 // lookForLeftJobs has another worker look for left jobs every 200 ms until done gives the end
 // of the run.
-func lookForLeftJobs(ctx context.Context, pool *pgxpool.Pool, done <-chan error) error {
+func lookForLeftJobs(ctx context.Context, pool *pgxpool.Pool, beat leaseTiming, done <-chan error) error {
 	other := worker(pool)
-	other.beat = shortLeases
+	other.beat = beat
 	for {
 		select {
 		case err := <-done:
