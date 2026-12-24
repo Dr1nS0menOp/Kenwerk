@@ -413,3 +413,67 @@ func TestEditsStartAsProposalsWhereTheSpaceSaysSo(t *testing.T) {
 		t.Fatal("still off")
 	}
 }
+
+func TestADecisionThatWaitsForItsStoreKeepsTheProposal(t *testing.T) {
+	c := newCollabTeam(t)
+	c.mustStore(proposedText(c.editor.id, proposalID(1)), c.editor.id)
+	c.decide(c.writer("bruno@example.com"), []string{proposalID(1)}, nil, nil)
+	c.e.proposalsAged("91 days")
+	if err := c.e.app.Proposals().Purge(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	c.e.wantRows(1, "SELECT count(*) FROM page_proposals WHERE id = $1", proposalID(1))
+}
+
+func TestAThreadThatAPersonOpenedAgainStaysOpen(t *testing.T) {
+	c := newCollabTeam(t)
+	bruno := c.writer("bruno@example.com")
+	c.mustStore(proposedText(c.editor.id, proposalID(1)), c.editor.id)
+	thread := bruno.commentOn(c.page, proposalID(1), "why")
+	c.mustStore(para("Start. word01 "), bruno.id)
+	c.e.wantThread(thread, "resolved", "closed")
+	c.editor.ok("POST", "/api/v1/comments/"+thread+"/reopen", nil)
+	c.decide(bruno, []string{proposalID(1)}, nil, nil)
+	c.e.wantThread(thread, "open", "accepted")
+}
+
+func TestAnAnnouncementShowsOnlyWhatStillWaits(t *testing.T) {
+	p := newTurns(t)
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id), added(proposalID(2), p.anna.id))))
+	p.e.proposalsAged("6 minutes")
+	p.e.tellProposals()
+	p.share(p.bruno, sharing(1, 1, proposing(added(proposalID(2), p.anna.id)), "proposal_decisions", deciding(nil, []string{proposalID(1)})))
+	if shown := mustJSON(t, p.owner.line("proposals_made")["proposals"]); strings.Contains(shown, "word01") || !strings.Contains(shown, "word02") {
+		t.Fatalf("shown: %s", shown)
+	}
+}
+
+func TestRemovingAVersionTakesTheWordsOfDecidedProposals(t *testing.T) {
+	p := newTurns(t)
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id), added(proposalID(2), p.anna.id))))
+	p.bruno.commentOn(p.page, proposalID(1), "why")
+	p.share(p.bruno, sharing(1, 1, proposing(added(proposalID(2), p.anna.id)), "proposal_decisions", deciding(nil, []string{proposalID(1)})))
+	// A word that is proposed to go is still published, so this makes version 2.
+	p.share(p.owner, sharing(1, 2, proposing(added(proposalID(2), p.anna.id), removed(proposalID(3), p.owner.id))))
+	p.wantVersions(2)
+	admin(p.e).ok("DELETE", "/api/v1/admin/pages/"+p.page+"/versions/1", map[string]any{"reason": "A leaked password"})
+	p.e.wantRows(1, "SELECT count(*) FROM page_proposals WHERE id = $1 AND before = '' AND after = ''", proposalID(1))
+	p.e.wantRows(1, "SELECT count(*) FROM page_proposals WHERE id = $1 AND after <> ''", proposalID(2))
+	if _, out := p.bruno.do("GET", "/api/v1/pages/"+p.page+"/comments", nil); strings.Contains(out, "word01") || !strings.Contains(out, "why") {
+		t.Fatalf("thread: %s", out)
+	}
+}
+
+func TestNoWebhookTellsOfACommentOnAProposal(t *testing.T) {
+	e, owner, space, page, r := hookTeam(t)
+	setSuggestMode(admin(e), true)
+	owner.ok("POST", "/api/v1/spaces/"+space+"/webhooks", map[string]any{"address": r.URL, "events": []string{"comment.created"}})
+	owner.ok("POST", "/api/v1/pages/"+page+"/publish", sharing(1, 0, proposing(added(proposalID(1), owner.id))))
+	thread := owner.commentOn(page, proposalID(1), "between editors")
+	owner.replyTo(page, thread, "also")
+	owner.comment(page, "for everyone")
+	e.sendHooks()
+	if len(r.requests) != 1 {
+		t.Fatalf("%d requests, want the one of the comment for everyone", len(r.requests))
+	}
+}

@@ -35,6 +35,8 @@ type Tab = (typeof TABS)[number];
 const DECIDED_PER_LOAD = 50;
 const LIST_KEYS = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
 const ARROW_ICON_SIZE = 14;
+/** A panel that takes more than this part of the window hides the text it is about. */
+const COVERS_FROM = 0.5;
 
 /** What the panel works on: the page, its editor with the open proposals, and how deciding goes. */
 export interface ProposalsOf {
@@ -56,6 +58,7 @@ export function ProposalsPanel({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [tab, setTab] = useState<Tab>('open');
   const [talk, setTalk] = useState(talkAbout);
@@ -74,6 +77,17 @@ export function ProposalsPanel({
     };
   }, []);
 
+  // On a narrow window the panel lies over the text, so it makes way for the proposal. Closing gives
+  // the focus back to the tool first, and only then does the text take it.
+  const show = (p: ListedInText) => {
+    const covers = (panel.current?.offsetWidth ?? 0) > window.innerWidth * COVERS_FROM;
+    if (!covers) return goTo(of.editor, p);
+    onClose();
+    setTimeout(() => {
+      if (!of.editor.isDestroyed) goTo(of.editor, p);
+    });
+  };
+
   // Only inside the panel: in the text, Escape belongs to the editor (it goes to the row).
   const keys = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -83,7 +97,12 @@ export function ProposalsPanel({
   };
 
   return createPortal(
-    <aside className="details-panel history-panel" aria-labelledby="proposals-title" onKeyDown={keys}>
+    <aside
+      ref={panel}
+      className="details-panel history-panel"
+      aria-labelledby="proposals-title"
+      onKeyDown={keys}
+    >
       <header className="dialog-head">
         <h2 id="proposals-title" ref={heading} tabIndex={-1}>
           {t('suggest.panel')}
@@ -112,7 +131,7 @@ export function ProposalsPanel({
           />
           <div id="proposals-list" role="tabpanel" aria-label={t(`suggest.tab_${tab}`)}>
             {tab === 'decided' && <Decided pageId={of.page.id} />}
-            {tab === 'open' && deciding && <Open of={of} deciding={deciding} onTalk={setTalk} />}
+            {tab === 'open' && deciding && <Open of={of} deciding={deciding} onGo={show} onTalk={setTalk} />}
           </div>
         </>
       )}
@@ -130,10 +149,12 @@ interface Asked {
 function Open({
   of,
   deciding,
+  onGo,
   onTalk,
 }: {
   of: ProposalsOf;
   deciding: Deciding;
+  onGo: (p: ListedInText) => void;
   onTalk: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -163,6 +184,7 @@ function Open({
         list={shown}
         known={known}
         deciding={deciding}
+        onGo={onGo}
         onTalk={canComment ? onTalk : undefined}
       />
       {shown.length > 0 && (
@@ -262,12 +284,14 @@ function Rows({
   list,
   known,
   deciding,
+  onGo,
   onTalk,
 }: {
   editor: Editor;
   list: readonly ListedInText[];
   known: ReadonlyMap<string, ListedProposal>;
   deciding: Deciding;
+  onGo: (p: ListedInText) => void;
   onTalk?: (id: string) => void;
 }) {
   const root = useRef<HTMLUListElement>(null);
@@ -295,7 +319,7 @@ function Rows({
             isCurrent={p.id === current}
             tabIndex={p.id === tabStop ? 0 : -1}
             onFocus={() => setStop(p.id)}
-            onGo={() => goTo(editor, p)}
+            onGo={() => onGo(p)}
             onTalk={onTalk && known.has(p.id) ? () => onTalk(p.id) : undefined}
           />
         </li>

@@ -71,3 +71,36 @@ test('a page with unpublished text is turned into a live document only after a s
   await expect(page.locator('.page-actions').getByText('Live', { exact: true })).toBeVisible();
   await expect(page.locator('article.page')).toContainText('and more');
 });
+
+test('proposals wait in a live document too, and an accepted one is part of the text for everyone', async ({
+  page,
+}) => {
+  const space = await newSpace(page, 'Proposed');
+  const id = await publishedPage(page, space.id, 'Agenda', 'Start.');
+  await page.goto(`/pages/${id}`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Convert' }).click();
+  await page.getByRole('menuitem', { name: 'Live document' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Turn into live document' });
+  await dialog.getByRole('button', { name: 'Turn into live document' }).click();
+  await expect(page.locator('.page-actions').getByText('Live', { exact: true })).toBeVisible();
+
+  await page.goto(`/pages/${id}/edit?panel=proposals`);
+  await expect(page.getByText('Saved for everyone')).toBeVisible(SYNC);
+  await page.locator('.prose.editing').click();
+  await page.keyboard.press('Control+F8');
+  await expect(page.locator('.edit-bar').getByText('Suggesting', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' Proposed.');
+  const panel = page.getByRole('complementary', { name: 'Proposals' });
+  await expect(panel.locator('.proposal-row')).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(page.locator('.prose.editing ins.diff-ins')).toHaveCount(0);
+  await expect(page.locator('.prose.editing')).toHaveText('Start. Proposed.');
+  await expect
+    .poll(async () => {
+      const res = await page.request.get(`/api/v1/pages/${id}/proposals?state=decided`);
+      return ((await res.json()) as { proposals: { state: string }[] }).proposals.map((p) => p.state);
+    }, SYNC)
+    .toEqual(['accepted']);
+});

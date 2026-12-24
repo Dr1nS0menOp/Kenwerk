@@ -5067,6 +5067,63 @@ mutate "a proposed break with nothing before it stays" internal/document/proposa
   's.replace("if index == 0 {\n\t\tdelete(n.Attrs, AttrProposal)", "if false {\n\t\tdelete(n.Attrs, AttrProposal)")' ./internal/document/ -run '^TestABreakWithNothingBeforeItAnyMoreIsLeftOutAndTheTextIsTaken$'
 mutate "a decision about words that changed since is taken" internal/pages/share_proposals.go \
   's.replace("if h.changedSince(p.ID) {\n\t\treturn true", "if false {\n\t\treturn true")' $app -run '^TestADecisionAboutWordsThatChangedSinceIsAskedAgain$'
+# Suggest mode, talking and telling (spec 105, wave SG4): a thread on a proposal is for people who may
+# edit, for good, and leaves the installation nowhere; people hear of proposals once, after they stood
+# for a while, and only while they may edit; decided proposals go after 90 days.
+mutate "a thread on a proposal is open to readers" internal/comments/proposals.go \
+  's.replace("return placement{editorsOnly: true, proposalBy", "return placement{editorsOnly: false, proposalBy")' $app -run '^TestAThreadOnAProposalIsNotShownToAReader$'
+mutate "someone who may not edit comments on a proposal" internal/comments/proposals.go \
+  's.replace("s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil)", "s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.ActionPageView, uuid.Nil)")' $app -run '^TestOnlySomeoneWhoMayEditCommentsOnAProposal$'
+mutate "a thread starts on a proposal of another page" internal/proposals/threads.go \
+  's.replace("WHERE id = $1 AND page_id = $2 FOR SHARE", "WHERE id = $1 AND $2::uuid IS NOT NULL FOR SHARE")' $app -run '^TestOnlySomeoneWhoMayEditCommentsOnAProposal$'
+mutate "a thread starts on a proposal that was decided" internal/proposals/threads.go \
+  's.replace("if err == nil \x26\x26 state != stateOpen {", "if false {")' $app -run '^TestAThreadStartsOnlyOnAnOpenProposal$'
+mutate "a thread that a person opened again is resolved once more" internal/comments/proposals.go \
+  's.replace("status = CASE WHEN NOT c.anchor ? \x27outcome\x27 THEN \x27resolved\x27 ELSE c.status END", "status = \x27resolved\x27")' $app -run '^TestAThreadThatAPersonOpenedAgainStaysOpen$'
+mutate "an Undo opens a thread that a person resolved" internal/comments/proposals.go \
+  's.replace("status = CASE WHEN anchor ? \x27resolved_by_outcome\x27 THEN \x27open\x27 ELSE status END", "status = \x27open\x27")' $app -run '^TestAnUndoOpensTheThreadsThatTheDecisionResolved$'
+mutate "an export holds the first comment on a proposal" internal/comments/proposals.go \
+  's.replace("c.proposal_id IS NULL\n\tAND NOT EXISTS", "NOT EXISTS")' $app -run '^TestWhatLeavesTheInstallationHoldsNoThreadOnAProposal$'
+mutate "an export holds the answers in a thread on a proposal" internal/comments/proposals.go \
+  's.replace("\n\tAND NOT EXISTS (SELECT 1 FROM comments pr WHERE pr.id = c.parent_id AND pr.proposal_id IS NOT NULL)", "")' $app -run '^TestWhatLeavesTheInstallationHoldsNoThreadOnAProposal$'
+mutate "the trash shows the words of a comment on a proposal" internal/comments/comments.go \
+  's.replace("\t\tif hidden {\n", "\t\tif false \x26\x26 hidden {\n")' $app -run '^TestTheTrashShowsNoWordsOfACommentOnAProposal$'
+mutate "a removed version lives on in a thread on a proposal" internal/comments/comments.go \
+  's.replace("SET anchor = anchor - \x27before\x27 - \x27after\x27\n\t\tWHERE page_id = $1", "SET anchor = anchor\n\t\tWHERE page_id = $1")' $app -run '^TestRemovingAVersionTakesTheWordsOfDecidedProposals$'
+mutate "a removed version lives on in a decided proposal" internal/proposals/keeping.go \
+  's.replace("SET before = \x27\x27, after = \x27\x27", "SET before = before, after = after")' $app -run '^TestRemovingAVersionTakesTheWordsOfDecidedProposals$'
+mutate "a webhook tells of a comment on a proposal" internal/webhooks/webhooks.go \
+  's.replace("err != nil || payload.ProposalBy != nil {", "err != nil {")' $app -run '^TestNoWebhookTellsOfACommentOnAProposal$'
+mutate "watchers hear of the talk about a proposal" internal/notify/fanout.go \
+  's.replace("if p.ProposalBy != nil {", "if false {")' $app -run '^TestACommentOnAProposalReachesItsAuthorAndTheThread$'
+mutate "someone who may not edit hears of proposals" internal/notify/proposals.go \
+  's.replace("Event: event, NeedsEdit: true,\n", "Event: event,\n")' $app -run '^(TestProposalsAreAnnouncedOnceAfterFiveMinutes|TestAPersonWhoLostTheRightToEditHearsNothingOfAProposal)$'
+mutate "an author who lost the right to edit hears of a decision" internal/notify/proposals.go \
+  's.replace("Event: event, NeedsEdit: true, Data", "Event: event, Data")' $app -run '^TestAPersonWhoLostTheRightToEditHearsNothingOfAProposal$'
+mutate "an announcement shows a proposal that was decided" internal/notify/proposals.go \
+  's.replace(" \x26\x26 (e.Open || i.Type == TypeProposalsDecided) {", " {")' $app -run '^TestAnAnnouncementShowsOnlyWhatStillWaits$'
+mutate "proposals are announced at once" internal/proposals/announce.go \
+  's.replace("created_at \x3c= now() - make_interval(secs => $1)", "$1::float8 IS NOT NULL")' $app -run '^TestProposalsAreAnnouncedOnceAfterFiveMinutes$'
+mutate "proposals of days ago are announced" internal/proposals/announce.go \
+  's.replace("created_at > now() - make_interval(secs => $2)", "$2::float8 IS NOT NULL")' $app -run '^TestOldProposalsAreNotAnnouncedWhenThePartComesOn$'
+mutate "proposals are announced while the part is off" internal/proposals/announce.go \
+  's.replace("if err != nil || !on {", "if err != nil || (false \x26\x26 !on) {")' $app -run '^TestOldProposalsAreNotAnnouncedWhenThePartComesOn$'
+mutate "a decision is told while an Undo can still change it" internal/proposals/announce.go \
+  's.replace("decided_at \x3c= now() - make_interval(secs => $1)", "$1::float8 IS NOT NULL")' $app -run '^TestAnAuthorHearsWhatBecameOfTheirProposals$'
+mutate "someone hears that they closed their own proposal" internal/proposals/announce.go \
+  's.replace("if ownDoing {", "if false {")' $app -run '^TestNobodyHearsOfTheirOwnDecision$'
+mutate "a decided proposal goes at once" internal/proposals/keeping.go \
+  's.replace("decided_at \x3c now() - make_interval(secs => $1)", "$1::float8 IS NOT NULL")' $app -run '^TestDecidedProposalsGoAfterNinetyDays$'
+mutate "an open proposal with a decision that waits is removed" internal/proposals/keeping.go \
+  's.replace("make_interval(secs => $1) AND state IN (\x27accepted\x27,", "make_interval(secs => $1) AND state IN (\x27open\x27, \x27accepted\x27,")' $app -run '^TestADecisionThatWaitsForItsStoreKeepsTheProposal$'
+mutate "one's own data holds words of a page one may not edit" internal/proposals/keeping.go \
+  's.replace("CASE WHEN e.page_id IS NOT NULL THEN p.before ELSE \x27\x27 END", "p.before")' $app -run '^TestTheOwnDataOfAPersonHoldsTheirProposals$'
+mutate_web "deciding all of one person's proposals takes those of others along" src/components/editor/proposal-list.ts \
+  's.replace("list.filter((p) => person === null || p.by === person)", "list.filter((p) => person === null || p.by !== \x22\x22)")' src/components/editor/proposal-list.test.ts
+mutate_web "the next proposal stops at the last one" src/components/editor/proposal-list.ts \
+  's.replace("(next + list.length) % list.length", "next")' src/components/editor/proposal-list.test.ts
+mutate_web "an empty page opens with Suggest changes on" src/views/edit.tsx \
+  's.replace("    page.features.edits_start_as_proposals === true \x26\x26\n    !isEmptyDocument(page.document)", "    page.features.edits_start_as_proposals === true")' src/views/edit-proposals.test.ts
 mutate "a decision about older words is recorded for the words of now" internal/pages/share_proposals.go \
   's.replace("= true, !h.atStake(p)", "= true, true")' $app -run '^TestADecisionAboutWordsThatChangedSinceIsAskedAgain$'
 mutate "a change far into a long proposal is not seen" internal/document/wordings.go \
