@@ -195,7 +195,7 @@ func (f *follower) take(ctx context.Context, tx pgx.Tx, p document.Proposal) err
 	}
 	f.reopened = append(f.reopened, p.ID)
 	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = 'open', decision = NULL, decided_by = NULL,
-		decided_at = NULL, closed_by = '{}', kind = $2, before = $3, after = $4 WHERE id = $1`, p.ID, p.Kind, p.Before, p.After)
+		decided_at = NULL, outcome_told_at = NULL, closed_by = '{}', kind = $2, before = $3, after = $4 WHERE id = $1`, p.ID, p.Kind, p.Before, p.After)
 	return err
 }
 
@@ -269,9 +269,11 @@ func (f *follower) undoStale(ctx context.Context, tx pgx.Tx, r *row) error {
 
 // closeVanished ends every open proposal of the page that left the text (rule 3): one with a
 // reported decision takes that decision as its state, keeping who decided and when; the others
-// are closed or dropped, naming up to five of the people who were editing.
+// are closed or dropped, naming up to five of the people who were editing. The threads on them
+// follow, as they do for the proposals that came back.
 func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
-	for state, ids := range f.vanished() {
+	decided := f.vanished()
+	for state, ids := range decided {
 		if _, err := tx.Exec(ctx, "UPDATE page_proposals SET state = $2 WHERE id = ANY($1)", ids, state); err != nil {
 			return err
 		}
@@ -286,7 +288,7 @@ func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	return nil
+	return f.tellThreads(ctx, tx, f.endings(decided))
 }
 
 // vanished sorts the open proposals that left the text: the decided ones it gives by the state they

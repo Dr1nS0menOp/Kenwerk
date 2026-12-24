@@ -62,6 +62,13 @@ type Anchor struct {
 	Offset       int        `json:"offset,omitempty"`
 	Version      int        `json:"version,omitempty"`
 	AttachmentID *uuid.UUID `json:"attachment_id,omitempty"`
+	// ProposalID, By (its author), what it removes and adds, and what became of it are those of a
+	// thread on a proposal (spec 105, section 2.9). The server fills in all but the first.
+	ProposalID *uuid.UUID `json:"proposal_id,omitempty"`
+	By         *uuid.UUID `json:"by,omitempty"`
+	Before     string     `json:"before,omitempty"`
+	After      string     `json:"after,omitempty"`
+	Outcome    string     `json:"outcome,omitempty"`
 }
 
 // Can says what the caller may do with a comment.
@@ -101,6 +108,7 @@ type Service struct {
 	settings   *settings.Service
 	features   *features.Service
 	pages      PageGate
+	proposals  ProposalGate
 	instanceID uuid.UUID
 }
 
@@ -115,8 +123,9 @@ type PageGate interface {
 }
 
 // NewService creates the service.
-func NewService(pool db.Pool, perms *permissions.Service, st *settings.Service, f *features.Service, pages PageGate, instanceID uuid.UUID) *Service {
-	return &Service{pool: pool, perms: perms, settings: st, features: f, pages: pages, instanceID: instanceID}
+func NewService(pool db.Pool, perms *permissions.Service, st *settings.Service, f *features.Service, pages PageGate, proposals ProposalGate,
+	instanceID uuid.UUID) *Service {
+	return &Service{pool: pool, perms: perms, settings: st, features: f, pages: pages, proposals: proposals, instanceID: instanceID}
 }
 
 type row struct {
@@ -360,7 +369,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, pageID uuid.UUI
 			return err
 		}
 		return record(ctx, tx, c, "comment.created", out, map[string]any{"parent_id": place.parent, "editors_only": editorsOnly,
-			"mentions": document.MentionedUsers(body), "mentioned_groups": document.MentionedGroups(body)})
+			"proposal_by": place.proposalBy, "mentions": document.MentionedUsers(body), "mentioned_groups": document.MentionedGroups(body)})
 	})
 	if err != nil {
 		return Comment{}, err
@@ -407,6 +416,8 @@ type placement struct {
 	parent      *uuid.UUID
 	anchor      *Anchor
 	editorsOnly bool
+	// proposalBy is the author of the proposal the thread is on, and nil in any other thread.
+	proposalBy *uuid.UUID
 }
 
 // placeComment places a new comment. A reply joins its thread and is for editors when the
@@ -418,7 +429,10 @@ func (s *Service) placeComment(ctx context.Context, tx pgx.Tx, c identity.Caller
 		if err != nil {
 			return placement{}, err
 		}
-		return placement{parent: &root.ID, editorsOnly: root.EditorsOnly}, nil
+		return placement{parent: &root.ID, editorsOnly: root.EditorsOnly, proposalBy: proposalAuthor(root)}, nil
+	}
+	if in.Anchor != nil && in.Anchor.Kind == AnchorProposal {
+		return s.aboutProposal(ctx, tx, c, pageID, in.Anchor)
 	}
 	anchor, err := s.cleanAnchor(ctx, tx, pageID, in.Anchor)
 	if err != nil {
@@ -444,17 +458,14 @@ type newRow struct {
 
 // insert stores a new comment and reads it back.
 func (s *Service) insert(ctx context.Context, tx pgx.Tx, n newRow) (row, error) {
-	var rawAnchor []byte
-	if n.anchor != nil {
-		var err error
-		if rawAnchor, err = json.Marshal(n.anchor); err != nil {
-			return row{}, err
-		}
+	rawAnchor, proposal, err := storedAnchor(n.anchor)
+	if err != nil {
+		return row{}, err
 	}
 	id := ids.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO comments (id, origin_instance_id, space_id, page_id, parent_id, author_id, body, anchor, editors_only)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		id, s.instanceID, n.spaceID, n.pageID, n.parent, n.author, n.body, rawAnchor, n.editorsOnly); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO comments (id, origin_instance_id, space_id, page_id, parent_id, author_id, body, anchor, editors_only, proposal_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		id, s.instanceID, n.spaceID, n.pageID, n.parent, n.author, n.body, rawAnchor, n.editorsOnly, proposal); err != nil {
 		return row{}, err
 	}
 	return load(ctx, tx, id)
@@ -532,15 +543,18 @@ func addedMentions(stored []byte, body document.Node) ([]uuid.UUID, error) {
 	return added, nil
 }
 
+// untitledComment names a comment in the trash that shows none of its words there.
+const untitledComment = "Comment"
+
 func trashTitle(raw []byte) string {
 	n, err := document.Parse(raw)
 	if err != nil {
-		return "Comment"
+		return untitledComment
 	}
 	if words := clip(strings.TrimSpace(document.BlockText(n)), trashTitleRunes); words != "" {
 		return words
 	}
-	return "Comment"
+	return untitledComment
 }
 
 // Delete sends a comment to the trash of the space.
@@ -563,8 +577,17 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, v.PageID, permissions.ActionCommentDelete, v.AuthorID); err != nil {
 			return err
 		}
+		title := trashTitle(v.Body)
+		// The trash shows titles to people who run the space, also those who may not edit the page.
+		hidden, err := onProposal(ctx, tx, v)
+		if err != nil {
+			return err
+		}
+		if hidden {
+			title = untitledComment
+		}
 		item, err := trash.Add(ctx, tx, trash.Item{SpaceID: v.spaceID, ObjectType: trash.TypeComment, ObjectID: id,
-			Title: trashTitle(v.Body), DeletedBy: c.UserID}, retention)
+			Title: title, DeletedBy: c.UserID}, retention)
 		if err != nil {
 			return err
 		}
@@ -596,7 +619,9 @@ func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it tr
 		return err
 	}
 	if replies {
-		_, err = tx.Exec(ctx, `UPDATE comments SET purged = true, trash_item_id = NULL, anchor = NULL,
+		// A thread on a proposal stays one, without the words: only its place is kept.
+		_, err = tx.Exec(ctx, `UPDATE comments SET purged = true, trash_item_id = NULL,
+			anchor = CASE WHEN proposal_id IS NOT NULL THEN anchor - 'before' - 'after' END,
 			body = '{"type":"doc","content":[{"type":"paragraph"}]}' WHERE id = $1`, it.ObjectID)
 	} else {
 		_, err = tx.Exec(ctx, "DELETE FROM comments WHERE id = $1", it.ObjectID)
@@ -693,7 +718,14 @@ func BlankQuotes(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.
 			blanked = append(blanked, t.id)
 		}
 	}
-	if len(blanked) == 0 {
+	// What a decided proposal removed or added may be the words that must go, so all of them go.
+	onDecided, err := tx.Exec(ctx, `UPDATE comments SET anchor = anchor - 'before' - 'after'
+		WHERE page_id = $1 AND proposal_id IS NOT NULL AND anchor ? 'outcome' AND (anchor ? 'before' OR anchor ? 'after')`, pageID)
+	if err != nil {
+		return err
+	}
+	threadsBlanked := len(blanked) + int(onDecided.RowsAffected())
+	if threadsBlanked == 0 {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, "UPDATE comments SET anchor = anchor - 'exact' - 'prefix' - 'suffix' - 'offset' WHERE id = ANY($1)", blanked); err != nil {
@@ -703,7 +735,7 @@ func BlankQuotes(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.
 	if err := tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", pageID).Scan(&spaceID); err != nil {
 		return err
 	}
-	if _, err := audit.Record(ctx, tx, c.Event("comment.quote_blanked", "page", pageID.String(), spaceID.String(), map[string]any{"threads": len(blanked)})); err != nil {
+	if _, err := audit.Record(ctx, tx, c.Event("comment.quote_blanked", "page", pageID.String(), spaceID.String(), map[string]any{"threads": threadsBlanked})); err != nil {
 		return err
 	}
 	_, err = outbox.Enqueue(ctx, tx, "comment.quote_blanked", map[string]any{"page_id": pageID, "space_id": spaceID})
@@ -723,9 +755,10 @@ func reachedReaders(a *Anchor, doc document.Node) bool {
 
 // ReleaseEditorsOnly opens threads made while editing, in the transaction that
 // publishes the page. A thread opens only when its quote is in the published text: a
-// sentence that was never published must not reach readers through a comment.
+// sentence that was never published must not reach readers through a comment. A thread on a
+// proposal never opens (spec 105, D20).
 func ReleaseEditorsOnly(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, doc document.Node) error {
-	rows, err := tx.Query(ctx, "SELECT id, anchor FROM comments WHERE page_id = $1 AND editors_only AND parent_id IS NULL", pageID)
+	rows, err := tx.Query(ctx, "SELECT id, anchor FROM comments WHERE page_id = $1 AND editors_only AND parent_id IS NULL AND proposal_id IS NULL", pageID)
 	if err != nil {
 		return err
 	}

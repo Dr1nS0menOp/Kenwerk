@@ -12,6 +12,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 )
@@ -164,7 +165,7 @@ func Report(ctx context.Context, tx pgx.Tx, r ReportInput) (Counts, error) {
 	if err != nil {
 		return Counts{}, err
 	}
-	p := &reporting{ReportInput: r, rows: rows, space: space, authors: []uuid.UUID{}, acts: []*act{
+	p := &reporting{ReportInput: r, rows: rows, space: space, authors: []uuid.UUID{}, ended: map[uuid.UUID]comments.Ending{}, acts: []*act{
 		{name: "proposal.accepted", decision: decisionAccepted, ids: r.Accept},
 		{name: "proposal.rejected", decision: decisionRejected, ids: r.Reject},
 		{name: "proposal.withdrawn", decision: decisionRejected, ids: r.Withdraw},
@@ -177,6 +178,12 @@ func Report(ctx context.Context, tx pgx.Tx, r ReportInput) (Counts, error) {
 	counts := Counts{Accepted: len(p.acts[0].recorded), Rejected: len(p.acts[1].recorded), Withdrawn: len(p.acts[2].recorded)}
 	if counts == (Counts{}) {
 		return counts, nil
+	}
+	if len(p.ended) > 0 {
+		change := comments.ProposalChange{PageID: r.PageID, SpaceID: space, Caller: &r.Caller}
+		if err := comments.ProposalsEnded(ctx, tx, change, p.ended); err != nil {
+			return Counts{}, err
+		}
 	}
 	return counts, p.record(ctx, tx, counts)
 }
@@ -199,6 +206,8 @@ type reporting struct {
 	acts    []*act
 	space   uuid.UUID
 	authors []uuid.UUID
+	// ended are the proposals whose record changed after they left the text, for their threads.
+	ended map[uuid.UUID]comments.Ending
 }
 
 // apply decides every id of one act that names a row of the page, and notes what counts.
@@ -265,15 +274,22 @@ func (p *reporting) decide(ctx context.Context, tx pgx.Tx, row *decided, decisio
 		if !slices.Contains(row.closers, caller) || !row.recent {
 			return false, nil
 		}
-		return true, outcome{state: finalState(decision, caller, row.author), decision: decision, by: caller}.write(ctx, tx, row.id)
+		return true, p.settle(ctx, tx, row, decision)
 	case decisionAccepted, decisionRejected, stateWithdrawn:
 		// A final decision changes only soon after it: two people who decided at once.
 		if !row.recent || !replaces(row, decision, caller) {
 			return false, nil
 		}
-		return true, outcome{state: finalState(decision, caller, row.author), decision: decision, by: caller}.write(ctx, tx, row.id)
+		return true, p.settle(ctx, tx, row, decision)
 	}
 	return false, nil
+}
+
+// settle records the decision of a proposal that already left the text.
+func (p *reporting) settle(ctx context.Context, tx pgx.Tx, row *decided, decision string) error {
+	state := finalState(decision, p.Caller.UserID, row.author)
+	p.ended[row.id] = comments.Ending{Outcome: state, By: p.Caller.UserID}
+	return outcome{state: state, decision: decision, by: p.Caller.UserID}.write(ctx, tx, row.id)
 }
 
 // outcome is what a decision writes on a row: its state, the decision and who decided.

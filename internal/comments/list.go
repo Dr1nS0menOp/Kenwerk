@@ -96,7 +96,7 @@ func (a asker) view(v row, names map[uuid.UUID]string) (Comment, error) {
 	if v.trashed || v.purged {
 		out.Removed = true
 		out.Body = nil
-		out.Anchor = nil
+		out.Anchor = anchorLeft(v)
 		return out, nil
 	}
 	if !document.HasMentions(out.Body) {

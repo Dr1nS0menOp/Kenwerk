@@ -18,6 +18,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
+	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/office"
@@ -83,7 +84,7 @@ func (w *exportWriter) commentsOf(ctx context.Context, id uuid.UUID) ([]comment,
 	}
 	rows, err := w.s.pool.Query(ctx, `SELECT COALESCE(u.display_name, ''), c.created_at, c.body FROM comments c
 		LEFT JOIN users u ON u.id = c.author_id
-		WHERE c.page_id = $1 AND c.trash_item_id IS NULL AND NOT c.purged AND (NOT c.editors_only OR $2)
+		WHERE c.page_id = $1 AND c.trash_item_id IS NULL AND NOT c.purged AND (NOT c.editors_only OR $2) AND `+comments.NotOnProposal+`
 		ORDER BY c.created_at`, id, mayEdit.Allowed)
 	if err != nil {
 		return nil, err

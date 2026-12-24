@@ -92,6 +92,8 @@ type Item struct {
 	Address  string `json:"address"`
 	// Excerpt is the start of the comment, only when asked for and allowed (COL-118).
 	Excerpt string `json:"excerpt,omitempty"`
+	// Proposals are the start of the first proposals of the line, only when asked for (spec 105).
+	Proposals []ProposalExcerpt `json:"proposals,omitempty"`
 
 	// firstVersion is the oldest version in a group, so a mail can show all of it.
 	firstVersion int
@@ -224,6 +226,7 @@ func grouped(rows []stored) []Item {
 			out[i].Actors = addActors(out[i].Actors, r.actors)
 			out[i].Count++
 			out[i].firstVersion = versionOf(r.Item)
+			addNumbers(&out[i], r.Item)
 			continue
 		}
 		item := r.Item
@@ -282,6 +285,9 @@ func (s *Service) List(ctx context.Context, c identity.Caller, q Query) ([]Item,
 	items = items[:min(len(items), limit)]
 	if q.Excerpts {
 		if err := s.addExcerpts(ctx, c.UserID, items); err != nil {
+			return nil, err
+		}
+		if err := s.addProposals(ctx, items); err != nil {
 			return nil, err
 		}
 	}

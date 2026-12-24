@@ -10,7 +10,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
@@ -36,11 +38,12 @@ const (
 type Service struct {
 	pool  db.Pool
 	perms *permissions.Service
+	parts *features.Service
 }
 
 // NewService creates the service.
-func NewService(pool db.Pool, perms *permissions.Service) *Service {
-	return &Service{pool: pool, perms: perms}
+func NewService(pool db.Pool, perms *permissions.Service, parts *features.Service) *Service {
+	return &Service{pool: pool, perms: perms, parts: parts}
 }
 
 // Applier says who applies the decisions of a request to the working text.
@@ -130,7 +133,7 @@ type Listed struct {
 	CreatedAt time.Time `json:"created_at"`
 	Before    string    `json:"before"`
 	After     string    `json:"after"`
-	// Comments counts the comments on the proposal; they come with wave SG4.
+	// Comments counts the comments of the threads on the proposal.
 	Comments  int        `json:"comments"`
 	Decision  *string    `json:"decision,omitempty"`
 	DecidedBy *Decider   `json:"decided_by,omitempty"`
@@ -152,7 +155,8 @@ const filterWhere = ` WHERE p.page_id = $1 AND ($2::uuid IS NULL OR p.author_id 
 		WHEN 'decided' THEN p.state IN ('accepted', 'rejected', 'withdrawn', 'closed', 'dropped') OR (p.state = 'open' AND p.decision IS NOT NULL)
 		ELSE true END`
 
-// List lists the proposals of a page for someone who may edit it, oldest first. Someone who may
+// List lists the proposals of a page for someone who may edit it, oldest first, and the decided
+// ones by when that was, newest first. Someone who may
 // view the page and not edit it is refused, never told a number; someone who may not view it gets
 // not found, as for the page.
 func (s *Service) List(ctx context.Context, c identity.Caller, pageID uuid.UUID, f Filter) (Listing, error) {
@@ -175,7 +179,7 @@ func (s *Service) List(ctx context.Context, c identity.Caller, pageID uuid.UUID,
 			COALESCE(a.status = 'active', false), p.created_at, p.before, p.after, p.decision, p.decided_by,
 			COALESCE(d.display_name, ''), p.decided_at
 		FROM page_proposals p LEFT JOIN users a ON a.id = p.author_id LEFT JOIN users d ON d.id = p.decided_by`+filterWhere+`
-		ORDER BY p.created_at, p.id LIMIT $4 OFFSET $5`, pageID, author, f.State, f.Limit, f.Offset)
+		ORDER BY CASE WHEN $3 = 'decided' THEN p.decided_at END DESC, p.created_at, p.id LIMIT $4 OFFSET $5`, pageID, author, f.State, f.Limit, f.Offset)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -185,7 +189,20 @@ func (s *Service) List(ctx context.Context, c identity.Caller, pageID uuid.UUID,
 	if out.Proposals == nil {
 		out.Proposals = []Listed{}
 	}
-	return out, nil
+	return out, s.countComments(ctx, out.Proposals)
+}
+
+// countComments fills in how many comments the listed proposals have.
+func (s *Service) countComments(ctx context.Context, list []Listed) error {
+	ids := make([]uuid.UUID, len(list))
+	for i, l := range list {
+		ids[i] = l.ID
+	}
+	counts, err := comments.CountOnProposals(ctx, s.pool, ids)
+	for i := range list {
+		list[i].Comments = counts[list[i].ID]
+	}
+	return err
 }
 
 // normalize checks the state filter and puts the defaults and bounds in place.

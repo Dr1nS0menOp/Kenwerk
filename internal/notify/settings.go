@@ -44,6 +44,10 @@ const (
 	// TypeProposalsDropped tells the author of shared proposals that someone published over them
 	// (spec 105, section 2.12). It says that words of theirs are gone, so it has no choice either.
 	TypeProposalsDropped = "proposals_dropped"
+	// TypeProposalsMade tells the owner and the watchers of a page that someone proposed changes, and
+	// TypeProposalsDecided tells their author what became of them (spec 105, section 2.10).
+	TypeProposalsMade    = "proposals_made"
+	TypeProposalsDecided = "proposals_decided"
 	// TypeReviewAsked asks a reviewer of document control for their answer (DOC-600).
 	TypeReviewAsked = "review_asked"
 	// TypeReviewAnswered tells the authors of a change what a reviewer said (DOC-602).
@@ -108,7 +112,8 @@ var Types = []string{TypeMention, TypeTaskAssigned, TypeTaskDue, TypeShare, Type
 	TypePageChanged, TypeAccessRequest, TypeAccessAnswer, TypeRule, TypeAccessRecovered, TypeDraftExpiring, TypeInvitationAnswer,
 	TypeReviewAsked, TypeReviewAnswered, TypeReviewEnded, TypeReviewerRemoved, TypePagesReleased, TypeReleaseFinished, TypeVersionApproved,
 	TypeApprovalRelease, TypeReviewReminder, TypeReadRequested, TypePeriodicReview,
-	TypeTemplateProposed, TypeTemplateDecided, TypeTemplateSet, TypePairEnded, TypeRestrictionOrphaned}
+	TypeTemplateProposed, TypeTemplateDecided, TypeTemplateSet, TypePairEnded, TypeRestrictionOrphaned,
+	TypeProposalsMade, TypeProposalsDecided}
 
 var channels = []string{ChannelOff, ChannelApp, ChannelMail, ChannelDigest}
 
@@ -143,6 +148,7 @@ func defaultChannels() map[string]string {
 		TypeReviewReminder: ChannelMail, TypeReadRequested: ChannelMail, TypePeriodicReview: ChannelMail,
 		TypeTemplateProposed: ChannelMail, TypeTemplateDecided: ChannelMail, TypeTemplateSet: ChannelDigest,
 		TypePairEnded: ChannelMail, TypeRestrictionOrphaned: ChannelMail,
+		TypeProposalsMade: ChannelDigest, TypeProposalsDecided: ChannelDigest,
 	}
 }
 

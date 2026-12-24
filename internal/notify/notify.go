@@ -96,6 +96,9 @@ func groupKey(r Row) string {
 	if r.Type == TypeInvitationAnswer || r.PageID == uuid.Nil {
 		return fmt.Sprintf("%s:%s", r.Type, r.Event)
 	}
+	if aboutProposals(r.Type) {
+		return fmt.Sprintf("%s:%s:%s", r.Type, r.PageID, r.ActorID)
+	}
 	return fmt.Sprintf("%s:%s", r.Type, r.PageID)
 }
 

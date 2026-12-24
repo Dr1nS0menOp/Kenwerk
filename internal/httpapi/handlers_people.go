@@ -571,8 +571,13 @@ func (s *Server) handleMyData(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	proposed, err := s.deps.Proposals.OwnProposals(r.Context(), c)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	w.Header().Set("Content-Disposition", attachmentHeader("kenwerk-my-data.json"))
-	writeJSON(w, http.StatusOK, map[string]any{"personal_data": data, "pages": pages})
+	writeJSON(w, http.StatusOK, map[string]any{"personal_data": data, "pages": pages, "proposals": proposed})
 }
 
 func (s *Server) handleRemovalRequest(w http.ResponseWriter, r *http.Request) {

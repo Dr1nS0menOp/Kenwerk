@@ -301,8 +301,11 @@ func (s *Service) Handle(ctx context.Context, data []byte) error {
 	var payload struct {
 		PageID  *uuid.UUID `json:"page_id"`
 		SpaceID *uuid.UUID `json:"space_id"`
+		// ProposalBy marks a comment on a proposal, which stays between the people who may edit the
+		// page: no other system hears of it (spec 105, D97).
+		ProposalBy *uuid.UUID `json:"proposal_by"`
 	}
-	if err := json.Unmarshal(m.Payload, &payload); err != nil {
+	if err := json.Unmarshal(m.Payload, &payload); err != nil || payload.ProposalBy != nil {
 		return nil
 	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO webhook_deliveries (id, endpoint_id, event_id, event_type, event_time, page_id, space_id, state)

@@ -158,6 +158,7 @@ type App struct {
 	// nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
 	nextcloud *nextcloud.Service
 	comments  *comments.Service
+	proposals *proposals.Service
 	watches   *watches.Service
 	tasks     *tasks.Service
 	failures  *failures.Service
@@ -306,7 +307,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.trash.Register(trash.TypePage, a.pages)
 	a.trash.Register(trash.TypeAttachment, a.attach)
 	a.trash.Register(trash.TypeSpace, a.spaces)
-	a.comments = comments.NewService(a.pools, a.perms, a.settings, a.features, a.pages, a.instanceID)
+	a.proposals = proposals.NewService(a.pools, a.perms, a.features)
+	a.comments = comments.NewService(a.pools, a.perms, a.settings, a.features, a.pages, a.proposals, a.instanceID)
 	a.trash.Register(trash.TypeComment, a.comments)
 	a.watches = watches.NewService(a.pools, a.perms)
 	a.tasks = tasks.NewService(a.pools)
@@ -425,7 +427,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, LinkPreviews: a.linkPreviews, HeaderFooter: a.headerFooter, Contact: a.contact, Office: a.office, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
-			Proposals: proposals.NewService(a.pools, a.perms), SystemStatus: a.SystemStatus,
+			Proposals: a.proposals, SystemStatus: a.SystemStatus,
 			HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Histograms: a.Histograms, Failures: a.failures,
 			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, WorkerTasks: a.worktasks, SecurityOverview: a.SecurityOverview,
 			VirusScanner: httpapi.VirusScanner{View: func(ctx context.Context, c identity.Caller) (any, error) {
@@ -885,6 +887,9 @@ func (a *App) Trash() *trash.Service { return a.trash }
 // Pages exposes pages (used by tests).
 func (a *App) Pages() *pages.Service { return a.pages }
 
+// Proposals gives the proposals module, for its tasks in tests.
+func (a *App) Proposals() *proposals.Service { return a.proposals }
+
 // Tasks exposes tasks (used by tests).
 func (a *App) Tasks() *tasks.Service { return a.tasks }
 
@@ -1002,6 +1007,9 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "task-reminders", Every: time.Hour, Run: a.notify.RemindDue},
 		{Name: "notification-digests", Every: time.Hour, Run: a.notify.SendDigests},
 		{Name: "purge-notifications", Every: 24 * time.Hour, Run: a.notify.Purge},
+		// Proposals and their outcomes reach people some minutes later, and go after 90 days (spec 105).
+		{Name: "tell-proposals", Every: 5 * time.Minute, Run: a.proposals.Tell},
+		{Name: "purge-proposals", Every: 24 * time.Hour, Run: a.proposals.Purge},
 		// Previews of outside pages that nobody renewed (spec 127, EDT-067).
 		{Name: "purge-link-previews", Every: time.Hour, Run: a.linkPreviews.Purge},
 		{Name: "purge-exports", Every: 10 * time.Minute, Run: a.exchange.PurgeExports},
