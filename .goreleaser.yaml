@@ -158,8 +158,8 @@ signs:
 snapshot:
   version_template: "{{ incpatch .Version }}-dev.{{ .ShortCommit }}"
 
-changelog:
-  disable: true
+# No "changelog: disable: true" here: it also drops the file of --release-notes, which holds
+# the part of CHANGELOG.md that release.yml passes. With that file, nothing is made from commits.
 
 release:
   draft: true

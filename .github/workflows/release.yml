@@ -170,17 +170,33 @@ jobs:
       # first, with the helm that scripts/deploy-check.sh pins, and signed like the images.
       - name: check the Helm chart
         run: bash scripts/deploy-check.sh helm
+      # GHCR sometimes answers "not found" for a manifest it took a moment before, and helm
+      # push then stops without setting the tag. So the push is tried again, and the tag is
+      # read back before the chart is signed. bash is named here because that turns on
+      # pipefail: without it, tee hides a push that failed.
       - name: publish and sign the Helm chart
+        shell: bash
         run: |
           helm=bin/deploy-tools/helm
           version=${GITHUB_REF_NAME#v}
           "$helm" package deploy/helm/kenwerk --version "$version" --app-version "$GITHUB_REF_NAME" \
             --destination "$RUNNER_TEMP/chart"
           printf '%s' "$GH_TOKEN" | "$helm" registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          "$helm" push "$RUNNER_TEMP/chart/kenwerk-$version.tgz" "oci://ghcr.io/${IMAGE_OWNER}/charts" \
-            2>&1 | tee "$RUNNER_TEMP/chart-push.txt"
-          digest=$(grep -oE 'sha256:[0-9a-f]{64}' "$RUNNER_TEMP/chart-push.txt" | head -n 1)
+          pushed=
+          for attempt in 1 2 3 4 5; do
+            if "$helm" push "$RUNNER_TEMP/chart/kenwerk-$version.tgz" "oci://ghcr.io/${IMAGE_OWNER}/charts" \
+              2>&1 | tee "$RUNNER_TEMP/chart-push.txt"; then
+              pushed=yes
+              break
+            fi
+            echo "helm push failed, attempt $attempt of 5"
+            sleep $((attempt * 5))
+          done
+          test -n "$pushed" || { echo "::error::helm push failed five times"; exit 1; }
+          digest=$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64})$/\1/p' "$RUNNER_TEMP/chart-push.txt")
           test -n "$digest" || { echo "::error::helm push printed no digest"; exit 1; }
+          "$helm" show chart "oci://ghcr.io/${IMAGE_OWNER}/charts/kenwerk" --version "$version" ||
+            { echo "::error::the chart cannot be read by its version"; exit 1; }
           cosign sign --yes "ghcr.io/${IMAGE_OWNER}/charts/kenwerk@${digest}"
           gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/chart/kenwerk-$version.tgz"
         env:
