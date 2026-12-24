@@ -717,6 +717,9 @@ export function DocumentEditor({
     openDescribe: () => setDescribing(true),
     openHelp: () => setHelping(true),
     openInsert: (query) => setInserting({ query }),
+    toggleSuggesting: () => {
+      if (suggest.kind === 'offered') suggest.onToggle();
+    },
     publish: onPublish,
     save: onSave,
     focusTitle: () => {

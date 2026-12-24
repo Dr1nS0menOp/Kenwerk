@@ -161,6 +161,9 @@ const EDITOR_SHORTCUTS: Shortcut[] = [
   { keys: ['Ctrl', 'Shift', '.'], label: 'editorBlockMenu', group: 'editor' },
   { keys: ['Ctrl', '\\'], label: 'editorClear', group: 'editor' },
   { keys: ['Alt', 'F10'], label: 'editorTools', group: 'editor' },
+  { keys: ['F8'], label: 'editorNextProposal', group: 'editor' },
+  { keys: ['Shift', 'F8'], label: 'editorPreviousProposal', group: 'editor' },
+  { keys: ['Ctrl', 'F8'], label: 'editorSuggest', group: 'editor' },
   { keys: ['Tab'], label: 'editorNextCell', group: 'editor' },
   { keys: ['Shift', 'Tab'], label: 'editorPreviousCell', group: 'editor' },
 ];

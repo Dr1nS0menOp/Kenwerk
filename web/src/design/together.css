@@ -186,6 +186,86 @@
   padding-inline: var(--space-2);
 }
 
+/* The number of open proposals on their tool, as the bell carries its own. */
+.tool:has(> .bell-number) {
+  position: relative;
+}
+
+.proposal-words {
+  overflow-wrap: anywhere;
+}
+
+/* A row of the Proposals panel (spec 105, 6.4): the current one has the tint and a short bar on its
+   start edge, as the current row of the sidebar (NAV-144). */
+.proposal-row {
+  position: relative;
+  border-radius: var(--radius);
+}
+
+.proposal-row.current {
+  background: var(--color-brand-tint);
+}
+
+.proposal-row.current::before {
+  position: absolute;
+  inset-block: var(--space-1-5);
+  inset-inline-start: var(--space-0-5);
+  inline-size: var(--space-0-5);
+  border-radius: var(--radius);
+  background: var(--color-brand);
+  content: '';
+}
+
+.proposal-main {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.proposal-decided {
+  gap: var(--space-0-5);
+  padding: var(--space-1) var(--space-2);
+}
+
+.proposal-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Two lines at most, as the start of a comment in a notification. */
+.proposal-row .proposal-words {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.proposals-choices {
+  margin-block: var(--space-2);
+}
+
+.proposals-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.proposals-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-line);
+}
+
 .tool-level {
   font-size: var(--text-caption);
   font-weight: var(--weight-strong);

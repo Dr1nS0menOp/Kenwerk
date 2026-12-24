@@ -9,7 +9,7 @@ import { pagePath } from '../../addresses';
 import { api, type PageDetail } from '../../api';
 import { useCapabilities } from '../../capabilities';
 import { Link } from '../../router';
-import { IconSuggest } from '../icons';
+import { IconList, IconSuggest } from '../icons';
 import { useToast } from '../toast';
 import { proposalAt, proposalsIn, reportOf, type DecisionReport, type FoundProposal } from './proposal-facts';
 import { Tool, TOOL_ICON_SIZE } from './tool';
@@ -27,35 +27,83 @@ export type SuggestOffer =
       me: string;
       /** Tells the server what they decided, at once or with their text (spec 105, 2.12). */
       report: (report: DecisionReport) => Promise<unknown>;
+      /** The Proposals panel, with how many proposals the text holds. */
+      panel: { open: boolean; count: number; onToggle: () => void };
+      /** Opens the comments on a proposal in the panel; absent where nobody can comment. */
+      onTalk?: (id: string) => void;
     };
 
 /** Reports a decision at once, which editing together does: the text is everyone's already. */
 export const reportNow = (pageId: string) => (report: DecisionReport) =>
   api.post(`/pages/${pageId}/proposals/decisions`, { ...report, applied: true });
 
-/** Suggest changes in the row of tools, after History (6.1). */
+const MOST_COUNTED = 99;
+
+/** Suggest changes and Proposals in the row of tools, after History (6.1). */
 export function SuggestTool({ editor, offer }: { editor: Editor; offer: SuggestOffer }) {
   const { t } = useTranslation();
   if (offer.kind === 'none') return null;
+  const { open, count, onToggle } = offer.panel;
   return (
-    <Tool editor={editor} label={t('suggest.tool')} pressed={offer.on} run={offer.onToggle}>
-      <IconSuggest size={TOOL_ICON_SIZE} />
-    </Tool>
+    <>
+      <Tool editor={editor} label={t('suggest.tool')} pressed={offer.on} run={offer.onToggle}>
+        <IconSuggest size={TOOL_ICON_SIZE} />
+      </Tool>
+      <Tool
+        editor={editor}
+        label={count > 0 ? t('suggest.panelOpen', { count }) : t('suggest.panel')}
+        pressed={open}
+        run={onToggle}
+      >
+        <IconList size={TOOL_ICON_SIZE} />
+        {count > 0 && !open && (
+          <span className="bell-number" aria-hidden="true">
+            {count > MOST_COUNTED ? `${MOST_COUNTED}+` : count}
+          </span>
+        )}
+      </Tool>
+    </>
   );
 }
 
-interface ListedProposal {
+/** A proposal as the server lists it. */
+export interface ListedProposal {
+  id: string;
+  kind: string;
+  state: string;
   author: { id: string; display_name: string };
+  created_at: string;
+  before: string;
+  after: string;
+  comments: number;
+  decision?: string;
+  decided_by?: { id: string; display_name: string };
+  decided_at?: string;
 }
 
-/** The names of the people with open proposals on a page, by their id. */
-function useAuthorNames(pageId: string, wanted: boolean): Map<string, string> {
-  const listed = useQuery({
+/** How soon the list is asked for again while the text holds a proposal the server did not list yet. */
+const NOT_LISTED_YET_MS = 5000;
+
+/**
+ * The open proposals of a page as the server knows them, some moments behind the text. `inText` are
+ * those the text holds, for a screen that waits until each is listed.
+ */
+export function useListedProposals(pageId: string, inText: readonly { id: string }[], wanted = true) {
+  return useQuery({
     queryKey: ['proposals', pageId],
     enabled: wanted,
     queryFn: () =>
       api.get<{ proposals: ListedProposal[] }>(`/pages/${pageId}/proposals?state=open&limit=500`),
+    refetchInterval: (q) => {
+      const listed = new Set(q.state.data?.proposals.map((p) => p.id));
+      return q.state.data && inText.some((p) => !listed.has(p.id)) ? NOT_LISTED_YET_MS : false;
+    },
   });
+}
+
+/** The names of the people with open proposals on a page, by their id. */
+function useAuthorNames(pageId: string, wanted: boolean): Map<string, string> {
+  const listed = useListedProposals(pageId, [], wanted);
   return new Map((listed.data?.proposals ?? []).map((p) => [p.author.id, p.author.display_name]));
 }
 
@@ -66,6 +114,8 @@ export interface Deciding {
   nameOf: (id: string) => string;
   /** Applies the decision to the text, as one step for Undo, and reports it. */
   decide: (found: readonly FoundProposal[], outcome: 'accept' | 'reject') => void;
+  /** Opens the comments on a proposal; absent where nobody can comment. */
+  onTalk?: (id: string) => void;
 }
 
 /** Who decides what, and how the server hears of it. */
@@ -112,9 +162,10 @@ export function useDeciding(
   const client = useQueryClient();
   const names = useAuthorNames(pageId, offer.kind === 'offered');
   if (offer.kind !== 'offered') return null;
-  const { me, report } = offer;
+  const { me, report, onTalk } = offer;
   return {
     me,
+    onTalk,
     nameOf: (id) =>
       id === me
         ? t('suggest.you')
@@ -153,6 +204,15 @@ export function ProposalCard({ editor, deciding }: { editor: Editor; deciding: D
       >
         {own ? t('suggest.withdraw') : t('suggest.reject')}
       </button>
+      {deciding.onTalk && (
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => deciding.onTalk?.(found.id)}
+        >
+          {t('comments.comment')}
+        </button>
+      )}
     </>
   );
 }
@@ -210,7 +270,9 @@ export function ProposalsLine({ page }: { page: PageDetail }) {
   if (!offered || count === 0) return null;
   return (
     <p role="status" className="note">
-      <Link href={pagePath(page.id, { screen: 'edit' })}>{t('suggest.pageLine', { count })}</Link>
+      <Link href={pagePath(page.id, { screen: 'edit', query: '?panel=proposals' })}>
+        {t('suggest.pageLine', { count })}
+      </Link>
     </p>
   );
 }

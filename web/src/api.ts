@@ -1475,7 +1475,12 @@ export interface PageFacts {
 }
 
 export interface CommentAnchor {
-  kind: 'text' | 'image';
+  kind: 'text' | 'image' | 'proposal';
+  /** For a thread on a proposal: which one, what it removes and adds, and what became of it. */
+  proposal_id?: string;
+  before?: string;
+  after?: string;
+  outcome?: 'accepted' | 'rejected' | 'withdrawn' | 'closed' | 'dropped';
   exact?: string;
   prefix?: string;
   suffix?: string;
@@ -1567,6 +1572,8 @@ export interface Notification {
   at: string;
   /** The start of the comment, when the panel asked for it and the person may read it. */
   excerpt?: string;
+  /** What the first proposals of the line remove and add (spec 105). */
+  proposals?: { before: string; after: string }[];
   data: {
     message?: string;
     request_id?: string;
@@ -1588,6 +1595,11 @@ export interface Notification {
     ready?: boolean;
     /** Why a scheduled publish did not go out (spec 106, D10). */
     failure?: 'version_conflict' | 'published' | 'refused';
+    /** How many proposals were made, or what became of them (spec 105). */
+    count?: number;
+    accepted?: number;
+    rejected?: number;
+    closed?: number;
     /** For a message of a rule about itself: its name, and what happened to it (spec 121, wave AU11). */
     rule?: string;
     /** The rule itself, which a notice that hangs on no page points at. */

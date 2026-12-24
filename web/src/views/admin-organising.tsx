@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, NIL_ID, type Space } from '../api';
+import { useCapabilities } from '../capabilities';
 import { PagePicker } from '../components/picker';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { TemplateManager } from './templates';
@@ -123,6 +124,9 @@ function FeatureTable({ start }: { start: InstanceFeatures }) {
     mutationFn: (next: { off: string[]; new_off: string[] }) => api.put('/admin/features', next),
     onSettled: () => client.invalidateQueries({ queryKey: ['admin-features'] }),
   });
+  // The switch of an experimental part says nothing while the part is off.
+  const { suggest_mode } = useCapabilities();
+  const listed = start.all.filter((name) => name !== 'edits_start_as_proposals' || suggest_mode);
   const flip = (list: string[], name: string, on: boolean) =>
     on ? list.filter((x) => x !== name) : [...list, name];
   return (
@@ -139,7 +143,7 @@ function FeatureTable({ start }: { start: InstanceFeatures }) {
             </tr>
           </thead>
           <tbody>
-            {start.all.map((name) => {
+            {listed.map((name) => {
               const label = t(`spaceSettings.feature_${name}`);
               return (
                 <tr key={name}>
