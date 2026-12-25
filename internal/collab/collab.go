@@ -314,7 +314,8 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 			return err
 		}
 		return proposals.FollowTogether(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
-			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(pageID)})
+			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(pageID),
+			Accepted: func(ctx context.Context, tx pgx.Tx) error { return nameAcceptedLate(ctx, tx, pageID) }})
 	})
 	if errors.Is(err, proposals.ErrRefused) {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
@@ -385,6 +386,24 @@ func (s *Service) NameAccepted(ctx context.Context, tx pgx.Tx, c identity.Caller
 	return err
 }
 
+// nameAcceptedLate names, on the newest version that names its people, the authors of proposals that
+// were accepted before it and became final after it: a publish can come before the store that sees the
+// proposal leave. A version made meanwhile, whose people are named next, names them itself.
+func nameAcceptedLate(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
+	var version *int
+	err := tx.QueryRow(ctx, "SELECT max(number) FROM page_version_authors WHERE page_id = $1", pageID).Scan(&version)
+	if err != nil || version == nil {
+		return err
+	}
+	accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, *version)
+	if err != nil || len(accepted) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO page_version_authors (page_id, number, user_id)
+		SELECT $1, $2, a FROM unnest($3::uuid[]) AS a ON CONFLICT DO NOTHING`, pageID, *version, accepted)
+	return err
+}
+
 // LeftBehind is the text people last typed together on a page, when it holds proposals and the
 // service is no longer installed. The next person starts from it, as they would have with the
 // service, and the first share takes it over (spec 105, section 2.12). Its generation is the time
@@ -419,6 +438,11 @@ func (s *Service) TakeOver(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) err
 
 // PublishedIn is Published inside the caller's transaction.
 func (s *Service) PublishedIn(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, version int) error {
+	// A store under way may be making an acceptance final, and does not see this version yet. Holding
+	// the shared draft first waits for it, so the acceptance counts here.
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM collab_documents WHERE page_id = $1 FOR UPDATE", pageID); err != nil {
+		return err
+	}
 	accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, version)
 	if err != nil {
 		return err

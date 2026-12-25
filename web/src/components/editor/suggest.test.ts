@@ -325,6 +325,22 @@ describe('formatting, breaks, blocks and settings (section 2.2)', () => {
     });
   });
 
+  it("keeps two of one's own added blocks two additions when one edit changes both", () => {
+    const addition = (id: string) => ({ change: 'insert', id, by: ALICE });
+    const block = (id: string, words: string) => ({ ...p(text(words)), attrs: { proposal: addition(id) } });
+    const first = '01937a1e-0000-7000-8000-0000000000f1';
+    const second = '01937a1e-0000-7000-8000-0000000000f2';
+    const page = doc(p(text('ab')), block(first, 'cd'), block(second, 'ef'));
+    const idsOf = (out: PMNode) =>
+      out.content.content.map((node) => (node.attrs[PROPOSAL_ATTRIBUTE] as { id: string } | null)?.id);
+    const headings = edit(page, (tr) => tr.setBlockType(5, 11, schema.nodes.heading!, { level: 2 }));
+    expect(idsOf(rewritten(suggest(headings, author())).tr.doc)).toEqual([undefined, first, second]);
+    // Blocks without a proposal of their own take the one of the block they come in the place of.
+    const plain = doc(h(2, text('CD')), h(2, text('EF')), h(2, text('GH')));
+    const replaced = edit(page, (tr) => tr.replaceWith(4, 12, plain.content));
+    expect(idsOf(rewritten(suggest(replaced, author())).tr.doc)).toEqual([undefined, first, second, second]);
+  });
+
   it('makes Backspace at the start of a paragraph a paragraph break taken away', () => {
     const page = doc(p(text('ab')), p(text('cd')));
     const out = lawful(

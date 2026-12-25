@@ -10,6 +10,7 @@ import { IconClose } from '../icons';
 import { useToast } from '../toast';
 import { ErrorNote, Loading, RelativeTime, Tabs } from '../ui';
 import { CommentBox } from './comment-box';
+import { ThreadQuote } from './quote';
 import { commentsKey, Thread } from './thread';
 
 const THREADS_PER_LOAD = 30;
@@ -115,7 +116,6 @@ function Row({
   onOpen: (thread: Comment) => void;
 }) {
   const { t } = useTranslation();
-  const quote = thread.anchor?.exact;
   return (
     <li>
       <button type="button" className="comment-row" onClick={() => onOpen(thread)}>
@@ -123,7 +123,7 @@ function Row({
         <span className="muted">
           <RelativeTime value={thread.created_at} />
         </span>
-        {quote && <q className="comment-quote">{quote}</q>}
+        <ThreadQuote anchor={thread.anchor} />
         <span>{thread.removed ? t('comments.removed') : wordsOf(thread.body)}</span>
         {thread.replies.length > 0 && (
           <span className="muted">{t('comments.replies', { count: thread.replies.length })}</span>
@@ -138,15 +138,19 @@ function Row({
   );
 }
 
-function OpenThread({
+/** One thread with its quote, replies and Resolve, and the way back to the list. */
+export function OpenThread({
   page,
   thread,
   canReply,
+  back,
   onBack,
 }: {
   page: PageDetail;
   thread: Comment;
   canReply: boolean;
+  /** The words on the way back; the comments of the page by default. */
+  back?: string;
   onBack: () => void;
 }) {
   const { t } = useTranslation();
@@ -159,9 +163,9 @@ function OpenThread({
   return (
     <>
       <button type="button" className="ghost" onClick={onBack}>
-        {t('comments.backToList')}
+        {back ?? t('comments.backToList')}
       </button>
-      {thread.anchor?.exact && <q className="comment-quote">{thread.anchor.exact}</q>}
+      <ThreadQuote anchor={thread.anchor} />
       <ErrorNote error={change.error} />
       <ol className="thread-list">
         <Thread page={page} thread={thread} canReply={canReply} />

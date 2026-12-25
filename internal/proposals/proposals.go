@@ -22,8 +22,9 @@ import (
 	"github.com/kenwerk/kenwerk/internal/outbox"
 )
 
-// maxClosers is how many of the people editing a closed proposal names.
-const maxClosers = 5
+// maxClosers is how many of the people editing a closed proposal names, the latest writers: far more
+// than are expected to write in one page between two stores of the editing service.
+const maxClosers = 100
 
 // The states of a proposal.
 const (
@@ -54,6 +55,9 @@ type Store struct {
 	// Elsewhere says whether an open proposal lives in another text of the page, so it did not
 	// vanish for being absent from this one. Nil means there is no other text.
 	Elsewhere func(id uuid.UUID) bool
+	// Accepted is called in the transaction when this store made an acceptance final. Nil when the
+	// caller names the authors itself.
+	Accepted func(ctx context.Context, tx pgx.Tx) error
 	// By is the person whose request this store is; nil for a store of the editing service, which
 	// speaks for several people. What such a person left out without a decision they were told of
 	// first: a proposal of someone else is dropped, and its author hears it, while one of their own
@@ -75,13 +79,15 @@ type row struct {
 	// and decidedBy who reported it.
 	decision  string
 	decidedBy uuid.UUID
-	// staleDecision says the reported decision is older than undoAfter.
-	staleDecision bool
+	// staleDecision says the reported decision is older than undoAfter, and lateDecision that it is
+	// older than upgradeWithin.
+	staleDecision, lateDecision bool
 }
 
 // undoAfter is how long a reported decision waits for the store that sees its proposal leave the
 // text. A store whose snapshot predates the decision can land just after the report; a proposal
-// still in the text after this long was brought back by an Undo in the editor.
+// still in the text after this long, with its decider editing, was brought back by an Undo in the
+// editor.
 const undoAfter = 5 * time.Second
 
 // HasOpen says whether the working text of a page holds a proposal, as the index last saw it.
@@ -132,16 +138,17 @@ func loadRows(ctx context.Context, tx pgx.Tx, s Store) (map[uuid.UUID]*row, erro
 	// two never wait on each other in a circle.
 	rows, err := tx.Query(ctx, `SELECT id, page_id, author_id, state, kind, before, after,
 			array_remove(closed_by || ARRAY[decided_by], NULL), COALESCE(decision, ''),
-			COALESCE(decided_by, '00000000-0000-0000-0000-000000000000'), COALESCE(decided_at < now() - make_interval(secs => $3), false)
+			COALESCE(decided_by, '00000000-0000-0000-0000-000000000000'), COALESCE(decided_at < now() - make_interval(secs => $3), false),
+			COALESCE(decided_at < now() - make_interval(secs => $4), false)
 		FROM page_proposals WHERE id = ANY($1) OR (page_id = $2 AND state = 'open') ORDER BY id FOR UPDATE`,
-		ids, s.PageID, undoAfter.Seconds())
+		ids, s.PageID, undoAfter.Seconds(), upgradeWithin.Seconds())
 	if err != nil {
 		return nil, err
 	}
 	known := map[uuid.UUID]*row{}
 	var r row
 	_, err = pgx.ForEachRow(rows, []any{&r.id, &r.page, &r.author, &r.state, &r.kind, &r.before, &r.after, &r.closers,
-		&r.decision, &r.decidedBy, &r.staleDecision}, func() error {
+		&r.decision, &r.decidedBy, &r.staleDecision, &r.lateDecision}, func() error {
 		copied := r
 		known[r.id] = &copied
 		return nil
@@ -195,7 +202,7 @@ func (f *follower) take(ctx context.Context, tx pgx.Tx, p document.Proposal) err
 	}
 	f.reopened = append(f.reopened, p.ID)
 	_, err := tx.Exec(ctx, `UPDATE page_proposals SET state = 'open', decision = NULL, decided_by = NULL,
-		decided_at = NULL, closed_by = '{}', kind = $2, before = $3, after = $4 WHERE id = $1`, p.ID, p.Kind, p.Before, p.After)
+		decided_at = NULL, outcome_told_at = NULL, closed_by = '{}', kind = $2, before = $3, after = $4 WHERE id = $1`, p.ID, p.Kind, p.Before, p.After)
 	return err
 }
 
@@ -257,9 +264,13 @@ func (f *follower) refresh(ctx context.Context, tx pgx.Tx, r *row, p document.Pr
 
 // undoStale clears a reported decision of a proposal that is still in the text after undoAfter:
 // the decider's Undo brought it back (spec 105, section 4.5). A younger one is kept, because a
-// store whose snapshot predates the decision can land just after the report.
+// store whose snapshot predates the decision can land just after the report. While only others edit,
+// the edit of the decider may still be on its way, for as long as a late report counts.
 func (f *follower) undoStale(ctx context.Context, tx pgx.Tx, r *row) error {
 	if r.decision == "" || !r.staleDecision {
+		return nil
+	}
+	if !f.editing(r.decidedBy) && !r.lateDecision {
 		return nil
 	}
 	f.undone = append(f.undone, r.id)
@@ -269,14 +280,17 @@ func (f *follower) undoStale(ctx context.Context, tx pgx.Tx, r *row) error {
 
 // closeVanished ends every open proposal of the page that left the text (rule 3): one with a
 // reported decision takes that decision as its state, keeping who decided and when; the others
-// are closed or dropped, naming up to five of the people who were editing.
+// are closed or dropped, naming the people who were editing. The threads on them
+// follow, as they do for the proposals that came back.
 func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
-	for state, ids := range f.vanished() {
+	decided := f.vanished()
+	for state, ids := range decided {
 		if _, err := tx.Exec(ctx, "UPDATE page_proposals SET state = $2 WHERE id = ANY($1)", ids, state); err != nil {
 			return err
 		}
 	}
-	closers := f.Editors[:min(len(f.Editors), maxClosers)]
+	// Whoever wrote last stands last.
+	closers := f.Editors[max(0, len(f.Editors)-maxClosers):]
 	for state, ids := range map[string][]uuid.UUID{stateClosed: f.closed, stateDropped: f.dropped} {
 		if len(ids) == 0 {
 			continue
@@ -286,7 +300,12 @@ func (f *follower) closeVanished(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	return nil
+	if len(decided[decisionAccepted]) > 0 && f.Accepted != nil {
+		if err := f.Accepted(ctx, tx); err != nil {
+			return err
+		}
+	}
+	return f.tellThreads(ctx, tx, f.endings(decided))
 }
 
 // vanished sorts the open proposals that left the text: the decided ones it gives by the state they

@@ -27,14 +27,17 @@ const (
 	Analytics      = "analytics"
 	Automation     = "automation"
 	Calendar       = "calendar"
+	// EditsStartAsProposals opens the editor of every page with Suggest changes on (spec 105, D98).
+	EditsStartAsProposals = "edits_start_as_proposals"
 )
 
 // All lists every feature.
-var All = []string{Blog, Comments, Reactions, AccessRequests, Stages, Analytics, Automation, Calendar}
+var All = []string{Blog, Comments, Reactions, AccessRequests, Stages, Analytics, Automation, Calendar, EditsStartAsProposals}
 
 // offByDefault waits until a space turns it on: a way to ask for access says that a
-// hidden page exists, so a space chooses that itself.
-var offByDefault = []string{AccessRequests}
+// hidden page exists, and edits that wait for a decision change how everyone there works, so a
+// space chooses those itself.
+var offByDefault = []string{AccessRequests, EditsStartAsProposals}
 
 const instanceKey = "features"
 

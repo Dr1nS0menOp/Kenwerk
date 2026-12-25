@@ -17,6 +17,7 @@ import { useShortcut } from './shortcuts';
 import { Tabs } from './tabs';
 import { Avatar, ErrorNote, Loading, RelativeTime } from './ui';
 import { pageTitle } from '../page-name';
+import { ProposalWords } from './comments/quote';
 
 const SHOWN_IN_PANEL = 20;
 const MOST_SHOWN = 99;
@@ -53,6 +54,9 @@ export function notificationLink(n: Notification): string {
     return `/spaces/${encodeURIComponent(n.space_key)}/content`;
   if ((n.type === 'template_proposed' || n.type === 'template_decided') && n.data.template_id) {
     return `/templates/${n.data.template_id}/settings?section=versions`;
+  }
+  if (n.type === 'proposals_made' || n.type === 'proposals_decided') {
+    return pagePath(n.page_id, { screen: 'edit', query: '?panel=proposals' });
   }
   return n.comment_id ? `${at}#comment-${n.comment_id}` : at;
 }
@@ -117,6 +121,14 @@ export function useNotificationSentence() {
       return n.data.ready
         ? t('notifications.template_set_ready', { page, count })
         : t('notifications.type_template_set', { name, page, count: count - 1 });
+    }
+    if (n.type === 'proposals_made') {
+      return t('notifications.type_proposals_made', { name, page, count: n.data.count ?? 1 });
+    }
+    if (n.type === 'proposals_decided') {
+      const { accepted = 0, rejected = 0 } = n.data;
+      const what = accepted && rejected ? 'both' : accepted ? 'accepted' : rejected ? 'rejected' : 'closed';
+      return t(`notifications.proposals_${what}`, { name, page });
     }
     if (n.type === 'restriction_orphaned') {
       const count = typeof n.data.pages === 'number' ? n.data.pages : 1;
@@ -201,6 +213,11 @@ export function NotificationItem({ n, onOpen }: { n: Notification; onOpen?: () =
           {n.space_name}
         </p>
         {n.excerpt && <p className="notification-excerpt">{n.excerpt}</p>}
+        {n.proposals?.map((p, i) => (
+          <p key={i} className="notification-excerpt">
+            <ProposalWords before={p.before} after={p.after} adds={p.before !== p.after} />
+          </p>
+        ))}
         {n.data.message && <q className="comment-quote">{n.data.message}</q>}
         {n.data.reason && <q className="comment-quote">{n.data.reason}</q>}
       </div>

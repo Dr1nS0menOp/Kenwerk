@@ -1045,6 +1045,38 @@ test.describe('editing together', () => {
       await colleague.context().close();
     });
 
+    test('the panel follows the shared draft, takes a comment on a proposal, and Accept all is there for everyone', async ({
+      browser,
+      page,
+    }) => {
+      const colleague = await asPerson(browser, colleagueEmail);
+      await openEditor(page, target);
+      await openEditor(colleague, target);
+      await page.goto(`/pages/${target}/edit?panel=proposals`);
+      const panel = page.getByRole('complementary', { name: 'Proposals' });
+      await expect(panel.getByText('No open proposals.', { exact: false })).toBeVisible(SYNC);
+      await startSuggesting(colleague);
+      await typeAtEnd(colleague, ' One.');
+      await colleague.keyboard.press('Control+Home');
+      await colleague.keyboard.type('Two ');
+      await expect(panel.locator('.proposal-row')).toHaveCount(2, SYNC);
+      // The index follows at the next store, and then a proposal can be commented on.
+      const row = panel.locator('.proposal-row').filter({ hasText: 'One.' });
+      await row.getByRole('button', { name: 'Comment', exact: true }).click({ timeout: 30_000 });
+      await panel.getByRole('textbox', { name: 'Write a comment' }).fill('Say more');
+      await panel.getByRole('button', { name: 'Post', exact: true }).click();
+      await expect(panel.locator('.comment').getByText('Say more')).toBeVisible();
+      await panel.getByRole('button', { name: 'Back to all proposals' }).click();
+      await panel.getByRole('button', { name: 'Accept all' }).click();
+      await page
+        .getByRole('dialog', { name: 'Accept all' })
+        .getByRole('button', { name: 'Accept all' })
+        .click();
+      await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveCount(0, SYNC);
+      await expect.poll(() => editorText(colleague), SYNC).toBe('Two Start. One.');
+      await colleague.context().close();
+    });
+
     test('bringing in proposals of an older version takes their version and title along, so publishing asks', async ({
       page,
     }) => {

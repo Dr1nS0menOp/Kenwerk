@@ -6,7 +6,8 @@ import { getSchema } from '@tiptap/core';
 import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { documentExtensions } from './extensions';
-import { PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION } from './proposals';
+import { Transform } from '@tiptap/pm/transform';
+import { decideProposals, PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION } from './proposals';
 import { proposalAt, proposalsIn, reportOf } from './proposal-facts';
 
 const schema = getSchema(documentExtensions());
@@ -78,6 +79,34 @@ describe('the proposals in a selection', () => {
   it('names each once, in the order of the text', () => {
     expect(proposalsIn(sentence, 1, sentence.content.size).map((p) => p.id)).toEqual([id(1), id(2), id(3)]);
     expect(proposalsIn(sentence, 1, 5)).toEqual([]);
+  });
+
+  it('names every one of those on the same words, and deciding them together is as one after the other', () => {
+    const shared = docOf([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'kept ' },
+          {
+            type: 'text',
+            text: 'both',
+            marks: [mark(PROPOSED_INSERTION, 1), mark(PROPOSED_DELETION, 2, ME)],
+          },
+        ],
+      },
+    ]);
+    const found = proposalsIn(shared, 0, shared.content.size).map((p) => p.id);
+    expect(found).toEqual([id(1), id(2)]);
+    for (const outcome of ['accept', 'reject'] as const) {
+      const together = decideProposals(new Transform(shared), (which) =>
+        found.includes(which) ? outcome : undefined,
+      );
+      let apart = shared;
+      for (const one of found)
+        apart = decideProposals(new Transform(apart), (which) => (which === one ? outcome : undefined)).doc;
+      expect(together.doc.toJSON()).toEqual(apart.toJSON());
+      expect(together.doc.textContent).toBe('kept ');
+    }
   });
 });
 

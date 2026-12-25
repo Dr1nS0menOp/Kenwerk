@@ -81,6 +81,14 @@ type payload struct {
 	Failure string `json:"failure"`
 	// Editors are who wrote in a live document since its last digest (spec 127).
 	Editors []uuid.UUID `json:"editors"`
+	// ProposalBy is who made the proposal a new comment is about, and Proposals and the numbers are
+	// what the events about proposals tell (spec 105, section 2.10).
+	ProposalBy *uuid.UUID  `json:"proposal_by"`
+	Proposals  []uuid.UUID `json:"proposals"`
+	Count      int         `json:"count"`
+	Accepted   int         `json:"accepted"`
+	Rejected   int         `json:"rejected"`
+	Closed     int         `json:"closed"`
 }
 
 // Handle turns one event into notifications. It runs in the worker, and may run more
@@ -115,6 +123,8 @@ func (s *Service) eventHandlers() map[string]func(context.Context, uuid.UUID, pa
 		"page.draft_expiring":   s.onDraftExpiring,
 		"page.schedule_failed":  s.onScheduleFailed,
 		"proposal.dropped":      s.onProposalsDropped,
+		"proposal.announced":    s.onProposalsMade,
+		"proposal.told":         s.onProposalsDecided,
 		"page.review_asked":     s.onReviewAsked,
 		"page.review_answered":  s.onReviewAnswered,
 		"page.review_ended":     s.onReviewEnded,
@@ -393,6 +403,10 @@ func (s *Service) onComment(ctx context.Context, event uuid.UUID, p payload) err
 			}
 			rows = append(rows, rowsFor(people, base, TypeReply, ReasonThread)...)
 		}
+		if p.ProposalBy != nil {
+			// The talk about a proposal is between its author and who takes part in it (spec 105, D97).
+			return s.DeliverAll(ctx, q, append(rows, rowsFor([]uuid.UUID{*p.ProposalBy}, base, TypeComment, ReasonAuthor)...))
+		}
 		watchers, err := watcherRows(ctx, q, base, p, TypeComment)
 		if err != nil {
 			return err
@@ -413,7 +427,8 @@ func (s *Service) onCommentEdited(ctx context.Context, event uuid.UUID, p payloa
 }
 
 func (s *Service) onReaction(ctx context.Context, event uuid.UUID, p payload) error {
-	base := Row{UserID: p.OwnerID, Type: TypeReaction, Reason: ReasonAuthor, ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event}
+	base := Row{UserID: p.OwnerID, Type: TypeReaction, Reason: ReasonAuthor, ActorID: p.ActorID, PageID: p.PageID, SpaceID: p.SpaceID, Event: event,
+		NeedsEdit: p.EditorsOnly}
 	if p.TargetType == comments.TargetComment {
 		base.CommentID = &p.TargetID
 	}

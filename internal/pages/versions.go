@@ -637,6 +637,9 @@ func (s *Service) RemoveVersion(ctx context.Context, c identity.Caller, id uuid.
 		if err != nil {
 			return err
 		}
+		if err := proposals.BlankDecided(ctx, tx, id); err != nil {
+			return err
+		}
 		// A quote copies words from the page, so they would outlive the version (SEC-407).
 		if err := comments.BlankQuotes(ctx, tx, c, id, removed, current); err != nil {
 			return err

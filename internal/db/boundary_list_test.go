@@ -598,7 +598,7 @@ var crossings = map[crossing]int{
 	// is read in the same statement: collab asks, and pages sits above collab, so its Go API
 	// cannot be called there.
 	{"internal/proposals", "page_versions"}: 1,
-	{"internal/proposals", "pages"}:         1,
+	{"internal/proposals", "pages"}:         2, // the space of a page, and the title in a person's own data
 	{"internal/proposals", "users"}:         2,
 
 	// savedblocks: a shared block is offered to members only.

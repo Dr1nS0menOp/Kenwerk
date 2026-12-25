@@ -58,6 +58,8 @@ var sentences = map[string]string{
 	TypeTemplateSet:         "%s added %s and pages below it",
 	TypePairEnded:           "%s deleted the other space of the pair of %s, so the pair has ended",
 	TypeRestrictionOrphaned: "A restricted page in the space of %[2]s has nobody left who can open it",
+	TypeProposalsMade:       "%s proposed a change on %s",
+	TypeProposalsDecided:    "Changes you proposed on %[2]s were closed while people were editing",
 }
 
 // templateDecisions are the words of TypeTemplateDecided, by what was decided (TPL-722). A
@@ -94,7 +96,7 @@ const (
 
 var mailPage = template.Must(template.New("mail").Parse(`<!DOCTYPE html>
 <html><body>
-{{range .Spaces}}{{if .Name}}<h2>{{.Name}}</h2>{{end}}<ul>{{range .Lines}}<li><a href="{{.Link}}">{{.Words}}</a>{{if .Excerpt}}<br>{{.Excerpt}}{{end}}{{if .ChangesHTML}}<div>{{.ChangesHTML}}</div>{{end}}{{if .Stop}}<br><a href="{{.Stop}}">{{.StopLabel}}</a>{{end}}</li>{{end}}</ul>{{end}}
+{{range .Spaces}}{{if .Name}}<h2>{{.Name}}</h2>{{end}}<ul>{{range .Lines}}<li><a href="{{.Link}}">{{.Words}}</a>{{if .Excerpt}}<br>{{.Excerpt}}{{end}}{{range .Proposed}}<br>{{.}}{{end}}{{if .ChangesHTML}}<div>{{.ChangesHTML}}</div>{{end}}{{if .Stop}}<br><a href="{{.Stop}}">{{.StopLabel}}</a>{{end}}</li>{{end}}</ul>{{end}}
 <p><a href="{{.Settings}}">{{.SettingsLabel}}</a> | <a href="{{.Stop}}">{{.StopLabel}}</a></p>
 </body></html>`))
 
@@ -102,7 +104,8 @@ type mailLine struct {
 	Words     string
 	Link      string
 	Excerpt   string
-	Stop      string // only when a watch brought this line
+	Proposed  []string // the first proposals of a line about proposals
+	Stop      string   // only when a watch brought this line
 	StopLabel string
 
 	Changes     string
@@ -153,6 +156,8 @@ func wordsOf(i Item) string {
 		if ready, _ := i.Data["ready"].(bool); ready {
 			return setReady
 		}
+	case TypeProposalsMade, TypeProposalsDecided:
+		return proposalWords(i)
 	}
 	return sentences[i.Type]
 }
@@ -177,6 +182,9 @@ func (s *Service) link(i Item) string {
 		return s.spaceLink(i.SpaceKey)
 	}
 	address := s.options.PublicOrigin + i.Address
+	if aboutProposals(i.Type) {
+		return fmt.Sprintf("%s/pages/%s/edit?panel=proposals", s.spaceLink(i.SpaceKey), i.PageID)
+	}
 	if i.CommentID != nil {
 		address += "#comment-" + i.CommentID.String()
 	}
@@ -307,6 +315,11 @@ func (s *Service) stopLink(user uuid.UUID, i Item) (string, error) {
 
 func (s *Service) mailSpaces(ctx context.Context, user uuid.UUID, items []Item, excerpts bool) ([]mailSpace, error) {
 	out := []mailSpace{}
+	if excerpts {
+		if err := s.addProposals(ctx, items); err != nil {
+			return nil, err
+		}
+	}
 	for _, i := range items {
 		text, err := s.excerpt(ctx, user, i, excerpts)
 		if err != nil {
@@ -320,7 +333,7 @@ func (s *Service) mailSpaces(ctx context.Context, user uuid.UUID, items []Item, 
 		if err != nil {
 			return nil, err
 		}
-		line := mailLine{Words: sentence(i), Link: s.link(i), Excerpt: text, Stop: stop, StopLabel: lineStop,
+		line := mailLine{Words: sentence(i), Link: s.link(i), Excerpt: text, Proposed: proposalLines(i.Proposals), Stop: stop, StopLabel: lineStop,
 			Changes: changes, ChangesHTML: changesHTML}
 		at := slices.IndexFunc(out, func(m mailSpace) bool { return m.Name == i.SpaceName })
 		if at < 0 {
@@ -340,6 +353,9 @@ func plainText(v mailView) string {
 			b.WriteString("- " + line.Words + "\n  " + line.Link + "\n")
 			if line.Excerpt != "" {
 				b.WriteString("  " + line.Excerpt + "\n")
+			}
+			for _, words := range line.Proposed {
+				b.WriteString("  " + words + "\n")
 			}
 			if line.Changes != "" {
 				b.WriteString("  " + strings.ReplaceAll(strings.TrimSpace(line.Changes), "\n", "\n  ") + "\n")

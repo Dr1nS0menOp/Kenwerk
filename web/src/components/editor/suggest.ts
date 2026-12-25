@@ -307,29 +307,32 @@ function ownAddedAround($from: ResolvedPos, to: number, author: Author): boolean
 }
 
 /**
- * The proposal of one's own added blocks when an edit touches nothing else: turning one's own new
- * block into a heading or a table replaces whole blocks, which no single block holds.
+ * The proposals of one's own added blocks, in their order, when an edit touches nothing else: turning
+ * one's own new block into a heading or a table replaces whole blocks, which no single block holds.
  */
-function ownAddedBlocks(before: PMNode, change: Change, author: Author): NodeProposal | null {
+function ownAddedBlocks(before: PMNode, change: Change, author: Author): NodeProposal[] {
   const $from = before.resolve(change.fromA);
   const $to = before.resolve(change.toA);
   const depth = $from.sharedDepth(change.toA);
   const parent = $from.node(depth);
-  let found: NodeProposal | null = null;
+  const found: NodeProposal[] = [];
   for (let i = $from.index(depth); i < $to.indexAfter(depth); i++) {
     const p = proposalOf(parent.child(i));
-    if (p?.change !== 'insert' || !isOwn(p.by, author)) return null;
-    found ??= p;
+    if (p?.change !== 'insert' || !isOwn(p.by, author)) return [];
+    found.push(p);
   }
   return found;
 }
 
-/** Replays an edit of one's own added blocks; every block it leaves is part of that addition. */
+/**
+ * Replays an edit of one's own added blocks. A block it leaves keeps the addition it is part of; one
+ * without takes that of the block it comes in the place of, or of the last one.
+ */
 function replayAsPartOf(
   before: PMNode,
   after: PMNode,
   change: Change,
-  proposal: NodeProposal,
+  proposals: readonly NodeProposal[],
 ): Rewritten | null {
   const $from = before.resolve(change.fromA);
   const $to = before.resolve(change.toA);
@@ -345,10 +348,12 @@ function replayAsPartOf(
   const tr = new Transform(before);
   tr.step(new ReplaceStep(start, end, slice));
   let pos = start;
-  for (const node of blocks) {
-    tr.setNodeAttribute(pos, PROPOSAL_ATTRIBUTE, proposal);
+  blocks.forEach((node, i) => {
+    const kept = proposals.find((p) => p.id === proposalOf(node)?.id);
+    const place = proposals[Math.min(i, proposals.length - 1)];
+    tr.setNodeAttribute(pos, PROPOSAL_ATTRIBUTE, kept ?? place);
     pos += node.nodeSize;
-  }
+  });
   return { tr, cursor: null };
 }
 
@@ -386,7 +391,7 @@ function suggestContent(original: Transform, author: Author, cursor: Cursor): Re
     return replay(before, after, change);
   }
   const ownBlocks = ownAddedBlocks(before, change, author);
-  const asPart = ownBlocks && replayAsPartOf(before, after, change, ownBlocks);
+  const asPart = ownBlocks.length > 0 && replayAsPartOf(before, after, change, ownBlocks);
   if (asPart) return asPart;
   const words = new Words(before, author);
   if (inOneTextBlock($fromA, $toA) && inOneTextBlock($fromB, $toB)) {

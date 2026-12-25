@@ -16,6 +16,7 @@ import {
   type Version,
 } from '../api';
 import { EditHistoryPanel, restoreText } from './edit-history';
+import { ProposalsPanel } from './edit-proposals';
 import { Link, navigate } from '../router';
 import { unsavedKey, usePerson } from '../personal';
 import { useSaveBeforeReload } from '../before-reload';
@@ -58,6 +59,7 @@ import { EditorByline } from './edit-byline';
 import { FORMAT_LEVEL } from '../components/editor/proposals';
 import { readCapabilities } from '../capabilities';
 import { proposalsIn } from '../components/editor/proposal-facts';
+import { useProposalList } from '../components/editor/proposal-list';
 import { decideAndReport, reportNow, type SuggestOffer } from '../components/editor/proposal-tools';
 import { countProposals } from '../components/editor/suggest-mode';
 import {
@@ -159,6 +161,23 @@ function isEmptyDocument(document: Json): boolean {
   const blocks = (document.content ?? []) as { content?: unknown[] }[];
   return blocks.every((block) => !block.content || block.content.length === 0);
 }
+
+/**
+ * Whether the editor opens with Suggest changes on, because the space asks for it (spec 105, D98):
+ * on a page that was published and holds text, as there is nothing to propose a change to before.
+ */
+export function startsAsProposals(page: PageDetail): boolean {
+  return (
+    page.status === 'published' &&
+    page.features.edits_start_as_proposals === true &&
+    !isEmptyDocument(page.document)
+  );
+}
+
+/** The panel beside the draft: one at a time. */
+type SidePanel = 'none' | 'history' | 'proposals';
+
+const asksForProposals = () => new URLSearchParams(window.location.search).get('panel') === 'proposals';
 
 function EditorNotes({ page, title }: { page: PageDetail; title: string }) {
   const { t } = useTranslation();
@@ -279,11 +298,17 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const [typing, setTyping] = useState(false);
   const [commenting, setCommenting] = useState<CommentAnchor | null>(null);
   const [sharing, setSharing] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const offersSuggesting = data.suggest && (!!together || !!data.turn);
+  const [panel, setPanel] = useState<SidePanel>(() =>
+    offersSuggesting && asksForProposals() ? 'proposals' : 'none',
+  );
+  const [talkAbout, setTalkAbout] = useState<string | null>(null);
   const [offerDraft, setOfferDraft] = useState(!!data.privateDraft);
-  const [suggesting, setSuggesting] = useState(false);
+  const [suggesting, setSuggesting] = useState(() => offersSuggesting && startsAsProposals(page));
   const [openProposals, setOpenProposals] = useState(0);
   const sharedEditor = useRef<Editor | null>(null);
+  const [readyEditor, setReadyEditor] = useState<Editor | null>(null);
+  const proposals = useProposalList(readyEditor, offersSuggesting);
   const titleField = useRef<HTMLTextAreaElement>(null);
   useSharedTitle(together, setTitle);
   const editorView = useRef<EditorView | null>(null);
@@ -591,6 +616,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       if (together)
         seed(together, editor, { document: data.document, title: data.title, version: data.base });
       sharedEditor.current = editor;
+      setReadyEditor(editor);
       const before = data.sharedBefore?.document;
       setOfferShared(!!before && lacksShared(editor.getJSON() as Json, before));
     },
@@ -615,27 +641,42 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const showOffer = !published && !typing && isEmptyDocument(data.document) && page.kind === 'page';
   const isDatabase = page.kind === 'database';
   const sharesOnly = onlyShares && choices.proposals === 'leave';
-  const suggest: SuggestOffer =
-    data.suggest && (together || data.turn)
-      ? {
-          kind: 'offered',
-          on: suggesting,
-          onToggle: () => setSuggesting(!suggesting),
-          me: together?.userId ?? person,
-          // Without the editing service nobody sees a decision before the text is shared, so it
-          // goes along with the text (spec 105, 2.12).
-          report: together
-            ? reportNow(page.id)
-            : (step) => {
-                if (turn.current)
-                  turn.current = {
-                    ...turn.current,
-                    decisions: withDecisions(turn.current.decisions, step),
-                  };
-                return Promise.resolve();
-              },
-        }
-      : { kind: 'none' };
+  const togglePanel = (which: SidePanel) => {
+    setTalkAbout(null);
+    setPanel(panel === which ? 'none' : which);
+  };
+  const suggest: SuggestOffer = offersSuggesting
+    ? {
+        kind: 'offered',
+        on: suggesting,
+        onToggle: () => setSuggesting(!suggesting),
+        me: together?.userId ?? person,
+        // Without the editing service nobody sees a decision before the text is shared, so it
+        // goes along with the text (spec 105, 2.12).
+        report: together
+          ? reportNow(page.id)
+          : (step) => {
+              if (turn.current)
+                turn.current = {
+                  ...turn.current,
+                  decisions: withDecisions(turn.current.decisions, step),
+                };
+              return Promise.resolve();
+            },
+        panel: {
+          open: panel === 'proposals',
+          count: proposals.length,
+          onToggle: () => togglePanel('proposals'),
+        },
+        onTalk:
+          published && page.can['comment.add'] && page.features.comments
+            ? (id) => {
+                setTalkAbout(id);
+                setPanel('proposals');
+              }
+            : undefined,
+      }
+    : { kind: 'none' };
   // Editing together there is no draft of this person to throw away (spec 082, 5).
   const discardOffer: DiscardOffer = together ? { kind: 'none' } : { kind: published ? 'revert' : 'discard' };
   const titleInput = (
@@ -745,7 +786,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           together={together}
           onReady={editorReady}
           onFocusTitle={() => titleField.current?.focus()}
-          history={{ open: historyOpen, onToggle: () => setHistoryOpen(!historyOpen) }}
+          history={{ open: panel === 'history', onToggle: () => togglePanel('history') }}
           suggest={suggest}
           onComment={page.status === 'published' && !isDatabase ? startComment : undefined}
           onShare={() => setSharing(true)}
@@ -792,8 +833,18 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       {previewing && <PreviewDialog document={doc.current} onClose={() => setPreviewing(false)} />}
       {moving && <MoveDialog page={page} onClose={() => setMoving(false)} />}
       {sharing && <ShareDialog page={page} onClose={() => setSharing(false)} />}
-      {historyOpen && (
-        <EditHistoryPanel pageId={page.id} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />
+      {panel === 'history' && (
+        <EditHistoryPanel pageId={page.id} onRestore={restoreVersion} onClose={() => setPanel('none')} />
+      )}
+      {panel === 'proposals' && readyEditor && offersSuggesting && (
+        <ProposalsPanel
+          of={{ page, editor: readyEditor, together, offer: suggest, list: proposals }}
+          talkAbout={talkAbout}
+          onClose={() => {
+            setPanel('none');
+            setTalkAbout(null);
+          }}
+        />
       )}
       {commenting && (
         <NewThread page={page} anchor={commenting} editorsOnly onDone={() => setCommenting(null)} />

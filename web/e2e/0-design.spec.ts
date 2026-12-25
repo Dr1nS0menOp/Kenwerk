@@ -2510,6 +2510,108 @@ test.describe('the look of every kind of screen', () => {
     await page.context().close();
   });
 
+  // Wave SG4 of spec 105: the panel beside the draft with what waits, what was decided, and a talk.
+  test('the Proposals panel, its empty and decided tabs, and the card in the text', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
+    const fixTimes = (where: Page) => fixText(where.locator('.history-panel time'), '2 hours ago');
+    const id = await publishedPage(page, spaceId, 'Deliveries', 'Parcels go to the desk.');
+    const words = (text: string, mark?: { type: string; proposal: number; by: string }) => ({
+      type: 'text',
+      text,
+      ...(mark && {
+        marks: [
+          {
+            type: mark.type,
+            attrs: { id: `5a000000-0000-4000-8000-00000000010${mark.proposal}`, by: mark.by },
+          },
+        ],
+      }),
+    });
+    const share = async (by: Page['request'], generation: number, content: object[], decisions?: object) => {
+      const res = await by.post(`/api/v1/pages/${id}/publish`, {
+        data: {
+          title: 'Deliveries',
+          document: { type: 'doc', content: [{ type: 'paragraph', content }] },
+          base_version: 1,
+          proposal_generation: generation,
+          ...(decisions && { proposal_decisions: decisions }),
+        },
+      });
+      expect(res.ok(), await res.text()).toBeTruthy();
+    };
+    await page.goto(`/pages/${id}/edit?panel=proposals`);
+    const panel = page.getByRole('complementary', { name: 'Proposals' });
+    await expect(panel.getByText('No open proposals.', { exact: false })).toBeVisible();
+    await picture(page, 'editor-proposals-panel-empty');
+
+    const { api, close } = await adminRequest(browser);
+    const { user: me } = (await (await api.get('/api/v1/me')).json()) as { user: { id: string } };
+    const start = words('Parcels go to the desk.');
+    const signs = words(' The receiver signs for them.', {
+      type: 'proposedInsertion',
+      proposal: 1,
+      by: readerId,
+    });
+    const hours = words(' The desk opens at eight.', { type: 'proposedInsertion', proposal: 2, by: me.id });
+    const large = words(' Large ones go to the back door.', {
+      type: 'proposedInsertion',
+      proposal: 3,
+      by: readerId,
+    });
+    await share(page.request, 0, [start, signs, large]);
+    await share(api, 1, [start, signs, large, hours]);
+    await share(api, 2, [start, signs, hours], {
+      accept: [],
+      reject: ['5a000000-0000-4000-8000-000000000103'],
+    });
+    await addComment(page, id, {
+      body: paragraph('Also for letters?'),
+      anchor: { kind: 'proposal', proposal_id: '5a000000-0000-4000-8000-000000000101' },
+    });
+    await page.goto(`/pages/${id}/edit?panel=proposals`);
+    await expect(panel.locator('.proposal-row')).toHaveCount(2);
+    await expect(panel.getByRole('button', { name: '1 comment' })).toBeVisible();
+    await fixTimes(page);
+    await picture(page, 'editor-proposals-panel');
+    await checkAccessibility(page);
+    await panel.locator('.history-entry').filter({ hasText: 'opens at eight' }).click();
+    await expect(page.getByRole('toolbar', { name: 'Proposal' })).toBeVisible();
+    await picture(page, 'editor-proposal-card');
+    await panel.getByRole('button', { name: '1 comment' }).click();
+    await expect(panel.getByText('Also for letters?')).toBeVisible();
+    await fixTimes(page);
+    await picture(page, 'editor-proposal-comments');
+    await checkAccessibility(page);
+    await panel.getByRole('button', { name: 'Back to all proposals' }).click();
+    await panel.getByRole('tab', { name: 'Decided' }).click();
+    await expect(panel.getByText('Rejected by', { exact: false })).toBeVisible();
+    await fixTimes(page);
+    await picture(page, 'editor-proposals-decided');
+    await checkAccessibility(page);
+    await page.context().close();
+
+    const dark = await newReaderPage(browser, 'dark');
+    await dark.setViewportSize(NARROW_SCREEN);
+    await dark.goto(`/pages/${id}/edit?panel=proposals`);
+    await expect(dark.locator('.proposal-row')).toHaveCount(2);
+    await fixTimes(dark);
+    await picture(dark, 'editor-proposals-panel-narrow-dark');
+    await dark.context().close();
+
+    const setup = await (
+      await browser.newContext({ baseURL: 'http://localhost:8080', viewport: { width: 1280, height: 720 } })
+    ).newPage();
+    await login(setup, ADMIN.email, ADMIN.password);
+    await setup.goto('/spaces/HANDBOOK/settings?section=statuses');
+    const starts = setup.getByRole('region', { name: 'Proposals' });
+    await expect(starts.getByRole('switch', { name: 'Edits start as proposals' })).toBeVisible();
+    await starts.scrollIntoViewIfNeeded();
+    await picture(setup, 'space-settings-proposals');
+    await setup.context().close();
+    await api.delete(`/api/v1/pages/${id}`);
+    await close();
+  });
+
   test('a folder with its pages, dark', async ({ browser }) => {
     const page = await newReaderPage(browser, 'dark');
     const space = (await (await page.request.get('/api/v1/space-keys/HANDBOOK')).json()) as {
