@@ -44,8 +44,8 @@ async function countLoads(page: Page, drawingOrigin: string) {
 }
 
 /**
- * Saves as someone in the dialog does. In a frame this narrow the editor hides its Save button,
- * so the key is the way.
+ * Saves as someone in the dialog does. The embedded editor shows no Save button of its own, so
+ * the key is the way.
  */
 async function saveDrawing(page: Page) {
   await drawingFrame(page).locator('.geDiagramContainer').click();
@@ -96,7 +96,11 @@ test('a drawing made and opened again in the real draw.io reaches nobody else', 
   expect(stored.ok()).toBe(true);
   if (await page.getByRole('dialog', { name: 'Drawing' }).isVisible()) await page.keyboard.press('Escape');
   await page.locator('.prose.editing img').first().click();
-  await page.getByRole('button', { name: 'Edit drawing' }).click();
+  // The strip at the top offers it too once the picture is selected, so name the bar.
+  await page
+    .getByRole('toolbar', { name: 'Image tools' })
+    .getByRole('button', { name: 'Edit drawing' })
+    .click();
   await expect.poll(loads, { timeout: 60_000 }).toBe(2);
   // The editor tried the outside image, so the hostile drawing did load...
   await expect.poll(() => requests.some((r) => r.url.startsWith(OUTSIDE)), { timeout: 30_000 }).toBe(true);
@@ -122,6 +126,11 @@ test('a drawing address that never answers is told apart from a slow one', async
   await page.route('**/api/v1/me', async (route) => {
     const answer = await route.fetch();
     await route.fulfill({ response: answer, json: { ...(await answer.json()), drawing_origin: silent } });
+  });
+  // The editor offers a drawing only where the installation has a drawing service.
+  await page.route('**/api/v1/system/capabilities', async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), drawing: true } });
   });
   await page.route(`**/pages/${id}/edit`, async (route) => {
     const answer = await route.fetch();
