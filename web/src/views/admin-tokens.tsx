@@ -14,7 +14,8 @@ import { choiceFilter } from '../components/tool-row-model';
 import { SortHeading } from '../components/sort-heading';
 import { BOTH_WAYS, nextSort, queryOf, sortStateOf, useListAddress } from '../components/list-address';
 import { IconApps, IconClock, IconKey, IconPeople, IconPerson, IconStatus } from '../components/icons';
-import { useScopeWords } from './account-tokens';
+import { useScopeWords } from './scope-words';
+import { StyleMark } from './style-mark';
 import { endsSoon } from './tokens-model';
 
 /** A token as `GET /admin/tokens` gives it: never its secret. */
@@ -22,6 +23,7 @@ interface ListedToken {
   id: string;
   name: string;
   scopes: string[];
+  style: 'classic' | 'granular' | 'mixed';
   spaces: { id: string; name: string }[];
   assistant: boolean;
   created_at: string;
@@ -33,10 +35,21 @@ interface ListedToken {
 }
 
 /** The parameters of GET /admin/tokens that the screen sends (spec 102). */
-const TOKEN_PARAMS = ['q', 'state', 'reach', 'owner_id', 'owner_type', 'assistant', 'unused_days', 'sort'];
+const TOKEN_PARAMS = [
+  'q',
+  'state',
+  'reach',
+  'style',
+  'owner_id',
+  'owner_type',
+  'assistant',
+  'unused_days',
+  'sort',
+];
 const TOKEN_SORT_DEFAULT = 'last_used';
 const STATES = ['live', 'ended'];
 const REACHES = ['administration', 'changes', 'reads'];
+const STYLES = ['classic', 'granular', 'mixed'];
 const OWNER_TYPES = ['member', 'guest', 'service'];
 const ASSISTANT = ['true', 'false'];
 const UNUSED_DAYS = [30, 90, 180];
@@ -66,6 +79,14 @@ function useTokenFilters(): ToolFilter[] {
       place: 'row',
       values: REACHES,
       name: (r) => t(`tokens.reach_${r}`),
+    }),
+    choiceFilter({
+      param: 'style',
+      label: t('tokens.style'),
+      icon: <IconKey size={FILTER_ICON} />,
+      place: 'more',
+      values: STYLES,
+      name: (s) => t(`tokens.style_${s}`),
     }),
     {
       kind: 'field',
@@ -187,7 +208,10 @@ function TokenRow({ token, onRevoke }: { token: ListedToken; onRevoke: () => voi
       </td>
       <td>
         <span className="two-lines">
-          <span>{scopeWords(token.scopes)}</span>
+          <span>
+            {scopeWords(token.scopes)}
+            <StyleMark kind={token.style} />
+          </span>
           <span className="muted">{spaces || t('account.tokenEverySpaceShort')}</span>
         </span>
       </td>

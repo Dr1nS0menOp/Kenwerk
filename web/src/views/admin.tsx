@@ -1564,7 +1564,7 @@ function SectionContent({ id, me, automationTab }: { id: string; me: Me; automat
     case 'invitations':
       return <InvitationsTab />;
     case 'service-accounts':
-      return <ServiceAccounts />;
+      return <ServiceAccounts me={me} />;
     case 'settings':
       return <SettingsTab me={me} />;
     case 'rules':
