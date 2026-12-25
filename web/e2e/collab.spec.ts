@@ -47,6 +47,14 @@ async function typeAtEnd(page: Page, text: string) {
 
 const editorOf = (page: Page) => page.locator('.prose.editing');
 
+/**
+ * Waits for the answer to a publish: the editor leaves for the page only then. The step closes
+ * before it, and the text a test can see is still the editor's own until then.
+ */
+async function published(page: Page) {
+  await expect(page).not.toHaveURL(/\/edit\b/, SYNC);
+}
+
 /** The choice PAG-023 promises when someone else published in between. */
 const conflictOf = (page: Page) => page.getByRole('dialog', { name: 'Someone else published' });
 
@@ -468,11 +476,13 @@ test.describe('editing together', () => {
     await openEditor(page, target);
     await typeAtEnd(page, ' First.');
     await publishFromEditor(page);
+    await published(page);
     await expect(page.getByText('Start. First.')).toBeVisible(SYNC);
     // Alone in the draft: the version this publish made must reach the service as the tab leaves.
     await openEditor(page, target);
     await typeAtEnd(page, ' Second.');
     await publishFromEditor(page);
+    await published(page);
     await expect(page.getByText('Start. First. Second.')).toBeVisible(SYNC);
     await expect(conflictOf(page)).toHaveCount(0);
   });
