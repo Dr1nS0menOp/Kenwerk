@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { drawingAddress, drawingMessage, isDrawing, loadMessage, pngFromDataAddress } from './drawing';
+import {
+  drawingAddress,
+  drawingMessage,
+  isDrawing,
+  loadMessage,
+  pngFromDataAddress,
+  redirectsElsewhere,
+} from './drawing';
 
 const ORIGIN = 'https://draw.example.com';
 const frame = {} as Window;
@@ -72,5 +79,28 @@ describe('drawingAddress', () => {
 
   it('loads no plugin (SEC-525)', () => {
     expect(new URL(drawingAddress(ORIGIN)).searchParams.get('plugins')).toBe('0');
+  });
+});
+
+describe('redirectsElsewhere', () => {
+  it('knows the addresses on diagrams.net, which send the browser to another host', () => {
+    for (const address of [
+      'https://diagrams.net',
+      'https://embed.diagrams.net/',
+      ' https://APP.Diagrams.net./x ',
+    ])
+      expect(redirectsElsewhere(address), address).toBe(true);
+  });
+
+  it('leaves every other address alone, also one that only looks alike or is not typed out yet', () => {
+    for (const address of [
+      'https://draw.example.com',
+      'https://notdiagrams.net',
+      'https://diagrams.net.example.com',
+      'https://example.com/diagrams.net',
+      'https:/',
+      '',
+    ])
+      expect(redirectsElsewhere(address), address).toBe(false);
   });
 });

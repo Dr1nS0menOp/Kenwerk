@@ -111,3 +111,40 @@ test('a drawing made and opened again in the real draw.io reaches nobody else', 
   );
   expect(outside.filter((r) => !r.blocked).map((r) => r.url)).toEqual([]);
 });
+
+test('a drawing address that never answers is told apart from a slow one', async ({ page }) => {
+  const silent = 'https://draw.example.com';
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'Silent drawing space');
+  const id = await publishedPage(page, space.id, 'Silent', 'start');
+  // This page is told of a service that takes the connection and never answers, and its policy
+  // lets it be framed. The server is left alone: other tests run against it.
+  await page.route('**/api/v1/me', async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), drawing_origin: silent } });
+  });
+  await page.route(`**/pages/${id}/edit`, async (route) => {
+    const answer = await route.fetch();
+    const headers = answer.headers();
+    const policy = headers['content-security-policy'] ?? '';
+    headers['content-security-policy'] = policy.replace('frame-src ', `frame-src ${silent} `);
+    await route.fulfill({ response: answer, headers });
+  });
+  await page.route(`${silent}/**`, () => {});
+  await page.clock.install();
+
+  await page.goto(`/pages/${id}/edit`);
+  await page.locator('.prose.editing').click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/drawing');
+  await expect(page.getByRole('listbox', { name: 'Insert' })).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  const dialog = page.getByRole('dialog', { name: 'Drawing' });
+  await expect(dialog).toHaveClass('full');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await page.clock.fastForward(15_000);
+  await expect(dialog.getByRole('alert')).toContainText('has not answered');
+});

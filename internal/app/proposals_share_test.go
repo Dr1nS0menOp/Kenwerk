@@ -559,14 +559,40 @@ func TestAScheduledPublishSharesTheProposalsOfTheDraft(t *testing.T) {
 	p.wantVersions(1)
 	p.wantState(proposalID(1), "open")
 	p.e.wantRows(0, "SELECT count(*) FROM scheduled_publications")
-	// A draft from before that share is not published over it: the person is told, and keeps it.
-	due(p.bruno, sharing(1, 0, para("Mine.")))
+}
+
+// The due moment checks again: someone shared after the schedule was made.
+func TestAScheduledPublishIsNotMadeOverProposalsSharedSince(t *testing.T) {
+	p := newTurns(t)
+	body := sharing(1, 0, para("Mine."))
+	body["level"] = 2
+	p.bruno.ok("PUT", "/api/v1/pages/"+p.page+"/draft", body)
+	p.bruno.ok("PUT", "/api/v1/pages/"+p.page+"/schedule", map[string]any{"at": "2099-01-01T00:00:00Z"})
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id))))
+	p.e.makeDue(p.page)
+	runDue(p.e)
 	p.wantVersions(1)
 	p.wantState(proposalID(1), "open")
 	p.e.wantRows(1, "SELECT count(*) FROM drafts WHERE user_id = $1", p.bruno.id)
 	if n := notificationCount(p.e, p.bruno, "schedule_failed"); n != 1 {
 		t.Fatalf("told %d times", n)
 	}
+}
+
+// Whoever schedules a text that leaves out the proposals of others hears it at once, and no
+// schedule is made.
+func TestSchedulingATextThatLeavesOutProposalsIsRefusedAtOnce(t *testing.T) {
+	p := newTurns(t)
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id))))
+	body := sharing(1, 0, para("Mine."))
+	body["level"] = 2
+	p.bruno.ok("PUT", "/api/v1/pages/"+p.page+"/draft", body)
+	out := p.bruno.want(http.StatusConflict, "PUT", "/api/v1/pages/"+p.page+"/schedule", map[string]any{"at": "2099-01-01T00:00:00Z"})
+	if !strings.Contains(out, "proposals_conflict") || !strings.Contains(out, "cannot be scheduled") {
+		t.Fatalf("the refusal does not say why: %s", out)
+	}
+	p.e.wantRows(0, "SELECT count(*) FROM scheduled_publications")
+	p.e.wantRows(1, "SELECT count(*) FROM drafts WHERE user_id = $1", p.bruno.id)
 }
 
 // clearableFile uploads a file that no text of the page holds, and gives its id with a function that

@@ -1567,7 +1567,8 @@
     "title": "Drawing",
     "edit": "Edit drawing",
     "off": "Drawing is not set up here. An administrator can add a drawing service.",
-    "failed": "The drawing could not be saved."
+    "failed": "The drawing could not be saved.",
+    "silent": "The drawing service has not answered. Check its address in the administration, or close this and try again."
   },
   "chart": {
     "options": "Options",
@@ -6005,7 +6006,8 @@
     "smallScreen": "The workflow editor is easier on a larger screen. Everything still works here.",
     "name": "Name of the workflow",
     "description": "Description",
-    "fixFirst": "Fix the problem above before saving.",
+    "fixFirst": "This cannot be saved yet. {{problem}}",
+    "fixFirstAt": "This cannot be saved yet. Look at \"{{name}}\": {{problem}}",
     "save": "Save workflow",
     "moveUp": "Move up",
     "moveDown": "Move down",
@@ -6553,6 +6555,8 @@
     "drawingTitle": "Drawing service",
     "drawingIntro": "The draw.io service that the editor opens for drawings. The browser opens it, not the server.",
     "drawingHelp": "Such as https://draw.example.com, on another address than this wiki. Leave it empty to turn drawings off.",
+    "drawingRedirectsTitle": "This address does not work",
+    "drawingRedirects": "Addresses on diagrams.net send the browser on to another host, which this wiki does not let a page show. Set the address of a draw.io you host yourself.",
     "metricsTitle": "Metrics",
     "metricsIntro": "The token a scraper such as Prometheus sends to read /metrics. Without a token there is no /metrics.",
     "token": "Token",

@@ -8688,6 +8688,8 @@ mutate_collab "whoever types while a store runs is forgotten" authors.mjs \
   's.replace("  authors.delete(name);\n  let stored", "  let stored").replace("  let stored = false;\n  try {\n    stored = await put(taken);", "  let stored = false;\n  try {\n    stored = await put(taken);\n    authors.delete(name);")' authors.test.mjs
 mutate_collab "a failed store forgets its writers" authors.mjs \
   's.replace("if (!stored) {", "if (false) {")' authors.test.mjs
+mutate "a schedule over the proposals of others waits for the due moment to be refused" internal/pages/schedule.go \
+  's.replace("if text.proposals == nil {", "if true {")' $app -run '^TestSchedulingATextThatLeavesOutProposalsIsRefusedAtOnce$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

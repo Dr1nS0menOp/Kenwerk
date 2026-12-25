@@ -47,10 +47,16 @@ func scheduleOf(ctx context.Context, q db.Querier, pageID uuid.UUID) (*Scheduled
 }
 
 // Schedule publishes the person's draft at a later moment. Editing goes on: the
-// draft of that moment is what goes out (PAG-026).
+// draft of that moment is what goes out (PAG-026). A text that would be refused at the due
+// moment for the proposals of others is refused at once, while the person can still act; the
+// due moment checks again.
 func (s *Service) Schedule(ctx context.Context, c identity.Caller, id uuid.UUID, at time.Time, silent bool) error {
 	if !at.After(time.Now()) {
 		return apperr.Invalid("A page is scheduled for a moment in the future.")
+	}
+	text, err := s.textAsScheduled(ctx, c, id)
+	if err != nil {
+		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
@@ -63,6 +69,9 @@ func (s *Service) Schedule(ctx context.Context, c identity.Caller, id uuid.UUID,
 		if p.Live && p.Kind == KindPage {
 			return apperr.Conflict("live_document", "A live document publishes itself.")
 		}
+		if err := s.refuseStaleSchedule(ctx, tx, c, p, text); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO scheduled_publications (page_id, user_id, publish_at, silent) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (page_id) DO UPDATE SET user_id = EXCLUDED.user_id, publish_at = EXCLUDED.publish_at, silent = EXCLUDED.silent`,
 			id, c.UserID, at, silent); err != nil {
@@ -70,6 +79,47 @@ func (s *Service) Schedule(ctx context.Context, c identity.Caller, id uuid.UUID,
 		}
 		return record(ctx, tx, c, "page.scheduled", p, map[string]any{"at": at})
 	})
+}
+
+// textAsScheduled is what would go out if the schedule were due now. It is read before the
+// transaction of Schedule, which then holds one connection only, and only for someone who may
+// edit the page. A text that cannot be read as it is now is left to the due moment.
+func (s *Service) textAsScheduled(ctx context.Context, c identity.Caller, id uuid.UUID) (scheduledText, error) {
+	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
+		return scheduledText{}, err
+	}
+	text, err := s.textToPublish(ctx, duePublication{page: id, user: c.UserID})
+	if _, refused := apperr.As(err); refused {
+		return scheduledText{}, nil
+	}
+	return text, err
+}
+
+// refuseStaleSchedule refuses a schedule whose text leaves out proposals of others, or holds
+// some that were decided since, as publishing it now would.
+func (s *Service) refuseStaleSchedule(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, text scheduledText) error {
+	if text.proposals == nil {
+		return nil
+	}
+	w, err := startPublishing(c, p.ID, PublishInput{Title: text.title, Document: text.doc, BaseVersion: text.base,
+		Proposals: text.proposals})
+	if err != nil {
+		return err
+	}
+	share, err := s.openSharing(ctx, tx, w)
+	if err != nil {
+		return err
+	}
+	head, err := headVersion(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	err = share.refuseStale(ctx, tx, head != w.BaseVersion)
+	if refusal, ok := apperr.As(err); ok && refusal.Code == codeProposalsConflict {
+		refusal.Message = "This cannot be scheduled: your text leaves out proposals of others, or holds some that were " +
+			"decided since. Choose Publish without a date to see them."
+	}
+	return err
 }
 
 // Unschedule cancels a scheduled publication.
