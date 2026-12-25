@@ -127,4 +127,7 @@ func TestNoOutgoingCallUsesAProxy(t *testing.T) {
 	if (Options{}).transport(time.Second).Proxy != nil {
 		t.Fatal("the transport of outgoing calls names a proxy")
 	}
+	if (connection{}).transport().Proxy != nil {
+		t.Fatal("the transport of a connection names a proxy")
+	}
 }

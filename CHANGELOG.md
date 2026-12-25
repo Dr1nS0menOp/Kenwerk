@@ -4,6 +4,14 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Changed: calls out over IPv6, and what the audit log says of tokens (wave FX28)
+- **Calls out on a network with only IPv6 reach hosts that have only IPv4** through NAT64 (`64:ff9b::/96` and prefixes inside `64:ff9b:1::/48`) without a setting, when the IPv4 address inside is public. Of the other IPv6 addresses, only those inside `2000::/3`, the range of the open internet, count as public ([install.md](docs/operations/install.md))
+- **The list of outgoing hosts is saved one save at a time:** the last save is the list
+- **The audit log has at most one `token.refused` a minute per token,** on all nodes together. The row names every scope the call lacked, separated by a space
+- **Connecting an app makes one connection,** also when the approval is sent twice
+- **A token is made with at least one scope.** `POST /me/tokens` and the token route of a service account refuse an empty `scopes` with `400`; left out, the field gives what it gave before
+- Upgrade impact: **Act if** `KENWERK_OUTWARD_ALLOW_PRIVATE` was set only for NAT64: it may no longer be needed. **Act if** something you run counts `token.refused` in the audit log: it now counts at most one a minute per token. **Act if** a script sends an empty `scopes`: leave the field out, or name the scopes. During a rolling upgrade a node of the previous release still writes one for each refusal. No migration, route or setting changed
+
 ### Added: the Proposals panel, comments on proposals, and hearing of them (spec 105, wave SG4)
 - **Proposals** beside History lists what waits in the text and what was decided in the last 90 days, with a filter by person, two previews, and Accept all and Reject all for what it shows. F8 and Shift F8 go from one proposal to the next, Ctrl F8 turns Suggest changes on or off
 - **A comment on a proposal** starts a thread for the people who may edit the page. Readers never see it, and it is in no export. The decision resolves it

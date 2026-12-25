@@ -182,16 +182,11 @@ type scopeRefusal struct {
 // refuseScopes is refuseScope for every scope a call lacks, in one challenge.
 func (s *Server) refuseScopes(w http.ResponseWriter, r *http.Request, p *identity.Principal, refusal scopeRefusal) bool {
 	scopes := refusal.lacking
-	var classics []string
-	for _, scope := range scopes {
-		if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, scope); err != nil {
-			s.fail(w, r, err)
-			return false
-		}
-		if classic := identity.ClassicScopeOf(scope); !slices.Contains(classics, classic) {
-			classics = append(classics, classic)
-		}
+	if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, scopes); err != nil {
+		s.fail(w, r, err)
+		return false
 	}
+	classics := identity.ClassicScopesOf(scopes)
 	named, classic := strings.Join(scopes, " "), strings.Join(classics, " ")
 	lacks := "the scope "
 	if len(scopes) > 1 {
@@ -213,7 +208,7 @@ func (s *Server) refuseScopes(w http.ResponseWriter, r *http.Request, p *identit
 // refuseToken audits and answers a refusal that names no scope, such as the space limit, and
 // reports false.
 func (s *Server) refuseToken(w http.ResponseWriter, r *http.Request, p *identity.Principal, scope, code, message string) bool {
-	if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, scope); err != nil {
+	if err := s.deps.Identity.RecordTokenRefused(r.Context(), s.caller(r), p.TokenID, []string{scope}); err != nil {
 		s.fail(w, r, err)
 		return false
 	}

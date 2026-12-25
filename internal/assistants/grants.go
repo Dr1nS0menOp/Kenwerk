@@ -63,32 +63,29 @@ type newGrant struct {
 	endsAt     time.Time
 }
 
-// createGrant stores a connection the person just approved, in the transaction of its audit
+// createGrant stores a connection the person just approved, in the transaction tx of its audit
 // event and the outbox event that tells the person an app was connected.
-func (s *Service) createGrant(ctx context.Context, c identity.Caller, in newGrant) (uuid.UUID, error) {
+func (s *Service) createGrant(ctx context.Context, tx pgx.Tx, c identity.Caller, in newGrant) (uuid.UUID, error) {
 	id := ids.New()
 	var limit []uuid.UUID // NULL in the table: every space
 	if len(in.spaces) > 0 {
 		limit = in.spaces
 	}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := spacesSeenBy(ctx, tx, in.userID, in.spaces); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO assistant_grants (id, user_id, client_id, client_name, scopes, space_ids, resource, ends_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, in.userID, in.clientID, in.clientName, in.scopes, limit,
-			s.resource, in.endsAt); err != nil {
-			return err
-		}
-		details := map[string]any{"grant_id": id, "client_id": in.clientID, "client_name": in.clientName,
-			"scopes": in.scopes, "space_ids": in.spaces, "ends_at": in.endsAt}
-		if _, err := audit.Record(ctx, tx, c.Event("assistant.grant_created", "assistant_grant", id.String(), "", details)); err != nil {
-			return err
-		}
-		_, err := outbox.Enqueue(ctx, tx, "assistant.grant_created", map[string]any{"grant_id": id, "user_id": in.userID,
-			"client_id": in.clientID, "client_name": in.clientName})
-		return err
-	})
+	if err := spacesSeenBy(ctx, tx, in.userID, in.spaces); err != nil {
+		return uuid.Nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO assistant_grants (id, user_id, client_id, client_name, scopes, space_ids, resource, ends_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, in.userID, in.clientID, in.clientName, in.scopes, limit,
+		s.resource, in.endsAt); err != nil {
+		return uuid.Nil, err
+	}
+	details := map[string]any{"grant_id": id, "client_id": in.clientID, "client_name": in.clientName,
+		"scopes": in.scopes, "space_ids": in.spaces, "ends_at": in.endsAt}
+	if _, err := audit.Record(ctx, tx, c.Event("assistant.grant_created", "assistant_grant", id.String(), "", details)); err != nil {
+		return uuid.Nil, err
+	}
+	_, err := outbox.Enqueue(ctx, tx, "assistant.grant_created", map[string]any{"grant_id": id, "user_id": in.userID,
+		"client_id": in.clientID, "client_name": in.clientName})
 	return id, err
 }
 

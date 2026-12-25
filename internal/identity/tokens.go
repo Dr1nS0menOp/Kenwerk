@@ -59,7 +59,7 @@ type NewToken struct {
 	Name     string
 	CanWrite bool
 	// Scopes says what the token may do: scopes, or the words read, write, export and admin.
-	// Left out, CanWrite decides as it always did.
+	// Left out (nil), CanWrite decides as it always did; an empty list is refused.
 	Scopes []string
 	// Spaces limits the token to some spaces. Left out, the token reaches every space its
 	// person reaches (decided by the product owner on 2026-11-22).
@@ -70,7 +70,10 @@ type NewToken struct {
 
 func (in NewToken) scopes() ([]string, error) {
 	asked := in.Scopes
-	if len(asked) == 0 {
+	if asked != nil && len(asked) == 0 {
+		return nil, apperr.Invalid("A token holds at least one scope. Leave scopes out for a token that only reads.")
+	}
+	if asked == nil {
 		asked = []string{ScopeRead}
 		if in.CanWrite {
 			asked = []string{ScopeRead, ScopeWrite, ScopeExport}
@@ -409,12 +412,26 @@ func (s *Service) RecordTokenRateLimited(ctx context.Context, c Caller, tokenID 
 	})
 }
 
-// RecordTokenRefused notes in the audit log that a token tried what it may not: the granular scope
-// of the route, and the classic scope it lies inside (spec 129, section 9).
-func (s *Service) RecordTokenRefused(ctx context.Context, c Caller, tokenID uuid.UUID, scope string) error {
+// refusalNotedEvery is how often the refusals of one token are written.
+const refusalNotedEvery = time.Minute
+
+// RecordTokenRefused notes in the audit log that a token, or a connection of an app, tried what it may
+// not: the granular scopes of the call, and the classic scopes they lie inside. At most once a minute
+// per token on all nodes together, as its use is; the first refusal of the minute is the one that is
+// noted (spec 129, section 9 and D77).
+func (s *Service) RecordTokenRefused(ctx context.Context, c Caller, tokenID uuid.UUID, scopes []string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return s.record(ctx, tx, c, "token.refused", "user", c.UserID.String(), map[string]any{"token_id": tokenID, "scope": scope,
-			"classic_scope": ClassicScopeOf(scope)})
+		// Refusals of one token take turns, so the second finds what the first wrote.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('token.refused:' || $1::text, 0))", tokenID); err != nil {
+			return err
+		}
+		noted, err := audit.Happened(ctx, tx, audit.Recent{Action: "token.refused", Actor: c.UserID.String(),
+			Key: "token_id", Value: tokenID.String(), Since: s.now().Add(-refusalNotedEvery)})
+		if err != nil || noted {
+			return err
+		}
+		return s.record(ctx, tx, c, "token.refused", "user", c.UserID.String(), map[string]any{"token_id": tokenID,
+			"scope": strings.Join(scopes, " "), "classic_scope": strings.Join(ClassicScopesOf(scopes), " ")})
 	})
 }
 

@@ -46,6 +46,8 @@ Each route names the one granular scope it needs: `routes.txt` prints it as `sco
 | `export` | `content:export` |
 | `admin` | `admin:read` |
 
+Name at least one scope: an empty `scopes` answers `400`. A request without the field makes a token that reads (`content:read people:read account:read`), or, with `"can_write": true`, one that holds `read`, `write` and `export`.
+
 You may still send the words when making a token, but `write` then means `content:write content:delete account:write`: a new token that shares out or looks after spaces names `content:share` or `spaces:manage` itself. When an old `write` token shares or looks after a space, the audit event says so (`via.old_write`), so an administrator can find the tokens that still rely on it.
 
 **Spaces.** A token reaches every space its person reaches, unless you choose spaces when you make it (at most 50; `"spaces": [...]`). A limited token gets `404` for a page, file, comment, task or export in any other space, finds nothing of other spaces in lists, search and the tree, cannot hold an `admin:` scope, and gets `403 token_spaces` on routes that belong to no space, such as making a space or changing a template.
@@ -73,7 +75,7 @@ Counted on each node, per minute:
 | Search, exports, reports, insights, analytics and the audit log, through every session and token of one person together (spec 110) | 120 |
 | Calls of all sessions of one person together (spec 110) | 1,200 |
 
-Past a limit a token gets `429 too_many_requests` with `Retry-After`, and so does a session (`session.rate_limited` in the audit log, at most once a minute per person). Refusals because of a scope, a space or a limit are in the audit log (`token.refused`, `token.rate_limited`, the latter at most once a minute per token), and so is a token's use, at most once a minute (`token.used`). Every event caused through a token names it in its `via` field: `{"kind": "token", "token_id": "...", "assistant": false}`.
+Past a limit a token gets `429 too_many_requests` with `Retry-After`, and so does a session (`session.rate_limited` in the audit log, at most once a minute per person). Refusals because of a scope, a space or a limit are in the audit log (`token.refused`, `token.rate_limited`, each at most once a minute per token), and so is a token's use, at most once a minute (`token.used`). Every event caused through a token names it in its `via` field: `{"kind": "token", "token_id": "...", "assistant": false}`.
 ## Errors
 
 An error is `{"error": {"code": "...", "message": "..."}}`. The code is stable, and the message is for people.

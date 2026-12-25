@@ -377,13 +377,14 @@ func TestAScopeLimitsATokenAndATokenNeverExceedsItsOwner(t *testing.T) {
 	if status, _ := e.bearer("GET", "/api/v1/pages/"+page, read, ""); status != 200 {
 		t.Fatalf("read got %d", status)
 	}
+	// Each refusal is of a token of its own, as the log notes one a minute per token.
 	if status, _ := e.bearer("PATCH", "/api/v1/pages/"+page, read, `{"title":"y"}`); status != 403 {
 		t.Fatalf("a read token wrote: %d", status)
 	}
-	if status, _ := e.bearer("GET", "/api/v1/spaces/"+space+"/export.zip", read, ""); status != 403 {
+	if status, _ := e.bearer("GET", "/api/v1/spaces/"+space+"/export.zip", token(admin, "read"), ""); status != 403 {
 		t.Fatalf("a read token exported: %d", status)
 	}
-	if status, _ := e.bearer("GET", "/api/v1/admin/analytics", read, ""); status != 403 {
+	if status, _ := e.bearer("GET", "/api/v1/admin/analytics", token(admin, "read"), ""); status != 403 {
 		t.Fatalf("a read token reached admin: %d", status)
 	}
 	if status, _ := e.bearer("GET", "/api/v1/spaces/"+space+"/export.zip", token(admin, "read", "export"), ""); status != 200 {
@@ -459,6 +460,21 @@ func TestTheUseOfATokenIsRecordedOnceAMinute(t *testing.T) {
 	}
 	if got := e.auditActions("token.used"); got != 1 {
 		t.Fatalf("%d records", got)
+	}
+}
+
+func TestTheRefusalsOfATokenAreRecordedOnceAMinute(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, _ := owner.space("TOK")
+	secret := owner.ok("POST", "/api/v1/me/tokens", map[string]any{"name": "t", "scopes": []string{"read"}})["secret"].(string)
+	for _, path := range []string{"/api/v1/spaces/" + space + "/export.zip", "/api/v1/export-formats", "/api/v1/admin/analytics"} {
+		if status, _ := e.bearer("GET", path, secret, ""); status != 403 {
+			t.Fatalf("%s: %d", path, status)
+		}
+	}
+	if got := e.auditActions("token.refused"); got != 1 {
+		t.Fatalf("%d records, want 1", got)
 	}
 }
 

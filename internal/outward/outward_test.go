@@ -258,18 +258,72 @@ func TestHostsAreNamesOnly(t *testing.T) {
 // nor is the address of a platform's own services, whatever range it is in.
 func TestAddressesThatLeadElsewhereAreNotPublic(t *testing.T) {
 	for _, s := range []string{
-		"64:ff9b::808:808", "64:ff9b:1::1", "64:ff9b:1:ffff::1", "2002::1", "2002:808:808::1", "2001::1", "2001:0:808:808::1",
+		"64:ff9b:1::1", "64:ff9b:1:ffff::1", "64:ff9b:2::1", "::1:0:0", "2002::1", "2002:808:808::1", "2001::1", "2001:0:808:808::1",
 		"fec0::1", "feff::1", "168.63.129.16", "::ffff:168.63.129.16", "100.100.100.200",
-		"fec0::1%eth0", "2002:808:808::1%eth0", "64:ff9b::808:808%eth0", "::8.8.8.8", "::2", "::8.8.8.8%eth0",
+		"fec0::1%eth0", "2002:808:808::1%eth0", "::8.8.8.8", "::2", "::8.8.8.8%eth0",
 	} {
 		if (Options{}).Allows(netip.MustParseAddr(s)) {
 			t.Errorf("%s was allowed", s)
 		}
 	}
-	for _, s := range []string{"64:ff9b:2::1", "::1:0:0", "2003::1", "2001:1::1", "2001:4860:4860::8888", "168.63.129.15", "168.63.129.17"} {
+	for _, s := range []string{"2003::1", "2606:4700:4700::1111%eth0", "2001:1::1", "2001:4860:4860::8888", "168.63.129.15", "168.63.129.17"} {
 		if !(Options{}).Allows(netip.MustParseAddr(s)) {
 			t.Errorf("%s was refused", s)
 		}
+	}
+}
+
+// Only 2000::/3 of IPv6 is given out for the open internet (RFC 4291, section 2.4), so nothing outside
+// it is public, whatever it may be used for one day.
+func TestOnlyTheRangeOfTheOpenInternetIsPublicInIPv6(t *testing.T) {
+	for _, s := range []string{"100::1", "1fff:ffff::1", "4000::1", "5f00::1", "64:ff9a::808:808", "64:ff9b:0:0:0:1:808:808",
+		"64:ff9b:2::808:808", "e000::1", "fe00::1"} {
+		if (Options{}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was allowed", s)
+		}
+	}
+	for _, s := range []string{"2000::1", "3ffe::1", "3fff:ffff::1"} {
+		if !(Options{}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused", s)
+		}
+	}
+}
+
+// A NAT64 address leads to the IPv4 address inside it, so it is public when that address is. Where the
+// address sits in the prefix of a network is not known, so every place it may sit must be public.
+func TestANAT64AddressIsAsPublicAsTheIPv4AddressInsideIt(t *testing.T) {
+	for _, s := range []string{
+		"64:ff9b::10.1.2.3", "64:ff9b::127.0.0.1", "64:ff9b::0.0.0.0", "64:ff9b::192.168.1.1", "64:ff9b::100.64.0.1",
+		"64:ff9b::224.0.0.1", "64:ff9b::168.63.129.16", "64:ff9b::10.1.2.3%eth0",
+		"64:ff9b:1::10.1.2.3", "64:ff9b:1::127.0.0.1", "64:ff9b:1::", "64:ff9b:1:a01:2:300::",
+		"64:ff9b:1:808:8:800:a01:203", "64:ff9b:1:a01:2:300:808:808",
+	} {
+		if (Options{}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was allowed", s)
+		}
+	}
+	for _, s := range []string{"64:ff9b::808:808", "64:ff9b::808:808%eth0", "64:ff9b:1::808:808", "64:ff9b:1:808:8:800::"} {
+		if !(Options{}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was refused", s)
+		}
+	}
+}
+
+// A Teredo address carries the address of its server as it is and that of its client inverted (RFC 4380,
+// section 4). Neither opens an address that is refused by itself.
+func TestATeredoAddressOpensNothingThatItCarries(t *testing.T) {
+	for _, s := range []string{"2001:0:a9fe:a9fe::f7f7:f7f7", "2001:0:808:808::5601:5601", "2001:0:808:808::5601:5601%eth0"} {
+		if (Options{AllowPrivate: true}).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s was allowed", s)
+		}
+	}
+	for _, s := range []string{"2001:0:c000:207::f7f7:f7f7", "2001:0:808:808::f5f6:f7f8"} {
+		if newMachine().options(true).Allows(netip.MustParseAddr(s)) {
+			t.Errorf("%s, which carries an address of this machine, was allowed", s)
+		}
+	}
+	if !(Options{AllowPrivate: true}).Allows(netip.MustParseAddr("2001:0:808:808::f7f7:f7f7")) {
+		t.Error("a Teredo address of two public addresses was refused although private addresses are allowed")
 	}
 }
 
