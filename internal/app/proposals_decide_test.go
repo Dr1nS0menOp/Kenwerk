@@ -472,6 +472,7 @@ func TestAVersionNamesTheAuthorOfAnAcceptanceStoredBesideIt(t *testing.T) {
 		t.Fatal("the version does not name the author of the proposal accepted beside it")
 	}
 }
+
 // listedTeam is a page with an open proposal of a writer, one of the editor's, and one of the
 // writer's that the editor accepted.
 func listedTeam(t *testing.T) (collabTeam, *user) {
