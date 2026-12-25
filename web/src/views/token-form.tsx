@@ -107,7 +107,7 @@ function NewTokenForm({
     },
   });
   const limited = spaces !== null;
-  // The server reads an empty list as the words of before spec 096, so nothing is not sent.
+  // A token is made of what was ticked: with nothing ticked there is nothing to send.
   const nothing = scopes.held.length === 0;
   const choice = {
     held: scopes.held,
