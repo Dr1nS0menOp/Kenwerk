@@ -13,6 +13,7 @@ import { decideAll, PROPOSED_DELETION, PROPOSED_FORMAT, PROPOSED_INSERTION, SUGG
 import {
   countProposals,
   markAppended,
+  marksWhatIsAdded,
   OPEN_LIMIT,
   plainSlice,
   rewriteEdit,
@@ -137,6 +138,32 @@ describe('suggest mode in the editor', () => {
     expect(by).toBe(ALICE);
   });
 
+  it("keeps typing in one's own added block free of the removal another person proposes there", () => {
+    const own = { change: 'insert', id: proposalId(1), by: ALICE };
+    const theirs = { type: PROPOSED_DELETION, attrs: { id: proposalId(2), by: BRUNO } };
+    const editor = editorWith([
+      { type: 'paragraph', content: [text('Start')] },
+      { type: 'paragraph', attrs: { proposal: own }, content: [text('abcd', [theirs])] },
+    ]);
+    typeAt(editor, 10, 'X');
+    typeAt(editor, 11, 'Y');
+    expect(editor.state.doc.child(1).textContent).toBe('abXYcd');
+    expect(marksOf(editor, 'XY')).toEqual([]);
+    expect(marksOf(editor, 'ab')).toEqual([PROPOSED_DELETION]);
+    expect(editor.state.doc.child(1).attrs.proposal).toMatchObject(own);
+  });
+
+  it('keeps words typed one after another one addition', () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    typeAt(editor, 6, 'a');
+    typeAt(editor, 7, 'b');
+    typeAt(editor, 7, 'c');
+    expect(editor.state.doc.textContent).toBe('Helloacb');
+    expect(marksOf(editor, 'acb')).toEqual([PROPOSED_INSERTION]);
+    expect(countProposals(editor.state.doc)).toBe(1);
+    expect(editor.state.selection.head).toBe(8);
+  });
+
   it('keeps deleted words with Backspace and puts the cursor before them', () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
     send(editor, editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 6)));
@@ -175,11 +202,21 @@ describe('suggest mode in the editor', () => {
     expect(countProposals(editor.state.doc)).toBe(0);
   });
 
-  it("leaves the editor's own refreshes alone: what keeps out of the history is no edit of a person", () => {
+  it("leaves the editor's own refreshes alone: colouring code again changes no text", () => {
+    const editor = editorWith([{ type: 'codeBlock', attrs: { language: 'go' }, content: [text('x := 1')] }]);
+    const before = editor.getJSON();
+    const refused = vi.fn();
+    editor.storage.suggestMode.onRefused = refused;
+    const block = editor.state.doc.firstChild!;
+    send(editor, editor.state.tr.setNodeMarkup(0, undefined, block.attrs).setMeta('addToHistory', false));
+    expect(editor.getJSON()).toEqual(before);
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it('makes a change of the text a proposal, also when it keeps out of the history', () => {
     const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
     send(editor, editor.state.tr.insertText('!', 6).setMeta('addToHistory', false));
-    expect(editor.state.doc.textContent).toBe('Hello!');
-    expect(countProposals(editor.state.doc)).toBe(0);
+    expect(marksOf(editor, '!')).toEqual([PROPOSED_INSERTION]);
   });
 
   it('applies edits directly while suggest mode is off', () => {
@@ -230,6 +267,34 @@ describe('what another part of the editor adds after an edit', () => {
     const marked = withParagraph.apply(fix!).doc;
     expect(marked.lastChild?.attrs.proposal).toMatchObject({ change: 'insert', by: ALICE });
     expect(decideAll(new Transform(marked), 'reject').doc.toJSON()).toEqual(editor.state.doc.toJSON());
+  });
+});
+
+describe('two parts of the editor that each add after the other', () => {
+  it('come to rest', () => {
+    const editor = editorWith([{ type: 'paragraph', content: [text('Hello')] }]);
+    let rounds = 0;
+    // The other part stops by itself long after the limit, so this test ends either way.
+    const other = new Plugin({
+      appendTransaction: (_trs, _old, state) =>
+        state.doc.lastChild?.attrs.proposal && rounds++ < 100
+          ? state.tr.insert(state.doc.content.size, state.schema.nodes.paragraph!.create())
+          : null,
+    });
+    const state = EditorState.create({
+      doc: editor.state.doc,
+      plugins: [other, new Plugin(marksWhatIsAdded(() => editor.storage.suggestMode))],
+    });
+    const root = rewriteEdit(
+      state,
+      state.tr.insert(state.doc.content.size, state.schema.nodes.horizontalRule!.create()),
+      editor.storage.suggestMode,
+    );
+    if (typeof root === 'string') throw new Error(`refused: ${root}`);
+    const { state: rest } = state.applyTransaction(root);
+    expect(rounds).toBeGreaterThan(1);
+    expect(rounds).toBeLessThan(20);
+    expect(rest.doc.firstChild?.textContent).toBe('Hello');
   });
 });
 

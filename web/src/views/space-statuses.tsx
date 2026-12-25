@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Space, type Stage } from '../api';
+import { useCapabilities } from '../capabilities';
 import { SubjectPicker } from '../components/picker';
 import { SaveReset } from '../components/save-reset';
 import { Switch } from '../components/switch';
@@ -25,12 +26,36 @@ function useSpaceRefresh(space: Space) {
 }
 
 export function StatusesAndApprovals({ space }: { space: Space }) {
+  const { suggest_mode } = useCapabilities();
   return (
     <>
       {space.can?.['space.statuses'] && <StatusList space={space} />}
       {space.can?.['space.statuses'] && <ReviewPeriod space={space} />}
       {space.can?.['space.approvals'] && <ApprovalRule space={space} />}
+      {suggest_mode && space.can?.['space.administer'] && <StartAsProposals space={space} />}
     </>
+  );
+}
+
+/** Whether the editor of every page here opens with Suggest changes on (spec 105, section 6.7). */
+function StartAsProposals({ space }: { space: Space }) {
+  const { t } = useTranslation();
+  const refresh = useSpaceRefresh(space);
+  const saved = useSaved();
+  const save = useMutation({
+    mutationFn: (on: boolean) => api.put(`/spaces/${space.id}/features`, { edits_start_as_proposals: on }),
+    onSuccess: saved,
+    onSettled: refresh,
+  });
+  return (
+    <section className="settings-unit" aria-labelledby="proposals-part">
+      <h2 id="proposals-part">{t('suggest.panel')}</h2>
+      <ErrorNote error={save.error} />
+      <Switch checked={space.features?.edits_start_as_proposals ?? false} onChange={(on) => save.mutate(on)}>
+        {t('spaceStatuses.startAsProposals')}
+      </Switch>
+      <p className="muted">{t('spaceStatuses.startAsProposalsHelp')}</p>
+    </section>
   );
 }
 

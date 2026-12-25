@@ -165,8 +165,9 @@ func TestAReportBeforeTheStoreThatSeesTheProposalLeaveMakesItAccepted(t *testing
 	wantCounted(t, got, "accepted", 1)
 	wantCounted(t, got, "rejected", 0)
 	c.wantProposal(proposalID(1), "accepted", c.editor.id, "open")
-	// A store whose snapshot predates the decision lands just after it: the decision stays.
-	c.mustStore(proposing(added(proposalID(1), w.id)), w.id)
+	// A store whose snapshot predates the decision lands just after it: the decision stays, also when
+	// the person who decided had just typed.
+	c.mustStore(proposing(added(proposalID(1), w.id)), w.id, c.editor.id)
 	c.wantProposal(proposalID(1), "accepted", c.editor.id, "open")
 	c.mustStore(para("Start. word01"), c.editor.id)
 	c.wantProposal(proposalID(1), "accepted", c.editor.id, "accepted")
@@ -222,6 +223,44 @@ func TestADecisionStillInTheTextAfterFiveSecondsWasUndone(t *testing.T) {
 	c.mustStore(para("Start."), other.id)
 	c.wantProposal(proposalID(1), "-", "-", "closed")
 	c.e.wantRows(1, "SELECT count(*) FROM page_proposals WHERE id = $1 AND $2 = ANY(closed_by)", proposalID(1), other.id)
+}
+
+// The report can come well before the edit, when the connection of the person who decided is slow.
+// What others type meanwhile says nothing of an Undo by that person (spec 105, section 4.5).
+func TestEveryoneEditingWhenAProposalClosedMayReportOrUndoIt(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	people := []*user{}
+	ids := []string{}
+	for i := range 7 {
+		u := c.writer(fmt.Sprintf("person%d@example.com", i))
+		people, ids = append(people, u), append(ids, u.id)
+	}
+	c.mustStore(proposing(added(proposalID(1), w.id), added(proposalID(2), w.id)), w.id)
+	c.mustStore(para("Start."), ids...)
+	c.wantProposal(proposalID(1), "-", "-", "closed")
+	first, last := people[0], people[len(people)-1]
+	wantCounted(t, c.decide(last, nil, []string{proposalID(1)}, nil), "rejected", 1)
+	c.wantProposal(proposalID(1), "rejected", last.id, "rejected")
+	c.mustStore(proposing(added(proposalID(2), w.id)), first.id)
+	c.wantProposal(proposalID(2), "-", "-", "open")
+}
+
+func TestADecisionStaysWhileOnlyOthersEdit(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	other := c.writer("other@example.com")
+	both := proposing(added(proposalID(1), w.id), added(proposalID(2), w.id))
+	c.mustStore(both, w.id)
+	c.decide(c.editor, []string{proposalID(1), proposalID(2)}, nil, nil)
+	c.e.sql("UPDATE page_proposals SET decided_at = now() - interval '1 minute' WHERE id = $1", proposalID(1))
+	c.e.sql("UPDATE page_proposals SET decided_at = now() - interval '11 minutes' WHERE id = $1", proposalID(2))
+	c.mustStore(both, other.id)
+	c.wantProposal(proposalID(1), "accepted", c.editor.id, "open")
+	// An edit that never came: the words are still open for everyone.
+	c.wantProposal(proposalID(2), "-", "-", "open")
+	c.mustStore(proposing(added(proposalID(2), w.id)), c.editor.id)
+	c.wantProposal(proposalID(1), "accepted", c.editor.id, "accepted")
 }
 
 func TestOfTwoDecisionsOnOneProposalTheOneThatRemovesWordsCounts(t *testing.T) {
@@ -369,6 +408,68 @@ func TestAVersionNamesTheAuthorOfAnAcceptedProposal(t *testing.T) {
 	}
 	if named(open.id) {
 		t.Fatal("the author of an open proposal is named on the version")
+	}
+}
+
+// A decision is final once the text without the proposal is stored. A version published just before
+// that names the author then, and the next one does not name them again (spec 105, section 2.8).
+func TestAVersionNamesTheAuthorOfAnAcceptanceOnceItIsFinal(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	c.mustStore(proposing(added(proposalID(1), w.id)), w.id)
+	publish := func(base int, words string) {
+		c.editor.ok("POST", "/api/v1/pages/"+c.page+"/publish", map[string]any{"title": "Shared", "base_version": base,
+			"shared_draft": true, "document": para(words)})
+	}
+	named := func(number int, person string) int {
+		return c.e.count("SELECT count(*) FROM page_version_authors WHERE page_id = $1 AND number = $2 AND user_id = $3", c.page, number, person)
+	}
+	publish(1, "Start.")
+	c.decide(c.editor, []string{proposalID(1)}, nil, nil)
+	publish(2, "Start. word01")
+	if named(3, w.id) != 0 {
+		t.Fatal("the version names the author of a proposal that is still open")
+	}
+	c.mustStore(para("Start. word01"), c.editor.id)
+	if named(3, w.id) != 1 || named(3, c.editor.id) != 1 {
+		t.Fatal("the version does not name the author of the accepted proposal and the publisher")
+	}
+	publish(3, "Start. word01 more")
+	if named(4, w.id) != 0 || named(4, c.editor.id) != 1 {
+		t.Fatal("the next version names the author again, or not its publisher")
+	}
+}
+
+// A store that makes an acceptance final can run beside the publish of the next version. The version
+// waits for it, so the author is named whichever comes first (spec 105, section 2.8).
+func TestAVersionNamesTheAuthorOfAnAcceptanceStoredBesideIt(t *testing.T) {
+	c := newCollabTeam(t)
+	w := c.writer("writer@example.com")
+	c.mustStore(proposing(added(proposalID(1), w.id)), w.id)
+	publish := func(base int, words string) int {
+		status, _ := c.editor.do("POST", "/api/v1/pages/"+c.page+"/publish", map[string]any{"title": "Shared", "base_version": base,
+			"shared_draft": true, "document": para(words)})
+		return status
+	}
+	if status := publish(1, "Start."); status != http.StatusOK {
+		t.Fatalf("publish: %d", status)
+	}
+	c.decide(c.editor, []string{proposalID(1)}, nil, nil)
+
+	store, pid := c.e.holder()
+	for _, write := range []string{"UPDATE collab_documents SET updated_at = now()", "UPDATE page_proposals SET state = 'accepted'"} {
+		if _, err := store.Exec(t.Context(), write+" WHERE page_id = $1", c.page); err != nil {
+			t.Fatal(err)
+		}
+	}
+	published := inBackground(func() int { return publish(2, "Start. word01") })
+	c.e.waitsFor(pid, "collab_documents")
+	if err := store.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	awaitStatus(t, published, "the publish", http.StatusOK)
+	if c.e.count("SELECT count(*) FROM page_version_authors WHERE page_id = $1 AND number = 3 AND user_id = $2", c.page, w.id) != 1 {
+		t.Fatal("the version does not name the author of the proposal accepted beside it")
 	}
 }
 

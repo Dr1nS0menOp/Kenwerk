@@ -259,3 +259,160 @@ test.describe('taking turns on proposals', () => {
     await expect(editor(page).locator('ins.diff-ins')).toHaveText([' Proposed.']);
   });
 });
+
+/** The panel beside the draft, opened from its tool, which says how many proposals the text holds. */
+async function openPanel(page: Page, open: number) {
+  const row = page.getByRole('toolbar', { name: 'Formatting' });
+  const tool = page.getByRole('button', { name: `Proposals, ${open} open` });
+  const more = row.getByRole('button', { name: 'More tools' });
+  await expect(row).toBeVisible();
+  if ((await more.isVisible()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  await tool.click();
+  const panel = page.getByRole('complementary', { name: 'Proposals' });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+// Wave SG4: the panel, its keys, the comments on a proposal and the setting of the space.
+test.describe('the Proposals panel', () => {
+  let target = '';
+  let space: { id: string; key: string };
+  let colleagueEmail = '';
+  let colleague: Page;
+
+  test.beforeEach(async ({ browser, page }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    space = await newSpace(page, 'Panel');
+    colleagueEmail = `${unique('panel')}@example.com`;
+    const id = await createUser(browser, colleagueEmail);
+    await grant(page, space.id, { type: 'user', id }, [...EDITOR, 'comment.add']);
+    target = await publishedPage(page, space.id, 'Panel', 'Start.');
+    const info = await page.request.get(`/api/v1/pages/${target}/collab?level=2`);
+    const { enabled } = (await info.json()) as { enabled: boolean };
+    test.skip(enabled, 'people edit together here; collab.spec.ts has the panel with them');
+    colleague = await asPerson(browser, colleagueEmail);
+    await suggesting(colleague, target);
+    await typeAtEnd(colleague, ' Theirs.');
+    await share(colleague);
+  });
+
+  test.afterEach(async () => {
+    await colleague?.context().close();
+  });
+
+  test('Reject all takes only the proposals of the person who was chosen, and one Undo brings them back', async ({
+    page,
+  }) => {
+    await suggesting(page, target);
+    await editor(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('Mine. ');
+    const proposed = editor(page).locator('ins.diff-ins');
+    await expect(proposed).toHaveText(['Mine. ', ' Theirs.']);
+    const panel = await openPanel(page, 2);
+    await expect(panel.locator('.proposal-row')).toHaveCount(2);
+    await expect(panel.getByText('A proposal you did not share yet is only in your draft.')).toBeVisible();
+    await checkAccessibility(page);
+
+    const name = colleagueEmail.split('@')[0]!;
+    await panel.getByRole('button', { name: 'By: Everyone' }).click();
+    await page.getByRole('menuitem', { name }).click();
+    await expect(panel.locator('.proposal-row')).toHaveCount(1);
+    await panel.getByRole('button', { name: 'Reject all' }).click();
+    const sure = page.getByRole('dialog', { name: 'Reject all' });
+    await expect(sure).toContainText(`1 proposal by ${name} is taken out of the text.`);
+    await sure.getByRole('button', { name: 'Reject all' }).click();
+    await expect(proposed).toHaveText(['Mine. ']);
+    await expect(panel.getByText('This person has no open proposals here any more.')).toBeVisible();
+    await editor(page).click();
+    await page.keyboard.press('Control+z');
+    await expect(proposed).toHaveText(['Mine. ', ' Theirs.']);
+
+    await panel.getByRole('button', { name: 'Preview' }).click();
+    await page.getByRole('menuitem', { name: 'Without proposals' }).click();
+    const preview = page.getByRole('dialog', { name: 'Preview' });
+    await expect(preview.locator('.prose')).toHaveText('Start.');
+    await preview.getByRole('button', { name: 'Close' }).click();
+  });
+
+  test('the keys turn Suggest changes on and go from one proposal to the next', async ({ page }) => {
+    await page.goto(`/pages/${target}/edit`);
+    await expect(editor(page).locator('ins.diff-ins')).toHaveText(' Theirs.');
+    await editor(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('Control+F8');
+    await expect(page.locator('.edit-bar').getByText('Suggesting', { exact: true })).toBeVisible();
+    const card = page.getByRole('toolbar', { name: 'Proposal' });
+    await expect(card).toHaveCount(0);
+    await page.keyboard.press('F8');
+    await expect(card).toContainText(`Added text by ${colleagueEmail.split('@')[0]}`);
+    await page.keyboard.press('Control+Home');
+    await expect(card).toHaveCount(0);
+    await page.keyboard.press('Shift+F8');
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Control+F8');
+    await expect(page.locator('.edit-bar').getByText('Suggesting', { exact: true })).toHaveCount(0);
+  });
+
+  test('people talk about a proposal, its author hears of it, and the decision ends the talk', async ({
+    browser,
+    page,
+  }) => {
+    await page.goto(`/pages/${target}/edit`);
+    const panel = await openPanel(page, 1);
+    await panel.getByRole('button', { name: 'Comment', exact: true }).click();
+    await panel.getByRole('textbox', { name: 'Write a comment' }).fill('Why this?');
+    await panel.getByRole('button', { name: 'Post', exact: true }).click();
+    await expect(panel.locator('.comment').getByText('Why this?')).toBeVisible();
+    await checkAccessibility(page);
+
+    await colleague.goto('/');
+    await colleague.getByRole('button', { name: /^Notifications/ }).click();
+    await expect(colleague.getByText(/commented on Panel/)).toBeVisible();
+    const readerEmail = `${unique('reader')}@example.com`;
+    const readerId = await createUser(browser, readerEmail);
+    await grant(page, space.id, { type: 'user', id: readerId }, ['space.view', 'comment.add']);
+    const reader = await asPerson(browser, readerEmail);
+    await reader.goto(`/pages/${target}`);
+    await expect(reader.locator('.prose').first()).toContainText('Start.');
+    await expect(reader.getByText('Why this?')).toHaveCount(0);
+    await reader.context().close();
+
+    await panel.getByRole('button', { name: 'Back to all proposals' }).click();
+    await expect(panel.getByRole('button', { name: '1 comment' })).toBeVisible();
+    await panel.getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(panel.getByText('No open proposals.', { exact: false })).toBeVisible();
+    await (await openStep(page, 'Publish')).getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(editor(page)).toHaveCount(0);
+    await colleague.goto(`/pages/${target}/edit?panel=proposals`);
+    const theirs = colleague.getByRole('complementary', { name: 'Proposals' });
+    await theirs.getByRole('tab', { name: 'Decided' }).click();
+    await expect(theirs.locator('.proposal-row')).toContainText('Accepted by Admin');
+  });
+
+  test('on a narrow window going to a proposal closes the panel that lies over it', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(`/pages/${target}/edit?panel=proposals`);
+    const panel = page.getByRole('complementary', { name: 'Proposals' });
+    await panel.locator('.history-entry').click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('toolbar', { name: 'Proposal' })).toBeVisible();
+    await expect(editor(page)).toBeFocused();
+  });
+
+  test('where a space says so, the editor opens with Suggest changes on', async ({ page }) => {
+    await page.goto(`/spaces/${space.key}/settings?section=statuses`);
+    await page.getByRole('switch', { name: 'Edits start as proposals' }).click();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get(`/api/v1/pages/${target}`);
+        return JSON.stringify(((await res.json()) as { features: unknown }).features);
+      })
+      .toContain('"edits_start_as_proposals":true');
+    await page.goto(`/pages/${target}/edit`);
+    await expect(page.locator('.edit-bar').getByText('Suggesting', { exact: true })).toBeVisible();
+    await page.goto(`/pages/${await publishedPage(page, space.id, 'Second', 'Text.')}/edit`);
+    await typeAtEnd(page, ' More.');
+    await expect(editor(page).locator('ins.diff-ins')).toHaveText(' More.');
+  });
+});

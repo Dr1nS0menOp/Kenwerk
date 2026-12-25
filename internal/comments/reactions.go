@@ -67,6 +67,8 @@ type reactionTarget struct {
 	pageID  uuid.UUID
 	spaceID uuid.UUID
 	owner   uuid.UUID
+	// editorsOnly says the comment is in a thread kept for people who may edit the page.
+	editorsOnly bool
 }
 
 // resolveTarget checks that the caller can see what they react to, and that reactions
@@ -84,7 +86,7 @@ func (s *Service) resolveTarget(ctx context.Context, q db.Querier, c identity.Ca
 		if v.trashed || v.purged {
 			return t, apperr.NotFound()
 		}
-		t.pageID, t.spaceID, t.owner = v.PageID, v.spaceID, v.AuthorID
+		t.pageID, t.spaceID, t.owner, t.editorsOnly = v.PageID, v.spaceID, v.AuthorID, v.EditorsOnly
 		return t, nil
 	}
 	if err := s.perms.RequirePage(ctx, q, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
@@ -166,7 +168,7 @@ func recordReaction(ctx context.Context, tx pgx.Tx, c identity.Caller, action st
 		return err
 	}
 	_, err := outbox.Enqueue(ctx, tx, action, map[string]any{"target_type": t.kind, "target_id": t.id, "page_id": t.pageID,
-		"space_id": t.spaceID, "actor_id": c.UserID, "owner_id": t.owner})
+		"space_id": t.spaceID, "actor_id": c.UserID, "owner_id": t.owner, "editors_only": t.editorsOnly})
 	return err
 }
 

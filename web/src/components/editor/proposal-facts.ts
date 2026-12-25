@@ -40,13 +40,15 @@ const NODE_KINDS: Record<NodeChange, ProposalKind> = {
   join: 'breakRemoved',
 };
 
-function fromMarks(marks: readonly PMMark[]): FoundProposal | null {
-  for (const m of marks) {
+/** Every proposal on the same words: an addition can carry the removal another person proposes. */
+function allFromMarks(marks: readonly PMMark[]): FoundProposal[] {
+  return marks.flatMap((m) => {
     const kind = MARK_KINDS[m.type.name];
-    if (kind) return { id: String(m.attrs.id), by: String(m.attrs.by), kind };
-  }
-  return null;
+    return kind ? [{ id: String(m.attrs.id), by: String(m.attrs.by), kind }] : [];
+  });
 }
+
+const fromMarks = (marks: readonly PMMark[]): FoundProposal | null => allFromMarks(marks)[0] ?? null;
 
 function fromNode(node: PMNode): FoundProposal | null {
   const p = proposalOf(node);
@@ -80,7 +82,7 @@ export function proposalAt(state: EditorState): FoundProposal | null {
 export function proposalsIn(doc: PMNode, from: number, to: number): FoundProposal[] {
   const found = new Map<string, FoundProposal>();
   doc.nodesBetween(from, to, (node) => {
-    for (const p of [fromNode(node), fromMarks(node.marks)]) {
+    for (const p of [fromNode(node), ...allFromMarks(node.marks)]) {
       if (p && !found.has(p.id)) found.set(p.id, p);
     }
     return true;

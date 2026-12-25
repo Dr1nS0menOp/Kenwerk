@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Added: the Proposals panel, comments on proposals, and hearing of them (spec 105, wave SG4)
+- **Proposals** beside History lists what waits in the text and what was decided in the last 90 days, with a filter by person, two previews, and Accept all and Reject all for what it shows. F8 and Shift F8 go from one proposal to the next, Ctrl F8 turns Suggest changes on or off
+- **A comment on a proposal** starts a thread for the people who may edit the page. Readers never see it, and it is in no export. The decision resolves it
+- **Notifications:** the owner and the watchers who may edit hear of proposals once they stood for five minutes, and an author hears what became of theirs. Both start in the digest
+- **Edits start as proposals** in the settings of a space, under Statuses and approvals, opens the editor with Suggest changes on
+- Upgrade impact: three migrations add columns, a constraint and an index and run by themselves. Decided proposals older than 90 days are removed once a day
+
 ### Added: screens for token scopes in two styles (spec 129, wave TK4)
 - Create token offers **Classic** (a few broad scopes) and **Granular** (a table of kinds of item by action), also for the token of a service account, which was read-only and lasted a year until now: it now starts at 90 days, and you choose. The lists mark granular and mixed tokens, Administration, Tokens filters by style, and the screen that connects an app shows granular scopes under their kind, each a switch. The words of the classic scopes changed
 - Upgrade impact: none. No migration and no change to any route

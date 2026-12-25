@@ -1,6 +1,6 @@
 # 105: Suggest mode: proposals in the text, which a person accepts or rejects
 
-Status: study and plan, 2026-11-29 (wave SG1). Wave SG2 built on 2026-11-30: the format, inert, and gate G1 passed (GO). Wave SG3 built on 2026-12-20: suggesting and deciding in the editor, where the editing service runs; gates G2, G3 and G4 are still open (section 12). Wave SG5 built on 2026-12-22: sharing proposals in turns where the editing service is not installed. Build waves SG4 and SG6 to SG9 below.
+Status: study and plan, 2026-11-29 (wave SG1). Wave SG2 built on 2026-11-30: the format, inert, and gate G1 passed (GO). Wave SG3 built on 2026-12-20: suggesting and deciding in the editor, where the editing service runs; gates G2, G3 and G4 are still open (section 12). Wave SG5 built on 2026-12-22: sharing proposals in turns where the editing service is not installed. Wave SG4 built on 2026-12-24: the panel in full, comments on a proposal, notifications and mail, and the space's setting. Build waves SG6 to SG9 below.
 Phase: before 1.0, asked for by the product owner on 2026-11-29 as an exception to the feature freeze (ADR-043, recorded in ADR-054).
 
 For the product owner: section 16 holds twelve questions, each with a recommendation, and the answers given on 2026-11-29. Section 15 holds the 51 decisions made on the product owner's behalf, each of which may be overruled. Section 14 says how to try it.
@@ -143,7 +143,7 @@ Rules that hold for every row:
 - Every proposal has a **card**, shown when the cursor is in it, the pointer rests on it or it has the focus: the author's picture and name (`PersonName`, with the marks for a guest, an example person or someone no longer active), the time, what it does in words ("Added", "Removed", "Replaced … with …", "Formatting: bold added", "Heading 2 instead of text"), and the buttons **Accept** and **Reject** for a person who may decide, **Withdraw** for its author, and **Comment** with the number of comments. A thin bar in the author's own tint, the one their picture uses, runs along the start edge of the card, so a person recognises a colleague at a glance; the name is always there in words.
 - On a wide screen a short bar in the author's tint stands in the margin at the end side, level with each proposal, so a long page shows where proposals are.
 - The cursor can stand in removed text and select it, but typing there adds after it.
-- A screen reader hears added and removed text as an insertion and a deletion, and reaches the author and the buttons through the description of the proposal. Two keys move to the next and the previous proposal; the overview of shortcuts lists them (EDT-197). Which keys are free is checked in wave SG4, as EDT-198 did for the table.
+- A screen reader hears added and removed text as an insertion and a deletion, and reaches the author and the buttons through the description of the proposal. Two keys move to the next and the previous proposal; the overview of shortcuts lists them (EDT-197). They are F8 and Shift F8 (D99).
 
 ### 2.4 The Proposals panel
 
@@ -204,7 +204,7 @@ A person who may edit the page sees one quiet line under the byline of the publi
 ### 2.9 Comments on a proposal
 
 - **Comment** on the card or in the panel starts a thread that belongs to the proposal. It shows under the proposal in the panel and in the comments panel, with the words of the proposal as its quote.
-- The thread is **for people who may edit the page, and for the author of the proposal**, for good. It never opens to readers, also when the proposal was accepted and published, because it is a talk about draft text (the lesson of GAP-006).
+- The thread is **for people who may edit the page, and for the author of the proposal**, for good. Until wave SG8 an author who lost the right to edit does not see it (D92). It never opens to readers, also when the proposal was accepted and published, because it is a talk about draft text (the lesson of GAP-006).
 - When the proposal is decided or withdrawn, the thread is resolved by itself, with a line that says what happened to the proposal. It can be reopened.
 - Replies, mentions, reactions, editing and deleting follow the rules of comments. A mention in such a thread warns when the person may not edit the page, as COL-032 does for a page they may not see.
 
@@ -415,7 +415,7 @@ A paragraph in which one word is proposed to be replaced:
 | `before`, `after` | The first 300 characters of what it removes and adds, for the panel, the API and notifications |
 | `payload` | For `waiting` and `unplaced` only: the proposed fragment, a document that passed the refusing gate |
 | `note` | For an imported proposal: the name written in the file, at most 100 characters |
-| `decision`, `decided_by`, `decided_at`, `closed_by` | The outcome. `closed_by` holds up to five people who were editing when a proposal vanished without a recorded decision |
+| `decision`, `decided_by`, `decided_at`, `closed_by` | The outcome. `closed_by` holds the people who were editing when a proposal vanished without a recorded decision, up to a hundred |
 | `announced_at` | When its notification went out |
 
 Indexes: `(page_id)` for the states `open`, `waiting` and `unplaced`; `(author_id, created_at)`; `(announced_at)` where it is null and the state is `open`.
@@ -649,11 +649,13 @@ Every one is written in the transaction of the change. No event holds a word of 
 | `proposal.dropped` | Someone published over shared proposals (SG5) | `count`, `ids`, the authors |
 | `proposal.put_back` | Someone published older words of shared proposals of others, which stay open (SG5) | `count`, `ids`, the authors |
 | `proposal.not_placed` | A proposal made outside the editor fitted nowhere (SG7) | `count`, `ids` |
-| `space.updated`, `settings.updated` | The space's setting; Assistants only propose; the part turned on or off | What changed, as spec 090 records it |
+| `proposal.purged` | Decided proposals went after 90 days | `count` |
+| `comment.resolved_with_proposal`, `comment.reopened_with_proposal` | Proposals with threads ended, or came back | `threads` |
+| `space.updated`, `space.features_changed`, `settings.updated` | The space's setting; Assistants only propose; the part turned on or off | What changed, as spec 090 records it |
 
 Every event made through a token names it in `via`, as today. A refusal because of a scope or an assistant is `token.refused`, as today.
 
-Outbox events, for notifications and webhooks: `proposal.made` (page, space, author, count), `proposal.decided` (page, space, author of the proposals, decider, counts), `proposal.dropped`. A webhook gets ids, a type and a time, as for every event.
+Outbox events, for notifications and webhooks: `proposal.made` (page, space, author, count), `proposal.decided` (page, space, author of the proposals, decider, counts), `proposal.dropped`; and `proposal.announced` and `proposal.told`, which reach nothing but the notifications (D95, D96). A webhook gets ids, a type and a time, as for every event.
 
 ## 9. Migrations
 
@@ -663,6 +665,7 @@ All expand, each in its wave, numbered when it is built. None rewrites a table (
 |---|---|
 | SG2 | `page_proposals` with its indexes and the grants of the application role |
 | SG5 | `page_proposal_texts`; `drafts.proposal_generation` and `drafts.proposal_decisions`, nullable columns without a default |
+| SG4 | `comments.proposal_id` with its index and its constraint; `page_proposals.outcome_told_at`, both nullable (0131); the index is made without a lock in a migration of its own (0132) |
 | SG8 | The `perm_*` functions with `page.suggest`; `pages.proposals_closed`, a boolean with a constant default |
 
 `collab_documents` does not change, unless the measurement of section 7 asks for its flag. No document is rewritten: a text without proposals is the same bytes as before.
@@ -696,7 +699,7 @@ All expand, each in its wave, numbered when it is built. None rewrites a table (
 - **Names** are never stored in a document or with a proposal. They are read from the account when shown. A person who is renamed shows under the new name. A person who is no longer active shows with that mark. A person who was removed is anonymised, and `author_id`, `decided_by` and `closed_by` then resolve to the neutral name, as every authorship by id does (DAT-004); the ids have no foreign key and are never erased.
 - **A removed person's open proposals stay** and can be decided. Their words are page content in the making, as words in a version are page content.
 - **Retention.** A decided proposal and its excerpts are removed after 90 days, and the retention table of blueprint 05 (chapter 1.3) gets that line; the audit log keeps who decided what, without words, for as long as it keeps anything. A name read from an imported Word file is kept only while its proposal is open.
-- **A person's own data** (the export of Your account, Privacy) gains the proposals they made: page, kind, time, outcome and excerpts.
+- **A person's own data** (the export of Your account, Privacy) gains the proposals they made: page, kind, time and outcome, with excerpts while they may edit the page (D100).
 - **No analytics.** There is no report of who proposes or rejects how much (deliberate difference 7).
 - **Who sees whom.** Only people who may edit a page see who proposed what on it, as they see who typed in the shared draft. An export with proposals writes a name only where the exporter may see that person.
 
@@ -856,12 +859,12 @@ What the spike did not settle, and the plan keeps for SG3: a proposal's id is ch
 - [ ] **AC-7** A browser that does not state the format level gets no socket, no working text and no save for a page that holds a proposal, whether the part is on or off, and for any page while the part is on; a socket open before the part was turned on is closed then. Proven with the bundle of the previous release.
 - [ ] **AC-8** The part cannot be turned on while a node of an older release runs, and SG2 and SG3 are not in one release.
 - [ ] **AC-9** Every row of section 2.2 behaves as its column says, and no edit made in suggest mode is applied without a proposal or a refusal in words.
-- [ ] **AC-10** A person accepts and rejects one proposal, those in a selection, all, and all by one author, and Undo takes each back.
+- [x] **AC-10** A person accepts and rejects one proposal, those in a selection, all, and all by one author, and Undo takes each back.
 - [ ] **AC-11** Publishing with open proposals publishes the text without them, leaves them open, and names the authors of accepted proposals on the version. A version that arrived another way is never published over without the person being told and choosing.
 - [ ] **AC-12** Two people at once get the outcomes of the table of section 4.5, and each sees what happened.
 - [ ] **AC-13** Every decision is in the audit log with who made it; every state change writes its event in the same transaction; no event or log line holds a word of a proposal.
-- [ ] **AC-14** A comment thread on a proposal is never shown to a person who may not edit the page and is not its author, also after publishing.
-- [ ] **AC-15** A notification about proposals goes only to people who may edit the page, or to the author, and is checked again when shown.
+- [x] **AC-14** A comment thread on a proposal is never shown to a person who may not edit the page and is not its author, also after publishing. (Until SG8 only to those who may edit, D92.)
+- [x] **AC-15** A notification about proposals goes only to people who may edit the page, or to the author, and is checked again when shown.
 - [ ] **AC-16** Without the editing service, people share proposals and decide them in turn; a conflict is told as today; Publish anyway names every proposal it would leave out.
 - [ ] **AC-17** Every route has its rule, its scope and whether it asks in the route table. Through an assistant, suggesting runs without a pending action; a request to accept or reject becomes a pending action (`approval_required`), names its proposals, and changes nothing until its person approves it; an assistant withdraws only what an assistant's credential made.
 - [ ] **AC-18** A decision through the API is applied in each of the four cases of section 4.9, and nothing a person typed is lost.
@@ -967,7 +970,7 @@ Each was decided on the product owner's behalf on 2026-11-29, and each may be ov
 |---|---|---|---|
 | D61 | **Suggest changes shows only where the editing service runs.** With the part on and no service, nothing shows, not the inactive tool of section 6.1 | The inactive tool with its line | Wave SG3 offers the tool only with the service (section 12), and SG5 brings the way to share proposals without it; an inactive tool would change the row of every editor without the service, which shows a promise nobody can use yet. SG5 decides the look then |
 | D62 | **Enter at the end of a paragraph proposes a new block**, not a break: the empty block carries `insert`, and what is typed in it is part of that addition. Enter in the middle proposes a break (`split`) | A break for every Enter | A break at the end would leave an empty paragraph that only a decision on the break could take away, and typing after it would be a second proposal |
-| D63 | **The rewriting runs as the editor's own dispatch hook,** on every transaction that changes the text, except those the shared document brings, Undo and Redo, deciding, what keeps out of the history (the editor's own refreshes, such as colouring code again), and the filling of a new shared draft | A plugin's `filterTransaction` and `appendTransaction` | A filter can only drop an edit and an appended transaction comes after the edit is in the text, so for a moment the shared document would hold it unmarked. The hook sees the edit before anything does |
+| D63 | **The rewriting runs as the editor's own dispatch hook,** on every transaction that changes the text, except those the shared document brings, Undo and Redo, deciding, what leaves the text as it was (such as colouring code again), and the filling of a new shared draft | A plugin's `filterTransaction` and `appendTransaction` | A filter can only drop an edit and an appended transaction comes after the edit is in the text, so for a moment the shared document would hold it unmarked. The hook sees the edit before anything does |
 | D64 | **A change inside a replacement to one's own break or setting is refused** with "Decide the proposal here first" | Fold it into the replacement | Folding would decide that proposal without the person's say; the refusal names what to do |
 | D65 | **A change to a table that is not a whole row** (a column, merged cells) replaces the whole table | A proposal per cell | Rows are the only unit the format holds for a table (section 4.3); a column has no node of its own |
 | D66 | **The Proposals tool and Comment on the card wait for SG4,** with the panel they open | Both in SG3 | Section 12 puts the panel and comments in SG4; a tool that opens nothing, or a Comment without threads, would be a promise the wave does not keep |
@@ -993,6 +996,27 @@ Each was decided on the product owner's behalf on 2026-11-29, and each may be ov
 | D86 | **A tick goes into the shared proposals too,** when they lack nothing else of the version it makes. When the shared proposals are in the text of an older version for another reason, the editor says so when it opens | Leave them on the version before | A tick would make the next person choose between the proposals and the tick |
 | D87 | **Approval is compared with the text as it was before its new tasks got their ids,** as the approver saw it | Compare with the text that is stored | A text with a new task would never be the approved one |
 | D88 | **Where people take turns, a draft takes no new proposal while a node of the previous release runs** (`409 older_release_running`), and the editor says why. The text stays in the browser | Take it | That node would publish or save the draft without what it knows of the shared proposals |
+
+### Decisions made while building wave SG4 (decided on the product owner's behalf on 2026-12-24)
+
+Section 12 planned SG4 before SG5; SG5 (section 2.12) and live documents (spec 127) came first. D89 to D91 settle how SG4 behaves in each of the three places.
+
+| # | Decision | Options considered | Why this one |
+|---|---|---|---|
+| D89 | **The tab Open lists what the text in this editor holds, in the order of the text;** the server's list adds when each was made and how many comments it has. The tab Decided is the server's list. With the editing service the text is everyone's, so the panel follows other people's typing | The server's list for both | The index follows the text some seconds later and knows no order. What the panel lists must be what Accept all acts on |
+| D90 | **Where people take turns the panel shows this person's text:** the shared proposals they started from, and their own. One that was not shared yet has no time and no Comment, and the panel says so. The tab Decided shows a decision once the text with it was shared (D75) | Comments on proposals nobody else can see | A thread on a proposal that only one draft holds would be about words its readers cannot open |
+| D91 | **A live document has the same panel.** It has no publish step, so Preview opens from the panel. Without proposals is what the next automatic version holds; an accepted change goes out with it, a proposal never does, and no automatic version opens a thread on a proposal | No suggest mode in live documents | People who write together without publishing need a way to propose at least as much |
+| D92 | **A thread on a proposal is shown to people who may edit the page, and to nobody else.** This narrows section 2.9: an author who lost the right to edit no longer sees the thread on their own proposal. Wave SG8, which lets people suggest without that right, opens it to them again | The author sees it for good | Until SG8 every author could edit when they proposed, so an author without the right is one from whom it was taken |
+| D93 | **The server takes the words a thread is about from its index** and keeps them with the thread; a thread starts only on an open proposal. The thread is marked in a column of its own (`comments.proposal_id`), which stays when its first comment is removed, and a constraint keeps such a thread for editors. Exports and bundles leave these threads out | The browser sends the words, as for a comment on text; a mark in the anchor only | A quote from the browser could say anything. The anchor goes when a comment is removed, and a bundle carries no anchor, so the next publish would have opened such a thread |
+| D94 | **The end of a proposal resolves its open threads in the same transaction,** with one audit event for the page, and the thread says what became of it. An Undo that brings the proposal back opens the threads that its end resolved, and leaves alone one that a person resolved | A worker resolves them; the state read from the proposal | The record of a proposal goes after 90 days and the thread stays |
+| D95 | **A worker announces proposals** once they stood for five minutes, one notification per page and author, to the owner and to the watchers who may edit. One older than a day is not announced any more, such as those from before this wave. Unread notifications about the same page and author show as one line with their numbers added up | The event of the store tells people | The store sees a proposal seconds after the first letter |
+| D96 | **An author hears of an outcome when it can no longer change,** ten minutes after it (D68), counted per page and decider. A proposal that was closed while editing is told without a name, and not at all when its author was among the people editing | From the report of the decision | The report comes before Undo, holds no numbers per author, and there is none for a closed proposal. Who of several editors closed a proposal is not known, and nobody is told of their own act |
+| D97 | **A comment on a proposal reaches the author of the proposal, the people in the thread and whom it mentions,** as a reply does. Watchers hear nothing of it | Watchers too, as for other comments | Section 2.10 names only these, and the watchers were told of the proposals |
+| D98 | **Edits start as proposals is a feature of a space, off until its owner turns it on,** beside the features a space has. It needs no route or column, and it is audited as every feature. The editor obeys it on a page that was published and holds text; an empty page opens for direct writing | A column of the space with a route of its own | There is nothing to propose a change to on an empty page, and its title could not be typed while suggesting. Live documents are published empty at once, so the text counts and not the version |
+| D99 | **F8 goes to the next proposal, Shift F8 to the previous one and Ctrl F8 (on a Mac ⌘ F8) turns Suggest changes on or off** | Ctrl Alt with a letter; Ctrl Shift with a letter | Ctrl with Alt types a letter on many keyboards, and the letters with Ctrl Shift are taken by the editor or the browser. The editor used no function key but F10 |
+| D100 | **A person's own data holds their proposals** with page, kind, time and outcome. The words and the title only while they may still edit the page | Every excerpt; the words they added whatever they may do now | The words of a proposal follow the draft, where others type too (AC-2) |
+| D101 | **Decided proposals go after 90 days in batches,** once a day, with an audit event that counts them. Removing a version of a page takes the words out of its decided proposals and of the threads on them, as section 10 promises | | |
+| D102 | **The two kinds of notification have a choice of channel and start in the digest.** An excerpt holds the first two proposals, a line each, read when it is shown or mailed, and for an announcement only those that are still open | | Words that were taken back are not shown again |
 
 ## 16. Questions only the product owner can answer
 

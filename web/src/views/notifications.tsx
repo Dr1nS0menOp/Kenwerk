@@ -16,7 +16,8 @@ import { useCapabilities } from '../capabilities';
 
 /** The types a person can choose and filter by. */
 function useTypes(): string[] {
-  return useCapabilities().guided_templates ? [...TYPES, ...GUIDED_TYPES] : TYPES;
+  const { guided_templates, suggest_mode } = useCapabilities();
+  return [...TYPES, ...(guided_templates ? GUIDED_TYPES : []), ...(suggest_mode ? SUGGEST_TYPES : [])];
 }
 
 const PAGE_SIZE = 50;
@@ -48,6 +49,8 @@ const TYPES = [
 ];
 /** The types of guided templates, shown while that experimental part is on (spec 074, TPL-722). */
 const GUIDED_TYPES = ['template_proposed', 'template_decided', 'template_set'];
+/** The types about proposals, shown while suggest mode is on (spec 105, section 2.10). */
+const SUGGEST_TYPES = ['proposals_made', 'proposals_decided'];
 const CHANNELS = ['off', 'app', 'app_mail', 'app_digest'];
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const DAYS = [0, 1, 2, 3, 4, 5, 6];

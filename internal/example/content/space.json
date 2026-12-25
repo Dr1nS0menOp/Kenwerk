@@ -265,6 +265,7 @@
  },
  "left_out": {
   "analytics": "Analytics count real reading; numbers made up at install would be false figures. Explained on Parts that start switched off.",
+  "edits_start_as_proposals": "Off by default, and it changes how every page of a space opens in the editor; the example is for trying the editor as it is.",
   "access_requests": "Off by default, and a request needs a person without access; an example person cannot ask.",
   "calendar": "An optional part with its own data, turned on per space; explained on Parts that start switched off.",
   "nextcloud": "A connection to a Nextcloud the organisation already runs; the example cannot bring one, and an example person never links an account (spec 127).",

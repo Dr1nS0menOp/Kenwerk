@@ -92,6 +92,8 @@ The animal or character beside the space's name, or a picture of your own.
 
 The statuses a page can carry, when pages come up for review, and who approves before publishing.
 
+Where suggest mode is on for the installation, **Edits start as proposals** opens the editor of every page with text in this space with Suggest changes on. It is a starting point: a person who may edit can turn it off.
+
 ### Workflows
 
 Steps of review, approval and signing that a page goes through before it is published.

@@ -19,6 +19,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/jobs"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -340,7 +341,8 @@ func (s *Service) bundleSpaceOf(ctx context.Context, spaceID uuid.UUID) (bundleS
 func (s *Service) bundleComments(ctx context.Context, spaceID uuid.UUID) ([]bundleComment, error) {
 	rows, err := s.pool.Query(ctx, `SELECT c.id, c.origin_instance_id, c.page_id, c.parent_id, c.author_id, c.body, c.status, c.editors_only, c.created_at
 		FROM comments c JOIN pages p ON p.id = c.page_id
-		WHERE c.space_id = $1 AND p.status = 'published' AND c.trash_item_id IS NULL AND NOT c.purged ORDER BY c.created_at, c.id`, spaceID)
+		WHERE c.space_id = $1 AND p.status = 'published' AND c.trash_item_id IS NULL AND NOT c.purged AND `+comments.NotOnProposal+`
+		ORDER BY c.created_at, c.id`, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +372,7 @@ func (p peopleSet) list() []uuid.UUID {
 	return out
 }
 
-func peopleIn(sp bundleSpace, list []pages.ImportedPage, comments []bundleComment, files []bundleFile) peopleSet {
+func peopleIn(sp bundleSpace, list []pages.ImportedPage, written []bundleComment, files []bundleFile) peopleSet {
 	people := peopleSet{}
 	for _, p := range list {
 		people[p.CreatedBy] = true
@@ -378,7 +380,7 @@ func peopleIn(sp bundleSpace, list []pages.ImportedPage, comments []bundleCommen
 			people[v.AuthorID] = true
 		}
 	}
-	for _, c := range comments {
+	for _, c := range written {
 		people[c.AuthorID] = true
 	}
 	for _, f := range files {
@@ -438,7 +440,7 @@ func (s *Service) buildBundle(ctx context.Context, c identity.Caller, run *Expor
 			return err
 		}
 	}
-	comments, err := s.bundleComments(ctx, run.SpaceID)
+	written, err := s.bundleComments(ctx, run.SpaceID)
 	if err != nil {
 		return err
 	}
@@ -458,13 +460,13 @@ func (s *Service) buildBundle(ctx context.Context, c identity.Caller, run *Expor
 	if err != nil {
 		return err
 	}
-	named := peopleIn(sp, list, comments, files)
+	named := peopleIn(sp, list, written, files)
 	addControlPeople(named, control)
 	people, err := s.bundlePeople(ctx, named.list())
 	if err != nil {
 		return err
 	}
-	for name, v := range map[string]any{spaceFile: sp, pagesFile: list, commentsFile: comments, filesFile: files, peopleFile: people,
+	for name, v := range map[string]any{spaceFile: sp, pagesFile: list, commentsFile: written, filesFile: files, peopleFile: people,
 		controlFile: control} {
 		if err := b.addJSON(name, v); err != nil {
 			return err

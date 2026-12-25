@@ -8,7 +8,15 @@
 // proposal, and words typed inside another person's proposal do not take its mark (D17, 2.6).
 import { Extension } from '@tiptap/core';
 import { Fragment, Slice, type Mark as PMMark, type Node as PMNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, Selection, TextSelection, Transaction, type EditorState } from '@tiptap/pm/state';
+import {
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  Transaction,
+  type EditorState,
+  type PluginSpec,
+} from '@tiptap/pm/state';
 import { ReplaceStep, type Step } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { isAboutABreak, PROPOSAL_ATTRIBUTE, PROPOSAL_MARKS, SUGGEST_SKIP } from './proposals';
@@ -50,9 +58,7 @@ export function isOwnEdit(tr: Transaction): boolean {
     !tr.getMeta(ySyncPluginKey) &&
     // Undo and Redo of the editor's own history, used where no text is shared.
     !tr.getMeta('history$') &&
-    // What keeps out of the history is the editor's own work, such as colouring code again, and
-    // what changes nothing is no edit to rewrite.
-    tr.getMeta('addToHistory') !== false &&
+    // What changes nothing is no edit to rewrite, such as colouring code again.
     !tr.doc.eq(tr.before)
   );
 }
@@ -114,8 +120,8 @@ function keepMeta(from: Transaction, to: Transaction) {
 }
 
 /**
- * With suggest mode off, words typed inside a proposal are not part of it: they lose the mark
- * they would take on from the words beside them. Content brought in another way keeps what it holds.
+ * Words typed inside a proposal are not part of it: they lose the mark they would take on from the
+ * words beside them. Content brought in another way keeps what it holds.
  */
 export function withoutInherited(state: EditorState, transaction: Transaction): Transaction {
   if (!transaction.steps.some(sliceHoldsProposalMark)) return transaction;
@@ -172,7 +178,9 @@ export function rewriteEdit(
       return newId();
     },
   };
-  const result = suggest(transaction, author, state.selection.head, transaction.selection.head);
+  // Typing takes on the marks beside it. What is new gets its proposal from the rewriting only.
+  const edit = withoutInherited(state, transaction);
+  const result = suggest(edit, author, state.selection.head, edit.selection.head);
   if ('refused' in result) return result.refused;
   // Only a new proposal can pass the limit, so the text is counted only then.
   if (fresh && countProposals(result.tr.doc) > OPEN_LIMIT) return 'too-many';
@@ -229,6 +237,31 @@ export function withoutStrandedBreaks(
   return tr.docChanged ? tr.setMeta(SUGGEST_SKIP, true) : null;
 }
 
+/**
+ * How often what is added after one edit is made a proposal. The editor asks every part again after
+ * each addition, so two parts that answer each other would never come to rest.
+ */
+const APPENDED_ROUNDS = 10;
+
+/** The rule that makes what is added after one's own edit a proposal, for a plugin of the editor. */
+export function marksWhatIsAdded(storageNow: () => SuggestStorage): PluginSpec<unknown> {
+  const rounds = new WeakMap<object, number>();
+  return {
+    // The storage is read at each edit: the one seen when the plugin is made is not the one the
+    // commands change.
+    appendTransaction: (transactions, _old, state) => {
+      const storage = storageNow();
+      const root: unknown = transactions[transactions.length - 1]?.getMeta('appendedTransaction');
+      if (!storage.on || !(root instanceof Transaction)) return null;
+      const done = rounds.get(root) ?? 0;
+      if (done >= APPENDED_ROUNDS) return null;
+      const marked = markAppended(transactions, state, storage);
+      if (marked) rounds.set(root, done + 1);
+      return marked;
+    },
+  };
+}
+
 export const SuggestMode = Extension.create<object, SuggestStorage>({
   name: 'suggestMode',
   addStorage() {
@@ -270,11 +303,7 @@ export const SuggestMode = Extension.create<object, SuggestStorage>({
         key: new PluginKey('proposalsStayHere'),
         // Copying takes no proposal along (section 2.2): what leaves the editor is plain.
         props: { transformCopied: (slice) => plainSlice(slice) },
-        // The storage is read at each edit: the one seen here is not the one the commands change.
-        appendTransaction: (transactions, _old, state) => {
-          const storage = editor.storage.suggestMode;
-          return storage.on ? markAppended(transactions, state, storage) : null;
-        },
+        ...marksWhatIsAdded(() => editor.storage.suggestMode),
       }),
       new Plugin({
         key: new PluginKey('breaksHaveABlockBefore'),

@@ -21,7 +21,7 @@ func ReleaseEditorsOnlyMany(ctx context.Context, tx pgx.Tx, docs map[uuid.UUID]d
 	for id := range docs {
 		list = append(list, id)
 	}
-	rows, err := tx.Query(ctx, "SELECT page_id, id, anchor FROM comments WHERE page_id = ANY($1) AND editors_only AND parent_id IS NULL", list)
+	rows, err := tx.Query(ctx, "SELECT page_id, id, anchor FROM comments WHERE page_id = ANY($1) AND editors_only AND parent_id IS NULL AND proposal_id IS NULL", list)
 	if err != nil {
 		return err
 	}

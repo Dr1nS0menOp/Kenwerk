@@ -11,6 +11,7 @@ import {
   type ListKind,
 } from './block-commands';
 import type { DrawingFile } from './drawing';
+import { goToNeighbour } from './proposal-list';
 import { ruleUndoPlugin, undoLastRule } from './rule-undo';
 
 const LINK_SHORTHAND = /\[([^\]]+)\]\(((?:https?:\/\/|mailto:|\/)[^\s)]+)\)$/;
@@ -49,6 +50,8 @@ export interface EditorActions {
   openInsert: (query: string) => void;
   /** The overview of shortcuts, from the Help entry of the insert menus (EDT-197). */
   openHelp: () => void;
+  /** Suggest changes on or off, where it is offered (spec 105, D99). */
+  toggleSuggesting: () => void;
   /** Says whether there is a title to go to. */
   focusTitle: () => boolean;
 }
@@ -76,6 +79,7 @@ export const noActions: EditorActions = {
   openDescribe: () => undefined,
   openInsert: () => undefined,
   openHelp: () => undefined,
+  toggleSuggesting: () => undefined,
   focusTitle: () => false,
 };
 
@@ -141,6 +145,9 @@ export const EditorKeys = Extension.create<{ actions: () => EditorActions }>({
       // The keys of a context menu open the cell menu in a table, and do what they did elsewhere.
       'Shift-F10': () => editor().isActive('table') && run('openCellMenu')(),
       ContextMenu: () => editor().isActive('table') && run('openCellMenu')(),
+      F8: () => goToNeighbour(editor(), 1),
+      'Shift-F8': () => goToNeighbour(editor(), -1),
+      'Mod-F8': run('toggleSuggesting'),
       'Mod-\\': () => editor().chain().focus().unsetAllMarks().run(),
       'Mod-d': onBlock((pos) => duplicateBlock(editor(), pos)),
       'Mod-Shift-Backspace': onBlock((pos) => deleteBlock(editor(), pos)),
