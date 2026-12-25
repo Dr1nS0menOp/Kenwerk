@@ -9,7 +9,7 @@ import { useDates } from '../dates';
 import { AccountSectionHead } from '../components/account-frame';
 import { TableBox, TableEmpty } from '../components/table-box';
 import { ConfirmButton, ErrorNote } from '../components/ui';
-import { useScopeText } from './account-tokens';
+import { useScopeText } from './scope-words';
 
 export interface Grant {
   id: string;

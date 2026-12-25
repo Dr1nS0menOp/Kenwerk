@@ -224,6 +224,8 @@ export interface Token {
   name: string;
   can_write: boolean;
   scopes: string[];
+  /** By what it stores: a few broad scopes, fine ones, or both (spec 129). */
+  style: 'classic' | 'granular' | 'mixed';
   /** The spaces the token is limited to; empty means every space its person reaches. */
   spaces: string[];
   /** Made for an assistant (spec 096). */

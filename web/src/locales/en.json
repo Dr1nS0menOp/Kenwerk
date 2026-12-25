@@ -2706,19 +2706,6 @@
     "loginDevice": "Device",
     "secondFactorRequired": "Your administrator asks for a second factor. Add a passkey or an authenticator app to go on.",
     "tokenScope": "Scope",
-    "scope_content_read": "Read pages, spaces, comments and files",
-    "scope_content_write": "Write pages, comments and files",
-    "scope_content_delete": "Delete and archive pages, comments and files",
-    "scope_content_share": "Share outside: sharing, guests, public links, sites and restrictions",
-    "scope_content_export": "Export",
-    "scope_spaces_manage": "Look after spaces: access, roles, automation, webhooks, trash and deleting a space",
-    "scope_people_read": "See people and groups",
-    "scope_account_read": "Read your notifications and preferences",
-    "scope_account_write": "Change your notifications and preferences",
-    "scope_admin_read": "Administration, read only",
-    "scope_admin_audit": "The audit log, read only",
-    "scope_admin_system": "The running system, read only",
-    "scope_admin_write": "Ask for changes in Administration",
     "tokenSpaces": "Spaces",
     "tokenEverySpace": "Every space you can see",
     "tokenEverySpaceShort": "Every space",
@@ -7893,7 +7880,25 @@
     "revokeServiceText": "Revoke {{name}} of the service account {{owner}}? Every system that uses it stops at once.",
     "reason": "Reason",
     "reasonHelp": "Kept in the audit log with the revoke, such as \"Left the project\" or \"Found in a public repository\".",
-    "revokeConfirmNote": "Ending someone else’s token needs a second factor."
+    "revokeConfirmNote": "Ending someone else’s token needs a second factor.",
+    "what": "What it may do",
+    "style": "Style",
+    "style_classic": "Classic",
+    "style_classicHelp": "A few broad scopes. Grows with new parts of Kenwerk.",
+    "style_granular": "Granular",
+    "style_granularHelp": "Exactly what you tick, per kind of item.",
+    "style_mixed": "Mixed",
+    "group_content": "Content",
+    "group_spaces": "Spaces",
+    "group_people": "People and your account",
+    "group_admin": "Administration",
+    "everyRead": "Tick every read",
+    "matrix": "Scopes per kind of item",
+    "kind": "Kind of item",
+    "cell": "{{resource}}: {{action}}",
+    "dropped": "Some granular choices do not fit a classic scope and are left out.",
+    "noAdminWithSpaces": "A token limited to chosen spaces cannot reach Administration.",
+    "chooseSomething": "Choose at least one thing the token may do."
   },
   "helpPanel": {
     "title": "Help",
@@ -7980,5 +7985,236 @@
     "formLocked": "The form can only be switched off while the message above says how to get help.",
     "mailTitle": "Mail is not set up",
     "mailBody": "The contact form shows once this installation can send mail. Until then, people see only the message."
+  },
+  "scopeWords": {
+    "content_read": "Read pages, spaces, comments, files and everything people write",
+    "content_write": "Write and edit pages, comments, files and everything people write",
+    "content_delete": "Delete and archive pages, comments and files",
+    "content_share": "Share outside: links, sites, restrictions, letting people in",
+    "content_export": "Export pages, spaces and your own data",
+    "spaces_manage": "Look after spaces: settings, access, automation, workflows, publishing, the trash and deleting a space",
+    "people_read": "Read the directory and people",
+    "account_read": "Read your own account",
+    "account_write": "Change your own account",
+    "admin_read": "Read Administration",
+    "admin_audit": "Read the audit log",
+    "admin_system": "Read what runs the installation",
+    "admin_write": "Ask for changes of Administration (a person approves each)",
+    "page_read": "Read pages",
+    "page_write": "Write pages, and change a page’s owner",
+    "page_delete": "Delete pages",
+    "page_share": "Share pages",
+    "page_export": "Export pages",
+    "comment_read": "Read comments",
+    "comment_write": "Write comments",
+    "comment_delete": "Delete comments",
+    "attachment_read": "Read files",
+    "attachment_write": "Write files",
+    "attachment_delete": "Delete files",
+    "label_read": "Read labels",
+    "label_write": "Write labels",
+    "label_manage": "Manage labels",
+    "task_read": "Read tasks",
+    "task_write": "Write tasks",
+    "template_read": "Read templates",
+    "template_write": "Write templates, and delete them",
+    "template_share": "Share templates",
+    "template_export": "Export templates",
+    "template_manage": "Manage templates",
+    "workflow_read": "Read workflows",
+    "workflow_write": "Write workflows",
+    "workflow_manage": "Manage workflows",
+    "watch_read": "Read watches",
+    "watch_write": "Write watches",
+    "import_read": "Read imports",
+    "import_write": "Write imports",
+    "installation_read": "Read the installation",
+    "insight_read": "Read insights",
+    "space_read": "Read spaces",
+    "space_export": "Export spaces",
+    "space_manage": "Manage spaces",
+    "space-audit_read": "Read the audit trail of a space",
+    "space-audit_export": "Export the audit trail of a space",
+    "access_read": "Read access",
+    "access_write": "Write access",
+    "access_share": "Share access",
+    "access_manage": "Manage access",
+    "member_share": "Share members",
+    "site_read": "Read sites",
+    "site_share": "Share sites",
+    "release_read": "Read releases",
+    "release_manage": "Manage releases",
+    "automation_read": "Read automation",
+    "automation_write": "Write automation",
+    "automation_manage": "Manage automation",
+    "trash_read": "Read the trash",
+    "trash_manage": "Manage the trash",
+    "person_read": "Read people",
+    "profile_read": "Read your profile",
+    "profile_write": "Write your profile, and log out",
+    "notification_read": "Read your notifications",
+    "notification_write": "Write your notifications",
+    "preference_read": "Read your preferences",
+    "preference_write": "Write your preferences",
+    "admin_overview_read": "Read the overview of Administration",
+    "admin_users_read": "Read users in Administration",
+    "admin_users_write": "Write users in Administration, resetting passwords and second factors and ending sessions",
+    "admin_groups_read": "Read groups in Administration",
+    "admin_groups_write": "Write groups in Administration",
+    "admin_permissions_read": "Read permissions in Administration",
+    "admin_permissions_write": "Write permissions in Administration",
+    "admin_settings_read": "Read settings in Administration",
+    "admin_settings_write": "Write settings in Administration",
+    "admin_content_read": "Read content in Administration",
+    "admin_content_write": "Write content in Administration",
+    "admin_automation_read": "Read automation in Administration",
+    "admin_automation_write": "Write automation in Administration",
+    "admin_tokens_read": "Read tokens in Administration",
+    "admin_tokens_write": "Write tokens in Administration",
+    "admin_audit_read": "Read the audit log",
+    "admin_system_read": "Read the system in Administration",
+    "admin_system_write": "Write the system in Administration"
+  },
+  "scopeResources": {
+    "page": {
+      "name": "Pages",
+      "about": "Pages and posts, drafts, versions, publishing, moving, search and the feed; public links. Writing includes changing a page’s owner."
+    },
+    "comment": {
+      "name": "Comments",
+      "about": "Comments, replies, reactions on comments and resolving them."
+    },
+    "attachment": {
+      "name": "Files",
+      "about": "Files of pages and spaces, their versions and previews."
+    },
+    "label": {
+      "name": "Labels",
+      "about": "Labels of pages and files; renaming the labels of a space."
+    },
+    "task": {
+      "name": "Tasks",
+      "about": "Your tasks, and marking one done."
+    },
+    "template": {
+      "name": "Templates",
+      "about": "Page templates and who may use them. Writing includes deleting a template."
+    },
+    "workflow": {
+      "name": "Workflows",
+      "about": "Approvals, reviews, verification and control reports; the workflows of a space."
+    },
+    "watch": {
+      "name": "Watching",
+      "about": "Watching and favourites, watchers, the approvals digest."
+    },
+    "import": {
+      "name": "Imports",
+      "about": "Imports into a space, their state and undo."
+    },
+    "installation": {
+      "name": "Installation",
+      "about": "What the installation tells any reader: its API description, scopes and system information."
+    },
+    "insight": {
+      "name": "Insights",
+      "about": "Insights of pages and spaces."
+    },
+    "space": {
+      "name": "Spaces",
+      "about": "Spaces, their tree, people and settings; making and exporting a space and your own data."
+    },
+    "space-audit": {
+      "name": "Space audit trail",
+      "about": "The audit trail of one space and the auditor’s export."
+    },
+    "access": {
+      "name": "Access",
+      "about": "Who may see what, restrictions, access requests, space roles and owners."
+    },
+    "member": {
+      "name": "Members",
+      "about": "Letting people in: guests of a space, members of a group, invitation requests."
+    },
+    "site": {
+      "name": "Sites",
+      "about": "Published sites."
+    },
+    "release": {
+      "name": "Releases",
+      "about": "Publishing of a space: releases, linking, leaving pages out."
+    },
+    "automation": {
+      "name": "Automation",
+      "about": "Rules of a space, their runs and webhooks."
+    },
+    "trash": {
+      "name": "Trash",
+      "about": "The trash of a space, orphaned pages and unused files."
+    },
+    "person": {
+      "name": "People",
+      "about": "The directory, people, follows and groups."
+    },
+    "profile": {
+      "name": "Your profile",
+      "about": "Profile, e-mail, picture and absence. Writing includes logging out."
+    },
+    "notification": {
+      "name": "Your notifications",
+      "about": "Your notifications and their settings."
+    },
+    "preference": {
+      "name": "Your preferences",
+      "about": "Preferences, favourites and your list of watches."
+    },
+    "admin_overview": {
+      "name": "Overview",
+      "about": "Attention, summary, reports and the security overview."
+    },
+    "admin_users": {
+      "name": "Users",
+      "about": "Users, sessions and invitations. Writing includes resetting a person’s password and second factors and ending their sessions."
+    },
+    "admin_groups": {
+      "name": "Groups",
+      "about": "Groups, their members and owners."
+    },
+    "admin_permissions": {
+      "name": "Permissions",
+      "about": "Who is an administrator, permission sets and roles."
+    },
+    "admin_settings": {
+      "name": "Settings",
+      "about": "Settings, features, look, mail, connections, contact and analytics."
+    },
+    "admin_content": {
+      "name": "Content",
+      "about": "Instance templates, bundles, recovering pages and spaces, storage, imports from Confluence."
+    },
+    "admin_automation": {
+      "name": "Instance automation",
+      "about": "Rules, runs, webhooks and workflow templates of the instance."
+    },
+    "admin_tokens": {
+      "name": "Tokens",
+      "about": "Tokens, SCIM tokens and service accounts."
+    },
+    "admin_audit": {
+      "name": "Audit log",
+      "about": "The audit log."
+    },
+    "admin_system": {
+      "name": "System",
+      "about": "Health, upgrades, backups, jobs, events, workers, log level and maintenance."
+    }
+  },
+  "scopeActions": {
+    "read": "Read",
+    "write": "Write",
+    "delete": "Delete",
+    "share": "Share",
+    "export": "Export",
+    "manage": "Manage"
   }
 }

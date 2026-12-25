@@ -9,7 +9,16 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { LoginCard } from './login';
-import { TokenSpaces, useScopeText } from './account-tokens';
+import { useScopeCatalogue, useScopeText } from './scope-words';
+import { TokenSpaces } from './token-spaces';
+import {
+  isAdminScope,
+  narrowedScopes,
+  onlyReads,
+  resourceKey,
+  withoutAdmin,
+  type ScopeInfo,
+} from './tokens-model';
 import { ChoiceTiles } from '../components/choice-tiles';
 import { Notice } from '../components/notice';
 import { Switch } from '../components/switch';
@@ -37,9 +46,6 @@ interface Consent {
 
 type ConsentAnswer = { consent: Consent; redirect?: undefined } | { redirect: string; consent?: undefined };
 
-/** The scopes that change nothing; Read only keeps only these. */
-const READING = ['content:read', 'people:read', 'account:read', 'admin:read', 'admin:system'];
-
 /** The longest connection that reaches Administration, in days (spec 096, D14). */
 const MAX_ADMIN_DAYS = 30;
 
@@ -48,15 +54,66 @@ function goTo(address: string) {
   window.location.assign(address);
 }
 
-function ConsentForm({ query, consent }: { query: string; consent: Consent }) {
+/** The switches of what the app asks: classic scopes first, granular ones under their resource. */
+function AskedScopes({
+  offered,
+  kept,
+  catalogue,
+  noAdmin,
+  onSwitch,
+}: {
+  offered: string[];
+  kept: string[];
+  catalogue: ScopeInfo[];
+  noAdmin: boolean;
+  onSwitch: (scope: string, on: boolean) => void;
+}) {
   const { t } = useTranslation();
   const scopeText = useScopeText();
+  const resourceOf = (name: string) => catalogue.find((s) => s.name === name)?.resource;
+  const resources = [...new Set(offered.flatMap((name) => resourceOf(name) ?? []))];
+  const switchOf = (scope: string) => (
+    <Switch
+      key={scope}
+      checked={kept.includes(scope)}
+      disabled={noAdmin && isAdminScope(catalogue, scope)}
+      onChange={(on) => onSwitch(scope, on)}
+    >
+      {scopeText(scope)}
+    </Switch>
+  );
+  return (
+    <fieldset className="matrix">
+      <legend>{t('consent.may')}</legend>
+      {offered.filter((name) => resourceOf(name) === undefined).map(switchOf)}
+      {resources.map((resource) => {
+        const name = t(`${resourceKey(resource)}.name`, { defaultValue: resource });
+        return (
+          <div key={resource} role="group" aria-label={name} className="scope-resource">
+            <span className="muted">{name}</span>
+            {offered.filter((scope) => resourceOf(scope) === resource).map(switchOf)}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
+function ConsentForm({
+  query,
+  consent,
+  catalogue,
+}: {
+  query: string;
+  consent: Consent;
+  catalogue: ScopeInfo[];
+}) {
+  const { t } = useTranslation();
   const [scopes, setScopes] = useState<string[]>(consent.requested);
-  const [readOnly, setReadOnly] = useState(consent.requested.every((s) => READING.includes(s)));
+  const [readOnly, setReadOnly] = useState(() => onlyReads(consent.requested, catalogue));
   const [spaces, setSpaces] = useState<string[] | null>(null);
   const [days, setDays] = useState(String(consent.default_days));
-  const kept = readOnly ? scopes.filter((s) => READING.includes(s)) : scopes;
-  const admin = kept.some((s) => s.startsWith('admin:'));
+  const kept = narrowedScopes(scopes, readOnly, catalogue);
+  const admin = kept.some((s) => isAdminScope(catalogue, s));
   const decide = useMutation({
     mutationFn: (approve: boolean) =>
       api.post<{ redirect: string }>('/oauth/consent', {
@@ -69,7 +126,7 @@ function ConsentForm({ query, consent }: { query: string; consent: Consent }) {
       }),
     onSuccess: (r) => goTo(r.redirect),
   });
-  const offered = consent.offered.filter((s) => !readOnly || READING.includes(s));
+  const offered = narrowedScopes(consent.offered, readOnly, catalogue);
   const missing = kept.length === 0 || (spaces !== null && spaces.length === 0);
   return (
     <>
@@ -92,24 +149,18 @@ function ConsentForm({ query, consent }: { query: string; consent: Consent }) {
       <Switch checked={readOnly} onChange={setReadOnly}>
         {t('consent.readOnly')}
       </Switch>
-      <fieldset className="matrix">
-        <legend>{t('consent.may')}</legend>
-        {offered.map((scope) => (
-          <Switch
-            key={scope}
-            checked={kept.includes(scope)}
-            disabled={spaces !== null && scope.startsWith('admin:')}
-            onChange={(on) => setScopes(on ? [...scopes, scope] : scopes.filter((s) => s !== scope))}
-          >
-            {scopeText(scope)}
-          </Switch>
-        ))}
-      </fieldset>
+      <AskedScopes
+        offered={offered}
+        kept={kept}
+        catalogue={catalogue}
+        noAdmin={spaces !== null}
+        onSwitch={(scope, on) => setScopes(on ? [...scopes, scope] : scopes.filter((s) => s !== scope))}
+      />
       <TokenSpaces
         chosen={spaces}
         onChange={(next) => {
           setSpaces(next);
-          if (next !== null) setScopes((held) => held.filter((s) => !s.startsWith('admin:')));
+          if (next !== null) setScopes((held) => withoutAdmin(held, catalogue));
         }}
       />
       <ChoiceTiles
@@ -151,6 +202,8 @@ export function ConsentView() {
     staleTime: Infinity,
     retry: false,
   });
+  // The classes of each scope decide what Read only keeps, so the form waits for them.
+  const catalogue = useScopeCatalogue();
   const redirect = q.data?.redirect;
   if (redirect) {
     goTo(redirect);
@@ -159,9 +212,11 @@ export function ConsentView() {
   const consent = q.data?.consent;
   return (
     <LoginCard title={consent ? t('consent.title', { name: consent.client.name }) : t('consent.titlePlain')}>
-      <ErrorNote error={q.error} />
-      {q.isPending && <Loading />}
-      {consent && <ConsentForm query={query} consent={consent} />}
+      <ErrorNote error={q.error ?? catalogue.error} />
+      {(q.isPending || catalogue.isPending) && <Loading />}
+      {consent && catalogue.data && (
+        <ConsentForm query={query} consent={consent} catalogue={catalogue.data.scopes} />
+      )}
     </LoginCard>
   );
 }

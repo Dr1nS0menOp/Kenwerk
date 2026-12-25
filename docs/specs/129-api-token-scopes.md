@@ -1,6 +1,6 @@
 # 129: Scopes for API tokens in two styles, classic and granular (waves TK2 to TK4)
 
-Status: TK2, the authorization core, built (2026-12-20); TK3, MCP and connected apps, built (2026-12-21); TK4 planned. The product owner decided on 2026-12-20 that tokens get scopes in two styles, a few broad ones and fine ones per resource and action, and that this comes **before 1.0**. Every other decision below was made on the product owner's behalf on 2026-12-20 and may be overruled; the questions at the end ask for the ones that matter most.
+Status: TK2, the authorization core, built (2026-12-20); TK3, MCP and connected apps, built (2026-12-21); TK4, the screens, built (2026-12-25). The product owner decided on 2026-12-20 that tokens get scopes in two styles, a few broad ones and fine ones per resource and action, and that this comes **before 1.0**. Every other decision below was made on the product owner's behalf on 2026-12-20 and may be overruled; the questions at the end ask for the ones that matter most.
 Phase: 1.0 (the product owner, 2026-12-20).
 Lines: ACC-019, ACC-079, ACC-083, ADM-194, ADM-195 (extended); ACC-177 to ACC-185 (new); PLT-037, PLT-047 (the scopes of connected apps and of MCP, extended).
 ADR: ADR-064 (provisional; ADR-063 and spec 128 may be taken by a study written the same day, and the lander renumbers).
@@ -403,12 +403,12 @@ The parent rule skipped; a granular scope expanded to its parent (wider); a clas
 - [x] A token, assistant token or grant reaches a route only with the route's granular scope, held directly or through a classic scope or older word, and only when its person may; nothing else changes the outcome (TK2).
 - [x] Every token made before this release reaches exactly what it reached (TK2).
 - [x] A granular token never gains a scope added after it was made; a classic token does (TK2).
-- [ ] Every guard of section 1.2 decides by class, and a granular token is treated as its classic equal (TK2, TK3). Built but for the screens' summary (TK4).
+- [x] Every guard of section 1.2 decides by class, and a granular token is treated as its classic equal (TK2, TK3). The screens ask the classes of `GET /scopes` (TK4).
 - [x] A refusal for scope names the granular scope in the challenge and both scopes in the body; at `/mcp`, every missing scope of a tool (TK2, TK3).
-- [ ] Apps may ask for granular scopes, and the consent screen shows and narrows them (TK3, TK4). TK3: the server; the words of the screen's rows are TK4's.
+- [x] Apps may ask for granular scopes, and the consent screen shows and narrows them (TK3, TK4).
 - [x] MCP tools need exactly their routes' granular scopes; a granular token sees exactly the tools it can use (TK3).
-- [ ] Create token offers Classic and Granular as described, for a person and for a service account, with pictures (TK4).
-- [ ] The lists show the style; Administration, Tokens filters by it (TK4).
+- [x] Create token offers Classic and Granular as described, for a person and for a service account, with pictures (TK4).
+- [x] The lists show the style; Administration, Tokens filters by it (TK4).
 - [x] `GET /scopes` answers the catalogue; `routes.txt` and `openapi.json` print both scopes (TK2).
 
 ## How the product owner tests it
@@ -478,8 +478,20 @@ Decided on the product owner's behalf on 2026-12-21 while building TK3, may be o
 - **D63. The challenge of `/mcp` is answered before the server of the message,** for a tool call or a resource read whose scopes the credential lacks: `403`, a header naming every granular scope the call needs, held or not, in the catalogue's order, `resource_metadata`, and the body of section 8 naming those that are lacking. Revision 2026-07-28 of the protocol asks for every scope the operation requires and has the client add them to what it asked before; a client of 2025-11-25 may ask for the header's scopes alone, and must then be able to make the call. It counts against the token's limits as the request would have (a call that only reads as a read, one that deletes or shares as such), and each lacking scope is audited. `call_api` is never challenged: it is offered to every credential, and its inner request names the scope in the tool's answer. A scope a read-only instance would take away again is not challenged. An app that publishes its own client details may ask only for the scopes that document lists, so the request for a challenged granular scope ends in `invalid_scope` unless the document names it: such an app lists the granular scopes, or asks for the `classic_scope` of the body, listed the same way. One whose document has no `scope` can name none, and the person chooses on the screen of D61.
 - **D64. `openapi.json` lists the OAuth flow as a security scheme `app`,** with the words of every scope an app may ask for, and says that its tokens work at `/mcp` only.
 
-## Questions for the product owner
+Decided on the product owner's behalf on 2026-12-25 while building TK4, may be overruled:
 
+- **D90. The lists and the filter know three styles.** A token that holds both is marked **Mixed**, and **Style** in Administration, Tokens offers Classic, Granular and Mixed, the values of D24, instead of the two of sections 7 and 12.
+- **D91. Ticking Write, Delete, Share or Manage ticks the read of the row; Export does not,** as section 7 lists them.
+- **D92. The words of the classic scopes are those of section 2.1,** replacing the screen's earlier words, with "and deleting a space" kept for `spaces:manage`. Four granular scopes say in their own words what they cover beyond their name: `page:write` (a page's owner), `template:write` (deleting), `profile:write` (logging out) and `admin.users:write` (passwords, second factors, sessions).
+- **D93. The form of a service account's token offers Administration by the administrator's own permission,** and lists the administrator's spaces. The server decides what the account may do and refuses a space the account cannot see; the screen shows that refusal.
+- **D94. A service account's token starts as any other:** the name Service token, 90 days and the reading scopes, all to be changed. Until now it was made at once, read-only, for a year.
+- **D95. The screen creates no token with nothing ticked.** The button stays off and a line says why.
+- **D96. The group Spaces of the matrix holds** `space`, `space-audit`, `access`, `member`, `site`, `release`, `automation` and `trash`; the other content resources stand under Content.
+- **D97. A switch of style recomputes the style switched to from the one left.** Granular choices that fit no classic scope are dropped, with the muted line; going back to Granular starts from the classic ticks.
+- **D98. The screens of tokens and of consent read `GET /scopes` once per visit** (section 13 budgets the dialog only). It reads nothing from the database.
+- **D99. The dialog Create token is the wide one in both styles,** so it does not change size when the style changes.
+
+## Questions for the product owner
 1. **Is "classic" today's thirteen scopes (`content:read` and so on), or should it be fewer and broader, such as read, write and admin?** Recommendation: today's thirteen (D1). They are already the broad style, every existing token keeps its exact meaning, and a smaller set cannot represent today's tokens without changing what they reach. The four words read, write, export and admin keep working for old tokens.
 2. **Should a granular token gain new scopes when Kenwerk grows?** Recommendation: no (D6). Granular means exactly what was ticked; classic is the style that grows. This is what makes granular safe for a robot that should never do more next year.
 3. **Should some actions be split further now, such as publishing a page apart from writing it?** Recommendation: not now (D3). The six actions keep the matrix readable; a split can come later without breaking any token.
