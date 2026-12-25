@@ -2718,6 +2718,10 @@ mutate_web "leaving the editor closes the shared draft before its publish is ans
   's.replace("if (!together.publishing) {", "if (true) {")' src/components/editor/shared-base.test.ts
 mutate_web "an unanswered publish keeps a left shared draft open for ever" src/components/editor/together.tsx \
   's.replace("waitedLongEnough]).then(close)", "]).then(close)")' src/components/editor/shared-base.test.ts
+mutate_web "a drawing address that redirects away passes without a warning" src/components/editor/drawing.tsx \
+  's.replace("host.endsWith(\x27.diagrams.net\x27)", "false")' src/components/editor/drawing.test.ts
+mutate_web "a problem of a step does not name the step" src/components/workflow-editor.tsx \
+  's.replace("[...def.states, ...def.transitions].find", "[...def.states].find")' src/components/workflow-editor.test.ts
 mutate_web "a publish of the shared draft does not say it is one" src/components/editor/together.tsx \
   's.replace("shared_draft: together !== null,", "shared_draft: false,")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \
