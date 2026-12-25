@@ -67,6 +67,13 @@ func NewService(pool db.Pool, perms *permissions.Service, st *settings.Service, 
 	return &Service{pool: pool, perms: perms, settings: st, watches: w, options: o, now: time.Now}
 }
 
+// WithClock returns a copy that reads the time from now, for tests of what the hour decides.
+func (s *Service) WithClock(now func() time.Time) *Service {
+	c := *s
+	c.now = now
+	return &c
+}
+
 // Row is one notification on its way to a person.
 type Row struct {
 	UserID    uuid.UUID

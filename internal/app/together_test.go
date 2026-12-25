@@ -1252,11 +1252,14 @@ func TestDigestGroupsNewThingsAndStaysAwayWhenThereAreNone(t *testing.T) {
 	anna.ok("PUT", "/api/v1/pages/"+page+"/watch", nil)
 
 	settings := anna.ok("GET", "/api/v1/me/notification-settings", nil)
-	settings["digest_hour"] = time.Now().UTC().Hour()
+	// The digests are sent at the hour the person chose, also when the clock passes it meanwhile.
+	now := time.Now()
+	digests := e.app.Notify().WithClock(func() time.Time { return now })
+	settings["digest_hour"] = now.UTC().Hour()
 	settings["time_zone"] = "UTC"
 	anna.ok("PUT", "/api/v1/me/notification-settings", settings)
 
-	if err := e.app.Notify().SendDigests(context.Background()); err != nil {
+	if err := digests.SendDigests(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	var queued int
@@ -1265,10 +1268,10 @@ func TestDigestGroupsNewThingsAndStaysAwayWhenThereAreNone(t *testing.T) {
 	}
 	owner.publish(page, "Roadmap", 1, para("changed"))
 	e.deliver()
-	if err := e.app.Notify().SendDigests(context.Background()); err != nil {
+	if err := digests.SendDigests(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.app.Notify().SendDigests(context.Background()); err != nil {
+	if err := digests.SendDigests(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeSender{}

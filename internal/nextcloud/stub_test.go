@@ -35,6 +35,10 @@ func TestMain(m *testing.M) { os.Exit(testutil.MainWithTemplate(m)) }
 
 // random makes a value that looks like nothing a scanner of secrets knows, at run time, so no
 // token-like text is ever in the repository.
+// personPassword is one fixed password for every person of the tests. The list of leaked passwords
+// is a Bloom filter, so a random password is refused now and then; this one passes, every time.
+const personPassword = "a long enough password for the stub"
+
 func random(prefix string) string {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
@@ -302,7 +306,7 @@ func (w *world) person(email, kind string, perms ...string) uuid.UUID {
 	w.t.Helper()
 	perms = append(perms, identity.PermUseProduct)
 	u, err := w.people.CreateLocalUser(w.ctx, identity.NewUser{Email: email, DisplayName: strings.Split(email, "@")[0],
-		Type: kind, Password: "a long enough password " + random(""), GlobalPermissions: perms},
+		Type: kind, Password: personPassword, GlobalPermissions: perms},
 		identity.SystemActor("test"), identity.RequestMeta{})
 	if err != nil {
 		w.t.Fatal(err)
