@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: small things (wave FX27)
+- The drawing dialog fills the window and says when the drawing service does not answer. Administration warns about a drawing address on diagrams.net, which cannot work
+- A schedule whose text leaves out proposals of others is refused when you make it, not only when it is due
+- The workflow editor names the problem that keeps Save off, and the buttons of the share step stand apart
+- `kenwerk version` in an image built with Docker Compose names the tag or commit of the checkout instead of `dev`
+- Upgrade impact: none. No migration
+
 ## 0.2.2 (2026-12-24)
 The fourth public test release of Kenwerk, made before 1.0. Like the releases before it, it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)).
 

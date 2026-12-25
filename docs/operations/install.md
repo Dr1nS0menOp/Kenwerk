@@ -20,6 +20,8 @@ docker compose up -d --build --wait
 docker compose logs kenwerk | grep 'first setup'
 ```
 
+The build reads the version that `kenwerk version` prints from the git checkout. Where the sources are copied without `.git`, set `KENWERK_VERSION`, and `KENWERK_BUILD_DATE` as `2026-12-24`, before the build; without both, the version is `dev`.
+
 Open the address in that log line, `/setup`, and enter its code. The setup screen makes the first administrator, takes the name of the company or person the instance is for, and sets the default time zone. Then it asks for a passkey.
 
 **The setup screen is guarded.** It works only while no administrator exists, and only with the one-time code in the server's log, which only someone who runs the server can read. A code lasts an hour, works once, and stops after 10 wrong tries; one address gets 10 tries in 15 minutes. Every try is audited, never with the code. `kenwerk setup-code` prints a new code and makes older ones useless. Once an administrator exists, the screen and its routes answer as if they do not exist, also when that administrator is later removed: the way back is the command line. Do not leave a new install reachable from the internet before it is set up.

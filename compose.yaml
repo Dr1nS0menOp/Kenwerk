@@ -46,7 +46,13 @@ services:
 
   kenwerk:
     image: ${KENWERK_IMAGE:-kenwerk:local}
-    build: .
+    # The version the build stamps into the binary. Empty, the Dockerfile reads it from the
+    # git checkout; set these where the sources are copied without .git.
+    build:
+      context: .
+      args: &build-version
+        VERSION: ${KENWERK_VERSION:-}
+        BUILD_DATE: ${KENWERK_BUILD_DATE:-}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -136,6 +142,7 @@ services:
     build:
       context: .
       target: backup
+      args: *build-version
     restart: unless-stopped
     depends_on:
       postgres:

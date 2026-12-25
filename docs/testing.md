@@ -17,7 +17,7 @@ Work comes in waves. Each wave:
 
 ## Every check
 
-"Push" means every push to `main`. CI also runs on every pull request; today the only pull requests are dependency updates from Renovate. "Nightly" is the scheduled run at 03:17 UTC; it is four jobs, `nightly-fuzz`, `nightly-mutation` (sixteen shares on sixteen runners), `nightly-stryker` and `nightly-restore-drill`, and the product owner can start the whole workflow by hand from the Actions tab (`workflow_dispatch`). Local commands run inside the development container: start it with `scripts/dev up`, then prefix a command with `scripts/dev`, as [development.md](development.md) explains. `make check` runs every check marked † in one go.
+"Push" means every push to `main`. CI also runs on every pull request. Every wave lands through one, as do the dependency updates of Renovate. "Nightly" is the scheduled run at 03:17 UTC; it is four jobs, `nightly-fuzz`, `nightly-mutation` (sixteen shares on sixteen runners), `nightly-stryker` and `nightly-restore-drill`, and the product owner can start the whole workflow by hand from the Actions tab (`workflow_dispatch`). Local commands run inside the development container: start it with `scripts/dev up`, then prefix a command with `scripts/dev`, as [development.md](development.md) explains. `make check` runs every check marked † in one go.
 
 ### Code quality
 
@@ -221,7 +221,7 @@ What Kenwerk claims is "one node, a few hundred people, measured on your own har
 
 ## What a wave must pass before it lands
 
-A wave lands as one squash-merged commit on `main`, which is then pushed. Before that, on the wave's branch:
+A wave lands through a pull request. `main` is protected: it takes a change only from a pull request whose required checks are all green. Before that, on the wave's branch:
 
 1. Rebase on the newest `main`.
 2. `make lint`, with the ratchet.
@@ -232,7 +232,7 @@ A wave lands as one squash-merged commit on `main`, which is then pushed. Before
 7. A CHANGELOG entry with its "Upgrade impact" line.
 8. A report in `docs/reports/` and a handoff note in `docs/handoff/`.
 
-After the push, GitHub CI must be green on `main`. When it is not, the next work is to find out why (see below).
+After the merge, CI runs on `main` too, with what a pull request leaves out. When it is not green there, the next work is to find out why (see below).
 
 ## How unreliable tests are handled
 
@@ -266,7 +266,6 @@ The results will be kept in `docs/reports/`, naming the commit. Readers can then
 
 - **Only a small load test in CI.** Since wave LT1 the job `load-smoke` runs a short k6 test of the main reads on every push and pull request (the product owner, 2026-11-24). It runs on a shared hosted runner, with the load tool beside the app and PostgreSQL, so its budgets are wide: it catches a read that became several times slower, not a small slip, and it proves nothing about capacity. The test of 5,000 people stays a manual run on a server, and none runs at night.
 - **Tests use one shared PostgreSQL**, not Testcontainers. CI uses a `postgres:16` service container. During development, tests use the database of the Compose development environment. Each test makes its own database in it, so tests do not share data, but they do share one server and its settings. A package whose `TestMain` calls `testutil.MainWithTemplate` (`internal/app`, `internal/assistants` and `internal/permissions`) migrates one database for its test binary and copies it for each test. The SQL half of the permission matrix goes further: each of its 15 kinds of person is built and compared in a database of its own, four at a time. NATS, where a test uses it, is the embedded server of `internal/queue`, in the same process.
-- **No pull requests for waves.** A wave lands as a local squash-merge and a push to `main`. CI runs after the push, not before, and `main` has no branch protection. As a result, the DCO job, which runs only on pull requests, does not check landed commits. Every commit on `main` except the initial one carries a `Signed-off-by` line, which `git log` shows. Open: the product owner decides on pull requests and branch protection. The [beta criteria](beta-criteria.md) ask for branch protection (S7) before outside contributions are invited.
 - **The nightly checks have not passed on hosted runners since 12 November 2026.** The single nightly job ran out of disk in the full mutation check, so Stryker and the restore drill never ran. Wave NG1 split it into four jobs and the mutation check into six shares, and proved each step on the build machine, but the full mutation check has not yet run end to end on hosted runners; the first run after NG1, by schedule or started by hand, is that proof. See the scheduled runs in the repository's Actions tab.
 - **Editing together in two browsers** (`collab.spec.ts`) and **live documents** (`live.spec.ts`) run only with `E2E_COLLAB=1`. The main browser run skips them; a step of its own in CI starts the service and runs both, and fails when the service is missing. The service's own tests (`make collab-check`) run too.
 - **The pictures of a failed end-to-end run are kept for 7 days only.** Since wave FX13 the e2e job uploads `web/test-results` (Playwright's actual, expected and diff images and traces) as the artifact `e2e-test-results` when it fails; after that, only the annotations remain.

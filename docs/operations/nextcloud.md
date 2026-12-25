@@ -111,7 +111,10 @@ Connected tools says so and offers **Link again**.
   does not.
 - A new master key seals the client secret and every token again (`kenwerk key reseal`).
 
-## Not yet tried against a running Nextcloud
+## What was tried against a running Nextcloud
+
+The connection check has passed against Nextcloud 35.0.4. Linking an account is not yet confirmed
+against a running Nextcloud.
 
 These were read in Nextcloud's public documentation and are kept in one file,
 `internal/nextcloud/remote.go`, so they are easy to correct: the addresses of the OAuth app under
