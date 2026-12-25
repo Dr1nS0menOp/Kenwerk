@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Added: screens for token scopes in two styles (spec 129, wave TK4)
+- Create token offers **Classic** (a few broad scopes) and **Granular** (a table of kinds of item by action), also for the token of a service account, which was read-only and lasted a year until now: it now starts at 90 days, and you choose. The lists mark granular and mixed tokens, Administration, Tokens filters by style, and the screen that connects an app shows granular scopes under their kind, each a switch. The words of the classic scopes changed
+- Upgrade impact: none. No migration and no change to any route
+
 ### Fixed: small things (wave FX27)
 - Editing together, leaving the editor while a publish was still under way no longer makes the next publish say that someone else published
 - The drawing dialog fills the window and says when the drawing service does not answer. Administration warns about a drawing address on diagrams.net, which cannot work

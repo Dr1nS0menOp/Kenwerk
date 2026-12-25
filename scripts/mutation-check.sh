@@ -5140,7 +5140,29 @@ mutate_web "an earlier decision on a proposal is sent beside the last" src/compo
 mutate_web "a text with an edit of its own is called a share" src/components/editor/turns.ts \
   's.replace(".doc.eq(was);", ".doc.childCount >= was.childCount;")' src/components/editor/turns.test.ts
 mutate_web "the scope of Administration is offered to everyone" src/views/tokens-model.ts \
-  's.replace("return TOKEN_SCOPES.filter((scope) => admin || !scope.startsWith(ADMIN_PREFIX));", "return [...TOKEN_SCOPES];")' src/views/tokens-model.test.ts
+  's.replace("s.choosable && (admin || ", "s.choosable && (true || ")' src/views/tokens-model.test.ts
+# Spec 129, wave TK4: the token screens. Administration is never counted as reading or writing;
+# switching style never gives more than was ticked and says what it leaves out; a tick that changes
+# something ticks the read of its row, and an untick takes only its box; what nobody may choose is
+# not offered.
+tokens=src/views/tokens-model.ts
+tokenstest=src/views/tokens-model.test.ts
+mutate_web "a scope nobody may choose is offered" $tokens \
+  's.replace("s.style === style && s.choosable && ", "s.style === style && ")' $tokenstest
+mutate_web "Administration counts as reading or writing in the summary" $tokens \
+  's.replace("const outsideAdmin = withoutAdmin(held, scopes);", "const outsideAdmin = held;")' $tokenstest
+mutate_web "a classic scope is ticked when only some of its children are" $tokens \
+  's.replace("children.every(", "children.some(")' $tokenstest
+mutate_web "switching to classic keeps quiet about what it leaves out" $tokens \
+  's.replace("dropped: granular.some((name) => !fits.has(name))", "dropped: false")' $tokenstest
+mutate_web "a write does not tick the read of its row" $tokens \
+  's.replace("TICKS_READ.has(scope.action)", "scope.action === \"\"")' $tokenstest
+mutate_web "unticking a box takes its whole row" $tokens \
+  's.replace("held.filter((name) => name !== scope.name);", "held.filter((name) => !name.startsWith(scope.resource + \":\"));")' $tokenstest
+mutate_web "Read only leaves a scope that changes on the consent screen" $tokens \
+  's.replace("!readOnly || hasClass(", "!readOnly || !hasClass(")' $tokenstest
+mutate_web "a choice limited to spaces keeps Administration" $tokens \
+  's.replace("held.filter((name) => !isAdminScope(scopes, name));", "[...held];")' $tokenstest
 mutate_web "Revoke all tokens shows with no token" src/views/tokens-model.ts \
   's.replace("(live: number) => live > 0;", "(live: number) => live >= 0;")' src/views/tokens-model.test.ts
 # Spec 107, wave HP1: the way to the administrators. No message goes while the form is off or mail

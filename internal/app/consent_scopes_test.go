@@ -309,34 +309,40 @@ func TestAConsentDecisionSentTwiceMakesNoSecondConnection(t *testing.T) {
 // classic scope by its translation and a granular one by the words of GET /scopes.
 func TestEveryScopeAnAppCanBeGivenHasAText(t *testing.T) {
 	e := newEnv(t)
-	root := admin(e)
+	raw, err := os.ReadFile("../../web/src/locales/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts struct {
+		ScopeWords map[string]string `json:"scopeWords"`
+	}
+	if err := json.Unmarshal(raw, &texts); err != nil {
+		t.Fatal(err)
+	}
+	// GET /scopes keeps words of its own for every granular scope, for scripts.
+	served := servedScopeWords(t, e)
+	for _, scope := range assistants.OfferedScopes {
+		if identity.IsGranularScope(scope) && served[scope] == "" {
+			t.Errorf("%s has no words", scope)
+		}
+		if texts.ScopeWords[strings.NewReplacer(":", "_", ".", "_").Replace(scope)] == "" {
+			t.Errorf("%s has no translation", scope)
+		}
+	}
+}
+
+// servedScopeWords are the words GET /scopes answers, by scope.
+func servedScopeWords(t *testing.T, e *env) map[string]string {
+	t.Helper()
 	var catalogue struct {
 		Scopes []identity.ScopeInfo `json:"scopes"`
 	}
-	if err := json.Unmarshal([]byte(root.want(http.StatusOK, "GET", "/api/v1/scopes", nil)), &catalogue); err != nil {
+	if err := json.Unmarshal([]byte(admin(e).want(http.StatusOK, "GET", "/api/v1/scopes", nil)), &catalogue); err != nil {
 		t.Fatal(err)
 	}
 	words := map[string]string{}
 	for _, s := range catalogue.Scopes {
 		words[s.Name] = s.Words
 	}
-	raw, err := os.ReadFile("../../web/src/locales/en.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var texts struct {
-		Account map[string]any `json:"account"`
-	}
-	if err := json.Unmarshal(raw, &texts); err != nil {
-		t.Fatal(err)
-	}
-	for _, scope := range assistants.OfferedScopes {
-		if identity.IsGranularScope(scope) {
-			if words[scope] == "" {
-				t.Errorf("%s has no words", scope)
-			}
-		} else if text, _ := texts.Account["scope_"+strings.Replace(scope, ":", "_", 1)].(string); text == "" {
-			t.Errorf("%s has no translation", scope)
-		}
-	}
+	return words
 }

@@ -4,7 +4,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type Group, type UserDetail } from '../api';
+import { api, type Group, type Me, type UserDetail } from '../api';
 import { appearanceQuery } from '../appearance';
 import { useDates } from '../dates';
 import { Dialog, ErrorNote, Field, FilePicker, Loading } from '../components/ui';
@@ -15,9 +15,8 @@ import { TableBox } from '../components/table-box';
 import { EmptyState } from '../components/empty-state';
 import { SectionActions } from '../components/settings-section';
 import { nameSearchHref } from './name-search';
+import { CreateTokenDialog } from './token-form';
 
-const DAY_MS = 86_400_000;
-const SERVICE_TOKEN_DAYS = 365;
 const MAX_ANSWER_REASON = 500;
 
 interface Invitation {
@@ -516,11 +515,11 @@ export function BulkBar({ users, onDone }: { users: string[]; onDone: () => void
 }
 
 /** Service accounts (ADM-070): accounts for scripts, which act with a token. */
-export function ServiceAccounts() {
+export function ServiceAccounts({ me }: { me: Me }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [creating, setCreating] = useState(false);
-  const [secret, setSecret] = useState('');
+  const [tokenFor, setTokenFor] = useState<string | null>(null);
   const q = useQuery({
     queryKey: ['admin-users', 'service'],
     queryFn: () => api.get<{ users: UserDetail[] }>('/admin/users?type=service'),
@@ -532,15 +531,6 @@ export function ServiceAccounts() {
       await client.invalidateQueries({ queryKey: ['admin-users', 'service'] });
     },
   });
-  const token = useMutation({
-    mutationFn: (id: string) =>
-      api.post<{ secret: string }>(`/admin/service-accounts/${id}/tokens`, {
-        name: t('admin.serviceToken'),
-        can_write: false,
-        expires_at: new Date(Date.now() + SERVICE_TOKEN_DAYS * DAY_MS).toISOString(),
-      }),
-    onSuccess: (r) => setSecret(r.secret),
-  });
   const isEmpty = q.data?.users.length === 0;
   const newAccount = (
     <button type="button" className="primary" onClick={() => setCreating(true)}>
@@ -550,7 +540,7 @@ export function ServiceAccounts() {
   return (
     <>
       {q.data && !isEmpty && <SectionActions>{newAccount}</SectionActions>}
-      <ErrorNote error={q.error ?? token.error} />
+      <ErrorNote error={q.error} />
       {q.isPending && <Loading />}
       {q.data && (
         <TableBox>
@@ -568,7 +558,7 @@ export function ServiceAccounts() {
                 <tr key={u.id}>
                   <td>{u.display_name}</td>
                   <td className="row-actions">
-                    <button type="button" className="ghost" onClick={() => token.mutate(u.id)}>
+                    <button type="button" className="ghost" onClick={() => setTokenFor(u.id)}>
                       {t('admin.newToken')}
                     </button>
                   </td>
@@ -593,11 +583,16 @@ export function ServiceAccounts() {
           onClose={() => setCreating(false)}
         />
       )}
-      {secret && (
-        <Dialog title={t('admin.newToken')} onClose={() => setSecret('')}>
-          <p>{t('admin.tokenHelp')}</p>
-          <code className="secret">{secret}</code>
-        </Dialog>
+      {tokenFor && (
+        <CreateTokenDialog
+          me={me}
+          target={{
+            path: `/admin/service-accounts/${tokenFor}/tokens`,
+            listKey: ['admin-tokens'],
+            name: t('admin.serviceToken'),
+          }}
+          onClose={() => setTokenFor(null)}
+        />
       )}
     </>
   );

@@ -22,7 +22,7 @@ Every change to the instance and its content, in a chain that shows whether a ro
 
 ### Tokens
 
-Every personal token and every token of a service account, with what it may reach. A secret is never shown here.
+Every personal token and every token of a service account, with what it may reach. A secret is never shown here. A token whose scopes are chosen per kind of item is marked **Granular**, or **Mixed** when it holds both styles, and **More filters** has a filter **Style** ([API tokens](api-tokens.md)).
 
 ### System health
 
@@ -82,7 +82,7 @@ Invite people by their address, answer requests to join, and import many people 
 
 ### Service accounts
 
-Accounts for scripts and other systems. They never log in, and act with a token instead.
+Accounts for scripts and other systems. They never log in, and act with a token instead. **New token** opens the same form as a person's own [API tokens](api-tokens.md): a name, an end, the scopes, the spaces and the mark For an assistant. The form offers what you may choose; the server decides what the account may then do, and refuses a space the account cannot see.
 
 ## Instance
 

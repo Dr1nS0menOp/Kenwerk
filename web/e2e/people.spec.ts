@@ -361,14 +361,16 @@ test('a token for an assistant reaches every space unless spaces are chosen', as
   await page.getByRole('button', { name: 'Create token' }).click();
   const dialog = page.getByRole('dialog', { name: 'Create token' });
   await expect(page.getByLabel('Every space you can see')).toBeChecked();
-  await expect(page.getByLabel('Read pages, spaces, comments and files')).toBeChecked();
   await expect(
-    page.getByLabel('Share outside: sharing, guests, public links, sites and restrictions'),
+    page.getByLabel('Read pages, spaces, comments, files and everything people write'),
+  ).toBeChecked();
+  await expect(
+    page.getByLabel('Share outside: links, sites, restrictions, letting people in'),
   ).not.toBeChecked();
 
   await page.getByLabel('Only chosen spaces').check();
   // A member is not offered the scope of Administration at all (spec 084, D14).
-  await expect(page.getByLabel('Administration, read only')).toHaveCount(0);
+  await expect(page.getByLabel('Read Administration')).toHaveCount(0);
   await expect(page.getByText('Choose at least one space.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Create token' })).toBeDisabled();
   await checkAccessibility(page);
