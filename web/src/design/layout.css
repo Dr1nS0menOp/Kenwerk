@@ -3169,6 +3169,19 @@ a.byline-part:hover {
   text-align: center;
 }
 
+/* The name of a resource keeps its width, so on a narrow screen the table scrolls in its box
+   instead of breaking the words one under another. */
+.scope-table th[scope='row'] {
+  min-inline-size: var(--size-tile);
+  color: var(--color-ink);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-regular);
+}
+
+.scope-table th[scope='row'] .muted {
+  font-size: var(--text-small);
+}
+
 .scope-table tbody .scope-group th {
   padding-block-start: var(--space-4);
   color: var(--color-strong);

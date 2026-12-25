@@ -201,7 +201,7 @@ test('a granular token comments and reads, and an edit is refused with the scope
   page,
   browser,
 }) => {
-  await signedIn(page, browser);
+  await signedIn(page, browser, ['use_product', 'create_space']);
   const space = await page.request.post('/api/v1/spaces', {
     data: { key: unique('TK').replace(/\W/g, '').slice(-8).toUpperCase(), name: unique('Scopes') },
   });
@@ -214,11 +214,16 @@ test('a granular token comments and reads, and an edit is refused with the scope
   await dialog.getByLabel('Name').fill('comment bot');
   await dialog.getByRole('radio', { name: /^Granular/ }).check();
   // Classic read is carried over; taking every box off leaves nothing to create.
-  for (const box of await dialog.getByRole('checkbox', { checked: true }).all()) await box.uncheck();
+  // One at a time: a list of the checked boxes would shift under the loop.
+  const ticked = dialog.getByRole('checkbox', { checked: true });
+  while ((await ticked.count()) > 0) await ticked.first().uncheck();
   await expect(dialog.getByRole('button', { name: 'Create token' })).toBeDisabled();
   await dialog.getByRole('checkbox', { name: 'Comments: write' }).check();
   await expect(dialog.getByRole('checkbox', { name: 'Comments: read' })).toBeChecked();
   await dialog.getByRole('checkbox', { name: 'Pages: read' }).check();
+  // The whole matrix in view: a box half under the dialog's foot counts as too small a target,
+  // though scrolling brings it out.
+  await page.setViewportSize({ width: 1280, height: 3200 });
   await checkAccessibility(page);
   await dialog.getByRole('button', { name: 'Create token' }).click();
   const secret = (await dialog.getByTestId('token-secret').textContent()) ?? '';

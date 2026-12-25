@@ -31,8 +31,7 @@ function TokenRow({ token, onRevoke }: { token: Token; onRevoke: () => void }) {
       <td>
         <span className="two-lines">
           <span>
-            {scopeWords(token.scopes)}
-            <StyleMark kind={token.style} />
+            {scopeWords(token.scopes)} <StyleMark kind={token.style} />
           </span>
           <span className="muted">
             {token.spaces.length === 0

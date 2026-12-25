@@ -361,7 +361,9 @@ test('a token for an assistant reaches every space unless spaces are chosen', as
   await page.getByRole('button', { name: 'Create token' }).click();
   const dialog = page.getByRole('dialog', { name: 'Create token' });
   await expect(page.getByLabel('Every space you can see')).toBeChecked();
-  await expect(page.getByLabel('Read pages, spaces, comments, files and everything people write')).toBeChecked();
+  await expect(
+    page.getByLabel('Read pages, spaces, comments, files and everything people write'),
+  ).toBeChecked();
   await expect(
     page.getByLabel('Share outside: links, sites, restrictions, letting people in'),
   ).not.toBeChecked();
