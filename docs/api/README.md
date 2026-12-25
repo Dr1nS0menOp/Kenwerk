@@ -16,7 +16,7 @@ Before 1.0 we still keep to these where we can: spec 096, for one, removed nothi
 
 ## Tokens
 
-A personal access token goes in `Authorization: Bearer kenwerk_...`. Make one under Your account, Tokens. It has scopes, and may be limited to some spaces (spec 096).
+A personal access token goes in `Authorization: Bearer kenwerk_...`. Make one under Your account, Security, Tokens ([guide](../guide/api-tokens.md)); an administrator makes a service account's under Administration, People and access, Service accounts. It has scopes, and may be limited to some spaces (spec 096).
 
 | Scope | Allows |
 |---|---|

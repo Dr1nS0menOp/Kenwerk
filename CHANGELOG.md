@@ -4,6 +4,9 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Added: screens for token scopes in two styles (spec 129, wave TK4)
+- Create token offers **Classic** (a few broad scopes) and **Granular** (a table of kinds of item by action), also for the token of a service account, which was read-only and lasted a year until now: it now starts at 90 days, and you choose. The lists mark granular and mixed tokens, Administration, Tokens filters by style, and the screen that connects an app shows granular scopes under their kind, each a switch. The words of the classic scopes changed
+- Upgrade impact: none. No migration and no change to any route
 ## 0.2.2 (2026-12-24)
 The fourth public test release of Kenwerk, made before 1.0. Like the releases before it, it comes with no support promise: nothing is supported before 1.0, and the interface, the API and the stored formats may still change ([SECURITY.md](SECURITY.md), [release.md](docs/operations/release.md)).
 

@@ -66,7 +66,7 @@ test('the table lists tokens newest first, and the Create dialog shows the secre
 
   await page.getByRole('button', { name: 'Create token' }).click();
   const dialog = page.getByRole('dialog', { name: 'Create token' });
-  await expect(dialog.getByText('Administration, read only')).toHaveCount(0);
+  await expect(dialog.getByText('Read Administration')).toHaveCount(0);
   await checkAccessibility(page);
   await dialog.getByLabel('Name').fill('first script');
   await dialog.getByRole('button', { name: 'Create token' }).click();
@@ -94,7 +94,7 @@ test('an administrator is offered the scope of Administration, a member is not',
   await signedIn(page, browser, ['use_product', 'administrator']);
   await page.goto('/me/tokens');
   await page.getByRole('button', { name: 'Create token' }).click();
-  await expect(page.getByRole('dialog').getByLabel('Administration, read only')).toBeVisible();
+  await expect(page.getByRole('dialog').getByLabel('Read Administration')).toBeVisible();
 });
 
 test('Revoke all tokens names the count, asks for a fresh login, and every token stops', async ({
@@ -186,4 +186,166 @@ test('a member who opens Administration, Tokens sees no list', async ({ page, br
   await expect(page.getByRole('table')).toHaveCount(0);
   const res = await page.request.get('/api/v1/admin/tokens');
   expect(res.status()).toBe(403);
+});
+
+/** What a request with a token gets, from a context without a session. */
+async function withToken(browser: Browser, secret: string) {
+  const anonymous = await browser.newContext({
+    baseURL: BASE_URL,
+    extraHTTPHeaders: { Authorization: `Bearer ${secret}` },
+  });
+  return anonymous.request;
+}
+
+test('a granular token comments and reads, and an edit is refused with the scope it lacks', async ({
+  page,
+  browser,
+}) => {
+  await signedIn(page, browser);
+  const space = await page.request.post('/api/v1/spaces', {
+    data: { key: unique('TK').replace(/\W/g, '').slice(-8).toUpperCase(), name: unique('Scopes') },
+  });
+  expect(space.status(), await space.text()).toBe(201);
+  const { home_page_id: home } = (await space.json()) as { home_page_id: string };
+
+  await page.goto('/me/tokens');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create token' });
+  await dialog.getByLabel('Name').fill('comment bot');
+  await dialog.getByRole('radio', { name: /^Granular/ }).check();
+  // Classic read is carried over; taking every box off leaves nothing to create.
+  for (const box of await dialog.getByRole('checkbox', { checked: true }).all()) await box.uncheck();
+  await expect(dialog.getByRole('button', { name: 'Create token' })).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: 'Comments: write' }).check();
+  await expect(dialog.getByRole('checkbox', { name: 'Comments: read' })).toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'Pages: read' }).check();
+  await checkAccessibility(page);
+  await dialog.getByRole('button', { name: 'Create token' }).click();
+  const secret = (await dialog.getByTestId('token-secret').textContent()) ?? '';
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  const row = table(page).getByRole('row', { name: /comment bot/ });
+  await expect(row).toContainText('Read and write');
+  await expect(row.getByText('Granular', { exact: true })).toBeVisible();
+
+  const api = await withToken(browser, secret);
+  expect((await api.get(`/api/v1/pages/${home}`)).status()).toBe(200);
+  const comment = await api.post(`/api/v1/pages/${home}/comments`, {
+    data: {
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hi' }] }] },
+    },
+  });
+  expect(comment.status(), await comment.text()).toBe(201);
+  const edit = await api.put(`/api/v1/pages/${home}/draft`, { data: {} });
+  expect(edit.status()).toBe(403);
+  expect(await edit.text()).toContain('page:write');
+});
+
+test('switching style carries the choice and says what does not fit', async ({ page, browser }) => {
+  await signedIn(page, browser);
+  await page.goto('/me/tokens');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create token' });
+  await dialog.getByRole('radio', { name: /^Granular/ }).check();
+  await expect(dialog.getByRole('checkbox', { name: 'Pages: read' })).toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'Pages: write' }).check();
+  await dialog.getByRole('radio', { name: /^Classic/ }).check();
+  await expect(dialog.getByText('Some granular choices do not fit a classic scope')).toBeVisible();
+  await expect(
+    dialog.getByLabel('Write and edit pages, comments, files and everything people write'),
+  ).not.toBeChecked();
+  await dialog.getByRole('radio', { name: /^Granular/ }).check();
+  await dialog.getByRole('button', { name: 'Tick every read' }).click();
+  await expect(dialog.getByRole('checkbox', { name: 'Trash: read' })).toBeChecked();
+});
+
+test('chosen spaces take Administration out of both styles, and say why', async ({ page, browser }) => {
+  await signedIn(page, browser, ['use_product', 'administrator']);
+  await page.goto('/me/tokens');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create token' });
+  await dialog.getByLabel('Read Administration').check();
+  await dialog.getByLabel('Only chosen spaces').check();
+  await expect(dialog.getByLabel('Read Administration')).not.toBeChecked();
+  await expect(dialog.getByLabel('Read Administration')).toBeDisabled();
+  await expect(dialog.getByText('cannot reach Administration')).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Granular/ }).check();
+  await expect(dialog.getByRole('checkbox', { name: 'Users: read' })).toBeDisabled();
+});
+
+test('an administrator makes a granular token for a service account and filters on the style', async ({
+  page,
+  browser,
+}) => {
+  await signedIn(page, browser, ['use_product', 'administrator']);
+  const name = unique('robot');
+  const made = await page.request.post('/api/v1/admin/service-accounts', { data: { name } });
+  if (made.status() === 403) {
+    await page.request.post('/api/v1/auth/reauth', { data: { password: PASSWORD } });
+  }
+  await page.goto('/admin/service-accounts');
+  await page
+    .getByRole('row', { name: new RegExp(name) })
+    .getByRole('button', { name: 'New token' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Create token' });
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByRole('radio', { name: /^Granular/ }).check();
+  await dialog.getByRole('button', { name: 'Create token' }).click();
+  await expect(dialog.getByTestId('token-secret')).toContainText('kenwerk_');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  await page.goto(`/admin/tokens?q=${name}`);
+  const row = page.getByRole('row', { name: new RegExp(name) });
+  await expect(row.getByText('Granular', { exact: true })).toBeVisible();
+  await page.goto(`/admin/tokens?q=${name}&style=classic`);
+  await expect(page.getByText('No token matches.')).toBeVisible();
+  await page.goto(`/admin/tokens?q=${name}&style=granular`);
+  await expect(row).toBeVisible();
+});
+
+test('the consent screen narrows what an app asks in granular scopes', async ({ page, browser }) => {
+  await signedIn(page, browser);
+  let sent: { scopes: string[] } | undefined;
+  const asked = ['page:read', 'page:write', 'comment:write'];
+  await page.route('**/api/v1/oauth/consent?*', (route) =>
+    route.fulfill({
+      json: {
+        consent: {
+          client: {
+            id: 'desk',
+            name: 'Desk assistant',
+            kind: 'registered',
+            host: '',
+            redirect_host: '127.0.0.1:33418',
+            local_only: false,
+            trusted_admin: false,
+          },
+          requested: asked,
+          offered: asked,
+          read_only: false,
+          days: [7, 30, 90],
+          default_days: 30,
+          ticket: 'a-ticket',
+        },
+      },
+    }),
+  );
+  await page.route('**/api/v1/oauth/consent', async (route) => {
+    sent = route.request().postDataJSON() as { scopes: string[] };
+    await route.fulfill({
+      status: 400,
+      json: { error: { code: 'invalid', message: 'The app may not be given page:write.' } },
+    });
+  });
+  await page.goto('/oauth/authorize?client_id=desk');
+  const pages = page.getByRole('group', { name: 'Pages' });
+  await expect(pages.getByRole('switch')).toHaveCount(2);
+  await page.getByRole('switch', { name: 'Write comments' }).click();
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByText('The app may not be given page:write.')).toBeVisible();
+  expect(sent?.scopes).toEqual(['page:read', 'page:write']);
+  await page.getByRole('switch', { name: 'Read only' }).click();
+  await expect(pages.getByRole('switch')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect.poll(() => sent?.scopes).toEqual(['page:read']);
 });

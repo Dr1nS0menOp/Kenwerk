@@ -6168,6 +6168,7 @@ test.describe('the screens of tokens', () => {
       name: 'Assistant on my laptop',
       can_write: true,
       scopes: ['content:read', 'content:write', 'people:read', 'account:read'],
+      style: 'classic',
       spaces: ['00000000-0000-0000-0000-0000000000a1'],
       assistant: true,
       created_at: at(-3),
@@ -6179,11 +6180,24 @@ test.describe('the screens of tokens', () => {
       name: LONG_NAME,
       can_write: false,
       scopes: ['content:read', 'content:export', 'people:read', 'account:read'],
+      style: 'classic',
       spaces: [],
       assistant: false,
       created_at: at(-40),
       expires_at: at(325),
       last_used_at: null,
+    },
+    {
+      id: '00000000-0000-0000-0000-000000000005',
+      name: 'comment bot',
+      can_write: false,
+      scopes: ['page:read', 'comment:read', 'comment:write'],
+      style: 'granular',
+      spaces: [],
+      assistant: false,
+      created_at: at(-60),
+      expires_at: at(200),
+      last_used_at: at(-4),
     },
   ];
   const owner = (name: string, type = 'member', active = true) => ({
@@ -6194,6 +6208,7 @@ test.describe('the screens of tokens', () => {
     active,
   });
   const EVERY = [
+    { ...MINE[2], spaces: [], revoked_at: null, ended: false, owner: owner('Anna Visser') },
     {
       ...MINE[1],
       spaces: [],
@@ -6212,6 +6227,7 @@ test.describe('the screens of tokens', () => {
       id: '00000000-0000-0000-0000-000000000003',
       name: 'nightly backup check',
       scopes: ['content:read', 'admin:read'],
+      style: 'classic',
       spaces: [],
       assistant: false,
       created_at: at(-300),
@@ -6225,6 +6241,7 @@ test.describe('the screens of tokens', () => {
       id: '00000000-0000-0000-0000-000000000004',
       name: 'old deploy key',
       scopes: ['content:read', 'content:write'],
+      style: 'classic',
       spaces: [],
       assistant: false,
       created_at: at(-200),
@@ -6299,29 +6316,100 @@ test.describe('the screens of tokens', () => {
     await page.context().close();
   });
 
-  test('TokensView: the Create token dialog, as a member and as an administrator', async ({ browser }) => {
-    const member = await tokensPage(browser, ['use_product'], MINE);
-    await member.setViewportSize(TALL_SCREEN);
-    await mine(member);
-    await member.getByRole('button', { name: 'Create token' }).click();
-    await expect(member.getByRole('dialog', { name: 'Create token' })).toBeVisible();
-    await picture(member, 'account-token-create');
-    await checkAccessibility(member);
-    await member.context().close();
-    const admin = await tokensPage(browser, ['use_product', 'administrator'], MINE);
-    await admin.setViewportSize(TALL_SCREEN);
-    await mine(admin);
-    await admin.getByRole('button', { name: 'Create token' }).click();
-    await expect(admin.getByLabel('Administration, read only')).toBeVisible();
-    await picture(admin, 'account-token-create-admin');
-    await admin.context().close();
+  /** Pictures of what stands on the page, light, dark, narrow and right to left (spec 129). */
+  async function fourPictures(page: Page, name: string, height: number) {
+    await page.setViewportSize({ width: TALL_SCREEN.width, height });
+    await page.mouse.move(0, 0);
+    await picture(page, name);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await picture(page, `${name}-dark`);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: NARROW_SCREEN.width, height });
+    await picture(page, `${name}-narrow`);
+    await page.setViewportSize({ width: TALL_SCREEN.width, height });
+    await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+    await picture(page, `${name}-rtl`);
+    await page.evaluate(() => document.documentElement.removeAttribute('dir'));
+  }
+
+  /** The height that shows the whole matrix of granular scopes. */
+  const MATRIX_HEIGHT = 3200;
+
+  for (const [who, suffix, perms] of [
+    ['a member', '', ['use_product']],
+    ['an administrator', '-admin', ['use_product', 'administrator']],
+  ] as const) {
+    test(`TokensView: the Create token dialog in both styles, as ${who}`, async ({ browser }) => {
+      const page = await tokensPage(browser, [...perms], MINE);
+      await mine(page);
+      await page.getByRole('button', { name: 'Create token' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Create token' });
+      await expect(dialog.getByRole('radio', { name: /^Classic/ })).toBeChecked();
+      await fourPictures(page, `account-token-create${suffix}`, 1500);
+      await checkAccessibility(page);
+      await dialog.getByRole('radio', { name: /^Granular/ }).check();
+      await expect(dialog.getByRole('checkbox', { name: 'Comments: read' })).toBeChecked();
+      await expect(dialog.getByRole('checkbox', { name: 'Users: read' })).toHaveCount(suffix ? 1 : 0);
+      await fourPictures(page, `account-token-create-granular${suffix}`, MATRIX_HEIGHT);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test("AdminView: the Create token dialog of a service account's token", async ({ browser }) => {
+    const page = await tokensPage(browser, ['use_product', 'administrator'], MINE);
+    await page.route('**/api/v1/admin/users?type=service', (route) =>
+      route.fulfill({
+        json: { users: [{ id: '00000000-0000-0000-0000-0000000000c1', display_name: 'Backup script' }] },
+      }),
+    );
+    await page.goto('/admin/service-accounts');
+    await page.getByRole('button', { name: 'New token' }).click();
+    await expect(page.getByRole('dialog', { name: 'Create token' }).getByLabel('Name')).toHaveValue(
+      'Service token',
+    );
+    await fourPictures(page, 'admin-service-token-create', 1700);
+    await checkAccessibility(page);
+    await page.context().close();
   });
 
+  test('ConsentView: an app that asks for granular scopes', async ({ browser }) => {
+    const asked = ['page:read', 'page:write', 'comment:read', 'comment:write', 'space:read'];
+    const page = await tokensPage(browser, ['use_product'], MINE);
+    await page.route('**/api/v1/oauth/consent?*', (route) =>
+      route.fulfill({
+        json: {
+          consent: {
+            client: {
+              id: 'desk',
+              name: 'Desk assistant',
+              kind: 'registered',
+              host: '',
+              redirect_host: '127.0.0.1:33418',
+              local_only: false,
+              trusted_admin: false,
+            },
+            requested: asked,
+            offered: asked,
+            read_only: false,
+            days: [7, 30, 90],
+            default_days: 30,
+            ticket: 'picture',
+          },
+        },
+      }),
+    );
+    await page.goto('/oauth/authorize?client_id=desk');
+    await expect(page.getByRole('group', { name: 'Comments' })).toBeVisible();
+    await fourPictures(page, 'consent-granular', 1300);
+    await checkAccessibility(page);
+    await page.context().close();
+  });
   test('TokensView: the confirmation of Revoke all tokens', async ({ browser }) => {
     const page = await tokensPage(browser, ['use_product'], MINE);
     await mine(page);
     await page.getByRole('button', { name: 'Revoke all tokens' }).click();
-    await expect(page.getByRole('dialog', { name: 'Revoke all tokens' })).toContainText('2 tokens');
+    await expect(page.getByRole('dialog', { name: 'Revoke all tokens' })).toContainText('3 tokens');
     await picture(page, 'account-tokens-revoke-all');
     await page.context().close();
   });
