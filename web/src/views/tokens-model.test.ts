@@ -12,13 +12,15 @@ import {
   scopeGroup,
   scopeKey,
   scopeSummary,
+  scopeText,
   tickEveryRead,
   tickScope,
   toClassic,
   toGranular,
   withoutAdmin,
 } from './tokens-model';
-import { CATALOGUE } from './scope-catalogue.fixture';
+import { CATALOGUE, RESOURCES } from './scope-catalogue.fixture';
+import i18n from '../i18n';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-11-24T12:00:00Z');
@@ -102,11 +104,12 @@ describe('what the screen offers', () => {
   });
 
   it('keeps the four groups of both styles', () => {
-    expect(scopeGroup(scope('comment:write'))).toBe('content');
-    expect(scopeGroup(scope('trash:manage'))).toBe('spaces');
-    expect(scopeGroup(scope('profile:write'))).toBe('people');
-    expect(scopeGroup(scope('admin.users:read'))).toBe('admin');
-    const groups = Object.fromEntries(classic.map((s) => [s.name, scopeGroup(s)]));
+    const group = (name: string) => scopeGroup(scope(name), RESOURCES);
+    expect(group('comment:write')).toBe('content');
+    expect(group('trash:manage')).toBe('spaces');
+    expect(group('profile:write')).toBe('people');
+    expect(group('admin.users:read')).toBe('admin');
+    const groups = Object.fromEntries(classic.map((s) => [s.name, scopeGroup(s, RESOURCES)]));
     expect(groups['content:share']).toBe('content');
     expect(groups['spaces:manage']).toBe('spaces');
     expect(groups['people:read']).toBe('people');
@@ -179,6 +182,18 @@ describe('what the consent screen narrows', () => {
 
   it('takes every scope of Administration away from a choice limited to spaces', () => {
     expect(withoutAdmin(['admin:read', 'admin.users:read', 'page:read'], CATALOGUE)).toEqual(['page:read']);
+  });
+});
+
+describe('the words of one scope', () => {
+  const translate = (key: string, options: { defaultValue: string }) => i18n.t(key, options);
+
+  it('are those of the translation file', () => {
+    expect(scopeText('page:read', translate)).toBe('Read pages');
+  });
+
+  it('are its name, never a translation key, where there are none', () => {
+    expect(scopeText('page:teleport', translate)).toBe('page:teleport');
   });
 });
 

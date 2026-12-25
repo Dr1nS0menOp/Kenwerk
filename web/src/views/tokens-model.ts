@@ -152,17 +152,20 @@ const SPACE_RESOURCES = new Set([
   'automation',
   'trash',
 ]);
-const PEOPLE_RESOURCES = new Set(['person', 'profile', 'notification', 'preference']);
 
-/** The group of a granular resource's row, or of a classic scope. */
-export function scopeGroup(scope: ScopeInfo): ScopeGroup {
+/**
+ * The group a granular resource's row or a classic scope stands in. The catalogue's families say
+ * which resources are about people and accounts; a classic scope is placed by its own name.
+ */
+export function scopeGroup(scope: ScopeInfo, resources: ScopeCatalogue['resources']): ScopeGroup {
   if (scope.classes.includes('administration')) return 'admin';
-  if (scope.resource !== undefined) {
-    if (PEOPLE_RESOURCES.has(scope.resource)) return 'people';
-    return SPACE_RESOURCES.has(scope.resource) ? 'spaces' : 'content';
+  if (scope.resource === undefined) {
+    if (scope.name.startsWith('spaces:')) return 'spaces';
+    return scope.name.startsWith('content:') ? 'content' : 'people';
   }
-  if (scope.name.startsWith('spaces:')) return 'spaces';
-  return scope.name.startsWith('content:') ? 'content' : 'people';
+  const family = resources.find((r) => r.name === scope.resource)?.family;
+  if (family === 'people' || family === 'account') return 'people';
+  return SPACE_RESOURCES.has(scope.resource) ? 'spaces' : 'content';
 }
 
 /** A translation key from a name of the catalogue: a colon or a dot would split the key. */
@@ -170,6 +173,12 @@ const keyPart = (name: string) => name.replace(/[:.]/g, '_');
 
 /** The translation key of the words of a scope, classic or granular. */
 export const scopeKey = (scope: string) => `scopeWords.${keyPart(scope)}`;
+
+/** The words of a scope; its name where it has none, never a translation key. */
+export const scopeText = (
+  scope: string,
+  translate: (key: string, options: { defaultValue: string }) => string,
+) => translate(scopeKey(scope), { defaultValue: scope });
 
 /** The translation keys of a resource: its name and its one line of words. */
 export const resourceKey = (resource: string) => `scopeResources.${keyPart(resource)}`;

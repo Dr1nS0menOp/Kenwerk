@@ -284,9 +284,7 @@ test('an administrator makes a granular token for a service account and filters 
   await signedIn(page, browser, ['use_product', 'administrator']);
   const name = unique('robot');
   const made = await page.request.post('/api/v1/admin/service-accounts', { data: { name } });
-  if (made.status() === 403) {
-    await page.request.post('/api/v1/auth/reauth', { data: { password: PASSWORD } });
-  }
+  expect(made.status(), await made.text()).toBe(201);
   await page.goto('/admin/service-accounts');
   await page
     .getByRole('row', { name: new RegExp(name) })

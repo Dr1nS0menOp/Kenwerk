@@ -60,6 +60,15 @@ const GRANULAR: [name: string, classic: string][] = [
   ['admin.users:write', 'admin:write'],
 ];
 
+/** The families of the resources above, as the server's catalogue gives them. */
+export const RESOURCES = [
+  { name: 'page', family: 'content', actions: [] },
+  { name: 'comment', family: 'content', actions: [] },
+  { name: 'trash', family: 'content', actions: [] },
+  { name: 'profile', family: 'account', actions: [] },
+  { name: 'admin.users', family: 'administration', actions: [] },
+];
+
 export const CATALOGUE: ScopeInfo[] = [
   ...CLASSIC.map((name) => scopeOf(name, name)),
   scopeOf('admin:audit', 'admin:audit', false),

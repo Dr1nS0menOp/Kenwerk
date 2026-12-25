@@ -109,7 +109,12 @@ function NewTokenForm({
   const limited = spaces !== null;
   // The server reads an empty list as the words of before spec 096, so nothing is not sent.
   const nothing = scopes.held.length === 0;
-  const choice = { held: scopes.held, onChange: scopes.choose, noAdmin: limited };
+  const choice = {
+    held: scopes.held,
+    onChange: scopes.choose,
+    noAdmin: limited,
+    resources: catalogue.resources,
+  };
   return (
     <form
       onSubmit={(e: FormEvent) => {
@@ -207,10 +212,15 @@ export function CreateTokenDialog({
               target={target}
               catalogue={catalogue.data}
               onCreated={setSecret}
-              onTokensOff={() => {
-                onClose();
-                onTokensOff?.();
-              }}
+              // Only the person's own screen says that tokens are off; elsewhere the dialog keeps
+              // the refusal in view.
+              onTokensOff={
+                onTokensOff &&
+                (() => {
+                  onClose();
+                  onTokensOff();
+                })
+              }
             />
           )}
         </>

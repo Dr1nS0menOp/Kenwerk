@@ -9,6 +9,7 @@ import {
   scopeGroup,
   tickEveryRead,
   tickScope,
+  type ScopeCatalogue,
   type ScopeInfo,
 } from './tokens-model';
 import { useScopeText } from './scope-words';
@@ -16,6 +17,8 @@ import { useScopeText } from './scope-words';
 interface ChoiceProps {
   /** The scopes of this style on offer to this person. */
   offered: ScopeInfo[];
+  /** The catalogue's resources, whose family places a row in its group. */
+  resources: ScopeCatalogue['resources'];
   held: string[];
   onChange: (next: string[]) => void;
   /** A token limited to some spaces never reaches Administration. */
@@ -26,13 +29,13 @@ const unavailable = (scope: ScopeInfo, noAdmin: boolean) =>
   noAdmin && scope.classes.includes('administration');
 
 /** The classic scopes as checkboxes, in their four headed groups. */
-export function ClassicScopes({ offered, held, onChange, noAdmin }: ChoiceProps) {
+export function ClassicScopes({ offered, resources, held, onChange, noAdmin }: ChoiceProps) {
   const { t } = useTranslation();
   const scopeText = useScopeText();
   return (
     <>
       {SCOPE_GROUPS.map((group) => {
-        const scopes = offered.filter((s) => scopeGroup(s) === group);
+        const scopes = offered.filter((s) => scopeGroup(s, resources) === group);
         if (scopes.length === 0) return null;
         return (
           <fieldset key={group} className="matrix">
@@ -102,8 +105,9 @@ function ResourceRow({
 }
 
 /** The resources of one group, in the catalogue's order. */
-function resourcesOf(offered: ScopeInfo[], group: string): string[] {
-  return [...new Set(offered.filter((s) => scopeGroup(s) === group).flatMap((s) => s.resource ?? []))];
+function resourcesOf({ offered, resources }: ChoiceProps, group: string): string[] {
+  const inGroup = offered.filter((s) => scopeGroup(s, resources) === group);
+  return [...new Set(inGroup.flatMap((s) => s.resource ?? []))];
 }
 
 /** The granular scopes as one table: a row per resource, a column per action (spec 129, D13). */
@@ -131,8 +135,8 @@ export function ScopeMatrix({ actions, ...choice }: ChoiceProps & { actions: str
             </tr>
           </thead>
           {SCOPE_GROUPS.map((group) => {
-            const resources = resourcesOf(choice.offered, group);
-            if (resources.length === 0) return null;
+            const rows = resourcesOf(choice, group);
+            if (rows.length === 0) return null;
             return (
               <tbody key={group}>
                 <tr className="scope-group">
@@ -143,7 +147,7 @@ export function ScopeMatrix({ actions, ...choice }: ChoiceProps & { actions: str
                     )}
                   </th>
                 </tr>
-                {resources.map((resource) => (
+                {rows.map((resource) => (
                   <ResourceRow key={resource} resource={resource} actions={actions} {...choice} />
                 ))}
               </tbody>

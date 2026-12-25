@@ -4,7 +4,7 @@
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
-import { scopeKey, scopeSummary, type ScopeCatalogue, type ScopePart } from './tokens-model';
+import { scopeSummary, scopeText, type ScopeCatalogue, type ScopePart } from './tokens-model';
 
 /** The catalogue of scopes, which does not change while a release runs. */
 export function useScopeCatalogue() {
@@ -18,7 +18,7 @@ export function useScopeCatalogue() {
 /** The text of a scope an app or a token holds; its name where it has no words, never a key. */
 export function useScopeText() {
   const { t } = useTranslation();
-  return (scope: string) => t(scopeKey(scope), { defaultValue: scope });
+  return (scope: string) => scopeText(scope, t);
 }
 
 /**

@@ -308,6 +308,8 @@ func TestAConsentDecisionSentTwiceMakesNoSecondConnection(t *testing.T) {
 // TestEveryScopeAnAppCanBeGivenHasAText: the consent screen and the list of connected apps show a
 // classic scope by its translation and a granular one by the words of GET /scopes.
 func TestEveryScopeAnAppCanBeGivenHasAText(t *testing.T) {
+	e := newEnv(t)
+	status, body := e.anonymousScopes()
 	raw, err := os.ReadFile("../../web/src/locales/en.json")
 	if err != nil {
 		t.Fatal(err)
@@ -318,9 +320,30 @@ func TestEveryScopeAnAppCanBeGivenHasAText(t *testing.T) {
 	if err := json.Unmarshal(raw, &texts); err != nil {
 		t.Fatal(err)
 	}
+	// GET /scopes keeps words of its own for every granular scope, for scripts.
+	served := servedScopeWords(t)
 	for _, scope := range assistants.OfferedScopes {
+		if identity.IsGranularScope(scope) && served[scope] == "" {
+			t.Errorf("%s has no words", scope)
+		}
 		if texts.ScopeWords[strings.NewReplacer(":", "_", ".", "_").Replace(scope)] == "" {
 			t.Errorf("%s has no translation", scope)
 		}
 	}
+}
+
+// servedScopeWords are the words GET /scopes answers, by scope.
+func servedScopeWords(t *testing.T) map[string]string {
+	t.Helper()
+	var catalogue struct {
+		Scopes []identity.ScopeInfo `json:"scopes"`
+	}
+	if err := json.Unmarshal([]byte(admin(newEnv(t)).want(http.StatusOK, "GET", "/api/v1/scopes", nil)), &catalogue); err != nil {
+		t.Fatal(err)
+	}
+	words := map[string]string{}
+	for _, s := range catalogue.Scopes {
+		words[s.Name] = s.Words
+	}
+	return words
 }
