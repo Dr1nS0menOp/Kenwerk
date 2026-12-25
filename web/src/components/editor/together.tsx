@@ -17,6 +17,8 @@ const META_KEY = 'meta';
 const BASE_KEY = 'base';
 // No version is 0: a publish that builds on it is refused once any version exists.
 const UNKNOWN_BASE = 0;
+// How long a closing editor stays connected for the answer to its publish.
+const PUBLISH_WAIT_MS = 30_000;
 
 /** What the API says about editing this page together. */
 export interface CollabInfo {
@@ -30,6 +32,8 @@ export interface Together {
   provider: HocuspocusProvider;
   userId: string;
   name: string;
+  /** The latest publish of this draft, which the connection outlives (spec 106). */
+  publishing?: Promise<unknown>;
 }
 
 export type LinkState = 'connecting' | 'online' | 'offline' | 'ended';
@@ -73,10 +77,13 @@ export function useTogether(pageId: string, info: CollabInfo | null) {
       },
     });
     provider.setAwarenessField('user', { id: userId, name });
-    setTogether({ doc, provider, userId, name });
+    const session: Together = { doc, provider, userId, name };
+    setTogether(session);
     return () => {
-      provider.destroy();
-      doc.destroy();
+      closeAfterPublish(session, () => {
+        provider.destroy();
+        doc.destroy();
+      });
       setTogether(null);
       setReady(false);
     };
@@ -177,6 +184,21 @@ export function publishBasis(together: Together | null, draftBase: number, over:
 }
 
 /**
+ * Closes the connection to a shared draft, after a publish still waiting for its answer has noted
+ * its version there. Leaving the editor in between would otherwise leave everyone's draft on the
+ * old version, and the next publish would be told that someone else published.
+ */
+export function closeAfterPublish(together: Together, close: () => void) {
+  if (!together.publishing) {
+    close();
+    return;
+  }
+  const waitedLongEnough = new Promise((resolve) => setTimeout(resolve, PUBLISH_WAIT_MS));
+  // A refused publish is reported where it was asked for; here it only ends the wait.
+  void Promise.race([together.publishing.catch(() => undefined), waitedLongEnough]).then(close);
+}
+
+/**
  * Publishes with the basis of this draft and, from a shared draft, notes the version the publish
  * made for everyone in it, after the answer (spec 106, D2). A refused publish notes nothing.
  */
@@ -186,9 +208,12 @@ export async function publishDraft<Made extends { current_version: number }>(
   over: PublishOver,
   send: (basis: PublishBasis) => Promise<Made>,
 ): Promise<Made> {
-  const made = await send(publishBasis(together, draftBase, over));
-  if (together) noteSharedBase(together.doc, made.current_version);
-  return made;
+  const answer = send(publishBasis(together, draftBase, over)).then((made) => {
+    if (together) noteSharedBase(together.doc, made.current_version);
+    return made;
+  });
+  if (together) together.publishing = answer;
+  return answer;
 }
 
 /** The title lives in the shared document, so everyone sees it change. */

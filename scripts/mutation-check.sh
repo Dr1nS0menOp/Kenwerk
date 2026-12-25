@@ -2714,6 +2714,10 @@ mutate_web "a publish of a shared draft notes no version" src/components/editor/
   's.replace("doc.getMap(META_KEY).set(BASE_KEY, version);", "")' src/components/editor/shared-base.test.ts
 mutate_web "the editor notes no version after a publish of the shared draft" src/components/editor/together.tsx \
   's.replace("if (together) noteSharedBase(together.doc, made.current_version);", "")' src/components/editor/shared-base.test.ts
+mutate_web "leaving the editor closes the shared draft before its publish is answered" src/components/editor/together.tsx \
+  's.replace("if (!together.publishing) {", "if (true) {")' src/components/editor/shared-base.test.ts
+mutate_web "an unanswered publish keeps a left shared draft open for ever" src/components/editor/together.tsx \
+  's.replace("waitedLongEnough]).then(close)", "]).then(close)")' src/components/editor/shared-base.test.ts
 mutate_web "a publish of the shared draft does not say it is one" src/components/editor/together.tsx \
   's.replace("shared_draft: together !== null,", "shared_draft: false,")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \

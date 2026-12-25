@@ -4,7 +4,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import * as Y from 'yjs';
 import { SUGGEST_SKIP } from './proposals';
-import { noteSharedBase, publishBasis, publishDraft, seed, sharedBase, type Together } from './together';
+import {
+  closeAfterPublish,
+  noteSharedBase,
+  publishBasis,
+  publishDraft,
+  seed,
+  sharedBase,
+  type Together,
+} from './together';
 
 const SEEDER = 'seeder-id';
 
@@ -136,5 +144,62 @@ describe('replacing a version someone else published', () => {
 
   it('happens without the editing service only when the person chose it', () => {
     expect(publishBasis(null, 1, 'replace').overwrite).toBe(true);
+  });
+});
+
+// Leaving the editor while a publish is unanswered must not lose the note of its version, or the
+// next publish of the shared draft says someone else published.
+describe('closing the shared draft', () => {
+  const later = () => new Promise((resolve) => setTimeout(resolve));
+
+  it('happens at once when nothing was published', () => {
+    const close = vi.fn();
+    closeAfterPublish(togetherOn(newSharedDocument()), close);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('waits until a pending publish has noted its version', async () => {
+    const together = togetherOn(newSharedDocument());
+    let answer: (made: { current_version: number }) => void = () => {};
+    const publishing = publishDraft(
+      together,
+      1,
+      'ask',
+      () => new Promise<{ current_version: number }>((resolve) => (answer = resolve)),
+    );
+    const notedAtClose: number[] = [];
+    closeAfterPublish(together, () => notedAtClose.push(sharedBase(together.doc)));
+    await later();
+    expect(notedAtClose).toEqual([]);
+    answer({ current_version: 4 });
+    await publishing;
+    await later();
+    expect(notedAtClose).toEqual([4]);
+  });
+
+  it('happens after a refused publish too', async () => {
+    const together = togetherOn(newSharedDocument());
+    const publishing = publishDraft(together, 1, 'ask', () => Promise.reject(new Error('refused')));
+    const close = vi.fn();
+    closeAfterPublish(together, close);
+    await expect(publishing).rejects.toThrow('refused');
+    await later();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('does not wait for ever for a publish that is never answered', async () => {
+    vi.useFakeTimers();
+    try {
+      const together = togetherOn(newSharedDocument());
+      void publishDraft(together, 1, 'ask', () => new Promise<{ current_version: number }>(() => {}));
+      const close = vi.fn();
+      closeAfterPublish(together, close);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

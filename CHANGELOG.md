@@ -5,6 +5,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 ## Unreleased
 
 ### Fixed: small things (wave FX27)
+- Editing together, leaving the editor while a publish was still under way no longer makes the next publish say that someone else published
 - The drawing dialog fills the window and says when the drawing service does not answer. Administration warns about a drawing address on diagrams.net, which cannot work
 - A schedule whose text leaves out proposals of others is refused when you make it, not only when it is due
 - The workflow editor names the problem that keeps Save off, and the buttons of the share step stand apart
