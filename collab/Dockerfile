@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # The Node of the web build stage in the Dockerfile at the root: one Node major for the whole
 # product (wave DR1).
-FROM node:26-trixie-slim@sha256:615a27817f7b9508f0de73eb1cc8fc8894ab122bee56c1a7a568b72cd1032067 AS deps
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-fund --no-audit

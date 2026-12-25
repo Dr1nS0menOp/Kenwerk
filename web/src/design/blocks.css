@@ -1668,8 +1668,10 @@ dialog.insert-dialog[open] {
 }
 
 .drawing-frame {
+  display: block;
+  flex: 1;
   inline-size: 100%;
-  block-size: 70vh;
+  min-block-size: 0;
   border: 1px solid var(--color-line);
 }
 

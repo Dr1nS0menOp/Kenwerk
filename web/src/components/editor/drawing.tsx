@@ -8,12 +8,15 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Attachment, type Me } from '../../api';
 import { fromFrame, listenToFrame, postToFrame, type IncomingMessage } from '../frame-messages';
+import { Notice } from '../notice';
 import { Dialog, ErrorNote } from '../ui';
 
 // The embed protocol's new, blank diagram: the editor answers '<mxfile/>' with "Not a diagram file".
 const EMPTY_DRAWING = '';
 const DRAWING_PREFIX = 'drawing-';
 const PNG_PREFIX = 'data:image/png;base64,';
+/** How long the service may take to say it is ready, before the dialog says it has not. */
+const ANSWER_WAIT_MS = 15_000;
 
 /** A saved drawing. The PNG holds the diagram, which is what makes it editable. */
 export interface DrawingFile {
@@ -72,6 +75,20 @@ export function drawingAddress(origin: string): string {
     plugins: '0',
   }).toString();
   return address.toString();
+}
+
+/**
+ * Whether an address answers with a redirect to another host: *.diagrams.net does, and the
+ * content policy of the page lets only the host that was set be framed.
+ */
+export function redirectsElsewhere(address: string): boolean {
+  try {
+    const host = new URL(address.trim()).hostname.replace(/\.$/, '');
+    return host === 'diagrams.net' || host.endsWith('.diagrams.net');
+  } catch {
+    // Not an address yet: the person is still typing, and the server checks what is saved.
+    return false;
+  }
 }
 
 function parsed(data: unknown): unknown {
@@ -135,6 +152,13 @@ function DrawingFrame({
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState<unknown>(null);
+  const [answered, setAnswered] = useState(false);
+  const [late, setLate] = useState(false);
+  // Its own effect, so that a new callback of the caller does not start the wait again.
+  useEffect(() => {
+    const waiting = setTimeout(() => setLate(true), ANSWER_WAIT_MS);
+    return () => clearTimeout(waiting);
+  }, []);
   useEffect(() => {
     const send = (message: unknown) =>
       postToFrame(frame.current?.contentWindow, origin, JSON.stringify(message));
@@ -163,6 +187,7 @@ function DrawingFrame({
       (data) => {
         const message = drawingMessageOf(data);
         if (message?.event === 'init') {
+          setAnswered(true);
           storedPng(existing).then((png) => send(loadMessage(png)), setError);
         }
         if (message?.event === 'save') send({ action: 'export', format: 'xmlpng' });
@@ -174,6 +199,7 @@ function DrawingFrame({
   return (
     <>
       <ErrorNote error={error} />
+      {late && !answered && <Notice kind="error">{t('drawing.silent')}</Notice>}
       <iframe
         ref={frame}
         className="drawing-frame"
@@ -201,7 +227,7 @@ export function DrawingDialog({
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') });
   const origin = me.data?.drawing_origin;
   return (
-    <Dialog title={t('drawing.title')} onClose={onClose}>
+    <Dialog title={t('drawing.title')} onClose={onClose} full={Boolean(origin)}>
       <ErrorNote error={me.error} />
       {me.data && !origin && <p className="muted">{t('drawing.off')}</p>}
       {origin && (

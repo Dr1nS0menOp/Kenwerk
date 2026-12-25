@@ -47,6 +47,14 @@ async function typeAtEnd(page: Page, text: string) {
 
 const editorOf = (page: Page) => page.locator('.prose.editing');
 
+/**
+ * Waits for the answer to a publish: the editor leaves for the page only then. The step closes
+ * before it, and the text a test can see is still the editor's own until then.
+ */
+async function published(page: Page) {
+  await expect(page).not.toHaveURL(/\/edit\b/, SYNC);
+}
+
 /** The choice PAG-023 promises when someone else published in between. */
 const conflictOf = (page: Page) => page.getByRole('dialog', { name: 'Someone else published' });
 
@@ -468,13 +476,44 @@ test.describe('editing together', () => {
     await openEditor(page, target);
     await typeAtEnd(page, ' First.');
     await publishFromEditor(page);
+    await published(page);
     await expect(page.getByText('Start. First.')).toBeVisible(SYNC);
     // Alone in the draft: the version this publish made must reach the service as the tab leaves.
     await openEditor(page, target);
     await typeAtEnd(page, ' Second.');
     await publishFromEditor(page);
+    await published(page);
     await expect(page.getByText('Start. First. Second.')).toBeVisible(SYNC);
     await expect(conflictOf(page)).toHaveCount(0);
+  });
+
+  test('leaving while a publish is unanswered still notes its version in the shared draft (spec 106)', async ({
+    page,
+  }) => {
+    await openEditor(page, target);
+    await typeAtEnd(page, ' First.');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const publishing = `**/api/v1/pages/${target}/publish`;
+    await page.route(publishing, async (route) => {
+      // The version is made now; only its answer is late.
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    });
+    await publishFromEditor(page);
+    await page.getByRole('link', { name: 'Your tasks' }).click();
+    await expect(page).toHaveURL(/\/tasks\b/);
+    release();
+    // The answer takes the person to the page, wherever they had gone.
+    await expect(page).toHaveURL(new RegExp(`/pages/${target}\\b`), SYNC);
+    await page.unroute(publishing);
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Second.');
+    await publishFromEditor(page);
+    await published(page);
+    await expect(conflictOf(page)).toHaveCount(0);
+    expect(await publishedText(page, target)).toContain('Start. First. Second.');
   });
 
   test('a colleague publishing the shared draft is not a conflict for the other person (spec 106)', async ({

@@ -73,15 +73,15 @@ What Kenwerk takes from this is only the shape: two styles, the fine one per res
 
 ### 1.4 The inventory
 
-Part 1 lists all 700 routes, grouped by resource, with the granular scope this spec gives each, the classic scope it needs today and its access rule. In short:
+Part 1 lists the routes, grouped by resource, with the granular scope this spec gives each, the classic scope it needs today and its access rule; its last paragraph says what later waves added. In short, counted from `docs/api/routes.txt` on 2026-12-25 (the route of the web app, `/`, left out), by the `scope:` word of each line:
 
 | Family | Resources | Granular scopes | Routes |
 |---|---|---|---|
-| Content (classic `content:*` and `spaces:manage`) | 19 | 49 | 381 |
+| Content (classic `content:*` and `spaces:manage`) | 19 | 49 | 391 |
 | People and your account (classic `people:read`, `account:*`) | 4 | 7 | 40 |
-| Administration (classic `admin:*`) | 10 | 18 | 177 |
-| Outside the model (`scope:none`, `scope:any`, public, SCIM) | | | 102 |
-| **All** | **33** | **74** | **700** |
+| Administration (classic `admin:*`) | 10 | 18 | 188 |
+| Outside the model (`scope:none`, `scope:any`, public, SCIM) | | | 108 |
+| **All** | **33** | **74** | **727** |
 
 The MCP tools, by the granular scope of the routes they call:
 

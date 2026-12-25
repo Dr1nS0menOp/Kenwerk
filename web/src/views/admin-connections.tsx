@@ -13,6 +13,7 @@ import { differs, SaveReset } from '../components/save-reset';
 import { ConfirmFields, type Confirmation } from '../components/confirm-change';
 import { SecretField, type SecretChange, type SecretWords } from '../components/secret-field';
 import { ChoiceTiles } from '../components/choice-tiles';
+import { redirectsElsewhere } from '../components/editor/drawing';
 
 /** Where a part in force comes from, and the setting of the environment that locks it. */
 interface Origin {
@@ -243,9 +244,16 @@ function DrawingPart({ view, isSystem }: { view: ConnectionsView; isSystem: bool
       isSystem={isSystem}
     >
       {(form, set) => (
-        <Field label={t('connections.address')} help={t('connections.drawingHelp')}>
-          <input type="url" value={form.url} onChange={(e) => set({ url: e.target.value })} />
-        </Field>
+        <>
+          <Field label={t('connections.address')} help={t('connections.drawingHelp')}>
+            <input type="url" value={form.url} onChange={(e) => set({ url: e.target.value })} />
+          </Field>
+          {redirectsElsewhere(form.url) && (
+            <Notice kind="warning" title={t('connections.drawingRedirectsTitle')}>
+              {t('connections.drawingRedirects')}
+            </Notice>
+          )}
+        </>
       )}
     </PartForm>
   );

@@ -6,6 +6,7 @@
 // the same transitions in words beside it.
 import { useDeferredValue, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useQuery } from '@tanstack/react-query';
 import {
   api,
@@ -170,7 +171,7 @@ export function WorkflowEditor({
       <StatesSection editing={editing} />
       <TransitionsSection editing={editing} />
       <DiagramSection definition={def} />
-      {problem && <p className="note note-error">{t('workflowEditor.fixFirst')}</p>}
+      {problem && <p className="note note-error">{fixFirst(t, def, problem)}</p>}
       <ErrorNote error={error} />
       <div className="dialog-actions">
         <button type="button" className="quiet" onClick={onCancel}>
@@ -217,6 +218,14 @@ interface Editing {
 
 /** The meanings every space has (DOC-721); the screens translate them by key. */
 const BUILT_IN_MEANINGS = ['reviewed', 'approved', 'released', 'verified'];
+
+/** Why Save is off: the problem itself, after the name of the state or step it is about. */
+export function fixFirst(t: TFunction, def: WorkflowDefinition, problem: WorkflowProblem): string {
+  const at = [...def.states, ...def.transitions].find((x) => x.id === problem.subject)?.name;
+  return at
+    ? t('workflowEditor.fixFirstAt', { name: at, problem: problem.message })
+    : t('workflowEditor.fixFirst', { problem: problem.message });
+}
 
 /** The validator's message, beside what it is about (DOC-912, WCAG 3.3.1). */
 function ProblemNote({ problem }: { problem: WorkflowProblem }) {

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Base images are pinned by digest, with the tag kept for reading; Renovate moves the
 # digests (OPS-096).
-FROM node:26-trixie-slim@sha256:615a27817f7b9508f0de73eb1cc8fc8894ab122bee56c1a7a568b72cd1032067 AS web
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-fund --no-audit
@@ -15,11 +15,26 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY --from=web /src/internal/webui/dist/ internal/webui/dist/
-ARG VERSION=dev
-# The date of the commit (git log -1 --format=%cs); empty for a developer build (spec 051).
+# The release passes both. A build that passes none, such as docker compose up --build, reads
+# them from the checkout: the tag or commit, and "-dirty" when the Go sources differ from it.
+# Without a usable .git, as in an unpacked source archive or a linked worktree, the version is
+# "dev" and the date empty (spec 051).
+ARG VERSION=
 ARG BUILD_DATE=
-RUN CGO_ENABLED=0 go build -trimpath \
-      -ldflags "-s -w -X github.com/kenwerk/kenwerk/internal/version.Version=${VERSION} -X github.com/kenwerk/kenwerk/internal/version.Date=${BUILD_DATE}" \
+# The brackets let the copy go on where there is no .git. It stays in this stage.
+COPY LICENSE .gi[t] /gitdir/
+RUN version="${VERSION}"; date="${BUILD_DATE}"; \
+    at() { git -c safe.directory='*' -c core.autocrlf=input --git-dir=/gitdir --work-tree=/src "$@"; }; \
+    if [ -z "$version" ]; then \
+      if version=$(at describe --tags --always 2>/dev/null); then \
+        at diff --quiet HEAD -- cmd internal go.mod go.sum ':!internal/webui/dist' || version="$version-dirty"; \
+        date=${date:-$(at log -1 --format=%cs)}; \
+      else \
+        version=dev; \
+      fi; \
+    fi; \
+    CGO_ENABLED=0 go build -trimpath \
+      -ldflags "-s -w -X github.com/kenwerk/kenwerk/internal/version.Version=$version -X github.com/kenwerk/kenwerk/internal/version.Date=$date" \
       -o /out/kenwerk ./cmd/kenwerk
 RUN mkdir -p /out/data
 

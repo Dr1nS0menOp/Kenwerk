@@ -42,6 +42,11 @@ describe('the jump field of the administration', () => {
     expect(findSettings(jumpIndex(shown), 'automation', word)).toEqual([]);
   });
 
+  it('finds no setting of a section that is not shown', () => {
+    const others = ADMIN_SECTIONS.filter((section) => section.id !== 'look');
+    expect(findSettings(jumpIndex(others), 'font', word)).toEqual([]);
+  });
+
   it('finds Import a space with every experimental part off, for its import from Confluence', () => {
     const shown = sectionsShown(NOTHING_ON);
     expect(findSettings(jumpIndex(shown), 'import a space', word)).toContainEqual({

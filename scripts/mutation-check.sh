@@ -120,6 +120,8 @@ needed() {
   dir=$(dirname "${files[i]}")
   [ "${kinds[i]}" = web ] && dir="web/$dir"
   [ "${kinds[i]}" = collab ] && dir="collab/$dir"
+  # A file at the top of its folder has the folder ".", which no changed path names.
+  dir=${dir%/.}
   local -a args
   eval "args=(${argv[i]})"
   while IFS= read -r path; do
@@ -164,7 +166,7 @@ run_collab() {
   fi
   local -a args
   eval "args=(${argv[i]})"
-  if (cd "$dir/collab" && timeout 300 node --test "${args[@]}" >"$dir/out.txt" 2>&1); then
+  if (cd "$dir/collab" && timeout 300 node --test --test-reporter=tap "${args[@]}" >"$dir/out.txt" 2>&1); then
     echo "MISSED  ${names[i]}"
   elif grep -a -q -E '^# fail [1-9]' "$dir/out.txt"; then
     echo "caught  ${names[i]}"
@@ -426,7 +428,7 @@ mutate "others can read unpublished pages" internal/permissions/evaluate.go \
   's.replace(`p.Status != "draft" || p.CreatedBy == in.User.ID, true)`, "true, true)")' $perms
 mutate "SQL: restrictions hide nothing" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("HAVING NOT bool_or(", "HAVING false AND NOT bool_or(")' $perms
-mutate "SQL: guests count as all members" internal/db/migrations/0010_people.sql \
+mutate "SQL: guests count as all members" internal/db/migrations/0078_credential_limits.sql \
   's.replace(`(g.subject_type = '"'"'all_members'"'"' AND x.type = '"'"'member'"'"')`, `(g.subject_type = '"'"'all_members'"'"')`)' $perms
 mutate "reading a page skips the check" internal/pages/pages.go \
   's.replace("\tviewErr := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil)\n", "\tviewErr := error(nil)\n")' $app -run '^(TestADatabaseOnlyOpensForThoseWhoMaySeeIt|TestANamedApproverCanReadAnUnpublishedPage|TestAPageTheAccountCannotSeeStopsTheRun|TestARestoreBelowAnArchivedPageCannotDropARestriction|TestAdministratorsHaveNoContentAccessUntilRecovery|TestAllowingAccessNamesEveryLevelAndNeedsThemAll|TestAnApprovedInvitationGoesThroughTheQueueWithoutTheContent|TestAskingForAccessReachesSomeoneWhoMayGrantIt|TestDeleteRestoreAndPurge|TestDeletingAPageTakesArchivedPagesBelowItAlong|TestDeletingAParentAloneIsRefusedSoNothingFallsOpen|TestEveryObjectRouteIsProtected|TestGroups|TestMoveToAnotherSpaceTakesTheBranchAlong|TestRestrictionsAcrossTreeSearchFavouritesAndExport|TestSeveralWordFilesWaitUnderARestrictedPage|TestSharingOnlyNotifies|TestSpaceKeepsAnAdministratorAndGuestsAreNotMembers|TestStarterTemplatesAreThereAndCanBeHidden|TestUnpublishedPageIsPrivate)$'
@@ -2712,6 +2714,14 @@ mutate_web "a publish of a shared draft notes no version" src/components/editor/
   's.replace("doc.getMap(META_KEY).set(BASE_KEY, version);", "")' src/components/editor/shared-base.test.ts
 mutate_web "the editor notes no version after a publish of the shared draft" src/components/editor/together.tsx \
   's.replace("if (together) noteSharedBase(together.doc, made.current_version);", "")' src/components/editor/shared-base.test.ts
+mutate_web "leaving the editor closes the shared draft before its publish is answered" src/components/editor/together.tsx \
+  's.replace("if (!together.publishing) {", "if (true) {")' src/components/editor/shared-base.test.ts
+mutate_web "an unanswered publish keeps a left shared draft open for ever" src/components/editor/together.tsx \
+  's.replace("waitedLongEnough]).then(close)", "]).then(close)")' src/components/editor/shared-base.test.ts
+mutate_web "a drawing address that redirects away passes without a warning" src/components/editor/drawing.tsx \
+  's.replace("host.endsWith(\x27.diagrams.net\x27)", "false")' src/components/editor/drawing.test.ts
+mutate_web "a problem of a step does not name the step" src/components/workflow-editor.tsx \
+  's.replace("[...def.states, ...def.transitions].find", "[...def.states].find")' src/components/workflow-editor.test.ts
 mutate_web "a publish of the shared draft does not say it is one" src/components/editor/together.tsx \
   's.replace("shared_draft: together !== null,", "shared_draft: false,")' src/components/editor/shared-base.test.ts
 mutate_web "a floating bar shows without a selection" src/components/editor/floating-bars.tsx \
@@ -4228,8 +4238,8 @@ mutate "the installation's key still verifies after the change" internal/audit/k
   's.replace("\t\tkey = e.public\n", "\t\t_ = e.public\n")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
 mutate "an anchor of a stranger's key passes" internal/audit/checkpoint.go \
   's.replace("if !c.knows(a.publicKey) {", "if false {")' ./internal/audit/ -run TestAnAnchorFollowsTheKeysOfTheChain
-mutate "the database takes a checkpoint of a key no longer in force" internal/db/migrations/0055_worker_keys_and_restore_codes.sql \
-  's.replace("IF in_force IS NOT NULL AND in_force <> NEW.public_key THEN", "IF false THEN")' ./internal/audit/ -run TestTheInstallationKeySignsNothingAfterTheChange
+mutate "the database takes a checkpoint of a key no longer in force" internal/db/migrations/0092_post_quantum.sql \
+  's.replace("IF in_force IS NOT NULL AND in_force <> NEW.public_key THEN", "IF false THEN")' ./internal/audit/ -run '^(TestEd25519SignsNothingAfterTheSwitch|TestTheInstallationKeySignsNothingAfterTheChange)$'
 mutate "a change of key leaves no record" internal/audit/keychain.go \
   's.replace("ActorID: \"backup\", Action: checkpointKeyChangedAction,", "ActorID: \"backup\", Action: \"audit.other\",")' ./internal/audit/ -run TestCheckpointsVerifyAcrossTheChangeOfKey
 mutate "a change of key lands on a signed position" internal/audit/keychain.go \
@@ -4489,7 +4499,7 @@ mutate "a silent run tells watchers" internal/notify/releases.go \
 mutate "the feed shows one item per page" internal/feed/feed.go \
   's.replace("\t\t  AND NOT ` + byRun(\"v\") + `\n", "\n")' $app -run '^TestARunIsOneFeedItemAndOneNotificationPerPerson$'
 mutate "a released task list makes task rows" internal/pages/pages.go \
-  's.replace("\tif in.version.Released {\n", "\tif false \x26\x26 in.version.Released {\n")' $app -run '^TestARunIsOneFeedItemAndOneNotificationPerPerson$'
+  's.replace("\tif in.version.Released {\n", "\tif false \x26\x26 in.version.Released {\n")' $app -run '^TestAReleaseOfOnePageMakesNoTaskRowsOnItsTwin$'
 mutate "the consistency check reports nothing" internal/publishing/check.go \
   's.replace("\tout.Found = append(out.Found, items...)", "\tout.Found = append(out.Found, items[:0]...)")' $app -run '^TestTheConsistencyCheckFindsAndFixesWhatDrifted$'
 mutate "the consistency check fixes what it only looks at" internal/publishing/check.go \
@@ -8686,6 +8696,8 @@ mutate_collab "whoever types while a store runs is forgotten" authors.mjs \
   's.replace("  authors.delete(name);\n  let stored", "  let stored").replace("  let stored = false;\n  try {\n    stored = await put(taken);", "  let stored = false;\n  try {\n    stored = await put(taken);\n    authors.delete(name);")' authors.test.mjs
 mutate_collab "a failed store forgets its writers" authors.mjs \
   's.replace("if (!stored) {", "if (false) {")' authors.test.mjs
+mutate "a schedule over the proposals of others waits for the due moment to be refused" internal/pages/schedule.go \
+  's.replace("if text.proposals == nil {", "if true {")' $app -run '^TestSchedulingATextThatLeavesOutProposalsIsRefusedAtOnce$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
