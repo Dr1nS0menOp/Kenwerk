@@ -65,7 +65,8 @@ type Service struct {
 	pool     db.Pool
 	perms    *permissions.Service
 	features *features.Service
-	now      func() time.Time
+	// clock replaces time.Now where a test set one.
+	clock atomic.Pointer[func() time.Time]
 	// terms are the search terms of the last minute, not yet written (search_terms.go).
 	terms pendingTerms
 	// counting is whether analytics were on when this process last looked: a search counts its term
@@ -79,7 +80,19 @@ type Service struct {
 
 // NewService creates the service.
 func NewService(pool db.Pool, perms *permissions.Service, f *features.Service) *Service {
-	return &Service{pool: pool, perms: perms, features: f, now: time.Now}
+	return &Service{pool: pool, perms: perms, features: f}
+}
+
+// SetClock sets the time visits are counted at. Tests pin it, so a test that runs across midnight
+// UTC stays within one day.
+func (s *Service) SetClock(now func() time.Time) { s.clock.Store(&now) }
+
+// now is the time a visit is counted at.
+func (s *Service) now() time.Time {
+	if f := s.clock.Load(); f != nil {
+		return (*f)()
+	}
+	return time.Now()
 }
 
 func (s *Service) today() time.Time { return s.now().UTC().Truncate(24 * time.Hour) }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -14,9 +15,12 @@ import (
 )
 
 // analyticsTeam is an administrator with analytics on, a space with a page, and a
-// reader who may view it.
+// reader who may view it. Visits are counted at the moment the test began, so a test that runs
+// across midnight UTC keeps its visits on one day.
 func analyticsTeam(t *testing.T, e *env, mode string) (admin, reader *user, space, page string) {
 	t.Helper()
+	began := time.Now()
+	e.app.SetAnalyticsClock(func() time.Time { return began })
 	admin = e.user("admin@example.com", identity.PermUseProduct, identity.PermCreateSpace, identity.PermAdministrator)
 	reader = e.user("reader@example.com", identity.PermUseProduct)
 	admin.ok("PUT", "/api/v1/admin/analytics", map[string]any{"enabled": true, "mode": mode, "retention_days": 365})
