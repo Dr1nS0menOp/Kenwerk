@@ -17,6 +17,8 @@ const META_KEY = 'meta';
 const BASE_KEY = 'base';
 // Set while the text is that of an older version than the shared draft held before.
 const REPLACED_KEY = 'replaced';
+// The private draft the shared one was filled from, by the moment it was last saved.
+const DRAFT_KEY = 'draft';
 // The server takes no larger snapshot (internal/collab/snapshot.go).
 const MAX_SNAPSHOT_BYTES = 256 * 1024;
 // No version is 0: a publish that builds on it is refused once any version exists.
@@ -101,20 +103,28 @@ export function shouldSeed(together: Together): boolean {
   return meta.get('seeder') === together.userId && !meta.get('seeded');
 }
 
-/** The published page a new shared document starts from, and the number of its version. */
+/** The text a new shared document starts from, and the number of the version it builds on. */
 export interface SeedText {
   document: Json;
   title: string;
   version: number;
+  /** When the text is a private draft: the moment it was last saved. */
+  draft?: string;
 }
 
-/** Fills a new shared document with the published page, once, and notes its version (spec 106, D1). */
+/** Whether the shared draft was filled from the private draft saved at that moment. */
+export function holdsDraft(doc: Y.Doc, savedAt: string): boolean {
+  return doc.getMap(META_KEY).get(DRAFT_KEY) === savedAt;
+}
+
+/** Fills a new shared document with its first text, once, and notes its version (spec 106, D1). */
 export function seed(together: Together, editor: Editor, from: SeedText) {
   if (!shouldSeed(together)) return;
   together.doc.transact(() => {
     const meta = together.doc.getMap(META_KEY);
     meta.set('seeded', true);
     meta.set(BASE_KEY, from.version);
+    if (from.draft) meta.set(DRAFT_KEY, from.draft);
     together.doc.getText(TITLE_KEY).insert(0, from.title);
   });
   // The filling is nobody's edit: kept out of Undo, or an Undo within a moment would empty the

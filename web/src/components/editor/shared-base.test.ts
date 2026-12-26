@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { SUGGEST_SKIP } from './proposals';
 import {
   closeAfterPublish,
+  holdsDraft,
   noteSharedBase,
   publishBasis,
   publishDraft,
@@ -88,6 +89,33 @@ describe('the version a shared draft agrees with', () => {
     noteSharedBase(here, 7);
     Y.applyUpdate(there, Y.encodeStateAsUpdate(here));
     expect(sharedBase(there)).toBe(7);
+  });
+});
+
+describe('a shared draft filled from a private draft', () => {
+  const MADE = '2026-12-26T03:00:00Z';
+
+  it('holds that draft for everyone, and no draft written since', () => {
+    const doc = newSharedDocument();
+    seed(togetherOn(doc), editorStub().editor, { document: PAGE, title: 'Plan', version: 0, draft: MADE });
+    const there = new Y.Doc();
+    Y.applyUpdate(there, Y.encodeStateAsUpdate(doc));
+    expect(holdsDraft(there, MADE)).toBe(true);
+    expect(holdsDraft(there, '2026-12-26T04:00:00Z')).toBe(false);
+  });
+
+  it('holds none when it was filled from the published page, or by someone else', () => {
+    const filled = newSharedDocument();
+    seed(togetherOn(filled), editorStub().editor, { document: PAGE, title: 'Plan', version: 1 });
+    expect(holdsDraft(filled, MADE)).toBe(false);
+    const theirs = newSharedDocument();
+    seed(togetherOn(theirs, 'someone-else'), editorStub().editor, {
+      document: PAGE,
+      title: 'Plan',
+      version: 0,
+      draft: MADE,
+    });
+    expect(holdsDraft(theirs, MADE)).toBe(false);
   });
 });
 

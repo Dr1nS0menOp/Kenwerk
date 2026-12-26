@@ -238,6 +238,47 @@ test.describe('editing together', () => {
     await needsEditingService(page, target);
   });
 
+  const privateDraftOffer = (page: Page) => page.getByText('You have a private draft from before.');
+
+  test('a new page with a text of its own, such as from a template, opens with that text', async ({
+    page,
+  }) => {
+    const made = await page.request.post('/api/v1/pages', { data: { space_id: spaceId, title: 'Agenda' } });
+    expect(made.ok(), await made.text()).toBeTruthy();
+    const { id } = (await made.json()) as { id: string };
+    const draft = await page.request.put(`/api/v1/pages/${id}/draft`, {
+      data: { title: 'Agenda', document: paragraph('From the template.'), base_version: 0 },
+    });
+    expect(draft.ok(), await draft.text()).toBeTruthy();
+    await openEditor(page, id);
+    await expect(editorOf(page)).toHaveText('From the template.');
+    await expect(privateDraftOffer(page)).toHaveCount(0);
+    await typeAtEnd(page, ' And typed.');
+    // Longer than the service waits before it stores.
+    await page.waitForTimeout(3000);
+    await page.reload();
+    await expect(editorOf(page)).toHaveText('From the template. And typed.', SYNC);
+    await expect(privateDraftOffer(page)).toHaveCount(0);
+    await publishFromEditor(page);
+    await published(page);
+    expect(await publishedText(page, id)).toContain('From the template. And typed.');
+    expect((await page.request.get(`/api/v1/pages/${id}/draft`)).status()).toBe(404);
+  });
+
+  test('a private draft of a published page is offered, and does not fill the shared one', async ({
+    page,
+  }) => {
+    const draft = await page.request.put(`/api/v1/pages/${target}/draft`, {
+      data: { title: 'Shared', document: paragraph('Mine alone.'), base_version: 1 },
+    });
+    expect(draft.ok(), await draft.text()).toBeTruthy();
+    await openEditor(page, target);
+    await expect(editorOf(page)).toHaveText('Start.');
+    await expect(privateDraftOffer(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Use it for everyone' }).click();
+    await expect(editorOf(page)).toHaveText('Mine alone.');
+  });
+
   test('two people type in one line, each sees the other, and nothing is lost', async ({ browser, page }) => {
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(page, target);

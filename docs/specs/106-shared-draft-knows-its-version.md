@@ -133,6 +133,7 @@ Wave FX29: a publish of a shared draft writes one row more, and reads one row mo
 - [x] AC-14 A publish of the shared draft is not refused for a version made from that same draft whose number was never noted: after a reload during a publish (`collab.spec.ts`), with several publishes at once, a schedule and a live document (`internal/app/shared_draft_versions_test.go`)
 - [x] AC-15 It still asks for a version made another way (a private draft or script, a restore, a rename, someone who overwrites, a token that claims the shared draft, a version this release knows nothing of), and for a version with words or deletions the draft lacks (the same file, `internal/collab/snapshot_test.go`)
 - [x] AC-16 The answer to a publish does not take a person who left the editor back to the page (`collab.spec.ts`)
+- [x] AC-17 A new page with a private draft, such as one from a template, opens with that text while editing together, and the draft is not offered beside it; that of a published page is still only offered (`collab.spec.ts`)
 
 ## How the product owner tests it
 
@@ -176,6 +177,10 @@ Wave FX29: migration 0134 runs by itself. Update the service first, as always: i
 - **D18. An automatic version of a live document that kept a newer name than the shared draft has is not remembered.** The draft still has the old name, so a publish of it would undo the rename.
 - **D14 no longer holds:** after a scheduled publish of the shared draft, the next publish from the editor and the next schedule build on it.
 - **The answer to a publish goes to the page only while the person is still in that editor.** Elsewhere they stay where they are, and the message after a first publish still shows.
+
+## Decided in wave FX30 on 2026-12-26 on the product owner's behalf, may be overruled
+
+- **D19. The private draft of a page nobody published yet fills its shared draft.** A page from a template keeps its text there, so the editor opened empty with the text behind an offer. Such a page is visible only to its maker, so nothing private is shared by it. The shared draft notes which private draft it holds (`draft` in the `meta` map, the moment that draft was saved), and that draft is not offered again. It stays until the publish ends it. The private draft of a published page is offered as before, because it could undo what others published.
 
 ## Supersedes
 

@@ -27,6 +27,7 @@ import { StageControl } from '../components/page-marks';
 import {
   publishDraft,
   bringSharedIn,
+  holdsDraft,
   seed,
   useSharedTitle,
   useTogether,
@@ -66,6 +67,7 @@ import {
   conflictOf,
   countDecisions,
   decisionsFor,
+  draftToShare,
   draftTurn,
   isBehind,
   lacksShared,
@@ -90,7 +92,7 @@ interface Loaded {
   /** Set when this page is edited together. */
   collab: CollabInfo | null;
   /** A private draft from before, offered once when the shared one starts. */
-  privateDraft: Json | null;
+  privateDraft: Draft | null;
   /** Whether suggest mode is on for this page. */
   suggest: boolean;
   /** What this person's text knows of the shared proposals; null while the part is off. */
@@ -138,15 +140,16 @@ async function load(id: string, suggestModeOn: boolean): Promise<Loaded> {
   const draft = page.has_draft ? await api.get<Draft>(`/pages/${id}/draft?level=${FORMAT_LEVEL}`) : null;
   const shared = suggest ? await readShared(id) : null;
   const published = { title: page.title, document: page.document, base: page.current_version };
-  // Editing together, a private draft is only offered, and the shared text fills a new shared draft.
-  const { text, turn } = startOf(published, collab ? null : draft, shared);
+  // Editing together, this text fills a shared draft that is new, and a private one is else offered.
+  const own = collab ? draftToShare(draft, page.current_version) : draft;
+  const { text, turn } = startOf(published, own, shared);
   return {
     page,
     title: text.title,
     document: text.document,
     base: text.base,
     collab,
-    privateDraft: collab && draft ? draft.document : null,
+    privateDraft: collab ? draft : null,
     suggest,
     turn: collab ? null : turn,
     sharedBefore: collab && shared?.document ? shared : null,
@@ -303,7 +306,10 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     offersSuggesting && asksForProposals() ? 'proposals' : 'none',
   );
   const [talkAbout, setTalkAbout] = useState<string | null>(null);
-  const [offerDraft, setOfferDraft] = useState(!!data.privateDraft);
+  const { privateDraft } = data;
+  const [offerDraft, setOfferDraft] = useState(
+    !!privateDraft && !!together && !holdsDraft(together.doc, privateDraft.updated_at),
+  );
   const [suggesting, setSuggesting] = useState(() => offersSuggesting && startsAsProposals(page));
   const [openProposals, setOpenProposals] = useState(0);
   const sharedEditor = useRef<Editor | null>(null);
@@ -624,14 +630,22 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const editorReady = useCallback(
     (editor: Editor) => {
-      if (together)
-        seed(together, editor, { document: data.document, title: data.title, version: data.base });
+      if (together) {
+        const own = draftToShare(privateDraft, page.current_version)?.updated_at;
+        seed(together, editor, {
+          document: data.document,
+          title: data.title,
+          version: data.base,
+          draft: own,
+        });
+        if (own && holdsDraft(together.doc, own)) setOfferDraft(false);
+      }
       sharedEditor.current = editor;
       setReadyEditor(editor);
       const before = data.sharedBefore?.document;
       setOfferShared(!!before && lacksShared(editor.getJSON() as Json, before));
     },
-    [together, data.document, data.title, data.base, data.sharedBefore],
+    [together, data.document, data.title, data.base, data.sharedBefore, privateDraft, page.current_version],
   );
   const takeSharedIn = async () => {
     if (together && sharedEditor.current)
@@ -639,7 +653,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     setOfferShared(false);
   };
   const usePrivateDraft = () => {
-    if (data.privateDraft) sharedEditor.current?.commands.setContent(data.privateDraft);
+    if (privateDraft) sharedEditor.current?.commands.setContent(privateDraft.document);
     dropPrivateDraft();
   };
   const dropPrivateDraft = () => {
