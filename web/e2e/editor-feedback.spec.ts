@@ -6,6 +6,7 @@ import {
   checkAccessibility,
   editorSettled,
   expect,
+  holdFailingPublish,
   login,
   newSpace,
   paragraph,
@@ -497,6 +498,48 @@ test('opening the editor and leaving again leaves no draft behind', async ({ pag
   const res = await page.request.get(`/api/v1/spaces/${space.id}/tree`);
   const pages = ((await res.json()) as { pages: { id: string; has_draft: boolean }[] }).pages;
   expect(pages.find((p) => p.id === id)?.has_draft).toBe(false);
+});
+
+test('a publish that fails after leaving the editor says so, and keeps the text', async ({ page }) => {
+  const space = await newSpace(page, 'Failing publish');
+  const id = await publishedPage(page, space.id, 'Publish me', 'start');
+  await publishedPage(page, space.id, 'Elsewhere', 'x');
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' last words');
+  const publish = await holdFailingPublish(page, id);
+  await publishFromEditor(page);
+  await publish.asked;
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === 'PUT' && r.url().endsWith(`/${id}/draft`),
+  );
+  publish.fail();
+  await expect(page.getByText('The page was not published. Your text is kept.')).toBeVisible();
+  await saved;
+  await page.getByRole('button', { name: 'Back to the editor' }).click();
+  await expect(body(page)).toContainText('start last words');
+});
+
+test('a reload while a publish is under way keeps the text in the browser', async ({ page }) => {
+  const space = await newSpace(page, 'Reload publish');
+  const id = await publishedPage(page, space.id, 'Reload me', 'start');
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.route(`**/api/v1/pages/${id}/draft`, (route) => route.abort());
+  await page.keyboard.type(' last words');
+  const publish = await holdFailingPublish(page, id);
+  await publishFromEditor(page);
+  await publish.asked;
+  await page.unroute(`**/api/v1/pages/${id}/draft`);
+  await page.reload();
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toContainText('start last words');
 });
 
 test('when saving fails on leaving, the text can still be brought back', async ({ page }) => {

@@ -12,6 +12,7 @@ import {
   VIEWER,
   expect,
   grant,
+  holdFailingPublish,
   login,
   needsEditingService,
   newSpace,
@@ -610,6 +611,24 @@ test.describe('editing together', () => {
     await expect(conflictOf(colleague)).toHaveCount(0);
     await expect(colleague.getByText('Start. Theirs. More.')).toBeVisible();
     await colleague.context().close();
+  });
+
+  test('a publish of the shared draft that fails after leaving says so, and starts no private draft', async ({
+    page,
+  }) => {
+    await publishedPage(page, spaceId, 'Elsewhere', 'x');
+    await openEditor(page, target);
+    await typeAtEnd(page, ' Typed.');
+    const publish = await holdFailingPublish(page, target);
+    await publishFromEditor(page);
+    await publish.asked;
+    await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+    await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+    publish.fail();
+    await expect(page.getByText('The page was not published. Your text is kept.')).toBeVisible(SYNC);
+    await page.getByRole('button', { name: 'Back to the editor' }).click();
+    await expect(editorOf(page)).toHaveText('Start. Typed.', SYNC);
+    expect((await page.request.get(`/api/v1/pages/${target}/draft`)).status()).toBe(404);
   });
 
   test('a publish that fails for another reason leaves no private draft beside the shared one (spec 106)', async ({

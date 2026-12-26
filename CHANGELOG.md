@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a publish that fails after you left the editor (wave FX31)
+- Going elsewhere in the app while a publish is under way, and the publish then fails: a message says that the page was not published and leads back to the editor. Before, nothing was said, and without the editing service the last words could be lost. A reload or a closed tab during a publish keeps the text in the browser
+- Upgrade impact: none
+
 ### Fixed: a new page from a template opened empty while editing together (wave FX30)
 - With the editing service on, a new page made from a template opens with the text of the template. Before, the page looked empty, and its text was behind "You have a private draft from before"
 - Upgrade impact: none. A page made earlier that still looks empty keeps its text behind that message: choose "Use it for everyone"
