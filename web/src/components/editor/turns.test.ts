@@ -7,6 +7,7 @@ import { documentExtensions } from './extensions';
 import {
   conflictOf,
   decisionsFor,
+  draftToShare,
   draftTurn,
   isBehind,
   lacksShared,
@@ -40,6 +41,16 @@ function textWith(...ids: string[]): Json {
     ],
   };
 }
+
+describe('the private draft that fills a new shared draft', () => {
+  const draft = { title: 'Page', document: textWith(), base_version: 0, updated_at: '2026-12-26T03:00:00Z' };
+
+  it('is only that of a page nobody published yet', () => {
+    expect(draftToShare(draft, 0)).toBe(draft);
+    expect(draftToShare(draft, 1)).toBeNull();
+    expect(draftToShare(null, 0)).toBeNull();
+  });
+});
 
 const PUBLISHED = { title: 'Page', document: textWith(), base: 3 };
 const SHARED: SharedProposals = {

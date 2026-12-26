@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a new page from a template opened empty while editing together (wave FX30)
+- With the editing service on, a new page made from a template opens with the text of the template. Before, the page looked empty, and its text was behind "You have a private draft from before"
+- Upgrade impact: none. A page made earlier that still looks empty keeps its text behind that message: choose "Use it for everyone"
+
 ### Fixed: publishing together after a reload (spec 106, wave FX29)
 - Editing together, a reload, a closed tab or a lost network during a publish no longer makes the next publish say that someone else published. Neither does a scheduled publish of the shared draft. A version made another way still asks, and so does one with words the shared draft lacks
 - Going elsewhere in the app while a publish is under way no longer takes you back to the published page when it is done

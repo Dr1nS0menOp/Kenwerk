@@ -8893,6 +8893,14 @@ mutate_web "a draft whose text was replaced still says it holds the newer versio
   's.replace("together.doc.getMap(META_KEY).set(REPLACED_KEY, true);", "")' src/components/editor/shared-base.test.ts
 mutate_web "a draft whose text was replaced never says again what it holds" src/components/editor/together.tsx \
   's.replace("together?.doc.getMap(META_KEY).delete(REPLACED_KEY);", "")' src/components/editor/shared-base.test.ts
+mutate_web "a new page from a template opens empty while people edit together" src/components/editor/turns.ts \
+  's.replace("return version === 0 ? draft : null;", "return null;")' src/components/editor/turns.test.ts
+mutate_web "a private draft of a published page fills the shared one unasked" src/components/editor/turns.ts \
+  's.replace("return version === 0 ? draft : null;", "return draft;")' src/components/editor/turns.test.ts
+mutate_web "a private draft that is in the shared one is offered again" src/components/editor/together.tsx \
+  's.replace("if (from.draft) meta.set(DRAFT_KEY, from.draft);", "")' src/components/editor/shared-base.test.ts
+mutate_web "a newer private draft counts as in the shared one" src/components/editor/together.tsx \
+  's.replace("get(DRAFT_KEY) === savedAt;", "get(DRAFT_KEY) !== undefined;")' src/components/editor/shared-base.test.ts
 mutate_web "a publish sends a snapshot the server refuses for its size" src/components/editor/together.tsx \
   's.replace("if (bytes.length > MAX_SNAPSHOT_BYTES) return undefined;", "")' src/components/editor/shared-base.test.ts
 mutate_collab "the service says a replaced text holds the newer version" document.mjs \

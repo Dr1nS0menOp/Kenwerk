@@ -66,6 +66,15 @@ export function startOf(
   };
 }
 
+/**
+ * The private draft that fills a new shared draft: only that of a page nobody published yet. Such a
+ * page is its maker's alone, and the draft holds all its text, as that of a template. Any other is
+ * offered beside the shared draft, which it could undo.
+ */
+export function draftToShare(draft: Draft | null, version: number): Draft | null {
+  return version === 0 ? draft : null;
+}
+
 /** Whether the shared proposals sit in the text of a version before the one readers see now. */
 export const isBehind = (shared: SharedProposals, version: number) =>
   shared.document !== null && shared.base_version < version;
