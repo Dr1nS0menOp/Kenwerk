@@ -1223,6 +1223,7 @@
     "languagesFailed": "The list of languages could not be loaded. Close this and try again.",
     "fullWidth": "Full width",
     "notSavedOnLeaving": "Your last changes could not be saved. They are kept in this browser.",
+    "notPublishedOnLeaving": "The page was not published. Your text is kept.",
     "backToEditor": "Back to the editor",
     "plainText": "Plain text",
     "lineNumbers": "Line numbers",

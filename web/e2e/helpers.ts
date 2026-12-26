@@ -182,6 +182,23 @@ export async function publishFromEditor(page: Page, choices: PublishStepChoices 
   await expect(step).toHaveCount(0);
 }
 
+/** Holds the publishes of a page unanswered, and fails them once `fail` is called. */
+export async function holdFailingPublish(page: Page, id: string) {
+  let fail = () => {};
+  const failed = new Promise<void>((resolve) => (fail = resolve));
+  let noteAsked = () => {};
+  const asked = new Promise<void>((resolve) => (noteAsked = resolve));
+  await page.route(`**/api/v1/pages/${id}/publish`, async (route) => {
+    noteAsked();
+    await failed;
+    await route.fulfill({
+      status: 500,
+      json: { error: { code: 'internal', message: 'Something went wrong.' } },
+    });
+  });
+  return { asked, fail: () => fail() };
+}
+
 let counter = 0;
 /**
  * A name no earlier test used. Its last letter gives the first colour to the avatar of a person

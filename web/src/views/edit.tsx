@@ -326,6 +326,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   titleRef.current = title;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dirty = useRef(false);
+  // Set while a publish waits for its answer: only that tells whether the text is safe.
+  const publishing = useRef(false);
 
   const keepInBrowser = useCallback(() => {
     const kept: Backup = {
@@ -452,7 +454,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   useEffect(() => {
     const keep = () => {
-      if (!together && dirty.current) keepInBrowser();
+      if (!together && (dirty.current || publishing.current)) keepInBrowser();
     };
     window.addEventListener('pagehide', keep);
     return () => window.removeEventListener('pagehide', keep);
@@ -475,6 +477,19 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     if (here.current) navigate(pagePath(page.id));
   };
 
+  /** A publish that failed after the person left the editor: the text is kept, and a message leads back. */
+  const failElsewhere = () => {
+    toast({
+      message: t('editor.notPublishedOnLeaving'),
+      action: {
+        label: t('editor.backToEditor'),
+        run: () => navigate(pagePath(page.id, { screen: 'edit' })),
+      },
+    });
+    dirty.current = true;
+    saveOnLeaving.current();
+  };
+
   const startComment = () => {
     const view = editorView.current;
     const anchor = view && anchorOfSelection(view, page.current_version);
@@ -485,6 +500,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const publish = async (over: PublishOver, choice: { over?: number; only?: boolean } = {}) => {
     clearTimeout(timer.current);
     dirty.current = false;
+    publishing.current = true;
     setError(null);
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
@@ -501,6 +517,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           ...publishTurn(turn.current, doc.current, choice),
         }),
       );
+      publishing.current = false;
       localStorage.removeItem(backupKey);
       await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
@@ -513,6 +530,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         });
       }
     } catch (e) {
+      publishing.current = false;
+      if (!here.current) {
+        failElsewhere();
+        return;
+      }
       const others = e instanceof ApiError ? conflictOf(e) : null;
       if (others || (e instanceof ApiError && e.code === 'version_conflict')) {
         // The service keeps a shared draft: saving would start a private draft beside it.
@@ -543,7 +565,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       setScheduled(true);
       await finish();
     } catch (e) {
-      setError(e);
+      if (here.current) setError(e);
+      else failElsewhere();
     }
   };
 
