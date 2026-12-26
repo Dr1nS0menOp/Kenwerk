@@ -175,6 +175,23 @@ func TestASharedDraftThatLacksWhatWasPublishedAsks(t *testing.T) {
 	c.mustPublishShared(c.page, "all words", 1, snapshotOf(aBrowser, 9, anotherBrowser, 3))
 }
 
+// TestOnlyTheSharedDraftBuildsOnWhatItHolds: a snapshot says something of the shared draft only, so
+// another text that comes with one is asked about like any other.
+func TestOnlyTheSharedDraftBuildsOnWhatItHolds(t *testing.T) {
+	c := newCollabTeam(t)
+	c.mustPublishShared(c.page, "first", 1, snapshotOf(aBrowser, 5))
+	path := "/api/v1/pages/" + c.page + "/publish"
+	body := map[string]any{"title": "Shared", "document": para("another text"), "base_version": 1, "snapshot": snapshotOf(aBrowser, 9)}
+	if got := c.editor.want(http.StatusConflict, "POST", path, body); !strings.Contains(got, "version_conflict") {
+		t.Fatalf("a text that is not the shared draft: %s", got)
+	}
+	secret := c.editor.ok("POST", "/api/v1/me/tokens", map[string]any{"name": "script", "scopes": []string{"read", "write"}})["secret"].(string)
+	body["shared_draft"] = true
+	if status, got := c.e.doToken(secret, "POST", path, body); status != http.StatusConflict {
+		t.Fatalf("a token that claims the shared draft: %d %s", status, got)
+	}
+}
+
 func TestASnapshotThatCannotBeReadIsRefused(t *testing.T) {
 	c := newCollabTeam(t)
 	if status, got := c.publishShared(c.page, "words", 1, []byte{1, 2, 3}); status != http.StatusBadRequest {

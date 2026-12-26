@@ -43,6 +43,10 @@ func TestASharedDraftHoldsAnotherOnlyWithEveryChangeAndDeletionOfIt(t *testing.T
 			t.Errorf("a shared draft %s: %v, %v", name, holds, err)
 		}
 	}
+	// One draft can list as two deletions what another lists as one.
+	if holds, err := SnapshotHolds(numbers(1, 1, 3, 2, 1, 1, 1, 0, 1, 1, 1, 3), numbers(1, 1, 1, 0, 3, 1, 1, 3)); err != nil || !holds {
+		t.Errorf("a deletion made in parts: %v, %v", holds, err)
+	}
 	// A deletion that spans two of the other draft is not in it when there is a hole.
 	if holds, err := SnapshotHolds(numbers(1, 1, 2, 0, 1, 2, 1, 1, 1, 3), numbers(1, 1, 1, 0, 3, 1, 1, 3)); err != nil || holds {
 		t.Errorf("a hole in what was deleted: %v, %v", holds, err)

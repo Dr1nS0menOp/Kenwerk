@@ -589,7 +589,7 @@ mutate "a shared draft keeps a noted value that is not a version" internal/colla
 mutate "every publish names the people of the shared draft" internal/httpapi/handlers_content.go \
   's.replace("if publish.SharedDraft {", "if true {")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
 mutate "a token's publish names the people of the shared draft" internal/httpapi/handlers_content.go \
-  's.replace("out.SharedDraft = in.SharedDraft \x26\x26 !p.ViaToken", "out.SharedDraft = in.SharedDraft")' $app -run '^(TestOnlyAPublishOfTheSharedDraftNamesItsAuthors|TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft)$'
+  's.replace("out.SharedDraft = in.SharedDraft \x26\x26 !p.ViaToken", "out.SharedDraft = in.SharedDraft")' $app -run '^(TestOnlyAPublishOfTheSharedDraftNamesItsAuthors|TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft|TestOnlyTheSharedDraftBuildsOnWhatItHolds)$'
 mutate "handing over gives delete own" internal/permissions/service.go \
   's.replace("SELECT p.space_id, p.status, p.created_by, p.kind,", "SELECT p.space_id, p.status, COALESCE(p.owner_id, p.created_by), p.kind,")' $app -run TestHandingOverAPageGivesNoRightToDeleteIt
 mutate "a bulk job skips the check" internal/pages/content.go \
@@ -8850,7 +8850,7 @@ mutate "a shared draft that lacks published words replaces them" internal/pages/
 mutate "a shared draft that says what it holds replaces any version" internal/pages/versions.go \
   's.replace("if !w.isBehind(head) {\n\t\treturn nil\n\t}\n\treturn checkOnly", "if !w.isBehind(head) || len(w.Snapshot) > 0 {\n\t\treturn nil\n\t}\n\treturn checkOnly")' $app -run '^(TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft|TestASharedDraftThatLacksWhatWasPublishedAsks|TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft|TestAScheduleAsksForASharedDraftThatLacksWhatWasPublished|TestAnAutomaticVersionThatKeptANewNameStillAsks)$'
 mutate "a publish that is not of the shared draft counts as one" internal/pages/shared_draft_versions.go \
-  's.replace("if !in.SharedDraft || len(", "if len(")' $app -run '^TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft$'
+  's.replace("if !in.SharedDraft || len(", "if len(")' $app -run '^TestOnlyTheSharedDraftBuildsOnWhatItHolds$'
 mutate "a publish keeps a snapshot nobody can read" internal/pages/shared_draft_versions.go \
   's.replace("if collab.CheckSnapshot(in.Snapshot) != nil {", "if collab.CheckSnapshot(in.Snapshot) != nil \x26\x26 false {")' $app -run '^TestASnapshotThatCannotBeReadIsRefused$'
 mutate "a store keeps a snapshot nobody can read" internal/collab/collab.go \
