@@ -90,21 +90,9 @@ func readSnapshot(raw []byte) (snapshot, error) {
 		return snapshot{}, ErrSnapshot
 	}
 	r := numberReader{rest: raw}
-	s := snapshot{made: map[uint64]uint64{}, deleted: map[uint64][]span{}}
-	for writers := r.next(); writers > 0 && !r.failed; writers-- {
-		writer := r.next()
-		for count := r.next(); count > 0 && !r.failed; count-- {
-			start := r.next()
-			s.deleted[writer] = append(s.deleted[writer], span{start: start, end: start + r.next()})
-		}
-		s.deleted[writer] = joinSpans(s.deleted[writer])
-	}
-	for writers := r.next(); writers > 0 && !r.failed; writers-- {
-		writer := r.next()
-		if count := r.next(); count > 0 {
-			s.made[writer] = count
-		}
-	}
+	var s snapshot
+	s.deleted = r.deleted() // comes first in the bytes
+	s.made = r.made()
 	// An empty snapshot would be held by every shared draft.
 	if r.failed || len(r.rest) > 0 || len(s.made) == 0 {
 		return snapshot{}, ErrSnapshot
@@ -126,4 +114,30 @@ func (r *numberReader) next() uint64 {
 	}
 	r.rest = r.rest[size:]
 	return n
+}
+
+// deleted reads the deleted changes of each writer.
+func (r *numberReader) deleted() map[uint64][]span {
+	deleted := map[uint64][]span{}
+	for writers := r.next(); writers > 0 && !r.failed; writers-- {
+		writer := r.next()
+		for count := r.next(); count > 0 && !r.failed; count-- {
+			start := r.next()
+			deleted[writer] = append(deleted[writer], span{start: start, end: start + r.next()})
+		}
+		deleted[writer] = joinSpans(deleted[writer])
+	}
+	return deleted
+}
+
+// made reads how many changes each writer made, without a writer who made none.
+func (r *numberReader) made() map[uint64]uint64 {
+	made := map[uint64]uint64{}
+	for writers := r.next(); writers > 0 && !r.failed; writers-- {
+		writer := r.next()
+		if count := r.next(); count > 0 {
+			made[writer] = count
+		}
+	}
+	return made
 }

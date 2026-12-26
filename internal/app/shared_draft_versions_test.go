@@ -102,7 +102,8 @@ func TestTwoPublishesOfTheSameSharedDraftAtOnceAreNoConflict(t *testing.T) {
 	}
 }
 
-func TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft(t *testing.T) {
+// otherWays make version 3 of the page of a team, none of them from its shared draft.
+func otherWays() map[string]func(c collabTeam) {
 	outside := func(more map[string]any) func(c collabTeam) {
 		return func(c collabTeam) {
 			body := map[string]any{"title": "Shared", "document": para("from elsewhere"), "base_version": 2}
@@ -112,7 +113,7 @@ func TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft(t *testing.T) {
 			c.editor.ok("POST", "/api/v1/pages/"+c.page+"/publish", body)
 		}
 	}
-	for name, arrive := range map[string]func(c collabTeam){
+	return map[string]func(c collabTeam){
 		"a private draft or a script": outside(nil),
 		"someone who overwrites":      outside(map[string]any{"base_version": 1, "overwrite": true}),
 		"a snapshot without the shared draft": outside(map[string]any{
@@ -138,7 +139,11 @@ func TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft(t *testing.T) {
 				FROM page_versions WHERE page_id = $1 AND number = 2`, c.page)
 			c.e.sql("UPDATE pages SET current_version = 3 WHERE id = $1", c.page)
 		},
-	} {
+	}
+}
+
+func TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft(t *testing.T) {
+	for name, arrive := range otherWays() {
 		t.Run(name, func(t *testing.T) {
 			c := newCollabTeam(t)
 			c.mustPublishShared(c.page, "first", 1, snapshotOf(aBrowser, 5))

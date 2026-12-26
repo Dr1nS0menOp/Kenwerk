@@ -229,10 +229,7 @@ func (s *Service) writeLiveVersion(ctx context.Context, tx pgx.Tx, writer identi
 		if err != nil {
 			return err
 		}
-		if err := s.sharedDrafts.PublishedIn(ctx, sp, writer, p.ID, out.CurrentVersion); err != nil {
-			return err
-		}
-		if err := rememberLiveVersion(ctx, sp, p.ID, out.CurrentVersion, title, draft); err != nil {
+		if err := s.madeFromDraft(ctx, sp, writer, out, draft); err != nil {
 			return err
 		}
 		return endRoundsOnPublish(ctx, sp, p.ID, out.CurrentVersion, title, raw)

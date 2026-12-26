@@ -10,12 +10,26 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/collab"
+	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 // The version a shared draft builds on is noted in the shared draft by the browser that published,
 // and that browser can go before it does. So the server remembers which version it last made from
 // the shared draft, and what the shared draft held then (spec 106, D15).
+
+// snapshotToPublish is what a publish says its shared draft holds. A publish of another text says
+// nothing of the shared draft.
+func snapshotToPublish(in PublishInput) ([]byte, error) {
+	if !in.SharedDraft || len(in.Snapshot) == 0 {
+		return nil, nil
+	}
+	if collab.CheckSnapshot(in.Snapshot) != nil {
+		return nil, apperr.Invalid("The snapshot of the shared draft cannot be read.")
+	}
+	return in.Snapshot, nil
+}
 
 // agreedVersion is the version a shared draft builds on: the one it noted, or a later one that was
 // made from it, when it still holds everything that version was made of. A draft that lacks any of
@@ -53,11 +67,15 @@ func rememberDraftVersion(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, numb
 	return err
 }
 
-// rememberLiveVersion does so for a version made without its editor. One that kept a newer name of
-// the page than the shared draft has is not remembered: a publish of the draft would undo that name.
-func rememberLiveVersion(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, number int, title string, draft collab.SharedDraft) error {
-	if title != strings.TrimSpace(draft.Title) {
+// madeFromDraft names the people of a version the server just made from a stored shared draft, and
+// remembers it. One that kept a newer name of the page than the draft has is not remembered: a
+// publish of the draft would undo that name.
+func (s *Service) madeFromDraft(ctx context.Context, tx pgx.Tx, c identity.Caller, made Page, draft collab.SharedDraft) error {
+	if err := s.sharedDrafts.PublishedIn(ctx, tx, c, made.ID, made.CurrentVersion); err != nil {
+		return err
+	}
+	if made.Title != strings.TrimSpace(draft.Title) {
 		return nil
 	}
-	return rememberDraftVersion(ctx, tx, pageID, number, draft.Snapshot)
+	return rememberDraftVersion(ctx, tx, made.ID, made.CurrentVersion, draft.Snapshot)
 }

@@ -609,6 +609,11 @@ test.describe('editing together', () => {
     await expect
       .poll(() => publishedText(page, target), { timeout: 200_000, intervals: [5000] })
       .toContain('Start. Scheduled.');
+    // That version came from this draft, so publishing it by hand asks nothing (D15).
+    await typeAtEnd(page, ' By hand.');
+    await publishFromEditor(page);
+    await published(page);
+    expect(await publishedText(page, target)).toContain('Start. Scheduled. By hand.');
   });
 
   // Spec 105, wave SG2: the spike of gate G1. Nothing in the editor makes a proposal yet, so each

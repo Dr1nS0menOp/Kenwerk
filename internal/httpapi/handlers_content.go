@@ -589,7 +589,8 @@ func (in publishBody) input(p *identity.Principal) (pages.PublishInput, error) {
 		out.SetStage, out.StageText, out.StageColor = true, in.Stage.Text, in.Stage.Color
 	}
 	// A token never joins a shared draft (spec 067), so what it publishes is never one.
-	out.SharedDraft, out.Snapshot = in.SharedDraft && !p.ViaToken, in.Snapshot
+	out.SharedDraft = in.SharedDraft && !p.ViaToken
+	out.Snapshot = in.Snapshot
 	var err error
 	out.Proposals, err = in.share(p)
 	return out, err

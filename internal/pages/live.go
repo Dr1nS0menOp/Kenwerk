@@ -229,6 +229,9 @@ func (s *Service) becomeLive(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 		return p, err
 	}
 	if found {
+		if draft.Base, err = agreedVersion(ctx, tx, p.ID, notedBase(p, draft.Base), draft.Snapshot); err != nil {
+			return p, err
+		}
 		if p, agreed, err = s.publishDraftOnce(ctx, tx, c, p, draft, consent); err != nil {
 			return p, err
 		}
@@ -281,10 +284,6 @@ func (s *Service) publishDraftOnce(ctx context.Context, tx pgx.Tx, c identity.Ca
 	if draft.Document == nil {
 		return p, agreed, apperr.Conflict("shared_draft_unknown", "The shared draft of this page has not been stored since the update.")
 	}
-	var err error
-	if draft.Base, err = agreedVersion(ctx, tx, p.ID, notedBase(p, draft.Base), draft.Snapshot); err != nil {
-		return p, agreed, err
-	}
 	title, err := conversionTitle(ctx, tx, p, draft)
 	if err != nil {
 		return p, agreed, err
@@ -311,10 +310,7 @@ func (s *Service) publishDraftOnce(ctx context.Context, tx pgx.Tx, c identity.Ca
 		return p, agreed, err
 	}
 	agreed.version = out.CurrentVersion
-	if err := s.sharedDrafts.PublishedIn(ctx, tx, c, p.ID, out.CurrentVersion); err != nil {
-		return p, agreed, err
-	}
-	if err := rememberLiveVersion(ctx, tx, p.ID, out.CurrentVersion, title, draft); err != nil {
+	if err := s.madeFromDraft(ctx, tx, c, out, draft); err != nil {
 		return p, agreed, err
 	}
 	return out, agreed, endRoundsOnPublish(ctx, tx, p.ID, out.CurrentVersion, title, raw)

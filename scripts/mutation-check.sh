@@ -573,7 +573,7 @@ mutate "a scheduled publish ignores lost rights" internal/pages/schedule.go \
   's.replace("made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page,", "var author uuid.UUID\n\t\t_ = s.pool.QueryRow(ctx, \"SELECT created_by FROM pages WHERE id = $1\", due.page).Scan(&author)\n\t\tmade, err = s.Publish(ctx, identity.Caller{UserID: author}, due.page,")' $app -run TestScheduledPublishingStopsWhenTheRightsAreGone
 # Wave DV2 (spec 106, D7 to D12): a scheduled publish, and who a version names.
 mutate "a publish replaces a newer version unasked" internal/pages/versions.go \
-  's.replace("if w.isBehind(head) {", "if false \x26\x26 w.isBehind(head) {")' $app -run '^(TestVersionsConflictRestoreCompare|TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked|TestAScheduledPublishNeverReplacesAVersionMadeSince)$'
+  's.replace("if !w.isBehind(head) {\n\t\treturn nil\n\t}\n\tvar err error", "if true {\n\t\treturn nil\n\t}\n\tvar err error")' $app -run '^(TestVersionsConflictRestoreCompare|TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked|TestAScheduledPublishNeverReplacesAVersionMadeSince)$'
 mutate "a scheduled publish replaces a version made since" internal/pages/schedule.go \
   's.replace("BaseVersion: text.base, Silent: due.silent, Proposals", "BaseVersion: text.base, Overwrite: true, Silent: due.silent, Proposals")' $app -run '^(TestAScheduledPublishNeverReplacesAVersionMadeSince|TestAScheduledSharedDraftBehindTheHeadIsNotPublished)$'
 mutate "a scheduled publish ignores the shared draft" internal/pages/schedule.go \
@@ -589,7 +589,7 @@ mutate "a shared draft keeps a noted value that is not a version" internal/colla
 mutate "every publish names the people of the shared draft" internal/httpapi/handlers_content.go \
   's.replace("if publish.SharedDraft {", "if true {")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
 mutate "a token's publish names the people of the shared draft" internal/httpapi/handlers_content.go \
-  's.replace("out.SharedDraft = in.SharedDraft \x26\x26 !p.ViaToken", "out.SharedDraft = in.SharedDraft")' $app -run '^TestOnlyAPublishOfTheSharedDraftNamesItsAuthors$'
+  's.replace("out.SharedDraft = in.SharedDraft \x26\x26 !p.ViaToken", "out.SharedDraft = in.SharedDraft")' $app -run '^(TestOnlyAPublishOfTheSharedDraftNamesItsAuthors|TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft)$'
 mutate "handing over gives delete own" internal/permissions/service.go \
   's.replace("SELECT p.space_id, p.status, p.created_by, p.kind,", "SELECT p.space_id, p.status, COALESCE(p.owner_id, p.created_by), p.kind,")' $app -run TestHandingOverAPageGivesNoRightToDeleteIt
 mutate "a bulk job skips the check" internal/pages/content.go \
@@ -8842,6 +8842,63 @@ mutate "the code of a connection is made outside its transaction" internal/assis
   's.replace("s.authorize(context.WithValue(ctx, txKey{}, tx), ar, in, grant)", "s.authorize(ctx, ar, in, grant)")' $app -run '^(TestAnApprovalSentAgainMakesNoSecondConnection|TestACodeWorksOnceAndItsSecondUseEndsWhatTheFirstGave)$'
 mutate "a token asked for with no scope at all is made" internal/identity/tokens.go \
   's.replace("if asked != nil \x26\x26 len(asked) == 0 {\n\t\treturn nil, apperr", "if false {\n\t\treturn nil, apperr").replace("if asked == nil {", "if len(asked) == 0 {")' $app -run '^TestATokenIsMadeWithAtLeastOneScope$'
+# Spec 106, D15 (wave FX29): a publish builds on the last version of its own shared draft.
+mutate "the last version of the shared draft itself is a conflict" internal/pages/shared_draft_versions.go \
+  's.replace("\treturn number, nil\n}", "\treturn noted, nil\n}")' $app -run '^(TestAPublishBuildsOnAVersionMadeFromTheSameSharedDraft|TestTwoPublishesOfTheSameSharedDraftAtOnceAreNoConflict|TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft|TestASharedDraftThatLacksWhatWasPublishedAsks|TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft|TestALiveDocumentGoesOnAfterAPublishByHandWhoseNumberWasLost|TestTurningAPageLiveAfterAPublishWhoseNumberWasLost)$'
+mutate "a shared draft that lacks published words replaces them" internal/pages/shared_draft_versions.go \
+  's.replace("if err != nil || !holds {", "if err != nil || !holds \x26\x26 false {")' $app -run '^(TestASharedDraftThatLacksWhatWasPublishedAsks|TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft|TestAScheduleAsksForASharedDraftThatLacksWhatWasPublished|TestALiveDocumentPausesWhenItsDraftLacksWhatWasPublished|TestTurningAPageLiveAfterAPublishWhoseNumberWasLost)$'
+mutate "a shared draft that says what it holds replaces any version" internal/pages/versions.go \
+  's.replace("if !w.isBehind(head) {\n\t\treturn nil\n\t}\n\treturn checkOnly", "if !w.isBehind(head) || len(w.Snapshot) > 0 {\n\t\treturn nil\n\t}\n\treturn checkOnly")' $app -run '^(TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft|TestASharedDraftThatLacksWhatWasPublishedAsks|TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft|TestAScheduleAsksForASharedDraftThatLacksWhatWasPublished|TestAnAutomaticVersionThatKeptANewNameStillAsks)$'
+mutate "a publish that is not of the shared draft counts as one" internal/pages/shared_draft_versions.go \
+  's.replace("if !in.SharedDraft || len(", "if len(")' $app -run '^TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft$'
+mutate "a publish keeps a snapshot nobody can read" internal/pages/shared_draft_versions.go \
+  's.replace("if collab.CheckSnapshot(in.Snapshot) != nil {", "if collab.CheckSnapshot(in.Snapshot) != nil \x26\x26 false {")' $app -run '^TestASnapshotThatCannotBeReadIsRefused$'
+mutate "a store keeps a snapshot nobody can read" internal/collab/collab.go \
+  's.replace("err := CheckSnapshot(in.Snapshot); err != nil {", "err := CheckSnapshot(in.Snapshot); err != nil \x26\x26 false {")' $app -run '^TestASnapshotThatCannotBeReadIsRefused$'
+mutate "a publish of the shared draft is not remembered" internal/pages/versions.go \
+  's.replace("rememberDraftVersion(ctx, tx, p.ID, number, w.Snapshot)", "rememberDraftVersion(ctx, tx, p.ID, number, nil)")' $app -run '^(TestAPublishBuildsOnAVersionMadeFromTheSameSharedDraft|TestTwoPublishesOfTheSameSharedDraftAtOnceAreNoConflict|TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft|TestASharedDraftThatLacksWhatWasPublishedAsks|TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft|TestALiveDocumentGoesOnAfterAPublishByHandWhoseNumberWasLost|TestTurningAPageLiveAfterAPublishWhoseNumberWasLost)$'
+mutate "a schedule does not say what its shared draft holds" internal/pages/schedule.go \
+  's.replace("SharedDraft: text.shared, Snapshot: text.snapshot})", "SharedDraft: text.shared})")' $app -run '^TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft$'
+mutate "a snapshot counts for a text stored after it" internal/collab/collab.go \
+  's.replace("CASE WHEN snapshot_at = updated_at THEN snapshot END", "snapshot")' $app -run '^TestAScheduleAsksForASharedDraftThatLacksWhatWasPublished$'
+mutate "a live document pauses after a publish by hand whose number was lost" internal/pages/live_publish.go \
+  's.replace("state.agreed), draft.Snapshot)", "state.agreed), nil)")' $app -run '^TestALiveDocumentGoesOnAfterAPublishByHandWhoseNumberWasLost$'
+mutate "a version made from a stored shared draft is not remembered" internal/pages/shared_draft_versions.go \
+  's.replace("made.CurrentVersion, draft.Snapshot)", "made.CurrentVersion, nil)")' $app -run '^(TestALiveDocumentGoesOnAfterAPublishByHandWhoseNumberWasLost|TestTurningAPageLiveAfterAPublishWhoseNumberWasLost)$'
+mutate "a publish undoes the new name an automatic version kept" internal/pages/shared_draft_versions.go \
+  's.replace("if made.Title != strings.TrimSpace(draft.Title) {", "if made.Title != strings.TrimSpace(draft.Title) \x26\x26 false {")' $app -run '^TestAnAutomaticVersionThatKeptANewNameStillAsks$'
+mutate "turning a page live asks about the last version of its own draft" internal/pages/live.go \
+  's.replace("notedBase(p, draft.Base), draft.Snapshot); err", "notedBase(p, draft.Base), nil); err")' $app -run '^TestTurningAPageLiveAfterAPublishWhoseNumberWasLost$'
+mutate "a change the shared draft lacks goes unnoticed" internal/collab/snapshot.go \
+  's.replace("if w.made[writer] < count {", "if w.made[writer] < count \x26\x26 false {")' ./internal/collab/ -run '^TestASharedDraftHoldsAnotherOnlyWithEveryChangeAndDeletionOfIt$'
+mutate "a deletion the shared draft lacks goes unnoticed" internal/collab/snapshot.go \
+  's.replace("if !covers(w.deleted[writer], spans) {", "if !covers(w.deleted[writer], spans) \x26\x26 false {")' ./internal/collab/ -run '^TestASharedDraftHoldsAnotherOnlyWithEveryChangeAndDeletionOfIt$'
+mutate "a deletion counts when only its start is there" internal/collab/snapshot.go \
+  's.replace("after == 0 || joined[after-1].end < s.end", "after == 0")' ./internal/collab/ -run '^TestASharedDraftHoldsAnotherOnlyWithEveryChangeAndDeletionOfIt$'
+mutate "a deletion made in parts is another one" internal/collab/snapshot.go \
+  's.replace("s.start <= joined[last].end {", "s.start < joined[last].end {")' ./internal/collab/ -run '^TestASharedDraftHoldsAnotherOnlyWithEveryChangeAndDeletionOfIt$'
+mutate "a snapshot without a change is held by every draft" internal/collab/snapshot.go \
+  's.replace(" || len(s.made) == 0 {", " {")' ./internal/collab/ -run '^TestWhatIsNoSnapshotIsRefused$'
+mutate "a snapshot may go on after its end" internal/collab/snapshot.go \
+  's.replace("r.failed || len(r.rest) > 0 ||", "r.failed ||")' ./internal/collab/ -run '^TestWhatIsNoSnapshotIsRefused$'
+mutate "a snapshot has no limit" internal/collab/snapshot.go \
+  's.replace("if len(raw) > MaxSnapshotBytes {", "if false {")' ./internal/collab/ -run '^TestWhatIsNoSnapshotIsRefused$'
+mutate "a snapshot counts past what a browser can" internal/collab/snapshot.go \
+  's.replace(" || n > maxClock {", " {")' ./internal/collab/ -run '^TestWhatIsNoSnapshotIsRefused$'
+mutate_web "a publish does not say what the shared draft holds" src/components/editor/together.tsx \
+  's.replace("...(snapshot ? { snapshot } : {}),", "")' src/components/editor/shared-base.test.ts
+mutate_web "a draft whose text was replaced still says it holds the newer version" src/components/editor/together.tsx \
+  's.replace("together.doc.getMap(META_KEY).set(REPLACED_KEY, true);", "")' src/components/editor/shared-base.test.ts
+mutate_web "a draft whose text was replaced never says again what it holds" src/components/editor/together.tsx \
+  's.replace("together?.doc.getMap(META_KEY).delete(REPLACED_KEY);", "")' src/components/editor/shared-base.test.ts
+mutate_web "a publish sends a snapshot the server refuses for its size" src/components/editor/together.tsx \
+  's.replace("if (bytes.length > MAX_SNAPSHOT_BYTES) return undefined;", "")' src/components/editor/shared-base.test.ts
+mutate_collab "the service says a replaced text holds the newer version" document.mjs \
+  's.replace("if (document.getMap(\x27meta\x27).get(\x27replaced\x27)) return null;", "")' document.test.mjs
+mutate_collab "the service sends a snapshot the API refuses for its size" document.mjs \
+  's.replace("snapshot.length > MAX_SNAPSHOT_BYTES ? null : ", "")' document.test.mjs
+mutate_collab "a node of the previous release refuses every store" document.mjs \
+  's.replace("return res.status === 400 ? put(body) : res;", "return res;")' document.test.mjs
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
