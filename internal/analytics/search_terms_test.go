@@ -11,7 +11,8 @@ import (
 
 // serviceAt is a service that last saw analytics on.
 func serviceAt(now time.Time) *Service {
-	s := &Service{now: func() time.Time { return now }}
+	s := &Service{}
+	s.SetClock(func() time.Time { return now })
 	s.counting.Store(true)
 	return s
 }
@@ -47,7 +48,7 @@ func TestSwitchingAnalyticsOffForgetsWhatWasCountedBefore(t *testing.T) {
 func TestATermIsCountedUnderTheDayOfTheSearchWhateverTheFlush(t *testing.T) {
 	s := serviceAt(time.Date(2026, 12, 14, 23, 59, 0, 0, time.UTC))
 	s.RecordSearch("Plan", 1)
-	s.now = func() time.Time { return time.Date(2026, 12, 15, 0, 0, 30, 0, time.UTC) }
+	s.SetClock(func() time.Time { return time.Date(2026, 12, 15, 0, 0, 30, 0, time.UTC) })
 	s.RecordSearch("plan", 0)
 	counts := s.terms.take()
 	day := func(d int) termKey { return termKey{day: time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC), term: "plan"} }

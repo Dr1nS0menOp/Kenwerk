@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Tests across midnight (wave FX32)
+- A test of Insights no longer fails when it runs across midnight UTC. Nothing you use changes
+- Upgrade impact: none
+
 ### Fixed: a publish that fails after you left the editor (wave FX31)
 - Going elsewhere in the app while a publish is under way, and the publish then fails: a message says that the page was not published and leads back to the editor. Before, nothing was said, and without the editing service the last words could be lost. A reload or a closed tab during a publish keeps the text in the browser
 - Upgrade impact: none

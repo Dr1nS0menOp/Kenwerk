@@ -924,6 +924,9 @@ func (a *App) Automation() *automation.Service { return a.automation }
 // Webhooks exposes webhooks (used by tests).
 func (a *App) Webhooks() *webhooks.Service { return a.webhooks }
 
+// SetAnalyticsClock sets the time visits are counted at, for tests.
+func (a *App) SetAnalyticsClock(now func() time.Time) { a.analytics.SetClock(now) }
+
 // CloseAnalyticsDays runs the daily closing now, for tests and for operators.
 func (a *App) CloseAnalyticsDays(ctx context.Context) error { return a.analytics.CloseDays(ctx) }
 
