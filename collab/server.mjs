@@ -6,7 +6,7 @@ import { Server } from '@hocuspocus/server';
 import * as Y from 'yjs';
 import { createAccess, isTheAPI, ticketFrom } from './access.mjs';
 import { noteAuthor, storeNaming } from './authors.mjs';
-import { MAX_MESSAGE_BYTES, documentJSON, fitsTheStore, notedBase } from './document.mjs';
+import { MAX_MESSAGE_BYTES, documentJSON, draftSnapshot, fitsTheStore, notedBase, storeWithSnapshot } from './document.mjs';
 import { bindPresence } from './presence.mjs';
 
 const API_URL = (process.env.KENWERK_API_URL ?? 'http://localhost:8080').replace(/\/$/, '');
@@ -110,17 +110,18 @@ const server = new Server({
       refuse();
       return;
     }
+    const put = (body) =>
+      callAPI(`/documents/${documentName}`, { method: 'PUT', body: JSON.stringify(body) });
     await storeNaming(authors, documentName, async (named) => {
-      const res = await callAPI(`/documents/${documentName}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          state: Buffer.from(state).toString('base64'),
-          title: document.getText('title').toString(),
-          document: documentJSON(document),
-          base: notedBase(document),
-          authors: named,
-        }),
-      });
+      // Read together, so the text holds what the snapshot says.
+      const body = {
+        state: Buffer.from(state).toString('base64'),
+        title: document.getText('title').toString(),
+        document: documentJSON(document),
+        base: notedBase(document),
+        authors: named,
+      };
+      const res = await storeWithSnapshot(put, body, draftSnapshot(document));
       // A body the API cannot take answers 400, and it will not get smaller by trying again.
       if (res.status === 422 || res.status === 400) {
         refuse();

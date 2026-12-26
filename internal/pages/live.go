@@ -229,6 +229,9 @@ func (s *Service) becomeLive(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 		return p, err
 	}
 	if found {
+		if draft.Base, err = agreedVersion(ctx, tx, p.ID, notedBase(p, draft.Base), draft.Snapshot); err != nil {
+			return p, err
+		}
 		if p, agreed, err = s.publishDraftOnce(ctx, tx, c, p, draft, consent); err != nil {
 			return p, err
 		}
@@ -307,7 +310,7 @@ func (s *Service) publishDraftOnce(ctx context.Context, tx pgx.Tx, c identity.Ca
 		return p, agreed, err
 	}
 	agreed.version = out.CurrentVersion
-	if err := s.sharedDrafts.PublishedIn(ctx, tx, c, p.ID, out.CurrentVersion); err != nil {
+	if err := s.madeFromDraft(ctx, tx, c, out, draft); err != nil {
 		return p, agreed, err
 	}
 	return out, agreed, endRoundsOnPublish(ctx, tx, p.ID, out.CurrentVersion, title, raw)

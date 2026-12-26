@@ -452,11 +452,21 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     return () => window.removeEventListener('pagehide', keep);
   }, [together, keepInBrowser]);
 
+  // Whether the person is still in this editor: what ends later must not take them out of the
+  // screen they went to.
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   const finish = async () => {
     await client.invalidateQueries({ queryKey: ['page', page.id] });
     await client.invalidateQueries({ queryKey: ['tree', page.space_id] });
     await client.invalidateQueries({ queryKey: ['versions', page.id] });
-    navigate(pagePath(page.id));
+    if (here.current) navigate(pagePath(page.id));
   };
 
   const startComment = () => {
@@ -475,7 +485,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       // is compared like any other (spec 106).
       const made = await publishDraft(together, data.base, over, (basis) =>
         api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
-          title,
+          // The title of this moment, as the text is: the basis says the draft of now holds both.
+          title: titleRef.current,
           document: doc.current,
           ...basis,
           summary: choices.summary,

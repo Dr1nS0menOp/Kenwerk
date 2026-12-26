@@ -4,6 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: publishing together after a reload (spec 106, wave FX29)
+- Editing together, a reload, a closed tab or a lost network during a publish no longer makes the next publish say that someone else published. Neither does a scheduled publish of the shared draft. A version made another way still asks, and so does one with words the shared draft lacks
+- Going elsewhere in the app while a publish is under way no longer takes you back to the published page when it is done
+- Upgrade impact: migration 0134 adds a small table and two empty columns and runs by itself. Update the editing service first, then the nodes. While nodes of both releases run, publishing a page that people edit together can fail on an older node; the text stays in the shared draft
+
 ### Changed: calls out over IPv6, and what the audit log says of tokens (wave FX28)
 - **Calls out on a network with only IPv6 reach hosts that have only IPv4** through NAT64 (`64:ff9b::/96` and prefixes inside `64:ff9b:1::/48`) without a setting, when the IPv4 address inside is public. Of the other IPv6 addresses, only those inside `2000::/3`, the range of the open internet, count as public ([install.md](docs/operations/install.md))
 - **The list of outgoing hosts is saved one save at a time:** the last save is the list

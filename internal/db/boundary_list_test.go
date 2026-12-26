@@ -96,6 +96,7 @@ var tableOwners = map[string]string{
 	"page_placeholders":      "internal/pages",
 	"page_verifications":     "internal/pages",
 	"live_documents":         "internal/pages",
+	"shared_draft_versions":  "internal/pages",
 	"scheduled_publications": "internal/pages",
 	"removed_versions":       "internal/pages",
 	"space_fixed_labels":     "internal/pages",

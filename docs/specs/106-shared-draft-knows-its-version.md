@@ -1,7 +1,7 @@
 # 106: The shared draft knows which version it agrees with
 
 Status: built
-Phase: before 1.0 (waves DV1 and DV2), a check asked for on 2026-11-30
+Phase: before 1.0 (waves DV1 and DV2), a check asked for on 2026-11-30; wave FX29 added what the server remembers (D15 to D18)
 
 ## Problem
 
@@ -46,6 +46,19 @@ All of them go through `appendVersion` and raise the head that `Publish` compare
 6. **Who a version names (wave DV2).** Only a publish of the shared draft names the people who typed there (COL-092), and starts their list anew. A publish through the API, by a token or an assistant, names nobody from the shared draft and leaves the list for the next publish of it.
 7. **A failed publish from a shared draft (wave DV2)** saves no private draft, whatever the reason, also when the editor is left.
 
+8. **A number that was never noted (wave FX29).** The browser that published can go before it notes the number: a reload, a closed tab, a lost network. The next publish of the shared draft then still builds on that version, when the draft holds everything the version was made of. A version made any other way asks as before.
+
+## When the browser that published is gone (wave FX29)
+
+Every publish of the shared draft, and every store by the service, says which changes the draft holds: its Yjs snapshot, which counts the changes of each browser and lists the deleted ones, and holds no text. The server keeps the number and the snapshot of the last version it made from the shared draft, in the transaction of that version. When a publish of a shared draft names an older version, the server takes the remembered one in its place if, and only if, the snapshot of the draft holds the whole remembered snapshot. The check on the head follows as before.
+
+| Option | For | Against |
+|---|---|---|
+| **A. The server remembers what its last version of the shared draft was made of, and compares** (chosen) | Right whatever happened to the browser, the service or a node; one row per page; covers schedules and live documents | A migration, and about 100 lines that read a Yjs snapshot |
+| B. The server marks a version as made from the shared draft, and a publish passes over marked versions | Smallest | Wrong when the socket of a browser was down while its publish went through: its words are only in the version, and the next publish of the others would remove them unasked |
+| C. The API tells the service to note the number | No change to the check | Lost when the service is down, restarts, or does not hold the page; and it notes the number in the case of B too |
+| D. The API compares the text of a store with the text of the version | No snapshot | Whoever types on makes the two differ, so the common case would still ask |
+
 ## Scheduled publishing and the shared draft (wave DV2)
 
 ### What was found
@@ -79,6 +92,8 @@ All of them go through `appendVersion` and raise the head that `Publish` compare
 
 `POST /api/v1/pages/{id}/publish` keeps `base_version` and `overwrite` as ARC-131 describes; the editor now sends them for shared drafts as it does for private ones. Since wave DV2 it also takes `shared_draft` (default false): the editor sets it when it publishes the shared draft, and only then does the version name the people who typed there (D12). It is ignored for a token, which can never join a shared draft (spec 067).
 
+Since wave FX29 it takes `snapshot`: the Yjs snapshot of the shared draft (`encodeSnapshot`, version 1) in base64, at most 256 KiB. It is read only together with `shared_draft`, never from a token, and one that cannot be read is refused with `400`. Without it a publish goes by `base_version` alone. The store of the service takes the same field and refuses one that cannot be read with `422`.
+
 The service's `PUT /collab/documents/{id}` takes `base`, what the shared draft noted, passed on as it is; the API reads it as a version only when it is a whole number of zero or more (D4).
 
 A notification of the kind `schedule_failed` carries `failure`: `version_conflict` (a version was made since), `published` (someone else published first, who is its actor) or `refused` (any other refusal, such as lost rights or a shared draft whose text is unknown).
@@ -91,11 +106,15 @@ None change. The number is part of the Yjs state the service already stores thro
 
 The `meta` map of the shared document gains the entry `base`, a whole number. Migration 0086 (wave DV2) gives `collab_documents` the columns `document` (jsonb, the text as it passed the gate) and `base_version` (integer), both empty for a shared draft stored before it. No table points at a person anew.
 
+Migration 0134 (wave FX29) adds the table `shared_draft_versions`, one row per page: `page_id`, `number` and `snapshot`. It goes with the page. `collab_documents` gains `snapshot` and `snapshot_at`; the snapshot counts only while `snapshot_at` is the `updated_at` of the row, because the previous release stores a newer text without it. The `meta` map gains `replaced`, set while an older text stands in the shared draft (D17).
+
 ## Load budget
 
 Wave DV1: none. One entry in the shared document, written once per fill and once per publish; no statement more on any path.
 
 Wave DV2: a store writes the text it already received into the same row, in the same statement, so a store of a page of 5 MiB writes up to 5 MiB more; stores come at most once per 2 to 10 seconds per open page. A due schedule reads one row more. A publish ends a schedule with the same one statement, which now returns who scheduled it. No statement is added to reading or typing.
+
+Wave FX29: a publish of a shared draft writes one row more, and reads one row more only when it names an older version than the head. A publish and a store carry at most 256 KiB more, usually a few hundred bytes to a few KiB. Comparing two snapshots takes time in proportion to their size, apart from sorting.
 
 ## Acceptance criteria
 
@@ -111,16 +130,23 @@ Wave DV2: a store writes the text it already received into the same row, in the 
 - [x] AC-10 The API keeps a noted value only when it is a version number (`TestASharedDraftNotesOnlyAVersionNumber`)
 - [x] AC-11 A publish through the API or by a token names nobody of the shared draft and keeps their list; the publish of the shared draft names them (`TestOnlyAPublishOfTheSharedDraftNamesItsAuthors`, `shared-base.test.ts`)
 - [x] AC-12 A publish from a shared draft that fails for another reason leaves no private draft when the editor is left (`collab.spec.ts`)
+- [x] AC-14 A publish of the shared draft is not refused for a version made from that same draft whose number was never noted: after a reload during a publish (`collab.spec.ts`), with several publishes at once, a schedule and a live document (`internal/app/shared_draft_versions_test.go`)
+- [x] AC-15 It still asks for a version made another way (a private draft or script, a restore, a rename, someone who overwrites, a token that claims the shared draft, a version this release knows nothing of), and for a version with words or deletions the draft lacks (the same file, `internal/collab/snapshot_test.go`)
+- [x] AC-16 The answer to a publish does not take a person who left the editor back to the page (`collab.spec.ts`)
 
 ## How the product owner tests it
 
 With the editing service on: open a page in the editor and type a word. In a second tab, tick a task on that page, or restore an older version from its history. Back in the editor, press Publish: Kenwerk says that someone else published, and offers to compare, keep editing, or publish anyway. Then, with two people in the same draft, let one publish and the other publish after: no question is asked.
+
+For wave FX29: with two people in the same draft, let one press Publish and reload the browser at once. Then let the other type a word and publish: no question is asked, and the page has the words of both.
 
 ## Upgrade notes
 
 Nothing to do. A page whose shared draft was made before this release asks once at its next Publish, because that draft never noted a version (D4).
 
 Wave DV2: migration 0086 adds two empty columns. A page scheduled before the update whose shared draft is not stored again before the due time is not published, and the person is told (D9); a version made since a schedule is no longer replaced (D7). Update the service and the application together: an older service sends no `base`, which counts as 0 (D4), and a newer service is refused at every store by an older application.
+
+Wave FX29: migration 0134 runs by itself. Update the service first, as always: it stores without the snapshot on a node that refuses it. While nodes of both releases run, a browser that loaded the new editor and publishes a shared draft through a node of the previous release is refused with `400`; the text stays in the shared draft, and publishing again works once that node is updated. A version made by such a node is not remembered, so the next publish may ask once.
 
 ## Decided in wave DV1 on 2026-11-30 on the product owner's behalf, may be overruled
 
@@ -142,8 +168,18 @@ Wave DV2: migration 0086 adds two empty columns. A page scheduled before the upd
 - **D13. No private draft beside a shared one.** While editing together, nothing saves a private draft: not a publish that fails for any reason, not leaving the editor, not saving by hand. The service keeps the text. This widens D6 from a conflict to every failure.
 - **D14. After a scheduled publish of the shared draft, the next Publish from the editor asks once.** The API cannot write the new number into the Yjs state (ARC-113), so the shared draft still notes the version before. Asking is true, the version was made without the editor, and D5 already accepts it. Until someone publishes from the editor, a second schedule of the same shared draft fails as D7 says, and tells the person.
 
+## Decided in wave FX29 on 2026-12-26 on the product owner's behalf, may be overruled
+
+- **D15. The server remembers the last version it made from the shared draft and what the draft held then, and a publish builds on that version when the draft still holds all of it** (option A). The noted number stays, and is what a draft goes by when it says nothing of what it holds. A mark on the version alone would lose words in silence: a browser whose socket is down publishes words that no other browser has. This narrows D5: a publish by a colleague at the same moment asks only when the draft of the person lacks something the other one published.
+- **D16. The snapshot is trusted as far as the number was, and no further.** It comes from the browser, so a person with edit rights can claim to hold more than they do, as they can already overwrite (D1). It can only ever stand for a version that was itself published as the shared draft. A version made another way is never remembered, so no claim passes over one. A session that publishes text of its own as the shared draft, with a snapshot to match, gives up the question for its own version only.
+- **D17. A shared draft whose text was replaced by an older one says nothing of what it holds until its next publish is answered.** Bringing in shared proposals (spec 105, D81) puts the text of an older version in place, while the changes of the newer one stay counted in the document.
+- **D18. An automatic version of a live document that kept a newer name than the shared draft has is not remembered.** The draft still has the old name, so a publish of it would undo the rename.
+- **D14 no longer holds:** after a scheduled publish of the shared draft, the next publish from the editor and the next schedule build on it.
+- **The answer to a publish goes to the page only while the person is still in that editor.** Elsewhere they stay where they are, and the message after a first publish still shows.
+
 ## Supersedes
 
+- D5 and D14, as far as D15 changes them.
 - Spec 015, part 5, the row "The conflict dialog: goes away for pages in shared mode", for versions that arrive another way (D3).
 - Spec 011, D16 and AC-13: a scheduled publish now also stops when the page was changed since (D7), and telling the person is now built (D10).
 - The reason D2 gives for the server not noting the number, as far as who a version names (D12).

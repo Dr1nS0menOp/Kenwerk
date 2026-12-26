@@ -66,6 +66,21 @@ async function publishOutside(page: Page, id: string, base: number, text: string
   expect(res.ok(), await res.text()).toBeTruthy();
 }
 
+/** Lets a publish make its version, which `made` waits for, and holds its answer until `answer`. */
+async function holdPublish(page: Page, id: string) {
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  let noteMade = () => {};
+  const made = new Promise<void>((resolve) => (noteMade = resolve));
+  await page.route(`**/api/v1/pages/${id}/publish`, async (route) => {
+    const response = await route.fetch();
+    noteMade();
+    await asked;
+    await route.fulfill({ response });
+  });
+  return { made, answer: () => answer() };
+}
+
 /** The current version of a page as its JSON, to see which text readers get. */
 async function publishedText(page: Page, id: string): Promise<string> {
   const res = await page.request.get(`/api/v1/pages/${id}`);
@@ -487,33 +502,54 @@ test.describe('editing together', () => {
     await expect(conflictOf(page)).toHaveCount(0);
   });
 
-  test('leaving while a publish is unanswered still notes its version in the shared draft (spec 106)', async ({
+  test('leaving while a publish is unanswered notes its version, and the answer does not pull the person back (spec 106)', async ({
     page,
   }) => {
     await openEditor(page, target);
     await typeAtEnd(page, ' First.');
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const publishing = `**/api/v1/pages/${target}/publish`;
-    await page.route(publishing, async (route) => {
-      // The version is made now; only its answer is late.
-      const response = await route.fetch();
-      await held;
-      await route.fulfill({ response });
-    });
+    const held = await holdPublish(page, target);
     await publishFromEditor(page);
+    await held.made;
     await page.getByRole('link', { name: 'Your tasks' }).click();
     await expect(page).toHaveURL(/\/tasks\b/);
-    release();
-    // The answer takes the person to the page, wherever they had gone.
-    await expect(page).toHaveURL(new RegExp(`/pages/${target}\\b`), SYNC);
-    await page.unroute(publishing);
+    const answered = page.waitForResponse((res) => res.url().endsWith(`/pages/${target}/publish`));
+    held.answer();
+    await answered;
+    // Longer than the editor took to go to the page when it still did.
+    await page.waitForTimeout(2000);
+    await expect(page).toHaveURL(/\/tasks\b/);
+    await page.unrouteAll();
     await openEditor(page, target);
     await typeAtEnd(page, ' Second.');
     await publishFromEditor(page);
     await published(page);
     await expect(conflictOf(page)).toHaveCount(0);
     expect(await publishedText(page, target)).toContain('Start. First. Second.');
+  });
+
+  test('reloading while a publish is unanswered makes the next publish of nobody a conflict (spec 106, D15)', async ({
+    browser,
+    page,
+  }) => {
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(colleague, target);
+    await openEditor(page, target);
+    await typeAtEnd(page, ' First.');
+    await expect(editorOf(colleague)).toContainText('First.', SYNC);
+    const held = await holdPublish(page, target);
+    await publishFromEditor(page);
+    await held.made;
+    // The answer never reaches the browser that asked.
+    await page.reload();
+    await page.unrouteAll();
+    await expect(editorOf(page)).toContainText('First.', SYNC);
+
+    await typeAtEnd(colleague, ' Second.');
+    await publishFromEditor(colleague);
+    await published(colleague);
+    await expect(conflictOf(colleague)).toHaveCount(0);
+    expect(await publishedText(page, target)).toContain('Start. First. Second.');
+    await colleague.context().close();
   });
 
   test('a colleague publishing the shared draft is not a conflict for the other person (spec 106)', async ({
@@ -573,6 +609,11 @@ test.describe('editing together', () => {
     await expect
       .poll(() => publishedText(page, target), { timeout: 200_000, intervals: [5000] })
       .toContain('Start. Scheduled.');
+    // That version came from this draft, so publishing it by hand asks nothing (D15).
+    await typeAtEnd(page, ' By hand.');
+    await publishFromEditor(page);
+    await published(page);
+    expect(await publishedText(page, target)).toContain('Start. Scheduled. By hand.');
   });
 
   // Spec 105, wave SG2: the spike of gate G1. Nothing in the editor makes a proposal yet, so each
