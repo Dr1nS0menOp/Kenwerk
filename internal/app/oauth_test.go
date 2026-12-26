@@ -682,3 +682,67 @@ func TestEndingTheOtherSessionsEndsTheConnections(t *testing.T) {
 		t.Fatal("the refresh token still works")
 	}
 }
+
+// approveTimes answers the consent screen of query as u with one approval, sent times times: all but
+// the last at once, and the last after them. It returns the codes and the errors the app was given.
+func approveTimes(u *user, query string, times int) (codes, refused []string) {
+	u.e.t.Helper()
+	_, screen := consentOf(u, query)
+	body := map[string]any{"query": query, "ticket": screen["consent"].(map[string]any)["ticket"], "approve": true,
+		"scopes": []string{"content:read"}, "days": 30}
+	answers := make(chan string, times)
+	send := func() {
+		_, out := u.do("POST", "/api/v1/oauth/consent", body)
+		answers <- out
+	}
+	for range times - 1 {
+		go send()
+	}
+	for i := range times {
+		if i == times-1 {
+			send()
+		}
+		var m struct {
+			Redirect string `json:"redirect"`
+		}
+		_ = json.Unmarshal([]byte(<-answers), &m)
+		if back := answer(u.e.t, m.Redirect); back.Has("code") {
+			codes = append(codes, back.Get("code"))
+		} else {
+			refused = append(refused, back.Get("error"))
+		}
+	}
+	return codes, refused
+}
+
+// TestAnApprovalSentAgainMakesNoSecondConnection: whoever sends the same approval again, or twice at
+// once, has one connection, which goes on working, and the log and the mail tell of that one.
+func TestAnApprovalSentAgainMakesNoSecondConnection(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	app := e.registerApp(root)
+	codes, refused := approveTimes(root, app.query(nil), 4)
+	if len(codes) != 1 || len(refused) != 3 || slices.Contains(refused, "") {
+		t.Fatalf("the codes %q and the errors %q, want one code and three errors", codes, refused)
+	}
+	got := map[string]int{
+		"connections":               e.rowsIn("assistant_grants"),
+		"connections made, audited": e.auditActions("assistant.grant_created"),
+		"events of connections":     e.count("SELECT count(*) FROM outbox_events WHERE type LIKE 'assistant.grant_%'"),
+	}
+	for what, n := range got {
+		if n != 1 {
+			t.Errorf("%s: %d, want 1", what, n)
+		}
+	}
+	if n := e.auditActions("assistant.grant_ended"); n != 0 {
+		t.Errorf("%d connections ended in the audit log, want none", n)
+	}
+	status, tokens := e.exchange(app.codeForm(codes[0]))
+	if status != http.StatusOK {
+		t.Fatalf("the exchange of the one code: %d %v", status, tokens)
+	}
+	if status, out := e.mcpStatus(tokens["access_token"].(string)); status != http.StatusOK {
+		t.Fatalf("the one connection: %d %s", status, out)
+	}
+}

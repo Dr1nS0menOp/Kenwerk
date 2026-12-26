@@ -398,6 +398,17 @@ func ClassicScopeOf(name string) string {
 	return ""
 }
 
+// ClassicScopesOf are the classic scopes that scopes lie inside, each once, in the order of scopes.
+func ClassicScopesOf(scopes []string) []string {
+	var classics []string
+	for _, scope := range scopes {
+		if classic := ClassicScopeOf(scope); !slices.Contains(classics, classic) {
+			classics = append(classics, classic)
+		}
+	}
+	return classics
+}
+
 // IsGranularScope says whether name is a granular scope of the catalogue.
 func IsGranularScope(name string) bool {
 	_, ok := releaseScopes.index[name]

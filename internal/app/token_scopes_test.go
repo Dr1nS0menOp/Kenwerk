@@ -399,3 +399,28 @@ func TestDescribeAPIListsTheRoutesEitherStyleOfATokenReaches(t *testing.T) {
 		t.Fatalf("describe_api lists what the token cannot reach, or not what it can: %s", listed)
 	}
 }
+
+// TestATokenIsMadeWithAtLeastOneScope: an empty list is refused on both routes that make a token, and
+// a request without the field makes the token that reads.
+func TestATokenIsMadeWithAtLeastOneScope(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	account := root.ok("POST", "/api/v1/admin/service-accounts", map[string]any{"name": "Robot"})["id"].(string)
+	for _, path := range []string{"/api/v1/me/tokens", "/api/v1/admin/service-accounts/" + account + "/tokens"} {
+		for name, body := range map[string]map[string]any{
+			"empty":               {"name": "none", "scopes": []string{}},
+			"empty and can_write": {"name": "none", "scopes": []string{}, "can_write": true},
+		} {
+			if status, out := root.do("POST", path, body); status != 400 || !strings.Contains(out, `"invalid_input"`) {
+				t.Errorf("%s, %s: %d %s", path, name, status, out)
+			}
+		}
+		if n := e.count("SELECT count(*) FROM api_tokens WHERE name = 'none'"); n != 0 {
+			t.Errorf("%s: %d tokens were made", path, n)
+		}
+		status, out := root.do("POST", path, map[string]any{"name": "default"})
+		if status != 201 || !strings.Contains(out, `"content:read"`) || strings.Contains(out, `"content:write"`) {
+			t.Errorf("%s without scopes: %d %s", path, status, out)
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -152,35 +153,46 @@ func (s *Service) Decide(ctx context.Context, c identity.Caller, who Person, d D
 }
 
 // connect stores the connection the person approved and returns the app's redirect address
-// with its code.
+// with its code. The two stand or fall together: a request the library gives no code for, such as
+// one whose approval was sent before, leaves no connection.
 func (s *Service) connect(ctx context.Context, c identity.Caller, who Person, ar oauth2.AuthorizeRequester, d Decision, scopes []string) (string, error) {
 	name, _, _ := clientFor(ar.GetClient())
-	endsAt := time.Now().UTC().Add(time.Duration(d.Days) * 24 * time.Hour)
-	grant, err := s.createGrant(ctx, c, newGrant{userID: who.UserID, clientID: ar.GetClient().GetID(), clientName: name,
-		scopes: scopes, spaces: d.Spaces, endsAt: endsAt})
+	in := newGrant{userID: who.UserID, clientID: ar.GetClient().GetID(), clientName: name,
+		scopes: scopes, spaces: d.Spaces, endsAt: time.Now().UTC().Add(time.Duration(d.Days) * 24 * time.Hour)}
+	var response oauth2.AuthorizeResponder
+	var refused error
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		grant, err := s.createGrant(ctx, tx, c, in)
+		if err != nil {
+			return err
+		}
+		response, refused = s.authorize(context.WithValue(ctx, txKey{}, tx), ar, in, grant)
+		return refused
+	})
+	if refused != nil {
+		return s.errorRedirect(ctx, ar, refused), nil
+	}
 	if err != nil {
 		return "", err
 	}
-	session := &oauth2.DefaultSession{Subject: who.UserID.String(), Extra: map[string]any{sessionGrant: grant.String()}}
-	session.SetExpiryDeadline(endsAt)
-	for _, scope := range scopes {
+	rec := newLocationRecorder()
+	s.provider.WriteAuthorizeResponse(ctx, rec, ar, response)
+	return rec.location(), nil
+}
+
+// authorize has the library answer the app's request with a code for the connection grant, in the
+// transaction ctx carries.
+func (s *Service) authorize(ctx context.Context, ar oauth2.AuthorizeRequester, in newGrant, grant uuid.UUID) (oauth2.AuthorizeResponder, error) {
+	session := &oauth2.DefaultSession{Subject: in.userID.String(), Extra: map[string]any{sessionGrant: grant.String()}}
+	session.SetExpiryDeadline(in.endsAt)
+	for _, scope := range in.scopes {
 		ar.GrantScope(scope)
 	}
 	if ar.GetRequestedScopes().Has(scopeOfflineAccess) {
 		ar.GrantScope(scopeOfflineAccess)
 	}
 	ar.GrantResource(s.resource)
-	response, err := s.provider.NewAuthorizeResponse(ctx, ar, session)
-	if err != nil {
-		// Nothing can use the connection without its code; it goes at once, not at the purge.
-		if endErr := s.EndGrant(ctx, c, grant); endErr != nil {
-			return "", endErr
-		}
-		return s.errorRedirect(ctx, ar, err), nil
-	}
-	rec := newLocationRecorder()
-	s.provider.WriteAuthorizeResponse(ctx, rec, ar, response)
-	return rec.location(), nil
+	return s.provider.NewAuthorizeResponse(ctx, ar, session)
 }
 
 // clientHost is the host of the address an app publishes its details at; an app an administrator

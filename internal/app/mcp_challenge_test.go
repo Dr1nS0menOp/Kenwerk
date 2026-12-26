@@ -3,12 +3,14 @@
 package app_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
 
@@ -59,8 +61,12 @@ func TestAToolOfSeveralRoutesIsRefusedWithEveryScopeItLacksInOneChallenge(t *tes
 		got.Error.Scope != "page:read page:write" || got.Error.ClassicScope != "content:read content:write" {
 		t.Fatalf("update_page without either: %+v", got)
 	}
-	if n := e.auditActions("token.refused"); n != 2 {
-		t.Errorf("%d refusals in the audit log, want one per scope", n)
+	refused, err := audit.List(context.Background(), e.app.Pool(), audit.Filter{Action: "token.refused", Limit: 10})
+	if err != nil || len(refused) != 1 {
+		t.Fatalf("%d refusals in the audit log (%v), want one for the call", len(refused), err)
+	}
+	if d := refused[0].Details; d["scope"] != "page:read page:write" || d["classic_scope"] != "content:read content:write" {
+		t.Errorf("the refusal in the audit log does not name every scope that is lacking: %v", d)
 	}
 }
 
@@ -75,7 +81,7 @@ func TestTheChallengeNamesAllAToolNeedsAndTheBodyWhatIsLacking(t *testing.T) {
 		t.Fatalf("update_page with page:read: %+v", got)
 	}
 	if n := e.auditActions("token.refused"); n != 1 {
-		t.Errorf("%d refusals in the audit log, want one per scope", n)
+		t.Errorf("%d refusals in the audit log, want one for the call", n)
 	}
 }
 
@@ -240,5 +246,21 @@ func TestDescribeAPILeavesOutTheRoutesOfAConnectedTool(t *testing.T) {
 				t.Errorf("describe_api of %s lists %s", tag, path)
 			}
 		}
+	}
+}
+
+// TestTheRefusalsOfAConnectionAreRecordedOnceAMinute: a connection of an app counts as a token does.
+func TestTheRefusalsOfAConnectionAreRecordedOnceAMinute(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	app := e.registerApp(root)
+	first, second := app.connect(root, []string{"content:read"}, nil), app.connect(root, []string{"content:read"}, nil)
+	for _, access := range []string{first.access, first.access, second.access, first.access} {
+		if got := e.toolCall(access, "rename_page"); !got.isChallengeFor("page:write") {
+			t.Fatalf("rename_page: %+v", got)
+		}
+	}
+	if n := e.auditActions("token.refused"); n != 2 {
+		t.Errorf("%d refusals in the audit log, want one per connection", n)
 	}
 }

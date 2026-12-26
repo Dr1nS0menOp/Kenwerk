@@ -37,6 +37,8 @@ const (
 	maxReadBytes = 64 << 10
 	maxHostLen   = 253
 	maxHosts     = 200
+	// hostsLockName is the lock that makes two saves of the list of hosts take turns.
+	hostsLockName = "outgoing hosts"
 )
 
 // ErrRefused says a call was not made, and why it must not be tried again as it is.
@@ -154,36 +156,47 @@ func isLoopbackOrUnspecified(a netip.Addr) bool {
 	return a.IsLoopback() || slices.ContainsFunc(thisNetwork, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
-// isPublic refuses every kind of address that is not on the open internet.
+// isPublic refuses every kind of address that is not on the open internet. A NAT64 address is as public
+// as the IPv4 address inside it, to which it leads (spec 015, D27).
 func isPublic(a netip.Addr) bool {
 	a = plainAddress(a)
-	return a.IsValid() && a.IsGlobalUnicast() && !a.IsPrivate() && !a.IsLoopback() && !isLinkLocalOrPlatform(a) &&
-		!isSharedOrReserved(a)
+	if nat64.Contains(a) || nat64Local.Contains(a) {
+		return carriesOnlyPublic(a)
+	}
+	return a.IsValid() && (a.Is4() || openInternet.Contains(a)) && a.IsGlobalUnicast() && !a.IsPrivate() &&
+		!a.IsLoopback() && !isLinkLocalOrPlatform(a) && !isSharedOrReserved(a)
 }
 
-// reserved holds the ranges that are not on the open internet, and those that carry another address
-// inside them, of which the check of the outer address says nothing.
+// carriesOnlyPublic says whether a carries an IPv4 address, and every one it may carry is public. An
+// address in which none can be read is not.
+func carriesOnlyPublic(a netip.Addr) bool {
+	carried := carriedIPv4(a)
+	return len(carried) > 0 && !slices.ContainsFunc(carried, func(inside netip.Addr) bool { return !isPublic(inside) })
+}
+
+// openInternet is the one range of IPv6 given out for the open internet (RFC 4291, section 2.4).
+var openInternet = netip.MustParsePrefix("2000::/3")
+
+// reserved holds the ranges of IPv4, and those inside openInternet, that are not on the open internet,
+// or that carry another address inside them and that no network needs any more.
 var reserved = []netip.Prefix{
-	ipv4Compatible,
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 	netip.MustParsePrefix("240.0.0.0/4"),
-	nat64,
-	nat64Local,
-	netip.MustParsePrefix("2001::/32"), // Teredo (RFC 4380)
+	teredo,
 	netip.MustParsePrefix("2001:db8::/32"),
 	sixToFour,
-	netip.MustParsePrefix("fec0::/10"), // site-local, given up by RFC 3879
 }
 
 // The ranges of IPv6 that carry an IPv4 address: NAT64 (RFC 6052), the NAT64 prefixes of a network's
-// own (RFC 8215) and 6to4 (RFC 3056).
+// own (RFC 8215), 6to4 (RFC 3056) and Teredo (RFC 4380).
 var (
 	nat64      = netip.MustParsePrefix("64:ff9b::/96")
 	nat64Local = netip.MustParsePrefix("64:ff9b:1::/48")
 	sixToFour  = netip.MustParsePrefix("2002::/16")
+	teredo     = netip.MustParsePrefix("2001::/32")
 )
 
 // ipv4Compatible is the first form in which IPv6 carried an IPv4 address, given up by RFC 4291, section
@@ -231,6 +244,9 @@ func carriedIPv4(a netip.Addr) []netip.Addr {
 	switch {
 	case sixToFour.Contains(a):
 		return []netip.Addr{netip.AddrFrom4([4]byte(b[2:6]))}
+	case teredo.Contains(a):
+		// The server as it is, and the client with every bit inverted (RFC 4380, section 4).
+		return []netip.Addr{netip.AddrFrom4([4]byte(b[4:8])), netip.AddrFrom4([4]byte{^b[12], ^b[13], ^b[14], ^b[15]})}
 	case nat64.Contains(a):
 		return []netip.Addr{netip.AddrFrom4([4]byte(b[12:16]))}
 	case nat64Local.Contains(a):
@@ -507,6 +523,10 @@ func (s *Service) SetHosts(ctx context.Context, c identity.Caller, hosts []strin
 		clean = append(clean, v)
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Saves take turns, so each replaces the whole list that the one before it left.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", hostsLockName); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "DELETE FROM outgoing_hosts WHERE NOT host = ANY($1)", clean); err != nil {
 			return err
 		}

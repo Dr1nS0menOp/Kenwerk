@@ -309,7 +309,7 @@ WWW-Authenticate: Bearer error="insufficient_scope", scope="comment:write"
 ## 9. Audit
 
 - `token.created` records the stored scopes as today and gains `style` (`classic`, `granular` or `mixed`).
-- `token.refused` records the granular `scope` and gains `classic_scope`; still at most once a minute per token, as `token.used` is.
+- `token.refused` records the granular `scope` and gains `classic_scope`; at most once a minute per token, as `token.used` is (D77).
 - `assistant.grant_created` records the granted scopes as stored.
 - No new action names; `via` is unchanged. The audit never holds a secret.
 
@@ -333,7 +333,7 @@ Relative to `/api/v1`.
 
 | Route | Rule | Scope | Change |
 |---|---|---|---|
-| `POST /me/tokens` | session-only, as today | `scope:none` | `scopes` takes classic scopes, granular scopes or both; an unknown name is `400` with the list (D8) |
+| `POST /me/tokens` | session-only, as today | `scope:none` | `scopes` takes classic scopes, granular scopes or both; an unknown name is `400` with the list (D8), and so is an empty list (D78) |
 | `POST /admin/service-accounts/{id}/tokens` | sensitive, administrator, ask | `admin.tokens:write` | the same body |
 | `GET /me/tokens`, `GET /admin/tokens` | as today | as today | each row gains `style` and `granular`; `GET /admin/tokens` gains `style=classic|granular` |
 | `GET /me/credential` | every credential | `scope:any` | gains `granular` and `style` |
@@ -469,6 +469,8 @@ Decided on the product owner's behalf on 2026-12-20 while building TK2, may be o
 - **D65. `GET /pages/{id}/proposals/shared` of wave SG5 needs `page:read`,** as the list of proposals and the draft do: it reads the working text of a page, and the module asks for the right to edit the page whatever the scope is. Publishing keeps `page:write`; a credential may publish but never share or decide proposals (spec 105, D80). The page resource now has 68 routes, and the route table 612 with a granular scope. Decided on the product owner's behalf on 2026-12-22.
 - **D75. The preview of a smart link needs `page:read`.** `GET /pages/{id}/preview` and `GET /pages/{id}/preview/picture` (spec 127, wave CR2) show what the page itself leads to, to those who may view it. A token with that scope can cause a fetch as a reader can, within the same limits.
 - **D76. The domains for link previews follow their neighbours in Administration.** `GET /admin/link-preview-domains` needs `admin.settings:read` and `PUT` needs `admin.settings:write`; both also ask for a system administrator, and changing the list needs a session, so no token does it today.
+- **D77. `token.refused` is written at most once a minute per token on all nodes together** (wave FX28, 2026-12-25). The refusals of one token take turns under a lock of the database, and a refusal within a minute of the last row writes none; the first of the minute is the one that is noted. A connection of an app counts as a token does. The row of a call that lacks several scopes names them all, separated by a space, in `scope` and `classic_scope`, as the answer does, instead of a row for each (this replaces "each lacking scope is audited" of D63). The answer to the caller names what is lacking every time.
+- **D78. An empty list of `scopes` is refused with `400`** when a token is made, on `POST /me/tokens` and on the route for a service account (decided on 2026-12-25, wave FX28). Only a request that leaves the field out, or sends `null`, gets what such a request always got: the scopes that read, or with `can_write` those of `read`, `write` and `export`. The screens never send an empty list.
 
 Decided on the product owner's behalf on 2026-12-21 while building TK3, may be overruled:
 

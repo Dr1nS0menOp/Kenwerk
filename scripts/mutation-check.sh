@@ -7929,17 +7929,17 @@ mutate "a part of a preview is kept" internal/storage/encrypted.go \
 mutate "a source that fails with its context counts as a fault" internal/storage/storage.go \
   's.replace("err != nil \x26\x26 err != io.EOF \x26\x26 c.ctx.Err() != nil", "false")' ./internal/storage/ -run '^TestASourceThatFailsWithItsContextGivesTheErrorOfTheContext$'
 mutate "the NAT64 prefixes of a network count as public" internal/outward/outward.go \
-  's.replace("\tnat64Local,\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+  's.replace("if nat64.Contains(a) || nat64Local.Contains(a) {\n\t\treturn carriesOnlyPublic(a)", "if nat64Local.Contains(a) {\n\t\treturn true\n\t}\n\tif nat64.Contains(a) {\n\t\treturn carriesOnlyPublic(a)")' ./internal/outward/ -run '^(TestAddressesThatLeadElsewhereAreNotPublic|TestANAT64AddressIsAsPublicAsTheIPv4AddressInsideIt)$'
 mutate "Teredo counts as public" internal/outward/outward.go \
-  's.replace("\tnetip.MustParsePrefix(\"2001::/32\"), // Teredo (RFC 4380)\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+  's.replace("\tteredo,\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
 mutate "6to4 counts as public" internal/outward/outward.go \
   's.replace("\tsixToFour,\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
 mutate "site-local addresses count as public" internal/outward/outward.go \
-  's.replace("\tnetip.MustParsePrefix(\"fec0::/10\"), // site-local, given up by RFC 3879\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
-mutate "a zone makes a reserved address public" internal/outward/outward.go \
-  's.replace("\ta = plainAddress(a)\n\treturn a.IsValid()", "\ta = a.Unmap()\n\treturn a.IsValid()")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+  's.replace("(a.Is4() || openInternet.Contains(a))", "(a.Is4() || openInternet.Contains(a) || a.As16()[0] == 0xfe)")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+mutate "a zone decides whether an address is public" internal/outward/outward.go \
+  's.replace("\ta = plainAddress(a)\n\tif nat64.Contains(a)", "\ta = a.Unmap()\n\tif nat64.Contains(a)")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
 mutate "the services of a platform count as public" internal/outward/outward.go \
-  's.replace("!a.IsLoopback() \x26\x26 !isLinkLocalOrPlatform(a) \x26\x26", "!a.IsLoopback() \x26\x26 !a.IsLinkLocalUnicast() \x26\x26")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+  's.replace("!a.IsLoopback() \x26\x26 !isLinkLocalOrPlatform(a) \x26\x26 !isSharedOrReserved(a)", "!a.IsLoopback() \x26\x26 !a.IsLinkLocalUnicast() \x26\x26 !isSharedOrReserved(a)")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
 mutate "the setting for private networks opens every address" internal/outward/outward.go \
   's.replace("(o.AllowPrivate \x26\x26 !isLinkLocalOrPlatform(a) \x26\x26 !isGivenUp(a))", "o.AllowPrivate")' ./internal/outward/ -run '^TestLinkLocalAndPlatformAddressesAreRefusedWhateverPrivateSays$'
 mutate "a link-local address counts as one of a private network" internal/outward/outward.go \
@@ -7997,7 +7997,7 @@ mutate "the clean-up of previews hides an error" internal/exchange/previews.go \
 mutate "previews of the earlier form stay for ever" internal/exchange/previews.go \
   's.replace("return earlierPreviews{store: s.store, before: time.Now().Add(-earlierPreviewMinAge), pause: pauseBetweenBatches}.purge(ctx, listed)", "return nil")' $app -run '^TestTheCleanUpTakesEarlierPreviewsAndLeavesTheFileAndItsNewOne$'
 mutate "an IPv4-compatible address counts as public" internal/outward/outward.go \
-  's.replace("\tipv4Compatible,\n", "")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
+  's.replace("(a.Is4() || openInternet.Contains(a))", "(a.Is4() || openInternet.Contains(a) || ipv4Compatible.Contains(a))")' ./internal/outward/ -run '^TestAddressesThatLeadElsewhereAreNotPublic$'
 mutate "the setting for private networks opens IPv4-compatible addresses" internal/outward/outward.go \
   's.replace(" \x26\x26 !isGivenUp(a)", "")' ./internal/outward/ -run '^TestAnIPv4CompatibleAddressIsRefusedWhateverPrivateSays$'
 mutate "the loopback of IPv6 counts as given up" internal/outward/outward.go \
@@ -8803,6 +8803,45 @@ mutate_collab "a failed store forgets its writers" authors.mjs \
   's.replace("if (!stored) {", "if (false) {")' authors.test.mjs
 mutate "a schedule over the proposals of others waits for the due moment to be refused" internal/pages/schedule.go \
   's.replace("if text.proposals == nil {", "if true {")' $app -run '^TestSchedulingATextThatLeavesOutProposalsIsRefusedAtOnce$'
+# Wave FX28: lists that replace each other, the range of the open internet, and one row a minute.
+mutate "a list of hosts saved during another is added to it" internal/outward/outward.go \
+  's.replace("\"SELECT pg_advisory_xact_lock(hashtext($1))\", hostsLockName", "\"SELECT hashtext($1)\", hostsLockName")' ./internal/outward/ -run '^TestAListOfHostsSavedDuringAnotherSaveReplacesIt$'
+mutate "an IPv6 address outside the open internet counts as public" internal/outward/outward.go \
+  's.replace(" \x26\x26 (a.Is4() || openInternet.Contains(a))", "")' ./internal/outward/ -run '^(TestAddressesThatLeadElsewhereAreNotPublic|TestOnlyTheRangeOfTheOpenInternetIsPublicInIPv6)$'
+mutate "a NAT64 address counts as public whatever it carries" internal/outward/outward.go \
+  's.replace("\t\treturn carriesOnlyPublic(a)", "\t\treturn len(carriedIPv4(a)) > 0")' ./internal/outward/ -run '^(TestAddressesThatLeadElsewhereAreNotPublic|TestANAT64AddressIsAsPublicAsTheIPv4AddressInsideIt|TestAPreviewReachesOnlyPublicAddressesWhateverTheInstanceAllows)$'
+mutate "a NAT64 address that carries nothing counts as public" internal/outward/outward.go \
+  's.replace("return len(carried) > 0 \x26\x26 !slices", "return !slices")' ./internal/outward/ -run '^(TestAddressesThatLeadElsewhereAreNotPublic|TestANAT64AddressIsAsPublicAsTheIPv4AddressInsideIt)$'
+mutate "one public place makes a NAT64 address public" internal/outward/outward.go \
+  's.replace("!slices.ContainsFunc(carried, func(inside netip.Addr) bool { return !isPublic(inside) })", "slices.ContainsFunc(carried, isPublic)")' ./internal/outward/ -run '^TestANAT64AddressIsAsPublicAsTheIPv4AddressInsideIt$'
+mutate "Teredo hides the server it carries" internal/outward/outward.go \
+  's.replace("netip.AddrFrom4([4]byte(b[4:8])), ", "")' ./internal/outward/ -run '^TestATeredoAddressOpensNothingThatItCarries$'
+mutate "Teredo hides the client it carries" internal/outward/outward.go \
+  's.replace(", netip.AddrFrom4([4]byte{^b[12], ^b[13], ^b[14], ^b[15]})}", "}")' ./internal/outward/ -run '^TestATeredoAddressOpensNothingThatItCarries$'
+mutate "the client of Teredo is read as it is written" internal/outward/outward.go \
+  's.replace("[4]byte{^b[12], ^b[13], ^b[14], ^b[15]}", "[4]byte(b[12:16])")' ./internal/outward/ -run '^TestATeredoAddressOpensNothingThatItCarries$'
+mutate "a call of a connection goes through the proxy of the environment" internal/outward/host.go \
+  's.replace("Proxy:             nil,", "Proxy:             http.ProxyFromEnvironment,")' ./internal/outward/ -run '^TestNoOutgoingCallUsesAProxy$'
+mutate "refusals of one token on several nodes do not take turns" internal/identity/tokens.go \
+  's.replace("SELECT pg_advisory_xact_lock(hashtextextended(\x27token.refused:\x27 || $1::text, 0))", "SELECT hashtextextended(\x27token.refused:\x27 || $1::text, 0)")' ./internal/identity/ -run '^(TestARefusalWaitsForTheOneBeingRecorded|TestSeveralNodesRecordOneRefusalOfATokenAMinute)$'
+mutate "every refusal of a token is a row" internal/identity/tokens.go \
+  's.replace("if err != nil || noted {", "if err != nil {").replace("noted, err := audit.Happened", "_, err := audit.Happened")' ./internal/identity/ -run '^(TestSeveralNodesRecordOneRefusalOfATokenAMinute|TestARefusalIsRecordedAgainAfterAMinute)$'
+mutate "a refusal is noted once and never again" internal/identity/tokens.go \
+  's.replace("Since: s.now().Add(-refusalNotedEvery)", "Since: s.now().Add(-60 * refusalNotedEvery)")' ./internal/identity/ -run '^TestARefusalIsRecordedAgainAfterAMinute$'
+mutate "a refusal hides those of the other tokens of its person" internal/audit/recent.go \
+  's.replaceAll("\n\t\t\tAND payload::jsonb -> \x27details\x27 ->> $4 = $5", " AND $4::text <> $5::text")' ./internal/audit/ -run '^TestARecentEventIsFoundBeforeAndAfterItIsSealed$'
+mutate "an event that waits for the chain is not found" internal/audit/recent.go \
+  's.replace("FROM audit_pending WHERE occurred_at", "FROM audit_pending WHERE false AND occurred_at")' ./internal/audit/ -run '^TestARecentEventIsFoundBeforeAndAfterItIsSealed$'
+mutate "an event of the chain is not found" internal/audit/recent.go \
+  's.replace("FROM audit_events WHERE occurred_at", "FROM audit_events WHERE false AND occurred_at")' ./internal/audit/ -run '^TestARecentEventIsFoundBeforeAndAfterItIsSealed$'
+mutate "a refusal in the audit log names one scope of several" internal/httpapi/credentials.go \
+  's.replace("s.caller(r), p.TokenID, scopes); err", "s.caller(r), p.TokenID, scopes[:1]); err")' $app -run '^TestAToolOfSeveralRoutesIsRefusedWithEveryScopeItLacksInOneChallenge$'
+mutate "a connection stays without its code" internal/assistants/consent.go \
+  's.replace("\t\treturn refused\n\t})", "\t\treturn nil\n\t})")' $app -run '^TestAnApprovalSentAgainMakesNoSecondConnection$'
+mutate "the code of a connection is made outside its transaction" internal/assistants/consent.go \
+  's.replace("s.authorize(context.WithValue(ctx, txKey{}, tx), ar, in, grant)", "s.authorize(ctx, ar, in, grant)")' $app -run '^(TestAnApprovalSentAgainMakesNoSecondConnection|TestACodeWorksOnceAndItsSecondUseEndsWhatTheFirstGave)$'
+mutate "a token asked for with no scope at all is made" internal/identity/tokens.go \
+  's.replace("if asked != nil \x26\x26 len(asked) == 0 {\n\t\treturn nil, apperr", "if false {\n\t\treturn nil, apperr").replace("if asked == nil {", "if len(asked) == 0 {")' $app -run '^TestATokenIsMadeWithAtLeastOneScope$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
