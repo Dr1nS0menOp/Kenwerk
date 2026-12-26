@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
-import { MAX_MESSAGE_BYTES, documentJSON, fitsTheStore, notedBase } from './document.mjs';
+import { MAX_MESSAGE_BYTES, documentJSON, draftSnapshot, fitsTheStore, notedBase, storeWithSnapshot } from './document.mjs';
 
 function paragraph(text, attributes) {
   const element = new Y.XmlElement('paragraph');
@@ -53,4 +53,52 @@ test('the version a shared document noted goes to the API as it is, and none as 
   assert.equal(notedBase(doc), 4);
   doc.getMap('meta').set('base', 'not a version');
   assert.equal(notedBase(doc), 'not a version');
+});
+
+test('what a shared document holds goes to the API as Yjs writes it', () => {
+  const doc = new Y.Doc();
+  doc.clientID = 1;
+  doc.getText('title').insert(0, 'abc');
+  doc.getText('title').delete(1, 1);
+  // The same bytes as in internal/collab/snapshot_test.go.
+  assert.equal(draftSnapshot(doc), Buffer.from([1, 1, 1, 1, 1, 1, 1, 3]).toString('base64'));
+});
+
+test('a shared document whose text was replaced by an older one does not say what it holds', () => {
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('replaced', true);
+  assert.equal(draftSnapshot(doc), null);
+});
+
+test('a snapshot that is too large is left out', () => {
+  const doc = new Y.Doc();
+  const entries = doc.getMap('many');
+  // Every second change is deleted, so each deletion is a run of its own in the snapshot.
+  doc.transact(() => {
+    for (let i = 0; i < 140_000; i++) entries.set(String(i), i);
+    for (let i = 0; i < 140_000; i += 2) entries.delete(String(i));
+  });
+  assert.equal(draftSnapshot(doc), null);
+});
+
+test('an application that does not know the snapshot gets the store without it', async () => {
+  const sent = [];
+  const older = async (body) => {
+    sent.push(body);
+    return { status: 'snapshot' in body ? 400 : 204 };
+  };
+  assert.equal((await storeWithSnapshot(older, { title: 'x' }, 'AQID')).status, 204);
+  assert.deepEqual(sent, [{ title: 'x', snapshot: 'AQID' }, { title: 'x' }]);
+});
+
+test('a store the API takes, or refuses for its text, is sent once', async () => {
+  for (const status of [204, 422, 500]) {
+    let sent = 0;
+    const put = async () => {
+      sent += 1;
+      return { status };
+    };
+    assert.equal((await storeWithSnapshot(put, {}, 'AQID')).status, status);
+    assert.equal(sent, 1);
+  }
 });

@@ -9,6 +9,7 @@ import {
   noteSharedBase,
   publishBasis,
   publishDraft,
+  replaceShared,
   seed,
   sharedBase,
   type Together,
@@ -33,6 +34,8 @@ function editorStub() {
   chain.setContent.mockReturnValue(chain);
   return { editor: { chain: () => chain } as unknown as Editor, chain };
 }
+
+const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 const PAGE = { type: 'doc', content: [{ type: 'paragraph' }] };
 
@@ -113,8 +116,14 @@ describe('a publish of the shared draft', () => {
     const doc = newSharedDocument();
     noteSharedBase(doc, 3);
     const send = vi.fn(() => Promise.resolve({ current_version: 4 }));
+    const held = base64(Y.encodeSnapshot(Y.snapshot(doc)));
     await publishDraft(togetherOn(doc), 1, 'ask', send);
-    expect(send).toHaveBeenCalledWith({ base_version: 3, overwrite: false, shared_draft: true });
+    expect(send).toHaveBeenCalledWith({
+      base_version: 3,
+      overwrite: false,
+      shared_draft: true,
+      snapshot: held,
+    });
     expect(sharedBase(doc)).toBe(4);
   });
 
@@ -132,6 +141,41 @@ describe('a publish of the shared draft', () => {
     const send = vi.fn(() => Promise.resolve({ current_version: 2 }));
     await publishDraft(null, 1, 'ask', send);
     expect(send).toHaveBeenCalledWith({ base_version: 1, overwrite: false, shared_draft: false });
+  });
+});
+
+// The server compares it with what the last version of the shared draft was made of, so a version
+// whose number was never noted is known all the same (spec 106, D15).
+describe('what a publish says the shared draft holds', () => {
+  const snapshotIn = (doc: Y.Doc) => publishBasis(togetherOn(doc), 1, 'ask').snapshot;
+
+  it('is its snapshot, as the server reads it', () => {
+    const doc = new Y.Doc();
+    doc.clientID = 1;
+    doc.getText('title').insert(0, 'abc');
+    doc.getText('title').delete(1, 1);
+    // The same bytes as in internal/collab/snapshot_test.go.
+    expect(snapshotIn(doc)).toBe(base64(new Uint8Array([1, 1, 1, 1, 1, 1, 1, 3])));
+  });
+
+  it('is left out when it is too large to send', () => {
+    const doc = new Y.Doc();
+    const entries = doc.getMap('many');
+    // Every second change is deleted, so each deletion is a run of its own in the snapshot.
+    doc.transact(() => {
+      for (let i = 0; i < 140_000; i++) entries.set(String(i), i);
+      for (let i = 0; i < 140_000; i += 2) entries.delete(String(i));
+    });
+    expect(snapshotIn(doc)).toBeUndefined();
+  });
+
+  it('is left out once an older text took its place, until the next version', async () => {
+    const doc = newSharedDocument();
+    noteSharedBase(doc, 5);
+    replaceShared(togetherOn(doc), editorStub().editor, { document: PAGE, title: 'Then', version: 2 });
+    expect(snapshotIn(doc)).toBeUndefined();
+    await publishDraft(togetherOn(doc), 1, 'replace', () => Promise.resolve({ current_version: 6 }));
+    expect(snapshotIn(doc)).toBeDefined();
   });
 });
 

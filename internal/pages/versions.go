@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/collab"
 	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
@@ -228,6 +229,8 @@ type PublishInput struct {
 	// SharedDraft says the content is the shared draft, which holds the automatic versions of a
 	// live document (spec 127, D78).
 	SharedDraft bool
+	// Snapshot is which changes that shared draft holds; empty when that is not known (spec 106, D15).
+	Snapshot []byte
 }
 
 func checkSummary(summary string) (string, error) {
@@ -276,6 +279,12 @@ func (w *publishing) reads(working document.Node) error {
 }
 
 func startPublishing(c identity.Caller, id uuid.UUID, in PublishInput) (*publishing, error) {
+	if !in.SharedDraft {
+		in.Snapshot = nil
+	}
+	if len(in.Snapshot) > 0 && collab.CheckSnapshot(in.Snapshot) != nil {
+		return nil, apperr.Invalid("The snapshot of the shared draft cannot be read.")
+	}
 	w := &publishing{PublishInput: in, caller: c, pageID: id}
 	var err error
 	if w.working, err = document.NormalizeWorking(in.Document); err != nil {
@@ -371,6 +380,11 @@ func (s *Service) openPublish(ctx context.Context, tx pgx.Tx, w *publishing) (Pa
 		}
 	}
 	if w.isBehind(head) {
+		if w.BaseVersion, err = agreedVersion(ctx, tx, p.ID, w.BaseVersion, w.Snapshot); err != nil {
+			return p, nil, err
+		}
+	}
+	if w.isBehind(head) {
 		if err := checkOnlyAutomaticSince(ctx, tx, p, w.PublishInput); err != nil {
 			return p, nil, err
 		}
@@ -394,6 +408,9 @@ func (s *Service) publishVersion(ctx context.Context, tx pgx.Tx, p Page, w *publ
 		return out, err
 	}
 	if err := endRoundsOnPublish(ctx, tx, p.ID, out.CurrentVersion, w.title, w.asked); err != nil {
+		return out, err
+	}
+	if err := rememberDraftVersion(ctx, tx, p.ID, out.CurrentVersion, w.Snapshot); err != nil {
 		return out, err
 	}
 	if p.Live && w.SharedDraft {

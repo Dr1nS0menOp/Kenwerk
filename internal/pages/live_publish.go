@@ -177,7 +177,11 @@ func (s *Service) liveVersion(ctx context.Context, tx pgx.Tx, p Page, draft coll
 	if reason, err := s.checkLiveWriter(ctx, tx, p, draft, state); err != nil || reason != "" {
 		return reason, err
 	}
-	if reason, err := checkLivePage(ctx, tx, p, max(notedBase(p, draft.Base), state.agreed)); err != nil || reason != "" {
+	agreed, err := agreedVersion(ctx, tx, p.ID, max(notedBase(p, draft.Base), state.agreed), draft.Snapshot)
+	if err != nil {
+		return "", err
+	}
+	if reason, err := checkLivePage(ctx, tx, p, agreed); err != nil || reason != "" {
 		return reason, err
 	}
 	writer := identity.Caller{UserID: *state.writer}
@@ -226,6 +230,9 @@ func (s *Service) writeLiveVersion(ctx context.Context, tx pgx.Tx, writer identi
 			return err
 		}
 		if err := s.sharedDrafts.PublishedIn(ctx, sp, writer, p.ID, out.CurrentVersion); err != nil {
+			return err
+		}
+		if err := rememberLiveVersion(ctx, sp, p.ID, out.CurrentVersion, title, draft); err != nil {
 			return err
 		}
 		return endRoundsOnPublish(ctx, sp, p.ID, out.CurrentVersion, title, raw)

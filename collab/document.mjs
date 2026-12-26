@@ -9,6 +9,9 @@ export const MAX_MESSAGE_BYTES = 16 << 20;
 /** The API takes 32 MiB in one body. The state grows by a third as base64, and the page comes along. */
 const MAX_STATE_BYTES = 16 << 20;
 
+/** The API takes no larger snapshot (internal/collab/snapshot.go). */
+const MAX_SNAPSHOT_BYTES = 256 << 10;
+
 /** Whether a shared state is small enough for the API to keep. */
 export function fitsTheStore(state) {
   return state.length <= MAX_STATE_BYTES;
@@ -45,4 +48,24 @@ export function documentJSON(document) {
  */
 export function notedBase(document) {
   return document.getMap('meta').get('base') ?? null;
+}
+
+/**
+ * Which changes the shared document holds, without any text (spec 106, D15). Null when it is too
+ * large, or when an older text took the place of what those changes made: the API then goes by the
+ * noted version alone.
+ */
+export function draftSnapshot(document) {
+  if (document.getMap('meta').get('replaced')) return null;
+  const snapshot = Y.encodeSnapshot(Y.snapshot(document));
+  return snapshot.length > MAX_SNAPSHOT_BYTES ? null : Buffer.from(snapshot).toString('base64');
+}
+
+/**
+ * Stores with the snapshot. During an upgrade a node of the previous release refuses a field it does
+ * not know with 400, and what people typed must be kept all the same, so then it goes without.
+ */
+export async function storeWithSnapshot(put, body, snapshot) {
+  const res = await put({ ...body, snapshot });
+  return res.status === 400 ? put(body) : res;
 }

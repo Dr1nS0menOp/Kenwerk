@@ -180,6 +180,8 @@ type scheduledText struct {
 	doc    json.RawMessage
 	base   int
 	shared bool
+	// snapshot is which changes a shared draft holds.
+	snapshot []byte
 	// proposals is what a private draft knows of the shared proposals; nil when it knows nothing.
 	proposals *ShareInput
 }
@@ -237,7 +239,7 @@ func sharedText(p Page, shared collab.SharedDraft) (scheduledText, error) {
 	if title == "" {
 		title = p.Title
 	}
-	return scheduledText{title: title, doc: shared.Document, base: shared.Base, shared: true}, nil
+	return scheduledText{title: title, doc: shared.Document, base: shared.Base, shared: true, snapshot: shared.Snapshot}, nil
 }
 
 func (s *Service) publishDue(ctx context.Context, due duePublication) error {
@@ -247,7 +249,7 @@ func (s *Service) publishDue(ctx context.Context, due duePublication) error {
 		// Under the rights of this moment, as the person who asked for it, and never over a
 		// version made since (spec 106, D7).
 		made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page, PublishInput{Title: text.title, Document: text.doc,
-			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals, SharedDraft: text.shared})
+			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals, SharedDraft: text.shared, Snapshot: text.snapshot})
 	}
 	if err == nil {
 		if text.shared {

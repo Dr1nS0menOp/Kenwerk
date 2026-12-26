@@ -576,6 +576,8 @@ type publishBody struct {
 	Stage       *pages.Stage    `json:"stage"`
 	// SharedDraft says the editor publishes the shared draft (spec 106, D12).
 	SharedDraft bool `json:"shared_draft"`
+	// Snapshot is which changes that shared draft holds, as Yjs writes it (spec 106, D15).
+	Snapshot []byte `json:"snapshot"`
 	sharingBody
 }
 
@@ -587,7 +589,7 @@ func (in publishBody) input(p *identity.Principal) (pages.PublishInput, error) {
 		out.SetStage, out.StageText, out.StageColor = true, in.Stage.Text, in.Stage.Color
 	}
 	// A token never joins a shared draft (spec 067), so what it publishes is never one.
-	out.SharedDraft = in.SharedDraft && !p.ViaToken
+	out.SharedDraft, out.Snapshot = in.SharedDraft && !p.ViaToken, in.Snapshot
 	var err error
 	out.Proposals, err = in.share(p)
 	return out, err

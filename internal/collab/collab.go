@@ -265,6 +265,9 @@ type Stored struct {
 	// Base is what the shared draft noted as the version it agrees with (spec 106). Any client in
 	// the draft can write it, so it is read as a version only when it is one (D4).
 	Base json.RawMessage `json:"base"`
+	// Snapshot is which changes the shared draft holds, empty when the service does not say
+	// (spec 106, D15).
+	Snapshot []byte `json:"snapshot"`
 }
 
 // notedVersion reads a noted version: a whole number of zero or more, else 0, which no
@@ -298,6 +301,11 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 	if err != nil {
 		return err
 	}
+	if len(in.Snapshot) == 0 {
+		in.Snapshot = nil
+	} else if err := CheckSnapshot(in.Snapshot); err != nil {
+		return fmt.Errorf("%w: %v", ErrRefused, err)
+	}
 	if in.Authors == nil {
 		in.Authors = []uuid.UUID{}
 	}
@@ -326,12 +334,13 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 // writeShared writes the shared draft of a page and says whether the page is a live document. It
 // asks after the write: a store that waited for a conversion must see its result.
 func writeShared(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, in Stored, document []byte) (bool, error) {
-	tag, err := tx.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version)
-		SELECT id, $2, $3, $4, $5, $6 FROM pages WHERE id = $1
+	tag, err := tx.Exec(ctx, `INSERT INTO collab_documents (page_id, state, title, authors, document, base_version, snapshot, snapshot_at)
+		SELECT id, $2, $3, $4, $5, $6, $7, now() FROM pages WHERE id = $1
 		ON CONFLICT (page_id) DO UPDATE SET state = EXCLUDED.state, title = EXCLUDED.title, updated_at = now(),
 			document = EXCLUDED.document, base_version = EXCLUDED.base_version,
+			snapshot = EXCLUDED.snapshot, snapshot_at = EXCLUDED.snapshot_at,
 			authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')`,
-		pageID, in.State, in.Title, in.Authors, document, notedVersion(in.Base))
+		pageID, in.State, in.Title, in.Authors, document, notedVersion(in.Base), in.Snapshot)
 	if err != nil {
 		return false, err
 	}
@@ -462,8 +471,8 @@ func (s *Service) PublishedIn(ctx context.Context, tx pgx.Tx, c identity.Caller,
 func (s *Service) LockDraft(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (SharedDraft, bool, error) {
 	var d SharedDraft
 	var base *int
-	err := tx.QueryRow(ctx, `SELECT title, document, base_version, updated_at, authors FROM collab_documents
-		WHERE page_id = $1 FOR UPDATE`, pageID).Scan(&d.Title, &d.Document, &base, &d.StoredAt, &d.Authors)
+	err := tx.QueryRow(ctx, "SELECT title, document, base_version, "+snapshotOfText+`, updated_at, authors FROM collab_documents
+		WHERE page_id = $1 FOR UPDATE`, pageID).Scan(&d.Title, &d.Document, &base, &d.Snapshot, &d.StoredAt, &d.Authors)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SharedDraft{}, false, nil
 	}
@@ -476,6 +485,10 @@ func (s *Service) LockDraft(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (S
 	return d, true, nil
 }
 
+// snapshotOfText selects the snapshot stored with the text. A node of the previous release stores a
+// newer text and leaves the snapshot of the one before, which then says nothing of it.
+const snapshotOfText = "CASE WHEN snapshot_at = updated_at THEN snapshot END"
+
 // SharedDraft is the text people type together on a page, as the service last stored it.
 type SharedDraft struct {
 	Title string
@@ -483,6 +496,8 @@ type SharedDraft struct {
 	Document json.RawMessage
 	// Base is the version the shared draft noted, 0 when it noted none (D4).
 	Base int
+	// Snapshot is which changes the text holds, nil when that is not known (spec 106, D15).
+	Snapshot []byte
 	// StoredAt and Authors are read by LockDraft only: when it was stored, and who typed since
 	// the last version of it.
 	StoredAt time.Time
@@ -497,8 +512,8 @@ func (s *Service) SharedDraft(ctx context.Context, pageID uuid.UUID) (SharedDraf
 	}
 	var d SharedDraft
 	var base *int
-	err := s.pool.QueryRow(ctx, "SELECT title, document, base_version FROM collab_documents WHERE page_id = $1", pageID).
-		Scan(&d.Title, &d.Document, &base)
+	err := s.pool.QueryRow(ctx, "SELECT title, document, base_version, "+snapshotOfText+" FROM collab_documents WHERE page_id = $1", pageID).
+		Scan(&d.Title, &d.Document, &base, &d.Snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SharedDraft{}, false, nil
 	}
