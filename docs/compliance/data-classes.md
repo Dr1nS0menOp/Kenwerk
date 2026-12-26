@@ -91,6 +91,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `page_version_authors` | P | |
 | `drafts` | C, P | C: `title`, `document`. P: `user_id` |
 | `collab_documents` | C, P | C: `state`, `title`. P: `authors` |
+| `shared_draft_versions` | O | Which changes the last version of a shared draft was made of: numbers, no text |
 | `page_tree`, `page_links`, `page_includes` | O | |
 | `page_placeholders` | C | `title` |
 | `page_labels`, `page_facts`, `page_decisions` | C | Labels, facts and decisions written in pages; `created_by` is P |

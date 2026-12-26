@@ -15,6 +15,10 @@ const ACCESS_ENDED = 'access-ended';
 const TITLE_KEY = 'title';
 const META_KEY = 'meta';
 const BASE_KEY = 'base';
+// Set while the text is that of an older version than the shared draft held before.
+const REPLACED_KEY = 'replaced';
+// The server takes no larger snapshot (internal/collab/snapshot.go).
+const MAX_SNAPSHOT_BYTES = 256 * 1024;
 // No version is 0: a publish that builds on it is refused once any version exists.
 const UNKNOWN_BASE = 0;
 // How long a closing editor stays connected for the answer to its publish.
@@ -125,6 +129,7 @@ export function seed(together: Together, editor: Editor, from: SeedText) {
  * keep their authors, so this is never itself a proposal.
  */
 export function replaceShared(together: Together, editor: Editor, from: SeedText) {
+  together.doc.getMap(META_KEY).set(REPLACED_KEY, true);
   noteSharedBase(together.doc, from.version);
   if (from.title) writeSharedTitle(together, from.title);
   editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();
@@ -159,6 +164,18 @@ export function noteSharedBase(doc: Y.Doc, version: number) {
   doc.getMap(META_KEY).set(BASE_KEY, version);
 }
 
+/**
+ * Which changes the shared draft holds, without any text, for the server to compare with what the
+ * last version of the draft was made of (spec 106, D15). Undefined when the draft holds the changes
+ * of a version but no longer its text, or when it is too large: Publish then goes by the number.
+ */
+function sharedSnapshot(doc: Y.Doc): string | undefined {
+  if (doc.getMap(META_KEY).get(REPLACED_KEY)) return undefined;
+  const bytes = Y.encodeSnapshot(Y.snapshot(doc));
+  if (bytes.length > MAX_SNAPSHOT_BYTES) return undefined;
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+}
+
 /** Whether a publish asks first when someone else published in between, or replaces that version. */
 export type PublishOver = 'ask' | 'replace';
 
@@ -168,6 +185,8 @@ export interface PublishBasis {
   overwrite: boolean;
   /** Only a publish of the shared draft names the people who typed there (spec 106, D12). */
   shared_draft: boolean;
+  /** Which changes the shared draft holds (spec 106, D15). */
+  snapshot?: string;
 }
 
 /**
@@ -176,10 +195,12 @@ export interface PublishBasis {
  * a newer version only when the person chose to, also in a shared draft (spec 106, D3).
  */
 export function publishBasis(together: Together | null, draftBase: number, over: PublishOver): PublishBasis {
+  const snapshot = together ? sharedSnapshot(together.doc) : undefined;
   return {
     base_version: together ? sharedBase(together.doc) : draftBase,
     overwrite: over === 'replace',
     shared_draft: together !== null,
+    ...(snapshot ? { snapshot } : {}),
   };
 }
 
@@ -210,6 +231,7 @@ export async function publishDraft<Made extends { current_version: number }>(
 ): Promise<Made> {
   const answer = send(publishBasis(together, draftBase, over)).then((made) => {
     if (together) noteSharedBase(together.doc, made.current_version);
+    together?.doc.getMap(META_KEY).delete(REPLACED_KEY);
     return made;
   });
   if (together) together.publishing = answer;
