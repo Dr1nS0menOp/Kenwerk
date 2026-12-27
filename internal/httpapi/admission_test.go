@@ -107,6 +107,21 @@ func TestReadingLeavesAQuarterOfThePoolForSaving(t *testing.T) {
 	}
 }
 
+// A decision that waits for the editing service holds a place for saving, and so does the store it
+// waits for. If decisions could take every place, they would all wait for each other.
+func TestDecisionsLeaveAPlaceForTheStoresTheyWaitFor(t *testing.T) {
+	for pool, want := range map[int]int{1: 0, 2: 1, 3: 1, 8: 2, 20: 5} {
+		a := newAdmission(pool)
+		if got := a.deciding.size(); got != want {
+			t.Errorf("a pool of %d lets %d decisions wait for the service at once, want %d", pool, got, want)
+		}
+		// Those that queue hold a place for saving too.
+		if held := a.deciding.size() + int(a.deciding.maxWaiting); held >= a.gates[classSave].size() {
+			t.Errorf("a pool of %d lets decisions hold %d of its places for saving", pool, held)
+		}
+	}
+}
+
 func TestAFullClassSaysBusyWithRetryAfter(t *testing.T) {
 	a := quickAdmission(8)
 	h := newHold()

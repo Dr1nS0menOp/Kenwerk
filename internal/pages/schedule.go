@@ -149,6 +149,8 @@ type SharedDrafts interface {
 	SharedDraft(ctx context.Context, pageID uuid.UUID) (collab.SharedDraft, bool, error)
 	LockDraft(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (collab.SharedDraft, bool, error)
 	Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error
+	// TextNow is the stored text people work on, which a decision by the server changes.
+	TextNow(ctx context.Context, pageID uuid.UUID) (proposals.SharedText, error)
 	// LeftBehind and TakeOver are the text the service left when it was taken away.
 	LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID) (proposals.SharedText, bool, error)
 	TakeOver(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error

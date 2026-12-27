@@ -6567,6 +6567,7 @@
     "PUT /api/v1/admin/users/{id}/permissions": "Change the global permissions of a person",
     "PUT /api/v1/admin/users/{id}/signing": "Give a person the right to sign",
     "PUT /api/v1/admin/workflow-templates/{id}": "Change a workflow template",
+    "POST /api/v1/pages/{id}/proposals/decisions": "Accept, reject or withdraw proposals on a page",
     "POST /api/v1/pages/{id}/share": "Share a page with people",
     "POST /api/v1/spaces/{id}/guests": "Invite guests to a space",
     "PUT /api/v1/pages/{id}/public-link": "Make a page readable by everyone with the link",

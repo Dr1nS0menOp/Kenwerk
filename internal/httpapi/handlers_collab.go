@@ -97,7 +97,11 @@ func (s *Server) handleCollabLoad(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	state, err := s.deps.Collab.State(r.Context(), id)
+	load := s.deps.Collab.State
+	if r.URL.Query().Get("hidden") == "true" {
+		load = s.deps.Collab.StoredState
+	}
+	state, err := load(r.Context(), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
