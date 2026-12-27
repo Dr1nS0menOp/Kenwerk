@@ -52,9 +52,11 @@ export const Highlight = Mark.create({
   },
 });
 
+// Both also exclude themselves, which is only the default while excludes is left out. A mark that
+// does not is one a text can carry twice, and the shared document then keeps it under another name.
 export const Subscript = Mark.create({
   name: 'subscript',
-  excludes: 'superscript',
+  excludes: 'subscript superscript',
   parseHTML() {
     return [{ tag: 'sub' }];
   },
@@ -68,7 +70,7 @@ export const Subscript = Mark.create({
 
 export const Superscript = Mark.create({
   name: 'superscript',
-  excludes: 'subscript',
+  excludes: 'subscript superscript',
   parseHTML() {
     return [{ tag: 'sup' }];
   },

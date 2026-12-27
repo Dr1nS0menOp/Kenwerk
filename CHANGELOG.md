@@ -4,6 +4,9 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: subscript and superscript while editing together (wave FX33)
+- With the editing service on, subscript and superscript were lost or stuck while you typed, and a text that held them could not be saved for everyone. Both now work as they do without the service
+- Upgrade impact: none. Update the editing service with the nodes: it then also saves a text from a tab that was open before the upgrade
 ### Tests across midnight (wave FX32)
 - A test of Insights no longer fails when it runs across midnight UTC. Nothing you use changes
 - Upgrade impact: none

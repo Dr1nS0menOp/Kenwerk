@@ -45,6 +45,13 @@ describe('the schema of proposals', () => {
     }
   });
 
+  it('has no mark that a text can carry twice, which the shared document would rename', () => {
+    for (const [name, type] of Object.entries(schema.marks)) expect(type.excludes(type), name).toBe(true);
+    const { subscript, superscript } = schema.marks;
+    expect(subscript?.excludes(superscript!)).toBe(true);
+    expect(superscript?.excludes(subscript!)).toBe(true);
+  });
+
   it('gives every node but the document and text the attribute, empty unless set', () => {
     for (const name of KNOWN_NODE_TYPES) {
       const type = schema.nodes[name];
