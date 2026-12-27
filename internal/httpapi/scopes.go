@@ -89,6 +89,7 @@ var routeScopes = map[string]string{ //nolint:gosec // G101: routes and the name
 	"DELETE /api/v1/trash/{id}":                                 "trash:manage",
 	"DELETE /api/v1/users/{id}/follow":                          "profile:write",
 	"DELETE /api/v1/webhooks/{id}":                              "automation:manage",
+	"DELETE /api/v1/whiteboards/{id}/lock":                      "page:write",
 	"GET /api/v1/access-requests/{id}":                          "access:read",
 	"GET /api/v1/admin/analytics":                               "admin.settings:read",
 	"GET /api/v1/admin/assistants/clients":                      identity.ScopeNone,
@@ -603,6 +604,8 @@ var routeScopes = map[string]string{ //nolint:gosec // G101: routes and the name
 	"POST /api/v1/trash/{id}/restore":                           "trash:manage",
 	"POST /api/v1/webhooks/{id}/deliveries/{delivery}/resend":   "automation:manage",
 	"POST /api/v1/webhooks/{id}/rotate":                         "automation:manage",
+	"POST /api/v1/whiteboards/{id}/elements":                    "page:write",
+	"POST /api/v1/whiteboards/{id}/lock":                        "page:write",
 	"POST /api/v1/workflows/check":                              "workflow:manage",
 	"POST /api/v1/workflows/{id}/archive":                       "workflow:manage",
 	"POST /api/v1/workflows/{id}/take-template":                 "workflow:manage",
@@ -705,6 +708,9 @@ var routeScopes = map[string]string{ //nolint:gosec // G101: routes and the name
 	"PUT /api/v1/templates/{id}/rights":                         "template:share",
 	"PUT /api/v1/templates/{id}/rules":                          "template:write",
 	"PUT /api/v1/users/{id}/follow":                             "profile:write",
+	"PUT /api/v1/whiteboards/{id}/diagram":                      "page:write",
+	"PUT /api/v1/whiteboards/{id}/lock":                         "page:write",
+	"PUT /api/v1/whiteboards/{id}/working":                      "page:write",
 	"PUT /api/v1/workflows/{id}":                                "workflow:manage",
 }
 
