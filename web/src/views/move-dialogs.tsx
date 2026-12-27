@@ -376,6 +376,8 @@ export function CopyDialog({ page, onClose }: { page: PageSummary; onClose: () =
         onClose();
         return;
       }
+      // The page screen stays for the copy, so the dialog would stay open over it.
+      onClose();
       navigate(pagePath(p.id));
     },
   });
