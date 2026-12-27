@@ -20,6 +20,7 @@ import { ProposalsPanel } from './edit-proposals';
 import { Link, navigate } from '../router';
 import { unsavedKey, usePerson } from '../personal';
 import { useSaveBeforeReload } from '../before-reload';
+import { SaveQueue } from '../save-queue';
 import { anchorOfSelection } from '../components/comments/anchor';
 import { NewThread } from '../components/comments/selection-bar';
 import { DocumentEditor } from '../components/editor/editor';
@@ -328,6 +329,10 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const dirty = useRef(false);
   // Set while a publish waits for its answer: only that tells whether the text is safe.
   const publishing = useRef(false);
+  // Drafts, a publish and a discard change the same draft on the server, so they go one by one.
+  const [requests] = useState(() => new SaveQueue());
+  // The version the draft is of. A publish moves it on while this editor is still open.
+  const base = useRef(data.base);
 
   const keepInBrowser = useCallback(() => {
     const kept: Backup = {
@@ -339,22 +344,35 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     localStorage.setItem(backupKey, JSON.stringify({ ...kept, saved: Date.now() }));
   }, [backupKey]);
 
+  /** Sends the text of the moment its turn comes, not of the moment it was asked for. */
+  const sendDraft = useCallback(
+    () =>
+      requests.run(() =>
+        api.put(`/pages/${page.id}/draft`, {
+          title: titleRef.current,
+          document: doc.current,
+          base_version: base.current,
+          level: FORMAT_LEVEL,
+          ...draftTurn(turn.current, doc.current),
+        }),
+      ),
+    [requests, page.id],
+  );
+
   const save = useCallback(async () => {
     // Editing together, the service keeps the shared draft: a private one beside it would be
     // offered at the next visit as if it were newer (spec 106, D6, D13).
     if (together) return true;
-    if (!dirty.current) return true;
+    if (!dirty.current) {
+      // One under way can still fail, and then the text counts as changed again.
+      await requests.settled();
+      return !dirty.current;
+    }
     dirty.current = false;
     setState('saving');
     keepInBrowser();
     try {
-      await api.put(`/pages/${page.id}/draft`, {
-        title: titleRef.current,
-        document: doc.current,
-        base_version: data.base,
-        level: FORMAT_LEVEL,
-        ...draftTurn(turn.current, doc.current),
-      });
+      await sendDraft();
       localStorage.removeItem(backupKey);
       setState('saved');
       setError((shown: unknown) => (isUpgrading(shown) ? null : shown));
@@ -363,11 +381,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       // The text stays in the browser, and the status line says the save failed. While the
       // installation is being upgraded the person hears why, because nothing they do helps.
       dirty.current = true;
+      // A publish answered in between threw the kept copy away.
+      keepInBrowser();
       setState('failed');
       if (isUpgrading(e)) setError(e);
       return false;
     }
-  }, [together, page.id, data.base, backupKey, keepInBrowser]);
+  }, [together, requests, sendDraft, backupKey, keepInBrowser]);
 
   const schedule = useCallback(() => {
     // The service keeps a shared document: there is no draft of this person to save.
@@ -425,14 +445,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     if (together || !dirty.current) return;
     dirty.current = false;
     keepInBrowser();
-    const draft = {
-      title: titleRef.current,
-      document: doc.current,
-      base_version: data.base,
-      level: FORMAT_LEVEL,
-      ...draftTurn(turn.current, doc.current),
-    };
-    api.put(`/pages/${page.id}/draft`, draft).then(
+    sendDraft().then(
       () => localStorage.removeItem(backupKey),
       () =>
         toast({
@@ -454,11 +467,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   useEffect(() => {
     const keep = () => {
-      if (!together && (dirty.current || publishing.current)) keepInBrowser();
+      if (!together && (dirty.current || publishing.current || requests.isBusy)) keepInBrowser();
     };
     window.addEventListener('pagehide', keep);
     return () => window.removeEventListener('pagehide', keep);
-  }, [together, keepInBrowser]);
+  }, [together, requests, keepInBrowser]);
 
   // Whether the person is still in this editor: what ends later must not take them out of the
   // screen they went to.
@@ -505,19 +518,25 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
       // is compared like any other (spec 106).
-      const made = await publishDraft(together, data.base, over, (basis) =>
-        api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
-          // The title of this moment, as the text is: the basis says the draft of now holds both.
-          title: titleRef.current,
-          document: doc.current,
-          ...basis,
-          summary: choices.summary,
-          silent: choices.silent,
-          ...(choices.stage ? { stage: choices.stage } : {}),
-          ...publishTurn(turn.current, doc.current, choice),
-        }),
-      );
+      const made = await requests.run(() => {
+        // What was typed while this waited goes with it.
+        clearTimeout(timer.current);
+        dirty.current = false;
+        return publishDraft(together, base.current, over, (basis) =>
+          api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
+            // The title of this moment, as the text is: the basis says the draft of now holds both.
+            title: titleRef.current,
+            document: doc.current,
+            ...basis,
+            summary: choices.summary,
+            silent: choices.silent,
+            ...(choices.stage ? { stage: choices.stage } : {}),
+            ...publishTurn(turn.current, doc.current, choice),
+          }),
+        );
+      });
       publishing.current = false;
+      base.current = made.current_version;
       localStorage.removeItem(backupKey);
       await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
@@ -625,10 +644,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   };
 
   const discard = async () => {
-    clearTimeout(timer.current);
-    dirty.current = false;
-    localStorage.removeItem(backupKey);
-    await api.del(`/pages/${page.id}/draft`);
+    await requests.run(() => {
+      clearTimeout(timer.current);
+      dirty.current = false;
+      localStorage.removeItem(backupKey);
+      return api.del(`/pages/${page.id}/draft`);
+    });
     await finish();
   };
 

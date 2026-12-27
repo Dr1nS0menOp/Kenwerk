@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: an older draft that came back after publishing (wave FX40)
+- On a slow connection, a draft that was still being saved could arrive after you published, discarded it or typed on, and replace the newer text the next time you opened the page. Saves from one editor now go one by one
+- Upgrade impact: none. The same page open in two tabs can still store the older text of the other tab as your draft
+
 ### Fixed: faults found by using the application as people do (wave FX46)
 - Two people who made a public link of one page at the same moment, or one who clicked twice, could get an error. Now each gets an answer, and the last link stays
 - Sharing a page without a notification said that people were told. It now says that nobody was told

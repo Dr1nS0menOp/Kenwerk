@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from 'vitest';
+import { SaveQueue } from './save-queue';
+
+/** A request that is answered when the test says so. */
+function heldRequest(name: string, sent: string[]) {
+  let answer = () => {};
+  let refuse = () => {};
+  const answered = new Promise<string>((resolve, reject) => {
+    answer = () => resolve(name);
+    refuse = () => reject(new Error(`${name} was refused`));
+  });
+  const send = () => {
+    sent.push(name);
+    return answered;
+  };
+  return { send, answer: () => answer(), refuse: () => refuse() };
+}
+
+const everyTurnTaken = () => new Promise((resolve) => setTimeout(resolve));
+
+describe('SaveQueue', () => {
+  it('sends a request at once when nothing is under way', async () => {
+    const sent: string[] = [];
+    const only = heldRequest('only', sent);
+    void new SaveQueue().run(only.send);
+    await everyTurnTaken();
+    expect(sent).toEqual(['only']);
+  });
+
+  it('holds the next request until the one before it is answered', async () => {
+    const sent: string[] = [];
+    const queue = new SaveQueue();
+    const slow = heldRequest('slow', sent);
+    const next = heldRequest('next', sent);
+    void queue.run(slow.send);
+    void queue.run(next.send);
+    await everyTurnTaken();
+    expect(sent).toEqual(['slow']);
+    slow.answer();
+    await everyTurnTaken();
+    expect(sent).toEqual(['slow', 'next']);
+  });
+
+  it('goes on after a refusal, and tells it only to the one who asked', async () => {
+    const sent: string[] = [];
+    const queue = new SaveQueue();
+    const refused = heldRequest('refused', sent);
+    const next = heldRequest('next', sent);
+    const refusal = expect(queue.run(refused.send)).rejects.toThrow('refused was refused');
+    const answer = queue.run(next.send);
+    refused.refuse();
+    next.answer();
+    await refusal;
+    expect(await answer).toBe('next');
+  });
+
+  it('is busy until the last answer, also for a request that still waits for its turn', async () => {
+    const sent: string[] = [];
+    const queue = new SaveQueue();
+    const slow = heldRequest('slow', sent);
+    const next = heldRequest('next', sent);
+    expect(queue.isBusy).toBe(false);
+    void queue.run(slow.send);
+    void queue.run(next.send);
+    slow.answer();
+    await everyTurnTaken();
+    expect(queue.isBusy).toBe(true);
+    next.answer();
+    await queue.settled();
+    expect(queue.isBusy).toBe(false);
+  });
+});
