@@ -146,6 +146,10 @@ What may leave this instance: the hosts that rules and webhooks may call, the do
 
 Whether assistants may act on this instance through a token made For an assistant: everything their token allows, only reading, or nothing.
 
+### AI model
+
+The AI that people may start a new page with, from the create menu. Only a system administrator sees and changes it, and it is off until they turn it on. What a person asks for, and the pages they choose, go to the address you fill in here; each person agrees to that before their first request. You set who may use it, how many requests a person may make in a day, and how many run at once. The experimental part AI model must be on.
+
 ## Permissions
 
 ### Instance permissions

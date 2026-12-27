@@ -91,6 +91,8 @@ services:
       KENWERK_DRAWING_URL: ${KENWERK_DRAWING_URL:-}
       # The client secret of the Nextcloud connection, instead of the administration (spec 127).
       KENWERK_NEXTCLOUD_CLIENT_SECRET: ${KENWERK_NEXTCLOUD_CLIENT_SECRET:-}
+      # The key of the AI model, instead of the administration (spec 127).
+      KENWERK_AI_KEY: ${KENWERK_AI_KEY:-}
       KENWERK_SMTP_TLS: ${KENWERK_SMTP_TLS:-}
       # PDF files need the helper below. Empty = no PDF, and browser print remains.
       KENWERK_PDF_URL: ${KENWERK_PDF_URL:-}

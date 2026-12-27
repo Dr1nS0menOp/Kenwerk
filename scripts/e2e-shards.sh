@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 list=${E2E_SHARD_LIST:-scripts/e2e-shards.txt}
 specs=${E2E_SPEC_DIR:-web/e2e}
 # The groups ci.yml runs. A spec in any other group would never be tested.
-ci_groups=" design a b collab drawing "
+ci_groups=" design a b collab drawing ai "
 
 check() {
   local status=0 group spec count found=0
