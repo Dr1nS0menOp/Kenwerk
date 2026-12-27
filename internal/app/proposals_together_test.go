@@ -40,6 +40,8 @@ type editingService struct {
 	mu  sync.Mutex
 	// editing says that somebody is in the document.
 	editing bool
+	// tooMuch says that every replace is more work than the service does in one go.
+	tooMuch bool
 	// afterRead runs once a draft was read, and beforeStore may change what goes back to the API.
 	afterRead   func()
 	beforeStore func(body map[string]any)
@@ -122,6 +124,9 @@ func (s *editingService) replace(page string, asked map[string]any) string {
 	s.replaced = append(s.replaced, asked)
 	if s.editing {
 		return "being_edited"
+	}
+	if s.tooMuch {
+		return "too_much"
 	}
 	held, found, mark := s.load(page)
 	if mark != asked["mark"] {
@@ -245,6 +250,16 @@ func TestWhileSomebodyEditsTheServerDecidesNothing(t *testing.T) {
 	service.afterRead = func() { service.editing = true }
 	i.refusesDecision(i.bruno, body, http.StatusConflict, "being_edited")
 	i.wantState(proposalID(1), "open")
+}
+
+func TestADecisionThatIsTooMuchForTheServiceSaysSoAndIsNotRepeated(t *testing.T) {
+	i, service := typedTwo(t)
+	service.tooMuch = true
+	i.refusesDecision(i.bruno, asking([]string{proposalID(1)}, nil, nil), http.StatusConflict, "too_much_at_once")
+	i.wantState(proposalID(1), "open")
+	if len(service.replaced) != 1 {
+		t.Fatalf("%d replaces, want 1", len(service.replaced))
+	}
 }
 
 func TestADecisionIsMadeOnceMoreWhenTheTextChangedUnderIt(t *testing.T) {
