@@ -569,7 +569,7 @@ Taken on the product owner's behalf on 2026-12-20 and open to being overruled, e
 
 ### Measured against the code in wave WB2
 
-The plan of the wave, checked against the code of 2026-12-27. Files: `internal/pages/whiteboard_lock.go` (the lock), `whiteboard_save.go` (saves), `whiteboard_version.go` (versions and the sweep), `internal/attachments/board_pictures.go` (hidden files), `internal/document/board_pictures.go` and `board_elements.go`, `internal/httpapi/handlers_whiteboards.go`, and migrations 0135 and 0136 (the indexes, built without blocking writes).
+The plan of the wave, checked against the code of 2026-12-27. Files: `internal/pages/whiteboard_lock.go` (the lock), `whiteboard_save.go` (saves), `whiteboard_version.go` (versions and the sweep), `internal/attachments/board_pictures.go` (hidden files), `internal/document/board_pictures.go` and `board_elements.go`, `internal/httpapi/handlers_whiteboards.go`, and migrations 0135 to 0137 (the last two are indexes, built without blocking writes).
 
 **The lock and its order**
 

@@ -116,10 +116,11 @@ func (b *boardSetup) wantInVersion(number int, word string) (author string, cont
 // wantRefused fails unless a call is refused with a status and a code, and answers the details.
 func wantRefused(u *user, status int, code, method, path string, body any) map[string]any {
 	u.e.t.Helper()
-	return refusal(u.e.t, code, u.want(status, method, path, body))
+	return refusalDetails(u.e.t, code, u.want(status, method, path, body))
 }
 
-func refusal(t *testing.T, code, out string) map[string]any {
+// refusalDetails fails unless out refuses with a code, and answers the details beside it.
+func refusalDetails(t *testing.T, code, out string) map[string]any {
 	t.Helper()
 	var answer struct {
 		Error struct {
@@ -347,7 +348,7 @@ func TestOfTwoPeopleOnTwoNodesOneGetsTheLock(t *testing.T) {
 	if first.status != http.StatusOK || second.status != http.StatusConflict {
 		t.Fatalf("got %+v and %+v", first, second)
 	}
-	details := refusal(t, "whiteboard_in_use", second.body)
+	details := refusalDetails(t, "whiteboard_in_use", second.body)
 	if holder, _ := details["holder"].(map[string]any); holder["id"] != b.editor.id {
 		t.Errorf("the other is not told who has it: %v", details)
 	}
@@ -361,7 +362,9 @@ func TestATakeoverAndASaveFollowEachOther(t *testing.T) {
 	token := b.take(b.editor)
 	b.save(b.editor, token, "second")
 	save := func(word string) func() <-chan answered {
-		return func() <-chan answered { return b.editor.later("PUT", b.path+"/working", saveOf(token, drawingOf(word))) }
+		return func() <-chan answered {
+			return b.editor.later("PUT", b.path+"/working", saveOf(token, drawingOf(word)))
+		}
 	}
 	takeover := func() <-chan answered {
 		return elsewhere.later("POST", b.path+"/lock", map[string]any{"takeover": true})
@@ -377,7 +380,7 @@ func TestATakeoverAndASaveFollowEachOther(t *testing.T) {
 	if taken.status != http.StatusOK || saved.status != http.StatusConflict {
 		t.Fatalf("a save after the takeover: %+v %+v", taken, saved)
 	}
-	refusal(t, "taken_over", saved.body)
+	refusalDetails(t, "taken_over", saved.body)
 	b.wantShown("third")
 	b.wantVersions(2)
 }
@@ -398,7 +401,7 @@ func TestARenewalAndASaveThatWaitedPastTheLeaseAreTooLate(t *testing.T) {
 		if got.status != http.StatusConflict {
 			t.Fatalf("%s: got %+v", path, got)
 		}
-		refusal(t, "lock_expired", got.body)
+		refusalDetails(t, "lock_expired", got.body)
 	}
 	b.wantShown("first")
 }
