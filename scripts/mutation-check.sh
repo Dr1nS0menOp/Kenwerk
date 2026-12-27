@@ -9658,6 +9658,10 @@ mutate_web "letting a screen go takes the guard of a dialog along" src/router.ts
   's.replace("if (at !== -1) guards.splice(at, 1);", "guards.pop();")' src/router.test.ts
 mutate_web "a stream of the AI that broke off counts as done" src/ai-stream.ts \
   's.replace("  }\n  throw broken;\n}", "  }\n  return { page_id: \x27\x27, space_id: \x27\x27, title: \x27\x27 };\n}")' src/ai-stream.test.ts
+mutate_web "a slow save is overtaken by the next one" src/save-queue.ts \
+  's.replace("this.last.then(send)", "send()")' src/save-queue.test.ts
+mutate_web "a refused save stops every save after it" src/save-queue.ts \
+  's.replace("answer.then(done, done)", "answer.then(done)")' src/save-queue.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

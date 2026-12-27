@@ -542,6 +542,105 @@ test('a reload while a publish is under way keeps the text in the browser', asyn
   await expect(body(page)).toContainText('start last words');
 });
 
+const WAITS_FOR_AUTOSAVE = { timeout: 10_000 };
+/** Long enough for a request that does not wait for the one before it to be answered. */
+const OVERTAKES_MS = 2000;
+
+/** Opens a page with the cursor after "start", and holds the first draft until it is let go. */
+async function withSlowFirstDraft(page: Page) {
+  const space = await newSpace(page, 'Slow draft');
+  const id = await publishedPage(page, space.id, 'Slow', 'start');
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  let noteStored = () => {};
+  const stored = new Promise<void>((resolve) => (noteStored = resolve));
+  let drafts = 0;
+  await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
+    if (route.request().method() !== 'PUT' || ++drafts > 1) return route.continue();
+    await held;
+    const response = await route.fetch();
+    noteStored();
+    // The editor may be gone, and then nobody waits for this answer.
+    return route.fulfill({ response }).catch(() => undefined);
+  });
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' first');
+  await expect.poll(() => drafts, WAITS_FOR_AUTOSAVE).toBe(1);
+  const arrive = async () => {
+    await page.waitForTimeout(OVERTAKES_MS);
+    letGo();
+    await stored;
+  };
+  return { id, arrive, draftsSent: () => drafts };
+}
+
+const hasDraft = async (page: Page, id: string) => {
+  const answer = await page.request.get(`/api/v1/pages/${id}`);
+  return ((await answer.json()) as { has_draft: boolean }).has_draft;
+};
+
+test('a draft that is slow to save does not come back over the published text', async ({ page }) => {
+  const { id, arrive } = await withSlowFirstDraft(page);
+  await page.keyboard.type(' second');
+  await page.keyboard.press('Control+Enter');
+  await arrive();
+  await expect(page.locator('article.page')).toContainText('start first second');
+  expect(await hasDraft(page, id)).toBe(false);
+  await page.goto(`/pages/${id}/edit`);
+  await expect(body(page)).toHaveText('start first second');
+});
+
+test('a draft that is slow to save does not replace a newer draft', async ({ page }) => {
+  const { arrive, draftsSent } = await withSlowFirstDraft(page);
+  await page.keyboard.type(' second');
+  await arrive();
+  await expect.poll(draftsSent, WAITS_FOR_AUTOSAVE).toBe(2);
+  await expect(page.getByText('Draft saved')).toBeVisible();
+  await page.reload();
+  await expect(body(page)).toHaveText('start first second');
+});
+
+test('a draft that is slow to save does not come back after it was discarded', async ({ page }) => {
+  const { id, arrive } = await withSlowFirstDraft(page);
+  await page.locator('.edit-bar').getByRole('button', { name: 'Publish' }).click();
+  await page.getByRole('button', { name: 'Revert to published' }).click();
+  const ask = page.getByRole('dialog', { name: 'Revert to published' });
+  await ask.getByRole('button', { name: 'Revert to published' }).click();
+  await arrive();
+  await expect(page.locator('article.page')).toContainText('start');
+  expect(await hasDraft(page, id)).toBe(false);
+});
+
+test('words typed while a publish is slow are kept as a draft of the new version', async ({ page }) => {
+  const space = await newSpace(page, 'Slow publish');
+  const id = await publishedPage(page, space.id, 'Slow', 'start');
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(`**/api/v1/pages/${id}/publish`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' published');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.type(' later');
+  // Past the autosave, which must not go first: publishing removes the draft it finds.
+  await page.waitForTimeout(OVERTAKES_MS);
+  letGo();
+  await expect(page.locator('article.page')).toContainText('start published');
+  await expect.poll(() => hasDraft(page, id)).toBe(true);
+  await page.goto(`/pages/${id}/edit`);
+  await expect(body(page)).toHaveText('start published later');
+  await publish(page);
+  await expect(page.locator('article.page')).toContainText('start published later');
+});
+
 test('when saving fails on leaving, the text can still be brought back', async ({ page }) => {
   const space = await newSpace(page, 'Failing');
   const id = await publishedPage(page, space.id, 'Keep me', 'start');
