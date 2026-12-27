@@ -765,16 +765,11 @@ func VersionsForMail(ctx context.Context, q db.Querier, pageID uuid.UUID, from, 
 // RestoreVersion publishes a new version with the content of an old one.
 func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid.UUID, number int) (Page, error) {
 	var out Page
-	err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.PageEdit, uuid.Nil)
+	kind, err := s.kindToRestore(ctx, c, id)
 	if err != nil {
 		return out, err
 	}
-	// A kind never changes to or from a whiteboard, so this needs no lock.
-	p, err := load(ctx, s.pool, id)
-	if err != nil {
-		return out, err
-	}
-	if p.Kind == KindWhiteboard {
+	if kind == KindWhiteboard {
 		return s.restoreBoard(ctx, c, id, number)
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -807,6 +802,16 @@ func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid
 		return record(ctx, tx, c, "page.version_restored", out, map[string]any{"restored_from": number})
 	})
 	return out, err
+}
+
+// kindToRestore tells who may edit a page what kind it is. A kind never changes to or from a
+// whiteboard, so for that question it needs no lock.
+func (s *Service) kindToRestore(ctx context.Context, c identity.Caller, id uuid.UUID) (string, error) {
+	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
+		return "", err
+	}
+	p, err := load(ctx, s.pool, id)
+	return p.Kind, err
 }
 
 // lockTickable locks a page whose tasks can be ticked from outside its editor. A tick from

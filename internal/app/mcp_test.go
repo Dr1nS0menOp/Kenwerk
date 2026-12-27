@@ -244,6 +244,8 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 			out[name.(string)] = true
 		case "object":
 			out[name.(string)] = map[string]any{}
+		case "array":
+			out[name.(string)] = []any{map[string]any{}}
 		default:
 			out[name.(string)] = "x"
 			if property["format"] == "uuid" {

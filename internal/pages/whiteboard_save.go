@@ -370,6 +370,17 @@ func settlePictures(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]WaitingPict
 	if err != nil {
 		return nil, err
 	}
+	held := stillWaiting(waits, states)
+	if len(held) > 0 {
+		return held, nil
+	}
+	_, err = tx.Exec(ctx, `UPDATE whiteboard_working SET latest_waits_for = '[]', clean_drawing = NULL, clean_saved_by = NULL,
+		clean_saved_at = NULL WHERE page_id = $1`, id)
+	return held, err
+}
+
+// stillWaiting answers the pictures that did not pass, each with what the scanner said of it.
+func stillWaiting(waits []WaitingPicture, states map[string]string) []WaitingPicture {
 	held := []WaitingPicture{}
 	for _, w := range waits {
 		state, known := states[w.Picture]
@@ -382,10 +393,5 @@ func settlePictures(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]WaitingPict
 		}
 		held = append(held, w)
 	}
-	if len(held) > 0 {
-		return held, nil
-	}
-	_, err = tx.Exec(ctx, `UPDATE whiteboard_working SET latest_waits_for = '[]', clean_drawing = NULL, clean_saved_by = NULL,
-		clean_saved_at = NULL WHERE page_id = $1`, id)
-	return held, err
+	return held
 }

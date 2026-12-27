@@ -350,6 +350,21 @@ func TestASaveThatWaitedForALostRightIsRefusedAndEndsTheSession(t *testing.T) {
 	b.wantShown("second")
 }
 
+// The same for whoever takes the lock: what was asked before the wait does not count.
+func TestATakeoverThatWaitedForALostRightIsRefused(t *testing.T) {
+	b := newBoardSetup(t)
+	token := b.take(b.owner)
+	tx, pid := b.holdPage()
+	call := b.editor.later("POST", b.path+"/lock", map[string]any{"takeover": true})
+	b.blockedBy(pid)
+	b.onlyOwnerEdits(tx)
+	commit(t, tx)
+	if got := <-call; got.status != http.StatusForbidden {
+		t.Fatalf("got %+v", got)
+	}
+	b.save(b.owner, token, "second")
+}
+
 func TestARenameDuringASessionKeepsItsSaves(t *testing.T) {
 	b := newBoardSetup(t)
 	token := b.take(b.editor)
@@ -389,7 +404,7 @@ func TestABoardWhoseSweepFailsHoldsUpNoOther(t *testing.T) {
 	b.addBoard()
 	b.save(b.editor, b.take(b.editor), "second")
 	b.lapse()
-	b.sql(`UPDATE page_versions SET document = '{"type": "doc", "content": 7}' WHERE page_id = $1`, broken)
+	b.sql(`UPDATE whiteboard_working SET latest_waits_for = '[{"picture": 7}]' WHERE page_id = $1`, broken)
 	if err := b.app.Pages().SweepWhiteboards(t.Context()); err == nil {
 		t.Fatal("the sweep keeps its failure to itself")
 	}
