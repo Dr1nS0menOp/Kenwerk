@@ -65,6 +65,13 @@ export function TrashView({ spaceKey }: { spaceKey: string }) {
     await client.invalidateQueries({ queryKey: ['trash', space?.id] });
     await client.invalidateQueries({ queryKey: ['tree', space?.id] });
   };
+  // What went wrong with an earlier action says nothing about the next one.
+  const act = (action: () => void) => {
+    restore.reset();
+    purge.reset();
+    bulk.reset();
+    action();
+  };
   const restore = useMutation({
     mutationFn: (id: string) => api.post(`/trash/${id}/restore`),
     onSettled: refresh,
@@ -72,10 +79,12 @@ export function TrashView({ spaceKey }: { spaceKey: string }) {
   const purge = useMutation({ mutationFn: (id: string) => api.del(`/trash/${id}`), onSettled: refresh });
   const bulk = useMutation({
     mutationFn: (action: 'restore' | 'purge') =>
-      api.post(`/spaces/${space?.id}/trash/bulk`, { action, ids: picked }),
+      api.post(`/spaces/${space?.id}/trash/bulk`, { action, ids: chosen }),
     onSuccess: () => setPicked([]),
     onSettled: refresh,
   });
+  // Only what the list still shows: a row restored by its own button, or filtered away, is chosen no more.
+  const chosen = picked.filter((id) => items.data?.items.some((item) => item.id === id));
   if (q.error) {
     return (
       <main id="main" className="plain reading">
@@ -94,17 +103,17 @@ export function TrashView({ spaceKey }: { spaceKey: string }) {
         search={{ label: t('trash.filter'), placeholder: t('trash.filter') }}
         sortParam="sort"
       />
-      {picked.length > 0 && (
+      {chosen.length > 0 && (
         <div className="row" role="group" aria-label={t('content.actions')}>
-          <span>{t('content.selected', { count: picked.length })}</span>
-          <button type="button" onClick={() => bulk.mutate('restore')}>
+          <span>{t('content.selected', { count: chosen.length })}</span>
+          <button type="button" onClick={() => act(() => bulk.mutate('restore'))}>
             {t('trash.restore')}
           </button>
           <ConfirmButton
             label={t('trash.purge')}
-            message={t('trash.confirmPurgeMany', { count: picked.length })}
+            message={t('trash.confirmPurgeMany', { count: chosen.length })}
             className="danger"
-            onConfirm={() => bulk.mutate('purge')}
+            onConfirm={() => act(() => bulk.mutate('purge'))}
           />
         </div>
       )}
@@ -114,7 +123,7 @@ export function TrashView({ spaceKey }: { spaceKey: string }) {
             <thead>
               <tr>
                 <th>
-                  <span className="visually-hidden">{t('history.pick')}</span>
+                  <span className="visually-hidden">{t('files.pick')}</span>
                 </th>
                 {heading('title', t('common.name'), BY_NAME)}
                 <th>{t('common.type')}</th>
@@ -145,12 +154,12 @@ export function TrashView({ spaceKey }: { spaceKey: string }) {
                     />
                   </td>
                   <td>{i.hidden ? t('trash.restricted') : i.title}</td>
-                  <td>{i.object_type}</td>
+                  <td>{t(`trash.type_${i.object_type}`)}</td>
                   <td>{i.deleted_by_name || t('common.unknown')}</td>
                   <td>{dates.moment(i.deleted_at)}</td>
                   <td>{dates.moment(i.purge_after)}</td>
                   <td className="row-actions">
-                    <button type="button" className="ghost" onClick={() => restore.mutate(i.id)}>
+                    <button type="button" className="ghost" onClick={() => act(() => restore.mutate(i.id))}>
                       {t('trash.restore')}
                     </button>
                     {!i.hidden && (
@@ -158,7 +167,7 @@ export function TrashView({ spaceKey }: { spaceKey: string }) {
                         label={t('trash.purge')}
                         message={t('trash.confirmPurge')}
                         className="danger"
-                        onConfirm={() => purge.mutate(i.id)}
+                        onConfirm={() => act(() => purge.mutate(i.id))}
                       />
                     )}
                   </td>
