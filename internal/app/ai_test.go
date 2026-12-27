@@ -443,6 +443,7 @@ func TestANewMasterKeySealsTheKeyOfTheAIAgain(t *testing.T) {
 	if after := k.check(false); !after.AllCurrent() {
 		t.Fatalf("after resealing: %+v", after)
 	}
+	w.e.sql("DELETE FROM ai_acceptances") // they hold on to the id
 	w.e.sql("UPDATE ai_connections SET id = gen_random_uuid()")
 	if moved := k.check(false); len(moved.Failures) != 1 {
 		t.Fatalf("a key moved to another connection must not open: %+v", moved.Failures)

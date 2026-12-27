@@ -48,7 +48,10 @@ test('with no AI, only a system administrator is asked to connect one, and is to
   await page.getByRole('menuitem', { name: 'Connect an AI', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${AI_SECTION}$`));
   await expect(page.getByText('Writing with an AI is an experimental part, and it is off')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Open Organising' })).toHaveAttribute('href', '/admin/organising');
+  await expect(page.getByRole('link', { name: 'Open Organising' })).toHaveAttribute(
+    'href',
+    '/admin/organising',
+  );
   expect((await page.request.get('/api/v1/ai')).status()).toBe(404);
 
   const email = `${unique('writer')}@example.com`;
@@ -80,7 +83,9 @@ test.describe('with the fake AI', () => {
     await login(page, email);
     const setup = await page.request.post('/api/v1/me/totp/begin', { data: { password: PASSWORD } });
     const { secret } = (await setup.json()) as { secret: string };
-    const confirmed = await page.request.post('/api/v1/me/totp/confirm', { data: { code: totpCode(secret) } });
+    const confirmed = await page.request.post('/api/v1/me/totp/confirm', {
+      data: { code: totpCode(secret) },
+    });
     const { recovery_codes: codes } = (await confirmed.json()) as { recovery_codes: string[] };
 
     await page.goto(AI_SECTION);
