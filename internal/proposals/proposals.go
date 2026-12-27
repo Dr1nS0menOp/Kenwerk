@@ -256,9 +256,18 @@ func spaceOfPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (uuid.UUID, e
 }
 
 // MoveToSpace keeps the rows of moved pages in step with the space they are in now; the move of a
-// page calls it in its own transaction.
+// page calls it in its own transaction, before it changes the comments. It locks the rows of all the pages
+// in the order of their ids first, as a store and a report do: an update alone locks in no fixed order.
 func MoveToSpace(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
-	_, err := tx.Exec(ctx, "UPDATE page_proposals SET space_id = $2 WHERE page_id = ANY($1)", pageIDs, spaceID)
+	rows, err := tx.Query(ctx, "SELECT id FROM page_proposals WHERE page_id = ANY($1) ORDER BY id FOR UPDATE", pageIDs)
+	if err != nil {
+		return err
+	}
+	held, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil || len(held) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE page_proposals SET space_id = $2 WHERE id = ANY($1)", held, spaceID)
 	return err
 }
 

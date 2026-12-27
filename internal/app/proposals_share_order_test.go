@@ -16,22 +16,22 @@ import (
 // lock on the page does not keep those two waiting, so the order must: nodes can differ for a while in
 // whether they have the editing service, when it is turned on or off.
 
-// unlockedProposals lists the proposals of a page that nobody holds a lock on, in the order of their ids.
-func (p turns) unlockedProposals() []string {
-	p.e.t.Helper()
+// unlockedProposals lists the proposals that nobody holds a lock on, in the order of their ids.
+func (e *env) unlockedProposals() []string {
+	e.t.Helper()
 	ctx := context.Background()
-	tx, err := p.e.app.Pool().Begin(ctx)
+	tx, err := e.app.Pool().Begin(ctx)
 	if err != nil {
-		p.e.t.Fatal(err)
+		e.t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, "SELECT id::text FROM page_proposals WHERE page_id = $1 ORDER BY id FOR UPDATE SKIP LOCKED", p.page)
+	rows, err := tx.Query(ctx, "SELECT id::text FROM page_proposals ORDER BY id FOR UPDATE SKIP LOCKED")
 	if err != nil {
-		p.e.t.Fatal(err)
+		e.t.Fatal(err)
 	}
 	free, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		p.e.t.Fatal(err)
+		e.t.Fatal(err)
 	}
 	return free
 }
@@ -54,7 +54,7 @@ func TestAPublishLocksTheProposalsItTouchesInTheOrderOfTheirIDs(t *testing.T) {
 	}
 	published := p.rejectsTheLast(proposing(first, middle), last.id)
 	p.e.blockedBy(pid)
-	if free := p.unlockedProposals(); !slices.Equal(free, []string{last.id}) {
+	if free := p.e.unlockedProposals(); !slices.Equal(free, []string{last.id}) {
 		t.Fatalf("while it waits for the middle proposal, the publish leaves %v unlocked, want only the last", free)
 	}
 	if err := tx.Rollback(t.Context()); err != nil {

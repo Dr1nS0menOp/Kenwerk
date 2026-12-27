@@ -4998,7 +4998,7 @@ mutate "a report that changes nothing is counted and audited" internal/proposals
 mutate "a decision is recorded without the space the page is in" internal/proposals/decisions.go \
   's.replace("space, err := spaceOfPage(ctx, tx, r.PageID)", "space, err := uuid.Nil, error(nil)")' $app -run '^TestADecisionAfterAMoveIsRecordedInTheNewSpace$'
 mutate "the rows of proposals stay in the old space after a move" internal/proposals/proposals.go \
-  's.replace("UPDATE page_proposals SET space_id = $2 WHERE page_id = ANY($1)", "UPDATE page_proposals SET space_id = space_id WHERE page_id = ANY($1)")' $app -run '^TestAMoveTakesEveryRowOfTheBranchAlong$'
+  's.replace("UPDATE page_proposals SET space_id = $2 WHERE id = ANY($1)", "UPDATE page_proposals SET space_id = COALESCE(space_id, $2) WHERE id = ANY($1)")' $app -run '^TestAMoveTakesEveryRowOfTheBranchAlong$'
 mutate "a store right after a decision undoes it" internal/proposals/proposals.go \
   's.replace("if r.decision == \x22\x22 || !r.staleDecision {", "if r.decision == \x22\x22 {")' $app -run '^TestAReportBeforeTheStoreThatSeesTheProposalLeaveMakesItAccepted$'
 mutate "a decision undone in the editor stays and credits its decider" internal/proposals/proposals.go \
@@ -5194,6 +5194,10 @@ mutate "older words come back without an audit entry" internal/proposals/proposa
   's.replace("if len(f.PutBack) > 0 {", "if false {")' $app -run '^TestAnAuthorHearsThatTheirOlderWordsCameBack$'
 mutate "only the audit log hears that older words came back" internal/proposals/proposals.go \
   's.replace("slices.Concat(f.dropped, f.PutBack)", "f.dropped")' $app -run '^TestAnAuthorHearsThatTheirOlderWordsCameBack$'
+mutate "a move takes the comments before the proposals" internal/pages/move.go \
+  's.replace("if err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {\n\t\treturn err\n\t}\n", "").replace("\t_, err := tx.Exec(ctx, `UPDATE trash_items", "\tif err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {\n\t\treturn err\n\t}\n\t_, err := tx.Exec(ctx, `UPDATE trash_items")' $app -run '^TestAMoveAnd(AReportOfDecisions|AStore)BothEnd$'
+mutate "a move locks the proposals of its pages in no fixed order" internal/proposals/proposals.go \
+  's.replace("WHERE page_id = ANY($1) ORDER BY id FOR UPDATE\", pageIDs)", "WHERE page_id = ANY($1) FOR UPDATE\", pageIDs)")' $app -run '^TestAMoveLocksTheProposalsOfAllItsPagesInTheOrderOfTheirIDs$'
 mutate "a publish goes back to a proposal below the one it holds" internal/pages/share_proposals.go \
   's.replace("if err := proposals.Hold(ctx, tx, h.pageID, touched); err != nil {\n\t\treturn err\n\t}", "_ = touched")' $app -run '^TestAPublishLocksTheProposalsItTouchesInTheOrderOfTheirIDs$'
 mutate "a publish takes the shared draft after the proposals" internal/pages/share_proposals.go \
