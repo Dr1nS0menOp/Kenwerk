@@ -6,7 +6,13 @@ import { createServer } from 'node:http';
 
 const PORT = 8090;
 const PIECE_EVERY_MS = 40;
-const ANSWER = ['# Release ', 'plan\n\n', 'First we test. ', '<img src=x onerror=alert(1)>', '\n\n## Then\n\nWe ship.'];
+const ANSWER = [
+  '# Release ',
+  'plan\n\n',
+  'First we test. ',
+  '<img src=x onerror=alert(1)>',
+  '\n\n## Then\n\nWe ship.',
+];
 
 /** What the tests ask back: the texts that came in, and how many callers left before the end. */
 const seen = { requests: [], left: 0 };

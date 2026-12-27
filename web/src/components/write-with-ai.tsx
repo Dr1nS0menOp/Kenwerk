@@ -45,7 +45,7 @@ function PageName({ id }: { id: string }) {
     queryFn: () => api.get<{ title: string }>(`/pages/${id}`),
     retry: false,
   });
-  if (page.isPending) return <>{t('common.loading')}</>;
+  if (page.isPending) return <>{t('app.loading')}</>;
   return <>{page.data?.title ?? t('picker.pageGone')}</>;
 }
 

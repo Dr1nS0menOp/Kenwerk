@@ -64,7 +64,10 @@ describe('the stream of the AI', () => {
   });
 
   it('fails with the words of the server when the AI failed', async () => {
-    answering(event('started', { cut_pages: [] }), event('error', { code: 'ai_timeout', message: 'Too long.' }));
+    answering(
+      event('started', { cut_pages: [] }),
+      event('error', { code: 'ai_timeout', message: 'Too long.' }),
+    );
     await expect(write().page).rejects.toMatchObject({ code: 'ai_timeout', message: 'Too long.' });
   });
 

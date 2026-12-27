@@ -277,6 +277,105 @@
         "x-scope": "access:share"
       }
     },
+    "/api/v1/admin/ai-connection": {
+      "delete": {
+        "operationId": "delete /api/v1/admin/ai-connection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      },
+      "get": {
+        "operationId": "get /api/v1/admin/ai-connection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:system_administrator scope:admin.settings:read classic:admin:read",
+        "x-classic-scope": "admin:read",
+        "x-scope": "admin.settings:read"
+      },
+      "put": {
+        "operationId": "put /api/v1/admin/ai-connection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      }
+    },
+    "/api/v1/admin/ai-connection/check": {
+      "post": {
+        "operationId": "post /api/v1/admin/ai-connection/check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:system_administrator scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/admin/ai-connection/switch": {
+      "put": {
+        "operationId": "put /api/v1/admin/ai-connection/switch",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      }
+    },
     "/api/v1/admin/analytics": {
       "get": {
         "operationId": "get /api/v1/admin/analytics",
@@ -4761,6 +4860,66 @@
         "x-ask": true,
         "x-classic-scope": "admin:write",
         "x-scope": "admin.automation:write"
+      }
+    },
+    "/api/v1/ai": {
+      "get": {
+        "operationId": "get /api/v1/ai",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "ai"
+        ],
+        "x-access": "authenticated scope:installation:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "installation:read"
+      }
+    },
+    "/api/v1/ai/acceptance": {
+      "put": {
+        "operationId": "put /api/v1/ai/acceptance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "ai"
+        ],
+        "x-access": "session-only authenticated scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/ai/write": {
+      "post": {
+        "operationId": "post /api/v1/ai/write",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "ai"
+        ],
+        "x-access": "authenticated scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
       }
     },
     "/api/v1/appearance": {

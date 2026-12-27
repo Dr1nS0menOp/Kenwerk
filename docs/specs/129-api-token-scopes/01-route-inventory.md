@@ -63,7 +63,7 @@ Paths are relative to `/api/v1`.
 | `DELETE /pages/{id}/public-link` | `page:share` | `content:share` | object:site.publish, ask |
 | `PUT /pages/{id}/public-link` | `page:share` | `content:share` | object:site.publish, ask |
 | `POST /pages/{id}/share` | `page:share` | `content:share` | object:page.view, ask |
-| `POST /ai/write` | `page:write`, and `page:read` with pages (D140) | `content:write` | authenticated |
+| `POST /ai/write` | `page:write` | `content:write` | authenticated; `page:read` as well when it names pages (D140) |
 | `POST /blocks/{kind}` | `page:write` | `content:write` | authenticated |
 | `POST /markdown/document` | `page:write` | `content:write` | authenticated |
 | `PUT /office/items/{id}/file` | `page:write` | `content:write` | object:page.edit |
