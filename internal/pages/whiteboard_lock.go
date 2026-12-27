@@ -229,6 +229,25 @@ func (s *Service) mayEditBoard(ctx context.Context, q db.Querier, c identity.Cal
 	return nil
 }
 
+// MayChangeWhiteboard refuses who has no business changing a board, before anything of the call is
+// read. The holder of the lock gets through without the right to edit: letting go needs only the
+// token, and the session of who lost the right ends in the call itself (D76). Every change asks
+// again under the lock of the page.
+func (s *Service) MayChangeWhiteboard(ctx context.Context, c identity.Caller, id uuid.UUID) error {
+	refused := s.mayReplaceBoard(ctx, c, id)
+	if _, expected := apperr.As(refused); !expected {
+		return refused
+	}
+	held, isHeld, err := heldBy(ctx, s.pool, id)
+	if err != nil {
+		return err
+	}
+	if isHeld && held.Holder.ID == c.UserID {
+		return nil
+	}
+	return refused
+}
+
 // extendLease renews the lock when the token is that of its holder and the lease still runs.
 func extendLease(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, token string) (time.Time, bool, error) {
 	var expires time.Time
@@ -244,12 +263,16 @@ func extendLease(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID
 // heldBy says who holds a board now. A lease that ran out holds nothing.
 func heldBy(ctx context.Context, q db.Querier, id uuid.UUID) (WhiteboardHolder, bool, error) {
 	var h WhiteboardHolder
-	err := q.QueryRow(ctx, `SELECT l.user_id, COALESCE(u.display_name, ''), l.taken_at, l.last_save_at
-		FROM whiteboard_locks l LEFT JOIN users u ON u.id = l.user_id
-		WHERE l.page_id = $1 AND l.expires_at > clock_timestamp()`, id).Scan(&h.Holder.ID, &h.Holder.Name, &h.TakenAt, &h.LastSavedAt)
+	err := q.QueryRow(ctx, `SELECT user_id, taken_at, last_save_at FROM whiteboard_locks
+		WHERE page_id = $1 AND expires_at > clock_timestamp()`, id).Scan(&h.Holder.ID, &h.TakenAt, &h.LastSavedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, false, nil
 	}
+	if err != nil {
+		return h, false, err
+	}
+	names, err := identity.DisplayNames(ctx, q, []uuid.UUID{h.Holder.ID})
+	h.Holder.Name = names[h.Holder.ID]
 	return h, err == nil, err
 }
 

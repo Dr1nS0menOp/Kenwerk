@@ -8935,7 +8935,13 @@ mutate "the holder of a whiteboard keeps drawing without the right" internal/pag
 mutate "who lost the right keeps the lock of a whiteboard" internal/pages/whiteboard_lock.go \
   's.replace("case refused != nil \x26\x26 holds:", "case refused != nil \x26\x26 holds \x26\x26 false:")' $app -run '^TestWhoLosesTheRightToEditLosesTheLock$'
 mutate "who may only view takes a whiteboard" internal/pages/whiteboard_lock.go \
-  's.replace("return p, s.mayEditBoard(ctx, tx, c, p)", "return p, nil")' $app -run '^TestATakeoverEndsTheOtherSessionWithAVersion$'
+  's.replace("return p, s.mayEditBoard(ctx, tx, c, p)", "return p, nil")' $app -run '^TestATakeoverThatWaitedForALostRightIsRefused$'
+mutate "a call about a whiteboard is read before the right is asked" internal/httpapi/handlers_whiteboards.go \
+  's.replace("if err := s.deps.Pages.MayChangeWhiteboard(r.Context(), s.caller(r), id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^(TestTheWriteRoutesOfAWhiteboardAskForTheRightBeforeTheBody|TestEveryObjectRouteIsProtected)$'
+mutate "a held whiteboard lets anyone past the first check" internal/pages/whiteboard_lock.go \
+  's.replace("if isHeld \x26\x26 held.Holder.ID == c.UserID {", "if isHeld {")' $app -run '^TestTheWriteRoutesOfAWhiteboardAskForTheRightBeforeTheBody$'
+mutate "who lost the right cannot let go of a whiteboard" internal/pages/whiteboard_lock.go \
+  's.replace("if isHeld \x26\x26 held.Holder.ID == c.UserID {", "if isHeld \x26\x26 false {")' $app -run '^(TestWhoLostTheRightToEditMayStillRelease|TestWhoLosesTheRightToEditLosesTheLock)$'
 mutate "a whiteboard has two holders" internal/pages/whiteboard_lock.go \
   's.replace("if isHeld \x26\x26 mode == takeWhenFree {", "if isHeld \x26\x26 mode < takeWhenFree {")' $app -run '^(TestOnePersonAtATimeHoldsAWhiteboard|TestOfTwoPeopleOnTwoNodesOneGetsTheLock)$'
 mutate "the token of a whiteboard is stored as it is" internal/pages/whiteboard_lock.go \
@@ -8965,7 +8971,7 @@ mutate "the sweep takes a whiteboard out of the trash" internal/pages/whiteboard
 mutate "a whiteboard is restored under the hands of an editor" internal/pages/whiteboard_version.go \
   's.replace("if err := refuseWhileHeld(ctx, tx, in.id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestARestoreIsRefusedUnderTheLockAndKeepsWhatWasUnsaved$'
 mutate "a restore asks for the right too early" internal/pages/whiteboard_version.go \
-  's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, in.id, permissions.PageEdit, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestARestoreThatWaitedMeetsWhatChanged$'
+  's.replace("c.UserID, in.id, permissions.PageEdit, uuid.Nil)", "c.UserID, in.id, permissions.ActionPageView, uuid.Nil)")' $app -run '^TestARestoreThatWaitedMeetsWhatChanged$'
 mutate "a removed version of a whiteboard comes back" internal/pages/whiteboard_version.go \
   's.replace("if !there {", "if !there \x26\x26 false {")' $app -run '^TestARestoreThatWaitedMeetsWhatChanged$'
 mutate "a restore shows a picture the scanner holds" internal/pages/whiteboard_version.go \

@@ -144,8 +144,7 @@ func (s *Service) addHidden(ctx context.Context, tx pgx.Tx, c identity.Caller, b
 		return err
 	}
 	if added.RowsAffected() == 0 {
-		_, err := tx.Exec(ctx, "INSERT INTO storage_deletions (object_key) VALUES ($1) ON CONFLICT DO NOTHING", f.key)
-		return err
+		return storage.QueueDeletion(ctx, tx, f.key)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
 		VALUES ($1, $2, 1, $3, $4, $5, $6, $7)`, ids.New(), id, f.key, f.sha256, f.size, f.contentType, c.UserID); err != nil {
@@ -157,15 +156,26 @@ func (s *Service) addHidden(ctx context.Context, tx pgx.Tx, c identity.Caller, b
 // forgetPictures removes the hidden files of pictures the board no longer shows, but for the
 // newest few.
 func forgetPictures(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, shown []string) error {
-	_, err := tx.Exec(ctx, `WITH old AS (
-			SELECT id FROM attachments WHERE page_id = $1 AND status = 'hidden' AND NOT (filename = ANY ($2))
-			ORDER BY created_at DESC, id DESC OFFSET $3
-		), queued AS (
-			INSERT INTO storage_deletions (object_key)
-			SELECT object_key FROM attachment_versions WHERE attachment_id IN (SELECT id FROM old) ON CONFLICT DO NOTHING
+	// The versions go with their file, but this one statement still sees them.
+	rows, err := tx.Query(ctx, `WITH forgotten AS (
+			DELETE FROM attachments WHERE id IN (
+				SELECT id FROM attachments WHERE page_id = $1 AND status = 'hidden' AND NOT (filename = ANY ($2))
+				ORDER BY created_at DESC, id DESC OFFSET $3) RETURNING id
 		)
-		DELETE FROM attachments WHERE id IN (SELECT id FROM old)`, pageID, pictureNames(shown), rememberedPictures)
-	return err
+		SELECT object_key FROM attachment_versions WHERE attachment_id IN (SELECT id FROM forgotten)`, pageID, pictureNames(shown), rememberedPictures)
+	if err != nil {
+		return err
+	}
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := storage.QueueDeletion(ctx, tx, key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BoardPictureStates answers, by its hash, what is known of pictures of a board: empty for one that
