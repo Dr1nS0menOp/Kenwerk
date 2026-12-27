@@ -357,3 +357,44 @@ test('the copy dialog shows the title the copy really gets', async ({ page }) =>
     'Below again',
   ]);
 });
+
+test('the trash forgets a row restored by its own button, and an error once the next action went well', async ({
+  page,
+}) => {
+  const space = await newSpace(page, 'Trash choices');
+  const parent = await publishedPage(page, space.id, 'Thrown parent', 'x', space.home_page_id);
+  const child = await publishedPage(page, space.id, 'Thrown child', 'x', parent);
+  for (const id of [child, parent])
+    expect((await page.request.delete(`/api/v1/pages/${id}`)).ok()).toBeTruthy();
+  await page.goto(`/spaces/${space.key}/trash`);
+  await page.getByRole('checkbox', { name: 'Select Thrown parent' }).check();
+  await page.getByRole('checkbox', { name: 'Select Thrown child' }).check();
+  await page
+    .getByRole('row', { name: /Thrown child/ })
+    .getByRole('button', { name: 'Restore' })
+    .click();
+  await expect(page.getByRole('alert')).toContainText('The parent of this page is in the trash');
+  await page
+    .getByRole('row', { name: /Thrown parent/ })
+    .getByRole('button', { name: 'Restore' })
+    .click();
+  await expect(page.getByRole('row', { name: /Thrown parent/ })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const chosen = page.getByRole('group', { name: 'Actions on the selection' });
+  await expect(chosen).toContainText('1 selected');
+  await chosen.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByRole('row', { name: /Thrown child/ })).toHaveCount(0);
+  await expect(chosen).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('the trash names what it holds in words, and its boxes for what they do', async ({ page }) => {
+  const space = await newSpace(page, 'Trash words');
+  const id = await publishedPage(page, space.id, 'Thrown page', 'x', space.home_page_id);
+  expect((await page.request.delete(`/api/v1/pages/${id}`)).ok()).toBeTruthy();
+  await page.goto(`/spaces/${space.key}/trash`);
+  await expect(
+    page.getByRole('row', { name: /Thrown page/ }).getByRole('cell', { name: 'Page', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Select', exact: true })).toBeAttached();
+});
