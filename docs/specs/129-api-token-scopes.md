@@ -493,6 +493,12 @@ Decided on the product owner's behalf on 2026-12-25 while building TK4, may be o
 - **D98. The screens of tokens and of consent read `GET /scopes` once per visit** (section 13 budgets the dialog only). It reads nothing from the database.
 - **D99. The dialog Create token is the wide one in both styles,** so it does not change size when the style changes.
 
+Decided on the product owner's behalf on 2026-12-27 while building CR4 of spec 127, may be overruled:
+
+- **D140. `POST /ai/write` needs `page:write`, and `page:read` as well when it names pages.** It makes a page, and with `pages` it also reads some, and a scope to write says nothing about reading (D10). The second scope is checked in the handler, before anything is reserved or sent. `GET /ai` needs `installation:read`: it answers whether an AI can be used and its name, and nothing of a page.
+- **D141. Accepting the notice takes no credential.** `PUT /ai/acceptance` has the scope `none` and is on the never list of MCP: a person agrees that their text leaves the installation, and a token or an assistant cannot agree for them. A token can use the AI only after its owner accepted.
+- **D142. The connection follows the other connections.** Reading it is `admin.settings:read`; changing, removing and switching it is `admin.settings:write` with the approval of a person; the check sends a request to the outside on the administrator's word, so it is session only with the scope `none`, as the check of a Nextcloud.
+
 ## Questions for the product owner
 1. **Is "classic" today's thirteen scopes (`content:read` and so on), or should it be fewer and broader, such as read, write and admin?** Recommendation: today's thirteen (D1). They are already the broad style, every existing token keeps its exact meaning, and a smaller set cannot represent today's tokens without changing what they reach. The four words read, write, export and admin keep working for old tokens.
 2. **Should a granular token gain new scopes when Kenwerk grows?** Recommendation: no (D6). Granular means exactly what was ticked; classic is the style that grows. This is what makes granular safe for a robot that should never do more next year.
