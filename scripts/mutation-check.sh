@@ -8921,6 +8921,12 @@ mutate_web "a text can carry subscript twice" src/components/editor/marks.ts \
   's.replace("name: \x27subscript\x27,\n  excludes: \x27subscript superscript\x27", "name: \x27subscript\x27,\n  excludes: \x27superscript\x27")' src/components/editor/proposals.test.ts
 mutate_web "a text can carry superscript twice" src/components/editor/marks.ts \
   's.replace("name: \x27superscript\x27,\n  excludes: \x27subscript superscript\x27", "name: \x27superscript\x27,\n  excludes: \x27subscript\x27")' src/components/editor/proposals.test.ts
+mutate_collab "a failed store waits until someone types again" retry.mjs \
+  's.replace("if (canStillSucceed(error)) payload.instance.storeDocumentHooks(payload.document, payload);", "")' retry.test.mjs
+mutate_collab "a busy API ends the tries of a store" retry.mjs \
+  's.replace("error.status >= 500", "error.status > 503")' retry.test.mjs
+mutate_collab "a store of a page that is gone is tried for ever" retry.mjs \
+  's.replace("if (canStillSucceed(error)) ", "")' retry.test.mjs
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

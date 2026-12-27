@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: text lost after a store that failed while editing together (wave FX35)
+- When the application was busy or away for a moment, the editing service did not save the shared draft again until someone typed. If everyone left first, what was typed since the last save was lost. The service now tries again until it is saved, and keeps the text in memory until then
+- Upgrade impact: none. Update the editing service to get this
+
 ### Fixed: publishing proposals while the editing service is turned on or off (wave FX34)
 - With several nodes, while some have the editing service and others not yet, publishing a text with proposals could collide with a decision about them, or with the editing service saving the same page, and one of the two failed with an error. Now one waits for the other
 - Upgrade impact: none
