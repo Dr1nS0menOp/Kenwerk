@@ -9,7 +9,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Readers see each save at once. The saves of one editing session become one version, and a long session makes one every half hour
 - An API token can replace the drawing of a board, or add notes, texts, shapes, containers and connectors to it in a simple form. MCP gains the tool `add_to_whiteboard`. While someone edits the board such a change is refused, and the answer names who that is
 - With the virus scanner on, a picture placed on a board is scanned first. Until it passes, readers keep the save before it
-- Upgrade impact: two migrations that only add; nodes of the previous release keep running
+- Upgrade impact: three migrations that only add; nodes of the previous release keep running
 
 ### Fixed: text lost in a code block (wave FX40)
 - When you emptied a code block with Backspace or Delete and typed on, the new text was on the screen but was not saved: publishing kept only what was there before. The same could happen while a colleague had their cursor in the block, and Backspace could then also take text from the paragraph above. The text is now saved, and stays in its block. This happened in Chromium, Firefox and WebKit
