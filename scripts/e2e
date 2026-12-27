@@ -7,6 +7,7 @@
 #   E2E_COLLAB=1 scripts/e2e collab.spec.ts    with the service for editing together
 #   E2E_DRAWING=1 scripts/e2e drawing-service.spec.ts
 #                               with the real draw.io, on the settings of deploy/drawing/drawio.env
+#   E2E_AI=1 scripts/e2e ai-writing.spec.ts    with the fake AI of web/e2e/fake-ai.mjs
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose=(docker compose -f compose.dev.yaml)
@@ -16,21 +17,34 @@ DRAWIO_IMAGE=jgraph/drawio:32.8.0@sha256:c1f97fa58e3340b4ef6be808b64cbd112aa1e43
 # The browser of the tests, and draw.io below, before anything starts from them.
 bash scripts/pull-images.sh "$(awk '$1 == "image:" && $2 ~ /playwright/ {print $2}' compose.dev.yaml)"
 
-drawio=""
+# The services a run asks for besides the application, removed when it ends.
+beside=()
+trap 'for name in ${beside[@]+"${beside[@]}"}; do docker rm -f "$name" >/dev/null; done' EXIT
+dev=$("${compose[@]}" ps -q dev)
+# On the network of the development containers, where the browser of the tests finds them by
+# name: another host than the wiki, as a real installation has it.
+network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$dev" | awk '{print $1}')
+
 if [ -n "${E2E_DRAWING:-}" ]; then
   bash scripts/pull-images.sh "$DRAWIO_IMAGE"
-  # On the network of the development containers, where the browser of the tests finds it by
-  # name: another origin than the wiki, as a real installation has it.
-  network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' \
-    "$("${compose[@]}" ps -q dev)" | awk '{print $1}')
   drawio="$network-drawio"
   docker rm -f "$drawio" >/dev/null 2>&1 || true
-  trap 'docker rm -f "$drawio" >/dev/null' EXIT
+  beside+=("$drawio")
   docker run -d --name "$drawio" --network "$network" --network-alias drawio \
     --env-file deploy/drawing/drawio.env "$DRAWIO_IMAGE" >/dev/null
 fi
+if [ -n "${E2E_AI:-}" ]; then
+  fake_ai="$network-fake-ai"
+  docker rm -f "$fake_ai" >/dev/null 2>&1 || true
+  beside+=("$fake_ai")
+  # The image of the development container has the Node this needs, so nothing else is pulled.
+  docker run -d --name "$fake_ai" --network "$network" --network-alias fake-ai \
+    -v "$PWD/web/e2e/fake-ai.mjs:/fake-ai.mjs:ro" --entrypoint node \
+    "$(docker inspect -f '{{.Image}}' "$dev")" /fake-ai.mjs >/dev/null
+fi
 
-"${compose[@]}" exec -T -e E2E_COLLAB="${E2E_COLLAB:-}" -e E2E_DRAWING="${E2E_DRAWING:-}" dev sh -s <<'EOF'
+"${compose[@]}" exec -T -e E2E_COLLAB="${E2E_COLLAB:-}" -e E2E_DRAWING="${E2E_DRAWING:-}" -e E2E_AI="${E2E_AI:-}" \
+  dev sh -s <<'EOF'
 set -e
 cd /work/web && npx vite build >/dev/null
 cd /work && CGO_ENABLED=0 go build -o /tmp/kenwerk ./cmd/kenwerk
@@ -70,6 +84,15 @@ if [ -n "$E2E_DRAWING" ]; then
   done
   curl -sf -o /dev/null http://drawio:8080/ || { echo 'draw.io did not start'; exit 1; }
 fi
+if [ -n "$E2E_AI" ]; then
+  # The fake AI has a private address and speaks plain http, as a model on the own network may.
+  echo 'export KENWERK_OUTWARD_ALLOW_PRIVATE=true' >>/tmp/e2e-env
+  for i in $(seq 1 50); do
+    curl -sf -o /dev/null http://fake-ai:8090/seen && break
+    sleep 0.2
+  done
+  curl -sf -o /dev/null http://fake-ai:8090/seen || { echo 'the fake AI did not start'; exit 1; }
+fi
 . /tmp/e2e-env
 echo 'correct horse battery staple' | /tmp/kenwerk user create-admin --email admin@example.com --name Admin >/dev/null
 # Every experimental part on (spec 069), so each suite tests the part itself; turning
@@ -103,7 +126,7 @@ EOF
 
 status=0
 # The tests of editing together fail rather than skip when the run asked for the service.
-"${compose[@]}" --profile e2e run --rm -T -e E2E_COLLAB="${E2E_COLLAB:-}" -e E2E_DRAWING="${E2E_DRAWING:-}" \
+"${compose[@]}" --profile e2e run --rm -T -e E2E_COLLAB="${E2E_COLLAB:-}" -e E2E_DRAWING="${E2E_DRAWING:-}" -e E2E_AI="${E2E_AI:-}" \
   e2e npx playwright test "$@" || status=$?
 "${compose[@]}" exec -T dev sh -c 'kill "$(cat /tmp/e2e.pid)" 2>/dev/null; [ -f /tmp/collab.pid ] && kill "$(cat /tmp/collab.pid)" 2>/dev/null; rm -f /tmp/collab.pid; grep -iE "panic|\"level\":\"ERROR\"" /tmp/e2e.log | head -20; true' || true
 exit "$status"

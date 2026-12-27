@@ -45,7 +45,7 @@ export type AdminWidth = 'column' | 'full';
 /** The experimental parts that hide a section while they are off (spec 069, D8). */
 type ExperimentalPart = keyof Pick<
   Capabilities,
-  'automation' | 'bundles' | 'header_footer' | 'security_overview' | 'virus_scanner' | 'nextcloud'
+  'automation' | 'bundles' | 'header_footer' | 'security_overview' | 'virus_scanner' | 'nextcloud' | 'ai'
 >;
 
 export type AdminIcon = (props: { size?: number }) => ReactElement;
@@ -143,6 +143,14 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'export', group: 'admin-security', width: 'column', doc: 'operations/public-sites.md' },
   { id: 'outgoing', group: 'admin-security', width: 'column', doc: ADMIN_GUIDE },
   { id: 'assistants', group: 'admin-security', width: 'column', doc: 'operations/mcp.md' },
+  // The AI Kenwerk itself asks, beside the assistants that ask Kenwerk (spec 127, PLT-185).
+  {
+    id: 'ai-model',
+    group: 'admin-security',
+    width: 'column',
+    experimental: 'ai',
+    doc: 'operations/ai-model.md',
+  },
   {
     id: 'virus-scanner',
     group: 'admin-security',
