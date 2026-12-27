@@ -134,6 +134,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When you emptied a code block with Backspace or Delete and typed on, the new text was on the screen but was not saved: publishing kept only what was there before. The same could happen while a colleague had their cursor in the block, and Backspace could then also take text from the paragraph above. The text is now saved, and stays in its block. This happened in Chromium, Firefox and WebKit
 - Upgrade impact: none
 
+### Added: an assistant can go through the proposals of a page (wave SG6, part C)
+- Assistants get three tools: `list_proposals`, `get_page_with_proposals`, which gives the text without the open proposals and with all of them accepted, and `decide_proposals`, which accepts and rejects proposals by their ids. Deciding waits for the approval of its person
+- Upgrade impact: none. The tools work only where Suggest mode is on
+
 ### Added: a script or an assistant accepts and rejects proposals (wave SG6, part B)
 - `POST /api/v1/pages/{id}/proposals/decisions` now also works without a browser: the server changes the text and records who decided. All named proposals are decided or none. While somebody has the page open in the editor nothing changes, and the answer says so
 - An assistant always asks first. Its person sees how many proposals it wants to accept and reject, and approves that in Kenwerk

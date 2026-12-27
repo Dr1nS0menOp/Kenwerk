@@ -87,8 +87,8 @@ The MCP tools, by the granular scope of the routes they call:
 
 | Tools | Granular scope |
 |---|---|
-| `get_page`, `get_page_version`, `search`, `list_page_versions`, `compare_versions`, `recent_pages`, `feed`, `read_whiteboard`, `read_office_document`, `list_office_versions` | `page:read` |
-| `create_page`, `rename_page`, `move_page`, `copy_page`, `restore_version`, `create_office_document`, `upload_office_version`, `add_to_whiteboard` | `page:write` |
+| `get_page`, `get_page_version`, `search`, `list_page_versions`, `compare_versions`, `recent_pages`, `feed`, `read_whiteboard`, `read_office_document`, `list_office_versions`, `list_proposals`, `get_page_with_proposals` | `page:read` |
+| `create_page`, `rename_page`, `move_page`, `copy_page`, `restore_version`, `create_office_document`, `upload_office_version`, `add_to_whiteboard`, `decide_proposals` | `page:write` |
 | `update_page` | `page:read`, `page:write` |
 | `delete_page`, `archive_page` | `page:delete` |
 | `list_comments` / `add_comment`, `resolve_comment`, `reopen_comment` / `delete_comment` | `comment:read` / `comment:write` / `comment:delete` |

@@ -10158,6 +10158,12 @@ mutate "any answer of the service counts as a draft" internal/collab/service_cli
   's.replace("if d.Kind != kindDraft || !known {", "if false \x26\x26 !known {")' $app -run '^TestAServiceThatCannotDecideIsSaidToBeUnreachable$'
 mutate "a draft that repeats a version stays hidden from the server" internal/httpapi/handlers_collab.go \
   's.replace("if r.URL.Query().Get(\"hidden\") == \"true\" {", "if false {")' $app -run '^TestTheServerReplacesADraftThatOnlyRepeatsAVersion$'
+mutate "a tool that rejects proposals does not say it takes something away" internal/mcp/tools.go \
+  's.replace("identity.ClassRisky) }) || t.destructive", "identity.ClassRisky) })")' ./internal/mcp/ -run '^TestToolsThatDeleteOrReachOutsideSayTheyAreDestructive$'
+mutate "a tool shows two texts of different moments as one page" internal/mcp/catalogue_proposals.go \
+  's.replace("if now.StoredAt != proposed.StoredAt {", "if false {")' ./internal/mcp/ -run '^TestTwoTextsOfDifferentMomentsAreNotShownBesideEachOther$'
+mutate "a person does not read why an assistant wants to decide" internal/mcp/catalogue_proposals.go \
+  's.replace(", Reason: a.text(\"reason\")", "")' ./internal/mcp/ -run '^TestDecidingNamesTheProposalsAndSaysWhy$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
