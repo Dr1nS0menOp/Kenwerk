@@ -48,6 +48,8 @@ type Error struct {
 	Denied  *Denied
 	// Fields names each field of a form that was refused, when the failure is about fields.
 	Fields []FieldProblem
+	// Details are facts beside the message that a client shows or acts on, such as who holds a lock.
+	Details map[string]any
 }
 
 // InvalidFields means some fields of a form were refused, each named with why.

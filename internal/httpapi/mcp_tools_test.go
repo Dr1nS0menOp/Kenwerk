@@ -64,7 +64,8 @@ func marksOf(i mcp.ToolInfo) string {
 func addedSinceTK3(frozen []frozenTool) []frozenTool {
 	after := slices.IndexFunc(frozen, func(f frozenTool) bool { return f.name == "create_page" })
 	readBoard := frozenTool{name: "read_whiteboard", marks: "read", scopes: []string{"content:read"}}
-	frozen = slices.Insert(frozen, after+1, readBoard)
+	addToBoard := frozenTool{name: "add_to_whiteboard", scopes: []string{"content:write"}}
+	frozen = slices.Insert(frozen, after+1, readBoard, addToBoard)
 	beforeAPI := slices.IndexFunc(frozen, func(f frozenTool) bool { return f.name == "describe_api" })
 	return slices.Insert(frozen, beforeAPI,
 		frozenTool{name: "create_office_document", scopes: []string{"content:write"}},

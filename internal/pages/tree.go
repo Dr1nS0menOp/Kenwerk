@@ -293,7 +293,7 @@ func (s *Service) copyOne(ctx context.Context, tx pgx.Tx, c identity.Caller, p P
 	if err := s.copyRefused(ctx, tx, p, plan.spaceID); err != nil {
 		return Page{}, err
 	}
-	doc, err := currentDocument(ctx, tx, p)
+	doc, err := readersDocument(ctx, tx, p)
 	if err != nil {
 		return Page{}, err
 	}
