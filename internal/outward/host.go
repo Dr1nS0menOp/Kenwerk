@@ -41,7 +41,7 @@ func (s *Service) ConnectionTarget(address string, internal bool) (*url.URL, err
 		return nil, errOwnOrigin()
 	}
 	if !s.schemeAllowed(u.Scheme, internal) {
-		return nil, apperr.Invalid("The address starts with https://. Plain http is only for a Nextcloud on the internal " +
+		return nil, apperr.Invalid("The address starts with https://. Plain http is only for a server on the internal " +
 			"network of an instance whose operator allows private networks.")
 	}
 	host, err := canonicalHost(u.Hostname())
@@ -100,6 +100,17 @@ func (s *Service) connection(base *url.URL, internal bool) connection {
 		host = ""
 	}
 	return connection{o: s.options, scheme: base.Scheme, hostPort: net.JoinHostPort(host, portOf(base)), internal: internal}
+}
+
+// SameServer says whether two addresses reach the same server: scheme, host and port. A path that
+// changes keeps the server; another server never gets the secret of a connection (spec 127, D50, D86).
+func SameServer(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return ua.Scheme == ub.Scheme && strings.EqualFold(ua.Hostname(), ub.Hostname()) && portOf(ua) == portOf(ub)
 }
 
 // portOf is the port of an address, or the normal one of its scheme.
