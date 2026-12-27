@@ -1002,8 +1002,11 @@ table {
   border-collapse: collapse;
 }
 
-/* A wide table of the app scrolls in its own box, so the screen never runs past its edge. */
+/* A wide table of the app scrolls in its own box, so the screen never runs past its edge.
+   The words only a screen reader hears are placed absolutely: without a position of its own the box
+   would not hold them, and those of a column out of view made the whole page scroll sideways. */
 .table-box {
+  position: relative;
   max-inline-size: 100%;
   margin-block: var(--space-3);
   overflow-x: auto;

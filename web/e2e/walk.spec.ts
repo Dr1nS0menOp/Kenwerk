@@ -388,6 +388,29 @@ test('the trash forgets a row restored by its own button, and an error once the 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('a table with a column out of view does not make a phone scroll the whole page', async ({ page }) => {
+  const space = await newSpace(page, 'Narrow tables');
+  const gone = await publishedPage(page, space.id, 'Thrown away', 'x', space.home_page_id);
+  expect((await page.request.delete(`/api/v1/pages/${gone}`)).ok()).toBeTruthy();
+  await page.setViewportSize(PHONE);
+  await page.goto(`/spaces/${space.key}/trash`);
+  await expect(page.locator('main table')).toBeVisible();
+  expect(await scrollsSideways(page)).toBe(false);
+});
+
+test('the names of spaces stay readable in the directory on a phone', async ({ page }) => {
+  await newSpace(page, 'Readable names');
+  await page.setViewportSize(PHONE);
+  await page.goto('/spaces?q=Readable%20names');
+  const link = page.locator('main table').getByRole('link', { name: 'Readable names' }).first();
+  await expect(link).toBeVisible();
+  // One line, or two when the room is short, and never a letter per line.
+  const lines = await link.evaluate((e) => {
+    return e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight);
+  });
+  expect(Math.round(lines)).toBeLessThanOrEqual(2);
+});
+
 test('the trash names what it holds in words, and its boxes for what they do', async ({ page }) => {
   const space = await newSpace(page, 'Trash words');
   const id = await publishedPage(page, space.id, 'Thrown page', 'x', space.home_page_id);

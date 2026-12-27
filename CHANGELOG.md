@@ -9,6 +9,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - **Moving several pages** to another space no longer keeps a parent chosen in the first space, which made every move fail
 - **Copying a page** closes its dialog. It stayed open over the copy, so a second click copied the copy. The dialog also shows the title the copy gets, "Copy of" and the title
 - **The trash** no longer counts a page as selected after you restored it with its own button, and forgets an earlier error when the next action goes well. It names what it holds in words
+- **On a phone,** Trash and Automation no longer scroll the whole screen sideways, and All spaces no longer prints names one letter to a line
 - Upgrade impact: none
 
 ### Checks that do not fail when a download does (wave CI5)
