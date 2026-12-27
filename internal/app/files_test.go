@@ -54,6 +54,35 @@ func TestFileVersionsCanBeRestoredAndRemovedByThoseWhoMay(t *testing.T) {
 	}
 }
 
+// The page tells the browser who may delete any file, so an old version can be offered to
+// whoever may remove it and to nobody else. The right to delete your own files is not enough,
+// not even on a page of your own.
+func TestAPageSaysWhoMayDeleteAnyFile(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	editor := e.user("editor@example.com", identity.PermUseProduct)
+	viewer := e.user("viewer@example.com", identity.PermUseProduct)
+	space, _ := owner.space("ENG")
+	owner.grant(space, "user", editor.id, permissions.TemplateEditor)
+	owner.grant(space, "user", viewer.id, permissions.TemplateViewer)
+	page := editor.page(space, nil, "P", "x")
+	file := owner.file(page, "a.txt", "first")
+	owner.file(page, "a.txt", "second")
+
+	for name, person := range map[string]struct {
+		user *user
+		may  bool
+	}{"owner": {owner, true}, "editor": {editor, false}, "viewer": {viewer, false}} {
+		can := person.user.ok("GET", "/api/v1/pages/"+page, nil)["can"].(map[string]any)
+		if got := can[permissions.AttachmentDeleteAny]; got != person.may {
+			t.Errorf("%s: may delete any file is %v, want %v", name, got, person.may)
+		}
+	}
+	// What the page says is what the server does.
+	editor.want(403, "DELETE", "/api/v1/attachments/"+file+"/versions/1", nil)
+	viewer.want(403, "DELETE", "/api/v1/attachments/"+file+"/versions/1", nil)
+	owner.want(204, "DELETE", "/api/v1/attachments/"+file+"/versions/1", nil)
+}
 func TestRenameKeepsTheFileAndRefusesATakenName(t *testing.T) {
 	e := newEnv(t)
 	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
