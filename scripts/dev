@@ -8,7 +8,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 compose=(docker compose -f compose.dev.yaml)
 case "${1:-}" in
-  up) exec "${compose[@]}" up -d --build --wait ;;
+  up)
+    bash scripts/pull-images.sh --from compose.dev.yaml --from Dockerfile.dev
+    exec "${compose[@]}" up -d --build --wait
+    ;;
   down) exec "${compose[@]}" down ;;
   "") echo "usage: scripts/dev up|down|<command>" >&2; exit 2 ;;
   *) exec "${compose[@]}" exec -T dev "$@" ;;

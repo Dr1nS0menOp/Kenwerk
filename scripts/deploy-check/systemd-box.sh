@@ -21,6 +21,7 @@ trap cleanup EXIT
 
 # start_box starts the machine and waits until systemd has started what it starts at boot.
 start_box() {
+  bash scripts/pull-images.sh "$DEBIAN_IMAGE"
   docker build -q -t "$box_image" - >/dev/null <<DOCKERFILE
 FROM $DEBIAN_IMAGE
 # The image forbids starting services while packages install (policy-rc.d), which a machine

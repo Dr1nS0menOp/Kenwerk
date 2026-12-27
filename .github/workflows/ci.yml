@@ -128,6 +128,8 @@ jobs:
       # A spec file in no group of the job "e2e-shard", or in two, fails here within a minute.
       - name: every end-to-end spec is in exactly one group
         run: make e2e-shards
+      - name: a failed image pull is tried again only when that can help
+        run: bash scripts/pull-images-test.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -373,15 +375,21 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A registry that is down for a moment does not end the run. The base of the
+      # PDF helper is pulled anew, as docker build --pull did.
+      - name: the base images
+        run: |
+          bash scripts/pull-images.sh --from Dockerfile --from collab/Dockerfile
+          bash scripts/pull-images.sh --fresh --from deploy/pdf/Dockerfile
       - name: build image
         run: docker build -t kenwerk:ci .
       - name: build the image of the backup service (spec 054)
         run: docker build --target backup -t kenwerk-backup:ci .
       - name: build the image of the service for editing together
         run: docker build -t kenwerk-collab:ci collab
-      # --pull and the nightly run take Debian's newest updates, as the weekly image does.
+      # Every run and the nightly one take Debian's newest updates, as the weekly image does.
       - name: build the image of the helper for PDF files and office previews
-        run: docker build --pull -t kenwerk-pdf:ci deploy/pdf
+        run: docker build -t kenwerk-pdf:ci deploy/pdf
       # Every image the reference installation runs is scanned, not only the app (spec 067).
       # Grype, through anchore/scan-action (wave DR1): fails on a High or Critical finding that
       # has a fix (--fail-on high --only-fixed), as Trivy did with ignore-unfixed. Grype is
@@ -477,6 +485,7 @@ jobs:
           params="$params --o:fetch_update_check=0 --o:storage.wopi[@allow]=false"
           params="$params --o:security.enable_macros_execution=false --o:per_document.limit_convert_secs=60"
           params="$params --o:per_document.limit_load_secs=60 --o:home_mode.enable=true --o:mount_jail_tree=false"
+          bash scripts/pull-images.sh "$COLLABORA_IMAGE"
           docker run -d --name collabora -p 127.0.0.1:9980:9980 --read-only \
             --tmpfs /tmp:uid=1001,gid=1001,size=512m \
             --tmpfs /opt/cool/child-roots:uid=1001,gid=1001,exec,size=512m \
@@ -510,6 +519,7 @@ jobs:
           cp .zap/rules.tsv "$zap/rules.tsv"
           # The image runs as the user zap, who writes the reports into this folder.
           chmod a+w "$zap"
+          bash scripts/pull-images.sh "$ZAP_IMAGE"
           scan() {
             docker run --rm --network host -v "$zap:/zap/wrk:rw" "$ZAP_IMAGE" \
               zap-baseline.py -t http://localhost:8080 -c rules.tsv -a \
@@ -680,6 +690,7 @@ jobs:
           exit 1
       - name: the .deb installs on Debian and the .rpm on Fedora
         run: |
+          bash scripts/pull-images.sh debian:12 fedora:41
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c \
             'dpkg -i /dist/*_amd64.deb && id kenwerk && id kenwerk-worker && test -d /var/lib/kenwerk-backups &&
              test -f /usr/lib/systemd/system/kenwerk-worker.service && kenwerk version'

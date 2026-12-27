@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Checks that do not fail when a download does (wave CI5)
+- A container image that cannot be pulled because the network or the registry failed is tried again. A wrong digest still fails at once
+- Nothing you use changes, except that `scripts/dev up` pulls the images it needs first. Upgrade impact: none
+
 ### The nightly check of the frontend tests runs again (wave CI4)
 - The Stryker run of the frontend ended after its first test run, without trying a single change, while the job reported success. One test file read a file of the repository by a path that does not exist in the copy Stryker works in
 - Nothing you use changes. Upgrade impact: none

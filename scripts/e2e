@@ -13,8 +13,12 @@ compose=(docker compose -f compose.dev.yaml)
 # The draw.io the guide names, pinned by digest (spec 115, D8).
 DRAWIO_IMAGE=jgraph/drawio:32.8.0@sha256:c1f97fa58e3340b4ef6be808b64cbd112aa1e433fcf8e6c66f32606fbb4efcc0
 
+# The browser of the tests, and draw.io below, before anything starts from them.
+bash scripts/pull-images.sh "$(awk '$1 == "image:" && $2 ~ /playwright/ {print $2}' compose.dev.yaml)"
+
 drawio=""
 if [ -n "${E2E_DRAWING:-}" ]; then
+  bash scripts/pull-images.sh "$DRAWIO_IMAGE"
   # On the network of the development containers, where the browser of the tests finds it by
   # name: another origin than the wiki, as a real installation has it.
   network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' \

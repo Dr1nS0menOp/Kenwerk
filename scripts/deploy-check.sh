@@ -118,6 +118,7 @@ apart() {
 check_helm_helpers() {
   step "Helm chart: the optional helpers run apart"
   local out
+  bash scripts/pull-images.sh "$PYTHON_IMAGE"
   grep -qxF "$(grep '^PyYAML==' scripts/deploy-check/pyyaml.txt)" scripts/deploy-check/cfn-lint.txt ||
     fail "pyyaml.txt and cfn-lint.txt pin different PyYAML"
   grep -q 'kenwerk.io/optional-service' <<<"$(render)" && fail "a helper runs without being asked for"
@@ -187,6 +188,7 @@ check_helm_worker() {
 kenwerk_binary() {
   [ -n "${KENWERK_BINARY:-}" ] && return 0
   local built=$tools/kenwerk
+  bash scripts/pull-images.sh "$GO_IMAGE" || return 1
   docker run --rm -v "$root:/src:ro" -v "$tools:/out" -w /src -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
     -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod \
     "$GO_IMAGE" go build -trimpath -o /out/kenwerk ./cmd/kenwerk || return 1
@@ -263,6 +265,7 @@ check_azure() {
 
 check_aws() {
   step "AWS: cfn-lint"
+  bash scripts/pull-images.sh "$PYTHON_IMAGE"
   docker run --rm -v "$root/deploy/aws:/templates:ro" -v "$root/scripts/deploy-check:/check:ro" "$PYTHON_IMAGE" sh -c '
     pip install -q --root-user-action=ignore --disable-pip-version-check --no-deps --require-hashes -r /check/cfn-lint.txt &&
     cfn-lint --non-zero-exit-code warning /templates/*.yaml' || fail "cfn-lint"
@@ -270,6 +273,8 @@ check_aws() {
 
 check_compose() {
   step "Compose: the optional services run apart, live (spec 115)"
+  bash scripts/pull-images.sh "$PYTHON_IMAGE" --from compose.yaml --from collab/Dockerfile \
+    --from deploy/pdf/Dockerfile
   python3 -I scripts/deploy-check/optional-services-live.py --python-image "$PYTHON_IMAGE" ||
     fail "an optional service of compose.yaml breaks a rule of spec 115"
   python3 -I scripts/deploy-check/optional-services-live.py --python-image "$PYTHON_IMAGE" --doctored ||
@@ -280,6 +285,7 @@ check_compose() {
 # X-Forwarded-For from an address outside that trust (SEC-012, wave FX18).
 check_client_address() {
   step "Compose: the app does not believe a forged X-Forwarded-For, live"
+  bash scripts/pull-images.sh "$PYTHON_IMAGE" "$POSTGRES_IMAGE"
   kenwerk_binary || { fail "the kenwerk binary for the forged-header check"; return; }
   python3 -I scripts/deploy-check/forged-client-address.py --python-image "$PYTHON_IMAGE" \
     --postgres-image "$POSTGRES_IMAGE" --binary "$KENWERK_BINARY" ||
@@ -291,6 +297,7 @@ check_client_address() {
 
 check_app_role() {
   step "The step that makes the application role, against PostgreSQL"
+  bash scripts/pull-images.sh "$POSTGRES_IMAGE"
   POSTGRES_IMAGE=$POSTGRES_IMAGE bash scripts/deploy-check/app-role-test.sh || fail "app-role"
 }
 
