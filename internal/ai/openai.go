@@ -68,25 +68,40 @@ func (o openAICompatible) Write(ctx context.Context, p Prompt, emit func(string)
 		if string(data) == "[DONE]" {
 			return errStreamEnds
 		}
-		var c chatChunk
-		if json.Unmarshal(data, &c) != nil || (len(c.Error) > 0 && string(c.Error) != "null") {
-			return FailAnswer
+		c, err := parseChunk(data)
+		if err != nil {
+			return err
 		}
 		if model == "" {
 			model = plainName(c.Model)
 		}
 		return c.take(emit)
 	})
+	if errors.Is(err, errStreamEnds) {
+		return model, nil
+	}
+	return "", brokenOff(ctx, err)
+}
+
+// parseChunk reads one event. A stream can also carry an error of the provider, after its start.
+func parseChunk(data []byte) (chatChunk, error) {
+	var c chatChunk
+	if json.Unmarshal(data, &c) != nil || (len(c.Error) > 0 && string(c.Error) != "null") {
+		return chatChunk{}, FailAnswer
+	}
+	return c, nil
+}
+
+// brokenOff is why a stream ended before the answer was whole; err is nil when it just ended.
+func brokenOff(ctx context.Context, err error) Failure {
 	var failure Failure
 	switch {
-	case errors.Is(err, errStreamEnds):
-		return model, nil
 	case err == nil:
-		return "", FailBroken
+		return FailBroken
 	case ctx.Err() == nil && errors.As(err, &failure):
-		return "", failure
+		return failure
 	}
-	return "", callFailure(ctx, err)
+	return callFailure(ctx, err)
 }
 
 func (o openAICompatible) call(ctx context.Context, p Prompt) (*http.Response, error) {

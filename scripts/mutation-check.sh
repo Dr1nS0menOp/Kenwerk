@@ -9001,7 +9001,7 @@ mutate "a stream of the AI has no end" internal/ai/events.go \
 mutate "Stop does not reach the AI" internal/ai/openai.go \
   's.replace("http.NewRequestWithContext(ctx, http.MethodPost", "http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost")' ./internal/ai/ -run '^TestLeavingStopsTheCallToTheProvider$' -timeout 60s
 mutate "an answer that broke off becomes a page" internal/ai/openai.go \
-  's.replace("\tcase err == nil:\n\t\treturn \"\", FailBroken", "\tcase err == nil:\n\t\treturn model, nil")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+  's.replace("\tif errors.Is(err, errStreamEnds) {\n\t\treturn model, nil", "\tif err == nil || errors.Is(err, errStreamEnds) {\n\t\treturn model, nil")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
 mutate "an answer the provider cut counts as whole" internal/ai/openai.go \
   's.replace("\t\t\treturn FailCut\n", "\t\t\treturn errStreamEnds\n")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
 mutate "a long page goes to the AI whole" internal/ai/text.go \
