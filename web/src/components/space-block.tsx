@@ -6,7 +6,7 @@ import { pagePath } from '../addresses';
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type BlogPost, type PageSummary, type Shortcut, type Space } from '../api';
+import { api, type BlogPost, type Me, type PageSummary, type Shortcut, type Space } from '../api';
 import { useCapabilities } from '../capabilities';
 import { itemGroups, type ItemEntry } from '../create-catalogue';
 import { mayCreate } from '../create-permission';
@@ -56,6 +56,7 @@ import { useCopy, useToast } from './toast';
 import { PagesSection, type RowDialog } from './tree';
 import { TemplateGallery } from './template-gallery';
 import { ConfirmDialog, Dialog, ErrorNote, SpaceBadge } from './ui';
+import { WriteWithAIDialog } from './write-with-ai';
 
 const MENU_ICON_SIZE = 18;
 const ROW_ICON_SIZE = 16;
@@ -424,9 +425,17 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
   const under = parent ?? home;
   const close = () => setMaking(null);
   // One catalogue feeds this menu and the top bar's (SPC-163, SPC-164).
-  const groups = itemGroups({ can: space.can, databasesOn: databases });
+  const ai = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') }).data?.ai ?? { state: 'none' };
+  const groups = itemGroups({ can: space.can, databasesOn: databases, ai: ai.state });
   const createItems =
-    groups.length > 0 ? <CreateEntries groups={groups} withIcons onChoose={setMaking} /> : undefined;
+    groups.length > 0 ? (
+      <CreateEntries
+        groups={groups}
+        withIcons
+        onChoose={setMaking}
+        aiName={ai.state === 'write' ? ai.name : ''}
+      />
+    ) : undefined;
   return (
     <>
       <PagesSection
@@ -441,6 +450,7 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
         draftSpace={publishing && space.pair_role === 'draft'}
       />
       {making === 'template' && <TemplateGallery space={space} parent={under} onClose={close} />}
+      {making === 'writeAI' && <WriteWithAIDialog space={space} parent={under} onClose={close} />}
       {making === 'live' && <NewLiveDialog space={space} parent={under} onClose={close} />}
       {making === 'page' && <NewPageDialog space={space} parent={under} onClose={close} />}
       {making === 'database' && <NewDatabaseDialog space={space} parent={under} onClose={close} />}

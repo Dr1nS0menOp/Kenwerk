@@ -30,6 +30,8 @@ export interface Capabilities {
   suggest_mode: boolean;
   /** The connection to an existing Nextcloud and the accounts linked to it (spec 127). */
   nextcloud: boolean;
+  /** The AI an administrator connects, and pages written with it (spec 127). */
+  ai: boolean;
 }
 
 /** Until the answer is there, nothing is offered: better a moment late than a broken button. */
@@ -50,6 +52,7 @@ export const NOTHING_ON: Capabilities = {
   virus_scanner: false,
   suggest_mode: false,
   nextcloud: false,
+  ai: false,
 };
 
 const CAPABILITIES_STALE_MS = 60_000;

@@ -192,6 +192,8 @@ function ExperimentalTable({ start }: { start: ExperimentalParts }) {
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: ['admin-experimental'] });
       await client.invalidateQueries({ queryKey: ['capabilities'] });
+      // The create menu reads there whether an AI is offered (spec 127, D95).
+      await client.invalidateQueries({ queryKey: ['me'] });
     },
   });
   return (

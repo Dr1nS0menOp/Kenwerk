@@ -142,6 +142,8 @@ export const api = {
   upload: <T>(path: string, file: Blob | File, watch?: UploadWatch) =>
     json<T>({ method: 'POST', path, raw: file, watch }),
   replace: <T>(path: string, file: Blob | File) => json<T>({ method: 'PUT', path, raw: file }),
+  /** An answer that is read while it comes in. A refusal before it starts is an ApiError, as for the others. */
+  stream: (path: string, body: unknown, signal: AbortSignal) => send({ method: 'POST', path, body, signal }),
 };
 
 export type Json = Record<string, unknown>;
@@ -197,7 +199,12 @@ export interface Me {
   sign_in: { weak: boolean; prompt: boolean };
   /** Zero means sessions do not end from idleness. */
   idle_minutes: number;
+  /** The entry for the AI in the create menu (spec 127, D95). */
+  ai: AIMenu;
 }
+
+/** Nothing, the invitation to connect an AI for a system administrator, or the AI to write with. */
+export type AIMenu = { state: 'none' } | { state: 'connect' } | { state: 'write'; name: string };
 
 export interface Person {
   id: string;
@@ -1009,6 +1016,8 @@ export interface PageDetail extends PageSummary {
   /** The current key of the page's space, and the page's canonical address (spec 094). */
   space_key: string;
   address: string;
+  /** The AI that wrote the page from a request, until its first publish (spec 127, D93). */
+  written_with?: string;
 }
 
 /** What a state means to Kenwerk, whatever a space calls it (spec 064). */
