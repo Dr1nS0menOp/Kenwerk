@@ -6,7 +6,7 @@
 // everyone. So every honest browser takes them out of the shared document as soon as they arrive.
 import type { MarkType, NodeType, Schema } from '@tiptap/pm/model';
 import * as Y from 'yjs';
-import { isAboutABreak, PROPOSAL_ATTRIBUTE } from './proposals';
+import { isAboutABreak, PROPOSAL_ATTRIBUTE, PROPOSAL_MARKS, type NodeProposal } from './proposals';
 
 /** Where links and addresses may lead, as in the link rules of the editor and the server's gate. */
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
@@ -35,11 +35,31 @@ export function safeAddressOrNull(value: string | null): string | null {
   return isSafeAddress(value) ? value : null;
 }
 
+/** Where the service notes which proposals a decision by the server ended (spec 105, D114). */
+const META_KEY = 'meta';
+const ENDED_KEY = 'ended';
+
+/** What a shared document is held to: the schema, and the proposals that ended. */
+interface Rules {
+  schema: Schema;
+  ended: ReadonlySet<string>;
+}
+
+function endedProposals(doc: Y.Doc): ReadonlySet<string> {
+  const noted: unknown = doc.getMap(META_KEY).get(ENDED_KEY);
+  return new Set(Array.isArray(noted) ? noted.filter((id) => typeof id === 'string') : []);
+}
+
+/** Whether a proposal ended. A tab that was away can bring one back, and keeps the words it typed there. */
+function hasEnded(proposal: unknown, ended: ReadonlySet<string>): boolean {
+  return ended.has((proposal as NodeProposal | null | undefined)?.id ?? '');
+}
+
 function allowedAttributes(type: NodeType | MarkType): Set<string> {
   return new Set(Object.keys(type.spec.attrs ?? {}));
 }
 
-function cleanElement(element: Y.XmlElement, type: NodeType): boolean {
+function cleanElement(element: Y.XmlElement, type: NodeType, ended: ReadonlySet<string>): boolean {
   let changed = false;
   const allowed = allowedAttributes(type);
   for (const [name, value] of Object.entries(element.getAttributes())) {
@@ -48,12 +68,17 @@ function cleanElement(element: Y.XmlElement, type: NodeType): boolean {
       changed = true;
     }
   }
+  if (hasEnded(element.getAttribute(PROPOSAL_ATTRIBUTE), ended)) {
+    element.removeAttribute(PROPOSAL_ATTRIBUTE);
+    changed = true;
+  }
   return changed;
 }
 
-function cleanMark(schema: Schema, name: string, attrs: unknown): Record<string, unknown> | null | undefined {
-  const type = schema.marks[name];
-  if (!type) return null;
+/** What a mark becomes: null takes it off the text, undefined leaves it as it is. */
+function cleanMark(rules: Rules, name: string, attrs: unknown): Record<string, unknown> | null | undefined {
+  const type = rules.schema.marks[name];
+  if (!type || (PROPOSAL_MARKS.includes(name) && hasEnded(attrs, rules.ended))) return null;
   if (!attrs || typeof attrs !== 'object') return undefined;
   const allowed = allowedAttributes(type);
   const entries = Object.entries(attrs as Record<string, unknown>);
@@ -63,14 +88,14 @@ function cleanMark(schema: Schema, name: string, attrs: unknown): Record<string,
   return Object.fromEntries(entries.filter(([key]) => allowed.has(key)));
 }
 
-function cleanText(text: Y.XmlText, schema: Schema): boolean {
+function cleanText(text: Y.XmlText, rules: Rules): boolean {
   let changed = false;
   let index = 0;
   for (const op of text.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]) {
     const length = typeof op.insert === 'string' ? op.insert.length : 1;
     const update: Record<string, unknown> = {};
     for (const [name, attrs] of Object.entries(op.attributes ?? {})) {
-      const cleaned = cleanMark(schema, name, attrs);
+      const cleaned = cleanMark(rules, name, attrs);
       if (cleaned !== undefined) update[name] = cleaned;
     }
     if (Object.keys(update).length > 0) {
@@ -82,23 +107,23 @@ function cleanText(text: Y.XmlText, schema: Schema): boolean {
   return changed;
 }
 
-function cleanChildren(parent: Y.XmlFragment | Y.XmlElement, schema: Schema): boolean {
+function cleanChildren(parent: Y.XmlFragment | Y.XmlElement, rules: Rules): boolean {
   let changed = false;
   // Backwards, so removing a child does not move the ones still to come.
   const children = parent.toArray();
   for (let i = children.length - 1; i >= 0; i--) {
     const child = children[i];
     if (child instanceof Y.XmlText) {
-      changed = cleanText(child, schema) || changed;
+      changed = cleanText(child, rules) || changed;
     } else if (child instanceof Y.XmlElement) {
-      const type = schema.nodes[child.nodeName];
+      const type = rules.schema.nodes[child.nodeName];
       if (!type) {
         parent.delete(i, 1);
         changed = true;
         continue;
       }
-      changed = cleanElement(child, type) || changed;
-      changed = cleanChildren(child, schema) || changed;
+      changed = cleanElement(child, type, rules.ended) || changed;
+      changed = cleanChildren(child, rules) || changed;
     }
   }
   return cleanFirstBreak(parent) || changed;
@@ -117,11 +142,11 @@ function cleanFirstBreak(parent: Y.XmlFragment | Y.XmlElement): boolean {
   return true;
 }
 
-/** Takes out of a shared document what the schema does not allow. Answers whether anything changed. */
+/** Takes out of a shared document what the schema does not allow, and proposals that ended. Answers whether anything changed. */
 export function cleanShared(doc: Y.Doc, schema: Schema, fragmentName = 'default'): boolean {
   let changed = false;
   doc.transact(() => {
-    changed = cleanChildren(doc.getXmlFragment(fragmentName), schema);
+    changed = cleanChildren(doc.getXmlFragment(fragmentName), { schema, ended: endedProposals(doc) });
   }, CLEAN_ORIGIN);
   return changed;
 }
