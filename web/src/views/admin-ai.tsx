@@ -148,9 +148,7 @@ function WhoFields({ form, set }: { form: AIForm; set: (change: Partial<AIForm>)
           <SubjectPicker
             groupsOnly
             label={t('aiModel.addGroup')}
-            onPick={(entry) =>
-              !form.groups.includes(entry.id) && set({ groups: [...form.groups, entry.id] })
-            }
+            onPick={(entry) => !form.groups.includes(entry.id) && set({ groups: [...form.groups, entry.id] })}
           />
           <ul className="plain-list">
             {form.groups.map((id) => (
@@ -332,7 +330,10 @@ function UseUnit({ conn }: { conn: AIConnection }) {
       <p className="muted">{t('aiModel.checkIntro')}</p>
       {check.data?.works && (
         <Notice kind="info">
-          {t('aiModel.checkWorked', { model: check.data.model || conn.model, count: check.data.milliseconds })}
+          {t('aiModel.checkWorked', {
+            model: check.data.model || conn.model,
+            count: check.data.milliseconds,
+          })}
         </Notice>
       )}
       {check.data && !check.data.works && <Notice kind="error">{check.data.message}</Notice>}
@@ -376,7 +377,11 @@ function RemoveUnit({ conn }: { conn: AIConnection }) {
 export function AIModelTab({ isSystem }: { isSystem: boolean }) {
   const { t } = useTranslation();
   const [connecting, setConnecting] = useState(false);
-  const q = useQuery({ queryKey: OVERVIEW_KEY, queryFn: () => api.get<AIOverview>(ROUTE), enabled: isSystem });
+  const q = useQuery({
+    queryKey: OVERVIEW_KEY,
+    queryFn: () => api.get<AIOverview>(ROUTE),
+    enabled: isSystem,
+  });
   if (!isSystem) return <Notice kind="info">{t('aiModel.onlySystem')}</Notice>;
   // Connect an AI in the create menu leads here also while the part is off (D95).
   if (q.error instanceof ApiError && q.error.code === 'experimental_off') {

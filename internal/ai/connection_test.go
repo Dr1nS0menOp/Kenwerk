@@ -126,7 +126,7 @@ func TestOnlyChosenGroupsMayUseTheAIWhenThatIsSet(t *testing.T) {
 		}
 	}
 	group := ids.New()
-	w.sql("INSERT INTO groups (id, name) VALUES ($1, 'Writers')", group)
+	w.sql("INSERT INTO groups (id, origin_instance_id, name, source) VALUES ($1, $2, 'Writers', 'local')", group, ids.New())
 	w.sql("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", group, w.bob.UserID)
 	ch := kept(w.change())
 	ch.Who, ch.Groups = ChosenGroups, []uuid.UUID{group}
