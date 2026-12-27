@@ -5195,9 +5195,29 @@ mutate "older words come back without an audit entry" internal/proposals/proposa
 mutate "only the audit log hears that older words came back" internal/proposals/proposals.go \
   's.replace("slices.Concat(f.dropped, f.PutBack)", "f.dropped")' $app -run '^TestAnAuthorHearsThatTheirOlderWordsCameBack$'
 mutate "a move takes the comments before the proposals" internal/pages/move.go \
-  's.replace("if err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {\n\t\treturn err\n\t}\n", "").replace("\t_, err := tx.Exec(ctx, `UPDATE trash_items", "\tif err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {\n\t\treturn err\n\t}\n\t_, err := tx.Exec(ctx, `UPDATE trash_items")' $app -run '^TestAMoveAnd(AReportOfDecisions|AStore)BothEnd$'
+  's.replace("if err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {\n\t\treturn err\n\t}\n", "").replace("\tif _, err := tx.Exec(ctx, `UPDATE trash_items", "\tif err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {\n\t\treturn err\n\t}\n\tif _, err := tx.Exec(ctx, `UPDATE trash_items")' $app -run '^TestAMoveAnd(AReportOfDecisions|AStore)BothEnd$'
 mutate "a move locks the proposals of its pages in no fixed order" internal/proposals/proposals.go \
   's.replace("WHERE page_id = ANY($1) ORDER BY id FOR UPDATE\", pageIDs)", "WHERE page_id = ANY($1) FOR UPDATE\", pageIDs)")' $app -run '^TestAMoveLocksTheProposalsOfAllItsPagesInTheOrderOfTheirIDs$'
+mutate "a move takes the trash of its pages last" internal/pages/move.go \
+  's.replace("if err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "").replace(" FOR UPDATE SKIP LOCKED)`", ")`")' $app -run '^TestAMoveAndTheTrashOfItsPageBothEnd$'
+mutate "a move does not hold the trash of its pages" internal/pages/move.go \
+  's.replace("if err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAMoveAndThePurgeOfThePictureAboveItsPageBothEnd$'
+mutate "a move takes the trash of its pages after the pages" internal/pages/move.go \
+  's.replace("\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "").replace("\tif err := s.attachments.MoveToSpace(", "\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n\tif err := s.attachments.MoveToSpace(")' $app -run '^TestAMoveAndThePurgeOfThePictureAboveItsPageBothEnd$'
+mutate "a move locks the trash of its pages in no fixed order" internal/pages/move.go \
+  's.replace("trashOfPages+\" ORDER BY id FOR UPDATE\"", "trashOfPages+\" FOR UPDATE\"")' $app -run '^TestAMoveLocksTheTrashItemsOfItsPagesInTheOrderOfTheirIDs$'
+mutate "a move waits for a trash item that came later" internal/pages/move.go \
+  's.replace(" FOR UPDATE SKIP LOCKED)`", " FOR UPDATE)`")' $app -run '^TestAMoveGivesWayToTheRestoreOfACommentTrashedMeanwhile$'
+mutate "a move leaves a trash item behind that someone holds" internal/pages/move.go \
+  's.replace("if left {", "if false \x26\x26 left {")' $app -run '^TestAMoveIsRefusedWhileSomeoneHoldsWhatWasTrashedMeanwhile$'
+mutate "new proposals are written in the order of the text" internal/proposals/proposals.go \
+  's.replace("return bytes.Compare(a.ID[:], b.ID[:]) })", "return 0 * bytes.Compare(a.ID[:], b.ID[:]) })")' $app -run '^TestOfTwo(Publishes|Stores)ThatBringTheSameNewProposalsTheSecondIsRefused$'
+mutate "a proposal that another text made meanwhile is an error" internal/proposals/proposals.go \
+  's.replace(" ON CONFLICT (id) DO NOTHING`", "`")' $app -run '^TestOfTwo(Publishes|Stores)ThatBringTheSameNewProposalsTheSecondIsRefused$'
+mutate "a proposal that another text made meanwhile is accepted" internal/proposals/proposals.go \
+  's.replace("if tag.RowsAffected() == 0 {", "if tag.RowsAffected() \x3c 0 {")' $app -run '^TestOfTwo(Publishes|Stores)ThatBringTheSameNewProposalsTheSecondIsRefused$'
+mutate "the audit log names new proposals in the order of their ids" internal/proposals/proposals.go \
+  's.replace("\tf.added = append(f.added, p)\n", "\tf.added = append(f.added, p)\n\tslices.SortFunc(f.made[p.By], func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })\n")' $app -run '^TestTheAuditLogNamesNewProposalsInTheOrderOfTheText$'
 mutate "a publish goes back to a proposal below the one it holds" internal/pages/share_proposals.go \
   's.replace("if err := proposals.Hold(ctx, tx, h.pageID, touched); err != nil {\n\t\treturn err\n\t}", "_ = touched")' $app -run '^TestAPublishLocksTheProposalsItTouchesInTheOrderOfTheirIDs$'
 mutate "a publish takes the shared draft after the proposals" internal/pages/share_proposals.go \
