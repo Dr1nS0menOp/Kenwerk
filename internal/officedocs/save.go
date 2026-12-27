@@ -17,6 +17,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
 
@@ -31,6 +32,7 @@ type SaveRequest struct {
 	// LoadedStamp is the Stamp of the version the engine read. The engine leaves it out after a
 	// person chose to overwrite what changed meanwhile.
 	LoadedStamp string
+	Cause       SaveCause
 }
 
 // Saved is the version a save made.
@@ -39,9 +41,10 @@ type Saved struct {
 	StoredAt time.Time
 }
 
-// Save makes the body the next version of the file of a call. Storing a large body takes long, and
-// the token, the login, the right, the lock or the file may change meanwhile, so what decided before
-// the body was read is decided again in the transaction that adds the version.
+// Save makes the body the newest version of the file of a call: a new one, or the one its session is
+// still working on (D50). Storing a large body takes long, and the token, the login, the right, the
+// lock or the file may change meanwhile, so what decided before the body was read is decided again in
+// the transaction that stores the version.
 func (s *Service) Save(ctx context.Context, call *Call, in SaveRequest) (Saved, error) {
 	if err := s.allowSave(ctx, s.pool, call, in, call.file); err != nil {
 		return Saved{}, s.noteRefusal(ctx, call.asRefused(), err)
@@ -50,20 +53,35 @@ func (s *Service) Save(ctx context.Context, call *Call, in SaveRequest) (Saved, 
 	if err != nil {
 		return Saved{}, s.noteRefusal(ctx, call.asRefused(), err)
 	}
-	added, err := s.files.AddVersionWhen(ctx, call.caller, call.token.attachmentID, body, attachments.VersionHooks{
-		Allow: func(ctx context.Context, tx pgx.Tx, current attachments.StoredVersion) error {
-			return s.allowSave(ctx, tx, call, in, current)
-		},
-		Added: func(ctx context.Context, tx pgx.Tx, added attachments.StoredVersion) error {
-			_, err := audit.Record(ctx, tx, call.caller.Event("office.file_saved", "attachment", added.ID.String(), added.SpaceID.String(),
-				map[string]any{"page_id": added.PageID, "version": added.Version, "size": added.Size}))
-			return err
-		},
-	})
+	added, err := s.files.AddVersionWhen(ctx, call.caller, call.token.attachmentID, body, s.saveHooks(call, in))
 	if err != nil {
 		return Saved{}, s.noteRefusal(ctx, call.asRefused(), err)
 	}
 	return Saved{Version: added.Version, StoredAt: added.StoredAt}, nil
+}
+
+// saveHooks is what goes with a save in the transaction that stores it.
+func (s *Service) saveHooks(call *Call, in SaveRequest) attachments.VersionHooks {
+	return attachments.VersionHooks{
+		Hold: func(ctx context.Context, tx pgx.Tx) error { return pages.HoldPageOfFile(ctx, tx, call.file.PageID) },
+		Allow: func(ctx context.Context, tx pgx.Tx, current attachments.StoredVersion) error {
+			return s.allowSave(ctx, tx, call, in, current)
+		},
+		Replaces: func(ctx context.Context, tx pgx.Tx, current attachments.StoredVersion) (bool, error) {
+			return continuesVersion(ctx, tx, call, current)
+		},
+		Added: func(ctx context.Context, tx pgx.Tx, added attachments.StoredVersion) error {
+			if err := noteVersion(ctx, tx, call, added, in.Cause); err != nil {
+				return err
+			}
+			if err := pages.OfficeFileChanged(ctx, tx, call.caller, added.PageID); err != nil {
+				return err
+			}
+			_, err := audit.Record(ctx, tx, call.caller.Event("office.file_saved", "attachment", added.ID.String(), added.SpaceID.String(),
+				map[string]any{"page_id": added.PageID, "version": added.Version, "size": added.Size}))
+			return err
+		},
+	}
 }
 
 // notEmpty refuses a body without a byte before anything is stored. No office file is empty, so an
@@ -156,12 +174,17 @@ func (s *Service) EndSession(ctx context.Context, c identity.Caller, attachmentI
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, file.PageID, permissions.RestrictionManage, uuid.Nil); err != nil {
 			return err
 		}
-		ended, err := renameSession(ctx, tx, attachmentID)
-		if err != nil || !ended {
-			return err
-		}
-		_, err = audit.Record(ctx, tx, c.Event("office.session_ended", "attachment", attachmentID.String(), file.SpaceID.String(),
-			map[string]any{"page_id": file.PageID}))
-		return err
+		return endSessionOf(ctx, tx, c, file)
 	})
+}
+
+// endSessionOf ends the session of a file and records it; without a session there is nothing to do.
+func endSessionOf(ctx context.Context, tx pgx.Tx, c identity.Caller, file attachments.StoredVersion) error {
+	ended, err := renameSession(ctx, tx, file.ID)
+	if err != nil || !ended {
+		return err
+	}
+	_, err = audit.Record(ctx, tx, c.Event("office.session_ended", "attachment", file.ID.String(), file.SpaceID.String(),
+		map[string]any{"page_id": file.PageID}))
+	return err
 }

@@ -54,8 +54,10 @@ type token struct {
 	fileID uuid.UUID
 	// viewedVersion is the older version the token was made to view, or zero for the file as it is.
 	viewedVersion int
-	mode          Mode
-	expired       bool
+	// tabID is the tab of the browser it was made for, or uuid.Nil when the browser named none.
+	tabID   uuid.UUID
+	mode    Mode
+	expired bool
 	// ended says the file has another name in the engine now: its session was ended.
 	ended bool
 }
@@ -76,10 +78,12 @@ func hashOf(raw string) []byte {
 }
 
 // OpenRequest names what a person opens. Version is an older version to view, or zero for the file
-// as it is.
+// as it is. Tab is a random id the browser keeps for each tab: opening the file again there replaces
+// the token of that tab (D53).
 type OpenRequest struct {
 	AttachmentID uuid.UUID
 	Version      int
+	Tab          uuid.UUID
 }
 
 // Opened is what the browser needs to show the engine's page: its path and query on the engine, and
@@ -89,6 +93,11 @@ type Opened struct {
 	Fields    map[string]string
 	Mode      Mode
 	ExpiresAt time.Time
+	// Version is the version that was opened.
+	Version int
+	// RejectedVersion is the newest version when the virus scanner rejected it and an older one opened
+	// in its place, else 0 (D54).
+	RejectedVersion int
 }
 
 // Open makes a token for a login and a file: to edit for someone who may edit, else to view. Only a
@@ -99,12 +108,12 @@ func (s *Service) Open(ctx context.Context, p identity.Principal, meta identity.
 		return Opened{}, apperr.NotFound()
 	}
 	c := identity.CallerFor(p, meta)
-	file, err := s.files.VersionFor(ctx, c, in.AttachmentID, in.Version)
+	file, rejected, err := s.versionToOpen(ctx, c, in)
 	if err != nil {
 		return Opened{}, err
 	}
-	if err := attachments.RequireOutOfQuarantine(file); err != nil {
-		return Opened{}, err
+	if rejected != 0 {
+		in.Version = file.Version
 	}
 	mode, err := s.modeFor(ctx, p.User.ID, file, in)
 	if err != nil {
@@ -115,7 +124,7 @@ func (s *Service) Open(ctx context.Context, p identity.Principal, meta identity.
 		return Opened{}, err
 	}
 	o := opening{engine: engine, caller: c, file: file, raw: raw, token: token{id: ids.New(), userID: p.User.ID, sessionID: p.SessionID,
-		attachmentID: file.ID, viewedVersion: in.Version, mode: mode}}
+		attachmentID: file.ID, viewedVersion: in.Version, tabID: in.Tab, mode: mode}}
 	var opened Opened
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		opened, err = s.record(ctx, tx, o)
@@ -124,7 +133,41 @@ func (s *Service) Open(ctx context.Context, p identity.Principal, meta identity.
 	if err != nil {
 		return Opened{}, err
 	}
+	opened.RejectedVersion = rejected
 	return opened, nil
+}
+
+// OpenItem is Open for an office item. A version it names must be an older one or the newest.
+func (s *Service) OpenItem(ctx context.Context, p identity.Principal, meta identity.RequestMeta, pageID uuid.UUID, in OpenRequest) (Opened, error) {
+	item, err := s.pages.OfficeItem(ctx, identity.CallerFor(p, meta), pageID)
+	if err != nil {
+		return Opened{}, err
+	}
+	in.AttachmentID = item.AttachmentID
+	return s.Open(ctx, p, meta, in)
+}
+
+// versionToOpen finds the version a person opens, which is never one in quarantine. When the virus
+// scanner rejected the newest, the file as it is now means the newest clean version, and rejected is
+// the number of the one it stands in for (D54).
+func (s *Service) versionToOpen(ctx context.Context, c identity.Caller, in OpenRequest) (file attachments.StoredVersion, rejected int, err error) {
+	newest, err := s.files.VersionFor(ctx, c, in.AttachmentID, in.Version)
+	if err != nil {
+		return newest, 0, err
+	}
+	refusal := attachments.RequireOutOfQuarantine(newest)
+	if in.Version != 0 || newest.Quarantine != attachments.QuarantineRejected {
+		return newest, 0, refusal
+	}
+	number, err := s.files.NewestCleanVersion(ctx, s.pool, in.AttachmentID)
+	if err != nil {
+		return newest, 0, err
+	}
+	if number == newestCleanVersion {
+		return newest, 0, refusal
+	}
+	file, err = s.files.VersionFor(ctx, c, in.AttachmentID, number)
+	return file, newest.Version, err
 }
 
 // opening is a token about to be stored, with what goes with it.
@@ -149,7 +192,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, o opening) (Opened, err
 	}
 	_, err = audit.Record(ctx, tx, o.caller.Event("office.session_opened", "attachment", o.file.ID.String(), o.file.SpaceID.String(),
 		map[string]any{"page_id": o.file.PageID, "mode": o.token.mode, "version": o.file.Version}))
-	return Opened{FramePage: page, Fields: o.engine.OpenToken(o.raw, expires), Mode: o.token.mode, ExpiresAt: expires}, err
+	return Opened{FramePage: page, Fields: o.engine.OpenToken(o.raw, expires), Mode: o.token.mode, ExpiresAt: expires, Version: o.file.Version}, err
 }
 
 func newToken() (string, error) {
@@ -187,8 +230,12 @@ const (
 		WHERE attachment_id = $1 AND lock_value IS NOT NULL AND NOT EXISTS (
 			SELECT 1 FROM office_tokens t JOIN sessions s ON s.id = t.session_id
 			WHERE t.attachment_id = $1 AND t.file_id = $2 AND t.mode = 'edit' AND t.expires_at > now())`
-	insertTokenSQL = `INSERT INTO office_tokens (id, token_hash, user_id, session_id, attachment_id, file_id, viewed_version, mode, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, 0), $8, $9)`
+	insertTokenSQL = `INSERT INTO office_tokens (id, token_hash, user_id, session_id, attachment_id, file_id, viewed_version, mode, expires_at, tab_id)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, 0), $8, $9, $10)`
+	// closeInTabSQL lets go of what the tab had before: loading the page again must not count as one more
+	// open file (D53). The engine still saves with the old token for a while, as after a person leaves.
+	closeInTabSQL = `UPDATE office_tokens SET closing = true, expires_at = LEAST(expires_at, now() + make_interval(secs => $5))
+		WHERE user_id = $1 AND session_id = $2 AND attachment_id = $3 AND tab_id = $4 AND NOT closing AND expires_at > now()`
 	closeOldestSQL = `UPDATE office_tokens SET closing = true, expires_at = LEAST(expires_at, now() + make_interval(secs => $3))
 		WHERE id IN (SELECT id FROM office_tokens WHERE user_id = $1 AND NOT closing AND expires_at > now()
 			ORDER BY created_at DESC, id DESC OFFSET $2)`
@@ -210,10 +257,17 @@ func (s *Service) storeToken(ctx context.Context, tx pgx.Tx, t *token, raw strin
 	if err := tx.QueryRow(ctx, joinSessionSQL, t.attachmentID, ids.New()).Scan(&t.fileID); err != nil {
 		return time.Time{}, err
 	}
-	if _, err := tx.Exec(ctx, dropLeftLockSQL, t.attachmentID, t.fileID); err != nil {
+	for _, statement := range []string{dropLeftLockSQL, finishLeftSQL} {
+		if _, err := tx.Exec(ctx, statement, t.attachmentID, t.fileID); err != nil {
+			return time.Time{}, err
+		}
+	}
+	tab := uuid.NullUUID{UUID: t.tabID, Valid: t.tabID != uuid.Nil}
+	if _, err := tx.Exec(ctx, closeInTabSQL, t.userID, t.sessionID, t.attachmentID, tab, closingGrace.Seconds()); err != nil {
 		return time.Time{}, err
 	}
-	if _, err := tx.Exec(ctx, insertTokenSQL, t.id, hashOf(raw), t.userID, t.sessionID, t.attachmentID, t.fileID, t.viewedVersion, t.mode, expires); err != nil {
+	if _, err := tx.Exec(ctx, insertTokenSQL, t.id, hashOf(raw), t.userID, t.sessionID, t.attachmentID, t.fileID, t.viewedVersion, t.mode, expires,
+		tab); err != nil {
 		return time.Time{}, err
 	}
 	_, err = tx.Exec(ctx, closeOldestSQL, t.userID, openTokensPerPerson, closingGrace.Seconds())
@@ -226,6 +280,15 @@ func (s *Service) Close(ctx context.Context, p identity.Principal, raw string) e
 	_, err := s.pool.Exec(ctx, `UPDATE office_tokens SET closing = true, expires_at = LEAST(expires_at, now() + make_interval(secs => $3))
 		WHERE token_hash = $1 AND user_id = $2`, hashOf(raw), p.User.ID, closingGrace.Seconds())
 	return err
+}
+
+// CloseItem is Close for an office item the person may still view. Without that right their token is
+// refused already.
+func (s *Service) CloseItem(ctx context.Context, p identity.Principal, meta identity.RequestMeta, pageID uuid.UUID, raw string) error {
+	if _, err := s.pages.OfficeItem(ctx, identity.CallerFor(p, meta), pageID); err != nil {
+		return err
+	}
+	return s.Close(ctx, p, raw)
 }
 
 const lookUpSQL = `SELECT t.id, t.user_id, t.session_id, t.attachment_id, t.file_id, COALESCE(t.viewed_version, 0), t.mode,

@@ -1,6 +1,6 @@
 # 126: Slides, documents and spreadsheets through an office add-on
 
-Status: study and plan, 2026-12-20 (study OF); the product owner answered its seven questions on the same day (section 14). Build waves OF0 to OF9 below. Built so far: the server core (wave OF1, 2026-12-21), which no screen or setting reaches yet; its decisions are D31 to D45. Wave OF0, the proof, ran on 2026-12-20 against the two real images; its findings are in 4.2a, 5.2 and 5.3 and in decisions D22 to D30 of section 12 (`docs/reports/2026-12-20-wave-of0.md`).
+Status: study and plan, 2026-12-20 (study OF); the product owner answered its seven questions on the same day (section 14). Build waves OF0 to OF9 below. Built so far: the server core (wave OF1, 2026-12-21), and office documents as a kind of item with their routes and MCP tools (wave OF2, 2026-12-27); no screen or setting reaches either yet, and the part cannot be turned on (D58). Their decisions are D31 to D45 and D46 to D59. Wave OF0, the proof, ran on 2026-12-20 against the two real images; its findings are in 4.2a, 5.2 and 5.3 and in decisions D22 to D30 of section 12 (`docs/reports/2026-12-20-wave-of0.md`).
 Phase: before 1.0 (the product owner, 2026-12-20, answer 1), after the work 1.0 already needs, by the standing rule that 1.0 work comes first (ADR-055, ADR-056).
 Lines: OTH-018, OTH-024, OTH-044 to OTH-052 (new, blueprint 03.13), ARC-091, ARC-092, BLK-067, FIL-027, SEC-501, SEC-502, SEC-532.
 
@@ -504,16 +504,16 @@ There is no warning when a person opens an item: the product owner chose the war
 
 | Action | Class | Queries | Writes |
 |---|---|---|---|
-| Opening an item (making a token) | Reading | 27 | 3 (token, session of the file, audit) |
-| `CheckFileInfo` | Reading | 12 | 1 at the first call of a token (who took part) |
+| Opening an item (making a token) | Reading | 31 | 3 (token, session of the file, audit) |
+| `CheckFileInfo` | Reading | 13 | 1 at the first call of a token (who took part) |
 | `GetFile` | Places of its own (D43) | 11, plus the file from storage | 0 |
-| `PutFile` | Places of its own (D43) | 72: every check runs before the body and again in the transaction, and the version goes through the same save as an upload | those of an upload, plus 1 audit event |
+| `PutFile` | Places of its own (D43) | 78: every check runs before the body and again in the transaction, and the version goes through the same save as an upload | those of an upload, plus the row of the version, the date of the item and 1 audit event |
 | Lock calls | Saving | 21 | 1 |
 | A refused call | Reading | at most those of `CheckFileInfo` | 1 audit event, at most 10 a minute per node for each person and 10 for all callers without a token, plus one that counts the rest (D38) |
 | Worker: engine check | Background | 1 | 1 (`helper_health`) |
 | Worker: text for search | Background | 2 | 1 |
 
-The numbers for the engine's calls were measured in OF1, transaction statements included, and `TestTheCallsOfTheEngineKeepToTheirNumberOfQueries` holds them. They do not grow with the people in a session. At the home-mode ceiling (20 people in 10 documents), with an autosave every few minutes per document (OF0: one about 28 seconds after typing stops, and by default at most one in 300 seconds), that is a few queries per second: a rounding error beside the measured capacity, and inside the 4x room. OF7 proves it with a load test and adds the routes to `internal/app/query_budget_test.go`.
+The numbers for the engine's calls were measured in OF2, transaction statements included, and `TestTheCallsOfTheEngineKeepToTheirNumberOfQueries` holds them. They do not grow with the people in a session. At the home-mode ceiling (20 people in 10 documents), with an autosave every few minutes per document (OF0: one about 28 seconds after typing stops, and by default at most one in 300 seconds), that is a few queries per second: a rounding error beside the measured capacity, and inside the 4x room. OF7 proves it with a load test and adds the routes to `internal/app/query_budget_test.go`.
 
 **The host** is the real cost (7.1). The engine's limits are a hard cap, so Kenwerk keeps its own share whatever the engine does.
 
@@ -727,14 +727,14 @@ Every feature is reachable through the API (rule of 2026-11-17, ADR-059 point 6)
 
 | Route | Rule | Scope | Does |
 |---|---|---|---|
-| `POST /api/v1/spaces/{key}/office-items` | add pages in the space | `content:write` | Make an item: `format`, `title`, `parent`; optional file in the body in the same format, which becomes the first version |
-| `GET /api/v1/office/items/{page}` | `Object(view)` | `content:read` | Title, format, place, newest version, state (waiting, rejected) |
-| `GET /api/v1/office/items/{page}/file?version=` | `Object(view)`, downloads allowed | `content:read` | The bytes of the newest clean or a chosen version |
-| `PUT /api/v1/office/items/{page}/file` | `Object(edit)` | `content:write` | Upload a new version; `409 office_file_in_use` while a session holds a lock |
-| `GET /api/v1/office/items/{page}/versions` | `Object(view)` | `content:read` | The versions |
-| `POST /api/v1/office/items/{page}/versions/{version}/restore` | `Object(edit)` | `content:write` | As 8.3 |
-| `GET /api/v1/office/items/{page}/text` | `Object(view)` | `content:read` | The text read for search, for assistants |
-| `POST`/`DELETE /api/v1/office/items/{page}/session` | session only | none | 5.4 |
+| `POST /api/v1/spaces/{id}/office-items` | add pages in the space | `page:write` | Make an item. In the address: `title`, `parent_id`, and either `format` (`docx`, `xlsx` or `pptx`) for a blank one or `filename` for one that starts with the file in the body |
+| `GET /api/v1/office/items/{id}` | `Object(view)` | `page:read` | Title, format, place, newest version, state (waiting, rejected) |
+| `GET /api/v1/office/items/{id}/file?version=` | `Object(view)` | `page:read` | The bytes of the newest clean or a chosen version, as a download |
+| `PUT /api/v1/office/items/{id}/file?filename=` | `Object(edit)` | `page:write` | The body becomes a new version; `409 office_file_in_use` while a session holds a lock |
+| `GET /api/v1/office/items/{id}/versions` | `Object(view)` | `page:read` | The versions |
+| `POST /api/v1/office/items/{id}/versions/{number}/restore` | `Object(edit)` | `page:write` | As 8.3 |
+| `GET /api/v1/office/items/{id}/text` | `Object(view)` | `page:read` | The text read for search, for assistants |
+| `POST`/`DELETE /api/v1/office/items/{id}/session` | session only | none | 5.4. Opening sends `tab` and, to view an older one, `version`; closing sends `token` |
 | `GET /api/v1/admin/connections` | as spec 101 | `admin:read` | Gains the part `office_editor`: engine, where it runs, address, public address, `source`, `locked` |
 | `PUT /api/v1/admin/connections/office-editor` | as spec 101 | `admin:write`, session | `engine`, `placement` (`compose` or `server`), `url`, `public_url`, `code` |
 | `GET /api/v1/admin/office-editor/state` | administrator | `admin:read` | The state of 6.3, the engine's version, the last error code |
@@ -807,7 +807,7 @@ Taken in wave OF2 (2026-12-27), also on the product owner's behalf:
 - **D56. Trashing ends the sessions of the item at once**, in the transaction that trashes it, and restoring brings none back. A purge takes the rows and queues the files, as for a page. A copy takes the newest version that is not rejected; a waiting one is copied as waiting.
 - **D57. The text for search is read by a task of the worker**, a batch each minute, from the newest version once it is clean. Until then search keeps the words of the version before. A file that cannot be read gives no words and is not tried again until it changes.
 - **D58. The part cannot be turned on yet.** `office_documents` exists and is held for older releases (D3), and until OF4 it is not in the administration's list and the server refuses to turn it on (D41). Only tests turn it on.
-- **D59. No Kenwerk comments on an item**, whatever the switch of the page says: the module of pages answers "closed" for the kind and refuses to open them.
+- **D59. No Kenwerk comments on an item.** An item is made with its comments closed, so the rule for closed comments that every page has does the work, and opening them is refused with `409 office_item`.
 
 **Decided by the product owner on 2026-12-20** (section 14): before 1.0; Euro-Office now as Experimental; the warning at install only; a second host name as the fallback; home mode on; documents and spreadsheets with slides; no Kenwerk comments on office items.
 
@@ -846,7 +846,7 @@ No question is open.
 |---|---|---|---|---|---|
 | **OF0** | Sonnet builds; Opus reads its security findings | M | Nothing | **Proof, no product code, of both engines.** The pinned CODE image against a small stand-in WOPI host in `scripts/`: the open items of 5.2, option C of 6.2, the relay's path list, the proof keys and where the key lives, the home-mode limits, the settings of 9.8 with D1's rules, the measures of 7.1. The pinned Euro-Office image against a stand-in Document Server host: the containment of 4.2a line by line (which capabilities, which writable folders, whether it starts read-only or as a user, whether `no-new-privileges` can be set), whether it works under the relay and in an opaque origin, its relay paths, its memory. Writes the findings into this spec and a report. **Done 2026-12-20**, report `docs/reports/2026-12-20-wave-of0.md`; findings in 4.2a, 5.2, 5.3 and D22 to D30. | — |
 | **OF1** | **Opus** | L | OF0 | `internal/officedocs`: the interface `Engine` of 4.3a, the WOPI adapter, the WOPI listener, tokens, proof check, `CheckFileInfo`, `GetFile`, `PutFile`, locks, live checks, the session end of 9.4, audit; against a stand-in engine. Mutation lines for every check. With the findings of OF0: the proof check refetches discovery once at a mismatch, rate-limited (D23); a repeated `LOCK` is the refresh and locks are not per person (D28); `409` with `COOLStatusCode` 1010 for a stale time stamp; the WOPI listener binds to the engine network's address (D27). **Done 2026-12-21**, report `docs/reports/2026-12-21-wave-of1.md`; decisions D31 to D45. | ARC-092, SEC new |
-| **OF2** | Sonnet; Opus reviews the permission part | L | OF1 | The item kind: migration, `perm_*` branches, blank files, versions (D8), the scanner (D14), trash, copy, move, export, search text, the API and MCP of 11. The limit of five open tokens counts tokens, not files: loading the page again must replace the token of that tab, or the sixth is refused with a message, so that reloading never ends a file the person has open elsewhere. | OTH-044 to OTH-049 |
+| **OF2** | Sonnet; Opus reviews the permission part | L | OF1 | The item kind: migration, `perm_*` branches, blank files, versions (D8), the scanner (D14), trash, copy, move, export, search text, the API and MCP of 11. The limit of five open tokens counts tokens, not files: loading the page again must replace the token of that tab, or the sixth is refused with a message, so that reloading never ends a file the person has open elsewhere. **Done 2026-12-27**, report `docs/reports/2026-12-27-wave-of2.md`; decisions D46 to D59, and D160 to D162 of spec 129. The screens of these lines are OF4's. | OTH-044 to OTH-049 |
 | **OF3** | Sonnet; Opus reviews the relay and the policy | M | OF1 | The connection part `office_editor`, the states and checks of 6.3, capabilities, the relay with its path list, `frame-src` per answer, the experimental part and its hold. The relay is on the second host name of 10.1 item 7 (D22) with the measured path lists (D27); `frame-ancestors` names the second host for Euro-Office (D29); the cookie of Kenwerk must not reach that host. The connection never shows **Ready** while the listener of a node that serves people is down (D42), so each node tells the others its state. That state alone is not enough for Ready: it rests on a real call that the engine made to the node and that Kenwerk proved. The part keeps its hold until OF4 reports activity (D41). | OTH-051 |
 | **OF4** | Sonnet | M | OF2, OF3 | The screens of 10.1 to 10.5 and their pictures, the words of 7.3. The page with the engine's frame reports real editing as activity of the person, at a limited rate, and warns before the idle limit (D41); the part cannot be turned on before this is there | OTH-044, OTH-051 |
 | **OF5** | Sonnet; Opus reviews the deployment | M | OF3 | `compose.yaml` service and network, the Helm section with its NetworkPolicy and proof key, the guide for LXC and packages, `optional-services-live.py`, the CI job with the real engine: create slides, type, save, see a version, a reader cannot save, nothing reaches outside. `docs/dependencies.md` lists the image. The proof key file from `setup-secrets.sh` (D23), the tmpfs sizes of 7.2, the Landlock check (D24), the second host name in the guide and the proxy examples, and a start period of about 150 seconds for the Euro-Office health check. The network between the engine and Kenwerk must stay private to the two, and the guide says so for every platform: the proof of a call covers its token, its address and its time, and not its method, its body or its lock (5.1). The address of the listener on that network must be fixed, because a listener does not notice that its address moved (D42). | OTH-051 |
@@ -859,14 +859,14 @@ The order: OF0, OF1, then OF2 and OF3 side by side, OF4, OF5, OF8, OF6, OF7, and
 
 ## 16. Acceptance criteria of the series
 
-- [ ] Without the part, or without an engine, nothing of the add-on shows, and every office route answers `404`.
+- [ ] Without the part nothing of the add-on shows, and every office route answers `404`. Without an engine no item can be made, and one that exists can be read (D49).
 - [ ] A WOPI call without a valid proof, with an unknown, expired or other file's token, after logout, or after the right was taken away, is refused and audited without the token.
 - [ ] A view token can never save, whatever the engine sends.
 - [ ] No WOPI route answers on the main listener; no relayed path off the list answers.
 - [ ] Every relayed answer carries a frame ancestor of Kenwerk's origin only (for Euro-Office the second host name too), and the second host name answers nothing but the relay's paths.
-- [ ] An upload through the API while a session holds a lock answers `409 office_file_in_use`.
-- [ ] Autosaves of one session become one version, and the end of the session makes one.
-- [ ] With the scanner on, an item whose newest object waits does not open for editing until it is clean; a rejected object never reaches the engine.
+- [x] An upload through the API while a session holds a lock answers `409 office_file_in_use` (OF2).
+- [x] Autosaves of one session become one version, and the save at the end finishes it (OF2, D50).
+- [x] (OF2, with the stand-in engine) With the scanner on, an item whose newest object waits does not open for editing until it is clean; a rejected object never reaches the engine.
 - [ ] The Collabora service keeps every rule of spec 115 D1 except the one secret file of D23, proved live; the engine reaches nothing but the WOPI listener; a Collabora without the key file is not Ready.
 - [ ] The Euro-Office service keeps every rule of spec 115 D1 except the exceptions named in `optional_services_test.go`, each proved live; it reaches nothing but the WOPI listener; it runs with `no-new-privileges`.
 - [ ] Both engines pass the same tests of the module through the one interface: tokens, the live right check, a view token that cannot save, versions and the scanner.

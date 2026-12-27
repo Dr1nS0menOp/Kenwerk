@@ -44,7 +44,7 @@ func refuseControlledSpace(ctx context.Context, q db.Querier, spaceID uuid.UUID)
 		return err
 	}
 	if controlled {
-		return apperr.Conflict("controlled_space", "A space under document control holds no whiteboards.")
+		return apperr.Conflict("controlled_space", "A space under document control holds no whiteboards and no office documents.")
 	}
 	return nil
 }
@@ -66,22 +66,30 @@ func (s *Service) requireWhiteboardService(ctx context.Context, q db.Querier, sp
 	return s.requireWhiteboardIn(ctx, q, spaceID)
 }
 
-// refuseControlledBoard keeps a whiteboard out of document control (spec 128, D65).
-func refuseControlledBoard(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
-	var board bool
-	if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE id = $1 AND kind = $2)", pageID, KindWhiteboard).Scan(&board); err != nil {
+// refuseControlOf keeps a whiteboard (spec 128, D65) and an office item (spec 126, D47) out of
+// document control.
+func refuseControlOf(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
+	holds, err := holdUncontrolled(ctx, q, []uuid.UUID{pageID})
+	if err != nil {
 		return err
 	}
-	if board {
-		return apperr.Invalid("A whiteboard cannot be under document control.")
+	if holds {
+		return apperr.Invalid("A whiteboard or an office document cannot be under document control.")
 	}
 	return nil
 }
 
-// refuseWhiteboardsInto keeps a branch that holds a whiteboard out of a controlled space.
-func refuseWhiteboardsInto(ctx context.Context, q db.Querier, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+func holdUncontrolled(ctx context.Context, q db.Querier, pageIDs []uuid.UUID) (bool, error) {
 	var holds bool
-	if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE id = ANY($1) AND kind = $2)", pageIDs, KindWhiteboard).Scan(&holds); err != nil {
+	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE id = ANY($1) AND kind = ANY($2))", pageIDs, uncontrolledKinds).Scan(&holds)
+	return holds, err
+}
+
+// refuseUncontrolledInto keeps a branch that holds a whiteboard or an office item out of a
+// controlled space.
+func refuseUncontrolledInto(ctx context.Context, q db.Querier, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+	holds, err := holdUncontrolled(ctx, q, pageIDs)
+	if err != nil {
 		return err
 	}
 	if !holds {
@@ -180,8 +188,11 @@ func storedDrawing(raw json.RawMessage) (string, bool, error) {
 	return drawing, ok, nil
 }
 
-// copyRefused refuses a copy of a whiteboard into a space that cannot take one.
+// copyRefused refuses a copy of a whiteboard or an office item into a space that cannot take one.
 func (s *Service) copyRefused(ctx context.Context, tx pgx.Tx, p Page, spaceID uuid.UUID) error {
+	if p.Kind == KindOffice {
+		return s.requireOfficeIn(ctx, tx, spaceID)
+	}
 	if p.Kind != KindWhiteboard {
 		return nil
 	}

@@ -157,6 +157,8 @@ type Service struct {
 	hasDrawingService func() bool
 	// addressNames names a smart link that got no title (spec 127, D9).
 	addressNames AddressNames
+	// officeSessions ends the sessions of office items in the trash (SetOfficeSessions).
+	officeSessions OfficeSessions
 }
 
 // NewService creates the service.
@@ -677,7 +679,11 @@ func (s *Service) makeCurrent(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if p.Kind == KindTemplate {
 		return p, nil // a template is never found, and has no page to link from
 	}
-	if err := search.Index(ctx, tx, p.ID, title, document.Text(doc)); err != nil {
+	text, err := searchText(ctx, tx, p, doc)
+	if err != nil {
+		return p, err
+	}
+	if err := search.Index(ctx, tx, p.ID, title, text); err != nil {
 		return p, err
 	}
 	// What readers see is now the newest version, so search needs no second entry (DOC-1302).
@@ -1010,7 +1016,7 @@ func (s *Service) TrimRecent(ctx context.Context) error {
 }
 
 // treeKinds are the kinds that have a place in the tree.
-var treeKinds = []string{KindPage, KindFolder, KindLink, KindDatabase, KindWhiteboard}
+var treeKinds = []string{KindPage, KindFolder, KindLink, KindDatabase, KindWhiteboard, KindOffice}
 
 // Node is one entry of the page tree, with what its row shows. HasDraft and
 // VisitedAt are about the person asking.

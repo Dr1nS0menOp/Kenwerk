@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Prepared: slides, documents and spreadsheets as items in a space (spec 126, wave OF2)
+- The server now knows office documents as items in the tree, with the permissions, trash, copy, move, search and versions of a page. Nothing of it can be seen or used yet: the part cannot be turned on until its screens and its editor are there, and every address of it answers "not found"
+- Upgrade impact: one new table for these items and one for their versions, and an index on the pages that is built while people keep working. The permission functions of the database are replaced in one step. A node of the version before keeps working during the upgrade
+
 ### New: a button in the text that runs a rule (spec 121, wave AU12)
 - With automation on, a page can hold a button that runs an automation rule. Choose **Rule button** in the insert menu, choose a rule that starts by hand, and give the button its words. Everyone who can see the page and may start the rule sees the button, with the name of the rule beside it. A message says whether the rule ran, did nothing or failed. A double click runs it once
 - The rule runs with the rights of its own account, as before. While it is off, paused, gone or not for this space, readers see nothing and the writer sees why. Public sites, exports, print, versions and text shown on another page have no button

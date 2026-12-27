@@ -18,6 +18,10 @@ Paths are relative to `/api/v1`.
 | `GET /pages/{id}/export.zip` | `page:export` | `content:export` | object:space.export |
 | `GET /feed` | `page:read` | `content:read` | authenticated |
 | `GET /me/recent` | `page:read` | `content:read` | authenticated |
+| `GET /office/items/{id}` | `page:read` | `content:read` | object:page.view |
+| `GET /office/items/{id}/file` | `page:read` | `content:read` | object:page.view |
+| `GET /office/items/{id}/text` | `page:read` | `content:read` | object:page.view |
+| `GET /office/items/{id}/versions` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/collab` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/compare` | `page:read` | `content:read` | object:page.view |
@@ -55,6 +59,8 @@ Paths are relative to `/api/v1`.
 | `POST /pages/{id}/share` | `page:share` | `content:share` | object:page.view, ask |
 | `POST /blocks/{kind}` | `page:write` | `content:write` | authenticated |
 | `POST /markdown/document` | `page:write` | `content:write` | authenticated |
+| `PUT /office/items/{id}/file` | `page:write` | `content:write` | object:page.edit |
+| `POST /office/items/{id}/versions/{number}/restore` | `page:write` | `content:write` | object:page.edit |
 | `POST /pages` | `page:write` | `content:write` | object:page.create |
 | `PATCH /pages/{id}` | `page:write` | `content:write` | object:page.edit |
 | `POST /pages/{id}/copy` | `page:write` | `content:write` | object:page.create |
@@ -83,6 +89,7 @@ Paths are relative to `/api/v1`.
 | `POST /saved-blocks` | `page:write` | `content:write` | authenticated |
 | `DELETE /saved-blocks/{id}` | `page:write` | `content:write` | authenticated |
 | `PATCH /saved-blocks/{id}` | `page:write` | `content:write` | authenticated |
+| `POST /spaces/{id}/office-items` | `page:write` | `content:write` | object:page.create |
 
 ### `comment` (12 routes: comment:delete, comment:read, comment:write)
 
@@ -844,6 +851,8 @@ Paths are relative to `/api/v1`.
 | `POST /me/totp/disable` | `scope:none`, never a credential (class N) | authenticated, sensitive |
 | `GET /oauth/consent` | `scope:none`, never a credential (class N) | authenticated, session |
 | `POST /oauth/consent` | `scope:none`, never a credential (class N) | authenticated, session |
+| `POST /office/items/{id}/session` | `scope:none`, never a credential (class N) | object:page.view, session |
+| `DELETE /office/items/{id}/session` | `scope:none`, never a credential (class N) | object:page.view, session |
 | `POST /pages/{id}/read-confirmation` | `scope:none`, never a credential (class N) | authenticated, session |
 | `POST /pages/{id}/signing` | `scope:none`, never a credential (class N) | authenticated, session |
 | `GET /pending-actions` | `scope:none`, never a credential (class N) | authenticated, session |

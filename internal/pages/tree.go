@@ -308,6 +308,9 @@ func (s *Service) copyOne(ctx context.Context, tx pgx.Tx, c identity.Caller, p P
 		return Page{}, err
 	}
 	document.RemapAttachments(&doc, mapping)
+	if err := copyOfficeRow(ctx, tx, p, n, mapping); err != nil {
+		return Page{}, err
+	}
 	if plan.keepRestrictions() {
 		if err := copyRestrictions(ctx, tx, p.ID, n.ID); err != nil {
 			return Page{}, err
@@ -438,6 +441,9 @@ func (s *Service) trashTree(ctx context.Context, tx pgx.Tx, c identity.Caller, p
 	}
 	if _, err := tx.Exec(ctx, `UPDATE pages SET pre_trash_status = status, status = 'trashed', trash_item_id = $2, updated_at = now()
 		WHERE id = ANY($1)`, tree, item); err != nil {
+		return err
+	}
+	if err := s.endOfficeSessions(ctx, tx, c, tree); err != nil {
 		return err
 	}
 	return record(ctx, tx, c, "page.trashed", p, map[string]any{"pages": len(tree)})

@@ -494,14 +494,14 @@ func TestTheCallsOfTheEngineKeepToTheirNumberOfQueries(t *testing.T) {
 		limit int64
 		call  func() engineAnswer
 	}{
-		{"opening the file", 30, func() engineAnswer {
+		{"opening the file", 32, func() engineAnswer {
 			w.open(w.owner)
 			return engineAnswer{status: 200}
 		}},
 		{"CheckFileInfo", 13, f.info},
 		{"GetFile", 12, f.read},
 		{"LOCK", 22, func() engineAnswer { return f.lockCall("LOCK", "a") }},
-		{"PutFile", 72, func() engineAnswer { return f.save("a", stamp, "second") }},
+		{"PutFile", 78, func() engineAnswer { return f.save("a", stamp, "second") }},
 	} {
 		before := db.Queries(w.app.Pool())
 		wantStatus(t, c.name, c.call(), 200)

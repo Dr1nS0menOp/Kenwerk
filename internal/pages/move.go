@@ -207,7 +207,7 @@ func (s *Service) moveToSpace(ctx context.Context, tx pgx.Tx, c identity.Caller,
 			return Page{}, err
 		}
 	}
-	if err := refuseWhiteboardsInto(ctx, tx, tree, target); err != nil {
+	if err := refuseUncontrolledInto(ctx, tx, tree, target); err != nil {
 		return Page{}, err
 	}
 	hidden, err := s.branchHasHiddenPages(ctx, tx, c.UserID, tree)

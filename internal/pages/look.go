@@ -130,6 +130,9 @@ func (s *Service) SetCommentsClosed(ctx context.Context, c identity.Caller, id u
 		if err != nil {
 			return err
 		}
+		if p.Kind == KindOffice && !closed {
+			return apperr.Conflict("office_item", "People comment on an office document inside the document.")
+		}
 		return record(ctx, tx, c, "page.comments_closed", p, map[string]any{"closed": closed})
 	})
 }

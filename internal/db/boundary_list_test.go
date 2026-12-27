@@ -83,6 +83,7 @@ var tableOwners = map[string]string{
 	"page_tree":              "internal/pages",
 	"whiteboard_locks":       "internal/pages",
 	"whiteboard_working":     "internal/pages",
+	"office_items":           "internal/pages",
 	"page_versions":          "internal/pages",
 	"drafts":                 "internal/pages",
 	"favourites":             "internal/pages",
@@ -147,6 +148,7 @@ var tableOwners = map[string]string{
 	"file_quarantine":     "internal/attachments",
 	"office_sessions":     "internal/officedocs",
 	"office_tokens":       "internal/officedocs",
+	"office_versions":     "internal/officedocs",
 	"storage_deletions":   "internal/storage",
 
 	// working together.
@@ -306,12 +308,15 @@ var crossings = map[crossing]int{
 	// attachments: file lists show the page, space and uploader; files hang on drafts and
 	// comments, and on the text people share on their page (spec 105); removed files are queued for deletion in the same transaction (spec 032). The
 	// quarantine of the virus scanner shows administrators the space and uploader of a file (spec 111).
+	// A write to a file and a copy of one ask whether its page is an office item, whose file has rules
+	// of its own; pages sits above attachments, so its Go API cannot be called there (spec 126, D48).
+	// A save of the office engine holds a space with a storage limit before anything else (D52).
 	{"internal/attachments", "collab_documents"}:    1,
 	{"internal/attachments", "comments"}:            1,
 	{"internal/attachments", "drafts"}:              1,
 	{"internal/attachments", "page_proposal_texts"}: 1,
-	{"internal/attachments", "pages"}:               6,
-	{"internal/attachments", "spaces"}:              5,
+	{"internal/attachments", "pages"}:               8,
+	{"internal/attachments", "spaces"}:              6,
 	{"internal/attachments", "storage_deletions"}:   6,
 	{"internal/attachments", "users"}:               6,
 
@@ -498,8 +503,8 @@ var crossings = map[crossing]int{
 
 	// officedocs: a lock is let go once no token is left that can release it, and a token counts
 	// only while its login is still there. One statement, so nobody logs in or out halfway
-	// (spec 126, D45).
-	{"internal/officedocs", "sessions"}: 1,
+	// (spec 126, D45). The version of a sitting is finished by the same rule (D50).
+	{"internal/officedocs", "sessions"}: 2,
 
 	// pages: lists show spaces and people; a move or copy carries restrictions and trash
 	// rows, and space settings for approval live on spaces (spec 032).
