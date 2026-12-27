@@ -5228,6 +5228,52 @@ mutate "a move waits for a trash item that came later" internal/pages/move.go \
   's.replace(" FOR UPDATE SKIP LOCKED)`", " FOR UPDATE)`")' $app -run '^TestAMoveGivesWayToTheRestoreOfACommentTrashedMeanwhile$'
 mutate "a move leaves a trash item behind that someone holds" internal/pages/move.go \
   's.replace("if left {", "if false \x26\x26 left {")' $app -run '^TestAMoveIsRefusedWhileSomeoneHoldsWhatWasTrashedMeanwhile$'
+mutate "a page purge takes the items below a page before that of the page" internal/pages/tree.go \
+  's.replace("ORDER BY array_position($1, object_id) FOR UPDATE", "ORDER BY id FOR UPDATE")' $app -run '^TestAPagePurgeAndThePurgeOfAPageBelowBothEnd$'
+mutate "a page purge does not wait for a restore of a part" internal/pages/tree.go \
+  's.replace("\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn nil, err\n\t}\n", "")' $app -run '^TestAPagePurgeWaitsForTheRestoreOfACommentThatCameFirst$'
+mutate "a page purge does not hold the files" internal/pages/tree.go \
+  's.replace("\tif err := attachments.HoldOfPages(ctx, tx, tree); err != nil {\n\t\treturn nil, err\n\t}\n", "")' $app -run '^TestAPagePurgeWaitsForADeleteOfAPartThatCameFirst$'
+mutate "a page purge takes the files after the pages" internal/pages/tree.go \
+  's.replace("\tif err := attachments.HoldOfPages(ctx, tx, tree); err != nil {\n\t\treturn nil, err\n\t}\n", "").replace("\tif err := collab.HoldForPurge(", "\tif err := attachments.HoldOfPages(ctx, tx, tree); err != nil {\n\t\treturn nil, err\n\t}\n\tif err := collab.HoldForPurge(")' $app -run '^TestAPagePurgeAndThePurgeOfAFileTrashedMeanwhileBothEnd$'
+mutate "a page purge keeps a new comment waiting for the page" internal/pages/tree.go \
+  's.replace("ORDER BY id FOR NO KEY UPDATE\", tree)", "ORDER BY id FOR UPDATE\", tree)")' $app -run '^TestAPagePurgeWaitsForACommentOnAProposalThatCameFirst$'
+mutate "a page purge counts on pages that went meanwhile" internal/pages/tree.go \
+  's.replace("collab.HoldForPurge(ctx, tx, held)", "collab.HoldForPurge(ctx, tx, tree)")' $app -run '^TestAPagePurgeAndThePurgeOfAPageBelowBothEnd$'
+mutate "a page purge does not hold the shared drafts" internal/pages/tree.go \
+  's.replace("\tif err := collab.HoldForPurge(ctx, tx, held); err != nil {\n\t\treturn nil, err\n\t}\n", "").replace("\t\"github.com/kenwerk/kenwerk/internal/collab\"\n", "")' $app -run '^TestAPagePurgeWaitsForTheFirstStoreOfThePage$'
+mutate "a page purge misses a first shared draft" internal/collab/collab.go \
+  's.replace("INSERT INTO collab_documents (page_id, state) SELECT unnest($1::uuid[]), \x27\x27::bytea\n\t\tON CONFLICT (page_id) DO UPDATE SET title = collab_documents.title`", "SELECT 1 FROM collab_documents WHERE page_id = ANY($1) FOR UPDATE`")' $app -run '^TestAPagePurgeWaitsForTheFirstStoreOfThePage$'
+mutate "a store after a page purge is an error" internal/collab/collab.go \
+  's.replace("if db.IsForeignKeyViolation(err) {", "if false {")' $app -run '^TestAStoreThatComesDuringAPagePurgeFindsNoPage$'
+mutate "a page purge takes the comments before the proposals" internal/pages/tree.go \
+  's.replace("\tif _, err := proposals.HoldOfPages(", "\tif err := comments.HoldOfPages(ctx, tx, held); err != nil {\n\t\treturn nil, err\n\t}\n\tif _, err := proposals.HoldOfPages(")' $app -run '^TestAPagePurgeWaitsForADecisionThatCameFirst$'
+mutate "a page purge does not hold the proposals" internal/pages/tree.go \
+  's.replace("\tif _, err := proposals.HoldOfPages(ctx, tx, held); err != nil {\n\t\treturn nil, err\n\t}\n", "").replace("\t\"github.com/kenwerk/kenwerk/internal/proposals\"\n", "")' $app -run '^TestAPagePurgeWaitsForADecisionThatCameFirst$'
+mutate "a page purge does not hold the comments" internal/pages/tree.go \
+  's.replace("return held, comments.HoldOfPages(ctx, tx, held)", "return held, nil").replace("\t\"github.com/kenwerk/kenwerk/internal/comments\"\n", "")' $app -run '^TestAPagePurgeWaitsForADeleteOfAPartThatCameFirst$'
+mutate "a page purge leaves its comments in the trash" internal/pages/move.go \
+  's.replace("DELETE FROM trash_items WHERE id IN (SELECT id FROM trash_items WHERE \"+trashOfPages+\"", "DELETE FROM trash_items WHERE id IN (SELECT id FROM trash_items WHERE object_id = ANY($1)")' $app -run '^TestAPagePurgeTakesTheTrashedCommentsOfItsPagesOutOfTheTrash$'
+mutate "a page purge waits for a trash item that came later" internal/pages/move.go \
+  's.replace("trashOfPages+\" FOR UPDATE SKIP LOCKED)\", pageIDs)", "trashOfPages+\" FOR UPDATE)\", pageIDs)")' $app -run '^TestAPagePurgeAndThePurgeOfAFileTrashedMeanwhileBothEnd$'
+mutate "a file purge queues the stored files before it holds the file" internal/attachments/attachments.go \
+  's.replace("\tif err := lockFile(ctx, tx, it.ObjectID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAPagePurgeAndThePurgeOfAFileTrashedMeanwhileBothEnd$'
+mutate "an upload locks its page only after it added the file" internal/attachments/attachments.go \
+  's.replace("\tif err := s.holdPage(ctx, tx, a.PageID); err != nil {\n\t\treturn uuid.Nil, err\n\t}\n", "")' $app -run '^TestAnUploadUnderWayAndThePurgeOfItsPageBothEnd$'
+mutate "a new version locks its file only at the end" internal/attachments/stored.go \
+  's.replace("\tif err := lockFile(ctx, tx, id); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAnOlderVersionMadeCurrentAndAPurgeBothEnd$'
+mutate "a version is removed without holding its file" internal/attachments/versions.go \
+  's.replace(/(DeleteVersion\(ctx[^]*?a, err := )getHeld/, "$1get")' $app -run '^TestARemovedVersionAndAPurgeBothEnd$'
+mutate "many files are deleted in the order they were named" internal/attachments/details.go \
+  's.replace("return bytes.Compare(a[:], b[:]) })", "return 0 * bytes.Compare(a[:], b[:]) })")' $app -run '^TestADeleteOfManyFilesAndThePurgeOfTheirPageBothEnd$'
+mutate "a comment deleted during a move stays in the trash of the old space" internal/comments/comments.go \
+  's.replace("\tif err := trash.PutInSpace(ctx, tx, item, v.spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestADeleteDuringAMoveEndsInTheTrashOfTheNewSpace$'
+mutate "a file deleted during a move stays in the trash of the old space" internal/attachments/attachments.go \
+  's.replace("\tif err := trash.PutInSpace(ctx, tx, item, a.SpaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestADeleteDuringAMoveEndsInTheTrashOfTheNewSpace$'
+mutate "a delete of a comment that went meanwhile is an error" internal/comments/comments.go \
+  's.replace("RETURNING space_id\", v.ID, item).Scan(\x26v.spaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "RETURNING space_id\", v.ID, item).Scan(\x26v.spaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
+mutate "a delete of a file that went meanwhile is an error" internal/attachments/attachments.go \
+  's.replace("\t\tScan(\x26a.SpaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "\t\tScan(\x26a.SpaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
 mutate "new proposals are written in the order of the text" internal/proposals/proposals.go \
   's.replace("return bytes.Compare(a.ID[:], b.ID[:]) })", "return 0 * bytes.Compare(a.ID[:], b.ID[:]) })")' $app -run '^TestOfTwo(Publishes|Stores)ThatBringTheSameNewProposalsTheSecondIsRefused$'
 mutate "a proposal that another text made meanwhile is an error" internal/proposals/proposals.go \

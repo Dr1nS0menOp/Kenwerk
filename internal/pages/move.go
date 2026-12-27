@@ -128,11 +128,19 @@ const trashOfPages = `object_id = ANY($1)
 		   OR object_id IN (SELECT id FROM attachments WHERE page_id = ANY($1))
 		   OR object_id IN (SELECT id FROM comments WHERE page_id = ANY($1))`
 
-// holdTrashOfPages locks what the pages of a move have in the trash, in the order of the ids. Restoring
-// and purging lock a trash item first and then write its file or comment, and a purged file can write
-// its page, so a move calls this before it writes any of those.
+// holdTrashOfPages locks what the pages of a move or a purge have in the trash, in the order of the ids.
+// Restoring or purging one thing locks its trash item first and then writes its file or comment, and a
+// purged file can write its page, so a move and the purge of a page call this before they write any of those.
 func holdTrashOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID) error {
 	_, err := tx.Exec(ctx, "SELECT 1 FROM trash_items WHERE "+trashOfPages+" ORDER BY id FOR UPDATE", pageIDs)
+	return err
+}
+
+// removeTrashOfPages takes what some pages have in the trash out of it, for a purge that holds the pages with
+// their files and comments. An item that came since holdTrashOfPages and that someone holds is skipped,
+// because whoever holds it can be waiting for its file or comment, and waiting for them would be a circle.
+func removeTrashOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID) error {
+	_, err := tx.Exec(ctx, "DELETE FROM trash_items WHERE id IN (SELECT id FROM trash_items WHERE "+trashOfPages+" FOR UPDATE SKIP LOCKED)", pageIDs)
 	return err
 }
 
