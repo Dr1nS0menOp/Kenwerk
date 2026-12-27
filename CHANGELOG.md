@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### The nightly check of the frontend tests runs again (wave CI4)
+- The Stryker run of the frontend ended after its first test run, without trying a single change, while the job reported success. One test file read a file of the repository by a path that does not exist in the copy Stryker works in
+- Nothing you use changes. Upgrade impact: none
+
 ### Faster checks, and nightly checks that can fail (wave CI3)
 - The checks of a pull request run in parts beside each other, and nothing waits for another job to start. No check is left out. `docs/testing.md` says which part runs what
 - The nightly fuzzing, mutation check, Stryker and restore drill reported success even when their command failed. They now fail, so the first nightly run after this can be red. A last job says whether every mutation ran
