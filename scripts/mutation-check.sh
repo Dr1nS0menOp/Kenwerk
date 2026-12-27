@@ -5194,6 +5194,12 @@ mutate "older words come back without an audit entry" internal/proposals/proposa
   's.replace("if len(f.PutBack) > 0 {", "if false {")' $app -run '^TestAnAuthorHearsThatTheirOlderWordsCameBack$'
 mutate "only the audit log hears that older words came back" internal/proposals/proposals.go \
   's.replace("slices.Concat(f.dropped, f.PutBack)", "f.dropped")' $app -run '^TestAnAuthorHearsThatTheirOlderWordsCameBack$'
+mutate "a publish goes back to a proposal below the one it holds" internal/pages/share_proposals.go \
+  's.replace("if err := proposals.Hold(ctx, tx, h.pageID, touched); err != nil {\n\t\treturn err\n\t}", "_ = touched")' $app -run '^TestAPublishLocksTheProposalsItTouchesInTheOrderOfTheirIDs$'
+mutate "a publish takes the shared draft after the proposals" internal/pages/share_proposals.go \
+  's.replace("if _, _, err := s.sharedDrafts.LockDraft(ctx, tx, w.pageID); err != nil {\n\t\t\treturn nil, err\n\t\t}", "")' $app -run '^TestAPublishThatTakesOverTheSharedDraftAndAStoreBothEnd$'
+mutate "a publish holds the proposals it touches in another order" internal/proposals/proposals.go \
+  's.replace("state = \x27open\x27) ORDER BY id FOR UPDATE\", ids, pageID)", "state = \x27open\x27) ORDER BY id DESC FOR UPDATE\", ids, pageID)")' $app -run '^TestAPublishLocksTheProposalsItTouchesInTheOrderOfTheirIDs$'
 mutate "older shared proposals replace a newer shared draft" internal/collab/collab.go \
   's.replace(" \x26\x26 shared.BaseVersion >= base {", " {\n\t\t_ = base")' $app -run '^TestSharedProposalsOfAnOlderVersionDoNotReplaceANewerSharedDraft$'
 mutate_web "proposals brought in undo the versions since theirs" src/components/editor/together.tsx \
