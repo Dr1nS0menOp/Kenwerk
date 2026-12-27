@@ -207,6 +207,7 @@ var pageStates = []pageState{
 	{"link", "published", false, false, "link", false, ""},
 	{"database", "published", false, false, "database", false, ""},
 	{"whiteboard", "published", false, false, "whiteboard", false, ""},
+	{"office", "published", false, false, "office", false, ""},
 	{name: "no-page", noPage: true},
 	// Spec 064: what readers see of a controlled page.
 	{"controlled-never-approved", "published", false, false, "page", false, controlNever},
@@ -214,6 +215,7 @@ var pageStates = []pageState{
 	{"controlled-withdrawn", "published", false, false, "page", false, controlWithdrawn},
 	{"controlled-database-never-approved", "published", false, false, "database", false, controlNever},
 	{"controlled-whiteboard-never-approved", "published", false, false, "whiteboard", false, controlNever},
+	{"controlled-office-never-approved", "published", false, false, "office", false, controlNever},
 	{"controlled-archived-never-approved", "published", false, true, "page", false, controlNever},
 }
 
@@ -310,7 +312,7 @@ func literalRule(u userCase, g grantCase, r restrictionCase, ps pageState, space
 	}
 	if !ps.noPage {
 		// Page state. A template is never a page, whoever asks.
-		known := []string{"page", "post", "folder", "link", "database", "whiteboard"}
+		known := []string{"page", "post", "folder", "link", "database", "whiteboard", "office"}
 		if pageStatus == "trashed" || (pageStatus == "draft" && !ownPage) || !slices.Contains(known, ps.kind) {
 			return false
 		}

@@ -27,12 +27,12 @@ func TestEvaluateDeniesAnUnknownKind(t *testing.T) {
 		return permissions.Evaluate(permissions.Input{User: who, Space: space, Page: &page, Action: action})
 	}
 	for _, action := range []string{permissions.ActionPageView, permissions.PageEdit} {
-		for _, kind := range []string{"page", "post", "folder", "link", "whiteboard"} {
+		for _, kind := range []string{"page", "post", "folder", "link", "whiteboard", "office"} {
 			if d := decide(kind, action); !d.Allowed {
 				t.Errorf("kind %q, action %s: denied, want allowed", kind, action)
 			}
 		}
-		for _, kind := range []string{"", "bogus", "Whiteboard", "whiteboard "} {
+		for _, kind := range []string{"", "bogus", "Whiteboard", "whiteboard ", "Office", "office "} {
 			if d := decide(kind, action); d.Allowed || d.Visible {
 				t.Errorf("kind %q, action %s: allowed %v visible %v, want neither", kind, action, d.Allowed, d.Visible)
 			}
@@ -43,6 +43,13 @@ func TestEvaluateDeniesAnUnknownKind(t *testing.T) {
 // TestSQLFunctionsDenyAnUnknownKind stores a kind the CHECK constraint refuses, as a later
 // release could leave behind, and asks every function that names kinds.
 func TestSQLFunctionsDenyAnUnknownKind(t *testing.T) {
+	for _, known := range []string{"whiteboard", "office"} {
+		t.Run(known, func(t *testing.T) { askEveryFunctionAbout(t, known) })
+	}
+}
+
+// askEveryFunctionAbout compares an item of a known kind with one of an unknown kind.
+func askEveryFunctionAbout(t *testing.T, known string) {
 	w := newRoleWorld(t)
 	w.exec(t, "ALTER TABLE pages DROP CONSTRAINT pages_kind_check")
 	page := func(kind string) uuid.UUID {
@@ -53,12 +60,12 @@ func TestSQLFunctionsDenyAnUnknownKind(t *testing.T) {
 		w.exec(t, "INSERT INTO page_tree (ancestor_id, descendant_id, depth) VALUES ($1, $1, 0)", id)
 		return id
 	}
-	board, bogus := page("whiteboard"), page("bogus")
+	item, bogus := page(known), page("bogus")
 
 	// A review asks for the owner on both, so that only the kind can tell them apart.
 	workflow := ids.New()
 	w.exec(t, "INSERT INTO workflows (id, space_id, name, created_by) VALUES ($1, $2, 'w', $3)", workflow, w.space, w.owner.UserID)
-	for _, id := range []uuid.UUID{board, bogus} {
+	for _, id := range []uuid.UUID{item, bogus} {
 		round := ids.New()
 		w.exec(t, `INSERT INTO page_control (page_id, workflow_id, workflow_version, state_id, state_kind, governed_by)
 			VALUES ($1, $2, 1, 's', 'in_review', 'page')`, id, workflow)
@@ -76,10 +83,10 @@ func TestSQLFunctionsDenyAnUnknownKind(t *testing.T) {
 		}
 		return ok
 	}
-	check := func(name, query string, wantBoard, wantBogus bool) {
+	check := func(name, query string, wantItem, wantBogus bool) {
 		t.Helper()
-		if got := ask(query, board); got != wantBoard {
-			t.Errorf("%s for a whiteboard: %v, want %v", name, got, wantBoard)
+		if got := ask(query, item); got != wantItem {
+			t.Errorf("%s for the kind %s: %v, want %v", name, known, got, wantItem)
 		}
 		if got := ask(query, bogus); got != wantBogus {
 			t.Errorf("%s for an unknown kind: %v, want %v", name, got, wantBogus)
@@ -96,16 +103,16 @@ func TestSQLFunctionsDenyAnUnknownKind(t *testing.T) {
 	check("perm_editable_pages", has+"perm_editable_pages($1) WHERE page_id = $2)", true, false)
 	check("perm_page_readers", has+"perm_page_readers($2, ARRAY[$1::uuid]))", true, false)
 
-	// In the trash a whiteboard is told of as a page is, and an unknown kind to nobody.
+	// In the trash an item is told of as a page is, and an unknown kind to nobody.
 	plain := page("page")
 	w.exec(t, "DELETE FROM page_control")
-	w.exec(t, "UPDATE pages SET status = 'trashed', pre_trash_status = 'published' WHERE id = ANY($1)", []uuid.UUID{plain, board, bogus})
+	w.exec(t, "UPDATE pages SET status = 'trashed', pre_trash_status = 'published' WHERE id = ANY($1)", []uuid.UUID{plain, item, bogus})
 	const told = has + "perm_trash_notice_pages($1, NULL) WHERE page_id = $2)"
 	if !ask(told, plain) {
 		t.Error("perm_trash_notice_pages tells nobody of a page")
 	}
 	check("perm_trash_notice_pages", told, true, false)
-	w.exec(t, "UPDATE pages SET status = 'published' WHERE id = ANY($1)", []uuid.UUID{plain, board, bogus})
+	w.exec(t, "UPDATE pages SET status = 'published' WHERE id = ANY($1)", []uuid.UUID{plain, item, bogus})
 
 	// The editing list reads the visible one, which would hide what its own rule lets through.
 	// Hand it every page, so that its own rule is asked.
