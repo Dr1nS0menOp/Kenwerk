@@ -18,6 +18,7 @@ Nothing leaves by itself. Kenwerk has no telemetry and no update check, and the 
 | **Helpers**: PDF, office, drawing, editing together | The operator | The HTML of an export, files opened as a preview or drawing, shared drafts | Yes |
 | **Virus scanner** (clamd or ICAP) | The operator sets `KENWERK_VIRUS_SCANNER_URL`, an administrator turns on the part Virus scanner | Each new file, once, without its name, page or uploader (spec 111) | Yes |
 | **Nextcloud** | A system administrator adds the connection and turns on the part Nextcloud; each person links their own account | The sign-in of a person who links their account, and Kenwerk's requests as that person: the renewal of the token and the person's Nextcloud user id. No page content (spec 127) | Yes |
+| **AI model** | A system administrator connects it, turns it on, and has the part AI model turned on; each person accepts a notice that names the host before their first request | What the person asks for, and the title and text of up to five pages they chose and may read. No name or address of the person, no names of people mentioned, no files ([ai-model.md](../operations/ai-model.md), spec 127) | Yes |
 | **Link previews** of smart links | A system administrator, who allows domains | This server asks for the page and its picture: the address of the smart link and three fixed headers. Nothing of the reader | Yes: the list starts empty |
 | **Embedded content** from allowed hosts | An administrator | The reader's browser asks that host | Yes: the list starts empty |
 | **Public sites** | Per space, once the operator sets `KENWERK_PUBLISH_DIR` and an administrator turns public sites on; another host serves the folder | The pages chosen, without author names unless chosen, and photos without their metadata | Yes |
@@ -35,4 +36,5 @@ Ways to keep data inside:
 - a mail relay of your own, or a provider in the EEA;
 - an identity provider you run, or one in the EEA, or local accounts;
 - no assistants, or assistants that run on your own infrastructure; Administration, Assistants can allow only reading, or turn them off;
+- no AI model, or one that runs on your own network;
 - helpers each on a network of their own that only the app shares, as `compose.yaml` runs them (spec 115), and draw.io with the policy of `deploy/drawing/drawio.env`, so a drawing cannot send a reader's address to an outside host.

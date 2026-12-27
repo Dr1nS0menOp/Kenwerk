@@ -1865,6 +1865,87 @@ test.describe('the look of every kind of screen', () => {
     await page.context().close();
   });
 
+  // Spec 127, CR4. The test installation has no AI, so the screens get fixed answers.
+  const HELPER = {
+    usable: true,
+    name: 'Helper',
+    host: 'ai.example.com',
+    notice_id: 'a1b2c3d4-0000-4000-8000-000000000128',
+    accepted: false,
+    daily_limit: 50,
+  };
+
+  /** Shows an AI named Helper in the create menu and in its dialog. */
+  async function withHelper(page: Page, accepted: boolean) {
+    await page.route('**/api/v1/me', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), ai: { state: 'write', name: 'Helper' } },
+      });
+    });
+    await page.route('**/api/v1/ai', (route) => route.fulfill({ json: { ...HELPER, accepted } }));
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`WriteWithAIDialog: the menu entry and the notice, ${colorScheme}`, async ({ browser }) => {
+      const page = await newReaderPage(browser, colorScheme);
+      await withHelper(page, false);
+      await page.goto(`/pages/${pageId}`);
+      await page.getByRole('button', { name: 'Create in this space' }).click();
+      const entry = page.getByRole('menuitem', { name: 'Write with Helper', exact: true });
+      await expect(entry).toBeVisible();
+      if (colorScheme === 'light') await picture(page, 'create-menu-ai');
+      await entry.click();
+      const dialog = page.getByRole('dialog', { name: 'Write with Helper' });
+      await expect(dialog.getByText('This goes to ai.example.com')).toBeVisible();
+      await picture(page, `write-with-ai-${colorScheme}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test('WriteWithAIDialog: the text while it comes in', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
+    await withHelper(page, true);
+    // A routed answer arrives whole, so the stream that stays open is made in the browser itself.
+    await page.addInitScript(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        if (!String(input).endsWith('/api/v1/ai/write')) return real(input, init);
+        const events =
+          'event: started\ndata: {"cut_pages":[]}\n\n' +
+          'event: text\ndata: {"text":"# Release plan\\n\\nFirst we test the installer.\\n\\n- Monday: the last check"}\n\n';
+        const body = new ReadableStream({
+          start: (controller) => controller.enqueue(new TextEncoder().encode(events)),
+        });
+        return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+      };
+    });
+    await page.goto(`/pages/${pageId}`);
+    await page.getByRole('button', { name: 'Create in this space' }).click();
+    await page.getByRole('menuitem', { name: 'Write with Helper', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Write with Helper' });
+    await dialog.getByLabel('What should Helper write?').fill('A release plan');
+    await dialog.getByRole('button', { name: 'Write', exact: true }).click();
+    await expect(dialog.getByText('First we test the installer.')).toBeVisible();
+    await picture(page, 'write-with-ai-writing');
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+
+  test('EditView: the note of a page an AI wrote', async ({ browser }) => {
+    const page = await newReaderPage(browser, 'light');
+    await page.route(`**/api/v1/pages/${pageId}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), written_with: 'Helper' } });
+    });
+    await page.goto(`/pages/${pageId}/edit`);
+    await expect(page.getByText('Written by Helper from your request.', { exact: false })).toBeVisible();
+    await picture(page, 'editor-written-with-ai');
+    await page.context().close();
+  });
+
   test('the dialog of a new smart link', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await page.goto(`/pages/${pageId}`);
@@ -6927,6 +7008,63 @@ test.describe('the Nextcloud connection', () => {
     await page.mouse.move(0, 0);
     await picture(page, 'connected-tools-confirm');
     await checkAccessibility(page);
+    await page.context().close();
+  });
+});
+
+// Spec 127, CR4: the AI model section, with fixed answers because the test installation has no AI.
+test.describe('the AI model section', () => {
+  const CONNECTED = {
+    id: 'a1b2c3d4-0000-4000-8000-000000000129',
+    kind: 'openai_compatible',
+    name: 'Helper',
+    address: 'https://ai.example.com/v1',
+    model: 'example-large',
+    key_set: true,
+    internal_network: false,
+    who: 'everyone_but_guests',
+    groups: [],
+    daily_limit: 50,
+    at_once: 4,
+    enabled: true,
+  };
+
+  async function aiModelPage(browser: Browser, connection: object | null, colorScheme: 'light' | 'dark') {
+    const email = `${unique('model')}@example.com`;
+    await createUser(browser, email, 'member', ['use_product', 'administrator', 'system_administrator']);
+    const page = await (
+      await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme })
+    ).newPage();
+    await page.route('**/api/v1/admin/health', (route) => route.fulfill({ json: { checks: [] } }));
+    // The part is off on the test installation.
+    await page.route('**/api/v1/system/capabilities', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), ai: true } });
+    });
+    await page.route('**/api/v1/admin/ai-connection', (route) =>
+      route.fulfill({ json: { connection, key_locked: null } }),
+    );
+    await login(page, email, PASSWORD);
+    await page.goto('/admin/ai-model');
+    await expect(page.getByRole('heading', { name: 'AI model', level: 1 })).toBeVisible();
+    await page.mouse.move(0, 0);
+    return page;
+  }
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`AdminView: AI model with a connected AI, ${colorScheme}`, async ({ browser }) => {
+      const page = await aiModelPage(browser, CONNECTED, colorScheme);
+      await expect(page.getByLabel('People may write with Helper')).toBeChecked();
+      await picture(page, `admin-ai-model-${colorScheme}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test('AdminView: AI model before an AI is connected', async ({ browser }) => {
+    const page = await aiModelPage(browser, null, 'light');
+    await expect(page.getByRole('button', { name: 'Connect an AI' })).toBeVisible();
+    await picture(page, 'admin-ai-model-empty');
     await page.context().close();
   });
 });

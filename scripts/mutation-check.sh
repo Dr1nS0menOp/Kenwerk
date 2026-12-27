@@ -8951,6 +8951,87 @@ mutate_collab "a busy API ends the tries of a store" retry.mjs \
   's.replace("error.status >= 500", "error.status > 503")' retry.test.mjs
 mutate_collab "a store of a page that is gone is tried for ever" retry.mjs \
   's.replace("if (canStillSucceed(error)) ", "")' retry.test.mjs
+
+# Wave CR4 (spec 127): the AI an administrator connects, and the page a person starts with it. What
+# leaves the installation, who may let it leave, how much, and what comes back.
+mutate "text goes to the AI before the notice was accepted" internal/ai/write.go \
+  's.replace("\tif !accepted {", "\tif false {")' ./internal/ai/ -run '^TestNothingIsSentBeforeThePersonAcceptedTheNotice$'
+mutate "a notice nobody was shown can be accepted" internal/ai/notice.go \
+  's.replace("WHERE id = $2 AND notice_id = $3", "WHERE id = $2 AND $3::uuid IS NOT NULL")' ./internal/ai/ -run '^TestNothingIsSentBeforeThePersonAcceptedTheNotice$'
+mutate "a new address keeps the acceptances of the old one" internal/ai/connection.go \
+  's.replace("\tif before.Address != ch.Address {", "\tif before.ID == uuid.Nil {")' ./internal/ai/ -run '^TestNothingIsSentBeforeThePersonAcceptedTheNotice$'
+mutate "a request goes out through a connection that changed meanwhile" internal/ai/limits.go \
+  's.replace("WHERE id = $1 AND notice_id = $2 AND enabled", "WHERE id = $1 AND $2::uuid IS NOT NULL")' ./internal/ai/ -run '^TestAConnectionThatChangedWhileARequestWaitedSendsNothing$'
+mutate "an AI that is off can be used" internal/ai/ai.go \
+  's.replace("\tif apperr.IsNotFound(err) || (err == nil && !conn.Enabled) {\n\t\treturn Connection{}, errNotOffered()", "\tif apperr.IsNotFound(err) {\n\t\treturn Connection{}, errNotOffered()")' ./internal/ai/ -run '^TestANewConnectionIsOffAndOfferedToNobody$'
+mutate "a guest may use the AI" internal/ai/ai.go \
+  's.replace("if u.Type == identity.TypeGuest {", "if false {")' ./internal/app/ -run '^TestTheMenuNamesTheAIOnlyToWhoMayUseIt$'
+mutate "someone outside the chosen groups may use the AI" internal/ai/ai.go \
+  's.replace("return slices.Contains(conn.Groups, g.ID) }) {", "return slices.Contains(conn.Groups, g.ID) }) && false {")' ./internal/ai/ -run '^TestOnlyChosenGroupsMayUseTheAIWhenThatIsSet$'
+mutate "a page the person may not read is sent to the AI" internal/pages/written.go \
+  's.replace("if err := s.requireReadable(ctx, c, id); err != nil {", "if err := s.requireReadable(ctx, c, id); err != nil && false {")' ./internal/app/ -run '^TestAPageThePersonMayNotReadIsNeverSent$'
+mutate "a page in the trash or unpublished is sent to the AI" internal/pages/written.go \
+  's.replace("AND p.status = \x27published\x27 AND p.kind IN (\x27page\x27, \x27post\x27)", "")' ./internal/app/ -run '^TestAPageThePersonMayNotReadIsNeverSent$'
+mutate "one page that cannot be read is left out in silence" internal/ai/write.go \
+  's.replace("\t\tif err != nil {\n\t\t\treturn Prompt{}, nil, err\n\t\t}\n\t\tchosen", "\t\tif err != nil {\n\t\t\tcontinue\n\t\t}\n\t\tchosen")' ./internal/ai/ -run '^TestOnePageThatCannotBeReadRefusesTheWholeRequest$'
+mutate "the AI is asked for a place the person may not write in" internal/ai/write.go \
+  's.replace("if err := s.o.Pages.MayWriteHere(ctx, c, in.SpaceID, in.ParentID); err != nil {", "if err := s.o.Pages.MayWriteHere(ctx, c, in.SpaceID, in.ParentID); err != nil && false {")' ./internal/ai/ -run '^TestAPlaceThePersonMayNotWriteSendsNothing$'
+mutate "the stored key goes to another server" internal/ai/connection.go \
+  's.replace("if moved && before.sealedKey != nil && change.Action == settings.SecretKeep {", "if false {")' ./internal/ai/ -run '^TestAnotherServerNeverGetsTheStoredKey$'
+mutate "the key of the operator goes to another server" internal/ai/connection.go \
+  's.replace("\t\tif moved {\n\t\t\treturn nil, errMovedUnderLock\n\t\t}\n", "")' ./internal/ai/ -run '^TestAKeyOfTheOperatorIsLockedAndNeverMoves$'
+mutate "another port or scheme counts as the same server" internal/outward/host.go \
+  's.replace("strings.EqualFold(ua.Hostname(), ub.Hostname()) && portOf(ua) == portOf(ub)", "strings.EqualFold(ua.Hostname(), ub.Hostname())")' ./internal/outward/ -run '^TestOnlyAnotherPathIsTheSameServer$'
+mutate "saving a connection turns it on" internal/ai/connection.go \
+  's.replace("notice_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", "notice_id, enabled) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true)")' ./internal/ai/ -run '^TestANewConnectionIsOffAndOfferedToNobody$'
+mutate "the daily limit of the AI does not hold" internal/ai/limits.go \
+  's.replace("case today >= daily:", "case today > daily:")' ./internal/ai/ -run '^TestTheDailyLimitHoldsForADay$'
+mutate "a person has two requests to the AI at once" internal/ai/limits.go \
+  's.replace("case mine > 0:", "case mine > 1:")' ./internal/ai/ -run '^TestOnePersonHasOneRequestAndTheInstallationItsPlaces$'
+mutate "requests side by side pass the places at once" internal/ai/limits.go \
+  's.replace("AND enabled\n\t\t\tFOR NO KEY UPDATE`", "AND enabled`")' ./internal/ai/ -run '^TestPlacesTakenSideBySideStayWithinTheLimit$'
+mutate "a request that ended keeps its place" internal/ai/limits.go \
+  's.replace("SET running_until = clock_timestamp() WHERE", "SET running_until = running_until WHERE")' ./internal/ai/ -run '^TestOnePersonHasOneRequestAndTheInstallationItsPlaces$'
+mutate "the AI writes on after its time" internal/ai/write.go \
+  's.replace("call, cancel := context.WithTimeout(ctx, s.timeout)", "call, cancel := context.WithTimeout(ctx, 20*s.timeout)")' ./internal/ai/ -run '^TestAnAnswerThatTakesTooLongIsEnded$'
+mutate "an answer of the AI has no end" internal/ai/text.go \
+  's.replace("a.runes > maxAnswerRunes {", "a.runes > 1000*maxAnswerRunes {")' ./internal/ai/ -run '^TestAnAnswerPastItsLimitOrWithoutTextMakesNoPage$'
+mutate "a stream of the AI has no end" internal/ai/events.go \
+  's.replace("if limited.N <= 0 || errors.Is(lines.Err(), bufio.ErrTooLong) {", "if false {")' ./internal/ai/ -run '^TestAStreamPastItsLimitIsStopped$'
+mutate "Stop does not reach the AI" internal/ai/openai.go \
+  's.replace("http.NewRequestWithContext(ctx, http.MethodPost", "http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost")' ./internal/ai/ -run '^TestLeavingStopsTheCallToTheProvider$' -timeout 60s
+mutate "an answer that broke off becomes a page" internal/ai/openai.go \
+  's.replace("\tcase err == nil:\n\t\treturn \"\", FailBroken", "\tcase err == nil:\n\t\treturn model, nil")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "an answer the provider cut counts as whole" internal/ai/openai.go \
+  's.replace("\t\t\treturn FailCut\n", "\t\t\treturn errStreamEnds\n")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "a long page goes to the AI whole" internal/ai/text.go \
+  's.replace("cutAtHeading(p.text, min(maxPageRunes, left))", "p.text")' ./internal/ai/ -run '^TestLongPagesAreCutAndNamed$'
+mutate "control characters of the AI reach the page" internal/ai/text.go \
+  's.replace("if unicode.IsControl(r) && r != \x27\\n\x27 && r != \x27\\t\x27 {", "if false {")' ./internal/ai/ -run '^TestControlCharactersOfAnAnswerAreLeftOut$'
+mutate "the audit log holds what a person asked the AI" internal/ai/write.go \
+  's.replace("\"characters_sent\": r.sent}", "\"characters_sent\": r.sent, \"request\": r.in.Request}")' ./internal/ai/ -run '^TestTheAuditLogHoldsCountsAndNoText$'
+mutate "a request to the AI starts without a trace" internal/ai/write.go \
+  's.replace("return prompt, cut, audit.RecordStandalone(ctx, s.pool, r.event(ActionRequestStarted, nil))", "return prompt, cut, nil")' ./internal/ai/ -run '^TestTheAuditLogHoldsCountsAndNoText$'
+mutate "a token sends pages to the AI without the scope to read" internal/httpapi/handlers_ai.go \
+  's.replace("p.ViaToken && !p.Holds(pageReadScope)", "false")' ./internal/app/ -run '^TestATokenWritesOnlyWithTheRightScopesAndNeverAccepts$'
+mutate "a token accepts the notice of the AI" internal/httpapi/handlers_ai.go \
+  's.replace("\"PUT /api/v1/ai/acceptance\", SessionOnly(Authenticated())", "\"PUT /api/v1/ai/acceptance\", Authenticated()")' ./internal/app/ -run '^TestATokenWritesOnlyWithTheRightScopesAndNeverAccepts$'
+mutate "the AI connection changes without a second factor" internal/httpapi/handlers_ai.go \
+  's.replace("\tif !s.confirmSecondFactor(w, r, in.Code) {", "\tif false {")' ./internal/app/ -run '^TestOnlyASystemAdministratorWithASecondFactorChangesTheAI$'
+mutate "the routes of the AI answer while their part is off" internal/httpapi/handlers_ai.go \
+  's.replace("\t\treturn s.experimental(features.ExperimentalAI, next)", "\t\treturn next")' ./internal/app/ -run '^TestTheAIPartStartsOffAndThenNothingAnswers$'
+mutate "the menu asks everyone to connect an AI" internal/httpapi/handlers_ai.go \
+  's.replace("if slices.Contains(permissions, identity.PermSystemAdministrator) {", "if true {")' ./internal/app/ -run '^TestTheMenuNamesTheAIOnlyToWhoMayUseIt$'
+mutate "the text of the AI waits until all of it is there" internal/httpapi/handlers_ai.go \
+  's.replace("if err := a.control.Flush(); err != nil &&", "if err := error(nil); err != nil &&")' ./internal/app/ -run '^TestTheFirstPieceArrivesWhileTheAIStillWritesAndStopReachesIt$' -timeout 120s
+mutate "the AI connection reaches this machine" internal/app/ai.go \
+  's.replace("outward.NewService(a.pools, a.ruleCallOptions())", "a.outward")' ./internal/app/ -run '^TestTheAIConnectionNeverReachesThisMachine$'
+mutate "a new master key leaves the key of the AI sealed with the old one" internal/app/keyrotation.go \
+  's.replace("WHERE id::text = $1 AND key_sealed = $3`}", "WHERE id::text = $1 AND key_sealed = $3 AND false`}")' ./internal/app/ -run '^TestANewMasterKeySealsTheKeyOfTheAIAgain$'
+mutate "anonymising keeps the use of the AI" internal/identity/lifecycle.go \
+  's.replace(",\n\t\"ai_acceptances\", \"ai_requests\"}", "}")' ./internal/app/ -run '^TestAnonymisingAPersonForgetsTheirUseOfTheAI$'
+mutate_web "a stream of the AI that broke off counts as done" src/ai-stream.ts \
+  's.replace("  }\n  throw broken;\n}", "  }\n  return { page_id: \x27\x27, space_id: \x27\x27, title: \x27\x27 };\n}")' src/ai-stream.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

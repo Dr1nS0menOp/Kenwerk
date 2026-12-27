@@ -53,6 +53,7 @@ Paths are relative to `/api/v1`.
 | `DELETE /pages/{id}/public-link` | `page:share` | `content:share` | object:site.publish, ask |
 | `PUT /pages/{id}/public-link` | `page:share` | `content:share` | object:site.publish, ask |
 | `POST /pages/{id}/share` | `page:share` | `content:share` | object:page.view, ask |
+| `POST /ai/write` | `page:write`, and `page:read` with pages (D140) | `content:write` | authenticated |
 | `POST /blocks/{kind}` | `page:write` | `content:write` | authenticated |
 | `POST /markdown/document` | `page:write` | `content:write` | authenticated |
 | `POST /pages` | `page:write` | `content:write` | object:page.create |
@@ -283,6 +284,7 @@ Paths are relative to `/api/v1`.
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
+| `GET /ai` | `installation:read` | `content:read` | authenticated |
 | `GET /categories` | `installation:read` | `content:read` | authenticated |
 | `GET /contact` | `installation:read` | `content:read` | permission:use_product |
 | `GET /document/format` | `installation:read` | `content:read` | authenticated |
@@ -635,6 +637,7 @@ Paths are relative to `/api/v1`.
 
 | Route | Granular | Today | Rule |
 |---|---|---|---|
+| `GET /admin/ai-connection` | `admin.settings:read` | `admin:read` | permission:system_administrator |
 | `GET /admin/analytics` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `GET /admin/connections` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `GET /admin/contact` | `admin.settings:read` | `admin:read` | permission:administrator |
@@ -654,6 +657,9 @@ Paths are relative to `/api/v1`.
 | `GET /admin/template-review` | `admin.settings:read` | `admin:read` | permission:administrator |
 | `GET /admin/tool-connections` | `admin.settings:read` | `admin:read` | permission:system_administrator |
 | `GET /admin/virus-scanner` | `admin.settings:read` | `admin:read` | permission:administrator |
+| `DELETE /admin/ai-connection` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
+| `PUT /admin/ai-connection` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
+| `PUT /admin/ai-connection/switch` | `admin.settings:write` | `admin:write` | permission:system_administrator, sensitive, ask |
 | `PUT /admin/analytics` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/analytics/data` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/appearance/font` | `admin.settings:write` | `admin:write` | permission:administrator, session, ask |
@@ -802,6 +808,8 @@ Paths are relative to `/api/v1`.
 |---|---|---|
 | `GET /me/credential` | `scope:any`, every credential (what it learns about itself) | authenticated |
 | `GET /pending-actions/{id}/result` | `scope:any`, every credential (what it learns about itself) | authenticated |
+| `POST /admin/ai-connection/check` | `scope:none`, never a credential (class N) | permission:system_administrator, session |
+| `PUT /ai/acceptance` | `scope:none`, never a credential (class N) | authenticated, session |
 | `GET /admin/assistants/clients` | `scope:none`, never a credential (class N) | permission:administrator, session |
 | `POST /admin/assistants/clients` | `scope:none`, never a credential (class N) | permission:administrator, sensitive |
 | `DELETE /admin/assistants/clients/{id}` | `scope:none`, never a credential (class N) | permission:administrator, session |
