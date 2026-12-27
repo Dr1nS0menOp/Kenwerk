@@ -267,6 +267,7 @@ GET /api/v1/rule-values                                        authenticated sco
 GET /api/v1/rules/{id}                                         object:space.automation scope:automation:read classic:content:read
 GET /api/v1/rules/{id}/runs                                    object:space.automation scope:automation:read classic:content:read
 GET /api/v1/rules/{id}/runs/{run}                              object:space.automation scope:automation:read classic:content:read
+GET /api/v1/rules/{id}/runs/{run}/outcome                      object:page.view scope:automation:read classic:content:read
 GET /api/v1/rules/{id}/runs/{run}/steps/{key}/pages            object:space.automation scope:automation:read classic:content:read
 GET /api/v1/same-title                                         authenticated scope:page:read classic:content:read
 GET /api/v1/saved-blocks                                       authenticated scope:page:read classic:content:read
