@@ -169,6 +169,8 @@ func (s *Service) outcomeOf(ctx context.Context, c identity.Caller, pageID uuid.
 		return beingEdited()
 	case resultChanged:
 		return errTextChanged
+	case resultTooMuch:
+		return apperr.Conflict("too_much_at_once", "This changes more of the page than the server does in one go, so nothing changed. Name fewer proposals, or decide in the editor.")
 	case resultRefused:
 		return apperr.RefusedText()
 	case resultClosed:
