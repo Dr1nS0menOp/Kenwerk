@@ -31,6 +31,8 @@ const (
 	// argObjects is a list of objects.
 	argObjects
 	argAny
+	// argIDs is a list of ids.
+	argIDs
 )
 
 // argPlace is where an argument goes in the request of the tool's route.
@@ -53,7 +55,7 @@ type arg struct {
 	field    string
 	required bool
 	about    string
-	// most is the largest number a number may be, or 0 for no limit.
+	// most is the largest number a number may be, or how many ids a list holds, or 0 for no limit.
 	most float64
 	// options are the only values a text may hold, or nil for any text.
 	options []string
@@ -82,6 +84,9 @@ type toolSpec struct {
 	// part is the experimental part whose tool this is: while it is off the tool is not there. Empty
 	// is a tool that is always there.
 	part string
+	// destructive marks a tool that takes something away for good, which the scopes of its routes do
+	// not tell.
+	destructive bool
 }
 
 // The descriptions of arguments that recur.
@@ -122,7 +127,7 @@ func (t toolSpec) info() ToolInfo {
 	})
 	// A scope of what deletes, reaches outside or changes access makes a tool destructive, and one that
 	// reaches outside makes it open-world (spec 129, D9).
-	out.Destructive = !out.ReadOnly && slices.ContainsFunc(t.scopes, func(s string) bool { return identity.ScopeIs(s, identity.ClassRisky) })
+	out.Destructive = !out.ReadOnly && slices.ContainsFunc(t.scopes, func(s string) bool { return identity.ScopeIs(s, identity.ClassRisky) }) || t.destructive
 	out.OpenWorld = slices.ContainsFunc(t.scopes, func(s string) bool { return identity.ScopeIs(s, identity.ClassOutward) })
 	return out
 }
@@ -163,6 +168,12 @@ func (a arg) schema() *jsonschema.Schema {
 		s.Type = "object"
 	case argObjects:
 		s.Type, s.Items = "array", &jsonschema.Schema{Type: "object"}
+	case argIDs:
+		s.Type, s.Items = "array", &jsonschema.Schema{Type: "string", Format: "uuid"}
+		if a.most > 0 {
+			most := int(a.most)
+			s.MaxItems = &most
+		}
 	}
 	return s
 }

@@ -216,7 +216,7 @@ func TestAReadOnlyConnectionIsOfferedOnlyReadTools(t *testing.T) {
 func TestToolsThatDeleteOrReachOutsideSayTheyAreDestructive(t *testing.T) {
 	for _, tool := range listTools(t, connect(t, &fakeAPI{answer: aPage}, everyScope)) {
 		a := tool.Annotations
-		risky := slices.Contains([]string{"delete_page", "archive_page", "delete_comment", "call_api"}, tool.Name)
+		risky := slices.Contains([]string{"delete_page", "archive_page", "delete_comment", "decide_proposals", "call_api"}, tool.Name)
 		switch {
 		case a == nil || a.DestructiveHint == nil:
 			t.Errorf("%s does not say whether it is destructive", tool.Name)
