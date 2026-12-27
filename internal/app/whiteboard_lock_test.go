@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/config"
+	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
 
@@ -318,6 +319,21 @@ func TestTheWriteRoutesOfAWhiteboardCloseWithThePartAndForOtherKinds(t *testing.
 	admin(b.env).want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
 	calls(b.path)
 	b.owner.want(http.StatusNotFound, "DELETE", b.path+"/lock", map[string]any{"token": "x"})
+}
+
+// Who may not change the board is told so whatever they send, before the body is read.
+func TestTheWriteRoutesOfAWhiteboardAskForTheRightBeforeTheBody(t *testing.T) {
+	b := newBoardSetup(t)
+	stranger := b.user("stranger@example.com", identity.PermUseProduct)
+	b.take(b.editor)
+	for _, route := range []struct{ method, path string }{
+		{"POST", "/lock"}, {"PUT", "/lock"}, {"DELETE", "/lock"}, {"PUT", "/working"}, {"PUT", "/diagram"}, {"POST", "/elements"},
+	} {
+		stranger.want(http.StatusNotFound, route.method, b.path+route.path, "no object")
+		b.viewer.want(http.StatusForbidden, route.method, b.path+route.path, "no object")
+		b.editor.want(http.StatusBadRequest, route.method, b.path+route.path, "no object")
+	}
+	b.wantLocks(1)
 }
 
 // twoBoardNodes is newBoardSetup with a second node on the same database, and the owner logged in
