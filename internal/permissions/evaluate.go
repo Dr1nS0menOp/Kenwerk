@@ -248,7 +248,7 @@ type PageFacts struct {
 	ID        uuid.UUID
 	Status    string // draft, published, trashed
 	CreatedBy uuid.UUID
-	Kind      string // page, post, folder, link, database, whiteboard, template
+	Kind      string // page, post, folder, link, database, whiteboard, office, template
 	Archived  bool
 	// ViewChain holds the page and its ancestors that carry a view restriction.
 	ViewChain []RestrictionLevel
@@ -320,7 +320,7 @@ func spaceEditPermission(p *PageFacts) string {
 
 // knownKinds are the kinds of item the rule knows, the template aside. A kind that is not
 // listed is reached by nobody. The perm_* functions that hand out pages name the same kinds.
-var knownKinds = []string{"page", kindPost, "folder", "link", kindDatabase, "whiteboard"}
+var knownKinds = []string{"page", kindPost, "folder", "link", kindDatabase, "whiteboard", "office"}
 
 // KindTemplate marks a hidden page that holds a template. It is never a page to
 // anyone: the templates module reaches it through its own unchecked calls.
