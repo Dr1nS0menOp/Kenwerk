@@ -271,6 +271,8 @@
     "noRecent": "Nothing has been published here yet."
   },
   "createMenu": {
+    "writeAI": "Write with {{name}}",
+    "connectAI": "Connect an AI",
     "template": "Start from template",
     "page": "Page",
     "database": "Database",
@@ -280,6 +282,27 @@
     "newFolder": "New folder",
     "live": "Live document",
     "newLive": "New live document"
+  },
+  "writeAI": {
+    "title": "Write with an AI",
+    "request": "What should {{name}} write?",
+    "empty": "Say first what to write.",
+    "basedOn": "Base it on (optional)",
+    "basedOnHelp": "Find up to {{count}} pages by their title. Their published text is sent to {{host}}, also when a page is restricted and you may read it.",
+    "where": "Below this page in {{space}}",
+    "whereHelp": "Find a page by its title. Without one, the new page stands at the top of the space.",
+    "noticeTitle": "This goes to {{host}}",
+    "notice": "{{name}} runs outside Kenwerk. What you ask and the text of the pages you choose are sent to {{host}}, and nothing else. What happens with it there is up to that service. You accept this once, and again when the address changes.",
+    "write": "Write",
+    "acceptAndWrite": "Accept and write",
+    "writing": "{{name}} is writing your page",
+    "answer": "The text so far",
+    "cutTitle": "These pages are long, so only their start was sent",
+    "stop": "Stop",
+    "stopped": "You stopped the writing. Your request is still here.",
+    "brokenOff": "The answer broke off before it was whole. Try again.",
+    "gone": "No AI is offered to you now. An administrator may have turned it off.",
+    "note": "Written by {{name}} from your request. Read it before you publish."
   },
   "smartLink": {
     "new": "New smart link",
@@ -5214,6 +5237,7 @@
     "part_suggest_mode": "Suggest mode: proposals in the text, accepted or rejected one by one. It cannot be turned on while a node of the previous release runs",
     "part_virus_scanner": "Virus scanner: new files wait until a scanner passed them. Needs a scanner set up by the operator, and cannot be turned on while a node of the previous release runs",
     "part_nextcloud": "Nextcloud: a connection to an existing Nextcloud, so people can link their account there",
+    "part_ai": "AI model: people start a page with an AI that a system administrator connects. What they ask and the pages they choose leave the installation",
     "part_whiteboards": "Whiteboards: drawings on an open surface. Needs the drawing service, and cannot be turned on while a node of the previous release runs. Only the API and MCP make one so far"
   },
   "virusScanner": {
@@ -6411,6 +6435,7 @@
     "home": "Back to Kenwerk"
   },
   "pendingRoutes": {
+    "DELETE /api/v1/admin/ai-connection": "Remove the AI model, its key and what people accepted for it",
     "DELETE /api/v1/admin/analytics/data": "Delete the collected analytics of the whole instance",
     "DELETE /api/v1/admin/appearance/font": "Remove the imported font",
     "DELETE /api/v1/admin/appearance/logo": "Remove the logo",
@@ -6485,6 +6510,8 @@
     "PUT /api/v1/admin/appearance/font": "Import a font",
     "PUT /api/v1/admin/appearance/logo": "Change the logo",
     "PUT /api/v1/admin/automation": "Change the automation of the instance",
+    "PUT /api/v1/admin/ai-connection": "Connect the AI model people write with, or change it",
+    "PUT /api/v1/admin/ai-connection/switch": "Turn the AI model on or off",
     "PUT /api/v1/admin/connections/drawing": "Change the drawing helper",
     "PUT /api/v1/admin/connections/identity-provider": "Change the identity provider people log in with",
     "PUT /api/v1/admin/connections/metrics": "Change the token of the metrics",
@@ -6638,6 +6665,54 @@
     "tokenNew": "New token",
     "tokenMake": "Make a token",
     "tokenShown": "Copy it into the scraper now: after saving it is never shown again."
+  },
+  "aiModel": {
+    "onlySystem": "Only a system administrator sees and changes the AI model.",
+    "offTitle": "The AI model is off",
+    "off": "Writing with an AI is an experimental part, and it is off on this installation. Turn it on under Organising, Experimental parts, and then connect an AI here.",
+    "offLink": "Open Organising",
+    "emptyTitle": "No AI is connected",
+    "empty": "Connect an AI model, and people can start a page with it from the create menu. It can be a service on the internet or a model on your own network.",
+    "connect": "Connect an AI",
+    "leavesTitle": "Text leaves this instance",
+    "leaves": "What a person asks and the published text of the pages they choose go to the address below. Nothing else is sent, and nothing before that person accepted it. The audit log keeps who asked, which pages and how many characters, never the text.",
+    "changeTitle": "The AI model",
+    "kind": "Kenwerk connects to an AI that speaks the OpenAI-compatible chat protocol. Many services do, and so do programs that run a model on your own network.",
+    "name": "Name",
+    "nameHelp": "The name people see in the create menu, after Write with.",
+    "address": "Address",
+    "addressHelp": "The base address of the AI, such as https://ai.example.com/v1. Kenwerk adds /chat/completions to it.",
+    "internalNetwork": "The AI is on our own network",
+    "internalNetworkHelp": "Lets Kenwerk reach this one host at a private address of your network. It never reaches the machine Kenwerk runs on.",
+    "model": "Model",
+    "modelHelp": "As the AI calls it.",
+    "key": "Key",
+    "keySet": "A key is set. It is never shown.",
+    "keyNotSet": "No key is set. A model on your own network may need none.",
+    "keyKeep": "Keep the key",
+    "keyNone": "No key",
+    "keyChange": "Set a new key",
+    "keyRemove": "Remove the key",
+    "keyNew": "New key",
+    "moveNote": "Another server needs the key again, and every other address asks people to accept again.",
+    "who": "Who may use it",
+    "whoEveryone": "Everyone but guests",
+    "whoGroups": "Chosen groups",
+    "groups": "Groups that may use it",
+    "addGroup": "Add a group",
+    "dailyLimit": "Requests a day for one person",
+    "dailyLimitHelp": "From 1 to 1000. A request counts for 24 hours, also when it was stopped.",
+    "atOnce": "Requests at once",
+    "atOnceHelp": "For the whole instance, from 1 to 20.",
+    "confirmNote": "Every change of the connection needs a code from your authenticator app or a recovery code, because it decides where people's text goes.",
+    "useTitle": "Use",
+    "enabled": "People may write with {{name}}",
+    "checkIntro": "The check sends one short question and says which model answers. It sends nothing of your pages.",
+    "check": "Check",
+    "checkWorked": "The model {{model}} answered in {{count}} milliseconds.",
+    "remove": "Remove the AI model",
+    "removeIntro": "Removes the address, the key and what people accepted. Pages that were written stay.",
+    "removeConfirm": "Remove the connection to {{name}}? People can no longer write with it."
   },
   "toolConnections": {
     "onlySystem": "Only a system administrator sees and changes the connection to Nextcloud.",
@@ -6814,6 +6889,10 @@
     "assistants": {
       "name": "Assistants",
       "intro": "Whether assistants may act on this instance through a token made For an assistant: everything their token allows, only reading, or nothing."
+    },
+    "ai-model": {
+      "name": "AI model",
+      "intro": "The AI this instance asks to write a page when a person wants that. It is off until you connect one and turn it on."
     },
     "virus-scanner": {
       "name": "Virus scanner",
