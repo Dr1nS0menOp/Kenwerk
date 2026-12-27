@@ -40,6 +40,9 @@ func (s *Server) askApproval(w http.ResponseWriter, r *http.Request, a Access, p
 	if !s.tokenMayGoOn(w, r, a, p) || !s.administrationMayBeAsked(w, r, p) || !s.holdsPermission(w, r, a, p) {
 		return
 	}
+	if check := checkBeforeAsking[r.Pattern]; check != nil && !check(s, w, r, p) {
+		return
+	}
 	s.createPending(w, r, p)
 }
 

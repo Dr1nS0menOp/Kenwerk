@@ -37,6 +37,7 @@ Paths are relative to `/api/v1`.
 | `GET /pages/{id}/preview/picture` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/proposals` | `page:read` | `content:read` | object:page.edit |
 | `GET /pages/{id}/proposals/shared` | `page:read` | `content:read` | object:page.edit |
+| `GET /pages/{id}/proposals/text` | `page:read` | `content:read` | object:page.edit |
 | `GET /pages/{id}/public-link` | `page:read` | `content:read` | object:site.publish |
 | `GET /pages/{id}/public-state` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/reactions` | `page:read` | `content:read` | object:page.view |
@@ -79,7 +80,8 @@ Paths are relative to `/api/v1`.
 | `POST /pages/{id}/move` | `page:write` | `content:write` | object:page.edit |
 | `PUT /pages/{id}/owner` | `page:write` | `content:write` | object:page.edit |
 | `POST /pages/{id}/placeholders` | `page:write` | `content:write` | object:page.view |
-| `POST /pages/{id}/proposals/decisions` | `page:write` | `content:write` | object:page.edit |
+| `POST /pages/{id}/proposals/decisions` | `page:write` | `content:write` | object:page.edit, ask |
+| `DELETE /pages/{id}/proposals/{proposal}` | `page:write` | `content:write` | object:page.edit |
 | `PUT /pages/{id}/presence` | `page:write` | `content:write` | object:page.view |
 | `POST /pages/{id}/publish` | `page:write` | `content:write` | object:page.edit |
 | `DELETE /pages/{id}/reactions/{emoji}` | `page:write` | `content:write` | object:page.view |
