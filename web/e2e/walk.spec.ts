@@ -328,3 +328,13 @@ test('choosing another space for several pages lets go of the parent chosen befo
     'Traveller',
   );
 });
+
+test('a copy opens without the dialog that made it', async ({ page }) => {
+  const space = await newSpace(page, 'One copy');
+  const id = await publishedPage(page, space.id, 'Original', 'x', space.home_page_id);
+  await page.goto(`/pages/${id}`);
+  await pageMenu(page, 'Copy');
+  await page.getByRole('dialog', { name: 'Copy' }).getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Copy of Original', level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
