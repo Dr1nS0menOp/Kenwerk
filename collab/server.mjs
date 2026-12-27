@@ -8,6 +8,7 @@ import { createAccess, isTheAPI, ticketFrom } from './access.mjs';
 import { noteAuthor, storeNaming } from './authors.mjs';
 import { MAX_MESSAGE_BYTES, documentJSON, draftSnapshot, fitsTheStore, notedBase, storeWithSnapshot } from './document.mjs';
 import { bindPresence } from './presence.mjs';
+import { NotStoredError, storeOrTryAgain } from './retry.mjs';
 
 const API_URL = (process.env.KENWERK_API_URL ?? 'http://localhost:8080').replace(/\/$/, '');
 const TOKEN = process.env.KENWERK_COLLAB_TOKEN ?? '';
@@ -102,7 +103,8 @@ const server = new Server({
   },
 
   /** Every stored state passes the gate of the API, and a refused one is not kept (SEC-546). */
-  async onStoreDocument({ documentName, document }) {
+  async onStoreDocument(payload) {
+    const { documentName, document } = payload;
     // Everyone goes back to the last good state. The browsers load it on reconnecting.
     const refuse = () => document.getConnections().forEach((c) => c.close(CLOSE_REFUSED_STATE));
     const state = Y.encodeStateAsUpdate(document);
@@ -112,7 +114,7 @@ const server = new Server({
     }
     const put = (body) =>
       callAPI(`/documents/${documentName}`, { method: 'PUT', body: JSON.stringify(body) });
-    await storeNaming(authors, documentName, async (named) => {
+    const store = async (named) => {
       // Read together, so the text holds what the snapshot says.
       const body = {
         state: Buffer.from(state).toString('base64'),
@@ -127,9 +129,10 @@ const server = new Server({
         refuse();
         return false;
       }
-      if (!res.ok) throw new Error('the document could not be stored');
+      if (!res.ok) throw new NotStoredError(res.status);
       return true;
-    });
+    };
+    await storeOrTryAgain(payload, () => storeNaming(authors, documentName, store));
   },
 });
 
