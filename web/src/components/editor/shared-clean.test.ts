@@ -174,3 +174,60 @@ describe('safe addresses', () => {
     expect(safeAddressOrNull(null)).toBeNull();
   });
 });
+
+describe('proposals that a decision by the server ended', () => {
+  const proposal = (id: string) => ({ id, by: 'ann' });
+
+  it('go from the words and blocks a tab brings back, which stay', () => {
+    const doc = new Y.Doc();
+    const text = paragraphWith(doc, 'typed', { proposedInsertion: proposal('p1'), bold: {} });
+    const block = doc.getXmlFragment('default').get(0) as Y.XmlElement;
+    block.setAttribute('proposal', { change: 'insert', ...proposal('p1') } as never);
+    doc.getMap('meta').set('ended', ['p0', 'p1']);
+    expect(cleanShared(doc, schema)).toBe(true);
+    expect(text.toDelta()).toEqual([{ insert: 'typed', attributes: { bold: {} } }]);
+    expect(block.getAttribute('proposal')).toBeUndefined();
+    expect(cleanShared(doc, schema)).toBe(false);
+  });
+
+  it('go in every kind of proposal on text', () => {
+    for (const mark of ['proposedInsertion', 'proposedDeletion', 'proposedFormat']) {
+      const doc = new Y.Doc();
+      const text = paragraphWith(doc, 'x', { [mark]: proposal('p1') });
+      doc.getMap('meta').set('ended', ['p1']);
+      cleanShared(doc, schema);
+      expect(text.toDelta(), mark).toEqual([{ insert: 'x' }]);
+    }
+  });
+
+  it('leave an open proposal and other marks alone', () => {
+    const doc = new Y.Doc();
+    const marks = { proposedInsertion: proposal('p2'), link: { href: '/x', id: 'p1' } };
+    const text = paragraphWith(doc, 'x', marks);
+    doc.getMap('meta').set('ended', ['p1']);
+    cleanShared(doc, schema);
+    const [op] = text.toDelta() as { attributes: Record<string, unknown> }[];
+    expect(Object.keys(op?.attributes ?? {}).sort()).toEqual(['link', 'proposedInsertion']);
+  });
+
+  it('are not read from a note of another form', () => {
+    for (const note of ['p1', { p1: true }, [1, null]]) {
+      const doc = new Y.Doc();
+      paragraphWith(doc, 'x', { proposedInsertion: proposal('p1') });
+      doc.getMap('meta').set('ended', note);
+      expect(cleanShared(doc, schema)).toBe(false);
+    }
+  });
+
+  it('go as soon as the tab hears that they ended', async () => {
+    const tab = new Y.Doc();
+    const service = new Y.Doc();
+    const text = paragraphWith(tab, 'typed', { proposedInsertion: proposal('p1') });
+    const stop = keepSharedClean(tab, schema);
+    service.getMap('meta').set('ended', ['p1']);
+    Y.applyUpdate(tab, Y.encodeStateAsUpdate(service));
+    await Promise.resolve();
+    expect(text.toDelta()).toEqual([{ insert: 'typed' }]);
+    stop();
+  });
+});
