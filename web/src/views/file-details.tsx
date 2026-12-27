@@ -8,7 +8,7 @@ import { OpenInCraft } from '../components/craft-frame';
 import { isTextFile, TextPreview } from '../components/file-preview';
 import { IconClose } from '../components/icons';
 import { useCopy } from '../components/toast';
-import { Dialog, ErrorNote, Field, formatSize, Loading } from '../components/ui';
+import { ConfirmButton, Dialog, ErrorNote, Field, formatSize, Loading } from '../components/ui';
 import { useCapabilities } from '../capabilities';
 import { useDates } from '../dates';
 import { pageTitle } from '../page-name';
@@ -92,9 +92,12 @@ function Versions({
               </button>
             )}
             {!version.current && canRemove && (
-              <button type="button" className="ghost" onClick={() => remove.mutate(version.number)}>
-                {t('common.delete')}
-              </button>
+              <ConfirmButton
+                label={t('common.delete')}
+                message={t('files.confirmDeleteVersion', { number: version.number })}
+                className="ghost"
+                onConfirm={() => remove.mutate(version.number)}
+              />
             )}
           </li>
         ))}

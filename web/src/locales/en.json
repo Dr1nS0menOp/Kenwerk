@@ -1527,6 +1527,7 @@
     "versions": "Versions",
     "current": "Current",
     "makeCurrent": "Make current",
+    "confirmDeleteVersion": "Delete version {{number}} of this file for good? This cannot be undone.",
     "comment": "Comment",
     "preview": "Preview",
     "cut": "Only the start of this file is shown.",

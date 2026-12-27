@@ -15,6 +15,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - For screen readers, the button with more actions in People is called More, not Load more
 - **Deleting a page at the top of a space** leads to that space. It led to the start screen
 - **The browser tab** says which screen is open, with the name of the installation. Every screen but a page was called Kenwerk
+- **An old version of a file** can be deleted from the details of the file by whoever may delete any file, and it asks first, because it can not be brought back. The button never showed, and neither did Move for a file that someone else added
 - Upgrade impact: none
 
 ### Checks that do not fail when a download does (wave CI5)

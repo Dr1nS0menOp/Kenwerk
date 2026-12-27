@@ -247,3 +247,24 @@ test('an administrator gives a space a storage limit, and a full space says so',
   await page.goto(`/spaces/${space.key}/files`);
   await expect(page.getByText(/uses 2.* of 1/)).toBeVisible();
 });
+
+test('an old version of a file asks before it is deleted for good', async ({ page }) => {
+  const space = await newSpace(page, 'Old versions');
+  const id = await publishedPage(page, space.id, 'Versions page', 'x');
+  await addFile(page, id, 'notes.txt', 'first');
+  await addFile(page, id, 'notes.txt', 'second');
+  const list = await openAttachments(page, id);
+  await list.getByRole('button', { name: 'Details' }).click();
+  const old = page
+    .getByRole('region', { name: 'Versions' })
+    .getByRole('listitem')
+    .filter({ has: page.getByText('v1', { exact: true }) });
+  await old.getByRole('button', { name: 'Delete' }).click();
+  const question = page.getByRole('dialog', { name: 'Delete' });
+  await expect(question).toContainText('for good');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(old).toBeVisible();
+  await old.getByRole('button', { name: 'Delete' }).click();
+  await question.getByRole('button', { name: 'Delete' }).click();
+  await expect(old).toHaveCount(0);
+});

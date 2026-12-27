@@ -969,7 +969,7 @@ func (s *Service) capabilities(ctx context.Context, c identity.Caller, p Page) (
 	}
 	out := map[string]bool{}
 	for _, action := range []string{permissions.PageEdit, permissions.PageCreate, permissions.PageArchive, permissions.ActionPageDelete,
-		permissions.AttachmentAdd, permissions.RestrictionManage, permissions.SpaceExport, permissions.SpaceAdminister,
+		permissions.AttachmentAdd, permissions.AttachmentDeleteAny, permissions.RestrictionManage, permissions.SpaceExport, permissions.SpaceAdminister,
 		permissions.CommentAdd, permissions.ActionReact, permissions.SitePublish, permissions.SpaceTemplates,
 		permissions.PageWatchers, permissions.PageMoveOut, permissions.PostCreate, permissions.DatabaseCreate, permissions.PageWorkflow} {
 		d := permissions.Evaluate(permissions.Input{User: u, Space: space, Page: &page, Action: action, Owner: page.CreatedBy})
