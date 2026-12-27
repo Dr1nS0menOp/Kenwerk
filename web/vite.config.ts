@@ -54,6 +54,9 @@ export default defineConfig({
       output: { codeSplitting: VENDOR_SPLITTING },
     },
   },
+  // A test holds the editing service in collab/ to the editor's binding. Both must use one copy of
+  // Yjs, or neither knows the other's items. The application itself has no second copy.
+  resolve: { dedupe: ['yjs'] },
   server: {
     proxy: { '/api': 'http://localhost:8080' },
   },
