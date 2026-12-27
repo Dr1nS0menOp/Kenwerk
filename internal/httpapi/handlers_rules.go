@@ -39,10 +39,7 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("POST /api/v1/rules/{id}/test", manage, on(s.handleRuleTest))
 	s.registerRuleRunRoutes(manage, on)
 	s.registerRuleSecretRoutes(manage, on)
-	// The module decides: page.view for a rule with a manual trigger, otherwise its holder.
-	r.HandleFunc("POST /api/v1/rules/{id}/run", Object(permissions.ActionPageView), on(s.handleRuleRun))
-	r.HandleFunc("GET /api/v1/rules/{id}/runs/{run}/outcome", Object(permissions.ActionPageView), on(s.handleRuleRunOutcome))
-	r.HandleFunc("GET /api/v1/pages/{id}/rules", Object(permissions.ActionPageView), s.handlePageRules)
+	s.registerByHandRoutes(on)
 	r.HandleFunc("GET /api/v1/admin/rules", admin, on(s.handleInstanceRules))
 	r.HandleFunc("POST /api/v1/admin/rules", admin, on(s.handleInstanceRuleCreate))
 	r.HandleFunc("GET /api/v1/admin/automation", admin, on(s.handleAutomationLimit))
@@ -60,6 +57,17 @@ func (s *Server) registerRuleRoutes() {
 	r.HandleFunc("GET /api/v1/admin/webhooks", admin, s.handleInstanceWebhooks)
 	r.HandleFunc("POST /api/v1/admin/webhooks", admin, s.handleInstanceWebhookCreate)
 	s.registerAutomationScreenRoutes()
+}
+
+// registerByHandRoutes registers what someone who sees a page asks of its rules: which they can
+// start, to start one, and what became of it.
+func (s *Server) registerByHandRoutes(on func(http.HandlerFunc) http.HandlerFunc) {
+	r := s.router
+	view := Object(permissions.ActionPageView)
+	r.HandleFunc("GET /api/v1/pages/{id}/rules", view, s.handlePageRules)
+	// The module decides: page.view for a rule with a manual trigger, otherwise its holder.
+	r.HandleFunc("POST /api/v1/rules/{id}/run", view, on(s.handleRuleRun))
+	r.HandleFunc("GET /api/v1/rules/{id}/runs/{run}/outcome", view, on(s.handleRuleRunOutcome))
 }
 
 // registerRuleHelpRoutes registers the two reads that help someone write a rule: the values a step
