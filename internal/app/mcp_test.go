@@ -249,10 +249,16 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 			if property["format"] == "uuid" {
 				out[name.(string)] = id
 			}
+			if choices, _ := property["enum"].([]any); len(choices) > 0 {
+				out[name.(string)] = choices[0]
+			}
 		}
 	}
 	if tool.Name == "call_api" {
 		out["method"], out["path"] = "DELETE", "/api/v1/pages/"+id
+	}
+	if tool.Name == "upload_office_version" {
+		out["content"] = "eA==" // the tool refuses what is not base64 before sending it
 	}
 	if tool.Name == "create_page" {
 		// markdown is optional since create_page takes a kind, but a page needs it, and
