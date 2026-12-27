@@ -339,10 +339,10 @@ func TestACutKeepsWholeSectionsAndLines(t *testing.T) {
 		limit int
 		want  string
 	}{
-		"fits":                   {"abc", 3, "abc"},
-		"before a late heading":  {"0123456789\n# B\nmore", 14, "0123456789\n"},
-		"not at an early one":    {"a\n# B\n0123456789\nmore", 18, "a\n# B\n0123456789\n"},
-		"one line":               {"éééé", 2, "éé"},
+		"fits":                    {"abc", 3, "abc"},
+		"before a late heading":   {"0123456789\n# B\nmore", 14, "0123456789\n"},
+		"not at an early one":     {"a\n# B\n0123456789\nmore", 18, "a\n# B\n0123456789\n"},
+		"one line":                {"éééé", 2, "éé"},
 		"nothing left for a page": {"abc", 0, ""},
 	} {
 		if got := cutAtHeading(c.text, c.limit); got != c.want {
