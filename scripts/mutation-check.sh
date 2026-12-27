@@ -8909,6 +8909,12 @@ mutate_collab "the service sends a snapshot the API refuses for its size" docume
   's.replace("snapshot.length > MAX_SNAPSHOT_BYTES ? null : ", "")' document.test.mjs
 mutate_collab "a node of the previous release refuses every store" document.mjs \
   's.replace("return res.status === 400 ? put(body) : res;", "return res;")' document.test.mjs
+mutate_collab "a mark under a hashed name breaks the store" document.mjs \
+  's.replace("HASHED_MARK_NAME.exec(key)?.[1] ?? key", "key")' document.test.mjs
+mutate_web "a text can carry subscript twice" src/components/editor/marks.ts \
+  's.replace("name: \x27subscript\x27,\n  excludes: \x27subscript superscript\x27", "name: \x27subscript\x27,\n  excludes: \x27superscript\x27")' src/components/editor/proposals.test.ts
+mutate_web "a text can carry superscript twice" src/components/editor/marks.ts \
+  's.replace("name: \x27superscript\x27,\n  excludes: \x27subscript superscript\x27", "name: \x27superscript\x27,\n  excludes: \x27subscript\x27")' src/components/editor/proposals.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

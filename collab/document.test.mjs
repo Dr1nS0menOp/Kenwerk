@@ -36,6 +36,15 @@ test('a mark keeps its attributes, so the gate can read them', () => {
   assert.equal(mark.attrs.href, 'javascript:alert(1)');
 });
 
+test('a mark under a hashed name goes to the API once, under its own name', () => {
+  const doc = new Y.Doc();
+  const { element, fill } = paragraph('2', { 'subscript--aB3+/x9=': {}, subscript: {}, bold: {} });
+  doc.getXmlFragment('default').insert(0, [element]);
+  fill();
+  const types = documentJSON(doc).content[0].content[0].marks.map((mark) => mark.type);
+  assert.deepEqual(types.sort(), ['bold', 'subscript']);
+});
+
 test('an unknown node is passed on for the gate to refuse', () => {
   const doc = new Y.Doc();
   doc.getXmlFragment('default').insert(0, [new Y.XmlElement('script')]);

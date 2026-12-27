@@ -17,12 +17,27 @@ export function fitsTheStore(state) {
   return state.length <= MAX_STATE_BYTES;
 }
 
+/**
+ * The editor's library adds a hash to the name of a mark that a text can carry twice. No mark of ours
+ * can now, but a shared draft of before may still hold such a name.
+ */
+const HASHED_MARK_NAME = /^(.+)--[a-zA-Z0-9+/=]{8}$/;
+
+/** The marks of a text under their own names, each once: a draft can hold one under both names. */
+function marksOf(attributes) {
+  const marks = new Map();
+  for (const [key, attrs] of Object.entries(attributes ?? {})) {
+    const type = HASHED_MARK_NAME.exec(key)?.[1] ?? key;
+    const hasAttrs = attrs && typeof attrs === 'object' && Object.keys(attrs).length > 0;
+    marks.set(type, hasAttrs ? { type, attrs } : { type });
+  }
+  return [...marks.values()];
+}
+
 function textNodes(text) {
   return text.toDelta().map(({ insert, attributes }) => {
     const node = { type: 'text', text: insert };
-    const marks = Object.entries(attributes ?? {}).map(([type, attrs]) =>
-      attrs && typeof attrs === 'object' && Object.keys(attrs).length > 0 ? { type, attrs } : { type },
-    );
+    const marks = marksOf(attributes);
     return marks.length > 0 ? { ...node, marks } : node;
   });
 }

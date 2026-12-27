@@ -280,6 +280,28 @@ test.describe('editing together', () => {
     await expect(editorOf(page)).toHaveText('Mine alone.');
   });
 
+  test('subscript and superscript are kept in the shared draft and published', async ({ page }) => {
+    await openEditor(page, target);
+    await typeAtEnd(page, ' H');
+    await page.keyboard.press('Control+,');
+    await page.keyboard.type('2');
+    await page.keyboard.press('Control+,');
+    await page.keyboard.type('O and m');
+    await page.keyboard.press('Control+.');
+    await page.keyboard.type('3');
+    await expect(editorOf(page).locator('sub')).toHaveText('2');
+    await expect(editorOf(page).locator('sup')).toHaveText('3');
+    await everyoneLeaves([page]);
+    await openEditor(page, target);
+    await expect(editorOf(page)).toHaveText('Start. H2O and m3', SYNC);
+    await expect(editorOf(page).locator('sub')).toHaveText('2');
+    await expect(editorOf(page).locator('sup')).toHaveText('3');
+    await publishFromEditor(page);
+    await published(page);
+    const text = await publishedText(page, target);
+    expect(text).toContain('"type":"subscript"');
+    expect(text).toContain('"type":"superscript"');
+  });
   test('two people type in one line, each sees the other, and nothing is lost', async ({ browser, page }) => {
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(page, target);
