@@ -424,15 +424,8 @@ func (s *Service) trashTree(ctx context.Context, tx pgx.Tx, c identity.Caller, p
 	if err != nil {
 		return err
 	}
-	for _, page := range tree {
-		d, err := s.perms.CheckPage(ctx, tx, c.UserID, page, permissions.ActionPageDelete, uuid.Nil)
-		if err != nil {
-			return err
-		}
-		if !d.Allowed {
-			return apperr.Conflict("contains_protected_pages",
-				"This page has pages below it that you cannot delete. Move them away or ask a space admin.")
-		}
+	if err := s.requireAllDeletable(ctx, tx, c, tree); err != nil {
+		return err
 	}
 	item, err := trash.Add(ctx, tx, trash.Item{SpaceID: p.SpaceID, ObjectType: trash.TypePage, ObjectID: id,
 		Title: p.Title, DeletedBy: c.UserID}, retention)
@@ -447,6 +440,21 @@ func (s *Service) trashTree(ctx context.Context, tx pgx.Tx, c identity.Caller, p
 		return err
 	}
 	return record(ctx, tx, c, "page.trashed", p, map[string]any{"pages": len(tree)})
+}
+
+// requireAllDeletable refuses a branch with a page in it that the caller cannot delete.
+func (s *Service) requireAllDeletable(ctx context.Context, tx pgx.Tx, c identity.Caller, tree []uuid.UUID) error {
+	for _, page := range tree {
+		d, err := s.perms.CheckPage(ctx, tx, c.UserID, page, permissions.ActionPageDelete, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		if !d.Allowed {
+			return apperr.Conflict("contains_protected_pages",
+				"This page has pages below it that you cannot delete. Move them away or ask a space admin.")
+		}
+	}
+	return nil
 }
 
 // Restore implements trash.Handler.

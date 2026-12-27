@@ -1065,6 +1065,8 @@ func objectRoute(pattern string, ids map[string]string) (method, path string) {
 		id = ids["rule"]
 	case strings.Contains(path, "/webhooks/"):
 		id = ids["webhook"]
+	case strings.Contains(path, "/office/items/"):
+		id = ids["office"]
 	case strings.Contains(path, "/sites/"):
 		id = ids["site"]
 	case strings.Contains(path, "/attachments/"):
@@ -1120,6 +1122,10 @@ func validRequest(pattern, path string, ids map[string]string) (string, string) 
 		return path + "?filename=a.md", "# hello"
 	case pattern == "POST /api/v1/pages/{id}/attachments":
 		return path + "?filename=b.txt", "hello"
+	case strings.HasSuffix(pattern, "/office-items"):
+		return path + "?title=x&format=text", ""
+	case pattern == "PUT /api/v1/office/items/{id}/file":
+		return path + "?filename=x.docx", "x"
 	case pattern == "POST /api/v1/pages":
 		return path, `{"space_id":"` + ids["space"] + `","title":"x"}`
 	case strings.HasSuffix(pattern, "/publish"):
@@ -1225,7 +1231,7 @@ func TestEveryObjectRouteIsProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := map[string]string{"space": space, "page": page, "attachment": att["id"].(string), "job": job["id"].(string), "trash": trash, "owner": owner.id,
-		"comment": comment, "task": task, "request": request, "site": site, "rule": rule, "webhook": webhook}
+		"comment": comment, "task": task, "request": request, "site": site, "rule": rule, "webhook": webhook, "office": owner.storedOfficeItem(space)}
 
 	// Routes that are personal or list only what the caller may see.
 	listOnly := map[string]bool{"GET /api/v1/spaces": true, "GET /api/v1/search": true}
