@@ -120,8 +120,8 @@ Also measured with the order of the plan:
 
 Both are `POST`, on the port and with the token of `/recheck`. The token is checked from the headers, before any of the body is read: a body may be 32 MiB.
 
-- **`/documents/{page}/read`** takes `{"hidden": true | false}` and answers `{"kind": "shared_draft", "state": "present" | "none", "mark", "document", "title", "base", "editing"}`. `editing` says whether a browser is connected or past the door. The mark is the SHA-256 of `Y.encodeSnapshot(Y.snapshot(document))`, made in the same step as `document`. It never comes from `draftSnapshot()`, which answers null for a large document or a replaced text.
-- **`/documents/{page}/replace`** takes `{"hidden", "mark", "document", "title", "base", "ended", "decision"}`. `title` and `base` are sent only in case 5 of section 5. `ended` holds the ids this decision ends, in the clear, because `decision` is sealed and the service cannot read it (4.4). It answers `{"kind": "replaced", "result": "done" | "being_edited" | "changed" | "refused" | "closed" | "failed"}`.
+- **`/documents/{page}/read`** takes `{"hidden": true | false}` and answers `{"kind": "shared_draft", "state": "present" | "none", "mark", "document", "title", "base", "editing"}`. `editing` says whether a browser is connected or past the door; if so, the answer holds nothing but `kind` and `editing`. The mark is the SHA-256 of `Y.encodeSnapshot(Y.snapshot(document))`, made in the same step as `document`. It never comes from `draftSnapshot()`, which answers null for a large document or a replaced text.
+- **`/documents/{page}/replace`** takes `{"hidden", "mark", "document", "title", "base", "ended", "decision"}`. `title` and `base` are sent only in case 5 of section 5. `ended` holds the ids this decision ends, in the clear, because `decision` is sealed and the service cannot read it (4.4). It answers `{"kind": "replaced", "result": "done" | "being_edited" | "changed" | "refused" | "closed" | "forbidden" | "failed"}`. `forbidden` is a `403` or `404` of the API to the store: the rights of the person ended meanwhile, and trying again does not help.
 
 `kind` is how the API recognises a service that knows the requests.
 
@@ -134,7 +134,7 @@ Both are `POST`, on the port and with the token of `/recheck`. The token is chec
 
 "On its way" ends when the browser is connected, when its connection ends, or after 30 seconds. The last is for a browser that left during the check, for which Hocuspocus calls no hook. A load by a browser can take longer than that, so the server never joins one that is under way: that too is `being_edited`. The door always opens in a `finally`, at the latest when the times of section 7 are over.
 
-**The door is closed around every load by the server,** also for a read. A browser that joined such a load would not be named to fill an empty page. If a browser is on its way already, the server does not load: `read` answers `editing`, `replace` answers `being_edited`. A document that is in memory is read without closing the door.
+**The door is closed around every load by the server,** also for a read. A browser that joined such a load would not be named to fill an empty page. If a browser is on its way already, the server does not load: `read` answers `editing`, `replace` answers `being_edited`. The door is also closed when the document is in memory already, so there is one way to read.
 
 **The replace, step by step:**
 
@@ -145,7 +145,7 @@ Both are `POST`, on the port and with the token of `/recheck`. The token is chec
 5. Give the document up: from here on no ordinary store of it runs any more, also not one that was planned or is waiting. It would store the decided text without its decision. If no HTTP status came back, such as after a dropped connection, wait until the 12 seconds of step 4 are over: the store may still commit until then. Release the mutex and the direct connection; Hocuspocus unloads nothing before that. Then, whatever the answer to step 4, unload the document. The database is now the only truth.
 6. Open the door, in every case and last.
 
-**When a document may leave memory:** after step 4 was sent, or when the check of the written text in step 3 failed. After `being_edited`, `changed`, a `failed` of step 2 or a read, the server lets go of its connection and unloads the document only if nobody is connected **and** nothing in it is unstored. Else it stays, and the next edit or the next decision stores that typing too.
+**When a document may leave memory:** after step 4 was sent, or when the check of the written text in step 3 failed. After `being_edited`, `changed`, a `failed` of step 2 or a read, the server lets go of its connection and asks the server library to unload the document. The library does so only if nobody is connected and no store is planned, running or waiting. Typing that failed to store has such a store planned (wave FX35), so it stays until it is kept. Typing that the API refused goes, as it does today when the last browser leaves (SEC-546).
 
 The two paths share one function that stores a document and says how it went. `onStoreDocument` calls it too and behaves as today.
 
@@ -241,7 +241,7 @@ Three rules follow. The new paths take no lock on the page after the shared draf
 
 **A decision must not block its own store.** While it waits for the service it holds one of the node's places for saving, and the store it waits for needs one too. Enough decisions at once would take every place and all fail. So decisions that go to the service have a gate of their own in the handler, of a quarter of the places and never all of them; a request that finds it full gets `503 busy`, as elsewhere (D117). Step B4 checks this against the smallest pool the configuration allows.
 
-**Time.** A load by the server 5 s, a store of typing 5 s, the decision is valid 8 s, the service waits 12 s for its store. So a replace ends within 22 s, and the API waits 25 s for it and 10 s for a read. The one repetition only follows `changed`, which comes before the store. A request ends within 60 s; the server allows 120 s for an answer (`internal/app/app.go:751`). That the run of an approved request allows it too is checked in step B1.
+**Time.** A load by the server 5 s, waiting for a store that runs 5 s, a store of typing 5 s, the decision is valid 8 s, the service waits 12 s for its store. So a replace ends within 27 s once it has the door, and the API waits 30 s for it and 10 s for a read. A replace whose API has left while it waited for the door does nothing. The seal is made before the request, so a decision that waited 8 s for the parts before its store is refused as too old. The one repetition only follows `changed`. A request ends within 80 s; the server allows 120 s for an answer (`internal/app/app.go:751`). That the run of an approved request allows it too is checked in step B1.
 
 **Scopes.** `proposals/text`: `page:read`. Decisions keep `page:write`, and withdrawing gets it too. Spec 129 gains one decision (D79 if still free), the route inventory two rows and new totals. `classic-route-scopes.txt` is not touched.
 
@@ -261,12 +261,12 @@ Starts after waves FX33 and FX35.
 |---|---|---|
 | A1 | The writer | `collab/replace.mjs`, `collab/replace.test.mjs`; `web/src/components/editor/shared-replace.test.ts` for the marks and the cases against the editor's binding |
 | A2 | The door: closed or open, on its way, asking again | `collab/door.mjs`, `collab/door.test.mjs` |
-| A3 | One function that stores and says how it went, used by the hook as well | `collab/server.mjs`, `collab/store.mjs`, `collab/store.test.mjs`, `collab/Dockerfile` (every new file by name) |
-| A4 | `read` and `replace`, the server as a loader, the times | `collab/server.mjs`, `collab/requests.mjs`, `collab/requests.test.mjs`, `collab/Dockerfile` |
+| A3 | One function that stores and says how it went, used by the hook as well | `collab/store.mjs`, `collab/store.test.mjs` |
+| A4 | `read` and `replace`, the server as a loader, the times. The hooks move from `server.mjs` to `service.mjs`, so tests can start the service; `server.mjs` only reads the environment | `collab/drafts.mjs`, `collab/requests.mjs`, `collab/service.mjs`, their tests, `collab/fakes.mjs` for those tests, `collab/server.mjs`, `collab/Dockerfile` (every new file by name) |
 | A5 | The clean-up of ended ids | `web/src/components/editor/shared-clean.ts`, `shared-clean.test.ts` |
 | A6 | ARC-113, changelog | `docs/blueprint/04-architecture/04-optional-services.md`, `CHANGELOG.md` |
 
-A1, A2, A3 and A5 share no file and can be built beside each other. A3 also names the files of A1 and A2 in the `Dockerfile`. Three things are agreed first: the signature `replaceText(document, json)`; the name and shape of the note in the meta map (`ended`, a list of ids); the results of the store function. A4 needs A1 to A3. Gates of its own: `npm test` in `collab` with a real server in the process, `make collab-check`, web lint, types and unit tests, `collab.spec.ts`, and a build of the image that starts.
+A1, A2, A3 and A5 share no file and can be built beside each other. Three things are agreed first: the signature `replaceText(document, json)`; the name and shape of the note in the meta map (`ended`, a list of ids); the results of the store function. A4 needs A1 to A3. Gates of its own: `npm test` in `collab` with a real server in the process, `make collab-check`, web lint, types and unit tests, `collab.spec.ts`, and a build of the image that starts.
 
 ### B. Deciding, with approval, scopes and documentation
 
