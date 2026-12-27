@@ -35,6 +35,11 @@ export function changedTitle(title: string, change: TitleChange): string {
   return `${change.prefix}${found}${change.suffix}`;
 }
 
+/** Whether anything about the titles is asked. Replace alone does nothing, as on the server. */
+export function changesTitles(change: TitleChange): boolean {
+  return change.prefix !== '' || change.suffix !== '' || change.find !== '';
+}
+
 function useSpaces() {
   return useQuery({ queryKey: ['spaces'], queryFn: () => api.get<{ spaces: Space[] }>('/spaces') });
 }
@@ -421,8 +426,11 @@ export function CopyDialog({ page, onClose }: { page: PageSummary; onClose: () =
       </label>
       <TitleFields change={change} onChange={setChange} />
       <ul className="plain-list muted" aria-label={t('copy.preview')}>
-        {titles.map((title) => (
-          <li key={title}>{changedTitle(title, change)}</li>
+        {titles.map((title, at) => (
+          // Without a change the server names the copy itself after its original; what is below keeps its title.
+          <li key={at}>
+            {at === 0 && !changesTitles(change) ? t('copy.copyOf', { title }) : changedTitle(title, change)}
+          </li>
         ))}
       </ul>
       <div className="dialog-actions">

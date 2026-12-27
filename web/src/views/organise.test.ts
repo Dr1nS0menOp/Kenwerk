@@ -7,7 +7,7 @@ import { stepsOf } from '../components/template-gallery';
 import { rangeOfRows, toggleRow } from '../components/tree-model';
 import { selectWithChildren } from './content';
 import { readBackup } from './edit';
-import { changedTitle } from './move-dialogs';
+import { changedTitle, changesTitles } from './move-dialogs';
 import { searchParamsFor } from './search';
 
 const NOW = Date.parse('2026-11-05T12:00:00Z');
@@ -63,6 +63,14 @@ describe('titles of a copy', () => {
 
   it('leaves a title alone when nothing is asked', () => {
     expect(changedTitle('Plan', nothing)).toBe('Plan');
+  });
+
+  it('counts as changed with words before, after or to look for, and not with a replacement alone', () => {
+    expect(changesTitles(nothing)).toBe(false);
+    expect(changesTitles({ ...nothing, replace: 'x' })).toBe(false);
+    expect(changesTitles({ ...nothing, prefix: 'x' })).toBe(true);
+    expect(changesTitles({ ...nothing, suffix: 'x' })).toBe(true);
+    expect(changesTitles({ ...nothing, find: 'x' })).toBe(true);
   });
 
   it('adds a prefix and a suffix', () => {
