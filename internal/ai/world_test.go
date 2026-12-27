@@ -235,7 +235,7 @@ func (w *world) ask(c identity.Caller, request string, chosen ...uuid.UUID) (*he
 	return h, err
 }
 
-// refused fails unless err is the refusal with code, and nothing reached the provider.
+// refused fails unless err is the refusal with code.
 func (w *world) refused(what string, err error, code string) {
 	w.t.Helper()
 	e, ok := apperr.As(err)
