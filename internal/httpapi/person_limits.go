@@ -75,14 +75,23 @@ func (s *Server) sessionMayGoOn(w http.ResponseWriter, r *http.Request, p *ident
 	if limit == "" {
 		return true
 	}
+	s.refuseOverLimit(w, r, p, limit)
+	return false
+}
+
+// refuseOverLimit answers a request past a limit, of a token or of a session's person, and notes it.
+func (s *Server) refuseOverLimit(w http.ResponseWriter, r *http.Request, p *identity.Principal, limit string) {
+	if p.ViaToken {
+		s.refuseRate(w, r, p, limit)
+		return
+	}
 	// One note a minute per person, so a runaway page or script does not fill the log.
 	if s.credentialLimits.refusalNotes.allow("person:" + p.User.ID.String()) {
 		if err := s.deps.Identity.RecordSessionRateLimited(r.Context(), s.caller(r), limit); err != nil {
 			s.fail(w, r, err)
-			return false
+			return
 		}
 	}
 	w.Header().Set("Retry-After", strconv.Itoa(rateLimitedRetrySeconds))
 	writeError(w, http.StatusTooManyRequests, "too_many_requests", "Too many requests. Wait a minute.")
-	return false
 }

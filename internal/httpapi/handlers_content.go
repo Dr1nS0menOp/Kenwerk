@@ -137,8 +137,10 @@ func statusOf(kind apperr.Kind) int {
 		return http.StatusConflict
 	case apperr.KindTooLarge:
 		return http.StatusRequestEntityTooLarge
-	case apperr.KindBusy:
+	case apperr.KindBusy, apperr.KindUnreachable:
 		return http.StatusServiceUnavailable
+	case apperr.KindRefusedText:
+		return http.StatusUnprocessableEntity
 	case apperr.KindNoRoom:
 		return http.StatusInsufficientStorage
 	case apperr.KindTooMany:

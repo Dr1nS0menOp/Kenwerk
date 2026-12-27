@@ -61,6 +61,16 @@ var approvalRoutes = map[string]bool{
 	"POST /api/v1/invitation-requests/{id}/refuse":  true,
 	// A way into a restricted page that its people can no longer open (spec 114, D4).
 	"POST /api/v1/spaces/{id}/orphaned-pages/{page}/recover": true,
+	// Whether a proposal goes into the text is a choice of a person (spec 105, D104).
+	"POST /api/v1/pages/{id}/proposals/decisions": true,
+}
+
+// checkBeforeAsking are the checks of a request that run before a person is asked to approve it, for
+// a route whose handler would refuse some requests whatever the person says. A check answers the
+// request and gives false when it refuses, and leaves the body to be read again. The handler checks
+// the same when the approved request runs.
+var checkBeforeAsking = map[string]func(*Server, http.ResponseWriter, *http.Request, *identity.Principal) bool{
+	"POST /api/v1/pages/{id}/proposals/decisions": (*Server).decisionsMayBeAsked,
 }
 
 // askWhen are the routes that ask for some of their requests only, with the words that say which.

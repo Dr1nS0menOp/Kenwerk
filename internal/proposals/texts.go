@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,22 +26,24 @@ type SharedText struct {
 	Title       string
 	// Document is nil when nothing is shared.
 	Document json.RawMessage
+	// StoredAt is when the text was stored. WriteShared sets it itself.
+	StoredAt time.Time
 }
 
 // ReadShared reads the shared text of a page; the zero value when nothing was ever shared.
 func ReadShared(ctx context.Context, q db.Querier, pageID uuid.UUID) (SharedText, error) {
-	return scanShared(q.QueryRow(ctx, "SELECT generation, base_version, title, document FROM page_proposal_texts WHERE page_id = $1", pageID))
+	return scanShared(q.QueryRow(ctx, "SELECT generation, base_version, title, document, updated_at FROM page_proposal_texts WHERE page_id = $1", pageID))
 }
 
 // LockShared reads the shared text of a page and keeps it from changing until tx ends. The lock on
 // the page itself keeps two first shares apart, when there is no row yet.
 func LockShared(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (SharedText, error) {
-	return scanShared(tx.QueryRow(ctx, "SELECT generation, base_version, title, document FROM page_proposal_texts WHERE page_id = $1 FOR UPDATE", pageID))
+	return scanShared(tx.QueryRow(ctx, "SELECT generation, base_version, title, document, updated_at FROM page_proposal_texts WHERE page_id = $1 FOR UPDATE", pageID))
 }
 
 func scanShared(row pgx.Row) (SharedText, error) {
 	var t SharedText
-	err := row.Scan(&t.Generation, &t.BaseVersion, &t.Title, &t.Document)
+	err := row.Scan(&t.Generation, &t.BaseVersion, &t.Title, &t.Document, &t.StoredAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SharedText{}, nil
 	}
@@ -106,6 +109,26 @@ func Standings(ctx context.Context, q db.Querier, pageID uuid.UUID, ids []uuid.U
 	return out, err
 }
 
+// Settle ends in a text the proposals of others that are no longer open: an accepted one is
+// accepted, any other goes, so a text from before does not bring them back in their names. The
+// person's own stay, because an author may propose again.
+func Settle(n document.Node, person uuid.UUID, standings map[uuid.UUID]Standing) document.Node {
+	outcomes := map[string]document.Outcome{}
+	for _, p := range document.Proposals(n) {
+		if p.By == person || standings[p.ID].Open {
+			continue
+		}
+		outcomes[p.ID.String()] = document.Reject
+		if standings[p.ID].Accepted {
+			outcomes[p.ID.String()] = document.Accept
+		}
+	}
+	if len(outcomes) == 0 {
+		return n
+	}
+	return document.Decide(n, func(id string) document.Outcome { return outcomes[id] })
+}
+
 // NoteSharedIn records in which generation of the shared text the named proposals got the words they
 // have, so a decision made on an earlier generation is known to be about other words.
 func NoteSharedIn(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, generation int, ids []uuid.UUID) error {
@@ -158,6 +181,15 @@ func FollowTogether(ctx context.Context, tx pgx.Tx, s Store) error {
 	_, err = tx.Exec(ctx, `UPDATE page_proposal_texts SET document = NULL, title = '', generation = generation + 1, updated_at = now()
 		WHERE page_id = $1`, s.PageID)
 	return err
+}
+
+// IDsOf are the ids of proposals, in their order.
+func IDsOf(list []document.Proposal) []uuid.UUID {
+	ids := make([]uuid.UUID, len(list))
+	for i, p := range list {
+		ids[i] = p.ID
+	}
+	return ids
 }
 
 func idSet(list []document.Proposal) map[uuid.UUID]bool {

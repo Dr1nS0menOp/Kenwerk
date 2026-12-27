@@ -19,6 +19,8 @@ const (
 	KindBusy
 	KindNoRoom
 	KindTooMany
+	KindRefusedText
+	KindUnreachable
 )
 
 // Denied describes a refused action, so it can be audited after the
@@ -102,6 +104,16 @@ func NoRoom(message string) *Error {
 // TooMany means a person reached a limit on how many of something they may have at once.
 func TooMany(code, message string) *Error {
 	return &Error{Kind: KindTooMany, Code: code, Message: message}
+}
+
+// RefusedText means the text that would be the result does not pass the gate of documents.
+func RefusedText() *Error {
+	return &Error{Kind: KindRefusedText, Code: "document_refused", Message: "The text this would give is not a valid page. Nothing changed."}
+}
+
+// Unreachable means a service beside the application gave no usable answer.
+func Unreachable(code, message string) *Error {
+	return &Error{Kind: KindUnreachable, Code: code, Message: message}
 }
 
 // As extracts an *Error from err.

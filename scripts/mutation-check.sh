@@ -5147,7 +5147,7 @@ mutate "an older browser gets the shared text" internal/pages/share_proposals.go
 mutate "a draft shows proposals of others to someone who may no longer edit" internal/pages/share_proposals.go \
   's.replace("if !may.Allowed {", "if !may.Allowed \x26\x26 false {")' $app -run '^TestSomeoneWhoMayNoLongerEditReadsNoOneElsesProposalInTheirDraft$'
 mutate "a draft brings a decided proposal into the shared draft" internal/pages/share_proposals.go \
-  's.replace("return settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
+  's.replace("return proposals.Settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
 mutate "a publish that says nothing of proposals drops those of the draft" internal/pages/share_proposals.go \
   's.replace("if !s.together() \x26\x26 document.HasProposals(w.working) \x26\x26 holdsAll(w.working, stored) {", "if false {")' $app -run '^TestTurningThePartOffKeepsEveryProposal$'
 mutate "a draft kept after a publish names someone else" internal/pages/share_proposals.go \
@@ -5278,7 +5278,7 @@ mutate "a script removes a draft that holds proposals" internal/pages/share_prop
 mutate "a draft takes a proposal an older release would lose" internal/pages/versions.go \
   's.replace("return s.features.RefuseWhileOlderReleaseRuns(ctx, features.ExperimentalSuggestMode)", "return nil")' $app -run '^TestADraftTakesNoNewProposalWhileAnOlderReleaseRuns$'
 mutate "the shared text holds what was decided since" internal/pages/share_proposals.go \
-  's.replace("return document.Marshal(settle(text, uuid.Nil, standings))", "_ = standings\n\treturn document.Marshal(text)")' $app -run '^TestTheSharedTextHoldsNothingThatWasDecidedSince$'
+  's.replace("return document.Marshal(proposals.Settle(text, uuid.Nil, standings))", "_ = standings\n\treturn document.Marshal(text)")' $app -run '^TestTheSharedTextHoldsNothingThatWasDecidedSince$'
 mutate "nobody hears that a second text holds proposals" internal/pages/share_proposals.go \
   's.replace("now.alsoTyped, err = holdsOtherOpen(", "_, err = holdsOtherOpen(")' $app -run '^TestThePersonIsToldThatASecondTextHoldsProposals$'
 mutate "an author does not hear that their older words came back" internal/pages/share_proposals.go \
@@ -10044,6 +10044,118 @@ mutate_collab "a browser whose socket closed stays on its way" door.mjs \
   's.replace("for (const documentName of [...onTheirWay.keys()]) arrived(documentName, socketId);", "")' door.test.mjs
 mutate_collab "a failed load takes off a browser that came later" door.mjs \
   's.replace("waiting.forEach((socketId) =\x3e arrived(documentName, socketId))", "onTheirWay.delete(documentName)")' door.test.mjs
+# Suggest mode, deciding by the server (spec 105, wave SG6): an assistant asks first, and only for what
+# can run; the decision and its text are kept together or not at all, for one text of one page, with
+# the rights of that moment and before its end; every named proposal is open and in the text; and
+# waiting decisions never take the last place for saving.
+mutate "an assistant decides without asking" internal/httpapi/approvals.go \
+  's.replace("\"POST /api/v1/pages/{id}/proposals/decisions\": true,", "")' $app -run '^TestAnAssistantAsksBeforeItDecidesOnAProposal$'
+mutate "a person is asked to approve decisions that cannot run" internal/httpapi/approvals.go \
+  's.replace("\"POST /api/v1/pages/{id}/proposals/decisions\": (*Server).decisionsMayBeAsked,", "")' $app -run '^TestDecisionsThatCouldNeverRunAreRefusedNotAsked$'
+mutate "a person is asked about decisions while the part is off" internal/httpapi/handlers_proposals.go \
+  's.replace("if err := s.deps.Features.RequireExperimental(r.Context(), s.deps.Pool, features.ExperimentalSuggestMode); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestDecisionsThatCouldNeverRunAreRefusedNotAsked$'
+mutate "an assistant asks to decide everything" internal/httpapi/handlers_proposals.go \
+  's.replace("case p.Assistant || p.Approved != nil:", "case p.Approved != nil:")' $app -run '^TestDecisionsThatCouldNeverRunAreRefusedNotAsked$'
+mutate "an approved request decides everything" internal/httpapi/handlers_proposals.go \
+  's.replace("case p.Assistant || p.Approved != nil:", "case p.Assistant:")' $httpapi -run '^TestARequestThatAPersonApprovesNamesItsProposals$'
+mutate "a person is asked about lists no request may have" internal/httpapi/handlers_proposals.go \
+  's.replace("\t\terr = req.Check()\n", "\t\t_ = req\n")' $app -run '^TestDecisionsThatCouldNeverRunAreRefusedNotAsked$'
+mutate "decisions by the server have no limit" internal/httpapi/handlers_proposals.go \
+  's.replace("if !s.personLimits.heavy.allow(p.User.ID.String()) {", "if false {")' $app -run '^TestDecisionsByTheServerCountAsHeavyWorkAndReportsDoNot$'
+mutate "the reports of an editor count as heavy work" internal/httpapi/handlers_proposals.go \
+  's.replace("\tif by == proposals.AppliedByServer {", "\ts.personLimits.heavy.allow(PrincipalFrom(r.Context()).User.ID.String())\n\tif by == proposals.AppliedByServer {")' $app -run '^TestDecisionsByTheServerCountAsHeavyWorkAndReportsDoNot$'
+mutate "decisions that wait take every place for saving" internal/httpapi/admission.go \
+  's.replace("decide := min(quarter, allButOne)", "decide := max(poolSize, 1)")' $httpapi -run '^TestDecisionsLeaveAPlaceForTheStoresTheyWaitFor$'
+mutate "decisions that queue take the last place for saving" internal/httpapi/admission.go \
+  's.replace("min(2*quarter, allButOne-decide)", "2*quarter")' $httpapi -run '^TestDecisionsLeaveAPlaceForTheStoresTheyWaitFor$'
+mutate "decisions wait for the service without a gate" internal/httpapi/handlers_proposals.go \
+  's.replace("serveBehind([]*gate{s.admission.deciding}", "serveBehind([]*gate{}")' $app -run '^TestManyDecisionsAtOnceLeaveRoomForPeopleToSave$'
+mutate "an assistant withdraws what its person proposed" internal/httpapi/handlers_proposals.go \
+  's.replace("if PrincipalFrom(r.Context()).Assistant {", "if false {")' $app -run '^TestAnAssistantWithdrawsNothingItsPersonMade$'
+mutate "withdrawing tells that a proposal of someone else exists" internal/proposals/service.go \
+  's.replace("!known || standing.Author != c.UserID", "!known")' $app -run '^TestAPersonWithdrawsTheirOwnProposalWithoutABrowser$'
+mutate "withdrawing a proposal moves to page:read" internal/httpapi/scopes.go \
+  's.replace(/("DELETE \/api\/v1\/pages\/\{id\}\/proposals\/\{proposal\}":\s+)"page:write"/, "$1\"page:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
+mutate "the working text of a page needs only what a space needs" internal/httpapi/scopes.go \
+  's.replace(/("GET \/api\/v1\/pages\/\{id\}\/proposals\/text":\s+)"page:read"/, "$1\"space:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
+mutate "the working text is for whoever may read the page" internal/pages/working_text.go \
+  's.replace("permissions.PageEdit", "permissions.ActionPageView")' $app -run '^TestTheWorkingTextIsOnlyForWhoMayEdit$'
+mutate "a program that does not know proposals gets their marks" internal/pages/working_text.go \
+  's.replace("if as == TextMarked \x26\x26 level \x3c document.FormatLevelProposals {", "if false {")' $app -run '^TestTheWorkingTextIsOnlyForWhoMayEdit$'
+mutate "the working text is the version while people type together" internal/pages/working_text.go \
+  's.replace("text, err = s.sharedDrafts.TextNow(ctx, id)", "text, err = proposals.SharedText{}, nil")' $app -run '^TestTheWorkingTextIsReadInThreeWays$'
+mutate "the server decides for someone who may only read" internal/pages/decide_proposals.go \
+  's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {", "if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {")' $app -run '^TestADecisionByTheServerNeedsTheRightOfThatMoment$'
+mutate "nobody hears of a decision in the shared text" internal/pages/decide_proposals.go \
+  's.replace("return h.recorded.Announce(ctx, tx)", "return nil")' $app -run '^TestTheServerDecidesInTheSharedText$'
+mutate "words the server accepted last are lost" internal/pages/share_proposals.go \
+  's.replace("keep = !same", "_ = same")' $app -run '^TestWhatTheServerAcceptedLastStaysInTheSharedText$'
+mutate "a shared text that only repeats the version stays" internal/pages/share_proposals.go \
+  's.replace("keep = !same", "keep = same || !same")' $app -run '^TestWhatTheServerRejectedLastLeavesNoSharedText$'
+mutate "an older text goes over what the server accepted" internal/pages/share_proposals.go \
+  's.replace("if settled == 0 \x26\x26 h.Generation != h.shared.Generation", "if false \x26\x26 h.Generation != h.shared.Generation")' $app -run '^TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted$'
+mutate "a version does not name whose proposals the server accepted" internal/pages/share_proposals.go \
+  's.replace("h.replaces() \x26\x26 len(h.Decisions.Accept) == 0", "len(h.Decisions.Accept) == 0")' $app -run '^TestWhatTheServerAcceptedLastStaysInTheSharedText$'
+mutate "a version names people whose accepted words it left out" internal/pages/share_proposals.go \
+  's.replace("s.sharedDrafts == nil || h.replaces() \x26\x26 len(h.Decisions.Accept) == 0", "s.sharedDrafts == nil")' $app -run '^TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted$'
+mutate "a decision goes on without a proposal that is closed" internal/proposals/server.go \
+  's.replace("if !standings[id].Open {", "if false {")' $app -run '^TestTheServerDecidesAllOrNothing$'
+mutate "a proposal that closed meanwhile is decided" internal/proposals/server.go \
+  's.replace("!ok || row.state != stateOpen", "!ok \x26\x26 row == nil")' $app -run '^TestOneClosedProposalStopsTheWholeDecision$'
+mutate "a proposal the text does not hold is decided" internal/proposals/server.go \
+  's.replace("if missing {", "if false \x26\x26 missing {")' $app -run '^TestAProposalOfTheOtherTextIsNotDecided$'
+mutate "the server withdraws the proposal of someone else" internal/proposals/server.go \
+  's.replace("if standings[id].Author != caller {", "if false {").replace("if err := refuseForeignWithdrawals(rows, r.Withdraw, c.UserID); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestADecisionByTheServerNeedsTheRightOfThatMoment$'
+mutate "all takes the proposals that another list names" internal/proposals/server.go \
+  's.replace(" \x26\x26 !slices.Contains(named, p.ID)", "").replace("named := d.IDs()", "_ = d.IDs()")' $app -run '^TestAllIsEveryOpenProposalThatIsNotNamed$'
+mutate "all takes the proposals of everybody" internal/proposals/server.go \
+  's.replace("(author == uuid.Nil || p.By == author)", "(author == uuid.Nil || p.By != uuid.Nil)")' $app -run '^TestAllIsEveryOpenProposalThatIsNotNamed$'
+mutate "withdrawing all takes the proposals of others along" internal/proposals/server.go \
+  's.replace("if r.All == ListWithdraw {", "if false {")' $app -run '^TestAllIsEveryOpenProposalThatIsNotNamed$'
+mutate "a decision over a reported one does not say so" internal/proposals/server.go \
+  's.replace("a.replaced = append(a.replaced, id)", "_ = id")' $app -run '^TestTheServerDecidesOverADecisionABrowserReported$'
+mutate "a decision goes back to a proposal below the one it holds" internal/proposals/server.go \
+  's.replace("if err := Hold(ctx, tx, pageID, slices.Concat(r.IDs(), inText)); err != nil {", "_ = inText\n\tif err := error(nil); err != nil {")' $app -run '^TestADecisionByTheServerLocksTheProposalsOfTheTextInTheOrderOfTheirIDs$'
+mutate "a text the gate refuses is an error of the server" internal/proposals/server.go \
+  's.replace("return document.Node{}, apperr.RefusedText()", "return document.Node{}, err")' ./internal/proposals/ -run '^TestATextThatIsNoPageAfterItsDecisionsIsRefused$'
+mutate "a decision is stored without being recorded" internal/collab/collab.go \
+  's.replace("if in.Decision != \"\" {", "if false {")' $app -run '^TestTheServerDecidesInTheTextTypedTogether$'
+mutate "a decision counts for any text" internal/collab/decision.go \
+  's.replace("if !bytes.Equal(d.Text, hashOf(text)) {", "if !bytes.Equal(d.Text, hashOf(text)) \x26\x26 false {")' $app -run '^TestASealedDecisionHoldsForOneTextOfOnePage$'
+mutate "a decision counts for any page" internal/collab/decision.go \
+  's.replaceAll("decisionPurpose+pageID.String()", "decisionPurpose")' $app -run '^TestASealedDecisionHoldsForOneTextOfOnePage$'
+mutate "a decision counts for a shared text that changed since" internal/collab/decision.go \
+  's.replace("if d.Generation != nil {", "if false {")' $app -run '^TestADecisionOnProposalsSharedBeforeHoldsForTheirGeneration$'
+mutate "a decision is kept after the right to it ended" internal/collab/decision.go \
+  's.replace("if err := s.mayDecide(ctx, tx, d.Person, pageID); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestTheRightToDecideIsThatOfTheMomentOfTheStore$'
+mutate "a decision leaves the spaces of its credential" internal/collab/decision.go \
+  's.replace("\tctx = permissions.WithCredentialSpaces(ctx, d.Person, d.Spaces)\n", "")' $app -run '^TestACredentialDecidesOnlyInsideItsSpaces$'
+mutate "a decided text names nobody who wrote it" internal/collab/decision.go \
+  's.replace("in.Authors = []uuid.UUID{d.Person}", "in.Authors = []uuid.UUID{}")' $app -run '^TestTheServerDecidesInTheTextTypedTogether$'
+mutate "nobody hears of a decision in the shared draft" internal/collab/decision.go \
+  's.replace("return recorded.Announce(ctx, tx)", "_ = recorded\n\treturn nil")' $app -run '^TestTheServerDecidesInTheTextTypedTogether$'
+mutate "a decision waits past its end" internal/collab/decision.go \
+  's.replace("bounded, cancel := context.WithTimeout(ctx, left)", "bounded, cancel := context.WithCancel(ctx)")' ./internal/collab/ -run '^TestNothingIsKeptAfterADecisionEnded$'
+mutate "a decision that ended is begun" internal/collab/decision.go \
+  's.replace("\tif left \x3c= 0 {\n\t\treturn decisionTooLate()\n\t}\n", "").replace("context.WithTimeout(ctx, left)", "context.WithTimeout(ctx, left.Abs())").replace("if err == nil \x26\x26 left \x3c= 0 {", "if false {")' ./internal/collab/ -run '^TestNothingIsKeptAfterADecisionEnded$'
+mutate "a decision is kept just after its end" internal/collab/decision.go \
+  's.replace("if err == nil \x26\x26 left \x3c= 0 {", "if false {")' ./internal/collab/ -run '^TestNothingIsKeptAfterADecisionEnded$'
+mutate "the time of a decision stands still during its transaction" internal/collab/decision.go \
+  's.replace("- clock_timestamp()", "- now()")' ./internal/collab/ -run '^TestNothingIsKeptAfterADecisionEnded$'
+mutate "a decision ends by the clock of the node" internal/collab/decide.go \
+  's.replace("err = s.pool.QueryRow(ctx, \"SELECT clock_timestamp() + make_interval(secs => $1)\", decisionLifetime.Seconds()).Scan(\x26sealed.Ends)", "err = s.pool.QueryRow(ctx, \"SELECT pg_catalog.clock_timestamp() + make_interval(secs => $1)\", decisionLifetime.Seconds()).Scan(\x26sealed.Ends)")' $app -run '^TestADecisionEndsByTheClockOfTheDatabase$'
+mutate "the server decides while somebody edits" internal/collab/decide.go \
+  's.replace("if draft.Editing {", "if false {")' $app -run '^TestWhileSomebodyEditsTheServerDecidesNothing$'
+mutate "a text that changed under a decision ends it" internal/collab/decide.go \
+  's.replace("const decideTries = 2", "const decideTries = 1")' $app -run '^TestADecisionIsMadeOnceMoreWhenTheTextChangedUnderIt$'
+mutate "a decision brings back what was decided before the service came" internal/collab/decide.go \
+  's.replace("return proposals.Settle(text, uuid.Nil, standings), err", "_ = standings\n\treturn text, err")' $app -run '^TestTheServerLeavesOutWhatWasDecidedBeforeItFillsTheSharedDraft$'
+mutate "a right that ended is told as forbidden whatever ended" internal/collab/decide.go \
+  's.replace("\t\tif err := s.mayDecide(ctx, s.pool, c.UserID, pageID); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestTheRightToDecideIsThatOfTheMomentOfTheStore$'
+mutate "any answer of the service counts as a draft" internal/collab/service_client.go \
+  's.replace("if d.Kind != kindDraft || !known {", "if false \x26\x26 !known {")' $app -run '^TestAServiceThatCannotDecideIsSaidToBeUnreachable$'
+mutate "a draft that repeats a version stays hidden from the server" internal/httpapi/handlers_collab.go \
+  's.replace("if r.URL.Query().Get(\"hidden\") == \"true\" {", "if false {")' $app -run '^TestTheServerReplacesADraftThatOnlyRepeatsAVersion$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

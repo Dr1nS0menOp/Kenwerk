@@ -115,14 +115,15 @@ func TestOnlyABrowserReportsDecisionsItApplied(t *testing.T) {
 		status, out := c.e.bearer("POST", decisionsPath(c.page), secret, body)
 		wantRefusal(t, status, out, http.StatusBadRequest, "applied_from_a_browser_only")
 	}
+	// Without the word the server applies them itself, for which this service cannot be used.
 	status, out := c.e.bearer("POST", decisionsPath(c.page), secret, one+"}")
-	wantRefusal(t, status, out, http.StatusBadRequest, "server_decisions_not_yet")
+	wantRefusal(t, status, out, http.StatusServiceUnavailable, "editing_service_unreachable")
 	if status, out := c.e.bearer("GET", proposalsPath(c.page), secret, ""); status != http.StatusOK {
 		t.Fatalf("a token with content:read cannot list: %d %s", status, out)
 	}
 	for _, body := range []map[string]any{{"accept": []string{proposalID(1)}}, {"accept": []string{proposalID(1)}, "applied": false}} {
 		status, out := c.editor.do("POST", decisionsPath(c.page), body)
-		wantRefusal(t, status, out, http.StatusBadRequest, "server_decisions_not_yet")
+		wantRefusal(t, status, out, http.StatusServiceUnavailable, "editing_service_unreachable")
 	}
 	c.wantProposal(proposalID(1), "-", "-", "open")
 }

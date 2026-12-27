@@ -114,20 +114,29 @@ type admission struct {
 	transfers *gate
 	// ai are the places of the requests that have the AI write (spec 127, D98).
 	ai *gate
+	// deciding are the places of decisions on proposals that wait for the editing service, whose store
+	// needs a place for saving of its own (spec 105, D117).
+	deciding *gate
 }
 
 // newAdmission divides a pool of the given size. Saving may use it all; reading leaves a
 // quarter for saving; search and reports use a quarter, counted inside reading as well.
-// Signing in uses a quarter of its own: it holds a connection only around its hash.
+// Signing in uses a quarter of its own: it holds a connection only around its hash. Decisions that wait
+// for the editing service use a quarter of the places for saving. With those that queue for one, which
+// hold a place for saving as well, they never take the last: with one connection there is no place
+// for them at all.
 func newAdmission(poolSize int) *admission {
 	quarter := max(poolSize/4, 1)
 	read := max(poolSize-quarter, 1)
+	allButOne := max(poolSize-1, 0)
+	decide := min(quarter, allButOne)
 	return &admission{gates: [4]*gate{
 		classSave:   newGate(max(poolSize, 1), 8*max(poolSize, 1), 15*time.Second, "5"),
 		classRead:   newGate(read, 4*max(poolSize, 1), 3*time.Second, "2"),
 		classHeavy:  newGate(min(quarter, read), 2*quarter, time.Second, "2"),
 		classSignIn: newGate(quarter, 8*quarter, 5*time.Second, "2"),
-	}, transfers: newGate(quarter, 8*quarter, 15*time.Second, "5"), ai: newAIGate()}
+	}, transfers: newGate(quarter, 8*quarter, 15*time.Second, "5"), ai: newAIGate(),
+		deciding: newGate(decide, min(2*quarter, allButOne-decide), 3*time.Second, "5")}
 }
 
 // unqueued are probes and metrics, because a probe that waits on a full node reports too
