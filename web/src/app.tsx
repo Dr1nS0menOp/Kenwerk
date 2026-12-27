@@ -41,6 +41,7 @@ import { ToastProvider } from './components/toast';
 import { SidebarProvider, SidebarSlot } from './components/sidebar-state';
 import { AccountMenu, HelpMenu, SettingsButton } from './components/topbar';
 import { ErrorNote, Loading } from './components/ui';
+import { WriteWithAIDialog } from './components/write-with-ai';
 import { ContactLine } from './components/contact-line';
 import { ForgotView, InvitationView, ResetView, SignupView } from './views/account-links';
 import { accountSectionAt } from './views/account-sections';
@@ -117,7 +118,10 @@ function CreateButton({ me, onCreate }: { me: Me; onCreate: (what: Creating) => 
   const blog = target?.space.features?.blog ?? true;
   const capabilities = useCapabilities();
   // The same entries as the plus of the Content heading, then Blog post and New space (SPC-164).
-  const groups = topBarGroups({ can, databasesOn: capabilities.databases }, { blog, canCreateSpace });
+  const groups = topBarGroups(
+    { can, databasesOn: capabilities.databases, ai: me.ai.state },
+    { blog, canCreateSpace },
+  );
   const main = mainCreation(groups.flat());
   useShortcut('create', () => {
     if (main) onCreate(main);
@@ -135,7 +139,11 @@ function CreateButton({ me, onCreate }: { me: Me; onCreate: (what: Creating) => 
           className="primary top-create-more"
           trigger={<IconChevronDown size={16} />}
         >
-          <CreateEntries groups={groups} onChoose={onCreate} />
+          <CreateEntries
+            groups={groups}
+            onChoose={onCreate}
+            aiName={me.ai.state === 'write' ? me.ai.name : ''}
+          />
         </Menu>
       )}
     </span>
@@ -215,6 +223,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         )}
         {creating === 'template' && target && (
           <TemplateGallery space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'writeAI' && target && (
+          <WriteWithAIDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
         )}
         {creating === 'database' && target && (
           <NewDatabaseDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />

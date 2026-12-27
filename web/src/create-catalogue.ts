@@ -3,13 +3,18 @@
 // the plus of the Content heading and the arrow of the top bar, so they never disagree. The
 // server decides what a person may make (spec 045); this only keeps the menus from offering what
 // it would refuse, and an entry the person may not use is absent, never greyed out (NAV-004).
+import type { AIMenu } from './api';
 import { mayCreate } from './create-permission';
+
+/** Where a system administrator connects an AI. */
+export const AI_SECTION_PATH = '/admin/ai-model';
 
 /** What a space says a person may do. */
 type Can = Record<string, boolean> | undefined;
 
-/** An entry that makes an item of the space's tree, or starts one from a template. */
-export type ItemEntry = 'template' | 'live' | 'page' | 'database' | 'smartLink' | 'folder' | 'link';
+/** An entry that makes an item of the space's tree, or starts one from a template or with the AI. */
+export type ItemEntry =
+  'writeAI' | 'connectAI' | 'template' | 'live' | 'page' | 'database' | 'smartLink' | 'folder' | 'link';
 
 /** Every entry of a create menu: the items, then what only the top bar's arrow adds. */
 export type CreateEntry = ItemEntry | 'post' | 'space';
@@ -19,6 +24,8 @@ export interface ItemScope {
   can: Can;
   /** The experimental part Databases is on (ADR-043). */
   databasesOn: boolean;
+  /** What the server offers this person of the AI (D95). */
+  ai: AIMenu['state'];
 }
 
 /** What decides the entries only the top bar adds after the items. */
@@ -30,7 +37,7 @@ export interface BarExtras {
 
 /** The items in the order of SPC-163: the help to start, the kinds, then the structure. */
 const ITEM_GROUPS: ItemEntry[][] = [
-  ['template'],
+  ['writeAI', 'connectAI', 'template'],
   ['live', 'page', 'database', 'smartLink'],
   ['folder', 'link'],
 ];
@@ -44,6 +51,9 @@ function isOffered(entry: ItemEntry, scope: ItemScope): boolean {
   // The space says whether it takes live documents: it needs the editing service and no
   // document control.
   if (entry === 'live' && !scope.can?.['page.live']) return false;
+  // At most one of the two shows: Connect an AI stands in the place of Write with it (D19).
+  if (entry === 'writeAI' && scope.ai !== 'write') return false;
+  if (entry === 'connectAI' && scope.ai !== 'connect') return false;
   return mayCreate(scope.can, 'page');
 }
 

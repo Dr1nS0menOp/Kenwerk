@@ -72,6 +72,7 @@ import { ControlTab } from './admin-control';
 import { MailServerPart } from './admin-mail';
 import { HelperServicesParts } from './admin-connections';
 import { ToolConnectionsTab } from './admin-tool-connections';
+import { AIModelTab } from './admin-ai';
 import { AssistantsTab } from './admin-assistants';
 import { TableBox, TableEmpty } from '../components/table-box';
 import {
@@ -1593,6 +1594,8 @@ function SectionContent({ id, me, automationTab }: { id: string; me: Me; automat
       return <OutgoingTab isSystem={me.global_permissions.includes('system_administrator')} />;
     case 'assistants':
       return <AssistantsTab />;
+    case 'ai-model':
+      return <AIModelTab isSystem={me.global_permissions.includes('system_administrator')} />;
     case 'virus-scanner':
       return <VirusScannerTab />;
     case 'cryptography':
