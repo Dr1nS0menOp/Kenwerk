@@ -281,6 +281,7 @@ Use these. Reuse beats a new variant.
 | Publishing from the editor | `PublishStep` in `components/publish-options.tsx` |
 | Adding a block | `InsertDialog` and the slash menu in `components/editor/`, fed by one catalogue (`insert-catalogue.ts`), with `InsertTile` and `ShortcutBox` |
 | Making an item of the tree | The create menus: `CreateEntries` in `components/create-entries.tsx`, fed by one catalogue (`create-catalogue.ts`), then the dialogs of `components/create.tsx` |
+| Starting a page with the AI | `WriteWithAIDialog` in `components/write-with-ai.tsx`: a `Dialog` with the request, `PagePicker` for the pages and the place, a `Notice` before the first request, and the text as it comes in `.ai-answer` |
 | The page of a smart link | `SmartLinkCard` in `components/smart-link.tsx`: the frame of `.page-card` with the picture, title, description and address, and Open as its one primary button; with nothing to show it holds the plain address |
 | Keys in the person's own words | `keysHere` and `ariaKeysHere` in `components/editor/key-names.ts` |
 | The tools of a table in the editor | `CellMenu` and `TableBar` in `components/editor/` |

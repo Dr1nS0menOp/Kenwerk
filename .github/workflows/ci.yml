@@ -269,6 +269,10 @@ jobs:
       # outside (spec 115, D8). It fails rather than skips when the run asked for the service.
       - name: drawing, with the real draw.io
         run: E2E_DRAWING=1 bash scripts/e2e-shards.sh run drawing
+      # Write with an AI against the fake AI of web/e2e/fake-ai.mjs (spec 127, CR4). It fails rather
+      # than skips when the run asked for it, and no real provider is ever called.
+      - name: writing with an AI, with a fake one
+        run: E2E_AI=1 bash scripts/e2e-shards.sh run ai
       # Wave BW0 (spec 124): the scripts that count what the browser asks for, so they do not rot. One
       # short session of each kind, the loads of the main screens, and load.js in both models; it
       # checks the shape of the answers and what each model sends, never a figure.
