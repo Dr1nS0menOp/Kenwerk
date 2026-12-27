@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/ai"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/automation"
 	"github.com/kenwerk/kenwerk/internal/connections"
@@ -112,6 +113,12 @@ var sealedColumns = []sealedColumn{
 		readPage: `SELECT ` + exchange.ConnectionRowKey + `::text, credential FROM import_connections
 			WHERE credential IS NOT NULL AND ` + exchange.ConnectionRowKey + `::text > $1 ORDER BY ` + exchange.ConnectionRowKey + `::text LIMIT $2`,
 		reseal: `UPDATE import_connections SET credential = $2 WHERE ` + exchange.ConnectionRowKey + `::text = $1 AND credential = $3`},
+	// The key of the AI connection, sealed for it (spec 127, D86).
+	{table: "ai_connections", column: "key_sealed", id: "id",
+		context: func(id string) (string, error) { return ai.KeyContext(id), nil },
+		readPage: `SELECT id::text, key_sealed FROM ai_connections
+			WHERE key_sealed IS NOT NULL AND id::text > $1 ORDER BY id::text LIMIT $2`,
+		reseal: `UPDATE ai_connections SET key_sealed = $2 WHERE id::text = $1 AND key_sealed = $3`},
 	// The Nextcloud connection's client secret, and each linked person's tokens, sealed for their
 	// connection and person (spec 127, D49).
 	{table: "tool_connections", column: "client_secret_sealed", id: "id",

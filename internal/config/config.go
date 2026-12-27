@@ -90,6 +90,9 @@ type Config struct {
 	// NextcloudClientSecret is the secret of the OAuth client the Nextcloud connection uses (spec 127).
 	// When set it wins over the one stored in the administration, which then shows it locked.
 	NextcloudClientSecret string
+	// AIKey is the key of the AI connection (spec 127). When set it wins over the one stored in the
+	// administration, which then shows it locked.
+	AIKey string
 	// PDFURL is the helper process that makes PDF files. Empty = no PDF.
 	PDFURL string
 	// PDFPassword is what the PDF helper asks for, sent as basic authentication. Empty =
@@ -351,6 +354,7 @@ func (l *loader) load() Config {
 		CollabToken:            l.str("COLLAB_TOKEN", ""),
 		MetricsToken:           l.str("METRICS_TOKEN", ""),
 		NextcloudClientSecret:  l.str("NEXTCLOUD_CLIENT_SECRET", ""),
+		AIKey:                  l.str("AI_KEY", ""),
 		PDFURL:                 l.str("PDF_URL", ""),
 		PDFPassword:            l.str("PDF_PASSWORD", ""),
 		CollaboraURL:           l.str("COLLABORA_URL", ""),
