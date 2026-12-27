@@ -577,20 +577,40 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, v.PageID, permissions.ActionCommentDelete, v.AuthorID); err != nil {
 			return err
 		}
-		title, err := titleInTrash(ctx, tx, v)
-		if err != nil {
-			return err
-		}
-		item, err := trash.Add(ctx, tx, trash.Item{SpaceID: v.spaceID, ObjectType: trash.TypeComment, ObjectID: id,
-			Title: title, DeletedBy: c.UserID}, retention)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "UPDATE comments SET trash_item_id = $2 WHERE id = $1", id, item); err != nil {
-			return err
-		}
-		return record(ctx, tx, c, "comment.trashed", v, nil)
+		return trashOne(ctx, tx, c, v, retention)
 	})
+}
+
+// trashOne does the work of a delete. The caller has checked the rights.
+func trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, v row, retention time.Duration) error {
+	title, err := titleInTrash(ctx, tx, v)
+	if err != nil {
+		return err
+	}
+	item, err := trash.Add(ctx, tx, trash.Item{SpaceID: v.spaceID, ObjectType: trash.TypeComment, ObjectID: v.ID,
+		Title: title, DeletedBy: c.UserID}, retention)
+	if err != nil {
+		return err
+	}
+	// This can wait for a move of the page, so the space counts that the comment is in after it.
+	err = tx.QueryRow(ctx, "UPDATE comments SET trash_item_id = $2 WHERE id = $1 RETURNING space_id", v.ID, item).Scan(&v.spaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound()
+	}
+	if err != nil {
+		return err
+	}
+	if err := trash.PutInSpace(ctx, tx, item, v.spaceID); err != nil {
+		return err
+	}
+	return record(ctx, tx, c, "comment.trashed", v, nil)
+}
+
+// HoldOfPages locks the comments of some pages until tx ends, for a purge of those pages. The lock lets a
+// new reply through, which only needs its comment to stay.
+func HoldOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM comments WHERE page_id = ANY($1) ORDER BY id FOR NO KEY UPDATE", pageIDs)
+	return err
 }
 
 // Restore implements trash.Handler.

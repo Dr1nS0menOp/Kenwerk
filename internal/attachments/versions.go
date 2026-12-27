@@ -113,7 +113,7 @@ func record(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, a 
 // MakeCurrent adds a new version with the content of an older one. Nothing is lost.
 func (s *Service) MakeCurrent(ctx context.Context, c identity.Caller, id uuid.UUID, number int) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := get(ctx, tx, id)
+		a, err := getHeld(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -155,7 +155,7 @@ func (s *Service) makeCurrentIn(ctx context.Context, tx pgx.Tx, c identity.Calle
 // one. A version made current again shares its stored file, which then stays.
 func (s *Service) DeleteVersion(ctx context.Context, c identity.Caller, id uuid.UUID, number int) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := get(ctx, tx, id)
+		a, err := getHeld(ctx, tx, id)
 		if err != nil {
 			return err
 		}

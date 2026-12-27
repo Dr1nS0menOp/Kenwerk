@@ -215,7 +215,7 @@ func (s *Service) holdForWrite(ctx context.Context, tx pgx.Tx, id uuid.UUID, hoo
 			return StoredVersion{}, err
 		}
 	}
-	if _, err := tx.Exec(ctx, lockFileSQL, id); err != nil {
+	if err := lockFile(ctx, tx, id); err != nil {
 		return StoredVersion{}, err
 	}
 	current, err := versionAt(ctx, tx, id, newestVersion)

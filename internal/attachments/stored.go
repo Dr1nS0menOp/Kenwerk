@@ -151,9 +151,21 @@ func (s *Service) AddVersionWhen(ctx context.Context, c identity.Caller, id uuid
 	return added, nil
 }
 
-// lockFileSQL makes writers of one file take turns. It is a statement of its own, so the read after
+// lockFile makes writers of one file take turns. It is a statement of its own, so the read after
 // it sees what a write that held the file before has made of it.
-const lockFileSQL = "SELECT 1 FROM attachments WHERE id = $1 FOR NO KEY UPDATE"
+func lockFile(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM attachments WHERE id = $1 FOR NO KEY UPDATE", id)
+	return err
+}
+
+// getHeld locks a file until tx ends and reads it. A change that adds or removes a version starts with
+// it: locking the file only after that can deadlock with a purge.
+func getHeld(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attachment, error) {
+	if err := lockFile(ctx, tx, id); err != nil {
+		return Attachment{}, err
+	}
+	return get(ctx, tx, id)
+}
 
 func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in incoming, hooks VersionHooks) (StoredVersion, error) {
 	before, err := s.holdForWrite(ctx, tx, id, hooks)
