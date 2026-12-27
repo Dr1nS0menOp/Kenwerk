@@ -231,6 +231,10 @@ func (s *Service) moveToSpace(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if err := holdTrashOfPages(ctx, tx, tree); err != nil {
 		return Page{}, err
 	}
+	// The files before the pages: a change of a file writes its page after it.
+	if err := attachments.HoldOfPages(ctx, tx, tree); err != nil {
+		return Page{}, err
+	}
 	if err := relink(ctx, tx, p.ID, in.ParentID); err != nil {
 		return Page{}, err
 	}

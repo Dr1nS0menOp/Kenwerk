@@ -112,8 +112,8 @@ func record(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, a 
 
 // MakeCurrent adds a new version with the content of an older one. Nothing is lost.
 func (s *Service) MakeCurrent(ctx context.Context, c identity.Caller, id uuid.UUID, number int) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := getHeld(ctx, tx, id)
+	return s.inPlace(ctx, func(tx pgx.Tx) error {
+		a, err := s.holdFile(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -146,8 +146,8 @@ func (s *Service) MakeCurrent(ctx context.Context, c identity.Caller, id uuid.UU
 // DeleteVersion removes an old version. It needs delete any, and never takes the current
 // one. A version made current again shares its stored file, which then stays.
 func (s *Service) DeleteVersion(ctx context.Context, c identity.Caller, id uuid.UUID, number int) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := getHeld(ctx, tx, id)
+	return s.inPlace(ctx, func(tx pgx.Tx) error {
+		a, err := s.holdFile(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -203,8 +203,8 @@ func (s *Service) Update(ctx context.Context, c identity.Caller, id uuid.UUID, i
 		return Attachment{}, errBlocked()
 	}
 	var out Attachment
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := get(ctx, tx, id)
+	err = s.inPlace(ctx, func(tx pgx.Tx) error {
+		a, err := s.holdFile(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -220,7 +220,7 @@ func (s *Service) Update(ctx context.Context, c identity.Caller, id uuid.UUID, i
 			return errNameTaken()
 		}
 		if _, err := tx.Exec(ctx, "UPDATE attachments SET filename = $2, comment = $3, updated_at = now() WHERE id = $1", id, name, in.Comment); err != nil {
-			return err
+			return takenOr(err)
 		}
 		if err := s.reindexNames(ctx, tx, a.PageID); err != nil {
 			return err

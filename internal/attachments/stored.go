@@ -116,7 +116,7 @@ func (s *Service) AddVersionWhen(ctx context.Context, c identity.Caller, id uuid
 		return StoredVersion{}, err
 	}
 	var added StoredVersion
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = s.inPlace(ctx, func(tx pgx.Tx) error {
 		added, err = s.addWhenAllowed(ctx, tx, c, id, in, hooks)
 		return err
 	})
@@ -133,8 +133,7 @@ func lockFile(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return err
 }
 
-// getHeld locks a file until tx ends and reads it. A change that adds or removes a version starts with
-// it: locking the file only after that can deadlock with a purge.
+// getHeld locks a file until tx ends and reads it.
 func getHeld(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attachment, error) {
 	if err := lockFile(ctx, tx, id); err != nil {
 		return Attachment{}, err
@@ -143,7 +142,7 @@ func getHeld(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attachment, error) {
 }
 
 func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in incoming, hooks VersionHooks) (StoredVersion, error) {
-	if err := lockFile(ctx, tx, id); err != nil {
+	if _, err := s.holdFileToGrow(ctx, tx, id); err != nil {
 		return StoredVersion{}, err
 	}
 	before, err := versionAt(ctx, tx, id, newestVersion)
@@ -163,7 +162,7 @@ func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Call
 	return added, hooks.Added(ctx, tx, added)
 }
 
-// addReceived makes a file in storage the next version of one that exists.
+// addReceived makes a file in storage the next version of one that exists. The caller holds that one.
 func (s *Service) addReceived(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in incoming) error {
 	a, err := s.changeable(ctx, tx, c, id)
 	if err != nil {

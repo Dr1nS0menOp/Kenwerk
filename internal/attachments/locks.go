@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package attachments
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/kenwerk/kenwerk/internal/apperr"
+)
+
+// Whoever adds or changes a file takes its locks in one order: the spaces, the file, the pages by id, and
+// only then the names, the versions and the search rows it writes. The purge of a space or a page and the
+// move of a page take them in this order too, so no two of them wait for each other.
+
+// errMoved ends a change whose page or file went to another place while the change waited for its locks:
+// it holds the space of the old place, not that of the new one.
+var errMoved = apperr.Conflict("page_moved", "This page just moved to another space. Try again.")
+
+// maxPlaces is how often a change starts again because its page or file moved, before it is refused.
+const maxPlaces = 3
+
+// inPlace runs a change in a transaction, and again when it ends with errMoved.
+func (s *Service) inPlace(ctx context.Context, change func(tx pgx.Tx) error) error {
+	var err error
+	for range maxPlaces {
+		if err = pgx.BeginFunc(ctx, s.pool, change); !errors.Is(err, errMoved) {
+			return err
+		}
+	}
+	return err
+}
+
+// holdSpaces keeps spaces from being purged until tx ends. A new row that points at a space takes the same
+// lock, but only after the pages.
+func holdSpaces(ctx context.Context, tx pgx.Tx, spaceIDs ...uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = ANY($1) ORDER BY id FOR KEY SHARE", spaceIDs)
+	return err
+}
+
+// holdPageIn locks a page until tx ends, and refuses one that is not in the space it was seen in.
+func (s *Service) holdPageIn(ctx context.Context, tx pgx.Tx, pageID, spaceID uuid.UUID) error {
+	now, err := s.holdPage(ctx, tx, pageID)
+	if err != nil {
+		return err
+	}
+	if now != spaceID {
+		return errMoved
+	}
+	return nil
+}
+
+// holdFile locks a file with its space and its page until tx ends, and reads it.
+func (s *Service) holdFile(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attachment, error) {
+	seen, err := get(ctx, tx, id)
+	if err != nil {
+		return Attachment{}, err
+	}
+	return s.holdSeen(ctx, tx, seen)
+}
+
+// holdFileToGrow is holdFile for a change that needs room in the space of the file.
+func (s *Service) holdFileToGrow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attachment, error) {
+	seen, err := get(ctx, tx, id)
+	if err != nil {
+		return Attachment{}, err
+	}
+	if err := lockRoom(ctx, tx, seen.SpaceID); err != nil {
+		return Attachment{}, err
+	}
+	return s.holdSeen(ctx, tx, seen)
+}
+
+func (s *Service) holdSeen(ctx context.Context, tx pgx.Tx, seen Attachment) (Attachment, error) {
+	if err := holdSpaces(ctx, tx, seen.SpaceID); err != nil {
+		return Attachment{}, err
+	}
+	a, err := getHeld(ctx, tx, seen.ID)
+	if err != nil {
+		return Attachment{}, err
+	}
+	return a, s.holdPageIn(ctx, tx, a.PageID, seen.SpaceID)
+}
+
+// holdMove locks what the move of a file to another page writes, and gives the file and the space of the
+// target.
+func (s *Service) holdMove(ctx context.Context, tx pgx.Tx, id, target uuid.UUID) (Attachment, uuid.UUID, error) {
+	seen, err := get(ctx, tx, id)
+	if err != nil {
+		return Attachment{}, uuid.Nil, err
+	}
+	spaceID, err := s.pageSpace(ctx, tx, target)
+	if err != nil {
+		return Attachment{}, uuid.Nil, err
+	}
+	if spaceID != seen.SpaceID {
+		if err := lockRoom(ctx, tx, spaceID); err != nil {
+			return Attachment{}, uuid.Nil, err
+		}
+	}
+	if err := holdSpaces(ctx, tx, seen.SpaceID, spaceID); err != nil {
+		return Attachment{}, uuid.Nil, err
+	}
+	a, err := getHeld(ctx, tx, id)
+	if err != nil {
+		return Attachment{}, uuid.Nil, err
+	}
+	return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID}, pageIn{target, spaceID})
+}
+
+// pageIn is a page with the space it was seen in.
+type pageIn struct{ page, space uuid.UUID }
+
+// holdPagesIn is holdPageIn for several pages, in the order of their ids.
+func (s *Service) holdPagesIn(ctx context.Context, tx pgx.Tx, list ...pageIn) error {
+	slices.SortFunc(list, func(a, b pageIn) int { return bytes.Compare(a.page[:], b.page[:]) })
+	for _, p := range list {
+		if err := s.holdPageIn(ctx, tx, p.page, p.space); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lockFiles locks files with their spaces until tx ends, in the order in which a purge of their page takes
+// them.
+func lockFiles(ctx context.Context, tx pgx.Tx, list []uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM spaces WHERE id IN (SELECT space_id FROM attachments WHERE id = ANY($1))
+		ORDER BY id FOR KEY SHARE`, list); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "SELECT 1 FROM attachments WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE", list)
+	return err
+}

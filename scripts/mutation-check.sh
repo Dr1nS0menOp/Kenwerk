@@ -1729,7 +1729,7 @@ mutate "the Files screen shows what is hidden" internal/attachments/versions.go 
 mutate "anyone deletes files in bulk" internal/attachments/details.go \
   's.replace("permissions.SpaceAdminister); err != nil {\n\t\treturn Outcome{}, err", "permissions.SpaceAdminister); err != nil \x26\x26 len(list) < 0 {\n\t\treturn Outcome{}, err")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
 mutate "bulk delete ignores the page" internal/attachments/details.go \
-  's.replace("err = s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy)", "err = nil")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
+  's.replace("\tif err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy); err != nil {\n\t\treturn a, err\n\t}\n", "")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
 mutate "bulk delete reaches another space" internal/attachments/details.go \
   's.replace("return a.SpaceID == spaceID", "return a.SpaceID != uuid.Nil")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
 mutate "a space administrator raises their own limit" internal/httpapi/handlers_files.go \
@@ -5241,21 +5241,87 @@ mutate "a page purge waits for a trash item that came later" internal/pages/move
 mutate "a file purge queues the stored files before it holds the file" internal/attachments/attachments.go \
   's.replace("\tif err := lockFile(ctx, tx, it.ObjectID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAPagePurgeAndThePurgeOfAFileTrashedMeanwhileBothEnd$'
 mutate "an upload locks its page only after it added the file" internal/attachments/attachments.go \
-  's.replace("\tif err := s.holdPage(ctx, tx, a.PageID); err != nil {\n\t\treturn uuid.Nil, err\n\t}\n", "")' $app -run '^TestAnUploadUnderWayAndThePurgeOfItsPageBothEnd$'
+  's.replace("return a, s.holdPageIn(ctx, tx, pageID, spaceID)", "return a, nil")' $app -run '^TestAnUploadUnderWayAndThePurgeOfItsPageBothEnd$'
 mutate "a new version locks its file only at the end" internal/attachments/stored.go \
   's.replace("\tif err := lockFile(ctx, tx, id); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAnOlderVersionMadeCurrentAndAPurgeBothEnd$'
 mutate "a version is removed without holding its file" internal/attachments/versions.go \
-  's.replace(/(DeleteVersion\(ctx[^]*?a, err := )getHeld/, "$1get")' $app -run '^TestARemovedVersionAndAPurgeBothEnd$'
-mutate "many files are deleted in the order they were named" internal/attachments/details.go \
-  's.replace("return bytes.Compare(a[:], b[:]) })", "return 0 * bytes.Compare(a[:], b[:]) })")' $app -run '^TestADeleteOfManyFilesAndThePurgeOfTheirPageBothEnd$'
+  's.replace(/(DeleteVersion\(ctx[^]*?a, err := )s\.holdFile/, "$1get")' $app -run '^TestARemovedVersionAndAPurgeBothEnd$'
+mutate "many files are locked in no fixed order" internal/attachments/locks.go \
+  's.replace("WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE", "WHERE id = ANY($1) FOR NO KEY UPDATE")' $app -run '^TestADeleteOfManyFilesLocksThemInTheOrderOfTheirIDs$'
+mutate "many files are deleted without holding their space first" internal/attachments/locks.go \
+  's.replace("WHERE id = ANY($1))\n\t\tORDER BY id FOR KEY SHARE`", "WHERE id = ANY($1))`")' $app -run '^TestADeleteOfManyFilesAndThePurgeOfTheirSpaceBothEnd$'
+mutate "many files are locked one by one between what a delete writes" internal/attachments/details.go \
+  's.replace("\t\tif err := lockFiles(ctx, tx, list); err != nil {\n\t\t\treturn err\n\t\t}\n", "").replace("a, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn a, err\n\t}\n\tif !belongs(a)", "a, err := getHeld(ctx, tx, id)\n\tif err != nil {\n\t\treturn a, err\n\t}\n\tif !belongs(a)")' $app -run '^TestADeleteOfManyFilesAndANewVersionOfOneBothEnd$'
+mutate "a file gets a new name before its page is held" internal/attachments/versions.go \
+  's.replace(/(Service\) Update\(ctx[^]*?a, err := )s\.holdFile/, "$1getHeld")' $app -run '^TestAChangeOfAFileAndANewFileOnItsPageBothEnd$'
+mutate "an older version is made current without holding its space" internal/attachments/versions.go \
+  's.replace(/(Service\) MakeCurrent\(ctx[^]*?a, err := )s\.holdFile/, "$1getHeld")' $app -run '^TestAChangeOfAFileAndThePurgeOfItsSpaceBothEnd$'
+mutate "a new version by its id is written before its page is held" internal/attachments/locks.go \
+  's.replace("return a, s.holdPageIn(ctx, tx, a.PageID, seen.SpaceID)", "return a, nil")' $app -run '^TestAChangeOfAFileAndANewFileOnItsPageBothEnd$'
+mutate "a change of a file does not hold its space" internal/attachments/locks.go \
+  's.replace("\tif err := holdSpaces(ctx, tx, seen.SpaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAChangeOfAFileAndThePurgeOfItsSpaceBothEnd$'
+mutate "an upload takes its page before its space" internal/attachments/attachments.go \
+  's.replace("\tif err := holdSpaces(ctx, tx, spaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
+mutate "a file moves to a space that it does not hold" internal/attachments/locks.go \
+  's.replace("holdSpaces(ctx, tx, seen.SpaceID, spaceID)", "holdSpaces(ctx, tx, seen.SpaceID)")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
+mutate "a new version by its id takes its turn at a full space after its file" internal/attachments/locks.go \
+  's.replace("\tif err := lockRoom(ctx, tx, seen.SpaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestTwoNewVersionsInASpaceWithALimitBothEnd$'
+mutate "an office save takes its page after what it writes" internal/attachments/stored.go \
+  's.replace("s.holdFileToGrow(ctx, tx, id)", "getHeld(ctx, tx, id)")' $app -run '^TestAnOfficeSaveAndANewFileOnItsPageBothEnd$'
+mutate "a file that moves takes its turn at a full space after the pages" internal/attachments/locks.go \
+  's.replace("if spaceID != seen.SpaceID {", "if false {")' $app -run '^TestAFileMoveToASpaceWithALimitAndAnUploadThereBothEnd$'
+mutate "a file moves to a page that it does not hold" internal/attachments/locks.go \
+  's.replace("return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID}, pageIn{target, spaceID})", "return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID})")' $app -run '^TestAFileMoveAndThePurgeOfItsNewPageBothEnd$'
+mutate "a file that moves takes its own page first" internal/attachments/locks.go \
+  's.replace("return bytes.Compare(a.page[:], b.page[:]) })", "return 0 * bytes.Compare(a.page[:], b.page[:]) })")' $app -run '^TestTwoFileMovesThatCrossBothEnd$'
+mutate "a file moves without being held" internal/attachments/locks.go \
+  's.replace("\ta, err := getHeld(ctx, tx, id)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err", "\ta, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err")' $app -run '^TestAMoveOfAFileThatWentMeanwhileFindsNothing$'
+mutate "a change that waited for a move is refused at once" internal/attachments/locks.go \
+  's.replace("const maxPlaces = 3", "const maxPlaces = 1")' $app -run '^TestA(ChangeOfA|New)FileDuringAMove'
+mutate "a name that is taken meanwhile is an error" internal/attachments/moves.go \
+  's.replace("\tif db.IsUniqueViolation(err) {\n\t\treturn errNameTaken()", "\tif false \x26\x26 db.IsUniqueViolation(err) {\n\t\treturn errNameTaken()")' $app -run '^Test(OfTwoUploadsThatBringTheSameNewName|ANameThatARestoreTakesMeanwhile)'
+mutate "a comment that is gone is restored" internal/comments/comments.go \
+  's.replace("if tag.RowsAffected() == 0 {\n\t\treturn apperr.NotFound() // it went", "if tag.RowsAffected() \x3c 0 {\n\t\treturn apperr.NotFound() // it went")' $app -run '^TestARestoreOfAPartThatWentMeanwhileFindsNothing$'
+mutate "a restore of a file that is gone is an error" internal/attachments/attachments.go \
+  's.replace("if tag.RowsAffected() == 0 {\n\t\treturn apperr.NotFound() // it went", "if tag.RowsAffected() \x3c 0 {\n\t\treturn apperr.NotFound() // it went")' $app -run '^TestARestoreOfAPartThatWentMeanwhileFindsNothing$'
+mutate "two deletes put a comment in the trash twice" internal/comments/comments.go \
+  's.replace(" AND trash_item_id IS NULL AND NOT purged RETURNING space_id", " RETURNING space_id")' $app -run '^TestTwoDeletesOfOneThingPutItInTheTrashOnce$'
+mutate "two deletes put a file in the trash twice" internal/attachments/attachments.go \
+  's.replace("WHERE id = $1 AND status <> \x27trashed\x27 RETURNING space_id", "WHERE id = $1 RETURNING space_id")' $app -run '^TestTwoDeletesOfOneThingPutItInTheTrashOnce$'
+mutate "two deletes put a space in the trash twice" internal/spaces/spaces.go \
+  's.replace("WHERE id = $1 AND status <> \x27trashed\x27\", id)", "WHERE id = $1\", id)")' $app -run '^TestTwoDeletesOfOneThingPutItInTheTrashOnce$'
+mutate "a purge removes a comment that is not in the trash under its item" internal/comments/comments.go \
+  's.replace("DELETE FROM comments WHERE id = $1 AND trash_item_id = $2\", it.ObjectID, it.ID)", "DELETE FROM comments WHERE id = $1\", it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
+mutate "a purge empties a comment with replies that is not in the trash under its item" internal/comments/comments.go \
+  's.replace("WHERE id = $1 AND trash_item_id = $2`, it.ObjectID, it.ID)", "WHERE id = $1`, it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
+mutate "a purge removes a file that is not in the trash under its item" internal/attachments/attachments.go \
+  's.replace("WHERE id = $1 AND trash_item_id = $2)\", it.ObjectID, it.ID)", "WHERE id = $1)\", it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
+mutate "a purge removes a page that is not in the trash under its item" internal/pages/tree.go \
+  's.replace("WHERE id = $1 AND trash_item_id = $2)\", it.ObjectID, it.ID)", "WHERE id = $1)\", it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
+mutate "a purge removes a space that is in use" internal/spaces/spaces.go \
+  's.replace("WHERE id = $1 AND status = \x27trashed\x27)\n", "WHERE id = $1)\n")' $app -run '^TestAPurgeLeavesWhatWasRestored'
+mutate "a purge removes a space that is in the trash under a newer item" internal/spaces/spaces.go \
+  's.replace("AND object_id = $1 AND id > $2)", "AND object_id = $1 AND id > $2 AND false)")' $app -run '^TestAPurgeOfAnOlderItem'
+mutate "a purge of a space does not wait for its restore" internal/spaces/spaces.go \
+  's.replace("SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE", "SELECT 1 FROM spaces WHERE id = $1")' $app -run '^TestAPurgeOfASpaceWaitsForItsRestoreThroughAnotherItem$'
+mutate "a page is deleted as it was before it moved" internal/pages/tree.go \
+  's.replace("\tif p.SpaceID != before.SpaceID {\n", "\tif false {\n")' $app -run '^TestADeleteOfAPageThatMovesMeanwhileIsRefused$'
+mutate "the right to delete a page is checked before the wait" internal/pages/tree.go \
+  's.replace(/(func \(s \*Service\) holdInTree[^]*?)(\tif err := lockTree[^]*?)(\tp, err := load[^]*?)(\t\/\/ The rights come first[^]*?\n\t}\n)/, "$1$4$2$3")' $app -run '^TestADeleteOfAPageThatMovesMeanwhileIsRefused$'
+mutate "a file stays in the space its page has left" internal/attachments/locks.go \
+  's.replace("\tif now != spaceID {\n", "\tif false \x26\x26 now != spaceID {\n")' $app -run '^TestA(NewFileDuringAMove|nUploadDuringAMove)'
+mutate "an upload keeps a publish that shows its file waiting" internal/attachments/attachments.go \
+  's.replace("AND status = \x27active\x27 FOR NO KEY UPDATE`, pageID, name)", "AND status = \x27active\x27 FOR UPDATE`, pageID, name)")' $app -run '^TestAnUploadAndAPublishThatShowsTheFileBothEnd$'
+mutate "a move takes the pages before the files" internal/pages/move.go \
+  's.replace("\tif err := attachments.HoldOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAMoveWaitsForAChangeOfAFileThatCameFirst$'
 mutate "a comment deleted during a move stays in the trash of the old space" internal/comments/comments.go \
   's.replace("\tif err := trash.PutInSpace(ctx, tx, item, v.spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestADeleteDuringAMoveEndsInTheTrashOfTheNewSpace$'
 mutate "a file deleted during a move stays in the trash of the old space" internal/attachments/attachments.go \
   's.replace("\tif err := trash.PutInSpace(ctx, tx, item, a.SpaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestADeleteDuringAMoveEndsInTheTrashOfTheNewSpace$'
 mutate "a delete of a comment that went meanwhile is an error" internal/comments/comments.go \
-  's.replace("RETURNING space_id\", v.ID, item).Scan(\x26v.spaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "RETURNING space_id\", v.ID, item).Scan(\x26v.spaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
+  's.replace("RETURNING space_id`, v.ID, item).Scan(\x26v.spaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "RETURNING space_id`, v.ID, item).Scan(\x26v.spaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
 mutate "a delete of a file that went meanwhile is an error" internal/attachments/attachments.go \
-  's.replace("\t\tScan(\x26a.SpaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "\t\tScan(\x26a.SpaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
+  's.replace("item).Scan(\x26a.SpaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "item).Scan(\x26a.SpaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
 mutate "new proposals are written in the order of the text" internal/proposals/proposals.go \
   's.replace("return bytes.Compare(a.ID[:], b.ID[:]) })", "return 0 * bytes.Compare(a.ID[:], b.ID[:]) })")' $app -run '^TestOfTwo(Publishes|Stores)ThatBringTheSameNewProposalsTheSecondIsRefused$'
 mutate "a proposal that another text made meanwhile is an error" internal/proposals/proposals.go \

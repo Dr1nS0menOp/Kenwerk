@@ -26,9 +26,10 @@ import (
 // shows the file writes a new version and starts its review again (DOC-511). It is defined
 // here, where it is used, because pages imports attachments.
 type ContentChanges interface {
-	// HoldPage locks a page as FileChanged does, for a change that adds a file: the new row keeps
-	// the page in place, and a lock taken only after it can deadlock with a purge of the page.
-	HoldPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error
+	// HoldPage locks a page as FileChanged does, before anything is written, and gives the space the
+	// page is in then. A new row keeps its page in place, and a lock taken only after it can deadlock
+	// with a purge of the page.
+	HoldPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (spaceID uuid.UUID, err error)
 	FileChanged(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID, attachmentID uuid.UUID) error
 }
 
@@ -36,10 +37,10 @@ type ContentChanges interface {
 // wired, before any request: pages is made after attachments, so it cannot be passed in.
 func (s *Service) SetContentChanges(cc ContentChanges) { s.changes = cc }
 
-// holdPage locks a page before a file is added to it.
-func (s *Service) holdPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
+// holdPage locks a page before a file of it is written, and gives its space.
+func (s *Service) holdPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (uuid.UUID, error) {
 	if s.changes == nil {
-		return nil
+		return s.pageSpace(ctx, tx, pageID)
 	}
 	return s.changes.HoldPage(ctx, tx, pageID)
 }
