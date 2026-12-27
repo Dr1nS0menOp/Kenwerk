@@ -42,6 +42,9 @@ jar=$work/jar
 api() { curl -sSf -b "$jar" -c "$jar" -H 'Content-Type: application/json' "$@"; }
 first_id() { grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4; }
 
+# The images of the installation, and the one that removes what it leaves.
+bash "$src/scripts/pull-images.sh" --from "$src/Dockerfile" busybox
+
 echo "1. a real installation with content"
 fresh first
 cd "$work/first"
