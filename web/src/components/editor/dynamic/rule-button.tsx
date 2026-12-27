@@ -4,7 +4,13 @@
 import { createContext, useContext, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NodeViewWrapper } from '@tiptap/react';
-import { useButtonChoice, usePageRules, useRunRule, type ButtonChoice, type PageRule } from '../../rule-press';
+import {
+  useButtonChoice,
+  usePageRules,
+  useRunRule,
+  type ButtonChoice,
+  type PageRule,
+} from '../../rule-press';
 import { Field } from '../../ui';
 import { usePageId } from './page-id';
 
@@ -96,7 +102,10 @@ export function RuleField({ value, onChange }: { value: unknown; onChange: (next
   const chosen = textOf(value);
   const isListed = rules?.some((rule) => rule.id === chosen) ?? false;
   return (
-    <Field label={t('blocks.field_rule')} help={t(rules?.length === 0 ? 'blocks.ruleNone' : 'blocks.ruleHelp')}>
+    <Field
+      label={t('blocks.field_rule')}
+      help={t(rules?.length === 0 ? 'blocks.ruleNone' : 'blocks.ruleHelp')}
+    >
       <select value={chosen} onChange={(e) => onChange(e.target.value)}>
         <option value="">{t('common.none')}</option>
         {chosen && !isListed && <option value={chosen}>{t('blocks.ruleNotListed')}</option>}
