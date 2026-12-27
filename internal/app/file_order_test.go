@@ -466,6 +466,9 @@ func TestADeleteOfManyFilesAndThePurgeOfTheirSpaceBothEnd(t *testing.T) {
 	tx, pid := c.e.holding("SELECT 1 FROM attachments WHERE id = $1 FOR UPDATE", second)
 	deleted := c.deletesFiles(first, second)
 	c.e.blockedBy(pid)
+	if free := c.e.unlockedRows("SELECT id::text FROM spaces FOR UPDATE SKIP LOCKED"); slices.Contains(free, c.space) {
+		t.Error("the delete does not hold its space, so a purge of the space can come between its locks")
+	}
 	gone := c.spaceGoesForGood(root, c.space)
 	c.e.awaitWaiting(2)
 	c.e.letGo(tx)

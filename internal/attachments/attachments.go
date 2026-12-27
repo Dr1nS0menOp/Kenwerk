@@ -434,7 +434,7 @@ func (s *Service) holdTarget(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, n
 	if err := requireRoom(ctx, tx, spaceID, size); err != nil {
 		return Attachment{}, err
 	}
-	if err := holdSpaces(ctx, tx, spaceID); err != nil {
+	if err := holdSpace(ctx, tx, spaceID); err != nil {
 		return Attachment{}, err
 	}
 	a := Attachment{PageID: pageID, SpaceID: spaceID, Filename: name, Version: 1}

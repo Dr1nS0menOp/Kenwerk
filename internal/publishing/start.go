@@ -322,7 +322,8 @@ func (s *Service) start(ctx context.Context, tx pgx.Tx, c identity.Caller, in st
 	if err := s.requireStartRights(ctx, tx, c, in.SpaceID); err != nil {
 		return out, err
 	}
-	// Every page is held first, so what is copied is what readers have when the pair begins.
+	// The space and every page are held first, so what is copied is what readers have when the pair begins.
+	// Nobody else sees the draft space before the end, so it needs no lock.
 	if err := pages.HoldForStart(ctx, tx, in.SpaceID); err != nil {
 		return out, err
 	}
@@ -332,9 +333,6 @@ func (s *Service) start(ctx context.Context, tx pgx.Tx, c identity.Caller, in st
 	}
 	draft, err := s.spaces.CreateIn(ctx, tx, c, spaces.Input{Key: in.Key, Name: in.Name})
 	if err != nil {
-		return out, err
-	}
-	if err := spaces.LockForPairing(ctx, tx, draft.ID, existing.ID); err != nil {
 		return out, err
 	}
 	// The new space gives the old one's writers their grants, and nobody who only reads (PUB-1302).

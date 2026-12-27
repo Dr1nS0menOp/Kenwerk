@@ -5259,17 +5259,23 @@ mutate "an older version is made current without holding its space" internal/att
 mutate "a new version by its id is written before its page is held" internal/attachments/locks.go \
   's.replace("return a, s.holdPageIn(ctx, tx, a.PageID, seen.SpaceID)", "return a, nil")' $app -run '^TestAChangeOfAFileAndANewFileOnItsPageBothEnd$'
 mutate "a change of a file does not hold its space" internal/attachments/locks.go \
-  's.replace("\tif err := holdSpaces(ctx, tx, seen.SpaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAChangeOfAFileAndThePurgeOfItsSpaceBothEnd$'
+  's.replace("\tif err := holdSpace(ctx, tx, seen.SpaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAChangeOfAFileAndThePurgeOfItsSpaceBothEnd$'
 mutate "an upload takes its page before its space" internal/attachments/attachments.go \
-  's.replace("\tif err := holdSpaces(ctx, tx, spaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
+  's.replace("\tif err := holdSpace(ctx, tx, spaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
 mutate "a file moves to a space that it does not hold" internal/attachments/locks.go \
-  's.replace("holdSpaces(ctx, tx, seen.SpaceID, spaceID)", "holdSpaces(ctx, tx, seen.SpaceID)")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
+  's.replace("\t\tif err := holdSpace(ctx, tx, id); err != nil {", "\t\tif id == to {\n\t\t\tcontinue\n\t\t}\n\t\tif err := holdSpace(ctx, tx, id); err != nil {")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
 mutate "a new version by its id takes its turn at a full space after its file" internal/attachments/locks.go \
   's.replace("\tif err := lockRoom(ctx, tx, seen.SpaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestTwoNewVersionsInASpaceWithALimitBothEnd$'
 mutate "an office save takes its page after what it writes" internal/attachments/stored.go \
   's.replace("s.holdFileToGrow(ctx, tx, id)", "getHeld(ctx, tx, id)")' $app -run '^TestAnOfficeSaveAndANewFileOnItsPageBothEnd$'
 mutate "a file that moves takes its turn at a full space after the pages" internal/attachments/locks.go \
-  's.replace("if spaceID != seen.SpaceID {", "if false {")' $app -run '^TestAFileMoveToASpaceWithALimitAndAnUploadThereBothEnd$'
+  's.replace("if id == to \x26\x26 from != to {", "if false {")' $app -run '^TestAFileMoveToASpaceWithALimitAndAnUploadThereBothEnd$'
+mutate "a file that moves takes the later space first" internal/attachments/locks.go \
+  's.replace("return bytes.Compare(a[:], b[:]) })", "return -bytes.Compare(a[:], b[:]) })")' $app -run '^TestALinkOfTwoSpacesAndAFileMoveBetweenThemBothEnd$'
+mutate "a start holds the pages before their space" internal/pages/start_copy.go \
+  's.replace("\tif err := lockTree(ctx, tx, spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAStartAndAWriteInItsSpaceBothEnd$'
+mutate "a start locks its space again after the pages" internal/publishing/start.go \
+  's.replace("\t// The new space gives the old one", "\tif err := spaces.LockForPairing(ctx, tx, draft.ID, existing.ID); err != nil {\n\t\treturn out, err\n\t}\n\t// The new space gives the old one")' $app -run '^TestAStartAndAWriteInItsSpaceBothEnd$'
 mutate "a file moves to a page that it does not hold" internal/attachments/locks.go \
   's.replace("return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID}, pageIn{target, spaceID})", "return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID})")' $app -run '^TestAFileMoveAndThePurgeOfItsNewPageBothEnd$'
 mutate "a file that moves takes its own page first" internal/attachments/locks.go \
