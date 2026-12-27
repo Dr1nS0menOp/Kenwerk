@@ -57,7 +57,7 @@ type Options struct {
 func HTTPProtocolVersions() []string { return []string{"2026-07-28", "2025-11-25"} }
 
 func allTools() []toolSpec {
-	out := slices.Concat(readTools, pageTools, writeTools, officeTools)
+	out := slices.Concat(readTools, pageTools, proposalTools, writeTools, officeTools)
 	return append(out, describeAPI, callAPI, callAPIReadOnly, getPendingAction)
 }
 
