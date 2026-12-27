@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ADMIN, checkAccessibility, expect, login, test } from './helpers';
 
+// THROWAWAY, never to be merged: shows that one failing test in one group turns "e2e" red.
+test('wave CI3 fails on purpose', () => {
+  expect(1).toBe(2);
+});
+
 // System health lists every check with what it says and what to do (spec 051, OPS-103),
 // and the summary repeats the ones that need a look.
 test('System health shows every check, and the summary repeats what needs a look', async ({ page }) => {
