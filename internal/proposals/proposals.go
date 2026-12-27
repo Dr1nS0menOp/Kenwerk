@@ -126,6 +126,15 @@ func Follow(ctx context.Context, tx pgx.Tx, s Store) error {
 	return f.announce(ctx, tx)
 }
 
+// Hold locks the named proposals and every open one of the page until tx ends, in the order of their
+// ids. A caller that both reports decisions and follows a text calls it first. Each of the two locks
+// in that order, but the second would go back to a lower id than the first holds, and could wait in
+// a circle with a report of someone else.
+func Hold(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, ids []uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM page_proposals WHERE id = ANY($1) OR (page_id = $2 AND state = 'open') ORDER BY id FOR UPDATE", ids, pageID)
+	return err
+}
+
 // loadRows reads, and locks for the store, the rows of every id the text holds and every proposal
 // of the page that is open. The people who closed a proposal are those named as closing it, and
 // whoever decided it.

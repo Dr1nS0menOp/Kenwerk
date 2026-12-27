@@ -100,6 +100,13 @@ func (s *Service) openSharing(ctx context.Context, tx pgx.Tx, w *publishing) (*s
 	if err := s.requireTurns(ctx, tx); err != nil {
 		return nil, err
 	}
+	if s.sharedDrafts != nil {
+		// A store of a node that has the editing service locks its shared draft first, and this publish
+		// may remove that draft at its end.
+		if _, _, err := s.sharedDrafts.LockDraft(ctx, tx, w.pageID); err != nil {
+			return nil, err
+		}
+	}
 	stored, err := proposals.LockShared(ctx, tx, w.pageID)
 	if err != nil {
 		return nil, err
@@ -486,8 +493,15 @@ func (s *Service) followShared(ctx context.Context, tx pgx.Tx, h *sharing, found
 	gone := func(ids []uuid.UUID) []uuid.UUID {
 		return slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return !decidable[id] })
 	}
-	if _, err := proposals.Report(ctx, tx, proposals.ReportInput{PageID: h.pageID, Caller: h.caller, Decisions: proposals.Decisions{
-		Accept: gone(h.Decisions.Accept), Reject: gone(h.Decisions.Reject), Withdraw: gone(h.Decisions.Withdraw)}}); err != nil {
+	decided := proposals.Decisions{Accept: gone(h.Decisions.Accept), Reject: gone(h.Decisions.Reject), Withdraw: gone(h.Decisions.Withdraw)}
+	touched := slices.Concat(decided.Accept, decided.Reject, decided.Withdraw)
+	for _, p := range found {
+		touched = append(touched, p.ID)
+	}
+	if err := proposals.Hold(ctx, tx, h.pageID, touched); err != nil {
+		return err
+	}
+	if _, err := proposals.Report(ctx, tx, proposals.ReportInput{PageID: h.pageID, Caller: h.caller, Decisions: decided}); err != nil {
 		return err
 	}
 	err := proposals.Follow(ctx, tx, proposals.Store{PageID: h.pageID, InstanceID: s.instanceID, Found: found,
