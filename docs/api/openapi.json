@@ -12066,6 +12066,43 @@
         "x-scope": "automation:read"
       }
     },
+    "/api/v1/rules/{id}/runs/{run}/outcome": {
+      "get": {
+        "operationId": "get /api/v1/rules/{id}/runs/{run}/outcome",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "rules"
+        ],
+        "x-access": "object:page.view scope:automation:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "automation:read"
+      }
+    },
     "/api/v1/rules/{id}/runs/{run}/steps/{key}/pages": {
       "get": {
         "operationId": "get /api/v1/rules/{id}/runs/{run}/steps/{key}/pages",
