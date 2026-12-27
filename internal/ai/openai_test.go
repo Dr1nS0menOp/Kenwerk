@@ -31,16 +31,22 @@ func noRedirects(c *http.Client) *http.Client {
 
 func TestAWholeAnswerIsReadPieceByPiece(t *testing.T) {
 	f := newFake(t)
-	key := randomKey()
-	text, model, err := ask(context.Background(), f, key)
+	text, model, err := ask(context.Background(), f, randomKey())
 	if err != nil || text != "# A plan\n\nFirst step." || model != "fake-model-1" {
 		t.Fatalf("got %q of %q: %v", text, model, err)
 	}
-	calls := f.got()
-	if len(calls) != 1 {
-		t.Fatalf("%d calls were made, want one", len(calls))
+	if n := len(f.got()); n != 1 {
+		t.Fatalf("%d calls were made, want one", n)
 	}
-	c := calls[0]
+}
+
+func TestTheCallHoldsThePromptAndOffersNoTools(t *testing.T) {
+	f := newFake(t)
+	key := randomKey()
+	if _, _, err := ask(context.Background(), f, key); err != nil {
+		t.Fatal(err)
+	}
+	c := f.got()[0]
 	if c.path != "POST /v1/chat/completions" || c.authorization != "Bearer "+key || c.userAgent != "Kenwerk" {
 		t.Errorf("the call was %q with user agent %q", c.path, c.userAgent)
 	}
