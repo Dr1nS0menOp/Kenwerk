@@ -56,9 +56,10 @@ func Add(ctx context.Context, tx pgx.Tx, it Item, retention time.Duration) (uuid
 	return id, err
 }
 
-// RemoveFor drops the items of objects that are gone, inside tx.
-func RemoveFor(ctx context.Context, tx pgx.Tx, objectIDs []uuid.UUID) error {
-	_, err := tx.Exec(ctx, "DELETE FROM trash_items WHERE object_id = ANY($1)", objectIDs)
+// PutInSpace puts an item that Add just recorded in the space its object turned out to be in, inside tx.
+// Whoever deletes something reads its space first, and can then wait for a move that changes it.
+func PutInSpace(ctx context.Context, tx pgx.Tx, id, spaceID uuid.UUID) error {
+	_, err := tx.Exec(ctx, "UPDATE trash_items SET space_id = $2 WHERE id = $1 AND space_id <> $2", id, spaceID)
 	return err
 }
 

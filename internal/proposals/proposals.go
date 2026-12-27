@@ -281,15 +281,20 @@ func spaceOfPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (uuid.UUID, e
 	return space, err
 }
 
-// MoveToSpace keeps the rows of moved pages in step with the space they are in now; the move of a
-// page calls it in its own transaction, before it changes the comments. It locks the rows of all the pages
-// in the order of their ids first, as a store and a report do: an update alone locks in no fixed order.
-func MoveToSpace(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+// HoldOfPages locks every proposal of some pages until tx ends, in the order of their ids, as a store and
+// a report do, and gives those ids. An update or a delete alone locks in no fixed order.
+func HoldOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := tx.Query(ctx, "SELECT id FROM page_proposals WHERE page_id = ANY($1) ORDER BY id FOR UPDATE", pageIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	held, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// MoveToSpace keeps the rows of moved pages in step with the space they are in now; the move of a
+// page calls it in its own transaction, before it changes the comments.
+func MoveToSpace(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+	held, err := HoldOfPages(ctx, tx, pageIDs)
 	if err != nil || len(held) == 0 {
 		return err
 	}

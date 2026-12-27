@@ -509,7 +509,7 @@ var crossings = map[crossing]int{
 	// pages: lists show spaces and people; a move or copy carries restrictions and trash
 	// rows, and space settings for approval live on spaces (spec 032).
 	// A condition of a step counts the files of the page (spec 064, DOC-120).
-	{"internal/pages", "attachments"}: 4,
+	{"internal/pages", "attachments"}: 3,
 	{"internal/pages", "comments"}:    3,
 	// Thinning of live documents keeps every version something points to, and reads who does in
 	// the one statement that deletes, so none can be taken between a look and the delete
@@ -531,10 +531,10 @@ var crossings = map[crossing]int{
 	// made and published set by set read the title alignment and the review period of their space
 	// in the statement that writes them, as makeTwin and makeCurrent do for one (spec 122, PF2g).
 	{"internal/pages", "spaces"}: 36,
-	// A move locks what its pages have in the trash before it writes them, as a restore and a purge do, and
-	// takes it along in the statement that also finds what went there meanwhile. It then checks that
-	// nothing was left behind.
-	{"internal/pages", "trash_items"}: 4,
+	// A move and a purge lock what their pages have in the trash before they write them, as the restore and
+	// the purge of one thing do, and take it along in the statement that also finds what went there
+	// meanwhile. A move then checks that nothing was left behind.
+	{"internal/pages", "trash_items"}: 7,
 	// The control history and the auditor's export name the author of each version (DOC-1010).
 	// Delegation, absence, reminders, reports and the reading list name and check active
 	// members (spec 064, DC5). The set of a rule's For each step finds pages whose owner is not

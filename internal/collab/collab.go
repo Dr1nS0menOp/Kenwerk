@@ -341,6 +341,9 @@ func writeShared(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, in Stored, do
 			snapshot = EXCLUDED.snapshot, snapshot_at = EXCLUDED.snapshot_at,
 			authors = COALESCE((SELECT array_agg(DISTINCT a) FROM unnest(collab_documents.authors || EXCLUDED.authors) AS a), '{}')`,
 		pageID, in.State, in.Title, in.Authors, document, notedVersion(in.Base), in.Snapshot)
+	if db.IsForeignKeyViolation(err) {
+		return false, apperr.NotFound() // the page was purged while this waited
+	}
 	if err != nil {
 		return false, err
 	}
@@ -463,6 +466,15 @@ func (s *Service) PublishedIn(ctx context.Context, tx pgx.Tx, c identity.Caller,
 		return err
 	}
 	_, err = tx.Exec(ctx, "UPDATE collab_documents SET authors = '{}' WHERE page_id = $1", pageID)
+	return err
+}
+
+// HoldForPurge keeps every store of some pages out until tx ends, for a purge of those pages. A page without
+// a shared draft gets an empty one, which goes with the page: a first store holds no row that a lock could
+// find, but it cannot write the same one.
+func HoldForPurge(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID) error {
+	_, err := tx.Exec(ctx, `INSERT INTO collab_documents (page_id, state) SELECT unnest($1::uuid[]), ''::bytea
+		ON CONFLICT (page_id) DO UPDATE SET title = collab_documents.title`, pageIDs)
 	return err
 }
 

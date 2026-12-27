@@ -423,9 +423,7 @@ func (s *Service) Upload(ctx context.Context, c identity.Caller, pageID uuid.UUI
 			WHERE page_id = $1 AND lower(filename) = lower($2) AND status = 'active' FOR UPDATE`, pageID, name).Scan(&id, &version)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			id = ids.New()
-			if _, err := tx.Exec(ctx, `INSERT INTO attachments (id, origin_instance_id, space_id, page_id, filename, status, created_by)
-				VALUES ($1, $2, $3, $4, $5, 'active', $6)`, id, s.instanceID, spaceID, pageID, name, c.UserID); err != nil {
+			if id, err = s.addFile(ctx, tx, c, Attachment{PageID: pageID, SpaceID: spaceID, Filename: name}); err != nil {
 				return err
 			}
 		case err != nil:
@@ -450,6 +448,17 @@ func (s *Service) Upload(ctx context.Context, c identity.Caller, pageID uuid.UUI
 		return Attachment{}, errors.Join(err, storage.QueueRolledBack(ctx, s.pool, []string{in.key}))
 	}
 	return a, nil
+}
+
+// addFile adds the row of a new file, without a version, and gives its id. It locks the page first.
+func (s *Service) addFile(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment) (uuid.UUID, error) {
+	if err := s.holdPage(ctx, tx, a.PageID); err != nil {
+		return uuid.Nil, err
+	}
+	id := ids.New()
+	_, err := tx.Exec(ctx, `INSERT INTO attachments (id, origin_instance_id, space_id, page_id, filename, status, created_by)
+		VALUES ($1, $2, $3, $4, $5, 'active', $6)`, id, s.instanceID, a.SpaceID, a.PageID, a.Filename, c.UserID)
+	return id, err
 }
 
 // AddVersion makes a file the next version of one that exists, whatever it was called
@@ -626,7 +635,16 @@ func (s *Service) trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, a 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE attachments SET status = 'trashed', trash_item_id = $2, updated_at = now() WHERE id = $1", a.ID, item); err != nil {
+	// This can wait for a move of the page, so the space counts that the file is in after it.
+	err = tx.QueryRow(ctx, "UPDATE attachments SET status = 'trashed', trash_item_id = $2, updated_at = now() WHERE id = $1 RETURNING space_id", a.ID, item).
+		Scan(&a.SpaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound()
+	}
+	if err != nil {
+		return err
+	}
+	if err := trash.PutInSpace(ctx, tx, item, a.SpaceID); err != nil {
 		return err
 	}
 	if err := s.reindexNames(ctx, tx, a.PageID); err != nil {
@@ -676,6 +694,10 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 
 // Purge implements trash.Handler.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
+	// The file before its stored files, as the purge of its page takes them.
+	if err := lockFile(ctx, tx, it.ObjectID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO storage_deletions (object_key)
 		SELECT object_key FROM attachment_versions WHERE attachment_id = $1 ON CONFLICT DO NOTHING`, it.ObjectID); err != nil {
 		return err
@@ -688,6 +710,12 @@ func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it tr
 		return err
 	}
 	_, err := outbox.Enqueue(ctx, tx, "attachment.purged", map[string]any{"attachment_id": it.ObjectID})
+	return err
+}
+
+// HoldOfPages locks the files of some pages until tx ends, for a purge of those pages.
+func HoldOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM attachments WHERE page_id = ANY($1) ORDER BY id FOR NO KEY UPDATE", pageIDs)
 	return err
 }
 
