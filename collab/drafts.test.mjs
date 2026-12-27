@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: Apache-2.0
+// Reading and replacing a shared draft, with the real server library, real sockets and an API that
+// answers what a test needs.
+import assert from 'node:assert/strict';
+import { test as testWithoutLimit } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import * as Y from 'yjs';
+import { TOKEN, documentOf, pageOf, startService, stateOf, until, wordsOf } from './fakes.mjs';
+
+const PAGE = '5b0c4a52-6a0f-4c5e-9d0b-3c8a2f1e7d64';
+
+/** Longer than a planned store waits, so one that would come has come. */
+const PAST_EVERY_STORE_MS = 120;
+
+/** A replace that never ends fails its test, and does not hold up the others. */
+const test = (name, run) => testWithoutLimit(name, { timeout: 10_000 }, run);
+
+const decisions = (service) => service.calls.stores.filter((body) => 'decision' in body);
+const typing = (service) => service.calls.stores.filter((body) => !('decision' in body));
+const storedWords = (service) => wordsOf(documentOf(service.stored.get(PAGE)));
+const inMemory = (service) => service.hocuspocus.documents.get(PAGE);
+
+/** A service whose page has a stored draft with the words "old". */
+async function withDraft(t, options) {
+  t.mock.method(console, 'error', () => {});
+  const service = await startService(t, options);
+  service.stored.set(PAGE, stateOf('old'));
+  return service;
+}
+
+/** Somebody typed "typed" and left, and the API did not keep it: it is only in the memory of the service. */
+async function withUnstoredTyping(t, options) {
+  const service = await withDraft(t, options);
+  service.answerTo.store = async () => 503;
+  const browser = service.browse(PAGE, 'writer');
+  await until(() => browser.synced);
+  browser.type('typed');
+  await until(() => typing(service).length > 0);
+  browser.leave();
+  await until(() => inMemory(service).connections.size === 0);
+  return service;
+}
+
+/** Holds up every store until `go` is called with the status to answer. */
+function holdStores(service) {
+  let go;
+  const answer = new Promise((resolve) => {
+    go = resolve;
+  });
+  service.answerTo.store = () => answer;
+  return go;
+}
+
+test('a read gives the text and lets go of the document', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  assert.equal(draft.kind, 'shared_draft');
+  assert.equal(draft.state, 'present');
+  assert.equal(draft.editing, false);
+  assert.deepEqual(draft.document, pageOf('old'));
+  assert.match(draft.mark, /^[0-9a-f]{64}$/);
+  assert.equal((await service.read(PAGE)).mark, draft.mark);
+  assert.equal(inMemory(service), undefined);
+  assert.deepEqual(service.calls.stores, []);
+});
+
+test('a page without a stored draft reads as none, and the next browser is still asked to fill it', async (t) => {
+  const service = await startService(t);
+  assert.equal((await service.read(PAGE)).state, 'none');
+  const browser = service.browse(PAGE, 'first');
+  await until(() => browser.synced);
+  assert.equal(browser.document.getMap('meta').get('seeder'), 'first');
+});
+
+test('a browser that comes during a read waits, and is the one to fill an empty page', async (t) => {
+  const service = await startService(t);
+  let load;
+  service.answerTo.load = () =>
+    new Promise((resolve) => {
+      load = resolve;
+    });
+  const reading = service.read(PAGE);
+  await until(() => load);
+  const browser = service.browse(PAGE, 'first');
+  await until(() => service.calls.authorized.length === 1);
+  service.answerTo.load = async () => undefined;
+  load();
+  assert.equal((await reading).state, 'none');
+  await until(() => browser.synced);
+  assert.equal(browser.document.getMap('meta').get('seeder'), 'first');
+});
+
+test('a stored draft that only repeats a version is read when asked for', async (t) => {
+  const service = await startService(t);
+  service.hidden.set(PAGE, stateOf('a version'));
+  assert.equal((await service.read(PAGE)).state, 'none');
+  assert.deepEqual((await service.read(PAGE, true)).document, pageOf('a version'));
+  assert.deepEqual(service.calls.loads, ['', '?hidden=true']);
+});
+
+test('a read says that somebody is editing, without a text', async (t) => {
+  const service = await withDraft(t);
+  const browser = service.browse(PAGE);
+  await until(() => browser.synced);
+  assert.deepEqual(await service.read(PAGE), { kind: 'shared_draft', editing: true });
+});
+
+test('a load that fails or takes too long answers 503, and the door opens', async (t) => {
+  const service = await withDraft(t);
+  service.answerTo.load = async () => 500;
+  assert.deepEqual(await service.read(PAGE), { status: 503 });
+  service.answerTo.load = () => new Promise(() => {});
+  assert.deepEqual(await service.read(PAGE), { status: 503 });
+  service.answerTo.load = async () => undefined;
+  const browser = service.browse(PAGE);
+  await until(() => browser.synced);
+  assert.deepEqual(browser.words(), ['old']);
+});
+
+test('a decided text is stored once, together with its decision', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  assert.equal(await service.replace(PAGE, draft, pageOf('new'), { ended: ['p1'] }), 'done');
+  assert.equal(service.calls.stores.length, 1);
+  const [body] = service.calls.stores;
+  assert.equal(body.decision, 'sealed');
+  assert.deepEqual(body.authors, []);
+  assert.deepEqual(body.document, pageOf('new'));
+  assert.equal(typeof body.snapshot, 'string');
+  const { decision: _, ...ordinary } = body;
+  assert.deepEqual(Object.keys(ordinary).sort(), ['authors', 'base', 'document', 'snapshot', 'state', 'title']);
+  assert.deepEqual(documentOf(service.stored.get(PAGE)).getMap('meta').get('ended'), ['p1']);
+  assert.equal(documentOf(service.stored.get(PAGE)).getMap('meta').get('seeder'), 'someone');
+  assert.equal(inMemory(service), undefined);
+});
+
+test('the newest five hundred ended proposals are noted, each once', async (t) => {
+  const service = await withDraft(t);
+  const ids = Array.from({ length: 499 }, (_, i) => `p${i}`);
+  assert.equal(await service.replace(PAGE, await service.read(PAGE), pageOf('one'), { ended: ids }), 'done');
+  const more = { ended: ['p498', 'q1', 'q2', 'q3'] };
+  assert.equal(await service.replace(PAGE, await service.read(PAGE), pageOf('two'), more), 'done');
+  const noted = documentOf(service.stored.get(PAGE)).getMap('meta').get('ended');
+  assert.equal(noted.length, 500);
+  assert.deepEqual(noted.slice(-4), ['p498', 'q1', 'q2', 'q3']);
+  assert.equal(noted[0], 'p2');
+});
+
+test('a replace is refused while somebody is connected', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  const browser = service.browse(PAGE);
+  await until(() => browser.synced);
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'being_edited');
+  assert.deepEqual(service.calls.stores, []);
+  assert.deepEqual(browser.words(), ['old']);
+});
+
+test('a replace is refused while a browser is still loading the draft', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  let load;
+  service.answerTo.load = () =>
+    new Promise((resolve) => {
+      load = resolve;
+    });
+  const browser = service.browse(PAGE);
+  await until(() => load);
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'being_edited');
+  load();
+  await until(() => browser.synced);
+  assert.deepEqual(browser.words(), ['old']);
+});
+
+test('a browser that takes longer than thirty seconds to load still holds off a replace', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  let load;
+  service.answerTo.load = () =>
+    new Promise((resolve) => {
+      load = resolve;
+    });
+  const browser = service.browse(PAGE);
+  await until(() => load);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31_000 });
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'being_edited');
+  load();
+  await until(() => browser.synced);
+  assert.deepEqual(browser.words(), ['old']);
+});
+
+test('a browser whose right ends while it waits at the door gets nothing of the text', async (t) => {
+  const service = await withDraft(t, { times: { load: 300, turn: 300, typing: 300, decision: 2_000 } });
+  const draft = await service.read(PAGE);
+  const go = holdStores(service);
+  const replacing = service.replace(PAGE, draft, pageOf('new'));
+  await until(() => decisions(service).length === 1);
+  const browser = service.browse(PAGE);
+  await until(() => service.calls.authorized.length === 1);
+  await wait(20);
+  service.answerTo.authorize = async () => false;
+  go(204);
+  assert.equal(await replacing, 'done');
+  await until(() => browser.refused);
+  assert.deepEqual(browser.words(), []);
+});
+
+test('a draft that a browser filled after the read is not replaced', async (t) => {
+  const service = await startService(t);
+  service.hidden.set(PAGE, stateOf('a version'));
+  const draft = await service.read(PAGE, true);
+  service.stored.set(PAGE, stateOf('filled by a browser'));
+  const taken = { hidden: true, title: 'The title', base: 3 };
+  assert.equal(await service.replace(PAGE, draft, pageOf('shared'), taken), 'changed');
+  assert.deepEqual(storedWords(service), ['filled by a browser']);
+});
+
+test('a draft with a replaced text has a mark that changes with it', async (t) => {
+  const service = await withDraft(t);
+  const document = documentOf(service.stored.get(PAGE));
+  document.getMap('meta').set('replaced', true);
+  service.stored.set(PAGE, Buffer.from(Y.encodeStateAsUpdate(document)));
+  const { mark } = await service.read(PAGE);
+  document.getText('title').insert(0, 'A title');
+  service.stored.set(PAGE, Buffer.from(Y.encodeStateAsUpdate(document)));
+  assert.notEqual((await service.read(PAGE)).mark, mark);
+});
+
+test('a text that changed since it was read is not replaced', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  service.stored.set(PAGE, stateOf('old', 'and more'));
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'changed');
+  assert.deepEqual(service.calls.stores, []);
+  assert.equal(inMemory(service), undefined);
+});
+
+test('a browser that comes during the store waits and sees the new text', async (t) => {
+  const service = await withDraft(t, { times: { load: 300, turn: 300, typing: 300, decision: 2_000 } });
+  const draft = await service.read(PAGE);
+  const go = holdStores(service);
+  const replacing = service.replace(PAGE, draft, pageOf('new'));
+  await until(() => decisions(service).length === 1);
+  const browser = service.browse(PAGE);
+  await until(() => service.calls.authorized.length === 1);
+  await wait(20);
+  assert.equal(browser.synced, false);
+  go(204);
+  assert.equal(await replacing, 'done');
+  await until(() => browser.synced);
+  assert.deepEqual(browser.words(), ['new']);
+  assert.equal(service.calls.authorized.length, 2);
+  browser.type('typed');
+  await until(() => storedWords(service).length === 2);
+  assert.deepEqual(storedWords(service), ['new', 'typed']);
+});
+
+test('every answer to the store of a decision has its result, and the old text comes back', async (t) => {
+  const service = await withDraft(t);
+  const answers = [
+    [{ status: 422, code: 'document_refused' }, 'refused'],
+    [{ status: 409, code: 'proposal_closed' }, 'closed'],
+    [{ status: 409, code: 'changed' }, 'changed'],
+    [403, 'forbidden'],
+    [404, 'forbidden'],
+    [400, 'failed'],
+    [500, 'failed'],
+    [503, 'failed'],
+    [504, 'failed'],
+    [null, 'failed'],
+  ];
+  for (const [answer, result] of answers) {
+    service.calls.stores.length = 0;
+    service.answerTo.store = async () => answer;
+    const draft = await service.read(PAGE);
+    assert.equal(await service.replace(PAGE, draft, pageOf('new')), result, JSON.stringify(answer));
+    assert.equal(service.calls.stores.length, 1);
+    assert.equal(inMemory(service), undefined);
+    service.answerTo.store = async () => 204;
+    await wait(PAST_EVERY_STORE_MS);
+    assert.equal(service.calls.stores.length, 1, 'a decision is sent once');
+    assert.deepEqual(storedWords(service), ['old']);
+  }
+});
+
+test('nobody gets in before the time of a store without an answer is over', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  service.answerTo.store = async (body) => {
+    // The connection drops at once, and the API keeps the text a moment later.
+    setTimeout(() => service.stored.set(PAGE, Buffer.from(body.state, 'base64')), 150);
+    return null;
+  };
+  const replacing = service.replace(PAGE, draft, pageOf('new'));
+  await until(() => decisions(service).length === 1);
+  const browser = service.browse(PAGE);
+  assert.equal(await replacing, 'failed');
+  await until(() => browser.synced);
+  assert.deepEqual(browser.words(), ['new']);
+});
+
+test('typing that is not stored yet is stored before the decision', async (t) => {
+  const service = await withUnstoredTyping(t);
+  const draft = await service.read(PAGE);
+  assert.deepEqual(draft.document, pageOf('old', 'typed'));
+  service.answerTo.store = async () => 204;
+  service.calls.stores.length = 0;
+  assert.equal(await service.replace(PAGE, draft, pageOf('old', 'typed', 'decided')), 'done');
+  const [first, last] = service.calls.stores;
+  assert.deepEqual(first.authors, ['writer']);
+  assert.equal('decision' in first, false);
+  assert.equal(last.decision, 'sealed');
+  assert.equal(service.calls.stores.length, 2);
+});
+
+test('typing that cannot be stored stops the decision and is tried again', async (t) => {
+  const service = await withUnstoredTyping(t);
+  const draft = await service.read(PAGE);
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'failed');
+  assert.deepEqual(decisions(service), []);
+  assert.deepEqual(wordsOf(inMemory(service)), ['old', 'typed']);
+  service.answerTo.store = async () => 204;
+  await until(() => storedWords(service).length === 2);
+  assert.deepEqual(storedWords(service), ['old', 'typed']);
+  assert.deepEqual(typing(service).at(-1).authors, ['writer']);
+});
+
+test('a store of typing that gets no answer in time stops the decision', async (t) => {
+  const service = await withUnstoredTyping(t, { save: { debounce: 400, maxDebounce: 400 } });
+  const draft = await service.read(PAGE);
+  service.answerTo.store = () => new Promise(() => {});
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'failed');
+  assert.deepEqual(decisions(service), []);
+  assert.deepEqual(wordsOf(inMemory(service)), ['old', 'typed']);
+});
+
+test('a decision that failed is never stored by a try that was planned before it', async (t) => {
+  // The tries of the typing are planned later than the decision takes, so one is waiting when it comes.
+  const service = await withUnstoredTyping(t, { save: { debounce: 200, maxDebounce: 200 } });
+  const draft = await service.read(PAGE);
+  const planned = () => service.hocuspocus.debouncer.isDebounced(`onStoreDocument-${PAGE}`);
+  await until(planned);
+  let wasPlanned;
+  service.answerTo.store = async (body) => {
+    if (!('decision' in body)) return 204;
+    wasPlanned = planned();
+    return 503;
+  };
+  assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'failed');
+  assert.equal(wasPlanned, true);
+  assert.equal(inMemory(service), undefined);
+  service.answerTo.store = async () => 204;
+  const sent = service.calls.stores.length;
+  await wait(400);
+  assert.equal(service.calls.stores.length, sent);
+  assert.deepEqual(storedWords(service), ['old', 'typed']);
+});
+
+test('a decision that failed is never stored by a try that waited for its turn', async (t) => {
+  const service = await withUnstoredTyping(t);
+  const draft = await service.read(PAGE);
+  let waited = false;
+  service.answerTo.store = async (body) => {
+    if (!('decision' in body)) return 204;
+    // The planned try has come by now, and waits until the replace is over.
+    await until(() => service.hocuspocus.debouncer.isCurrentlyExecuting(`onStoreDocument-${PAGE}`));
+    waited = true;
+    return 503;
+  };
+  assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'failed');
+  assert.equal(waited, true);
+  assert.equal(inMemory(service), undefined);
+  service.answerTo.store = async () => 204;
+  const sent = service.calls.stores.length;
+  await wait(PAST_EVERY_STORE_MS);
+  assert.equal(service.calls.stores.length, sent);
+  assert.deepEqual(storedWords(service), ['old', 'typed']);
+});
+
+test('a replace waits for a store that runs, and gives up when it takes too long', async (t) => {
+  const service = await withDraft(t);
+  const browser = service.browse(PAGE, 'writer');
+  await until(() => browser.synced);
+  const go = holdStores(service);
+  browser.type('typed');
+  await until(() => typing(service).length === 1);
+  browser.leave();
+  await until(() => inMemory(service).connections.size === 0);
+  const draft = await service.read(PAGE);
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'failed');
+  const patient = service.replace(PAGE, draft, pageOf('new'));
+  await wait(20);
+  go(204);
+  assert.equal(await patient, 'done');
+  assert.equal(typing(service).length, 1);
+  assert.deepEqual(storedWords(service), ['new']);
+});
+
+test('two decisions on one text at once: the second is told that it changed', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  const results = await Promise.all([
+    service.replace(PAGE, draft, pageOf('one')),
+    service.replace(PAGE, draft, pageOf('two')),
+  ]);
+  assert.deepEqual(results.sort(), ['changed', 'done']);
+  assert.equal(decisions(service).length, 1);
+});
+
+test('a text that nobody stored is put in an empty document as the first browser would', async (t) => {
+  const service = await startService(t);
+  const draft = await service.read(PAGE, true);
+  const taken = { hidden: true, title: 'The title', base: 3 };
+  assert.equal(await service.replace(PAGE, draft, pageOf('shared'), taken), 'done');
+  const document = documentOf(service.stored.get(PAGE));
+  assert.deepEqual(document.getMap('meta').toJSON(), { seeded: true, base: 3, ended: [] });
+  assert.equal(document.getText('title').toString(), 'The title');
+  assert.deepEqual(wordsOf(document), ['shared']);
+  assert.equal(service.calls.stores[0].base, 3);
+});
+
+test('a text in the place of a repeated version says that it replaced it', async (t) => {
+  const service = await startService(t);
+  service.hidden.set(PAGE, stateOf('a version'));
+  const draft = await service.read(PAGE, true);
+  const taken = { hidden: true, title: 'The title', base: 3 };
+  assert.equal(await service.replace(PAGE, draft, pageOf('shared'), taken), 'done');
+  const meta = documentOf(service.stored.get(PAGE)).getMap('meta').toJSON();
+  assert.deepEqual(meta, { seeder: 'someone', replaced: true, base: 3, ended: [] });
+  assert.equal(service.calls.stores[0].snapshot, null);
+});
+
+test('a text that does not read back as asked is not sent', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  // The service reads such a name of a mark as the one before the dashes.
+  const words = { type: 'text', text: 'new', marks: [{ type: 'bold--abcdefgh' }] };
+  const asked = { type: 'doc', content: [{ type: 'paragraph', content: [words] }] };
+  assert.equal(await service.replace(PAGE, draft, asked), 'failed');
+  assert.deepEqual(service.calls.stores, []);
+  assert.equal(inMemory(service), undefined);
+  assert.deepEqual((await service.read(PAGE)).document, pageOf('old'));
+});
+
+test('a replace whose caller is gone changes nothing', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  const go = holdStores(service);
+  const first = service.replace(PAGE, draft, pageOf('one'));
+  await until(() => decisions(service).length === 1);
+  const leaving = new AbortController();
+  const second = fetch(`http://127.0.0.1:${service.port}/documents/${PAGE}/replace`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify({ hidden: false, mark: draft.mark, document: pageOf('two'), ended: [], decision: 'x' }),
+    signal: leaving.signal,
+  });
+  const left = assert.rejects(second);
+  await wait(30);
+  leaving.abort();
+  await left;
+  await wait(30);
+  const loads = service.calls.loads.length;
+  go(500);
+  assert.equal(await first, 'failed');
+  await wait(PAST_EVERY_STORE_MS);
+  assert.equal(service.calls.loads.length, loads);
+  assert.equal(decisions(service).length, 1);
+});

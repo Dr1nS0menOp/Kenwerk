@@ -91,7 +91,7 @@ browser ──wss /collab──► kenwerk (proxy) ──► collab service (Nod
                                           kenwerk API, service token
 ```
 
-- **ARC-113** · built · The service merges and relays. It has no business logic, holds no database password, and never writes a version.
+- **ARC-113** · built · The service merges and relays. It has no business logic, holds no database password, and never writes a version. When nobody is editing a page, the API can have it read the shared draft and put another text in its place. What that text is, the API decides (spec 105).
 - **ARC-114** · built · `onAuthenticate` asks the API with the person's session. A person with view rights only cannot connect.
 - **ARC-115** · built · The service asks again every minute. A change of permissions closes the connection at once: the API tells it through an event, and that listener is the only one the service has.
 - **ARC-116** · built · The shared state is stored through the API in `collab_documents`, as Yjs bytes, with `onStoreDocument`. If storing fails, the document stays in memory and is tried again, which is how Hocuspocus behaves.
