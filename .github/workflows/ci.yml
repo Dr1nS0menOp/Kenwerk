@@ -31,21 +31,11 @@ jobs:
           fetch-depth: 0
       - run: sh scripts/check-dco.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
 
-  go:
+  # The Go checks in parts that run beside each other (wave CI3). The job "go" further down is
+  # their one result, the name branch protection asks for.
+  go-static:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
-        env:
-          POSTGRES_USER: kenwerk
-          POSTGRES_PASSWORD: kenwerk
-          POSTGRES_DB: kenwerk
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U kenwerk"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -62,6 +52,40 @@ jobs:
       # Spec 097: complexity, length, copies and security patterns, with the ratchet.
       - name: lint
         run: make lint
+      - name: build
+        run: make build
+
+  # The race run is most of the time of the Go checks, so it has runners of its own: part 1 is
+  # every package but internal/app, the other parts share the tests of internal/app
+  # (scripts/test-race.sh, TEST_JOB). To add a part, add the next number to the matrix.
+  go-test:
+    runs-on: ubuntu-latest
+    # Above the limit of 60 minutes that test-race.sh gives a test process, so that a hanging
+    # test is stopped by Go, which names it.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_USER: kenwerk
+          POSTGRES_PASSWORD: kenwerk
+          POSTGRES_DB: kenwerk
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kenwerk"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
+      TEST_JOB: ${{ matrix.part }}/${{ strategy.job-total }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       # xmllint checks the OpenDocument export against the schema of OASIS (wave OD1); the
       # test fails in CI without it rather than skip.
       - name: install xmllint
@@ -76,16 +100,34 @@ jobs:
           grep -E -e '--- FAIL|^FAIL|^panic:|WARNING: DATA RACE|_test\.go:[0-9]+:' "$RUNNER_TEMP/test-race.log" \
             | head -n 40 | sed 's/%/%25/g; s/^/::error::/'
           exit "$status"
-      - name: build
-        run: make build
+
+  # Fails unless every part succeeded: a part that was skipped or cancelled counts as failed.
+  go:
+    if: always()
+    needs: [go-static, go-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every part of the Go checks succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results of the parts: $RESULTS"
+          test -n "$RESULTS"
+          for result in $RESULTS; do test "$result" = success; done
 
   web:
     runs-on: ubuntu-latest
+    # The step "every mutation still applies" grows with the size of the change.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The mutation step below compares with the commit this change starts from.
           fetch-depth: 0
+      # A spec file in no group of the job "e2e-shard", or in two, fails here within a minute.
+      - name: every end-to-end spec is in exactly one group
+        run: make e2e-shards
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -124,6 +166,7 @@ jobs:
   # Spec 097: no secret in any commit of any branch, nor in the working tree.
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,9 +180,15 @@ jobs:
       - name: the working tree
         run: make secrets
 
-  e2e:
+  # The end-to-end run in groups that run beside each other, each with a database of its own
+  # (scripts/e2e-shards.txt). The job "e2e" further down is their one result.
+  e2e-shard:
     runs-on: ubuntu-latest
-    needs: [go, web]
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [design, a, b]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: start the development containers
@@ -147,15 +196,37 @@ jobs:
       - name: install frontend packages
         run: bash scripts/dev sh -c "cd web && npm ci --no-fund --no-audit"
       - name: real binary, real PostgreSQL, real Chromium, accessibility checks
-        run: bash scripts/e2e
+        run: bash scripts/e2e-shards.sh run ${{ matrix.shard }}
+      # A failed picture is judged from its actual, expected and diff images, which only the
+      # run that failed has. The repository is public, so this artifact is public too: test
+      # results hold only the made-up data of the tests, never a secret.
+      - name: keep the test results, when something failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-test-results-${{ matrix.shard }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # What needs a service or a setup of its own, after the groups above in one job.
+  e2e-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: start the development containers
+        run: bash scripts/dev up
+      - name: install frontend packages
+        run: bash scripts/dev sh -c "cd web && npm ci --no-fund --no-audit"
       # The service for editing together turns every editor into a shared draft, so its tests
       # run apart, with the service started, and fail rather than skip without it (wave DV2).
       - name: editing together, with its service
-        run: E2E_COLLAB=1 bash scripts/e2e collab.spec.ts live.spec.ts
+        run: E2E_COLLAB=1 bash scripts/e2e-shards.sh run collab
       # The real draw.io with the policy the guide gives it: a hostile drawing reaches nobody
       # outside (spec 115, D8). It fails rather than skips when the run asked for the service.
       - name: drawing, with the real draw.io
-        run: E2E_DRAWING=1 bash scripts/e2e drawing-service.spec.ts
+        run: E2E_DRAWING=1 bash scripts/e2e-shards.sh run drawing
       # Wave BW0 (spec 124): the scripts that count what the browser asks for, so they do not rot. One
       # short session of each kind, the loads of the main screens, and load.js in both models; it
       # checks the shape of the answers and what each model sends, never a figure.
@@ -169,17 +240,28 @@ jobs:
           path: bin/browser-work/out
           if-no-files-found: ignore
           retention-days: 7
-      # A failed picture is judged from its actual, expected and diff images, which only the
-      # run that failed has. The repository is public, so this artifact is public too: test
-      # results hold only the made-up data of the tests, never a secret.
       - name: keep the test results, when something failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-test-results
+          name: e2e-test-results-services
           path: web/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  e2e:
+    if: always()
+    needs: [e2e-shard, e2e-services]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every part of the end-to-end run succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results of the parts: $RESULTS"
+          test -n "$RESULTS"
+          for result in $RESULTS; do test "$result" = success; done
 
   # Spec 099: every way to deploy is checked without a cloud account. The Helm chart with helm
   # lint, helm template and kubeconform, the Terraform module with OpenTofu and Terraform, the
@@ -189,16 +271,25 @@ jobs:
   # pinned by version and sha256 in the script.
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # When a check fails, its last lines become annotations, which can be read without
+      # logging in: two nightly runs failed here with nothing but the exit code to go by.
       - name: deployment templates
-        run: bash scripts/deploy-check.sh
+        run: |
+          set +e
+          bash scripts/deploy-check.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -n 8 "$RUNNER_TEMP/deploy.log" | sed 's/%/%25/g; s/^/::error title=deploy::/'
+          fi
+          exit "$status"
 
   # Blueprint 07, rule 2: the release before keeps serving while this one migrates
   # the same database, and still runs on it afterwards, as a rollback does.
   upgrade:
     runs-on: ubuntu-latest
-    needs: go
     # It takes about 3 minutes; a hang must not hold the pull request for 6 hours.
     timeout-minutes: 20
     services:
@@ -235,7 +326,6 @@ jobs:
   # test of 5,000 people stays a manual run on a server (scripts/stress/README.md).
   load-smoke:
     runs-on: ubuntu-latest
-    needs: go
     timeout-minutes: 20
     services:
       postgres:
@@ -269,7 +359,7 @@ jobs:
 
   container:
     runs-on: ubuntu-latest
-    needs: go
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
@@ -408,7 +498,9 @@ jobs:
           curl -sf http://localhost:8080/readyz
       # ZAP's own image and baseline script, run as zaproxy/action-baseline ran them (wave DR1):
       # the rules of .zap/rules.tsv, -a for the alpha passive rules too, and any exit but 0 fails
-      # the step: 1 for a FAIL, 2 for a WARN, 3 when the scan itself broke.
+      # the step: 1 for a FAIL, 2 for a WARN, 3 when the scan itself broke. Only 3 is tried once
+      # more (wave CI3: once it ended so before it scanned anything, "Failed to access summary
+      # file"); 1 and 2 are findings and fail at once.
       - name: ZAP baseline
         env:
           ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
@@ -418,9 +510,20 @@ jobs:
           cp .zap/rules.tsv "$zap/rules.tsv"
           # The image runs as the user zap, who writes the reports into this folder.
           chmod a+w "$zap"
-          docker run --rm --network host -v "$zap:/zap/wrk:rw" "$ZAP_IMAGE" \
-            zap-baseline.py -t http://localhost:8080 -c rules.tsv -a \
-            -J report_json.json -w report_md.md -r report_html.html
+          scan() {
+            docker run --rm --network host -v "$zap:/zap/wrk:rw" "$ZAP_IMAGE" \
+              zap-baseline.py -t http://localhost:8080 -c rules.tsv -a \
+              -J report_json.json -w report_md.md -r report_html.html
+          }
+          status=0
+          scan || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "::warning::ZAP ended with 3, the scan itself broke; trying it once more"
+            rm -f "$zap"/report_*
+            status=0
+            scan || status=$?
+          fi
+          exit "$status"
       # The reports of the scan, as the action kept them. They hold only what ZAP saw of the
       # CI instance, which has no real data and no secret, so a public artifact is fine.
       - name: keep the ZAP report
@@ -442,6 +545,7 @@ jobs:
   # build; an exception is a nosemgrep comment on the line, with the reason above it.
   semgrep:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
       image: semgrep/semgrep:1.186.0@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
     steps:
@@ -455,6 +559,7 @@ jobs:
   # ADR-038: CodeQL with its extended security queries. A finding fails the build.
   codeql:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
@@ -492,6 +597,8 @@ jobs:
       # A result counts unless a `codeql[rule]` comment above its line, with the reason, suppresses it.
       - name: no findings
         run: |
+          # A jq that fails must not read as no findings.
+          set -o pipefail
           open='.runs[].results[] | select((.suppressions // []) | length == 0)'
           found=$(jq "[$open] | length" codeql-results/*.sarif | awk '{s+=$1} END {print s+0}')
           if [ "$found" -gt 0 ]; then
@@ -506,6 +613,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     needs: go
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -596,6 +704,7 @@ jobs:
       # Every fuzz target in the code, about ten minutes. A failure becomes an annotation.
       - name: fuzz the parsers
         run: |
+          set -o pipefail
           status=0
           make fuzz 2>&1 | tee fuzz.txt || status=$?
           grep -E '^(FAILED|RETRIED) ' fuzz.txt | head -40 |
@@ -603,21 +712,23 @@ jobs:
           tail -1 fuzz.txt
           exit "$status"
 
-  # The full Go mutation check (spec 037) in sixteen shares, one runner each: every mutation runs
-  # in exactly one share. In one job it outgrew a runner, which ran out of disk after three hours.
-  # Size the shares by time: a mutation takes about 20 seconds of a share's runner (measured on the
-  # nightly run of 2026-12-21: 429 mutations in 140 minutes), and a share needs about 8 minutes of
-  # setting up first. With 3104 mutations, six shares of 518 needed about 180 minutes and were
-  # cancelled at the limit below every night; sixteen shares of 194 need about 75. Add shares as
-  # mutations are added, so that a share stays under about 100 minutes.
+  # The full Go mutation check (spec 037) in shares, one runner each: every mutation runs in
+  # exactly one share. In one job it outgrew a runner, which ran out of disk after three hours.
+  # A mutation took 29 seconds of a share's runner on average over the nights of 2026-12-23 to 27
+  # (about 128 minutes for 255), and a slow runner a third longer; which shares ran over the limit
+  # changed every night, so it is the runner that differs, not what a share holds. 36 shares of
+  # about 115 need about 70 minutes, a slow one about 90. Add shares when one passes 100.
+  # Twelve at a time, so that a nightly run that starts late leaves runners for pull requests.
   nightly-mutation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
-        share: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        share: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+                19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
     services:
       postgres:
         image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
@@ -659,16 +770,57 @@ jobs:
       # Every mutation that is not caught becomes an annotation, readable without the log.
       - name: do the tests catch injected bugs?
         run: |
-          # The step shell stops at the first failure, so the status is kept instead.
+          # The step shell stops at the first failure, so the status is kept instead. It has no
+          # pipefail of its own, and without it the status would be that of tee: always 0.
+          set -o pipefail
+          started=$SECONDS
           status=0
           make mutation 2>&1 | tee mutation.txt || status=$?
           grep -vE '^(caught|running|all mutations)' mutation.txt | grep -E '^[A-Z]+ ' | head -40 |
             while IFS= read -r line; do echo "::error title=mutation::$line"; done || true
           tail -1 mutation.txt
+          minutes=$(((SECONDS - started) / 60))
+          if [ "$minutes" -gt 100 ]; then
+            echo "::warning title=mutation::this share took $minutes minutes; add shares"
+          fi
           exit "$status"
       - name: free disk at the end
         if: always()
         run: df -h /
+      # What this share ran, for the job that adds them up. Names of mutations only.
+      - name: keep what the share ran
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-result-${{ matrix.share }}
+          path: mutation.txt
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  # Did ALL mutations run? A share that was cut off leaves mutations that nothing tried.
+  nightly-mutation-all:
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    needs: nightly-mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: the count of the shares fails on a missing or cut-off share
+        run: bash scripts/mutation-total-test.sh
+      - name: all mutations ran
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The number of shares of the job above.
+          SHARES: 36
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          # No result at all makes gh fail; the count below then names every share as missing.
+          gh run download "$GITHUB_RUN_ID" --pattern 'mutation-result-*' --dir "$RUNNER_TEMP/results" || true
+          bash scripts/mutation-total.sh "$RUNNER_TEMP/results" "$SHARES"
 
   # Spec 097: Stryker on the frontend logic; no file's score may fall below its floor. It took
   # 37.5 minutes with two test processes in the development container, and 192 minutes with two
@@ -692,6 +844,7 @@ jobs:
       # that failed otherwise, become annotations.
       - name: do the frontend tests catch changed code?
         run: |
+          set -o pipefail
           status=0
           make mutation-web 2>&1 | tee stryker.txt || status=$?
           if [ "$status" -ne 0 ]; then
@@ -711,6 +864,7 @@ jobs:
       # the request that was refused, or the drill's own message.
       - name: can an encrypted backup be restored on a clean installation?
         run: |
+          set -o pipefail
           status=0
           bash scripts/restore-drill.sh 2>&1 | tee drill.txt || status=$?
           if [ "$status" -ne 0 ]; then

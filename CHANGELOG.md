@@ -4,6 +4,12 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Faster checks, and nightly checks that can fail (wave CI3)
+- The checks of a pull request run in parts beside each other, and nothing waits for another job to start. No check is left out. `docs/testing.md` says which part runs what
+- The nightly fuzzing, mutation check, Stryker and restore drill reported success even when their command failed. They now fail, so the first nightly run after this can be red. A last job says whether every mutation ran
+- Renovate groups small updates, keeps few pull requests open and rebases only on a conflict; security updates still come at once
+- Nothing you use changes. Upgrade impact: none
+
 ### Fixed: moving a page while something of it leaves the trash (wave FX37)
 - Moving a page to another space could collide with restoring a comment or a file of that page from the trash, or with deleting one for good, and one of the two failed with an error. Now one waits for the other. If something goes to the trash during the move and someone restores or deletes it at that moment, the move asks to try again
 - Two texts on two pages that name the same new proposals at the same moment could collide and fail with an error. Now the first is kept and the second is refused, as when it comes later. The editor gives every proposal a name of its own, so this took a request made by hand
