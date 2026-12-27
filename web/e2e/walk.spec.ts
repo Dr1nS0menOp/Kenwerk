@@ -428,3 +428,21 @@ test('the trash names what it holds in words, and its boxes for what they do', a
   ).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Select', exact: true })).toBeAttached();
 });
+
+test('deleting a page at the top of a space leads to the space, and one below a page to that page', async ({
+  page,
+}) => {
+  const space = await newSpace(page, 'After a delete');
+  const top = await publishedPage(page, space.id, 'At the top', 'x');
+  const parent = await publishedPage(page, space.id, 'Stays', 'x');
+  const child = await publishedPage(page, space.id, 'Goes', 'x', parent);
+  const remove = async (id: string) => {
+    await page.goto(`/pages/${id}`);
+    await pageMenu(page, 'Archive or delete', 'Delete');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  };
+  await remove(top);
+  await expect(page).toHaveURL(new RegExp(`/spaces/${space.key}$`));
+  await remove(child);
+  await expect(page).toHaveURL(new RegExp(`/pages/${parent}$`));
+});
