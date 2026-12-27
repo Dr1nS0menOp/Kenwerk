@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: what a walk through the screens found (wave FX41)
+- **People of a space** shows someone who holds a role made for this installation with the name of that role. It said Viewer
+- Upgrade impact: none
+
 ### Checks that do not fail when a download does (wave CI5)
 - A container image that cannot be pulled because the network or the registry failed is tried again. A wrong digest still fails at once
 - The check of the Helm chart reads the Kubernetes schemas from the repository instead of downloading them

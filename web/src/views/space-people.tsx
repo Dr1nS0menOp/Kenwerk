@@ -65,6 +65,9 @@ function RoleChoice({
     (g) => g.subject.type === holder.subject.type && g.subject.id === holder.subject.id,
   );
   const value = grant ? templateOf(grant.permissions, grants) : 'custom';
+  // A role made for this instance is not one of the choices here, but whoever holds it is shown with
+  // it: a value without an option would make the browser show the first one, Viewer.
+  const ownRole = grants.sets.find((s) => s.id === value);
   return (
     <select
       className="role-choice"
@@ -77,6 +80,11 @@ function RoleChoice({
           {t(`permissions.${n}`)}
         </option>
       ))}
+      {ownRole && (
+        <option value={ownRole.id} disabled>
+          {ownRole.name}
+        </option>
+      )}
       <option value="custom" disabled>
         {t('permissions.custom')}
       </option>
