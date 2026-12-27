@@ -667,7 +667,7 @@ jobs:
           grep -E '^[<>]' checksums.diff | while IFS= read -r line; do
             echo "::error title=not reproducible::$line"
           done || true
-          for f in $(grep -E '^<' checksums.diff | awk '{print $3}'); do
+          grep -E '^<' checksums.diff | awk '{print $3}' | while IFS= read -r f; do
             case "$f" in
               *.tar.gz)
                 mkdir -p "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
