@@ -51,6 +51,18 @@ func (e *env) turnOfficeOff() {
 	e.sql(`UPDATE settings SET value = jsonb_set(value, '{on}', (value->'on') - 'office_documents') WHERE key = 'experimental'`)
 }
 
+// storedOfficeItem turns the part on and writes an item into the database, for a world without an
+// office engine, where no route makes one (D49).
+func (u *user) storedOfficeItem(space string) string {
+	u.e.t.Helper()
+	u.e.turnOfficeOn()
+	id := u.page(space, nil, "Deck", "x")
+	_, out := u.upload(id, "Deck.docx", "x")
+	u.e.sql("INSERT INTO office_items (page_id, format, attachment_id) VALUES ($1, 'text', $2)", id, uploadedID(u.e.t, out))
+	u.e.sql("UPDATE pages SET kind = 'office' WHERE id = $1", id)
+	return id
+}
+
 // sendFile sends a body as it is, as an upload does.
 func (u *user) sendFile(method, path, content string) (int, string) {
 	u.e.t.Helper()

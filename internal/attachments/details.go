@@ -135,13 +135,7 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 		for _, id := range list {
 			a, err := get(ctx, tx, id)
 			if err == nil && belongs(a) {
-				err = s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy)
-				if err == nil {
-					err = refuseOfficeItem(ctx, tx, a.PageID)
-				}
-				if err == nil {
-					err = requireNotPinned(ctx, tx, a, 0)
-				}
+				err = s.mayTrash(ctx, tx, c, a)
 			} else if err == nil {
 				err = apperr.NotFound()
 			}
@@ -160,6 +154,17 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 		return nil
 	})
 	return out, err
+}
+
+// mayTrash refuses a file the caller may not send to the trash, or that something still holds.
+func (s *Service) mayTrash(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment) error {
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy); err != nil {
+		return err
+	}
+	if err := refuseOfficeItem(ctx, tx, a.PageID); err != nil {
+		return err
+	}
+	return requireNotPinned(ctx, tx, a, 0)
 }
 
 // ClearUp sends to the trash what nothing needs any more, as far as the caller may delete

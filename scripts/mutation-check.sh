@@ -1737,7 +1737,7 @@ mutate "the Files screen shows what is hidden" internal/attachments/versions.go 
 mutate "anyone deletes files in bulk" internal/attachments/details.go \
   's.replace("permissions.SpaceAdminister); err != nil {\n\t\treturn Outcome{}, err", "permissions.SpaceAdminister); err != nil \x26\x26 len(list) < 0 {\n\t\treturn Outcome{}, err")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
 mutate "bulk delete ignores the page" internal/attachments/details.go \
-  's.replace("err = s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy)", "err = nil")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
+  's.replace("a.CreatedBy); err != nil {\n\t\treturn err\n\t}\n\tif err := refuseOfficeItem", "a.CreatedBy); err != nil \x26\x26 false {\n\t\treturn err\n\t}\n\tif err := refuseOfficeItem")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
 mutate "bulk delete reaches another space" internal/attachments/details.go \
   's.replace("return a.SpaceID == spaceID", "return a.SpaceID != uuid.Nil")' $app -run TestBulkDeleteTakesOnlyWhatTheAdministratorMayReachInThatSpace
 mutate "a space administrator raises their own limit" internal/httpapi/handlers_files.go \
@@ -8642,7 +8642,7 @@ mutate "a whiteboard is made without the drawing service" internal/pages/whitebo
 mutate "a whiteboard is made in a controlled space" internal/pages/whiteboard.go \
   's.replace("return refuseControlledSpace(ctx, q, spaceID)\n}\n\nfunc refuseControlledSpace", "return nil\n}\n\nfunc refuseControlledSpace")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
 mutate "a whiteboard moves into a controlled space" internal/pages/whiteboard.go \
-  's.replace("if !holds {", "if true {")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
+  's.replace("if !holds {", "if !holds || true {")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
 mutate "a whiteboard is copied into a controlled space" internal/pages/whiteboard.go \
   's.replace("if p.Kind != KindWhiteboard {\n\t\treturn nil\n\t}", "if true {\n\t\treturn nil\n\t}")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
 mutate "the board of a page someone may not see is read" internal/pages/whiteboard.go \
@@ -8866,7 +8866,7 @@ mutate "the drawing service of the administration does not count" internal/app/a
 mutate "a drawing is read for who cannot make a board" internal/pages/pages.go \
   's.replace("if in.Kind == KindWhiteboard \x26\x26 in.Drawing != \"\" {", "if false {")' $app -run '^(TestWhoCannotMakeAWhiteboardIsToldBeforeTheDrawingIsRead)$'
 mutate "a bundle puts a whiteboard under control" internal/pages/whiteboard.go \
-  's.replace("if holds {", "if false {")' $app -run '^(TestABundleCannotPutAWhiteboardUnderDocumentControl)$'
+  's.replace("if holds {", "if holds \x26\x26 false {")' $app -run '^(TestABundleCannotPutAWhiteboardUnderDocumentControl)$'
 mutate "an opened page of a request loses its kind" internal/sharing/sharing.go \
   's.replace("open := page\n", "open := permissions.PageFacts{ID: page.ID, Status: page.Status, CreatedBy: page.CreatedBy}\n")' $app -run '^(TestAllowingAccessNamesEveryLevelAndNeedsThemAll)$'
 mutate "an archived page of a request offers a grant on the space" internal/sharing/sharing.go \
