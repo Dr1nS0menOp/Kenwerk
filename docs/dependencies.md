@@ -89,6 +89,7 @@ They check the deployment templates in `scripts/deploy-check.sh` and the CI job 
 |---|---|---|---|
 | Helm 4.3.2 | Apache-2.0 | `helm lint`, `helm template`, and packaging and pushing the chart | Spec 099 D15 |
 | kubeconform 0.8.0 | Apache-2.0 | The rendered chart against the schemas of Kubernetes 1.33 | Spec 099 D15 |
+| Five schemas of `yannh/kubernetes-json-schema`, commit `d1c4696e` | Apache-2.0 | What kubeconform reads, copied into `scripts/deploy-check/schemas`, so that no download decides the check | Wave CI5 |
 | Bicep 0.48.1 | MIT | `bicep lint`, and building `azuredeploy.json` | Spec 099 D15 |
 | OpenTofu 1.13.8 | MPL-2.0 | `tofu validate` and `fmt` of the module and examples | The coordinator allowed MPL-2.0 for these CLIs; spec 099 D16 |
 | Terraform 1.5.7 | MPL-2.0 | The same with Terraform. The last MPL-2.0 release: later ones are BUSL-1.1, which is not allowed | As above |

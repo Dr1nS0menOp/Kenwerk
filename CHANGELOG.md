@@ -6,6 +6,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Checks that do not fail when a download does (wave CI5)
 - A container image that cannot be pulled because the network or the registry failed is tried again. A wrong digest still fails at once
+- The check of the Helm chart reads the Kubernetes schemas from the repository instead of downloading them
 - Nothing you use changes, except that `scripts/dev up` pulls the images it needs first. Upgrade impact: none
 
 ### The nightly check of the frontend tests runs again (wave CI4)
