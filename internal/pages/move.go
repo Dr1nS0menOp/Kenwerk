@@ -115,14 +115,16 @@ var tablesWithSpace = []string{"comments", "page_tasks", "notifications", "acces
 // moveRowsOfPages keeps what belongs to moved pages in step with them, also what is
 // in the trash: an item stays with the administrators of the space its page is in.
 func moveRowsOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+	// The proposals before the comments, as a store of the editing service and a report of decisions take
+	// them. Those two hold no lock on the page.
+	if err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {
+		return err
+	}
 	for _, table := range tablesWithSpace {
 		sql := "UPDATE " + pgx.Identifier{table}.Sanitize() + " SET space_id = $2 WHERE page_id = ANY($1)"
 		if _, err := tx.Exec(ctx, sql, pageIDs, spaceID); err != nil {
 			return err
 		}
-	}
-	if err := proposals.MoveToSpace(ctx, tx, pageIDs, spaceID); err != nil {
-		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE trash_items SET space_id = $2
 		WHERE object_id = ANY($1)

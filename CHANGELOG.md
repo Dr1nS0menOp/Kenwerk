@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: moving a page while someone decides its proposals (wave FX36)
+- Moving a page to another space could collide with a decision about a proposal that has a comment, or with the editing service saving the page, and one of the two failed with an error. Now one waits for the other
+- Upgrade impact: none
+
 ### Fixed: text lost after a store that failed while editing together (wave FX35)
 - When the application was busy or away for a moment, the editing service did not save the shared draft again until someone typed. If everyone left first, what was typed since the last save was lost. The service now tries again until it is saved, and keeps the text in memory until then
 - Upgrade impact: none. Update the editing service to get this
