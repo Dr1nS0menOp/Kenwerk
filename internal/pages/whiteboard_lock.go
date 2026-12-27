@@ -40,12 +40,6 @@ type WhiteboardHolder struct {
 	LastSavedAt *time.Time `json:"last_saved_at"`
 }
 
-// Person names someone by id and by today's name.
-type Person struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
-}
-
 // WhiteboardSession is what the person who takes the lock gets, told once: the token that every
 // save needs, and the board as it was last saved, also when that save still waits for a picture.
 type WhiteboardSession struct {
