@@ -264,6 +264,8 @@ type publishing struct {
 	// approver answers for that, because a draft has no ids for them yet.
 	doc   document.Node
 	asked json.RawMessage
+	// heldButton is why the page may not take a first rule button now; nil when it may (spec 121, D198).
+	heldButton error
 }
 
 // reads notes what readers get of a working text.
@@ -303,6 +305,9 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 	w, err := startPublishing(c, id, in)
 	if err != nil {
 		return Page{}, err
+	}
+	if document.HasRuleButton(w.doc) {
+		w.heldButton = s.features.RefuseFormatWhileOlderReleaseRuns(ctx)
 	}
 	var out Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -397,6 +402,11 @@ func (w *publishing) refuseBehind(ctx context.Context, tx pgx.Tx, p Page, head i
 // publishVersion writes the version of a publish, and ends what waited for it: the rounds of
 // approval of the text before and the schedule.
 func (s *Service) publishVersion(ctx context.Context, tx pgx.Tx, p Page, w *publishing) (Page, error) {
+	if w.heldButton != nil {
+		if err := w.refuseFirstButton(ctx, tx, p); err != nil {
+			return Page{}, err
+		}
+	}
 	if err := s.requireApprovedUnlessControlled(ctx, tx, p, w.title, w.asked); err != nil {
 		return Page{}, err
 	}
@@ -418,6 +428,23 @@ func (s *Service) publishVersion(ctx context.Context, tx pgx.Tx, p Page, w *publ
 		}
 	}
 	return out, endSchedule(ctx, tx, w.caller, p.ID)
+}
+
+// refuseFirstButton holds the first rule button of a page back: a node of the previous release
+// refuses a text with one, so nobody could save the page through it (spec 121, D198). A page that
+// has one already is in that state, and holding its writer back would not help.
+func (w *publishing) refuseFirstButton(ctx context.Context, tx pgx.Tx, p Page) error {
+	if p.CurrentVersion == 0 {
+		return w.heldButton
+	}
+	_, before, err := headDocument(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	if document.HasRuleButton(before) {
+		return nil
+	}
+	return w.heldButton
 }
 
 // agreeWithDraft records that the shared draft and the version just made of it agree.

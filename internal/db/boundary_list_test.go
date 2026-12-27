@@ -328,7 +328,7 @@ var crossings = map[crossing]int{
 	{"internal/automation", "groups"}:        1,
 	{"internal/automation", "page_labels"}:   1,
 	{"internal/automation", "page_tree"}:     1,
-	{"internal/automation", "pages"}:         11,
+	{"internal/automation", "pages"}:         9,
 	{"internal/automation", "space_grants"}:  1,
 	{"internal/automation", "spaces"}:        3,
 	{"internal/automation", "users"}:         8,

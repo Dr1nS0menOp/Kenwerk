@@ -30,6 +30,9 @@ const (
 	KindSyncedBlock  = "synced_block"
 )
 
+// KindRuleButton is the dynamic block that starts an automation rule on its page (spec 121, D196).
+const KindRuleButton = "rule_button"
+
 const (
 	maxSettingBytes = 200
 	maxSettingItems = 50
@@ -58,6 +61,9 @@ const (
 	settingPages
 	settingChoice
 	settingDate
+	// settingID is the id of something that is no page, so nothing that rewrites the pages of a
+	// document touches it.
+	settingID
 )
 
 func number(lo, hi int) setting { return setting{kind: settingNumber, min: lo, max: hi} }
@@ -72,6 +78,7 @@ var (
 	list      = setting{kind: settingList}
 	on        = setting{kind: settingSwitch}
 	page      = setting{kind: settingPage}
+	otherID   = setting{kind: settingID}
 	pageList  = setting{kind: settingPages}
 	sortOrder = oneOf("tree", "title", "created", "changed")
 	listStyle = oneOf("list", "cards")
@@ -136,6 +143,7 @@ var dynamicKinds = map[string]map[string]setting{
 	"blog_posts": {"max": number(1, 50), "this_space": on, "labels": list, "days": number(1, 3650),
 		"authors": list},
 	"create_from_template": {"template": page, "parent": page, "label": freeText},
+	KindRuleButton:         {"rule": otherID, "label": freeText},
 	"link_cards":           pageFilter(map[string]setting{"pages": pageList}),
 	"rotating_cards":       pageFilter(map[string]setting{"pages": pageList}),
 	"timeline":             {"items": list},
@@ -156,6 +164,15 @@ func IsDynamicKind(kind string) bool {
 	return ok
 }
 
+// HasRuleButton reports whether a document holds a button that starts a rule.
+func HasRuleButton(doc Node) bool {
+	found := false
+	Walk(doc, func(n Node) {
+		found = found || (n.Type == TypeDynamic && n.Attrs["kind"] == KindRuleButton)
+	})
+	return found
+}
+
 func cleanSetting(rule setting, v any) (any, bool) {
 	switch rule.kind {
 	case settingText:
@@ -172,7 +189,7 @@ func cleanSetting(rule setting, v any) (any, bool) {
 	case settingSwitch:
 		b, _ := v.(bool)
 		return true, b
-	case settingPage:
+	case settingPage, settingID:
 		s, _ := v.(string)
 		id, err := uuid.Parse(s)
 		return id.String(), err == nil

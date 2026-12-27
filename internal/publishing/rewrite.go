@@ -303,7 +303,8 @@ func (r *rewriter) file(n document.Node) []document.Node {
 // space" is the published space.
 func (r *rewriter) dynamic(n document.Node) []document.Node {
 	kind, _ := n.Attrs["kind"].(string)
-	if kind == kindCreateFromTemplate {
+	// The rule of a button belongs to the draft space and does not reach the published one (spec 121, D205).
+	if kind == kindCreateFromTemplate || kind == document.KindRuleButton {
 		return unavailable()
 	}
 	settings, _ := n.Attrs["settings"].(map[string]any)

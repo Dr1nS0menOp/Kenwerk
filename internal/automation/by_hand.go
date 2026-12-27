@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package automation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/ids"
+	"github.com/kenwerk/kenwerk/internal/permissions"
+)
+
+// Rules started by hand on a page: from the More menu and from a button in the text (spec 015 H5,
+// spec 121 D196 to D207).
+
+// Press is one start of a rule by hand on a page.
+type Press struct {
+	RuleID, PageID uuid.UUID
+	// ID is the browser's id of the press, so a request sent twice starts one run. Without one,
+	// every request is a press of its own.
+	ID uuid.UUID
+}
+
+// event is the id of the event the press stands for. It holds the page and the person, so the
+// browser's id never names the press of someone else (D202).
+func (p Press) event(by uuid.UUID) uuid.UUID {
+	if p.ID == uuid.Nil {
+		return ids.New()
+	}
+	return uuid.NewSHA1(p.RuleID, []byte("by-hand:"+p.PageID.String()+":"+by.String()+":"+p.ID.String()))
+}
+
+// StartedRun is what the person who started a run by hand is told of it: its state and no reason,
+// because the reasons are for those who manage the rule (D203).
+type StartedRun struct {
+	RunID uuid.UUID `json:"run_id"`
+	State string    `json:"state"`
+}
+
+// statePartly is the state told of a run that ended with a step left out or failed.
+const statePartly = "partly"
+
+// RunByHand starts a rule with a manual trigger, for someone who can see the page. Its
+// holder chose to offer it there. A rule with another trigger runs by hand only for its
+// holder, because the run uses the rights of the rule's account (spec 093). Someone who may not
+// manage the rule gets one answer for everything that stops a press (D201).
+func (s *Service) RunByHand(ctx context.Context, c identity.Caller, press Press) (StartedRun, error) {
+	space, err := s.spaceOfPage(ctx, c, press.PageID, permissions.ActionPageView)
+	if err != nil {
+		return StartedRun{}, err
+	}
+	r, err := s.load(ctx, s.Pool, press.RuleID)
+	if err != nil {
+		return StartedRun{}, err
+	}
+	manages, err := s.manages(ctx, c, r.SpaceID)
+	if err != nil {
+		return StartedRun{}, err
+	}
+	if r.Definition.Trigger.Kind != TriggerManual {
+		if !manages {
+			return StartedRun{}, apperr.NotFound()
+		}
+		if err := s.requireHolder(ctx, c, r); err != nil {
+			return StartedRun{}, err
+		}
+	}
+	var out StartedRun
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		out, err = s.pressIn(ctx, tx, r, press, runContext{PageID: &press.PageID, SpaceID: &space, ActorID: &c.UserID, Trigger: TriggerManual})
+		return err
+	})
+	if manages && errors.Is(err, errPressRefused) {
+		return StartedRun{}, apperr.Conflict("rule_off", "This rule is off.")
+	}
+	if errors.Is(err, errPressRefused) {
+		return StartedRun{}, apperr.NotFound()
+	}
+	return out, err
+}
+
+// errPressRefused says that a rule is off or paused, or that automation is off for the space.
+var errPressRefused = errors.New("automation: the rule does not run now")
+
+// pressIn starts the run of a press under the lock of its rule, so presses take turns and each is
+// judged by the rule as it is when its run starts. seen is the rule the caller was checked against.
+func (s *Service) pressIn(ctx context.Context, tx pgx.Tx, seen Rule, press Press, rc runContext) (StartedRun, error) {
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM automation_rules WHERE id = $1 FOR NO KEY UPDATE", press.RuleID); err != nil {
+		return StartedRun{}, err
+	}
+	r, err := s.load(ctx, tx, press.RuleID)
+	if err != nil {
+		return StartedRun{}, err
+	}
+	event := press.event(*rc.ActorID)
+	made, err := startedRun(ctx, tx, r.ID, event)
+	if err != nil || made.RunID != uuid.Nil {
+		return made, err
+	}
+	if changedHands(seen, r) {
+		return StartedRun{}, apperr.NotFound()
+	}
+	// A rule of the instance acts only in the spaces its holder chose, as Manual lists it.
+	otherSpace := r.SpaceID != nil && *r.SpaceID != *rc.SpaceID
+	if otherSpace || !r.Definition.reaches(rc.SpaceID) {
+		return StartedRun{}, apperr.NotFound()
+	}
+	allowed, err := s.spaceAllowsRules(ctx, tx, rc)
+	if err != nil {
+		return StartedRun{}, err
+	}
+	if !allowed || !r.Enabled || r.PausedAt != nil {
+		return StartedRun{}, errPressRefused
+	}
+	if err := s.startIn(ctx, tx, r, event, rc); err != nil {
+		return StartedRun{}, err
+	}
+	return startedRun(ctx, tx, r.ID, event)
+}
+
+// changedHands says whether a rule no longer is what the caller was checked against: it starts
+// another way, or runs for someone else.
+func changedHands(seen, now Rule) bool {
+	return seen.Definition.Trigger.Kind != now.Definition.Trigger.Kind || seen.OwnerID != now.OwnerID || seen.AccountID != now.AccountID
+}
+
+// startedRun reads the run of an event; it is empty when there is none.
+func startedRun(ctx context.Context, tx pgx.Tx, rule, event uuid.UUID) (StartedRun, error) {
+	var id uuid.UUID
+	var state string
+	var steps []byte
+	err := tx.QueryRow(ctx, "SELECT id, state, steps FROM automation_runs WHERE rule_id = $1 AND event_id = $2", rule, event).
+		Scan(&id, &state, &steps)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return StartedRun{}, nil
+	}
+	if err != nil {
+		return StartedRun{}, err
+	}
+	return tellStarted(id, state, steps)
+}
+
+// tellStarted folds the state of a run and of its steps into the one that is told.
+func tellStarted(id uuid.UUID, state string, rawSteps []byte) (StartedRun, error) {
+	var steps []Step
+	if err := json.Unmarshal(rawSteps, &steps); err != nil {
+		return StartedRun{}, err
+	}
+	if state == "done" && slices.ContainsFunc(steps, func(st Step) bool { return st.State != stepDone }) {
+		state = statePartly
+	}
+	return StartedRun{RunID: id, State: state}, nil
+}
+
+// Outcome tells the person who started a run by hand what became of it, while they can see its
+// page. To everyone else the run does not exist.
+func (s *Service) Outcome(ctx context.Context, c identity.Caller, ruleID, runID uuid.UUID) (StartedRun, error) {
+	var page uuid.UUID
+	var state string
+	var steps []byte
+	err := s.Pool.QueryRow(ctx, `SELECT (context->>'page_id')::uuid, state, steps FROM automation_runs
+		WHERE id = $1 AND rule_id = $2 AND context->>'trigger' = $3 AND context->>'actor_id' = $4`,
+		runID, ruleID, TriggerManual, c.UserID.String()).Scan(&page, &state, &steps)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return StartedRun{}, apperr.NotFound()
+	}
+	if err != nil {
+		return StartedRun{}, err
+	}
+	if err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, page, permissions.ActionPageView, uuid.Nil); err != nil {
+		return StartedRun{}, err
+	}
+	return tellStarted(runID, state, steps)
+}
+
+// manages is mayManage as an answer and not as a refusal.
+func (s *Service) manages(ctx context.Context, c identity.Caller, spaceID *uuid.UUID) (bool, error) {
+	err := s.mayManage(ctx, c, spaceID)
+	if _, refused := apperr.As(err); refused {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// spaceOfPage asks for a right on a page and answers its space.
+func (s *Service) spaceOfPage(ctx context.Context, c identity.Caller, pageID uuid.UUID, action string) (uuid.UUID, error) {
+	if err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, pageID, action, uuid.Nil); err != nil {
+		return uuid.Nil, err
+	}
+	var space uuid.UUID
+	err := s.Pool.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", pageID).Scan(&space)
+	return space, err
+}
+
+// Manual lists the rules someone can start by hand on a page, for the More menu and the buttons of
+// the text. While automation is off for the space no rule can start, so none is listed.
+func (s *Service) Manual(ctx context.Context, c identity.Caller, pageID uuid.UUID) ([]Rule, error) {
+	space, err := s.spaceOfPage(ctx, c, pageID, permissions.ActionPageView)
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := s.spaceAllowsRules(ctx, s.Pool, runContext{SpaceID: &space})
+	if err != nil || !allowed {
+		return []Rule{}, err
+	}
+	reaching, err := s.manualReaching(ctx, space)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(reaching, func(r Rule) bool { return !r.startsNow() }), nil
+}
+
+// startsNow says whether a rule is on and not paused.
+func (r Rule) startsNow() bool { return r.Enabled && r.PausedAt == nil }
+
+// manualReaching reads the rules that start by hand on the pages of a space, on or off, by name.
+func (s *Service) manualReaching(ctx context.Context, space uuid.UUID) ([]Rule, error) {
+	rows, err := s.Pool.Query(ctx, "SELECT "+ruleColumns+`WHERE r.trigger = $1 AND (r.space_id IS NULL OR r.space_id = $2)
+		ORDER BY r.name`, TriggerManual, space)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Rule, error) { return scanRule(row) })
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(list, func(r Rule) bool { return !r.Definition.reaches(&space) }), nil
+}
+
+// ButtonChoice is what the editor needs for the button of a page: the rules it can start, and why
+// one it names cannot (D206).
+type ButtonChoice struct {
+	Rules []Rule
+	// Off are the rules that would reach the page, but are off or paused.
+	Off []uuid.UUID
+	// Automation says whether automation is on for the space.
+	Automation bool
+	// Held says that a node of the previous release still runs, so a page takes no first button (D198).
+	Held bool
+}
+
+// ForEditor answers what a button on a page can start, for someone who may edit the page.
+func (s *Service) ForEditor(ctx context.Context, c identity.Caller, pageID uuid.UUID) (ButtonChoice, error) {
+	out := ButtonChoice{Rules: []Rule{}, Off: []uuid.UUID{}}
+	space, err := s.spaceOfPage(ctx, c, pageID, permissions.PageEdit)
+	if err != nil {
+		return out, err
+	}
+	if out.Held, err = s.heldForOlderRelease(ctx); err != nil {
+		return out, err
+	}
+	out.Automation, err = s.spaceAllowsRules(ctx, s.Pool, runContext{SpaceID: &space})
+	if err != nil || !out.Automation {
+		return out, err
+	}
+	reaching, err := s.manualReaching(ctx, space)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range reaching {
+		if r.startsNow() {
+			out.Rules = append(out.Rules, r)
+			continue
+		}
+		out.Off = append(out.Off, r.ID)
+	}
+	return out, nil
+}
+
+func (s *Service) heldForOlderRelease(ctx context.Context) (bool, error) {
+	err := s.Features.RefuseFormatWhileOlderReleaseRuns(ctx)
+	if _, held := apperr.As(err); held {
+		return true, nil
+	}
+	return false, err
+}

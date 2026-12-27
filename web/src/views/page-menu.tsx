@@ -36,6 +36,7 @@ import {
   IconVerified,
 } from '../components/icons';
 import { Menu, MenuItem, MenuLink, MenuSeparator, MenuSub } from '../components/menu';
+import { usePageRules, useRunRule } from '../components/rule-press';
 import { useShortcut } from '../components/shortcuts';
 import { useToast } from '../components/toast';
 import type { NewKind } from './page-actions';
@@ -145,21 +146,13 @@ function WatchSub({
 /** Rules someone can start by hand, with their names, in a sub-menu of More. */
 function ManualRules({ pageId }: { pageId: string }) {
   const { t } = useTranslation();
-  const toast = useToast();
-  const q = useQuery({
-    queryKey: ['page-rules', pageId],
-    queryFn: () => api.get<{ rules: { id: string; name: string }[] }>(`/pages/${pageId}/rules`),
-  });
-  const run = useMutation({
-    mutationFn: (id: string) => api.post(`/rules/${id}/run`, { page_id: pageId }),
-    onSuccess: () => toast({ message: t('rules2.started') }),
-    onError: (e) => toast({ message: e.message }),
-  });
+  const q = usePageRules(pageId);
+  const { run } = useRunRule(pageId);
   if (!q.data?.rules.length) return null;
   return (
     <MenuSub label={t('rules2.runRule')} icon={<IconPage size={MENU_ICON_SIZE} />}>
       {q.data.rules.map((rule) => (
-        <MenuItem key={rule.id} onClick={() => run.mutate(rule.id)}>
+        <MenuItem key={rule.id} onClick={() => void run(rule)}>
           {rule.name}
         </MenuItem>
       ))}

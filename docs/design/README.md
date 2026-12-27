@@ -249,6 +249,7 @@ Use these. Reuse beats a new variant.
 | Any other table of the app | `TableBox` in `components/table-box.tsx` around the `<table>`: a wide table scrolls there, and only then is the box a named Tab stop |
 | Who else is on a page | `PresencePeople`: pictures up to five, then a number, and a quiet status line |
 | A block that fills itself | `.dynamic`, with `.dynamic-head` only while editing. Empty is one muted sentence |
+| A button in the text that runs a rule | `.rule-button`: an ordinary button and, when its words differ, *Runs “the rule”* beside it in muted words. A reader who may not press it sees nothing and no gap; its writer sees the button off, with a muted sentence that says why |
 | A chart | `Chart` in `components/chart.tsx`. Series differ by shape as well as colour, and the numbers are one press away |
 | Something drawn | Only `components/icons.tsx`, `components/chart.tsx` and `components/drawing.tsx` may hold SVG (ADR-026) |
 | A message in the flow | `Notice` in `components/notice.tsx`: information, warning (always with a title) or error, with its icon in a column of its own; `ErrorNote` is its error kind. `.note` and `.note-error` remain outside the administration until each screen adopts `Notice` |

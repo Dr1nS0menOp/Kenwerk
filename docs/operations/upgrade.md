@@ -259,6 +259,8 @@ Then `docker compose --profile pdf --profile office up -d --build`. Administrati
 
 Expand migrations leave the old structure in place, so the previous version runs on a database the new version has migrated. Roll back by starting the previous version.
 
+What was made with the newer release can hold something the previous one does not know. A page with a button that runs a rule (spec 121, D198) is such a page: the previous release shows it with a note in the place of the button, and refuses to save it until the button is removed. Upgrading again brings the button back where it was kept.
+
 This stops being possible once a contract migration has run, which is why they wait. A release that is older than a contract migration in the database refuses to start, and says which migration it is:
 
 ```

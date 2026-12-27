@@ -1499,6 +1499,29 @@ dialog.insert-dialog[open] {
   min-block-size: var(--size-control);
 }
 
+/* A button that runs a rule, with the rule's name beside it. Hidden, it leaves no room. */
+.rule-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-4);
+}
+
+.dynamic .rule-button {
+  margin-block: 0;
+}
+
+.rule-button[hidden] {
+  display: none;
+}
+
+@media print {
+  .rule-button {
+    display: none;
+  }
+}
+
 .block-list {
   margin: 0;
   padding-inline-start: var(--space-5);
