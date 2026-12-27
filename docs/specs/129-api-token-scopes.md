@@ -88,7 +88,7 @@ The MCP tools, by the granular scope of the routes they call:
 | Tools | Granular scope |
 |---|---|
 | `get_page`, `get_page_version`, `search`, `list_page_versions`, `compare_versions`, `recent_pages`, `feed`, `read_whiteboard` | `page:read` |
-| `create_page`, `rename_page`, `move_page`, `copy_page`, `restore_version` | `page:write` |
+| `create_page`, `rename_page`, `move_page`, `copy_page`, `restore_version`, `add_to_whiteboard` | `page:write` |
 | `update_page` | `page:read`, `page:write` |
 | `delete_page`, `archive_page` | `page:delete` |
 | `list_comments` / `add_comment`, `resolve_comment`, `reopen_comment` / `delete_comment` | `comment:read` / `comment:write` / `comment:delete` |
@@ -471,6 +471,8 @@ Decided on the product owner's behalf on 2026-12-20 while building TK2, may be o
 - **D76. The domains for link previews follow their neighbours in Administration.** `GET /admin/link-preview-domains` needs `admin.settings:read` and `PUT` needs `admin.settings:write`; both also ask for a system administrator, and changing the list needs a session, so no token does it today.
 - **D77. `token.refused` is written at most once a minute per token on all nodes together** (wave FX28, 2026-12-25). The refusals of one token take turns under a lock of the database, and a refusal within a minute of the last row writes none; the first of the minute is the one that is noted. A connection of an app counts as a token does. The row of a call that lacks several scopes names them all, separated by a space, in `scope` and `classic_scope`, as the answer does, instead of a row for each (this replaces "each lacking scope is audited" of D63). The answer to the caller names what is lacking every time.
 - **D78. An empty list of `scopes` is refused with `400`** when a token is made, on `POST /me/tokens` and on the route for a service account (decided on 2026-12-25, wave FX28). Only a request that leaves the field out, or sends `null`, gets what such a request always got: the scopes that read, or with `can_write` those of `read`, `write` and `export`. The screens never send an empty list.
+- **D130. The write routes of the whiteboard need `page:write`** (wave WB2, spec 128, section 12): `POST`, `PUT` and `DELETE /whiteboards/{id}/lock`, `PUT /whiteboards/{id}/working`, `PUT /whiteboards/{id}/diagram` and `POST /whiteboards/{id}/elements`. Drawing changes what a page holds, as publishing does, and the reads have `page:read` (D55). The classic scope is `content:write`.
+- **D131. None of them asks for a person's approval** (the approval class of spec 096): each stays inside a space, and every state before it is in the history. A takeover ends the session of another person but keeps their work as a version, and it is audited. The tool `add_to_whiteboard` calls the elements route only, so its scope is `page:write`.
 
 Decided on the product owner's behalf on 2026-12-21 while building TK3, may be overruled:
 

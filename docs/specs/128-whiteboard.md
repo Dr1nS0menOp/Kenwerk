@@ -567,6 +567,54 @@ Taken on the product owner's behalf on 2026-12-20 and open to being overruled, e
 - **D70. No value of a shape holds HTML the gate has not cleaned.** Every value that opens markup is cleaned as a label is. In a drawing that uses placeholders, the other values and the names of pages are kept as words only, and a placeholder or a date mask stands only in the text of a label: an attribute of a label that holds one is left out, and a date mask that would reach over an element loses its sign. Check draw.io's `placeholderPattern` again at every draw.io upgrade. `html` in a style is `0` or `1`. A label that would be read another way after cleaning is kept as its words. The gate takes its own answer unchanged, and a fuzz test holds it to that.
 - **D71. The work of the gate grows with the size of the drawing only.** All that is compressed in a drawing, pages and custom shapes, shares one limit of 5 MiB, and a custom shape is read once however many cells use it. A text that never holds a board (a draft, a publish, a comment, a template, a saved block, the home page of a new space) refuses one before the gate runs, and a document holds a board only as its one block. Creating a whiteboard from a diagram checks the permission, the part, the drawing service and the space before the diagram is read.
 
+### Measured against the code in wave WB2
+
+The plan of the wave, checked against the code of 2026-12-27. Files: `internal/pages/whiteboard_lock.go` (the lock), `whiteboard_save.go` (saves), `whiteboard_version.go` (versions and the sweep), `whiteboard_api.go` (writes without a session), `internal/attachments/board_pictures.go` (hidden files), `internal/document/board_pictures.go` and `board_elements.go`, `internal/httpapi/handlers_whiteboards.go`, and migration 0135.
+
+**The lock and its order**
+
+- **D72. Every operation on a board starts at the row of its page.** Taking, renewing, releasing, saving, writing through the API, restoring and the sweep each open one transaction and lock that one `pages` row first (`FOR NO KEY UPDATE`, as a publish does). Then come `whiteboard_locks`, `whiteboard_working`, the hidden files of the page with their quarantine rows, and last what a new version writes, in the order of a publish. No operation locks a second page, a space or a trash item, so none can wait in a circle with a move, a copy, the trash or a purge, which take spaces and trash items before pages. Nothing in the module may lock a space after the page.
+- **D73. The access rule, the part, the kind and the state of the page are asked after the page row is locked.** A cheap check runs before the gate, so nobody without the right costs a gate; the answer that counts is the one under the lock. So a save that waited for a move or for the trash meets the page as it became.
+- **D74. A lease is measured with `clock_timestamp()`,** the time of the statement. `now()` is the time the transaction began, and one that waited for the page could take a lease that ran out meanwhile for a live one.
+- **D75. The states of a lock.** *Free*: no row, or a row whose lease ran out. *Held*: a row with a lease that runs. A token counts only together with its person. A renewal, a save or a release with another token answers `409 taken_over`, naming who holds the board, or `409 lock_expired` when nobody does; an expired lock is never revived, its person takes a new one. A stored save renews the lease as well. The same person in a second tab meets the lock as anyone does, and may take over.
+- **D76. Losing the right ends the session.** A renewal or a save by the holder who may no longer edit is refused, and in the same transaction the lock goes and the session gets its version. A release needs the token only.
+- **D77. The token travels in the JSON body** of the three lock routes and of a save, never in an address, so no log or history holds it, and `call_api` can send it. It is 32 random bytes; the table holds its SHA-256.
+- **D78. A refusal says who holds the board in fields of its own.** The error object gains `details`: `holder` (`id`, `name`), `taken_at` and `last_saved_at`.
+
+**The working copy**
+
+- **D79. While the latest save is clean, it is stored once.** `latest_waits_for` names the pictures a save waits for. While it is empty the latest save is the clean one and the `clean_` columns are empty; a save that waits first moves the clean save before it there. Readers get the latest save, or the clean one, or the current version. This halves what a save writes.
+- **D80. Once a version holds everything saved, the working copy lets go of its text** (`changed` is false) and keeps the time and the person of the save. A rename then changes nothing here, and a reader's poll sees no new save when a version is made. `base_version` is information only; no write is refused over it.
+- **D81. The words columns of the table stay empty.** Words are read from the drawing by the `text` route, and search reads those of a version.
+- **D82. The person who takes the lock gets the latest save in the answer,** also when it waits for a picture, because the work continues from there. No other route gives a save that waits.
+
+**Versions**
+
+- **D83. One function ends a session,** called on release, on takeover, on a lost right, by the sweep, and by whoever finds a lock that ran out. It makes a version of the clean save when that differs from the current version, and otherwise none. Under the lock of the page it can run twice without making two.
+- **D84. The clock of a session starts at its first save after a version;** 30 minutes later the sweep makes one. The author is who made the clean save, the others who saved since the last version are its contributors (`page_version_authors`, as for editing together), and `page_versions` gains `session_started_at` and `session_ended_at`.
+- **D85. Taking the lock first closes an open series of API writes,** so the series and the session are two versions, each of its own people.
+- **D86. The sweep runs every 30 seconds, at most 200 boards a run,** one transaction for each. It ends sessions whose lease ran out, lets a save whose pictures passed reach readers, and makes the versions that are due: 30 minutes into a session, 5 minutes after the last API write. A board that fails waits 5 minutes (`retry_at`), so it holds up no other.
+- **D87. A board in the trash, in the archive or in a space that is not active gets no version.** Its lock ends, its working copy stays, and the sweep makes the version when the board is back. Making a version sets a page to published, so without this rule the sweep would bring a page back from the trash.
+- **D88. A restore is refused while anyone holds the lock,** the caller included, since their screen would save over it. It first closes what is unsaved in a version, so nothing clean is lost; a save that still waits for a picture is replaced. Copying a board copies what readers see.
+
+**Writes through the API**
+
+- **D89. A write through the API holds the board by the row of its page, for one transaction,** and writes no lock row. `elements` reads the board and passes the gate outside that transaction, and starts again when the board changed meanwhile (`save_number` and the version); after five tries it answers `503 busy`.
+- **D90. The simple form** takes at most 100 elements a call: `note`, `text`, `shape` (`rectangle`, `ellipse`, `diamond`), `container` and `connector`, with `x`, `y`, `width`, `height` and, for the ones that have a fill, a `colour` from a fixed list. Texts are plain text, escaped, and take the same limit as a label. A connector joins two shapes that are on the first page already; the answer gives the ids of what was made, in order.
+
+**Pictures and the scanner**
+
+- **D91. The hidden files have a status of their own, `hidden`.** Every list, count, search, export and pin asks for `active` files, in this release and the previous one, so a hidden file is left out by default and a query written later cannot forget it. What must take them along goes by page: a move to another space, a purge, the storage a space uses, the scanner and the administration's list of the quarantine. `attachments.hidden` is true exactly for that status, by a constraint. A copy leaves them.
+- **D92. The gate itself hands out the pictures it lets through,** in the walk that checks them, so no picture can be stored that the scanner path did not see.
+- **D93. The bytes are stored before the transaction, the rows in it.** Files left by a refused save are queued for removal. When a picture turns out not to be stored after all (the scanner was turned on, or another save forgot it, in between), the save starts again.
+- **D94. A verdict never touches the working copy in its own transaction,** which starts at the file. The sweep, a renewal and the end of a session read the verdicts from the page down. The holder learns of a rejected picture with a save or a renewal, with the shapes that show it.
+- **D95. A board remembers the pictures of its latest save and the 20 newest others.** A forgotten picture that comes back is scanned again. While the scanner is on, a board holds at most 200 different pictures.
+- **D96. A new whiteboard with a drawing that holds pictures starts empty while the scanner is on,** with the drawing as its first save: version 1 would reach readers at once. A restore is refused while a picture of that version waits or was rejected on this board.
+
+**Load budget of the wave,** each inside section 11: a renewal is 1 transaction with 5 short statements and 1 row written; a save adds the row of the working copy, stored once (D79); the sweep is 1 query every 30 seconds on an installation where nothing is due. Bodies: 6 MiB for a drawing, 64 KiB for a lock call, 2 MiB for elements.
+
+**How the races are tested,** on PostgreSQL, with a transaction of the test that holds the page while the other side is seen to wait: two takers; a takeover against a save; a renewal and a save against the end of the lease; a release against the sweep; a restore under the lock; a save against the trash, a move and a lost right; two calls of `elements`; a save against a verdict of the scanner. Two nodes are two installations of the app on one database.
+
 ## 15. Questions for the product owner
 
 1. *Superseded on 2026-12-20 (draw.io only; first answered: allow both, D4).* Two licences inside Excalidraw, `fractional-indexing` and `pako`.
