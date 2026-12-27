@@ -10,6 +10,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - **Copying a page** closes its dialog. It stayed open over the copy, so a second click copied the copy. The dialog also shows the title the copy gets, "Copy of" and the title
 - **The trash** no longer counts a page as selected after you restored it with its own button, and forgets an earlier error when the next action goes well. It names what it holds in words
 - **On a phone,** Trash and Automation no longer scroll the whole screen sideways, and All spaces no longer prints names one letter to a line
+- **A new automation rule** you did not touch is left without a question
 - For screen readers, the button with more actions in People is called More, not Load more
 - **Deleting a page at the top of a space** leads to that space. It led to the start screen
 - **The browser tab** says which screen is open, with the name of the installation. Every screen but a page was called Kenwerk
