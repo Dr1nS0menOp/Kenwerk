@@ -9917,6 +9917,72 @@ mutate_web "a proposal that ended comes back on a block" src/components/editor/s
   's.replace("if (hasEnded(element.getAttribute(PROPOSAL_ATTRIBUTE), ended))", "if (false)")' src/components/editor/shared-clean.test.ts
 mutate_web "a mark that is no proposal goes with one that ended" src/components/editor/shared-clean.ts \
   's.replace("PROPOSAL_MARKS.includes(name) \x26\x26 ", "")' src/components/editor/shared-clean.test.ts
+mutate_collab "a browser passes a closed door" door.mjs \
+  's.replace("if (!opened) {", "if (true) {")' door.test.mjs
+mutate_collab "a browser that waited at the door is not asked again" door.mjs \
+  's.replace("current = answer.ticket;", "return answer;")' door.test.mjs
+mutate_collab "a browser that waited at the door brings its old ticket" door.mjs \
+  's.replace("current = answer.ticket;", "")' door.test.mjs
+mutate_collab "nobody sees a browser that is on its way" door.mjs \
+  's.replace("onTheirWay.get(documentName).set(socketId, now());", "")' door.test.mjs
+mutate_collab "a browser that never came holds up every decision" door.mjs \
+  's.replace("if (now() - since \x3e= ON_ITS_WAY_MS) arrived(documentName, socketId);", "")' door.test.mjs
+mutate_collab "a door is closed twice at once" door.mjs \
+  's.replace("while (closed.has(documentName)) await closed.get(documentName);", "")' door.test.mjs
+mutate_collab "a refused decision is stored without the decision" store.mjs \
+  's.replace("res = await put(document.name, body, options);", "res = await put(document.name, body, options); if (res.status === 400) res = await put(document.name, { ...body, decision: undefined }, options);")' store.test.mjs
+mutate_collab "a text that was given up is stored as typing" store.mjs \
+  's.replace("if (givenUp.has(document)) return \x27skipped\x27;", "")' store.test.mjs
+mutate_collab "a text the API cannot take is sent" store.mjs \
+  's.replaceAll("if (!fitsTheStore(state)) return \x27refused\x27;", "")' store.test.mjs
+mutate_collab "a decision whose fate nobody knows counts as failed at once" store.mjs \
+  's.replace(/if \(NO_ANSWER_OF_THE_API.*\n/, "\n")' store.test.mjs
+mutate_collab "a closed proposal is told as a changed text" store.mjs \
+  's.replace("? \x27closed\x27 : \x27changed\x27", "? \x27changed\x27 : \x27changed\x27")' drafts.test.mjs
+mutate_collab "a failed decision stays for the next store" drafts.mjs \
+  's.replace("store.giveUp(document);", "")' drafts.test.mjs
+mutate_collab "a text is replaced under the hands of who edits it" drafts.mjs \
+  's.replaceAll("if (isEdited(name)) return \x27being_edited\x27;", "")' drafts.test.mjs
+mutate_collab "a decision takes the place of a text nobody read" drafts.mjs \
+  's.replace(" || markOf(document) !== asked.mark", "")' drafts.test.mjs
+mutate_collab "a decision does not store what was typed before it" drafts.mjs \
+  's.replace("if (!(await storeRest(document))) return \x27failed\x27;", "")' drafts.test.mjs
+mutate_collab "a browser gets in while a lost store can still commit" drafts.mjs \
+  's.replace("await wait(Math.max(0, noLaterThan - Date.now()));", "")' drafts.test.mjs
+mutate_collab "the server reads and replaces with the door open" drafts.mjs \
+  's.replaceAll("const open = await door.close(name);", "const open = () =\x3e {};")' drafts.test.mjs
+mutate_collab "a replace does not note what ended" drafts.mjs \
+  's.replace("noteEnded(document.getMap(\x27meta\x27), asked.ended);", "")' drafts.test.mjs
+mutate_collab "the note of what ended grows for ever" drafts.mjs \
+  's.replace(".slice(-MAX_ENDED)", "")' drafts.test.mjs
+mutate_collab "a text that does not read back is sent" drafts.mjs \
+  's.replace("if (!write(document, asked)) return \x27failed\x27;", "write(document, asked);")' drafts.test.mjs
+mutate_collab "a replace waits for ever for its turn" drafts.mjs \
+  's.replace("Promise.race([locked, tooLate])", "locked")' drafts.test.mjs
+mutate_collab "a turn that came too late is never given back" drafts.mjs \
+  's.replace("if (!release) void locked.then((late) =\x3e late());", "")' drafts.test.mjs
+mutate_collab "a text in the place of a version says that it follows from it" drafts.mjs \
+  's.replace("isFilled(document) ? \x27replaced\x27 : \x27seeded\x27", "\x27seeded\x27")' drafts.test.mjs
+mutate_collab "a replace goes on although its caller is gone" drafts.mjs \
+  's.replace("if (caller.aborted) return \x27failed\x27;", "")' drafts.test.mjs
+mutate_collab "anyone replaces a shared draft" requests.mjs \
+  's.replace("if (!isTheAPI(request.headers.authorization, token)) {", "if (false) {")' requests.test.mjs
+mutate_collab "a request of the API has no limit" requests.mjs \
+  's.replace("if (size \x3e maxBytes) throw new BadRequest(413);", "")' requests.test.mjs
+mutate_collab "a replace does not say what it answers" requests.mjs \
+  's.replace("{ kind: \x27replaced\x27, ", "{ ")' requests.test.mjs
+mutate_collab "a replace takes a base without a title" requests.mjs \
+  's.replace("Number.isInteger(body.base) \x26\x26 isText(body.title)", "true")' requests.test.mjs
+mutate_collab "the server takes a page for its own to fill" service.mjs \
+  's.replace("if (!asServer) document.getMap(\x27meta\x27).set(\x27seeder\x27, context.user.id);", "document.getMap(\x27meta\x27).set(\x27seeder\x27, context.user?.id ?? \x27server\x27);")' drafts.test.mjs
+mutate_collab "a draft that repeats a version is never found" service.mjs \
+  's.replace("asServer?.hidden ? \x27?hidden=true\x27 : \x27\x27", "\x27\x27")' drafts.test.mjs
+mutate_collab "a replace joins the load of a browser" drafts.mjs \
+  's.replace("hocuspocus.loadingDocuments.has(name) ||", "")' drafts.test.mjs
+mutate_collab "a draft with a replaced text has no mark" drafts.mjs \
+  's.replace("Y.encodeSnapshot(Y.snapshot(document))", "document.getMap(\x27meta\x27).get(\x27replaced\x27) ? \x27\x27 : Y.encodeSnapshot(Y.snapshot(document))")' drafts.test.mjs
+mutate_collab "a refused text stays with its writer" service.mjs \
+  's.replace("payload.document.getConnections().forEach((c) =\x3e c.close(CLOSE_REFUSED_STATE));", "")' service.test.mjs
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

@@ -134,6 +134,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When you emptied a code block with Backspace or Delete and typed on, the new text was on the screen but was not saved: publishing kept only what was there before. The same could happen while a colleague had their cursor in the block, and Backspace could then also take text from the paragraph above. The text is now saved, and stays in its block. This happened in Chromium, Firefox and WebKit
 - Upgrade impact: none
 
+### Added: the editing service can put a decided text in a shared draft (wave SG6, part A)
+- The editing service can read the shared draft of a page and replace its text when the application asks for it and nobody is editing the page. Whoever opens the page meanwhile waits a moment and then sees the new text. Nothing asks for it yet: deciding on proposals through the API comes in the next part
+- Upgrade impact: none. Update the editing service together with the application
+
 ### Prepared: slides, documents and spreadsheets as items in a space (spec 126, wave OF2)
 - The server now knows office documents as items in the tree, with the permissions, trash, copy, move, search and versions of a page. Nothing of it can be seen or used yet: the part cannot be turned on until its screens and its editor are there, and every address of it answers "not found"
 - Assistants have four tools for these items: make one, read its words, list its versions and upload a version. They are offered only while the part is on, so not yet. For this, `GET /api/v1/me/credential` tells the token of an assistant which experimental parts with such tools are on
