@@ -4,8 +4,39 @@ import { itemGroups, topBarGroups } from './create-catalogue';
 
 const writer = { 'page.create': true };
 const everything = { 'page.create': true, 'database.create': true, 'post.create': true };
-const withDatabases = { databasesOn: true };
-const noDatabases = { databasesOn: false };
+const withDatabases = { databasesOn: true, ai: 'none' as const };
+const noDatabases = { databasesOn: false, ai: 'none' as const };
+
+describe('the AI in the create menu', () => {
+  const helpOf = (ai: 'none' | 'connect' | 'write', can: Record<string, boolean> = writer) =>
+    itemGroups({ can, databasesOn: false, ai })[0];
+
+  it('stands first, before Start from template, once the person may write with it', () => {
+    expect(helpOf('write')).toEqual(['writeAI', 'template']);
+  });
+
+  it('invites a system administrator to connect one in the same place', () => {
+    expect(helpOf('connect')).toEqual(['connectAI', 'template']);
+  });
+
+  it('is absent for everyone else', () => {
+    expect(helpOf('none')).toEqual(['template']);
+  });
+
+  it('is absent where the person may not make a page', () => {
+    expect(itemGroups({ can: { 'database.create': true }, databasesOn: true, ai: 'write' })).toEqual([
+      ['database'],
+    ]);
+  });
+
+  it('is the same in the top bar', () => {
+    const groups = topBarGroups(
+      { can: writer, databasesOn: false, ai: 'write' },
+      { blog: false, canCreateSpace: false },
+    );
+    expect(groups[0]).toEqual(['writeAI', 'template']);
+  });
+});
 
 describe('the entries of the create menu', () => {
   it('offers nothing to someone who may make nothing, and draws no line', () => {

@@ -1343,3 +1343,12 @@ td.row > * {
 .loading-line.short {
   inline-size: 40%;
 }
+
+/* What an AI has written so far, inside a loading box (spec 127): plain text that keeps its lines
+   and scrolls, so the dialog and its Stop button stay in place while it grows. */
+.ai-answer {
+  max-block-size: var(--size-menu);
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
