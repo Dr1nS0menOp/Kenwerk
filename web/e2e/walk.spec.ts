@@ -411,6 +411,13 @@ test('the names of spaces stay readable in the directory on a phone', async ({ p
   expect(Math.round(lines)).toBeLessThanOrEqual(2);
 });
 
+test('the button for the rarer actions of People is called More', async ({ page }) => {
+  const space = await newSpace(page, 'Named buttons');
+  await page.goto(`/spaces/${space.key}/settings?section=people`);
+  await page.locator('main').getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Export as CSV' })).toBeVisible();
+});
+
 test('the trash names what it holds in words, and its boxes for what they do', async ({ page }) => {
   const space = await newSpace(page, 'Trash words');
   const id = await publishedPage(page, space.id, 'Thrown page', 'x', space.home_page_id);
