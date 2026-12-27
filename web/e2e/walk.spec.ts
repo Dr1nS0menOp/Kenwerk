@@ -433,6 +433,42 @@ test('the button for the rarer actions of People is called More', async ({ page 
   await expect(page.getByRole('menuitem', { name: 'Export as CSV' })).toBeVisible();
 });
 
+/** Refuses the changes to one address, as a server that is away for a moment does. */
+async function refuseChanges(page: Page, path: RegExp, message: string) {
+  await page.route(
+    (url) => path.test(url.pathname),
+    (route) =>
+      route.request().method() === 'GET'
+        ? route.continue()
+        : route.fulfill({ status: 503, json: { error: { code: 'unavailable', message } } }),
+  );
+}
+
+test('a menu entry the server refuses says so', async ({ page }) => {
+  const space = await newSpace(page, 'Refused entries');
+  await publishedPage(page, space.id, 'Refused page', 'x', space.home_page_id);
+  await page.goto(`/spaces/${space.key}`);
+  const cases = [
+    { menu: 'More for this space', entry: 'Watch this space', path: /\/spaces\/[^/]+\/watch$/ },
+    {
+      menu: 'More for this space',
+      entry: 'Tell me about every approval in this space',
+      path: /\/approvals-digest$/,
+    },
+    { menu: 'Actions for Refused page', entry: 'Add to favourites', path: /\/pages\/[^/]+\/favourite$/ },
+    // Whoever publishes a page watches it from then on.
+    { menu: 'Actions for Refused page', entry: 'Stop watching this page', path: /\/pages\/[^/]+\/watch$/ },
+  ];
+  for (const { menu, entry, path } of cases) {
+    // A message of its own each time, so the one before it cannot pass for it.
+    const message = `Not now: ${entry}`;
+    await refuseChanges(page, path, message);
+    await page.getByRole('button', { name: menu }).click();
+    await page.getByRole('menuitem', { name: entry }).click();
+    await expect(page.locator('.toast-region')).toContainText(message);
+  }
+});
+
 test('the trash names what it holds in words, and its boxes for what they do', async ({ page }) => {
   const space = await newSpace(page, 'Trash words');
   const id = await publishedPage(page, space.id, 'Thrown page', 'x', space.home_page_id);

@@ -153,6 +153,7 @@ function ManualRules({ pageId }: { pageId: string }) {
   const run = useMutation({
     mutationFn: (id: string) => api.post(`/rules/${id}/run`, { page_id: pageId }),
     onSuccess: () => toast({ message: t('rules2.started') }),
+    onError: (e) => toast({ message: e.message }),
   });
   if (!q.data?.rules.length) return null;
   return (

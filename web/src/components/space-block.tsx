@@ -52,7 +52,7 @@ import {
 } from './icons';
 import { Menu, MenuItem, MenuLink, MenuSeparator } from './menu';
 import { shortcutsQuery, ShortcutsForm } from './shortcut-links';
-import { useCopy } from './toast';
+import { useCopy, useToast } from './toast';
 import { PagesSection, type RowDialog } from './tree';
 import { TemplateGallery } from './template-gallery';
 import { ConfirmDialog, Dialog, ErrorNote, SpaceBadge } from './ui';
@@ -65,6 +65,7 @@ const HEAD_LINK_ID = 'space-head-link';
 /** Whether you watch a space, and the way to change it. */
 export function useSpaceWatch(space: Space) {
   const client = useQueryClient();
+  const toast = useToast();
   const key = ['space-watch', space.id];
   const state = useQuery({
     queryKey: key,
@@ -73,6 +74,7 @@ export function useSpaceWatch(space: Space) {
   const set = useMutation({
     mutationFn: (on: boolean) =>
       on ? api.put(`/spaces/${space.id}/watch`) : api.del(`/spaces/${space.id}/watch`),
+    onError: (e) => toast({ message: e.message }),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
   return { watching: state.data?.watching ?? false, set: set.mutate };
@@ -81,6 +83,7 @@ export function useSpaceWatch(space: Space) {
 /** Whether you hear of every approval in a space, the approvals digest (spec 064, DOC-607). */
 function useApprovalsDigest(space: Space) {
   const client = useQueryClient();
+  const toast = useToast();
   const key = ['approvals-digest', space.id];
   const state = useQuery({
     queryKey: key,
@@ -89,6 +92,7 @@ function useApprovalsDigest(space: Space) {
   const set = useMutation({
     mutationFn: (on: boolean) =>
       on ? api.put(`/spaces/${space.id}/approvals-digest`) : api.del(`/spaces/${space.id}/approvals-digest`),
+    onError: (e) => toast({ message: e.message }),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
   return { on: state.data?.on ?? false, set: set.mutate };

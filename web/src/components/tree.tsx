@@ -107,6 +107,7 @@ function RowActions({
   const { t } = useTranslation();
   const client = useQueryClient();
   const copy = useCopy();
+  const toast = useToast();
   const facts = useQuery({
     queryKey: ['page-facts', node.id],
     queryFn: () => api.get<PageSummary & { favourite: boolean }>(`/pages/${node.id}/summary`),
@@ -114,6 +115,7 @@ function RowActions({
   const favourite = useMutation({
     mutationFn: (on: boolean) =>
       on ? api.put(`/pages/${node.id}/favourite`) : api.del(`/pages/${node.id}/favourite`),
+    onError: (e) => toast({ message: e.message }),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: ['page', node.id] });
       await client.invalidateQueries({ queryKey: ['page-facts', node.id] });
@@ -126,6 +128,7 @@ function RowActions({
   const watch = useMutation({
     mutationFn: (on: boolean) =>
       on ? api.put(`/pages/${node.id}/watch`) : api.del(`/pages/${node.id}/watch`),
+    onError: (e) => toast({ message: e.message }),
     onSettled: () => client.invalidateQueries({ queryKey: ['watch', node.id] }),
   });
   const page = facts.data;
