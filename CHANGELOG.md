@@ -6,6 +6,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Fixed: what a walk through the screens found (wave FX41)
 - **People of a space** shows someone who holds a role made for this installation with the name of that role. It said Viewer
+- **Moving several pages** to another space no longer keeps a parent chosen in the first space, which made every move fail
 - Upgrade impact: none
 
 ### Checks that do not fail when a download does (wave CI5)
