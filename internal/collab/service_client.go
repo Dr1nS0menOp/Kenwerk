@@ -65,6 +65,7 @@ const (
 	resultDone        replaceResult = "done"
 	resultBeingEdited replaceResult = "being_edited"
 	resultChanged     replaceResult = "changed"
+	resultTooMuch     replaceResult = "too_much"
 	resultRefused     replaceResult = "refused"
 	resultClosed      replaceResult = "closed"
 	resultForbidden   replaceResult = "forbidden"
