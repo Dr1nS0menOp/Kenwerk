@@ -288,7 +288,14 @@ export function BulkMoveDialog({
         }}
       >
         <ErrorNote error={move.error ?? tree.error} />
-        <SpaceField value={spaceId} onChange={setSpaceId} />
+        <SpaceField
+          value={spaceId}
+          onChange={(id) => {
+            setSpaceId(id);
+            // A parent of the other space cannot hold pages of this one.
+            setParent('');
+          }}
+        />
         <ParentByTree targets={targets} value={parent} onChange={setParent} />
         <div className="dialog-actions">
           <button type="submit" className="primary" disabled={move.isPending}>

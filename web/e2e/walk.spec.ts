@@ -307,3 +307,24 @@ test('the People screen of a space shows a role made for the instance, not Viewe
   await page.goto(`/spaces/${space.key}/people`);
   await expect(page.getByLabel(`Role of ${email.split('@')[0]}`).locator('option:checked')).toHaveText(name);
 });
+
+test('choosing another space for several pages lets go of the parent chosen before', async ({ page }) => {
+  const from = await newSpace(page, 'Several from');
+  const to = await newSpace(page, 'Several to');
+  const old = await publishedPage(page, from.id, 'Old parent', 'x', from.home_page_id);
+  await publishedPage(page, from.id, 'Traveller', 'x', from.home_page_id);
+  await page.goto(`/pages/${old}`);
+  await page.getByRole('button', { name: 'Order and view' }).click();
+  await page.getByRole('menuitem', { name: 'Select pages' }).click();
+  await page.getByRole('checkbox', { name: /Traveller/ }).check();
+  await page.getByRole('group', { name: 'Select pages' }).getByRole('button', { name: 'Move' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Move 1 page' });
+  await dialog.getByLabel('New parent').selectOption({ label: 'Old parent' });
+  await dialog.getByLabel('Space').selectOption({ label: 'Several to' });
+  await dialog.getByRole('button', { name: 'Move' }).click();
+  await expect(page.getByText('Moved: 1. Failed: 0.')).toBeVisible();
+  const tree = await page.request.get(`/api/v1/spaces/${to.id}/tree`);
+  expect(((await tree.json()) as { pages: { title: string }[] }).pages.map((p) => p.title)).toContain(
+    'Traveller',
+  );
+});
