@@ -4391,6 +4391,7 @@
     "keepRestrictions": "Keep restrictions",
     "noRoom": "That space has no room for the files of this page. Empty its trash, or ask an administrator to raise its storage limit.",
     "preview": "New titles",
+    "copyOf": "Copy of {{title}}",
     "lost": "The copy loses the restriction of: {{titles}}"
   },
   "automation": {

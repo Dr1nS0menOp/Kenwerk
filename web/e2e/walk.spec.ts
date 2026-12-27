@@ -338,3 +338,22 @@ test('a copy opens without the dialog that made it', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Copy of Original', level: 1 })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('the copy dialog shows the title the copy really gets', async ({ page }) => {
+  const space = await newSpace(page, 'Copied titles');
+  const id = await publishedPage(page, space.id, 'Original', 'x', space.home_page_id);
+  await publishedPage(page, space.id, 'Below', 'x', id);
+  await page.goto(`/pages/${id}`);
+  await pageMenu(page, 'Copy');
+  const dialog = page.getByRole('dialog', { name: 'Copy' });
+  await dialog.getByLabel('Include sub-pages').check();
+  await expect(dialog.getByRole('list', { name: 'New titles' }).getByRole('listitem')).toHaveText([
+    'Copy of Original',
+    'Below',
+  ]);
+  await dialog.getByLabel('Add after').fill(' again');
+  await expect(dialog.getByRole('list', { name: 'New titles' }).getByRole('listitem')).toHaveText([
+    'Original again',
+    'Below again',
+  ]);
+});
