@@ -76,6 +76,34 @@ func (s *Service) endLapsedSession(ctx context.Context, tx pgx.Tx, c identity.Ca
 // current version.
 const readersDrawingSQL = `CASE WHEN NOT w.changed THEN NULL WHEN w.latest_waits_for = '[]' THEN w.latest_drawing ELSE w.clean_drawing END`
 
+// cleanSave is what the saves of a session came to, as far as readers may see it.
+type cleanSave struct {
+	drawing string
+	author  uuid.UUID
+	people  []uuid.UUID
+	session boardSession
+}
+
+// readCleanSave answers the clean save that no version holds yet, or nil when there is none.
+func readCleanSave(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*cleanSave, error) {
+	var drawing *string
+	var author *uuid.UUID
+	var ended *time.Time
+	var out cleanSave
+	err := tx.QueryRow(ctx, `SELECT `+readersDrawingSQL+`,
+			CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END,
+			CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, w.session_started_at, w.contributors
+		FROM whiteboard_working w WHERE w.page_id = $1 AND w.changed`, id).Scan(&drawing, &author, &ended, &out.session.started, &out.people)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil || drawing == nil {
+		return nil, err
+	}
+	out.drawing, out.author, out.session.ended = *drawing, *author, *ended
+	return &out, nil
+}
+
 // versionOfSaves makes a version of the clean save, when it differs from the current version. The
 // save passed the gate when it was stored.
 func (s *Service) versionOfSaves(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page) (Page, error) {
@@ -83,40 +111,33 @@ func (s *Service) versionOfSaves(ctx context.Context, tx pgx.Tx, c identity.Call
 	if err != nil || !takes {
 		return p, err
 	}
-	var drawing *string
-	var author *uuid.UUID
-	var ended *time.Time
-	var started time.Time
-	var people []uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT `+readersDrawingSQL+`,
-			CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END,
-			CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, w.session_started_at, w.contributors
-		FROM whiteboard_working w WHERE w.page_id = $1 AND w.changed`, p.ID).Scan(&drawing, &author, &ended, &started, &people)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return p, nil
-	}
-	if err != nil || drawing == nil {
+	save, err := readCleanSave(ctx, tx, p.ID)
+	if err != nil || save == nil {
 		return p, err
 	}
-	same, err := isCurrentDrawing(ctx, tx, p, *drawing)
+	same, err := isCurrentDrawing(ctx, tx, p, save.drawing)
 	if err != nil {
 		return p, err
 	}
 	if !same {
-		// The version is that of who drew it, also when someone else's takeover makes it.
-		if c.UserID != *author {
-			c = identity.Caller{UserID: *author}
-		}
-		p, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: p.Title, Doc: document.StoredBoard(*drawing), Author: *author,
-			Session: &boardSession{started: started, ended: *ended}})
-		if err != nil {
-			return p, err
-		}
-		if err := collab.NameAuthors(ctx, tx, p.ID, p.CurrentVersion, slices.Concat(people, []uuid.UUID{*author})); err != nil {
+		if p, err = s.appendCleanSave(ctx, tx, c, p, *save); err != nil {
 			return p, err
 		}
 	}
 	return p, settleSaves(ctx, tx, p)
+}
+
+// appendCleanSave makes the version of a session. It is that of who drew it, also when someone
+// else's takeover makes it.
+func (s *Service) appendCleanSave(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, save cleanSave) (Page, error) {
+	if c.UserID != save.author {
+		c = identity.Caller{UserID: save.author}
+	}
+	p, err := s.appendVersion(ctx, tx, c, p, newVersion{Title: p.Title, Doc: document.StoredBoard(save.drawing), Author: save.author, Session: &save.session})
+	if err != nil {
+		return p, err
+	}
+	return p, collab.NameAuthors(ctx, tx, p.ID, p.CurrentVersion, slices.Concat(save.people, []uuid.UUID{save.author}))
 }
 
 // takesVersions says whether a board can get a version now. Making one publishes the page, so one
@@ -127,9 +148,12 @@ func takesVersions(ctx context.Context, tx pgx.Tx, p Page) (bool, error) {
 		return false, nil
 	}
 	var active bool
-	err := tx.QueryRow(ctx, "SELECT status = 'active' FROM spaces WHERE id = $1", p.SpaceID).Scan(&active)
+	err := tx.QueryRow(ctx, "SELECT "+inActiveSpaceSQL+" FROM pages p WHERE p.id = $1", p.ID).Scan(&active)
 	return active, err
 }
+
+// inActiveSpaceSQL says whether the space of a page p is in use.
+const inActiveSpaceSQL = `EXISTS (SELECT 1 FROM spaces sp WHERE sp.id = p.space_id AND sp.status = 'active')`
 
 func isCurrentDrawing(ctx context.Context, tx pgx.Tx, p Page, drawing string) (bool, error) {
 	doc, err := currentDocument(ctx, tx, p)
@@ -156,12 +180,12 @@ func settleSaves(ctx context.Context, tx pgx.Tx, p Page) error {
 // dueBoardsSQL finds the boards the sweep has work for: a lease that ran out, a save whose pictures
 // all passed, and saves that are due as a version. A board that waits for a picture and has nothing
 // clean is not due, or boards with a rejected picture would fill every run.
-const dueBoardsSQL = `SELECT p.id FROM pages p JOIN spaces sp ON sp.id = p.space_id
+const dueBoardsSQL = `SELECT p.id FROM pages p
 		LEFT JOIN whiteboard_locks l ON l.page_id = p.id
 		LEFT JOIN whiteboard_working w ON w.page_id = p.id
 	WHERE p.id IN (SELECT page_id FROM whiteboard_locks WHERE expires_at <= now() UNION SELECT page_id FROM whiteboard_working WHERE changed)
 		AND (w.retry_at IS NULL OR w.retry_at <= now())
-		AND (l.expires_at <= now() OR (p.status = 'published' AND p.archived_at IS NULL AND sp.status = 'active' AND (
+		AND (l.expires_at <= now() OR (p.status = 'published' AND p.archived_at IS NULL AND ` + inActiveSpaceSQL + ` AND (
 			(w.latest_waits_for <> '[]' AND NOT EXISTS (` + attachments.HeldPicturesSQL + `))
 			OR ((w.latest_waits_for = '[]' OR w.clean_drawing IS NOT NULL) AND (w.session_started_at <= now() - make_interval(secs => $1)
 				OR (l.page_id IS NULL AND w.latest_saved_at <= now() - make_interval(secs => $2)))))))
@@ -271,15 +295,7 @@ func (s *Service) restoreBoardIn(ctx context.Context, tx pgx.Tx, c identity.Call
 	if err := refuseWhileHeld(ctx, tx, in.id); err != nil {
 		return p, err
 	}
-	// An administrator may have removed the version since it was read, to be rid of what it holds.
-	var there bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM page_versions WHERE page_id = $1 AND number = $2)", in.id, in.number).Scan(&there); err != nil {
-		return p, err
-	}
-	if !there {
-		return p, apperr.NotFound()
-	}
-	if err := refuseHeldPictures(ctx, tx, in); err != nil {
+	if err := mayComeBack(ctx, tx, in); err != nil {
 		return p, err
 	}
 	if p, err = s.endBoardSession(ctx, tx, c, p); err != nil {
@@ -298,6 +314,19 @@ func (s *Service) restoreBoardIn(ctx context.Context, tx pgx.Tx, c identity.Call
 		return p, err
 	}
 	return p, record(ctx, tx, c, "page.version_restored", p, map[string]any{"restored_from": in.number})
+}
+
+// mayComeBack refuses a version that is gone, or that readers may not see. An administrator may
+// have removed it since it was read, to be rid of what it holds.
+func mayComeBack(ctx context.Context, tx pgx.Tx, in boardRestore) error {
+	var there bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM page_versions WHERE page_id = $1 AND number = $2)", in.id, in.number).Scan(&there); err != nil {
+		return err
+	}
+	if !there {
+		return apperr.NotFound()
+	}
+	return refuseHeldPictures(ctx, tx, in)
 }
 
 // refuseHeldPictures keeps a version away from readers while the scanner holds one of its pictures
