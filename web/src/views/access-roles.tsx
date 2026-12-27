@@ -467,7 +467,7 @@ export function SpaceRolesPanel({ space }: { space: Space }) {
   return (
     <section>
       <SectionActions>
-        <Menu label={t('common.more')} trigger={<IconMore size={FILTER_ICON} />}>
+        <Menu label={t('nav.moreEntries')} trigger={<IconMore size={FILTER_ICON} />}>
           <MenuDownload href={`/api/v1/spaces/${space.id}/access.csv`}>{t('admin.exportCsv')}</MenuDownload>
         </Menu>
       </SectionActions>
