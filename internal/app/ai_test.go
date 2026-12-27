@@ -147,7 +147,7 @@ func (w *aiWorld) request(chosen ...string) map[string]any {
 	return map[string]any{"space_id": w.space, "parent_id": nil, "request": "Write the plan", "pages": chosen}
 }
 
-// nothingSent fails when the provider got more than want requests.
+// sentIs fails unless exactly want requests reached the provider.
 func (w *aiWorld) sentIs(what string, want int) {
 	w.t.Helper()
 	if got := len(w.stub.requests()); got != want {
