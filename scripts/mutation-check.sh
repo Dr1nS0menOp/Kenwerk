@@ -9887,6 +9887,30 @@ mutate "a label that waited writes the names from before the wait" internal/db/m
 
 mutate_web "a save empties what was typed while it was on its way" src/components/save-reset.tsx \
   's.replace("if (left[field] === sent[field]) delete left[field];", "delete left[field];")' src/components/save-reset.test.ts
+mutate_collab "a replaced text is new blocks throughout" replace.mjs \
+  's.replace("const pairs = align(had, wanted, rules);", "const pairs = [];")' replace.test.mjs
+mutate_collab "a block with a decision in it is taken for the one that went" replace.mjs \
+  's.replace("piecesThatStay(piecesOf(old), next.words, budget) !== null", "false")' replace.test.mjs
+mutate_collab "an emptied block loses the text a tab typed in" replace.mjs \
+  's.replace("wanted.length === 0 \x26\x26 had.length === 1", "false")' replace.test.mjs
+mutate_collab "a replaced text keeps a setting that went" replace.mjs \
+  's.replace("if (!(name in wanted.attributes)) element.removeAttribute(name);", ";")' replace.test.mjs
+mutate_collab "a replaced text keeps a mark that went" replace.mjs \
+  's.replace("for (const key of keys) change[key] = null;", "")' replace.test.mjs
+mutate_collab "a replaced text keeps the old settings of a mark" replace.mjs \
+  's.replace("!(name in had.marks) || canonical(had.marks[name]) !== canonical(attrs)", "!(name in had.marks)")' replace.test.mjs
+mutate_collab "a mark under a hashed name is written again" replace.mjs \
+  's.replace("const name = markName(key);", "const name = key;")' replace.test.mjs
+mutate_collab "a replace cuts the end of a character" replace.mjs \
+  's.replace("if (isHighSurrogate(had.charCodeAt(head - 1))) head--;", "")' replace.test.mjs
+mutate_collab "a replace cuts the start of a character" replace.mjs \
+  's.replace("if (isHighSurrogate(had.charCodeAt(had.length - tail - 1))) tail--;", "").replace("if (isHighSurrogate(words.charCodeAt(words.length - tail - 1))) tail--;", "")' replace.test.mjs
+mutate_collab "a difference in the settings of a block goes unnoticed" replace.mjs \
+  's.replace("full: `${inner}${canonical(attributes)}`", "full: inner")' replace.test.mjs
+mutate_collab "blocks that moved are paired across each other" align.mjs \
+  's.replace("return longestRising(pairs);", "return pairs;")' align.test.mjs
+mutate_collab "the search for a partner has no limit" align.mjs \
+  's.replace("Math.min(olds.length, from + LOOKAHEAD)", "olds.length")' align.test.mjs
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
