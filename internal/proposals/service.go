@@ -52,7 +52,7 @@ type Applier string
 const (
 	// AppliedInEditor is a browser that applied the decisions in its editor and reports them.
 	AppliedInEditor Applier = "editor"
-	// AppliedByServer asks the server to apply them, which comes with wave SG6 (section 4.9).
+	// AppliedByServer asks the server to apply them (section 4.9).
 	AppliedByServer Applier = "server"
 	// AppliedInDraft is a browser that applied them in a private draft, where the editing service
 	// is not installed. They count once that text is shared or published, which carries them
@@ -60,26 +60,38 @@ const (
 	AppliedInDraft Applier = "draft"
 )
 
-// Decide records the decisions on a page the caller may edit. Only decisions a browser applied in
-// its editor are taken yet; who may decide is checked first, so the answer tells nobody more.
+// Decide records the decisions a browser applied in its editor, on a page the caller may edit. Who may
+// decide is checked first, so the answer tells nobody more.
 func (s *Service) Decide(ctx context.Context, c identity.Caller, pageID uuid.UUID, d Decisions, by Applier) (Counts, error) {
 	var counts Counts
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {
 			return err
 		}
-		if by == AppliedInDraft {
-			return apperr.Conflict("decisions_come_with_the_text", "Your decisions are recorded when you share or publish this text.")
-		}
 		if by != AppliedInEditor {
-			return &apperr.Error{Kind: apperr.KindInvalid, Code: "server_decisions_not_yet",
-				Message: "The server does not apply decisions yet. Accept and reject proposals in the editor."}
+			return apperr.Conflict("decisions_come_with_the_text", "Your decisions are recorded when you share or publish this text.")
 		}
 		var err error
 		counts, err = Report(ctx, tx, ReportInput{PageID: pageID, Caller: c, Decisions: d})
 		return err
 	})
 	return counts, err
+}
+
+// RequireOwn answers "not found" for a proposal that someone else made, or that is not on the page. The
+// caller must be allowed to edit the page to hear even that.
+func (s *Service) RequireOwn(ctx context.Context, c identity.Caller, pageID, id uuid.UUID) error {
+	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {
+		return err
+	}
+	standings, err := Standings(ctx, s.pool, pageID, []uuid.UUID{id})
+	if err != nil {
+		return err
+	}
+	if standing, known := standings[id]; !known || standing.Author != c.UserID {
+		return apperr.NotFound()
+	}
+	return nil
 }
 
 // AcceptedAuthors names the authors of the proposals of a page that were accepted after the
@@ -98,6 +110,15 @@ func AcceptedAuthors(ctx context.Context, q db.Querier, pageID uuid.UUID, versio
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// AcceptedUnpublished counts the proposals of a page that were accepted after its newest version: only
+// the working text holds their words.
+func AcceptedUnpublished(ctx context.Context, q db.Querier, pageID uuid.UUID) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(*) FROM page_proposals WHERE page_id = $1 AND state = 'accepted'
+		AND decided_at > COALESCE((SELECT max(created_at) FROM page_versions WHERE page_id = $1), '-infinity')`, pageID).Scan(&n)
+	return n, err
 }
 
 // Filter narrows the list of a page's proposals.

@@ -55,11 +55,13 @@ type Service struct {
 	identity *identity.Service
 	options  Options
 	client   *http.Client
+	// drafts reads and replaces shared drafts. Each request has a time limit of its own.
+	drafts *http.Client
 }
 
 // NewService creates the service.
 func NewService(pool db.Pool, perms *permissions.Service, id *identity.Service, o Options) *Service {
-	return &Service{pool: pool, perms: perms, identity: id, options: o, client: &http.Client{Timeout: recheckTimeout}}
+	return &Service{pool: pool, perms: perms, identity: id, options: o, client: &http.Client{Timeout: recheckTimeout}, drafts: &http.Client{}}
 }
 
 // Installed says whether editing together is on for this instance.
@@ -233,27 +235,82 @@ func (s *Service) State(ctx context.Context, pageID uuid.UUID) ([]byte, error) {
 	var state []byte
 	var ownWords bool
 	var base int
-	err := s.pool.QueryRow(ctx, `SELECT c.state, v.number IS NULL, COALESCE(c.base_version, 0) FROM collab_documents c
-		LEFT JOIN page_versions v ON v.page_id = c.page_id AND v.number = c.base_version AND v.title = c.title AND v.document = c.document
-		WHERE c.page_id = $1`, pageID).Scan(&state, &ownWords, &base)
+	err := s.pool.QueryRow(ctx, "SELECT c.state, "+standingOfDraft, pageID).Scan(&state, &ownWords, &base)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil || ownWords {
 		return state, err
 	}
-	on, err := s.suggestModeOn(ctx)
-	if err != nil || !on {
-		return state, err
-	}
-	shared, err := proposals.ReadShared(ctx, s.pool, pageID)
+	shared, err := s.sharedBefore(ctx, pageID, base)
 	if err != nil {
 		return nil, err
 	}
-	if shared.Document != nil && shared.BaseVersion >= base {
+	if shared.Document != nil {
 		return nil, nil
 	}
 	return state, nil
+}
+
+// standingOfDraft selects whether a shared document has words of its own, and the version it noted.
+const standingOfDraft = `v.number IS NULL, COALESCE(c.base_version, 0) FROM collab_documents c
+	LEFT JOIN page_versions v ON v.page_id = c.page_id AND v.number = c.base_version AND v.title = c.title AND v.document = c.document
+	WHERE c.page_id = $1`
+
+// sharedBefore gives the proposals people shared while the service was not installed, when they come
+// before a shared document that only repeats version base. Its document is nil when they do not.
+func (s *Service) sharedBefore(ctx context.Context, pageID uuid.UUID, base int) (proposals.SharedText, error) {
+	on, err := s.suggestModeOn(ctx)
+	if err != nil || !on {
+		return proposals.SharedText{}, err
+	}
+	shared, err := proposals.ReadShared(ctx, s.pool, pageID)
+	if err != nil {
+		return proposals.SharedText{}, err
+	}
+	if shared.Document != nil && shared.BaseVersion >= base {
+		return shared, nil
+	}
+	return proposals.SharedText{}, nil
+}
+
+// TextNow is the stored text people work on through the service: the shared document, or the proposals
+// people shared before the service was there, which the next browser fills it from. Its document
+// is nil when there is neither.
+func (s *Service) TextNow(ctx context.Context, pageID uuid.UUID) (proposals.SharedText, error) {
+	var draft proposals.SharedText
+	var ownWords bool
+	var base int
+	err := s.pool.QueryRow(ctx, "SELECT c.title, c.document, c.updated_at, "+standingOfDraft, pageID).
+		Scan(&draft.Title, &draft.Document, &draft.StoredAt, &ownWords, &base)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return proposals.SharedText{}, err
+	}
+	draft.BaseVersion = base
+	if ownWords {
+		return draft, nil
+	}
+	shared, err := s.sharedBefore(ctx, pageID, base)
+	if err != nil || shared.Document == nil {
+		return draft, err
+	}
+	text, err := s.openOnly(ctx, pageID, shared)
+	if err != nil {
+		return proposals.SharedText{}, err
+	}
+	shared.Document, err = document.Marshal(text)
+	return shared, err
+}
+
+// StoredState reads the shared document also when State leaves it out: the server decides in the
+// document that is stored, whoever fills it next (spec 105, section 4.9). Nil means none is stored.
+func (s *Service) StoredState(ctx context.Context, pageID uuid.UUID) ([]byte, error) {
+	var state []byte
+	err := s.pool.QueryRow(ctx, "SELECT state FROM collab_documents WHERE page_id = $1", pageID).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return state, err
 }
 
 // Stored is what the service sends after people typed.
@@ -268,6 +325,9 @@ type Stored struct {
 	// Snapshot is which changes the shared draft holds, empty when the service does not say
 	// (spec 106, D15).
 	Snapshot []byte `json:"snapshot"`
+	// Decision is what the server decided in this text, sealed as it gave it to the service. The store
+	// then records the decision with the text, or keeps neither (spec 105, D106).
+	Decision string `json:"decision"`
 }
 
 // notedVersion reads a noted version: a whole number of zero or more, else 0, which no
@@ -306,6 +366,9 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 	} else if err := CheckSnapshot(in.Snapshot); err != nil {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}
+	if in.Decision != "" {
+		return refusedAsText(s.storeDecision(ctx, pageID, in, doc, text))
+	}
 	if in.Authors == nil {
 		in.Authors = []uuid.UUID{}
 	}
@@ -313,7 +376,7 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 	if err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return refusedAsText(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		live, err := writeShared(ctx, tx, pageID, in, text)
 		if err != nil {
 			return err
@@ -322,9 +385,13 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 			return err
 		}
 		return proposals.FollowTogether(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
-			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(pageID),
+			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(s.pool, pageID),
 			Accepted: func(ctx context.Context, tx pgx.Tx) error { return nameAcceptedLate(ctx, tx, pageID) }})
-	})
+	}))
+}
+
+// refusedAsText answers a text whose proposals the index cannot accept as one the gate refuses.
+func refusedAsText(err error) error {
 	if errors.Is(err, proposals.ErrRefused) {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}
@@ -369,9 +436,9 @@ func (s *Service) tellLiveStored(ctx context.Context, tx pgx.Tx, pageID uuid.UUI
 }
 
 // mayEdit says whether a person may edit a page now, for binding the author of a proposal.
-func (s *Service) mayEdit(pageID uuid.UUID) func(ctx context.Context, userID uuid.UUID) (bool, error) {
+func (s *Service) mayEdit(q db.Querier, pageID uuid.UUID) func(ctx context.Context, userID uuid.UUID) (bool, error) {
 	return func(ctx context.Context, userID uuid.UUID) (bool, error) {
-		d, err := s.perms.CheckPage(ctx, s.pool, userID, pageID, permissions.PageEdit, uuid.Nil)
+		d, err := s.perms.CheckPage(ctx, q, userID, pageID, permissions.PageEdit, uuid.Nil)
 		return d.Allowed, err
 	}
 }
@@ -436,8 +503,8 @@ func (s *Service) LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID
 	if err != nil || !open {
 		return t, false, err
 	}
-	err = q.QueryRow(ctx, `SELECT title, document, COALESCE(base_version, 0), (extract(epoch FROM updated_at) * 1000)::bigint
-		FROM collab_documents WHERE page_id = $1 AND document IS NOT NULL`, pageID).Scan(&t.Title, &t.Document, &t.BaseVersion, &t.Generation)
+	err = q.QueryRow(ctx, `SELECT title, document, COALESCE(base_version, 0), (extract(epoch FROM updated_at) * 1000)::bigint, updated_at
+		FROM collab_documents WHERE page_id = $1 AND document IS NOT NULL`, pageID).Scan(&t.Title, &t.Document, &t.BaseVersion, &t.Generation, &t.StoredAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return proposals.SharedText{}, false, nil
 	}

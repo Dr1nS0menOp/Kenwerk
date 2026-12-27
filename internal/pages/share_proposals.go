@@ -58,6 +58,10 @@ type sharing struct {
 	// standings are those of every proposal the shared text holds, or the person's text or decisions
 	// name.
 	standings map[uuid.UUID]proposals.Standing
+	// byServer says that the server applied the decisions, so every one of them has to hold, and
+	// recorded is what it wrote of them, which nobody was told yet.
+	byServer bool
+	recorded *proposals.Recorded
 }
 
 // currentShared is the shared text of a page as it counts now, without what was decided since it was
@@ -203,7 +207,7 @@ func withoutDecided(ctx context.Context, q db.Querier, pageID uuid.UUID, shared 
 	if err != nil {
 		return nil, err
 	}
-	return document.Marshal(settle(text, uuid.Nil, standings))
+	return document.Marshal(proposals.Settle(text, uuid.Nil, standings))
 }
 
 // decidedHere says whether the person decided a proposal in their text.
@@ -285,6 +289,13 @@ func (h *sharing) refuseStale(ctx context.Context, q db.Querier, versionChanged 
 	}
 	authors, counts := h.leftOut()
 	settled := h.settledSince()
+	if settled == 0 && h.Generation != h.shared.Generation && h.shared.Document != nil {
+		// The person's text can be from before a proposal that was made and accepted since.
+		var err error
+		if settled, err = proposals.AcceptedUnpublished(ctx, q, h.pageID); err != nil {
+			return err
+		}
+	}
 	if len(authors) == 0 && settled == 0 {
 		return nil // nothing anyone shared or decided is at stake
 	}
@@ -309,26 +320,6 @@ func (h *sharing) refuseStale(ctx context.Context, q db.Querier, versionChanged 
 // replaces says whether the person chose to put their text in the place of the shared text of now.
 func (h *sharing) replaces() bool { return h.Over != nil && *h.Over == h.shared.Generation }
 
-// settle ends in a text the proposals of others that are no longer open: an accepted one is
-// accepted, any other goes, so a text from before does not bring them back in their names. The
-// person's own stay, because an author may propose again.
-func settle(n document.Node, person uuid.UUID, standings map[uuid.UUID]proposals.Standing) document.Node {
-	outcomes := map[string]document.Outcome{}
-	for _, p := range document.Proposals(n) {
-		if p.By == person || standings[p.ID].Open {
-			continue
-		}
-		outcomes[p.ID.String()] = document.Reject
-		if standings[p.ID].Accepted {
-			outcomes[p.ID.String()] = document.Accept
-		}
-	}
-	if len(outcomes) == 0 {
-		return n
-	}
-	return document.Decide(n, func(id string) document.Outcome { return outcomes[id] })
-}
-
 // prepare makes the text ready to be shared and gives the publish what of it readers get. Both come
 // from one text with its tasks named, so a task has one id in the version and in the shared text.
 func (h *sharing) prepare(ctx context.Context, tx pgx.Tx, w *publishing) error {
@@ -352,7 +343,7 @@ func (h *sharing) prepare(ctx context.Context, tx pgx.Tx, w *publishing) error {
 // settleMine ends in the person's text what others decided since. What is left passes the working gate
 // again, because a decision can take away the block that another proposal needs beside it.
 func (h *sharing) settleMine() error {
-	raw, err := document.Marshal(settle(h.working, h.caller.UserID, h.standings))
+	raw, err := document.Marshal(proposals.Settle(h.working, h.caller.UserID, h.standings))
 	if err != nil {
 		return err
 	}
@@ -437,7 +428,16 @@ func (s *Service) keepShared(ctx context.Context, tx pgx.Tx, h *sharing, title s
 		return err
 	}
 	next := proposals.SharedText{Generation: h.shared.Generation + 1, BaseVersion: base}
-	if len(found) > 0 {
+	keep := len(found) > 0
+	if !keep && h.byServer {
+		// A publish made a version of the rest. Here no version holds what was accepted.
+		same, err := sameAsVersion(ctx, tx, h.pageID, base, title, h.working)
+		if err != nil {
+			return err
+		}
+		keep = !same
+	}
+	if keep {
 		raw, err := document.Marshal(h.working)
 		if err != nil {
 			return err
@@ -498,10 +498,7 @@ func (s *Service) followShared(ctx context.Context, tx pgx.Tx, h *sharing, found
 	for _, p := range found {
 		touched = append(touched, p.ID)
 	}
-	if err := proposals.Hold(ctx, tx, h.pageID, touched); err != nil {
-		return err
-	}
-	if _, err := proposals.Report(ctx, tx, proposals.ReportInput{PageID: h.pageID, Caller: h.caller, Decisions: decided}); err != nil {
+	if err := s.recordShared(ctx, tx, h, decided, touched); err != nil {
 		return err
 	}
 	err := proposals.Follow(ctx, tx, proposals.Store{PageID: h.pageID, InstanceID: s.instanceID, Found: found,
@@ -517,13 +514,28 @@ func (s *Service) followShared(ctx context.Context, tx pgx.Tx, h *sharing, found
 	return err
 }
 
+// recordShared records the decisions made in a text, holding every proposal the text touches first.
+func (s *Service) recordShared(ctx context.Context, tx pgx.Tx, h *sharing, decided proposals.Decisions, touched []uuid.UUID) error {
+	if h.byServer {
+		var err error
+		h.recorded, err = proposals.DecideByServer(ctx, tx, h.pageID, h.caller, h.Decisions, touched)
+		return err
+	}
+	if err := proposals.Hold(ctx, tx, h.pageID, touched); err != nil {
+		return err
+	}
+	_, err := proposals.Report(ctx, tx, proposals.ReportInput{PageID: h.pageID, Caller: h.caller, Decisions: decided})
+	return err
+}
+
 // shareWithVersion shares the proposals of a text whose other changes became a version, and names
 // in that version whose accepted proposals it holds.
 func (s *Service) shareWithVersion(ctx context.Context, tx pgx.Tx, h *sharing, title string, version int) error {
 	if err := s.keepShared(ctx, tx, h, title, version); err != nil {
 		return err
 	}
-	if len(h.Decisions.Accept) == 0 || s.sharedDrafts == nil {
+	// What the server accepted before is in this text too, but not in one that was put over it.
+	if s.sharedDrafts == nil || h.replaces() && len(h.Decisions.Accept) == 0 {
 		return nil
 	}
 	return s.sharedDrafts.NameAccepted(ctx, tx, h.caller, h.pageID, version)
@@ -719,7 +731,7 @@ func (s *Service) draftFor(ctx context.Context, c identity.Caller, id uuid.UUID,
 		return document.Node{}, err
 	}
 	if !may.Allowed {
-		return settle(doc, c.UserID, nil), nil
+		return proposals.Settle(doc, c.UserID, nil), nil
 	}
 	if !s.together() {
 		return doc, nil // whoever publishes it is told of what changed since
@@ -728,5 +740,5 @@ func (s *Service) draftFor(ctx context.Context, c identity.Caller, id uuid.UUID,
 	if err != nil {
 		return document.Node{}, err
 	}
-	return settle(doc, c.UserID, standings), nil
+	return proposals.Settle(doc, c.UserID, standings), nil
 }

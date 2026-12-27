@@ -63,6 +63,8 @@ type act struct {
 	ids      []uuid.UUID
 	recorded []uuid.UUID
 	own      int
+	// replaced had a decision that a browser had reported, which this one took the place of.
+	replaced []uuid.UUID
 }
 
 // decided is a row of the index as a report reads it.
@@ -165,21 +167,29 @@ func Report(ctx context.Context, tx pgx.Tx, r ReportInput) (Counts, error) {
 	if err != nil {
 		return Counts{}, err
 	}
-	p := &reporting{ReportInput: r, rows: rows, space: space, authors: []uuid.UUID{}, ended: map[uuid.UUID]comments.Ending{}, acts: []*act{
-		{name: "proposal.accepted", decision: decisionAccepted, ids: r.Accept},
-		{name: "proposal.rejected", decision: decisionRejected, ids: r.Reject},
-		{name: "proposal.withdrawn", decision: decisionRejected, ids: r.Withdraw},
-	}}
+	p := newReporting(r, rows, space, AppliedInEditor)
 	for _, a := range p.acts {
 		if err := p.apply(ctx, tx, a); err != nil {
 			return Counts{}, err
 		}
 	}
-	counts := Counts{Accepted: len(p.acts[0].recorded), Rejected: len(p.acts[1].recorded), Withdrawn: len(p.acts[2].recorded)}
-	if counts == (Counts{}) {
-		return counts, nil
+	if p.counts() == (Counts{}) {
+		return Counts{}, nil
 	}
-	return counts, p.record(ctx, tx, counts)
+	return p.counts(), p.record(ctx, tx)
+}
+
+func newReporting(r ReportInput, rows map[uuid.UUID]*decided, space uuid.UUID, by Applier) *reporting {
+	return &reporting{ReportInput: r, rows: rows, space: space, by: by, authors: []uuid.UUID{}, ended: map[uuid.UUID]comments.Ending{}, acts: []*act{
+		{name: "proposal.accepted", decision: decisionAccepted, ids: r.Accept},
+		{name: "proposal.rejected", decision: decisionRejected, ids: r.Reject},
+		{name: "proposal.withdrawn", decision: decisionRejected, ids: r.Withdraw},
+	}}
+}
+
+// counts says how many decisions of each kind were recorded.
+func (p *reporting) counts() Counts {
+	return Counts{Accepted: len(p.acts[0].recorded), Rejected: len(p.acts[1].recorded), Withdrawn: len(p.acts[2].recorded)}
 }
 
 // refuseForeignWithdrawals refuses a report that withdraws a proposal of this page made by
@@ -196,9 +206,11 @@ func refuseForeignWithdrawals(rows map[uuid.UUID]*decided, withdraw []uuid.UUID,
 // reporting is one report on its way through the rows it names.
 type reporting struct {
 	ReportInput
-	rows    map[uuid.UUID]*decided
-	acts    []*act
-	space   uuid.UUID
+	rows  map[uuid.UUID]*decided
+	acts  []*act
+	space uuid.UUID
+	// by says who applies the decisions to the text, for the audit log.
+	by      Applier
 	authors []uuid.UUID
 	// ended are the proposals whose record changed after they left the text, for their threads.
 	ended map[uuid.UUID]comments.Ending
@@ -218,15 +230,20 @@ func (p *reporting) apply(ctx context.Context, tx pgx.Tx, a *act) error {
 		if !taken {
 			continue
 		}
-		a.recorded = append(a.recorded, id)
-		if row.author == p.Caller.UserID {
-			a.own++
-		}
-		if !slices.Contains(p.authors, row.author) {
-			p.authors = append(p.authors, row.author)
-		}
+		p.count(a, row)
 	}
 	return nil
+}
+
+// count notes that an act counts for a row.
+func (p *reporting) count(a *act, row *decided) {
+	a.recorded = append(a.recorded, row.id)
+	if row.author == p.Caller.UserID {
+		a.own++
+	}
+	if !slices.Contains(p.authors, row.author) {
+		p.authors = append(p.authors, row.author)
+	}
 }
 
 // lockReported reads and locks the rows of the ids a report names that belong to the page, in the
@@ -300,7 +317,8 @@ func (o outcome) write(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 
 // record lets the threads on the proposals follow, and writes the audit events of a report, one per
 // kind of decision that recorded any, and one event for other modules. They hold ids and counts, never words (spec 105, section 8).
-func (p *reporting) record(ctx context.Context, tx pgx.Tx, counts Counts) error {
+func (p *reporting) record(ctx context.Context, tx pgx.Tx) error {
+	counts := p.counts()
 	if len(p.ended) > 0 {
 		change := comments.ProposalChange{PageID: p.PageID, SpaceID: p.space, Caller: &p.Caller}
 		if err := comments.ProposalsEnded(ctx, tx, change, p.ended); err != nil {
@@ -312,7 +330,10 @@ func (p *reporting) record(ctx context.Context, tx pgx.Tx, counts Counts) error 
 			continue
 		}
 		details := map[string]any{"count": len(a.recorded), "ids": a.recorded[:min(len(a.recorded), maxAuditIDs)],
-			"own": a.own, "applied_by": string(AppliedInEditor)}
+			"own": a.own, "applied_by": string(p.by)}
+		if len(a.replaced) > 0 {
+			details["replaced_reports"] = map[string]any{"count": len(a.replaced), "ids": a.replaced[:min(len(a.replaced), maxAuditIDs)]}
+		}
 		if _, err := audit.Record(ctx, tx, p.Caller.Event(a.name, "page", p.PageID.String(), p.space.String(), details)); err != nil {
 			return err
 		}
