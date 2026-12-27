@@ -286,3 +286,24 @@ test('on a phone, a word in a table stays whole and the table scrolls', async ({
   expect(box?.height ?? 0).toBeLessThan(lineHeight * 1.5);
   expect(await scrollsSideways(page)).toBe(false);
 });
+
+test('the People screen of a space shows a role made for the instance, not Viewer', async ({
+  page,
+  browser,
+}) => {
+  const space = await newSpace(page, 'Own roles');
+  const name = unique('Contributor ');
+  const role = await page.request.post('/api/v1/admin/roles', {
+    data: { name, description: '', scope: 'space', permissions: ['space.view', 'page.create', 'page.edit'] },
+  });
+  expect(role.ok(), await role.text()).toBeTruthy();
+  const { id: roleId } = (await role.json()) as { id: string };
+  const email = `${unique('writer')}@example.com`;
+  const id = await createUser(browser, email);
+  const given = await page.request.put(`/api/v1/spaces/${space.id}/role-assignments`, {
+    data: { subject: { type: 'user', id }, roles: [roleId] },
+  });
+  expect(given.ok(), await given.text()).toBeTruthy();
+  await page.goto(`/spaces/${space.key}/people`);
+  await expect(page.getByLabel(`Role of ${email.split('@')[0]}`).locator('option:checked')).toHaveText(name);
+});
