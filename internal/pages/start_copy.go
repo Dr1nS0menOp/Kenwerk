@@ -32,7 +32,15 @@ func StartSources(ctx context.Context, q db.Querier, spaceID uuid.UUID) ([]Page,
 // HoldForStart takes the rows of every page of a space for the rest of the transaction, so no
 // publish, move or rename lands between reading a page and pairing it with its copy: such a write
 // waits, and once the start commits it meets the rule of a published space (PUB-1302).
+//
+// The space comes first, as whoever changes the tree or a file takes it before a page. Its lock also makes
+// two starts of one space, and a start and a link, take turns (PUB-1060). It lets through whoever only keeps
+// the space from being purged: a change of a file does that and then waits for its page, so a start that
+// waited for it later would wait in a circle.
 func HoldForStart(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	if err := lockTree(ctx, tx, spaceID); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, "SELECT id FROM pages WHERE space_id = $1 ORDER BY id FOR SHARE", spaceID)
 	return err
 }

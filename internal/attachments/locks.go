@@ -36,11 +36,29 @@ func (s *Service) inPlace(ctx context.Context, change func(tx pgx.Tx) error) err
 	return err
 }
 
-// holdSpaces keeps spaces from being purged until tx ends. A new row that points at a space takes the same
+// holdSpace keeps a space from being purged until tx ends. A new row that points at a space takes the same
 // lock, but only after the pages.
-func holdSpaces(ctx context.Context, tx pgx.Tx, spaceIDs ...uuid.UUID) error {
-	_, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = ANY($1) ORDER BY id FOR KEY SHARE", spaceIDs)
+func holdSpace(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR KEY SHARE", spaceID)
 	return err
+}
+
+// holdSpacesOfMove is holdSpace for both spaces of a file that moves, and takes a turn at a new one that has
+// a limit. It is done with one space before it takes the next, by id, as whoever links two spaces is.
+func holdSpacesOfMove(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) error {
+	list := []uuid.UUID{from, to}
+	slices.SortFunc(list, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	for _, id := range list {
+		if id == to && from != to {
+			if err := lockRoom(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		if err := holdSpace(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // holdPageIn locks a page until tx ends, and refuses one that is not in the space it was seen in.
@@ -77,7 +95,7 @@ func (s *Service) holdFileToGrow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (
 }
 
 func (s *Service) holdSeen(ctx context.Context, tx pgx.Tx, seen Attachment) (Attachment, error) {
-	if err := holdSpaces(ctx, tx, seen.SpaceID); err != nil {
+	if err := holdSpace(ctx, tx, seen.SpaceID); err != nil {
 		return Attachment{}, err
 	}
 	a, err := getHeld(ctx, tx, seen.ID)
@@ -98,12 +116,7 @@ func (s *Service) holdMove(ctx context.Context, tx pgx.Tx, id, target uuid.UUID)
 	if err != nil {
 		return Attachment{}, uuid.Nil, err
 	}
-	if spaceID != seen.SpaceID {
-		if err := lockRoom(ctx, tx, spaceID); err != nil {
-			return Attachment{}, uuid.Nil, err
-		}
-	}
-	if err := holdSpaces(ctx, tx, seen.SpaceID, spaceID); err != nil {
+	if err := holdSpacesOfMove(ctx, tx, seen.SpaceID, spaceID); err != nil {
 		return Attachment{}, uuid.Nil, err
 	}
 	a, err := getHeld(ctx, tx, id)
