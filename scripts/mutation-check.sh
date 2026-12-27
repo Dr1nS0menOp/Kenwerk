@@ -555,9 +555,9 @@ mutate "archived pages stay writable" internal/permissions/evaluate.go \
   's.replace("if p.Archived && !worksOnArchivedPage(in.Action) {", "if p.Archived && len(in.Action) < 0 {")' $perms
 mutate "templates open as pages" internal/permissions/evaluate.go \
   's.replace("p.Kind != KindTemplate, true)", "true, true)")' $perms
-mutate "SQL: lists show archived pages" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: lists show archived pages" internal/db/migrations/0135_office_items.sql \
   's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id", "      AND true\n      AND p.id NOT IN (SELECT h.page_id")' $perms
-mutate "SQL: templates show in lists" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: templates show in lists" internal/db/migrations/0135_office_items.sql \
   's.replace("AND p.kind <> \x27template\x27\n      AND p.kind IN (", "AND p.kind IN (\x27template\x27, ")' $perms
 mutate "a label reveals hidden pages" internal/pages/labels.go \
   's.replace("JOIN perm_listed_pages($1, $6) v ON v.page_id = l.page_id", "JOIN (SELECT $1::uuid AS u, $6::uuid[] AS c) v ON true")' $app -run TestLabelsAreCleanedAndNeverRevealHiddenPages
@@ -1181,7 +1181,7 @@ mutate "search shows a thread for editors" internal/db/migrations/0078_credentia
   's.replace("AND (NOT c.editors_only OR c.page_id IN (SELECT e.page_id FROM perm_editable_pages(u, allowed) e))", "")' $app -run TestCommentSearchFollowsTheRuleOfAComment
 mutate "search shows a comment in the trash" internal/db/migrations/0078_credential_limits.sql \
   's.replace("WHERE c.trash_item_id IS NULL AND NOT c.purged", "WHERE NOT c.purged")' $app -run TestCommentSearchFollowsTheRuleOfAComment
-mutate "an edit restriction does not count for a thread" internal/db/migrations/0125_whiteboards.sql \
+mutate "an edit restriction does not count for a thread" internal/db/migrations/0135_office_items.sql \
   's.replace("WHERE r.kind = \x27edit\x27\n        GROUP BY r.page_id", "WHERE r.kind = \x27none\x27\n        GROUP BY r.page_id")' $app -run TestCommentVisibilityAgreesWithTheCheckOnOneComment
 mutate "a reaction works on an archived page" internal/permissions/evaluate.go \
   's.replace("case ActionPageView, ActionApprovalRead, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:", "case ActionPageView, ActionApprovalRead, ActionReact, SpaceExport, SpaceAdminister, ActionPageDelete, PageArchive, RestrictionManage, AnalyticsView:")' $app -run TestAReactionChangesNothingOnAnArchivedPageOrInAnArchivedSpace
@@ -2347,11 +2347,11 @@ mutate "a request from before a change uses kept facts" internal/permissions/fac
   's.replace("\treturn gen == c.gen\n", "\treturn gen <= c.gen\n")' $perms -run TestKeptFactsEndWithTheirGenerationAndTheirAge
 mutate "a purged page leaves its reactions" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW", "CREATE TRIGGER pages_take_reactions AFTER DELETE ON pages\n    FOR EACH ROW WHEN (false)")' $app -run TestAPurgedPageLeavesNothingBehind
-mutate "a list shows a hidden page" internal/db/migrations/0125_whiteboards.sql \
+mutate "a list shows a hidden page" internal/db/migrations/0135_office_items.sql \
   's.replace("      AND p.archived_at IS NULL\n      AND p.id NOT IN (SELECT h.page_id FROM perm_hidden_pages(u) h)", "      AND p.archived_at IS NULL")' $app -run TestNoListShowsAHiddenPageOrWhatHangsOnIt
 mutate "a move out of a restricted branch needs no right to restrict" internal/pages/move.go \
   's.replace("\tif len(lost) \x3e 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {", "\tif len(lost) \x3c 0 {\n\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {")' $app -run TestNoPlaceChangeOpensAPage
-mutate "the faster list forgets the archive" internal/db/migrations/0125_whiteboards.sql \
+mutate "the faster list forgets the archive" internal/db/migrations/0135_office_items.sql \
   's.replace("      AND p.archived_at IS NULL\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "the faster hidden pages miss a group" internal/db/migrations/0040_finer_permissions.sql \
   's.replace("OR (r.subject_type = '"'"'group'"'"' AND r.subject_id IN\n                   (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = u)))))", "OR false)))")' $perms -run TestMatrixSQLAgreesWithEvaluate
@@ -2753,7 +2753,7 @@ mutate "database.edit is not split off page.edit in Go" internal/permissions/eva
   's.replace("\tDatabaseEdit:      PageEdit,\n", "")' $perms -run TestTheSplitIsTheSameInGoAndSQL
 mutate "the built-in editor cannot edit databases" internal/permissions/manage.go \
   's.replace("PostCreate, DatabaseCreate,\n\t\tDatabaseEdit, TemplatePropose},", "PostCreate, DatabaseCreate, TemplatePropose},")' $perms -run TestBuiltInRolesMatchTheTemplates
-mutate "the editable list ignores the kind" internal/db/migrations/0125_whiteboards.sql \
+mutate "the editable list ignores the kind" internal/db/migrations/0135_office_items.sql \
   's.replace("AND CASE WHEN p.kind = '"'"'database'"'"'", "AND CASE WHEN false").replace("WHEN p.kind IN (", "WHEN p.kind IN ('"'"'database'"'"', ")' $perms -run TestDatabasesAndPagesAreEditedApart
 mutate "database.edit is not split off page.edit in SQL" internal/db/migrations/0070_template_rights.sql \
   's.replace("WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', '"'"'database.edit'"'"', ", "WHEN '"'"'page.edit'"'"' THEN ARRAY['"'"'page.move_out'"'"', ")' $perms -run TestTheSplitIsTheSameInGoAndSQL
@@ -3363,9 +3363,9 @@ mutate "a never-approved page shows to readers" internal/permissions/evaluate.go
   's.replace("\tif p.ControlHidden {", "\tif false {")' $perms -run TestMatrixEvaluate
 mutate "an edit restriction does not stop an author seeing the head" internal/permissions/evaluate.go \
   's.replace("return len(in.Page.EditSubjects) == 0 || in.User.matchesAny(in.Page.EditSubjects)", "return true")' $perms -run TestMatrixEvaluate
-mutate "the visible list shows hidden controlled pages" internal/db/migrations/0125_whiteboards.sql \
+mutate "the visible list shows hidden controlled pages" internal/db/migrations/0135_office_items.sql \
   's.replace("      AND p.id NOT IN (SELECT c.page_id FROM perm_control_hidden_pages(u) c)\n", "")' $perms -run TestMatrixSQLAgreesWithEvaluate
-mutate "a withdrawn page shows to readers in SQL" internal/db/migrations/0125_whiteboards.sql \
+mutate "a withdrawn page shows to readers in SQL" internal/db/migrations/0135_office_items.sql \
   's.replace("WHERE pc.approved_version IS NULL OR pc.state_kind = \x27obsolete\x27))", "WHERE pc.approved_version IS NULL))")' $perms -run TestMatrixSQLAgreesWithEvaluate
 mutate "a change to approved content reaches readers" internal/pages/pages.go \
   's.replace("\tif controlled \x26\x26 ctl.approved() {\n\t\tworking := p", "\tif false {\n\t\tworking := p")' $app -run TestReadersSeeTheApprovedVersionWhileAChangeWaits
@@ -4348,7 +4348,7 @@ pub=./internal/publishing/
 docpkg=./internal/document/
 mutate "the managed rule lets an administrator edit" internal/permissions/evaluate.go \
   's.replace("check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished, false)", "check(LayerSpace, RuleManaged, in.Space.PairRole != PairPublished || holds(in, SpaceAdminister), false)")' $perms -run 'TestMatrixEvaluate$'
-mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: the editing list ignores the managed rule" internal/db/migrations/0135_office_items.sql \
   's.replace("      AND s.pair_role IS DISTINCT FROM \x27published\x27\n", "")' $perms -run 'TestMatrixSQLAgreesWithEvaluate$'
 mutate "a refusal in a published space does not say why" internal/permissions/service.go \
   's.replace("} else if refusedOnlyAsManaged(d) {", "} else if false \x26\x26 refusedOnlyAsManaged(d) {")' $app -run '^TestNobodyWritesAPublishedSpaceByHand$'
@@ -8133,7 +8133,7 @@ mutate "an API token opens a file in the engine" internal/officedocs/tokens.go \
 mutate "half a login opens a file in the engine" internal/officedocs/tokens.go \
   's.replace(" || p.NeedsSecondFactor {", " {")' $app -run '^TestAnAPITokenOpensNoFileInTheEngine$'
 mutate "a file in quarantine opens in the engine" internal/officedocs/tokens.go \
-  's.replace("attachments.RequireOutOfQuarantine(file); err != nil {", "attachments.RequireOutOfQuarantine(file); err != nil \x26\x26 false {")' $app -run '^TestAFileInQuarantineReachesNoEngine$'
+  's.replace("\t\treturn newest, 0, refusal\n\t}\n\tnumber,", "\t\treturn newest, 0, nil\n\t}\n\tnumber,")' $app -run '^(TestAFileInQuarantineReachesNoEngine|TestAfterARejectionTheNewestCleanVersionOpensToView)$'
 mutate "an older version opens to edit" internal/officedocs/tokens.go \
   's.replace("if in.Version != 0 {", "if false \x26\x26 in.Version != 0 {")' $app -run '^TestAnOlderVersionOpensToReadUnderANameOfItsOwn$'
 mutate "a token of the engine lives as long as its login" internal/officedocs/tokens.go \
@@ -8411,13 +8411,13 @@ mutate "everyone sees a page in the trash" internal/automation/trash.go \
   's.replace("return seen, err", "return seen || true, err")' $app -run '^TestAPageInTheTrashThatTheAccountOfTheRuleMayNotSeeIsNotNamed$'
 mutate "a page in the trash has an address" internal/automation/trash.go \
   's.replace("\"page.url\", ", "")' $app -run '^TestThereIsNoAddressToGiveForAPageInTheTrash$'
-mutate "SQL: restrictions hide nothing in the trash" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: restrictions hide nothing in the trash" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND p\.id NOT IN \(SELECT h\.page_id FROM perm_hidden_pages\(u\) h\)/, (all, before) => before)' $app -run '^TestARecipientWhoMayNotSeeThePageInTheTrashIsNotToldOfIt$|^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
-mutate "SQL: a controlled page in the trash is named" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: a controlled page in the trash is named" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND NOT EXISTS \(SELECT 1 FROM page_control pc WHERE pc\.page_id = p\.id\)/, (all, before) => before)' $app -run '^TestAControlledPageInTheTrashIsNotNamed$'
-mutate "SQL: a draft of another person in the trash is named" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: a draft of another person in the trash is named" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?) AND p\.created_by = u\)\)/, (all, before) => before + "))")' $app -run '^TestADraftOfAnotherPersonInTheTrashIsNotNamedToItsOwner$'
-mutate "SQL: the trash needs no right to view the space" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: the trash needs no right to view the space" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND p\.space_id IN \(SELECT ps\.space_id FROM perm_spaces\(u, \x27space\.view\x27, allowed\) ps\)/, (all, before) => before)' $app -run '^TestTheOwnerOfAPageThatGoesToTheTrashIsToldItsTitle$'
 mutate "a notice about a rule hangs on a page in the trash" internal/automation/run.go \
   's.replace("SELECT space_id FROM pages WHERE id = $1 AND status <> \x27trashed\x27", "SELECT space_id FROM pages WHERE id = $1")' $app -run '^TestAnInterruptedRunOfADeletedPageStillTellsItsOwner$'
@@ -8465,7 +8465,7 @@ mutate "a new member is named to anyone" internal/automation/message_pageless.go
   's.replace("return s.mayHearWords(ctx, person, m)", "return true, nil")' $app -run '^TestANewMemberIsNotNamedToAPersonWhoMayNotSeeThem$'
 mutate "a deactivated person is told of a group" internal/automation/message_pageless.go \
   's.replace("errors.Is(err, identity.ErrInvalidCredentials) {\n\t\treturn false, nil", "errors.Is(err, identity.ErrInvalidCredentials) {\n\t\terr = nil")' $app -run '^TestAChangeOfAGroupTellsNoDeactivatedPerson$'
-mutate "SQL: a restriction above is forgotten in the trash" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: a restriction above is forgotten in the trash" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_trash_notice_pages\([\s\S]*?)AND p\.id NOT IN \(SELECT h\.page_id FROM perm_hidden_pages\(u\) h\)/, (all, before) => before)' $app -run '^TestARestrictionFromAbovePersistsForAPageInTheTrash$'
 mutate "a message about a file goes to anyone who sees its page" internal/automation/actions.go \
   's.replace("if r.context.AttachmentID != nil {", "if false {")' $app -run '^(TestARefusedFileOfAWorkingVersionIsNotNamedToAReader|TestAMessageAboutAFileReadersDoNotHaveYetIsNotForThem)$'
@@ -8577,19 +8577,19 @@ mutate_web "a message with no reader says nothing" src/views/automation/run-type
 boards=./internal/document/
 mutate "an unknown kind of item is treated as a page" internal/permissions/evaluate.go \
   's.replace("p.Kind == KindTemplate || slices.Contains(knownKinds, p.Kind), true)", "p.Kind != \"\", true)")' $perms -run '^(TestEvaluateDeniesAnUnknownKind)$'
-mutate "SQL: perm_visible_pages hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: perm_visible_pages hands out a kind it does not know" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_visible_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
-mutate "SQL: perm_listed_pages hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: perm_listed_pages hands out a kind it does not know" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_listed_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
-mutate "SQL: perm_review_pages hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: perm_review_pages hands out a kind it does not know" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_review_pages\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
-mutate "SQL: perm_page_readers hands out a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: perm_page_readers hands out a kind it does not know" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_page_readers\([\s\S]*?) +AND p\.kind IN \([^)]*\)\n/, (all, before) => before + "\n")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
-mutate "SQL: an unknown kind is edited as a page" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: an unknown kind is edited as a page" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_editable_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
-mutate "SQL: perm_trash_notice_pages tells of a kind it does not know" internal/db/migrations/0125_whiteboards.sql \
-  's.replace("      AND p.kind IN (\x27page\x27, \x27post\x27, \x27folder\x27, \x27link\x27, \x27database\x27, \x27whiteboard\x27)\n      AND (p.pre_trash_status", "      AND (p.pre_trash_status")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
-mutate "SQL: an unknown kind is authored as a page" internal/db/migrations/0125_whiteboards.sql \
+mutate "SQL: perm_trash_notice_pages tells of a kind it does not know" internal/db/migrations/0135_office_items.sql \
+  's.replace("      AND p.kind IN (\x27page\x27, \x27post\x27, \x27folder\x27, \x27link\x27, \x27database\x27, \x27whiteboard\x27, \x27office\x27)\n      AND (p.pre_trash_status", "      AND (p.pre_trash_status")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
+mutate "SQL: an unknown kind is authored as a page" internal/db/migrations/0135_office_items.sql \
   's.replace(/(FUNCTION perm_control_hidden_pages\([\s\S]*?)ELSE false END/, (all, before) => before + "ELSE true END")' $perms -run '^(TestSQLFunctionsDenyAnUnknownKind)$'
 mutate "a style of a board may hold an address" internal/document/board_style.go \
   's.replace("if looksLikeAddress(value) {", "if false {")' $boards -run '^(TestTheBoardGateRefuses)$'
@@ -8608,9 +8608,9 @@ mutate "a compressed page inflates without a limit" internal/document/board.go \
 mutate "a page takes a board" internal/pages/kinds.go \
   's.replace("if kind != KindWhiteboard \x26\x26 document.HasBoard(doc) {", "if false {")' ./internal/pages/ -run '^(TestOnlyAWhiteboardTakesABoard)$'
 mutate "a whiteboard is published like a page" internal/pages/versions.go \
-  's.replace("\tif p.Kind == KindWhiteboard {\n\t\treturn p, nil, errWhiteboardText()\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+  's.replace("\tif err := errFixedText(p.Kind); err != nil {\n\t\treturn p, nil, err\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard|TestAnOfficeDocumentChangesOnlyThroughItsOwnRoutes)$'
 mutate "a whiteboard takes a draft" internal/pages/kinds.go \
-  's.replace("\tif kind == KindWhiteboard {\n\t\treturn errWhiteboardText()\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
+  's.replace("\tif err := errFixedText(kind); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard|TestAnOfficeDocumentChangesOnlyThroughItsOwnRoutes)$'
 mutate "a whiteboard is made without the drawing service" internal/pages/whiteboard.go \
   's.replace("if s.hasDrawingService == nil || !s.hasDrawingService() {", "if false {")' $app -run '^(TestAWhiteboardIsRefusedWithoutThePartTheDrawingServiceOrAFreeSpace)$'
 mutate "a whiteboard is made in a controlled space" internal/pages/whiteboard.go \
@@ -8625,7 +8625,90 @@ mutate "the read routes answer while whiteboards are off" internal/pages/whitebo
   's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestSwitchingWhiteboardsOffClosesTheirRoutesAndKeepsTheBoards)$'
 
 mutate "whiteboards are turned on while an older release runs" internal/features/experimental.go \
-  's.replace("[]string{ExperimentalWhiteboards,\n", "[]string{\n")' $app -run '^(TestWhiteboardsStayOffWhileAnOlderReleaseRuns)$'
+  's.replace("[]string{ExperimentalWhiteboards, ExperimentalOfficeDocuments,\n", "[]string{ExperimentalOfficeDocuments,\n")' $app -run '^(TestWhiteboardsStayOffWhileAnOlderReleaseRuns)$'
+
+# Office documents as a kind of item (spec 126, wave OF2).
+officefiles=./internal/officefile/
+for function in perm_visible_pages perm_listed_pages perm_page_readers perm_review_pages perm_editable_pages perm_trash_notice_pages perm_control_hidden_pages; do
+  mutate "SQL: $function forgets office documents" internal/db/migrations/0135_office_items.sql \
+    "s.replace(/(FUNCTION $function\([\s\S]*?), 'office'\)/, (all, before) => before + ')')" $perms
+done
+mutate "Evaluate does not know office documents" internal/permissions/evaluate.go \
+  's.replace(", \"office\"", "")' $perms
+mutate "the routes of office documents answer while the part is off" internal/pages/office.go \
+  's.replace("if err := s.RequireOfficePart(ctx); err != nil {", "if err := s.RequireOfficePart(ctx); err != nil \x26\x26 false {")' $app -run '^TestWhileOfficeDocumentsAreOffNothingOfThemExists$'
+mutate "an office document is made while the part is off" internal/officedocs/items.go \
+  's.replace("if err := s.pages.RequireOfficePart(ctx); err != nil {", "if err := s.pages.RequireOfficePart(ctx); err != nil \x26\x26 false {")' $app -run '^TestWhileOfficeDocumentsAreOffNothingOfThemExists$'
+mutate "an office document is copied while the part is off" internal/pages/office.go \
+  's.replace("features.ExperimentalOfficeDocuments); err != nil {", "features.ExperimentalOfficeDocuments); err != nil \x26\x26 false {")' $app -run '^TestWhileOfficeDocumentsAreOffNothingOfThemExists$'
+mutate "whoever knows its id reaches an office document" internal/pages/office.go \
+  's.replace("permissions.ActionPageView, uuid.Nil); err != nil {", "permissions.ActionPageView, uuid.Nil); err != nil \x26\x26 false {")' $app -run '^TestWhoMayNotSeeAnOfficeDocumentFindsItNowhere$'
+mutate "a route of office documents takes a page of another kind" internal/pages/office.go \
+  's.replace("FROM pages p JOIN office_items o ON o.page_id = p.id WHERE p.id = $1 AND p.kind = \x27office\x27", "FROM pages p CROSS JOIN office_items o WHERE p.id = $1")' $app -run '^TestARouteOfOfficeDocumentsKnowsNoPageOfAnotherKind$'
+mutate "anyone makes an office document" internal/pages/office.go \
+  's.replaceAll("permissions.CreatePermission(KindOffice)); err != nil {", "permissions.CreatePermission(KindOffice)); err != nil \x26\x26 false {")' $app -run '^TestMakingAnOfficeDocumentTakesTheRightAFreeSpaceAndAnEditor$'
+mutate "an office document is made in a controlled space" internal/pages/office.go \
+  's.replace("return refuseControlledSpace(ctx, q, spaceID)", "return nil")' $app -run '^(TestMakingAnOfficeDocumentTakesTheRightAFreeSpaceAndAnEditor|TestAnOfficeDocumentIsNotMovedOrCopiedIntoAControlledSpace)$'
+mutate "an office document moves into a controlled space" internal/pages/office.go \
+  's.replace("[]string{KindWhiteboard, KindOffice}", "[]string{KindWhiteboard}")' $app -run '^TestAnOfficeDocumentIsNotMovedOrCopiedIntoAControlledSpace$'
+mutate "an office document is made without an editor" internal/officedocs/items.go \
+  's.replace("if !s.HasEngine() {", "if false {")' $app -run '^TestMakingAnOfficeDocumentTakesTheRightAFreeSpaceAndAnEditor$'
+mutate "the file of an office document is changed without the right" internal/officedocs/items.go \
+  's.replace("return item, newest, s.requireChange(ctx, s.pool, c, pageID)", "return item, newest, nil").replace("if err := s.requireChange(ctx, tx, c, item.ID); err != nil {", "if err := s.requireChange(ctx, tx, c, item.ID); err != nil \x26\x26 false {")' $app -run '^TestOnlyWhoMayEditChangesTheFileOfAnOfficeDocument$'
+mutate "a restore goes over what people are typing" internal/officedocs/items.go \
+  's.replace("\t\t\treturn refuseInUse(ctx, tx, item.AttachmentID)\n", "\t\t\treturn nil\n")' $app -run '^(TestAnUploadAndARestoreWaitForNobodyWhilePeopleEdit|TestAnUploadIsRefusedWhenSomeoneStartsToEditDuringIt)$'
+mutate "a file is not what its name says" internal/officedocs/items.go \
+  's.replace("err := officefile.Check(filename, file, size)", "_ = officefile.Check\n\t\tvar err error")' $app -run '^TestAnOfficeDocumentTakesOnlyAFileThatIsWhatItsNameSays$'
+mutate "an office document changes its format" internal/officedocs/items.go \
+  's.replace("officefile.ExtensionOf(filename) != extension {", "false \x26\x26 officefile.ExtensionOf(filename) != extension {")' $app -run '^TestAnOfficeDocumentTakesOnlyAFileThatIsWhatItsNameSays$'
+mutate "a refused file of a new item stays behind" internal/officedocs/items.go \
+  's.replace("errors.Join(err, s.files.Discard(ctx, item.File))", "err")' $app -run '^TestAnOfficeDocumentTakesOnlyAFileThatIsWhatItsNameSays$'
+mutate "a restore brings back what the scanner rejected" internal/attachments/office.go \
+  's.replace("if err := RequireOutOfQuarantine(chosen); err != nil {", "if err := RequireOutOfQuarantine(chosen); err != nil \x26\x26 false {")' $app -run '^TestAnUploadAndARestoreWaitForNobodyWhilePeopleEdit$'
+mutate "the routes for files change an office document" internal/attachments/office.go \
+  's.replace("\tif isItem {", "\tif false \x26\x26 isItem {")' $app -run '^TestAnOfficeDocumentChangesOnlyThroughItsOwnRoutes$'
+mutate "comments open on an office document" internal/pages/look.go \
+  's.replace("if p.Kind == KindOffice \x26\x26 !closed {", "if false {")' $app -run '^TestAnOfficeDocumentChangesOnlyThroughItsOwnRoutes$'
+mutate "an office document becomes a page" internal/pages/kinds.go \
+  's.replace("\tif p.Kind == KindOffice {", "\tif false \x26\x26 p.Kind == KindOffice {")' $app -run '^TestAnOfficeDocumentChangesOnlyThroughItsOwnRoutes$'
+mutate "an office document becomes a template" internal/templates/templates.go \
+  's.replace("if detail.Kind == pages.KindOffice {", "if false {")' $app -run '^TestAnOfficeDocumentIsNotMovedOrCopiedIntoAControlledSpace$'
+mutate "every save makes a version" internal/officedocs/versions.go \
+  's.replace("\treturn unfinished, err", "\treturn false, err")' $app -run '^TestTheSavesOfOneSittingAreOneVersion$'
+mutate "a version someone asked for is replaced" internal/officedocs/versions.go \
+  's.replace("return c != SaveAutomatic", "return false")' $app -run '^TestTheSavesOfOneSittingAreOneVersion$'
+mutate "a sitting lasts for ever" internal/officedocs/versions.go \
+  's.replace("sittingLasts = 30 * time.Minute", "sittingLasts = 30 * time.Hour")' $app -run '^TestASittingEndsByItself$'
+mutate "the next sitting goes into the version of the one before" internal/officedocs/tokens.go \
+  's.replace("[]string{dropLeftLockSQL, finishLeftSQL}", "[]string{dropLeftLockSQL}")' $app -run '^TestASittingEndsByItself$'
+mutate "a new session goes into the version of the one before" internal/officedocs/versions.go \
+  's.replace("AND number = $2 AND file_id = $3", "AND number = $2 AND $3::uuid IS NOT NULL")' $app -run '^TestASittingEndsByItself$'
+mutate "a save hides what the scanner rejected" internal/officedocs/versions.go \
+  's.replace("if newest.Quarantine == attachments.QuarantineRejected {", "if false {")' $app -run '^TestASittingEndsByItself$'
+mutate "a reader counts as someone who worked on a version" internal/officedocs/versions.go \
+  's.replace("AND mode = \x27edit\x27 AND joined_at IS NOT NULL", "AND joined_at IS NOT NULL")' $app -run '^TestAVersionNamesEveryoneWhoWorkedOnIt$'
+mutate "bytes that a save replaced stay behind" internal/attachments/office.go \
+  's.replace("forgetObject(ctx, tx, newest.ID, newest.key); err != nil {", "error(nil); err != nil {")' $app -run '^TestTheSavesOfOneSittingAreOneVersion$'
+mutate "a file that replaces another skips the scanner" internal/attachments/office.go \
+  's.replace("quarantineNew(ctx, tx, newest.ID, in.key); err != nil {", "error(nil); err != nil {")' $app -run '^TestAFileThatReplacesAnotherWaitsForTheScannerAnew$'
+mutate "loading a page again counts as another file" internal/officedocs/tokens.go \
+  's.replace("AND tab_id = $4 AND NOT closing", "AND false AND tab_id = $4 AND NOT closing")' $app -run '^TestLoadingATabAgainReplacesItsTokenAndCostsNoOtherTab$'
+mutate "a tab lets the token of another file go" internal/officedocs/tokens.go \
+  's.replace("session_id = $2 AND attachment_id = $3 AND tab_id", "session_id = $2 AND $3::uuid IS NOT NULL AND tab_id")' $app -run '^TestAnotherTabFileLoginOrPersonKeepsItsToken$'
+mutate "a tab lets the token of another login go" internal/officedocs/tokens.go \
+  's.replace("AND session_id = $2 AND attachment_id = $3 AND tab_id", "AND $2::uuid IS NOT NULL AND attachment_id = $3 AND tab_id")' $app -run '^TestAnotherTabFileLoginOrPersonKeepsItsToken$'
+mutate "trashing leaves an office document open" internal/pages/tree.go \
+  's.replace("s.endOfficeSessions(ctx, tx, c, tree); err != nil {", "error(nil); err != nil {")' $app -run '^TestTrashingAnOfficeDocumentEndsItsSessionAndRestoringKeepsItsFile$'
+mutate "a copy takes the version the scanner rejected" internal/attachments/office.go \
+  's.replace("AND q.state IS DISTINCT FROM \x27rejected\x27", "")' $app -run '^TestACopyAndAMoveKeepAnOfficeDocumentWhole$'
+mutate "a rename loses the words of an office document" internal/pages/office.go \
+  's.replace("\tif p.Kind != KindOffice {\n\t\treturn document.Text(doc), nil\n\t}", "\tif true {\n\t\treturn document.Text(doc), nil\n\t}")' $app -run '^TestTheWordsOfAnOfficeDocumentAreFoundAndFollowItsFile$'
+mutate "the pass over the texts loses the words of an office document" internal/pages/search_text.go \
+  's.replace("if officeWords != nil {", "if false \x26\x26 officeWords != nil {")' $app -run '^TestThePassOverTheTextsKeepsTheWordsOfOfficeDocuments$'
+mutate "a save takes the page after the file" internal/attachments/office.go \
+  's.replace("\tif hooks.Hold != nil {", "\tif false \x26\x26 hooks.Hold != nil {")' $app -run '^TestASaveNeverLocksItselfAgainstWhatElseHappensToTheItem$'
+mutate "an archive is read without a limit" internal/officefile/words.go \
+  's.replace("maxUnpackedBytes int64 = 50 \x3c\x3c 20", "maxUnpackedBytes int64 = 1 \x3c\x3c 40")' $officefiles
 mutate "a saved block holds a board" internal/savedblocks/savedblocks.go \
   's.replace("document.NormalizeText(raw)", "document.Normalize(raw)")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a board of any size is read" internal/document/board.go \
@@ -8751,7 +8834,7 @@ mutate "the drawing service of the administration does not count" internal/app/a
 mutate "a drawing is read for who cannot make a board" internal/pages/pages.go \
   's.replace("if in.Kind == KindWhiteboard \x26\x26 in.Drawing != \"\" {", "if false {")' $app -run '^(TestWhoCannotMakeAWhiteboardIsToldBeforeTheDrawingIsRead)$'
 mutate "a bundle puts a whiteboard under control" internal/pages/whiteboard.go \
-  's.replace("if board {", "if false {")' $app -run '^(TestABundleCannotPutAWhiteboardUnderDocumentControl)$'
+  's.replace("if holds {", "if false {")' $app -run '^(TestABundleCannotPutAWhiteboardUnderDocumentControl)$'
 mutate "an opened page of a request loses its kind" internal/sharing/sharing.go \
   's.replace("open := page\n", "open := permissions.PageFacts{ID: page.ID, Status: page.Status, CreatedBy: page.CreatedBy}\n")' $app -run '^(TestAllowingAccessNamesEveryLevelAndNeedsThemAll)$'
 mutate "an archived page of a request offers a grant on the space" internal/sharing/sharing.go \

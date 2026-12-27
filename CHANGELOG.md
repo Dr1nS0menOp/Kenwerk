@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Prepared: slides, documents and spreadsheets as items in a space (spec 126, wave OF2)
+- The server now knows office documents as items in the tree, with the permissions, trash, copy, move, search and versions of a page. Nothing of it can be seen or used yet: the part cannot be turned on until its screens and its editor are there, and every address of it answers "not found"
+- Upgrade impact: one new table for these items and one for their versions, and an index on the pages that is built while people keep working. The permission functions of the database are replaced in one step. A node of the version before keeps working during the upgrade
+
 ### Fixed: what a walk through the screens found (wave FX41)
 - **People of a space** shows someone who holds a role made for this installation with the name of that role. It said Viewer
 - **Moving several pages** to another space no longer keeps a parent chosen in the first space, which made every move fail

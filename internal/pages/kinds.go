@@ -36,6 +36,9 @@ func checkDocumentKind(kind string, doc document.Node) error {
 	if err := checkBoardKind(kind, doc); err != nil {
 		return err
 	}
+	if err := checkOfficeKind(kind, doc); err != nil {
+		return err
+	}
 	// A value of a template is filled in when a page is made; a leftover must never reach
 	// a draft or a reader (spec 074, TPL-211).
 	if kind != KindTemplate && document.HasTemplateValues(doc) {
@@ -68,10 +71,10 @@ func checkBoardKind(kind string, doc document.Node) error {
 	return nil
 }
 
-// checkDraftKind is checkDocumentKind for a draft, which a whiteboard does not have.
+// checkDraftKind is checkDocumentKind for a draft, which a whiteboard and an office item do not have.
 func checkDraftKind(kind string, doc document.Node) error {
-	if kind == KindWhiteboard {
-		return errWhiteboardText()
+	if err := errFixedText(kind); err != nil {
+		return err
 	}
 	return checkDocumentKind(kind, doc)
 }
@@ -133,6 +136,9 @@ func (s *Service) checkKindChange(ctx context.Context, tx pgx.Tx, p Page, kind s
 	}
 	if p.Kind == KindWhiteboard {
 		return apperr.Conflict("whiteboard", "A whiteboard stays a whiteboard.")
+	}
+	if p.Kind == KindOffice {
+		return apperr.Conflict("office_item", "An office document stays an office document.")
 	}
 	if kind == KindFolder {
 		home, err := isHomePage(ctx, tx, p)

@@ -337,7 +337,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// A message for the administrators goes only while account mail can (spec 107, D6).
 	a.contact = contact.NewService(a.pools, a.identity, contactMailer{keyring: a.keyring, ready: a.identity.MailReady})
 	a.alerts = alerts.NewService(a.pools, a.identity, alertMailer{keyring: a.keyring, ready: a.identity.MailReady}, cfg.PublicOrigin()+"/admin")
-	a.office = officedocs.NewService(officedocs.Deps{Pool: a.pools, Perms: a.perms, Identity: a.identity, Files: a.attach, Settings: a.settings, Log: log})
+	a.office = officedocs.NewService(officedocs.Deps{Pool: a.pools, Perms: a.perms, Identity: a.identity, Files: a.attach, Pages: a.pages,
+		Settings: a.settings, Log: log})
+	a.pages.SetOfficeSessions(a.office)
 	a.sharing = sharing.NewService(a.pools, a.perms, a.identity, a.settings, a.notify, a.spaces)
 	a.search = search.NewService(a.pools)
 	a.analytics = analytics.NewService(a.pools, a.perms, a.features)
@@ -993,6 +995,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "purge-pending-actions", Every: 5 * time.Minute, Run: a.pending.Purge},
 		// The tokens and sessions of files that were open in the office engine (spec 126).
 		{Name: "purge-office-tokens", Every: 10 * time.Minute, Run: a.office.Purge},
+		// The words of office documents, for search (spec 126, D57).
+		{Name: "read-office-words", Every: time.Minute, Run: a.office.ReadWords},
 		{Name: "end-expired-accounts", Every: 10 * time.Minute, Run: a.identity.EndExpiredAccounts},
 		{Name: "purge-outbox", Every: time.Hour, Run: func(ctx context.Context) error {
 			return outbox.PurgePublished(ctx, a.pools, 7*24*time.Hour)

@@ -80,6 +80,9 @@ var neverRoutes = []neverGroup{
 	{"Editing together runs in the browser; an assistant changes a page with update_page.", []string{
 		"GET /api/v1/pages/{id}/collab",
 	}},
+	{"The office editor runs in the browser; an assistant changes an office document with upload_office_version.", []string{
+		"POST /api/v1/office/items/{id}/session", "DELETE /api/v1/office/items/{id}/session",
+	}},
 	{"Connecting an app and ending a connection are the person's own steps, in the browser: a connection that could make or end connections could outlive its own end.", []string{
 		"GET /api/v1/oauth/consent", "POST /api/v1/oauth/consent", "GET /api/v1/me/connected-apps",
 		"DELETE /api/v1/me/connected-apps/{id}", "GET /api/v1/admin/assistants/clients", "POST /api/v1/admin/assistants/clients",

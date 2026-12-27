@@ -821,6 +821,9 @@ func (s *Service) FromPage(ctx context.Context, c identity.Caller, pageID uuid.U
 	if err != nil {
 		return Template{}, err
 	}
+	if detail.Kind == pages.KindOffice {
+		return Template{}, apperr.Conflict("office_item", "An office document cannot be a template.")
+	}
 	in := Input{Name: name, Labels: detail.Labels, Document: detail.Document}
 	if strings.TrimSpace(in.Name) == "" {
 		in.Name = detail.Title

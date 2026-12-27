@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/officefile"
 )
 
 // stampLayout keeps the microseconds the database keeps, so two versions never share a stamp.
@@ -45,6 +46,13 @@ func (s *Service) Info(ctx context.Context, call *Call) (Info, error) {
 		return Info{}, err
 	}
 	f := call.file
+	title, isItem, err := s.pages.OfficeTitle(ctx, f.PageID)
+	if err != nil {
+		return Info{}, err
+	}
+	if isItem {
+		f.Filename = fileNameOf(title, officefile.ExtensionOf(f.Filename))
+	}
 	return Info{Filename: f.Filename, OwnerID: f.CreatedBy, Size: f.Size, Version: f.Version, StoredAt: f.StoredAt,
 		UserID: call.person.ID, UserName: call.person.DisplayName, MayEdit: mayEdit}, nil
 }

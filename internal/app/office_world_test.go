@@ -44,6 +44,16 @@ func newOfficeWorld(t *testing.T) *officeWorld {
 
 func officeWorldOn(e *env) *officeWorld {
 	e.t.Helper()
+	w := engineOn(e)
+	w.owner, w.editor, w.viewer, w.space = e.team("OFF")
+	w.page = w.owner.page(w.space, nil, "Plans", "x")
+	w.file = w.owner.file(w.page, "plan.docx", "first")
+	return w
+}
+
+// engineOn puts a stand-in engine in force on an installation, without a file to open.
+func engineOn(e *env) *officeWorld {
+	e.t.Helper()
 	w := &officeWorld{env: e, engine: testutil.NewOfficeEngine(e.t), listener: httptest.NewServer(e.app.EngineHandler())}
 	e.t.Cleanup(w.listener.Close)
 	host, err := url.Parse(engineHost)
@@ -55,9 +65,6 @@ func officeWorldOn(e *env) *officeWorld {
 		e.t.Fatal(err)
 	}
 	e.app.Office().UseEngine(adapter)
-	w.owner, w.editor, w.viewer, w.space = e.team("OFF")
-	w.page = w.owner.page(w.space, nil, "Plans", "x")
-	w.file = w.owner.file(w.page, "plan.docx", "first")
 	return w
 }
 

@@ -87,8 +87,8 @@ The MCP tools, by the granular scope of the routes they call:
 
 | Tools | Granular scope |
 |---|---|
-| `get_page`, `get_page_version`, `search`, `list_page_versions`, `compare_versions`, `recent_pages`, `feed`, `read_whiteboard` | `page:read` |
-| `create_page`, `rename_page`, `move_page`, `copy_page`, `restore_version` | `page:write` |
+| `get_page`, `get_page_version`, `search`, `list_page_versions`, `compare_versions`, `recent_pages`, `feed`, `read_whiteboard`, `read_office_document`, `list_office_versions` | `page:read` |
+| `create_page`, `rename_page`, `move_page`, `copy_page`, `restore_version`, `create_office_document`, `upload_office_version` | `page:write` |
 | `update_page` | `page:read`, `page:write` |
 | `delete_page`, `archive_page` | `page:delete` |
 | `list_comments` / `add_comment`, `resolve_comment`, `reopen_comment` / `delete_comment` | `comment:read` / `comment:write` / `comment:delete` |
@@ -492,6 +492,12 @@ Decided on the product owner's behalf on 2026-12-25 while building TK4, may be o
 - **D97. A switch of style recomputes the style switched to from the one left.** Granular choices that fit no classic scope are dropped, with the muted line; going back to Granular starts from the classic ticks.
 - **D98. The screens of tokens and of consent read `GET /scopes` once per visit** (section 13 budgets the dialog only). It reads nothing from the database.
 - **D99. The dialog Create token is the wide one in both styles,** so it does not change size when the style changes.
+
+**From wave OF2 (2026-12-27), office documents as items (spec 126, section 11):**
+
+- **D160. An office item is reached with the page scopes.** The four reads (`GET /office/items/{id}`, `.../file`, `.../text` and `.../versions`) need `page:read`; making an item, uploading a version and restoring one need `page:write`. The item is a page in the tree like a whiteboard (D55), its text is its file, and its history, move and restrictions are already reached with the page scopes. Downloading its file is reading, as in D56. Asking `attachment:read` as well would let a token read the words of an item and not the document they come from.
+- **D161. A token cannot open the office editor.** `POST` and `DELETE /office/items/{id}/session` are `scope:none` and need a login: the answer holds a token for the editor that lives as long as the login and is tied to it, so a credential has nothing to tie it to. An assistant or a script changes a document by uploading a version.
+- **D162. Four MCP tools name these routes:** `create_office_document`, `read_office_document` (what the item is, and its words), `list_office_versions` and `upload_office_version`. No tool gives the bytes of a file; the route does.
 
 ## Questions for the product owner
 1. **Is "classic" today's thirteen scopes (`content:read` and so on), or should it be fewer and broader, such as read, write and admin?** Recommendation: today's thirteen (D1). They are already the broad style, every existing token keeps its exact meaning, and a smaller set cannot represent today's tokens without changing what they reach. The four words read, write, export and admin keep working for old tokens.

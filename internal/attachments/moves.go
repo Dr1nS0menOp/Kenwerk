@@ -45,6 +45,11 @@ func (s *Service) Move(ctx context.Context, c identity.Caller, id, target uuid.U
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, target, permissions.AttachmentAdd, uuid.Nil); err != nil {
 			return err
 		}
+		for _, page := range []uuid.UUID{a.PageID, target} {
+			if err := refuseOfficeItem(ctx, tx, page); err != nil {
+				return err
+			}
+		}
 		if target == a.PageID {
 			return errSamePage()
 		}

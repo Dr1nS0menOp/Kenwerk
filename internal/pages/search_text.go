@@ -69,8 +69,9 @@ func refreshEntries(ctx context.Context, tx pgx.Tx, readers, working []search.Bo
 // entryTexts reads, for each page, the text of the version readers see and, for a controlled
 // page whose working version is ahead of it, the text of that version.
 func entryTexts(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (readers, working []search.Body, err error) {
-	rows, err := tx.Query(ctx, `SELECT p.id, v.document, w.document
+	rows, err := tx.Query(ctx, `SELECT p.id, v.document, w.document, o.words
 		FROM pages p
+		LEFT JOIN office_items o ON o.page_id = p.id
 		JOIN page_versions v ON v.page_id = p.id AND v.number = p.current_version
 		LEFT JOIN page_control pc ON pc.page_id = p.id AND pc.head_version > p.current_version
 		LEFT JOIN page_versions w ON w.page_id = p.id AND w.number = pc.head_version
@@ -82,8 +83,13 @@ func entryTexts(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (readers, worki
 	for rows.Next() {
 		var id uuid.UUID
 		var current, head []byte
-		if err := rows.Scan(&id, &current, &head); err != nil {
+		var officeWords *string
+		if err := rows.Scan(&id, &current, &head, &officeWords); err != nil {
 			return nil, nil, err
+		}
+		if officeWords != nil {
+			readers = append(readers, search.Body{PageID: id, Text: *officeWords})
+			continue
 		}
 		if readers, err = withText(readers, id, current); err != nil {
 			return nil, nil, err

@@ -362,9 +362,9 @@ func (s *Service) openPublish(ctx context.Context, tx pgx.Tx, w *publishing) (Pa
 	if err != nil {
 		return p, nil, err
 	}
-	// A whiteboard has no text to publish, nor proposals to share with one.
-	if p.Kind == KindWhiteboard {
-		return p, nil, errWhiteboardText()
+	// A whiteboard and an office item have no text to publish, nor proposals to share with one.
+	if err := errFixedText(p.Kind); err != nil {
+		return p, nil, err
 	}
 	share, err := s.openSharing(ctx, tx, w)
 	if err != nil {
