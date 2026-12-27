@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pagePath } from '../addresses';
+import { pagePath, spacePath } from '../addresses';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +12,7 @@ import {
   type PageRef,
   type PageSummary,
   type Me,
+  type Space,
   type TreeNode,
 } from '../api';
 import { Link, navigate } from '../router';
@@ -394,6 +395,10 @@ export function DeleteDialog({ page, onClose }: { page: PageSummary; onClose: ()
     queryFn: () => api.get<{ pages: PageRef[] }>(`/pages/${page.id}/used-by`),
     staleTime: 0,
   });
+  const space = useQuery({
+    queryKey: ['space-id', page.space_id],
+    queryFn: () => api.get<Space>(`/spaces/${page.space_id}`),
+  });
   const refresh = () => client.invalidateQueries({ queryKey: ['tree', page.space_id] });
   const undo = async () => {
     try {
@@ -410,7 +415,8 @@ export function DeleteDialog({ page, onClose }: { page: PageSummary; onClose: ()
       await refresh();
       client.removeQueries({ queryKey: ['page', page.id] });
       onClose();
-      navigate(page.parent_id ? pagePath(page.parent_id) : '/');
+      const above = space.data ? spacePath(space.data.key) : '/';
+      navigate(page.parent_id ? pagePath(page.parent_id) : above);
       toast({
         message: t('page.deleted', { title: pageTitle(t, page.title) }),
         action: { label: t('page.undo'), run: () => void undo() },
