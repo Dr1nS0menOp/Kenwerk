@@ -206,10 +206,16 @@ func TestWriteWithAnAIMakesAnUnpublishedPageOnlyItsPersonSees(t *testing.T) {
 	if page := w.ann.ok("GET", "/api/v1/pages/"+id, nil); page["written_with"] != nil {
 		t.Fatalf("a published page still says who wrote it: %v", page["written_with"])
 	}
+}
+
+func TestTheAuditLogOfAWrittenPageHoldsNoText(t *testing.T) {
+	w := newAIWorld(t)
+	chosen := w.ann.page(w.space, nil, "Budget", "Numbers of the year")
+	w.ann.want(http.StatusOK, "POST", aiWriteRoute, w.request(chosen))
 	if n := w.e.auditActions("ai.request_started") + w.e.auditActions("ai.request"); n != 2 {
 		t.Fatalf("%d audit event(s), want 2", n)
 	}
-	log := w.e.scalar("SELECT coalesce(string_agg(payload::text, ' '), '') FROM audit_entries WHERE action LIKE 'ai.%'")
+	log :=w.e.scalar("SELECT coalesce(string_agg(payload::text, ' '), '') FROM audit_entries WHERE action LIKE 'ai.%'")
 	for _, text := range []string{"Write the plan", "Numbers", "First step", "Release plan"} {
 		if strings.Contains(log, text) {
 			t.Errorf("the audit log holds %q", text)
