@@ -36,7 +36,7 @@ function CompanyHome({ pageId }: { pageId: string }) {
         <Link href="/?personal=1">{t('home.yourStart')}</Link>
       </p>
       <h1>{pageTitle(t, q.data.title)}</h1>
-      <DocumentView document={q.data.document} />
+      <DocumentView document={q.data.document} rulesOf={pageId} />
     </>
   );
 }

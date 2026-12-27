@@ -451,33 +451,6 @@ func (s *Service) forViewers(ctx context.Context, c identity.Caller, rules []Rul
 	return nil
 }
 
-// Manual lists the rules someone can start by hand on a page, for the More menu.
-func (s *Service) Manual(ctx context.Context, c identity.Caller, pageID uuid.UUID) ([]Rule, error) {
-	if err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, pageID, permissions.ActionPageView, uuid.Nil); err != nil {
-		return nil, err
-	}
-	rows, err := s.Pool.Query(ctx, "SELECT "+ruleColumns+`WHERE r.enabled AND r.trigger = $1 AND r.paused_at IS NULL
-		AND (r.space_id IS NULL OR r.space_id = (SELECT space_id FROM pages WHERE id = $2)) ORDER BY r.name`, TriggerManual, pageID)
-	if err != nil {
-		return nil, err
-	}
-	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Rule, error) { return scanRule(row) })
-	if err != nil {
-		return nil, err
-	}
-	var space uuid.UUID
-	if err := s.Pool.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", pageID).Scan(&space); err != nil {
-		return nil, err
-	}
-	out := []Rule{}
-	for _, r := range list {
-		if r.Definition.reaches(&space) {
-			out = append(out, r)
-		}
-	}
-	return out, nil
-}
-
 func (s *Service) account(ctx context.Context, c identity.Caller, in Input) (uuid.UUID, error) {
 	if in.AccountID == nil || *in.AccountID == c.UserID {
 		return c.UserID, nil

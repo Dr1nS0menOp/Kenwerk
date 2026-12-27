@@ -62,6 +62,12 @@ func TestEveryAttributeThatHoldsAnIDIsListed(t *testing.T) {
 			if rule.kind == settingText || rule.kind == settingList {
 				continue // words and lists of words, such as labels, a heading or a person
 			}
+			if rule.kind == settingID {
+				if slices.Contains(single, key) {
+					t.Errorf("dynamic %s: DynamicPageSettings names %q, which is no page", kind, key)
+				}
+				continue
+			}
 			if got := CleanSettings(kind, map[string]any{key: id}); got[key] == id && !slices.Contains(single, key) {
 				t.Errorf("dynamic %s keeps a page in %q, which DynamicPageSettings does not name", kind, key)
 			}

@@ -25,6 +25,7 @@ import { readRecentItems, rememberItem, usePerson } from '../../personal';
 import { usePreferences } from '../../preferences';
 import { navigate } from '../../router';
 import { CommentHighlights, refreshHighlights, type Highlight } from '../comments/anchor';
+import { useButtonChoice } from '../rule-press';
 import { useCopy, useToast } from '../toast';
 import { ErrorNote } from '../ui';
 import type { ShownImage } from '../viewers';
@@ -45,6 +46,7 @@ import { EmojiPicker } from './emoji-picker';
 import { SavedBlocksDialog, savedBlockItem, useSavedBlocks } from './saved-blocks';
 import { DescribeDialog, imagesWithoutWords } from './selection-tools';
 import { DrawingDialog, showNewVersion, type DrawingFile } from './drawing';
+import { RULE_BUTTON, RuleButtonPage } from './dynamic/rule-button';
 import { BlockHandle, useBlockTracking } from './block-handle';
 import { useCodeColours } from './code';
 import { documentExtensions, knownBlockType, type TaskToggle } from './extensions';
@@ -180,6 +182,7 @@ export function DocumentView({
   onView,
   checkLinks,
   pageId,
+  rulesOf,
   language,
 }: {
   document: Json;
@@ -195,6 +198,8 @@ export function DocumentView({
   checkLinks?: boolean;
   /** The published page shown, so that a link to a page that does not exist yet can start it. */
   pageId?: string;
+  /** The page whose rules the buttons in the text start; without it they are not drawn (spec 121, D204). */
+  rulesOf?: string;
   /** What the text is written in, for screen readers and hyphenation. */
   language?: string;
 }) {
@@ -305,7 +310,9 @@ export function DocumentView({
         if ((e.key === 'Enter' || e.key === ' ') && openMark(e.target as HTMLElement)) e.preventDefault();
       }}
     >
-      <EditorContent editor={editor} />
+      <RuleButtonPage.Provider value={rulesOf ?? null}>
+        <EditorContent editor={editor} />
+      </RuleButtonPage.Provider>
     </div>
   );
 }
@@ -476,6 +483,11 @@ export function DocumentEditor({
   useEffect(() => {
     offeredNow.current = capabilities;
   }, [capabilities]);
+  // A template has no page to ask about, and a page takes no first button during an upgrade (spec
+  // 121, D198 and D206). A node of the previous release does not say, which counts as "not now".
+  const choice = useButtonChoice(inTemplate || !capabilities.automation ? null : pageId).data;
+  const takesRuleButton = useRef(false);
+  takesRuleButton.current = choice?.automation === true && choice.held === false;
   const [templateItem, setTemplateItem] = useState<TemplateItemKind | null>(null);
   const valueChoices = useRef(templateValues);
   valueChoices.current = templateValues;
@@ -484,7 +496,9 @@ export function DocumentEditor({
   // The slash menu and the insert dialog offer the same entries (EDT-184).
   const insertable = useRef(() => [] as InsertItem[]);
   insertable.current = () => [
-    ...offered(INSERT_ITEMS, offeredNow.current),
+    ...offered(INSERT_ITEMS, offeredNow.current).filter(
+      (item) => item.id !== `block_${RULE_BUTTON}` || takesRuleButton.current,
+    ),
     ...(inTemplate ? TEMPLATE_ITEMS : []),
     ...(inTemplate && valueChoices.current ? [TEMPLATE_VALUE_ITEM] : []),
     ...(inTemplate && conditionScope.current ? [TEMPLATE_SECTION_ITEM] : []),

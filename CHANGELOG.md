@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### New: a button in the text that runs a rule (spec 121, wave AU12)
+- With automation on, a page can hold a button that runs an automation rule. Choose **Rule button** in the insert menu, choose a rule that starts by hand, and give the button its words. Everyone who can see the page and may start the rule sees the button, with the name of the rule beside it. A message says whether the rule ran, did nothing or failed. A double click runs it once
+- The rule runs with the rights of its own account, as before. While it is off, paused, gone or not for this space, readers see nothing and the writer sees why. Public sites, exports, print, versions and text shown on another page have no button
+- **More**, **Run a rule** now also says what became of the rule. It said that the rule was running when automation was off for the space, or when the rule had reached its limit
+- API: `POST /rules/{id}/run` takes an optional `press`, an id that makes a repeated request one run, and answers with the run and its state. `GET /rules/{id}/runs/{run}/outcome` tells the person who started a run what became of it. Someone who may not manage a rule now gets `404` for a rule that is off or that they may not start, where it was `409` or `403`
+- Upgrade impact: none to do. While nodes of the previous release still run, a page cannot get its first button. After going back to the previous release, a page with a button can be read, but not saved until the button is removed
+
 ### The editing service accepts one spelling of a page id (wave FX48)
 - **Editing together:** the editing service accepts the id of a page only as Kenwerk writes it, and refuses a connection that spells it in another way. The editor always sends that spelling, so nothing you use changes
 - Upgrade impact: none

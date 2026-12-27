@@ -11,6 +11,7 @@ import { TimelineChart } from '../../chart';
 import { ErrorNote } from '../../ui';
 import { contentsOf, jumpToHeading, type Heading } from '../outline';
 import { matchesPattern, sectionOf, timelineOf } from './kinds';
+import { RULE_BUTTON, RuleButtonWriting } from './rule-button';
 
 type Settings = Record<string, unknown>;
 
@@ -148,6 +149,8 @@ export function Local({ kind, settings, content }: { kind: string; settings: Set
       return <CreateFromTemplate settings={settings} />;
     case 'timeline':
       return <Timeline settings={settings} />;
+    case RULE_BUTTON:
+      return <RuleButtonWriting settings={settings} />;
   }
   return (
     <a

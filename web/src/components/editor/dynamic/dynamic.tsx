@@ -7,14 +7,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Node as DocumentNode } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { api, type Json } from '../../../api';
-import { readPagePath } from '../../../addresses';
-import { useLocation } from '../../../router';
-import { useCurrentSpace } from '../../current-space';
 import { IconSliders } from '../../icons';
 import { Dialog, ErrorNote, Field, Loading } from '../../ui';
 import { Answer, type BlockAnswer } from './answers';
 import { DYNAMIC_KINDS, linesFromText, listFromText, LOCAL_KINDS, type SettingField } from './kinds';
 import { Local } from './local';
+import { usePageId } from './page-id';
+import { RULE_BUTTON, RuleButtonBlock, RuleField } from './rule-button';
 
 const NEAR_SCREEN = '300px';
 const TYPING_PAUSE_MS = 300;
@@ -22,17 +21,6 @@ const SETTINGS_ICON_SIZE = 16;
 const LINES_ROWS = 6;
 
 type Settings = Record<string, unknown>;
-
-/** The page the block sits on: from either form of its address, or the home page at its space's address (spec 094). */
-function usePageId(): string | undefined {
-  const { pathname } = useLocation();
-  const home = useCurrentSpace().page?.id;
-  const shown = readPagePath(pathname);
-  if (!shown) return home;
-  return shown.screen === null || shown.screen === 'edit' || shown.screen === 'history'
-    ? shown.id
-    : undefined;
-}
 
 /** Asks only when the block comes near the screen, so text never waits for it. */
 function useNearScreen(): [React.RefObject<HTMLDivElement | null>, boolean] {
@@ -129,6 +117,7 @@ function FieldInput({
 }) {
   const { t } = useTranslation();
   const label = t(`blocks.field_${field.key}`);
+  if (field.type === 'rule') return <RuleField value={value} onChange={onChange} />;
   if (field.type === 'switch') {
     return (
       <label className="check">
@@ -313,6 +302,13 @@ function DynamicView({ node, editor, updateAttributes, selected }: ReactNodeView
   );
 }
 
+/** A rule button draws nothing for a reader who may not press it, so it has no frame or name of its own. */
+function BlockView(props: ReactNodeViewProps) {
+  const { kind, settings } = props.node.attrs as { kind: string; settings: Settings | null };
+  if (kind === RULE_BUTTON && !props.editor.isEditable) return <RuleButtonBlock settings={settings ?? {}} />;
+  return <DynamicView {...props} />;
+}
+
 const jsonAttribute = (name: string) => ({
   default: null,
   parseHTML: (el: HTMLElement) => JSON.parse(el.getAttribute(`data-${name}`) ?? 'null') as unknown,
@@ -344,6 +340,6 @@ export const Dynamic = DocumentNode.create({
     return ['div', HTMLAttributes];
   },
   addNodeView() {
-    return ReactNodeViewRenderer(DynamicView);
+    return ReactNodeViewRenderer(BlockView);
   },
 });
