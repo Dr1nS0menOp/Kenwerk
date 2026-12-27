@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# Which group of the end-to-end run each spec file is in: group, measured seconds, file.
+# scripts/e2e-shards.sh reads it; "make e2e-shards" fails when a file is in no group or in two.
+# A new spec goes into the lighter of a and b. When one group takes clearly longer than the
+# other on CI, move files between them. 0-design has a group of its own: it is the longest
+# file, and it takes its pictures on a fresh database. collab and drawing need their service.
+# The seconds are the sum of the test times of one full run on the build machine
+# (2026-12-23); "-" means not measured in that run.
+
+design 497 0-design.spec.ts
+
+a 6 access-roles.spec.ts
+a 8 addresses.spec.ts
+a 8 admin-connections.spec.ts
+a 21 admin-frame.spec.ts
+a 5 admin-mail.spec.ts
+a 3 confluence-site.spec.ts
+a 17 control.spec.ts
+a 7 create-kinds.spec.ts
+a 48 editor.spec.ts
+a 6 email-change.spec.ts
+a 33 exchange.spec.ts
+a 9 feedback.spec.ts
+a 15 file-details.spec.ts
+a 28 frame.spec.ts
+a 10 header-footer.spec.ts
+a 2 health.spec.ts
+a 11 help-and-contact.spec.ts
+a 12 more-blocks.spec.ts
+a 7 new-version.spec.ts
+a 1 pending-approval.spec.ts
+a 75 people.spec.ts
+a 14 platform.spec.ts
+a 18 publishing.spec.ts
+a 48 reading.spec.ts
+a 3 roles.spec.ts
+a 39 rule-chain-editing.spec.ts
+a 23 rule-for-each.spec.ts
+a 9 rule-tabs.spec.ts
+a 10 security-overview.spec.ts
+a 25 space-settings.spec.ts
+a 33 tree-search.spec.ts
+a 46 writing.spec.ts
+
+b 26 access.spec.ts
+b 13 account.spec.ts
+b 5 assets.spec.ts
+b 28 automation.spec.ts
+b 7 backups.spec.ts
+b 60 blocks.spec.ts
+b 8 configuration-tabs.spec.ts
+b 7 create-menu.spec.ts
+b 2 cryptography.spec.ts
+b 11 databases.spec.ts
+b 10 dynamic-blocks.spec.ts
+b 29 editor-feedback.spec.ts
+b 36 editor-rest.spec.ts
+b 9 floating-bars.spec.ts
+b 15 insert.spec.ts
+b 12 installation.spec.ts
+b 48 links-tables.spec.ts
+b 8 nextcloud.spec.ts
+b 48 organising.spec.ts
+b 3 pulse.spec.ts
+b 42 rule-chain.spec.ts
+b 5 smart-link.spec.ts
+b 24 space-home.spec.ts
+b 20 suggest-turns.spec.ts
+b 17 templates-form.spec.ts
+b 58 together.spec.ts
+b 9 tokens.spec.ts
+b 12 tool-rows.spec.ts
+b 4 virus-scanner.spec.ts
+b 19 walk.spec.ts
+b 7 worker-tasks.spec.ts
+
+collab - collab.spec.ts
+collab - live.spec.ts
+
+drawing - drawing-service.spec.ts

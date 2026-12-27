@@ -10,7 +10,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
 
-.PHONY: all build web run test test-race fmt fmt-check vet staticcheck vuln lint secrets secrets-history secrets-images audit licenses web-check collab-check deploy-check mutation mutation-web reproducible fuzz check clean
+.PHONY: all build web run test test-race fmt fmt-check vet staticcheck vuln lint secrets secrets-history secrets-images audit licenses web-check collab-check deploy-check e2e-shards mutation mutation-web reproducible fuzz check clean
 
 all: web build
 
@@ -79,6 +79,11 @@ collab-check:
 web-check:
 	cd web && npx tsc --noEmit && npx eslint src e2e && npx prettier --check src e2e && npm run -s strings && npm run -s design && npx vitest run
 
+# Is every end-to-end spec in exactly one of the groups CI runs beside each other?
+e2e-shards:
+	bash scripts/e2e-shards-test.sh
+	bash scripts/e2e-shards.sh check
+
 # Do two builds of the binary and the web assets match byte for byte? (spec 057)
 reproducible:
 	bash scripts/reproducible.sh
@@ -103,7 +108,7 @@ mutation-web:
 fuzz:
 	bash scripts/fuzz.sh
 
-check: fmt-check vet staticcheck vuln lint secrets audit licenses web-check collab-check test-race
+check: fmt-check vet staticcheck vuln lint secrets audit licenses web-check collab-check e2e-shards test-race
 
 clean:
 	rm -rf bin dist

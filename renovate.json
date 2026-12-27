@@ -1,12 +1,37 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
-  "schedule": ["before 6am on monday"],
+  "schedule": ["* 0-5 * * *"],
   "timezone": "Europe/Amsterdam",
+  "updateNotScheduled": false,
+  "rebaseWhen": "conflicted",
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
+  "commitHourlyLimit": 2,
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
-    { "matchManagers": ["gomod"], "groupName": "go dependencies" },
-    { "matchManagers": ["github-actions"], "groupName": "github actions" }
+    {
+      "description": "Small updates of one ecosystem in one pull request; a major update stays on its own",
+      "matchDatasources": ["go", "golang-version"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "go dependencies"
+    },
+    {
+      "matchDatasources": ["npm"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "npm dependencies"
+    },
+    {
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "container images"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDatasources": ["github-tags", "github-releases"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "github actions"
+    }
   ],
   "customManagers": [
     {
@@ -17,5 +42,10 @@
       "datasourceTemplate": "docker"
     }
   ],
-  "vulnerabilityAlerts": { "enabled": true, "schedule": ["at any time"] }
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": ["at any time"],
+    "groupName": null,
+    "prCreation": "immediate"
+  }
 }
