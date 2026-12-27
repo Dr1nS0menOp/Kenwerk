@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/ai"
 	"github.com/kenwerk/kenwerk/internal/analytics"
 	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -107,8 +108,10 @@ type Deps struct {
 	// LinkPreviews fetches and keeps what cards show of outside pages (spec 127, EDT-067).
 	LinkPreviews *linkpreview.Service
 	// Nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
-	Nextcloud   *nextcloud.Service
-	Comments    *comments.Service
+	Nextcloud *nextcloud.Service
+	// AI is the AI model an administrator connected, and Write with it (spec 127, wave CR4).
+	AI          *ai.Service
+	Comments   *comments.Service
 	Watches     *watches.Service
 	Tasks       *tasks.Service
 	Notify      *notify.Service

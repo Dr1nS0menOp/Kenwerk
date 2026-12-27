@@ -36,6 +36,20 @@ func mustURL(t *testing.T, raw string) *url.URL {
 	return u
 }
 
+// The secret of a connection stays with its server: another scheme, host or port is another one.
+func TestOnlyAnotherPathIsTheSameServer(t *testing.T) {
+	const at = "https://ai.example.com/v1"
+	for other, want := range map[string]bool{
+		"https://ai.example.com": true, "https://AI.example.com:443/v2": true,
+		"http://ai.example.com/v1": false, "http://ai.example.com:443/v1": false, "https://ai.example.com:8443/v1": false,
+		"https://ai.example.org/v1": false, "https://ai.example.com.evil.example/v1": false, "https://[": false,
+	} {
+		if got := SameServer(at, other); got != want {
+			t.Errorf("%s: %v, want %v", other, got, want)
+		}
+	}
+}
+
 // An address of a connection is refused when it hides where it goes, is not https, is this
 // installation or this machine. Refusals first (spec 127, D47).
 func TestAConnectionAddressThatHidesWhereItGoesIsRefused(t *testing.T) {
