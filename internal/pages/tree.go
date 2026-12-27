@@ -14,11 +14,14 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/collab"
+	"github.com/kenwerk/kenwerk/internal/comments"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/proposals"
 	"github.com/kenwerk/kenwerk/internal/trash"
 )
 
@@ -469,6 +472,40 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 	return record(ctx, tx, c, "page.restored", p, nil)
 }
 
+// holdForPurge locks what goes with a branch that is purged, in the order in which other requests take it,
+// and gives the pages that are still there. The delete alone would take the comments before the
+// proposals. tree has a page before the pages below it.
+func holdForPurge(ctx context.Context, tx pgx.Tx, tree []uuid.UUID) ([]uuid.UUID, error) {
+	// A page below can be purged on its own, which holds its item and then takes what is below it. So the
+	// items of the pages come first, from the top down.
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM trash_items WHERE object_id = ANY($1) ORDER BY array_position($1, object_id) FOR UPDATE", tree); err != nil {
+		return nil, err
+	}
+	if err := holdTrashOfPages(ctx, tx, tree); err != nil {
+		return nil, err
+	}
+	// The files before the pages: the purge of a picture above a page writes that page.
+	if err := attachments.HoldOfPages(ctx, tx, tree); err != nil {
+		return nil, err
+	}
+	// NO KEY lets a request through that adds something to a page while it holds a proposal or a file.
+	rows, err := tx.Query(ctx, "SELECT id FROM pages WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE", tree)
+	if err != nil {
+		return nil, err
+	}
+	held, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	if err := collab.HoldForPurge(ctx, tx, held); err != nil {
+		return nil, err
+	}
+	if _, err := proposals.HoldOfPages(ctx, tx, held); err != nil {
+		return nil, err
+	}
+	return held, comments.HoldOfPages(ctx, tx, held)
+}
+
 // Purge implements trash.Handler: the page and everything below it go for good.
 // Pages below that were trashed earlier go too, so nothing can lose a
 // restriction it inherited.
@@ -480,18 +517,13 @@ func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it tr
 	if len(tree) == 0 {
 		return nil // already gone with a parent
 	}
+	if tree, err = holdForPurge(ctx, tx, tree); err != nil {
+		return err
+	}
 	if err := attachments.QueueDeletionForPages(ctx, tx, tree); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, "SELECT id FROM attachments WHERE page_id = ANY($1)", tree)
-	if err != nil {
-		return err
-	}
-	files, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return err
-	}
-	if err := trash.RemoveFor(ctx, tx, append(files, tree...)); err != nil {
+	if err := removeTrashOfPages(ctx, tx, tree); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM pages WHERE id = ANY($1)", tree); err != nil {

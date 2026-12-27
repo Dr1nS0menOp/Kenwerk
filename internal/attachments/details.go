@@ -3,9 +3,11 @@
 package attachments
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -129,11 +131,13 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 	if err != nil {
 		return Outcome{}, err
 	}
+	// In the order of their ids, as a purge of their page takes them.
+	list = slices.SortedFunc(slices.Values(list), func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	var out Outcome
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		out = Outcome{}
 		for _, id := range list {
-			a, err := get(ctx, tx, id)
+			a, err := getHeld(ctx, tx, id)
 			if err == nil && belongs(a) {
 				err = s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy)
 				if err == nil {

@@ -373,6 +373,12 @@ func RoleOf(url string) (string, error) {
 	return cfg.ConnConfig.User, nil
 }
 
+// IsForeignKeyViolation reports whether err is a row that points at one that is not there.
+func IsForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
 // IsUniqueViolation reports whether err is a unique-constraint violation.
 func IsUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError

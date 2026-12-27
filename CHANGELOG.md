@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: deleting a page for good while something still happens to it (wave FX38)
+- Deleting a page for good, by hand or when its time in the trash ends, could collide with the editing service saving that page, with a decision or a comment about a proposal that was still on its way, or with deleting a file of the page or saving or removing a version of one, and one of the two failed with an error. Now one waits for the other
+- A file that was still being uploaded when its page was deleted for good could leave its content in the storage. That content now goes too
+- Comments that were in the trash before their page was deleted for good now leave the trash with the page. Before, they stayed in the list until their own time ended
+- A comment or a file that someone deletes while its page moves to another space is now in the trash of the new space, with its page. Before, it could end up in the trash of the old space
+- Upgrade impact: none
+
 ### Fixed: what a walk through the screens found (wave FX41)
 - **People of a space** shows someone who holds a role made for this installation with the name of that role. It said Viewer
 - **Moving several pages** to another space no longer keeps a parent chosen in the first space, which made every move fail
