@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
@@ -30,6 +31,35 @@ func TestOnlyABrowsersOwnRequestSaysItAppliedDecisions(t *testing.T) {
 	_, by, err := body.decisions(&identity.Principal{})
 	if err != nil || by != proposals.AppliedInEditor {
 		t.Errorf("a browser reporting applied decisions: got %q, %v; want %q", by, err, proposals.AppliedInEditor)
+	}
+}
+
+func TestTheRefusalsOfDecidingHaveAStatusOfTheirOwn(t *testing.T) {
+	for want, err := range map[int]error{
+		http.StatusUnprocessableEntity: apperr.RefusedText(),
+		http.StatusServiceUnavailable:  apperr.Unreachable("editing_service_unreachable", "Away."),
+		http.StatusConflict:            proposals.Closed(),
+	} {
+		if e, ok := apperr.As(err); !ok || statusOf(e.Kind) != want {
+			t.Errorf("%v does not answer %d", err, want)
+		}
+	}
+}
+
+// Whoever approves a decision must see which proposals it is about, also when a stored request says "all".
+func TestARequestThatAPersonApprovesNamesItsProposals(t *testing.T) {
+	body := decisionsBody{Accept: []byte(`"all"`)}
+	for name, p := range map[string]*identity.Principal{
+		"an assistant":            {ViaToken: true, Assistant: true},
+		"an approved pending run": {Approved: &audit.Via{}},
+	} {
+		_, _, err := body.decisions(p)
+		if ae, ok := apperr.As(err); !ok || ae.Code != "name_the_proposals" {
+			t.Errorf("%s: got %v, want name_the_proposals", name, err)
+		}
+	}
+	if req, _, err := body.decisions(&identity.Principal{ViaToken: true}); err != nil || req.All != proposals.ListAccept {
+		t.Errorf("a script: got %q, %v", req.All, err)
 	}
 }
 

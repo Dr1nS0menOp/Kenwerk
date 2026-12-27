@@ -134,6 +134,14 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When you emptied a code block with Backspace or Delete and typed on, the new text was on the screen but was not saved: publishing kept only what was there before. The same could happen while a colleague had their cursor in the block, and Backspace could then also take text from the paragraph above. The text is now saved, and stays in its block. This happened in Chromium, Firefox and WebKit
 - Upgrade impact: none
 
+### Added: a script or an assistant accepts and rejects proposals (wave SG6, part B)
+- `POST /api/v1/pages/{id}/proposals/decisions` now also works without a browser: the server changes the text and records who decided. All named proposals are decided or none. While somebody has the page open in the editor nothing changes, and the answer says so
+- An assistant always asks first. Its person sees how many proposals it wants to accept and reject, and approves that in Kenwerk
+- New: `GET /api/v1/pages/{id}/proposals/text` gives the text with, without, or with all proposals accepted, and `DELETE /api/v1/pages/{id}/proposals/{proposal}` withdraws a proposal of your own
+- If you typed offline inside a proposal that was decided meanwhile, your words stay in the text and lose the mark of the proposal. Words you typed in an added paragraph that was rejected go with it
+- Without the editing service, accepted words wait in the shared text until someone publishes. Whoever publishes an older text is asked first
+- Upgrade impact: none. The parts that change a shared draft need the editing service of this release; an older one makes the answer `editing_service_unreachable`
+
 ### Added: the editing service can put a decided text in a shared draft (wave SG6, part A)
 - The editing service can read the shared draft of a page and replace its text when the application asks for it and nobody is editing the page. Whoever opens the page meanwhile waits a moment and then sees the new text. Nothing asks for it yet: deciding on proposals through the API comes in the next part
 - Upgrade impact: none. Update the editing service together with the application
