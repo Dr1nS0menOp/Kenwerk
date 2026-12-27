@@ -9911,6 +9911,12 @@ mutate_collab "blocks that moved are paired across each other" align.mjs \
   's.replace("return longestRising(pairs);", "return pairs;")' align.test.mjs
 mutate_collab "the search for a partner has no limit" align.mjs \
   's.replace("Math.min(olds.length, from + LOOKAHEAD)", "olds.length")' align.test.mjs
+mutate_web "a proposal that ended comes back on words" src/components/editor/shared-clean.ts \
+  's.replace("|| (PROPOSAL_MARKS.includes(name) \x26\x26 hasEnded(attrs, rules.ended))", "")' src/components/editor/shared-clean.test.ts
+mutate_web "a proposal that ended comes back on a block" src/components/editor/shared-clean.ts \
+  's.replace("if (hasEnded(element.getAttribute(PROPOSAL_ATTRIBUTE), ended))", "if (false)")' src/components/editor/shared-clean.test.ts
+mutate_web "a mark that is no proposal goes with one that ended" src/components/editor/shared-clean.ts \
+  's.replace("PROPOSAL_MARKS.includes(name) \x26\x26 ", "")' src/components/editor/shared-clean.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
