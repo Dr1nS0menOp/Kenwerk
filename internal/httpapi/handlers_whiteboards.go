@@ -79,10 +79,15 @@ func (s *Server) handleWhiteboardDiagram(w http.ResponseWriter, r *http.Request)
 	_, _ = w.Write([]byte(board.Drawing))
 }
 
-// whiteboardCall reads what every change of a board starts with: the id, and the body into in.
-func whiteboardCall(w http.ResponseWriter, r *http.Request, most int64, in any) (uuid.UUID, bool) {
+// whiteboardCall reads what every change of a board starts with: the id, and the body into in. Who
+// may not change the board is refused first, so the body tells them nothing and costs nothing.
+func (s *Server) whiteboardCall(w http.ResponseWriter, r *http.Request, most int64, in any) (uuid.UUID, bool) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
+		return id, false
+	}
+	if err := s.deps.Pages.MayChangeWhiteboard(r.Context(), s.caller(r), id); err != nil {
+		s.fail(w, r, err)
 		return id, false
 	}
 	if err := decodeJSON(w, r, most, in); err != nil {
@@ -105,7 +110,7 @@ func (s *Server) handleWhiteboardLock(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Takeover bool `json:"takeover"`
 	}
-	id, ok := whiteboardCall(w, r, maxSmallBody, &in)
+	id, ok := s.whiteboardCall(w, r, maxSmallBody, &in)
 	if !ok {
 		return
 	}
@@ -124,7 +129,7 @@ type boardToken struct {
 
 func (s *Server) handleWhiteboardRenew(w http.ResponseWriter, r *http.Request) {
 	var in boardToken
-	id, ok := whiteboardCall(w, r, maxSmallBody, &in)
+	id, ok := s.whiteboardCall(w, r, maxSmallBody, &in)
 	if !ok {
 		return
 	}
@@ -134,7 +139,7 @@ func (s *Server) handleWhiteboardRenew(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWhiteboardRelease(w http.ResponseWriter, r *http.Request) {
 	var in boardToken
-	id, ok := whiteboardCall(w, r, maxSmallBody, &in)
+	id, ok := s.whiteboardCall(w, r, maxSmallBody, &in)
 	if !ok {
 		return
 	}
@@ -147,7 +152,7 @@ func (s *Server) handleWhiteboardSave(w http.ResponseWriter, r *http.Request) {
 		boardToken
 		Diagram string `json:"diagram"`
 	}
-	id, ok := whiteboardCall(w, r, maxDocumentBody, &in)
+	id, ok := s.whiteboardCall(w, r, maxDocumentBody, &in)
 	if !ok {
 		return
 	}
@@ -159,7 +164,7 @@ func (s *Server) handleWhiteboardReplace(w http.ResponseWriter, r *http.Request)
 	var in struct {
 		Diagram string `json:"diagram"`
 	}
-	id, ok := whiteboardCall(w, r, maxDocumentBody, &in)
+	id, ok := s.whiteboardCall(w, r, maxDocumentBody, &in)
 	if !ok {
 		return
 	}
@@ -171,7 +176,7 @@ func (s *Server) handleWhiteboardElements(w http.ResponseWriter, r *http.Request
 	var in struct {
 		Elements []document.BoardElement `json:"elements"`
 	}
-	id, ok := whiteboardCall(w, r, maxElementsBody, &in)
+	id, ok := s.whiteboardCall(w, r, maxElementsBody, &in)
 	if !ok {
 		return
 	}

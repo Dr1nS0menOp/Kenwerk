@@ -162,8 +162,16 @@ func firstBoardPage(file *boardElement) (boardLayer, error) {
 	if len(layer.root.children) == 0 {
 		layer.root.children = []*boardElement{{name: elCell, attrs: boardAttrs("id", "0")}, {name: elCell, attrs: boardAttrs("id", "1", "parent", "0")}}
 	}
+	if layer.readCells(); layer.id == "" {
+		return layer, apperr.Invalid("The first page of this board has no layer to add to.")
+	}
+	return layer, nil
+}
+
+// readCells finds the layer and the shapes among the cells of the page.
+func (l *boardLayer) readCells() {
 	top := ""
-	for _, element := range layer.root.children {
+	for _, element := range l.root.children {
 		id, _ := element.attr("id")
 		cell := element
 		if element.name != elCell && len(element.children) > 0 {
@@ -172,17 +180,13 @@ func firstBoardPage(file *boardElement) (boardLayer, error) {
 		parent, hasParent := cell.attr("parent")
 		switch vertex, _ := cell.attr("vertex"); {
 		case vertex == "1":
-			layer.shapes[id] = true
+			l.shapes[id] = true
 		case !hasParent && top == "":
 			top = id
-		case hasParent && parent == top && layer.id == "":
-			layer.id = id
+		case hasParent && parent == top && l.id == "":
+			l.id = id
 		}
 	}
-	if layer.id == "" {
-		return layer, apperr.Invalid("The first page of this board has no layer to add to.")
-	}
-	return layer, nil
 }
 
 // cellOf writes one element as a cell of draw.io, with an id of our own.

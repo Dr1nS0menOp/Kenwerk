@@ -154,7 +154,7 @@ func checkBoardPicture(source string, label bool) error {
 // may carry the mark.
 func readBoardPicture(source string, label bool) (decodedPicture, error) {
 	bad := errors.New("a picture of a board is part of the drawing: PNG, JPEG, GIF, WebP or SVG of at most 2 MiB")
-	if libraryPicture.MatchString(source) && !strings.Contains(source, "..") && !strings.Contains(source, "//") {
+	if isLibraryPicture(source) {
 		return decodedPicture{}, nil
 	}
 	rest, ok := strings.CutPrefix(source, "data:")
@@ -173,6 +173,11 @@ func readBoardPicture(source string, label bool) (decodedPicture, error) {
 		return decodedPicture{}, bad
 	}
 	return decodedPicture{mediaType: declared, data: raw}, nil
+}
+
+// isLibraryPicture says whether a picture is one of draw.io's own library, which draw.io serves.
+func isLibraryPicture(source string) bool {
+	return libraryPicture.MatchString(source) && !strings.Contains(source, "..") && !strings.Contains(source, "//")
 }
 
 // isPictureOfType says whether the content of a picture is what it says it is.
