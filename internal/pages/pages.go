@@ -380,17 +380,19 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 			return Page{}, err
 		}
 	}
-	first, err := in.firstDocument()
+	board, err := in.firstBoard()
 	if err != nil {
 		return Page{}, err
 	}
+	first := in.firstDocument(board)
 	// A live document is a page with a flag: it asks for what a page asks for (D75).
 	live := in.Kind == KindLive
 	if live {
 		in.Kind = KindPage
 	}
 	var p Page
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	var stored attachments.NewBoardPictures
+	create := func(tx pgx.Tx) error {
 		if err := s.perms.RequireSpace(ctx, tx, c.UserID, in.SpaceID, permissions.CreatePermission(in.Kind)); err != nil {
 			return err
 		}
@@ -432,8 +434,17 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in NewPage) (Pa
 		if err != nil || first == nil {
 			return err
 		}
+		if len(board.Pictures) > 0 {
+			p, err = s.startDrawnBoard(ctx, tx, c, p, boardSave{board: board, stored: stored})
+			return err
+		}
 		p, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: *first, Author: c.UserID})
 		return err
+	}
+	// Only a board with pictures stores anything here; the board itself is not there yet.
+	err = s.withPictures(ctx, uuid.Nil, board, func(pictures attachments.NewBoardPictures) error {
+		stored = pictures
+		return pgx.BeginFunc(ctx, s.pool, create)
 	})
 	return p, err
 }
@@ -453,13 +464,22 @@ func (in NewPage) cleanedTitle() (string, error) {
 	return cleanTitle(in.Title)
 }
 
+// firstBoard is the drawing a new whiteboard starts with, read by the gate, or the zero value when
+// none was given.
+func (in NewPage) firstBoard() (document.Board, error) {
+	if in.Drawing == "" {
+		return document.Board{}, nil
+	}
+	if in.Kind != KindWhiteboard {
+		return document.Board{}, apperr.Invalid("Only a whiteboard starts with a diagram.")
+	}
+	return document.ReadBoard(in.Drawing)
+}
+
 // firstDocument is the text a new item is published with at once, or nil for an item that
 // starts as an unpublished draft. A link entry and a folder have nothing to write, a
 // database starts as an empty sheet and a whiteboard as a board.
-func (in NewPage) firstDocument() (*document.Node, error) {
-	if in.Drawing != "" && in.Kind != KindWhiteboard {
-		return nil, apperr.Invalid("Only a whiteboard starts with a diagram.")
-	}
+func (in NewPage) firstDocument(board document.Board) *document.Node {
 	var doc document.Node
 	switch in.Kind {
 	case KindLink, KindFolder:
@@ -467,19 +487,14 @@ func (in NewPage) firstDocument() (*document.Node, error) {
 	case KindDatabase:
 		doc = document.EmptySheet(firstColumnName, secondColumnName)
 	case KindWhiteboard:
-		if in.Drawing == "" {
-			doc = document.EmptyBoard()
-			break
+		doc = document.EmptyBoard()
+		if board.Drawing != "" {
+			doc = document.StoredBoard(board.Drawing)
 		}
-		board, err := document.NewBoardDocument(in.Drawing)
-		if err != nil {
-			return nil, err
-		}
-		doc = board
 	default:
-		return nil, nil
+		return nil
 	}
-	return &doc, nil
+	return &doc
 }
 
 func (in NewPage) cleanedLink() (string, error) {
@@ -527,6 +542,8 @@ type newVersion struct {
 	TitleOnly bool
 	// Told receives who an automatic version newly mentions and assigns.
 	Told *told
+	// Session is the editing a version of a whiteboard was made of (spec 128, D84).
+	Session *boardSession
 }
 
 // syncMentions keeps the list of people and groups a page mentions, and returns those
@@ -606,10 +623,10 @@ func (s *Service) appendVersion(ctx context.Context, tx pgx.Tx, c identity.Calle
 	if err != nil {
 		return p, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id, summary, restored_from, silent, automatic, title_only)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+	if _, err := tx.Exec(ctx, `INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id, summary, restored_from, silent, automatic, title_only, session_started_at, session_ended_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		ids.New(), s.instanceID, p.ID, number, title, raw, document.SchemaVersion, author, in.Summary, in.RestoredFrom, in.Silent,
-		in.Automatic, in.TitleOnly); err != nil {
+		in.Automatic, in.TitleOnly, in.Session.start(), in.Session.end()); err != nil {
 		return p, err
 	}
 	if err := attachments.RecordUse(ctx, tx, p.ID, number, doc); err != nil {
@@ -767,6 +784,9 @@ func publishedEvent(in current, first bool, t told) (details, payload map[string
 	}
 	if in.version.Set != nil {
 		payload["set_id"] = *in.version.Set
+	}
+	if session := in.version.Session; session != nil {
+		details["kind"], details["session_started_at"], details["session_ended_at"] = KindWhiteboard, session.started, session.ended
 	}
 	return details, payload
 }

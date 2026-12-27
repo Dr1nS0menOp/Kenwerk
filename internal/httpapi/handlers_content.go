@@ -123,7 +123,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if e.Kind == apperr.KindBusy {
 		w.Header().Set("Retry-After", busyRetrySeconds)
 	}
-	writeErrorFields(w, statusOf(e.Kind), e.Code, e.Message, e.Fields)
+	writeExpected(w, statusOf(e.Kind), e)
 }
 
 // statusOf is the status an expected error answers with.

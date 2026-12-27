@@ -143,29 +143,36 @@ func looksLikeAddress(value string) bool {
 	return true // encoded more often than anything has a reason to be
 }
 
-// checkBoardPicture takes a picture that is inside the drawing, or one of draw.io's own library.
+// checkBoardPicture says whether a board can hold a picture; see readBoardPicture.
+func checkBoardPicture(source string, label bool) error {
+	_, err := readBoardPicture(source, label)
+	return err
+}
+
+// readBoardPicture takes a picture that is inside the drawing, or one of draw.io's own library.
 // A style cannot hold ";", so draw.io writes a picture there without its ";base64" mark; a label
 // may carry the mark.
-func checkBoardPicture(source string, label bool) error {
+func readBoardPicture(source string, label bool) (decodedPicture, error) {
 	bad := errors.New("a picture of a board is part of the drawing: PNG, JPEG, GIF, WebP or SVG of at most 2 MiB")
 	if isLibraryPicture(source) {
-		return nil
+		return decodedPicture{}, nil
 	}
 	rest, ok := strings.CutPrefix(source, "data:")
 	if !ok {
-		return bad
+		return decodedPicture{}, bad
 	}
 	declared, data, ok := strings.Cut(rest, ",")
 	if label {
 		declared = strings.TrimSuffix(declared, ";base64")
 	}
 	if !ok || !slices.Contains(pictureTypes, declared) || len(data) > base64.StdEncoding.EncodedLen(maxBoardPicture) {
-		return bad
+		return decodedPicture{}, bad
 	}
-	if !isPictureOfType(data, declared) {
-		return bad
+	raw, err := decodeBase64(data)
+	if err != nil || !isPictureOfType(raw, declared) {
+		return decodedPicture{}, bad
 	}
-	return nil
+	return decodedPicture{mediaType: declared, data: raw}, nil
 }
 
 // isLibraryPicture says whether a picture is one of draw.io's own library, which draw.io serves.
@@ -173,13 +180,9 @@ func isLibraryPicture(source string) bool {
 	return libraryPicture.MatchString(source) && !strings.Contains(source, "..") && !strings.Contains(source, "//")
 }
 
-// isPictureOfType decodes the content of a picture and says whether it is what it says it is.
-func isPictureOfType(data, declared string) bool {
-	raw, err := base64.StdEncoding.DecodeString(data)
-	if err != nil {
-		raw, err = base64.RawStdEncoding.DecodeString(data)
-	}
-	if err != nil || len(raw) > maxBoardPicture {
+// isPictureOfType says whether the content of a picture is what it says it is.
+func isPictureOfType(raw []byte, declared string) bool {
+	if len(raw) > maxBoardPicture {
 		return false
 	}
 	if declared == svgType {
