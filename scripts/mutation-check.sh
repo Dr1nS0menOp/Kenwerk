@@ -8752,6 +8752,53 @@ mutate "a drawing is read for who cannot make a board" internal/pages/pages.go \
   's.replace("if in.Kind == KindWhiteboard \x26\x26 in.Drawing != \"\" {", "if false {")' $app -run '^(TestWhoCannotMakeAWhiteboardIsToldBeforeTheDrawingIsRead)$'
 mutate "a bundle puts a whiteboard under control" internal/pages/whiteboard.go \
   's.replace("if board {", "if false {")' $app -run '^(TestABundleCannotPutAWhiteboardUnderDocumentControl)$'
+# The lock, saves and versions of a whiteboard (spec 128, wave WB2).
+mutate "any token holds a whiteboard" internal/pages/whiteboard_lock.go \
+  's.replace("AND token_hash = $3 AND expires_at > clock_timestamp() RETURNING", "AND $3::bytea IS NOT NULL AND expires_at > clock_timestamp() RETURNING")' $app -run '^TestASaveNeedsTheLockAndItsToken$'
+mutate "the token of a whiteboard works for anyone" internal/pages/whiteboard_lock.go \
+  's.replace("AND user_id = $2 AND token_hash = $3 AND expires_at", "AND $2::uuid IS NOT NULL AND token_hash = $3 AND expires_at")' $app -run '^TestASaveNeedsTheLockAndItsToken$'
+mutate "a lease is measured from the start of the transaction" internal/pages/whiteboard_lock.go \
+  's.replace("expires_at > clock_timestamp() RETURNING", "expires_at > now() RETURNING")' $app -run '^TestARenewalAndASaveThatWaitedPastTheLeaseAreTooLate$'
+mutate "the holder of a whiteboard keeps drawing without the right" internal/pages/whiteboard_lock.go \
+  's.replace("refused = s.mayEditBoard(ctx, tx, c, p)", "refused = nil")' $app -run '^(TestASaveThatWaitedForALostRightIsRefusedAndEndsTheSession|TestASaveThatWaitedForAMoveFollowsTheNewSpace)$'
+mutate "who lost the right keeps the lock of a whiteboard" internal/pages/whiteboard_lock.go \
+  's.replace("case refused != nil \x26\x26 holds:", "case refused != nil \x26\x26 holds \x26\x26 false:")' $app -run '^TestWhoLosesTheRightToEditLosesTheLock$'
+mutate "who may only view takes a whiteboard" internal/pages/whiteboard_lock.go \
+  's.replace("return p, s.mayEditBoard(ctx, tx, c, p)", "return p, nil")' $app -run '^TestATakeoverEndsTheOtherSessionWithAVersion$'
+mutate "a whiteboard has two holders" internal/pages/whiteboard_lock.go \
+  's.replace("if isHeld \x26\x26 mode == takeWhenFree {", "if isHeld \x26\x26 mode < takeWhenFree {")' $app -run '^(TestOnePersonAtATimeHoldsAWhiteboard|TestOfTwoPeopleOnTwoNodesOneGetsTheLock)$'
+mutate "the token of a whiteboard is stored as it is" internal/pages/whiteboard_lock.go \
+  's.replace("return sum[:]", "_ = sum\n\treturn []byte(token)")' $app -run '^TestOnePersonAtATimeHoldsAWhiteboard$'
+mutate "a takeover leaves no trace" internal/pages/whiteboard_lock.go \
+  's.replace("if isHeld {\n\t\t\tif err := recordAudit", "if false {\n\t\t\tif err := recordAudit")' $app -run '^TestATakeoverEndsTheOtherSessionWithAVersion$'
+mutate "a whiteboard is written while the part is off" internal/pages/whiteboard_lock.go \
+  's.replace("if err := s.features.RequireExperimental(ctx, q, features.ExperimentalWhiteboards); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestTheWriteRoutesOfAWhiteboardCloseWithThePartAndForOtherKinds$'
+mutate "a save of a whiteboard skips the gate" internal/pages/whiteboard_save.go \
+  's.replace("board, err := document.ReadBoard(drawing)", "board, err := document.Board{Drawing: drawing}, error(nil)")' $app -run '^TestASaveAndAnAPIWritePassTheGateForDrawings$'
+mutate "an API write of a whiteboard skips the gate" internal/pages/whiteboard_save.go \
+  's.replace("board, err := document.ReadBoard(drawing)\n\tif err != nil {\n\t\treturn WhiteboardSave{}, err\n\t}\n\treturn", "board, err := document.Board{Drawing: drawing}, error(nil)\n\tif err != nil {\n\t\treturn WhiteboardSave{}, err\n\t}\n\treturn")' $app -run '^TestASaveAndAnAPIWritePassTheGateForDrawings$'
+mutate "an API write goes under the hands of an editor" internal/pages/whiteboard_save.go \
+  's.replace("if err := refuseWhileHeld(ctx, tx, id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestAnAPIWriteThatWaitedMeetsTheLock$'
+mutate "added elements replace those of another call" internal/pages/whiteboard_save.go \
+  's.replace("if now.state != *base {", "if now.state != *base \x26\x26 false {")' $app -run '^TestTwoCallsThatAddElementsBothStay$'
+mutate "readers see a picture before it is scanned" internal/pages/whiteboard_version.go \
+  's.replace("WHEN w.latest_waits_for = \x27[]\x27 THEN w.latest_drawing ELSE", "WHEN true THEN w.latest_drawing ELSE")' $app -run '^TestANewPictureKeepsItsSaveFromReadersUntilItIsScanned$'
+mutate "a picture without its file passes the scanner" internal/attachments/board_pictures.go \
+  's.replace("if !known \x26\x26 on {", "if !known \x26\x26 on \x26\x26 false {")' $app -run '^TestASaveThatWaitedWhileTheScannerWasTurnedOnIsScanned$'
+mutate "a rejected picture is saved again" internal/attachments/board_pictures.go \
+  's.replace("if state != \"\" {", "if state == QuarantinePending {")' $app -run '^TestARejectedPictureNeverReachesReadersOrAVersion$'
+mutate "the gate for drawings keeps a picture to itself" internal/document/board_pictures.go \
+  's.replace("c.addPicture(found)\n\treturn nil", "_ = found\n\treturn nil")' $boards -run '^TestTheGateHandsOutEveryPictureItLetsThrough$'
+mutate "the sweep takes a whiteboard out of the trash" internal/pages/whiteboard_version.go \
+  's.replace("p.Kind != KindWhiteboard || p.Status != StatusPublished || p.ArchivedAt != nil", "p.Kind != KindWhiteboard")' $app -run '^TestASaveAndTheSweepLeaveABoardInTheTrash$'
+mutate "a whiteboard is restored under the hands of an editor" internal/pages/whiteboard_version.go \
+  's.replace("if err := refuseWhileHeld(ctx, tx, in.id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestARestoreIsRefusedUnderTheLockAndKeepsWhatWasUnsaved$'
+mutate "a restore asks for the right too early" internal/pages/whiteboard_version.go \
+  's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, in.id, permissions.PageEdit, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestARestoreThatWaitedMeetsWhatChanged$'
+mutate "a removed version of a whiteboard comes back" internal/pages/whiteboard_version.go \
+  's.replace("if !there {", "if !there \x26\x26 false {")' $app -run '^TestARestoreThatWaitedMeetsWhatChanged$'
+mutate "a restore shows a picture the scanner holds" internal/pages/whiteboard_version.go \
+  's.replace("if state != \"\" {", "if state != \"\" \x26\x26 false {")' $app -run '^TestARestoreWaitsForTheScannerAndRefusesARejectedPicture$'
 mutate "an opened page of a request loses its kind" internal/sharing/sharing.go \
   's.replace("open := page\n", "open := permissions.PageFacts{ID: page.ID, Status: page.Status, CreatedBy: page.CreatedBy}\n")' $app -run '^(TestAllowingAccessNamesEveryLevelAndNeedsThemAll)$'
 mutate "an archived page of a request offers a grant on the space" internal/sharing/sharing.go \

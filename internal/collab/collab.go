@@ -395,6 +395,13 @@ func (s *Service) NameAccepted(ctx context.Context, tx pgx.Tx, c identity.Caller
 	return err
 }
 
+// NameAuthors names the people who took part in a version, in the transaction that makes it.
+func NameAuthors(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, version int, people []uuid.UUID) error {
+	_, err := tx.Exec(ctx, `INSERT INTO page_version_authors (page_id, number, user_id)
+		SELECT $1, $2, a FROM unnest($3::uuid[]) AS a ON CONFLICT DO NOTHING`, pageID, version, people)
+	return err
+}
+
 // nameAcceptedLate names, on the newest version that names its people, the authors of proposals that
 // were accepted before it and became final after it: a publish can come before the store that sees the
 // proposal leave. A version made meanwhile, whose people are named next, names them itself.

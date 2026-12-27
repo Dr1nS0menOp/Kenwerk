@@ -125,15 +125,20 @@ var boardNumbers = []string{"dx", "dy", "grid", "gridSize", "guides", "tooltips"
 // Its work grows with the size of the drawing only: all that is compressed in it shares one
 // limit of MaxBytes, so a drawing of any content is answered within a few seconds of one core.
 func NormalizeBoard(drawing string) (string, error) {
-	out, err := normalizeBoard(drawing)
+	out, err := cleanDrawing(drawing)
+	return out.Drawing, gateError(err)
+}
+
+// gateError tells the caller why the gate refused a drawing.
+func gateError(err error) error {
 	var tooLarge *boardTooLarge
 	switch {
 	case errors.As(err, &tooLarge):
-		return "", apperr.TooLarge(tooLarge.Error())
+		return apperr.TooLarge(tooLarge.Error())
 	case err != nil:
-		return "", apperr.Invalid(err.Error())
+		return apperr.Invalid(err.Error())
 	}
-	return out, nil
+	return nil
 }
 
 // boardTooLarge tells a board that is too big from one that is wrong.
@@ -141,31 +146,35 @@ type boardTooLarge struct{}
 
 func (*boardTooLarge) Error() string { return "The board is larger than the limit of 5 MiB." }
 
-func normalizeBoard(drawing string) (string, error) {
+func cleanDrawing(drawing string) (Board, error) {
 	if len(drawing) > MaxBytes {
-		return "", &boardTooLarge{}
+		return Board{}, &boardTooLarge{}
 	}
 	if !utf8.ValidString(drawing) {
-		return "", errors.New("the board is not valid UTF-8")
+		return Board{}, errors.New("the board is not valid UTF-8")
 	}
 	reader := &boardReader{left: MaxBytes}
 	file, err := reader.read(drawing, elFile)
 	if err != nil {
-		return "", err
+		return Board{}, err
 	}
 	if len(file.children) == 0 || len(file.children) > maxBoardPages {
-		return "", fmt.Errorf("a board has 1 to %d pages", maxBoardPages)
+		return Board{}, fmt.Errorf("a board has 1 to %d pages", maxBoardPages)
 	}
 	for _, page := range file.children {
 		if err := reader.open(page); err != nil {
-			return "", err
+			return Board{}, err
 		}
 	}
-	cleaner := &boardCleaner{reader: reader, placeholders: usesPlaceholders(file), stencils: map[string]error{}}
+	cleaner := &boardCleaner{reader: reader, placeholders: usesPlaceholders(file), stencils: map[string]error{}, known: map[string]int{}}
 	if err := cleaner.element(file); err != nil {
-		return "", err
+		return Board{}, err
 	}
-	return storableBoard(file)
+	clean, err := storableBoard(file)
+	if err != nil {
+		return Board{}, err
+	}
+	return Board{Drawing: clean, Pictures: cleaner.pictures}, nil
 }
 
 // storableBoard writes a checked drawing, and refuses one whose stored form is too large.
@@ -384,6 +393,11 @@ type boardCleaner struct {
 	// stencils holds what each custom shape was found to be, so one that many cells use is
 	// read once.
 	stencils map[string]error
+	// shape is the id of the shape being cleaned, pictures what was let through so far, and known
+	// where each stands in it by its hash.
+	shape    string
+	pictures []BoardPicture
+	known    map[string]int
 }
 
 // usesPlaceholders says whether any shape below e has draw.io replace %name% in its texts. A
@@ -399,6 +413,10 @@ func usesPlaceholders(e *boardElement) bool {
 
 // element rebuilds the attributes of an element and of everything below it.
 func (c *boardCleaner) element(e *boardElement) error {
+	// The cell inside a shape with data has no id of its own.
+	if id, ok := e.attr("id"); ok && id != "" {
+		c.shape = id
+	}
 	var err error
 	switch e.name {
 	case elObject, elUser:
@@ -484,7 +502,7 @@ func (c *boardCleaner) cell(e *boardElement) error {
 		if e.attrs[i].Name.Local != "style" {
 			continue
 		}
-		clean, err := cleanBoardStyle(e.attrs[i].Value, c.checkStencil)
+		clean, err := cleanBoardStyle(e.attrs[i].Value, styleChecks{stencil: c.checkStencil, picture: c.picture})
 		if err != nil {
 			return err
 		}
@@ -493,7 +511,7 @@ func (c *boardCleaner) cell(e *boardElement) error {
 	style, _ := e.attr("style")
 	for i := range e.attrs {
 		if e.attrs[i].Name.Local == "value" {
-			label, err := cleanBoardLabel(e.attrs[i].Value, isHTMLStyle(style), c.filling())
+			label, err := c.label(e.attrs[i].Value, isHTMLStyle(style))
 			if err != nil {
 				return err
 			}
@@ -546,10 +564,10 @@ func (c *boardCleaner) shapeData(name, value string) (clean string, keep bool, e
 	isText := strings.HasPrefix(name, "label") || strings.HasPrefix(name, "tooltip")
 	// Nothing that is put into a text is part of its markup.
 	if c.placeholders && !isText {
-		clean, err = cleanBoardLabel(placeholderEscapes.Replace(value), false, c.filling())
+		clean, err = c.label(placeholderEscapes.Replace(value), false)
 		return clean, true, err
 	}
-	clean, err = cleanBoardLabel(value, opensMarkup(value) || c.placeholders && isText, c.filling())
+	clean, err = c.label(value, opensMarkup(value) || c.placeholders && isText)
 	return clean, true, err
 }
 
@@ -628,10 +646,10 @@ func cleanBoard(in, out map[string]any) error {
 	if !ok {
 		return errors.New("a board needs its drawing")
 	}
-	clean, err := normalizeBoard(drawing)
+	clean, err := cleanDrawing(drawing)
 	if err != nil {
 		return err
 	}
-	out[attrBoardXML] = clean
+	out[attrBoardXML] = clean.Drawing
 	return nil
 }

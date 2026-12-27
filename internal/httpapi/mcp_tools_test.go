@@ -64,7 +64,8 @@ func marksOf(i mcp.ToolInfo) string {
 func addedSinceTK3(frozen []frozenTool) []frozenTool {
 	after := slices.IndexFunc(frozen, func(f frozenTool) bool { return f.name == "create_page" })
 	readBoard := frozenTool{name: "read_whiteboard", marks: "read", scopes: []string{"content:read"}}
-	return slices.Insert(frozen, after+1, readBoard)
+	addToBoard := frozenTool{name: "add_to_whiteboard", scopes: []string{"content:write"}}
+	return slices.Insert(frozen, after+1, readBoard, addToBoard)
 }
 
 // offeredBefore are the tools a credential holding held was offered before TK3: those whose every

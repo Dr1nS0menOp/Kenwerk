@@ -974,6 +974,8 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		}},
 		// Every five seconds, so a file waits for the scanner about ten seconds (spec 111, D6).
 		{Name: "scan-files", Every: 5 * time.Second, Run: a.attach.ScanWaiting},
+		// Ends whiteboard sessions within two minutes after their last sign of life (spec 128, D86).
+		{Name: "sweep-whiteboards", Every: 30 * time.Second, Run: a.pages.SweepWhiteboards},
 		{Name: "drain-storage", Every: time.Minute, Run: func(ctx context.Context) error {
 			_, err := a.attach.DrainDeletions(ctx)
 			return err

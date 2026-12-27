@@ -99,6 +99,8 @@ type Whiteboard struct {
 	Version  int        `json:"version"`
 	SavedAt  time.Time  `json:"saved_at"`
 	SavedBy  uuid.UUID  `json:"saved_by"`
+	// Lock says who edits the board now, or is empty when nobody does.
+	Lock *WhiteboardHolder `json:"lock"`
 }
 
 // readableWhiteboard is the page of a board the person may view. A page of another kind is
@@ -120,14 +122,32 @@ func (s *Service) readableWhiteboard(ctx context.Context, c identity.Caller, id 
 	return p, nil
 }
 
-// GetWhiteboard tells what a board is and when it was last saved.
+// readersSaveSQL is when the drawing that readers see was saved, and by whom. A rename makes a
+// version too, but saves no drawing. A screen compares the time to learn of a newer save, so it
+// stays the same when a version is made of that save (spec 128, 7.5).
+const readersSaveSQL = `SELECT COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, v.created_at),
+		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END, v.author_id)
+	FROM (SELECT created_at, author_id FROM page_versions WHERE page_id = $1 AND NOT title_only ORDER BY number DESC LIMIT 1) v
+	LEFT JOIN whiteboard_working w ON w.page_id = $1`
+
+// GetWhiteboard tells what a board is, when readers' drawing was saved, and who edits it.
 func (s *Service) GetWhiteboard(ctx context.Context, c identity.Caller, id uuid.UUID) (Whiteboard, error) {
 	p, err := s.readableWhiteboard(ctx, c, id)
 	if err != nil {
 		return Whiteboard{}, err
 	}
-	return Whiteboard{ID: p.ID, Title: p.Title, SpaceID: p.SpaceID, ParentID: p.ParentID,
-		Version: p.CurrentVersion, SavedAt: p.UpdatedAt, SavedBy: p.UpdatedBy}, nil
+	out := Whiteboard{ID: p.ID, Title: p.Title, SpaceID: p.SpaceID, ParentID: p.ParentID, Version: p.CurrentVersion}
+	if err := s.pool.QueryRow(ctx, readersSaveSQL, id).Scan(&out.SavedAt, &out.SavedBy); err != nil {
+		return Whiteboard{}, err
+	}
+	held, isHeld, err := heldBy(ctx, s.pool, id)
+	if err != nil {
+		return Whiteboard{}, err
+	}
+	if isHeld {
+		out.Lock = &held
+	}
+	return out, nil
 }
 
 // BoardVersion is the drawing of one version of a whiteboard.
@@ -137,8 +157,8 @@ type BoardVersion struct {
 	Drawing string
 }
 
-// WhiteboardDrawing returns the drawing of a version, or of the current one when number is
-// nil.
+// WhiteboardDrawing returns the drawing of a version, or when number is nil the one readers see:
+// the latest clean save, which may be newer than the current version.
 func (s *Service) WhiteboardDrawing(ctx context.Context, c identity.Caller, id uuid.UUID, number *int) (BoardVersion, error) {
 	p, err := s.readableWhiteboard(ctx, c, id)
 	if err != nil {
@@ -146,10 +166,16 @@ func (s *Service) WhiteboardDrawing(ctx context.Context, c identity.Caller, id u
 	}
 	out := BoardVersion{Title: p.Title, Number: p.CurrentVersion}
 	var raw []byte
-	if number == nil || *number == p.CurrentVersion {
-		err = s.pool.QueryRow(ctx, "SELECT document FROM page_versions WHERE page_id = $1 AND number = $2", id, out.Number).Scan(&raw)
+	if number == nil {
+		var saved *string
+		err = s.pool.QueryRow(ctx, `SELECT `+readersDrawingSQL+`, v.document FROM page_versions v
+			LEFT JOIN whiteboard_working w ON w.page_id = v.page_id WHERE v.page_id = $1 AND v.number = $2`, id, out.Number).Scan(&saved, &raw)
 		if err != nil {
 			return BoardVersion{}, err
+		}
+		if saved != nil {
+			out.Drawing = *saved
+			return out, nil
 		}
 	} else {
 		v, err := s.version(ctx, c, id, *number)

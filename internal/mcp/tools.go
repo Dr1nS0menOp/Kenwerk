@@ -28,6 +28,8 @@ const (
 	argNumber
 	argFlag
 	argObject
+	// argObjects is a list of objects.
+	argObjects
 	argAny
 )
 
@@ -156,6 +158,8 @@ func (a arg) schema() *jsonschema.Schema {
 		s.Type = "boolean"
 	case argObject:
 		s.Type = "object"
+	case argObjects:
+		s.Type, s.Items = "array", &jsonschema.Schema{Type: "object"}
 	}
 	return s
 }
