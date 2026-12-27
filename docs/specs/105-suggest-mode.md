@@ -1018,7 +1018,7 @@ Section 12 planned SG4 before SG5; SG5 (section 2.12) and live documents (spec 1
 | D101 | **Decided proposals go after 90 days in batches,** once a day, with an audit event that counts them. Removing a version of a page takes the words out of its decided proposals and of the threads on them, as section 10 promises | | |
 | D102 | **The two kinds of notification have a choice of channel and start in the digest.** An excerpt holds the first two proposals, a line each, read when it is shown or mailed, and for an announcement only those that are still open | | Words that were taken back are not shown again |
 
-### Wave SG6: decided 2026-12-27, but for D117
+### Wave SG6: decided 2026-12-27
 
 The [plan of wave SG6](105-suggest-mode/01-sg6-plan.md) holds the design and the measurements. Sections 4.9 and 5 are rewritten in the pull request that builds them; until then these decisions go before them.
 
@@ -1038,7 +1038,7 @@ The [plan of wave SG6](105-suggest-mode/01-sg6-plan.md) holds the design and the
 | D114 | **A replace notes the ids it ended in the shared document,** at most the newest 500, which the API names in the clear beside the sealed decision. The editors remove marks with those ids and keep the words | Refuse the returned text; let the server take the marks out at the store | The index refuses a decided id that comes back (section 4.6, rule 4). The server never changes a text it stores |
 | D115 | **Three pull requests:** the service, then deciding with approval, scopes and documentation, then the MCP tools | One, or two with the service and deciding together | The first changes nothing by itself and is the part to read most closely. No state of main lets a credential decide without asking |
 | D116 | **A proposal that is only in the SG5 text, beside a shared draft with words of its own, is refused with `409 not_in_the_text`** until somebody brings it in with the editor | Decide it in the SG5 text in the same transaction; record it without applying it | It needs a service that was taken away and came back, so it is rare. Two texts changed by one request would be a path of its own, and a decision that is applied nowhere would be untrue |
-| D117 | **Proposed, not decided:** decisions by the server count against a person's limit for heavy work (120 a minute), without the reports of the editor; and a node runs at most a quarter as many at once as it has places for saving, answering `503 busy` beyond that | Put the route in the class of heavy work; no limit of its own | The class goes by address, and the editor reports to the same one with every click. A waiting decision holds a place for saving that its own store needs, so without a limit many at once would block each other and everyone who saves |
+| D117 | **Decisions by the server count against a person's limit for heavy work (120 a minute), without the reports of the editor; and a node runs at most a quarter as many at once as it has places for saving, answering `503 busy` beyond that.** On condition that pull request B holds this against the smallest pool the configuration allows | Put the route in the class of heavy work; no limit of its own | The class goes by address, and the editor reports to the same one with every click. A waiting decision holds a place for saving that its own store needs, so without a limit many at once would block each other and everyone who saves |
 
 ## 16. Questions only the product owner can answer
 
