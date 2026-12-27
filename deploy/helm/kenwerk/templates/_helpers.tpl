@@ -284,6 +284,13 @@ securityContext:
           name: {{ $root.Values.existingSecret }}
           key: nextcloud-client-secret
           optional: true
+    # The same for the key of the AI model (spec 127, D86).
+    - name: KENWERK_AI_KEY
+      valueFrom:
+        secretKeyRef:
+          name: {{ $root.Values.existingSecret }}
+          key: ai-key
+          optional: true
     {{- if $root.Values.pdfHelper.enabled }}
     {{- include "kenwerk.helperEnv" (dict "root" $root "name" "pdf" "prefix" "KENWERK_PDF" "section" $root.Values.pdfHelper) | nindent 4 }}
     {{- end }}
