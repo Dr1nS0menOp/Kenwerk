@@ -301,4 +301,6 @@ func isFailure(err error, want Failure) bool {
 	return errors.As(err, &f) && f == want
 }
 
-func plain(doc document.Node) string { return document.ToMarkdown(doc, func(uuid.UUID) string { return "" }) }
+func plain(doc document.Node) string {
+	return document.ToMarkdown(doc, func(uuid.UUID) string { return "" })
+}
