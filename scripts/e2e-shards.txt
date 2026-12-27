@@ -3,7 +3,7 @@
 # scripts/e2e-shards.sh reads it; "make e2e-shards" fails when a file is in no group or in two.
 # A new spec goes into the lighter of a and b. When one group takes clearly longer than the
 # other on CI, move files between them. 0-design has a group of its own: it is the longest
-# file, and it takes its pictures on a fresh database. collab and drawing need their service.
+# file, and it takes its pictures on a fresh database. collab, drawing and ai need their service.
 # The seconds are the sum of the test times of one full run on the build machine
 # (2026-12-23); "-" means not measured in that run.
 
@@ -79,3 +79,5 @@ collab - collab.spec.ts
 collab - live.spec.ts
 
 drawing - drawing-service.spec.ts
+
+ai - ai-writing.spec.ts

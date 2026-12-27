@@ -52,6 +52,7 @@ internal/spaces/       spaces
 internal/pages/        pages, tree, versions, drafts
 internal/attachments/  files on pages
 internal/officedocs/   office files open in an engine beside Kenwerk: tokens, locks, saves (spec 126)
+internal/ai/           the AI an administrator connects, and the page a person starts with it (spec 127)
 internal/comments/     comments, threads and reactions
 internal/tasks/        the index of tasks in documents
 internal/watches/      who watches what
