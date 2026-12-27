@@ -525,8 +525,11 @@ var crossings = map[crossing]int{
 	// lean read of a page for a rule (spec 121, D64), which does not run Get. The twins of a release
 	// made and published set by set read the title alignment and the review period of their space
 	// in the statement that writes them, as makeTwin and makeCurrent do for one (spec 122, PF2g).
-	{"internal/pages", "spaces"}:      36,
-	{"internal/pages", "trash_items"}: 1,
+	{"internal/pages", "spaces"}: 36,
+	// A move locks what its pages have in the trash before it writes them, as a restore and a purge do, and
+	// takes it along in the statement that also finds what went there meanwhile. It then checks that
+	// nothing was left behind.
+	{"internal/pages", "trash_items"}: 4,
 	// The control history and the auditor's export name the author of each version (DOC-1010).
 	// Delegation, absence, reminders, reports and the reading list name and check active
 	// members (spec 064, DC5). The set of a rule's For each step finds pages whose owner is not

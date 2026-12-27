@@ -7,6 +7,7 @@
 package proposals
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -35,9 +36,9 @@ const (
 )
 
 // ErrRefused says a store of working text named proposals the server cannot accept: an author who
-// was not editing, an author that changed, an id of another page, a closed proposal brought back
-// by nobody who closed it, or a new proposal while the part is off. The caller refuses the whole
-// store, as it refuses a document that fails the gate.
+// was not editing, an author that changed, an id of another page, a new id that another text brought
+// at the same moment, a closed proposal brought back by nobody who closed it, or a new proposal while
+// the part is off. The caller refuses the whole store, as it refuses a document that fails the gate.
 var ErrRefused = errors.New("proposals: the text names proposals that cannot be accepted")
 
 // Store is one store of a page's working text that the server can see.
@@ -117,6 +118,9 @@ func Follow(ctx context.Context, tx pgx.Tx, s Store) error {
 			return err
 		}
 	}
+	if err := f.insertAdded(ctx, tx); err != nil {
+		return err
+	}
 	if err := f.closeVanished(ctx, tx); err != nil {
 		return err
 	}
@@ -171,6 +175,8 @@ type follower struct {
 	known map[uuid.UUID]*row
 	// seen holds the ids the text holds.
 	seen []uuid.UUID
+	// added holds the new proposals that passed the rules, until insertAdded writes them.
+	added []document.Proposal
 	// made, reopened, undone and closed collect what the audit log records, per person for made.
 	made     map[uuid.UUID][]uuid.UUID
 	reopened []uuid.UUID
@@ -189,7 +195,7 @@ func (f *follower) take(ctx context.Context, tx pgx.Tx, p document.Proposal) err
 	f.seen = append(f.seen, p.ID)
 	r, ok := f.known[p.ID]
 	if !ok {
-		return f.add(ctx, tx, p)
+		return f.add(ctx, p)
 	}
 	if r.page != f.PageID || r.author != p.By {
 		return ErrRefused // rule 2
@@ -216,8 +222,8 @@ func (f *follower) take(ctx context.Context, tx pgx.Tx, p document.Proposal) err
 }
 
 // add binds a new proposal to its author: a person the service saw editing, who may edit the page
-// (rule 1). While the part is off nothing new is accepted (rule 7).
-func (f *follower) add(ctx context.Context, tx pgx.Tx, p document.Proposal) error {
+// (rule 1). While the part is off nothing new is accepted (rule 7). insertAdded writes the row.
+func (f *follower) add(ctx context.Context, p document.Proposal) error {
 	if !f.PartOn || !f.editing(p.By) {
 		return ErrRefused
 	}
@@ -228,13 +234,33 @@ func (f *follower) add(ctx context.Context, tx pgx.Tx, p document.Proposal) erro
 	if !may {
 		return ErrRefused
 	}
+	f.made[p.By] = append(f.made[p.By], p.ID)
+	f.added = append(f.added, p)
+	return nil
+}
+
+// insertAdded writes the new proposals in the order of their ids. The ids come from the browser, so a
+// text of another page can bring the same ones at the same moment: one of the two then waits for the
+// other and is refused, and in one order they never wait for each other in a circle.
+func (f *follower) insertAdded(ctx context.Context, tx pgx.Tx) error {
+	if len(f.added) == 0 {
+		return nil
+	}
 	if err := f.readSpace(ctx, tx); err != nil {
 		return err
 	}
-	f.made[p.By] = append(f.made[p.By], p.ID)
-	_, err = tx.Exec(ctx, `INSERT INTO page_proposals (id, origin_instance_id, page_id, space_id, author_id, kind, before, after)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, p.ID, f.InstanceID, f.PageID, f.spaceID, p.By, p.Kind, p.Before, p.After)
-	return err
+	slices.SortFunc(f.added, func(a, b document.Proposal) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	for _, p := range f.added {
+		tag, err := tx.Exec(ctx, `INSERT INTO page_proposals (id, origin_instance_id, page_id, space_id, author_id, kind, before, after)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`, p.ID, f.InstanceID, f.PageID, f.spaceID, p.By, p.Kind, p.Before, p.After)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrRefused
+		}
+	}
+	return nil
 }
 
 // readSpace reads the space of the page once, for the rows and the audit log.

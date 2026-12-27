@@ -4,6 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: moving a page while something of it leaves the trash (wave FX37)
+- Moving a page to another space could collide with restoring a comment or a file of that page from the trash, or with deleting one for good, and one of the two failed with an error. Now one waits for the other. If something goes to the trash during the move and someone restores or deletes it at that moment, the move asks to try again
+- Two texts on two pages that name the same new proposals at the same moment could collide and fail with an error. Now the first is kept and the second is refused, as when it comes later. The editor gives every proposal a name of its own, so this took a request made by hand
+- Upgrade impact: none
+
 ### Fixed: moving a page while someone decides its proposals (wave FX36)
 - Moving a page to another space could collide with a decision about a proposal that has a comment, or with the editing service saving the page, and one of the two failed with an error. Now one waits for the other
 - Upgrade impact: none

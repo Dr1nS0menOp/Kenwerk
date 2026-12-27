@@ -19,13 +19,19 @@ import (
 // unlockedProposals lists the proposals that nobody holds a lock on, in the order of their ids.
 func (e *env) unlockedProposals() []string {
 	e.t.Helper()
+	return e.unlockedRows("SELECT id::text FROM page_proposals ORDER BY id FOR UPDATE SKIP LOCKED")
+}
+
+// unlockedRows runs a query that skips locked rows, and lets go of the rows it found.
+func (e *env) unlockedRows(query string) []string {
+	e.t.Helper()
 	ctx := context.Background()
 	tx, err := e.app.Pool().Begin(ctx)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, "SELECT id::text FROM page_proposals ORDER BY id FOR UPDATE SKIP LOCKED")
+	rows, err := tx.Query(ctx, query)
 	if err != nil {
 		e.t.Fatal(err)
 	}

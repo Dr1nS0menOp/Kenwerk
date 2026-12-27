@@ -112,6 +112,19 @@ func inheritedChange(ctx context.Context, q db.Querier, p Page, parent *uuid.UUI
 // table cannot be forgotten here. The proposals module moves its own rows (MoveToSpace).
 var tablesWithSpace = []string{"comments", "page_tasks", "notifications", "access_requests"}
 
+// trashOfPages selects what some pages have in the trash: themselves, their files and their comments.
+const trashOfPages = `object_id = ANY($1)
+		   OR object_id IN (SELECT id FROM attachments WHERE page_id = ANY($1))
+		   OR object_id IN (SELECT id FROM comments WHERE page_id = ANY($1))`
+
+// holdTrashOfPages locks what the pages of a move have in the trash, in the order of the ids. Restoring
+// and purging lock a trash item first and then write its file or comment, and a purged file can write
+// its page, so a move calls this before it writes any of those.
+func holdTrashOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM trash_items WHERE "+trashOfPages+" ORDER BY id FOR UPDATE", pageIDs)
+	return err
+}
+
 // moveRowsOfPages keeps what belongs to moved pages in step with them, also what is
 // in the trash: an item stays with the administrators of the space its page is in.
 func moveRowsOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
@@ -126,11 +139,27 @@ func moveRowsOfPages(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceI
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `UPDATE trash_items SET space_id = $2
-		WHERE object_id = ANY($1)
-		   OR object_id IN (SELECT id FROM attachments WHERE page_id = ANY($1))
-		   OR object_id IN (SELECT id FROM comments WHERE page_id = ANY($1))`, pageIDs, spaceID)
-	return err
+	// This also takes along what went to the trash since holdTrashOfPages. An item that someone restores
+	// or purges by now is skipped, because waiting for it could be a circle.
+	if _, err := tx.Exec(ctx, `UPDATE trash_items SET space_id = $2
+		WHERE id IN (SELECT id FROM trash_items WHERE `+trashOfPages+` FOR UPDATE SKIP LOCKED)`, pageIDs, spaceID); err != nil {
+		return err
+	}
+	return refuseTrashLeftBehind(ctx, tx, pageIDs, spaceID)
+}
+
+// refuseTrashLeftBehind refuses a move that had to skip a trash item. Whoever holds the item can still
+// be refused, and it would then stay with the administrators of the space its page has left.
+func refuseTrashLeftBehind(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, spaceID uuid.UUID) error {
+	var left bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM trash_items WHERE space_id <> $2 AND ("+trashOfPages+"))", pageIDs, spaceID).Scan(&left)
+	if err != nil {
+		return err
+	}
+	if left {
+		return apperr.Conflict("trash_in_use", "Something of this page is being restored or deleted for good right now. Try the move again in a moment.")
+	}
+	return nil
 }
 
 // moveToSpace moves a whole branch to another space. Someone who cannot see all of
@@ -190,6 +219,9 @@ func (s *Service) moveToSpace(ctx context.Context, tx pgx.Tx, c identity.Caller,
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.RestrictionManage, uuid.Nil); err != nil {
 			return Page{}, err
 		}
+	}
+	if err := holdTrashOfPages(ctx, tx, tree); err != nil {
+		return Page{}, err
 	}
 	if err := relink(ctx, tx, p.ID, in.ParentID); err != nil {
 		return Page{}, err
