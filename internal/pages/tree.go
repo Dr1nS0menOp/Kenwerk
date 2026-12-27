@@ -393,18 +393,37 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		p, err := s.holdInTree(ctx, tx, c, id, permissions.ActionPageDelete)
 		if err != nil {
-			return err
-		}
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageDelete, uuid.Nil); err != nil {
-			return err
-		}
-		if err := lockTree(ctx, tx, p.SpaceID); err != nil {
 			return err
 		}
 		return s.trashTree(ctx, tx, c, p, retention)
 	})
+}
+
+// holdInTree locks the tree of the space a page is in, and gives the page as it is then to someone who may
+// do action on it. The lock can wait for a move of the page to another space, whose tree is then not
+// locked. Locking that one too could deadlock with a move, so the page is refused with a conflict.
+func (s *Service) holdInTree(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, action string) (Page, error) {
+	before, err := load(ctx, tx, id)
+	if err != nil {
+		return Page{}, err
+	}
+	if err := lockTree(ctx, tx, before.SpaceID); err != nil {
+		return Page{}, err
+	}
+	p, err := load(ctx, tx, id)
+	if err != nil {
+		return Page{}, err
+	}
+	// The rights come first: the conflict tells that the page is there.
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, id, action, uuid.Nil); err != nil {
+		return Page{}, err
+	}
+	if p.SpaceID != before.SpaceID {
+		return Page{}, apperr.Conflict("page_moved", "This page just moved to another space. Try again.")
+	}
+	return p, nil
 }
 
 // trashTree sends a page and everything below it to the trash, inside tx. The caller has
@@ -435,9 +454,13 @@ func (s *Service) trashTree(ctx context.Context, tx pgx.Tx, c identity.Caller, p
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE pages SET pre_trash_status = status, status = 'trashed', trash_item_id = $2, updated_at = now()
-		WHERE id = ANY($1)`, tree, item); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE pages SET pre_trash_status = status, status = 'trashed', trash_item_id = $2, updated_at = now()
+		WHERE id = ANY($1) AND status <> 'trashed'`, tree, item)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound()
 	}
 	if err := s.endOfficeSessions(ctx, tx, c, tree); err != nil {
 		return err
@@ -522,14 +545,17 @@ func holdForPurge(ctx context.Context, tx pgx.Tx, tree []uuid.UUID) ([]uuid.UUID
 
 // Purge implements trash.Handler: the page and everything below it go for good.
 // Pages below that were trashed earlier go too, so nothing can lose a
-// restriction it inherited.
+// restriction it inherited. A page that is not in the trash under this item stays as it is.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
+	// Only a restore of this item takes the page from under it, and the purge holds the item.
+	var ours bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE id = $1 AND trash_item_id = $2)", it.ObjectID, it.ID).Scan(&ours)
+	if err != nil || !ours {
+		return err
+	}
 	tree, err := subtree(ctx, tx, it.ObjectID)
 	if err != nil {
 		return err
-	}
-	if len(tree) == 0 {
-		return nil // already gone with a parent
 	}
 	if tree, err = holdForPurge(ctx, tx, tree); err != nil {
 		return err

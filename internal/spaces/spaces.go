@@ -452,8 +452,13 @@ func (s *Service) TrashIn(ctx context.Context, tx pgx.Tx, c identity.Caller, id 
 		Title: sp.Name, DeletedBy: c.UserID}, retention); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE spaces SET status = 'trashed', updated_at = now() WHERE id = $1", id); err != nil {
+	// This can wait for another delete, which then has the space in the trash.
+	tag, err := tx.Exec(ctx, "UPDATE spaces SET status = 'trashed', updated_at = now() WHERE id = $1 AND status <> 'trashed'", id)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound()
 	}
 	return record(ctx, tx, c, "space.trashed", sp, nil)
 }
@@ -482,8 +487,25 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 	return record(ctx, tx, c, "space.restored", sp, nil)
 }
 
-// Purge implements trash.Handler.
+// trashedUnder locks a space until tx ends and says whether it is in the trash under an item. A space does
+// not name its item: it is the newest one of the space.
+func trashedUnder(ctx context.Context, tx pgx.Tx, it trash.Item) (bool, error) {
+	// A statement of its own, so what follows sees what a restore or an upload that held the space has
+	// made of it. The lock is the one the delete of the space takes, so nothing comes in after it.
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE", it.ObjectID); err != nil {
+		return false, err
+	}
+	var under bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM spaces WHERE id = $1 AND status = 'trashed')
+		AND NOT EXISTS (SELECT 1 FROM trash_items WHERE object_type = 'space' AND object_id = $1 AND id > $2)`, it.ObjectID, it.ID).Scan(&under)
+	return under, err
+}
+
+// Purge implements trash.Handler. A space that is not in the trash under this item stays as it is.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
+	if under, err := trashedUnder(ctx, tx, it); err != nil || !under {
+		return err
+	}
 	sp, err := load(ctx, tx, it.ObjectID)
 	if err != nil {
 		return err

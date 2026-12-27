@@ -25,6 +25,15 @@ func errNameTaken() error {
 	return apperr.Conflict("name_taken", "This page already has a file with that name.")
 }
 
+// takenOr is errNameTaken for a write that a name on the page refused, and err otherwise. A restore from the
+// trash takes a name without the lock of the page, so a check before the write does not see it.
+func takenOr(err error) error {
+	if db.IsUniqueViolation(err) {
+		return errNameTaken()
+	}
+	return err
+}
+
 func errSamePage() error {
 	return apperr.Invalid("The file is already on that page.")
 }
@@ -34,8 +43,8 @@ func errSamePage() error {
 // who gets the file.
 func (s *Service) Move(ctx context.Context, c identity.Caller, id, target uuid.UUID) (Attachment, error) {
 	var out Attachment
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := get(ctx, tx, id)
+	err := s.inPlace(ctx, func(tx pgx.Tx) error {
+		a, spaceID, err := s.holdMove(ctx, tx, id, target)
 		if err != nil {
 			return err
 		}
@@ -63,10 +72,6 @@ func (s *Service) Move(ctx context.Context, c identity.Caller, id, target uuid.U
 		if taken {
 			return errNameTaken()
 		}
-		spaceID, err := s.pageSpace(ctx, tx, target)
-		if err != nil {
-			return err
-		}
 		if spaceID != a.SpaceID {
 			var size int64
 			if err := tx.QueryRow(ctx, "SELECT COALESCE(sum(size), 0)::bigint FROM attachment_versions WHERE attachment_id = $1", id).Scan(&size); err != nil {
@@ -77,7 +82,7 @@ func (s *Service) Move(ctx context.Context, c identity.Caller, id, target uuid.U
 			}
 		}
 		if _, err := tx.Exec(ctx, "UPDATE attachments SET page_id = $2, space_id = $3, updated_at = now() WHERE id = $1", id, target, spaceID); err != nil {
-			return err
+			return takenOr(err)
 		}
 		if err := addEvent(ctx, tx, c, a.PageID, id, a.Filename, eventMovedAway); err != nil {
 			return err

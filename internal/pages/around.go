@@ -61,10 +61,10 @@ func VersionSeen(ctx context.Context, q db.Querier, perms *permissions.Service, 
 	return head, nil
 }
 
-// HoldPage locks a page until tx ends, before a file is added to it.
-func (s *Service) HoldPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
-	_, err := lockPage(ctx, tx, pageID)
-	return err
+// HoldPage locks a page until tx ends, before a file of it is written, and gives its space.
+func (s *Service) HoldPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (uuid.UUID, error) {
+	p, err := lockPage(ctx, tx, pageID)
+	return p.SpaceID, err
 }
 
 // FileChanged follows a change of a file: a new version, an older one back, or a new name.
