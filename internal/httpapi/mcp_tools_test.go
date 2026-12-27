@@ -66,6 +66,11 @@ func addedSinceTK3(frozen []frozenTool) []frozenTool {
 	readBoard := frozenTool{name: "read_whiteboard", marks: "read", scopes: []string{"content:read"}}
 	addToBoard := frozenTool{name: "add_to_whiteboard", scopes: []string{"content:write"}}
 	frozen = slices.Insert(frozen, after+1, readBoard, addToBoard)
+	after = slices.IndexFunc(frozen, func(f frozenTool) bool { return f.name == "add_comment" })
+	frozen = slices.Insert(frozen, after+1,
+		frozenTool{name: "list_proposals", marks: "read", scopes: []string{"content:read"}},
+		frozenTool{name: "get_page_with_proposals", marks: "read", scopes: []string{"content:read"}},
+		frozenTool{name: "decide_proposals", marks: "destructive", scopes: []string{"content:write"}})
 	beforeAPI := slices.IndexFunc(frozen, func(f frozenTool) bool { return f.name == "describe_api" })
 	return slices.Insert(frozen, beforeAPI,
 		frozenTool{name: "create_office_document", scopes: []string{"content:write"}},
