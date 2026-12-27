@@ -502,6 +502,7 @@ func TestEverySealedColumnIsKnown(t *testing.T) {
 		"mail/server.go":                    "mail_server.password_sealed",
 		"nextcloud/connection.go":           "tool_connections.client_secret_sealed",
 		"nextcloud/link.go":                 "tool_accounts.access_token_sealed and refresh_token_sealed",
+		"ai/connection.go":                  "ai_connections.key_sealed",
 		"exchange/confluence_credential.go": "import_connections.credential",
 		"settings/secret.go":                "seals for its callers: the four sealed columns of connections",
 		"notify/unsubscribe.go":             "not stored: the token is in a mail, and stops working once its key is retired",

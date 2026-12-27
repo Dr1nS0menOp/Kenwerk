@@ -46,13 +46,15 @@ const (
 	// ExperimentalParts, so nobody can turn it on, until wave OF4 gives it screens and counts work in
 	// an office editor as activity of the person (D41, D58).
 	ExperimentalOfficeDocuments = "office_documents"
+	// ExperimentalAI is the AI model an administrator connects, and Write with it (spec 127, wave CR4).
+	ExperimentalAI = "ai"
 )
 
 // ExperimentalParts lists every part that the experimental switch covers.
 var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, ExperimentalBundles, ExperimentalConsoleRestore,
 	ExperimentalPublishing, ExperimentalGuidedTemplates, ExperimentalSecurityOverview, ExperimentalHeaderFooter,
 	ExperimentalRuleCards, ExperimentalSuggestMode, ExperimentalVirusScanner, ExperimentalNextcloud,
-	ExperimentalWhiteboards}
+	ExperimentalWhiteboards, ExperimentalAI}
 
 // partsHeldForOlderReleases are parts that a previous release, still running beside this
 // one during an upgrade, would damage: it drops what it does not know of a guided template
