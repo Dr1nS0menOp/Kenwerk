@@ -1,6 +1,6 @@
 # Plan for wave SG6: deciding on proposals through the API and MCP
 
-Status: **approved** on 2026-12-27, with the amendments of that day worked in. No product code is written yet. This plan belongs to [spec 105](../105-suggest-mode.md). Decisions D103 to D116 there belong to it; D117 is still open. Sections 4.9 and 5 of the spec are rewritten in the pull request that builds them.
+Status: **approved** on 2026-12-27, with the amendments of that day worked in. No product code is written yet. This plan belongs to [spec 105](../105-suggest-mode.md). Decisions D103 to D117 there belong to it. Sections 4.9 and 5 of the spec are rewritten in the pull request that builds them.
 
 ## 1. What the wave does
 
@@ -141,8 +141,8 @@ Both are `POST`, on the port and with the token of `/recheck`. The token is chec
 1. Close the door. Refuse if a browser is connected or on its way. Open a direct connection, with a context that says it is the server.
 2. Take `saveMutex`. If the document holds typing that is not stored, store it now and **look at the answer itself**: anything but a success is `failed`. The hook cannot be used, because it returns normally on a refused text. The mutex comes first, because the list of writers is empty while another store runs.
 3. **In one step without any `await`**: no browser is connected or on its way, nothing is unstored, the mark is the same; write the new text and note the ended ids; check that `documentJSON` now gives what was asked; build the body of the store.
-4. Send the store with the decision and wait for its answer, longer than the decision is valid (section 7). Never repeat it without the decision.
-5. If no HTTP status came back, such as after a dropped connection, wait until the 12 seconds of step 4 are over: the store may still commit until then. Release the mutex and the direct connection; Hocuspocus unloads nothing before that. Then, whatever the answer to step 4, unload the document. The database is now the only truth.
+4. Send the store with the decision and wait for its answer, longer than the decision is valid (section 7). Never repeat it: not without the decision, and not with it. An ordinary store that fails is tried again later (wave FX35), but a decision that its caller was told had failed must not be stored after all.
+5. Give the document up: from here on no ordinary store of it runs any more, also not one that was planned or is waiting. It would store the decided text without its decision. If no HTTP status came back, such as after a dropped connection, wait until the 12 seconds of step 4 are over: the store may still commit until then. Release the mutex and the direct connection; Hocuspocus unloads nothing before that. Then, whatever the answer to step 4, unload the document. The database is now the only truth.
 6. Open the door, in every case and last.
 
 **When a document may leave memory:** after step 4 was sent, or when the check of the written text in step 3 failed. After `being_edited`, `changed`, a `failed` of step 2 or a read, the server lets go of its connection and unloads the document only if nobody is connected **and** nothing in it is unstored. Else it stays, and the next edit or the next decision stores that typing too.
@@ -237,9 +237,9 @@ Three rules follow. The new paths take no lock on the page after the shared draf
 
 **Limits.** 500 ids per list; a body of 128 kB, or 64 kB when it waits for approval; a shared state of 16 MiB, as now; an answer or request of the service of at most 32 MiB; one replace at a time per page.
 
-**Deciding counts as heavy work.** One person gets as many decisions by the server per minute as searches and exports (`heavyCallsPerMinute`, 120). The class of a request is chosen by its address (`classOf`, `internal/httpapi/admission.go:47`), and the editor reports its decisions to the same address, one per click. So the handler counts it, after it has read that `applied` is absent; the editor's reports are not counted (D117, proposed).
+**Deciding counts as heavy work.** One person gets as many decisions by the server per minute as searches and exports (`heavyCallsPerMinute`, 120). The class of a request is chosen by its address (`classOf`, `internal/httpapi/admission.go:47`), and the editor reports its decisions to the same address, one per click. So the handler counts it, after it has read that `applied` is absent; the editor's reports are not counted (D117).
 
-**A decision must not block its own store.** While it waits for the service it holds one of the node's places for saving, and the store it waits for needs one too. Enough decisions at once would take every place and all fail. So decisions that go to the service have a gate of their own in the handler, of a quarter of the places and never all of them; a request that finds it full gets `503 busy`, as elsewhere (D117, proposed). Step B4 checks this against the smallest pool the configuration allows.
+**A decision must not block its own store.** While it waits for the service it holds one of the node's places for saving, and the store it waits for needs one too. Enough decisions at once would take every place and all fail. So decisions that go to the service have a gate of their own in the handler, of a quarter of the places and never all of them; a request that finds it full gets `503 busy`, as elsewhere (D117). Step B4 checks this against the smallest pool the configuration allows.
 
 **Time.** A load by the server 5 s, a store of typing 5 s, the decision is valid 8 s, the service waits 12 s for its store. So a replace ends within 22 s, and the API waits 25 s for it and 10 s for a read. The one repetition only follows `changed`, which comes before the store. A request ends within 60 s; the server allows 120 s for an answer (`internal/app/app.go:751`). That the run of an approved request allows it too is checked in step B1.
 
@@ -255,7 +255,7 @@ Each is safe on main by itself. Every commit starts with its tests. The gates of
 
 ### A. The service (nothing calls it yet)
 
-Starts after wave FX33.
+Starts after waves FX33 and FX35.
 
 | Step | What | Files |
 |---|---|---|
@@ -270,7 +270,7 @@ A1, A2, A3 and A5 share no file and can be built beside each other. A3 also name
 
 ### B. Deciding, with approval, scopes and documentation
 
-One pull request, so no credential can ever decide without asking. Starts after pull request A, and after the fix wave that the lander names for it; step B2 builds on the `share_proposals.go` of that wave.
+One pull request, so no credential can ever decide without asking. Starts after pull request A, and after wave FX34; step B2 builds on it.
 
 | Step | What | Files |
 |---|---|---|
@@ -302,6 +302,7 @@ By name, for the amendments of 2026-12-27:
 - a store whose connection drops after a second and that commits later: no browser gets in before the wait is over, and it then sees the new text;
 - `hidden`: a stored draft that repeats a version is read with its own mark, nothing stored gives `none`, and a browser that fills the draft between the read and the replace gives `changed`;
 - a browser whose load takes longer than 30 seconds: `being_edited`;
+- a decision store that fails is not sent again and the decided text is never stored, also when an ordinary store was planned, or was waiting for the mutex, when the decision came;
 - a browser past the door that is not connected yet: `being_edited`. One that left during the check blocks for at most 30 seconds;
 - a right that ends while its browser waits at the door: refused, and nothing of the text was sent to it;
 - a wrong token on a body of 32 MiB is refused before the body is read;
