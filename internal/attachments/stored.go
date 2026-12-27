@@ -94,6 +94,13 @@ func (s *Service) OpenStored(ctx context.Context, v StoredVersion) (io.ReadSeekC
 
 // VersionHooks are what a module does inside the transaction that adds a version.
 type VersionHooks struct {
+	// Check looks at a received file before the transaction starts; nil takes any.
+	Check FileCheck
+	// Hold takes the locks that come before the one on the file; nil takes none.
+	Hold func(ctx context.Context, tx pgx.Tx) error
+	// Replaces says whether the write takes the place of the current version instead of adding one
+	// after it; nil adds one. It is asked after Allow.
+	Replaces func(ctx context.Context, tx pgx.Tx, current StoredVersion) (bool, error)
 	// Allow gets the version that is current while the file is locked, so nothing can come between
 	// its answer and the new version. An error ends the write and nothing of it stays.
 	Allow func(ctx context.Context, tx pgx.Tx, current StoredVersion) error
@@ -116,10 +123,12 @@ func (s *Service) AddVersionWhen(ctx context.Context, c identity.Caller, id uuid
 		return StoredVersion{}, err
 	}
 	var added StoredVersion
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		added, err = s.addWhenAllowed(ctx, tx, c, id, in, hooks)
-		return err
-	})
+	if err = s.checkIncoming(ctx, in, hooks.Check); err == nil {
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			added, err = s.addWhenAllowed(ctx, tx, c, id, in, hooks)
+			return err
+		})
+	}
 	if err != nil {
 		return StoredVersion{}, errors.Join(err, storage.QueueRolledBack(ctx, s.pool, []string{in.key}))
 	}
@@ -131,17 +140,22 @@ func (s *Service) AddVersionWhen(ctx context.Context, c identity.Caller, id uuid
 const lockFileSQL = "SELECT 1 FROM attachments WHERE id = $1 FOR NO KEY UPDATE"
 
 func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in incoming, hooks VersionHooks) (StoredVersion, error) {
-	if _, err := tx.Exec(ctx, lockFileSQL, id); err != nil {
-		return StoredVersion{}, err
-	}
-	before, err := versionAt(ctx, tx, id, newestVersion)
+	before, err := s.holdForWrite(ctx, tx, id, hooks)
 	if err != nil {
 		return StoredVersion{}, err
 	}
-	if err := hooks.Allow(ctx, tx, before); err != nil {
-		return StoredVersion{}, err
+	replaces := false
+	if hooks.Replaces != nil {
+		if replaces, err = hooks.Replaces(ctx, tx, before); err != nil {
+			return StoredVersion{}, err
+		}
 	}
-	if err := s.addReceived(ctx, tx, c, id, in); err != nil {
+	if replaces {
+		err = s.replaceNewest(ctx, tx, c, before, in)
+	} else {
+		err = s.addReceived(ctx, tx, c, id, in)
+	}
+	if err != nil {
 		return StoredVersion{}, err
 	}
 	added, err := versionAt(ctx, tx, id, newestVersion)

@@ -52,6 +52,7 @@ func (s *Server) registerRoutes() {
 
 	s.registerContentRoutes()
 	s.registerWhiteboardRoutes()
+	s.registerOfficeItemRoutes()
 	s.registerReadingRoutes()
 	s.registerBlockRoutes()
 	s.registerLinkRoutes()

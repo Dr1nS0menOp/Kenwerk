@@ -36,6 +36,7 @@ DELETE /api/v1/me/picture                                      session-only auth
 DELETE /api/v1/me/sessions/{id}                                session-only authenticated scope:none
 DELETE /api/v1/me/tokens/{id}                                  session-only authenticated scope:none
 DELETE /api/v1/me/tools/nextcloud                              session-only authenticated scope:none
+DELETE /api/v1/office/items/{id}/session                       session-only object:page.view scope:none
 DELETE /api/v1/pages/{id}                                      object:page.delete scope:page:delete classic:content:delete
 DELETE /api/v1/pages/{id}/draft                                object:page.view scope:page:write classic:content:write
 DELETE /api/v1/pages/{id}/favourite                            object:page.view scope:watch:write classic:content:write
@@ -203,6 +204,10 @@ GET /api/v1/me/tokens                                          session-only auth
 GET /api/v1/me/tools                                           session-only authenticated scope:none
 GET /api/v1/me/watches                                         authenticated scope:preference:read classic:account:read
 GET /api/v1/oauth/consent                                      session-only authenticated scope:none
+GET /api/v1/office/items/{id}                                  object:page.view scope:page:read classic:content:read
+GET /api/v1/office/items/{id}/file                             object:page.view scope:page:read classic:content:read
+GET /api/v1/office/items/{id}/text                             object:page.view scope:page:read classic:content:read
+GET /api/v1/office/items/{id}/versions                         object:page.view scope:page:read classic:content:read
 GET /api/v1/openapi.json                                       authenticated scope:installation:read classic:content:read
 GET /api/v1/pages/{id}                                         object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/access                                  object:page.view scope:access:read classic:content:read
@@ -509,6 +514,8 @@ POST /api/v1/me/totp/begin                                     session-only auth
 POST /api/v1/me/totp/confirm                                   session-only authenticated scope:none
 POST /api/v1/me/totp/disable                                   sensitive authenticated scope:none
 POST /api/v1/oauth/consent                                     session-only authenticated scope:none
+POST /api/v1/office/items/{id}/session                         session-only object:page.view scope:none
+POST /api/v1/office/items/{id}/versions/{number}/restore       object:page.edit scope:page:write classic:content:write
 POST /api/v1/pages                                             object:page.create scope:page:write classic:content:write
 POST /api/v1/pages/bulk-move                                   authenticated scope:page:write classic:content:write
 POST /api/v1/pages/link-facts                                  authenticated scope:page:write classic:content:write
@@ -572,6 +579,7 @@ POST /api/v1/spaces/{id}/icon                                  object:space.look
 POST /api/v1/spaces/{id}/imports                               object:page.create scope:import:write classic:content:write
 POST /api/v1/spaces/{id}/labels/rename                         object:space.labels scope:label:manage classic:spaces:manage
 POST /api/v1/spaces/{id}/my-templates                          object:template.propose scope:template:write classic:content:write
+POST /api/v1/spaces/{id}/office-items                          object:page.create scope:page:write classic:content:write
 POST /api/v1/spaces/{id}/orphaned-pages/{page}/recover         sensitive object:space.administer scope:trash:manage classic:spaces:manage ask
 POST /api/v1/spaces/{id}/preset                                object:space.administer scope:space:manage classic:spaces:manage
 POST /api/v1/spaces/{id}/publishing/end                        object:space.administer scope:release:manage classic:spaces:manage
@@ -677,6 +685,7 @@ PUT /api/v1/me/notifications/{id}/unread                       authenticated sco
 PUT /api/v1/me/picture                                         session-only authenticated scope:profile:write classic:account:write
 PUT /api/v1/me/preferences                                     authenticated scope:preference:write classic:account:write
 PUT /api/v1/me/profile                                         session-only authenticated scope:profile:write classic:account:write
+PUT /api/v1/office/items/{id}/file                             object:page.edit scope:page:write classic:content:write
 PUT /api/v1/pages/{id}/comments/seen                           object:page.view scope:comment:write classic:content:write
 PUT /api/v1/pages/{id}/draft                                   object:page.edit scope:page:write classic:content:write
 PUT /api/v1/pages/{id}/favourite                               object:page.view scope:watch:write classic:content:write

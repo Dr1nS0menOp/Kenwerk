@@ -8100,6 +8100,242 @@
         "x-scope": "none"
       }
     },
+    "/api/v1/office/items/{id}": {
+      "get": {
+        "operationId": "get /api/v1/office/items/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
+    "/api/v1/office/items/{id}/file": {
+      "get": {
+        "operationId": "get /api/v1/office/items/{id}/file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      },
+      "put": {
+        "operationId": "put /api/v1/office/items/{id}/file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
+      }
+    },
+    "/api/v1/office/items/{id}/session": {
+      "delete": {
+        "operationId": "delete /api/v1/office/items/{id}/session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "session-only object:page.view scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      },
+      "post": {
+        "operationId": "post /api/v1/office/items/{id}/session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "session-only object:page.view scope:none",
+        "x-classic-scope": "none",
+        "x-scope": "none"
+      }
+    },
+    "/api/v1/office/items/{id}/text": {
+      "get": {
+        "operationId": "get /api/v1/office/items/{id}/text",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
+    "/api/v1/office/items/{id}/versions": {
+      "get": {
+        "operationId": "get /api/v1/office/items/{id}/versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "object:page.view scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
+    "/api/v1/office/items/{id}/versions/{number}/restore": {
+      "post": {
+        "operationId": "post /api/v1/office/items/{id}/versions/{number}/restore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "office"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "get /api/v1/openapi.json",
@@ -14337,6 +14573,35 @@
         "x-access": "object:template.propose scope:template:write classic:content:write",
         "x-classic-scope": "content:write",
         "x-scope": "template:write"
+      }
+    },
+    "/api/v1/spaces/{id}/office-items": {
+      "post": {
+        "operationId": "post /api/v1/spaces/{id}/office-items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "spaces"
+        ],
+        "x-access": "object:page.create scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
       }
     },
     "/api/v1/spaces/{id}/old-keys": {

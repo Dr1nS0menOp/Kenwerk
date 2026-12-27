@@ -120,27 +120,35 @@ func (s *Service) MakeCurrent(ctx context.Context, c identity.Caller, id uuid.UU
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.AttachmentAdd, uuid.Nil); err != nil {
 			return err
 		}
-		next := a.Version + 1
-		tag, err := tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
-			SELECT $1, attachment_id, $2, object_key, sha256, size, content_type, $3 FROM attachment_versions
-			WHERE attachment_id = $4 AND number = $5`, ids.New(), next, c.UserID, id, number)
-		if err != nil {
+		if err := refuseOfficeItem(ctx, tx, a.PageID); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return apperr.NotFound()
-		}
-		if _, err := tx.Exec(ctx, "UPDATE attachments SET current_version = $2, updated_at = now() WHERE id = $1", id, next); err != nil {
-			return err
-		}
-		if err := addEvent(ctx, tx, c, a.PageID, id, a.Filename, eventVersion); err != nil {
-			return err
-		}
-		if err := record(ctx, tx, c, "attachment.version_restored", a, map[string]any{"from": number, "version": next}); err != nil {
-			return err
-		}
-		return s.fileChanged(ctx, tx, c, a.PageID, id)
+		return s.makeCurrentIn(ctx, tx, c, a, number)
 	})
+}
+
+// makeCurrentIn does the work of MakeCurrent. The caller has checked the rights.
+func (s *Service) makeCurrentIn(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, number int) error {
+	next := a.Version + 1
+	tag, err := tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
+		SELECT $1, attachment_id, $2, object_key, sha256, size, content_type, $3 FROM attachment_versions
+		WHERE attachment_id = $4 AND number = $5`, ids.New(), next, c.UserID, a.ID, number)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound()
+	}
+	if _, err := tx.Exec(ctx, "UPDATE attachments SET current_version = $2, updated_at = now() WHERE id = $1", a.ID, next); err != nil {
+		return err
+	}
+	if err := addEvent(ctx, tx, c, a.PageID, a.ID, a.Filename, eventVersion); err != nil {
+		return err
+	}
+	if err := record(ctx, tx, c, "attachment.version_restored", a, map[string]any{"from": number, "version": next}); err != nil {
+		return err
+	}
+	return s.fileChanged(ctx, tx, c, a.PageID, a.ID)
 }
 
 // DeleteVersion removes an old version. It needs delete any, and never takes the current
@@ -168,16 +176,22 @@ func (s *Service) DeleteVersion(ctx context.Context, c identity.Caller, id uuid.
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO storage_deletions (object_key)
-			SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM attachment_versions WHERE object_key = $1)
-			ON CONFLICT DO NOTHING`, key); err != nil {
-			return err
-		}
-		if err := forgetQuarantine(ctx, tx, id, key); err != nil {
+		if err := forgetObject(ctx, tx, id, key); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "attachment.version_removed", a, map[string]any{"version": number})
 	})
+}
+
+// forgetObject queues a stored object for removal, with its place in the quarantine, once a version
+// of its file no longer holds it. One that another version shares stays.
+func forgetObject(ctx context.Context, tx pgx.Tx, id uuid.UUID, key string) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO storage_deletions (object_key)
+		SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM attachment_versions WHERE object_key = $1)
+		ON CONFLICT DO NOTHING`, key); err != nil {
+		return err
+	}
+	return forgetQuarantine(ctx, tx, id, key)
 }
 
 // Change is what a person can change about a file.
@@ -209,6 +223,9 @@ func (s *Service) Update(ctx context.Context, c identity.Caller, id uuid.UUID, i
 			return err
 		}
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.AttachmentAdd, uuid.Nil); err != nil {
+			return err
+		}
+		if err := refuseOfficeItem(ctx, tx, a.PageID); err != nil {
 			return err
 		}
 		var taken bool

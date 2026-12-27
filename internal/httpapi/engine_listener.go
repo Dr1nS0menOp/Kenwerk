@@ -199,7 +199,7 @@ func (s *Server) handleEngineSave(w http.ResponseWriter, r *http.Request) {
 	_ = controller.SetReadDeadline(time.Now().Add(engineTransferLimit))
 	_ = controller.SetWriteDeadline(time.Now().Add(engineTransferLimit + time.Minute))
 	saved, err := s.deps.Office.Save(r.Context(), engineCallFrom(r), officedocs.SaveRequest{Body: r.Body,
-		Lock: r.Header.Get("X-WOPI-Lock"), LoadedStamp: r.Header.Get("X-COOL-WOPI-Timestamp")})
+		Lock: r.Header.Get("X-WOPI-Lock"), LoadedStamp: r.Header.Get("X-COOL-WOPI-Timestamp"), Cause: engineSaveCause(r)})
 	if err != nil {
 		var conflict *officedocs.LockConflict
 		if errors.Is(err, officedocs.ErrChanged) || errors.As(err, &conflict) {
@@ -209,6 +209,18 @@ func (s *Server) handleEngineSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"LastModifiedTime": officedocs.Stamp(saved.StoredAt)})
+}
+
+// engineSaveCause reads why the engine saves. The save at the end can be an automatic one too, and
+// then the end counts.
+func engineSaveCause(r *http.Request) officedocs.SaveCause {
+	if r.Header.Get("X-COOL-WOPI-IsExitSave") == "true" {
+		return officedocs.SaveAtExit
+	}
+	if r.Header.Get("X-COOL-WOPI-IsAutosave") == "true" {
+		return officedocs.SaveAutomatic
+	}
+	return officedocs.SaveAsked
 }
 
 // handleEngineLock answers every call about a file that is not its bytes; a header names which. What

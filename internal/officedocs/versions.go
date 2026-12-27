@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package officedocs
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/kenwerk/kenwerk/internal/attachments"
+	"github.com/kenwerk/kenwerk/internal/identity"
+)
+
+// SaveCause is why the engine sends a changed file.
+type SaveCause string
+
+// The causes of a save. A save that names none counts as asked for: that gives a version too many
+// and never loses one (D50).
+const (
+	SaveAsked     SaveCause = ""
+	SaveAutomatic SaveCause = "automatic"
+	SaveAtExit    SaveCause = "exit"
+)
+
+// finishesVersion says whether the version of a save stays as it is from then on.
+func (c SaveCause) finishesVersion() bool { return c != SaveAutomatic }
+
+// sittingLasts is how long the saves of one session go into one version.
+const sittingLasts = 30 * time.Minute
+
+const (
+	unfinishedSQL = `SELECT EXISTS (SELECT 1 FROM office_versions WHERE attachment_id = $1 AND number = $2 AND file_id = $3
+		AND NOT finished AND opened_at > now() - make_interval(secs => $4))`
+	// noteVersionSQL keeps everyone who had the file open to edit in the session, because the author of
+	// a version is only the person of its last save.
+	noteVersionSQL = `INSERT INTO office_versions (attachment_id, number, file_id, finished, contributors)
+		VALUES ($1, $2, $3, $4, ARRAY(SELECT DISTINCT user_id FROM office_tokens
+			WHERE attachment_id = $1 AND file_id = $3 AND mode = 'edit' AND joined_at IS NOT NULL))
+		ON CONFLICT (attachment_id, number) DO UPDATE SET finished = EXCLUDED.finished,
+			contributors = ARRAY(SELECT DISTINCT unnest(office_versions.contributors || EXCLUDED.contributors))`
+	// finishLeftSQL finishes the version of a sitting that is over: nobody who could edit is left.
+	finishLeftSQL = `UPDATE office_versions SET finished = true WHERE attachment_id = $1 AND NOT finished AND NOT EXISTS (
+		SELECT 1 FROM office_tokens t JOIN sessions s ON s.id = t.session_id
+		WHERE t.attachment_id = $1 AND t.file_id = $2 AND t.mode = 'edit' AND t.expires_at > now())`
+)
+
+// continuesVersion says whether a save goes into the newest version instead of making one: the same
+// session made it, less than a sitting ago, and nobody asked for it to stay. A version the virus
+// scanner rejected is never replaced, or its finding would vanish.
+func continuesVersion(ctx context.Context, tx pgx.Tx, call *Call, newest attachments.StoredVersion) (bool, error) {
+	if newest.Quarantine == attachments.QuarantineRejected {
+		return false, nil
+	}
+	var unfinished bool
+	err := tx.QueryRow(ctx, unfinishedSQL, newest.ID, newest.Version, call.token.fileID, sittingLasts.Seconds()).Scan(&unfinished)
+	return unfinished, err
+}
+
+func noteVersion(ctx context.Context, tx pgx.Tx, call *Call, saved attachments.StoredVersion, cause SaveCause) error {
+	_, err := tx.Exec(ctx, noteVersionSQL, saved.ID, saved.Version, call.token.fileID, cause.finishesVersion())
+	return err
+}
+
+// Contributor is someone who had a version open to edit.
+type Contributor struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// ItemVersion is a version of an office item.
+type ItemVersion struct {
+	attachments.Version
+	State string `json:"state"`
+	// Contributors is empty for a version that did not come from the engine.
+	Contributors []Contributor `json:"contributors"`
+}
+
+// Versions lists the versions of an item, newest first.
+func (s *Service) Versions(ctx context.Context, c identity.Caller, pageID uuid.UUID) ([]ItemVersion, error) {
+	item, err := s.pages.OfficeItem(ctx, c, pageID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.files.Versions(ctx, c, item.AttachmentID)
+	if err != nil {
+		return nil, err
+	}
+	states, err := s.files.QuarantineStates(ctx, s.pool, item.AttachmentID)
+	if err != nil {
+		return nil, err
+	}
+	people, err := s.contributors(ctx, item.AttachmentID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ItemVersion, 0, len(list))
+	for _, v := range list {
+		stored := attachments.StoredVersion{Attachment: attachments.Attachment{Quarantine: states[v.Number]}}
+		out = append(out, ItemVersion{Version: v, State: stateOf(stored), Contributors: append([]Contributor{}, people[v.Number]...)})
+	}
+	return out, nil
+}
+
+// contributors gives, per version, who had it open to edit.
+func (s *Service) contributors(ctx context.Context, attachmentID uuid.UUID) (map[int][]Contributor, error) {
+	rows, err := s.pool.Query(ctx, "SELECT number, contributors FROM office_versions WHERE attachment_id = $1", attachmentID)
+	if err != nil {
+		return nil, err
+	}
+	perVersion := map[int][]uuid.UUID{}
+	var everyone []uuid.UUID
+	var number int
+	var people []uuid.UUID
+	if _, err := pgx.ForEachRow(rows, []any{&number, &people}, func() error {
+		perVersion[number] = append([]uuid.UUID(nil), people...)
+		everyone = append(everyone, people...)
+		return nil
+	}); err != nil || len(everyone) == 0 {
+		return nil, err
+	}
+	names, err := s.identity.DisplayNames(ctx, s.pool, everyone)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int][]Contributor{}
+	for number, people := range perVersion {
+		for _, id := range people {
+			out[number] = append(out[number], Contributor{ID: id, Name: names[id]})
+		}
+	}
+	return out, nil
+}
+
+// EndSessionsOf implements pages.OfficeSessions: items that go to the trash let go of everyone who has
+// them open, in the transaction that trashes them (D56).
+func (s *Service) EndSessionsOf(ctx context.Context, tx pgx.Tx, c identity.Caller, attachmentIDs []uuid.UUID) error {
+	for _, id := range attachmentIDs {
+		file, err := s.files.Newest(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := endSessionOf(ctx, tx, c, file); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/pages"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
@@ -29,6 +30,7 @@ type Deps struct {
 	Perms    *permissions.Service
 	Identity *identity.Service
 	Files    *attachments.Service
+	Pages    *pages.Service
 	Settings *settings.Service
 	Log      *slog.Logger
 }
@@ -39,6 +41,7 @@ type Service struct {
 	perms    *permissions.Service
 	identity *identity.Service
 	files    *attachments.Service
+	pages    *pages.Service
 	settings *settings.Service
 	log      *slog.Logger
 	inForce  atomic.Pointer[Engine]
@@ -47,8 +50,8 @@ type Service struct {
 
 // NewService creates the service. No engine is in force until UseEngine names one.
 func NewService(d Deps) *Service {
-	return &Service{pool: d.Pool, perms: d.Perms, identity: d.Identity, files: d.Files, settings: d.Settings, log: d.Log,
-		refusals: newRefusalBudget(refusalsPerMinute)}
+	return &Service{pool: d.Pool, perms: d.Perms, identity: d.Identity, files: d.Files, pages: d.Pages, settings: d.Settings,
+		log: d.Log, refusals: newRefusalBudget(refusalsPerMinute)}
 }
 
 // UseEngine puts an engine in force on this node; nil means none. It works without a restart.

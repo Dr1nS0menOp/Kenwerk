@@ -137,6 +137,9 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 			if err == nil && belongs(a) {
 				err = s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy)
 				if err == nil {
+					err = refuseOfficeItem(ctx, tx, a.PageID)
+				}
+				if err == nil {
 					err = requireNotPinned(ctx, tx, a, 0)
 				}
 			} else if err == nil {

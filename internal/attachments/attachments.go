@@ -383,6 +383,10 @@ func (s *Service) Upload(ctx context.Context, c identity.Caller, pageID uuid.UUI
 	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, pageID, permissions.AttachmentAdd, uuid.Nil); err != nil {
 		return Attachment{}, err
 	}
+	// The kind of a page with a file of its own never changes, so asking once is enough.
+	if err := refuseOfficeItem(ctx, s.pool, pageID); err != nil {
+		return Attachment{}, err
+	}
 	name, err := cleanFilename(filename)
 	if err != nil {
 		return Attachment{}, err
@@ -451,6 +455,9 @@ func (s *Service) AddVersion(ctx context.Context, c identity.Caller, id uuid.UUI
 		return Attachment{}, err
 	}
 	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, current.PageID, permissions.AttachmentAdd, uuid.Nil); err != nil {
+		return Attachment{}, err
+	}
+	if err := refuseOfficeItem(ctx, s.pool, current.PageID); err != nil {
 		return Attachment{}, err
 	}
 	name, err := cleanFilename(droppedName)
@@ -596,6 +603,9 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy); err != nil {
 			return err
 		}
+		if err := refuseOfficeItem(ctx, tx, a.PageID); err != nil {
+			return err
+		}
 		if err := requireNotPinned(ctx, tx, a, 0); err != nil {
 			return err
 		}
@@ -700,7 +710,7 @@ func (s *Service) CopyAllExcept(ctx context.Context, tx pgx.Tx, c identity.Calle
 		skip = []uuid.UUID{}
 	}
 	rows, err := tx.Query(ctx, `SELECT a.id, a.filename, v.object_key, v.content_type FROM attachments a
-		JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = a.current_version
+		JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = `+copiedVersionSQL+`
 		WHERE a.page_id = $1 AND a.status = 'active' AND NOT (a.id = ANY($2))`, from, skip)
 	if err != nil {
 		return nil, err

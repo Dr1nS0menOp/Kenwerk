@@ -42,6 +42,10 @@ const (
 	ExperimentalNextcloud = "nextcloud"
 	// ExperimentalWhiteboards is the whiteboard as a kind of item (spec 128).
 	ExperimentalWhiteboards = "whiteboards"
+	// ExperimentalOfficeDocuments is the office document as a kind of item (spec 126). It is not in
+	// ExperimentalParts, so nobody can turn it on, until wave OF4 gives it screens and counts work in
+	// an office editor as activity of the person (D41, D58).
+	ExperimentalOfficeDocuments = "office_documents"
 )
 
 // ExperimentalParts lists every part that the experimental switch covers.
@@ -55,8 +59,9 @@ var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, 
 // on save (spec 074, TPL-1103), and its gate refuses a shared draft that holds a proposal, which
 // closes every connection to it (spec 105, section 4.8), and it serves a file that waits for the
 // virus scanner, because it does not know the quarantine (spec 111, D11). They cannot be turned on
-// while such a release runs. It also lists and opens a whiteboard as if it were a page.
-var partsHeldForOlderReleases = []string{ExperimentalWhiteboards,
+// while such a release runs. It also lists and opens a whiteboard as if it were a page,
+// and an office document as well.
+var partsHeldForOlderReleases = []string{ExperimentalWhiteboards, ExperimentalOfficeDocuments,
 	ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}
 
 // CodeOlderReleaseRunning is the code of a refusal that ends by itself, once every node runs this
