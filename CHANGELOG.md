@@ -9,7 +9,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Readers see each save at once. The saves of one editing session become one version, and a long session makes one every half hour
 - An API token can replace the drawing of a board, or add notes, texts, shapes, containers and connectors to it in a simple form. MCP gains the tool `add_to_whiteboard`. While someone edits the board such a change is refused, and the answer names who that is
 - With the virus scanner on, a picture placed on a board is scanned first. Until it passes, readers keep the save before it
-- Upgrade impact: two migrations that only add; nodes of the previous release keep running
+- Upgrade impact: three migrations that only add; nodes of the previous release keep running
 
 ### Fixed: what a walk through the screens found (wave FX41)
 - **People of a space** shows someone who holds a role made for this installation with the name of that role. It said Viewer

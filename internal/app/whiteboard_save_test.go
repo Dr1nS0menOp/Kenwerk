@@ -191,7 +191,7 @@ func TestAnAPIWriteThatWaitedMeetsTheLock(t *testing.T) {
 	if taken.status != http.StatusOK || written.status != http.StatusConflict {
 		t.Fatalf("got %+v and %+v", taken, written)
 	}
-	refusal(t, "whiteboard_in_use", written.body)
+	refusalDetails(t, "whiteboard_in_use", written.body)
 	b.wantShown("first")
 }
 
@@ -247,7 +247,7 @@ func TestARestoreThatWaitedMeetsWhatChanged(t *testing.T) {
 	if taken.status != http.StatusOK || restored.status != http.StatusConflict {
 		t.Fatalf("got %+v and %+v", taken, restored)
 	}
-	refusal(t, "whiteboard_in_use", restored.body)
+	refusalDetails(t, "whiteboard_in_use", restored.body)
 	b.lapse()
 
 	tx, pid := b.holdPage()
@@ -277,7 +277,9 @@ func TestASaveAndTheSweepLeaveABoardInTheTrash(t *testing.T) {
 	b.save(b.editor, token, "second")
 	trashed, saved := b.inOrder(
 		func() <-chan answered { return b.owner.later("DELETE", "/api/v1/pages/"+b.id, nil) },
-		func() <-chan answered { return b.editor.later("PUT", b.path+"/working", saveOf(token, drawingOf("late"))) })
+		func() <-chan answered {
+			return b.editor.later("PUT", b.path+"/working", saveOf(token, drawingOf("late")))
+		})
 	if trashed.status/100 != 2 || saved.status != http.StatusNotFound {
 		t.Fatalf("got %+v and %+v", trashed, saved)
 	}
@@ -320,7 +322,9 @@ func TestASaveThatWaitedForAMoveFollowsTheNewSpace(t *testing.T) {
 		func() <-chan answered {
 			return b.owner.later("POST", "/api/v1/pages/"+b.id+"/move", map[string]any{"space_id": other})
 		},
-		func() <-chan answered { return b.editor.later("PUT", b.path+"/working", saveOf(token, drawingOf("late"))) })
+		func() <-chan answered {
+			return b.editor.later("PUT", b.path+"/working", saveOf(token, drawingOf("late")))
+		})
 	if moved.status/100 != 2 || saved.status != http.StatusNotFound {
 		t.Fatalf("got %+v and %+v", moved, saved)
 	}

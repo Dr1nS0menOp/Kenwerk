@@ -190,6 +190,25 @@ func TestCreatePageMakesAWhiteboardWithItsDiagramInOneRequest(t *testing.T) {
 	}
 }
 
+func TestAddToWhiteboardSendsItsElementsInOneRequest(t *testing.T) {
+	api := &fakeAPI{answer: madeItem}
+	elements := []any{map[string]any{"kind": "note", "text": "Buy milk"}}
+	text, failed := callTool(t, connect(t, api, everyScope), "add_to_whiteboard", map[string]any{"page_id": pageID1, "elements": elements})
+	if failed {
+		t.Fatal(text)
+	}
+	sent := api.requests()
+	if len(sent) != 1 || sent[0].Method != "POST" || sent[0].Path != "/api/v1/whiteboards/"+pageID1+"/elements" {
+		t.Fatalf("add_to_whiteboard sent %+v", sent)
+	}
+	if list, _ := bodyOf(t, sent[0])["elements"].([]any); len(list) != 1 {
+		t.Errorf("the body holds %v", list)
+	}
+	if _, failed := callTool(t, connect(t, api, everyScope), "add_to_whiteboard", map[string]any{"page_id": pageID1, "elements": "a note"}); !failed {
+		t.Error("elements that are no list are sent")
+	}
+}
+
 func TestReadWhiteboardReadsTheDrawingOnlyWhenAsked(t *testing.T) {
 	const board = "/api/v1/whiteboards/" + pageID1
 	for _, tc := range []struct {
