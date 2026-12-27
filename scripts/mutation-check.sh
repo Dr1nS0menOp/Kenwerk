@@ -10146,6 +10146,8 @@ mutate "a decision ends by the clock of the node" internal/collab/decide.go \
   's.replace("err = s.pool.QueryRow(ctx, \"SELECT clock_timestamp() + make_interval(secs => $1)\", decisionLifetime.Seconds()).Scan(\x26sealed.Ends)", "err = s.pool.QueryRow(ctx, \"SELECT pg_catalog.clock_timestamp() + make_interval(secs => $1)\", decisionLifetime.Seconds()).Scan(\x26sealed.Ends)")' $app -run '^TestADecisionEndsByTheClockOfTheDatabase$'
 mutate "the server decides while somebody edits" internal/collab/decide.go \
   's.replace("if draft.Editing {", "if false {")' $app -run '^TestWhileSomebodyEditsTheServerDecidesNothing$'
+mutate "a decision that is too much is told as a service that is away" internal/collab/decide.go \
+  's.replace("case resultTooMuch:", "case \"\":")' $app -run '^TestADecisionThatIsTooMuchForTheServiceSaysSoAndIsNotRepeated$'
 mutate "a text that changed under a decision ends it" internal/collab/decide.go \
   's.replace("const decideTries = 2", "const decideTries = 1")' $app -run '^TestADecisionIsMadeOnceMoreWhenTheTextChangedUnderIt$'
 mutate "a decision brings back what was decided before the service came" internal/collab/decide.go \

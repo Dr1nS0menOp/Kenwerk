@@ -49,7 +49,8 @@ func TestDecisionsByTheServerRunBesideEverythingElseOnAPage(t *testing.T) {
 		return func() int { return i.with.statusOf(u, method, path, raw) }
 	}
 	store := func() int {
-		body := map[string]any{"state": "AQID", "title": "Page", "document": proposing(marks...), "authors": []string{i.anna.id}, "base": 1}
+		body := heldState{Title: "Page", Base: 1, Document: []byte(mustJSON(t, proposing(marks...)))}.body()
+		body["authors"] = []string{i.anna.id}
 		status, _ := service.call("PUT", i.page, "", body)
 		return status
 	}
