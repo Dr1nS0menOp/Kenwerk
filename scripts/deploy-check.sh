@@ -14,6 +14,8 @@
 #                                          client-address, app-role, lxc or packages
 #   bash scripts/deploy-check.sh --write-azure
 #                                          rebuild deploy/azure/azuredeploy.json from main.bicep
+#   bash scripts/deploy-check.sh --write-schemas
+#                                          fetch the Kubernetes schemas of SCHEMA_COMMIT anew
 #
 # Runs on a Linux amd64 host with Docker, curl, tar and python3, as CI's runner has. Every
 # tool is pinned by version and checked against its sha256 before it runs; they are kept in
@@ -41,8 +43,15 @@ PYTHON_IMAGE=python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98
 POSTGRES_IMAGE=postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
 # The Go of the Dockerfile, which builds the binary the LXC and package checks install.
 GO_IMAGE=golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
-# The Kubernetes release whose schemas the chart's objects must match.
+# The Kubernetes release whose schemas the chart's objects must match. The schemas of the
+# kinds the chart renders are in the repository, so that no download decides the check; they
+# are copies, byte for byte, from yannh/kubernetes-json-schema (Apache-2.0) at SCHEMA_COMMIT.
+# A new kind or release: change the list or the version, then run --write-schemas.
 KUBERNETES_VERSION=1.33.0
+SCHEMA_COMMIT=d1c4696e4196b30341bd6831f1eaead0585ce936
+SCHEMA_KINDS='deployment-apps-v1 ingress-networking-v1 networkpolicy-networking-v1
+  persistentvolumeclaim-v1 service-v1'
+SCHEMAS=scripts/deploy-check/schemas
 
 failures=0
 fail() {
@@ -79,16 +88,29 @@ render() {
   "$tools/helm" template wiki deploy/helm/kenwerk --set publicUrl=https://wiki.example.com "$@"
 }
 
+write_schemas() {
+  local dir=$SCHEMAS/v$KUBERNETES_VERSION-standalone-strict kind
+  rm -rf "$SCHEMAS"
+  mkdir -p "$dir"
+  for kind in $SCHEMA_KINDS; do
+    curl -fsSL --retry 3 -o "$dir/$kind.json" \
+      "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$SCHEMA_COMMIT/${dir##*/}/$kind.json"
+  done
+  (cd "$SCHEMAS" && sha256sum */*.json >SHA256SUMS)
+}
+
 check_helm() {
   step "Helm chart: lint, template, kubeconform"
   helm_tool
   local values out
+  (cd "$SCHEMAS" && sha256sum -c --quiet SHA256SUMS) || fail "the Kubernetes schemas are not those of SHA256SUMS"
   "$tools/helm" lint --strict deploy/helm/kenwerk --set publicUrl=https://wiki.example.com || fail "helm lint"
   for values in deploy/helm/kenwerk/ci/*.yaml; do
     "$tools/helm" lint --strict deploy/helm/kenwerk -f "$values" || fail "helm lint with $values"
     # The kinds of a cloud's own resources have no schema in kubeconform's set.
     render -f "$values" |
       "$tools/kubeconform" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+        -schema-location "$SCHEMAS/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
         -skip ManagedCertificate,FrontendConfig - || fail "kubeconform with $values"
   done
 
@@ -307,6 +329,10 @@ case "${1:-all}" in
     "$tools/bicep" build deploy/azure/main.bicep --outfile deploy/azure/azuredeploy.json
     exit 0
     ;;
+  --write-schemas)
+    write_schemas
+    exit 0
+    ;;
   helm) check_helm ;;
   terraform) check_terraform ;;
   azure) check_azure ;;
@@ -328,7 +354,7 @@ case "${1:-all}" in
     check_packages
     ;;
   *)
-    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|compose|client-address|app-role|lxc|packages|--write-azure]" >&2
+    echo "usage: deploy-check.sh [all|helm|terraform|azure|aws|compose|client-address|app-role|lxc|packages|--write-azure|--write-schemas]" >&2
     exit 2
     ;;
 esac

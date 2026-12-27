@@ -1,0 +1,5 @@
+8a4163cd36194edf94abdedff96b5bd8f612f76818a2a3767b35d1c72b8a7868  v1.33.0-standalone-strict/deployment-apps-v1.json
+4e0f63ad84c2bf22565e489d1f4b885ddaa9f6bf7cff1ddd562553760afe4d79  v1.33.0-standalone-strict/ingress-networking-v1.json
+68f66caa6cb28841e7ab6b2b1cf5ac56085d50730a3813e538dd9204529b5b04  v1.33.0-standalone-strict/networkpolicy-networking-v1.json
+80c8a28ccf546b79da8efe17f91c4a70ab047b4ccbc68c3b8543aa92d30cc5af  v1.33.0-standalone-strict/persistentvolumeclaim-v1.json
+8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b  v1.33.0-standalone-strict/service-v1.json
