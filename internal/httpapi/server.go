@@ -111,7 +111,7 @@ type Deps struct {
 	Nextcloud *nextcloud.Service
 	// AI is the AI model an administrator connected, and Write with it (spec 127, wave CR4).
 	AI          *ai.Service
-	Comments   *comments.Service
+	Comments    *comments.Service
 	Watches     *watches.Service
 	Tasks       *tasks.Service
 	Notify      *notify.Service
