@@ -62,6 +62,7 @@ DELETE /api/v1/templates/{id}/favourite                        authenticated sco
 DELETE /api/v1/trash/{id}                                      object:space.administer scope:trash:manage classic:spaces:manage ask
 DELETE /api/v1/users/{id}/follow                               authenticated scope:profile:write classic:account:write
 DELETE /api/v1/webhooks/{id}                                   object:space.automation scope:automation:manage classic:spaces:manage
+DELETE /api/v1/whiteboards/{id}/lock                           object:page.edit scope:page:write classic:content:write
 DELETE /mcp                                                    public
 DELETE /scim/v2/Groups/{id}                                    scim-token
 DELETE /scim/v2/Users/{id}                                     scim-token
@@ -614,6 +615,8 @@ POST /api/v1/templates/{id}/withdraw                           authenticated sco
 POST /api/v1/trash/{id}/restore                                object:space.administer scope:trash:manage classic:spaces:manage
 POST /api/v1/webhooks/{id}/deliveries/{delivery}/resend        object:space.automation scope:automation:manage classic:spaces:manage
 POST /api/v1/webhooks/{id}/rotate                              session-only object:space.automation scope:automation:manage classic:spaces:manage ask
+POST /api/v1/whiteboards/{id}/elements                         object:page.edit scope:page:write classic:content:write
+POST /api/v1/whiteboards/{id}/lock                             object:page.edit scope:page:write classic:content:write
 POST /api/v1/workflows/check                                   authenticated scope:workflow:manage classic:spaces:manage
 POST /api/v1/workflows/{id}/archive                            authenticated scope:workflow:manage classic:spaces:manage
 POST /api/v1/workflows/{id}/take-template                      authenticated scope:workflow:manage classic:spaces:manage
@@ -723,6 +726,9 @@ PUT /api/v1/templates/{id}/publishing                          authenticated sco
 PUT /api/v1/templates/{id}/rights                              authenticated scope:template:share classic:content:share
 PUT /api/v1/templates/{id}/rules                               authenticated scope:template:write classic:content:write
 PUT /api/v1/users/{id}/follow                                  authenticated scope:profile:write classic:account:write
+PUT /api/v1/whiteboards/{id}/diagram                           object:page.edit scope:page:write classic:content:write
+PUT /api/v1/whiteboards/{id}/lock                              object:page.edit scope:page:write classic:content:write
+PUT /api/v1/whiteboards/{id}/working                           object:page.edit scope:page:write classic:content:write
 PUT /api/v1/workflows/{id}                                     authenticated scope:workflow:manage classic:spaces:manage
 PUT /collab/documents/{id}                                     public
 PUT /scim/v2/Groups/{id}                                       scim-token

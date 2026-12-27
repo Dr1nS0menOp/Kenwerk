@@ -17934,6 +17934,145 @@
         "x-access": "object:page.view scope:page:read classic:content:read",
         "x-classic-scope": "content:read",
         "x-scope": "page:read"
+      },
+      "put": {
+        "operationId": "put /api/v1/whiteboards/{id}/diagram",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
+      }
+    },
+    "/api/v1/whiteboards/{id}/elements": {
+      "post": {
+        "operationId": "post /api/v1/whiteboards/{id}/elements",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
+      }
+    },
+    "/api/v1/whiteboards/{id}/lock": {
+      "delete": {
+        "operationId": "delete /api/v1/whiteboards/{id}/lock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
+      },
+      "post": {
+        "operationId": "post /api/v1/whiteboards/{id}/lock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
+      },
+      "put": {
+        "operationId": "put /api/v1/whiteboards/{id}/lock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
       }
     },
     "/api/v1/whiteboards/{id}/text": {
@@ -17963,6 +18102,35 @@
         "x-access": "object:page.view scope:page:read classic:content:read",
         "x-classic-scope": "content:read",
         "x-scope": "page:read"
+      }
+    },
+    "/api/v1/whiteboards/{id}/working": {
+      "put": {
+        "operationId": "put /api/v1/whiteboards/{id}/working",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "whiteboards"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
       }
     },
     "/api/v1/workflow-templates": {
