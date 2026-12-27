@@ -468,6 +468,7 @@ Paths are relative to `/api/v1`.
 | `GET /rules/{id}` | `automation:read` | `content:read` | object:space.automation |
 | `GET /rules/{id}/runs` | `automation:read` | `content:read` | object:space.automation |
 | `GET /rules/{id}/runs/{run}` | `automation:read` | `content:read` | object:space.automation |
+| `GET /rules/{id}/runs/{run}/outcome` | `automation:read` | `content:read` | object:page.view |
 | `GET /rules/{id}/runs/{run}/steps/{key}/pages` | `automation:read` | `content:read` | object:space.automation |
 | `GET /rule-templates` | `automation:read` | `content:read` | authenticated |
 | `GET /rule-values` | `automation:read` | `content:read` | authenticated |
