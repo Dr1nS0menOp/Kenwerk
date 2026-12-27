@@ -23,6 +23,7 @@ import { useHelpPanel } from './help-panel';
 import { Menu, MenuDownload, MenuItem, MenuLink, MenuSeparator, MenuSub } from './menu';
 import { personQuery, PersonPicture } from './person';
 import { ShortcutsDialog } from './shortcuts';
+import { useToast } from './toast';
 import { Avatar, Dialog, ErrorNote } from './ui';
 
 const MENU_ICON_SIZE = 18;
@@ -99,8 +100,10 @@ export function SettingsButton({ me }: { me: Me }) {
 function PersonalSpaceEntry({ me }: { me: Me }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const toast = useToast();
   const create = useMutation({
     mutationFn: () => api.post<Space>('/me/personal-space'),
+    onError: (e) => toast({ message: e.message }),
     onSuccess: async (space) => {
       await client.invalidateQueries({ queryKey: ['me'] });
       navigate(`/spaces/${space.key}`);

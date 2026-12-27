@@ -24,6 +24,7 @@ import { PersonName } from './person';
 import { LabelBar } from './page-labels';
 import { StageMark } from './page-marks';
 import { SubjectPicker } from './picker';
+import { useToast } from './toast';
 import { PageMark } from './topbar';
 import { useDates } from '../dates';
 import { ErrorNote, formatSize, Loading } from './ui';
@@ -146,6 +147,7 @@ function Files({ pageId }: { pageId: string }) {
 function FollowButton({ person }: { person: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const toast = useToast();
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') });
   const q = useQuery({
     queryKey: ['following'],
@@ -154,6 +156,7 @@ function FollowButton({ person }: { person: string }) {
   const following = q.data?.following.includes(person) ?? false;
   const set = useMutation({
     mutationFn: () => (following ? api.del(`/users/${person}/follow`) : api.put(`/users/${person}/follow`)),
+    onError: (e) => toast({ message: e.message }),
     onSettled: () => client.invalidateQueries({ queryKey: ['following'] }),
   });
   if (me.data?.user.id === person || !me.data?.global_permissions.includes('view_profiles')) return null;

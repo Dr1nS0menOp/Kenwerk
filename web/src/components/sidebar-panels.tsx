@@ -13,6 +13,7 @@ import { useCurrentSpace } from './current-space';
 import { IconApps, IconClose, IconPlus, IconStar, IconStarFilled, IconUpload } from './icons';
 import { mySpacesQuery } from './my-spaces';
 import type { PanelName } from './sidebar-entry-views';
+import { useToast } from './toast';
 import { PageMark } from './topbar';
 import { PAGE_DRAG_TYPE } from './tree-model';
 import { ErrorNote, Loading, SpaceBadge } from './ui';
@@ -287,9 +288,11 @@ function SpaceRow({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const toast = useToast();
   const star = useMutation({
     mutationFn: () =>
       favourite ? api.del(`/spaces/${space.id}/favourite`) : api.put(`/spaces/${space.id}/favourite`),
+    onError: (e) => toast({ message: e.message }),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: ['my-spaces'] });
       await client.invalidateQueries({ queryKey: ['space', space.key] });

@@ -15,6 +15,7 @@ import { IconBell, IconBlog, IconComment, IconExternal, IconMore, IconPage, Icon
 import { Menu, MenuItem, MenuLink } from './menu';
 import { useShortcut } from './shortcuts';
 import { Tabs } from './tabs';
+import { useToast } from './toast';
 import { Avatar, ErrorNote, Loading, RelativeTime } from './ui';
 import { pageTitle } from '../page-name';
 import { ProposalWords } from './comments/quote';
@@ -184,8 +185,10 @@ export function NotificationItem({ n, onOpen }: { n: Notification; onOpen?: () =
   const { t } = useTranslation();
   const sentence = useNotificationSentence();
   const refresh = useRefreshNotifications();
+  const toast = useToast();
   const mark = useMutation({
     mutationFn: (read: boolean) => api.put(`/me/notifications/${n.id}/${read ? 'read' : 'unread'}`),
+    onError: (e) => toast({ message: e.message }),
     onSettled: refresh,
   });
   const markWords = n.read ? t('notifications.markUnread') : t('notifications.markRead');
