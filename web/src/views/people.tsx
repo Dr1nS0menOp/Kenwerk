@@ -10,6 +10,7 @@ import { PersonMark, PersonPicture } from '../components/person';
 import { PageMark } from '../components/topbar';
 import { ErrorNote, Loading } from '../components/ui';
 import { pageTitle } from '../page-name';
+import { useDocumentTitle } from '../page-title';
 
 const PEOPLE_PER_LOAD = 50;
 
@@ -250,6 +251,7 @@ export function PersonView({ id }: { id: string }) {
     queryKey: ['profile', id],
     queryFn: () => api.get<Profile>(`/people/${id}`),
   });
+  useDocumentTitle(q.data?.name);
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   const p = q.data;

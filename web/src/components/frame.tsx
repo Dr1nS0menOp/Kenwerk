@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { canonicalPath, type PageScreen } from '../addresses';
 import { api, type PageDetail, type Space } from '../api';
+import { pageTitle } from '../page-name';
+import { useDocumentTitle } from '../page-title';
 import { usePreferences } from '../preferences';
 import { replaceAddress } from '../router';
 import { spaceByKeyQuery } from './current-space';
@@ -156,6 +158,21 @@ function useCanonicalAddress(
   }, [client, page, space, screen]);
 }
 
+/** The words of each screen of a page, for the title of the browser tab (NAV-011). */
+const SCREEN_NAMES: Record<PageScreen, string> = {
+  edit: 'page.edit',
+  history: 'history.title',
+  compare: 'editor.compare',
+  insights: 'insights.title',
+};
+
+/** Names the tab for a screen of a page; the page itself does so on its own. */
+function PageScreenTitle({ screen, title }: { screen: PageScreen; title: string }) {
+  const { t } = useTranslation();
+  useDocumentTitle(`${t(SCREEN_NAMES[screen])} · ${pageTitle(t, title)}`);
+  return null;
+}
+
 /** Frames a page with the sidebar of its space. */
 export function SpaceShell({
   pageId,
@@ -194,6 +211,7 @@ export function SpaceShell({
       parent={page.data?.status === 'published' ? pageId : null}
       focus={focus}
     >
+      {screen && shown && <PageScreenTitle screen={screen} title={shown.title} />}
       {children}
     </Frame>
   );
