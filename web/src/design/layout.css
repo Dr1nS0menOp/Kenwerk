@@ -1205,8 +1205,11 @@ a.byline-part:hover {
   gap: var(--space-3);
 }
 
+/* A link in a table may break anywhere, so on a phone the other columns left this one a single
+   letter wide. The table scrolls in its own box instead. */
 .directory-name {
   display: inline-flex;
+  min-inline-size: 16ch;
   align-items: center;
   gap: var(--space-2);
 }
