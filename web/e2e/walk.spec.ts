@@ -446,3 +446,35 @@ test('deleting a page at the top of a space leads to the space, and one below a 
   await remove(child);
   await expect(page).toHaveURL(new RegExp(`/pages/${parent}$`));
 });
+
+test('the browser tab names the screen, and a page by its title', async ({ page, browser }) => {
+  const space = await newSpace(page, 'Tab titles');
+  const id = await publishedPage(page, space.id, 'Named page', 'x', space.home_page_id);
+  const person = await createUser(browser, `${unique('tabname')}@example.com`);
+  const titles: [address: string, title: RegExp][] = [
+    ['/search', /^Search · Kenwerk$/],
+    ['/tasks', /^Your tasks · Kenwerk$/],
+    ['/me/tokens', /^Tokens · Kenwerk$/],
+    ['/admin/users', /^Users · Kenwerk$/],
+    [`/spaces/${space.key}/trash`, /^Trash · Kenwerk$/],
+    [`/spaces/${space.key}/settings?section=labels`, /^Labels · Kenwerk$/],
+    [`/spaces/${space.key}/settings/automation`, /^Automation · Kenwerk$/],
+    ['/labels/urgent', /^Label: urgent · Kenwerk$/],
+    [`/people/${person}`, /^tabname.* · Kenwerk$/],
+    [`/pages/${id}`, /^Named page · Kenwerk$/],
+    [`/pages/${id}/history`, /^Version history · Named page · Kenwerk$/],
+    [`/pages/${id}/edit`, /^Edit · Named page · Kenwerk$/],
+  ];
+  for (const [address, title] of titles) {
+    await page.goto(address);
+    await expect(page, address).toHaveTitle(title);
+  }
+  // Within the app, without loading it again: a page's name does not stay behind on the next screen.
+  await page.goto(`/pages/${id}`);
+  await expect(page).toHaveTitle(/^Named page/);
+  await page.getByRole('button', { name: 'More for this space' }).click();
+  await page.getByRole('menuitem', { name: 'Files' }).click();
+  await expect(page).toHaveTitle(/^Files · Kenwerk$/);
+  await page.goBack();
+  await expect(page).toHaveTitle(/^Named page/);
+});

@@ -2,6 +2,8 @@
 // Small things a browser no longer does for an app that draws its own pages.
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
+import { appearanceQuery } from './appearance';
 
 const SCROLL_KEY = 'kenwerk.scroll';
 const SAVE_DELAY_MS = 200;
@@ -9,12 +11,13 @@ const SAVE_DELAY_MS = 200;
 /** The tab shows what is on screen and where it lives, so many open tabs stay readable. */
 export function useDocumentTitle(title: string | undefined) {
   const { t } = useTranslation();
+  const instance = useQuery(appearanceQuery).data?.name || t('app.name');
   useEffect(() => {
-    document.title = title ? `${title} · ${t('app.name')}` : t('app.name');
+    document.title = title ? `${title} · ${instance}` : instance;
     return () => {
-      document.title = t('app.name');
+      document.title = instance;
     };
-  }, [title, t]);
+  }, [title, instance]);
 }
 
 function wasReloaded(): boolean {

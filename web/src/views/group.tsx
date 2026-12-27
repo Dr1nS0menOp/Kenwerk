@@ -6,6 +6,7 @@ import { api, type Group } from '../api';
 import { PersonName } from '../components/person';
 import { SubjectPicker } from '../components/picker';
 import { ErrorNote, Loading } from '../components/ui';
+import { useDocumentTitle } from '../page-title';
 
 interface Member {
   id: string;
@@ -28,6 +29,7 @@ export function GroupView({ id }: { id: string }) {
     mutationFn: (user: string) => api.del(`/groups/${id}/members/${user}`),
     onSettled: refresh,
   });
+  useDocumentTitle(q.data?.group.name);
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   const managed = q.data.group.source !== 'local';

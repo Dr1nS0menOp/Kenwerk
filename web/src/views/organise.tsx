@@ -19,6 +19,7 @@ import { PageMark } from '../components/topbar';
 import { ErrorNote, Loading, RelativeTime } from '../components/ui';
 import { useDates } from '../dates';
 import { pageTitle } from '../page-name';
+import { useDocumentTitle } from '../page-title';
 
 const POSTS_PER_LOAD = 20;
 
@@ -80,13 +81,15 @@ export function LabelView({ label }: { label: string }) {
   const { t } = useTranslation();
   const { search } = useLocation();
   const [more, setMore] = useState('');
+  const title = t('organise.labelTitle', { label: label.split('+').join(' + ') });
+  useDocumentTitle(title);
   const q = useQuery({
     queryKey: ['label-pages', label, search],
     queryFn: () => api.get<{ pages: ListedPage[] }>(`/labels/${encodeURIComponent(label)}/pages${search}`),
   });
   return (
     <>
-      <h1>{t('organise.labelTitle', { label: label.split('+').join(' + ') })}</h1>
+      <h1>{title}</h1>
       <form
         className="row"
         onSubmit={(e: FormEvent) => {

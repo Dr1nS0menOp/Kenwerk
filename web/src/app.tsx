@@ -12,6 +12,8 @@ import { keepSettingsTyping } from './kept-fields';
 import { forgetPersonalData, PersonProvider } from './personal';
 import { Link, match, navigate, useLocation } from './router';
 import { applyTheme } from './preferences';
+import { useDocumentTitle } from './page-title';
+import { screenNameKey } from './screen-title';
 import {
   NewDatabaseDialog,
   NewFolderDialog,
@@ -279,6 +281,15 @@ function PageRoute({ id, screen }: { id: string; screen: PageScreen | null }) {
   }
 }
 
+/** Names the browser tab after the screen. It stands before the screen, so one that names itself has the last word. */
+function ScreenTitle() {
+  const { t } = useTranslation();
+  const { pathname, searchParams } = useLocation();
+  const nameKey = screenNameKey(pathname, searchParams.get('section'));
+  useDocumentTitle(nameKey ? t(nameKey) : undefined);
+  return null;
+}
+
 function Routes({ me }: { me: Me }) {
   const { t } = useTranslation();
   const { pathname, searchParams } = useLocation();
@@ -498,6 +509,7 @@ export function App() {
           <ShortcutsProvider enabled={me.data.preferences.shortcuts}>
             <PersonProvider value={me.data.user.id}>
               <Shell me={me.data}>
+                <ScreenTitle />
                 <Routes me={me.data} />
               </Shell>
             </PersonProvider>
