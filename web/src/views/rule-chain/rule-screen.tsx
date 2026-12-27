@@ -285,11 +285,12 @@ function RuleEditor({
 
   const definition = toDefinition(chain);
   const raw = canonical(definition);
-  const dirty =
-    !saved ||
-    raw !== canonical(saved.definition) ||
-    name !== saved.name ||
-    !sameDetails(details, detailsOf(saved));
+  // A new rule is compared with what it opened with: nothing is lost by leaving it untouched.
+  const [opened] = useState({ raw, name, details });
+  const stored = saved
+    ? { raw: canonical(saved.definition), name: saved.name, details: detailsOf(saved) }
+    : opened;
+  const dirty = raw !== stored.raw || name !== stored.name || !sameDetails(details, stored.details);
   useLeaveGuard(dirty, saved?.id ?? null, setLeaving);
 
   const checkedRaw = useDelayed(raw, CHECK_PAUSE_MS);

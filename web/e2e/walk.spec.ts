@@ -411,6 +411,21 @@ test('the names of spaces stay readable in the directory on a phone', async ({ p
   expect(Math.round(lines)).toBeLessThanOrEqual(2);
 });
 
+test('a new rule nobody touched is left without a question, and a touched one asks', async ({ page }) => {
+  const space = await newSpace(page, 'Untouched rule');
+  await page.goto(`/spaces/${space.key}/settings/automation`);
+  const create = page.getByRole('button', { name: 'Create rule', exact: true });
+  await create.click();
+  await expect(page.getByRole('heading', { name: 'When does this rule run?' })).toBeFocused();
+  await page.getByRole('button', { name: 'Back to the rules' }).click();
+  await expect(page).toHaveURL(new RegExp(`/spaces/${space.key}/settings/automation$`));
+  await create.click();
+  // Offered twice: as a suggestion and among all triggers.
+  await page.getByRole('button', { name: 'Page published', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Back to the rules' }).click();
+  await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible();
+});
+
 test('the button for the rarer actions of People is called More', async ({ page }) => {
   const space = await newSpace(page, 'Named buttons');
   await page.goto(`/spaces/${space.key}/settings?section=people`);
