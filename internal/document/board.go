@@ -126,7 +126,7 @@ var boardNumbers = []string{"dx", "dy", "grid", "gridSize", "guides", "tooltips"
 // limit of MaxBytes, so a drawing of any content is answered within a few seconds of one core.
 func NormalizeBoard(drawing string) (string, error) {
 	out, err := cleanDrawing(drawing)
-	return out.drawing, gateError(err)
+	return out.Drawing, gateError(err)
 }
 
 // gateError tells the caller why the gate refused a drawing.
@@ -146,35 +146,35 @@ type boardTooLarge struct{}
 
 func (*boardTooLarge) Error() string { return "The board is larger than the limit of 5 MiB." }
 
-func cleanDrawing(drawing string) (checkedBoard, error) {
+func cleanDrawing(drawing string) (Board, error) {
 	if len(drawing) > MaxBytes {
-		return checkedBoard{}, &boardTooLarge{}
+		return Board{}, &boardTooLarge{}
 	}
 	if !utf8.ValidString(drawing) {
-		return checkedBoard{}, errors.New("the board is not valid UTF-8")
+		return Board{}, errors.New("the board is not valid UTF-8")
 	}
 	reader := &boardReader{left: MaxBytes}
 	file, err := reader.read(drawing, elFile)
 	if err != nil {
-		return checkedBoard{}, err
+		return Board{}, err
 	}
 	if len(file.children) == 0 || len(file.children) > maxBoardPages {
-		return checkedBoard{}, fmt.Errorf("a board has 1 to %d pages", maxBoardPages)
+		return Board{}, fmt.Errorf("a board has 1 to %d pages", maxBoardPages)
 	}
 	for _, page := range file.children {
 		if err := reader.open(page); err != nil {
-			return checkedBoard{}, err
+			return Board{}, err
 		}
 	}
-	cleaner := &boardCleaner{reader: reader, placeholders: usesPlaceholders(file), stencils: map[string]error{}}
+	cleaner := &boardCleaner{reader: reader, placeholders: usesPlaceholders(file), stencils: map[string]error{}, known: map[string]int{}}
 	if err := cleaner.element(file); err != nil {
-		return checkedBoard{}, err
+		return Board{}, err
 	}
 	clean, err := storableBoard(file)
 	if err != nil {
-		return checkedBoard{}, err
+		return Board{}, err
 	}
-	return checkedBoard{drawing: clean, hasPicture: cleaner.hasPicture}, nil
+	return Board{Drawing: clean, Pictures: cleaner.pictures}, nil
 }
 
 // storableBoard writes a checked drawing, and refuses one whose stored form is too large.
@@ -393,8 +393,11 @@ type boardCleaner struct {
 	// stencils holds what each custom shape was found to be, so one that many cells use is
 	// read once.
 	stencils map[string]error
-	// hasPicture says that a picture inside the drawing was let through so far.
-	hasPicture bool
+	// shape is the id of the shape being cleaned, pictures what was let through so far, and known
+	// where each stands in it by its hash.
+	shape    string
+	pictures []BoardPicture
+	known    map[string]int
 }
 
 // usesPlaceholders says whether any shape below e has draw.io replace %name% in its texts. A
@@ -410,6 +413,10 @@ func usesPlaceholders(e *boardElement) bool {
 
 // element rebuilds the attributes of an element and of everything below it.
 func (c *boardCleaner) element(e *boardElement) error {
+	// The cell inside a shape with data has no id of its own.
+	if id, ok := e.attr("id"); ok && id != "" {
+		c.shape = id
+	}
 	var err error
 	switch e.name {
 	case elObject, elUser:
@@ -643,6 +650,6 @@ func cleanBoard(in, out map[string]any) error {
 	if err != nil {
 		return err
 	}
-	out[attrBoardXML] = clean.drawing
+	out[attrBoardXML] = clean.Drawing
 	return nil
 }

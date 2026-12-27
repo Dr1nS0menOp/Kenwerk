@@ -765,7 +765,19 @@ func VersionsForMail(ctx context.Context, q db.Querier, pageID uuid.UUID, from, 
 // RestoreVersion publishes a new version with the content of an old one.
 func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid.UUID, number int) (Page, error) {
 	var out Page
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.PageEdit, uuid.Nil)
+	if err != nil {
+		return out, err
+	}
+	// A kind never changes to or from a whiteboard, so this needs no lock.
+	p, err := load(ctx, s.pool, id)
+	if err != nil {
+		return out, err
+	}
+	if p.Kind == KindWhiteboard {
+		return s.restoreBoard(ctx, c, id, number)
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
 			return err
 		}
@@ -785,13 +797,6 @@ func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid
 		doc, err := document.Parse(raw)
 		if err != nil {
 			return err
-		}
-		// A board passes the gate every time it becomes current, so that a version stored by an
-		// earlier release follows the rules of this one (spec 128, D9).
-		if p.Kind == KindWhiteboard {
-			if doc, err = document.Normalize(raw); err != nil {
-				return err
-			}
 		}
 		if out, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: title, Doc: doc, Author: c.UserID, RestoredFrom: &number}); err != nil {
 			return err

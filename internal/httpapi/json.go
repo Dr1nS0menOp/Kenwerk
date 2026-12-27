@@ -18,6 +18,8 @@ type errorBody struct {
 		Message string `json:"message"`
 		// Fields names the refused fields of a form, each with why (spec 074, TPL-324).
 		Fields []apperr.FieldProblem `json:"fields,omitempty"`
+		// Details are facts beside the message, such as who holds a whiteboard (spec 128, D75).
+		Details map[string]any `json:"details,omitempty"`
 		// Scope and ClassicScope name what a token lacks, on a refusal for scope alone: the granular
 		// scope of the route and the classic scope that would do as well (spec 129, D16).
 		Scope        string `json:"scope,omitempty"`
@@ -36,13 +38,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // writeError sends {"error":{"code":..., "message":...}}. Messages are meant
 // for users: never put internal details in them.
 func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeErrorFields(w, status, code, message, nil)
+	writeExpected(w, status, &apperr.Error{Code: code, Message: message})
 }
 
-// writeErrorFields is writeError with the refused fields of a form.
-func writeErrorFields(w http.ResponseWriter, status int, code, message string, fields []apperr.FieldProblem) {
+// writeExpected is writeError with all an expected error tells.
+func writeExpected(w http.ResponseWriter, status int, e *apperr.Error) {
 	var b errorBody
-	b.Error.Code, b.Error.Message, b.Error.Fields = code, message, fields
+	b.Error.Code, b.Error.Message, b.Error.Fields, b.Error.Details = e.Code, e.Message, e.Fields, e.Details
 	writeJSON(w, status, b)
 }
 
