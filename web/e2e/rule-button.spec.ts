@@ -83,7 +83,7 @@ test('a writer inserts the button and chooses its rule, and a click runs the rul
   await expect(block).toContainText('Choose a rule in the settings of this block.');
   await block.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Rule button' });
-  await settings.getByLabel('Rule', { exact: true }).selectOption({ label: RULE_NAME });
+  await settings.getByRole('combobox', { name: /^Rule/ }).selectOption({ label: RULE_NAME });
   await settings.getByLabel('Words on the button').fill(WORDS);
   await expect(block.getByRole('button', { name: WORDS })).toBeDisabled();
   await expect(block).toContainText(`Runs “${RULE_NAME}”`);

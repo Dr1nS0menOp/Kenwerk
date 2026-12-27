@@ -12,6 +12,9 @@ const MAX_QUESTIONS = 15;
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
 
+/** What the steps of a rule change on the page someone looks at; each part has a question of its own. */
+const CHANGED_BY_A_RUN = ['page', 'page-labels', 'comments'] as const;
+
 export interface PageRule {
   id: string;
   name: string;
@@ -96,7 +99,7 @@ export function useRunRule(pageId: string) {
     if (!run) return;
     const state = await outcomeOf(rule.id, run);
     toast({ message: t(`rules2.outcome_${isUnderWay(state) ? 'running' : state}`, { name: rule.name }) });
-    await client.invalidateQueries({ queryKey: ['page', pageId] });
+    await Promise.all(CHANGED_BY_A_RUN.map((part) => client.invalidateQueries({ queryKey: [part, pageId] })));
   };
 
   const run = async (rule: PageRule) => {
