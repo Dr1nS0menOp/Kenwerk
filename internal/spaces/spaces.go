@@ -265,7 +265,9 @@ func LoadIn(ctx context.Context, q db.Querier, id uuid.UUID) (Space, error) {
 }
 
 // LockForPairing locks the rows of two spaces in a fixed order, so two links made at once
-// over the same space take turns (PUB-1060).
+// over the same space take turns (PUB-1060). It also waits for whoever is adding a page or a
+// file, an import included, as a link goes on only if the published space is empty. So a caller
+// takes it before any page: a change of a file holds its space while it waits for its page.
 func LockForPairing(ctx context.Context, tx pgx.Tx, a, b uuid.UUID) error {
 	_, err := tx.Exec(ctx, "SELECT id FROM spaces WHERE id = ANY($1) ORDER BY id FOR UPDATE", []uuid.UUID{a, b})
 	return err
