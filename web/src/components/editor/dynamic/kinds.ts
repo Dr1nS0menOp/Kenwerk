@@ -5,7 +5,7 @@ import type { Json } from '../../../api';
 import type { TimelineItem } from '../../chart';
 
 export type SettingType =
-  'text' | 'list' | 'lines' | 'number' | 'switch' | 'date' | 'page' | 'pages' | 'sort' | 'choice';
+  'text' | 'list' | 'lines' | 'number' | 'switch' | 'date' | 'page' | 'pages' | 'sort' | 'choice' | 'rule';
 
 export interface SettingField {
   key: string;
@@ -138,6 +138,7 @@ export const DYNAMIC_KINDS: Record<string, SettingField[]> = {
     field('authors', 'list'),
   ],
   create_from_template: [field('template', 'page'), field('parent', 'page'), field('label', 'text')],
+  rule_button: [field('rule', 'rule'), field('label', 'text')],
   timeline: [field('items', 'lines')],
 };
 
@@ -148,6 +149,7 @@ export const LOCAL_KINDS = new Set([
   'back_to_top',
   'search_box',
   'create_from_template',
+  'rule_button',
   'timeline',
 ]);
 

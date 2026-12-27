@@ -214,6 +214,18 @@ func TestBlocksThatNamePagesFollowTheirTwinsOrSayNotAvailable(t *testing.T) {
 	}
 }
 
+// The rule belongs to the draft space, so its button could do nothing in the published one (spec 121,
+// D205); the words and the rule stay behind.
+func TestARuleButtonIsNotAvailableInAPublishedSpace(t *testing.T) {
+	w := newWorld()
+	rule := uuid.NewString()
+	out := marshal(t, rewrite(doc(document.Node{Type: document.TypeDynamic, Attrs: map[string]any{"kind": document.KindRuleButton,
+		"settings": map[string]any{"rule": rule, "label": "Ready for review"}}}), w.in).doc)
+	if !strings.Contains(out, notAvailable) || strings.Contains(out, rule) || strings.Contains(out, "Ready for review") {
+		t.Fatalf("released: %s", out)
+	}
+}
+
 func TestFilesPointAtTheirCopies(t *testing.T) {
 	w := newWorld()
 	file := func(typ string, id uuid.UUID) document.Node {

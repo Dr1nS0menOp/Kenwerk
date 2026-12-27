@@ -51,6 +51,16 @@ test('an unknown node is passed on for the gate to refuse', () => {
   assert.equal(documentJSON(doc).content[0].type, 'script');
 });
 
+test('a rule button goes to the API with its rule and its words (spec 121, D196)', () => {
+  const doc = new Y.Doc();
+  const button = new Y.XmlElement('dynamic');
+  const settings = { rule: '018f0000-0000-7000-8000-000000000001', label: 'Ready' };
+  doc.getXmlFragment('default').insert(0, [button]);
+  button.setAttribute('kind', 'rule_button');
+  button.setAttribute('settings', settings);
+  assert.deepEqual(documentJSON(doc).content[0].attrs, { kind: 'rule_button', settings });
+});
+
 test('an empty document has no content', () => {
   assert.deepEqual(documentJSON(new Y.Doc()), { type: 'doc', content: [] });
 });

@@ -59,6 +59,7 @@ export const CATEGORY_ENTRIES: Record<InsertCategory, readonly string[]> = {
     'block_child_pages',
     'block_blog_posts',
     'block_create_from_template',
+    'block_rule_button',
     'block_history_here',
   ],
   media: ['attach', 'pageFile', 'importWord', 'block_attachments_here', 'block_space_files'],
@@ -182,6 +183,7 @@ export const ROLE_ORDER: readonly string[] = [
   'spotlight',
   'block_link_cards',
   'block_rotating_cards',
+  'block_rule_button',
   'block_create_from_template',
 ];
 

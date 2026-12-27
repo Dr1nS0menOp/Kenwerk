@@ -41,6 +41,7 @@ func (s *Server) registerRuleRoutes() {
 	s.registerRuleSecretRoutes(manage, on)
 	// The module decides: page.view for a rule with a manual trigger, otherwise its holder.
 	r.HandleFunc("POST /api/v1/rules/{id}/run", Object(permissions.ActionPageView), on(s.handleRuleRun))
+	r.HandleFunc("GET /api/v1/rules/{id}/runs/{run}/outcome", Object(permissions.ActionPageView), on(s.handleRuleRunOutcome))
 	r.HandleFunc("GET /api/v1/pages/{id}/rules", Object(permissions.ActionPageView), s.handlePageRules)
 	r.HandleFunc("GET /api/v1/admin/rules", admin, on(s.handleInstanceRules))
 	r.HandleFunc("POST /api/v1/admin/rules", admin, on(s.handleInstanceRuleCreate))
@@ -311,21 +312,67 @@ func (s *Server) handleRuleRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		PageID uuid.UUID `json:"page_id"`
+		// Press is the browser's id of the press: a request sent twice starts one run (spec 121, D202).
+		Press uuid.UUID `json:"press"`
 	}
 	if decodeJSON(w, r, maxSmallBody, &in) != nil {
 		badBody(w)
 		return
 	}
-	if err := s.deps.Automation.RunByHand(r.Context(), s.caller(r), id, in.PageID); err != nil {
+	run, err := s.deps.Automation.RunByHand(r.Context(), s.caller(r), automation.Press{RuleID: id, PageID: in.PageID, ID: in.Press})
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusAccepted)
+	writeJSON(w, http.StatusAccepted, run)
+}
+
+// handleRuleRunOutcome tells the person who started a run by hand what became of it (spec 121, D203).
+func (s *Server) handleRuleRunOutcome(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	runID, ok := pathID(w, r, "run")
+	if !ok {
+		return
+	}
+	run, err := s.deps.Automation.Outcome(r.Context(), s.caller(r), id, runID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+// ruleNames is all a page is told of the rules someone can start on it.
+func ruleNames(list []automation.Rule) []map[string]any {
+	names := []map[string]any{}
+	for _, rule := range list {
+		names = append(names, map[string]any{"id": rule.ID, "name": rule.Name})
+	}
+	return names
+}
+
+// writeButtonChoice answers a page's rules for the editor, which also says why a button cannot start
+// the rule it names (spec 121, D206).
+func (s *Server) writeButtonChoice(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	choice, err := s.deps.Automation.ForEditor(r.Context(), s.caller(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rules": ruleNames(choice.Rules), "off": choice.Off,
+		"automation": choice.Automation, "held": choice.Held})
 }
 
 func (s *Server) handlePageRules(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
+		return
+	}
+	if r.URL.Query().Get("for") == "editor" {
+		s.writeButtonChoice(w, r, id)
 		return
 	}
 	// Every page asks this, so while automation is off the answer is an empty list,
@@ -335,9 +382,8 @@ func (s *Server) handlePageRules(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	names := []map[string]any{}
 	if !on {
-		writeJSON(w, http.StatusOK, map[string]any{"rules": names})
+		writeJSON(w, http.StatusOK, map[string]any{"rules": ruleNames(nil)})
 		return
 	}
 	list, err := s.deps.Automation.Manual(r.Context(), s.caller(r), id)
@@ -345,10 +391,7 @@ func (s *Server) handlePageRules(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	for _, rule := range list {
-		names = append(names, map[string]any{"id": rule.ID, "name": rule.Name})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"rules": names})
+	writeJSON(w, http.StatusOK, map[string]any{"rules": ruleNames(list)})
 }
 
 func (s *Server) handleAutomationLimit(w http.ResponseWriter, r *http.Request) {

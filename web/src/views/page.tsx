@@ -394,6 +394,7 @@ export function PageView({ pageId }: { pageId: string }) {
             onView={keepView}
             checkLinks
             pageId={page.id}
+            rulesOf={page.id}
           />
         )}
         {hasNote && <InstanceNote place="below" />}

@@ -2981,6 +2981,56 @@ test.describe('the look of every kind of screen', () => {
         await page.context().close();
       });
 
+      // The text and its rules come from here, so no rule or page is left for the other pictures.
+      test('RuleButton: the button for readers, and how its writer sees it', async ({ browser }) => {
+        const [ready, off] = ['018f0000-0000-7000-8000-000000000001', '018f0000-0000-7000-8000-000000000002'];
+        const button = (rule: string, label?: string) => ({
+          type: 'dynamic',
+          attrs: { kind: 'rule_button', settings: { rule, label } },
+        });
+        const text = {
+          type: 'doc',
+          content: [
+            words('Is this page finished?'),
+            button(ready, 'Ready for review'),
+            words('Or tell the team about it:'),
+            button(ready),
+            button(off, 'Archive this page'),
+          ],
+        };
+        for (const theme of ['light', 'dark'] as const) {
+          const page = await newReaderPage(browser, theme);
+          await page.route(new RegExp(`/api/v1/pages/${reportedPage}$`), async (route) => {
+            const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+            return route.fulfill({ json: { ...real, document: text } });
+          });
+          await page.route(new RegExp(`/api/v1/pages/${reportedPage}/rules`), (route) =>
+            route.fulfill({
+              json: {
+                rules: [{ id: ready, name: 'Ask the team for a review' }],
+                off: [off],
+                automation: true,
+                held: false,
+              },
+            }),
+          );
+          await page.goto(`/pages/${reportedPage}`);
+          await expect(page.getByRole('button', { name: 'Ready for review' })).toBeVisible();
+          await expect(page.getByRole('button', { name: 'Archive this page' })).toHaveCount(0);
+          await useFixedFont(page);
+          await expect(page.locator('.prose').first()).toHaveScreenshot(`rule-button-${theme}.png`);
+          await checkAccessibility(page);
+          if (theme === 'light') {
+            await page.goto(`/pages/${reportedPage}/edit`);
+            await expect(page.getByText('This rule is off or paused')).toBeVisible();
+            await useFixedFont(page);
+            await expect(page.locator('.prose.editing')).toHaveScreenshot('rule-button-writer.png');
+            await checkAccessibility(page);
+          }
+          await page.context().close();
+        }
+      });
+
       test('RulesView: a rule of the instance in the list of a space, only read', async ({ browser }) => {
         const admin = await administratorPage(browser);
         const made = await admin.request.post('/api/v1/admin/rules', {

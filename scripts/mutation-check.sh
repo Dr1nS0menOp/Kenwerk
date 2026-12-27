@@ -4046,12 +4046,12 @@ mutate "conditions under a trigger without a page are no problem" internal/autom
 # Spec 093: only the holder of a rule gives it an incoming address or starts it by hand.
 mutate "someone who does not hold a rule makes its incoming address" internal/automation/service.go \
   's.replace("\tif err := s.requireHolder(ctx, c, r); err != nil {\n\t\treturn \"\", err\n\t}\n", "")' $app -run '^TestOnlyTheHolderOfARuleMakesItsIncomingAddress$'
-mutate "someone who does not hold a rule starts it by hand" internal/automation/match.go \
-  's.replace("\t\tif err := s.requireHolder(ctx, c, r); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestOnlyTheHolderStarts'
+mutate "someone who does not hold a rule starts it by hand" internal/automation/by_hand.go \
+  's.replace("\t\tif err := s.requireHolder(ctx, c, r); err != nil {\n\t\t\treturn StartedRun{}, err\n\t\t}\n", "")' $app -run '^TestOnlyTheHolderStarts'
 mutate "the holder check lets everyone through" internal/automation/service.go \
   's.replace("\tif !held {\n\t\treturn errHeld()\n\t}\n", "\tif !held \x26\x26 false {\n\t\treturn errHeld()\n\t}\n")' $app -run '^TestOnlyTheHolder'
-mutate "by hand an instance rule starts outside its spaces" internal/automation/match.go \
-  's.replace("if otherSpace || !r.Definition.reaches(\x26space) {", "if otherSpace {")' $app -run '^TestByHandAnInstanceRuleStartsOnlyInItsSpaces$'
+mutate "by hand an instance rule starts outside its spaces" internal/automation/by_hand.go \
+  's.replace("if otherSpace || !r.Definition.reaches(rc.SpaceID) {", "if otherSpace {")' $app -run '^TestByHandAnInstanceRuleStartsOnlyInItsSpaces$'
 # Spec 091, wave AR1: the check of the screen of cards, what a card may name, and the refusals
 # the screen relies on.
 mutate "the check of a rule works while the cards are off" internal/httpapi/handlers_rules.go \
@@ -4215,7 +4215,7 @@ mutate "the person of a test is not the actor" internal/automation/run.go \
   's.replace("ActorID: \x26c.UserID, Chain: nil", "ActorID: nil, Chain: nil")' $app -run '^TestATestStandsInThePersonWhoTestsAsTheActor$'
 mutate "the facts of a run leave out the actor" internal/automation/condition_facts.go \
   's.replace("if r.context.ActorID != nil {", "if false {")' $app -run '^TestAPersonConditionJudges'
-mutate "a rule started by hand has no actor" internal/automation/match.go \
+mutate "a rule started by hand has no actor" internal/automation/by_hand.go \
   's.replace("ActorID: \x26c.UserID, Trigger: TriggerManual", "ActorID: nil, Trigger: TriggerManual")' $app -run '^TestARuleStartedByHandActsForThePersonWhoStartedIt$'
 mutate "a Compare values condition is of format 1" internal/automation/format.go \
   's.replace("CondCompare: 2,", "CondCompare: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
@@ -8951,6 +8951,53 @@ mutate_collab "a busy API ends the tries of a store" retry.mjs \
   's.replace("error.status >= 500", "error.status > 503")' retry.test.mjs
 mutate_collab "a store of a page that is gone is tried for ever" retry.mjs \
   's.replace("if (canStillSucceed(error)) ", "")' retry.test.mjs
+# Spec 121, wave AU12: the button in the text that runs a rule.
+mutate "the rule of a button may be any text" internal/document/dynamic.go \
+  's.replace("KindRuleButton:         {\"rule\": otherID,", "KindRuleButton:         {\"rule\": freeText,")' ./internal/document/ -run '^TestARuleButtonKeepsItsRuleAndItsWordsOnly$'
+mutate "the rule of a button counts as a page" internal/document/dynamic.go \
+  's.replace("KindRuleButton:         {\"rule\": otherID,", "KindRuleButton:         {\"rule\": page,")' ./internal/document/ -run '^TestTheRuleOfAButtonIsNoPage$'
+mutate "a rule button reaches a published space" internal/publishing/rewrite.go \
+  's.replace(" || kind == document.KindRuleButton {", " {")' ./internal/publishing/ -run '^TestARuleButtonIsNotAvailableInAPublishedSpace$'
+mutate "a first rule button is published while an older release runs" internal/pages/versions.go \
+  's.replace("\tif document.HasRuleButton(w.doc) {", "\tif false {")' $app -run '^TestAFirstRuleButtonWaitsUntilNoOlderReleaseRuns$'
+mutate "a page that has a rule button is held too" internal/pages/versions.go \
+  's.replace("\tif document.HasRuleButton(before) {", "\tif false \x26\x26 document.HasRuleButton(before) {")' $app -run '^TestAFirstRuleButtonWaitsUntilNoOlderReleaseRuns$'
+mutate "a repeated press starts a second run" internal/automation/by_hand.go \
+  's.replace("\tif p.ID == uuid.Nil {", "\tif true {")' $app -run '^TestAPressRunsTheRuleOnceHoweverOftenItIsSent$'
+mutate "a press stands for that of someone else" internal/automation/by_hand.go \
+  's.replace("+by.String()+", "+")' $app -run '^TestAPressOfSomeoneElseWithTheSameIDIsAPressOfItsOwn$'
+mutate "a press stands for one on another page" internal/automation/by_hand.go \
+  's.replace("+p.PageID.String()+", "+")' $app -run '^TestAPressOfSomeoneElseWithTheSameIDIsAPressOfItsOwn$'
+mutate "a repeated press counts against the limit" internal/automation/by_hand.go \
+  's.replace("if err != nil || made.RunID != uuid.Nil {", "if err != nil {")' $app -run '^TestAPressOnARuleAtItsLimitSaysThatNothingRan$'
+mutate "a press does not wait for a change of its rule" internal/automation/by_hand.go \
+  's.replace(" FOR NO KEY UPDATE", "")' $app -run '^TestARuleChangedWhileAPressWaitsIsNotStarted$'
+mutate "a rule that starts another way by now is started" internal/automation/by_hand.go \
+  's.replace("\tif changedHands(seen, r) {", "\tif false \x26\x26 changedHands(seen, r) {")' $app -run '^TestARuleChangedWhileAPressWaitsIsNotStarted$'
+mutate "a rule that is off or paused is started by a press" internal/automation/by_hand.go \
+  's.replace("if !allowed || !r.Enabled || r.PausedAt != nil {", "if !allowed {")' $app -run '^TestARuleChangedWhileAPressWaitsIsNotStarted$'
+mutate "a rule runs by hand while automation is off for the space" internal/automation/by_hand.go \
+  's.replace("if !allowed || !r.Enabled", "if !r.Enabled")' $app -run '^TestAReaderIsNotToldWhyARuleDoesNotStart$'
+mutate "a reader is told that a rule is off" internal/automation/by_hand.go \
+  's.replace("if manages \x26\x26 errors.Is(", "if errors.Is(")' $app -run '^TestAReaderIsNotToldWhyARuleDoesNotStart$'
+mutate "a reader is told that a rule starts another way" internal/automation/by_hand.go \
+  's.replace("\t\tif !manages {\n\t\t\treturn StartedRun{}, apperr.NotFound()\n\t\t}\n", "")' $app -run '^TestAReaderIsNotToldWhyARuleDoesNotStart$'
+mutate "the page lists rules while automation is off for the space" internal/automation/by_hand.go \
+  's.replace("\tif err != nil || !allowed {\n\t\treturn []Rule{}, err", "\tif err != nil {\n\t\treturn []Rule{}, err")' $app -run '^TestThePageListsNoRuleWhileAutomationIsOffForItsSpace$'
+mutate "anyone reads the outcome of a run" internal/automation/by_hand.go \
+  's.replace("context->>\x27actor_id\x27 = $4", "$4::text IS NOT NULL")' $app -run '^TestTheOutcomeOfARunIsForThePersonWhoStartedIt$'
+mutate "the actor of an event reads the outcome of its run" internal/automation/by_hand.go \
+  's.replace("context->>\x27trigger\x27 = $3", "$3::text IS NOT NULL")' $app -run '^TestARunThatAnEventStartedHasNoOutcomeForItsActor$'
+mutate "a run is read under another rule" internal/automation/by_hand.go \
+  's.replace("AND rule_id = $2 AND context", "AND $2::uuid IS NOT NULL AND context")' $app -run '^TestTheOutcomeOfARunIsForThePersonWhoStartedIt$'
+mutate "the outcome of a run on a hidden page is told" internal/automation/by_hand.go \
+  's.replace("\tif err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, page, permissions.ActionPageView, uuid.Nil); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n", "")' $app -run '^(TestTheOutcomeOfARunIsForThePersonWhoStartedIt|TestATokenOfAnotherSpaceNeitherPressesNorReadsTheOutcome)$'
+mutate "a run with a step left out counts as done" internal/automation/by_hand.go \
+  's.replace("if state == \"done\" \x26\x26 ", "if false \x26\x26 ")' $app -run '^TestTheOutcomeSaysWhenAStepWasLeftOutOrARunFailed$'
+mutate "a reader is told which rules are off" internal/automation/by_hand.go \
+  's.replace("s.spaceOfPage(ctx, c, pageID, permissions.PageEdit)", "s.spaceOfPage(ctx, c, pageID, permissions.ActionPageView)")' $app -run '^TestOnlyAWriterIsToldWhichRulesOfTheSpaceAreOff$'
+mutate_web "the writer is not told that a rule is off" src/components/editor/dynamic/rule-button.tsx \
+  's.replace("choice.off?.includes(ruleId) ? \x27off\x27 : \x27unusable\x27", "\x27unusable\x27")' src/components/editor/dynamic/rule-button.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

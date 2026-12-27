@@ -19,7 +19,6 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/outbox"
-	"github.com/kenwerk/kenwerk/internal/permissions"
 )
 
 // runContext is what a run knows when it starts. It holds ids only: names are looked
@@ -354,40 +353,6 @@ func (s *Service) recordSystem(ctx context.Context, tx pgx.Tx, action string, r 
 	}
 	_, err := outbox.Enqueue(ctx, tx, action, map[string]any{"rule_id": r.ID, "space_id": r.SpaceID})
 	return err
-}
-
-// RunByHand starts a rule with a manual trigger, for someone who can see the page. Its
-// holder chose to offer it there. A rule with another trigger runs by hand only for its
-// holder, because the run uses the rights of the rule's account (spec 093).
-func (s *Service) RunByHand(ctx context.Context, c identity.Caller, id, pageID uuid.UUID) error {
-	r, err := s.load(ctx, s.Pool, id)
-	if err != nil {
-		return err
-	}
-	if err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, pageID, permissions.ActionPageView, uuid.Nil); err != nil {
-		return err
-	}
-	var space uuid.UUID
-	if err := s.Pool.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1", pageID).Scan(&space); err != nil {
-		return err
-	}
-	if r.Definition.Trigger.Kind != TriggerManual {
-		if err := s.mayManage(ctx, c, r.SpaceID); err != nil {
-			return err
-		}
-		if err := s.requireHolder(ctx, c, r); err != nil {
-			return err
-		}
-	}
-	// A rule of the instance acts only in the spaces its holder chose, as Manual lists it.
-	otherSpace := r.SpaceID != nil && *r.SpaceID != space
-	if otherSpace || !r.Definition.reaches(&space) {
-		return apperr.NotFound()
-	}
-	if !r.Enabled || r.PausedAt != nil {
-		return apperr.Conflict("rule_off", "This rule is off.")
-	}
-	return s.start(ctx, r, ids.New(), runContext{PageID: &pageID, SpaceID: &space, ActorID: &c.UserID, Trigger: TriggerManual})
 }
 
 // Incoming starts the rule that owns a token. The token is the permission, so an
