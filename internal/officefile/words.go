@@ -139,26 +139,34 @@ func (r *wordReader) readWords(dec *xml.Decoder) error {
 		if err != nil {
 			return ErrNotTheFormat
 		}
-		switch t := token.(type) {
-		case xml.StartElement:
-			if len(open) == maxNesting {
-				return ErrTooMuch
-			}
-			open = append(open, t.Copy())
-		case xml.EndElement:
-			if len(open) > 0 {
-				open = open[:len(open)-1]
-			}
-			if slices.Contains(breaks, t.Name.Local) {
-				r.text.WriteByte('\n')
-			}
-		case xml.CharData:
-			if r.isWord(open) {
-				r.text.Write(t)
-			}
+		if open, err = r.take(token, open); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// take reads one token among the elements that are open, and gives those that are open after it.
+func (r *wordReader) take(token xml.Token, open []xml.StartElement) ([]xml.StartElement, error) {
+	switch t := token.(type) {
+	case xml.StartElement:
+		if len(open) == maxNesting {
+			return nil, ErrTooMuch
+		}
+		return append(open, t.Copy()), nil
+	case xml.EndElement:
+		if slices.Contains(breaks, t.Name.Local) {
+			r.text.WriteByte('\n')
+		}
+		if len(open) > 0 {
+			return open[:len(open)-1], nil
+		}
+	case xml.CharData:
+		if r.isWord(open) {
+			r.text.Write(t)
+		}
+	}
+	return open, nil
 }
 
 // isWordOfMicrosoft takes the text runs of a document and a slide, and the strings of a sheet. A
