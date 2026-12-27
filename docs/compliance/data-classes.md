@@ -182,6 +182,9 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `alert_state` | O | |
 | `mail_server` | S, O | S: `password_sealed`. O: host, port, sender |
 | `connections` | S, O | S: the three sealed secrets. O: addresses of the identity provider and helpers |
+| `ai_connections` | S, O | S: `key_sealed`. O: name, address, model, limits and who may use it (spec 127, CR4) |
+| `ai_acceptances` | P | Who accepted which notice of the AI, and when |
+| `ai_requests` | P | Who asked the AI, and when, for the daily limit, without the request or the answer. Rows older than 24 hours go with the next request to the AI |
 | `webhook_endpoints` | S, O | S: `secret`, `old_secret`. O: `address`, `events`; `owner_id` is P |
 | `webhook_deliveries` | O | |
 | `automation_rules` | C, P | C: `name`, `definition`, `description`, `labels`. P: `owner_id`, `account_id` |

@@ -24,7 +24,7 @@ The long jobs run in parts beside each other (wave CI3), and no job of a pull re
 | `go` | `go-static` | format, vet, staticcheck, vulnerabilities, lint, build |
 | `go` | `go-test`, three runners | the Go tests under the race detector: one runner every package but `internal/app`, two share the tests of `internal/app` (`TEST_JOB` in `scripts/test-race.sh`) |
 | `e2e` | `e2e-shard`, groups `design`, `a` and `b` | the browser tests, each group on a database of its own |
-| `e2e` | `e2e-services` | editing together, the real draw.io, the browser-work scripts |
+| `e2e` | `e2e-services` | editing together, the real draw.io, writing with a fake AI, the browser-work scripts |
 
 `scripts/e2e-shards.txt` says which group each spec file is in. `make e2e-shards`, a step of the job `web`, fails when a file is in no group or in two. A new spec file must be added there, and must not rely on what an earlier file left in the database.
 
@@ -165,6 +165,7 @@ One line per file in `web/e2e/`. Each file names its spec at the top.
 | `admin-connections.spec.ts` | Only a system administrator with a second factor changes the identity provider, helpers and metrics token; a secret is never shown again |
 | `admin-frame.spec.ts` | The administration's sidebar, section heads and forms, and the guards on each section |
 | `admin-mail.spec.ts` | The mail server: read-only for an administrator, its password never shown, locked when set by the environment |
+| `ai-writing.spec.ts` | An AI is connected, checked and turned on; a person accepts the notice, chooses a page, follows the text, stops, and gets an unpublished page. Needs the fake AI of `web/e2e/fake-ai.mjs`, so that part runs only with `E2E_AI=1`; no real provider is ever called |
 | `backups.spec.ts` | Backups, restoring over the installation (name and second factor), configuration sources and ending sessions in the console |
 | `blocks.spec.ts` | The slash menu and every block of the editor survive publishing and reloading |
 | `collab.spec.ts` | Two real browsers editing one page; undo takes back only your own work. Runs only with `E2E_COLLAB=1` |
