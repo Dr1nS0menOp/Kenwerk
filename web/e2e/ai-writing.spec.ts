@@ -35,11 +35,11 @@ async function openCreateMenu(page: Page) {
   await expect(page.getByRole('menuitem', { name: 'Start from template', exact: true })).toBeVisible();
 }
 
+// First in this file, because the tests with the fake AI turn the part on.
 test('with no AI, only a system administrator is asked to connect one, and is told that the part is off', async ({
   page,
   browser,
 }) => {
-  test.skip(!!process.env.E2E_AI, 'the run with the fake AI turns the part on');
   await login(page, ADMIN.email, ADMIN.password);
   const space = await newSpace(page, 'No AI yet');
   await page.goto(`/spaces/${space.key}`);
@@ -129,10 +129,11 @@ test.describe('with the fake AI', () => {
     const accept = dialog.getByRole('button', { name: 'Accept and write' });
     await expect(accept).toBeDisabled();
     await dialog.getByLabel('What should Scribe write?').fill('Write a release plan');
+    const search = dialog.getByRole('searchbox', { name: /^Base it on/ });
     // The search finds a page a moment after it was published.
     await expect(async () => {
-      await dialog.getByLabel(/^Base it on/).fill('');
-      await dialog.getByLabel(/^Base it on/).fill(source);
+      await search.fill('');
+      await search.fill(source);
       await dialog.getByRole('button', { name: source }).click({ timeout: 1000 });
     }).toPass();
     await expect(dialog.getByRole('button', { name: 'Remove' })).toBeVisible();
