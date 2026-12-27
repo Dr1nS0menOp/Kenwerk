@@ -23,11 +23,14 @@ export function fitsTheStore(state) {
  */
 const HASHED_MARK_NAME = /^(.+)--[a-zA-Z0-9+/=]{8}$/;
 
+/** The name of the mark that a text holds under `key`. */
+export const markName = (key) => HASHED_MARK_NAME.exec(key)?.[1] ?? key;
+
 /** The marks of a text under their own names, each once: a draft can hold one under both names. */
 function marksOf(attributes) {
   const marks = new Map();
   for (const [key, attrs] of Object.entries(attributes ?? {})) {
-    const type = HASHED_MARK_NAME.exec(key)?.[1] ?? key;
+    const type = markName(key);
     const hasAttrs = attrs && typeof attrs === 'object' && Object.keys(attrs).length > 0;
     marks.set(type, hasAttrs ? { type, attrs } : { type });
   }
