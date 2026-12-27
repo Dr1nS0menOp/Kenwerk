@@ -4,6 +4,16 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: one delete, one place in the trash (wave FX39)
+- Two people who deleted the same space, page, file or comment at the same moment could put it in the trash twice. If it was then restored from one place, deleting the other for good, by hand or when its time ended, removed it while it was in use. Now the second delete finds nothing. Double places that are in the trash already do no harm any more: they only disappear
+- A page that someone deletes while it moves to another space stays where it is, and the person is asked to try again. Before, it could end up in the trash of the space it had left
+- A file uploaded while its page moves to another space goes to the new space, and counts for the storage limit there. Before, it could be stored under the space the page had left, and it was lost when that space was deleted for good
+- Two people who worked on files of the same page could collide, and one of them got an error: a new file, a new version or a new name, deleting several files at once, moving a file, or a move of the page or a publish at the same moment. The same could happen when the space was deleted for good. Now one waits for the other
+- When two files get the same name on a page at the same moment, or a file with that name comes back from the trash, the second person now reads that the name is taken. Before, it was an error
+- A file that moves to a page that is deleted for good at the same moment no longer leaves its content in the storage
+- Restoring a comment or a file, or moving a file, that is deleted for good at the same moment now says that it is not there any more
+- Upgrade impact: none
+
 ### Fixed: deleting a page for good while something still happens to it (wave FX38)
 - Deleting a page for good, by hand or when its time in the trash ends, could collide with the editing service saving that page, with a decision or a comment about a proposal that was still on its way, or with deleting a file of the page or saving or removing a version of one, and one of the two failed with an error. Now one waits for the other
 - A file that was still being uploaded when its page was deleted for good could leave its content in the storage. That content now goes too

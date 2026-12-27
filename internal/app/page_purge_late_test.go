@@ -157,20 +157,29 @@ func TestADeleteOfManyFilesAndThePurgeOfTheirPageBothEnd(t *testing.T) {
 		})
 	}
 }
-func TestAnOfficeSaveUnderWayAndThePurgeOfItsPageBothEnd(t *testing.T) {
+
+// officeSaves gives the team of an office file, and a save of that file by an office editor, which runs in
+// the background once it is called.
+func officeSaves(t *testing.T) (collabTeam, func() <-chan int) {
+	t.Helper()
 	w := newOfficeWorld(t)
-	c := collabTeam{e: w.env, editor: w.owner, space: w.space, page: w.page}
 	f := w.open(w.editor)
 	headers := f.signed("/contents", saveHeaders("", f.stamp())...)
-	// The save stops with the file and its session held.
-	tx, pid := c.e.holding("LOCK TABLE attachment_events IN SHARE MODE")
-	saved := inBackground(func() int {
+	save := func() int {
 		answer, err := w.trySend("POST", f.uri("/contents"), headers, strings.NewReader("more words"))
 		if err != nil {
 			return 0
 		}
 		return answer.status
-	})
+	}
+	return collabTeam{e: w.env, editor: w.owner, space: w.space, page: w.page}, func() <-chan int { return inBackground(save) }
+}
+
+func TestAnOfficeSaveUnderWayAndThePurgeOfItsPageBothEnd(t *testing.T) {
+	c, save := officeSaves(t)
+	// The save stops with the file and its session held.
+	tx, pid := c.e.holding("LOCK TABLE attachment_events IN SHARE MODE")
+	saved := save()
 	c.e.blockedBy(pid)
 	gone := c.pageGoesForGood()
 	c.e.awaitWaiting(2)

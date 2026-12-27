@@ -233,7 +233,7 @@ func (s *Service) CopyForRelease(ctx context.Context, tx pgx.Tx, c identity.Call
 // TrashForRelease sends a copy that the released document no longer shows to the published
 // space's trash (PUB-320). The caller has checked the rights and marked its transaction.
 func (s *Service) TrashForRelease(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) error {
-	a, err := get(ctx, tx, id)
+	a, err := getHeld(ctx, tx, id)
 	if apperr.IsNotFound(err) {
 		return nil // already gone, by hand in an ended pair or by the trash
 	}

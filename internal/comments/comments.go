@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
@@ -592,8 +593,10 @@ func trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, v row, retentio
 	if err != nil {
 		return err
 	}
-	// This can wait for a move of the page, so the space counts that the comment is in after it.
-	err = tx.QueryRow(ctx, "UPDATE comments SET trash_item_id = $2 WHERE id = $1 RETURNING space_id", v.ID, item).Scan(&v.spaceID)
+	// This can wait for a move of the page, so the space counts that the comment is in after it, and for
+	// another delete, which then has it in the trash.
+	err = tx.QueryRow(ctx, `UPDATE comments SET trash_item_id = $2
+		WHERE id = $1 AND trash_item_id IS NULL AND NOT purged RETURNING space_id`, v.ID, item).Scan(&v.spaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.NotFound()
 	}
@@ -619,29 +622,35 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE comments SET trash_item_id = NULL WHERE id = $1", it.ObjectID); err != nil {
+	tag, err := tx.Exec(ctx, "UPDATE comments SET trash_item_id = NULL WHERE id = $1", it.ObjectID)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound() // it went for good while this waited
 	}
 	return record(ctx, tx, c, "comment.restored", v, nil)
 }
 
 // Purge implements trash.Handler. The words go for good. A comment with replies keeps
-// its place as a line that says it was removed, so the thread stays readable.
+// its place as a line that says it was removed, so the thread stays readable. A comment
+// that is not in the trash under this item stays as it is.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
 	var replies bool
 	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM comments WHERE parent_id = $1)", it.ObjectID).Scan(&replies)
 	if err != nil {
 		return err
 	}
+	var gone pgconn.CommandTag
 	if replies {
 		// A thread on a proposal stays one, without the words: only its place is kept.
-		_, err = tx.Exec(ctx, `UPDATE comments SET purged = true, trash_item_id = NULL,
+		gone, err = tx.Exec(ctx, `UPDATE comments SET purged = true, trash_item_id = NULL,
 			anchor = CASE WHEN proposal_id IS NOT NULL THEN anchor - 'before' - 'after' END,
-			body = '{"type":"doc","content":[{"type":"paragraph"}]}' WHERE id = $1`, it.ObjectID)
+			body = '{"type":"doc","content":[{"type":"paragraph"}]}' WHERE id = $1 AND trash_item_id = $2`, it.ObjectID, it.ID)
 	} else {
-		_, err = tx.Exec(ctx, "DELETE FROM comments WHERE id = $1", it.ObjectID)
+		gone, err = tx.Exec(ctx, "DELETE FROM comments WHERE id = $1 AND trash_item_id = $2", it.ObjectID, it.ID)
 	}
-	if err != nil {
+	if err != nil || gone.RowsAffected() == 0 {
 		return err
 	}
 	if _, err := audit.Record(ctx, tx, c.Event("comment.purged", "comment", it.ObjectID.String(), it.SpaceID.String(), nil)); err != nil {
