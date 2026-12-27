@@ -38,10 +38,16 @@ func RoomForRelease(ctx context.Context, q db.Querier, spaceID uuid.UUID) (left 
 	return room(ctx, q, spaceID)
 }
 
+// lockRoom makes uploads to a space with a limit take turns, until tx ends.
+func lockRoom(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 AND storage_limit_mib > 0 FOR NO KEY UPDATE", spaceID)
+	return err
+}
+
 // requireRoom is the check that counts. The lock makes two uploads at once take turns, so
 // they cannot both take the last room (spec 024, D11).
 func requireRoom(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID, size int64) error {
-	if _, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 AND storage_limit_mib > 0 FOR NO KEY UPDATE", spaceID); err != nil {
+	if err := lockRoom(ctx, tx, spaceID); err != nil {
 		return err
 	}
 	left, limited, err := room(ctx, tx, spaceID)

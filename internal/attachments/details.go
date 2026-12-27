@@ -3,11 +3,9 @@
 package attachments
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
-	"slices"
 	"strings"
 	"time"
 
@@ -131,18 +129,16 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 	if err != nil {
 		return Outcome{}, err
 	}
-	// In the order of their ids, as a purge of their page takes them.
-	list = slices.SortedFunc(slices.Values(list), func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	var out Outcome
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		out = Outcome{}
+		// All of them before anything is written: a new version of the last one can want what a delete of
+		// the first one writes.
+		if err := lockFiles(ctx, tx, list); err != nil {
+			return err
+		}
 		for _, id := range list {
-			a, err := getHeld(ctx, tx, id)
-			if err == nil && belongs(a) {
-				err = s.mayTrash(ctx, tx, c, a)
-			} else if err == nil {
-				err = apperr.NotFound()
-			}
+			a, err := s.mayTrash(ctx, tx, c, id, belongs)
 			if _, refused := apperr.As(err); refused {
 				out.Skipped++
 				continue
@@ -160,15 +156,22 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 	return out, err
 }
 
-// mayTrash refuses a file the caller may not send to the trash, or that something still holds.
-func (s *Service) mayTrash(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment) error {
+// mayTrash reads a file and refuses one that does not belong or that the caller may not delete.
+func (s *Service) mayTrash(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, belongs func(Attachment) bool) (Attachment, error) {
+	a, err := get(ctx, tx, id)
+	if err != nil {
+		return a, err
+	}
+	if !belongs(a) {
+		return a, apperr.NotFound()
+	}
 	if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy); err != nil {
-		return err
+		return a, err
 	}
 	if err := refuseOfficeItem(ctx, tx, a.PageID); err != nil {
-		return err
+		return a, err
 	}
-	return requireNotPinned(ctx, tx, a, 0)
+	return a, requireNotPinned(ctx, tx, a, 0)
 }
 
 // ClearUp sends to the trash what nothing needs any more, as far as the caller may delete
