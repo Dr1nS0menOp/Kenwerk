@@ -90,6 +90,9 @@ var neverRoutes = []neverGroup{
 		"GET /api/v1/me/tools", "POST /api/v1/me/tools/nextcloud/link", "POST /api/v1/me/tools/nextcloud/confirm", "DELETE /api/v1/me/tools/nextcloud",
 		"POST /api/v1/admin/tool-connections/{id}/check",
 	}},
+	{"Agreeing that one's text goes to the AI of this installation is the person's own step, and the check of that connection the administrator's (spec 127).", []string{
+		"PUT /api/v1/ai/acceptance", "POST /api/v1/admin/ai-connection/check",
+	}},
 	{"Approving or refusing what an assistant asked is the person's own step, in the browser, with a fresh login.", []string{
 		"GET /api/v1/pending-actions", "GET /api/v1/pending-actions/{id}", "POST /api/v1/pending-actions/{id}/approve",
 		"POST /api/v1/pending-actions/{id}/refuse",

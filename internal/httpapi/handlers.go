@@ -65,6 +65,7 @@ func (s *Server) registerRoutes() {
 	s.registerMailRoutes()
 	s.registerConnectionRoutes()
 	s.registerNextcloudRoutes()
+	s.registerAIRoutes()
 	s.registerSavedBlockRoutes()
 	s.registerIdentityRoutes()
 	s.registerProviderOnlyRoutes()
@@ -217,7 +218,12 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User), "global_permissions": perms, "preferences": preferences,
+	menu, err := s.aiMenuFor(r, perms)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User), "global_permissions": perms, "preferences": preferences, "ai": menu,
 		"personal_space": personal, "needs_second_factor": p.NeedsSecondFactor, "sign_in": signIn, "idle_minutes": access.IdleMinutes, "drawing_origin": s.drawingOrigin(),
 		"office_preview": s.deps.Exchange.OfficeAvailable()})
 }
@@ -256,6 +262,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"security_overview": slices.Contains(experimental.On, features.ExperimentalSecurityOverview),
 		"header_footer":     slices.Contains(experimental.On, features.ExperimentalHeaderFooter),
 		"nextcloud":         slices.Contains(experimental.On, features.ExperimentalNextcloud),
+		"ai":                slices.Contains(experimental.On, features.ExperimentalAI),
 		// On whether a scanner answers or not: a scanner that is down holds files, never lets them out (spec 111).
 		"virus_scanner": slices.Contains(experimental.On, features.ExperimentalVirusScanner),
 		// The cards are a way of showing rules, so they are on only while rules are (spec 091).

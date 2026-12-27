@@ -113,8 +113,9 @@ func withMetrics(requests *metrics.Requests) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// An editing socket lasts as long as its editor; timed as a request it would
-			// count as one that took hours and set off the latency alerts.
-			if r.URL.Path == collabSocketPath {
+			// count as one that took hours and set off the latency alerts. The stream of an AI lasts
+			// as long as the AI writes (spec 127, D97).
+			if r.URL.Path == collabSocketPath || r.URL.Path == aiWritePath {
 				next.ServeHTTP(w, r)
 				return
 			}

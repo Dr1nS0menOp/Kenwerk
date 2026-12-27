@@ -130,6 +130,9 @@ type Detail struct {
 	Control *ControlInfo `json:"control"`
 	// LiveInfo is what a live document shows beyond a page, nil for any other.
 	LiveInfo *LiveInfo `json:"live_info,omitempty"`
+	// WrittenWith is the name of the AI that wrote the page from a request, until its first publish
+	// (spec 127, D93).
+	WrittenWith string `json:"written_with,omitempty"`
 
 	Features map[string]bool `json:"features"`
 	// SpaceKey is the current key of the page's space, and Address the page's canonical address
@@ -868,9 +871,10 @@ func (s *Service) Get(ctx context.Context, c identity.Caller, id uuid.UUID) (Det
 			EXISTS (SELECT 1 FROM favourites WHERE page_id = $1 AND user_id = $2),
 			EXISTS (SELECT 1 FROM page_tree t JOIN page_restrictions r ON r.page_id = t.ancestor_id
 			        WHERE t.descendant_id = $1 AND (r.kind = 'view' OR t.depth = 0)),
-			sp.key, sp.home_page_id IS NOT DISTINCT FROM $1
+			sp.key, sp.home_page_id IS NOT DISTINCT FROM $1,
+			COALESCE((SELECT written_with FROM pages WHERE id = $1 AND current_version = 0), '')
 		FROM spaces sp WHERE sp.id = $3`, id, c.UserID, p.SpaceID).
-		Scan(&d.HasDraft, &d.Favourite, &d.Restricted, &d.SpaceKey, &home)
+		Scan(&d.HasDraft, &d.Favourite, &d.Restricted, &d.SpaceKey, &home, &d.WrittenWith)
 	if err != nil {
 		return d, err
 	}

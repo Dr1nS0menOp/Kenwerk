@@ -163,6 +163,9 @@ var tableOwners = map[string]string{
 	"connections":            "internal/connections",
 	"tool_connections":       "internal/nextcloud",
 	"tool_accounts":          "internal/nextcloud",
+	"ai_connections":         "internal/ai",
+	"ai_acceptances":         "internal/ai",
+	"ai_requests":            "internal/ai",
 	"link_preview_domains":   "internal/linkpreview",
 	"link_previews":          "internal/linkpreview",
 	"link_preview_pace":      "internal/linkpreview",
@@ -302,6 +305,8 @@ var crossings = map[crossing]int{
 	// again, as it does every sealed column (spec 127, D49).
 	{"internal/app", "tool_accounts"}:    4,
 	{"internal/app", "tool_connections"}: 2,
+	// And the key of the AI connection (spec 127, D86).
+	{"internal/app", "ai_connections"}: 2,
 
 	// attachments: file lists show the page, space and uploader; files hang on drafts and
 	// comments, and on the text people share on their page (spec 105); removed files are queued for deletion in the same transaction (spec 032). The

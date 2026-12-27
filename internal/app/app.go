@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/ai"
 	"github.com/kenwerk/kenwerk/internal/alerts"
 	"github.com/kenwerk/kenwerk/internal/analytics"
 	"github.com/kenwerk/kenwerk/internal/assistants"
@@ -157,6 +158,8 @@ type App struct {
 	linkPreviews *linkpreview.Service
 	// nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
 	nextcloud *nextcloud.Service
+	// ai is the AI model an administrator connected (spec 127, wave CR4).
+	ai        *ai.Service
 	comments  *comments.Service
 	proposals *proposals.Service
 	watches   *watches.Service
@@ -410,6 +413,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.sso = sso.NewSwitch(a.pools, a.identity)
 	a.useConnections(ctx)
 	a.useNextcloud()
+	a.useAI()
 	if a.assistants, err = a.newAssistants(cfg, log); err != nil {
 		a.Close()
 		return nil, err
@@ -424,7 +428,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pools, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
 			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
-			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, LinkPreviews: a.linkPreviews, HeaderFooter: a.headerFooter, Contact: a.contact, Office: a.office, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
+			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, AI: a.ai, LinkPreviews: a.linkPreviews, HeaderFooter: a.headerFooter, Contact: a.contact, Office: a.office, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			Proposals: a.proposals, SystemStatus: a.SystemStatus,

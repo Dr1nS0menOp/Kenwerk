@@ -19,6 +19,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/outbox"
+	"github.com/kenwerk/kenwerk/internal/outward"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
 
@@ -325,30 +326,10 @@ func (s *Service) get(ctx context.Context, id uuid.UUID) (Connection, error) {
 	return s.withSecretState(conn), nil
 }
 
-// sameServer says whether two addresses reach the same server: scheme, host and port. A path that
-// changes keeps the server; another server does not get the secret or anyone's tokens (D50).
-func sameServer(a, b string) bool {
-	ua, errA := url.Parse(a)
-	ub, errB := url.Parse(b)
-	if errA != nil || errB != nil {
-		return false
-	}
-	return ua.Scheme == ub.Scheme && strings.EqualFold(ua.Hostname(), ub.Hostname()) && portOrDefault(ua) == portOrDefault(ub)
-}
-
 // movedFrom says whether a change moves the connection to another server or another OAuth client.
+// Another server does not get the secret or anyone's tokens (D50).
 func movedFrom(before, after Connection) bool {
-	return !sameServer(before.Address, after.Address) || before.ClientID != after.ClientID
-}
-
-func portOrDefault(u *url.URL) string {
-	if p := u.Port(); p != "" {
-		return p
-	}
-	if u.Scheme == "http" {
-		return "80"
-	}
-	return "443"
+	return !outward.SameServer(before.Address, after.Address) || before.ClientID != after.ClientID
 }
 
 // Change stores a change of the connection. When it moves to another server or another OAuth
