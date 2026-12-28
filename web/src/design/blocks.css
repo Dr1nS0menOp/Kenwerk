@@ -1708,6 +1708,19 @@ dialog.insert-dialog[open] {
   border: 1px solid var(--color-line);
 }
 
+/* A whiteboard fills what the bars and its title leave of the window. */
+.board-surface {
+  display: flex;
+  flex-direction: column;
+  block-size: max(24rem, calc(100dvh - 14rem));
+}
+
+/* The title is the heading of the drawing screen, in the size of its bar. */
+h1.edit-title {
+  margin: 0;
+  font-size: inherit;
+}
+
 /* Wave O (spec 026). */
 .block-preview {
   margin-block: 0;
