@@ -8893,6 +8893,8 @@ mutate "the gate does not tell of a picture in a label" internal/document/board_
   's.replace("if a.Key == \"src\" {", "if a.Key == \"\" {")' $boards -run '^(TestAPictureInsideABoardIsFoundWhereverTheGateLetsItThrough)$'
 mutate "a picture of draw.io counts as one inside the board" internal/document/board_pictures.go \
   's.replace("if picture.data == nil {", "if false {")' $boards -run '^(TestAPictureInsideABoardIsFoundWhereverTheGateLetsItThrough)$'
+mutate "a single picture inside a board does not count" internal/document/board_embedded.go \
+  's.replace("len(board.Pictures) > 0", "len(board.Pictures) > 1")' $boards -run '^(TestAPictureInsideABoardIsFoundWhereverTheGateLetsItThrough)$'
 mutate "an attribute of a label holds an address" internal/document/board_label.go \
   's.replace("return a.Val, !looksLikeAddress(a.Val)", "return a.Val, true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label link opens any target" internal/document/board_label.go \
