@@ -1817,6 +1817,43 @@ mutate "a fence grows one backtick at a time" internal/document/markdown.go \
   's.replace("fence := strings.Repeat(\"`\", longestBacktickRun(n.Text)+1)", "fence := \"`\"; for strings.Contains(n.Text, fence) { fence += \"`\" }")' ./internal/document -run TestLongRunsOfBackticksAreWrittenAsMarkdownInLinearTime
 mutate "a code fence may be shorter than three backticks" internal/document/markdown.go \
   's.replace("max(3, longestBacktickRun(code)+1)", "longestBacktickRun(code)+1")' ./internal/document -run TestAFenceIsOneLongerThanTheLongestRunOfBackticks
+# Wave FX56 (spec 096): what Markdown cannot hold is kept in another form, or said.
+mutate "a place a merged cell covers holds no mark" internal/document/markdown_table.go \
+  's.replace("row = append(row, mark)", "row = append(row, mark[:0])")' ./internal/document -run '^TestMergedCellsKeepEveryValueInItsColumnAndRow$'
+mutate "a merged cell is read back as one cell" internal/document/markdown_table.go \
+  's.replace("cell.node.Attrs = spanAttrs(wide, tall)", "_ = spanAttrs(wide, tall)")' ./internal/document -run '^TestMergedCellsKeepEveryValueInItsColumnAndRow$'
+mutate "text that looks like a merge mark becomes a merge" internal/document/markdown_table.go \
+  's.replace("return `\\` + text", "return text")' ./internal/document -run '^TestTextThatLooksLikeAMergedCellStaysText$'
+mutate "a merge mark that follows no cell goes without a word" internal/document/markdown_table.go \
+  's.replace("stray++", "_ = stray")' ./internal/document -run '^TestAMergeMarkThatFollowsNoCellIsReported$'
+mutate "values beyond the header go without a word" internal/document/markdown_table.go \
+  's.replace("beyond++", "_ = beyond")' ./internal/document -run '^TestValuesBeyondTheHeaderAreReported$'
+mutate "every table has a limit on merge marks of its own" internal/document/markdown_table.go \
+  's.replace("*w.mergeMarks += marks;", "*w.mergeMarks = marks;")' ./internal/document -run '^TestTheMergesOfAllTablesShareOneLimit$'
+mutate "a line break in a cell ends its row" internal/document/markdown.go \
+  's.replace("b.WriteString(\"<br>\") // a cell is one line", "b.WriteString(\"\\\\\\n\")")' ./internal/document -run '^TestWhatACellHoldsStaysOnTheLineOfItsRow$'
+mutate "the text of a footnote loses its mark" internal/document/markdown.go \
+  's.replace("return c.footnote(v)", "return c.blocks(v)")' ./internal/document -run '^TestAFootnoteKeepsItsText$'
+mutate "an address that no link uses goes without a word" internal/document/markdown.go \
+  's.replace("\tc.warnUnusedDefinitions()\n", "")' ./internal/document -run '^TestWhatIsLeftOutOfMarkdownIsReported$'
+mutate "backslashes and entities of Markdown become text" internal/document/markdown.go \
+  's.replace("textNode(plainText(v.Segment.Value(c.src)), marks)", "textNode(string(v.Segment.Value(c.src)), marks)")' ./internal/document -run '^TestEscapedTextComesBackAsItWas$'
+mutate "words that look like an entity are read as one" internal/document/markdown.go \
+  's.replace("{ return entityInText.ReplaceAllString(s, `\\$0`) }", "{ return s }")' ./internal/document -run '^TestEscapedTextComesBackAsItWas$'
+mutate "an escaped alert becomes a panel" internal/document/markdown.go \
+  's.replace("; ok \x26\x26 c.startsWithAlert(v) {", "; ok {")' ./internal/document -run '^TestAnEscapedAlertStaysAQuote$'
+mutate "a paragraph that starts like a list becomes one" internal/document/markdown.go \
+  's.replace("return start[:sign] + `\\` + start[sign:]", "return start[:sign] + start[sign:]")' ./internal/document -run '^TestAParagraphStaysAParagraph$'
+mutate "what a new text loses is not counted" internal/document/markdown_losses.go \
+  's.replace("if now[i] < n {", "if false {")' ./internal/mcp -run '^TestAWriteSaysWhatThePageLost$'
+mutate "update_page does not say what the page lost" internal/mcp/catalogue_pages.go \
+  's.replace("warnings = append(warnings, lost...)", "_ = lost")' ./internal/mcp -run '^TestAWriteSaysWhatThePageLost$'
+mutate "get_page does not say what its Markdown leaves out" internal/mcp/catalogue_pages.go \
+  's.replace("\"markdown\": all[part-1]}, notInMarkdown, leftOut)", "\"markdown\": all[part-1]}, notInMarkdown, leftOut[:0])")' ./internal/mcp -run '^TestAPageSaysWhatItsMarkdownLeavesOut$'
+mutate "add_comment does not say what it could not keep" internal/mcp/catalogue_pages.go \
+  's.replace("withList(comment, \"warnings\", warnings)", "withList(comment, \"warnings\", warnings[:0])")' ./internal/mcp -run '^TestACommentSaysWhatCouldNotBeKept$'
+mutate "a paste does not say what it could not keep" internal/httpapi/handlers_organising.go \
+  's.replace("\"warnings\": warnings})", "\"warnings\": []string{}})")' $app -run '^TestPastedMarkdownSaysWhatItCouldNotKeep$'
 # Spec 098, wave ML1: the mail server of the administration. Only a system administrator with a
 # fresh login and a second factor changes it, the environment locks it, its password is kept
 # sealed and never written to the audit, it reaches only allowed addresses, every node reads it
