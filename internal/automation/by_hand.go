@@ -136,10 +136,10 @@ func (s *Service) pressIn(ctx context.Context, tx pgx.Tx, seen Rule, press Press
 	return startedRun(ctx, tx, r.ID, event)
 }
 
-// refusePressOverLimit refuses a press on a rule that ran as often as it may in an hour, or that this
-// person started as often as one person may. It never pauses the rule: whoever sees the page could
-// then switch it off for everybody (spec 121, D209). The rule is locked, so the presses it counts
-// cannot grow meanwhile.
+// refusePressOverLimit refuses a press on a rule that was started by hand as often as it may in an
+// hour, or by this person as often as one person may. It never pauses the rule, and overLimit does
+// not count presses: whoever sees the page could else switch the rule off for everybody (spec 121,
+// D209). The rule is locked, so the presses it counts cannot grow meanwhile.
 func refusePressOverLimit(ctx context.Context, tx pgx.Tx, rule, by uuid.UUID) error {
 	limit, err := runsPerHour(ctx, tx)
 	if err != nil {
@@ -148,13 +148,14 @@ func refusePressOverLimit(ctx context.Context, tx pgx.Tx, rule, by uuid.UUID) er
 	// A press whose run did nothing counts for its person, because it was started all the same.
 	var ran, own int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state <> 'skipped'),
-			count(*) FILTER (WHERE context->>'trigger' = $2 AND context->>'actor_id' = $3)
-		FROM automation_runs WHERE rule_id = $1 AND created_at > now() - interval '1 hour'`,
+			count(*) FILTER (WHERE context->>'actor_id' = $3)
+		FROM automation_runs
+		WHERE rule_id = $1 AND context->>'trigger' = $2 AND created_at > now() - interval '1 hour'`,
 		rule, TriggerManual, by.String()).Scan(&ran, &own); err != nil {
 		return err
 	}
 	if ran >= limit {
-		return apperr.TooMany("rule_at_limit", "This rule has run as often as it may in an hour. Try again later.")
+		return apperr.TooMany("rule_at_limit", "This rule was started by hand as often as it may be in an hour. Try again later.")
 	}
 	if own >= pressesPerPerson(limit) {
 		return apperr.TooMany("too_many_presses", "You have started this rule as often as one person may in an hour. Try again later.")
@@ -163,7 +164,7 @@ func refusePressOverLimit(ctx context.Context, tx pgx.Tx, rule, by uuid.UUID) er
 }
 
 // pressesPerPerson is how often one person may start one rule by hand in an hour: never more than
-// half of what the rule may run, so that others can start it too.
+// half of the presses the rule takes, so that others can start it too.
 func pressesPerPerson(runsPerHour int) int {
 	return max(1, min(maxPressesPerPerson, runsPerHour/2))
 }

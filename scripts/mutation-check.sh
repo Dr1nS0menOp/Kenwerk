@@ -9228,12 +9228,16 @@ mutate "a repeated press counts against the limit" internal/automation/by_hand.g
   's.replace("if err != nil || made.RunID != uuid.Nil {", "if err != nil {")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
 mutate "a press over the limit runs" internal/automation/by_hand.go \
   's.replace("\tif ran >= limit {", "\tif false \x26\x26 ran >= limit {")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
-mutate "a press over the limit pauses the rule" internal/automation/by_hand.go \
+mutate "a press is judged by the limit of the events"internal/automation/by_hand.go \
   's.replace("\tif err := refusePressOverLimit(ctx, tx, r.ID, by); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n\tif err := s.queueRun(", "\tif err := s.startIn(")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
+mutate "presses count in the hour of the events" internal/automation/match.go \
+  's.replace("context->>\x27trigger\x27 IS DISTINCT FROM $2", "$2::text IS NOT NULL")' $app -run '^TestPressesUpToTheirLimitDoNotStopARuleForEvents$'
+mutate "events count in the hour of the presses" internal/automation/by_hand.go \
+  's.replace("AND context->>\x27trigger\x27 = $2 AND created_at", "AND $2::text IS NOT NULL AND created_at")' $app -run '^TestEventsUpToTheirLimitLeaveThePressesAndThenPauseTheRule$'
 mutate "one person uses up the hour of a rule" internal/automation/by_hand.go \
   's.replace("\tif own >= pressesPerPerson(limit) {", "\tif false \x26\x26 own >= pressesPerPerson(limit) {")' $app -run '^TestOnePersonCannotUseUpTheHourOfARuleForTheOthers$'
 mutate "the presses of others count for a person" internal/automation/by_hand.go \
-  's.replace("context->>\x27trigger\x27 = $2 AND context->>\x27actor_id\x27 = $3)", "context->>\x27trigger\x27 = $2 AND $3::text IS NOT NULL)")' $app -run '^TestOnePersonCannotUseUpTheHourOfARuleForTheOthers$'
+  's.replace("(WHERE context->>\x27actor_id\x27 = $3)", "(WHERE $3::text IS NOT NULL)")' $app -run '^TestOnePersonCannotUseUpTheHourOfARuleForTheOthers$'
 mutate "a press whose run did nothing does not count for its person" internal/automation/by_hand.go \
   's.replace("context->>\x27actor_id\x27 = $3)", "context->>\x27actor_id\x27 = $3 AND state <> \x27skipped\x27)")' $app -run '^TestAPressWhoseRunDidNothingCountsForItsPerson$'
 mutate "one person may take half of a large limit" internal/automation/by_hand.go \
