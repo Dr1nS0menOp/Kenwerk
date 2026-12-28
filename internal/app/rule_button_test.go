@@ -354,6 +354,39 @@ func TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule(t *testing.T) {
 	}
 }
 
+func TestPressesUpToTheirLimitDoNotStopARuleForEvents(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	owner.ok("PUT", "/api/v1/admin/automation", map[string]any{"runs_per_hour": 1})
+	// Its holder may also start a rule by hand that waits for an event.
+	rule := owner.rule(space, "On a comment", onComment(map[string]any{"type": "add_label", "label": "x"}))
+	if status, _, _ := owner.press(rule, page, uuid.NewString()); status != http.StatusAccepted {
+		t.Fatalf("the press: %d", status)
+	}
+	owner.refusedPress(rule, page, "rule_at_limit")
+	reader.comment(page, "go")
+	e.settle()
+	e.wantRows(2, "SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND state <> 'skipped'", rule)
+	e.wantRows(0, "SELECT count(*) FROM automation_rules WHERE id = $1 AND paused_at IS NOT NULL", rule)
+}
+
+func TestEventsUpToTheirLimitLeaveThePressesAndThenPauseTheRule(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	owner.ok("PUT", "/api/v1/admin/automation", map[string]any{"runs_per_hour": 1})
+	rule := owner.rule(space, "On a comment", onComment(map[string]any{"type": "add_label", "label": "x"}))
+	reader.comment(page, "go")
+	e.settle()
+	if status, _, state := owner.press(rule, page, uuid.NewString()); status != http.StatusAccepted || state != "queued" {
+		t.Fatalf("a press after the events of the hour: %d %q", status, state)
+	}
+	e.wantRows(0, "SELECT count(*) FROM automation_rules WHERE id = $1 AND paused_at IS NOT NULL", rule)
+	reader.comment(page, "again")
+	e.settle()
+	e.wantRows(1, "SELECT count(*) FROM automation_rules WHERE id = $1 AND paused_at IS NOT NULL", rule)
+	e.wantRows(1, "SELECT count(*) FROM automation_runs WHERE rule_id = $1 AND report = 'paused_at_limit'", rule)
+}
+
 func TestOnePersonCannotUseUpTheHourOfARuleForTheOthers(t *testing.T) {
 	e := newEnv(t)
 	owner, reader, space, page := ruleTeam(t, e)

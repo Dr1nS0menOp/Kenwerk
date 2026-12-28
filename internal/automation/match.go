@@ -320,7 +320,8 @@ type paused struct {
 
 // overLimit pauses a rule at its limit and tells the owner. Runs that were skipped
 // did nothing, so they do not count, and the one that finds the rule at its limit is
-// recorded as skipped, so the run log shows the pause (PLT-120).
+// recorded as skipped, so the run log shows the pause (PLT-120). Runs started by hand
+// have a limit of their own (refusePressOverLimit).
 func (s *Service) overLimit(ctx context.Context, tx pgx.Tx, r Rule, at paused) (bool, error) {
 	limit, err := runsPerHour(ctx, tx)
 	if err != nil {
@@ -328,7 +329,8 @@ func (s *Service) overLimit(ctx context.Context, tx pgx.Tx, r Rule, at paused) (
 	}
 	var runs int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM automation_runs
-		WHERE rule_id = $1 AND created_at > now() - interval '1 hour' AND state <> 'skipped'`, r.ID).Scan(&runs); err != nil {
+		WHERE rule_id = $1 AND created_at > now() - interval '1 hour' AND state <> 'skipped'
+			AND context->>'trigger' IS DISTINCT FROM $2`, r.ID, TriggerManual).Scan(&runs); err != nil {
 		return false, err
 	}
 	if runs < limit {
