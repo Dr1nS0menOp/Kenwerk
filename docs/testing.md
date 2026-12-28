@@ -139,7 +139,7 @@ Measured on 2026-11-23, on `main` at `e5e8323`. Each count changes as waves land
 | Accessibility checks (axe) in end-to-end tests | 326 calls in 39 files | `git grep -c 'checkAccessibility(' -- 'web/e2e/*.spec.ts'` |
 | Vitest files and tests | 58 files, 956 tests | `scripts/dev sh -c "cd web && npx vitest run"` (the last lines) |
 | Tests of the service for editing together | 4 files, 24 tests | `git grep -E '^\s*(test\|it)\(' -- 'collab/*.test.mjs' \| wc -l` |
-| Mutations | 1,542: 1,486 Go, 44 frontend, 12 editing service (2026-11-24); six nightly shares of 257 each | `grep -cE '^mutate(_web\|_collab)? ' scripts/mutation-check.sh` |
+| Mutations | 4,073: 3,804 Go, 248 frontend, 21 editing service (2026-12-28); 36 nightly shares of about 113 each | `grep -cE '^mutate(_web\|_collab)? ' scripts/mutation-check.sh` |
 | Frontend files under Stryker, each with a floor | 16 | `grep -vcE '^(#\|$)' scripts/stryker-ratchet.txt` |
 | Approved design pictures | 259 | `git ls-files 'web/e2e/design-baselines/*.png' \| wc -l` |
 | Routes, each with an access rule | 670, of which 38 public | `grep -vc '^#' docs/api/routes.txt`; `grep -c ' public$' docs/api/routes.txt` |
@@ -217,7 +217,7 @@ One line per file in `web/e2e/`. Each file names its spec at the top.
 
 **Deny by default.** No route exists without an access rule (`TestRouteWithoutAccessRulePanics`). A refused administration request is refused and audited (`TestNonAdminIsDeniedAndAudited`). The literal rule in the matrix starts from "no" and grants only what a grant allows. Single sign-on makes no accounts and sign-up is off unless turned on (`TestSingleSignOnMakesNoAccountsByDefault`, `TestSignUpIsOffByDefaultAndOnlyForListedDomains`). An experimental part answers 404 until it is switched on (`TestANewInstallationRefusesEveryExperimentalPart`).
 
-**Mutation lines prove that a test guards each rule.** A test that passes may still prove nothing. `scripts/mutation-check.sh` holds 1,542 deliberate faults, such as dropping a permission check, an audit event or an escape. Each is applied to a copy of the code, and the script fails if the tests stay green. Every new security rule adds a line ([development.md](development.md)). Stryker does the same, without a list, for 16 frontend files.
+**Mutation lines prove that a test guards each rule.** A test that passes may still prove nothing. `scripts/mutation-check.sh` holds 4,073 deliberate faults, such as dropping a permission check, an audit event or an escape. Each is applied to a copy of the code, and the script fails if the tests stay green. Every new security rule adds a line ([development.md](development.md)). Stryker does the same, without a list, for 16 frontend files.
 
 **Self-tests.** The project attacks its own software. It is a self-test, not an independent penetration test, and the reports say so:
 
