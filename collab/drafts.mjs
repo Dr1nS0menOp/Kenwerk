@@ -82,7 +82,14 @@ export function createDrafts({ hocuspocus, door, store, times, limits }) {
     if (!store.hasUnsaved(document)) await hocuspocus.unloadDocument(document);
   }
 
-  /** Takes a document that was given up out of memory, whatever is still planned for it. */
+  /**
+   * Whether the next browser must load the stored text instead of this one: after a decision, or when
+   * the API refused all of it. Newer typing after a refusal is still to be stored, so that stays.
+   */
+  const isNoLongerTheText = (document) =>
+    store.isGivenUp(document) || (store.isRefused(document) && !store.hasUnsaved(document));
+
+  /** Takes such a document out of memory, whatever is still planned for it. */
   async function discard(document) {
     document.removeDirectConnection();
     while (hocuspocus.documents.get(document.name) === document) {
@@ -182,7 +189,7 @@ export function createDrafts({ hocuspocus, door, store, times, limits }) {
           release();
         }
       } finally {
-        await (store.isGivenUp(document) ? discard(document) : letGo(document));
+        await (isNoLongerTheText(document) ? discard(document) : letGo(document));
       }
     } finally {
       open();
