@@ -215,13 +215,15 @@ func TestAPageIsArchivedAndBroughtBackOnce(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			c := newCollabTeam(t)
 			path := "/api/v1/pages/" + c.page + "/"
+			body := map[string]any{"include_children": true}
 			if action == "unarchive" {
-				c.editor.ok("POST", path+"archive", map[string]any{"include_children": true})
+				c.editor.ok("POST", path+"archive", body)
+				body = map[string]any{}
 			}
 			tx, pid := c.e.holding("LOCK TABLE audit_pending IN SHARE MODE")
-			first := c.sends(c.editor, "POST", path+action, map[string]any{"include_children": true})
+			first := c.sends(c.editor, "POST", path+action, body)
 			holder := c.e.blockedBy(pid)
-			second := c.sends(c.editor, "POST", path+action, map[string]any{"include_children": true})
+			second := c.sends(c.editor, "POST", path+action, body)
 			c.e.waitsFor(holder, "")
 			c.e.letGo(tx)
 			awaitStatus(t, first, "the first", wentWell...)
@@ -299,9 +301,13 @@ func TestNobodyChangesATwinWhileItsReleaseWaits(t *testing.T) {
 	w.release(w.admin, other, "first")
 	w.edit(w.writer, page, "Guide", para("two"))
 	w.edit(w.writer, other, "Other", para("two"))
+	// A preview waits for a release, so both are made before.
+	bodies := map[string]string{}
+	for _, id := range []string{page, other} {
+		bodies[id] = mustJSON(t, map[string]any{"preview_id": w.preview(w.admin, id)["id"], "note": "second"})
+	}
 	releases := func(page string) <-chan int {
-		body := mustJSON(t, map[string]any{"preview_id": w.preview(w.admin, page)["id"], "note": "second"})
-		return inBackground(func() int { return w.e.statusOf(w.admin, "POST", "/api/v1/pages/"+page+"/release", body) })
+		return inBackground(func() int { return w.e.statusOf(w.admin, "POST", "/api/v1/pages/"+page+"/release", bodies[page]) })
 	}
 	twin := w.twin(page)
 	tx, pid := w.e.holding("SELECT 1 FROM spaces WHERE id = $1 FOR NO KEY UPDATE", w.published)
