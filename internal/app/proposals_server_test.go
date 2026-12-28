@@ -73,8 +73,8 @@ func TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted(t *testing.T) {
 	p.bruno.ok("POST", decisionsPath(p.page), asking([]string{proposalID(1), proposalID(2)}, nil, nil))
 	// The owner started before anything was shared, so nothing in this text points to a proposal.
 	refused := p.refused(p.owner, sharing(1, 0, para("Start. Mine.")), "proposals_conflict")
-	if n := refused.param("proposals", "settled"); n != "2" {
-		t.Fatalf("settled: %s", n)
+	if got := refused.param("proposals", "unpublished"); got != "true" {
+		t.Fatalf("unpublished: %s", got)
 	}
 	p.wantVersions(1)
 	// Over it all the same, the version has none of those words, so it does not name who wrote them.

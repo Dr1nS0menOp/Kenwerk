@@ -8,7 +8,9 @@ import {
   bringSharedIn,
   noteSharedBase,
   replaceShared,
+  seed,
   sharedBase,
+  takenShared,
   writeSharedTitle,
   type Together,
 } from './together';
@@ -52,7 +54,11 @@ const holding = (...ids: string[]): Json => ({
 });
 
 /** Brings in what the server gives, into a draft that holds text, and answers what the draft became. */
-async function broughtInto(text: Json, shared: Json | null, isDestroyed = false) {
+async function broughtInto(
+  text: Json,
+  shared: Json | null,
+  { isDestroyed = false, unpublishedWords = false, doc = new Y.Doc() } = {},
+) {
   let draft = text;
   const chain = {
     setMeta: () => chain,
@@ -69,8 +75,9 @@ async function broughtInto(text: Json, shared: Json | null, isDestroyed = false)
     title: 'Page',
     document: shared,
     also_typed_together: false,
+    unpublished_words: unpublishedWords,
   };
-  const together = { doc: new Y.Doc() } as unknown as Together;
+  const together = { doc } as unknown as Together;
   await bringSharedIn(together, editor, () => Promise.resolve(now));
   return draft;
 }
@@ -87,5 +94,35 @@ it('leaves a draft alone that already took what is still shared, or when nothing
 
 it('leaves an editor alone that closed while the proposals were read', async () => {
   const text = holding();
-  expect(await broughtInto(text, holding('one'), true)).toBe(text);
+  expect(await broughtInto(text, holding('one'), { isDestroyed: true })).toBe(text);
+});
+
+it('brings in accepted words that nobody published once, and notes which shared text it was', async () => {
+  const doc = new Y.Doc();
+  const words = holding();
+  expect(await broughtInto(holding('mine'), words, { unpublishedWords: true, doc })).toBe(words);
+  expect(takenShared(doc)).toBe(2);
+  const typedOn = holding('later');
+  expect(await broughtInto(typedOn, words, { unpublishedWords: true, doc })).toBe(typedOn);
+});
+
+it('notes the shared text only once its words are in the draft', () => {
+  const doc = new Y.Doc();
+  const seen: unknown[] = [];
+  const chain = {
+    setMeta: () => chain,
+    setContent: () => {
+      seen.push(takenShared(doc));
+      return chain;
+    },
+    run: () => true,
+  };
+  const editor = { chain: () => chain } as unknown as Editor;
+  const from = { document: holding(), title: 'Page', version: 1, shared: 2 };
+  doc.getMap('meta').set('seeder', 'me');
+  seed({ doc, userId: 'me' } as unknown as Together, editor, from);
+  expect(takenShared(doc)).toBe(2);
+  replaceShared({ doc } as unknown as Together, editor, { ...from, shared: 3 });
+  expect(takenShared(doc)).toBe(3);
+  expect(seen).toEqual([undefined, 2]);
 });

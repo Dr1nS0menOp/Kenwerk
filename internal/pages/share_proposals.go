@@ -10,7 +10,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -282,14 +281,20 @@ func (h *sharing) settledSince() int {
 	return n
 }
 
-// acceptedUnpublished counts the proposals of a page that were accepted after its newest version: only
-// the working text holds their words.
-func acceptedUnpublished(ctx context.Context, q db.Querier, pageID uuid.UUID) (int, error) {
-	var newest *time.Time
-	if err := q.QueryRow(ctx, "SELECT max(created_at) FROM page_versions WHERE page_id = $1", pageID).Scan(&newest); err != nil {
-		return 0, err
+// HoldsUnpublished says whether a shared text, without its proposals, differs from the version it is
+// on. That is what the server accepted and nobody published: a share without a version leaves nothing
+// else. It goes by the text and not by when a version was made, because a rename, a tick or
+// a restored version is made without looking at the shared text (D121).
+func HoldsUnpublished(ctx context.Context, q db.Querier, pageID uuid.UUID, shared proposals.SharedText) (bool, error) {
+	if shared.Document == nil {
+		return false, nil
 	}
-	return proposals.CountAcceptedSince(ctx, q, pageID, newest)
+	text, err := shared.Text()
+	if err != nil {
+		return false, err
+	}
+	same, err := sameAsVersion(ctx, q, pageID, shared.BaseVersion, shared.Title, text)
+	return !same, err
 }
 
 // refuseStale tells a person what publishing their text would do to the proposals of others, unless
@@ -300,14 +305,15 @@ func (h *sharing) refuseStale(ctx context.Context, q db.Querier, versionChanged 
 	}
 	authors, counts := h.leftOut()
 	settled := h.settledSince()
-	if settled == 0 && h.Generation != h.shared.Generation && h.shared.Document != nil {
+	unpublished := false
+	if h.Generation != h.shared.Generation {
 		// The person's text can be from before a proposal that was made and accepted since.
 		var err error
-		if settled, err = acceptedUnpublished(ctx, q, h.pageID); err != nil {
+		if unpublished, err = HoldsUnpublished(ctx, q, h.pageID, h.shared.SharedText); err != nil {
 			return err
 		}
 	}
-	if len(authors) == 0 && settled == 0 {
+	if len(authors) == 0 && settled == 0 && !unpublished {
 		return nil // nothing anyone shared or decided is at stake
 	}
 	names, err := identity.DisplayNames(ctx, q, authors)
@@ -317,7 +323,8 @@ func (h *sharing) refuseStale(ctx context.Context, q db.Querier, versionChanged 
 	fields := []apperr.FieldProblem{{Field: "proposals", Problem: "changed", Params: map[string]string{
 		"generation": strconv.Itoa(h.shared.Generation), "settled": strconv.Itoa(settled),
 		"since":           strconv.FormatBool(h.Generation != h.shared.Generation),
-		"version_changed": strconv.FormatBool(versionChanged), "typed_together": strconv.FormatBool(h.shared.leftBehind)}}}
+		"version_changed": strconv.FormatBool(versionChanged), "typed_together": strconv.FormatBool(h.shared.leftBehind),
+		"unpublished": strconv.FormatBool(unpublished)}}}
 	for _, author := range authors {
 		count := strconv.Itoa(counts[author])
 		fields = append(fields, apperr.FieldProblem{Field: "author", Problem: "left_out",
@@ -653,6 +660,8 @@ type SharedProposals struct {
 	// AlsoTyped says that people also left proposals in the text they typed together, which this text
 	// does not hold. They come after these are decided.
 	AlsoTyped bool `json:"also_typed_together"`
+	// UnpublishedWords says that the text holds accepted words which no version has (D121).
+	UnpublishedWords bool `json:"unpublished_words"`
 }
 
 // SharedProposals gives the shared text of a page. It is working text, so only someone who may edit
@@ -674,9 +683,13 @@ func (s *Service) SharedProposals(ctx context.Context, c identity.Caller, id uui
 	}
 	out := SharedProposals{Generation: shared.Generation, BaseVersion: shared.BaseVersion, Title: shared.Title, Document: shared.Document,
 		AlsoTyped: shared.alsoTyped}
-	if out.Document != nil {
-		out.Document, err = s.withNames(ctx, out.Document)
+	if out.Document == nil {
+		return out, nil
 	}
+	if out.UnpublishedWords, err = HoldsUnpublished(ctx, s.pool, id, stored); err != nil {
+		return SharedProposals{}, err
+	}
+	out.Document, err = s.withNames(ctx, out.Document)
 	return out, err
 }
 

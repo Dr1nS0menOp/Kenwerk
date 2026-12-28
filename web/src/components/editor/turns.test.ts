@@ -10,6 +10,8 @@ import {
   draftToShare,
   draftTurn,
   isBehind,
+  holdsProposals,
+  isStillToTake,
   lacksShared,
   NO_DECISIONS,
   onlyProposes,
@@ -59,6 +61,7 @@ const SHARED: SharedProposals = {
   title: 'Page',
   document: textWith(ONE),
   also_typed_together: false,
+  unpublished_words: false,
 };
 const DRAFT: Draft = {
   title: 'Mine',
@@ -149,7 +152,13 @@ describe('a refused publish', () => {
       {
         field: 'proposals',
         problem: 'changed',
-        params: { generation: '7', settled: '1', version_changed: 'true', typed_together: 'false' },
+        params: {
+          generation: '7',
+          settled: '1',
+          version_changed: 'true',
+          typed_together: 'false',
+          unpublished: 'true',
+        },
         message: '',
       },
       { field: 'author', problem: 'left_out', params: { name: 'Anna', count: '2' }, message: 'Anna: 2' },
@@ -159,6 +168,7 @@ describe('a refused publish', () => {
       since: true,
       versionChanged: true,
       typedTogether: false,
+      unpublished: true,
       settled: 1,
       leftOut: [{ name: 'Anna', count: 2 }],
     });
@@ -179,4 +189,29 @@ it('a shared draft lacks shared proposals until it holds every one', () => {
   expect(lacksShared(textWith(ONE), textWith(ONE, TWO))).toBe(true);
   expect(lacksShared(textWith(TWO, ONE), textWith(ONE, TWO))).toBe(false);
   expect(lacksShared(textWith(), textWith())).toBe(false);
+});
+
+describe('a shared text from before people edited together', () => {
+  const words = { ...SHARED, generation: 4, document: textWith(), unpublished_words: true };
+
+  it('is still to take while a draft lacks a proposal of it, whatever the draft noted', () => {
+    expect(isStillToTake(textWith(), { ...SHARED, document: textWith(ONE) }, SHARED.generation)).toBe(true);
+    expect(isStillToTake(textWith(ONE), { ...SHARED, document: textWith(ONE) }, undefined)).toBe(false);
+  });
+
+  it('is still to take for its accepted words until the draft noted its generation', () => {
+    expect(isStillToTake(textWith(), words, undefined)).toBe(true);
+    expect(isStillToTake(textWith(), words, 3)).toBe(true);
+    expect(isStillToTake(textWith(), words, 4)).toBe(false);
+  });
+
+  it('is nothing to take when a version has its words, or when nothing is shared', () => {
+    expect(isStillToTake(textWith(), { ...words, unpublished_words: false }, undefined)).toBe(false);
+    expect(isStillToTake(textWith(), { ...words, document: null }, undefined)).toBe(false);
+  });
+
+  it('says whether it holds proposals, or only words', () => {
+    expect(holdsProposals(textWith(ONE))).toBe(true);
+    expect(holdsProposals(textWith())).toBe(false);
+  });
 });

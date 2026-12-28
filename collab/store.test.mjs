@@ -43,6 +43,14 @@ test('typing is stored with its writers', async () => {
   assert.equal(authors.has('page'), false);
 });
 
+test('a store says which shared text the draft took in', async () => {
+  const { store, document, payload, sent } = setUp('A title', [204, 204]);
+  document.getMap('meta').set('shared', 2);
+  assert.equal(await store.storeTyping(payload), 'stored');
+  assert.equal(await store.storeDecision(document, 'sealed'), 'done');
+  assert.deepEqual(sent.map(({ body }) => body.shared), [2, 2]);
+});
+
 test('a refused text keeps its writers and plans nothing', async () => {
   const { store, payload, planned, authors } = setUp('A title', [422]);
   assert.equal(await store.storeTyping(payload), 'refused');
