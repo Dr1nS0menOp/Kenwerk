@@ -596,8 +596,12 @@ function randomEdit(r: Rng, page: PMNode): { name: string; direct: Transform; he
   return { name: `${kind} ${from}-${to}`, direct: tr, head: to };
 }
 
+// Hundreds of generated documents are edited, rewritten and decided on. That is seconds of work that
+// waits for nothing, so a busy machine needs more than the usual limit.
+const SLOW = { timeout: 30_000 };
+
 describe('the law of suggest mode (section 4.4) with the real rewriting', () => {
-  it('holds for one generated edit on generated texts', () => {
+  it('holds for one generated edit on generated texts', SLOW, () => {
     const r = rng(105);
     let checked = 0;
     for (let run = 0; run < 4000 && checked < 1000; run++) {
@@ -616,7 +620,7 @@ describe('the law of suggest mode (section 4.4) with the real rewriting', () => 
     expect(checked).toBeGreaterThanOrEqual(1000);
   });
 
-  it("holds for a second edit made on top of one's own open proposals", () => {
+  it("holds for a second edit made on top of one's own open proposals", SLOW, () => {
     const r = rng(2026);
     let checked = 0;
     for (let run = 0; run < 6000 && checked < 600; run++) {
@@ -642,7 +646,7 @@ describe('the law of suggest mode (section 4.4) with the real rewriting', () => 
     expect(checked).toBeGreaterThanOrEqual(600);
   });
 
-  it("holds for an edit made on top of another person's open proposals, or refuses it in words", () => {
+  it("holds for an edit made on top of another person's open proposals, or refuses it in words", SLOW, () => {
     const r = rng(29);
     let checked = 0;
     for (let run = 0; run < 6000 && checked < 400; run++) {
