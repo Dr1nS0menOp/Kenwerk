@@ -20,3 +20,27 @@ func TestASiteThatShowsNothingIsNotLookedAt(t *testing.T) {
 		t.Fatalf("the check waited for a site that was never published: %v", err)
 	}
 }
+
+func TestALinkThatCannotBeWithdrawnDoesNotKeepTheOthersOpen(t *testing.T) {
+	s := siteSetup(t)
+	other := s.owner.page(s.space, nil, "Other", "other words")
+	for _, page := range []string{s.home, other} {
+		s.owner.ok("PUT", "/api/v1/pages/"+page+"/public-link", map[string]any{})
+		s.owner.restrict(page, "view", s.owner.id)
+	}
+	s.sql(`CREATE FUNCTION refuse_first() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+		IF NEW.page_id = (SELECT page_id FROM public_links ORDER BY id LIMIT 1) THEN RAISE EXCEPTION 'no'; END IF;
+		RETURN NEW; END $$`)
+	s.sql(`CREATE TRIGGER refuse_first BEFORE UPDATE ON public_links FOR EACH ROW EXECUTE FUNCTION refuse_first()`)
+	if err := s.app.Sites().Enforce(context.Background()); err == nil {
+		t.Error("a link that is still open counts as handled")
+	}
+	if n := s.count(`SELECT count(*) FROM public_links WHERE page_id = $1 AND withdrawn_at IS NULL`, other); n != 0 {
+		t.Error("the link after the one that failed is open")
+	}
+	s.sql(`DROP TRIGGER refuse_first ON public_links`)
+	s.deliver()
+	if live, folders := s.openLinks(); live != 0 || folders != 0 {
+		t.Errorf("the next check left links open: %d on record, %d folders", live, folders)
+	}
+}

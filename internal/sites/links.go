@@ -315,9 +315,10 @@ func (s *Service) enforceLink(ctx context.Context, l liveLinkRow) (withdrawn boo
 	return err == nil, err
 }
 
-// enforceLinks withdraws every link whose page or version may no longer be public.
+// enforceLinks withdraws every link whose page or version may no longer be public. A link that
+// fails does not keep the others open.
 func (s *Service) enforceLinks(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT l.page_id, l.version, p.space_id, l.created_at, l.files FROM public_links l JOIN pages p ON p.id = l.page_id WHERE l.withdrawn_at IS NULL`)
+	rows, err := s.pool.Query(ctx, `SELECT l.page_id, l.version, p.space_id, l.created_at, l.files FROM public_links l JOIN pages p ON p.id = l.page_id WHERE l.withdrawn_at IS NULL ORDER BY l.id`)
 	if err != nil {
 		return err
 	}
@@ -329,13 +330,13 @@ func (s *Service) enforceLinks(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var failed []error
 	for _, l := range list {
-		if _, err := s.enforceLink(ctx, l); err != nil {
-			return err
-		}
+		_, err := s.enforceLink(ctx, l)
+		failed = append(failed, err)
 	}
 	// A purged page takes its rows along, so its folder has to go by what is left.
-	return s.removeOrphanLinks(ctx)
+	return errors.Join(append(failed, s.removeOrphanLinks(ctx))...)
 }
 
 // removeOrphanLinks removes the folders of links made here that no row speaks for: the row of a
