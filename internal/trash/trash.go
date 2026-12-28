@@ -96,6 +96,20 @@ type Handler interface {
 	Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it Item) error
 }
 
+// TreeHandler is a Handler of objects that stand in the tree of a space. A move holds that tree and then takes
+// the trash items of what it moves, so whoever restores or purges one takes them in that order too.
+type TreeHandler interface {
+	// HoldTree locks the tree an object is in until tx ends. It gives ErrMoved when the object went to
+	// another space meanwhile, and nothing when the object is gone.
+	HoldTree(ctx context.Context, tx pgx.Tx, it Item) error
+}
+
+// ErrMoved ends a change of an item whose object went to another space while the change waited for its tree.
+var ErrMoved = apperr.Conflict("page_moved", "This page just moved to another space. Try again.")
+
+// maxPlaces is how often a change starts again because its object moved, before it is refused.
+const maxPlaces = 3
+
 // Service restores and purges trash items.
 type Service struct {
 	pool     db.Pool
@@ -223,27 +237,67 @@ func (s *Service) authorize(ctx context.Context, q db.Querier, c identity.Caller
 	return s.perms.RequireSpace(ctx, q, c.UserID, it.SpaceID, permissions.SpaceAdminister)
 }
 
-func (s *Service) run(ctx context.Context, c identity.Caller, id uuid.UUID, act func(Handler, pgx.Tx, Item) error) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		it, err := scan(tx.QueryRow(ctx, "SELECT "+columns+" FROM trash_items WHERE id = $1 FOR UPDATE", id))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.NotFound()
+// inPlace runs a change of an item in a transaction, and again when its object moved.
+func (s *Service) inPlace(ctx context.Context, change func(tx pgx.Tx) error) error {
+	var err error
+	for range maxPlaces {
+		if err = pgx.BeginFunc(ctx, s.pool, change); !errors.Is(err, ErrMoved) {
+			return err
 		}
+	}
+	return err
+}
+
+func (s *Service) holdTree(ctx context.Context, tx pgx.Tx, it Item) error {
+	if h, ok := s.handlers[it.ObjectType].(TreeHandler); ok {
+		return h.HoldTree(ctx, tx, it)
+	}
+	return nil
+}
+
+// hold locks the item that where selects until tx ends, after the tree its object is in, and gives it to someone
+// who may change it. That is asked before the first lock too, so nobody waits without the right.
+func (s *Service) hold(ctx context.Context, tx pgx.Tx, may func(Item) error, where string, args ...any) (Item, error) {
+	read := func(lock string) (Item, error) {
+		it, err := scan(tx.QueryRow(ctx, "SELECT "+columns+" FROM trash_items WHERE "+where+lock, args...))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return it, apperr.NotFound()
+		}
+		if err != nil {
+			return it, err
+		}
+		return it, may(it)
+	}
+	seen, err := read("")
+	if err != nil {
+		return seen, err
+	}
+	if err := s.holdTree(ctx, tx, seen); err != nil {
+		return seen, err
+	}
+	return read(" FOR UPDATE")
+}
+
+// act changes an item that tx holds through its handler, and takes it off the list.
+func (s *Service) act(ctx context.Context, tx pgx.Tx, it Item, change func(Handler) error) error {
+	h, ok := s.handlers[it.ObjectType]
+	if !ok {
+		return fmt.Errorf("trash: no handler for %q", it.ObjectType)
+	}
+	if err := change(h); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "DELETE FROM trash_items WHERE id = $1", it.ID)
+	return err
+}
+
+func (s *Service) run(ctx context.Context, c identity.Caller, id uuid.UUID, change func(Handler, pgx.Tx, Item) error) error {
+	return s.inPlace(ctx, func(tx pgx.Tx) error {
+		it, err := s.hold(ctx, tx, func(it Item) error { return s.authorize(ctx, tx, c, it) }, "id = $1", id)
 		if err != nil {
 			return err
 		}
-		if err := s.authorize(ctx, tx, c, it); err != nil {
-			return err
-		}
-		h, ok := s.handlers[it.ObjectType]
-		if !ok {
-			return fmt.Errorf("trash: no handler for %q", it.ObjectType)
-		}
-		if err := act(h, tx, it); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, "DELETE FROM trash_items WHERE id = $1", id)
-		return err
+		return s.act(ctx, tx, it, func(h Handler) error { return change(h, tx, it) })
 	})
 }
 
@@ -259,28 +313,14 @@ const undoWindow = 60 * time.Second
 // UndoDelete lets the person who just deleted a page or a comment take it back, also
 // without administer (PAG-085). Nobody else can, and it does not work for long.
 func (s *Service) UndoDelete(ctx context.Context, c identity.Caller, objectType string, objectID uuid.UUID) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		it, err := scan(tx.QueryRow(ctx, "SELECT "+columns+` FROM trash_items
-			WHERE object_id = $1 AND object_type = $4 AND deleted_by = $2
-			  AND deleted_at > now() - make_interval(secs => $3) FOR UPDATE`, objectID, c.UserID, undoWindow.Seconds(), objectType))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.NotFound()
-		}
+	return s.inPlace(ctx, func(tx pgx.Tx) error {
+		may := func(it Item) error { return s.perms.RequireSpace(ctx, tx, c.UserID, it.SpaceID, permissions.SpaceView) }
+		it, err := s.hold(ctx, tx, may, `object_id = $1 AND object_type = $4 AND deleted_by = $2
+			AND deleted_at > now() - make_interval(secs => $3)`, objectID, c.UserID, undoWindow.Seconds(), objectType)
 		if err != nil {
 			return err
 		}
-		if err := s.perms.RequireSpace(ctx, tx, c.UserID, it.SpaceID, permissions.SpaceView); err != nil {
-			return err
-		}
-		h, ok := s.handlers[it.ObjectType]
-		if !ok {
-			return fmt.Errorf("trash: no handler for %q", it.ObjectType)
-		}
-		if err := h.Restore(ctx, tx, c, it); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, "DELETE FROM trash_items WHERE id = $1", it.ID)
-		return err
+		return s.act(ctx, tx, it, func(h Handler) error { return h.Restore(ctx, tx, c, it) })
 	})
 }
 
@@ -345,7 +385,10 @@ func (s *Service) PurgeExpired(ctx context.Context) (int, error) {
 	c := identity.SystemCaller("trash-purge")
 	n := 0
 	for _, it := range items {
-		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err := s.inPlace(ctx, func(tx pgx.Tx) error {
+			if err := s.holdTree(ctx, tx, it); err != nil {
+				return err
+			}
 			// The item may already be gone when its parent was purged first.
 			tag, err := tx.Exec(ctx, "DELETE FROM trash_items WHERE id = $1", it.ID)
 			if err != nil || tag.RowsAffected() == 0 {
