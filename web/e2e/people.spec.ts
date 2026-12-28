@@ -542,6 +542,38 @@ test('a group owner manages members outside the console', async ({ page, browser
   await as.context().close();
 });
 
+test('a second owner of a group does not take the place of the first', async ({ page, browser }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const first = unique('gfirst');
+  const second = unique('gsecond');
+  const owner = await createUser(browser, `${first}@example.com`);
+  await createUser(browser, `${second}@example.com`);
+  const name = unique('Owned team');
+  const made = await page.request.post('/api/v1/admin/groups', { data: { name } });
+  const group = (await made.json()) as { id: string };
+  await page.request.put(`/api/v1/admin/groups/${group.id}/owners`, { data: { owners: [owner] } });
+
+  const openGroup = async () => {
+    await page.goto('/admin/groups');
+    await page.getByRole('button', { name }).click();
+    return page.getByRole('dialog', { name });
+  };
+  let dialog = await openGroup();
+  await expect(dialog.getByRole('listitem').filter({ hasText: first })).toBeVisible();
+  await dialog.getByRole('combobox', { name: 'Add an owner' }).fill(second);
+  const saved = page.waitForResponse((r) => r.url().endsWith(`/groups/${group.id}/owners`));
+  await dialog.getByRole('option', { name: new RegExp(second) }).click();
+  expect((await saved).status()).toBe(204);
+  dialog = await openGroup();
+  await expect(dialog.getByRole('listitem').filter({ hasText: first })).toBeVisible();
+  await expect(dialog.getByRole('listitem').filter({ hasText: second })).toBeVisible();
+  await checkAccessibility(page);
+
+  const owned = dialog.getByRole('listitem').filter({ hasText: first });
+  await owned.getByRole('button', { name: 'Remove' }).click();
+  await expect(owned).toHaveCount(0);
+  await expect(dialog.getByRole('listitem').filter({ hasText: second })).toBeVisible();
+});
 test('the console opens on a summary, and finds a setting by name', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/summary');

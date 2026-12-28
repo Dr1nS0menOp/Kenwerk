@@ -665,6 +665,12 @@ function GroupDeleteDialog({
   );
 }
 
+interface GroupPerson {
+  id: string;
+  email: string;
+  display_name: string;
+}
+
 function GroupDialog({ group, onClose }: { group: Group; onClose: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -676,9 +682,7 @@ function GroupDialog({ group, onClose }: { group: Group; onClose: () => void }) 
   const q = useQuery({
     queryKey: key,
     queryFn: () =>
-      api.get<{ members: { id: string; email: string; display_name: string }[] }>(
-        `/admin/groups/${group.id}/members`,
-      ),
+      api.get<{ members: GroupPerson[]; owners: GroupPerson[] }>(`/admin/groups/${group.id}/members`),
   });
   const [perms, setPerms] = useState(group.global_permissions);
   const add = useMutation({
@@ -700,15 +704,19 @@ function GroupDialog({ group, onClose }: { group: Group; onClose: () => void }) 
       onClose();
     },
   });
-  const [owners, setOwners] = useState<DirectoryEntry[]>([]);
+  // The server takes the whole list, so a choice starts from the owners there are.
+  const owners = q.data?.owners;
   const saveOwners = useMutation({
-    mutationFn: (next: DirectoryEntry[]) =>
+    mutationFn: (next: GroupPerson[]) =>
       api.put(`/admin/groups/${group.id}/owners`, { owners: next.map((o) => o.id) }),
+    onMutate: (next) => {
+      client.setQueryData(key, (old: typeof q.data) => old && { ...old, owners: next });
+    },
+    onSettled: refresh,
   });
   const pickOwner = (entry: DirectoryEntry) => {
-    const next = [...owners, entry];
-    setOwners(next);
-    saveOwners.mutate(next);
+    if (!owners || owners.some((o) => o.id === entry.id)) return;
+    saveOwners.mutate([...owners, { id: entry.id, email: '', display_name: entry.name }]);
   };
   const [deleting, setDeleting] = useState(false);
   const managed = group.source !== 'local';
@@ -733,11 +741,20 @@ function GroupDialog({ group, onClose }: { group: Group; onClose: () => void }) 
       <h3>{t('admin.groupOwners')}</h3>
       <p className="muted">{t('admin.groupOwnersHelp')}</p>
       <ul className="plain-list">
-        {owners.map((o) => (
-          <li key={o.id}>{o.name}</li>
+        {owners?.map((o) => (
+          <li key={o.id} className="row">
+            {o.display_name} <span className="muted">{o.email}</span>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => saveOwners.mutate(owners.filter((other) => other.id !== o.id))}
+            >
+              {t('common.remove')}
+            </button>
+          </li>
         ))}
       </ul>
-      <SubjectPicker label={t('admin.addOwner')} usersOnly onPick={pickOwner} />
+      {owners && <SubjectPicker label={t('admin.addOwner')} usersOnly onPick={pickOwner} />}
       <GlobalPermissions
         current={perms}
         onChange={(next) => {
