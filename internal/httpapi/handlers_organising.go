@@ -586,7 +586,7 @@ func (s *Server) handleMarkdownDocument(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "Too much text is being converted right now. Try again shortly.")
 		return
 	}
-	parsed, _ := document.FromMarkdown([]byte(in.Markdown), nil)
+	parsed, warnings := document.FromMarkdown([]byte(in.Markdown), nil)
 	raw, err := json.Marshal(parsed)
 	if err != nil {
 		s.fail(w, r, err)
@@ -597,7 +597,10 @@ func (s *Server) handleMarkdownDocument(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"document": checked})
+	if warnings == nil {
+		warnings = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"document": checked, "warnings": warnings})
 }
 
 func (s *Server) handleSortChildren(w http.ResponseWriter, r *http.Request) {

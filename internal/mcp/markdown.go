@@ -5,6 +5,7 @@ package mcp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -26,16 +27,48 @@ const maxPart = 200 << 10
 
 var errMarkdownTooLong = errors.New("the Markdown is longer than 512 kB; split the change into smaller pages")
 
+// parseStored reads a stored document; a page without one gives an empty document.
+func parseStored(raw json.RawMessage) (document.Node, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return document.Node{}, nil
+	}
+	return document.Parse(raw)
+}
+
 // markdownOf writes a stored document as Markdown, or "" for a page without one.
 func markdownOf(raw json.RawMessage) (string, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return "", nil
+	markdown, _, err := markdownAndRest(raw)
+	return markdown, err
+}
+
+// markdownAndRest is markdownOf with a list of what the document holds and its Markdown does not.
+func markdownAndRest(raw json.RawMessage) (markdown string, leftOut []string, err error) {
+	doc, err := parseStored(raw)
+	if err != nil || doc.Type == "" {
+		return "", nil, err
 	}
-	doc, err := document.Parse(raw)
+	for _, loss := range document.NotInMarkdown(doc) {
+		leftOut = append(leftOut, fmt.Sprintf("%s: %d", loss.What, loss.Before))
+	}
+	return document.ToMarkdown(doc, func(id uuid.UUID) string { return attachmentScheme + id.String() }), leftOut, nil
+}
+
+// lostBy says what a page held in the version before and holds fewer of in its new text.
+func lostBy(before pageFacts, now json.RawMessage) ([]string, error) {
+	was, err := parseStored(before.Document)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return document.ToMarkdown(doc, func(id uuid.UUID) string { return attachmentScheme + id.String() }), nil
+	is, err := parseStored(now)
+	if err != nil {
+		return nil, err
+	}
+	var lost []string
+	for _, loss := range document.LostBetween(was, is) {
+		lost = append(lost, fmt.Sprintf("The page has fewer %s: %d before, %d now. Version %d in its history still has them.",
+			loss.What, loss.Before, loss.After, before.CurrentVersion))
+	}
+	return lost, nil
 }
 
 // documentOf turns Markdown into a document of the editor's format, with the warnings of what

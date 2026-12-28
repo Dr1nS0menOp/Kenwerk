@@ -5,9 +5,11 @@ package document
 import (
 	"bytes"
 	"fmt"
+	"html"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,10 +18,26 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
-var markdownParser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList)).Parser()
+var markdownParser = goldmark.New(
+	goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList),
+	goldmark.WithParserOptions(parser.WithBlockParsers(util.Prioritized(footnoteParser{extension.NewFootnoteBlockParser()}, footnotePriority))),
+).Parser()
+
+// footnotePriority puts footnotes just before paragraphs, where goldmark's own extension puts them.
+const footnotePriority = 999
+
+// footnoteParser reads the text of footnotes, which a paragraph would take for the address of a
+// link. It leaves each where it was written: goldmark's own extension gathers them at the end and
+// drops those that nothing points to.
+type footnoteParser struct{ parser.BlockParser }
+
+// Close keeps the footnote in its place.
+func (footnoteParser) Close(ast.Node, text.Reader, parser.Context) {}
 
 // AttachmentResolver turns a destination from Markdown into an attachment. It
 // returns false when the destination is not available as an attachment.
@@ -47,6 +65,7 @@ func FromMarkdownLinked(source []byte, attachments AttachmentResolver, links Lin
 	if len(doc.Content) == 0 {
 		doc.Content = []Node{{Type: TypeParagraph}}
 	}
+	c.warnUnusedDefinitions()
 	return doc, c.warnings
 }
 
@@ -87,11 +106,40 @@ type converter struct {
 	attachments AttachmentResolver
 	links       LinkResolver
 	warnings    []string
+	// definitions are the labels of the link definitions, and used those a link asked for.
+	definitions []string
+	used        map[string]bool
 }
 
 func (c *converter) warn(format string, args ...any) {
 	if len(c.warnings) < 100 {
 		c.warnings = append(c.warnings, fmt.Sprintf(format, args...))
+	}
+}
+
+// warnOnce says once for a whole text what would otherwise be said for each place.
+func (c *converter) warnOnce(warning string) {
+	if !slices.Contains(c.warnings, warning) {
+		c.warn("%s", warning)
+	}
+}
+
+// useDefinition notes that a link or an image takes its address from a definition elsewhere.
+func (c *converter) useDefinition(ref *ast.ReferenceLink) {
+	if ref == nil {
+		return
+	}
+	if c.used == nil {
+		c.used = map[string]bool{}
+	}
+	c.used[util.ToLinkReference(ref.Value)] = true
+}
+
+func (c *converter) warnUnusedDefinitions() {
+	for _, label := range c.definitions {
+		if !c.used[util.ToLinkReference([]byte(label))] {
+			c.warn("The address defined as %q is used by no link and was left out.", truncate(label, 80))
+		}
 	}
 }
 
@@ -120,8 +168,67 @@ func textNode(s string, marks []Mark) []Node {
 	return []Node{{Type: TypeText, Text: s, Marks: marks}}
 }
 
+// entity is the notation of an entity, such as &amp;.
+const entity = `&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`
+
+var entityAtStart = regexp.MustCompile("^" + entity)
+
+// plainText is what a piece of the source says: without the backslashes that take away the meaning
+// of a character, and with its entities as characters. The parser leaves both in the text.
+func plainText(source []byte) string {
+	if !bytes.ContainsAny(source, `\&`) {
+		return string(source)
+	}
+	var b strings.Builder
+	for i := 0; i < len(source); i++ {
+		if source[i] == '\\' && i+1 < len(source) && util.IsPunct(source[i+1]) {
+			i++
+		} else if source[i] == '&' {
+			if found := entityAtStart.Find(source[i:]); found != nil {
+				b.WriteString(html.UnescapeString(string(found)))
+				i += len(found) - 1
+				continue
+			}
+		}
+		b.WriteByte(source[i])
+	}
+	return b.String()
+}
+
+// startWith puts words before what blocks say, in their first paragraph or in one of its own.
+func startWith(words string, blocks []Node) []Node {
+	if len(blocks) == 0 || blocks[0].Type != TypeParagraph {
+		return append([]Node{{Type: TypeParagraph, Content: textNode(strings.TrimSpace(words), nil)}}, blocks...)
+	}
+	blocks[0].Content = mergeText(append(textNode(words, nil), blocks[0].Content...))
+	return blocks
+}
+
+// footnote keeps a footnote as words where it was written, in the notation people know it by.
+func (c *converter) footnote(v *extast.Footnote) []Node {
+	c.warnOnce("Kenwerk has no footnotes: the mark of each stays in the text as [^name], and its text is a paragraph that starts with that mark.")
+	return startWith("[^"+plainText(v.Ref)+"]: ", c.blocks(v))
+}
+
+// codeLanguage gives the language of a code block, and says when the line held more than that.
+func (c *converter) codeLanguage(v *ast.FencedCodeBlock) string {
+	language := string(v.Language(c.src))
+	if !languagePattern.MatchString(language) {
+		language = ""
+	}
+	if v.Info != nil && strings.TrimSpace(string(v.Info.Segment.Value(c.src))) != language {
+		c.warnOnce("What stands after the language of a code block was left out.")
+	}
+	return language
+}
+
 func (c *converter) block(n ast.Node) []Node {
 	switch v := n.(type) {
+	case *extast.Footnote:
+		return c.footnote(v)
+	case *ast.LinkReferenceDefinition:
+		c.definitions = append(c.definitions, string(v.Label))
+		return nil
 	case *ast.Heading:
 		level := min(max(v.Level, 1), 6)
 		inline, hoisted := c.inlineWithImages(v)
@@ -134,7 +241,7 @@ func (c *converter) block(n ast.Node) []Node {
 		return append([]Node{{Type: TypeParagraph, Content: inline}}, hoisted...)
 	case *ast.Blockquote:
 		content := c.blocks(v)
-		if kind, rest, ok := panelOf(content); ok {
+		if kind, rest, ok := panelOf(content); ok && c.startsWithAlert(v) {
 			return []Node{{Type: TypePanel, Attrs: map[string]any{"kind": kind}, Content: rest}}
 		}
 		if len(content) == 0 {
@@ -145,7 +252,7 @@ func (c *converter) block(n ast.Node) []Node {
 		return []Node{{Type: TypeHorizontalRule}}
 	case *ast.FencedCodeBlock:
 		node := Node{Type: TypeCodeBlock, Content: textNode(strings.TrimSuffix(c.lines(v), "\n"), nil)}
-		if lang := string(v.Language(c.src)); languagePattern.MatchString(lang) {
+		if lang := c.codeLanguage(v); lang != "" {
 			node.Attrs = map[string]any{"language": lang}
 		}
 		return []Node{node}
@@ -206,20 +313,40 @@ func panelOf(content []Node) (string, []Node, bool) {
 	return panelKind(match[1]), rest, true
 }
 
+// startsWithAlert says whether the source of a quote starts with an alert. In an escaped one the
+// words are the same, and they are only words.
+func (c *converter) startsWithAlert(quote *ast.Blockquote) bool {
+	first := quote.FirstChild()
+	return first != nil && first.Type() == ast.TypeBlock && alertPattern.MatchString(strings.TrimSpace(c.lines(first)))
+}
+
 func isTaskList(l *ast.List) bool {
 	if l.FirstChild() == nil {
 		return false
 	}
 	for item := l.FirstChild(); item != nil; item = item.NextSibling() {
-		first := item.FirstChild()
-		if first == nil || first.FirstChild() == nil {
-			return false
-		}
-		if _, ok := first.FirstChild().(*extast.TaskCheckBox); !ok {
+		if checkBoxOf(item) == nil {
 			return false
 		}
 	}
 	return true
+}
+
+// checkBoxOf is the check box an item of a list starts with, or nil.
+func checkBoxOf(item ast.Node) *extast.TaskCheckBox {
+	first := item.FirstChild()
+	if first == nil {
+		return nil
+	}
+	box, _ := first.FirstChild().(*extast.TaskCheckBox)
+	return box
+}
+
+func checkBoxWords(box *extast.TaskCheckBox) string {
+	if box.IsChecked {
+		return "[x] "
+	}
+	return "[ ] "
 }
 
 func (c *converter) list(l *ast.List) Node {
@@ -236,37 +363,18 @@ func (c *converter) list(l *ast.List) Node {
 		}
 	}
 	for item := l.FirstChild(); item != nil; item = item.NextSibling() {
-		child := Node{Type: itemType}
+		child := Node{Type: itemType, Content: c.blocks(item)}
+		box := checkBoxOf(item)
 		if task {
-			box, _ := item.FirstChild().FirstChild().(*extast.TaskCheckBox)
 			child.Attrs = map[string]any{"checked": box != nil && box.IsChecked}
+		} else if box != nil {
+			// One item without a box makes the whole an ordinary list, whose items hold no state.
+			child.Content = startWith(checkBoxWords(box), child.Content)
 		}
-		child.Content = c.blocks(item)
 		if len(child.Content) == 0 {
 			child.Content = []Node{{Type: TypeParagraph}}
 		}
 		node.Content = append(node.Content, child)
-	}
-	return node
-}
-
-func (c *converter) table(t *extast.Table) Node {
-	node := Node{Type: TypeTable}
-	for row := t.FirstChild(); row != nil; row = row.NextSibling() {
-		_, header := row.(*extast.TableHeader)
-		r := Node{Type: TypeTableRow}
-		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
-			kind := TypeTableCell
-			if header {
-				kind = TypeTableHeader
-			}
-			inline, hoisted := c.inlineWithImages(cell)
-			content := []Node{{Type: TypeParagraph, Content: inline}}
-			r.Content = append(r.Content, Node{Type: kind, Content: append(content, hoisted...)})
-		}
-		if len(r.Content) > 0 {
-			node.Content = append(node.Content, r)
-		}
 	}
 	return node
 }
@@ -294,7 +402,7 @@ func (c *converter) inline(parent ast.Node, marks []Mark, hoisted *[]Node) []Nod
 	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
 		switch v := n.(type) {
 		case *ast.Text:
-			out = append(out, textNode(string(v.Segment.Value(c.src)), marks)...)
+			out = append(out, textNode(plainText(v.Segment.Value(c.src)), marks)...)
 			switch {
 			case v.HardLineBreak():
 				out = append(out, Node{Type: TypeHardBreak})
@@ -320,6 +428,11 @@ func (c *converter) inline(parent ast.Node, marks []Mark, hoisted *[]Node) []Nod
 		case *extast.Strikethrough:
 			out = append(out, c.inline(v, withMark(marks, Mark{Type: MarkStrike}), hoisted)...)
 		case *ast.Link:
+			c.useDefinition(v.Reference)
+			if len(v.Title) > 0 {
+				// The document gate leaves it out as well (spec 090).
+				c.warnOnce("The tooltip of a link was left out.")
+			}
 			out = append(out, c.link(string(v.Destination), v, marks, hoisted)...)
 		case *ast.AutoLink:
 			url := string(v.URL(c.src))
@@ -330,22 +443,34 @@ func (c *converter) inline(parent ast.Node, marks []Mark, hoisted *[]Node) []Nod
 				out = append(out, textNode(label, marks)...)
 			}
 		case *ast.Image:
+			c.useDefinition(v.Reference)
 			out = append(out, c.image(v, marks, hoisted)...)
 		case *ast.RawHTML:
-			var b strings.Builder
-			for i := 0; i < v.Segments.Len(); i++ {
-				seg := v.Segments.At(i)
-				b.Write(seg.Value(c.src))
-			}
-			c.warn("Inline HTML was kept as plain text.")
-			out = append(out, textNode(b.String(), marks)...)
+			out = append(out, c.rawHTML(v, marks)...)
 		case *extast.TaskCheckBox:
-			// Represented by the task item itself.
+			// Kept by the item of the list it stands in.
 		default:
 			out = append(out, c.inline(n, marks, hoisted)...)
 		}
 	}
 	return mergeText(out)
+}
+
+var lineBreakTag = regexp.MustCompile(`(?i)^<br\s*/?>$`)
+
+// rawHTML keeps a tag in a line as text, but for the line break: a cell of a table has no other
+// way to hold more than one line.
+func (c *converter) rawHTML(v *ast.RawHTML, marks []Mark) []Node {
+	var b strings.Builder
+	for i := 0; i < v.Segments.Len(); i++ {
+		seg := v.Segments.At(i)
+		b.Write(seg.Value(c.src))
+	}
+	if lineBreakTag.MatchString(b.String()) {
+		return []Node{{Type: TypeHardBreak}}
+	}
+	c.warn("Inline HTML was kept as plain text.")
+	return textNode(b.String(), marks)
 }
 
 func autoLinkHref(v *ast.AutoLink, url string) string {
@@ -393,7 +518,7 @@ func (c *converter) image(v *ast.Image, marks []Mark, hoisted *[]Node) []Node {
 	var alt strings.Builder
 	for ch := v.FirstChild(); ch != nil; ch = ch.NextSibling() {
 		if t, ok := ch.(*ast.Text); ok {
-			alt.Write(t.Segment.Value(c.src))
+			alt.WriteString(plainText(t.Segment.Value(c.src)))
 		}
 	}
 	if c.attachments != nil {
@@ -403,7 +528,7 @@ func (c *converter) image(v *ast.Image, marks []Mark, hoisted *[]Node) []Node {
 				attrs["alt"] = truncate(alt.String(), 1000)
 			}
 			if len(v.Title) > 0 {
-				attrs["caption"] = truncate(strings.ReplaceAll(string(v.Title), `\"`, `"`), maxCaptionBytes)
+				attrs["caption"] = truncate(plainText(v.Title), maxCaptionBytes)
 			}
 			*hoisted = append(*hoisted, Node{Type: TypeImage, Attrs: attrs})
 			return nil
@@ -451,7 +576,7 @@ type AttachmentTarget func(id uuid.UUID) string
 
 // ToMarkdown writes a document as GitHub-flavoured Markdown.
 func ToMarkdown(doc Node, target AttachmentTarget) string {
-	w := &mdWriter{target: target}
+	w := &mdWriter{target: target, mergeMarks: new(int)}
 	w.blocks(doc.Content, "")
 	return strings.TrimRight(w.b.String(), "\n") + "\n"
 }
@@ -459,6 +584,15 @@ func ToMarkdown(doc Node, target AttachmentTarget) string {
 type mdWriter struct {
 	b      strings.Builder
 	target AttachmentTarget
+	// mergeMarks counts the marks of merged cells in the whole document (maxMergeMarks).
+	mergeMarks *int
+	// inCell writes for a cell of a table, which is one line.
+	inCell bool
+}
+
+// nested is a writer for a part of the same document.
+func (w *mdWriter) nested() *mdWriter {
+	return &mdWriter{target: w.target, mergeMarks: w.mergeMarks, inCell: w.inCell}
 }
 
 // destination returns where a node's attachment lives in the export.
@@ -489,21 +623,20 @@ func (w *mdWriter) line(prefix, s string) {
 func (w *mdWriter) block(n Node, prefix string) {
 	switch n.Type {
 	case TypeParagraph:
-		w.line(prefix, inlineMarkdown(n.Content))
+		w.paragraph(n, prefix)
 	case TypeHeading:
+		if w.inCell {
+			w.line(prefix, w.inline(n.Content)) // a cell knows no headings
+			return
+		}
 		level, _ := intAttr(n.Attrs["level"])
-		w.line(prefix, strings.Repeat("#", min(max(level, 1), 6))+" "+inlineMarkdown(n.Content))
+		w.line(prefix, strings.Repeat("#", min(max(level, 1), 6))+" "+w.inline(n.Content))
 	case TypeBlockquote:
 		w.blocks(n.Content, prefix+"> ")
 	case TypeHorizontalRule:
 		w.line(prefix, "---")
 	case TypeCodeBlock:
-		lang, _ := n.Attrs["language"].(string)
-		code := BlockText(n)
-		fence := strings.Repeat("`", max(3, longestBacktickRun(code)+1))
-		w.line(prefix, fence+lang)
-		w.line(prefix, code)
-		w.line(prefix, fence)
+		w.code(n, prefix)
 	case TypeBulletList, TypeOrderedList, TypeTaskList:
 		start := 1
 		if v, ok := intAttr(n.Attrs["start"]); ok {
@@ -526,7 +659,7 @@ func (w *mdWriter) block(n Node, prefix string) {
 		alt, _ := n.Attrs["alt"].(string)
 		title := ""
 		if caption := wordsOf(n); caption != "" {
-			title = ` "` + strings.ReplaceAll(caption, `"`, `\"`) + `"`
+			title = ` "` + escapeEntities(captionEscaper.Replace(caption)) + `"`
 		}
 		w.line(prefix, "!["+escapeInline(alt)+"]("+w.destination(n)+title+")")
 	case TypeFile:
@@ -561,7 +694,9 @@ func (w *mdWriter) block(n Node, prefix string) {
 		}
 		w.blocks(n.Content, prefix)
 	case TypeDecision:
-		w.line(prefix, "**Decision:** "+inlineMarkdown(n.Content))
+		w.line(prefix, "**Decision:** "+w.inline(n.Content))
+	case TypePageCard:
+		w.line(prefix, w.inline([]Node{n}))
 	case TypeTable:
 		w.table(n, prefix)
 	case TypeDynamic:
@@ -583,8 +718,40 @@ func (w *mdWriter) block(n Node, prefix string) {
 	}
 }
 
+// blockStart finds what makes a line a heading, a quote, a list, a rule or an underlining.
+var blockStart = regexp.MustCompile(`(?m)^ *(?:#{1,6}(?:[ \t]|$)|>|[-+](?:[ \t]|$)|[-=]+ *$|[0-9]{1,9}[.)](?:[ \t]|$))`)
+
+// paragraph writes a paragraph, with a backslash where a line of it would start something else. A
+// cell of a table holds no such things.
+func (w *mdWriter) paragraph(n Node, prefix string) {
+	s := w.inline(n.Content)
+	if !w.inCell {
+		s = blockStart.ReplaceAllStringFunc(s, func(start string) string {
+			sign := strings.IndexAny(start, "#>-+=.)")
+			return start[:sign] + `\` + start[sign:]
+		})
+	}
+	w.line(prefix, s)
+}
+
+// code writes a code block between fences, or in a cell each of its lines as code.
+func (w *mdWriter) code(n Node, prefix string) {
+	code := BlockText(n)
+	if w.inCell {
+		for line := range strings.SplitSeq(code, "\n") {
+			w.line(prefix, w.inline(textNode(line, []Mark{{Type: MarkCode}})))
+		}
+		return
+	}
+	lang, _ := n.Attrs["language"].(string)
+	fence := strings.Repeat("`", max(3, longestBacktickRun(code)+1))
+	w.line(prefix, fence+lang)
+	w.line(prefix, code)
+	w.line(prefix, fence)
+}
+
 func (w *mdWriter) listItem(item Node, prefix, marker string) {
-	inner := &mdWriter{target: w.target}
+	inner := w.nested()
 	inner.blocks(item.Content, "")
 	lines := strings.Split(strings.TrimRight(inner.b.String(), "\n"), "\n")
 	pad := strings.Repeat(" ", len(marker))
@@ -600,36 +767,16 @@ func (w *mdWriter) listItem(item Node, prefix, marker string) {
 	}
 }
 
-func (w *mdWriter) table(n Node, prefix string) {
-	caption, below := TableCaption(n)
-	if caption != "" && !below {
-		w.line(prefix, "*"+escapeInline(caption)+"*")
-		w.line(prefix, "")
-	}
-	for i, row := range n.Content {
-		cells := make([]string, 0, len(row.Content))
-		for _, cell := range row.Content {
-			var parts []string
-			for _, b := range cell.Content {
-				parts = append(parts, inlineMarkdown(b.Content))
-			}
-			cells = append(cells, strings.ReplaceAll(strings.Join(parts, " "), "|", `\|`))
-		}
-		w.line(prefix, "| "+strings.Join(cells, " | ")+" |")
-		if i == 0 {
-			w.line(prefix, "|"+strings.Repeat(" --- |", max(len(cells), 1)))
-		}
-	}
-	if caption != "" && below {
-		w.line(prefix, "")
-		w.line(prefix, "*"+escapeInline(caption)+"*")
-	}
-}
+var (
+	inlineEscaper  = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`, `~`, `\~`)
+	captionEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	entityInText   = regexp.MustCompile(entity)
+)
 
-var inlineEscaper = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`, `~`, `\~`)
+func escapeInline(s string) string { return escapeEntities(inlineEscaper.Replace(s)) }
 
-func escapeInline(s string) string { return inlineEscaper.Replace(s) }
-
+// escapeEntities keeps words that look like an entity from being read as one.
+func escapeEntities(s string) string { return entityInText.ReplaceAllString(s, `\$0`) }
 func hasMark(n Node, t string) (Mark, bool) {
 	for _, m := range n.Marks {
 		if m.Type == t {
@@ -639,56 +786,69 @@ func hasMark(n Node, t string) (Mark, bool) {
 	return Mark{}, false
 }
 
-func inlineMarkdown(nodes []Node) string {
+// inline writes the content of one line of text.
+func (w *mdWriter) inline(nodes []Node) string {
 	var b strings.Builder
 	for _, n := range nodes {
-		if n.Type == TypeHardBreak {
-			b.WriteString("\\\n")
-			continue
-		}
-		if n.Type == TypeStatus || n.Type == TypeDate || n.Type == TypeMention || n.Type == TypeInlineImage {
-			b.WriteString(escapeInline(wordsOf(n)))
-			continue
-		}
-		if n.Type != TypeText {
-			continue
-		}
-		if _, code := hasMark(n, MarkCode); code {
-			fence := strings.Repeat("`", longestBacktickRun(n.Text)+1)
-			s := fence + n.Text + fence
-			if link, ok := hasMark(n, MarkLink); ok {
-				s = "[" + s + "](" + hrefOf(link) + ")"
+		switch n.Type {
+		case TypeText:
+			b.WriteString(textMarkdown(n))
+		case TypeHardBreak:
+			if w.inCell {
+				b.WriteString("<br>") // a cell is one line
+			} else {
+				b.WriteString("\\\n")
 			}
-			b.WriteString(s)
-			continue
+		case TypePageLink, TypePageCard:
+			b.WriteString(pageLinkMarkdown(n))
+		default:
+			b.WriteString(escapeInline(wordsOf(n)))
 		}
-		s := escapeInline(n.Text)
-		// Emphasis cannot wrap surrounding spaces, so keep them outside the markers.
-		trimmed := strings.TrimSpace(s)
-		lead := s[:strings.Index(s, trimmed)]
-		trail := s[len(lead)+len(trimmed):]
-		if trimmed == "" {
-			b.WriteString(s)
-			continue
-		}
-		s = trimmed
-		if _, ok := hasMark(n, MarkStrike); ok {
-			s = "~~" + s + "~~"
-		}
-		if _, ok := hasMark(n, MarkItalic); ok {
-			s = "*" + s + "*"
-		}
-		if _, ok := hasMark(n, MarkBold); ok {
-			s = "**" + s + "**"
-		}
-		if link, ok := hasMark(n, MarkLink); ok {
-			s = "[" + s + "](" + hrefOf(link) + ")"
-		}
-		b.WriteString(lead + s + trail)
 	}
 	return b.String()
 }
 
+// pageLinkMarkdown writes a link that follows its page and holds no title. Whoever may give the
+// title resolves such links first (ResolveLinks); without that the address alone is written.
+func pageLinkMarkdown(n Node) string {
+	id, _ := n.Attrs["page_id"].(string)
+	page, err := uuid.Parse(id)
+	if err != nil {
+		return LinkedPageWords
+	}
+	return textMarkdown(resolvedLink(n, page, func(uuid.UUID) (string, bool) { return LinkedPageWords, true }))
+}
+
+// textMarkdown writes one text with its marks.
+func textMarkdown(n Node) string {
+	link, linked := hasMark(n, MarkLink)
+	if _, code := hasMark(n, MarkCode); code {
+		fence := strings.Repeat("`", longestBacktickRun(n.Text)+1)
+		s := fence + n.Text + fence
+		if linked {
+			s = "[" + s + "](" + hrefOf(link) + ")"
+		}
+		return s
+	}
+	s := escapeInline(n.Text)
+	// Emphasis cannot wrap surrounding spaces, so keep them outside the markers.
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return s
+	}
+	lead := s[:strings.Index(s, trimmed)]
+	trail := s[len(lead)+len(trimmed):]
+	s = trimmed
+	for _, wrap := range []struct{ mark, sign string }{{MarkStrike, "~~"}, {MarkItalic, "*"}, {MarkBold, "**"}} {
+		if _, ok := hasMark(n, wrap.mark); ok {
+			s = wrap.sign + s + wrap.sign
+		}
+	}
+	if linked {
+		s = "[" + s + "](" + hrefOf(link) + ")"
+	}
+	return lead + s + trail
+}
 // longestBacktickRun returns the length of the longest run of backticks in s. A fence one
 // longer than it cannot close early. It reads s once: growing a fence until s no longer
 // contains it reads s once per backtick of the run.

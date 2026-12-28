@@ -64,6 +64,16 @@ func TestTheDocumentFormatIsReadableThroughTheAPI(t *testing.T) {
 	}
 }
 
+func TestPastedMarkdownSaysWhatItCouldNotKeep(t *testing.T) {
+	e := newEnv(t)
+	anna := e.user("anna@example.com", identity.PermUseProduct)
+	for markdown, want := range map[string]string{"Plain.": `"warnings":[]`, "Fact[^1].\n\n[^1]: Source": "footnote"} {
+		if got := mustJSON(t, anna.ok("POST", "/api/v1/markdown/document", map[string]any{"markdown": markdown})); !strings.Contains(got, want) {
+			t.Errorf("%q answered %s, want %s", markdown, got, want)
+		}
+	}
+}
+
 func TestPastedMarkdownHasALimit(t *testing.T) {
 	e := newEnv(t)
 	anna := e.user("anna@example.com", identity.PermUseProduct)
