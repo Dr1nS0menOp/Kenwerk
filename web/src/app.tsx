@@ -9,7 +9,9 @@ import { usePulseKeeper } from './pulse';
 import { useCapabilities } from './capabilities';
 import { aiMenuOf, topBarGroups, type CreateEntry } from './create-catalogue';
 import { keepSettingsTyping } from './kept-fields';
-import { forgetPersonalData, PersonProvider } from './personal';
+import { PersonProvider } from './personal';
+import { forgetPerson } from './person-cache';
+import { usePersonChanged } from './request-person';
 import { goToLogin, Link, match, useLocation } from './router';
 import { applyTheme } from './preferences';
 import { useDocumentTitle } from './page-title';
@@ -34,7 +36,7 @@ import { Menu } from './components/menu';
 import { TemplateGallery } from './components/template-gallery';
 import { NotificationBell } from './components/notifications';
 import { QuickSearch } from './components/quick-search';
-import { IdleWarning, ReauthProvider } from './components/session';
+import { IdleWarning, PersonChanged, ReauthProvider } from './components/session';
 import { ShortcutsProvider, useShortcut } from './components/shortcuts';
 import { SiteNotes } from './components/site-notes';
 import { ToastProvider } from './components/toast';
@@ -199,8 +201,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       // The session ended already, such as from another tab: that is what was asked for.
       if (!(error instanceof ApiError && error.status === 401)) throw error;
     }
-    forgetPersonalData();
-    client.clear();
+    forgetPerson(client);
     goToLogin();
   };
   return (
@@ -485,6 +486,7 @@ function Routes({ me }: { me: Me }) {
 export function App() {
   const { pathname } = useLocation();
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') });
+  const personChanged = usePersonChanged();
   useImportedFont();
   useAccent();
   const theme = me.data?.preferences.theme;
@@ -506,9 +508,10 @@ export function App() {
     }
     return <ErrorNote error={me.error} />;
   }
+  // In the place of every screen: what they hold is not for the next person to see.
+  if (personChanged) return <PersonChanged me={me.data} />;
   return (
-    // Another person starts with fresh screens: what one held, typed text too, is not theirs to see.
-    <ToastProvider key={me.data.user.id}>
+    <ToastProvider>
       <ReauthProvider>
         {me.data.needs_second_factor ? (
           <SecondFactorAccount me={me.data} />

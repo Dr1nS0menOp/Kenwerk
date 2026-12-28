@@ -6,7 +6,7 @@ import { yUndoPluginKey } from '@tiptap/y-tiptap';
 import type { Editor } from '@tiptap/core';
 import type { EditorState } from '@tiptap/pm/state';
 import * as Y from 'yjs';
-import type { Json } from '../../api';
+import { api, type Json } from '../../api';
 import { Avatar } from '../ui';
 import { FORMAT_LEVEL, SUGGEST_SKIP } from './proposals';
 import { lacksShared, type SharedProposals } from './turns';
@@ -45,9 +45,33 @@ export interface Together {
 export type LinkState = 'connecting' | 'online' | 'offline' | 'ended';
 
 /** The socket of one page. The API checks the right to edit it before the socket opens. */
-function socketAddress(pageId: string): string {
+function socketAddress(pageId: string, person: string): string {
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${scheme}://${window.location.host}/collab?page=${encodeURIComponent(pageId)}&level=${FORMAT_LEVEL}`;
+  const query = new URLSearchParams({ page: pageId, level: String(FORMAT_LEVEL), person });
+  return `${scheme}://${window.location.host}/collab?${query.toString()}`;
+}
+
+/**
+ * Asks whether this person may still edit the page together, after the service ended the
+ * connection. It also ends the connection of a session that was replaced, as when the same person
+ * signed in again in another tab, and then the answer is still yes.
+ */
+async function mayStillEdit(pageId: string, userId: string): Promise<boolean> {
+  try {
+    const info = await api.get<CollabInfo>(`/pages/${pageId}/collab?level=${FORMAT_LEVEL}`);
+    return info.enabled && info.user_id === userId;
+  } catch {
+    // Every doubt is a no; the editor then says that its connection ended.
+    return false;
+  }
+}
+
+/**
+ * A browser does not tell why a socket was refused. An ordinary request says it: when someone else
+ * signed in, its refusal closes the editor, and with it the attempts to connect.
+ */
+function askWhyItClosed(): void {
+  api.poll('/me/pulse').catch((error: unknown) => console.warn('The editor lost its connection.', error));
 }
 
 /**
@@ -58,13 +82,21 @@ export function useTogether(pageId: string, info: CollabInfo | null) {
   const [together, setTogether] = useState<Together | null>(null);
   const [link, setLink] = useState<LinkState>('connecting');
   const [ready, setReady] = useState(false);
+  const [session, setSession] = useState(0);
   const userId = info?.user_id;
   const name = info?.name ?? '';
   useEffect(() => {
     if (!userId) return undefined;
+    let isOpen = true;
+    const connectionEnded = async () => {
+      const again = await mayStillEdit(pageId, userId);
+      if (!isOpen) return;
+      if (again) setSession((n) => n + 1);
+      else setLink('ended');
+    };
     const doc = new Y.Doc();
     const provider = new HocuspocusProvider({
-      url: socketAddress(pageId),
+      url: socketAddress(pageId, userId),
       name: pageId,
       document: doc,
       // The session cookie proves to the API who this is, and the API gives the service a
@@ -72,6 +104,7 @@ export function useTogether(pageId: string, info: CollabInfo | null) {
       token: 'session',
       onSynced: () => setReady(true),
       onStatus: ({ status }) => {
+        if (isOpen && status === 'disconnected') askWhyItClosed();
         setLink((now) => {
           if (now === 'ended') return now;
           return status === 'connected' ? 'online' : 'offline';
@@ -79,21 +112,22 @@ export function useTogether(pageId: string, info: CollabInfo | null) {
       },
       onAuthenticationFailed: () => setLink('ended'),
       onStateless: ({ payload }) => {
-        if (payload === ACCESS_ENDED) setLink('ended');
+        if (payload === ACCESS_ENDED) void connectionEnded();
       },
     });
     provider.setAwarenessField('user', { id: userId, name });
-    const session: Together = { doc, provider, userId, name };
-    setTogether(session);
+    const joined: Together = { doc, provider, userId, name };
+    setTogether(joined);
     return () => {
-      closeAfterPublish(session, () => {
+      isOpen = false;
+      closeAfterPublish(joined, () => {
         provider.destroy();
         doc.destroy();
       });
       setTogether(null);
       setReady(false);
     };
-  }, [pageId, userId, name]);
+  }, [pageId, userId, name, session]);
   return { together, link, ready };
 }
 

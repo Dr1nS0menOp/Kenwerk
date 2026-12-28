@@ -4,6 +4,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { ApiError } from './api';
 import { appearanceQuery } from './appearance';
 import { createPersonClient, forgetSession } from './person-cache';
+import { endPerson, requestPerson } from './request-person';
 
 class FakeStorage {
   private readonly items = new Map<string, string>();
@@ -47,6 +48,7 @@ async function clientOfAnna(): Promise<QueryClient> {
 beforeEach(() => {
   vi.stubGlobal('localStorage', new FakeStorage());
   vi.stubGlobal('sessionStorage', new FakeStorage());
+  endPerson();
 });
 
 it('drops every answer of a person when the server refuses the session', async () => {
@@ -65,6 +67,8 @@ it('drops every answer of a person when another one signed in', async () => {
   await askMe(client, signedIn('bob'));
   expect(client.getQueryData(PAGE_KEY)).toBeUndefined();
   expect(client.getQueryData(['me'])).toEqual({ user: { id: 'bob' } });
+  // The tab goes on for Anna until the person chose, so nothing of hers is sent as Bob.
+  expect(requestPerson()).toBe('anna');
 });
 
 it('drops every answer when a session ends from idleness', async () => {
@@ -72,6 +76,10 @@ it('drops every answer when a session ends from idleness', async () => {
   forgetSession(client);
   expect(client.getQueryData(PAGE_KEY)).toBeUndefined();
   expect(sessionStorage.length).toBe(0);
+  // A screen that closes now still sends as Anna; whoever signs in next gets the tab.
+  expect(requestPerson()).toBe('anna');
+  await askMe(client, signedIn('bob'));
+  expect(requestPerson()).toBe('bob');
 });
 
 it('keeps the answers of the same person, also when the server fails', async () => {

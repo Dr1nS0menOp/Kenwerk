@@ -419,6 +419,46 @@ test.describe('editing together', () => {
     await colleague.context().close();
   });
 
+  test('text typed offline does not go to the next person who signs in', async ({ browser, page }) => {
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    let sockets = 0;
+    colleague.on('websocket', () => (sockets += 1));
+    await colleague.context().setOffline(true);
+    await typeAtEnd(colleague, ' Not for the next.');
+    // Outside the browser, so it works while the tab is offline; the cookie is the browser's.
+    const signedIn = await colleague.context().request.post('/api/v1/auth/login', { data: ADMIN });
+    expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
+    await colleague.context().setOffline(false);
+    const notice = colleague.getByRole('dialog', { name: 'Someone else signed in on this browser' });
+    await expect(notice).toBeVisible({ timeout: 45_000 });
+    const tried = sockets;
+    // Longer than the wait between two attempts to connect.
+    await colleague.waitForTimeout(5_000);
+    expect(sockets, 'attempts to connect after the refusal').toBe(tried);
+    await expect(editorOf(page)).not.toContainText('Not for the next.');
+    await colleague.context().close();
+  });
+
+  test('signing in again as the same person keeps the editor open', async ({ browser, page }) => {
+    // The service asks about every connection once a minute, and then the session before is over.
+    test.setTimeout(150_000);
+    const colleague = await asPerson(browser, colleagueEmail);
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    const again = colleague.waitForEvent('websocket', { timeout: 90_000 });
+    const signedIn = await colleague
+      .context()
+      .request.post('/api/v1/auth/login', { data: { email: colleagueEmail, password: PASSWORD } });
+    expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
+    await again;
+    await expect(colleague.getByText('Saved for everyone')).toBeVisible(SYNC);
+    await typeAtEnd(colleague, ' Still here.');
+    await expect(editorOf(page)).toContainText('Still here.', SYNC);
+    await colleague.context().close();
+  });
+
   test('someone who loses the right to edit is removed at once', async ({ browser, page }) => {
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(colleague, target);

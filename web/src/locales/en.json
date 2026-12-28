@@ -2632,6 +2632,12 @@
     "help_other": "You will be logged out in {{count}} seconds. Anything you typed is safe.",
     "stay": "Stay logged in"
   },
+  "personChanged": {
+    "title": "Someone else signed in on this browser",
+    "help": "What you typed here since then was not sent and not saved. Only the draft of a page you write alone, and a comment you had not posted, wait in this browser until you sign in again.",
+    "signIn": "Sign in again",
+    "goOn": "Go on as {{name}}"
+  },
   "people": {
     "aGroup": "A group",
     "everyoneOfAKind": "Everyone of this kind",

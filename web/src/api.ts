@@ -2,6 +2,7 @@
 // The frontend uses only the public API, like any other client (blueprint 01).
 import type { Condition } from './template-conditions';
 import type { FieldSpec } from './template-fields';
+import { notePersonChanged, requestPerson } from './request-person';
 
 /** One field of a form the server refused, with why (spec 074, TPL-324). */
 export interface FieldProblem {
@@ -45,6 +46,13 @@ export interface UploadWatch {
 export const isCancelled = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 
 const BACKGROUND_HEADER = 'X-Background';
+const PERSON_HEADER = 'X-Person';
+
+/** Names whom the request is for; the server refuses it once someone else signed in. */
+function personHeaders(): Record<string, string> {
+  const person = requestPerson();
+  return person === null ? {} : { [PERSON_HEADER]: person };
+}
 const NO_CONTENT = 204;
 
 // Module state, on purpose: `api` is used outside React, and what answers a request
@@ -66,6 +74,7 @@ function sendWatched(call: Call, watch: UploadWatch): Promise<Response> {
     const request = new XMLHttpRequest();
     request.open(call.method, '/api/v1' + call.path);
     request.setRequestHeader('Content-Type', 'application/octet-stream');
+    for (const [name, value] of Object.entries(personHeaders())) request.setRequestHeader(name, value);
     request.upload.onprogress = (e) => {
       if (e.lengthComputable) watch.onProgress?.(e.loaded / e.total);
     };
@@ -85,7 +94,7 @@ function sendOnce(call: Call): Promise<Response> {
     lastRequestAt = Date.now();
     return sendWatched(call, call.watch);
   }
-  const headers: Record<string, string> = {};
+  const headers = personHeaders();
   const init: RequestInit = { method: call.method, credentials: 'same-origin', headers };
   if (call.raw !== undefined) {
     init.body = call.raw;
@@ -111,6 +120,7 @@ async function errorOf(res: Response): Promise<ApiError> {
   } catch {
     // not JSON: keep the status text
   }
+  if (code === 'person_changed') notePersonChanged();
   return new ApiError(res.status, code, message, fields);
 }
 

@@ -2,6 +2,7 @@
 import { QueryClient, QueryObserver, type QueryObserverResult } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, isCancelled } from './api';
+import { acceptPerson, endPerson } from './request-person';
 
 /** A fetch that never answers on its own; it ends with an AbortError when its signal does. */
 function fetchThatWaits(seen: { signal: AbortSignal | null | undefined; path: string }[]) {
@@ -44,6 +45,48 @@ describe('api.get with a signal', () => {
     });
     await api.poll('/me/pulse', new AbortController().signal);
     expect(headers[0]?.['X-Background']).toBe('1');
+  });
+});
+
+describe('whom a request is for', () => {
+  beforeEach(() => {
+    endPerson();
+    acceptPerson('anna');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is said by every request, also a poll and a file', async () => {
+    const said: (string | undefined)[] = [];
+    vi.stubGlobal('fetch', (_path: string, init?: RequestInit) => {
+      said.push((init?.headers as Record<string, string>)['X-Person']);
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+    await api.get('/pages/1');
+    await api.poll('/me/pulse');
+    await api.put('/pages/1/draft', {});
+    await api.upload('/pages/1/attachments', new Blob(['x']));
+    expect(said).toEqual(['anna', 'anna', 'anna', 'anna']);
+  });
+
+  it('is said by an upload that is followed while it runs', async () => {
+    const headers: Record<string, string> = {};
+    class FakeRequest {
+      upload = {};
+      status = 200;
+      statusText = 'OK';
+      responseText = '{}';
+      onload = () => undefined;
+      open() {}
+      setRequestHeader(name: string, value: string) {
+        headers[name] = value;
+      }
+      send() {
+        this.onload();
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeRequest);
+    await api.upload('/pages/1/attachments', new Blob(['x']), { onProgress: () => undefined });
+    expect(headers['X-Person']).toBe('anna');
   });
 });
 

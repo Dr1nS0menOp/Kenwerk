@@ -5,7 +5,8 @@
 import { QueryCache, QueryClient, type DefaultOptions, type Query } from '@tanstack/react-query';
 import { ApiError, type Me } from './api';
 import { appearanceQuery } from './appearance';
-import { forgetEndedSession, takeOverBrowser } from './personal';
+import { forgetEndedSession, forgetPersonalData, takeOverBrowser } from './personal';
+import { acceptPerson, endPerson } from './request-person';
 
 type AnyQuery = Query<unknown, unknown, unknown>;
 
@@ -22,17 +23,28 @@ function dropAnswers(client: QueryClient, me: AnyQuery): void {
 export function forgetSession(client: QueryClient): void {
   forgetEndedSession();
   client.clear();
+  endPerson();
+}
+
+/** Forgets the person who logged out, drafts too. */
+export function forgetPerson(client: QueryClient): void {
+  forgetPersonalData();
+  client.clear();
+  endPerson();
 }
 
 /** Makes the client of the app, whose answers go with the person they were given to. */
 export function createPersonClient(defaultOptions: DefaultOptions): QueryClient {
   const queryCache = new QueryCache({
     onSuccess: (data, query) => {
-      if (isMe(query) && takeOverBrowser((data as Me).user.id)) dropAnswers(client, query);
+      if (!isMe(query)) return;
+      const { id } = (data as Me).user;
+      if (!acceptPerson(id) || takeOverBrowser(id)) dropAnswers(client, query);
     },
     onError: (error, query) => {
       if (!isMe(query) || !(error instanceof ApiError) || error.status !== 401) return;
       forgetEndedSession();
+      endPerson();
       // Without a person before, there is nothing to drop, and the login screen keeps its own answers.
       if (query.state.data === undefined) return;
       dropAnswers(client, query);
