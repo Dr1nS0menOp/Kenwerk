@@ -14,6 +14,7 @@ func TestTypedSignsBecomeLettersInALikePattern(t *testing.T) {
 		"n_a":        `%n\_a%`,
 		`a\b`:        `%a\\b%`,
 		"  spaced  ": "%spaced%",
+		"Coördi":     "%coordi%",
 	} {
 		if got := LikeOf(typed); got != want {
 			t.Errorf("LikeOf(%q) = %q, want %q", typed, got, want)

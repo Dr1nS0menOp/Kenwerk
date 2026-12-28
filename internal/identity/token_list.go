@@ -121,7 +121,7 @@ const stillWorks = `(t.revoked_at IS NULL AND t.expires_at > now())`
 // listWhere is the filter of AllTokens. A token is listed while it works and for some days
 // after it ended, by revoke or by its date, whichever came first.
 const listWhere = ` WHERE ($1 = '' OR position(lower($1) IN lower(t.name)) > 0
-		OR position(lower($1) IN lower(o.display_name)) > 0 OR position(lower($1) IN lower(o.email)) > 0)
+		OR position(search_fold($1) IN search_fold(o.display_name)) > 0 OR position(lower($1) IN lower(o.email)) > 0)
 	AND ($2 = '' OR ($2 = 'live') = ` + stillWorks + `)
 	AND ($3 = '' OR ($3 = 'administration' AND t.scopes && $4::text[]) OR ($3 = 'changes' AND t.scopes && $5::text[])
 		OR ($3 = 'reads' AND NOT t.scopes && $4::text[] AND NOT t.scopes && $5::text[]))

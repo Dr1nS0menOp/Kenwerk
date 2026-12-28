@@ -16,6 +16,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/app"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/search"
 )
 
 // textPassShare is how much slower spec 087 lets reading and saving be while the pass runs.
@@ -64,7 +65,7 @@ func measurePass(t *testing.T, e *env, requests work) {
 			t.Errorf("%s: p95 %v beside the pass, more than %.0f%% over %v alone", name, took, (textPassShare-1)*100, alone)
 		}
 	}
-	if err := e.app.RefreshSearchTextNowForTest(context.Background()); err != nil || e.textVersion() != 2 {
+	if err := e.app.RefreshSearchTextNowForTest(context.Background()); err != nil || e.textVersion() != search.TextVersion {
 		t.Fatalf("the pass is not through: %v, version %d", err, e.textVersion())
 	}
 }

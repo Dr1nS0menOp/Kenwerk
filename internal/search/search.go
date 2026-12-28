@@ -19,6 +19,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/spelling"
 )
 
 const (
@@ -321,7 +322,7 @@ const searchConditions = `
 	  AND ($12::uuid IS NULL OR EXISTS (SELECT 1 FROM page_tree t WHERE t.ancestor_id = $12 AND t.descendant_id = p.id))
 	  AND ($13::text[] IS NULL OR lower(s.key) = ANY($13))
 	  AND ($14::text[] IS NULL OR EXISTS (SELECT 1 FROM unnest($14::text[]) a
-	       JOIN users u ON position(lower(a) IN lower(u.display_name)) > 0 WHERE u.id = p.updated_by OR u.id = p.created_by))
+	       JOIN users u ON position(search_fold(a) IN search_fold(u.display_name)) > 0 WHERE u.id = p.updated_by OR u.id = p.created_by))
 	  AND ($15::text[] IS NULL OR NOT EXISTS (SELECT 1 FROM unnest($15::text[]) w WHERE NOT (d.title || ' ' || d.body) ~* w))
 	  AND ($16::uuid[] IS NULL OR p.id IN (SELECT o.page_id FROM template_origin_pages($16::uuid[]) o))`
 
@@ -332,9 +333,8 @@ const (
 
 	resultColumns = `SELECT p.id, p.space_id, s.key, s.name, p.title, p.emoji, p.kind, p.stage_text, p.stage_color,
 		p.archived_at IS NOT NULL OR s.status <> 'active', s.pair_role IS NOT DISTINCT FROM 'draft', s.home_page_id IS NOT DISTINCT FROM p.id, `
-	headlineOptions = `'StartSel=[[[, StopSel=]]], MaxFragments=2, MaxWords=25, MinWords=8, FragmentDelimiter=" … "'`
-	resultEnd       = `, p.updated_at, p.updated_by `
-	orderByDate     = ` ORDER BY CASE WHEN $18 THEN 0 ELSE 0 END, p.updated_at DESC, p.id LIMIT $19 OFFSET $20`
+	resultEnd   = `, p.updated_at, p.updated_by `
+	orderByDate = ` ORDER BY CASE WHEN $18 THEN 0 ELSE 0 END, p.updated_at DESC, p.id LIMIT $19 OFFSET $20`
 
 	filtersSQL    = resultColumns + "left(d.body, 200)" + resultEnd + withoutWords + orderByDate
 	filtersCount  = `SELECT count(*) FROM (SELECT 1 ` + withoutWords + ` LIMIT $18) c`
@@ -346,11 +346,10 @@ const KindComment = "comment"
 
 // A comment is found through perm_visible_comments and nothing else, so a thread for
 // editors or a comment in the trash stays out (PRM-077). The words are read the way
-// the index on comments reads them.
+// the index on comments reads them (comments_other_words_idx).
 const (
-	commentWords = `jsonb_path_query_array(c.body, '$.**.text')`
 	commentsFrom = `FROM to_tsquery('simple', $2) AS q(query)
-	JOIN comments c ON jsonb_to_tsvector('simple', ` + commentWords + `, '["string"]') @@ q.query
+	JOIN comments c ON search_vector(search_comment_text(c.body)) @@ q.query
 	JOIN perm_visible_comments($1, $8) v ON v.comment_id = c.id
 	JOIN pages p ON p.id = c.page_id
 	JOIN spaces s ON s.id = p.space_id
@@ -361,8 +360,7 @@ const (
 	  AND ($7::boolean OR (s.status = 'active' AND p.archived_at IS NULL))`
 	commentsSQL = `SELECT c.id, p.id, p.space_id, s.key, s.name, p.title, p.emoji, p.kind, p.stage_text, p.stage_color,
 		p.archived_at IS NOT NULL OR s.status <> 'active', s.pair_role IS NOT DISTINCT FROM 'draft', s.home_page_id IS NOT DISTINCT FROM p.id,
-		ts_headline('simple', (SELECT string_agg(w, ' ') FROM jsonb_array_elements_text(` + commentWords + `) AS w), q.query,
-			'StartSel=[[[, StopSel=]]], MaxFragments=2, MaxWords=25, MinWords=8, FragmentDelimiter=" … "'),
+		search_excerpt(search_comment_text(c.body), to_tsquery('simple', $11), $12),
 		c.created_at, c.author_id ` + commentsFrom + ` ORDER BY c.created_at DESC, c.id LIMIT $9 OFFSET $10`
 	commentsCount = `SELECT count(*) FROM (SELECT 1 ` + commentsFrom + ` LIMIT $9) n`
 )
@@ -373,10 +371,10 @@ const KindTask = "task"
 // A task is found through perm_visible_pages of its page and nothing else, at the moment of the
 // search. page_tasks holds the tasks of the version readers see, so a task of a working version
 // is found once that version is approved (spec 086, D7). The words are read the way the index
-// on tasks reads them (page_tasks_words_idx). Open tasks come first, then the nearest date.
+// on tasks reads them (page_tasks_other_words_idx). Open tasks come first, then the nearest date.
 const (
 	tasksFrom = `FROM to_tsquery('simple', $2) AS q(query)
-	JOIN page_tasks t ON to_tsvector('simple', t.text) @@ q.query
+	JOIN page_tasks t ON search_vector(t.text) @@ q.query
 	JOIN perm_visible_pages($1, $6) v ON v.page_id = t.page_id
 	JOIN pages p ON p.id = t.page_id AND p.status = 'published'
 	JOIN spaces s ON s.id = p.space_id
@@ -387,7 +385,7 @@ const (
 	tasksSQL = `SELECT t.id, t.done, t.due_on::text, COALESCE(u.display_name, ''),
 		p.id, p.space_id, s.key, s.name, p.title, p.emoji, p.kind, p.stage_text, p.stage_color,
 		p.archived_at IS NOT NULL OR s.status <> 'active', s.pair_role IS NOT DISTINCT FROM 'draft', s.home_page_id IS NOT DISTINCT FROM p.id,
-		ts_headline('simple', t.text, q.query, ` + headlineOptions + `), t.updated_at, p.updated_by ` + tasksFrom + `
+		search_excerpt(t.text, to_tsquery('simple', $9), $10), t.updated_at, p.updated_by ` + tasksFrom + `
 		ORDER BY t.done, t.due_on NULLS LAST, t.updated_at DESC, t.id LIMIT $7 OFFSET $8`
 	tasksCount = `SELECT count(*) FROM (SELECT 1 ` + tasksFrom + ` LIMIT $7) n`
 )
@@ -399,9 +397,32 @@ func nilIfEmpty[T any](list []T) []T {
 	return list
 }
 
+// holdsWords is the condition of a search by filters on the words of the page, in any spelling: $2
+// is empty for a query without words.
+const holdsWords = `
+	  AND ($2 = '' OR d.other_words @@ to_tsquery('simple', $2) OR (d.other_words IS NULL AND d.tsv @@ to_tsquery('simple', $2)))`
+
+// excerptMarks are the marks of an excerpt for what a search asked.
+func (p Parsed) excerptMarks() spelling.Marks {
+	return spelling.Marks{Start: HighlightStart, End: HighlightEnd, Words: p.marks}
+}
+
+// marking reads results and marks in their excerpts what PostgreSQL left: it knows the words as
+// they were typed, not in another spelling.
+func marking(parsed Parsed, scan func(pgx.Rows) ([]Result, error)) func(pgx.Rows) ([]Result, error) {
+	return func(rows pgx.Rows) ([]Result, error) {
+		found, err := scan(rows)
+		marks := parsed.excerptMarks()
+		for i := range found {
+			found[i].Snippet = marks.Add(found[i].Snippet)
+		}
+		return found, err
+	}
+}
+
 // filterArgs are $1 to $17 of a search by filters; $17 holds the spaces of the credential.
 func filterArgs(ctx context.Context, userID uuid.UUID, q Query, parsed Parsed) []any {
-	return []any{userID, parsed.TSQuery, optID(q.SpaceID), optID(q.AuthorID), optTime(q.Since), optTime(q.Until), q.IncludeArchived,
+	return []any{userID, parsed.Wide, optID(q.SpaceID), optID(q.AuthorID), optTime(q.Since), optTime(q.Until), q.IncludeArchived,
 		nilIfEmpty(q.Kinds), nilIfEmpty(allLabels(q, parsed)), nilIfEmpty(q.Contributors), q.Stage, optID(q.Below),
 		nilIfEmpty(parsed.Spaces), nilIfEmpty(allowedAuthors(q, parsed)), nilIfEmpty(parsed.Patterns), nilIfEmpty(q.Templates),
 		permissions.CredentialSpaces(ctx)}
@@ -668,9 +689,10 @@ func (s *Service) searchComments(ctx context.Context, userID uuid.UUID, q Query,
 	if parsed.TSQuery == "" {
 		return Results{Results: []Result{}}, nil
 	}
-	args := []any{userID, parsed.TSQuery, optID(q.SpaceID), optID(q.AuthorID), optTime(q.Since), optTime(q.Until), q.IncludeArchived,
+	args := []any{userID, parsed.Wide, optID(q.SpaceID), optID(q.AuthorID), optTime(q.Since), optTime(q.Until), q.IncludeArchived,
 		permissions.CredentialSpaces(ctx)}
-	out, err := run(ctx, s.pool, commentsSQL, commentsCount, args, []any{q.Limit, max(q.Offset, 0)}, scanComments)
+	page := []any{q.Limit, max(q.Offset, 0), parsed.TSQuery, parsed.excerptMarks().Finder()}
+	out, err := run(ctx, s.pool, commentsSQL, commentsCount, args, page, marking(parsed, scanComments))
 	if err != nil {
 		return out, err
 	}
@@ -696,9 +718,10 @@ func (s *Service) searchTasks(ctx context.Context, userID uuid.UUID, q Query) (R
 	if parsed.TSQuery == "" {
 		return Results{Results: []Result{}}, nil
 	}
-	args := []any{userID, parsed.TSQuery, optID(q.SpaceID), q.IncludeArchived, nilIfEmpty(parsed.Spaces),
+	args := []any{userID, parsed.Wide, optID(q.SpaceID), q.IncludeArchived, nilIfEmpty(parsed.Spaces),
 		permissions.CredentialSpaces(ctx)}
-	out, err := run(ctx, s.pool, tasksSQL, tasksCount, args, []any{q.Limit, max(q.Offset, 0)}, scanTasks)
+	page := []any{q.Limit, max(q.Offset, 0), parsed.TSQuery, parsed.excerptMarks().Finder()}
+	out, err := run(ctx, s.pool, tasksSQL, tasksCount, args, page, marking(parsed, scanTasks))
 	if err != nil {
 		return out, err
 	}

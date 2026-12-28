@@ -62,6 +62,7 @@ internal/sharing/      sharing a page, and asking for access
 internal/feed/         the feed of the start screen
 internal/storage/      where files live (disk; S3 in phase 3)
 internal/search/       PostgreSQL full-text search and the search language
+internal/spelling/     which spellings of a word are the same word to a search; migration 0146 holds the same rules
 internal/templates/    page templates and space templates, with their own rule
 internal/features/     which features are on, per space and for the instance
 internal/headerfooter/ the installation's header and footer above and below every page (spec 089)

@@ -6,7 +6,15 @@ import (
 	"reflect"
 	"regexp"
 	"testing"
+
+	"github.com/kenwerk/kenwerk/internal/spelling"
 )
+
+// wide is a word in every spelling, with its forms, as Parse writes it.
+func wide(word string, ask spelling.Ask) string {
+	ask.Forms = forms
+	return spelling.Term(word, ask)
+}
 
 // f is a word with its forms, as Parse writes it.
 func f(word, suffix string) string { return formsTerm(word, suffix) }
@@ -51,7 +59,8 @@ func TestSearchLanguage(t *testing.T) {
 
 func TestFieldsBecomeFilters(t *testing.T) {
 	got := Parse(`plan label:hr space:ENG author:"Anna Visser" label:legal`, false)
-	want := Parsed{AnyTerm: "'plan'", TSQuery: f("plan", ""), Labels: []string{"hr", "legal"}, Spaces: []string{"eng"}, Authors: []string{"Anna Visser"}}
+	got.marks = nil
+	want := Parsed{AnyTerm: spelling.Term("plan", spelling.Ask{}), TSQuery: f("plan", ""), Wide: wide("plan", spelling.Ask{}), Labels: []string{"hr", "legal"}, Spaces: []string{"eng"}, Authors: []string{"Anna Visser"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -59,12 +68,38 @@ func TestFieldsBecomeFilters(t *testing.T) {
 
 func TestWildcardsInsideAWordAreChecked(t *testing.T) {
 	got := Parse("pla? pl*n", false)
-	want := []string{`\mpla\w\M`, `\mpl\w*n\M`}
+	want := []string{`\m` + spelling.Pattern("pla") + `\w\M`, `\m` + spelling.Pattern("pl") + `\w*` + spelling.Pattern("n") + `\M`}
 	if !reflect.DeepEqual(got.Patterns, want) {
 		t.Fatalf("got %v", got.Patterns)
 	}
 	if many := Parse("a?b c?d e?f g?h i?j", false); len(many.Patterns) != maxWildcards {
 		t.Fatalf("patterns: %v", many.Patterns)
+	}
+}
+
+// What is found takes every spelling of a word outside quotes, and what ranks only the word as typed.
+func TestASearchAsksForEverySpellingOutsideQuotes(t *testing.T) {
+	none := spelling.Ask{}
+	for typed, want := range map[string]string{
+		`coördinator`:           wide("coördinator", spelling.Ask{Prefix: true}),
+		`coördinator AND plan`:  wide("coördinator", none) + " & " + wide("plan", none),
+		`"head coördinator"`:    "'head' <-> 'coördinator'",
+		`title:coördinator`:     "'coördinator':A",
+		`NOT coördinator`:       "!(" + wide("coördinator", none) + ")",
+		`coörd*`:                spelling.Term("coörd", spelling.Ask{Prefix: true}),
+		`"東京タワー"`:               "'東京' <-> '京タ' <-> 'タワ' <-> 'ワー'",
+		`coördinator OR "東京"`:   wide("coördinator", none) + " | '東京'",
+		`(coördinator OR) plan`: wide("coördinator", none) + " & " + wide("or", none) + " & " + wide("plan", spelling.Ask{Prefix: true}),
+	} {
+		if got := Parse(typed, false); got.Wide != want {
+			t.Errorf("Parse(%q) finds %s, want %s", typed, got.Wide, want)
+		}
+	}
+	if got := Parse(`coördinator AND plan`, false); got.TSQuery != f("coördinator", "")+" & "+f("plan", "") || !got.Accented || got.Negated {
+		t.Errorf("the words as typed: %+v", got)
+	}
+	if got := Parse(`plan NOT budget`, false); got.Accented || !got.Negated {
+		t.Errorf("a search with NOT: %+v", got)
 	}
 }
 
@@ -96,8 +131,10 @@ func FuzzParseQuery(f *testing.F) {
 	f.Fuzz(func(t *testing.T, input string) {
 		for _, titles := range []bool{false, true} {
 			got := Parse(input, titles)
-			if !safeQuery.MatchString(got.TSQuery) {
-				t.Fatalf("Parse(%q) wrote unsafe query %q", input, got.TSQuery)
+			for _, query := range []string{got.TSQuery, got.Wide, got.AnyTerm} {
+				if !safeQuery.MatchString(query) {
+					t.Fatalf("Parse(%q) wrote unsafe query %q", input, query)
+				}
 			}
 			for _, pattern := range got.Patterns {
 				if _, err := regexp.Compile(pattern); err != nil && len(pattern) < 200 {

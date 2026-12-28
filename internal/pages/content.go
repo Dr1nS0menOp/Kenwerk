@@ -107,7 +107,7 @@ const contentSQL = `SELECT p.id, p.parent_id, p.title, COALESCE(p.owner_id, p.cr
 	  AND ($20::timestamptz IS NULL OR p.updated_at < $20::timestamptz + interval '1 day')
 	  AND ($21::timestamptz IS NULL OR p.created_at >= $21)
 	  AND ($22::timestamptz IS NULL OR p.created_at < $22::timestamptz + interval '1 day')
-	  AND ($24 = '' OR position(lower($24) IN lower(p.title)) > 0)
+	  AND ($24 = '' OR position(search_fold($24) IN search_fold(p.title)) > 0)
 	ORDER BY
 		CASE WHEN $16 = 'changed' THEN p.updated_at END DESC NULLS LAST,
 		CASE WHEN $16 = 'created' THEN p.created_at END DESC NULLS LAST,

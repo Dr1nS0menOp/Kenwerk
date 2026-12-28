@@ -211,7 +211,7 @@ New events go through NATS again. What the event log already holds is still hand
 
 ## Search entries after an upgrade (spec 087)
 
-A release can read more words from a document than the one before: since spec 087, search finds the words of a table's caption, a code block's title, a chart's titles, a media block's caption and a spotlight's button. Pages published after the upgrade have them at once. For pages published before, the worker runs a one-time pass, the task `refresh-search-text`:
+A release can read more words from a document than the one before: since spec 087, search finds the words of a table's caption, a code block's title, a chart's titles, a media block's caption and a spotlight's button. Pages published after the upgrade have them at once. For pages published before, the worker runs a one-time pass, the task `refresh-search-text`. It runs once more after the upgrade that lets search find a word with and without its accents and inside text without spaces (spec 080, wave FX55); until then older pages are found by their words as written:
 
 - It starts only once no node of an older release runs, because such a node would write the old text again. If one comes back while the pass waits, the pass starts again from the first entry once it has stopped.
 - It works in batches of 50 entries, one transaction each, rests after each batch 19 times as long as the batch took, so it is busy at most a twentieth of the time, and stops after two minutes a run; the next run, a minute later, goes on where it stopped. It rewrites only the entries whose text changed and never creates one. The entry readers match is rebuilt from the version they see, never from a version that waits for approval.

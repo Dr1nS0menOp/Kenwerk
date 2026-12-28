@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/spelling"
 )
 
 // filter selects pages. Values in one field mean or, fields mean and, and every
@@ -72,10 +73,11 @@ const filterSQL = `SELECT ` + pageColumns + `
 	WHERE p.status = 'published' AND p.archived_at IS NULL AND s.status = 'active' AND p.kind = ANY($9)
 	  AND (cardinality($2::text[]) = 0 OR EXISTS (SELECT 1 FROM page_labels l WHERE l.page_id = p.id AND l.label = ANY($2)))
 	  AND NOT EXISTS (SELECT 1 FROM page_labels l WHERE l.page_id = p.id AND l.label = ANY($3))
-	  AND ($4 = '' OR position(lower($4) IN lower(p.title)) > 0)
+	  AND ($4 = '' OR position(search_fold($4) IN search_fold(p.title)) > 0)
 	  AND ($5::uuid IS NULL OR (t.depth > 0 AND ($10 = 0 OR t.depth <= $10)))
 	  AND ($6::uuid IS NULL OR p.space_id = $6)
-	  AND ($12 = '' OR EXISTS (SELECT 1 FROM search_documents d WHERE d.page_id = p.id AND d.tsv @@ plainto_tsquery('simple', $12)))
+	  AND ($12 = '' OR EXISTS (SELECT 1 FROM search_documents d WHERE d.page_id = p.id
+		AND (d.tsv @@ plainto_tsquery('simple', $12) OR COALESCE(d.other_words, d.tsv) @@ to_tsquery('simple', $22))))
 	  AND (cardinality($13::text[]) = 0 OR p.created_by IN (SELECT id FROM users WHERE lower(email) = ANY($13) OR lower(display_name) = ANY($13)))
 	  AND (cardinality($14::text[]) = 0 OR EXISTS (SELECT 1 FROM page_versions pv JOIN users c ON c.id = pv.author_id
 		WHERE pv.page_id = p.id AND (lower(c.email) = ANY($14) OR lower(c.display_name) = ANY($14))))
@@ -103,7 +105,7 @@ func (r reader) pages(ctx context.Context, f filter) ([]Row, error) {
 	rows, err := r.s.pool.Query(ctx, filterSQL, r.userID, lower(f.labels), lower(f.excluded), f.title,
 		f.below, f.space, f.sort, f.descending, f.kinds, f.maxDepth, f.max, f.text, lower(f.creators),
 		lower(f.contributors), lower(f.mentioned), f.createdAfter, f.changedAfter, upper(f.spaceKeys),
-		f.favourites, f.network, permissions.CredentialSpaces(ctx))
+		f.favourites, f.network, permissions.CredentialSpaces(ctx), spelling.AllOf(f.text))
 	return scanRows(rows, err, pageRow)
 }
 
