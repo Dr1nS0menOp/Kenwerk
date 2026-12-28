@@ -65,7 +65,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - People then find **Write with** that name at the top of the create menu. They say what to write, choose up to five pages to base it on and where the page goes, and follow the text as it comes. The result is an unpublished page with a note who wrote it; the AI publishes nothing
 - Before the first request a notice names the host the text goes to, and nothing is sent until the person accepts it. Only pages the person may read can be sent
 - System administrators see **Connect an AI** in the create menu until one is on
-- Upgrade impact: none. The part is experimental and off. The key can come from `KENWERK_AI_KEY` or, in the Helm chart, from the key `ai-key`
+- Upgrade impact: two expand migrations that run by themselves; the second one reads every page once, while people go on reading and writing. The part is experimental and off. The key can come from `KENWERK_AI_KEY`, together with `KENWERK_AI_ADDRESS`, the only server it is sent to, or in the Helm chart from the keys `ai-key` and `ai-address`
 
 ### Checks that do not fail when a download does (wave CI5)
 - A container image that cannot be pulled because the network or the registry failed is tried again. A wrong digest still fails at once

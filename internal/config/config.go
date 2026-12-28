@@ -93,6 +93,9 @@ type Config struct {
 	// AIKey is the key of the AI connection (spec 127). When set it wins over the one stored in the
 	// administration, which then shows it locked.
 	AIKey string
+	// AIAddress is the address of the AI that AIKey belongs to. The key goes to that server only, so
+	// it is required with the key.
+	AIAddress string
 	// PDFURL is the helper process that makes PDF files. Empty = no PDF.
 	PDFURL string
 	// PDFPassword is what the PDF helper asks for, sent as basic authentication. Empty =
@@ -327,6 +330,21 @@ func (l *loader) oneAddress(key, def string) string {
 	return address
 }
 
+// checkAI refuses a key of an AI without the server it belongs to: Kenwerk could then only guess where
+// it may be sent. The address never shows in an error, because one with a password in it is refused here.
+func (l *loader) checkAI(c Config) {
+	if c.AIAddress == "" {
+		if c.AIKey != "" {
+			l.fail("AI_KEY", errors.New("needs AI_ADDRESS as well: the key is only sent to that server"))
+		}
+		return
+	}
+	u, err := url.Parse(c.AIAddress)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		l.fail("AI_ADDRESS", errors.New("must look like https://ai.example.com/v1 (no query or credentials)"))
+	}
+}
+
 // load reads every setting. Every setting it asks for is a key the file may hold.
 func (l *loader) load() Config {
 	c := Config{
@@ -355,6 +373,7 @@ func (l *loader) load() Config {
 		MetricsToken:           l.str("METRICS_TOKEN", ""),
 		NextcloudClientSecret:  l.str("NEXTCLOUD_CLIENT_SECRET", ""),
 		AIKey:                  l.str("AI_KEY", ""),
+		AIAddress:              l.str("AI_ADDRESS", ""),
 		PDFURL:                 l.str("PDF_URL", ""),
 		PDFPassword:            l.str("PDF_PASSWORD", ""),
 		CollaboraURL:           l.str("COLLABORA_URL", ""),
@@ -408,6 +427,7 @@ func (l *loader) load() Config {
 	if c.OIDC.Issuer != "" && (c.OIDC.ClientID == "" || c.OIDC.ClientSecret == "") {
 		l.fail("OIDC_ISSUER", errors.New("needs OIDC_CLIENT_ID and OIDC_CLIENT_SECRET as well"))
 	}
+	l.checkAI(c)
 	if c.MasterKeyFile == "" && c.Role != RoleAll {
 		l.fail("MASTER_KEY_FILE", errors.New("is required when ROLE is api or worker: every node needs the same key"))
 	}

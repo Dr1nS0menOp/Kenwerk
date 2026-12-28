@@ -110,7 +110,11 @@ type Deps struct {
 	// Nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
 	Nextcloud *nextcloud.Service
 	// AI is the AI model an administrator connected, and Write with it (spec 127, wave CR4).
-	AI          *ai.Service
+	AI *ai.Service
+	// MarkdownPlaces holds a place for every text being converted, shared with the AI. It has
+	// MarkdownSlots places.
+	MarkdownPlaces chan struct{}
+
 	Comments    *comments.Service
 	Watches     *watches.Service
 	Tasks       *tasks.Service
@@ -269,7 +273,7 @@ func New(d Deps) (*Server, error) {
 		loginByAllIPs: newLimiter(loginTriesPerAccount, loginWindow),
 		setupTries:    newLimiter(setupTriesPerAddress, setupWindow),
 		mailsTo:       newLimiter(accountMailsPerRecipient, loginWindow),
-		markdownBusy:  make(chan struct{}, markdownSlots),
+		markdownBusy:  d.MarkdownPlaces,
 		admission:     newAdmission(poolSize(d)),
 		sockets:       newSocketCap(socketsPerNode, socketsPerLogin),
 
