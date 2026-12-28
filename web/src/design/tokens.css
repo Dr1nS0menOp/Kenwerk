@@ -31,6 +31,8 @@
   --leading-title: 1.2;
   --leading-ui: 1.5;
   --leading-prose: 1.65;
+  /* The height of a line of the element around it. */
+  --leading-outer: 1lh;
 
   /* Space. */
   --space-0-5: 2px;
@@ -92,6 +94,8 @@
   --size-edge: 6px;
   --size-table-numbers: 2.5rem;
   --size-table-cell: 1.25rem;
+  /* How much lower the words of --text-code stand on a line of --text-prose. */
+  --size-code-drop: 1px;
 
   /* A page and the editor scale with the room around them, inside these limits. */
   --size-page: clamp(var(--size-reading), 64cqi, var(--size-reading-max));

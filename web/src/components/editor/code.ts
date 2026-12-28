@@ -242,7 +242,12 @@ function codeView({ node: initial, editor }: NodeViewRendererProps) {
       render();
       return true;
     },
-    ignoreMutation: (mutation: { target: Node }) => !code.contains(mutation.target),
+    // Only what this view draws itself is no edit. The browser changes the text outside <code> too: it
+    // takes the emptied element away, and puts what is typed next straight into <pre>.
+    ignoreMutation: ({ type, target }: { type: string; target: Node }) => {
+      if (code.contains(target)) return false;
+      return type === 'attributes' || head.contains(target) || numbers.contains(target);
+    },
     stopEvent: (event: Event) =>
       event.target instanceof Node && (head.contains(event.target) || unfold.contains(event.target)),
   };
