@@ -8980,6 +8980,8 @@ mutate "a picture without its file passes the scanner" internal/attachments/boar
   's.replace("if !known \x26\x26 on {", "if !known \x26\x26 on \x26\x26 false {")' $app -run '^TestASaveThatWaitedWhileTheScannerWasTurnedOnIsScanned$'
 mutate "a rejected picture is saved again" internal/attachments/board_pictures.go \
   's.replace("if state != \"\" {", "if state == QuarantinePending {")' $app -run '^TestARejectedPictureNeverReachesReadersOrAVersion$'
+mutate "the gate for drawings keeps a picture of a label to itself" internal/document/board_label.go \
+  's.replace("if a.Key == \"src\" {", "if a.Key == \"\" {")' $boards -run '^TestAPictureIsHandedOutHoweverItIsWritten$'
 mutate "the gate for drawings keeps a picture to itself" internal/document/board_pictures.go \
   's.replace("c.addPicture(found)\n\treturn nil", "_ = found\n\treturn nil")' $boards -run '^TestTheGateHandsOutEveryPictureItLetsThrough$'
 mutate "the sweep takes a whiteboard out of the trash" internal/pages/whiteboard_version.go \
