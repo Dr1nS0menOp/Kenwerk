@@ -89,6 +89,22 @@ export function localTimeIn(zone: string, language: string, now = new Date()): s
   return new Intl.DateTimeFormat(language, { timeZone: zone, timeStyle: 'short' }).format(now);
 }
 
+/**
+ * The first or the last moment of a day as a date field gives it (2026-11-05), in the zone of
+ * this device: "until 5 November" holds the whole of that day. Nothing for what is no day.
+ */
+export function momentOfDay(day: string, edge: 'start' | 'end'): string | undefined {
+  const at = new Date(`${day}T${edge === 'start' ? '00:00:00.000' : '23:59:59.999'}`);
+  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+}
+
+/** The day of a moment in the zone of this device, as a date field takes it. Nothing for what is no moment. */
+export function dayOfMoment(moment: string): string {
+  const at = new Date(moment);
+  if (Number.isNaN(at.getTime())) return '';
+  return new Intl.DateTimeFormat(ISO_LANGUAGE).format(at);
+}
+
 /** Dates in the way this person chose. */
 export function useDates() {
   const { preferences } = usePreferences();
