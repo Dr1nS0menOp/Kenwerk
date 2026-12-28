@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
@@ -61,9 +62,13 @@ func VersionSeen(ctx context.Context, q db.Querier, perms *permissions.Service, 
 	return head, nil
 }
 
-// HoldPage locks a page until tx ends, before a file of it is written, and gives its space.
+// HoldPage locks a page until tx ends, before a file of it is written, and gives its space. A page in the trash
+// is not found.
 func (s *Service) HoldPage(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (uuid.UUID, error) {
 	p, err := lockPage(ctx, tx, pageID)
+	if err == nil && p.Status == StatusTrashed {
+		err = apperr.NotFound()
+	}
 	return p.SpaceID, err
 }
 

@@ -72,10 +72,7 @@ func (s *Service) Delegate(ctx context.Context, c identity.Caller, id uuid.UUID,
 		return apperr.Invalid("Give a reason of at most 500 characters.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionApprovalRead, uuid.Nil); err != nil {
-			return err
-		}
-		rc, err := s.lockReview(ctx, tx, id)
+		rc, err := s.lockReviewFor(ctx, tx, c, id, permissions.ActionApprovalRead)
 		if err != nil {
 			return err
 		}
