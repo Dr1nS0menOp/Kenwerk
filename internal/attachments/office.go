@@ -154,7 +154,7 @@ func (s *Service) NewestCleanVersion(ctx context.Context, q db.Querier, id uuid.
 // so a restore never brings back what the virus scanner holds.
 func (s *Service) MakeCurrentWhen(ctx context.Context, c identity.Caller, id uuid.UUID, number int, hooks VersionHooks) (StoredVersion, error) {
 	var added StoredVersion
-	err := s.writeWhereItIs(ctx, func(tx pgx.Tx) error {
+	err := s.writeWhereItIs(ctx, id, func(tx pgx.Tx) error {
 		current, err := s.holdForWrite(ctx, tx, id, hooks)
 		if err != nil {
 			return err
@@ -180,12 +180,25 @@ func (s *Service) MakeCurrentWhen(ctx context.Context, c identity.Caller, id uui
 	return added, err
 }
 
+// maxWritePlaces is how often a write to an office document starts again. It is more than maxPlaces, because
+// the office engine has no way to ask its people to try again. Each round takes another move of the page.
+const maxWritePlaces = 10
+
 // writeWhereItIs runs a write that starts with holdForWrite, and runs it again when the file moved to
-// another space in between. Every new round takes another move, so it ends. Unlike inPlace it never gives
-// up, because the office engine has no way to ask its people to try again.
-func (s *Service) writeWhereItIs(ctx context.Context, write func(tx pgx.Tx) error) error {
-	for {
-		if err := pgx.BeginFunc(ctx, s.pool, write); !errors.Is(err, errMoved) {
+// another space in between. A file that is still in the space the write held did not move, and would give
+// the same answer every time, so the write ends with errMoved.
+func (s *Service) writeWhereItIs(ctx context.Context, id uuid.UUID, write func(tx pgx.Tx) error) error {
+	for round := 1; ; round++ {
+		err := pgx.BeginFunc(ctx, s.pool, write)
+		var moved movedFrom
+		if !errors.As(err, &moved) || round == maxWritePlaces {
+			return err
+		}
+		now, getErr := get(ctx, s.pool, id)
+		if getErr != nil {
+			return getErr
+		}
+		if now.SpaceID == moved.space {
 			return err
 		}
 	}

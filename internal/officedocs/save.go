@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -54,6 +55,11 @@ func (s *Service) Save(ctx context.Context, call *Call, in SaveRequest) (Saved, 
 		return Saved{}, s.noteRefusal(ctx, call.asRefused(), err)
 	}
 	added, err := s.files.AddVersionWhen(ctx, call.caller, call.token.attachmentID, body, s.saveHooks(call, in))
+	if attachments.IsMoved(err) {
+		// To the engine a conflict is about the lock or about a change from outside. This is neither, and the
+		// same save can go well later, as one can that finds no place.
+		return Saved{}, apperr.Busy("The document is moving to another space.")
+	}
 	if err != nil {
 		return Saved{}, s.noteRefusal(ctx, call.asRefused(), err)
 	}
