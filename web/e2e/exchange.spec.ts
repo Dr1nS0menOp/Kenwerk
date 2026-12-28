@@ -396,4 +396,9 @@ test('the address of a public link is shown once, when it is made', async ({ pag
   await dialog.getByRole('button', { name: 'Make a new link' }).click();
   await expect(dialog.locator('code')).toHaveText(/^\/links\/[0-9a-f]{32}\/$/);
   await expect(dialog.locator('code')).not.toHaveText(`/links/${token}/`);
+
+  // Once withdrawn, the dialog no longer says that the page is public.
+  await dialog.getByRole('button', { name: 'Withdraw' }).click();
+  await expect(dialog.getByRole('button', { name: 'Make a public link' })).toBeVisible();
+  await expect(dialog.getByText('is public on the public host')).toHaveCount(0);
 });
