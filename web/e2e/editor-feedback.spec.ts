@@ -670,8 +670,83 @@ test('words typed before a publish that waits behind a failed save are offered b
   await publish.asked;
   await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
   await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  // Before the page loads again: that ends the publish, whose failure would keep the text by itself.
+  expect(await keptText(page, id)).toContain('first second');
   await page.goto(`/pages/${id}/edit`);
   await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('start first second');
+});
+
+test('words published at once are offered back when no answer comes', async ({ page }) => {
+  const space = await newSpace(page, 'No answer');
+  const id = await publishedPage(page, space.id, 'Waiting', 'start');
+  await publishedPage(page, space.id, 'Elsewhere', 'x');
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  const publish = await holdFailingPublish(page, id);
+  await page.keyboard.type(' at once');
+  await page.keyboard.press('Control+Enter');
+  await publish.asked;
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  // Before the page loads again: that ends the publish, whose failure would keep the text by itself.
+  expect(await keptText(page, id)).toContain('at once');
+  await page.goto(`/pages/${id}/edit`);
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('start at once');
+});
+
+test('a save that fails after leaving says so, also when nothing was typed since it began', async ({
+  page,
+}) => {
+  const { arrive } = await withSlowFirstDraft(page, { first: 'refused' });
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  await arrive();
+  await page.getByRole('button', { name: 'Back to the editor' }).click();
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('start first');
+});
+
+test('an editor opened while the last one still saves starts with that text', async ({ page }) => {
+  const { arrive } = await withSlowFirstDraft(page);
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  await page.goBack();
+  await arrive();
+  await expect(body(page)).toHaveText('start first');
+  await body(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' second');
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await page.reload();
+  await expect(body(page)).toHaveText('start first second');
+});
+
+test('text is saved, and the person warned, when the browser cannot keep a copy', async ({ page }) => {
+  const space = await newSpace(page, 'Full browser');
+  const id = await publishedPage(page, space.id, 'Full', 'start');
+  await publishedPage(page, space.id, 'Elsewhere', 'x');
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.includes('.unsaved.')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  });
+  await page.keyboard.type(' first');
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await expect(page.getByText('This browser cannot keep a copy of your text.')).toBeVisible();
+  await page.keyboard.type(' second');
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  await page.goBack();
   await expect(body(page)).toHaveText('start first second');
 });
 

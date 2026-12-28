@@ -8,6 +8,9 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When you left the editor while an older draft was still being saved, and saving the newest words then failed, those words were lost although the message said they were kept. They now stay in the browser and are offered back
 - "Draft saved" now goes away as soon as you type on, and comes back once your newest words are saved
 - Close and scheduling a publish now wait until your newest words are saved, and Close asks when they could not be. A draft that could not be discarded says so and is saved again
+- Opening a page again while its editor is still saving your last words now waits for them, so an older text no longer takes the place of a newer one
+- When the browser has no room to keep a copy of your text, the draft is still saved and you are told. Before, saving stopped without a word
+- A save that fails after you left the editor now always says so
 - Upgrade impact: none
 
 ### New: a setting for the image of the service for editing together

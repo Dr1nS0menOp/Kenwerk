@@ -9751,11 +9751,15 @@ mutate_web "what was typed while a publish waited is not kept" src/views/draft-s
 mutate_web "a failed save is told while a newer one waits" src/views/draft-saver.ts \
   's.replace("if (this.requests.isBusy) return false;", "")' src/views/draft-saver.test.ts
 mutate_web "Close does not wait for the saves under way" src/views/draft-saver.ts \
-  's.replace("while (this.requests.isBusy) await this.requests.settled();", "")' src/views/draft-saver.test.ts
+  's.replace("await this.requests.idle();", "")' src/views/draft-saver.test.ts
 mutate_web "Close answers for a failed save while a newer one waits" src/views/draft-saver.ts \
   's.replace("return this.requests.isBusy ? this.saveNow() : false;", "return false;")' src/views/draft-saver.test.ts
 mutate_web "a refused request counts the text as saved" src/views/draft-saver.ts \
   's.replace("this.isChanged = true;\n      throw failure;", "throw failure;")' src/views/draft-saver.test.ts
+mutate_web "every editor of a draft has a queue of its own" src/save-queue.ts \
+  's.replace("queues.set(draft, queue);", "")' src/save-queue.test.ts
+mutate_web "an editor opens before a save asked for meanwhile" src/save-queue.ts \
+  's.replace("while (this.isBusy) await", "if (this.isBusy) await")' src/save-queue.test.ts
 mutate_web "an older save says that a newer text is saved" src/views/edit-strip.tsx \
   's.replace("if (isChanged) return \x27changed\x27;", "")' src/views/organise.test.ts
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beforeEach, describe, expect, it } from 'vitest';
 import { acceptPerson, endPerson } from './request-person';
-import { SaveQueue } from './save-queue';
+import { SaveQueue, saveQueueOf } from './save-queue';
 
 /** A request that is answered when the test says so. */
 function heldRequest(name: string, sent: string[]) {
@@ -101,5 +101,35 @@ describe('SaveQueue', () => {
     next.answer();
     await queue.settled();
     expect(queue.isBusy).toBe(false);
+  });
+
+  it('is one for every editor of a draft, so an older text never lands after a newer one', async () => {
+    const sent: string[] = [];
+    const left = heldRequest('of the editor that was left', sent);
+    const opened = heldRequest('of the one opened after it', sent);
+    void saveQueueOf('anna', 'page').run(left.send);
+    void saveQueueOf('anna', 'page').run(opened.send);
+    void saveQueueOf('anna', 'other page').run(heldRequest('of another page', sent).send);
+    await everyTurnTaken();
+    expect(sent).toEqual(['of the editor that was left', 'of another page']);
+    left.answer();
+    await everyTurnTaken();
+    expect(sent).toHaveLength(3);
+  });
+
+  it('is idle only after a request asked for during the wait', async () => {
+    const queue = new SaveQueue('anna');
+    const first = heldRequest('first', []);
+    const second = heldRequest('second', []);
+    void queue.run(first.send);
+    let isIdle = false;
+    void queue.idle().then(() => (isIdle = true));
+    void queue.run(second.send);
+    first.answer();
+    await everyTurnTaken();
+    expect(isIdle).toBe(false);
+    second.answer();
+    await everyTurnTaken();
+    expect(isIdle).toBe(true);
   });
 });

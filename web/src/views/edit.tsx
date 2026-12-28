@@ -21,7 +21,7 @@ import { Link, navigate } from '../router';
 import { unsavedKey, usePerson } from '../personal';
 import { useSaveBeforeReload } from '../before-reload';
 import { forgetCopy } from '../kept-copy';
-import { SaveQueue } from '../save-queue';
+import { saveQueueOf } from '../save-queue';
 import { anchorOfSelection } from '../components/comments/anchor';
 import { NewThread } from '../components/comments/selection-bar';
 import { DocumentEditor } from '../components/editor/editor';
@@ -295,7 +295,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const [scheduled, setScheduled] = useState(!!page.scheduled);
   const [previewing, setPreviewing] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [closeFailed, setCloseFailed] = useState(false);
+  // Set when Close could not save the text, to whether this browser keeps it.
+  const [closeFailed, setCloseFailed] = useState<'kept' | 'lost' | null>(null);
   const [choices, setChoices] = useState<PublishChoices>(NO_CHOICES);
   const publishButton = useRef<HTMLButtonElement>(null);
   const [backup, setBackup] = useState(() => readBackup(localStorage.getItem(backupKey)));
@@ -327,7 +328,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const titleRef = useRef(title);
   titleRef.current = title;
   // Drafts, a publish and a discard change the same draft on the server, so they go one by one.
-  const [requests] = useState(() => new SaveQueue(person));
+  const [requests] = useState(() => saveQueueOf(person, page.id));
   // The version the draft is of. A publish moves it on while this editor is still open.
   const base = useRef(data.base);
 
@@ -341,7 +342,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     };
   }, []);
 
-  /** Keeps the text of this moment in the browser, and answers that copy. */
+  // Whether the browser holds the text of the last keepInBrowser, and whether a no was told.
+  const isKept = useRef(true);
+  const toldNotKept = useRef(false);
+
+  /** Keeps the text of this moment in the browser, and answers the copy that is there after it. */
   const keepInBrowser = () => {
     const kept: Backup = {
       title: titleRef.current,
@@ -350,11 +355,24 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       turn: turn.current,
     };
     const copy = JSON.stringify({ ...kept, saved: Date.now() });
-    localStorage.setItem(backupKey, copy);
-    return copy;
+    try {
+      localStorage.setItem(backupKey, copy);
+      isKept.current = true;
+      return copy;
+    } catch {
+      // Full, or refused by the browser. The save goes on without its net, and the person knows it.
+      isKept.current = false;
+      if (!toldNotKept.current) toast({ message: t('editor.noCopyKept') });
+      toldNotKept.current = true;
+      return localStorage.getItem(backupKey);
+    }
   };
 
-  const tellNotSavedAway = () =>
+  const tellNotSavedAway = () => {
+    if (!isKept.current) {
+      toast({ message: t('editor.lostOnLeaving') });
+      return;
+    }
     toast({
       message: t('editor.notSavedOnLeaving'),
       action: {
@@ -362,6 +380,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         run: () => navigate(pagePath(page.id, { screen: 'edit' })),
       },
     });
+  };
 
   const ownDraft: DraftPorts = {
     keep: keepInBrowser,
@@ -629,7 +648,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const close = async (e: MouseEvent) => {
     e.preventDefault();
     if (await saver.saveNow()) await finish();
-    else setCloseFailed(true);
+    else setCloseFailed(isKept.current ? 'kept' : 'lost');
   };
 
   const restoreBackup = (kept: Backup) => {
@@ -890,13 +909,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         <NewThread page={page} anchor={commenting} editorsOnly onDone={() => setCommenting(null)} />
       )}
       {closeFailed && (
-        <Dialog title={t('editor.closeFailedTitle')} onClose={() => setCloseFailed(false)}>
-          <p>{t('editor.closeFailedText')}</p>
+        <Dialog title={t('editor.closeFailedTitle')} onClose={() => setCloseFailed(null)}>
+          <p>{t(closeFailed === 'kept' ? 'editor.closeFailedText' : 'editor.closeFailedLost')}</p>
           <div className="dialog-actions">
             <button type="button" className="quiet" onClick={() => void finish()}>
               {t('editor.closeAnyway')}
             </button>
-            <button type="button" className="primary" onClick={() => setCloseFailed(false)}>
+            <button type="button" className="primary" onClick={() => setCloseFailed(null)}>
               {t('editor.keepEditing')}
             </button>
           </div>
@@ -936,10 +955,15 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
 export function EditView({ pageId }: { pageId: string }) {
   const client = useQueryClient();
+  const person = usePerson();
   // Loaded once per visit: a refetch must not replace what the user is typing.
   const q = useQuery({
     queryKey: ['edit', pageId],
-    queryFn: async () => load(pageId, (await readCapabilities(client)).suggest_mode),
+    queryFn: async () => {
+      // An editor of this page that was just left can still be saving, and its text comes first.
+      await saveQueueOf(person, pageId).idle();
+      return load(pageId, (await readCapabilities(client)).suggest_mode);
+    },
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',
