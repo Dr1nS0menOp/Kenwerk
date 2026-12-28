@@ -2,14 +2,15 @@
 // The service for editing together (blueprint 04, ARC-118). It moves changes between
 // browsers and keeps the shared document. It has no business logic: every decision
 // about who may do what is an answer from the API, and it never writes a version.
+import { randomUUID } from 'node:crypto';
 import { Server } from '@hocuspocus/server';
 import * as Y from 'yjs';
-import { createAccess, isTheAPI, ticketFrom } from './access.mjs';
-import { noteAuthor } from './authors.mjs';
+import { createAccess, isPageId, isTheAPI, ticketFrom } from './access.mjs';
 import { MAX_MESSAGE_BYTES } from './document.mjs';
 import { createDoor } from './door.mjs';
 import { TIMES, createDrafts } from './drafts.mjs';
 import { bindPresence } from './presence.mjs';
+import { LIMITS } from './replace.mjs';
 import { createRequests } from './requests.mjs';
 import { createStore } from './store.mjs';
 
@@ -18,8 +19,12 @@ const RECHECK_MS = 60_000;
 const SAVE = { debounce: 2_000, maxDebounce: 10_000 };
 const CLOSE_REFUSED_STATE = { code: 4422, reason: 'document-refused' };
 
+/** The service writes it itself, over whatever a browser sends. */
+const SOCKET_HEADER = 'x-kenwerk-collab-socket';
+const socketOf = (requestHeaders) => requestHeaders.get(SOCKET_HEADER);
+
 /** Builds the service, which listens once `listen` of the answer is called. */
-export function createService({ apiURL, token, port, times = TIMES, save = SAVE }) {
+export function createService({ apiURL, token, port, times = TIMES, save = SAVE, limits = LIMITS }) {
   function callAPI(path, init = {}) {
     return fetch(`${apiURL}/collab${path}`, {
       ...init,
@@ -32,8 +37,26 @@ export function createService({ apiURL, token, port, times = TIMES, save = SAVE 
   );
 
   const authors = new Map();
+  const openSockets = new Set();
   const door = createDoor();
   const store = createStore(callAPI, authors);
+
+  async function load({ documentName, document, context }) {
+    // The server also asks for a stored draft that only repeats a version, which browsers do not get.
+    const asServer = context.server;
+    const res = await callAPI(
+      `/documents/${documentName}${asServer?.hidden ? '?hidden=true' : ''}`,
+      asServer ? { signal: AbortSignal.timeout(times.load) } : {},
+    );
+    if (res.status === 204) {
+      // One browser fills a new shared document with the published page.
+      if (!asServer) document.getMap('meta').set('seeder', context.user.id);
+      return document;
+    }
+    if (!res.ok) throw new Error('the document could not be loaded');
+    Y.applyUpdate(document, new Uint8Array(await res.arrayBuffer()));
+    return document;
+  }
 
   const server = new Server({
     port,
@@ -42,15 +65,32 @@ export function createService({ apiURL, token, port, times = TIMES, save = SAVE 
     websocketOptions: { maxPayload: MAX_MESSAGE_BYTES },
     ...save,
 
-    async onAuthenticate({ documentName, socketId, requestHeaders, connectionConfig }) {
-      const answer = await door.admit(documentName, socketId, ticketFrom(requestHeaders), authorize);
+    /**
+     * Gives every socket an id and follows it to its end. The server library says nothing of a browser
+     * that leaves before it is connected, and that one would seem to be on its way.
+     */
+    async onUpgrade({ request, socket }) {
+      const id = randomUUID();
+      request.headers[SOCKET_HEADER] = id;
+      openSockets.add(id);
+      socket.once('close', () => {
+        openSockets.delete(id);
+        door.left(id);
+      });
+    },
+
+    async onAuthenticate({ documentName, requestHeaders, connectionConfig }) {
+      if (!isPageId(documentName)) throw new Error('not the id of a page');
+      const ticket = ticketFrom(requestHeaders);
+      const isOpen = (id) => openSockets.has(id);
+      const answer = await door.admit(documentName, socketOf(requestHeaders), ticket, authorize, isOpen);
       if (!answer) throw new Error('not allowed');
       connectionConfig.readOnly = false;
       return { user: { id: answer.user_id, name: answer.name }, ticket: answer.ticket };
     },
 
-    async connected({ documentName, socketId, context, connection }) {
-      door.arrived(documentName, socketId);
+    async connected({ documentName, requestHeaders, context, connection }) {
+      door.arrived(documentName, socketOf(requestHeaders));
       const entry = {
         ticket: context.ticket,
         close: (event) => {
@@ -63,35 +103,31 @@ export function createService({ apiURL, token, port, times = TIMES, save = SAVE 
       context.entry = entry;
     },
 
-    async onDisconnect({ documentName, socketId, context }) {
-      door.arrived(documentName, socketId);
+    async onDisconnect({ documentName, requestHeaders, context }) {
+      door.arrived(documentName, socketOf(requestHeaders));
       if (context.entry) forget(documentName, context.entry);
     },
 
-    async onLoadDocument({ documentName, document, context }) {
-      // The server also asks for a stored draft that only repeats a version, which browsers do not get.
-      const asServer = context.server;
-      const res = await callAPI(
-        `/documents/${documentName}${asServer?.hidden ? '?hidden=true' : ''}`,
-        asServer ? { signal: AbortSignal.timeout(times.load) } : {},
-      );
-      if (res.status === 204) {
-        // One browser fills a new shared document with the published page.
-        if (!asServer) document.getMap('meta').set('seeder', context.user.id);
-        return document;
+    async onLoadDocument(payload) {
+      try {
+        return await load(payload);
+      } catch (error) {
+        door.turnedAway(payload.documentName);
+        throw error;
       }
-      if (!res.ok) throw new Error('the document could not be loaded');
-      Y.applyUpdate(document, new Uint8Array(await res.arrayBuffer()));
-      return document;
+    },
+
+    /** Whoever wrote in a document that is gone wrote nothing in the next one of that page. */
+    async afterUnloadDocument({ documentName }) {
+      authors.delete(documentName);
     },
 
     async beforeHandleAwareness({ context, states }) {
       bindPresence(states, context?.user);
     },
 
-    async onChange({ documentName, context }) {
-      if (!context.user) return;
-      noteAuthor(authors, documentName, context.user.id);
+    async onChange({ document, context }) {
+      if (context.user) store.noteTyping(document, context.user.id);
     },
 
     /** What the API tells the service, on the same port. Throwing ends the request here. */
@@ -117,7 +153,7 @@ export function createService({ apiURL, token, port, times = TIMES, save = SAVE 
   });
 
   const { hocuspocus } = server;
-  const handleRequest = createRequests({ token, drafts: createDrafts({ hocuspocus, door, store, authors, times }) });
+  const handleRequest = createRequests({ token, drafts: createDrafts({ hocuspocus, door, store, times, limits }) });
 
   let rechecks;
   return {

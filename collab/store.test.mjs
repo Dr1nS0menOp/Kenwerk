@@ -11,7 +11,7 @@ const TOO_LARGE = 'x'.repeat((16 << 20) + 1);
 function setUp(title, statuses = [204]) {
   const sent = [];
   const planned = [];
-  const authors = new Map([['page', new Set(['writer'])]]);
+  const authors = new Map();
   const store = createStore(async (path, init) => {
     sent.push({ path, ...init, body: JSON.parse(init.body) });
     const status = statuses.shift();
@@ -21,6 +21,7 @@ function setUp(title, statuses = [204]) {
   const document = new Y.Doc();
   document.name = 'page';
   document.getText('title').insert(0, title);
+  store.noteTyping(document, 'writer');
   const payload = { document, documentName: 'page', instance: { storeDocumentHooks: () => planned.push('store') } };
   return { store, document, payload, sent, planned, authors };
 }
@@ -54,6 +55,39 @@ test('typing that is not stored is planned again', async () => {
   await assert.rejects(store.storeTyping(payload));
   assert.deepEqual(planned, ['store']);
   assert.deepEqual([...authors.get('page')], ['writer']);
+});
+
+test('a document without new typing is not stored again', async () => {
+  const { store, document, payload, sent } = setUp('A title', [204, 204]);
+  assert.equal(store.hasUnsaved(document), true);
+  await store.storeTyping(payload);
+  assert.equal(store.hasUnsaved(document), false);
+  assert.equal(await store.storeTyping(payload), 'skipped');
+  store.noteTyping(document, 'other');
+  assert.equal(await store.storeTyping(payload), 'stored');
+  assert.deepEqual(sent.map(({ body }) => body.authors), [['writer'], ['other']]);
+});
+
+test('what is typed while a store runs is still to be stored', async () => {
+  const { store, document, payload } = setUp('A title');
+  const storing = store.storeTyping(payload);
+  store.noteTyping(document, 'other');
+  await storing;
+  assert.equal(store.hasUnsaved(document), true);
+});
+
+test('a refused text is settled, and typing that was not stored is not', async () => {
+  for (const [title, status, settled] of [
+    ['A title', 422, true],
+    [TOO_LARGE, 204, true],
+    ['A title', 404, false],
+    ['A title', 503, false],
+  ]) {
+    const { store, document, payload } = setUp(title, [status]);
+    await store.storeTyping(payload).catch(() => {});
+    assert.equal(store.hasUnsaved(document), !settled);
+    assert.equal(store.isRefused(document), settled);
+  }
 });
 
 test('nothing of a document that was given up is stored as typing', async () => {

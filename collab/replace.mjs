@@ -13,12 +13,47 @@ const TEXT = 'text';
 const MAX_PIECES = 2000;
 
 /** The steps one replace may spend on finding which pieces of a text stay. */
-const MAX_STEPS = 2_000_000;
+const MAX_STEPS = 300_000;
 
-/** Puts the page `json` in the place of the text of the document. The caller opens the transaction. */
-export function replaceText(document, json) {
-  const budget = { steps: MAX_STEPS };
-  writeChildren(document.getXmlFragment('default'), describeContent(json.content), rulesWith(budget), budget);
+/**
+ * What one replace may ask of the service, which does nothing else meanwhile. `parts` is how many
+ * parts the old and the new text may have together. `work` is the number of changes times those
+ * parts: one change makes Yjs move the parts that lie after it. A page holds at most 2,000
+ * proposals, so 2,000 changes always fit.
+ */
+export const LIMITS = { parts: 50_000, work: 100_000_000 };
+
+/** A replace that would keep the service from everybody else for too long. */
+export class TooMuchError extends Error {
+  constructor() {
+    super('a replace asked for more work than the service does in one go');
+  }
+}
+
+/**
+ * Puts the page `json` in the place of the text of the document. The caller opens the transaction,
+ * and throws the document away after a TooMuchError: part of the text may then be written.
+ */
+export function replaceText(document, json, limits = LIMITS) {
+  const parts = partsOf(document) + nodesIn(json);
+  if (parts > limits.parts) throw new TooMuchError();
+  const budget = { steps: MAX_STEPS, changes: Math.floor(limits.work / Math.max(parts, 1)) };
+  const body = document.getXmlFragment('default');
+  writeChildren(body, body.toArray().map(describeShared), describeContent(json.content), rulesWith(budget), budget);
+}
+
+function partsOf(document) {
+  let parts = 0;
+  for (const ofOneClient of document.store.clients.values()) parts += ofOneClient.length;
+  return parts;
+}
+
+const nodesIn = (node) => (node.content ?? []).reduce((sum, child) => sum + nodesIn(child), 1);
+
+/** Counts a change of the document before it is made. */
+function spendChange(budget) {
+  if (budget.changes <= 0) throw new TooMuchError();
+  budget.changes--;
 }
 
 /** Whether the document holds the page `json`, whatever the order of fields and the cuts in a text. */
@@ -39,7 +74,10 @@ function rulesWith(budget) {
     byKey((child) => `${child.name} ${child.words}`),
     byMatch(
       (old, next) =>
-        old.name === next.name && next.words !== '' && piecesThatStay(piecesOf(old), next.words, budget) !== null,
+        old.name === next.name &&
+        next.words !== '' &&
+        canStay(piecesOf(old), next.words, budget) &&
+        piecesThatStay(piecesOf(old), next.words, budget) !== null,
     ),
     byMatch((old, next) => old.name === next.name),
   ];
@@ -51,7 +89,9 @@ const piecesOf = (child) => child.runs.map((run) => run.text);
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join()}]`;
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  const fields = Object.keys(value)
+  const names = Object.keys(value);
+  if (names.length === 0) return '{}'; // most blocks and most words have no settings and no marks
+  const fields = names
     .sort()
     .map((name) => `${JSON.stringify(name)}:${canonical(value[name])}`);
   return `{${fields.join()}}`;
@@ -68,6 +108,7 @@ function describe(name, attributes, children, own = {}) {
   return {
     ...own,
     name,
+    children,
     inner,
     full: `${inner}${canonical(attributes)}`,
     words: children.map((child) => child.words).join(''),
@@ -113,7 +154,7 @@ function describeContent(content = []) {
     if (node.type !== TEXT) {
       runs = null;
       const attributes = filled(node.attrs);
-      children.push(describe(node.type, attributes, describeContent(node.content), { node, attributes }));
+      children.push(describe(node.type, attributes, describeContent(node.content), { attributes }));
       continue;
     }
     if (!runs) children.push((runs = []));
@@ -123,34 +164,62 @@ function describeContent(content = []) {
   return children.map((child) => (Array.isArray(child) ? describeRuns(child) : child));
 }
 
-function writeChildren(parent, wanted, rules, budget) {
-  const had = parent.toArray().map(describeShared);
-  const pairs = align(had, wanted, rules);
+/** Which old child is which new one. Most blocks hold one text before and after, which needs no search. */
+function pairsOf(had, wanted, rules) {
+  const isOneOfAKind = had.length === 1 && wanted.length === 1 && had[0].name === wanted[0].name;
+  return isOneOfAKind ? [[0, 0]] : align(had, wanted, rules);
+}
+
+function writeChildren(parent, had, wanted, rules, budget) {
+  const pairs = pairsOf(had, wanted, rules);
   for (const [o, n] of pairs) {
     if (had[o].full === wanted[n].full) continue;
-    if (wanted[n].name === TEXT) writeText(had[o].item, wanted[n], budget);
-    else writeElement(had[o].item, wanted[n], rules, budget);
+    if (wanted[n].name === TEXT) writeText(had[o], wanted[n], budget);
+    else writeElement(had[o], wanted[n], rules, budget);
   }
   // An emptied block keeps its text, as in the editor: what a tab that was away typed there stays.
   if (wanted.length === 0 && had.length === 1 && had[0].name === TEXT) {
+    spendChange(budget);
     had[0].item.delete(0, had[0].item.length);
     return;
   }
-  const stays = new Set(pairs.map(([o]) => o));
-  for (let o = had.length - 1; o >= 0; o--) if (!stays.has(o)) parent.delete(o, 1);
-  const paired = new Set(pairs.map(([, n]) => n));
-  wanted.forEach((child, n) => {
-    if (!paired.has(n)) parent.insert(n, [create(child)]);
-  });
+  // Neighbours go and come in one change, which costs Yjs little more than one of them.
+  const goes = runsWithout(had.length, pairs.map(([o]) => o));
+  for (const [from, until] of goes.reverse()) {
+    spendChange(budget);
+    parent.delete(from, until - from);
+  }
+  const comes = runsWithout(wanted.length, pairs.map(([, n]) => n));
+  for (const [from, until] of comes) {
+    spendChange(budget);
+    parent.insert(from, wanted.slice(from, until).map(create));
+  }
 }
 
-function writeElement(element, wanted, rules, budget) {
-  const had = element.getAttributes();
-  for (const name of Object.keys(had)) if (!(name in wanted.attributes)) element.removeAttribute(name);
-  for (const [name, value] of Object.entries(wanted.attributes)) {
-    if (!(name in had) || canonical(had[name]) !== canonical(value)) element.setAttribute(name, value);
+/** The stretches [from, until] of the positions below `length` that hold none of `taken`, which go up. */
+function runsWithout(length, taken) {
+  const runs = [];
+  let from = 0;
+  for (const at of [...taken, length]) {
+    if (at > from) runs.push([from, at]);
+    from = at + 1;
   }
-  writeChildren(element, describeContent(wanted.node.content), rules, budget);
+  return runs;
+}
+
+function writeElement({ item, children }, wanted, rules, budget) {
+  const had = item.getAttributes();
+  for (const name of Object.keys(had)) {
+    if (name in wanted.attributes) continue;
+    spendChange(budget);
+    item.removeAttribute(name);
+  }
+  for (const [name, value] of Object.entries(wanted.attributes)) {
+    if (name in had && canonical(had[name]) === canonical(value)) continue;
+    spendChange(budget);
+    item.setAttribute(name, value);
+  }
+  writeChildren(item, children, wanted.children, rules, budget);
 }
 
 function create(child) {
@@ -161,16 +230,27 @@ function create(child) {
   }
   const element = new Y.XmlElement(child.name);
   for (const [name, value] of Object.entries(child.attributes)) element.setAttribute(name, value);
-  element.insert(0, describeContent(child.node.content).map(create));
+  element.insert(0, child.children.map(create));
   return element;
 }
 
-function writeText(text, wanted, budget) {
-  const had = sharedRuns(text).map((run) => run.text);
+function writeText(old, wanted, budget) {
+  const had = piecesOf(old);
   const stay = piecesThatStay(had, wanted.words, budget);
-  if (stay) deletePieces(text, had, stay);
-  else replaceMiddle(text, had.join(''), wanted.words);
-  writeMarks(text, wanted.runs);
+  if (stay) deletePieces(old.item, had, stay, budget);
+  else replaceMiddle(old.item, old.words, wanted.words, budget);
+  writeMarks(old.item, wanted.runs, budget);
+}
+
+/** A quick look before the search: the new words begin and end with one of the pieces. */
+function canStay(pieces, words, budget) {
+  budget.steps -= pieces.length;
+  if (budget.steps <= 0) return false;
+  const isPart = (piece) => piece !== '';
+  return (
+    pieces.some((piece) => isPart(piece) && words.startsWith(piece)) &&
+    pieces.some((piece) => isPart(piece) && words.endsWith(piece))
+  );
 }
 
 /**
@@ -198,18 +278,21 @@ function piecesThatStay(pieces, words, budget) {
   return fits(0, 0) ? stay : null;
 }
 
-function deletePieces(text, pieces, stay) {
-  let at = text.length;
-  for (let index = pieces.length - 1; index >= 0; index--) {
-    at -= pieces[index].length;
-    if (!stay.has(index)) text.delete(at, pieces[index].length);
-  }
+/** One pass over the text: a call for every piece would look for its place from the start each time. */
+function deletePieces(text, pieces, stay, budget) {
+  if (stay.size === pieces.length) return;
+  const steps = pieces.map((piece, index) => {
+    if (stay.has(index)) return { retain: piece.length };
+    spendChange(budget);
+    return { delete: piece.length };
+  });
+  text.applyDelta(steps);
 }
 
 const isHighSurrogate = (code) => code >= 0xd800 && code <= 0xdbff;
 
 /** Replaces what lies between the common start and the common end, as the editor's binding does. */
-function replaceMiddle(text, had, words) {
+function replaceMiddle(text, had, words, budget) {
   const shortest = Math.min(had.length, words.length);
   let head = 0;
   while (head < shortest && had[head] === words[head]) head++;
@@ -220,14 +303,21 @@ function replaceMiddle(text, had, words) {
   if (isHighSurrogate(had.charCodeAt(had.length - tail - 1))) tail--;
   if (isHighSurrogate(words.charCodeAt(words.length - tail - 1))) tail--;
   tail = Math.max(tail, 0);
-  if (had.length > head + tail) text.delete(head, had.length - head - tail);
-  if (words.length > head + tail) text.insert(head, words.slice(head, words.length - tail));
+  if (had.length > head + tail) {
+    spendChange(budget);
+    text.delete(head, had.length - head - tail);
+  }
+  if (words.length > head + tail) {
+    spendChange(budget);
+    text.insert(head, words.slice(head, words.length - tail));
+  }
 }
 
 /** Gives a text that has the right words the right marks, only on the stretches where they differ. */
-function writeMarks(text, runs) {
+function writeMarks(text, runs, budget) {
   const had = sharedRuns(text);
-  let at = 0;
+  const steps = [];
+  let changes = false;
   let index = 0;
   let left = had[0]?.text.length ?? 0;
   for (const run of runs) {
@@ -235,13 +325,17 @@ function writeMarks(text, runs) {
     while (todo > 0) {
       const length = Math.min(todo, left);
       const change = markChange(had[index], run.marks);
-      if (Object.keys(change).length > 0) text.format(at, length, change);
-      at += length;
+      if (Object.keys(change).length > 0) {
+        spendChange(budget);
+        changes = true;
+        steps.push({ retain: length, attributes: change });
+      } else steps.push({ retain: length });
       todo -= length;
       left -= length;
       if (left === 0) left = had[++index]?.text.length ?? 0;
     }
   }
+  if (changes) text.applyDelta(steps);
 }
 
 function markChange(had, wanted) {

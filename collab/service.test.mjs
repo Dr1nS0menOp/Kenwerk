@@ -38,6 +38,33 @@ test('a refused text sends its writer back to the last good one', async (t) => {
   assert.deepEqual(wordsOf(next.document), ['good']);
 });
 
+test('the service accepts one spelling of a page id', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const service = await startService(t);
+  for (const name of [PAGE.toUpperCase(), `${PAGE} `, 'page', `{${PAGE}}`]) {
+    const browser = service.browse(name);
+    await until(() => browser.refused, name);
+  }
+  assert.deepEqual(service.calls.authorized, []);
+  assert.equal(service.hocuspocus.documents.size, 0);
+});
+
+test('whoever wrote a refused text is not named with the next one', async (t) => {
+  const service = await startService(t);
+  service.stored.set(PAGE, stateOf('good'));
+  service.answerTo.store = async () => 422;
+  const refused = service.browse(PAGE, 'refused');
+  await until(() => refused.synced);
+  refused.type('refused');
+  await until(() => service.calls.stores.length > 0 && !service.hocuspocus.documents.has(PAGE));
+  service.answerTo.store = async () => 204;
+  const next = service.browse(PAGE, 'next');
+  await until(() => next.synced);
+  next.type('good too');
+  await until(() => service.calls.stores.length === 2);
+  assert.deepEqual(service.calls.stores[1].authors, ['next']);
+});
+
 test('a browser without a right is refused', async (t) => {
   const service = await startService(t);
   service.answerTo.authorize = async () => false;
