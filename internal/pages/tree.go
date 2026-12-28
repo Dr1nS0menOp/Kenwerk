@@ -496,13 +496,29 @@ func (s *Service) requireAllDeletable(ctx context.Context, tx pgx.Tx, c identity
 	return nil
 }
 
-// Restore implements trash.Handler.
+// HoldTree implements trash.TreeHandler. A page that is gone, or went with its space, has no tree to hold.
+func (s *Service) HoldTree(ctx context.Context, tx pgx.Tx, it trash.Item) error {
+	before, err := load(ctx, tx, it.ObjectID)
+	if err == nil {
+		err = lockTree(ctx, tx, before.SpaceID)
+	}
+	var p Page
+	if err == nil {
+		p, err = load(ctx, tx, it.ObjectID)
+	}
+	if apperr.IsNotFound(err) {
+		return nil
+	}
+	if err == nil && p.SpaceID != before.SpaceID {
+		err = trash.ErrMoved
+	}
+	return err
+}
+
+// Restore implements trash.Handler. The trash holds the tree of the page.
 func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
 	p, err := load(ctx, tx, it.ObjectID)
 	if err != nil {
-		return err
-	}
-	if err := lockTree(ctx, tx, p.SpaceID); err != nil {
 		return err
 	}
 	if p.ParentID != nil {
