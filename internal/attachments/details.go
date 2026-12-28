@@ -134,7 +134,7 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 		out = Outcome{}
 		// All of them before anything is written: a new version of the last one can want what a delete of
 		// the first one writes.
-		if err := lockFiles(ctx, tx, list); err != nil {
+		if err := s.lockFiles(ctx, tx, list); err != nil {
 			return err
 		}
 		var changed []uuid.UUID

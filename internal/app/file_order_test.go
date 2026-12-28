@@ -340,6 +340,20 @@ func TestAMoveOfAFileThatWentMeanwhileFindsNothing(t *testing.T) {
 	awaitStatus(t, moved, "the move", http.StatusNotFound)
 }
 
+// The move waits for the file while its mover loses every right in the space.
+func TestAFileMoveByOneWhoLosesTheRightMeanwhileIsRefused(t *testing.T) {
+	c := newCollabTeam(t)
+	file := c.uploaded("part.txt", "words")
+	target := c.editor.page(c.space, nil, "Target", "x")
+	tx, pid := c.e.holding("SELECT 1 FROM attachments WHERE id = $1 FOR UPDATE", file)
+	moved := c.movesFile(file, target)
+	c.e.blockedBy(pid)
+	c.e.sql("DELETE FROM role_assignments WHERE space_id = $1", c.space)
+	c.e.letGo(tx)
+	awaitStatus(t, moved, "the move", http.StatusNotFound)
+	c.e.wantRows(1, "SELECT count(*) FROM attachments WHERE id = $1 AND page_id = $2", file, c.page)
+}
+
 // Two files change places. Each move writes both pages.
 func TestTwoFileMovesThatCrossBothEnd(t *testing.T) {
 	for what, hold := range map[string]string{

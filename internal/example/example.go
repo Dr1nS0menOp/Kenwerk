@@ -465,5 +465,5 @@ func (s *Service) purgeSpace(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 		return false, apperr.Conflict("signed_records", "The example space holds signed versions, which are kept until the retention of "+
 			"signed records ends, so it cannot be removed. Delete the space instead: it then stays in the trash.")
 	}
-	return true, s.d.Spaces.Purge(ctx, tx, c, item)
+	return true, s.d.Spaces.RemoveIn(ctx, tx, c, id)
 }
