@@ -26,7 +26,7 @@ var publicKinds = []string{pages.KindPage, pages.KindPost}
 
 // eventsThatCanHide are all that can take a page's right to be public away (GAP-015).
 var eventsThatCanHide = []string{"restriction.added", "permission.restriction.added", "page.moved", "page.archived", "page.trashed",
-	"page.purged", "page.taken_off", "page.version_removed", "space.archived", "space.trashed", "space.purged", "page.withdrawn", "page.controlled",
+	"page.purged", "page.taken_off", "page.version_removed", "space.archived", "space.trashed", "space.purged", "page.withdrawn", "page.review_ended", "page.controlled",
 	"space.paired", "page.kind_changed"}
 
 // eventsThatTakeAFile are all after which a file that a build or a link holds may not be shown.

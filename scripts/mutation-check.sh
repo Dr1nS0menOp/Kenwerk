@@ -5890,6 +5890,8 @@ mutate "a site that was short of time stays down" internal/sites/golive.go \
   's.replace("err != nil || !again {", "err != nil || !again || again {")' $app -run '^TestASiteThatWasOnlyShortOfTimeComesBackWithoutTheClosedPage$'
 mutate "a site comes back after a person withdrew it" internal/sites/build.go \
   's.replace("withdrawn_at = now(), build_requested = NULL", "withdrawn_at = now()")' $app -run '^TestASiteThatAPersonWithdrewIsNotBuiltAgain$'
+mutate "a page that a review withdraws by time stays public" internal/sites/rule.go \
+  's.replace("\"page.review_ended\", ", "")' $app -run '^TestAPageThatAReviewWithdrawsByTimeLeavesTheSiteAndItsLink$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
