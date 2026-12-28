@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package app_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+)
+
+// What the drawing screen of a whiteboard asks of the server (spec 128, wave WB3).
+
+// savedAtOf gives the bytes of the time in an answer. The screen compares them and never reads them.
+func savedAtOf(t *testing.T, out string) string {
+	t.Helper()
+	var answer struct {
+		SavedAt json.RawMessage `json:"saved_at"`
+	}
+	if err := json.Unmarshal([]byte(out), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.SavedAt == nil {
+		t.Fatalf("no saved_at in %s", out)
+	}
+	return string(answer.SavedAt)
+}
+
+// lapseAndTakeAgain is what happens to someone whose computer slept: the lease ran out, a version is
+// made of the work, and the same person takes the lock again. It answers the token and the time.
+func (b *boardSetup) lapseAndTakeAgain(u *user) (token, savedAt string) {
+	b.t.Helper()
+	b.lapse()
+	b.sweep()
+	out := u.want(http.StatusOK, "POST", b.path+"/lock", map[string]any{})
+	var session struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(out), &session); err != nil {
+		b.t.Fatal(err)
+	}
+	return session.Token, savedAtOf(b.t, out)
+}
+
+func TestWhoTakesTheLockAgainLearnsWhetherTheBoardChanged(t *testing.T) {
+	b := newBoardSetup(t)
+	first := b.editor.want(http.StatusOK, "POST", b.path+"/lock", map[string]any{})
+	if got := savedAtOf(t, first); got != "null" {
+		t.Fatalf("a board nobody saved was saved at %s", got)
+	}
+	token, _ := b.lapseAndTakeAgain(b.editor)
+
+	mine := savedAtOf(t, b.editor.want(http.StatusOK, "PUT", b.path+"/working", saveOf(token, drawingOf("mine"))))
+	token, again := b.lapseAndTakeAgain(b.editor)
+	if again != mine {
+		t.Fatalf("the lock says %s of the save that was answered with %s", again, mine)
+	}
+	b.release(b.editor, token)
+
+	other := b.take(b.owner)
+	theirs := savedAtOf(t, b.owner.want(http.StatusOK, "PUT", b.path+"/working", saveOf(other, drawingOf("theirs"))))
+	token, again = b.lapseAndTakeAgain(b.editor)
+	if again != theirs || again == mine {
+		t.Fatalf("the lock says %s after a save of someone else at %s", again, theirs)
+	}
+	b.release(b.editor, token)
+
+	b.owner.ok("POST", "/api/v1/pages/"+b.id+"/versions/1/restore", map[string]any{})
+	if _, restored := b.lapseAndTakeAgain(b.editor); restored == theirs {
+		t.Fatal("the lock does not tell that a version was restored")
+	}
+}
+
+func TestASpaceSaysWhetherItTakesWhiteboards(t *testing.T) {
+	offered := func(u *user, space string) any {
+		u.e.t.Helper()
+		return u.ok("GET", "/api/v1/spaces/"+space, nil)["can"].(map[string]any)["page.whiteboard"]
+	}
+	e := newEnvWith(t, withDrawingService)
+	owner, editor, viewer, space := e.team("ENG")
+	if got := offered(editor, space); got != true {
+		t.Errorf("where a page can be made: %v", got)
+	}
+	if got := offered(viewer, space); got != nil {
+		t.Errorf("for someone who only reads: %v", got)
+	}
+	controlled, _ := owner.space("CTL")
+	controlSpace(owner, controlled)
+	if got := offered(owner, controlled); got != false {
+		t.Errorf("in a controlled space: %v", got)
+	}
+	admin(e).want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
+	if got := offered(editor, space); got != false {
+		t.Errorf("with the part off: %v", got)
+	}
+
+	bare := newEnv(t)
+	_, editor, _, space = bare.team("ENG")
+	if got := offered(editor, space); got != false {
+		t.Errorf("without a drawing service: %v", got)
+	}
+}
+
+func TestTheCapabilitiesSayWhetherWhiteboardsAreOn(t *testing.T) {
+	// Without a drawing service, whose own capability says so.
+	e := newEnv(t)
+	root := admin(e)
+	on := func() any { return root.ok("GET", "/api/v1/system/capabilities", nil)["whiteboards"] }
+	if got := on(); got != true {
+		t.Errorf("the part is on: %v", got)
+	}
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/experimental", map[string]any{"on": []string{}})
+	if got := on(); got != false {
+		t.Errorf("the part is off: %v", got)
+	}
+}
+
+func TestAReadingScreenOfAWhiteboardStaysWithinItsQueryBudget(t *testing.T) {
+	b := newBoardSetup(t)
+	b.save(b.editor, b.take(b.editor), "second")
+	budget := queryBudgets["a whiteboard someone reads"]
+	if got := queriesOf(t, b.env, b.viewer, b.path); got != budget {
+		t.Fatalf("it costs %d queries, its budget is %d", got, budget)
+	}
+}
+
+func TestAReadingScreenSeesNobodyOnceTheLeaseRanOut(t *testing.T) {
+	b := newBoardSetup(t)
+	b.take(b.editor)
+	if held, _ := b.viewer.ok("GET", b.path, nil)["lock"].(map[string]any); held == nil || held["holder"].(map[string]any)["id"] != b.editor.id {
+		t.Fatalf("the board is held by %v", held)
+	}
+	b.lapse()
+	if held := b.viewer.ok("GET", b.path, nil)["lock"]; held != nil {
+		t.Fatalf("the board is still held by %v", held)
+	}
+}

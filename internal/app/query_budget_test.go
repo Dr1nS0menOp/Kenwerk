@@ -54,6 +54,9 @@ var queryBudgets = map[string]int64{
 	"the runs of a rule":  8,
 	"one run of a rule":   6,
 	"the pages of a step": 7,
+	// Spec 128, D101: every open reading screen of a whiteboard asks this twice a minute. The part, the
+	// checks of the right, and one statement for all the answer holds; also while someone edits.
+	"a whiteboard someone reads": 7,
 }
 
 // queriesOf counts the queries of one request. Background work can add queries in the same
