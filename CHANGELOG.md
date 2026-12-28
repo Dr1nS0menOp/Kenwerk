@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a template left without saving (wave FX40)
+- Leaving the editor of a template with changes that are not saved now asks first, with Close, a link, Back and closing the tab. Before, the text was lost without a word. "Draft saved" goes away as soon as you change something after a save
+- Upgrade impact: none
+
 ### Fixed: an older draft that came back after publishing (wave FX40)
 - On a slow connection, a draft that was still being saved could arrive after you published, discarded it or typed on, and replace the newer text the next time you opened the page. Saves from one editor now go one by one
 - Upgrade impact: none. The same page open in two tabs can still store the older text of the other tab as your draft
