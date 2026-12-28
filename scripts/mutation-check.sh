@@ -8958,6 +8958,22 @@ mutate "an API write goes under the hands of an editor" internal/pages/whiteboar
   's.replace("if err := refuseWhileHeld(ctx, tx, id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestAnAPIWriteThatWaitedMeetsTheLock$'
 mutate "added elements replace those of another call" internal/pages/whiteboard_save.go \
   's.replace("if now.state != *base {", "if now.state != *base \x26\x26 false {")' $app -run '^TestTwoCallsThatAddElementsBothStay$'
+mutate "an API write goes over a save whose picture passed" internal/pages/whiteboard_save.go \
+  's.replace("(latest_waits_for \x3c\x3e \x27[]\x27 OR latest_saved_by \x3c\x3e $2)", "latest_saved_by \x3c\x3e $2")' $app -run '^TestAWriteThroughTheAPIKeepsASaveWhosePicturePassed$'
+mutate "an API write goes over the writes of another person" internal/pages/whiteboard_save.go \
+  's.replace("OR latest_saved_by \x3c\x3e $2)", "OR $2::uuid IS NULL)")' $app -run '^TestAWriteByAnotherPersonFirstMakesAVersion$'
+mutate "an API write goes over a save that waits for a picture" internal/pages/whiteboard_save.go \
+  's.replace("if len(waits) \x3e 0 {", "if len(waits) \x3e 0 \x26\x26 false {")' $app -run '^TestASaveThatWaitsForAPictureIsNeverReplacedUnseen$'
+mutate "a restore goes over a save that waits for a picture" internal/pages/whiteboard_version.go \
+  's.replace("if err := refuseWaitingSave(ctx, tx, p.ID); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestASaveThatWaitsForAPictureIsNeverReplacedUnseen$'
+mutate "an older save of a session replaces a newer one" internal/pages/whiteboard_save.go \
+  's.replace("AND last_save_number \x3c $2", "AND last_save_number IS NOT NULL")' $app -run '^TestAnOlderSaveNeverReplacesANewerOne$'
+mutate "a save of a session needs no number" internal/pages/whiteboard_save.go \
+  's.replace("if in.Number \x3c 1 {", "if in.Number \x3c 0 {")' $app -run '^TestAnOlderSaveNeverReplacesANewerOne$'
+mutate "a release tells who holds a board out of sight" internal/pages/whiteboard_lock.go \
+  's.replace("permissions.ActionPageView, uuid.Nil); err != nil {", "permissions.ActionPageView, uuid.Nil); err != nil \x26\x26 false {")' $app -run '^TestWhoLostSightOfABoardMayStillRelease$'
+mutate "a read of a whiteboard mixes two moments" internal/pages/whiteboard.go \
+  's.replace("readersBoard(ctx, s.pool, p.ID)", "readersBoard(ctx, s.pool, p.ID, p.CurrentVersion)").replace("q db.Querier, id uuid.UUID) (BoardVersion", "q db.Querier, id uuid.UUID, seen int) (BoardVersion").replace("AND v.number = p.current_version", "AND v.number = $2").replace("WHERE p.id = $1`, id)", "WHERE p.id = $1`, id, seen)")' $app -run '^TestAReadThatMeetsTheEndOfASessionGivesTheLatestDrawing$'
 mutate "readers see a picture before it is scanned" internal/pages/whiteboard_version.go \
   's.replace("WHEN w.latest_waits_for = \x27[]\x27 THEN w.latest_drawing ELSE", "WHEN true THEN w.latest_drawing ELSE")' $app -run '^TestANewPictureKeepsItsSaveFromReadersUntilItIsScanned$'
 mutate "a picture without its file passes the scanner" internal/attachments/board_pictures.go \
