@@ -20,6 +20,7 @@ import { ProposalsPanel } from './edit-proposals';
 import { Link, navigate } from '../router';
 import { unsavedKey, usePerson } from '../personal';
 import { useSaveBeforeReload } from '../before-reload';
+import { forgetCopy } from '../kept-copy';
 import { SaveQueue } from '../save-queue';
 import { anchorOfSelection } from '../components/comments/anchor';
 import { NewThread } from '../components/comments/selection-bar';
@@ -56,7 +57,7 @@ import { useDates } from '../dates';
 import { Dialog, ErrorNote, Loading } from '../components/ui';
 import { MoveDialog } from './move-dialogs';
 import { pageTitle } from '../page-name';
-import { EditStrip, type SaveState } from './edit-strip';
+import { EditStrip, stateAfterSave, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
 import { FORMAT_LEVEL } from '../components/editor/proposals';
 import { readCapabilities } from '../capabilities';
@@ -334,6 +335,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   // The version the draft is of. A publish moves it on while this editor is still open.
   const base = useRef(data.base);
 
+  /** Keeps the text of this moment in the browser, and answers that copy. */
   const keepInBrowser = useCallback(() => {
     const kept: Backup = {
       title: titleRef.current,
@@ -341,7 +343,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       at: new Date().toISOString(),
       turn: turn.current,
     };
-    localStorage.setItem(backupKey, JSON.stringify({ ...kept, saved: Date.now() }));
+    const copy = JSON.stringify({ ...kept, saved: Date.now() });
+    localStorage.setItem(backupKey, copy);
+    return copy;
   }, [backupKey]);
 
   /** Sends the text of the moment its turn comes, not of the moment it was asked for. */
@@ -370,18 +374,21 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     }
     dirty.current = false;
     setState('saving');
-    keepInBrowser();
+    const copy = keepInBrowser();
     try {
       await sendDraft();
-      localStorage.removeItem(backupKey);
-      setState('saved');
+      forgetCopy(backupKey, copy);
+      setState(stateAfterSave(dirty.current, requests.isBusy));
       setError((shown: unknown) => (isUpgrading(shown) ? null : shown));
       return true;
     } catch (e) {
-      // The text stays in the browser, and the status line says the save failed. While the
-      // installation is being upgraded the person hears why, because nothing they do helps.
+      // A request that waits its turn takes this text along, and its answer tells how that went. It
+      // has a copy of its own, which another one in its place would outlive.
+      if (requests.isBusy) return false;
+      // The text stays in the browser, with what was typed since, and the status line says the save
+      // failed. While the installation is being upgraded the person hears why, because nothing they
+      // do helps.
       dirty.current = true;
-      // A publish answered in between threw the kept copy away.
       keepInBrowser();
       setState('failed');
       if (isUpgrading(e)) setError(e);
@@ -396,6 +403,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       return;
     }
     dirty.current = true;
+    setState((now) => (now === 'saved' ? 'changed' : now));
     setTyping(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
@@ -444,9 +452,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     clearTimeout(timer.current);
     if (together || !dirty.current) return;
     dirty.current = false;
-    keepInBrowser();
+    const copy = keepInBrowser();
     sendDraft().then(
-      () => localStorage.removeItem(backupKey),
+      () => forgetCopy(backupKey, copy),
       () =>
         toast({
           message: t('editor.notSavedOnLeaving'),
@@ -515,6 +523,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     dirty.current = false;
     publishing.current = true;
     setError(null);
+    // Whatever the browser keeps when the publish is sent is no newer than what it publishes.
+    let copy: string | null = null;
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
       // is compared like any other (spec 106).
@@ -522,6 +532,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         // What was typed while this waited goes with it.
         clearTimeout(timer.current);
         dirty.current = false;
+        copy = localStorage.getItem(backupKey);
         return publishDraft(together, base.current, over, (basis) =>
           api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
             // The title of this moment, as the text is: the basis says the draft of now holds both.
@@ -537,7 +548,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       });
       publishing.current = false;
       base.current = made.current_version;
-      localStorage.removeItem(backupKey);
+      forgetCopy(backupKey, copy);
       await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
       if (!made.published) {
@@ -566,6 +577,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       } else {
         if (e instanceof ApiError && e.code === 'not_only_proposals') differs.current = true;
         dirty.current = true;
+        // A draft that waited for this publish may have left the word that it is being saved.
+        setState((now) => (now === 'saving' ? 'changed' : now));
         setError(e);
       }
     }

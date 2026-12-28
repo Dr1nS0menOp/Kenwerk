@@ -14,8 +14,14 @@ import { PublicMark } from './exchange';
 
 const INVITE_ICON_SIZE = 18;
 
-/** Where the draft stands, in the muted words of the strip (PAG-012). */
-export type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+/** Where the draft stands, in the muted words of the strip (PAG-012). Changed since the last save has none. */
+export type SaveState = 'idle' | 'changed' | 'saving' | 'saved' | 'failed';
+
+/** Where the draft stands after one save succeeded: "Draft saved" is only true of the newest text. */
+export function stateAfterSave(isChanged: boolean, isBusy: boolean): SaveState {
+  if (isChanged) return 'changed';
+  return isBusy ? 'saving' : 'saved';
+}
 
 function SaveStatus({ state, together, link }: { state: SaveState; together: boolean; link: LinkState }) {
   const { t } = useTranslation();
