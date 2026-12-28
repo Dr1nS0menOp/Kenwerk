@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+
+	"github.com/kenwerk/kenwerk/internal/features"
 )
 
 // maxProposalIDs is how many proposals one list of a decision may name.
@@ -19,16 +21,17 @@ func proposalIDs(name, about string) arg {
 	return arg{name: name, kind: argIDs, place: inTool, most: maxProposalIDs, about: about}
 }
 
-// proposalTools read the proposals of a page and decide on them (spec 105, section 5.4). It is data.
+// proposalTools read the proposals of a page and decide on them (spec 105, section 5.4). They are
+// offered only while suggest mode is on. It is data.
 var proposalTools = []toolSpec{
-	{name: "list_proposals", description: "List the proposals on a page: changes that people suggested and that someone who edits the page accepts or rejects. Each has its id, kind, author and the words before and after. Needs the right to edit the page.",
+	{name: "list_proposals", part: features.ExperimentalSuggestMode, description: "List the proposals on a page: changes that people suggested and that someone who edits the page accepts or rejects. Each has its id, kind, author and the words before and after. Needs the right to edit the page.",
 		routes: []string{"GET /api/v1/pages/{id}/proposals"}, args: []arg{pageID(),
 			{name: "state", kind: argText, place: inQuery, options: []string{"open", "decided", "all"}, about: "open, decided or all; all when left out. Decided ones are kept for 90 days."},
 			{name: "author_id", kind: argID, place: inQuery, about: "Only the proposals of this person."}, listLimit(), listOffset()}},
-	{name: "get_page_with_proposals", description: "Read the text people are working on, as Markdown, twice: without its open proposals and as it would be with all of them accepted, together with the first 100 open proposals. This is not the published page, which get_page reads. Needs the right to edit the page. A long page comes in parts of 200 kB; ask for the next part with part.",
+	{name: "get_page_with_proposals", part: features.ExperimentalSuggestMode, description: "Read the text people are working on, as Markdown, twice: without its open proposals and as it would be with all of them accepted, together with the first 100 open proposals. This is not the published page, which get_page reads. Needs the right to edit the page. A long page comes in parts of 200 kB; ask for the next part with part.",
 		routes: []string{"GET /api/v1/pages/{id}/proposals/text", "GET /api/v1/pages/{id}/proposals"}, run: runGetPageWithProposals,
 		args: []arg{pageID(), {name: "part", kind: argNumber, place: inTool, about: "Which part of a long page, from 1."}}},
-	{name: "decide_proposals", description: "Accept or reject proposals on a page, by their ids. This always waits for the person's approval in Kenwerk. All of them are decided or none, and nothing is published. Rejecting removes what someone proposed for good. While somebody is editing the page Kenwerk refuses it.",
+	{name: "decide_proposals", part: features.ExperimentalSuggestMode, description: "Accept or reject proposals on a page, by their ids. This always waits for the person's approval in Kenwerk. All of them are decided or none, and nothing is published. Rejecting removes what someone proposed for good. While somebody is editing the page Kenwerk refuses it.",
 		routes: []string{"POST /api/v1/pages/{id}/proposals/decisions"}, run: runDecideProposals, destructive: true, args: []arg{pageID(),
 			proposalIDs("accept", "The ids of the proposals to accept."),
 			proposalIDs("reject", "The ids of the proposals to reject."),
