@@ -109,6 +109,13 @@ type Config struct {
 	OfficeURL string
 	// OfficePassword is what the office helper asks for, as PDFPassword is for the PDF helper.
 	OfficePassword string
+	// OfficeEditorURL is Collabora as the program people edit office documents with in the browser
+	// (spec 126), apart from CollaboraURL, which makes previews. Empty = the administration sets it.
+	OfficeEditorURL string
+	// OfficeEditorPublicURL is where the browser reaches that program, through Kenwerk: the scheme
+	// of PublicURL with the host name of its own that KENWERK_OFFICE_EDITOR_HOST gives. Nil without
+	// OfficeEditorURL.
+	OfficeEditorPublicURL *url.URL
 	// PublishDir is where public sites go. It is configuration and not a setting,
 	// because a person must not be able to write anywhere on the server. Empty = no sites.
 	PublishDir string
@@ -280,6 +287,15 @@ func (c Config) DrawingOrigin() string {
 		return ""
 	}
 	return c.DrawingURL.Scheme + "://" + c.DrawingURL.Host
+}
+
+// OfficeEditorOrigin returns scheme://host[:port] where the browser reaches the office editor, or
+// empty when the environment sets none.
+func (c Config) OfficeEditorOrigin() string {
+	if c.OfficeEditorPublicURL == nil {
+		return ""
+	}
+	return c.OfficeEditorPublicURL.String()
 }
 
 // LookupFunc matches os.LookupEnv. Tests pass a map-backed function.
@@ -504,6 +520,7 @@ func (l *loader) load() Config {
 		}
 		c.DrawingURL = drawing
 	}
+	l.officeEditor(&c)
 
 	switch lvl := strings.ToLower(l.str("LOG_LEVEL", "info")); lvl {
 	case "debug":

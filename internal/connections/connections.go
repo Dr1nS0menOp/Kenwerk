@@ -2,10 +2,11 @@
 
 // Package connections keeps the outside services an installation connects to, as a system
 // administrator sets them in the administration (spec 101): the identity provider, the PDF
-// helper, the office service, the drawing service and the token of the metrics scraper. It is
-// one row of the table connections, with its secrets sealed and never read back. A part the
-// environment sets wins over the row as a whole and shows locked (spec 098, D1). The modules
-// that connect get the values in force from InForce, and never read the table.
+// helper, the office service, the drawing service, the token of the metrics scraper and the
+// office editor (spec 126). It is one row of the table connections, with its secrets sealed and
+// never read back. A part the environment sets wins over the row as a whole and shows locked
+// (spec 098, D1). The modules that connect get the values in force from InForce, and never read
+// the table.
 package connections
 
 import (
@@ -140,6 +141,7 @@ type View struct {
 	Office           OfficeView           `json:"office"`
 	Drawing          AddressView          `json:"drawing"`
 	Metrics          MetricsView          `json:"metrics"`
+	OfficeEditor     OfficeEditorView     `json:"office_editor"`
 	UpdatedAt        *time.Time           `json:"updated_at"`
 }
 
@@ -195,6 +197,11 @@ type Values struct {
 	OfficeStored   bool
 	DrawingOrigin  string
 	MetricsToken   string
+	// OfficeEditor is the office editor in force, with the address of its engine. OfficeEditorTyped
+	// says that address was typed in the administration, so the server reaches it only through
+	// internal/outward (spec 126, D5).
+	OfficeEditor      OfficeEditor
+	OfficeEditorTyped bool
 }
 
 // Options connect the service to the rest of the installation.
@@ -281,6 +288,7 @@ func (s *Service) View(ctx context.Context) (View, error) {
 		Office:           s.officeView(r),
 		Drawing:          s.addressView(PartDrawing, r.drawing, env.DrawingOrigin()),
 		Metrics:          s.metricsView(r),
+		OfficeEditor:     s.officeEditorView(r),
 	}
 	if r.found {
 		v.UpdatedAt = &r.updatedAt

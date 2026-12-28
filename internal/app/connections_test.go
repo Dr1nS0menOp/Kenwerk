@@ -30,6 +30,7 @@ const (
 	officeRoute      = connectionsRoute + "/office"
 	drawingRoute     = connectionsRoute + "/drawing"
 	metricsRoute     = connectionsRoute + "/metrics"
+	editorRoute      = connectionsRoute + "/office-editor"
 	clientSecret     = "a-Client-secret-only-the-provider-knows"
 	pdfPassword      = "a-Password-only-the-pdf-helper-knows"
 	officePassword   = "a-Password-only-the-stored-office-helper-knows"
@@ -37,7 +38,7 @@ const (
 )
 
 var connectionParts = []string{connections.PartIdentityProvider, connections.PartPDF, connections.PartOffice,
-	connections.PartDrawing, connections.PartMetrics}
+	connections.PartDrawing, connections.PartMetrics, connections.PartOfficeEditor}
 
 func secretSet(value string) map[string]any { return map[string]any{"action": "set", "value": value} }
 
@@ -76,6 +77,7 @@ func everyChange(code string) map[string]map[string]any {
 		officeRoute:   officeChange(connections.ConverterLibreOffice, "https://office.example.com", secretSet(officePassword), code),
 		drawingRoute:  addressChange("https://draw.example.com", code),
 		metricsRoute:  metricsChange(secretSet(metricsSecret), code),
+		editorRoute:   editorChange(connections.PlacementCompose, "", "https://edit.example.com", code),
 	}
 }
 
@@ -278,7 +280,7 @@ func TestTheEnvironmentLocksItsConnections(t *testing.T) {
 			Issuer: "https://auth.example.com", ClientID: "client", ClientSecretSet: true, DisplayName: "Company login"}},
 		PDF:    connections.PDFView{Origin: locked("KENWERK_PDF_URL"), PDFHelper: connections.PDFHelper{URL: "http://pdf:3000", PasswordSet: true}},
 		Office: connections.OfficeView{Origin: none}, Drawing: connections.AddressView{Origin: none},
-		Metrics: connections.MetricsView{Origin: none},
+		Metrics: connections.MetricsView{Origin: none}, OfficeEditor: connections.OfficeEditorView{Origin: none},
 	}
 	if wanted, _ := json.Marshal(want); string(wanted) != strings.TrimSpace(out) {
 		t.Fatalf("the environment's connections:\n got %s\nwant %s", out, wanted)
