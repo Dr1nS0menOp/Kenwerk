@@ -6,7 +6,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### New: a setting for the image of the service for editing together
 - `KENWERK_COLLAB_IMAGE` in `.env` names the image that `--profile collab` runs, as `KENWERK_IMAGE` does for the server, so it can be pulled too. Unset, it is built from the sources as before, and is now called `kenwerk-collab:local`
-- Upgrade impact: none. With `--profile collab`, the next `docker compose up -d` builds the image once under its new name; the old one, named after the project, may be removed
+- Upgrade impact: none. With `--profile collab`, the next `docker compose up -d` builds the image once under its new name, which needs the network; the old one, named after the project, may be removed
 
 ### New: images of the newest main, for test installations
 - Every change that lands on main is now published as signed images on ghcr.io, with the tags `main-<first 8 of the commit>` and `main`, so a test installation can pull it instead of building it. They are untested and only for Intel and AMD processors (amd64); a real installation stays on releases. [Upgrading](docs/operations/upgrade.md#newest-main-on-a-test-installation) says how

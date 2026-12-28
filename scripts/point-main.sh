@@ -36,7 +36,8 @@ registry_does() {
   return 1
 }
 
-# All are there before the first tag moves, so that main does not name a mix of two commits.
+# All are there before the first tag moves. A registry that refuses halfway still leaves main on
+# two commits, and the run red, until it is started again or the next landing moves all three.
 for image in "${images[@]}"; do
   registry_does inspect "$registry/$image:$tag"
 done
