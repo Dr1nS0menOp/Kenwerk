@@ -45,7 +45,7 @@ func (s *Service) DecideProposals(ctx context.Context, c identity.Caller, pageID
 		return proposals.Counts{}, err
 	}
 	for range decideTries {
-		decided, err := s.decideOnce(ctx, c, pageID, r)
+		decided, err := s.decideOnce(ctx, c, pageID, &r)
 		if errors.Is(err, errTextChanged) {
 			continue
 		}
@@ -57,8 +57,9 @@ func (s *Service) DecideProposals(ctx context.Context, c identity.Caller, pageID
 	return proposals.Counts{}, beingEdited()
 }
 
-// decideOnce reads the text, decides in it and has the service put the result in its place.
-func (s *Service) decideOnce(ctx context.Context, c identity.Caller, pageID uuid.UUID, r proposals.Request) (proposals.Decisions, error) {
+// decideOnce reads the text, decides in it and has the service put the result in its place. It writes
+// ids in place of "all" in the request, so a second try decides about what was there at the first.
+func (s *Service) decideOnce(ctx context.Context, c identity.Caller, pageID uuid.UUID, r *proposals.Request) (proposals.Decisions, error) {
 	draft, err := s.readDraft(ctx, pageID)
 	if err != nil {
 		return proposals.Decisions{}, unreachable(err)
@@ -70,10 +71,11 @@ func (s *Service) decideOnce(ctx context.Context, c identity.Caller, pageID uuid
 	if err != nil {
 		return proposals.Decisions{}, err
 	}
-	d, err := r.In(ctx, s.pool, pageID, c.UserID, document.Proposals(from.text))
+	d, err := r.In(ctx, s.pool, pageID, c.UserID, from.text)
 	if err != nil || d.Empty() {
 		return d, err
 	}
+	r.Decisions, r.All = d, ""
 	asked, err := s.replacementFor(ctx, c, pageID, from, d)
 	if err != nil {
 		return d, err
