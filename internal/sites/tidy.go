@@ -55,9 +55,8 @@ func (s *Service) siteFolders() ([]string, error) {
 	return sites, nil
 }
 
-// removeOrphanSites removes the folders of sites that are not on record any more: the row of a
-// site goes along with its space. The folders are listed before the rows are read. A folder is
-// only made for a site whose row is stored, so a site that is being made or built is always seen.
+// removeOrphanSites removes the folders of sites made here that are not on record any more: the row
+// of a site goes along with its space.
 func (s *Service) removeOrphanSites(ctx context.Context) error {
 	if s.options.PublishDir == "" {
 		return nil
@@ -66,22 +65,18 @@ func (s *Service) removeOrphanSites(ctx context.Context) error {
 	if err != nil || len(sites) == 0 {
 		return err
 	}
-	if own, err := s.ownsFolder(); err != nil || !own {
-		return err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT target FROM public_sites WHERE target = ANY($1)`, sites)
+	rows, err := s.pool.Query(ctx, `SELECT folder.name FROM unnest($1::text[]) AS folder (name)
+		WHERE EXISTS (SELECT 1 FROM public_folders f WHERE f.mark = right(folder.name, $2))
+		AND NOT EXISTS (SELECT 1 FROM public_sites v WHERE v.target = folder.name)`, sites, siteMark)
 	if err != nil {
 		return err
 	}
-	known, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	gone, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return err
 	}
 	var failed []error
-	for _, name := range sites {
-		if slices.Contains(known, name) {
-			continue
-		}
+	for _, name := range gone {
 		s.options.Log.Info("removed the folder of a site that is gone", "folder", name)
 		failed = append(failed, os.RemoveAll(filepath.Join(s.options.PublishDir, name)))
 	}

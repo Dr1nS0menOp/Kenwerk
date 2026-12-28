@@ -571,9 +571,6 @@ func (s *Service) buildOnce(ctx context.Context, c identity.Caller, id uuid.UUID
 	if s.options.PublishDir == "" {
 		return *report, "", apperr.Conflict("sites_off", "Public sites are off on this instance.")
 	}
-	if err := s.requireOwnFolder(); err != nil {
-		return *report, "", err
-	}
 	v, number, began, err := s.startBuild(ctx, id)
 	report.began = began
 	if err != nil {

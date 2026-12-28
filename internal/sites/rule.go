@@ -237,7 +237,7 @@ func (s *Service) enforceReleased(ctx context.Context, m outbox.Message) error {
 // for someone to fix a build: a site that cannot be built again in time is taken down whole. The
 // links and the look at every site come first, because they are short.
 func (s *Service) Enforce(ctx context.Context) error {
-	failed := []error{s.enforceLinks(ctx), s.removeOrphanSites(ctx)}
+	failed := []error{s.markFolders(ctx), s.enforceLinks(ctx), s.removeOrphanSites(ctx)}
 	// Also those without a live build: a first build may be on its way.
 	rows, err := s.pool.Query(ctx, `SELECT id FROM public_sites ORDER BY id`)
 	if err != nil {

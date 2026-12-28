@@ -24,7 +24,7 @@ Wave G, spec 014.
 - **DAT-139** · built · `export_policy`, `space_pdf_design`.
 - **DAT-140** · built · `import_runs`, `import_items`. An item ties a source to the page it made, so Undo can work. A former author has no user row, so the model needs a place for that name (GAP-029).
 - **DAT-141** · built · A bundle is a zip with `manifest.json`, a SHA-256 per file, and a detached signature. It holds no passwords, sessions, tokens, audit events or view data.
-- **DAT-142** · built · `public_sites`, `public_site_pages`, `public_site_builds`, `public_links` (with a token of 128 random bits). A built site is a copy outside every rule, so what goes in is decided by PRM-096 to PRM-099.
+- **DAT-142** · built · `public_sites`, `public_site_pages`, `public_site_builds`, `public_links` (with a token of 128 random bits), and `public_folders`, which knows the folders this installation made after their rows are gone. A built site is a copy outside every rule, so what goes in is decided by PRM-096 to PRM-099.
 
 ## 6.4 Analytics
 
