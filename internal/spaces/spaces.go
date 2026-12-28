@@ -489,40 +489,62 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 	return record(ctx, tx, c, "space.restored", sp, nil)
 }
 
-// trashedUnder locks a space until tx ends and says whether it is in the trash under an item. A space does
-// not name its item: it is the newest one of the space.
+// holdAlone locks a space until tx ends. It is a statement of its own, so what follows sees what a restore or
+// an upload that held the space has made of it. The lock is the one the delete of the space takes, so nothing
+// comes in after it.
+func holdAlone(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE", id)
+	return err
+}
+
+// trashedUnder says whether a space that tx holds is in the trash under an item. A space does not name its
+// item: it is the newest one of the space.
 func trashedUnder(ctx context.Context, tx pgx.Tx, it trash.Item) (bool, error) {
-	// A statement of its own, so what follows sees what a restore or an upload that held the space has
-	// made of it. The lock is the one the delete of the space takes, so nothing comes in after it.
-	if _, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE", it.ObjectID); err != nil {
+	var trashed bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM spaces WHERE id = $1 AND status = 'trashed')", it.ObjectID).Scan(&trashed)
+	if err != nil || !trashed {
 		return false, err
 	}
-	var under bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM spaces WHERE id = $1 AND status = 'trashed')
-		AND NOT EXISTS (SELECT 1 FROM trash_items WHERE object_type = 'space' AND object_id = $1 AND id > $2)`, it.ObjectID, it.ID).Scan(&under)
-	return under, err
+	return trash.IsNewest(ctx, tx, it)
 }
 
 // Purge implements trash.Handler. A space that is not in the trash under this item stays as it is.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
+	if err := holdAlone(ctx, tx, it.ObjectID); err != nil {
+		return err
+	}
 	if under, err := trashedUnder(ctx, tx, it); err != nil || !under {
 		return err
 	}
-	sp, err := load(ctx, tx, it.ObjectID)
+	return s.remove(ctx, tx, c, it.ObjectID)
+}
+
+// RemoveIn deletes a space for good inside tx, past the trash. The caller has checked who may, and that the
+// space holds no signed record.
+func (s *Service) RemoveIn(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) error {
+	if err := holdAlone(ctx, tx, id); err != nil {
+		return err
+	}
+	return s.remove(ctx, tx, c, id)
+}
+
+// remove deletes a space that tx holds alone, and what hangs from it.
+func (s *Service) remove(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) error {
+	sp, err := load(ctx, tx, id)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO storage_deletions (object_key)
 		SELECT v.object_key FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
-		WHERE a.space_id = $1 ON CONFLICT DO NOTHING`, it.ObjectID); err != nil {
+		WHERE a.space_id = $1 ON CONFLICT DO NOTHING`, id); err != nil {
 		return err
 	}
 	if s.beforePurge != nil {
-		if err := s.beforePurge(ctx, tx, it.ObjectID); err != nil {
+		if err := s.beforePurge(ctx, tx, id); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM spaces WHERE id = $1", it.ObjectID); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM spaces WHERE id = $1", id); err != nil {
 		return err
 	}
 	return record(ctx, tx, c, "space.purged", sp, map[string]any{"name": sp.Name})

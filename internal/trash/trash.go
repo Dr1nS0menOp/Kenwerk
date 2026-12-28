@@ -63,6 +63,14 @@ func PutInSpace(ctx context.Context, tx pgx.Tx, id, spaceID uuid.UUID) error {
 	return err
 }
 
+// IsNewest says, inside tx, whether the object of an item has no item that came later.
+func IsNewest(ctx context.Context, tx pgx.Tx, it Item) (bool, error) {
+	var newest bool
+	err := tx.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM trash_items WHERE object_type = $1 AND object_id = $2 AND id > $3)",
+		it.ObjectType, it.ObjectID, it.ID).Scan(&newest)
+	return newest, err
+}
+
 const columns = "id, space_id, object_type, object_id, title, deleted_by, deleted_at, purge_after"
 
 func scan(r pgx.Row) (Item, error) {
