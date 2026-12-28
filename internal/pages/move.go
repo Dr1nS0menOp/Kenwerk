@@ -182,16 +182,12 @@ func refuseTrashLeftBehind(ctx context.Context, tx pgx.Tx, pageIDs []uuid.UUID, 
 }
 
 // moveToSpace moves a whole branch to another space. Someone who cannot see all of
-// a branch cannot change who reads it (spec 011, D13).
+// a branch cannot change who reads it (spec 011, D13). The caller holds both trees, and read the page and
+// checked the right to move it out after that.
 func (s *Service) moveToSpace(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, in MoveInput) (Page, error) {
 	target := *in.SpaceID
-	if err := lockSpaces(ctx, tx, p.SpaceID, target); err != nil {
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, permissions.CreatePermission(p.Kind), uuid.Nil); err != nil {
 		return Page{}, err
-	}
-	for _, action := range []string{permissions.PageMoveOut, permissions.CreatePermission(p.Kind)} {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, action, uuid.Nil); err != nil {
-			return Page{}, err
-		}
 	}
 	home, err := isHomePage(ctx, tx, p)
 	if err != nil {
@@ -455,14 +451,8 @@ func (s *Service) SortChildren(ctx context.Context, c identity.Caller, id uuid.U
 		return apperr.Invalid("Pages sort by title, created or changed.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := load(ctx, tx, id)
+		p, err := s.holdInTree(ctx, tx, c, id, permissions.PageEdit)
 		if err != nil {
-			return err
-		}
-		if err := lockTree(ctx, tx, p.SpaceID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE pages SET position = o.ord FROM (
