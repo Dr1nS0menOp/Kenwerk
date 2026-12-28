@@ -247,6 +247,7 @@
     "tab_visited": "Visited",
     "tab_worked": "Worked on",
     "tab_drafts": "Drafts",
+    "noneFit": "No page fits this filter.",
     "empty_visited": "Pages you visit will show here.",
     "empty_worked": "Pages you publish will show here.",
     "empty_drafts": "Your unpublished work will show here.",
