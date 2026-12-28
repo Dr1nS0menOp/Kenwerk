@@ -80,15 +80,35 @@ func (s *Service) merge(r row, secrets opened) Values {
 	s.mergeProvider(&v, r, secrets.clientSecret)
 	s.mergeHelpers(&v, r, secrets)
 	s.mergeOfficeEditor(&v, r)
-	env := s.o.Environment
-	v.DrawingOrigin, v.MetricsToken = r.drawing.URL, secrets.metricsToken
-	if s.locked(PartDrawing) != nil {
-		v.DrawingOrigin = env.DrawingOrigin()
-	}
+	s.mergeDrawing(&v, r)
+	v.MetricsToken = secrets.metricsToken
 	if s.locked(PartMetrics) != nil {
-		v.MetricsToken = env.MetricsToken
+		v.MetricsToken = s.o.Environment.MetricsToken
 	}
 	return v
+}
+
+// mergeDrawing puts the drawing service in force. A stored address is held to the same rule as when
+// it is saved, because the rule, or PUBLIC_URL, can have changed since.
+func (s *Service) mergeDrawing(v *Values, r row) {
+	if s.locked(PartDrawing) != nil {
+		v.DrawingOrigin = s.o.Environment.DrawingOrigin()
+		return
+	}
+	origin, err := s.checkDrawing(r.drawing.URL)
+	if err != nil {
+		s.warnNotUsed(PartDrawing)
+		return
+	}
+	v.DrawingOrigin = origin
+}
+
+// warnNotUsed logs that a stored part is off. It names the part and never its value; the
+// administration shows why.
+func (s *Service) warnNotUsed(part string) {
+	if s.o.Log != nil {
+		s.o.Log.Warn("a stored connection is not used: its address does not meet the rules; save it again in the administration", "part", part)
+	}
 }
 
 func (s *Service) mergeProvider(v *Values, r row, secret string) {

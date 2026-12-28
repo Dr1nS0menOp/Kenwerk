@@ -1507,7 +1507,19 @@ mutate "an editor removes an old version" internal/attachments/versions.go \
 mutate "the drawing service shares our origin" internal/config/config.go \
   's.replace("if public != nil && strings.EqualFold(u.Scheme, public.Scheme)", "if false && strings.EqualFold(u.Scheme, public.Scheme)")' ./internal/config/ -run TestTheDrawingServiceIsOptionalAndNeverOurOwnOrigin
 mutate "an address of a framed service is no host name" internal/config/origin.go \
-  's.replace("!plainHost.MatchString(host)", "host == \"\"")' ./internal/connections -run TestADrawingServiceFollowsTheRuleOfTheEnvironment
+  's.replace("!isPlainHost(plain)", "plain.Host == \"\"")' ./internal/connections -run TestADrawingServiceFollowsTheRuleOfTheEnvironment
+mutate "the port of a framed service is written in any way" internal/config/origin.go \
+  's.replace("ReplaceAllString(host, \":$1\")", "ReplaceAllString(host, \"$0\")")' ./internal/config -run TestTheUsualPortMakesNoOtherOrigin
+mutate "the port of a framed service has any number" internal/config/origin.go \
+  's.replace("strconv.ParseUint(port, 10, 16)", "strconv.ParseUint(port, 10, 32)")' ./internal/config -run TestAnAddressThatIsNoPlainOriginIsRefused
+mutate "the number of a framed service is written in any way" internal/config/origin.go \
+  's.replace("if !numberLabel.MatchString(origin.Hostname()) {", "if true {")' ./internal/config -run TestAnAddressThatIsNoPlainOriginIsRefused
+mutate "the name of a framed service has any length" internal/config/origin.go \
+  's.replace(" || len(origin.Hostname()) > maxHostLength {", " {")' ./internal/config -run TestAnAddressThatIsNoPlainOriginIsRefused
+mutate "a stored drawing service is used without a check" internal/connections/reload.go \
+  's.replace("origin, err := s.checkDrawing(r.drawing.URL)", "origin, err := r.drawing.URL, error(nil)")' ./internal/connections -run TestAStoredAddressThatNoLongerMeetsTheRulesIsNotUsed
+mutate "a stored office editor is used without a check" internal/connections/officeeditor.go \
+  's.replace("public, err := s.checkEditorPublicURL(editor.PublicURL)", "public, err := editor.PublicURL, error(nil)")' ./internal/connections -run TestAStoredAddressThatNoLongerMeetsTheRulesIsNotUsed
 mutate "an address of a framed service holds a path or a password" internal/config/origin.go \
   's.replace(" || namesMoreThanOrigin(u) {", " {")' ./internal/connections -run TestADrawingServiceFollowsTheRuleOfTheEnvironment
 mutate "the usual port makes another origin" internal/config/origin.go \
@@ -1859,9 +1871,11 @@ mutate "the office editor shares Kenwerk's host on another port" internal/config
 mutate "the office editor goes over plain http beside a site with https" internal/config/officeeditor.go \
   's.replace("if public.Scheme == \"https\"", "if public.Scheme == \"never\"")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
 mutate "an office editor in Compose takes a typed address" internal/connections/officeeditor.go \
-  's.replace("if address != \"\" {", "if false {")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+  's.replace("if address != \"\" \x26\x26 address != composeEditorURL {", "if false {")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+mutate "fields without an engine turn the office editor off" internal/connections/officeeditor.go \
+  's.replace("if ch == (OfficeEditorChange{}) {", "if ch.Engine == \"\" {")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
 mutate "a typed address of the office editor does not count as typed" internal/connections/officeeditor.go \
-  's.replace("v.OfficeEditorTyped = r.officeEditor.Placement == PlacementServer", "v.OfficeEditorTyped = false")' $app -run TestTheOfficeEditorIsUsedByEveryNodeWithoutARestart
+  's.replace("v.OfficeEditorTyped = editor.Placement == PlacementServer", "v.OfficeEditorTyped = false")' $app -run TestTheOfficeEditorIsUsedByEveryNodeWithoutARestart
 mutate "an office editor of an unknown engine is saved" internal/connections/officeeditor.go \
   's.replace("if ch.Engine != EngineCollabora {", "if false {")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
 mutate "an office editor at an unknown placement is saved" internal/connections/officeeditor.go \

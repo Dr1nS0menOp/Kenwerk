@@ -35,7 +35,8 @@ interface ConnectionsView {
   identity_provider: Origin & ProviderFields & { client_secret_set: boolean };
   pdf: Origin & { url: string; password_set: boolean };
   office: Origin & { converter: OfficeConverter | ''; url: string; password_set: boolean };
-  drawing: Origin & { url: string };
+  /** `problem` says why a stored address is not used; empty when it is. */
+  drawing: Origin & { url: string; problem: string };
   metrics: Origin & { token_set: boolean };
   updated_at: string | null;
 }
@@ -248,6 +249,11 @@ function DrawingPart({ view, isSystem }: { view: ConnectionsView; isSystem: bool
           <Field label={t('connections.address')} help={t('connections.drawingHelp')}>
             <input type="url" value={form.url} onChange={(e) => set({ url: e.target.value })} />
           </Field>
+          {view.drawing.problem && (
+            <Notice kind="warning" title={t('connections.drawingNotUsedTitle')}>
+              {view.drawing.problem}
+            </Notice>
+          )}
           {redirectsElsewhere(form.url) && (
             <Notice kind="warning" title={t('connections.drawingRedirectsTitle')}>
               {t('connections.drawingRedirects')}

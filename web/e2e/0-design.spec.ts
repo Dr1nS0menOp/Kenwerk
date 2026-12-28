@@ -937,7 +937,7 @@ test.describe('the look of every kind of screen', () => {
       locked: { setting: 'KENWERK_PDF_URL', source: 'environment' },
     },
     office: { url: '', source: 'none', locked: null },
-    drawing: { url: 'https://draw.example.com', source: 'database', locked: null },
+    drawing: { url: 'https://draw.example.com', problem: '', source: 'database', locked: null },
     metrics: { token_set: true, source: 'database', locked: null },
     updated_at: null,
   };

@@ -11,6 +11,7 @@ package connections
 
 import (
 	"context"
+	"log/slog"
 	"net/url"
 	"sync"
 	"sync/atomic"
@@ -126,6 +127,8 @@ type OfficeView struct {
 type AddressView struct {
 	Address
 	Origin
+	// Problem says why the stored address is not used; empty when it is.
+	Problem string `json:"problem"`
 }
 
 // MetricsView is the metrics token in force.
@@ -217,6 +220,8 @@ type Options struct {
 	Locks       map[string]*settings.Lock
 	// Apply receives the values in force on this node each time they change.
 	Apply func(Values)
+	// Log says which stored part is not used.
+	Log *slog.Logger
 }
 
 // Service keeps the connections of the installation.
@@ -281,12 +286,11 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	env := s.o.Environment
 	v := View{
 		IdentityProvider: s.providerView(r),
 		PDF:              s.pdfView(r),
 		Office:           s.officeView(r),
-		Drawing:          s.addressView(PartDrawing, r.drawing, env.DrawingOrigin()),
+		Drawing:          s.drawingView(r),
 		Metrics:          s.metricsView(r),
 		OfficeEditor:     s.officeEditorView(r),
 	}
@@ -326,11 +330,20 @@ func (s *Service) officeView(r row) OfficeView {
 	return OfficeView{OfficeHelper: helper, Origin: s.origin(PartOffice, true)}
 }
 
-func (s *Service) addressView(part string, stored Address, environment string) AddressView {
-	if s.locked(part) == nil {
-		return AddressView{Address: stored, Origin: s.origin(part, stored.URL != "")}
+func (s *Service) drawingView(r row) AddressView {
+	if s.locked(PartDrawing) == nil {
+		_, err := s.checkDrawing(r.drawing.URL)
+		return AddressView{Address: r.drawing, Origin: s.origin(PartDrawing, r.drawing.URL != ""), Problem: problemOf(err)}
 	}
-	return AddressView{Address: Address{URL: environment}, Origin: s.origin(part, true)}
+	return AddressView{Address: Address{URL: s.o.Environment.DrawingOrigin()}, Origin: s.origin(PartDrawing, true)}
+}
+
+// problemOf is why a stored part is not used, in the words a change that is refused gets.
+func problemOf(err error) string {
+	if refused, ok := apperr.As(err); ok {
+		return refused.Message
+	}
+	return ""
 }
 
 func (s *Service) metricsView(r row) MetricsView {

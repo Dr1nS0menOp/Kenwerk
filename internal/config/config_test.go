@@ -368,13 +368,16 @@ func TestTheDrawingServiceIsOptionalAndNeverOurOwnOrigin(t *testing.T) {
 
 func TestAPlainOriginIsWrittenAsABrowserDoes(t *testing.T) {
 	for address, want := range map[string]string{
-		"https://Draw.Example.com/":       "https://draw.example.com",
-		"https://draw.example.com:443":    "https://draw.example.com",
-		"http://draw.example.com:80":      "http://draw.example.com",
-		"http://draw.example.com:443":     "http://draw.example.com:443",
-		"http://draw_io:8080":             "http://draw_io:8080",
-		"http://192.0.2.7:8080":           "http://192.0.2.7:8080",
-		"https://xn--mnchen-3ya.example/": "https://xn--mnchen-3ya.example",
+		"https://Draw.Example.com/":                              "https://draw.example.com",
+		"https://draw.example.com:443":                           "https://draw.example.com",
+		"http://draw.example.com:80":                             "http://draw.example.com",
+		"http://draw.example.com:443":                            "http://draw.example.com:443",
+		"http://draw_io:8080":                                    "http://draw_io:8080",
+		"http://192.0.2.7:8080":                                  "http://192.0.2.7:8080",
+		"https://draw.example.com:65535":                         "https://draw.example.com:65535",
+		"https://7.draw2.example":                                "https://7.draw2.example",
+		"https://" + strings.Repeat("a.", maxHostLength/2) + "a": "https://" + strings.Repeat("a.", maxHostLength/2) + "a",
+		"https://xn--mnchen-3ya.example/":                        "https://xn--mnchen-3ya.example",
 	} {
 		if got, err := parsePlainOrigin(address); err != nil || got.String() != want {
 			t.Errorf("%s: want %s, got %v %v", address, want, got, err)
@@ -386,7 +389,10 @@ func TestAnAddressThatIsNoPlainOriginIsRefused(t *testing.T) {
 	for _, address := range []string{"", "draw.example.com", "//draw.example.com", "ftp://draw.example.com", "https://", "https://:443",
 		"https://draw.example.com/path", "https://draw.example.com?", "https://draw.example.com?a=1", "https://draw.example.com#a",
 		"https://user:pw@draw.example.com", "https://draw!.example.com", "https://draw.example.com.", "https://-draw.example.com",
-		"https://draw.example.com:", "https://draw.example.com:123456", "https://[2001:db8::7]", "https://münchen.example"} {
+		"https://draw.example.com:", "https://draw.example.com:123456", "https://[2001:db8::7]", "https://münchen.example",
+		"https://draw.example.com:0", "https://draw.example.com:65536",
+		"http://192.0.2", "http://192.0.2.007", "http://3221225991", "http://192.0.2.0x7",
+		"https://" + strings.Repeat("a.", maxHostLength/2) + "aa"} {
 		if got, err := parsePlainOrigin(address); err == nil {
 			t.Errorf("%q was read as %s", address, got)
 		}
@@ -395,9 +401,12 @@ func TestAnAddressThatIsNoPlainOriginIsRefused(t *testing.T) {
 
 func TestTheUsualPortMakesNoOtherOrigin(t *testing.T) {
 	for public, address := range map[string]string{
-		"https://wiki.example.com":     "https://wiki.example.com:443",
-		"https://wiki.example.com:443": "https://wiki.example.com",
-		"http://wiki.example.com:80":   "http://wiki.example.com",
+		"https://wiki.example.com":      "https://wiki.example.com:443",
+		"https://wiki.example.com:443":  "https://wiki.example.com",
+		"http://wiki.example.com:80":    "http://wiki.example.com",
+		"http://wiki.example.com":       "http://wiki.example.com:080",
+		"https://wiki.example.com:0443": "https://wiki.example.com",
+		"https://wiki.example.com:8443": "https://wiki.example.com:08443",
 	} {
 		own, err := url.Parse(public)
 		if err != nil {
