@@ -339,6 +339,10 @@ func (s *Service) start(ctx context.Context, tx pgx.Tx, c identity.Caller, in st
 	if _, err := permissions.CopyWriterGrants(ctx, tx, existing.ID, draft.ID); err != nil {
 		return out, err
 	}
+	// Again, as the copy can have waited for a change that took these rights away.
+	if err := s.requireStartRights(ctx, tx, c, in.SpaceID); err != nil {
+		return out, err
+	}
 	// A page that was a twin of an ended pair, such as a start undone, is this pair's now: linking
 	// the old draft space again could not bring its page pair back, as the space is not empty.
 	sources := make([]uuid.UUID, len(plan.copies))

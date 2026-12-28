@@ -5294,6 +5294,14 @@ mutate "a start holds the pages before their space" internal/pages/start_copy.go
   's.replace("\tif err := lockTree(ctx, tx, spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAStartAndAWriteInItsSpaceBothEnd$'
 mutate "a start locks its space again after the pages" internal/publishing/start.go \
   's.replace("\t// The new space gives the old one", "\tif err := spaces.LockForPairing(ctx, tx, draft.ID, existing.ID); err != nil {\n\t\treturn out, err\n\t}\n\t// The new space gives the old one")' $app -run '^TestAStartAndAWriteInItsSpaceBothEnd$'
+mutate "a start copies the rights while they change" internal/permissions/start.go \
+  's.replace("\tif err := holdRights(ctx, tx, from); err != nil {\n\t\treturn 0, err\n\t}\n", "")' $app -run '^TestAStartWaitsForAChangeOfRightsThatIsUnderWay$'
+mutate "a start does not wait for a change of a role" internal/permissions/start.go \
+  's.replace("ORDER BY a.ctid FOR SHARE`", "ORDER BY a.ctid FOR SHARE OF a`")' $app -run '^TestAStartWaitsForAChangeOfRightsThatIsUnderWay$'
+mutate "a start makes a role while it holds the rights" internal/permissions/start.go \
+  's.replace("replaceAssignments(ctx, tx, \x26to, sub, h.roles)", "func() error {\n\t\t\t_, err := tx.Exec(ctx, \"SELECT rbac_set_exact($1, $2, $3, $4::text[])\", to, sub.Type, sub.ID, h.perms)\n\t\t\treturn err\n\t\t}()")' $app -run '^TestAStartAndAChangeOfRightsThatMakesARoleBothEnd$'
+mutate "a start goes on for an administrator who was removed" internal/publishing/start.go \
+  's.replace(/(\t\/\/ Again, as the copy can have waited[^\n]*\n)[^]*?\n\t}\n/, "$1")' $app -run '^TestAStartByAnAdministratorWhoIsRemovedMeanwhileIsRefused$'
 mutate "a file moves to a page that it does not hold" internal/attachments/locks.go \
   's.replace("return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID}, pageIn{target, spaceID})", "return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID})")' $app -run '^TestAFileMoveAndThePurgeOfItsNewPageBothEnd$'
 mutate "a file that moves takes its own page first" internal/attachments/locks.go \
