@@ -59,33 +59,42 @@ func (a *oauthApp) publishedCodeForm(code, redirect string) url.Values {
 	return form
 }
 
+// tokensThatRead exchanges form for tokens that hold content:read alone.
+func (e *env) tokensThatRead(why string, form url.Values) (access, refresh string) {
+	e.t.Helper()
+	status, tokens := e.exchange(form)
+	if status != http.StatusOK || tokens["scope"] != "content:read" {
+		e.t.Fatalf("%s: %d %v", why, status, tokens)
+	}
+	return tokens["access_token"].(string), tokens["refresh_token"].(string)
+}
+
+// callsAsAReader calls /mcp with a token that only reads: it sees the tools that read, and one that writes is refused.
+func (e *env) callsAsAReader(why, access string) {
+	e.t.Helper()
+	if status, out := e.mcpStatus(access); status != http.StatusOK || !strings.Contains(out, "get_page") || strings.Contains(out, "delete_page") {
+		e.t.Fatalf("/mcp %s: %d %s", why, status, out)
+	}
+	if refused := e.toolCall(access, "update_page"); refused.status != http.StatusForbidden {
+		e.t.Fatalf("a tool that writes, whose switch is off, %s: %+v", why, refused)
+	}
+}
+
 func TestAPublishedAppConnectsCallsRefreshesAndEnds(t *testing.T) {
 	e := newEnv(t)
 	person := e.user("person@example.com", identity.PermUseProduct)
 	app := e.publishedApp()
 
 	code := app.publishedCode(person, "content:read")
-	status, tokens := e.exchange(app.publishedCodeForm(code, publishedRedirect))
-	if status != http.StatusOK || tokens["scope"] != "content:read" {
-		t.Fatalf("the exchange of the code: %d %v", status, tokens)
-	}
-	access, refresh := tokens["access_token"].(string), tokens["refresh_token"].(string)
-	if status, out := e.mcpStatus(access); status != http.StatusOK || !strings.Contains(out, "get_page") || strings.Contains(out, "delete_page") {
-		t.Fatalf("/mcp with reading alone: %d %s", status, out)
-	}
-	if refused := e.toolCall(access, "update_page"); refused.status != http.StatusForbidden {
-		t.Fatalf("a tool that writes, whose switch is off: %+v", refused)
-	}
+	access, refresh := e.tokensThatRead("the exchange of the code", app.publishedCodeForm(code, publishedRedirect))
+	e.callsAsAReader("after the exchange", access)
 
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {app.clientID}}
-	status, fresh := e.exchange(form)
-	if status != http.StatusOK || fresh["scope"] != "content:read" || fresh["refresh_token"] == refresh {
-		t.Fatalf("a refresh: %d %v", status, fresh)
+	access, fresh := e.tokensThatRead("a refresh", form)
+	if fresh == refresh {
+		t.Fatal("a refresh gives the same refresh token again")
 	}
-	access, refresh = fresh["access_token"].(string), fresh["refresh_token"].(string)
-	if status, out := e.mcpStatus(access); status != http.StatusOK {
-		t.Fatalf("/mcp after the refresh: %d %s", status, out)
-	}
+	e.callsAsAReader("after the refresh", access)
 
 	grants := person.ok("GET", "/api/v1/me/connected-apps", nil)["grants"].([]any)
 	if len(grants) != 1 || grants[0].(map[string]any)["client_name"] != "Claude Code" {
@@ -95,7 +104,7 @@ func TestAPublishedAppConnectsCallsRefreshesAndEnds(t *testing.T) {
 	if status, _ := e.mcpStatus(access); status != http.StatusUnauthorized {
 		t.Fatalf("/mcp after the end of the connection: %d", status)
 	}
-	form.Set("refresh_token", refresh)
+	form.Set("refresh_token", fresh)
 	if status, out := e.exchange(form); status != http.StatusBadRequest || out["error"] != "invalid_grant" {
 		t.Fatalf("a refresh after the end of the connection: %d %v", status, out)
 	}
