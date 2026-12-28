@@ -169,6 +169,40 @@ func TestAFileThatUnpacksToTooMuchIsNotReadToItsEnd(t *testing.T) {
 	}
 }
 
+// measured counts the bytes read from a file.
+type measured struct {
+	io.ReaderAt
+	read int
+}
+
+func (m *measured) ReadAt(p []byte, offset int64) (int, error) {
+	n, err := m.ReaderAt.ReadAt(p, offset)
+	m.read += n
+	return n, err
+}
+
+// The list of parts takes several times its size in memory once it is read, so a file with far too many
+// parts is refused before that.
+func TestTheListOfTooManyPartsIsNotReadToItsEnd(t *testing.T) {
+	many := []part{{"word/document.xml", "<d/>"}}
+	for i := range 60_000 {
+		many = append(many, part{fmt.Sprintf("word/%d.xml", i), ""})
+	}
+	raw := pack(t, many...)
+	for name, read := range map[string]func(file io.ReaderAt, size int64) error{
+		"Check": func(file io.ReaderAt, size int64) error { return Check("a.docx", file, size) },
+		"Words": func(file io.ReaderAt, size int64) error { _, err := Words("a.docx", file, size); return err },
+	} {
+		file := &measured{ReaderAt: bytes.NewReader(raw)}
+		if err := read(file, int64(len(raw))); !errors.Is(err, ErrTooMuch) {
+			t.Errorf("%s: %v, want ErrTooMuch", name, err)
+		}
+		if file.read > 512<<10 {
+			t.Errorf("%s read %d of %d bytes", name, file.read, len(raw))
+		}
+	}
+}
+
 func TestWordsStopAtTheirLimitOnAWholeCharacter(t *testing.T) {
 	text := "x" + strings.Repeat("é", maxWordsBytes)
 	got, err := words("a.docx", pack(t, part{"word/document.xml", "<w:t>" + text + "</w:t>"}))

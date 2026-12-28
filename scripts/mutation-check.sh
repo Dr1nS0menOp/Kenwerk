@@ -8787,6 +8787,10 @@ mutate "a save takes the page after the file" internal/attachments/office.go \
 # The test makes its files as large as the limit, so the limit itself stays and its use goes too far.
 mutate "an archive is read without a limit" internal/officefile/words.go \
   's.replace("N: r.budget + 1}", "N: 4 * maxUnpackedBytes}")' $officefiles -run '^TestAFileThatUnpacksToTooMuchIsNotReadToItsEnd$'
+mutate "a check of an office file reads the whole list of parts" internal/officefile/officefile.go \
+  's.replace("ziplist.NewReader(file, size, maxParts)", "zip.NewReader(file, size)")' $officefiles -run '^TestTheListOfTooManyPartsIsNotReadToItsEnd$'
+mutate "the words of an office file take the whole list of parts" internal/officefile/words.go \
+  's.replace("ziplist.NewReader(file, size, maxParts)", "zip.NewReader(file, size)")' $officefiles -run '^TestTheListOfTooManyPartsIsNotReadToItsEnd$'
 mutate "a saved block holds a board" internal/savedblocks/savedblocks.go \
   's.replace("document.NormalizeText(raw)", "document.Normalize(raw)")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a board of any size is read" internal/document/board.go \
