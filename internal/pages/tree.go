@@ -56,21 +56,23 @@ type MoveInput struct {
 func (s *Service) Move(ctx context.Context, c identity.Caller, id uuid.UUID, in MoveInput) (Page, error) {
 	var out Page
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		before, err := load(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		target, action := before.SpaceID, permissions.PageEdit
+		if in.SpaceID != nil && *in.SpaceID != before.SpaceID {
+			target, action = *in.SpaceID, permissions.PageMoveOut
+		}
+		p, err := s.holdInTrees(ctx, tx, c, before, target, action)
 		if err != nil {
 			return err
 		}
 		if p.Kind == KindPost && in.ParentID != nil {
 			return apperr.Invalid("A blog post has no place in the tree.")
 		}
-		if in.SpaceID != nil && *in.SpaceID != p.SpaceID {
+		if target != p.SpaceID {
 			out, err = s.moveToSpace(ctx, tx, c, p, in)
-			return err
-		}
-		if err := lockTree(ctx, tx, p.SpaceID); err != nil {
-			return err
-		}
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
 			return err
 		}
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.CreatePermission(p.Kind), uuid.Nil); err != nil {
@@ -224,25 +226,27 @@ type copyPlan struct {
 func (s *Service) Copy(ctx context.Context, c identity.Caller, id uuid.UUID, in CopyInput) (Page, error) {
 	var out Page
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		before, err := load(ctx, tx, id)
 		if err != nil {
 			return err
 		}
+		// Whether the page is there comes before what the person may do in the target.
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
 			return err
 		}
-		plan := copyPlan{CopyInput: in, spaceID: p.SpaceID}
+		plan := copyPlan{CopyInput: in, spaceID: before.SpaceID}
 		if in.SpaceID != nil {
 			plan.spaceID = *in.SpaceID
 		}
-		if err := s.perms.RequireSpace(ctx, tx, c.UserID, plan.spaceID, permissions.CreatePermission(p.Kind)); err != nil {
+		if err := s.perms.RequireSpace(ctx, tx, c.UserID, plan.spaceID, permissions.CreatePermission(before.Kind)); err != nil {
+			return err
+		}
+		p, err := s.holdInTrees(ctx, tx, c, before, plan.spaceID, permissions.ActionPageView)
+		if err != nil {
 			return err
 		}
 		if p.CurrentVersion == 0 {
 			return apperr.Conflict("not_published", "Publish the page before copying it.")
-		}
-		if err := lockSpaces(ctx, tx, p.SpaceID, plan.spaceID); err != nil {
-			return err
 		}
 		if in.ParentID != nil {
 			if err := s.checkParent(ctx, tx, c, placement{spaceID: plan.spaceID, parent: *in.ParentID, kind: p.Kind}); err != nil {
@@ -409,15 +413,24 @@ func (s *Service) holdInTree(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 	if err != nil {
 		return Page{}, err
 	}
-	if err := lockTree(ctx, tx, before.SpaceID); err != nil {
+	return s.holdInTrees(ctx, tx, c, before, before.SpaceID, action)
+}
+
+// holdInTrees is holdInTree for a page that was read before, and locks the tree of the space other with it.
+func (s *Service) holdInTrees(ctx context.Context, tx pgx.Tx, c identity.Caller, before Page, other uuid.UUID, action string) (Page, error) {
+	// Without the right nobody waits for a tree, or makes others wait for it.
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, before.ID, action, uuid.Nil); err != nil {
 		return Page{}, err
 	}
-	p, err := load(ctx, tx, id)
+	if err := lockSpaces(ctx, tx, before.SpaceID, other); err != nil {
+		return Page{}, err
+	}
+	p, err := load(ctx, tx, before.ID)
 	if err != nil {
 		return Page{}, err
 	}
-	// The rights come first: the conflict tells that the page is there.
-	if err := s.perms.RequirePage(ctx, tx, c.UserID, id, action, uuid.Nil); err != nil {
+	// The rights as they are now come before the conflict, which tells that the page is there.
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, action, uuid.Nil); err != nil {
 		return Page{}, err
 	}
 	if p.SpaceID != before.SpaceID {

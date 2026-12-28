@@ -173,7 +173,7 @@ func (s *Service) Followed(ctx context.Context, c identity.Caller, id uuid.UUID)
 }
 
 // Follow starts the page a placeholder asks for, below the page it stands on, or returns
-// the page it already became. The row is locked, so two people get one page.
+// the page it already became.
 func (s *Service) Follow(ctx context.Context, c identity.Caller, source uuid.UUID, title string) (uuid.UUID, error) {
 	title = strings.TrimSpace(title)
 	var out uuid.UUID
@@ -181,11 +181,7 @@ func (s *Service) Follow(ctx context.Context, c identity.Caller, source uuid.UUI
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, source, permissions.ActionPageView, uuid.Nil); err != nil {
 			return err
 		}
-		var target *uuid.UUID
-		err := tx.QueryRow(ctx, "SELECT target_id FROM page_placeholders WHERE source_id = $1 AND title = $2 FOR UPDATE", source, title).Scan(&target)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.NotFound()
-		}
+		target, err := startedFrom(ctx, tx, source, title, "")
 		if err != nil {
 			return err
 		}
@@ -193,25 +189,45 @@ func (s *Service) Follow(ctx context.Context, c identity.Caller, source uuid.UUI
 			out = *target
 			return s.requireStarted(ctx, tx, c, *target)
 		}
-		p, err := load(ctx, tx, source)
-		if err != nil {
-			return err
-		}
-		if err := s.checkParent(ctx, tx, c, placement{spaceID: p.SpaceID, parent: source, kind: KindPage}); err != nil {
-			return err
-		}
-		if err := lockTree(ctx, tx, p.SpaceID); err != nil {
-			return err
-		}
-		started, err := s.insert(ctx, tx, c, newPage{spaceID: p.SpaceID, parent: &source, title: title, author: c.UserID})
-		if err != nil {
-			return err
-		}
-		out = started.ID
-		_, err = tx.Exec(ctx, "UPDATE page_placeholders SET target_id = $3 WHERE source_id = $1 AND title = $2", source, title, started.ID)
+		out, err = s.startFrom(ctx, tx, c, source, title)
 		return err
 	})
 	return out, err
+}
+
+// startFrom makes the page of a placeholder that had none yet. The tree of the space comes before the row of the
+// placeholder, and both are read again after it, so two people get one page.
+func (s *Service) startFrom(ctx context.Context, tx pgx.Tx, c identity.Caller, source uuid.UUID, title string) (uuid.UUID, error) {
+	p, err := s.holdInTree(ctx, tx, c, source, permissions.CreatePermission(KindPage))
+	if err != nil {
+		return uuid.Nil, err
+	}
+	target, err := startedFrom(ctx, tx, source, title, " FOR UPDATE")
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if target != nil {
+		return *target, s.requireStarted(ctx, tx, c, *target)
+	}
+	if err := s.checkParent(ctx, tx, c, placement{spaceID: p.SpaceID, parent: source, kind: KindPage}); err != nil {
+		return uuid.Nil, err
+	}
+	started, err := s.insert(ctx, tx, c, newPage{spaceID: p.SpaceID, parent: &source, title: title, author: c.UserID})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	_, err = tx.Exec(ctx, "UPDATE page_placeholders SET target_id = $3 WHERE source_id = $1 AND title = $2", source, title, started.ID)
+	return started.ID, err
+}
+
+// startedFrom gives the page a placeholder became, or nil. lock is a locking clause for its row, or empty.
+func startedFrom(ctx context.Context, tx pgx.Tx, source uuid.UUID, title, lock string) (*uuid.UUID, error) {
+	var target *uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT target_id FROM page_placeholders WHERE source_id = $1 AND title = $2"+lock, source, title).Scan(&target)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.NotFound()
+	}
+	return target, err
 }
 
 // requireStarted lets someone through to a page a placeholder became, when they may see it.
