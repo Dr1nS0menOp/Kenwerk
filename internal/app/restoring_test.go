@@ -20,6 +20,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/config"
 	"github.com/kenwerk/kenwerk/internal/db"
+	"github.com/kenwerk/kenwerk/internal/officedocs"
 	"github.com/kenwerk/kenwerk/internal/restore"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
@@ -136,7 +137,8 @@ func TestTheNodesWaitOnlyOnceTheWorkerStopsThem(t *testing.T) {
 	}
 }
 
-// bareApp is an App with only its pools, the pool of renewals and a logger, on the database of tdb.
+// bareApp is an App with only its pools, the pool of renewals, a logger and the office module without
+// an engine, which the heartbeat asks, on the database of tdb.
 func bareApp(t *testing.T, tdb testutil.TestDB) *App {
 	t.Helper()
 	pools, err := db.OpenPools(context.Background(), tdb.URL, db.PoolSizes{Order: 1, Events: 1, Work: 1})
@@ -149,7 +151,8 @@ func bareApp(t *testing.T, tdb testutil.TestDB) *App {
 		t.Fatal(err)
 	}
 	t.Cleanup(renewals.Close)
-	return &App{pool: pools.Of(db.Requests), pools: pools, renewals: renewals, log: slog.New(slog.DiscardHandler)}
+	return &App{pool: pools.Of(db.Requests), pools: pools, renewals: renewals, log: slog.New(slog.DiscardHandler),
+		office: officedocs.NewService(officedocs.Deps{})}
 }
 
 // The calls that say a node lives share the pool of renewals with the heartbeats of jobs, so each

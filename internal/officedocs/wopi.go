@@ -31,7 +31,7 @@ var relayPaths = regexp.MustCompile(`^` + engineRoot + `/(browser/[0-9a-f]+/[A-Z
 
 // WOPI is the adapter of an engine that speaks WOPI, such as Collabora Online.
 type WOPI struct {
-	discoveryAddress string
+	engineAddress string
 	// hostAddress is the address the engine reaches Kenwerk at. The engine signs the address it
 	// calls, and this one is Kenwerk's own: the Host header of a call is never believed.
 	hostAddress string
@@ -46,13 +46,20 @@ type WOPI struct {
 // Both are a scheme and a host.
 func NewWOPI(engine, host *url.URL) *WOPI {
 	return &WOPI{
-		discoveryAddress: originOf(engine) + engineRoot + "/hosting/discovery",
-		hostAddress:      originOf(host),
+		engineAddress: originOf(engine),
+		hostAddress:   originOf(host),
 		client: &http.Client{
 			Transport:     &http.Transport{DisableKeepAlives: true},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
+}
+
+// Through makes the adapter reach its engine with client, which must follow no redirect. It is for
+// an address that was typed in the administration. Call it before the adapter is in use.
+func (w *WOPI) Through(client *http.Client) *WOPI {
+	w.client = client
+	return w
 }
 
 func originOf(u *url.URL) string { return u.Scheme + "://" + u.Host }
@@ -67,7 +74,7 @@ func (w *WOPI) Discover(ctx context.Context) error {
 
 // fetch reads the list of the engine. The caller holds fetching.
 func (w *WOPI) fetch(ctx context.Context) error {
-	d, err := readDiscovery(ctx, w.client, w.discoveryAddress)
+	d, err := readDiscovery(ctx, w.client, w.engineAddress+engineRoot+"/hosting/discovery")
 	if err == nil {
 		w.found.Store(d)
 		return nil

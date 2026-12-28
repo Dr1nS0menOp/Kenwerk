@@ -14,16 +14,17 @@ func TestCapabilitiesSayWhatIsOnAndNothingMore(t *testing.T) {
 		t.Fatalf("a stranger: %d", resp.StatusCode)
 	}
 	got := owner.ok("GET", "/api/v1/system/capabilities", nil)
-	for _, part := range []string{"pdf_export", "office_preview", "drawing", "collaboration"} {
+	for _, part := range []string{"pdf_export", "office_preview", "office_documents", "drawing", "collaboration"} {
 		if got[part] != false {
 			t.Fatalf("%s is not set up, so it must say false: %v", part, got)
 		}
 	}
 	// The four helpers, the four experimental parts of spec 069, publishing of spec 073, guided
 	// templates of spec 074, the security overview of spec 088, the header and footer of spec
-	// 089, the rule cards of spec 091, the virus scanner of spec 111, suggest mode of spec 105, and the
-	// Nextcloud connection and the AI of spec 127, each only a yes or no.
-	if len(got) != 17 {
+	// 089, the rule cards of spec 091, the virus scanner of spec 111, suggest mode of spec 105, the
+	// Nextcloud connection and the AI of spec 127, and the office editor of spec 126, each only a yes
+	// or no.
+	if len(got) != 18 {
 		t.Fatalf("only whether a part is on, never where it runs: %v", got)
 	}
 	for part, on := range got {

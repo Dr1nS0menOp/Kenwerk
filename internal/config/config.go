@@ -43,7 +43,10 @@ type Config struct {
 	HTTPAddr string
 	// WOPIAddr is where the office engine calls Kenwerk to read and save files (spec 126). Load always
 	// sets it; a Config built by hand without it opens no such listener.
-	WOPIAddr           string
+	WOPIAddr string
+	// WOPIURL is the address the office engine reaches that listener at. The engine signs it, so it
+	// must be the one the engine uses. Nil is WOPIAddr.
+	WOPIURL            *url.URL
 	PublicURL          *url.URL
 	InstanceName       string
 	DatabaseURL        string
@@ -521,6 +524,7 @@ func (l *loader) load() Config {
 		c.DrawingURL = drawing
 	}
 	l.officeEditor(&c)
+	c.WOPIURL = l.engineCallsAt()
 
 	switch lvl := strings.ToLower(l.str("LOG_LEVEL", "info")); lvl {
 	case "debug":
