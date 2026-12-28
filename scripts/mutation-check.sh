@@ -2169,7 +2169,7 @@ mutate_web "a save of a board is sent again under its old number" src/components
 mutate_web "an outdated save counts as stored" src/components/whiteboard/session.ts \
   's.replace("|| 0);\n      return \x27again\x27;", "|| 0);\n      this.stored = revision;\n      return \x27settled\x27;")' src/components/whiteboard/session.test.ts
 mutate_web "a lock that ran out writes over what was saved meanwhile" src/components/whiteboard/session.ts \
-  's.replace("const isUnchanged = isSameSave(this.base, { savedAt: taken.saved_at, version: taken.version });", "const isUnchanged = true;")' src/components/whiteboard/session.test.ts
+  's.replace("const isUnchanged = isSameSave(before, { savedAt: taken.saved_at, version: taken.version });", "const isUnchanged = true;")' src/components/whiteboard/session.test.ts
 mutate_web "a restore of a board never saved goes unseen" src/components/whiteboard/session.ts \
   's.replace(" && (one.savedAt !== null || one.version === other.version)", "")' src/components/whiteboard/session.test.ts
 mutate_web "someone else who signed in saves the board" src/components/whiteboard/session.ts \
@@ -2182,6 +2182,14 @@ mutate_web "a tab that closes lets go of unsaved work" src/components/whiteboard
   's.replace("if (!this.hasUnsaved) {\n      this.server.releaseAsLastWords", "if (this.hasUnsaved) {\n      this.server.releaseAsLastWords")' src/components/whiteboard/session.test.ts
 mutate_web "an earlier save goes over theirs while the person chooses" src/components/whiteboard/session.ts \
   's.replace("this.isOver() || this.phaseKind() === \x27choosing\x27 || !this.hasUnsaved", "this.isOver() || !this.hasUnsaved")' src/components/whiteboard/session.test.ts
+mutate_web "a drawing nobody chose counts as made on the newer save" src/components/whiteboard/session.ts \
+  's.replace("this.chosenFrom = before;", "")' src/components/whiteboard/session.test.ts
+mutate_web "a choice nobody makes holds the board for ever" src/components/whiteboard/session.ts \
+  's.replace("this.phaseKind() === \x27choosing\x27 || this.state.saving.kind === \x27refused\x27", "this.state.saving.kind === \x27refused\x27")' src/components/whiteboard/session.test.ts
+mutate_web "taking a lock again waits for ever" src/components/whiteboard/session.ts \
+  's.replace("withinLimit((limit) => this.server.take(limit))", "this.server.take()")' src/components/whiteboard/session.test.ts
+mutate_web "a session that ends by itself forgets the words of an open label" src/components/whiteboard/session.ts \
+  's.replace("await this.listener.onIdle();", "")' src/components/whiteboard/session.test.ts
 mutate_web "what is drawn during a retry of a save waits for the next change" src/components/whiteboard/session.ts \
   's.replace("if (wasFailing && this.unsentSince !== null) this.saveWhenQuiet(this.unsentSince);", "")' src/components/whiteboard/session.test.ts
 mutate_web "the answer to an old lock hides what was saved since" src/components/whiteboard/session.ts \

@@ -125,6 +125,12 @@ export function LossNotice({
           {t('whiteboard.otherPerson')}
         </Notice>
       );
+    case 'forgotten':
+      return (
+        <Notice kind="warning" title={t('whiteboard.lost')} actions={actions}>
+          {t('whiteboard.forgotten')}
+        </Notice>
+      );
   }
 }
 
@@ -133,10 +139,12 @@ export function ChoosingNotice({
   onMine,
   onSaved,
   onDownload,
+  onDownloadSaved,
 }: {
   onMine: () => void;
   onSaved: () => void;
   onDownload: () => void;
+  onDownloadSaved: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -153,6 +161,9 @@ export function ChoosingNotice({
           </button>
           <button type="button" className="ghost" onClick={onDownload}>
             {t('whiteboard.downloadMine')}
+          </button>
+          <button type="button" className="ghost" onClick={onDownloadSaved}>
+            {t('whiteboard.downloadSaved')}
           </button>
         </>
       }
@@ -202,10 +213,13 @@ export function CopyNotice({
 export function RestoreCopyDialog({
   copy,
   onRestore,
+  onDownload,
   onClose,
 }: {
   copy: BoardCopy;
   onRestore: () => void;
+  /** Saves what is on the board now, which the copy would replace. */
+  onDownload: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -216,6 +230,9 @@ export function RestoreCopyDialog({
       <div className="dialog-actions">
         <button type="button" onClick={onClose}>
           {t('common.cancel')}
+        </button>
+        <button type="button" onClick={onDownload}>
+          {t('whiteboard.downloadCurrent')}
         </button>
         <button type="button" className="primary" onClick={onRestore}>
           {t('whiteboard.copyRestore')}

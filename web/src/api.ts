@@ -160,7 +160,8 @@ export const api = {
   poll: <T>(path: string, signal?: AbortSignal) => json<T>({ method: 'GET', path, background: true, signal }),
   /** An answer that is not JSON, such as the drawing of a whiteboard. */
   text: async (path: string, signal?: AbortSignal) => (await send({ method: 'GET', path, signal })).text(),
-  post: <T>(path: string, body?: unknown) => json<T>({ method: 'POST', path, body: body ?? {} }),
+  post: <T>(path: string, body?: unknown, sending: Sending = {}) =>
+    json<T>({ ...sending, method: 'POST', path, body: body ?? {} }),
   put: <T>(path: string, body?: unknown, sending: Sending = {}) =>
     json<T>({ ...sending, method: 'PUT', path, body: body ?? {} }),
   patch: <T>(path: string, body: unknown) => json<T>({ method: 'PATCH', path, body }),

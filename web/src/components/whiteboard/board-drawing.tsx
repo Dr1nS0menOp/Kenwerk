@@ -171,6 +171,7 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
       // It was given up with the rest, so it waits for another visit.
       restored.current = null;
     },
+    onIdle: () => askEditor(),
     onLeft: (session) => void leave(session),
     onEnded: () => {
       if (!isDonePressed.current) toast({ message: t('whiteboard.idle') });
@@ -186,7 +187,11 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   const isAtRisk = phase?.kind === 'lost' || state?.saving.kind === 'signed_out';
   useClosingTab(session, own);
   const { copy, answered } = useOfferedCopies(session, person, page.id);
-  useSaveBeforeReload(() => session?.saveNow() ?? Promise.resolve());
+  useSaveBeforeReload(async () => {
+    // First what is known: the reload waits no longer than the editor may take to answer.
+    await Promise.all([session?.saveNow(), askEditor()]);
+    await session?.saveNow();
+  });
   useEffect(() => {
     // Nothing more goes out by itself, so the browser holds it too.
     if (isAtRisk && session?.hasUnsaved) own.keep(session.newest, session);
@@ -346,6 +351,7 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
           onMine={() => session.keepMine()}
           onSaved={() => session.showSaved()}
           onDownload={download}
+          onDownloadSaved={() => saveDrawing(page.title, phase.saved.diagram)}
         />
       )}
       {copy && isDrawing && (
@@ -356,9 +362,10 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
           onDiscard={() => discardCopy(copy)}
         />
       )}
-      {restoring && isDrawing && (
+      {restoring && isDrawing && session && (
         <RestoreCopyDialog
           copy={restoring}
+          onDownload={() => saveDrawing(page.title, session.newest)}
           onRestore={() => restoreCopy(restoring)}
           onClose={() => setRestoring(null)}
         />

@@ -56,7 +56,10 @@ function setUp(start: Partial<TakenBoard> = {}) {
   const lastSaves: BoardSave[] = [];
   const lastReleases: string[] = [];
   const server: BoardServer = {
-    take: () => takes.call(undefined),
+    take: (limit) => {
+      if (limit) limits.push(limit);
+      return takes.call(undefined);
+    },
     renew: renewals.call,
     save: (save, limit) => {
       limits.push(limit);
@@ -66,7 +69,13 @@ function setUp(start: Partial<TakenBoard> = {}) {
     saveAsLastWords: (save) => void lastSaves.push(save),
     releaseAsLastWords: (token) => void lastReleases.push(token),
   };
-  const listener = { onState: vi.fn(), onAllStored: vi.fn(), onEnded: vi.fn(), onReplaced: vi.fn() };
+  const listener = {
+    onState: vi.fn(),
+    onAllStored: vi.fn(),
+    onIdle: vi.fn(() => Promise.resolve()),
+    onEnded: vi.fn(),
+    onReplaced: vi.fn(),
+  };
   const session = new BoardSession(taken(start), server, listener);
   open.push(session);
   return { session, saves, takes, renewals, releases, limits, lastSaves, lastReleases, listener };
@@ -328,15 +337,38 @@ describe('a session nobody draws in', () => {
     expect(session.current.phase).toEqual({ kind: 'ended' });
   });
 
-  it('stays while something in it is not stored', async () => {
+  it('stores first the words the editor still holds', async () => {
+    const { session, saves, releases, listener } = setUp();
+    listener.onIdle.mockImplementation(() => Promise.resolve(session.changed('last words')));
+    await pass(30 * MINUTE);
+    expect(saves.at(0).sent.diagram).toBe('last words');
+    expect(releases.calls).toHaveLength(0);
+    await saves.at(0).answer(stored());
+    expect(releases.calls).toHaveLength(1);
+  });
+
+  it('stays while the server cannot be reached', async () => {
+    const { session, saves, releases } = setUp();
+    session.changed('mine');
+    for (let minute = 0; minute < 40; minute++) {
+      await pass(MINUTE);
+      for (const save of saves.calls) await save.refuse(offline());
+    }
+    expect(releases.calls).toHaveLength(0);
+    expect(session.current.phase).toEqual({ kind: 'drawing' });
+    expect(session.newest).toBe('mine');
+  });
+
+  it('lets go of the board when what it drew was refused, and keeps the drawing', async () => {
     const { session, saves, releases } = setUp();
     session.changed('bad');
     await pass(2 * SECOND);
     await saves.at(0).refuse(refusal(400, 'invalid_input'));
     await pass(30 * MINUTE);
     await saves.at(1).refuse(refusal(400, 'invalid_input'));
-    expect(releases.calls).toHaveLength(0);
-    expect(session.current.phase).toEqual({ kind: 'drawing' });
+    expect(releases.calls).toHaveLength(1);
+    expect(session.current.phase).toEqual({ kind: 'lost', loss: { kind: 'forgotten' } });
+    expect(session.hasUnsaved).toBe(true);
     expect(session.newest).toBe('bad');
   });
 
@@ -463,7 +495,38 @@ describe('a lock that ran out', () => {
   it('does not count the answer to the lock before it as the last save', async () => {
     const { session, saves } = await chooseDuringSave();
     await saves.at(0).answer(stored('before theirs'));
+    session.showSaved();
     expect(session.base.savedAt).toBe('later');
+  });
+
+  it('leaves the drawing on the save it was made on until the person chooses', async () => {
+    const { session, releases } = await chooseDuringSave();
+    expect(session.base).toEqual({ savedAt: NOW, version: 1 });
+    expect(session.close()).toBe('mine');
+    session.keepMine();
+    expect(session.base.savedAt).toBe('later');
+    expect(releases.calls).toHaveLength(0);
+  });
+
+  it('is let go when nobody chooses for half an hour', async () => {
+    const { session, releases } = await chooseDuringSave();
+    await pass(30 * MINUTE - 1);
+    expect(session.current.phase).toMatchObject({ kind: 'choosing' });
+    await pass(1);
+    expect(session.current.phase).toEqual({ kind: 'lost', loss: { kind: 'forgotten' } });
+    expect(releases.at(0).sent).toBe('second');
+    expect(session.newest).toBe('mine');
+    expect(session.base.savedAt).toBe(NOW);
+  });
+
+  it('holds up no save when taking it again gets no answer', async () => {
+    const { limits, saves, takes, session } = await lapse({ saved_at: NOW });
+    await pass(MINUTE);
+    expect(limits.at(-1)?.aborted).toBe(true);
+    await takes.at(0).refuse(new DOMException('aborted', 'AbortError'));
+    expect(session.current.saving).toEqual({ kind: 'no_connection' });
+    await pass(2 * SECOND);
+    expect(saves.calls).toHaveLength(2);
   });
 
   it('asks also when a board that was never saved got another version', async () => {

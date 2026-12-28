@@ -32,6 +32,8 @@ interface Use {
   onAllStored: () => void;
   /** Another drawing took the place of the one on the screen, which the person gave up or had stored. */
   onReplaced: () => void;
+  /** The session is about to end because nobody drew: gives time to ask the editor for its last words. */
+  onIdle: () => Promise<unknown>;
   /** The session ended with all of it stored, while the screen is still there. */
   onEnded: () => void;
   /** The screen went away with the session: it still has to store what is left, and let go. */
@@ -63,6 +65,7 @@ export function useBoardSession(id: string, use: Use) {
     const made: BoardSession = new BoardSession(taken, boardServer(id), {
       onState: (state) => setOpening({ kind: 'open', session: made, state }),
       onAllStored: () => latest.current.onAllStored(),
+      onIdle: () => latest.current.onIdle(),
       onEnded: () => {
         if (isHere.current) latest.current.onEnded();
       },
