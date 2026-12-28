@@ -68,6 +68,28 @@ func (s *Service) WorkingText(ctx context.Context, c identity.Caller, id uuid.UU
 	return out, err
 }
 
+// WordsOfProposals is the fingerprint of the words of the named proposals, for a request that waits for a
+// person (spec 105, D122). A caller who may not edit the page gets that of a page without proposals: a
+// refusal would tell them what the request itself tells nobody before it runs.
+func (s *Service) WordsOfProposals(ctx context.Context, c identity.Caller, id uuid.UUID, ids []uuid.UUID) ([]byte, error) {
+	err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.PageEdit, uuid.Nil)
+	if refusal, ok := apperr.As(err); ok && (refusal.Kind == apperr.KindNotFound || refusal.Kind == apperr.KindForbidden) {
+		return proposals.Fingerprint(document.Empty(), ids)
+	}
+	if err != nil {
+		return nil, err
+	}
+	stored, err := s.storedWorkingText(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	text, err := stored.Text()
+	if err != nil {
+		return nil, err
+	}
+	return proposals.Fingerprint(text, ids)
+}
+
 // storedWorkingText is the text a decision would change, or the newest version when there is none.
 func (s *Service) storedWorkingText(ctx context.Context, id uuid.UUID) (proposals.SharedText, error) {
 	var text proposals.SharedText

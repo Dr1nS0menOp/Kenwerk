@@ -73,6 +73,12 @@ var checkBeforeAsking = map[string]func(*Server, http.ResponseWriter, *http.Requ
 	"POST /api/v1/pages/{id}/proposals/decisions": (*Server).decisionsMayBeAsked,
 }
 
+// wordsAskedAbout give the fingerprint a waiting request keeps, for a route whose request is about words
+// that can change while it waits (spec 105, D122).
+var wordsAskedAbout = map[string]func(*Server, *http.Request, *identity.Principal, []byte) ([]byte, error){
+	"POST /api/v1/pages/{id}/proposals/decisions": (*Server).wordsToDecide,
+}
+
 // askWhen are the routes that ask for some of their requests only, with the words that say which.
 // The handler reads the request and decides (the router cannot: it never reads a body), and an
 // assistant's request that asks becomes a pending action as for a route in approvalRoutes. A

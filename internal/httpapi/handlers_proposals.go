@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -233,6 +234,33 @@ func (s *Server) decisionsMayBeAsked(w http.ResponseWriter, r *http.Request, p *
 	return true
 }
 
+// wordsToDecide is the fingerprint of the words of the proposals a request names, as whoever is asked
+// to approve it can see them. The request was checked by decisionsMayBeAsked.
+func (s *Server) wordsToDecide(r *http.Request, p *identity.Principal, body []byte) ([]byte, error) {
+	var in decisionsBody
+	if err := json.Unmarshal(body, &in); err != nil {
+		return nil, err
+	}
+	req, _, err := in.decisions(p)
+	if err == nil {
+		err = req.Check()
+	}
+	if err != nil {
+		return nil, err
+	}
+	id, _ := uuid.Parse(r.PathValue("id")) // anything else is the id of no page, which reads as one
+	return s.deps.Pages.WordsOfProposals(r.Context(), s.caller(r), id, req.IDs())
+}
+
+// wordsSeen is the fingerprint an approved request kept, never nil: one that kept none was approved for
+// words nobody knows, and fits no text.
+func wordsSeen(ctx context.Context) []byte {
+	if seen, ok := ctx.Value(ctxWordsSeen).([]byte); ok && seen != nil {
+		return seen
+	}
+	return []byte{}
+}
+
 func (s *Server) handleProposalDecisions(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
@@ -243,10 +271,14 @@ func (s *Server) handleProposalDecisions(w http.ResponseWriter, r *http.Request)
 		badOrLargeBody(w, err)
 		return
 	}
-	req, by, err := in.decisions(PrincipalFrom(r.Context()))
+	p := PrincipalFrom(r.Context())
+	req, by, err := in.decisions(p)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if p.Approved != nil {
+		req.Seen = wordsSeen(r.Context())
 	}
 	if by == proposals.AppliedByServer {
 		s.decideByServer(w, r, id, req)

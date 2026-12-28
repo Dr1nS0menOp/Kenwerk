@@ -31,6 +31,7 @@ const (
 	ctxTraceID
 	ctxClientIP
 	ctxSCIMCaller
+	ctxWordsSeen
 )
 
 // PrincipalFrom returns the authenticated principal, or nil.
