@@ -4,6 +4,8 @@ package automation
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,7 +38,8 @@ type UsedRule struct {
 	Runs      int        `json:"runs"`
 	Steps     int        `json:"steps"`
 	// PeakHour is the most runs the rule had in one clock hour of the period, to be read against
-	// the limit of runs per hour (PLT-032).
+	// the limit of runs per hour (PLT-032). Runs started by hand never bring the rule to its pause,
+	// so they count in Runs and not here (spec 121, D209).
 	PeakHour int `json:"peak_hour"`
 }
 
@@ -111,13 +114,14 @@ func (s *Service) usedRules(ctx context.Context, scope runScope) ([]UsedRule, er
 	})
 }
 
-// peakHours finds, for each rule, the most runs it had in one clock hour. Runs that were skipped
-// did nothing, so they do not count toward the limit, and not here either.
+// peakHours finds, for each rule, the most runs it had in one clock hour. It counts what overLimit
+// counts toward the pause, so not the runs that were skipped nor those started by hand.
 func (s *Service) peakHours(ctx context.Context, scope runScope) (map[uuid.UUID]int, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT hours.rule_id, max(hours.runs)::int FROM (
 			SELECT x.rule_id, date_trunc('hour', x.created_at) AS hour, count(*) AS runs`+runFrom+scope.where+` AND x.state <> 'skipped'
+				AND x.context->>'trigger' IS DISTINCT FROM $`+strconv.Itoa(scope.next())+`
 			GROUP BY x.rule_id, date_trunc('hour', x.created_at)) hours
-		GROUP BY hours.rule_id`, scope.args...)
+		GROUP BY hours.rule_id`, append(slices.Clone(scope.args), TriggerManual)...)
 	if err != nil {
 		return nil, err
 	}

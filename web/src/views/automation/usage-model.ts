@@ -15,7 +15,7 @@ export interface UsedRule {
   runs: number;
   /** The steps that ran. */
   steps: number;
-  /** The most runs the rule had in one clock hour of the period. */
+  /** The most runs the rule had in one clock hour of the period, without those started by hand. */
   peak_hour: number;
 }
 
