@@ -7,6 +7,7 @@ import { stepsOf } from '../components/template-gallery';
 import { rangeOfRows, toggleRow } from '../components/tree-model';
 import { selectWithChildren } from './content';
 import { readBackup } from './edit';
+import { stateAfterSave } from './edit-strip';
 import { changedTitle, changesTitles } from './move-dialogs';
 import { searchParamsFor } from './search';
 
@@ -195,5 +196,13 @@ describe('text kept in the browser', () => {
     expect(readBackup(null)).toBeNull();
     expect(readBackup('not json')).toBeNull();
     expect(readBackup('{"title":1}')).toBeNull();
+  });
+});
+
+describe('the words about the draft after a save', () => {
+  it('say that it is saved only of the newest text', () => {
+    expect(stateAfterSave(true, false)).toBe('changed');
+    expect(stateAfterSave(false, true)).toBe('saving');
+    expect(stateAfterSave(false, false)).toBe('saved');
   });
 });

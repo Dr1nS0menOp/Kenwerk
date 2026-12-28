@@ -546,24 +546,37 @@ const WAITS_FOR_AUTOSAVE = { timeout: 10_000 };
 /** Long enough for a request that does not wait for the one before it to be answered. */
 const OVERTAKES_MS = 2000;
 
+type Answer = 'stored' | 'refused';
+
 /** Opens a page with the cursor after "start", and holds the first draft until it is let go. */
-async function withSlowFirstDraft(page: Page) {
+async function withSlowFirstDraft(
+  page: Page,
+  { first = 'stored', later = 'stored' }: { first?: Answer; later?: Answer } = {},
+) {
   const space = await newSpace(page, 'Slow draft');
   const id = await publishedPage(page, space.id, 'Slow', 'start');
+  await publishedPage(page, space.id, 'Elsewhere', 'x');
   let letGo = () => {};
   const held = new Promise<void>((resolve) => (letGo = resolve));
-  let noteStored = () => {};
-  const stored = new Promise<void>((resolve) => (noteStored = resolve));
+  let noteAnswered = () => {};
+  const answered = new Promise<void>((resolve) => (noteAnswered = resolve));
   let drafts = 0;
   await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
-    if (route.request().method() !== 'PUT' || ++drafts > 1) return route.continue();
+    if (route.request().method() !== 'PUT') return route.continue();
+    if (++drafts > 1) return later === 'stored' ? route.continue() : route.abort();
     await held;
+    if (first === 'refused') {
+      noteAnswered();
+      return route.abort();
+    }
     const response = await route.fetch();
-    noteStored();
+    noteAnswered();
     // The editor may be gone, and then nobody waits for this answer.
     return route.fulfill({ response }).catch(() => undefined);
   });
-  await page.goto(`/pages/${id}/edit`);
+  // From the page, as a person does, so Back stays in the app.
+  await page.goto(`/pages/${id}`);
+  await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
   await body(page).click();
   await editorSettled(page);
   await page.keyboard.press('Control+End');
@@ -572,7 +585,7 @@ async function withSlowFirstDraft(page: Page) {
   const arrive = async () => {
     await page.waitForTimeout(OVERTAKES_MS);
     letGo();
-    await stored;
+    await answered;
   };
   return { id, arrive, draftsSent: () => drafts };
 }
@@ -601,6 +614,55 @@ test('a draft that is slow to save does not replace a newer draft', async ({ pag
   await expect(page.getByText('Draft saved')).toBeVisible();
   await page.reload();
   await expect(body(page)).toHaveText('start first second');
+});
+
+for (const [way, leave] of Object.entries({
+  'a link': (page: Page) =>
+    page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click(),
+  Back: (page: Page) => page.evaluate(() => window.history.back()),
+}))
+  test(`words typed during a slow save are kept when saving them fails after leaving by ${way}`, async ({
+    page,
+  }) => {
+    const { id, arrive, draftsSent } = await withSlowFirstDraft(page, { later: 'refused' });
+    await page.keyboard.type(' second');
+    await leave(page);
+    await expect(body(page)).toHaveCount(0);
+    await arrive();
+    await expect.poll(draftsSent, WAITS_FOR_AUTOSAVE).toBe(2);
+    await expect(page.getByRole('button', { name: 'Back to the editor' })).toBeVisible();
+    await page.goto(`/pages/${id}/edit`);
+    await page.getByRole('button', { name: 'Put it back' }).click();
+    await expect(body(page)).toHaveText('start first second');
+  });
+
+test('nothing is offered back when a slow save fails and the later one, after leaving, succeeds', async ({
+  page,
+}) => {
+  const { id, arrive, draftsSent } = await withSlowFirstDraft(page, { first: 'refused' });
+  await page.keyboard.type(' second');
+  await page.evaluate(() => window.history.back());
+  await arrive();
+  await expect.poll(draftsSent, WAITS_FOR_AUTOSAVE).toBe(2);
+  await expect.poll(() => hasDraft(page, id)).toBe(true);
+  await page.goto(`/pages/${id}/edit`);
+  await expect(body(page)).toHaveText('start first second');
+  await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+});
+
+test('Draft saved is said only of the newest text', async ({ page }) => {
+  const { arrive } = await withSlowFirstDraft(page);
+  const said = page.locator('.edit-status');
+  await expect(said).toHaveText('Saving…');
+  // The keys go on until after the answer, so that no save of the newer text has begun.
+  const typing = page.keyboard.type(' and on and on and on', { delay: 200 });
+  await arrive();
+  await expect(said).toHaveText('');
+  await typing;
+  await expect(said).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await page.keyboard.type('.');
+  await expect(said).toHaveText('');
+  await expect(said).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
 });
 
 test('a draft that is slow to save does not come back after it was discarded', async ({ page }) => {

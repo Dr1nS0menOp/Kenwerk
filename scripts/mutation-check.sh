@@ -9740,6 +9740,10 @@ mutate_web "a save asked for after the next person signed in counts as theirs" s
   's.replace("    const answer =", "    const person = requestPerson();\n    const answer =").replace("!== this.person", "!== person")' src/save-queue.test.ts
 mutate_web "a refused save stops every save after it" src/save-queue.ts \
   's.replace("answer.then(done, done)", "answer.then(done)")' src/save-queue.test.ts
+mutate_web "an older save takes the copy of a newer text away" src/kept-copy.ts \
+  's.replace("if (localStorage.getItem(key) === kept) ", "")' src/kept-copy.test.ts
+mutate_web "an older save says that a newer text is saved" src/views/edit-strip.tsx \
+  's.replace("if (isChanged) return \x27changed\x27;", "")' src/views/organise.test.ts
 
 # Wave FX42: the names in the search after a change of a file that waited for another.
 mutate "a change that waited writes the names from before the wait" internal/search/search.go \
