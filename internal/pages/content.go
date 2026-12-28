@@ -381,14 +381,12 @@ func (s *Service) copyBelow(ctx context.Context, c identity.Caller, from, to uui
 func (s *Service) copyOneStep(ctx context.Context, c identity.Caller, id, parent uuid.UUID, plan copyPlan) (Page, error) {
 	var made Page
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		before, err := load(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
-			return err
-		}
-		if err := lockSpaces(ctx, tx, p.SpaceID, plan.spaceID); err != nil {
+		p, err := s.holdInTrees(ctx, tx, c, before, plan.spaceID, permissions.ActionPageView)
+		if err != nil {
 			return err
 		}
 		// copyOne asks for the right to make this kind of item in the target space.

@@ -88,14 +88,8 @@ func (s *Service) archiveBranch(ctx context.Context, tx pgx.Tx, c identity.Calle
 // page_tree, so it keeps the restrictions it inherits while it is away (D11).
 func (s *Service) Archive(ctx context.Context, c identity.Caller, id uuid.UUID, withChildren bool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		p, err := s.holdInTree(ctx, tx, c, id, permissions.PageArchive)
 		if err != nil {
-			return err
-		}
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageArchive, uuid.Nil); err != nil {
-			return err
-		}
-		if err := lockTree(ctx, tx, p.SpaceID); err != nil {
 			return err
 		}
 		home, err := isHomePage(ctx, tx, p)
@@ -142,14 +136,8 @@ func restoreOne(ctx context.Context, tx pgx.Tx, id uuid.UUID, at *time.Time) err
 // (spec 011, D12).
 func (s *Service) Unarchive(ctx context.Context, c identity.Caller, id uuid.UUID, withParents bool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		p, err := s.holdInTree(ctx, tx, c, id, permissions.PageArchive)
 		if err != nil {
-			return err
-		}
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageArchive, uuid.Nil); err != nil {
-			return err
-		}
-		if err := lockTree(ctx, tx, p.SpaceID); err != nil {
 			return err
 		}
 		if p.ArchivedAt == nil {
