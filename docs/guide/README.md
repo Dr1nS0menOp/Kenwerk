@@ -5,6 +5,7 @@ Short guides for the people who use Kenwerk and for its administrators. The help
 | Guide | For |
 |---|---|
 | [Finding things with search](searching.md) | Everyone |
+| [Whiteboards](whiteboards.md) | Everyone |
 | [Conditions of a rule: values, patterns, pages, people and searches](rule-conditions.md) | Administrators of a space or of the instance |
 | [Incoming webhooks: starting a rule from another system](incoming-webhooks.md) | Administrators of a space or of the instance, and whoever sets up the system that calls |
 | [Getting help from the administrators](getting-help.md) | Everyone |
