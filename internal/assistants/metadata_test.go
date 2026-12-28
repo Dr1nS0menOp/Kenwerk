@@ -114,7 +114,7 @@ func TestAPublishedAppThatAsksForEverythingIsNotOfferedAdministration(t *testing
 	if err != nil || redirect != "" {
 		t.Fatalf("an app that asks for everything: %v %q", err, redirect)
 	}
-	if !slices.Contains(consent.Offered, "page:read") || slices.ContainsFunc(consent.Offered, identity.IsAdminScope) {
+	if !slices.Contains(consent.Offered, "content:read") || slices.ContainsFunc(consent.Offered, identity.IsAdminScope) {
 		t.Errorf("offered %v", consent.Offered)
 	}
 }

@@ -101,6 +101,42 @@ func TestAMixedRequestIsNarrowedAndNeverWidened(t *testing.T) {
 	}
 }
 
+// TestAnAppThatAsksForEverythingGetsOneStyleAndStartsWithReading (D80, D81): the screen holds the classic scopes alone,
+// starts with those that read, and the server refuses the granular ones it does not show. What stays off, the app
+// cannot do.
+func TestAnAppThatAsksForEverythingGetsOneStyleAndStartsWithReading(t *testing.T) {
+	e := newEnv(t)
+	person := e.user("person@example.com", identity.PermUseProduct)
+	app := e.registerApp(admin(e))
+	query, requested, offered, ticket := connectAsking(person, app, strings.Join(assistants.OfferedScopes, " "))
+	classic := []string{"content:read", "content:write", "content:delete", "content:share", "content:export", "spaces:manage",
+		"people:read", "account:read", "account:write"}
+	if !sameNames(offered, classic) || !sameNames(requested, []string{"content:read", "people:read", "account:read"}) {
+		t.Fatalf("requested %v, offered %v", requested, offered)
+	}
+	for _, scope := range []string{"page:read", "page:write", "page:delete", "admin:read"} {
+		decisionRefused(person, query, ticket, "a scope the screen does not show", "content:read", scope)
+	}
+	code := answer(t, decide(person, query, true, []string{"content:read"}, nil)).Get("code")
+	status, tokens := e.exchange(app.codeForm(code))
+	if status != http.StatusOK || tokens["scope"] != "content:read" {
+		t.Fatalf("a connection that reads content: %d %v", status, tokens)
+	}
+	if got := e.toolCall(tokens["access_token"].(string), "update_page"); got.status != http.StatusForbidden {
+		t.Errorf("the app writes a page while its switch is off: %+v", got)
+	}
+}
+
+// TestATrustedAppThatAsksForEverythingStartsWithoutAdministration (D81): Administration is on the screen of an
+// administrator, and off until they switch it on.
+func TestATrustedAppThatAsksForEverythingStartsWithoutAdministration(t *testing.T) {
+	w := newPendingWorld(t)
+	_, requested, offered, _ := connectAsking(w.owner, w.trustedApp(), strings.Join(assistants.OfferedScopes, " "))
+	if !sameNames(offered, identity.ChoosableScopes) || !sameNames(requested, []string{"content:read", "people:read", "account:read"}) {
+		t.Fatalf("requested %v, offered %v", requested, offered)
+	}
+}
+
 // TestAClassicRequestKeepsItsScreenAndOffersNoGranularScope: what spec 096 offers for classic
 // scopes stays (D61); a granular scope such a request never named is refused.
 func TestAClassicRequestKeepsItsScreenAndOffersNoGranularScope(t *testing.T) {
