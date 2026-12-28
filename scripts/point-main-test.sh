@@ -14,13 +14,14 @@ cat >"$work/bin/gh" <<'EOF'
 cat "$FAKE/newest"
 EOF
 # The fake docker: "inspect" fails for the image in the file "missing"; "create" writes down what
-# it moved, and fails as often as the file "failures" has lines.
+# it moved, and fails as often as the file "failures" has lines, and always for the tag in "refused".
 cat >"$work/bin/docker" <<'EOF'
 #!/bin/sh
 case "$3" in
   inspect) ! grep -qxF -- "$4" "$FAKE/missing" ;;
   create)
     if [ -s "$FAKE/failures" ]; then sed -i 1d "$FAKE/failures"; exit 1; fi
+    if grep -qxF -- "$5" "$FAKE/refused"; then exit 1; fi
     echo "$5 <- $6" >>"$FAKE/moved" ;;
   *) echo "unexpected: docker $*" >&2; exit 9 ;;
 esac
@@ -53,6 +54,7 @@ prepare() {
   echo "$mine" >"$work/newest"
   : >"$work/missing"
   : >"$work/failures"
+  : >"$work/refused"
 }
 prepare
 
@@ -64,6 +66,9 @@ echo "$registry/kenwerk:main-11111111" >"$work/missing"
 expect "one image is not there, so none moves" 1 ""
 printf 'x\nx\nx\nx\nx\n' >"$work/failures"
 expect "the registry keeps refusing" 1 ""
+echo "$registry/kenwerk-collab:main" >"$work/refused"
+expect "the registry refuses halfway, so the run fails and the server stays" 1 \
+  "$registry/kenwerk-backup:main <- $registry/kenwerk-backup:main-11111111"
 printf 'x\nx\n' >"$work/failures"
 expect "the registry refuses twice" 0 "$all"
 echo "$other" >"$work/newest"

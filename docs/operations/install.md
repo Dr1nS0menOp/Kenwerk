@@ -105,7 +105,7 @@ sha256sum --ignore-missing -c checksums.txt
 
 The first command says `Verified OK` only for a signature made by that workflow on that tag. The second then checks each file you downloaded against the list.
 
-GitHub also records where each file was built, as SLSA provenance. With the GitHub CLI: `gh attestation verify kenwerk_1.2.3_amd64.deb --repo Dr1nS0menOp/Kenwerk`. The image is signed and attested the same way:
+GitHub also records where each file was built, as SLSA provenance. With the GitHub CLI: `gh attestation verify kenwerk_1.2.3_amd64.deb --repo Dr1nS0menOp/Kenwerk --signer-workflow Dr1nS0menOp/Kenwerk/.github/workflows/release.yml --source-ref refs/tags/v1.2.3`. The last two options matter: without them it also accepts what another workflow of the repository built, such as the untested images of main. The image is signed and attested the same way:
 
 ```sh
 cosign verify ghcr.io/dr1ns0menop/kenwerk:v1.2.3 \

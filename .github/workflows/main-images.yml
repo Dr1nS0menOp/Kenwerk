@@ -2,7 +2,7 @@
 # The images of every landing on main, for test installations that follow it. Not a release:
 # release.yml makes those from a tag vX.Y.Z, and this workflow writes no tag but
 # `main-<first 8 of the commit>` and `main`. The images are signed and attested as in
-# release.yml, under the name of this workflow, so the check of a release refuses them.
+# release.yml, under the name of this workflow, so the checks of a release in install.md refuse them.
 # Only linux/amd64: arm64 is built under emulation and takes a release over ten minutes.
 # Every action is pinned by commit SHA.
 name: main-images
@@ -27,6 +27,8 @@ jobs:
       id-token: write # keyless signing and attestations
       attestations: write
     strategy:
+      # A failed build must not stop another between its push and its signature.
+      fail-fast: false
       matrix:
         include:
           - image: kenwerk

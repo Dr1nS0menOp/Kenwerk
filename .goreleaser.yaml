@@ -175,7 +175,8 @@ release:
       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
       --certificate-identity "https://github.com/{{ .Env.GITHUB_REPOSITORY }}/.github/workflows/release.yml@refs/tags/{{ .Tag }}"
     sha256sum --ignore-missing -c checksums.txt
-    gh attestation verify kenwerk_{{ .Version }}_amd64.deb --repo {{ .Env.GITHUB_REPOSITORY }}
+    gh attestation verify kenwerk_{{ .Version }}_amd64.deb --repo {{ .Env.GITHUB_REPOSITORY }} \
+      --signer-workflow {{ .Env.GITHUB_REPOSITORY }}/.github/workflows/release.yml --source-ref refs/tags/{{ .Tag }}
     ```
 
     The image `ghcr.io/{{ .Env.IMAGE_OWNER }}/kenwerk:{{ .Version }}` is signed the same way: `cosign verify` with the same issuer and identity. See `docs/operations/install.md`.

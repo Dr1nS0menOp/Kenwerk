@@ -123,7 +123,7 @@ Before a node migrates a database that holds data, it writes `system.upgrade_sta
 
 ## Newest main, on a test installation
 
-Every landing on main is published as images on ghcr.io, some minutes later: `kenwerk`, `kenwerk-backup` and `kenwerk-collab`, tagged `main-<first 8 of the commit>`. The tag `main` names the newest. **They are untested builds, not releases, and only for test installations.** The database only moves forward: once a build has migrated it, there is no way back to an older release except restoring a backup from before. They exist for amd64 only; on arm64, build from the sources.
+Every landing on main is published as images on ghcr.io, some minutes later: `kenwerk`, `kenwerk-backup` and `kenwerk-collab`, tagged `main-<first 8 of the commit>`. The tag `main` follows the newest landing, but stays behind when a build failed or two landings came close together, and it moves image by image, so for a moment, or after a failure, it can name two commits. Use the tag of one commit. **They are untested builds, not releases, and only for test installations.** The database only moves forward: once a build has migrated it, there is no way back to an older release except restoring a backup from before. They exist for amd64 only; on arm64, build from the sources.
 
 1. **Make a backup first**, with the images you run now: `docker compose run --rm backup once`.
 2. Take the sources of the same commit, for its `compose.yaml`: `git fetch && git checkout <commit>`.
@@ -138,7 +138,7 @@ Every landing on main is published as images on ghcr.io, some minutes later: `ke
    The last one only counts with the profile `collab`.
 4. `docker compose pull kenwerk backup && docker compose up -d --wait`, without `--build`. With the profile, add `--profile collab` to both and `collab` to the pull. `docker compose exec kenwerk kenwerk version` then prints the tag.
 
-The images are signed as those of a release are, but under the name of their own workflow, so the check of a release in [install.md](install.md#checking-what-you-downloaded) refuses them. To check one:
+The images are signed as those of a release are, but under the name of their own workflow, so the checks of a release in [install.md](install.md#checking-what-you-downloaded) refuse them. To check one:
 
 ```sh
 cosign verify ghcr.io/dr1ns0menop/kenwerk:main-<first 8 of the commit> \
