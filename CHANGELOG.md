@@ -11,6 +11,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - System administrators see **Connect an AI** in the create menu until one is on
 - Upgrade impact: two expand migrations that run by themselves; the second one reads every page once, while people go on reading and writing. The part is experimental and off. The key can come from `KENWERK_AI_KEY`, together with `KENWERK_AI_ADDRESS`, the only server it is sent to, or in the Helm chart from the keys `ai-key` and `ai-address`
 
+### Fixed: the end of a session
+- Signing out and the end of a session always go to the login screen
+- Upgrade impact: none
+
 ### Whiteboards can be changed through the API and MCP (spec 128, wave WB2)
 - The experimental part Whiteboards gets its lock, saves and versions. One person edits a board at a time; someone else who may edit can take over, and what was saved until then is kept as a version. The screen for drawing comes with the next wave
 - Readers see each save at once. The saves of one editing session become one version, and a long session makes one every half hour

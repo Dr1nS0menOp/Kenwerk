@@ -8,10 +8,13 @@ import {
   createUser,
   expect,
   grant,
+  idleOut,
   login,
   newSpace,
   PASSWORD,
   publishedPage,
+  shortSession,
+  signInAgainAndMove,
   test,
   unique,
 } from './helpers';
@@ -295,6 +298,36 @@ test.describe('rules as a chain of cards', () => {
     await page.getByRole('button', { name: 'Leave without saving' }).click();
     await expect(page).toHaveURL(new RegExp(`/spaces/${space.key}/settings/automation$`));
   });
+
+  for (const [end, leave] of Object.entries({
+    'Log out': async (page: Page) => {
+      await page.getByRole('button', { name: 'Account' }).click();
+      await page.getByRole('menuitem', { name: 'Log out' }).click();
+    },
+    'Log out after another tab did': async (page: Page) => {
+      await page.getByRole('button', { name: 'Account' }).click();
+      await page.context().clearCookies();
+      await page.getByRole('menuitem', { name: 'Log out' }).click();
+    },
+    'the end from idleness': idleOut,
+    'a refusal of the server': async (page: Page) => {
+      // The account menu asks again who the person is, once the last answer is old.
+      await page.clock.fastForward(10_000);
+      await page.context().clearCookies();
+      await page.getByRole('button', { name: 'Account' }).click();
+    },
+  })) {
+    test(`${end} goes to the login screen, also with changes that are not saved`, async ({ page }) => {
+      await login(page, ADMIN.email, ADMIN.password);
+      const space = await newSpace(page, 'End');
+      const id = await makeRule(page, space.id, 'Unsaved', threeActions);
+      await shortSession(page);
+      await page.goto(`/rules/${id}`);
+      await page.getByLabel('Name * (required)').fill('Renamed');
+      await leave(page);
+      await signInAgainAndMove(page);
+    });
+  }
 
   test('someone who does not hold a rule takes it over only after asking, and cannot make its address', async ({
     browser,
