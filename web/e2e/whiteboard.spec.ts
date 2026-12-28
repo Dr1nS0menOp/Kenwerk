@@ -133,6 +133,9 @@ test('a whiteboard is made from Create, and read as text', async ({ page }) => {
   await expect(panel.getByRole('heading', { name: 'Board as text' })).toBeFocused();
   await checkAccessibility(page);
 
+  // The panel lies over the end of the page, as Details does.
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
   const download = page.waitForEvent('download');
   await pageMenu(page, 'Download', 'Picture (SVG)');
   expect((await download).suggestedFilename()).toBe('With words.svg');
