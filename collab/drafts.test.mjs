@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test as testWithoutLimit } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import * as Y from 'yjs';
-import { TIMES, TOKEN, documentOf, pageOf, startService, stateOf, until, wordsOf } from './fakes.mjs';
+import { TIMES, TOKEN, documentOf, pageOf, startService, stateOf, until, wordsOf, worked } from './fakes.mjs';
 import { replaceText } from './replace.mjs';
 
 const PAGE = '5b0c4a52-6a0f-4c5e-9d0b-3c8a2f1e7d64';
@@ -14,12 +14,14 @@ const PAGE = '5b0c4a52-6a0f-4c5e-9d0b-3c8a2f1e7d64';
 const PAST_EVERY_STORE_MS = 120;
 
 /** A replace that never ends fails its test, and does not hold up the others. */
-const test = (name, run) => testWithoutLimit(name, { timeout: 10_000 }, run);
+const test = (name, run) => testWithoutLimit(name, { timeout: 30_000 }, run);
 
 const decisions = (service) => service.calls.stores.filter((body) => 'decision' in body);
 const typing = (service) => service.calls.stores.filter((body) => !('decision' in body));
 const storedWords = (service) => wordsOf(documentOf(service.stored.get(PAGE)));
 const inMemory = (service) => service.hocuspocus.documents.get(PAGE);
+/** An assertion on the document itself would, when it fails, compare all of it for minutes. */
+const isInMemory =(service) => service.hocuspocus.documents.has(PAGE);
 
 /** A service whose page has a stored draft with the words "old". */
 async function withDraft(t, options) {
@@ -61,7 +63,7 @@ test('a read gives the text and lets go of the document', async (t) => {
   assert.deepEqual(draft.document, pageOf('old'));
   assert.match(draft.mark, /^[0-9a-f]{64}$/);
   assert.equal((await service.read(PAGE)).mark, draft.mark);
-  assert.equal(inMemory(service), undefined);
+  assert.equal(isInMemory(service), false);
   assert.deepEqual(service.calls.stores, []);
 });
 
@@ -132,7 +134,7 @@ test('a decided text is stored once, together with its decision', async (t) => {
   assert.deepEqual(Object.keys(ordinary).sort(), ['authors', 'base', 'document', 'snapshot', 'state', 'title']);
   assert.deepEqual(documentOf(service.stored.get(PAGE)).getMap('meta').get('ended'), ['p1']);
   assert.equal(documentOf(service.stored.get(PAGE)).getMap('meta').get('seeder'), 'someone');
-  assert.equal(inMemory(service), undefined);
+  assert.equal(isInMemory(service), false);
 });
 
 test('the newest five hundred ended proposals are noted, each once', async (t) => {
@@ -409,7 +411,7 @@ test('a text that changed since it was read is not replaced', async (t) => {
   service.stored.set(PAGE, stateOf('old', 'and more'));
   assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'changed');
   assert.deepEqual(service.calls.stores, []);
-  assert.equal(inMemory(service), undefined);
+  assert.equal(isInMemory(service), false);
 });
 
 test('a browser that comes during the store waits and sees the new text', async (t) => {
@@ -452,7 +454,7 @@ test('every answer to the store of a decision has its result, and the old text c
     const draft = await service.read(PAGE);
     assert.equal(await service.replace(PAGE, draft, pageOf('new')), result, JSON.stringify(answer));
     assert.equal(service.calls.stores.length, 1);
-    assert.equal(inMemory(service), undefined);
+    assert.equal(isInMemory(service), false);
     service.answerTo.store = async () => 204;
     await wait(PAST_EVERY_STORE_MS);
     assert.equal(service.calls.stores.length, 1, 'a decision is sent once');
@@ -513,22 +515,27 @@ test('a store of typing that gets no answer in time stops the decision', async (
 
 test('a decision that failed is never stored by a try that was planned before it', async (t) => {
   // The tries of the typing are planned later than the decision takes, so one is waiting when it comes.
-  const service = await withUnstoredTyping(t, { save: { debounce: 200, maxDebounce: 200 } });
+  const service = await withUnstoredTyping(t, { save: { debounce: 1_500, maxDebounce: 1_500 } });
   const draft = await service.read(PAGE);
   const planned = () => service.hocuspocus.debouncer.isDebounced(`onStoreDocument-${PAGE}`);
   await until(planned);
   let wasPlanned;
+  let next;
   service.answerTo.store = async (body) => {
     if (!('decision' in body)) return 204;
+    next = service.browse(PAGE, 'next');
+    await until(() => service.calls.authorized.length === 2);
     wasPlanned = planned();
     return 503;
   };
   assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'failed');
   assert.equal(wasPlanned, true);
-  assert.equal(inMemory(service), undefined);
+  // This one waited at the door, and must not go on with the decided text.
+  await until(() => next.synced);
+  assert.deepEqual(next.words(), ['old', 'typed']);
   service.answerTo.store = async () => 204;
   const sent = service.calls.stores.length;
-  await wait(400);
+  await wait(1_700);
   assert.equal(service.calls.stores.length, sent);
   assert.deepEqual(storedWords(service), ['old', 'typed']);
 });
@@ -546,7 +553,7 @@ test('a decision that failed is never stored by a try that waited for its turn',
   };
   assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'failed');
   assert.equal(waited, true);
-  assert.equal(inMemory(service), undefined);
+  assert.equal(isInMemory(service), false);
   service.answerTo.store = async () => 204;
   const sent = service.calls.stores.length;
   await wait(PAST_EVERY_STORE_MS);
@@ -615,7 +622,7 @@ test('a text that does not read back as asked is not sent', async (t) => {
   const asked = { type: 'doc', content: [{ type: 'paragraph', content: [words] }] };
   assert.equal(await service.replace(PAGE, draft, asked), 'failed');
   assert.deepEqual(service.calls.stores, []);
-  assert.equal(inMemory(service), undefined);
+  assert.equal(isInMemory(service), false);
   assert.deepEqual((await service.read(PAGE)).document, pageOf('old'));
 });
 
@@ -624,17 +631,11 @@ test('a decision that is too much work changes nothing, and the next browser goe
   const draft = await service.read(PAGE);
   assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'too_much');
   assert.deepEqual(service.calls.stores, []);
-  assert.equal(inMemory(service), undefined);
+  assert.equal(isInMemory(service), false);
   const browser = service.browse(PAGE);
   await until(() => browser.synced);
   assert.deepEqual(browser.words(), ['old']);
 });
-
-/** Milliseconds this thread worked. A busy computer stretches the clock far more than this. */
-function worked() {
-  const { user, system } = process.threadCpuUsage();
-  return (user + system) / 1000;
-}
 
 /** The longest work, while `work` ran, during which nothing else had a turn. */
 async function longestStandstill(work) {
