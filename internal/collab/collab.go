@@ -475,7 +475,7 @@ func (s *Service) mayEdit(q db.Querier, pageID uuid.UUID) func(ctx context.Conte
 
 // Published names everyone who took part in a version, and starts counting anew
 // (COL-092). The person who published took part, also without typing, and so did everyone whose
-// proposal was accepted since the version before, also when they typed in an earlier cycle
+// proposal was accepted since a version last named its people, also when they typed in an earlier cycle
 // (spec 105, section 2.8).
 func (s *Service) Published(ctx context.Context, c identity.Caller, pageID uuid.UUID, version int) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -483,10 +483,22 @@ func (s *Service) Published(ctx context.Context, c identity.Caller, pageID uuid.
 	})
 }
 
+// unnamedAuthors are the authors of the accepted proposals that a version holds and no version before it
+// named. A version that names nobody is passed over: a new title, a ticked task or a script made it
+// without looking at the text people work on, so it holds none of those words (spec 105, D124).
+func unnamedAuthors(ctx context.Context, q db.Querier, pageID uuid.UUID, version int) ([]uuid.UUID, error) {
+	var named int
+	err := q.QueryRow(ctx, "SELECT COALESCE(max(number), 0) FROM page_version_authors WHERE page_id = $1 AND number < $2", pageID, version).Scan(&named)
+	if err != nil {
+		return nil, err
+	}
+	return proposals.AcceptedAuthors(ctx, q, pageID, proposals.VersionRange{After: named, Upto: version})
+}
+
 // NameAccepted names, in the transaction of the publish, the person who published and the authors of
 // the proposals the version accepted, on a page nobody edits through the service (section 2.8).
 func (s *Service) NameAccepted(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID, version int) error {
-	accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, version)
+	accepted, err := unnamedAuthors(ctx, tx, pageID, version)
 	if err != nil || len(accepted) == 0 {
 		return err
 	}
@@ -511,7 +523,7 @@ func nameAcceptedLate(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
 	if err != nil || version == nil {
 		return err
 	}
-	accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, *version)
+	accepted, err := unnamedAuthors(ctx, tx, pageID, *version)
 	if err != nil || len(accepted) == 0 {
 		return err
 	}
@@ -559,7 +571,7 @@ func (s *Service) PublishedIn(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM collab_documents WHERE page_id = $1 FOR UPDATE", pageID); err != nil {
 		return err
 	}
-	accepted, err := proposals.AcceptedAuthors(ctx, tx, pageID, version)
+	accepted, err := unnamedAuthors(ctx, tx, pageID, version)
 	if err != nil {
 		return err
 	}
