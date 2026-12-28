@@ -6,7 +6,7 @@ import { QueryCache, QueryClient, type DefaultOptions, type Query } from '@tanst
 import { api, ApiError, type Me } from './api';
 import { appearanceQuery } from './appearance';
 import { forgetEndedSession, forgetPersonalData, takeOverBrowser } from './personal';
-import { acceptPerson, endPerson, requestPerson } from './request-person';
+import { acceptPerson, endPerson, notePersonChanged, requestPerson } from './request-person';
 
 type AnyQuery = Query<unknown, unknown, unknown>;
 
@@ -44,19 +44,24 @@ export async function acceptSignIn(client: QueryClient): Promise<void> {
   await client.invalidateQueries({ queryKey: ME_KEY });
 }
 
-/** Whether the server still knows this tab's person. A failure to ask says nothing about it. */
-async function isStillHere(person: string): Promise<boolean> {
+/** Who the server says is signed in on this tab. A failure to ask says nothing about it. */
+async function whoIsHere(person: string): Promise<'same' | 'someone else' | 'nobody'> {
   try {
     // In the background, so looking at a tab does not keep a session alive.
-    return (await api.poll<Me>('/me')).user.id === person;
+    return (await api.poll<Me>('/me')).user.id === person ? 'same' : 'someone else';
   } catch (error) {
-    return !(error instanceof ApiError && error.status === 401);
+    return error instanceof ApiError && error.status === 401 ? 'nobody' : 'same';
   }
 }
 
 async function askWhoIsHere(client: QueryClient): Promise<void> {
   const person = requestPerson();
-  if (person === null || (await isStillHere(person))) return;
+  if (person === null) return;
+  const here = await whoIsHere(person);
+  // Whoever signed in on this very tab meanwhile was asked for already.
+  if (here === 'same' || requestPerson() !== person) return;
+  // At once: the question below can fail, and the screen is not for the next person to see.
+  if (here === 'someone else') notePersonChanged();
   // Only now through the query: its failure would take the place of the screen, and of unsaved text.
   await client.invalidateQueries({ queryKey: ME_KEY, exact: true });
 }

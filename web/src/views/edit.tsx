@@ -330,7 +330,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   // Set while a publish waits for its answer: only that tells whether the text is safe.
   const publishing = useRef(false);
   // Drafts, a publish and a discard change the same draft on the server, so they go one by one.
-  const [requests] = useState(() => new SaveQueue());
+  const [requests] = useState(() => new SaveQueue(person));
   // The version the draft is of. A publish moves it on while this editor is still open.
   const base = useRef(data.base);
 
@@ -577,10 +577,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     setError(null);
     try {
       if (!(await save())) return;
-      await api.put(`/pages/${page.id}/schedule`, {
-        at: new Date(choices.at).toISOString(),
-        silent: choices.silent,
-      });
+      await requests.run(() =>
+        api.put(`/pages/${page.id}/schedule`, {
+          at: new Date(choices.at).toISOString(),
+          silent: choices.silent,
+        }),
+      );
       setScheduled(true);
       await finish();
     } catch (e) {
@@ -590,7 +592,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   };
 
   const cancelSchedule = async () => {
-    await api.del(`/pages/${page.id}/schedule`);
+    await requests.run(() => api.del(`/pages/${page.id}/schedule`));
     setScheduled(false);
     await client.invalidateQueries({ queryKey: ['page', page.id] });
   };
@@ -702,7 +704,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   };
   const dropPrivateDraft = () => {
     setOfferDraft(false);
-    void api.del(`/pages/${page.id}/draft`);
+    void requests.run(() => api.del(`/pages/${page.id}/draft`));
   };
 
   const published = page.status === 'published';

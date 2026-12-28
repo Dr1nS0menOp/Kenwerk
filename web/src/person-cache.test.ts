@@ -4,7 +4,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, type Me } from './api';
 import { appearanceQuery } from './appearance';
 import { acceptSignIn, askWhenShown, createPersonClient, forgetSession, sessionOf } from './person-cache';
-import { endPerson, requestPerson } from './request-person';
+import { endPerson, hasPersonChanged, requestPerson } from './request-person';
 
 class FakeStorage {
   private readonly items = new Map<string, string>();
@@ -137,6 +137,14 @@ it('asks who is signed in when the tab is shown again, and notices someone else'
   await vi.waitFor(() => expect(shownAgain.isAskedAgain()).toBe(true));
 });
 
+it('says at once that someone else signed in, also when asking further fails', async () => {
+  const tab = await tabOfAnna(meIs('bob'));
+  tab.fetched.mockImplementationOnce(meIs('bob')).mockRejectedValue(new TypeError('Failed to fetch'));
+  tab.show();
+  await vi.waitFor(() => expect(tab.isAskedAgain()).toBe(true));
+  expect(hasPersonChanged()).toBe(true);
+});
+
 it('asks who is signed in when the page comes back out of the cache for Back and Forward', async () => {
   const tab = await tabOfAnna(meIs('bob'));
   tab.comeBack(false);
@@ -159,6 +167,7 @@ it('leaves the screen alone when the same person comes back, or the server canno
     await vi.waitFor(() => expect(tab.fetched).toHaveBeenCalledOnce());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(tab.isAskedAgain()).toBe(false);
+    expect(hasPersonChanged()).toBe(false);
   }
 });
 
