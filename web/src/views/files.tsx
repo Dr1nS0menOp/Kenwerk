@@ -2,7 +2,6 @@
 // Every file of a space in one list (FIL-010). The server leaves out what the reader
 // may not see, so nothing here decides about access.
 import { pagePath } from '../addresses';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Space } from '../api';
@@ -10,6 +9,7 @@ import { Link } from '../router';
 import { Frame, spaceByKeyQuery } from '../components/frame';
 import { ConfirmButton, ErrorNote, formatSize, Loading } from '../components/ui';
 import { useDates } from '../dates';
+import { useSelection } from '../components/selection';
 import { pageTitle } from '../page-name';
 import { ToolRow, type ToolFilter } from '../components/tool-row';
 import { choiceFilter } from '../components/tool-row-model';
@@ -206,7 +206,6 @@ export function FileList({ space }: { space: Space }) {
   const { t } = useTranslation();
   const { params } = useListAddress();
   const { filters, error } = useFileFilters(space);
-  const [picked, setPicked] = useState<string[]>([]);
   const query = queryOf(params, FILE_PARAMS);
   const q = useInfiniteQuery({
     queryKey: ['space-files', space.id, query],
@@ -217,9 +216,8 @@ export function FileList({ space }: { space: Space }) {
       last.files.length === FILES_PAGE_SIZE ? pages.length * FILES_PAGE_SIZE : undefined,
   });
   const files = q.data?.pages.flatMap((page) => page.files) ?? [];
+  const { picked, toggle, clear } = useSelection(q.data && files.map((file) => file.id));
   const canDelete = space.can?.['space.administer'] ?? false;
-  const pick = (id: string) =>
-    setPicked((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]));
   return (
     <>
       <ToolRow
@@ -228,11 +226,13 @@ export function FileList({ space }: { space: Space }) {
         filters={filters}
       />
       <ErrorNote error={error} />
-      {canDelete && <BulkDelete space={space} picked={picked} onDone={() => setPicked([])} />}
+      {canDelete && <BulkDelete space={space} picked={picked} onDone={clear} />}
       {q.isPending && <Loading />}
       <ErrorNote error={q.error} />
       {q.data && files.length === 0 && <p className="muted">{t('files.none')}</p>}
-      {files.length > 0 && <FileTable files={files} picked={canDelete ? picked : undefined} onPick={pick} />}
+      {files.length > 0 && (
+        <FileTable files={files} picked={canDelete ? picked : undefined} onPick={toggle} />
+      )}
       {q.hasNextPage && (
         <button type="button" onClick={() => void q.fetchNextPage()}>
           {t('files.more')}

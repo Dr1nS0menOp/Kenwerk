@@ -15,6 +15,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - The last day of a period in Search and in the Audit log left out that day itself. It now counts in full. A date that does not exist in the address of a search no longer breaks the screen
 - A filter that nothing fits said that you have no favourites, drafts, recent or archived pages. It now says that no page fits the filter
 - An announcement disappeared at the start of the day chosen under Ends on. It now shows through that day, in the time zone of your device. An announcement that exists keeps its moment until you choose another day
+- Files, users, pages and favourites that were ticked and then hidden by a search stayed selected, so an action also changed or deleted what you did not see. What a filter hides now leaves the selection
 - Upgrade impact: none
 
 ### Fixed: one delete, one place in the trash (wave FX39)

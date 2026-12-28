@@ -111,6 +111,39 @@ test('the Audit log filters by person and its export carries the same filters', 
   await expect(page).toHaveURL(/\/admin\/audit$/);
 });
 
+test('an account that a search hides leaves the selection of Users', async ({ page, browser }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const first = unique('pickone');
+  const second = unique('picktwo');
+  for (const name of [first, second]) await createUser(browser, `${name}@example.com`);
+  await page.goto('/admin/users?q=pick');
+  await page.getByRole('checkbox', { name: `Select ${first}` }).check();
+  await page.getByRole('checkbox', { name: `Select ${second}` }).check();
+  await expect(page.getByText('2 selected')).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search by name or e-mail' });
+  await search.fill(second);
+  await expect(page.getByRole('checkbox', { name: `Select ${first}` })).toHaveCount(0);
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await search.fill('pick');
+  await expect(page.getByRole('checkbox', { name: `Select ${first}` })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: `Select ${second}` })).toBeChecked();
+});
+
+test('a page that a search hides leaves the selection of Content', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'Content picks');
+  await publishedPage(page, space.id, 'Alpha page', 'x');
+  await publishedPage(page, space.id, 'Beta page', 'x');
+  await page.goto(`/spaces/${space.key}/content`);
+  await page.getByRole('checkbox', { name: 'Select Alpha page' }).check();
+  await page.getByRole('checkbox', { name: 'Select Beta page' }).check();
+  const actions = page.getByRole('group', { name: 'Actions on the selection' });
+  await expect(actions).toContainText('2 selected');
+  await page.getByRole('searchbox', { name: 'Search by title' }).fill('Beta');
+  await expect(page.getByRole('checkbox', { name: 'Select Alpha page' })).toHaveCount(0);
+  await expect(actions).toContainText('1 selected');
+});
+
 test('Spaces are searched and filtered by the server', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   const name = unique('Findable');

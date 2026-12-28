@@ -8,6 +8,7 @@ import { api, type ListedPage, type Space } from '../api';
 import { Link } from '../router';
 import { IconArrowDown, IconArrowUp, IconGrip } from '../components/icons';
 import { PageMark } from '../components/topbar';
+import { useSelection } from '../components/selection';
 import { pageTitle } from '../page-name';
 import { ConfirmButton, ErrorNote, Loading, RelativeTime, SpaceBadge } from '../components/ui';
 
@@ -154,7 +155,6 @@ function FavouritePages({ filter }: { filter: string }) {
     queryKey: ['/me/favourites'],
     queryFn: () => api.get<{ pages: ListedPage[] }>('/me/favourites'),
   });
-  const [picked, setPicked] = useState<string[]>([]);
   const [dragged, setDragged] = useState<number | null>(null);
   const refresh = () => client.invalidateQueries({ queryKey: ['/me/favourites'] });
   const order = useMutation({
@@ -169,14 +169,13 @@ function FavouritePages({ filter }: { filter: string }) {
     mutationFn: async (ids: string[]) => {
       await Promise.all(ids.map((id) => api.del(`/pages/${id}/favourite`)));
     },
-    onSuccess: () => setPicked([]),
+    onSuccess: () => clear(),
     onSettled: refresh,
   });
   const all = q.data?.pages ?? [];
   const filtering = filter.trim() !== '';
   const pages = all.filter((p) => matches(p.title, filter));
-  const toggle = (id: string) =>
-    setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  const { picked, toggle, clear } = useSelection(q.data && pages.map((p) => p.id));
   return (
     <section>
       <h2>{t('favourites.pages')}</h2>
