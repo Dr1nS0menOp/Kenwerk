@@ -61,6 +61,8 @@ const (
 	maxConvertWait = 15 * time.Second
 	// closingTimeout bounds what is stored after a request ended, also when its person left.
 	closingTimeout = 10 * time.Second
+	// MaxDuration is the longest a request can last once it was sent. Every limit around one is longer.
+	MaxDuration = writeTimeout + maxConvertWait + closingTimeout
 )
 
 // Identity is what this package needs of the people of the installation.

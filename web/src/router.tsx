@@ -1,19 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
 // A small client-side router. About a dozen screens do not justify a dependency.
-import { useEffect, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
+import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 
 const listeners = new Set<() => void>();
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  window.addEventListener('popstate', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('popstate', listener);
-  };
+const snapshot = () => window.location.pathname + window.location.search;
+
+/** The address of the screen that is shown, to go back to when a guard refuses Back or Forward. */
+let shown = '';
+
+/** Tells every screen the address, after it changed. */
+function tellListeners() {
+  shown = snapshot();
+  listeners.forEach((l) => l());
 }
 
-const snapshot = () => window.location.pathname + window.location.search;
+/** Back and Forward move the address before anyone can ask, so a refusal puts it back. */
+function onPopState() {
+  const to = snapshot();
+  if (to !== shown && leaveGuard && !leaveGuard(to)) window.history.pushState(null, '', shown);
+  else tellListeners();
+}
+
+function subscribe(listener: () => void): () => void {
+  if (listeners.size === 0) {
+    shown = snapshot();
+    window.addEventListener('popstate', onPopState);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener('popstate', onPopState);
+  };
+}
 
 export function useLocation(): URL {
   return new URL(useSyncExternalStore(subscribe, snapshot), window.location.origin);
@@ -28,9 +47,14 @@ export type LeaveGuard = (to: string) => boolean;
 
 let leaveGuard: LeaveGuard | null = null;
 
-/** Sets the one guard that navigate and Link consult, or clears it with null. */
-export function guardLeaving(guard: LeaveGuard | null): void {
+/**
+ * Sets the one guard that navigate, Link, Back and Forward consult, or clears it with null. Answers the
+ * guard before it, so a dialog over a screen that has one can give it back.
+ */
+export function guardLeaving(guard: LeaveGuard | null): LeaveGuard | null {
+  const before = leaveGuard;
   leaveGuard = guard;
+  return before;
 }
 
 export function navigate(to: string, replace = false): void {
@@ -38,7 +62,7 @@ export function navigate(to: string, replace = false): void {
   const page = window.location.pathname;
   if (replace) window.history.replaceState(null, '', to);
   else window.history.pushState(null, '', to);
-  listeners.forEach((l) => l());
+  tellListeners();
   window.scrollTo(0, 0);
   // Moving within a page raises no event by itself, and the page may have to jump.
   if (window.location.hash && window.location.pathname === page) {
@@ -47,39 +71,12 @@ export function navigate(to: string, replace = false): void {
 }
 
 /**
- * Keeps the screen while `held` when a person goes back in the browser, and calls `onBack` to ask
- * first; `window.history.back()` then goes back after all. Closing or reloading the tab is warned by
- * the browser itself.
- */
-export function useHoldBack(held: boolean, onBack: () => void): void {
-  const ask = useRef(onBack);
-  ask.current = onBack;
-  useEffect(() => {
-    if (!held) return;
-    const address = window.location.href;
-    // Heard before the router, which would already show the screen of the other address.
-    const back = (e: PopStateEvent) => {
-      e.stopImmediatePropagation();
-      window.history.pushState(null, '', address);
-      ask.current();
-    };
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('popstate', back, { capture: true });
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      window.removeEventListener('popstate', back, { capture: true });
-      window.removeEventListener('beforeunload', warn);
-    };
-  }, [held]);
-}
-
-/**
  * Replaces the address in the bar with another form of the same screen, without a new entry in
  * the history and without moving the page (spec 094): what is shown stays as it is.
  */
 export function replaceAddress(to: string): void {
   window.history.replaceState(window.history.state, '', to);
-  listeners.forEach((l) => l());
+  tellListeners();
 }
 
 /** Returns the named parts when the path fits the pattern: /pages/:id/edit */
