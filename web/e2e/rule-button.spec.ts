@@ -212,6 +212,31 @@ test('a reader gets the button, and nothing at all once the rule is off', async 
   );
 });
 
+test('a reader whom the rule took the page from is told so', async ({ page, browser }) => {
+  const { space, id } = await pageWithButton(page, 'Button hides');
+  const email = `${unique('reader')}@example.com`;
+  const readerId = await createUser(browser, email);
+  await grant(page, space.id, { type: 'user', id: readerId }, VIEWER);
+  const context = await browser.newContext();
+  const reader = await context.newPage();
+  await login(reader, email);
+  await reader.goto(`/pages/${id}`);
+  // The page is hidden before the first question about the run, as a step of the rule would do.
+  await reader.route('**/runs/*/outcome', async (route) => {
+    const me = (await (await page.request.get('/api/v1/me')).json()) as { user: { id: string } };
+    const hidden = await page.request.put(`/api/v1/pages/${id}/restrictions`, {
+      data: { kind: 'view', subjects: [{ type: 'user', id: me.user.id }] },
+    });
+    expect(hidden.ok(), await hidden.text()).toBeTruthy();
+    await route.continue();
+  });
+  await theButton(reader).click();
+  await expect(message(reader)).toContainText(
+    `“${RULE_NAME}” ran, and you can no longer see this page or its result.`,
+  );
+  await context.close();
+});
+
 test('text shown on another page and a printed page have no button', async ({ page }) => {
   const { space, id } = await pageWithButton(page, 'Button elsewhere');
   const other = await publishedPage(page, space.id, 'Around it', 'x');
