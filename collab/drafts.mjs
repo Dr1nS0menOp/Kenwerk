@@ -89,10 +89,13 @@ export function createDrafts({ hocuspocus, door, store, times, limits }) {
   const isNoLongerTheText = (document) =>
     store.isGivenUp(document) || (store.isRefused(document) && !store.hasUnsaved(document));
 
-  /** Takes such a document out of memory, whatever is still planned for it. */
+  /**
+   * Takes such a document out of memory, whatever is still planned for it. Should somebody type in a
+   * refused one after all, it stays: its store would else be sent again and again from here.
+   */
   async function discard(document) {
     document.removeDirectConnection();
-    while (hocuspocus.documents.get(document.name) === document) {
+    while (hocuspocus.documents.get(document.name) === document && isNoLongerTheText(document)) {
       // Nobody can be connected behind the door. If somebody is, the browser keeps what was typed.
       hocuspocus.closeConnections(document.name);
       // A planned store runs now, and skips the document.
