@@ -71,7 +71,7 @@ async function start(ruleId: string, pageId: string): Promise<StartedRun | undef
   }
 }
 
-/** What a person is told of a run: its state, or that the rule took the page out of their sight. */
+/** What a person is told of a run: its state, or that they can no longer see it. */
 type Told = RunState | 'hidden';
 
 /** Asks what became of a run until it ended, or for as long as someone would wait. */
@@ -82,7 +82,8 @@ async function outcomeOf(ruleId: string, run: StartedRun): Promise<Told> {
     try {
       state = (await api.poll<StartedRun>(`/rules/${ruleId}/runs/${run.run_id}/outcome`)).state;
     } catch (error) {
-      // A rule can delete, restrict or move the page, and its run is then hidden with it.
+      // The rule or someone else hid the page, the rule is gone, or an older node has no such
+      // question. Whether the run ended is not known then.
       if (error instanceof ApiError && error.status === NOT_FOUND) return 'hidden';
       // The run started, so an answer that does not come is no failure of the rule: it stays "running".
       return state;
