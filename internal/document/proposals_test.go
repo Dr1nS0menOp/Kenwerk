@@ -394,8 +394,9 @@ func FuzzWhatTheWorkingGateTakesDecidesIntoWhatTheRefusingGateTakes(f *testing.F
 // text once more after settling what others decided (spec 105, section 4.4, AC-5). A new caller must be
 // named here on purpose. The automatic versions of a live document read the shared draft as a publish
 // does (spec 127), and a decision by the server checks the text it gives before it stores it (spec 105, 4.9).
+// The fingerprint of proposals passes the gate so that one text is always written one way; it stores nothing (D122).
 func TestOnlyTheStoresOfWorkingTextCallTheWorkingGate(t *testing.T) {
-	want := map[string]int{"collab/collab.go": 1, "pages/live.go": 1, "pages/share_proposals.go": 1, "pages/versions.go": 2, "proposals/server.go": 1}
+	want := map[string]int{"collab/collab.go": 1, "pages/live.go": 1, "pages/share_proposals.go": 1, "pages/versions.go": 2, "proposals/server.go": 2}
 	got := map[string]int{}
 	internal := os.DirFS("..")
 	err := fs.WalkDir(internal, ".", func(path string, d fs.DirEntry, err error) error {
