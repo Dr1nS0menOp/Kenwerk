@@ -97,6 +97,8 @@ test('handing over a page, and a verified mark', async ({ page, browser }) => {
 });
 
 test('a page from a template: the gallery by keyboard, then the form', async ({ page }) => {
+  // As a browser has it on a site without https: starting a page needs no randomUUID.
+  await page.addInitScript(() => Reflect.deleteProperty(Crypto.prototype, 'randomUUID'));
   const space = await newSpace(page, 'Templates');
   await page.goto(`/spaces/${space.key}/overview`);
   await page.getByRole('button', { name: 'More to create' }).click();

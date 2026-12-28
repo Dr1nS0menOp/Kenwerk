@@ -41,6 +41,17 @@ func lockSpaces(ctx context.Context, tx pgx.Tx, a, b uuid.UUID) error {
 	return lockTree(ctx, tx, second)
 }
 
+// HoldSpace answers the space of a page and keeps the page in it until the transaction ends: a move
+// to another space waits. A caller that also locks a rule takes the rule first (spec 121, D208).
+func (s *Service) HoldSpace(ctx context.Context, tx pgx.Tx, id uuid.UUID) (uuid.UUID, error) {
+	var space uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT space_id FROM pages WHERE id = $1 FOR SHARE", id).Scan(&space)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, apperr.NotFound()
+	}
+	return space, err
+}
+
 func isHomePage(ctx context.Context, q db.Querier, p Page) (bool, error) {
 	var home bool
 	err := q.QueryRow(ctx, "SELECT home_page_id IS NOT DISTINCT FROM $2 FROM spaces WHERE id = $1", p.SpaceID, p.ID).Scan(&home)

@@ -72,7 +72,7 @@ func (a *App) refreshSearchTextWithin(ctx context.Context, run textPassRun) erro
 // write the old text again behind the cursor. A pass that had started goes back to the first
 // entry, since the older node may have written behind it already.
 func (a *App) textPassMayRun(ctx context.Context, pass search.TextPass) (bool, error) {
-	older, err := a.olderReleaseRuns(ctx)
+	older, err := a.olderReleaseRuns(ctx, a.pools)
 	if err != nil || !older {
 		return err == nil, err
 	}

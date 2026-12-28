@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api';
+import { randomId } from '../random-id';
 import { useToast } from './toast';
 
 const ASK_AGAIN_MS = 1000;
@@ -58,7 +59,7 @@ export function useButtonChoice(pageId: string | null) {
 /** Sends one press. The id makes a request that is sent twice start one run. */
 async function start(ruleId: string, pageId: string): Promise<StartedRun | undefined> {
   const send = (body: unknown) => api.post<StartedRun | undefined>(`/rules/${ruleId}/run`, body);
-  const press = { page_id: pageId, press: crypto.randomUUID() };
+  const press = { page_id: pageId, press: randomId() };
   try {
     return await send(press);
   } catch (error) {
@@ -94,8 +95,9 @@ export function useRunRule(pageId: string) {
   const [running, setRunning] = useState(false);
 
   const press = async (rule: PageRule) => {
-    toast({ message: t('rules2.started') });
     const run = await start(rule.id, pageId);
+    // A node of the previous release takes the press and says nothing of its run.
+    if (!run || isUnderWay(run.state)) toast({ message: t('rules2.started') });
     if (!run) return;
     const state = await outcomeOf(rule.id, run);
     toast({ message: t(`rules2.outcome_${isUnderWay(state) ? 'running' : state}`, { name: rule.name }) });

@@ -4226,7 +4226,7 @@ mutate "the person of a test is not the actor" internal/automation/run.go \
 mutate "the facts of a run leave out the actor" internal/automation/condition_facts.go \
   's.replace("if r.context.ActorID != nil {", "if false {")' $app -run '^TestAPersonConditionJudges'
 mutate "a rule started by hand has no actor" internal/automation/by_hand.go \
-  's.replace("ActorID: \x26c.UserID, Trigger: TriggerManual", "ActorID: nil, Trigger: TriggerManual")' $app -run '^TestARuleStartedByHandActsForThePersonWhoStartedIt$'
+  's.replace("ActorID: \x26by, Trigger: TriggerManual", "ActorID: nil, Trigger: TriggerManual")' $app -run '^TestARuleStartedByHandActsForThePersonWhoStartedIt$'
 mutate "a Compare values condition is of format 1" internal/automation/format.go \
   's.replace("CondCompare: 2,", "CondCompare: 1,")' ./internal/automation/ -run '^TestEveryNewKindHasAFormatAboveOne$'
 mutate "a page condition is of format 1" internal/automation/format.go \
@@ -4752,7 +4752,7 @@ mutate "the text pass creates an entry readers match" internal/search/text_pass.
 mutate "the text pass brings back a working entry that was dropped" internal/search/text_pass.go \
   's.replace(/UPDATE search_working d[\s\S]*?IS DISTINCT FROM n\.body/, "INSERT INTO search_working (page_id, title, body) SELECT n.page_id, \x27\x27, n.body FROM unnest($1::uuid[], $2::text[]) AS n(page_id, body) ON CONFLICT (page_id) DO UPDATE SET body = EXCLUDED.body")' $app -run '^TestTheTextPass'
 mutate "the text pass runs beside an older release" internal/app/search_text.go \
-  's.replace("older, err := a.olderReleaseRuns(ctx)", "older, err := false, error(nil)")' $app -run '^TestTheTextPass'
+  's.replace("older, err := a.olderReleaseRuns(ctx, a.pools)", "older, err := false, error(nil)")' $app -run '^TestTheTextPass'
 mutate "the text pass is through when a run stops at its budget" internal/app/search_text.go \
   's.replace("a.log.Info(\"search text pass paused\", \"stopped_after\", cursor)\n\t\t\treturn nil", "return a.finishTextPass(ctx)")' $app -run '^TestTheTextPass'
 mutate_web "the kind filter offers Database while databases are off" src/components/search-filters.ts \
@@ -8991,7 +8991,13 @@ mutate "the rule of a button counts as a page" internal/document/dynamic.go \
 mutate "a rule button reaches a published space" internal/publishing/rewrite.go \
   's.replace(" || kind == document.KindRuleButton {", " {")' ./internal/publishing/ -run '^TestARuleButtonIsNotAvailableInAPublishedSpace$'
 mutate "a first rule button is published while an older release runs" internal/pages/versions.go \
-  's.replace("\tif document.HasRuleButton(w.doc) {", "\tif false {")' $app -run '^TestAFirstRuleButtonWaitsUntilNoOlderReleaseRuns$'
+  's.replace("\tif !document.HasRuleButton(doc) {", "\tif true {")' $app -run '^(TestAFirstRuleButtonWaitsUntilNoOlderReleaseRuns|TestARestoreBringsNoFirstRuleButtonWhileAnOlderReleaseRuns)$'
+mutate "a restore or a copy brings a first rule button while an older release runs" internal/pages/pages.go \
+  's.replace("return s.refuseFirstButton(ctx, tx, p, doc)", "return nil")' $app -run '^(TestARestoreBringsNoFirstRuleButtonWhileAnOlderReleaseRuns|TestACopyBringsNoRuleButtonWhileAnOlderReleaseRuns)$'
+mutate "a bundle brings a rule button while an older release runs" internal/pages/imported.go \
+  's.replace("s.refuseFirstButton(ctx, tx, Page{ID: in.ID}, current)", "error(nil)")' $app -run '^TestABundleBringsNoRuleButtonWhileAnOlderReleaseRuns$'
+mutate "a live document with a held button waits for a change" internal/pages/live_publish.go \
+  's.replace("if refusal.Code == features.CodeOlderReleaseRunning {", "if false \x26\x26 refusal.Code == features.CodeOlderReleaseRunning {")' $app -run '^TestALiveDocumentPublishesItsFirstRuleButtonAfterTheUpgrade$'
 mutate "a page that has a rule button is held too" internal/pages/versions.go \
   's.replace("\tif document.HasRuleButton(before) {", "\tif false \x26\x26 document.HasRuleButton(before) {")' $app -run '^TestAFirstRuleButtonWaitsUntilNoOlderReleaseRuns$'
 mutate "a repeated press starts a second run" internal/automation/by_hand.go \
@@ -9026,10 +9032,18 @@ mutate "the outcome of a run on a hidden page is told" internal/automation/by_ha
   's.replace("\tif err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, page, permissions.ActionPageView, uuid.Nil); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n", "")' $app -run '^(TestTheOutcomeOfARunIsForThePersonWhoStartedIt|TestATokenOfAnotherSpaceNeitherPressesNorReadsTheOutcome)$'
 mutate "a run with a step left out counts as done" internal/automation/by_hand.go \
   's.replace("if state == \"done\" \x26\x26 ", "if false \x26\x26 ")' $app -run '^TestTheOutcomeSaysWhenAStepWasLeftOutOrARunFailed$'
+mutate "a sweep that stopped before its end is told as ran" internal/automation/by_hand.go \
+  's.replace("(leftOut || r.report != \"\")", "leftOut")' $app -run '^TestASweepThatStoppedBeforeItsEndRanInPart$'
+mutate "a press acts on a page that was hidden while it waited" internal/automation/by_hand.go \
+  's.replace("s.Perms.RequirePage(ctx, tx, by, press.PageID, permissions.ActionPageView, uuid.Nil)", "error(nil)")' $app -run '^TestAPageHiddenOrMovedWhileAPressWaitsIsNotActedOn$'
+mutate "a press does not wait for a move of its page" internal/pages/move.go \
+  's.replace(" FOR SHARE", "")' $app -run '^TestAPressWaitsForAMoveOfItsPage$'
 mutate "a reader is told which rules are off" internal/automation/by_hand.go \
   's.replace("s.spaceOfPage(ctx, c, pageID, permissions.PageEdit)", "s.spaceOfPage(ctx, c, pageID, permissions.ActionPageView)")' $app -run '^TestOnlyAWriterIsToldWhichRulesOfTheSpaceAreOff$'
 mutate_web "the writer is not told that a rule is off" src/components/editor/dynamic/rule-button.tsx \
   's.replace("choice.off?.includes(ruleId) ? \x27off\x27 : \x27unusable\x27", "\x27unusable\x27")' src/components/editor/dynamic/rule-button.test.ts
+mutate_web "a random id needs a site on https" src/random-id.ts \
+  's.replace("const bytes = Array.from(", "if (crypto) return crypto.randomUUID();\n  const bytes = Array.from(")' src/random-id.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
