@@ -13,7 +13,7 @@ All offer the same tools under the same rules: what the person may see and do, t
 The MCP client finds everything itself from the address `https://kenwerk.example.org/mcp`: `/mcp` answers a request without a token with `401` and a pointer to `/.well-known/oauth-protected-resource/mcp`, which names Kenwerk as its authorization server (`/.well-known/oauth-authorization-server`). The client then runs the authorization code flow with PKCE: it opens `/oauth/authorize` in the browser, you sign in if needed (with your second factor as always) and see the **consent screen**:
 
 - the app's name, the host it is known by and the host it sends you back to, in full, with a warning when it sends you back to your own computer;
-- what it may do, one switch per scope, and **Read only**, which turns every change off;
+- what it may do, one switch per scope, and **Read only**, which turns every change off. A switch that is off means the app cannot do it. An app that asks for everything, as Claude does, starts with **Read only** on and Administration off: turn **Read only** off to see the other switches, and switch on what the app needs;
 - every space you can see, or only chosen spaces;
 - for how long: 7, 30 or 90 days;
 - **Connect** or **Cancel**.

@@ -306,6 +306,52 @@ test('an administrator makes a granular token for a service account and filters 
   await expect(row).toBeVisible();
 });
 
+test('an app that asks for everything starts with reading, and gets what the person switches on', async ({
+  page,
+  browser,
+}) => {
+  await signedIn(page, browser, ['use_product', 'administrator']);
+  const confirmed = await page.request.post('/api/v1/auth/reauth', { data: { password: PASSWORD } });
+  expect(confirmed.ok(), await confirmed.text()).toBeTruthy();
+  const redirect = 'http://127.0.0.1:33418/callback';
+  const added = await page.request.post('/api/v1/admin/assistants/clients', {
+    data: { name: 'Desk assistant', redirect_uris: [redirect] },
+  });
+  expect(added.status(), await added.text()).toBe(201);
+  const app = (await added.json()) as { client_id: string };
+  const discovery = await page.request.get('/.well-known/oauth-authorization-server');
+  const { scopes_supported } = (await discovery.json()) as { scopes_supported: string[] };
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: app.client_id,
+    redirect_uri: redirect,
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+    state: 'state-of-the-browser-test',
+    scope: scopes_supported.join(' '),
+  });
+  await page.goto(`/oauth/authorize?${query.toString()}`);
+
+  const may = page.getByRole('group', { name: 'What the app may do' });
+  const readOnly = page.getByRole('switch', { name: 'Read only' });
+  await expect(readOnly).toBeChecked();
+  await expect(may.getByRole('switch')).toHaveCount(3);
+  await readOnly.click();
+  // One style: the nine classic scopes outside Administration, and no part of them.
+  await expect(may.getByRole('switch')).toHaveCount(9);
+  await expect(may.getByRole('switch', { checked: true })).toHaveCount(3);
+  await may.getByRole('switch', { name: /^Write and edit pages/ }).click();
+  await may.getByRole('switch', { name: 'Read the directory and people' }).click();
+
+  // Connect leaves for the app's own address, where no app listens in the test.
+  await page.route(`${redirect}**`, (route) => route.fulfill({ body: 'The app got its code.' }));
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByText('The app got its code.')).toBeVisible();
+  const apps = await page.request.get('/api/v1/me/connected-apps');
+  const { grants } = (await apps.json()) as { grants: { scopes: string[] }[] };
+  expect(grants.map((grant) => grant.scopes)).toEqual([['content:read', 'content:write', 'account:read']]);
+});
+
 test('the consent screen narrows what an app asks in granular scopes', async ({ page, browser }) => {
   await signedIn(page, browser);
   let sent: { scopes: string[] } | undefined;

@@ -44,8 +44,8 @@ type Person struct {
 // Consent is what the consent screen shows.
 type Consent struct {
 	Client ConsentClient `json:"client"`
-	// Requested are the scopes the app asked for, as far as the person may give them; the
-	// screen starts with these on.
+	// Requested are the scopes the screen starts with on: what the app asked for, as far as the
+	// person may give it, and only reading for an app that asked for everything (spec 129, D81).
 	Requested []string `json:"requested"`
 	// Offered are every scope the person may give this app; for an app that named a granular
 	// scope, only those it asked for (spec 129, D61).
@@ -103,12 +103,6 @@ func (s *Service) Prepare(ctx context.Context, who Person, query string) (Consen
 	name, kind, trusted := clientFor(ar.GetClient())
 	asked := []string(ar.GetRequestedScopes())
 	offered := offeredScopes(who, trusted, a, asked)
-	requested := among(asked, offered)
-	// The read-only proposal is for an app that asked for nothing on offer. For an app that named
-	// a granular scope, offered holds only what it asked, so the proposal adds nothing to it.
-	if len(requested) == 0 {
-		requested = among(proposedScopes, offered)
-	}
 	redirectHost, localOnly := "", false
 	if u := ar.GetRedirectURI(); u != nil {
 		redirectHost, localOnly = u.Host, oauth2.IsLocalhost(u)
@@ -116,7 +110,7 @@ func (s *Service) Prepare(ctx context.Context, who Person, query string) (Consen
 	return Consent{
 		Client: ConsentClient{ID: ar.GetClient().GetID(), Name: name, Kind: kind, Host: clientHost(kind, ar.GetClient().GetID()),
 			RedirectHost: redirectHost, LocalOnly: localOnly, TrustedAdmin: trusted},
-		Requested: requested, Offered: offered, ReadOnly: a.InForce() == settings.AssistantsReadOnly,
+		Requested: startingScopes(asked, offered), Offered: offered, ReadOnly: a.InForce() == settings.AssistantsReadOnly,
 		Days: grantDays, DefaultDays: defaultGrantDays, Ticket: s.newTicket(who, query, time.Now()),
 	}, "", nil
 }
@@ -209,10 +203,11 @@ func clientHost(kind, id string) string {
 // trusted for it (D9), and asking for its changes only while administration through assistants is
 // on (D10, D59); on a read-only instance only the scopes that read. An app that named a granular
 // scope is offered nothing it did not ask for, so the person narrows and never widens (spec 129,
-// D15); an app that named none keeps the screen of spec 096, with the classic scopes (D61).
+// D15). No scope is offered beside the classic scope that holds it (D80), so an app that named no
+// granular scope keeps the screen of spec 096, with the classic scopes alone (D61).
 func offeredScopes(who Person, trustedAdmin bool, a settings.Assistants, asked []string) []string {
 	leftOut := leftOutBy(asked)
-	return slices.DeleteFunc(slices.Clone(OfferedScopes), func(scope string) bool {
+	offered := slices.DeleteFunc(slices.Clone(OfferedScopes), func(scope string) bool {
 		if leftOut(scope) {
 			return true
 		}
@@ -226,15 +221,56 @@ func offeredScopes(who Person, trustedAdmin bool, a settings.Assistants, asked [
 		// A read-only instance offers only the scopes that read (spec 129, D9).
 		return a.InForce() == settings.AssistantsReadOnly && !identity.ScopeIs(scope, identity.ClassReads)
 	})
+	return withoutCovered(offered)
+}
+
+// withoutCovered is offered without the granular scopes whose classic scope it also holds. Such a
+// scope would be a switch that does nothing: off, the app could still do it through the other.
+func withoutCovered(offered []string) []string {
+	return slices.DeleteFunc(slices.Clone(offered), func(scope string) bool {
+		return identity.IsGranularScope(scope) && slices.Contains(offered, identity.ClassicScopeOf(scope))
+	})
+}
+
+// startingScopes are the scopes the screen starts with on: what the app asked for of what is
+// offered, and of an app that asks for everything only what reads, outside Administration (spec
+// 129, D81). An app that asked for nothing on offer gets the proposal to read. For an app that
+// named a granular scope, offered holds only what it asked, so the proposal adds nothing to it.
+func startingScopes(asked, offered []string) []string {
+	starts := among(asked, offered)
+	if asksForEverything(asked) {
+		starts = slices.DeleteFunc(starts, func(scope string) bool {
+			return !identity.ScopeIs(scope, identity.ClassReads) || identity.IsAdminScope(scope)
+		})
+	}
+	if len(starts) == 0 {
+		return among(proposedScopes, offered)
+	}
+	return starts
+}
+
+// asksForEverything says whether asked names something of every classic scope outside
+// Administration. An app that does so did not choose, so its request says nothing about what it
+// needs; counting by kind keeps one scope left out from making it look like a choice.
+func asksForEverything(asked []string) bool {
+	for _, kind := range identity.ChoosableScopes {
+		named := slices.ContainsFunc(asked, func(scope string) bool {
+			return identity.ClassicScopeOf(scope) == kind
+		})
+		if !named && !identity.IsAdminScope(kind) {
+			return false
+		}
+	}
+	return true
 }
 
 // leftOutBy says which scopes a request of an app leaves off the screen: one that names a granular
-// scope, everything it did not ask for; any other, the granular ones.
+// scope, everything it did not ask for; any other, nothing.
 func leftOutBy(asked []string) func(scope string) bool {
 	if slices.ContainsFunc(asked, identity.IsGranularScope) {
 		return func(scope string) bool { return !slices.Contains(asked, scope) }
 	}
-	return identity.IsGranularScope
+	return func(string) bool { return false }
 }
 
 // among are the names of want that offered holds, in want's order and never nil, as the screen
