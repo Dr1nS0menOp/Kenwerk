@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 import {
   ADMIN,
   checkAccessibility,
@@ -36,6 +36,8 @@ test('anyone logged out is sent to the login page', async ({ page }) => {
   await expect(page).toHaveURL(/\/login(\?next=%2Fadmin%2Fusers)?$/);
 });
 
+const CHANGED = 'Someone else signed in on this browser';
+
 async function logOut(page: Page) {
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('menuitem', { name: 'Log out' }).click();
@@ -56,6 +58,10 @@ async function signInFromAnotherTab(page: Page, email: string) {
   await other.close();
   await page.clock.fastForward(10_000);
   await page.getByRole('button', { name: 'Account' }).click();
+  await page
+    .getByRole('dialog', { name: CHANGED })
+    .getByRole('button', { name: /^Go on as next/ })
+    .click();
 }
 
 for (const [end, next] of Object.entries({
@@ -96,6 +102,83 @@ for (const [end, next] of Object.entries({
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('kenwerk.reopen'))).toBeNull();
   });
 }
+
+/** The administrator on a page that a second person may edit too. */
+async function sharedPage(page: Page, browser: Browser, path: string) {
+  const email = `${unique('next')}@example.com`;
+  const next = await createUser(browser, email);
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'Two tabs');
+  await grant(page, space.id, { type: 'user', id: next }, [...EDITOR, 'comment.add']);
+  const id = await publishedPage(page, space.id, 'Shared page', 'Start.');
+  await page.goto(`/pages/${id}${path}`);
+  return { email, id };
+}
+
+test('what one person writes after another signed in is stored for nobody, and found back', async ({
+  page,
+  browser,
+}) => {
+  const { email, id } = await sharedPage(page, browser, '/edit');
+  await expect(page.locator('.prose.editing')).toBeVisible();
+  const other = await page.context().newPage();
+  await login(other, email);
+  await page.bringToFront();
+  await page.locator('.prose.editing').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' Words of the first person');
+  const notice = page.getByRole('dialog', { name: CHANGED });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('was not sent and not saved');
+  await expect(notice.getByRole('button', { name: /^Go on as next/ })).toBeEnabled();
+  await checkAccessibility(page);
+  await expect(page.getByText('Words of the first person')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(notice).toBeVisible();
+  const draft = await other.request.get(`/api/v1/pages/${id}/draft`);
+  expect(await draft.text()).not.toContain('Words of the first person');
+
+  await notice.getByRole('button', { name: 'Sign in again' }).click();
+  await signInHere(page, ADMIN.email);
+  await expect(page).toHaveURL(/\/edit$/);
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(page.locator('.prose.editing')).toContainText('Words of the first person');
+});
+
+test('a comment one person typed is not posted by the next', async ({ page, browser }) => {
+  const { email, id } = await sharedPage(page, browser, '');
+  await expect(page.getByRole('heading', { name: 'Shared page' })).toBeVisible();
+  await page.keyboard.press('m');
+  await expect(page.locator('#comment-box')).toBeFocused();
+  await page.keyboard.type('Words of the first person');
+  const other = await page.context().newPage();
+  await login(other, email);
+  await page.bringToFront();
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByRole('dialog', { name: CHANGED })).toBeVisible();
+  const comments = await other.request.get(`/api/v1/pages/${id}/comments`);
+  expect(comments.ok()).toBeTruthy();
+  expect(await comments.text()).not.toContain('Words of the first person');
+});
+
+test('signing in again as the same person in a second tab changes nothing in the first', async ({
+  page,
+  browser,
+}) => {
+  const { id } = await sharedPage(page, browser, '/edit');
+  await expect(page.locator('.prose.editing')).toBeVisible();
+  const other = await page.context().newPage();
+  await login(other, ADMIN.email, ADMIN.password);
+  await page.bringToFront();
+  await page.locator('.prose.editing').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' Still mine.');
+  await expect
+    .poll(async () => (await page.request.get(`/api/v1/pages/${id}/draft`)).text())
+    .toContain('Still mine.');
+  await expect(page.locator('.prose.editing')).toContainText('Still mine.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
 
 test('a guest cannot find a restricted page by any route', async ({ page, browser }) => {
   await login(page, ADMIN.email, ADMIN.password);

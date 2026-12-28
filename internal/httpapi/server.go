@@ -339,6 +339,7 @@ func New(d Deps) (*Server, error) {
 		withSecurityHeaders(d.Config.SecureCookies()),
 		cop.Handler,
 		s.withAuthentication,
+		withSamePerson,
 		withPermissionMemo,
 		// After authentication, so a session is always read current (ARC-228).
 		withReadFreshness,

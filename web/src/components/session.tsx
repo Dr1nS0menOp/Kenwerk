@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { answerReauthWith, api, lastRequestTime } from '../api';
+import { answerReauthWith, api, lastRequestTime, type Me } from '../api';
 import { idleState, needsPing, type IdleState } from '../idle';
 import { provePasskey } from '../passkey';
 import { forgetSession } from '../person-cache';
+import { requestPerson } from '../request-person';
 import { goToLogin } from '../router';
 import { Dialog, ErrorNote, Field } from './ui';
 
@@ -161,6 +162,33 @@ export function IdleWarning({ minutes }: { minutes: number }) {
       <div className="dialog-actions">
         <button type="button" className="primary" onClick={stay}>
           {t('idle.stay')}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * Stands in the place of every screen once someone else signed in on this browser. Both ways on load
+ * the app again, so nothing the tab held reaches the next person.
+ */
+export function PersonChanged({ me }: { me: Me }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  // The refusal names nobody, so ask who is signed in now.
+  useEffect(() => void client.invalidateQueries({ queryKey: ['me'] }), [client]);
+  const isKnown = me.user.id !== requestPerson();
+  const here = window.location.pathname + window.location.search;
+  const signIn = () => window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+  return (
+    <Dialog title={t('personChanged.title')} onClose={signIn} onEscape={() => undefined}>
+      <p>{t('personChanged.help')}</p>
+      <div className="dialog-actions">
+        <button type="button" disabled={!isKnown} onClick={() => window.location.reload()}>
+          {isKnown ? t('personChanged.goOn', { name: me.user.display_name }) : t('app.loading')}
+        </button>
+        <button type="button" className="primary" onClick={signIn}>
+          {t('personChanged.signIn')}
         </button>
       </div>
     </Dialog>

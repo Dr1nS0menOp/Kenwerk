@@ -9693,7 +9693,7 @@ mutate_web "letting a screen go takes the guard of a dialog along" src/router.ts
 mutate_web "the answers of a person outlive a refusal of the server" src/person-cache.ts \
   's.replace("      dropAnswers(client, query);\n      query.setState", "      query.setState")' src/person-cache.test.ts
 mutate_web "the next person in a tab finds the answers of the one before" src/person-cache.ts \
-  's.replace("if (isMe(query) && takeOverBrowser((data as Me).user.id)) dropAnswers(client, query);", "if (isMe(query)) takeOverBrowser((data as Me).user.id);")' src/person-cache.test.ts
+  's.replace("if (!acceptPerson(id) || takeOverBrowser(id)) dropAnswers(client, query);", "if (acceptPerson(id)) takeOverBrowser(id);")' src/person-cache.test.ts
 mutate_web "the end from idleness keeps the answers" src/person-cache.ts \
   's.replace("  forgetEndedSession();\n  client.clear();", "  forgetEndedSession();")' src/person-cache.test.ts
 mutate_web "a session that ends by itself throws drafts away" src/personal.ts \
@@ -9704,6 +9704,16 @@ mutate "signing in leaves the session the browser held open" internal/httpapi/ha
   's.replace("p != nil && fromCookie(p) {", "p != nil && fromCookie(p) && false {")' ./internal/app/ -run '^TestSigningInEndsTheSessionTheBrowserHeld$'
 mutate "a password that still needs a second factor signs the person before out" internal/httpapi/handlers.go \
   's.replace("\t\ts.loginByIP.giveBack(keys.address)\n\t\twriteJSON", "\t\ts.loginByIP.giveBack(keys.address)\n\t\tif p := PrincipalFrom(r.Context()); p != nil {\n\t\t\t_ = s.endSession(r, *p)\n\t\t}\n\t\twriteJSON")' ./internal/app/ -run '^TestASignInThatStillWaitsForItsSecondFactorEndsNoSession$'
+mutate "a tab of one person is answered for the next" internal/httpapi/same_person.go \
+  's.replace("if stated != p.User.ID.String() {", "if stated != p.User.ID.String() && false {")' ./internal/app/ -run '^TestNothingOfATabIsStoredForTheNextPerson$'
+mutate "a new route answers a tab of another person" internal/httpapi/same_person.go \
+  's.replace("\"POST /api/v1/auth/forgot\", ", "\"POST /api/v1/auth/forgot\", \"POST /api/v1/auth/logout\", ")' ./internal/app/ -run '^TestEveryRouteRefusesATabOfAnotherPerson$'
+mutate "a socket opened for one person gets a ticket of the next" internal/httpapi/same_person.go \
+  's.replace("if r.URL.Path == collabSocketPath {", "if r.URL.Path == collabSocketPath && false {")' ./internal/app/ -run '^TestASocketOpenedForOnePersonGetsNoTicketOfTheNext$'
+mutate_web "an upload does not say whom it is for" src/api.ts \
+  's.replace("    for (const [name, value] of Object.entries(personHeaders())) request.setRequestHeader(name, value);\n", "")' src/api.test.ts
+mutate_web "a tab sends as the next person before anyone chose" src/request-person.ts \
+  's.replace("    setChanged(true);\n    return false;", "    person = next;\n    return false;")' src/person-cache.test.ts
 mutate_web "a stream of the AI that broke off counts as done" src/ai-stream.ts \
   's.replace("  }\n  throw broken;\n}", "  }\n  return { page_id: \x27\x27, space_id: \x27\x27, title: \x27\x27 };\n}")' src/ai-stream.test.ts
 mutate_web "a slow save is overtaken by the next one" src/save-queue.ts \
