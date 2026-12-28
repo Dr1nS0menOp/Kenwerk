@@ -80,5 +80,6 @@ collab - collab.spec.ts
 collab - live.spec.ts
 
 drawing - drawing-service.spec.ts
+drawing - whiteboard.spec.ts
 
 ai - ai-writing.spec.ts
