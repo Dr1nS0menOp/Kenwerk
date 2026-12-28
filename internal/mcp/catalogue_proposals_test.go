@@ -4,6 +4,7 @@ package mcp
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -45,7 +46,7 @@ func TestTwoTextsOfDifferentMomentsAreNotShownBesideEachOther(t *testing.T) {
 	api := &fakeAPI{answer: func(req Request) Response {
 		resp := withProposals(req)
 		times++
-		resp.Body = []byte(strings.Replace(string(resp.Body), "10:00:00", "10:00:0"+string(rune('0'+times)), 1))
+		resp.Body = []byte(strings.Replace(string(resp.Body), "10:00:00", "10:00:0"+strconv.Itoa(times), 1))
 		return resp
 	}}
 	if text, failed := callTool(t, connect(t, api, everyScope), "get_page_with_proposals", map[string]any{"page_id": pageID1}); !failed || !strings.Contains(text, "changed while it was read") {

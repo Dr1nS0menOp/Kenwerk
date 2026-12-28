@@ -73,10 +73,10 @@ func (s *editingService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *editingService) call(method, page, query string, body any) (int, []byte) {
 	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest(method, s.api+"/collab/documents/"+page+query, bytes.NewReader(raw))
+	req, _ := http.NewRequest(method, s.api+"/collab/documents/"+page+query, bytes.NewReader(raw)) //nolint:gosec // G704: the server this test started
 	req.Header.Set("Authorization", "Bearer "+collabToken)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // G704: the server this test started
 	if err != nil {
 		s.t.Errorf("the service cannot reach the API: %v", err)
 		return 0, nil
@@ -143,6 +143,11 @@ func (s *editingService) replace(page string, asked map[string]any) string {
 	}
 	status, out := s.call("PUT", page, "", body)
 	s.answers = append(s.answers, string(out))
+	return storeResult(status, string(out))
+}
+
+// storeResult is what the service makes of the answer of the API to a store of a decision.
+func storeResult(status int, answer string) string {
 	switch {
 	case status < 300:
 		return "done"
@@ -150,7 +155,7 @@ func (s *editingService) replace(page string, asked map[string]any) string {
 		return "refused"
 	case status == http.StatusForbidden || status == http.StatusNotFound:
 		return "forbidden"
-	case status == http.StatusConflict && strings.Contains(string(out), "proposal_closed"):
+	case status == http.StatusConflict && strings.Contains(answer, "proposal_closed"):
 		return "closed"
 	case status == http.StatusConflict:
 		return "changed"
