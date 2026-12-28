@@ -9,12 +9,13 @@ import { api, type Me, type PageDetail } from '../../api';
 import { useSaveBeforeReload } from '../../before-reload';
 import { pageTitle } from '../../page-name';
 import { usePerson } from '../../personal';
+import { randomId } from '../../random-id';
 import { guardLeaving, Link, navigate } from '../../router';
 import { KindMark } from '../kind-mark';
 import { LeaveQuestion } from '../leave-question';
 import { useToast } from '../toast';
 import { ErrorNote, Loading } from '../ui';
-import { dropBoardCopy, keepBoardCopy, readBoardCopy } from './board-copy';
+import { dropArrivedCopies, dropBoardCopy, keepBoardCopy, type BoardCopy } from './board-copy';
 import { BoardFrame, type BoardFrameEvent, type BoardFrameHandle } from './board-frame';
 import {
   BoardStatus,
@@ -22,6 +23,7 @@ import {
   CopyNotice,
   LossNotice,
   RejectedPictures,
+  RestoreCopyDialog,
   SavingNotice,
   TakeOverDialog,
   wordsOnShapes,
@@ -30,24 +32,41 @@ import { BoardReading, LinkNotice, WordsInstead } from './board-reading';
 import type { BoardLink } from './messages';
 import { EditorAnswer } from './editor-answer';
 import { saveDrawing } from './save-file';
-import type { BoardHolder, BoardSession } from './session';
+import { isSameSave, type BoardHolder, type BoardSession } from './session';
 import { useBoardSession } from './use-board-session';
 
+/** The copy one drawing screen keeps in this browser, under a name of its own. */
+interface OwnCopy {
+  keep: (drawing: string, session: BoardSession) => boolean;
+  drop: () => void;
+}
+
+function useOwnCopy(person: string, board: string): OwnCopy {
+  const [own] = useState((): OwnCopy => {
+    const id = randomId();
+    return {
+      keep: (drawing, { base }) => keepBoardCopy(person, board, id, { drawing, base }),
+      drop: () => dropBoardCopy(person, board, id),
+    };
+  });
+  return own;
+}
+
 /** What happens to the work of a session whose screen went away, or whose tab closes. */
-function useLeaving(page: PageDetail, person: string) {
+function useLeaving(page: PageDetail, own: OwnCopy) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const toast = useToast();
   return async (session: BoardSession) => {
     // Kept first: the tab can close while the last save is on its way.
-    const isKept = session.hasUnsaved && keepBoardCopy(person, page.id, session.newest);
+    if (session.hasUnsaved) own.keep(session.newest, session);
     const left = await session.leave();
     await client.invalidateQueries({ queryKey: ['page', page.id] });
     if (left === null) {
-      if (isKept) dropBoardCopy(person, page.id);
+      own.drop();
       return;
     }
-    if (keepBoardCopy(person, page.id, left))
+    if (own.keep(left, session))
       toast({
         message: t('whiteboard.leftUnsaved'),
         action: {
@@ -64,7 +83,7 @@ function useLeaving(page: PageDetail, person: string) {
 }
 
 /** Lets the browser ask before it closes a tab with unsaved work, and does what can still be done. */
-function useClosingTab(session: BoardSession | null, page: PageDetail, person: string) {
+function useClosingTab(session: BoardSession | null, own: OwnCopy) {
   useEffect(() => {
     if (!session) return;
     const ask = (e: BeforeUnloadEvent) => {
@@ -72,7 +91,7 @@ function useClosingTab(session: BoardSession | null, page: PageDetail, person: s
     };
     const close = () => {
       const left = session.close();
-      if (left !== null) keepBoardCopy(person, page.id, left);
+      if (left !== null) own.keep(left, session);
     };
     const online = () => void session.saveNow();
     window.addEventListener('beforeunload', ask);
@@ -83,7 +102,17 @@ function useClosingTab(session: BoardSession | null, page: PageDetail, person: s
       window.removeEventListener('pagehide', close);
       window.removeEventListener('online', online);
     };
-  }, [session, page.id, person]);
+  }, [session, own]);
+}
+
+/** The copies of earlier visits that still wait for an answer, once the drawing of the board is there. */
+function useOfferedCopies(session: BoardSession | null, person: string, board: string) {
+  const [offered, setOffered] = useState<BoardCopy[]>([]);
+  useEffect(() => {
+    if (session) setOffered(dropArrivedCopies(person, board, session.newest));
+  }, [session, person, board]);
+  const answered = ({ id }: BoardCopy) => setOffered((all) => all.filter((copy) => copy.id !== id));
+  return { copy: offered[0] ?? null, answered };
 }
 
 /**
@@ -120,19 +149,27 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   const [person] = useState(now);
   const frame = useRef<BoardFrameHandle>(null);
   const isDonePressed = useRef(false);
-  const isRestored = useRef(false);
+  /** The copy that was put back and is not stored yet: until then it stays. */
+  const restored = useRef<BoardCopy | null>(null);
+  const [restoring, setRestoring] = useState<BoardCopy | null>(null);
   const [link, setLink] = useState<BoardLink | null>(null);
   const [editor] = useState(() => new EditorAnswer());
   const isUnanswered = useRef(false);
   const [isDownloaded, setIsDownloaded] = useState(false);
   const [taking, setTaking] = useState<BoardHolder | null>(null);
-  const [copy, setCopy] = useState(() => readBoardCopy(person, page.id));
-  const leave = useLeaving(page, person);
-  const { opening, drawing, open, askAgain, replace } = useBoardSession(page.id, {
+  const own = useOwnCopy(person, page.id);
+  const leave = useLeaving(page, own);
+  const { opening, shown, open, askAgain, replace } = useBoardSession(page.id, {
     onAllStored: () => {
       frame.current?.tellStored();
-      if (isRestored.current) dropBoardCopy(person, page.id);
-      isRestored.current = false;
+      own.drop();
+      if (restored.current) dropBoardCopy(person, page.id, restored.current.id);
+      restored.current = null;
+    },
+    onReplaced: () => {
+      own.drop();
+      // It was given up with the rest, so it waits for another visit.
+      restored.current = null;
     },
     onLeft: (session) => void leave(session),
     onEnded: () => {
@@ -147,12 +184,13 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   const state = isOpen ? opening.state : null;
   const phase = state?.phase;
   const isAtRisk = phase?.kind === 'lost' || state?.saving.kind === 'signed_out';
-  useClosingTab(session, page, person);
+  useClosingTab(session, own);
+  const { copy, answered } = useOfferedCopies(session, person, page.id);
   useSaveBeforeReload(() => session?.saveNow() ?? Promise.resolve());
   useEffect(() => {
     // Nothing more goes out by itself, so the browser holds it too.
-    if (isAtRisk && session?.hasUnsaved) keepBoardCopy(person, page.id, session.newest);
-  }, [isAtRisk, session, person, page.id]);
+    if (isAtRisk && session?.hasUnsaved) own.keep(session.newest, session);
+  }, [isAtRisk, session, own]);
 
   const save = () => void session?.saveNow();
   const askEditor = () => editor.ask(() => frame.current?.askSave() ?? false);
@@ -209,16 +247,22 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   };
   const isDrawing = phase?.kind === 'drawing';
   useWordsBeforeLeaving(isDrawing ? session : null, askEditor);
-  const discardCopy = () => {
-    dropBoardCopy(person, page.id);
-    setCopy(null);
+  const discardCopy = (kept: BoardCopy) => {
+    dropBoardCopy(person, page.id, kept.id);
+    answered(kept);
   };
-  const restoreCopy = (kept: string) => {
-    isRestored.current = true;
-    setCopy(null);
-    replace(kept);
-    session?.changed(kept);
+  const restoreCopy = (kept: BoardCopy) => {
+    setRestoring(null);
+    restored.current = kept;
+    answered(kept);
+    replace(kept.drawing);
+    session?.changed(kept.drawing);
     save();
+  };
+  const askToRestore = (kept: BoardCopy) => {
+    // Over a board that is as the copy left it nothing is lost, so nobody is asked.
+    if (session && !session.hasUnsaved && isSameSave(kept.base, session.base)) restoreCopy(kept);
+    else setRestoring(kept);
   };
 
   if (opening.kind === 'held')
@@ -307,9 +351,16 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
       {copy && isDrawing && (
         <CopyNotice
           copy={copy}
-          onRestore={() => restoreCopy(copy.drawing)}
+          onRestore={() => askToRestore(copy)}
           onDownload={() => saveDrawing(page.title, copy.drawing)}
-          onDiscard={discardCopy}
+          onDiscard={() => discardCopy(copy)}
+        />
+      )}
+      {restoring && isDrawing && (
+        <RestoreCopyDialog
+          copy={restoring}
+          onRestore={() => restoreCopy(restoring)}
+          onClose={() => setRestoring(null)}
         />
       )}
       {link && <LinkNotice link={link} onClose={() => setLink(null)} />}
@@ -327,7 +378,8 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
               handle={frame}
               origin={origin}
               role={isLost ? 'reader' : 'holder'}
-              drawing={isLost && session ? session.newest : drawing}
+              drawing={isLost && session ? session.newest : shown.drawing}
+              loads={shown.loads}
               newest={() => session?.newest ?? null}
               onReady={() => void open()}
               onEvent={onEvent}

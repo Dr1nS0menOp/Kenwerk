@@ -13,9 +13,25 @@ export type Opening =
   | { kind: 'failed'; error: unknown }
   | { kind: 'open'; session: BoardSession; state: BoardState };
 
+/** What the frame has to show. Another number loads it again, also when the drawing reads the same. */
+export interface ShownDrawing {
+  drawing: string | null;
+  loads: number;
+}
+
+export const NOTHING_SHOWN: ShownDrawing = { drawing: null, loads: 0 };
+
+/** The frame may hold more than it was given, so a drawing it had before has to be loaded once more. */
+export const showInstead = (shown: ShownDrawing, drawing: string): ShownDrawing => ({
+  drawing,
+  loads: shown.loads + 1,
+});
+
 interface Use {
   /** Everything the frame showed is stored. */
   onAllStored: () => void;
+  /** Another drawing took the place of the one on the screen, which the person gave up or had stored. */
+  onReplaced: () => void;
   /** The session ended with all of it stored, while the screen is still there. */
   onEnded: () => void;
   /** The screen went away with the session: it still has to store what is left, and let go. */
@@ -24,8 +40,9 @@ interface Use {
 
 export function useBoardSession(id: string, use: Use) {
   const [opening, setOpening] = useState<Opening>({ kind: 'opening' });
-  /** The drawing the frame has to show: the one the lock came with, or one that replaced it. */
-  const [drawing, setDrawing] = useState<string | null>(null);
+  /** The drawing the lock came with, or one that replaced it. */
+  const [shown, setShown] = useState(NOTHING_SHOWN);
+  const replace = (drawing: string) => setShown((before) => showInstead(before, drawing));
   const session = useRef<BoardSession | null>(null);
   const isAsked = useRef(false);
   const isTakeover = useRef(false);
@@ -49,10 +66,13 @@ export function useBoardSession(id: string, use: Use) {
       onEnded: () => {
         if (isHere.current) latest.current.onEnded();
       },
-      onReplaced: setDrawing,
+      onReplaced: (drawing) => {
+        latest.current.onReplaced();
+        replace(drawing);
+      },
     });
     session.current = made;
-    setDrawing(taken.diagram);
+    replace(taken.diagram);
     setOpening({ kind: 'open', session: made, state: made.current });
   };
 
@@ -79,5 +99,5 @@ export function useBoardSession(id: string, use: Use) {
     isTakeover.current = mode === 'take over';
     setOpening({ kind: 'opening' });
   };
-  return { opening, drawing, open, askAgain, replace: setDrawing };
+  return { opening, shown, open, askAgain, replace };
 }

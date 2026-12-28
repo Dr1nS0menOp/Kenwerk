@@ -1682,6 +1682,8 @@
     "copyFound": "Changes you made until {{when}} were not saved.",
     "copyRestore": "Restore",
     "copyDiscard": "Discard",
+    "copyOverTitle": "Put your copy over this whiteboard?",
+    "copyOverText": "The whiteboard changed since your copy of {{when}}. Restoring puts your copy in place of everything that is on it now.",
     "takeOverTitle": "Take over this whiteboard?",
     "takeOverText": "{{name}} is editing it.",
     "takeOverYou": "You are editing it in another tab.",
