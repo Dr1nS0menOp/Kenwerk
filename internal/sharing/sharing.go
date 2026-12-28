@@ -322,13 +322,13 @@ func (s *Service) Share(ctx context.Context, c identity.Caller, pageID uuid.UUID
 				missing = append(missing, person)
 				continue
 			}
-			out.Notified++
 			if !in.Notify {
 				continue
 			}
 			if err := s.tell(ctx, tx, share, person); err != nil {
 				return err
 			}
+			out.Notified++
 		}
 		if err := out.addNoAccess(ctx, tx, missing); err != nil {
 			return err

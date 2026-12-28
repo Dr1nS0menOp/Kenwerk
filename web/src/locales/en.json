@@ -626,6 +626,7 @@
     "message": "Message",
     "notify": "Send a notification",
     "send": "Send",
+    "nobodyTold": "Nobody was told.",
     "sent_one": "{{count}} person was told.",
     "sent_other": "{{count}} people were told.",
     "noAccess": "These people cannot see the page: {{names}}.",

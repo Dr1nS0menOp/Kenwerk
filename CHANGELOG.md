@@ -6,6 +6,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Fixed: faults found by using the application as people do (wave FX46)
 - Two people who made a public link of one page at the same moment, or one who clicked twice, could get an error. Now each gets an answer, and the last link stays
+- Sharing a page without a notification said that people were told. It now says that nobody was told
 - Upgrade impact: none
 
 ### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
