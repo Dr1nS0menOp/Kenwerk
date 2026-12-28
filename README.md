@@ -2,6 +2,8 @@
 
 **An open-source, self-hosted knowledge platform. Secure by default, boring to operate, painless to upgrade.**
 
+[kenwerk.com](https://kenwerk.com) shows what it does. In the [live demo](https://demo.kenwerk.com) you are an administrator without an account; it resets every 48 hours.
+
 > Status: **alpha**. Phases 1 and 2 of the [roadmap](docs/blueprint/08-roadmap.md) are built and waiting for acceptance testing. Nothing is supported before 1.0.
 >
 > **What it is sized for:** one node, a few hundred people, measured on your own hardware. Several nodes are not proven yet. What was measured, and where it gave way, is in [the known limits](docs/operations/limits.md) and the stress tests of [10 November](docs/reports/2026-11-10-stress-test.md) and [12 November](docs/reports/2026-11-12-stress-test-2.md).
