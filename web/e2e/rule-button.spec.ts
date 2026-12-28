@@ -212,7 +212,7 @@ test('a reader gets the button, and nothing at all once the rule is off', async 
   );
 });
 
-test('a reader who lost sight of the page is told that the result cannot be seen', async ({ page, browser }) => {
+test('a reader who lost sight of the page is told only that', async ({ page, browser }) => {
   const { space, id } = await pageWithButton(page, 'Button hides');
   const email = `${unique('reader')}@example.com`;
   const readerId = await createUser(browser, email);
