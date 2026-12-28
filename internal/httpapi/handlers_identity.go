@@ -700,7 +700,12 @@ func (s *Server) handleGroupMembers(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"members": list})
+	owners, err := s.deps.Identity.GroupOwners(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"members": list, "owners": owners})
 }
 
 func (s *Server) groupMember(w http.ResponseWriter, r *http.Request, act func(identity.Caller, uuid.UUID, uuid.UUID) error) {
