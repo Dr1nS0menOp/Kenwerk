@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
+import { dayOfMoment, momentOfDay } from '../dates';
 import { IconChevronDown, IconSearch, IconSliders } from './icons';
 import { personQuery } from './person';
 import { SubjectPicker } from './picker';
@@ -93,13 +94,20 @@ export function usePersonWords(id: string): string {
   return person?.name ?? id;
 }
 
-const DAY_LENGTH = 10;
-
 /**
  * A day inside a filter's panel. A route that takes days gets the day as written (2026-11-23);
- * one that takes a moment gets the start of that day as a time (RFC 3339).
+ * one that takes a moment gets the start or the end of that day as a time (RFC 3339), so a last
+ * day counts in full.
  */
-export function FilterDate({ param, label, as }: { param: string; label: string; as: 'day' | 'moment' }) {
+export function FilterDate({
+  param,
+  label,
+  as,
+}: {
+  param: string;
+  label: string;
+  as: 'day' | 'start' | 'end';
+}) {
   const { params, set } = useListAddress();
   const stored = params.get(param) ?? '';
   return (
@@ -107,10 +115,10 @@ export function FilterDate({ param, label, as }: { param: string; label: string;
       <span>{label}</span>
       <input
         type="date"
-        value={stored.slice(0, DAY_LENGTH)}
+        value={as === 'day' ? stored : dayOfMoment(stored)}
         onChange={(e) => {
           const day = e.target.value;
-          set(param, day && as === 'moment' ? new Date(day).toISOString() : day);
+          set(param, as === 'day' ? day : (momentOfDay(day, as) ?? ''));
         }}
       />
     </label>

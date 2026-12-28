@@ -12,6 +12,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - The people of a space no longer make the screen scroll sideways on a phone
 - After Withdraw, the Public link dialog still said that the page was public. It now shows that there is no link
 - Choosing an owner of a group removed the owners it had, and the dialog did not show them. It now shows who owns the group, adds to them, and lets you remove one
+- The last day of a period in Search and in the Audit log left out that day itself. It now counts in full. A date that does not exist in the address of a search no longer breaks the screen
 - Upgrade impact: none
 
 ### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
