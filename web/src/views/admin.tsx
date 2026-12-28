@@ -75,6 +75,7 @@ import { ToolConnectionsTab } from './admin-tool-connections';
 import { AIModelTab } from './admin-ai';
 import { AssistantsTab } from './admin-assistants';
 import { TableBox, TableEmpty } from '../components/table-box';
+import { useSelection } from '../components/selection';
 import {
   FilterDate,
   FilterPerson,
@@ -576,7 +577,6 @@ function UsersTab() {
   const filters = useUserFilters();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string[]>([]);
   const query = queryOf(params, USER_PARAMS);
   const q = useQuery({
     queryKey: ['admin-users', query],
@@ -587,8 +587,7 @@ function UsersTab() {
     placeholderData: (previous) => previous,
   });
   const selected = q.data?.users.find((u) => u.id === open);
-  const toggle = (id: string) =>
-    setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  const { picked, toggle, clear } = useSelection(q.data?.users.map((u) => u.id));
   return (
     <>
       <SectionActions>
@@ -608,7 +607,7 @@ function UsersTab() {
         <BulkBar
           users={picked}
           onDone={() => {
-            setPicked([]);
+            clear();
             void client.invalidateQueries({ queryKey: ['admin-users'] });
           }}
         />

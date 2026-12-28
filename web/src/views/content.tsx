@@ -12,6 +12,7 @@ import { OrphanedPages } from './orphaned-pages';
 import { SubjectPicker } from '../components/picker';
 import { StageMark } from '../components/page-marks';
 import { Dialog, ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
+import { useSelection } from '../components/selection';
 import { TableBox, TableEmpty } from '../components/table-box';
 import { pageTitle } from '../page-name';
 import { useDates } from '../dates';
@@ -296,7 +297,6 @@ export function ContentView({ spaceKey }: { spaceKey: string }) {
   const { params, set } = useListAddress();
   const filters = useContentFilters(params);
   const offset = Number(params.get('offset') ?? 0);
-  const [picked, setPicked] = useState<string[]>([]);
   const [action, setAction] = useState<Action | null>(null);
   const query = params.toString();
   const rows = useQuery({
@@ -306,6 +306,7 @@ export function ContentView({ spaceKey }: { spaceKey: string }) {
     enabled: !!space,
   });
   const list = rows.data?.pages ?? [];
+  const { picked, choose, clear } = useSelection(rows.data?.pages.map((r) => r.id));
   const total = rows.data?.total ?? 0;
   const sort = params.get('sort') ?? '';
   const heading = (column: string, label: string, rule: SortRule) => (
@@ -359,7 +360,7 @@ export function ContentView({ spaceKey }: { spaceKey: string }) {
                       aria-label={t('content.selectAll')}
                       disabled={list.length === 0}
                       checked={list.length > 0 && list.every((r) => picked.includes(r.id))}
-                      onChange={(e) => setPicked(e.target.checked ? list.map((r) => r.id) : [])}
+                      onChange={(e) => choose(e.target.checked ? list.map((r) => r.id) : [])}
                     />
                   </th>
                   {heading(CONTENT_SORT_DEFAULT, t('page.title'), FROM_A)}
@@ -381,7 +382,7 @@ export function ContentView({ spaceKey }: { spaceKey: string }) {
                         type="checkbox"
                         aria-label={t('favourites.pick', { title: pageTitle(t, r.title) })}
                         checked={picked.includes(r.id)}
-                        onChange={() => setPicked(selectWithChildren(list, picked, r.id))}
+                        onChange={() => choose(selectWithChildren(list, picked, r.id))}
                       />
                     </td>
                     <td>
@@ -419,7 +420,7 @@ export function ContentView({ spaceKey }: { spaceKey: string }) {
             ids={picked}
             onClose={() => setAction(null)}
             onDone={() => {
-              setPicked([]);
+              clear();
               void client.invalidateQueries({ queryKey: ['content'] });
               void client.invalidateQueries({ queryKey: ['tree', space.id] });
             }}

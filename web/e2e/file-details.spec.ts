@@ -214,6 +214,29 @@ test('the Files screen filters by type and label, and deletes many at once', asy
   await expect(links).toHaveCount(1);
 });
 
+test('a file that a search hides leaves the selection, and is not deleted with the rest', async ({
+  page,
+}) => {
+  const space = await newSpace(page, 'Hidden pick');
+  const id = await publishedPage(page, space.id, 'Hidden pick page', 'x');
+  await addFile(page, id, 'keep.txt', 'x');
+  await addFile(page, id, 'remove.txt', 'x');
+  await page.goto(`/spaces/${space.key}/files`);
+  await page.getByLabel('Select keep.txt').check();
+  await page.getByLabel('Select remove.txt').check();
+  await expect(page.getByRole('button', { name: 'Delete 2 files' })).toBeVisible();
+
+  const search = page.getByRole('searchbox', { name: 'Search files' });
+  await search.fill('remove');
+  await expect(page.getByLabel('Select keep.txt')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete 1 file' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete 1 file' }).click();
+  await expect(page.getByText('1 file went to the trash.')).toBeVisible();
+  await search.fill('');
+  await expect(page.getByLabel('Select keep.txt')).not.toBeChecked();
+  await expect(page.getByLabel('Select remove.txt')).toHaveCount(0);
+});
+
 test('the history of a page tells what happened to its files', async ({ page }) => {
   const space = await newSpace(page, 'File history');
   const id = await publishedPage(page, space.id, 'History page', 'x');
