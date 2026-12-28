@@ -15,6 +15,7 @@ import (
 
 	"authelia.com/provider/oauth2"
 	"authelia.com/provider/oauth2/handler/cimd"
+	"authelia.com/provider/oauth2/handler/rfc7591"
 	"github.com/google/uuid"
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/jackc/pgx/v5"
@@ -82,6 +83,11 @@ func newClient(id, name, kind string, redirects []string, trustedAdmin bool, res
 
 // metadataClient is an app known by the document it publishes at its client id. The document
 // may not grant itself a resource, so the instance gives it the one it has.
+//
+// Its application type is the one the document names. For a native app the library then accepts
+// another port on a listed http address of the computer the app runs on, and nothing else that
+// differs, as such an app takes the port that is free at that moment (spec 096, D38; RFC 8252,
+// section 7.3).
 type metadataClient struct {
 	*cimd.Client
 	resource string
@@ -99,9 +105,6 @@ func (c *metadataClient) GetScopes() oauth2.Arguments {
 	return askableScopes()
 }
 
-// GetApplicationType: see client.
-func (c *metadataClient) GetApplicationType() string { return "web" }
-
 type metadataStrategy struct{ resource string }
 
 func (m metadataStrategy) NewClient(ctx context.Context, record *oauth2.ClientIDMetadataDocumentRecord) (oauth2.Client, error) {
@@ -114,6 +117,36 @@ func (m metadataStrategy) NewClient(ctx context.Context, record *oauth2.ClientID
 		return nil, errors.New("assistants: unexpected client of a published document")
 	}
 	return &metadataClient{Client: c, resource: m.resource}, nil
+}
+
+// documentValidator holds a published document to every check of the library, except that a native
+// app may list http on localhost. The library refuses that name and accepts 127.0.0.1 and [::1],
+// while apps in use publish both (spec 096, D38).
+type documentValidator struct {
+	library oauth2.ClientRegistrationValidator
+}
+
+// ValidateClientRegistrationMetadata checks a copy of the document in which http on localhost
+// reads https: the document that is kept stays as published.
+func (v documentValidator) ValidateClientRegistrationMetadata(ctx context.Context, c oauth2.Client, metadata *oauth2.ClientRegistrationMetadata) error {
+	checked := *metadata
+	checked.RedirectURIs = slices.Clone(metadata.RedirectURIs)
+	for i, raw := range checked.RedirectURIs {
+		checked.RedirectURIs[i] = localhostOverHTTPS(raw)
+	}
+	return v.library.ValidateClientRegistrationMetadata(ctx, c, &checked)
+}
+
+// localhostOverHTTPS is raw with https for http when its host is localhost, and raw itself for any
+// other address. The host stays, because the library also counts the hosts of a document. A web
+// app gains nothing by it: the library refuses localhost to a web app over https as well.
+func localhostOverHTTPS(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "localhost" {
+		return raw
+	}
+	u.Scheme = "https"
+	return u.String()
 }
 
 // metadataResolver resolves an app by the document it publishes, through the outward client of
@@ -129,11 +162,13 @@ func (s *Service) metadataResolver(o Options) (*cimd.Resolver, error) {
 	fetcher.RetryMax = 0
 	// The library logs nothing of a fetch through this client.
 	fetcher.Logger = nil
+	validator := documentValidator{library: rfc7591.NewLocalMetadataDocumentValidator(s.config)}
 	return cimd.NewResolver(cimd.Config{
 		Storage:                  s.store,
 		HTTPClient:               fetcher,
 		Policy:                   s.metadataPolicy,
 		Strategy:                 metadataStrategy{resource: s.resource},
+		Validators:               []oauth2.ClientRegistrationValidator{validator},
 		ValidatorConfig:          s.config,
 		Scopes:                   askableScopes(),
 		GrantTypes:               []string{"authorization_code", "refresh_token"},
@@ -294,16 +329,4 @@ func hostOf(raw string) string {
 		return u.Host
 	}
 	return raw
-}
-
-// isLocalOnly says whether every redirect address of an app is on the computer it runs on,
-// which any program there can claim (spec 096: the consent screen warns).
-func isLocalOnly(redirects []string) bool {
-	for _, raw := range redirects {
-		u, err := url.Parse(raw)
-		if err != nil || !oauth2.IsLocalhost(u) {
-			return false
-		}
-	}
-	return len(redirects) > 0
 }

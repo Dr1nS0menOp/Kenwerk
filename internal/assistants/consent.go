@@ -65,8 +65,8 @@ type ConsentClient struct {
 	Kind         string `json:"kind"`
 	Host         string `json:"host"`
 	RedirectHost string `json:"redirect_host"`
-	// LocalOnly warns that every redirect address is on the person's computer, which any
-	// program there can claim.
+	// LocalOnly warns that this request goes back to the person's computer, where any program can
+	// claim the address.
 	LocalOnly    bool `json:"local_only"`
 	TrustedAdmin bool `json:"trusted_admin"`
 }
@@ -109,13 +109,13 @@ func (s *Service) Prepare(ctx context.Context, who Person, query string) (Consen
 	if len(requested) == 0 {
 		requested = among(proposedScopes, offered)
 	}
-	redirectHost := ""
+	redirectHost, localOnly := "", false
 	if u := ar.GetRedirectURI(); u != nil {
-		redirectHost = u.Host
+		redirectHost, localOnly = u.Host, oauth2.IsLocalhost(u)
 	}
 	return Consent{
 		Client: ConsentClient{ID: ar.GetClient().GetID(), Name: name, Kind: kind, Host: clientHost(kind, ar.GetClient().GetID()),
-			RedirectHost: redirectHost, LocalOnly: isLocalOnly(ar.GetClient().GetRedirectURIs()), TrustedAdmin: trusted},
+			RedirectHost: redirectHost, LocalOnly: localOnly, TrustedAdmin: trusted},
 		Requested: requested, Offered: offered, ReadOnly: a.InForce() == settings.AssistantsReadOnly,
 		Days: grantDays, DefaultDays: defaultGrantDays, Ticket: s.newTicket(who, query, time.Now()),
 	}, "", nil
@@ -310,6 +310,10 @@ func (s *Service) authorizeRequest(ctx context.Context, query string) (oauth2.Au
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, s.origin+AuthorizePath+"?"+query, http.NoBody)
 	if err != nil {
 		return nil, "", apperr.Invalid("The app sent a request Kenwerk cannot read.")
+	}
+	// The library reads an address that ends in a bare # as one without a fragment.
+	if strings.Contains(r.URL.Query().Get("redirect_uri"), "#") {
+		return nil, "", refusedRequest(oauth2.ErrInvalidRequest.WithHint("The redirect address has a fragment."))
 	}
 	ar, err := s.provider.NewAuthorizeRequest(ctx, r)
 	if err != nil {

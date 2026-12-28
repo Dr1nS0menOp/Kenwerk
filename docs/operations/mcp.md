@@ -12,7 +12,7 @@ All offer the same tools under the same rules: what the person may see and do, t
 
 The MCP client finds everything itself from the address `https://kenwerk.example.org/mcp`: `/mcp` answers a request without a token with `401` and a pointer to `/.well-known/oauth-protected-resource/mcp`, which names Kenwerk as its authorization server (`/.well-known/oauth-authorization-server`). The client then runs the authorization code flow with PKCE: it opens `/oauth/authorize` in the browser, you sign in if needed (with your second factor as always) and see the **consent screen**:
 
-- the app's name, the host it is known by and the host it sends you back to, in full, with a warning when it sends you back only to your own computer;
+- the app's name, the host it is known by and the host it sends you back to, in full, with a warning when it sends you back to your own computer;
 - what it may do, one switch per scope, and **Read only**, which turns every change off;
 - every space you can see, or only chosen spaces;
 - for how long: 7, 30 or 90 days;
@@ -22,7 +22,7 @@ After Connect the app holds an access token that works for an hour, at `/mcp` on
 
 **Which apps can connect.** Kenwerk offers no dynamic client registration. An app connects in one of two ways:
 
-- **It publishes its details** (a Client ID Metadata Document): its client id is an https address of a small JSON document, which Kenwerk fetches, checks and keeps for up to a day. Nothing needs setting up. An administrator can turn this off, or block domains, under Administration, Security, **Assistants**.
+- **It publishes its details** (a Client ID Metadata Document): its client id is an https address of a small JSON document, which Kenwerk fetches, checks and keeps for up to a day. Nothing needs setting up. When the document says the app is `native`, it may come back on any port of your own computer (http on `localhost`, `127.0.0.1` or `[::1]`), because such an app takes a free port at each start; everything else of the address must be as published. An administrator can turn this off, or block domains, under Administration, Security, **Assistants**.
 - **An administrator adds it** under Administration, Security, **Assistants**, **Add an app**: a name and the exact redirect addresses the app uses (https, or http on `localhost` or `127.0.0.1`, port included). Kenwerk then shows the app's **client id**, which you give to the app. Only an app added here, and marked **Trusted to read Administration**, can be given the reading of Administration, and only by an administrator, for at most 30 days.
 
 **Claude Code**, in a terminal:
@@ -31,7 +31,9 @@ After Connect the app holds an access token that works for an hour, at `/mcp` on
 claude mcp add --transport http kenwerk https://kenwerk.example.org/mcp
 ```
 
-Then run `/mcp` inside Claude Code and choose to authenticate the server `kenwerk`: the browser opens on Kenwerk's consent screen. If Claude Code asks for a client id because it does not publish its details, an administrator adds it as an app with the redirect address Claude Code names, and you pass that client id as Claude Code's documentation describes for pre-registered OAuth clients.
+Then run `/mcp` inside Claude Code and choose to authenticate the server `kenwerk`: the browser opens on Kenwerk's consent screen. Claude Code publishes its details, so nothing needs adding first. The screen warns that it sends you back to your own computer, which is right for an app that runs there: connect only if you started this yourself.
+
+On an instance that allows only apps an administrator added, the administrator adds Claude Code with one redirect address, port included, such as `http://localhost:8080/callback`, and you give Claude Code that client id and that port, as its documentation describes for pre-registered OAuth clients.
 
 **Claude Desktop and claude.ai** add a remote server as a custom connector: give it the address `https://kenwerk.example.org/mcp`. Such a connector calls Kenwerk from the internet, so the server must be reachable from there; the consent screen opens in your browser as above. If the connector asks for a client id, an administrator adds it as an app with the redirect address the connector shows.
 
@@ -114,7 +116,7 @@ claude mcp add kenwerk --env KENWERK_URL=https://kenwerk.example.org \
 
 **The whole API:** `describe_api` lists the routes the token may reach, with their scope and rule, and `call_api` calls one of them. A token that can only read gets `call_api` in a form that only reads.
 
-**Scopes of the tools:** each tool needs the granular scopes of the routes it calls, such as `page:read` and `page:write` for `update_page`; a classic scope holds them. Calling a tool without them answers `403` with `WWW-Authenticate: Bearer error="insufficient_scope"` naming every scope the call needs; the body names those that are lacking. An app that publishes its own client details may ask only for the scopes its document lists under `scope`: it lists the granular scopes it may need, or asks for the `classic_scope` of the body and lists that one. A document without `scope` names none; such an app connects without asking for scopes, and the person chooses on the screen.
+**Scopes of the tools:** each tool needs the granular scopes of the routes it calls, such as `page:read` and `page:write` for `update_page`; a classic scope holds them. Calling a tool without them answers `403` with `WWW-Authenticate: Bearer error="insufficient_scope"` naming every scope the call needs; the body names those that are lacking. An app that publishes its own client details may ask only for the scopes its document lists under `scope`: it lists the granular scopes it may need, or asks for the `classic_scope` of the body and lists that one. An app whose document has no `scope`, or lists none Kenwerk knows, may ask for any scope, and the person chooses on the screen.
 
 **Resources:** `kenwerk://pages/{id}` (a page as Markdown) and `kenwerk://spaces/{id}/tree`.
 
