@@ -169,6 +169,19 @@ describe('a save that fails', () => {
     expect(saves.calls.map((c) => c.sent.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
+  it('and goes well later leaves what was drawn during that try to the next save', async () => {
+    const { session, saves } = setUp();
+    session.changed('one');
+    await pass(2 * SECOND);
+    await saves.at(0).refuse(offline());
+    await pass(2 * SECOND);
+    session.changed('two');
+    await saves.at(1).answer(stored());
+    expect(session.current.saving).toEqual({ kind: 'unsaved' });
+    await pass(2 * SECOND);
+    expect(saves.at(2).sent).toEqual({ token: 'first', number: 3, diagram: 'two' });
+  });
+
   it('gives up waiting for an answer after a minute', async () => {
     const { session, limits } = setUp();
     session.changed('one');
@@ -407,6 +420,50 @@ describe('a lock that ran out', () => {
     session.keepMine();
     await pass(0);
     expect(saves.at(1).sent).toEqual({ token: 'second', number: 1, diagram: 'mine' });
+  });
+
+  /** A renewal hears that the lock ran out while a save is on its way, and someone changed the board. */
+  const chooseDuringSave = async () => {
+    const all = setUp({ saved_at: NOW });
+    await pass(28 * SECOND);
+    all.session.changed('mine');
+    await pass(2 * SECOND);
+    expect(all.saves.calls).toHaveLength(1);
+    await all.renewals.at(0).refuse(refusal(409, 'lock_expired'));
+    await all.takes.at(0).answer(taken({ token: 'second', saved_at: 'later', diagram: 'theirs' }));
+    expect(all.session.current).toMatchObject({ phase: { kind: 'choosing' }, saving: { kind: 'unsaved' } });
+    return all;
+  };
+
+  it('keeps the save on its way from going over theirs while the person chooses', async () => {
+    for (const error of [refusal(409, 'taken_over', BY_ANNA), refusal(409, 'lock_expired'), offline()]) {
+      const { session, saves, listener } = await chooseDuringSave();
+      await saves.at(0).refuse(error);
+      await pass(40 * SECOND);
+      expect(saves.calls).toHaveLength(1);
+      expect(session.current.phase).toMatchObject({ kind: 'choosing' });
+      session.showSaved();
+      await pass(40 * SECOND);
+      expect(saves.calls).toHaveLength(1);
+      expect(listener.onReplaced).toHaveBeenCalledWith('theirs');
+    }
+  });
+
+  it('sends the drawing once the person keeps it, also when the earlier save still waits', async () => {
+    const { session, saves } = await chooseDuringSave();
+    session.keepMine();
+    await saves.at(0).refuse(offline());
+    expect(saves.at(1).sent).toEqual({ token: 'second', number: 1, diagram: 'mine' });
+    await saves.at(1).answer(stored('mine'));
+    await pass(20 * SECOND);
+    expect(saves.calls).toHaveLength(2);
+    expect(session.base.savedAt).toBe('mine');
+  });
+
+  it('does not count the answer to the lock before it as the last save', async () => {
+    const { session, saves } = await chooseDuringSave();
+    await saves.at(0).answer(stored('before theirs'));
+    expect(session.base.savedAt).toBe('later');
   });
 
   it('asks also when a board that was never saved got another version', async () => {

@@ -44,6 +44,19 @@ export interface TakenBoard {
   pictures: WaitingPicture[];
 }
 
+/** The save of a board that a drawing was made on: an opaque time and the version, compared and never read. */
+export interface BoardBase {
+  savedAt: string | null;
+  version: number;
+}
+
+/**
+ * Whether nobody saved the board between the two. A restore of a board that was never saved leaves no
+ * time behind, so there the version tells.
+ */
+export const isSameSave = (one: BoardBase, other: BoardBase) =>
+  one.savedAt === other.savedAt && (one.savedAt !== null || one.version === other.version);
+
 export interface BoardSave {
   token: string;
   number: number;
@@ -164,6 +177,11 @@ export class BoardSession {
     return this.drawing;
   }
 
+  /** The last save this session knows of, on which the newest drawing goes on. */
+  get base(): BoardBase {
+    return { savedAt: this.savedAt, version: this.version };
+  }
+
   get hasUnsaved(): boolean {
     return this.drawn > this.stored;
   }
@@ -178,9 +196,7 @@ export class BoardSession {
     // A reason belongs to the drawing it was given for; a lost connection is still lost.
     if (this.state.saving.kind === 'saved' || this.state.saving.kind === 'refused')
       this.show({ saving: { kind: 'unsaved' } });
-    if (this.failures > 0) return;
-    const longest = this.unsentSince + LONGEST_WAIT_MS - Date.now();
-    this.saveAfter(Math.max(0, Math.min(QUIET_MS, longest)));
+    if (this.failures === 0) this.saveWhenQuiet(this.unsentSince);
   }
 
   /** Stores what is there now: Save was pressed, or the connection is back. Answers whether all is stored. */
@@ -293,6 +309,11 @@ export class BoardSession {
     this.show({ phase });
   }
 
+  private saveWhenQuiet(unsentSince: number): void {
+    const longest = unsentSince + LONGEST_WAIT_MS - Date.now();
+    this.saveAfter(Math.max(0, Math.min(QUIET_MS, longest)));
+  }
+
   private saveAfter(wait: number): void {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => void this.saveNow(), wait);
@@ -319,7 +340,8 @@ export class BoardSession {
   private async send(): Promise<boolean> {
     for (let tries = 1; tries <= MAX_TRIES_AT_ONCE; tries++) {
       if (this.retaking && !(await this.retaking)) return !this.hasUnsaved;
-      if (this.isOver()) return !this.hasUnsaved;
+      // While the person chooses nothing goes out: the new lock would put this drawing over theirs.
+      if (this.isOver() || this.phaseKind() === 'choosing' || !this.hasUnsaved) return !this.hasUnsaved;
       if ((await this.sendOnce()) !== 'again') return !this.hasUnsaved;
     }
     this.tryAgainLater();
@@ -337,7 +359,9 @@ export class BoardSession {
     const timer = setTimeout(() => limit.abort(), SAVE_LIMIT_MS);
     try {
       const answer = await this.server.save({ token, number, diagram: this.drawing }, limit.signal);
-      this.markStored(revision, answer.saved_at, answer.pictures);
+      // An answer to the lock before this one tells nothing of the board as it is now.
+      if (token === this.token) this.savedAt = answer.saved_at;
+      this.markStored(revision, answer.pictures);
       return 'settled';
     } catch (error) {
       if (this.isOver()) return 'settled';
@@ -350,10 +374,12 @@ export class BoardSession {
     }
   }
 
-  private markStored(revision: number, savedAt: string, pictures: WaitingPicture[]): void {
+  private markStored(revision: number, pictures: WaitingPicture[]): void {
     this.stored = Math.max(this.stored, revision);
-    this.savedAt = savedAt;
+    const wasFailing = this.failures > 0;
     this.failures = 0;
+    // What was drawn while the connection was away waited for this save, and has no moment of its own.
+    if (wasFailing && this.unsentSince !== null) this.saveWhenQuiet(this.unsentSince);
     this.show({ saving: { kind: this.hasUnsaved ? 'unsaved' : 'saved' }, pictures });
     if (!this.hasUnsaved) this.listener.onAllStored();
   }
@@ -438,7 +464,7 @@ export class BoardSession {
       await this.server.release(taken.token).catch(() => undefined);
       return false;
     }
-    const isUnchanged = this.isAsWeLeftIt(taken);
+    const isUnchanged = isSameSave(this.base, { savedAt: taken.saved_at, version: taken.version });
     this.token = taken.token;
     this.version = taken.version;
     this.savedAt = taken.saved_at;
@@ -447,17 +473,13 @@ export class BoardSession {
     if (isUnchanged)
       this.show({ saving: { kind: this.hasUnsaved ? 'unsaved' : 'saved' }, pictures: taken.pictures });
     else if (this.hasUnsaved)
-      this.show({ phase: { kind: 'choosing', saved: taken }, pictures: taken.pictures });
+      this.show({
+        phase: { kind: 'choosing', saved: taken },
+        saving: { kind: 'unsaved' },
+        pictures: taken.pictures,
+      });
     else this.replaceWith(taken);
     return isUnchanged;
-  }
-
-  /**
-   * Whether nobody saved the board since our last save. A restore of a board that was never saved
-   * leaves no time behind, so there the version tells.
-   */
-  private isAsWeLeftIt(taken: TakenBoard): boolean {
-    return taken.saved_at === this.savedAt && (taken.saved_at !== null || taken.version === this.version);
   }
 
   private replaceWith(taken: TakenBoard): void {

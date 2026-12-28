@@ -46,6 +46,7 @@ export function BoardFrame({
   origin,
   role,
   drawing,
+  loads = 0,
   newest,
   onReady,
   onEvent,
@@ -56,6 +57,8 @@ export function BoardFrame({
   role: BoardRole;
   /** The drawing to show, or null while it is not known. Another one replaces what the frame holds. */
   drawing: string | null;
+  /** Another number shows the drawing again: the frame may hold more than it was given. */
+  loads?: number;
   /** What to show when the frame was loaded anew: more may have been drawn since `drawing`. */
   newest?: () => string | null;
   /** The service answered, and shows the drawing as soon as there is one. */
@@ -70,7 +73,7 @@ export function BoardFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const isReady = useRef(false);
   const exportEnds = useRef<number>(undefined);
-  const state = useRef<FrameState>({ role, isLoaded: false, isExportAsked: false });
+  const state = useRef<FrameState>({ role, isLoadAsked: false, isLoaded: false, isExportAsked: false });
   // Another theme or language would load the editor again, and with it the place someone reads.
   const [address] = useState(() =>
     drawingAddress(origin, boardParameters({ isDark: showsDark(), language })),
@@ -78,13 +81,14 @@ export function BoardFrame({
   const load = (shown: string | null) => {
     if (shown === null) return;
     state.current.isLoaded = false;
+    state.current.isLoadAsked = true;
     sendToDrawing(frame, origin, loadAction(shown, role));
   };
   const latestLoad = useRef(load);
   latestLoad.current = load;
   useEffect(() => {
     if (isReady.current) latestLoad.current(drawing);
-  }, [drawing]);
+  }, [drawing, loads]);
   useEffect(() => () => window.clearTimeout(exportEnds.current), []);
   const endExport = (svg: Blob | null) => {
     window.clearTimeout(exportEnds.current);
@@ -124,6 +128,7 @@ export function BoardFrame({
         load(newest?.() ?? drawing);
         return;
       case 'loaded':
+        state.current.isLoadAsked = false;
         state.current.isLoaded = true;
         return;
       case 'exported':

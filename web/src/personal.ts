@@ -37,6 +37,16 @@ function storedKeys(): string[] {
   return Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at) ?? '');
 }
 
+/** The names under which this browser holds something that starts with `prefix`. */
+export function personalKeys(prefix: string): string[] {
+  try {
+    return storedKeys().filter((key) => key.startsWith(prefix));
+  } catch {
+    // A browser that allows no storage holds nothing.
+    return [];
+  }
+}
+
 /** Page text that did not reach the server. Logging out must not cost someone their work. */
 export const unsavedKey = (person: string, name: string) => personalKey(person, `unsaved.${name}`);
 

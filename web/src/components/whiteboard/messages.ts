@@ -10,6 +10,8 @@ export type BoardRole = 'holder' | 'reader';
 
 export interface FrameState {
   role: BoardRole;
+  /** Kenwerk sent a drawing and has not heard that the frame shows it. */
+  isLoadAsked: boolean;
   /** The frame said that it shows the drawing it was sent. */
   isLoaded: boolean;
   /** Kenwerk asked for an SVG and has no answer yet. */
@@ -39,6 +41,8 @@ const SVG_ADDRESS = /^data:image\/svg\+xml(;[^,]*)?,/;
 const OPENED_PROTOCOLS = ['https:', 'http:', 'mailto:'];
 /** As much of a link that is no address as a notice shows. */
 const MAX_LINK_CHARACTERS = 300;
+/** Longer than any address a person puts on a board, and as much as every browser opens. */
+const MAX_ADDRESS_CHARACTERS = 2000;
 
 /** What the frame opens with, besides what is locked for every drawing (spec 128, 4.2). */
 export function boardParameters({ isDark, language }: { isDark: boolean; language: string }) {
@@ -85,7 +89,7 @@ export function readBoardMessage(
     case 'init':
       return { kind: message.event };
     case 'load':
-      return { kind: 'loaded' };
+      return state.isLoadAsked ? { kind: 'loaded' } : null;
   }
   if (!state.isLoaded) return null;
   switch (message.event) {
@@ -112,11 +116,12 @@ function readDrawing({ event, xml, exit }: DrawingMessage): BoardEvent | null {
 
 /**
  * The address of a link on a board, when it is one a person may follow: on the web, a mail address
- * or a path of this Kenwerk (D53). The author of the board writes it, so the browser's own reading of it decides, which also
- * drops the white space and the odd case that would hide a script from a look at its first letters.
+ * or a path of this Kenwerk (D53). The author of the board writes it, so the browser's own reading of
+ * it decides, which also drops the white space and the odd case that would hide a script from a look
+ * at its first letters.
  */
 export function linkAddress(href: unknown, home: string): string | null {
-  if (typeof href !== 'string') return null;
+  if (typeof href !== 'string' || href.length > MAX_ADDRESS_CHARACTERS) return null;
   const isPath = href.startsWith('/');
   try {
     // Only a path has a base: bare text is no address.

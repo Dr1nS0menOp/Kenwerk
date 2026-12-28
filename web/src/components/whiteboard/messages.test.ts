@@ -6,6 +6,7 @@ const HOME = 'https://wiki.example.com';
 const DRAWING = '<mxfile/>';
 const state = (over: Partial<FrameState> = {}): FrameState => ({
   role: 'holder',
+  isLoadAsked: false,
   isLoaded: true,
   isExportAsked: false,
   ...over,
@@ -52,7 +53,12 @@ describe('a message of the drawing frame', () => {
   it('is heard at any time when it says that the frame starts, also again', () => {
     expect(read({ event: 'configure' }, { isLoaded: false })).toEqual({ kind: 'configure' });
     expect(read({ event: 'init' })).toEqual({ kind: 'init' });
-    expect(read({ event: 'load' }, { isLoaded: false, role: 'reader' })).toEqual({ kind: 'loaded' });
+  });
+
+  it('shows a drawing only when one was sent to it', () => {
+    const loads = { isLoaded: false, role: 'reader' } as const;
+    expect(read({ event: 'load' }, { ...loads, isLoadAsked: true })).toEqual({ kind: 'loaded' });
+    expect(read({ event: 'load' }, loads)).toBeNull();
   });
 });
 
@@ -63,6 +69,14 @@ describe('an SVG of the drawing frame', () => {
   it('is dropped when nobody asked for it, or asked for something else', () => {
     expect(read({ event: 'export', format: 'svg', data })).toBeNull();
     expect(read({ event: 'export', format: 'png', data }, asked)).toBeNull();
+  });
+
+  it('is no file when it is larger than anyone draws', () => {
+    const most = 20_000_000;
+    const svgOf = (length: number) =>
+      read({ event: 'export', format: 'svg', data: 'data:image/svg+xml,'.padEnd(length, 'a') }, asked);
+    expect(svgOf(most)).toEqual({ kind: 'exported', svg: expect.any(Blob) as Blob });
+    expect(svgOf(most + 1)).toEqual({ kind: 'exported', svg: null });
   });
 
   it('becomes a file that no browser shows as a picture', async () => {
@@ -111,6 +125,12 @@ describe('a link on a board', () => {
       7,
     ])
       expect(linkAddress(href, HOME), String(href)).toBeNull();
+  });
+
+  it('never leads to an address longer than a browser opens', () => {
+    const long = `${HOME}/`.padEnd(2000, 'a');
+    expect(linkAddress(long, HOME)).toBe(long);
+    expect(linkAddress(`${long}a`, HOME)).toBeNull();
   });
 
   it('never leads to a script that hides behind odd case or white space', () => {
