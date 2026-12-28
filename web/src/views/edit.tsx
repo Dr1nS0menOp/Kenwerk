@@ -31,6 +31,7 @@ import {
   bringSharedIn,
   holdsDraft,
   seed,
+  takenShared,
   useSharedTitle,
   useTogether,
   writeSharedTitle,
@@ -73,7 +74,7 @@ import {
   draftToShare,
   draftTurn,
   isBehind,
-  lacksShared,
+  isStillToTake,
   onlyProposes,
   publishTurn,
   startOf,
@@ -741,13 +742,17 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           title: data.title,
           version: data.base,
           draft: own,
+          // Without a draft of its own, the text is the shared one when there is any (startOf).
+          shared: own ? undefined : data.sharedBefore?.generation,
         });
         if (own && holdsDraft(together.doc, own)) setOfferDraft(false);
       }
       sharedEditor.current = editor;
       setReadyEditor(editor);
-      const before = data.sharedBefore?.document;
-      setOfferShared(!!before && lacksShared(editor.getJSON() as Json, before));
+      const before = data.sharedBefore;
+      setOfferShared(
+        !!together && !!before && isStillToTake(editor.getJSON() as Json, before, takenShared(together.doc)),
+      );
     },
     [together, data.document, data.title, data.base, data.sharedBefore, privateDraft, page.current_version],
   );

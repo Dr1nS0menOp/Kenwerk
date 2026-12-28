@@ -12,6 +12,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/collab"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/keys"
 	"github.com/kenwerk/kenwerk/internal/linkpreview"
@@ -173,6 +174,9 @@ func (a *App) PublishingForTest() *publishing.Service { return a.publishing }
 
 // PagesForTest gives tests the pages service, to write twins as a release does.
 func (a *App) PagesForTest() *pages.Service { return a.pages }
+
+// CollabForTest gives the service that answers the editing service.
+func (a *App) CollabForTest() *collab.Service { return a.collab }
 
 // NoteNATSDrainedForTest runs the task that notes the drain of NATS after the switch.
 func (a *App) NoteNATSDrainedForTest(ctx context.Context) error { return a.noteNATSDrained(ctx) }

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/features"
@@ -156,9 +157,38 @@ func (s *Service) storeDecision(ctx context.Context, pageID uuid.UUID, in Stored
 	})
 }
 
+// requireCredential refuses a decision whose credential ended while the service worked. It holds the
+// credential, so ending it waits for this store. A browser has none, and its session is not asked.
+func (s *Service) requireCredential(ctx context.Context, tx pgx.Tx, via *audit.Via) error {
+	if via == nil {
+		return nil
+	}
+	live, err := s.options.CredentialLive(ctx, tx, via)
+	if err == nil && !live {
+		return apperr.Forbidden()
+	}
+	return err
+}
+
+// takeFrom refuses a decision that was made from an older shared text than the one of now. One made from
+// it brings it into the shared draft.
+func (d sealedDecision) takeFrom(shared *proposals.SharedBefore) error {
+	if d.Generation != nil {
+		if shared.Document == nil || shared.Generation != *d.Generation {
+			return changedMeanwhile()
+		}
+		shared.Taken = *d.Generation
+	}
+	return nil
+}
+
 // keepDecided writes the text, records the decision and lets the index follow. The locks are taken in
-// the order of every store, and the audit log comes last, because its chain is one for everybody.
+// the order of every store, and the audit log comes last, because its chain is one for everybody. The
+// credential comes first, as in an approval, which holds it before the request runs.
 func (s *Service) keepDecided(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, in Stored, doc document.Node, text []byte, d sealedDecision) error {
+	if err := s.requireCredential(ctx, tx, d.Meta.Via); err != nil {
+		return err
+	}
 	live, err := writeShared(ctx, tx, pageID, in, text)
 	if err != nil {
 		return err
@@ -166,14 +196,12 @@ func (s *Service) keepDecided(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, 
 	if err := s.tellLiveStored(ctx, tx, pageID, live, in.Authors); err != nil {
 		return err
 	}
-	if d.Generation != nil {
-		shared, err := proposals.LockShared(ctx, tx, pageID)
-		if err != nil {
-			return err
-		}
-		if shared.Document == nil || shared.Generation != *d.Generation {
-			return changedMeanwhile()
-		}
+	shared, err := s.lockSharedBefore(ctx, tx, pageID, in)
+	if err != nil {
+		return err
+	}
+	if err := d.takeFrom(&shared); err != nil {
+		return err
 	}
 	found, caller := document.Proposals(doc), d.caller()
 	recorded, err := proposals.DecideByServer(ctx, tx, pageID, caller, d.Decisions, proposals.IDsOf(found))
@@ -187,7 +215,7 @@ func (s *Service) keepDecided(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, 
 	}
 	err = proposals.FollowTogether(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
 		Found: found, Editors: in.Authors, PartOn: true, MayEdit: s.mayEdit(tx, pageID), By: &caller,
-		Accepted: func(ctx context.Context, tx pgx.Tx) error { return nameAcceptedLate(ctx, tx, pageID) }})
+		Accepted: func(ctx context.Context, tx pgx.Tx) error { return nameAcceptedLate(ctx, tx, pageID) }}, shared)
 	if err != nil {
 		return err
 	}

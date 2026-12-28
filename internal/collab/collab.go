@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/features"
@@ -46,6 +47,11 @@ type Options struct {
 	// LiveStored is told, inside the transaction of a store, that the shared draft of a live
 	// document changed, and who wrote last (spec 127).
 	LiveStored func(ctx context.Context, tx pgx.Tx, pageID, writer uuid.UUID) error
+	// Unpublished says whether the text people shared before the service was there holds words that
+	// are in no version of the page (spec 105, D121).
+	Unpublished func(ctx context.Context, q db.Querier, pageID uuid.UUID, shared proposals.SharedText) (bool, error)
+	// CredentialLive says whether the credential of a request still works, and holds it until tx ends.
+	CredentialLive func(ctx context.Context, tx pgx.Tx, via *audit.Via) (bool, error)
 }
 
 // Service answers the collab service.
@@ -328,10 +334,13 @@ type Stored struct {
 	// Decision is what the server decided in this text, sealed as it gave it to the service. The store
 	// then records the decision with the text, or keeps neither (spec 105, D106).
 	Decision string `json:"decision"`
+	// Shared is what the shared draft noted as the generation of the shared text it took in. Like Base,
+	// any client in the draft can write it.
+	Shared json.RawMessage `json:"shared"`
 }
 
-// notedVersion reads a noted version: a whole number of zero or more, else 0, which no
-// published page has, so nothing builds on it by mistake (spec 106, D4).
+// notedVersion reads a noted version or generation: a whole number of zero or more, else 0, which no
+// published page and no shared text has, so nothing builds on it by mistake (spec 106, D4).
 func notedVersion(raw json.RawMessage) int {
 	var v float64
 	if json.Unmarshal(raw, &v) != nil || v < 0 || v > math.MaxInt32 || v != math.Trunc(v) {
@@ -361,10 +370,8 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 	if err != nil {
 		return err
 	}
-	if len(in.Snapshot) == 0 {
-		in.Snapshot = nil
-	} else if err := CheckSnapshot(in.Snapshot); err != nil {
-		return fmt.Errorf("%w: %v", ErrRefused, err)
+	if err := in.checkSnapshot(); err != nil {
+		return err
 	}
 	if in.Decision != "" {
 		return refusedAsText(s.storeDecision(ctx, pageID, in, doc, text))
@@ -384,10 +391,33 @@ func (s *Service) Store(ctx context.Context, pageID uuid.UUID, in Stored) error 
 		if err := s.tellLiveStored(ctx, tx, pageID, live, in.Authors); err != nil {
 			return err
 		}
+		shared, err := s.lockSharedBefore(ctx, tx, pageID, in)
+		if err != nil {
+			return err
+		}
 		return proposals.FollowTogether(ctx, tx, proposals.Store{PageID: pageID, InstanceID: s.options.InstanceID,
 			Found: document.Proposals(doc), Editors: in.Authors, PartOn: on, MayEdit: s.mayEdit(s.pool, pageID),
-			Accepted: func(ctx context.Context, tx pgx.Tx) error { return nameAcceptedLate(ctx, tx, pageID) }})
+			Accepted: func(ctx context.Context, tx pgx.Tx) error { return nameAcceptedLate(ctx, tx, pageID) }}, shared)
 	}))
+}
+
+// checkSnapshot refuses a snapshot that is none. An empty one counts as left out.
+func (in *Stored) checkSnapshot() error {
+	if len(in.Snapshot) == 0 {
+		in.Snapshot = nil
+		return nil
+	}
+	if err := CheckSnapshot(in.Snapshot); err != nil {
+		return fmt.Errorf("%w: %v", ErrRefused, err)
+	}
+	return nil
+}
+
+// lockSharedBefore holds the text people shared before the service was there, with what the stored draft
+// has of it. Every store takes this lock before those of the proposals.
+func (s *Service) lockSharedBefore(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, in Stored) (proposals.SharedBefore, error) {
+	shared, err := proposals.LockShared(ctx, tx, pageID)
+	return proposals.SharedBefore{SharedText: shared, Taken: notedVersion(in.Shared), Unpublished: s.options.Unpublished}, err
 }
 
 // refusedAsText answers a text whose proposals the index cannot accept as one the gate refuses.

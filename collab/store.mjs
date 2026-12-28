@@ -3,7 +3,7 @@
 // kept; a text with a decision of the server in it is sent once (spec 105, D106).
 import * as Y from 'yjs';
 import { noteAuthor, storeNaming } from './authors.mjs';
-import { documentJSON, draftSnapshot, fitsTheStore, notedBase, storeWithSnapshot } from './document.mjs';
+import { documentJSON, draftSnapshot, fitsTheStore, notedBase, sharedNote, storeWithSnapshot } from './document.mjs';
 import { NotStoredError, storeOrTryAgain } from './retry.mjs';
 
 /** The results of a store of a decision by the status of the API; any other status is `failed`. */
@@ -79,7 +79,8 @@ export function createStore(callAPI, authors) {
     let outcome = 'refused';
     const store = async (named) => {
       const send = (body) => put(documentName, body, options);
-      const res = await storeWithSnapshot(send, bodyOf(document, state, named), draftSnapshot(document));
+      const body = bodyOf(document, state, named);
+      const res = await storeWithSnapshot(send, body, draftSnapshot(document), sharedNote(document));
       // A body the API cannot take answers 400, and it will not get smaller by trying again.
       if (res.status === 422 || res.status === 400) return false;
       if (!res.ok) throw new NotStoredError(res.status);
@@ -96,7 +97,7 @@ export function createStore(callAPI, authors) {
   async function storeDecision(document, decision, options) {
     const state = Y.encodeStateAsUpdate(document);
     if (!fitsTheStore(state)) return 'refused';
-    const body = { ...bodyOf(document, state, []), snapshot: draftSnapshot(document), decision };
+    const body = { ...bodyOf(document, state, []), snapshot: draftSnapshot(document), ...sharedNote(document), decision };
     let res;
     try {
       res = await put(document.name, body, options);
