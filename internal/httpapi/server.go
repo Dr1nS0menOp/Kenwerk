@@ -335,6 +335,8 @@ func New(d Deps) (*Server, error) {
 		withMetrics(s.requests),
 		withClientIP(d.Config.TrustedProxies),
 		withLogAndRecover(d.Log),
+		// The host name of the office editor is another site: nothing of Kenwerk itself answers there.
+		s.withOfficeRelay(),
 		s.admission.middleware,
 		withAcquireLimit,
 		withQueryLimit,

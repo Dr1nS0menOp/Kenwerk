@@ -5,7 +5,6 @@ package officedocs
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"time"
 )
 
@@ -36,8 +35,8 @@ type Engine interface {
 	Proved(call IncomingCall) bool
 	// CallBack makes the engine call Kenwerk once, about a file that does not exist.
 	CallBack(ctx context.Context) error
-	// RelayPaths matches the paths a browser may reach on the engine.
-	RelayPaths() *regexp.Regexp
+	// Upstream is where the relay reaches the engine for a browser.
+	Upstream() Upstream
 }
 
 // FrameRequest is what a person opens in the engine.
