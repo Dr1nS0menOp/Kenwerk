@@ -66,10 +66,29 @@ func TestWordsThatChangeWhileTheApprovedRequestRunsAreNotDecided(t *testing.T) {
 	i.wantRunRefused(i.with, assistant, asked, "proposals_changed")
 }
 
+// The same words in another sentence are not what the person saw.
+func TestAProposalThatMovedToAnotherSentenceIsNotDecided(t *testing.T) {
+	i, service := newTogether(t)
+	proposed := func(before string) map[string]any {
+		doc := proposingWords(proposalID(1), i.anna.id, "not ")
+		doc["content"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"] = before
+		return doc
+	}
+	service.typed(i.page, withBlock(proposed("We do "), para("We pay ")), 1, i.anna.id)
+	assistant, asked := i.asksToAccept(i.with)
+	service.typed(i.page, withBlock(para("We do "), proposed("We pay ")), 1, i.anna.id)
+	i.wantRunRefused(i.with, assistant, asked, "proposals_changed")
+}
+
 func TestOtherWordsOfThePageMayChangeWhileARequestWaits(t *testing.T) {
 	i, service := typedTwo(t)
+	other := proposing(added(proposalID(3), i.anna.id))
+	page := func(last map[string]any) map[string]any {
+		return withBlock(proposing(added(proposalID(1), i.anna.id), added(proposalID(2), i.anna.id)), last)
+	}
+	service.typed(i.page, page(para("Another block.")), 1, i.anna.id)
 	_, asked := i.asksToAccept(i.with)
-	service.typed(i.page, withBlock(proposing(added(proposalID(1), i.anna.id), added(proposalID(3), i.anna.id)), para("Typed on.")), 1, i.anna.id)
+	service.typed(i.page, withBlock(page(other), para("Typed on.")), 1, i.anna.id)
 	status, out := i.bruno.approve(asked.ID, map[string]any{})
 	if status != http.StatusOK || !strings.Contains(out, `"result_status":200`) {
 		t.Fatalf("approving: %d %s", status, out)
