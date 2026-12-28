@@ -15,6 +15,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/pages"
 )
@@ -61,6 +62,8 @@ type running struct {
 	started time.Time
 	sent    int
 	got     answer
+	// went says that the request was handed to the provider, so it counts for the day.
+	went bool
 }
 
 // Write sends a request to the AI, gives its answer to the listener as it comes, and makes an
@@ -94,23 +97,27 @@ func (s *Service) Write(ctx context.Context, c identity.Caller, in Request, to L
 		return pages.Page{}, err
 	}
 	r := &running{id: id, c: c, conn: conn, in: in, started: time.Now()}
+	defer s.release(ctx, r)
 	prompt, cut, err := s.gather(ctx, r)
 	if err != nil {
-		return pages.Page{}, errors.Join(err, s.afterwards(ctx, id, s.giveBack))
+		return pages.Page{}, err
 	}
-	page, err := s.send(ctx, r, provider, prompt, cut, to)
-	if left := s.afterwards(ctx, id, s.leavePlace); left != nil {
-		// The answer is there; the place frees itself after placeHeld.
-		s.o.Log.Error("ai: the place of a request was not freed", "error", left)
-	}
-	return page, err
+	return s.send(ctx, r, provider, prompt, cut, to)
 }
 
-// afterwards runs what must happen after a request also when its person left.
-func (s *Service) afterwards(ctx context.Context, id uuid.UUID, do func(context.Context, uuid.UUID) error) error {
+// release frees the place of a request when it ended, also when its person left. One that never went
+// out does not count for the day.
+func (s *Service) release(ctx context.Context, r *running) {
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closingTimeout)
 	defer cancel()
-	return do(closing, id)
+	free := s.giveBack
+	if r.went {
+		free = s.leavePlace
+	}
+	if err := free(closing, r.id); err != nil {
+		// The person has their answer or their refusal; the place frees itself after placeHeld.
+		s.o.Log.Error("ai: the place of a request was not freed", "error", err, "ai_request_id", r.id)
+	}
 }
 
 // gather reads the chosen pages as the person may read them at this moment, right before they are
@@ -144,7 +151,9 @@ func (s *Service) send(ctx context.Context, r *running, provider Provider, promp
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closingTimeout)
 	defer cancel()
 	if recorded := audit.RecordStandalone(closing, s.pool, r.event(ActionRequest, map[string]any{"outcome": outcome})); recorded != nil {
-		return pages.Page{}, errors.Join(err, recorded)
+		// The person hears why there is no page; that the audit log misses its end is for the operator.
+		s.o.Log.Error("ai: the outcome of a request is not in the audit log", "error", recorded, "ai_request_id", r.id,
+			"outcome", outcome)
 	}
 	return pages.Page{}, err
 }
@@ -153,6 +162,7 @@ func (s *Service) answered(ctx context.Context, r *running, provider Provider, p
 	if err := to.Started(cut); err != nil {
 		return pages.Page{}, FailStopped
 	}
+	r.went = true
 	call, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	if _, err := provider.Write(call, prompt, func(piece string) error {
@@ -167,7 +177,7 @@ func (s *Service) answered(ctx context.Context, r *running, provider Provider, p
 	}); err != nil {
 		return pages.Page{}, err
 	}
-	title, doc, err := pageOf(r.got.text.String(), r.in.Request)
+	title, doc, err := s.convert(ctx, r)
 	if err != nil {
 		return pages.Page{}, err
 	}
@@ -180,6 +190,23 @@ func (s *Service) answered(ctx context.Context, r *running, provider Provider, p
 		return pages.Page{}, FailStopped
 	}
 	return page, err
+}
+
+// convert makes a page of the answer in one of the places for Markdown, so answers and pastes together
+// never fill every core. It waits a while for one: the answer cost a request and was read already.
+func (s *Service) convert(ctx context.Context, r *running) (string, document.Node, error) {
+	wait, cancel := context.WithTimeout(ctx, s.convertWait)
+	defer cancel()
+	select {
+	case s.o.MarkdownPlaces <- struct{}{}:
+		defer func() { <-s.o.MarkdownPlaces }()
+	case <-wait.Done():
+		if ctx.Err() != nil {
+			return "", document.Node{}, FailStopped
+		}
+		return "", document.Node{}, apperr.Busy("Too much text is being converted right now, so no page was made of this answer.")
+	}
+	return pageOf(r.got.text.String(), r.in.Request)
 }
 
 // event is an audit event of a request: ids and counts, never text (PLT-188).

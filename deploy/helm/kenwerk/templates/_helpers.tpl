@@ -291,6 +291,14 @@ securityContext:
           name: {{ $root.Values.existingSecret }}
           key: ai-key
           optional: true
+    # The server that key belongs to, and the only one it is sent to. Kenwerk does not start with a
+    # key and no address.
+    - name: KENWERK_AI_ADDRESS
+      valueFrom:
+        secretKeyRef:
+          name: {{ $root.Values.existingSecret }}
+          key: ai-address
+          optional: true
     {{- if $root.Values.pdfHelper.enabled }}
     {{- include "kenwerk.helperEnv" (dict "root" $root "name" "pdf" "prefix" "KENWERK_PDF" "section" $root.Values.pdfHelper) | nindent 4 }}
     {{- end }}

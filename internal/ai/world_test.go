@@ -208,6 +208,8 @@ type heard struct {
 	cut     []uuid.UUID
 	text    string
 	onText  func()
+	// gone is what Started answers when whoever listened has left already.
+	gone error
 }
 
 func (h *heard) Started(cut []uuid.UUID) error {
@@ -215,7 +217,7 @@ func (h *heard) Started(cut []uuid.UUID) error {
 	defer h.mu.Unlock()
 	h.started++
 	h.cut = cut
-	return nil
+	return h.gone
 }
 
 func (h *heard) Text(piece string) error {

@@ -27,6 +27,7 @@ The chart holds no secret. It reads a Secret, `kenwerk` by default, with:
 | `metrics-token` | Optional: turns on `/metrics` |
 | `nextcloud-client-secret` | Optional: the client secret of the Nextcloud connection, as `KENWERK_NEXTCLOUD_CLIENT_SECRET`; the screen then only shows that it is set |
 | `ai-key` | Optional: the key of the AI model, as `KENWERK_AI_KEY`; the screen then only shows that it is set |
+| `ai-address` | Required with `ai-key`: the address of the AI, as `KENWERK_AI_ADDRESS`; the key only goes to that server |
 | `pdf-password` | With `pdfHelper.enabled`: a long password for the PDF helper |
 | `office-password` | With `officeHelper.enabled`: a long password for the office helper, another than the PDF helper's |
 

@@ -300,6 +300,10 @@
     "cutTitle": "These pages are long, so only their start was sent",
     "stop": "Stop",
     "stopped": "You stopped the writing. Your request is still here.",
+    "closeTitle": "Close without a page",
+    "closeMessage": "What you typed is not kept, and no page is made.",
+    "closeConfirm": "Close and lose the text",
+    "kept": "No page was made of this text. Copy what you want to keep.",
     "brokenOff": "The answer broke off before it was whole. Try again.",
     "gone": "No AI is offered to you now. An administrator may have turned it off.",
     "note": "Written by {{name}} from your request. Read it before you publish."
