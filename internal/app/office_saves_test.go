@@ -536,6 +536,33 @@ func TestTheCallsOfTheEngineKeepToTheirNumberOfQueries(t *testing.T) {
 	}
 }
 
+// A save that replaces a version goes another way than one that adds a version, and with the scanner on
+// it asks for the verdict as well, so it is measured apart (spec 126, D50).
+func TestASaveThatReplacesAVersionKeepsToItsNumberOfQueries(t *testing.T) {
+	const limit = 73
+	for name, newWorld := range map[string]func(t *testing.T) *officeItemWorld{
+		"without a scanner": newOfficeItemWorld,
+		"with a scanner":    func(t *testing.T) *officeItemWorld { return newScannedItemWorld(t).officeItemWorld },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			f := w.openItem(w.owner, map[string]any{})
+			f.saveAs(automaticSave, "one")
+			headers := f.signed("/contents", append(saveHeaders("", f.stamp()), automaticSave, "true")...)
+			before := db.Queries(w.app.Pool())
+			wantStatus(t, "the save", w.send("POST", f.uri("/contents"), headers, strings.NewReader("two")), http.StatusOK)
+			n := db.Queries(w.app.Pool()) - before
+			t.Logf("a save that replaces a version: %d queries", n)
+			if n > limit {
+				t.Errorf("it takes %d queries, more than %d", n, limit)
+			}
+			if w.versions() != 2 {
+				t.Errorf("%d versions, want 2: the save did not replace one", w.versions())
+			}
+		})
+	}
+}
+
 // While a file comes in slowly it holds a place of the engine's own, so past those places the engine
 // waits and people do not (D43).
 func TestASlowSaveOfTheEngineHoldsAPlaceOfItsOwn(t *testing.T) {
