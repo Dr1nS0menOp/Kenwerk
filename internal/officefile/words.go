@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/kenwerk/kenwerk/internal/ziplist"
 )
 
 // What is read of one file (spec 126, 7.4). A small file can unpack to far more than it is.
@@ -38,12 +40,12 @@ func Words(filename string, file io.ReaderAt, size int64) (string, error) {
 	if !ok {
 		return "", ErrNotTheFormat
 	}
-	archive, err := zip.NewReader(file, size)
+	archive, err := ziplist.NewReader(file, size, maxParts)
+	if errors.Is(err, ziplist.ErrTooMany) {
+		return "", ErrTooMuch
+	}
 	if err != nil {
 		return "", ErrNotTheFormat
-	}
-	if len(archive.File) > maxParts {
-		return "", ErrTooMuch
 	}
 	reader := wordReader{budget: maxUnpackedBytes, isWord: isWordOfMicrosoft}
 	parts := partsOf(archive, partKinds[extension])

@@ -2,7 +2,7 @@
 
 // Package officefile knows the files an office item is made of (spec 126, wave OF2): which formats
 // there are, what a blank one looks like, whether a file is what its name says, and the words in it.
-// It uses archive/zip and encoding/xml only, and treats every file as hostile.
+// It uses the standard library and internal/ziplist only, and treats every file as hostile.
 package officefile
 
 import (
@@ -11,6 +11,8 @@ import (
 	"io"
 	"path"
 	"strings"
+
+	"github.com/kenwerk/kenwerk/internal/ziplist"
 )
 
 // Format is what an office item is, whatever file it came as.
@@ -75,19 +77,20 @@ func FormatOf(filename string) (Format, bool) {
 	return c.format, ok
 }
 
-// Check refuses a file whose content is not what its name says. It reads the list of parts and
-// unpacks no more than a few bytes, so it is safe on a file no virus scanner has seen.
+// Check refuses a file whose content is not what its name says. It reads the list of parts, up to
+// the number a file may have, and unpacks no more than a few bytes, so it is safe on a file no virus
+// scanner has seen.
 func Check(filename string, file io.ReaderAt, size int64) error {
 	want, ok := containers[ExtensionOf(filename)]
 	if !ok {
 		return ErrNotTheFormat
 	}
-	archive, err := zip.NewReader(file, size)
+	archive, err := ziplist.NewReader(file, size, maxParts)
+	if errors.Is(err, ziplist.ErrTooMany) {
+		return ErrTooMuch
+	}
 	if err != nil {
 		return ErrNotTheFormat
-	}
-	if len(archive.File) > maxParts {
-		return ErrTooMuch
 	}
 	if partNamed(archive, want.main) == nil {
 		return ErrNotTheFormat
