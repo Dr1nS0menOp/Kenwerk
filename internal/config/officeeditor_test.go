@@ -30,6 +30,23 @@ func TestAnOfficeEditorThatCannotWorkRefusesTheStart(t *testing.T) {
 	}
 }
 
+func TestTheEngineCallsTheListenerOrTheAddressThatWasSet(t *testing.T) {
+	load := func(address string) (Config, error) {
+		return Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_PUBLIC_URL": "https://wiki.example.com",
+			"KENWERK_WOPI_URL": address}))
+	}
+	for address, want := range map[string]string{"": "http://127.0.0.1:8081", "http://kenwerk:8081/": "http://kenwerk:8081"} {
+		if c, err := load(address); err != nil || c.EngineCallsAt().String() != want {
+			t.Errorf("%q: want %s, got %s %v", address, want, c.EngineCallsAt(), err)
+		}
+	}
+	for _, bad := range []string{"kenwerk:8081", "http://kenwerk:8081/wopi", "http://me:pw@kenwerk:8081"} {
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "WOPI_URL") {
+			t.Errorf("%s: want a WOPI_URL error, got %v", bad, err)
+		}
+	}
+}
+
 func TestTheOfficeEditorOfTheEnvironment(t *testing.T) {
 	c, err := loadOfficeEditor("https://wiki.example.com", "", "")
 	if err != nil || c.OfficeEditorURL != "" || c.OfficeEditorOrigin() != "" {

@@ -116,6 +116,7 @@ GET /api/v1/admin/mail                                         permission:admini
 GET /api/v1/admin/mail/server                                  permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/monitoring                                   permission:administrator scope:admin.system:read classic:admin:system
 GET /api/v1/admin/monitoring/{kind}                            permission:administrator scope:admin.system:read classic:admin:system
+GET /api/v1/admin/office-editor/state                          permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/organising                                   permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/outgoing-hosts                               permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/pages/{id}                                   session-only permission:administrator scope:admin.audit:read classic:admin:audit

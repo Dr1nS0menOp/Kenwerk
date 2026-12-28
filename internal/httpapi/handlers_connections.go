@@ -19,6 +19,7 @@ func (s *Server) registerConnectionRoutes() {
 	r := s.router
 	admin := Permission(identity.PermAdministrator)
 	r.HandleFunc("GET /api/v1/admin/connections", admin, s.handleConnections)
+	r.HandleFunc("GET /api/v1/admin/office-editor/state", admin, s.handleOfficeEditorState)
 	r.HandleFunc("GET /api/v1/admin/instance-name", admin, s.handleInstanceName)
 	// A wrong identity provider is a way in for everyone, and a helper or the drawing service
 	// sees what it is sent, so every change is a system administrator's, with a fresh login
@@ -38,6 +39,16 @@ func (s *Server) drawingOrigin() string { return s.deps.Connections.InForce().Dr
 // handleConnections shows every connection in force, never a secret.
 func (s *Server) handleConnections(w http.ResponseWriter, r *http.Request) {
 	v, err := s.deps.Connections.View(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// handleOfficeEditorState shows whether people can use the office editor, and if not, why.
+func (s *Server) handleOfficeEditorState(w http.ResponseWriter, r *http.Request) {
+	v, err := s.deps.OfficeEditorState(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return

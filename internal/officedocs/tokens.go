@@ -321,6 +321,13 @@ func renameSession(ctx context.Context, tx pgx.Tx, attachmentID uuid.UUID) (bool
 	return true, err
 }
 
+// CountOpen is how many documents people have open now.
+func (s *Service) CountOpen(ctx context.Context) (int, error) {
+	var open int
+	err := s.pool.QueryRow(ctx, "SELECT count(DISTINCT attachment_id) FROM office_tokens WHERE NOT closing AND expires_at > now()").Scan(&open)
+	return open, err
+}
+
 // Purge forgets tokens that expired, and the sessions of files nobody has open any more.
 func (s *Service) Purge(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, "DELETE FROM office_tokens WHERE expires_at < now() - make_interval(secs => $1)", expiredTokensKept.Seconds()); err != nil {

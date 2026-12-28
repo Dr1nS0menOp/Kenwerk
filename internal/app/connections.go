@@ -32,8 +32,8 @@ func (a *App) useConnections(ctx context.Context) {
 	}
 }
 
-// applyConnections hands the values in force to the identity provider and the helpers. The
-// drawing service and the metrics token are read where they are used.
+// applyConnections hands the values in force to the identity provider, the helpers and the office
+// editor. The drawing service and the metrics token are read where they are used.
 func (a *App) applyConnections(v connections.Values) {
 	fence := a.outwardOptions()
 	a.sso.Use(sso.Config{Issuer: v.OIDC.Issuer, ClientID: v.OIDC.ClientID, ClientSecret: v.OIDC.ClientSecret,
@@ -44,6 +44,7 @@ func (a *App) applyConnections(v connections.Values) {
 		OfficeURL: v.OfficeURL, OfficePassword: v.OfficePassword,
 		PDFClient:    fencedClient(v.PDFStored, fence, exchange.HelperTimeout),
 		OfficeClient: fencedClient(v.OfficeStored, fence, exchange.HelperTimeout)})
+	a.useOfficeEditor(v)
 }
 
 // fencedClient is the client that reaches an address set in the administration, which only

@@ -149,6 +149,8 @@ type Deps struct {
 
 	// SystemStatus reports nodes, versions and queues for the admin console.
 	SystemStatus func(ctx context.Context) (any, error)
+	// OfficeEditorState says whether people can use the office editor (spec 126).
+	OfficeEditorState func(ctx context.Context) (any, error)
 	// HelpersDown names the optional helpers that did not answer the last check (ARC-072).
 	HelpersDown func(ctx context.Context) (map[string]bool, error)
 	// Gauges reads the numbers that /metrics shows beside the request counters.
