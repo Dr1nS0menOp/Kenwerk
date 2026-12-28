@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as Y from 'yjs';
 import { documentJSON } from './document.mjs';
-import { TooMuchError, holdsText, replaceText } from './replace.mjs';
+import { LIMITS, TooMuchError, holdsText, replaceText } from './replace.mjs';
 
 const cases = JSON.parse(
   readFileSync(new URL('../internal/document/testdata/proposals/cases.json', import.meta.url), 'utf8'),
@@ -201,29 +201,56 @@ test('every kind of change counts, and none is made beyond what is allowed', () 
     'a setting comes': [heading({}), heading({ level: 2 })],
     'a setting goes': [heading({ level: 2 }), heading({})],
   };
-  for (const [name, [from, to]] of Object.entries(changes)) {
-    const doc = shared(from);
+  // With these beside it one change costs more than 200, and looking at the few words far less.
+  const beside = Array.from({ length: 200 }, () => ({ type: 'horizontalRule' }));
+  for (const [name, [{ content: from }, { content: to }]] of Object.entries(changes)) {
+    const doc = shared(page(...from, ...beside));
+    const asked = page(...to, ...beside);
     const before = documentJSON(doc);
-    const asking = (work) => () => doc.transact(() => replaceText(doc, to, { parts: 1000, work }));
-    assert.throws(asking(0), TooMuchError, name);
+    const asking = (work) => () => doc.transact(() => replaceText(doc, asked, { parts: 1000, work }));
+    assert.throws(asking(200), TooMuchError, name);
     assert.deepEqual(documentJSON(doc), before, name);
-    asking(1000)();
-    assert.equal(holdsText(doc, to), true, name);
-    asking(0)(); // nothing is left to change
+    asking(10_000)();
+    assert.equal(holdsText(doc, asked), true, name);
+    asking(200)(); // nothing is left to change
   }
 });
 
-test('a change counts for more in a document with more parts, and a document with too many is not begun', () => {
-  const numbered = (count, text) => page(...Array.from({ length: count }, (_, at) => paragraph(`${text} ${at}`)));
-  const oneChanged = (count) => page(paragraph('Other.'), ...numbered(count, 'Line').content.slice(1));
-  const fits = (count, limits) => {
-    const doc = shared(numbered(count, 'Line'));
-    replaceText(doc, oneChanged(count), limits);
-    return holdsText(doc, oneChanged(count));
-  };
-  assert.equal(fits(10, { parts: 1000, work: 1000 }), true);
-  assert.throws(() => fits(400, { parts: 10_000, work: 1000 }), TooMuchError);
-  assert.throws(() => fits(400, { parts: 1000, work: 1_000_000 }), TooMuchError);
+const lines = (count) => Array.from({ length: count }, (_, at) => paragraph(`Line ${at}`));
+const keptBy = (doc) => [...doc.store.clients.values()].reduce((sum, ofOneClient) => sum + ofOneClient.length, 0);
+
+test('a change counts all that the document keeps, also of what was typed long ago', () => {
+  const tinted = (tone, count) => page({ type: 'panel', attrs: { tone } }, ...lines(count));
+  const typed = shared(tinted('a', 200));
+  for (let at = 0; at < 3000; at++) textOf(typed, 1 + (at % 200)).insert(0, 'x');
+  assert.ok(keptBy(typed) > 3000);
+  for (const doc of [shared(tinted('a', 10)), shared(tinted('a', 400)), typed]) {
+    const asked = documentJSON(doc);
+    asked.content[0].attrs = { tone: 'b' };
+    const letters = 2 * plain(doc).join('').length;
+    const oneChange = keptBy(doc) + 2 * asked.content.length;
+    const asking = (work) => () => replaceText(doc, asked, { parts: 3000, work: letters + work });
+    assert.throws(asking(oneChange - 1), TooMuchError);
+    asking(oneChange)();
+    assert.equal(holdsText(doc, asked), true);
+  }
+});
+
+test('a replace is not begun when the old and the new text have too many parts together', () => {
+  const work = LIMITS.work;
+  const asked = page(...lines(10));
+  assert.throws(() => replaceText(shared(page(...lines(400))), asked, { parts: 1000, work }), TooMuchError);
+  assert.throws(() => replaceText(shared(asked), page(...lines(500)), { parts: 1000, work }), TooMuchError);
+  replaceText(shared(page(...lines(200))), asked, { parts: 1000, work });
+});
+
+test('the letters that are compared count, so blocks that begin alike do not hold the service up', () => {
+  const alike = (end) => page(...Array.from({ length: 20 }, (_, at) => paragraph(`${'a'.repeat(500)}${end}${at}`)));
+  const doc = shared(alike(''));
+  const asking = (work) => () => replaceText(doc, alike('new '), { parts: 1000, work });
+  assert.throws(asking(60_000), TooMuchError);
+  asking(1_000_000)();
+  assert.equal(holdsText(doc, alike('new ')), true);
 });
 
 /** Numbers that look random and are the same in every run. */

@@ -10,7 +10,8 @@ import { TICKET_HEADER } from './access.mjs';
 import { createService } from './service.mjs';
 
 export const TOKEN = 'token-of-the-tests';
-export const TIMES = { load: 300, turn: 300, typing: 300, decision: 300 };
+/** Short enough to wait for, and long enough for the first request on a busy computer. */
+export const TIMES = { load: 1_000, turn: 1_000, typing: 1_000, decision: 1_000 };
 
 const SYNC = 0;
 const AUTH = 2;

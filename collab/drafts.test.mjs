@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test as testWithoutLimit } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import * as Y from 'yjs';
-import { TOKEN, documentOf, pageOf, startService, stateOf, until, wordsOf } from './fakes.mjs';
+import { TIMES, TOKEN, documentOf, pageOf, startService, stateOf, until, wordsOf } from './fakes.mjs';
 import { replaceText } from './replace.mjs';
 
 const PAGE = '5b0c4a52-6a0f-4c5e-9d0b-3c8a2f1e7d64';
@@ -235,7 +235,7 @@ test('typing the API does not take now stays in memory after a read, as without 
 });
 
 test('a text that is refused after it was read is not decided on', async (t) => {
-  const service = await withDraft(t, { times: { load: 300, turn: 2_000, typing: 300, decision: 300 } });
+  const service = await withDraft(t, { times: { ...TIMES, turn: 2_000 } });
   const browser = service.browse(PAGE, 'writer');
   await until(() => browser.synced);
   const go = holdStores(service);
@@ -250,6 +250,38 @@ test('a text that is refused after it was read is not decided on', async (t) => 
   assert.equal(await replacing, 'changed');
   assert.deepEqual(decisions(service), []);
   assert.deepEqual((await service.read(PAGE)).document, pageOf('old'));
+});
+
+test('a text refused just before a decision leaves memory, also while its next try is planned', async (t) => {
+  const service = await withUnstoredTyping(t, { save: { debounce: 400, maxDebounce: 400 } });
+  const draft = await service.read(PAGE);
+  await until(() => service.hocuspocus.debouncer.isDebounced(`onStoreDocument-${PAGE}`));
+  service.answerTo.store = async () => 422;
+  assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'changed');
+  service.answerTo.store = async () => 204;
+  const next = service.browse(PAGE, 'next');
+  await until(() => next.synced);
+  assert.deepEqual(next.words(), ['old']);
+  next.type('honest');
+  await until(() => storedWords(service).length === 2);
+  assert.deepEqual(storedWords(service), ['old', 'honest']);
+});
+
+test('what was typed after a refused text stays in memory when a decision cannot store it', async (t) => {
+  const service = await withDraft(t, { save: { debounce: 100, maxDebounce: 100 } });
+  const draft = await service.read(PAGE);
+  const writer = service.browse(PAGE, 'writer');
+  await until(() => writer.synced);
+  const go = holdStores(service);
+  writer.type('refused');
+  await until(() => typing(service).length === 1);
+  writer.type('more');
+  await until(() => wordsOf(inMemory(service)).includes('more'));
+  service.answerTo.store = async () => 503;
+  go(422);
+  await until(() => inMemory(service)?.connections.size === 0);
+  assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'changed');
+  assert.deepEqual(wordsOf(inMemory(service)), ['old', 'refused', 'more']);
 });
 
 test('browsers whose load failed hold off no decision', async (t) => {
@@ -270,7 +302,7 @@ test('browsers whose load failed hold off no decision', async (t) => {
 });
 
 test('a browser that leaves while it waits at the door holds off no decision', async (t) => {
-  const service = await withDraft(t, { times: { load: 2_000, turn: 300, typing: 300, decision: 300 } });
+  const service = await withDraft(t, { times: { ...TIMES, load: 2_000 } });
   let load;
   service.answerTo.load = () =>
     new Promise((resolve) => {
@@ -335,7 +367,7 @@ test('a browser that takes longer than thirty seconds to load still holds off a 
 });
 
 test('a browser whose right ends while it waits at the door gets nothing of the text', async (t) => {
-  const service = await withDraft(t, { times: { load: 300, turn: 300, typing: 300, decision: 2_000 } });
+  const service = await withDraft(t, { times: { ...TIMES, decision: 2_000 } });
   const draft = await service.read(PAGE);
   const go = holdStores(service);
   const replacing = service.replace(PAGE, draft, pageOf('new'));
@@ -381,7 +413,7 @@ test('a text that changed since it was read is not replaced', async (t) => {
 });
 
 test('a browser that comes during the store waits and sees the new text', async (t) => {
-  const service = await withDraft(t, { times: { load: 300, turn: 300, typing: 300, decision: 2_000 } });
+  const service = await withDraft(t, { times: { ...TIMES, decision: 2_000 } });
   const draft = await service.read(PAGE);
   const go = holdStores(service);
   const replacing = service.replace(PAGE, draft, pageOf('new'));
