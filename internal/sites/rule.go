@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -249,9 +250,8 @@ func (s *Service) Enforce(ctx context.Context) error {
 	var unfit []unfitSite
 	for _, id := range list {
 		verdict, err := s.check(ctx, id)
-		if err != nil {
-			failed = append(failed, err)
-		} else if verdict != fits && verdict != siteGone {
+		failed = append(failed, err)
+		if verdict == pagesClosed || verdict == noSite {
 			unfit = append(unfit, unfitSite{id, verdict})
 		}
 	}
@@ -277,11 +277,14 @@ func rebuildTime(ctx context.Context, sites int) time.Duration {
 }
 
 // closeUnfit builds a site again without what may no longer be public, and takes it down when
-// that is not done in time.
+// that fails. A site that was only short of time is built once more by RunDue, which has more.
 func (s *Service) closeUnfit(ctx context.Context, id uuid.UUID, verdict fitness, limit time.Duration) error {
+	var failed error
+	short := false
 	if verdict == pagesClosed {
 		building, cancel := context.WithTimeout(ctx, limit)
 		_, err := s.build(building, system(), id)
+		short = building.Err() != nil
 		cancel()
 		if err == nil {
 			return nil
@@ -290,18 +293,25 @@ func (s *Service) closeUnfit(ctx context.Context, id uuid.UUID, verdict fitness,
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return ctx.Err()
 		}
+		// A refusal says that the site changed meanwhile, which is looked at again below.
+		if _, refused := apperr.As(err); !refused {
+			failed = err
+		}
 	}
-	withdrawn, err := s.withdrawUnfit(ctx, id)
-	if withdrawn {
-		s.options.Log.Error("a site could not be rebuilt and was taken down", "site", id)
+	withdrawn, err := s.withdrawUnfit(ctx, id, short)
+	if !withdrawn {
+		return errors.Join(failed, err)
 	}
+	s.options.Log.Error("a site could not be rebuilt and was taken down", "site", id, "again", short)
 	return err
 }
 
-// RunDue builds sites whose time has come, on publish after the pause, or daily.
+// RunDue builds sites whose time has come: on publish after the pause, daily, or because there was
+// no time to build one again. That last one is withdrawn until then. A person who withdraws a site
+// ends its request.
 func (s *Service) RunDue(ctx context.Context) error {
 	rows, err := s.pool.Query(ctx, `UPDATE public_sites SET build_requested = NULL
-		WHERE build_requested <= now() AND withdrawn_at IS NULL RETURNING `+siteColumns)
+		WHERE build_requested <= now() RETURNING `+siteColumns)
 	if err != nil {
 		return err
 	}

@@ -5884,6 +5884,12 @@ mutate "a file that went stays on a site" internal/sites/rule.go \
   's.replace("gone, err = filesGone(ctx, q, shown.files, list)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
 mutate "a file that went stays under a link" internal/sites/rule.go \
   's.replace("gone, err = filesTaken(ctx, q, shown)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
+mutate "a clean-up that fails keeps a closed page public" internal/sites/golive.go \
+  's.replace("if verdict, err = s.judgeLive(ctx, tx, v); err != nil || verdict != fits {", "if err = forgetBuilds(ctx, tx, v); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif verdict, err = s.judgeLive(ctx, tx, v); err != nil || verdict != fits {")' $app -run '^TestACleanUpThatFailsDoesNotKeepAClosedPagePublic$'
+mutate "a site that was short of time stays down" internal/sites/golive.go \
+  's.replace("err != nil || !again {", "err != nil || !again || again {")' $app -run '^TestASiteThatWasOnlyShortOfTimeComesBackWithoutTheClosedPage$'
+mutate "a site comes back after a person withdrew it" internal/sites/build.go \
+  's.replace("withdrawn_at = now(), build_requested = NULL", "withdrawn_at = now()")' $app -run '^TestASiteThatAPersonWithdrewIsNotBuiltAgain$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
