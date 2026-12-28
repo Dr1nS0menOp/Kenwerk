@@ -934,8 +934,8 @@ function useAuditFilters(params: URLSearchParams): ToolFilter[] {
       valueText: time,
       field: (
         <>
-          <FilterDate param="since" label={t('admin.since')} as="moment" />
-          <FilterDate param="until" label={t('admin.until')} as="moment" />
+          <FilterDate param="since" label={t('admin.since')} as="start" />
+          <FilterDate param="until" label={t('admin.until')} as="end" />
         </>
       ),
     },

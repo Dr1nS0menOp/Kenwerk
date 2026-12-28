@@ -6,6 +6,7 @@ import {
   emptyWays,
   highlight,
   removeValue,
+  searchParamsFor,
   suggestionAddress,
   taskParamsFor,
   withValue,
@@ -36,6 +37,14 @@ describe('highlight', () => {
 });
 
 describe('the filters in the address', () => {
+  it('asks for all of the last day', () => {
+    const asked = searchParamsFor(new URLSearchParams('q=plan&since=2026-11-05&until=2026-11-05'));
+    expect(asked.get('since')).toBe(new Date(2026, 10, 5).toISOString());
+    expect(asked.get('until')).toBe(new Date(2026, 10, 5, 23, 59, 59, 999).toISOString());
+  });
+  it('leaves out what is no day', () => {
+    expect(searchParamsFor(new URLSearchParams('q=plan&since=soon&until=later')).toString()).toBe('q=plan');
+  });
   it('sets one value and takes it away again', () => {
     const address = new URLSearchParams('q=plan&below=a');
     expect(withValue(address, 'below', 'b').toString()).toBe('q=plan&below=b');
