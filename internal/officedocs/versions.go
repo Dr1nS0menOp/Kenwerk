@@ -44,7 +44,7 @@ const (
 		VALUES ($1, $2, $3, COALESCE((SELECT opened_at FROM office_versions WHERE number = $2 - 1 AND ` + sittingGoesOnSQL + `), now()),
 			$5, ARRAY(SELECT DISTINCT user_id FROM office_tokens
 			WHERE attachment_id = $1 AND file_id = $3 AND mode = 'edit' AND joined_at IS NOT NULL
-			AND expires_at > GREATEST((SELECT created_at FROM attachment_versions WHERE attachment_id = $1 AND number = $2 - 1),
+			AND expires_at > GREATEST($6::timestamptz,
 				(SELECT min(created_at) FROM office_tokens WHERE attachment_id = $1 AND file_id = $3 AND mode = 'edit'
 					AND expires_at > now()))))
 		ON CONFLICT (attachment_id, number) DO UPDATE SET finished = EXCLUDED.finished,
@@ -72,7 +72,8 @@ func (s *Service) placeOf(ctx context.Context, tx pgx.Tx, call *Call, newest att
 }
 
 func noteVersion(ctx context.Context, tx pgx.Tx, call *Call, saved attachments.StoredVersion, cause SaveCause) error {
-	_, err := tx.Exec(ctx, noteVersionSQL, saved.ID, saved.Version, call.token.fileID, sittingLasts.Seconds(), cause.finishesVersion())
+	_, err := tx.Exec(ctx, noteVersionSQL, saved.ID, saved.Version, call.token.fileID, sittingLasts.Seconds(), cause.finishesVersion(),
+		saved.PreviousStoredAt)
 	return err
 }
 
