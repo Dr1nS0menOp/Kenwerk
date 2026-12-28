@@ -9741,7 +9741,21 @@ mutate_web "a save asked for after the next person signed in counts as theirs" s
 mutate_web "a refused save stops every save after it" src/save-queue.ts \
   's.replace("answer.then(done, done)", "answer.then(done)")' src/save-queue.test.ts
 mutate_web "an older save takes the copy of a newer text away" src/kept-copy.ts \
-  's.replace("if (localStorage.getItem(key) === kept) ", "")' src/kept-copy.test.ts
+  's.replace("if (stored === kept || wordsOf(stored) === wordsOf(kept)) ", "")' src/kept-copy.test.ts
+mutate_web "a copy made again of the same text is offered back" src/kept-copy.ts \
+  's.replace(" || wordsOf(stored) === wordsOf(kept)", "")' src/kept-copy.test.ts
+mutate_web "a publish that waits keeps no copy of its text" src/views/draft-saver.ts \
+  's.replace("if (this.requests.isBusy) this.ports.keep();", "")' src/views/draft-saver.test.ts
+mutate_web "what was typed while a publish waited is not kept" src/views/draft-saver.ts \
+  's.replace("copy = this.ports.keep();", "")' src/views/draft-saver.test.ts
+mutate_web "a failed save is told while a newer one waits" src/views/draft-saver.ts \
+  's.replace("if (this.requests.isBusy) return false;", "")' src/views/draft-saver.test.ts
+mutate_web "Close does not wait for the saves under way" src/views/draft-saver.ts \
+  's.replace("while (this.requests.isBusy) await this.requests.settled();", "")' src/views/draft-saver.test.ts
+mutate_web "Close answers for a failed save while a newer one waits" src/views/draft-saver.ts \
+  's.replace("return this.requests.isBusy ? this.saveNow() : false;", "return false;")' src/views/draft-saver.test.ts
+mutate_web "a refused request counts the text as saved" src/views/draft-saver.ts \
+  's.replace("this.isChanged = true;\n      throw failure;", "throw failure;")' src/views/draft-saver.test.ts
 mutate_web "an older save says that a newer text is saved" src/views/edit-strip.tsx \
   's.replace("if (isChanged) return \x27changed\x27;", "")' src/views/organise.test.ts
 

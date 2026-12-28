@@ -57,7 +57,8 @@ import { useDates } from '../dates';
 import { Dialog, ErrorNote, Loading } from '../components/ui';
 import { MoveDialog } from './move-dialogs';
 import { pageTitle } from '../page-name';
-import { EditStrip, stateAfterSave, type SaveState } from './edit-strip';
+import { DraftSaver, type DraftPorts } from './draft-saver';
+import { EditStrip, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
 import { FORMAT_LEVEL } from '../components/editor/proposals';
 import { readCapabilities } from '../capabilities';
@@ -83,7 +84,6 @@ import {
 } from '../components/editor/turns';
 import { readShared, SharedConflictDialog, SharedNotes, SharedOffer } from './shared-proposals';
 
-const AUTOSAVE_MS = 1500;
 const EDITORS_CHECK_MS = 60_000;
 
 interface Loaded {
@@ -326,17 +326,23 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const doc = useRef(data.document);
   const titleRef = useRef(title);
   titleRef.current = title;
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const dirty = useRef(false);
-  // Set while a publish waits for its answer: only that tells whether the text is safe.
-  const publishing = useRef(false);
   // Drafts, a publish and a discard change the same draft on the server, so they go one by one.
   const [requests] = useState(() => new SaveQueue(person));
   // The version the draft is of. A publish moves it on while this editor is still open.
   const base = useRef(data.base);
 
+  // Whether the person is still in this editor: what ends later must not take them out of the
+  // screen they went to.
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   /** Keeps the text of this moment in the browser, and answers that copy. */
-  const keepInBrowser = useCallback(() => {
+  const keepInBrowser = () => {
     const kept: Backup = {
       title: titleRef.current,
       document: doc.current,
@@ -346,68 +352,67 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     const copy = JSON.stringify({ ...kept, saved: Date.now() });
     localStorage.setItem(backupKey, copy);
     return copy;
-  }, [backupKey]);
+  };
 
-  /** Sends the text of the moment its turn comes, not of the moment it was asked for. */
-  const sendDraft = useCallback(
+  const tellNotSavedAway = () =>
+    toast({
+      message: t('editor.notSavedOnLeaving'),
+      action: {
+        label: t('editor.backToEditor'),
+        run: () => navigate(pagePath(page.id, { screen: 'edit' })),
+      },
+    });
+
+  const ownDraft: DraftPorts = {
+    keep: keepInBrowser,
+    forget: (copy) => forgetCopy(backupKey, copy),
+    send: () =>
+      api.put(`/pages/${page.id}/draft`, {
+        title: titleRef.current,
+        document: doc.current,
+        base_version: base.current,
+        level: FORMAT_LEVEL,
+        ...draftTurn(turn.current, doc.current),
+      }),
+    tell: (now, failure) => {
+      if (now === 'failed' && !here.current) {
+        tellNotSavedAway();
+        return;
+      }
+      setState(now);
+      // While the installation is being upgraded the person hears why, because nothing they do helps.
+      if (isUpgrading(failure)) setError(failure);
+      if (now === 'saved' || now === 'changed')
+        setError((shown: unknown) => (isUpgrading(shown) ? null : shown));
+    },
+  };
+  // Editing together, the service keeps the shared draft: a private one beside it would be
+  // offered at the next visit as if it were newer (spec 106, D6, D13).
+  const sharedDraft: DraftPorts = {
+    keep: () => localStorage.getItem(backupKey),
+    forget: ownDraft.forget,
+    send: () => Promise.resolve(),
+    tell: () => undefined,
+  };
+  const ports = useRef(ownDraft);
+  ports.current = together ? sharedDraft : ownDraft;
+  const [saver] = useState(
     () =>
-      requests.run(() =>
-        api.put(`/pages/${page.id}/draft`, {
-          title: titleRef.current,
-          document: doc.current,
-          base_version: base.current,
-          level: FORMAT_LEVEL,
-          ...draftTurn(turn.current, doc.current),
-        }),
-      ),
-    [requests, page.id],
+      new DraftSaver(requests, {
+        keep: () => ports.current.keep(),
+        forget: (copy) => ports.current.forget(copy),
+        send: () => ports.current.send(),
+        tell: (now, failure) => ports.current.tell(now, failure),
+      }),
   );
 
-  const save = useCallback(async () => {
-    // Editing together, the service keeps the shared draft: a private one beside it would be
-    // offered at the next visit as if it were newer (spec 106, D6, D13).
-    if (together) return true;
-    if (!dirty.current) {
-      // One under way can still fail, and then the text counts as changed again.
-      await requests.settled();
-      return !dirty.current;
-    }
-    dirty.current = false;
-    setState('saving');
-    const copy = keepInBrowser();
-    try {
-      await sendDraft();
-      forgetCopy(backupKey, copy);
-      setState(stateAfterSave(dirty.current, requests.isBusy));
-      setError((shown: unknown) => (isUpgrading(shown) ? null : shown));
-      return true;
-    } catch (e) {
-      // A request that waits its turn takes this text along, and its answer tells how that went. It
-      // has a copy of its own, which another one in its place would outlive.
-      if (requests.isBusy) return false;
-      // The text stays in the browser, with what was typed since, and the status line says the save
-      // failed. While the installation is being upgraded the person hears why, because nothing they
-      // do helps.
-      dirty.current = true;
-      keepInBrowser();
-      setState('failed');
-      if (isUpgrading(e)) setError(e);
-      return false;
-    }
-  }, [together, requests, sendDraft, backupKey, keepInBrowser]);
-
   const schedule = useCallback(() => {
-    // The service keeps a shared document: there is no draft of this person to save.
-    if (together) {
-      setTyping(true);
-      return;
-    }
-    dirty.current = true;
-    setState((now) => (now === 'saved' ? 'changed' : now));
     setTyping(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
-  }, [save, together]);
+    // The service keeps a shared document: there is no draft of this person to save.
+    if (together) return;
+    setState((now) => (now === 'saved' ? 'changed' : now));
+    saver.change();
+  }, [saver, together]);
 
   const changeTitle = (next: string) => {
     setTitle(next);
@@ -447,49 +452,18 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   // Leaving is one click away in the tree, so what was typed last must not depend on a
   // timer. If saving fails, the text stays in the browser and a message leads back to it.
-  const saveOnLeaving = useRef(() => undefined as void);
-  saveOnLeaving.current = () => {
-    clearTimeout(timer.current);
-    if (together || !dirty.current) return;
-    dirty.current = false;
-    const copy = keepInBrowser();
-    sendDraft().then(
-      () => forgetCopy(backupKey, copy),
-      () =>
-        toast({
-          message: t('editor.notSavedOnLeaving'),
-          action: {
-            label: t('editor.backToEditor'),
-            run: () => navigate(pagePath(page.id, { screen: 'edit' })),
-          },
-        }),
-    );
-  };
-  useEffect(() => () => saveOnLeaving.current(), []);
+  useEffect(() => () => void saver.save(), [saver]);
 
   // A reload offered for a new version saves the draft first, so the text is simply there after it.
-  useSaveBeforeReload(() => {
-    clearTimeout(timer.current);
-    return save();
-  });
+  useSaveBeforeReload(() => saver.saveNow());
 
   useEffect(() => {
     const keep = () => {
-      if (!together && (dirty.current || publishing.current || requests.isBusy)) keepInBrowser();
+      if (saver.isAtRisk) ports.current.keep();
     };
     window.addEventListener('pagehide', keep);
     return () => window.removeEventListener('pagehide', keep);
-  }, [together, requests, keepInBrowser]);
-
-  // Whether the person is still in this editor: what ends later must not take them out of the
-  // screen they went to.
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  }, [saver]);
 
   const finish = async () => {
     await client.invalidateQueries({ queryKey: ['page', page.id] });
@@ -507,8 +481,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         run: () => navigate(pagePath(page.id, { screen: 'edit' })),
       },
     });
-    dirty.current = true;
-    saveOnLeaving.current();
+    void saver.save();
   };
 
   const startComment = () => {
@@ -519,21 +492,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   };
 
   const publish = async (over: PublishOver, choice: { over?: number; only?: boolean } = {}) => {
-    clearTimeout(timer.current);
-    dirty.current = false;
-    publishing.current = true;
     setError(null);
-    // Whatever the browser keeps when the publish is sent is no newer than what it publishes.
-    let copy: string | null = null;
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
       // is compared like any other (spec 106).
-      const made = await requests.run(() => {
-        // What was typed while this waited goes with it.
-        clearTimeout(timer.current);
-        dirty.current = false;
-        copy = localStorage.getItem(backupKey);
-        return publishDraft(together, base.current, over, (basis) =>
+      const made = await saver.sendWithText(() =>
+        publishDraft(together, base.current, over, (basis) =>
           api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
             // The title of this moment, as the text is: the basis says the draft of now holds both.
             title: titleRef.current,
@@ -544,11 +508,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
             ...(choices.stage ? { stage: choices.stage } : {}),
             ...publishTurn(turn.current, doc.current, choice),
           }),
-        );
-      });
-      publishing.current = false;
+        ),
+      );
       base.current = made.current_version;
-      forgetCopy(backupKey, copy);
       await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
       if (!made.published) {
@@ -560,23 +522,17 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         });
       }
     } catch (e) {
-      publishing.current = false;
       if (!here.current) {
         failElsewhere();
         return;
       }
       const others = e instanceof ApiError ? conflictOf(e) : null;
       if (others || (e instanceof ApiError && e.code === 'version_conflict')) {
-        // The service keeps a shared draft: saving would start a private draft beside it.
-        if (!together) {
-          dirty.current = true;
-          await save();
-        }
+        await saver.save();
         if (others) setTurnConflict(others);
         else setConflict(true);
       } else {
         if (e instanceof ApiError && e.code === 'not_only_proposals') differs.current = true;
-        dirty.current = true;
         // A draft that waited for this publish may have left the word that it is being saved.
         setState((now) => (now === 'saving' ? 'changed' : now));
         setError(e);
@@ -586,10 +542,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   /** Publishing at a date publishes the draft of that moment, so the draft is saved first. */
   const publishLater = async () => {
-    clearTimeout(timer.current);
     setError(null);
     try {
-      if (!(await save())) return;
+      if (!(await saver.saveNow())) return;
       await requests.run(() =>
         api.put(`/pages/${page.id}/schedule`, {
           at: new Date(choices.at).toISOString(),
@@ -659,20 +614,21 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   };
 
   const discard = async () => {
-    await requests.run(() => {
-      clearTimeout(timer.current);
-      dirty.current = false;
-      localStorage.removeItem(backupKey);
-      return api.del(`/pages/${page.id}/draft`);
-    });
+    try {
+      await saver.sendWithText(() => api.del(`/pages/${page.id}/draft`));
+    } catch (e) {
+      // The text is still here, so its draft stays too.
+      setError(e);
+      await saver.save();
+      return;
+    }
     await finish();
   };
 
   /** Close waits for the save, or asks when the save failed. */
   const close = async (e: MouseEvent) => {
     e.preventDefault();
-    clearTimeout(timer.current);
-    if (await save()) await finish();
+    if (await saver.saveNow()) await finish();
     else setCloseFailed(true);
   };
 
@@ -876,8 +832,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           onShare={() => setSharing(true)}
           onPublish={() => void publish('ask')}
           onSave={() => {
-            dirty.current = true;
-            void save();
+            saver.change();
+            void saver.save();
           }}
           header={
             <PageHeader
