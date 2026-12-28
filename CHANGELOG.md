@@ -4,6 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: search keeps up when two people change a page at once (wave FX42)
+- When two people changed the files or labels of the same page at the same moment, search could keep a file name or label that was gone, or miss a new one, until the next change of that page. Search now has what the page has
+- The background work that brings older search entries up to date no longer puts back the text from before a publish at that same moment
+- Upgrade impact: one database function is replaced in one step. An entry that is wrong already is put right by the next change of the files or labels of that page
+
 ### Fixed: the connector of claude.ai could not connect (wave FX51)
 - An app that publishes its details without saying which permissions it may ask for, as the connector of claude.ai does, was refused with `invalid_scope`. It now gets the consent screen, where you choose what it may do. An app that lists permissions Kenwerk knows is still held to its list, and none is offered Administration unless an administrator trusted it
 - Upgrade impact: none

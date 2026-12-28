@@ -64,10 +64,21 @@ func Index(ctx context.Context, q db.Querier, pageID uuid.UUID, title, body stri
 	return err
 }
 
+// holdEntry locks the readers' entry of a page until the caller's transaction ends. Whoever writes the names
+// or the text of a page takes it in a statement of its own first: a statement reads things as they were when
+// it began, so one that waited for another change of the page would write them without that change.
+func holdEntry(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
+	_, err := q.Exec(ctx, "SELECT 1 FROM search_documents WHERE page_id = $1 FOR NO KEY UPDATE", pageID)
+	return err
+}
+
 // RefreshNames puts the names of the files and the labels of a page in the index: in the
 // entry readers match, the names of the version they see, and in the working entry the names
 // as they are now (spec 064, DOC-520).
 func RefreshNames(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
+	if err := holdEntry(ctx, q, pageID); err != nil {
+		return err
+	}
 	if _, err := q.Exec(ctx, "UPDATE search_documents SET attachment_names = left(search_names($1), $2), updated_at = now() WHERE page_id = $1",
 		pageID, maxBodyBytes); err != nil {
 		return err
@@ -81,6 +92,9 @@ func RefreshNames(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
 // only those who may see that version match (DOC-520). It exists only while the working
 // version differs from the approved one (DOC-1302).
 func IndexWorking(ctx context.Context, q db.Querier, pageID uuid.UUID, title, body string) error {
+	if err := holdEntry(ctx, q, pageID); err != nil {
+		return err
+	}
 	_, err := q.Exec(ctx, `INSERT INTO search_working (page_id, title, body, attachment_names) VALUES ($1, $2, $3, left(search_working_names($1), $4))
 		ON CONFLICT (page_id) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, attachment_names = EXCLUDED.attachment_names, updated_at = now()`,
 		pageID, title, truncate(body, maxBodyBytes), maxBodyBytes)

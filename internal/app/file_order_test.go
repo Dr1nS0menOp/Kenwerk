@@ -547,7 +547,8 @@ func TestTwoWritersOfTheSearchRowsOfTwoPagesBothEnd(t *testing.T) {
 			c.e.letGo(atOther)
 			awaitStatus(t, deleted, "the first delete", http.StatusOK)
 			awaitStatus(t, done, "the second request", http.StatusOK)
-			c.e.wantRows(0, "SELECT count(*) FROM search_documents WHERE page_id = $1 AND attachment_names LIKE '%other 1%'", other)
+			// 1.txt left this page, and the one on the other page left that one.
+			c.e.wantRows(0, "SELECT count(*) FROM search_documents WHERE page_id = ANY($1) AND attachment_names LIKE '%1.txt%'", []string{c.page, other})
 		})
 	}
 }
