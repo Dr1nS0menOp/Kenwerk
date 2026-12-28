@@ -33,6 +33,15 @@ export function forgetPerson(client: QueryClient): void {
   endPerson();
 }
 
+/**
+ * Gives the tab to whoever signed in on its own login screen. That was a choice, also when the tab
+ * still worked for someone else, so nobody is asked about it.
+ */
+export async function acceptSignIn(client: QueryClient): Promise<void> {
+  endPerson();
+  await client.invalidateQueries({ queryKey: ['me'] });
+}
+
 /** Makes the client of the app, whose answers go with the person they were given to. */
 export function createPersonClient(defaultOptions: DefaultOptions): QueryClient {
   const queryCache = new QueryCache({

@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError } from './api';
 import { appearanceQuery } from './appearance';
-import { createPersonClient, forgetSession } from './person-cache';
+import { acceptSignIn, createPersonClient, forgetSession } from './person-cache';
 import { endPerson, requestPerson } from './request-person';
 
 class FakeStorage {
@@ -69,6 +69,14 @@ it('drops every answer of a person when another one signed in', async () => {
   expect(client.getQueryData(['me'])).toEqual({ user: { id: 'bob' } });
   // The tab goes on for Anna until the person chose, so nothing of hers is sent as Bob.
   expect(requestPerson()).toBe('anna');
+});
+
+it('gives the tab at once to the person who signs in on it', async () => {
+  const client = await clientOfAnna();
+  await acceptSignIn(client);
+  await askMe(client, signedIn('bob'));
+  expect(requestPerson()).toBe('bob');
+  expect(client.getQueryData(PAGE_KEY)).toBeUndefined();
 });
 
 it('drops every answer when a session ends from idleness', async () => {
