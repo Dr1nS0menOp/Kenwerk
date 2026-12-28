@@ -8,6 +8,7 @@ import {
   createUser,
   EDITOR,
   editorSettled,
+  escapeAgainAndAgain,
   expect,
   grant,
   login,
@@ -190,11 +191,12 @@ test('Back and a refusal of the server keep every answer, and closing asks first
   await expect(asking).toBeVisible();
   await asking.getByRole('button', { name: 'Cancel' }).click();
   await expect(form.getByRole('checkbox', { name: 'Phone' })).toBeChecked();
-  await page.keyboard.press('Escape');
-  await page
-    .getByRole('dialog', { name: 'Close the form' })
-    .getByRole('button', { name: 'Close and lose the answers' })
-    .click();
+  // Also when Escape is pressed more often than the browser lets a page hold it.
+  await escapeAgainAndAgain(page, 9);
+  if (await asking.isVisible()) await asking.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form.getByRole('checkbox', { name: 'Phone' })).toBeChecked();
+  await form.getByRole('button', { name: 'Close', exact: true }).click();
+  await asking.getByRole('button', { name: 'Close and lose the answers' }).click();
   await expect(form).toHaveCount(0);
 });
 
