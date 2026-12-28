@@ -171,7 +171,8 @@ const authMethodNone = "none"
 func (s *Service) Resource() string { return s.resource }
 
 // secureRedirect lets a redirect address through only over https, or over http to the computer
-// the app runs on, as the MCP specification asks.
+// the app runs on, as the MCP specification asks, and never one that names a user, which could
+// pass for the host in front of a person.
 func secureRedirect(_ context.Context, u *url.URL) bool {
-	return u.Scheme == "https" || (u.Scheme == "http" && oauth2.IsLocalhost(u))
+	return u.User == nil && (u.Scheme == "https" || (u.Scheme == "http" && oauth2.IsLocalhost(u)))
 }

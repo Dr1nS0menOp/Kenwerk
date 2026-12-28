@@ -4032,6 +4032,21 @@ mutate "a published app connects where only added apps may" internal/assistants/
   's.replace("\tif a.ClientsInForce() == settings.AssistantClientsRegistered {\n", "\tif false {\n")' $assistants -run '^TestThePolicyOfTheAdministrationHoldsBeforeAnythingIsFetched$'
 mutate "a published app of a blocked domain connects" internal/assistants/clients.go \
   's.replace("\tif a.Blocks(id.Hostname()) {\n", "\tif false {\n")' $assistants -run '^TestThePolicyOfTheAdministrationHoldsBeforeAnythingIsFetched$'
+# Spec 096, D38 (wave FX52): a native app that publishes its details may change its port and nothing else.
+mutate "a native app that publishes its details is held to its port" internal/assistants/clients.go \
+  's.replace("type metadataStrategy struct", "func (c *metadataClient) GetApplicationType() string { return \"web\" }\n\ntype metadataStrategy struct")' $assistants -run '^TestANativeAppMayComeBackOnAnotherPort$'
+mutate "a document may not list localhost" internal/assistants/clients.go \
+  's.replace("\tu.Scheme = \"https\"\n", "")' $assistants -run '^TestANativeAppMayListLocalhost$'
+mutate "a document may list http on any host" internal/assistants/clients.go \
+  's.replace(" || u.Hostname() != \"localhost\" {", " {")' $assistants -run '^TestADocumentThatListsLocalhostIsHeldToEveryOtherCheck$'
+mutate "a published document is not held to the checks of the library" internal/assistants/clients.go \
+  's.replace("\treturn v.library.ValidateClientRegistrationMetadata(ctx, c, \x26checked)\n", "\t_ = \x26checked\n\treturn nil\n")' $assistants -run '^TestADocumentThatListsLocalhostIsHeldToEveryOtherCheck$'
+mutate "a redirect address may name a user" internal/assistants/assistants.go \
+  's.replace("return u.User == nil \x26\x26 (", "return (")' $assistants -run '^TestOnlyThePortOfANativeAppMayDiffer$'
+mutate "a redirect address may end in an empty fragment" internal/assistants/consent.go \
+  's.replace("if strings.Contains(r.URL.Query().Get(\"redirect_uri\"), \"#\") {", "if false {")' $assistants -run '^TestOnlyThePortOfANativeAppMayDiffer$'
+mutate "the consent screen is silent about the computer of the person" internal/assistants/consent.go \
+  's.replace("localOnly = u.Host, oauth2.IsLocalhost(u)", "localOnly = u.Host, false")' $assistants -run '^TestTheScreenWarnsWhenThisRequestGoesToThePersonsComputer$'
 mutate "a removed app keeps its connections" internal/assistants/clients.go \
   's.replace("\t\treturn endClientGrants(ctx, tx, c, reasonClientRemoved, clientID)\n", "\t\treturn nil\n")' $app -run '^TestAppsAndConnectionsInTheAdministration$'
 mutate "a person ends the connection of someone else" internal/assistants/grants.go \

@@ -28,6 +28,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - The background work that brings older search entries up to date no longer puts back the text from before a publish at that same moment
 - Upgrade impact: one database function is replaced in one step. A file name or label that is wrong in search already is put right by the next change of a file on that page
 
+### Fixed: Claude Code could not connect (wave FX52)
+- Claude Code, and other apps on your own computer that publish their details, can now connect without an administrator adding them. Such an app may come back on any port of your own computer; the rest of its address must be as it published. The consent screen shows the address with its port, and warns. An app an administrator added keeps its exact addresses
+- The warning about your own computer now also shows for an app that has another address on the internet
+- Upgrade impact: none
+
 ### Fixed: the connector of claude.ai could not connect (wave FX51)
 - An app that publishes its details without saying which permissions it may ask for, as the connector of claude.ai does, was refused with `invalid_scope`. It now gets the consent screen, where you choose what it may do. An app that lists permissions Kenwerk knows is still held to its list, and none is offered Administration unless an administrator trusted it
 - Upgrade impact: none
