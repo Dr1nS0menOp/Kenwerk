@@ -20,7 +20,7 @@ import { ProposalsPanel } from './edit-proposals';
 import { Link, navigate } from '../router';
 import { unsavedKey, usePerson } from '../personal';
 import { useSaveBeforeReload } from '../before-reload';
-import { forgetCopy } from '../kept-copy';
+import { dropCopy, forgetCopy, keepCopy, keptCopies } from '../kept-copy';
 import { saveQueueOf } from '../save-queue';
 import { anchorOfSelection } from '../components/comments/anchor';
 import { NewThread } from '../components/comments/selection-bar';
@@ -131,6 +131,22 @@ export function readBackup(stored: string | null): Backup | null {
     // Something else wrote here: there is no text to offer back.
     return null;
   }
+}
+
+/** A text that never reached the server, with the copy it was read from. */
+interface Offer {
+  copy: string;
+  backup: Backup;
+}
+
+/** The texts to offer back, the newest first. */
+function readOffers(key: string): Offer[] {
+  return keptCopies(key)
+    .flatMap((copy) => {
+      const backup = readBackup(copy);
+      return backup ? [{ copy, backup }] : [];
+    })
+    .sort((a, b) => b.backup.at.localeCompare(a.backup.at));
 }
 
 async function load(id: string, suggestModeOn: boolean): Promise<Loaded> {
@@ -299,7 +315,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const [closeFailed, setCloseFailed] = useState<'kept' | 'lost' | null>(null);
   const [choices, setChoices] = useState<PublishChoices>(NO_CHOICES);
   const publishButton = useRef<HTMLButtonElement>(null);
-  const [backup, setBackup] = useState(() => readBackup(localStorage.getItem(backupKey)));
+  const [offers, setOffers] = useState(() => readOffers(backupKey));
+  const offer = offers[0];
   const [start, setStart] = useState({ document: data.document, generation: 0 });
   const [typing, setTyping] = useState(false);
   const [commenting, setCommenting] = useState<CommentAnchor | null>(null);
@@ -345,8 +362,10 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   // Whether the browser holds the text of the last keepInBrowser, and whether a no was told.
   const isKept = useRef(true);
   const toldNotKept = useRef(false);
+  // The last copy this editor made, which its next one replaces. Any other one is not its to remove.
+  const ownCopy = useRef<string | null>(null);
 
-  /** Keeps the text of this moment in the browser, and answers the copy that is there after it. */
+  /** Keeps the text of this moment in the browser, and answers the last copy this editor made. */
   const keepInBrowser = () => {
     const kept: Backup = {
       title: titleRef.current,
@@ -356,16 +375,16 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     };
     const copy = JSON.stringify({ ...kept, saved: Date.now() });
     try {
-      localStorage.setItem(backupKey, copy);
+      keepCopy(backupKey, copy, ownCopy.current);
+      ownCopy.current = copy;
       isKept.current = true;
-      return copy;
     } catch {
       // Full, or refused by the browser. The save goes on without its net, and the person knows it.
       isKept.current = false;
       if (!toldNotKept.current) toast({ message: t('editor.noCopyKept') });
       toldNotKept.current = true;
-      return localStorage.getItem(backupKey);
     }
+    return ownCopy.current;
   };
 
   const tellNotSavedAway = () => {
@@ -406,11 +425,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     },
   };
   // Editing together, the service keeps the shared draft: a private one beside it would be
-  // offered at the next visit as if it were newer (spec 106, D6, D13).
+  // offered at the next visit as if it were newer (spec 106, D6, D13). A copy from before is not of
+  // this text, so nothing that happens to this text removes it.
   const sharedDraft: DraftPorts = {
-    keep: () => localStorage.getItem(backupKey),
-    forget: ownDraft.forget,
-    send: () => Promise.resolve(),
+    keep: () => null,
+    forget: () => undefined,
+    send: null,
     tell: () => undefined,
   };
   const ports = useRef(ownDraft);
@@ -420,7 +440,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       new DraftSaver(requests, {
         keep: () => ports.current.keep(),
         forget: (copy) => ports.current.forget(copy),
-        send: () => ports.current.send(),
+        get send() {
+          return ports.current.send;
+        },
         tell: (now, failure) => ports.current.tell(now, failure),
       }),
   );
@@ -515,21 +537,28 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
       // is compared like any other (spec 106).
-      const made = await saver.sendWithText(() =>
-        publishDraft(together, base.current, over, (basis) =>
-          api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
-            // The title of this moment, as the text is: the basis says the draft of now holds both.
-            title: titleRef.current,
-            document: doc.current,
-            ...basis,
-            summary: choices.summary,
-            silent: choices.silent,
-            ...(choices.stage ? { stage: choices.stage } : {}),
-            ...publishTurn(turn.current, doc.current, choice),
-          }),
-        ),
+      const made = await saver.sendWithText(
+        async () => {
+          const version = await publishDraft(together, base.current, over, (basis) =>
+            api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
+              // The title of this moment, as the text is: the basis says the draft of now holds both.
+              title: titleRef.current,
+              document: doc.current,
+              ...basis,
+              summary: choices.summary,
+              silent: choices.silent,
+              ...(choices.stage ? { stage: choices.stage } : {}),
+              ...publishTurn(turn.current, doc.current, choice),
+            }),
+          );
+          // Before the next request gets its turn: a draft that waits is one of this version.
+          base.current = version.current_version;
+          return version;
+        },
+        () => {
+          if (!here.current) void saver.save();
+        },
       );
-      base.current = made.current_version;
       await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
       if (!made.published) {
@@ -634,11 +663,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const discard = async () => {
     try {
-      await saver.sendWithText(() => api.del(`/pages/${page.id}/draft`));
+      // After a refusal the text is still here, so its draft stays too.
+      await saver.sendWithText(
+        () => api.del(`/pages/${page.id}/draft`),
+        () => void saver.save(),
+      );
     } catch (e) {
-      // The text is still here, so its draft stays too.
       setError(e);
-      await saver.save();
       return;
     }
     await finish();
@@ -651,15 +682,20 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     else setCloseFailed(isKept.current ? 'kept' : 'lost');
   };
 
-  const restoreBackup = (kept: Backup) => {
+  const restoreBackup = ({ copy, backup: kept }: Offer) => {
     doc.current = kept.document;
+    titleRef.current = kept.title;
     // What it does not say it did not know: the server then tells what it would leave out.
     if (turn.current)
       turn.current = kept.turn ?? { generation: 0, decisions: { accept: [], reject: [], withdraw: [] } };
     setTitle(kept.title);
     setStart({ document: kept.document, generation: start.generation + 1 });
-    setBackup(null);
+    setOffers(offers.slice(1));
     schedule();
+    // Editing together keeps no copy of its own, so that one stays.
+    if (together) return;
+    keepInBrowser();
+    if (isKept.current) dropCopy(backupKey, copy);
   };
 
   const editorReady = useCallback(
@@ -802,13 +838,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         />
       )}
       <SharedNotes pageId={page.id} behind={data.behind} alsoTyped={data.alsoTyped} />
-      {backup && (
+      {offer && (
         <BackupNote
-          backup={backup}
-          onRestore={() => restoreBackup(backup)}
+          backup={offer.backup}
+          onRestore={() => restoreBackup(offer)}
           onDiscard={() => {
-            localStorage.removeItem(backupKey);
-            setBackup(null);
+            dropCopy(backupKey, offer.copy);
+            setOffers(offers.slice(1));
           }}
         />
       )}

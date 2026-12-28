@@ -725,6 +725,71 @@ test('an editor opened while the last one still saves starts with that text', as
   await expect(body(page)).toHaveText('start first second');
 });
 
+test('an editor opened while a publish is unanswered starts with that text when it is refused', async ({
+  page,
+}) => {
+  const space = await newSpace(page, 'Refused publish');
+  const id = await publishedPage(page, space.id, 'Refused', 'start');
+  await publishedPage(page, space.id, 'Elsewhere', 'x');
+  await page.goto(`/pages/${id}`);
+  await page.getByRole('link', { name: 'Edit', exact: true }).first().click();
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  // The draft that follows the refusal is slow, so an editor that does not wait for it opens first.
+  await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
+    if (route.request().method() === 'PUT') await page.waitForTimeout(OVERTAKES_MS);
+    return route.continue();
+  });
+  const publish = await holdFailingPublish(page, id);
+  await page.keyboard.type(' at once');
+  await page.keyboard.press('Control+Enter');
+  await publish.asked;
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  await page.goBack();
+  publish.fail();
+  await expect(body(page)).toHaveText('start at once');
+});
+
+test('a text offered back stays while the person types on and saves, until they answer', async ({ page }) => {
+  const space = await newSpace(page, 'Offered');
+  const id = await publishedPage(page, space.id, 'Offered', 'start');
+  await publishedPage(page, space.id, 'Elsewhere', 'x');
+  const elsewhere = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' });
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.route(`**/api/v1/pages/${id}/draft`, (route) => route.abort());
+  await page.keyboard.type(' not saved');
+  await elsewhere.click();
+  await expect(page.getByRole('button', { name: 'Back to the editor' })).toBeVisible();
+  await page.unroute(`**/api/v1/pages/${id}/draft`);
+
+  await page.goto(`/pages/${id}/edit`);
+  await expect(page.getByRole('button', { name: 'Put it back' })).toBeVisible();
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' other');
+  await expect(page.locator('.edit-status')).toHaveText('');
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await elsewhere.click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+
+  await page.goto(`/pages/${id}/edit`);
+  await expect(body(page)).toHaveText('start other');
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('start not saved');
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await page.reload();
+  await expect(body(page)).toHaveText('start not saved');
+  await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+});
+
 test('text is saved, and the person warned, when the browser cannot keep a copy', async ({ page }) => {
   const space = await newSpace(page, 'Full browser');
   const id = await publishedPage(page, space.id, 'Full', 'start');

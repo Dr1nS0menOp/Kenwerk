@@ -1,18 +1,61 @@
 // SPDX-License-Identifier: Apache-2.0
-// The copy the browser keeps of a text until the server has it.
+// The copies the browser keeps of a text until the server has it. The text being typed has one, under
+// the key of its page. One from before, which nobody answered for yet, is set aside under a key of its
+// own, so typing on never takes its place.
 
-/** The words of a copy, without the moment it was made: a tab that is put away makes the same one again. */
+/** Whether two copies hold the same words. The moment they were made differs when a tab is put away. */
+function isSameText(one: string, other: string): boolean {
+  if (one === other) return true;
+  try {
+    return wordsOf(one) === wordsOf(other);
+  } catch {
+    // Something else wrote here, and that is no copy of this text.
+    return false;
+  }
+}
+
 function wordsOf(copy: string): string {
   const { title, document } = JSON.parse(copy) as { title: unknown; document: unknown };
   return JSON.stringify([title, document]);
+}
+
+function keysOf(key: string): string[] {
+  return Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at) ?? '').filter(
+    (name) => name === key || name.startsWith(`${key}.`),
+  );
+}
+
+function removeWhere(key: string, isMeant: (stored: string) => boolean): void {
+  keysOf(key)
+    .filter((name) => isMeant(localStorage.getItem(name) ?? ''))
+    .forEach((name) => localStorage.removeItem(name));
+}
+
+/** Every copy kept of a page's text. */
+export function keptCopies(key: string): string[] {
+  return [...new Set(keysOf(key).map((name) => localStorage.getItem(name) ?? ''))];
+}
+
+/**
+ * Keeps the text being typed. It takes the place of the copy this editor made before, `own`; any other
+ * text that is there is set aside. Throws when the browser has no room.
+ */
+export function keepCopy(key: string, copy: string, own: string | null): void {
+  const stored = localStorage.getItem(key);
+  if (stored !== null && stored !== own && !isSameText(stored, copy))
+    localStorage.setItem(`${key}.${Date.now()}`, stored);
+  localStorage.setItem(key, copy);
 }
 
 /**
  * Takes the copy away once the server answered for it. A copy of a newer text took its place when
  * more was typed meanwhile, and that one stays: its own save can still fail.
  */
-export function forgetCopy(key: string, kept: string | null) {
-  const stored = localStorage.getItem(key);
-  if (stored === null || kept === null) return;
-  if (stored === kept || wordsOf(stored) === wordsOf(kept)) localStorage.removeItem(key);
+export function forgetCopy(key: string, kept: string | null): void {
+  if (kept !== null) removeWhere(key, (stored) => isSameText(stored, kept));
+}
+
+/** Takes away the one copy that the person threw away or put back. */
+export function dropCopy(key: string, copy: string): void {
+  removeWhere(key, (stored) => stored === copy);
 }

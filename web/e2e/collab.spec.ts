@@ -749,6 +749,41 @@ test.describe('editing together', () => {
     expect((await page.request.get(`/api/v1/pages/${target}/draft`)).status()).toBe(404);
   });
 
+  test('a private text that was never saved stays offered after Ctrl+S, a refused publish and leaving', async ({
+    page,
+  }) => {
+    await publishedPage(page, spaceId, 'Elsewhere', 'x');
+    const elsewhere = page
+      .getByRole('navigation', { name: 'Pages' })
+      .getByRole('link', { name: 'Elsewhere' })
+      .first();
+    await page.goto(`/pages/${target}`);
+    // What the browser kept of a private draft from before the page was edited together.
+    await page.evaluate(([key, text]) => localStorage.setItem(key, text), [
+      `kenwerk.person.${await myId(page)}.unsaved.${target}`,
+      JSON.stringify({
+        title: 'Shared',
+        document: paragraph('Never saved.'),
+        at: new Date().toISOString(),
+        saved: Date.now(),
+      }),
+    ] as const);
+    const offer = page.getByRole('button', { name: 'Put it back' });
+    await openEditor(page, target);
+    await expect(offer).toBeVisible();
+    await typeAtEnd(page, ' Typed.');
+    await page.keyboard.press('Control+s');
+    const publish = await holdFailingPublish(page, target);
+    await publishFromEditor(page);
+    await publish.asked;
+    publish.fail();
+    await expect(page.getByRole('alert')).toBeVisible(SYNC);
+    await elsewhere.click();
+    await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+    await openEditor(page, target);
+    await expect(offer).toBeVisible();
+  });
+
   test('a publish that fails for another reason leaves no private draft beside the shared one (spec 106)', async ({
     page,
   }) => {

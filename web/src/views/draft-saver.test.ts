@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptPerson, endPerson } from '../request-person';
 import { SaveQueue } from '../save-queue';
-import { DraftSaver } from './draft-saver';
+import { DraftSaver, type DraftPorts } from './draft-saver';
 import type { SaveState } from './edit-strip';
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -15,14 +15,16 @@ function editor() {
     new Promise<void>((answer, reject) => {
       requests.push({ text: screen.text, answer, refuse: () => reject(new Error('refused')) });
     });
-  const saver = new DraftSaver(new SaveQueue('anna'), {
+  const queue = new SaveQueue('anna');
+  const ports: DraftPorts = {
     keep: () => (screen.kept = screen.text),
     forget: (copy) => {
       if (screen.kept === copy) screen.kept = null;
     },
     send: request,
     tell: (state) => (screen.state = state),
-  });
+  };
+  const saver = new DraftSaver(queue, ports);
   const type = (words: string) => {
     screen.text += words;
     saver.change();
@@ -32,7 +34,7 @@ function editor() {
     type(words);
     await vi.advanceTimersByTimeAsync(1500);
   };
-  return { requests, screen, saver, request, type, typeAndPause };
+  return { requests, screen, queue, ports, saver, request, type, typeAndPause };
 }
 
 describe('saving the draft of an open editor', () => {
@@ -156,6 +158,62 @@ describe('saving the draft of an open editor', () => {
     requests[2]?.answer();
     await settle();
     expect(screen).toEqual({ text: 'a', kept: null, state: 'saved' });
+  });
+
+  it('gives a draft its turn only after what follows the answer to a publish', async () => {
+    const { requests, ports, saver, request, typeAndPause } = editor();
+    let base = 1;
+    const basesSent: number[] = [];
+    ports.send = () => {
+      basesSent.push(base);
+      return request();
+    };
+    void saver.sendWithText(async () => {
+      await request();
+      base = 2;
+    });
+    await settle();
+    await typeAndPause('a');
+    requests[0]?.answer();
+    await settle();
+    expect(basesSent).toEqual([2]);
+  });
+
+  it('lets nobody pass between a refused publish and the save that follows it', async () => {
+    const { requests, screen, queue, saver, request, type } = editor();
+    type('a');
+    const refused = expect(saver.sendWithText(request, () => void saver.save())).rejects.toThrow('refused');
+    await settle();
+    const opened = vi.fn();
+    void queue.idle().then(opened);
+    requests[0]?.refuse();
+    await refused;
+    await settle();
+    expect(requests).toHaveLength(2);
+    expect(opened).not.toHaveBeenCalled();
+    requests[1]?.answer();
+    await settle();
+    expect(opened).toHaveBeenCalled();
+    expect(screen).toEqual({ text: 'a', kept: null, state: 'saved' });
+    expect(saver.isAtRisk).toBe(false);
+  });
+
+  it('sends nothing for a text that has no draft of its own', async () => {
+    const { requests, screen, ports, saver, type } = editor();
+    ports.send = null;
+    type('a');
+    expect(await saver.saveNow()).toBe(true);
+    expect(requests).toHaveLength(0);
+    expect(screen.state).toBe('idle');
+  });
+
+  it('says that saving failed while a request waits that does not hold the text', async () => {
+    const { requests, screen, queue, request, typeAndPause } = editor();
+    await typeAndPause('a');
+    void queue.run(request);
+    requests[0]?.refuse();
+    await settle();
+    expect(screen).toEqual({ text: 'a', kept: 'a', state: 'failed' });
   });
 
   it('says that saving failed only once nothing waits that takes the text along', async () => {

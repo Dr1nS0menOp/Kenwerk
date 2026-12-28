@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { forgetCopy } from './kept-copy';
+import { dropCopy, forgetCopy, keepCopy, keptCopies } from './kept-copy';
 
 describe('the copy the browser keeps of a text', () => {
   const stored = new Map<string, string>();
@@ -8,7 +8,12 @@ describe('the copy the browser keeps of a text', () => {
   beforeEach(() => {
     stored.clear();
     vi.stubGlobal('localStorage', {
+      get length() {
+        return stored.size;
+      },
+      key: (at: number) => [...stored.keys()][at] ?? null,
       getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
       removeItem: (key: string) => stored.delete(key),
     });
   });
@@ -28,5 +33,34 @@ describe('the copy the browser keeps of a text', () => {
     stored.set('page', copy('this', 'later'));
     forgetCopy('page', copy('this'));
     expect(stored.has('page')).toBe(false);
+  });
+  it('is replaced by the next one of the same editor', () => {
+    keepCopy('page', copy('first'), null);
+    keepCopy('page', copy('second'), copy('first'));
+    expect(keptCopies('page')).toEqual([copy('second')]);
+  });
+  it('stays beside a text it was not made of, also once that text is saved', () => {
+    stored.set('page', copy('from before'));
+    keepCopy('page', copy('typed now'), null);
+    expect(keptCopies('page')).toHaveLength(2);
+    forgetCopy('page', copy('typed now'));
+    expect(keptCopies('page')).toEqual([copy('from before')]);
+  });
+  it('goes when the person throws it away, and the text typed meanwhile stays', () => {
+    stored.set('page', copy('from before'));
+    keepCopy('page', copy('typed now'), null);
+    dropCopy('page', copy('from before'));
+    expect(keptCopies('page')).toEqual([copy('typed now')]);
+  });
+  it('is not mixed up with the copy of another page', () => {
+    stored.set('page-2', copy('this'));
+    forgetCopy('page', copy('this'));
+    expect(keptCopies('page')).toEqual([]);
+    expect(stored.has('page-2')).toBe(true);
+  });
+  it('leaves what something else wrote there alone', () => {
+    stored.set('page', 'not a copy');
+    forgetCopy('page', copy('this'));
+    expect(stored.get('page')).toBe('not a copy');
   });
 });
