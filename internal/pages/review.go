@@ -397,6 +397,15 @@ func (s *Service) lockReview(ctx context.Context, tx pgx.Tx, id uuid.UUID) (revi
 	return reviewContext{page: p, ctl: ctl, def: def, state: state, stage: st}, nil
 }
 
+// lockReviewFor is lockReview for someone who may do action on the page, asked before and after the lock as
+// lockPageFor does.
+func (s *Service) lockReviewFor(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, action string) (reviewContext, error) {
+	if _, err := s.lockPageFor(ctx, tx, c, id, action); err != nil {
+		return reviewContext{}, err
+	}
+	return s.lockReview(ctx, tx, id)
+}
+
 // myReview says what a person was asked in the current stage: whether they are a reviewer
 // there, and their answer so far.
 func myReview(ctx context.Context, q db.Querier, st stage, user uuid.UUID) (bool, string, error) {
@@ -448,10 +457,7 @@ func (s *Service) AnswerReview(ctx context.Context, c identity.Caller, id uuid.U
 	var out Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Access first: a stranger learns nothing of the page from a refused answer.
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionApprovalRead, uuid.Nil); err != nil {
-			return err
-		}
-		rc, err := s.lockReview(ctx, tx, id)
+		rc, err := s.lockReviewFor(ctx, tx, c, id, permissions.ActionApprovalRead)
 		if err != nil {
 			return err
 		}
@@ -529,10 +535,7 @@ func (s *Service) requireReviewManager(ctx context.Context, tx pgx.Tx, c identit
 // under independence (DOC-220, DOC-1224).
 func (s *Service) AddReviewer(ctx context.Context, c identity.Caller, id, user uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
-			return err
-		}
-		rc, err := s.lockReview(ctx, tx, id)
+		rc, err := s.lockReviewFor(ctx, tx, c, id, permissions.ActionPageView)
 		if err != nil {
 			return err
 		}
@@ -590,10 +593,7 @@ func (s *Service) RemoveReviewer(ctx context.Context, c identity.Caller, id, use
 	}
 	var out Page
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionApprovalRead, uuid.Nil); err != nil {
-			return err
-		}
-		rc, err := s.lockReview(ctx, tx, id)
+		rc, err := s.lockReviewFor(ctx, tx, c, id, permissions.ActionApprovalRead)
 		if err != nil {
 			return err
 		}

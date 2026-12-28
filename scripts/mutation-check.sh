@@ -443,7 +443,7 @@ mutate "font changes are not audited" internal/settings/font.go \
 mutate "a replaced font file stays on disk" internal/settings/font.go \
   's.replace("if found {", "if false && found {")' $app -run '^(TestAdministratorImportsReplacesAndRemovesAFont)$'
 mutate "publishing skips the check" internal/pages/versions.go \
-  's.replace("if err := s.perms.RequirePage(ctx, tx, w.caller.UserID, w.pageID, permissions.PageEdit, uuid.Nil); err != nil {\n\t\treturn Page{}, nil, err\n\t}\n\tp, err := lockPage(ctx, tx, w.pageID)", "p, err := lockPage(ctx, tx, w.pageID)")' $app -run '^(TestADatabaseOnlyOpensForThoseWhoMaySeeIt|TestArchivedPagesAreReadOnlyAndLeaveEveryList|TestEditRestrictionDoesNotInherit|TestEveryObjectRouteIsProtected|TestScheduledPublishingStopsWhenTheRightsAreGone)$'
+  's.replace("s.lockPageFor(ctx, tx, w.caller, w.pageID, permissions.PageEdit)", "lockPage(ctx, tx, w.pageID)")' $app -run '^(TestADatabaseOnlyOpensForThoseWhoMaySeeIt|TestArchivedPagesAreReadOnlyAndLeaveEveryList|TestEditRestrictionDoesNotInherit|TestEveryObjectRouteIsProtected|TestScheduledPublishingStopsWhenTheRightsAreGone)$'
 mutate "search ignores permissions" internal/search/words.go \
   's.replace("JOIN (SELECT v.page_id FROM perm_visible_pages(@user, @credential) v WHERE v.page_id = ANY(@ids)) v ON v.page_id = o.id", "")' $app -run TestAWrongRowOfTheSearchTableShowsNothing
 # Since spec 080 the picking narrows by restrictions and spaces for speed only: the rule in
@@ -2657,7 +2657,7 @@ mutate "someone who may not see a smart link sees its preview" internal/pages/sm
 mutate "an ordinary link entry has a preview" internal/pages/smart_link.go \
   's.replace("p.Kind != KindLink || p.LinkDisplay != DisplayCard", "p.Kind != KindLink")' $app -run '^(TestAnEntryThatIsNoSmartLinkHasNoPreview)$'
 mutate "a reader turns a link entry into a smart link" internal/pages/smart_link.go \
-  's.replace("if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {", "if err := error(nil); err != nil {")' $app -run '^(TestALinkEntryAndASmartLinkTurnIntoEachOther)$'
+  's.replace("s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)", "lockPage(ctx, tx, id)")' $app -run '^(TestALinkEntryAndASmartLinkTurnIntoEachOther)$'
 mutate "a page becomes a smart link by its display alone" internal/pages/smart_link.go \
   's.replace("\t\tif p.Kind != KindLink {\n\t\t\treturn apperr.Conflict", "\t\tif len(p.Kind) < 0 {\n\t\t\treturn apperr.Conflict")' $app -run '^(TestALinkEntryAndASmartLinkTurnIntoEachOther)$'
 mutate "a copy of a smart link is an ordinary link" internal/pages/tree.go \
@@ -5409,7 +5409,7 @@ mutate "a purge empties a comment with replies that is not in the trash under it
 mutate "a purge removes a file that is not in the trash under its item" internal/attachments/attachments.go \
   's.replace("WHERE id = $1 AND trash_item_id = $2)\", it.ObjectID, it.ID)", "WHERE id = $1)\", it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
 mutate "a purge removes a page that is not in the trash under its item" internal/pages/tree.go \
-  's.replace("WHERE id = $1 AND trash_item_id = $2)\", it.ObjectID, it.ID)", "WHERE id = $1)\", it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
+  's.replace("WHERE id = $1 AND trash_item_id = $2 AND", "WHERE id = $1 AND")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
 mutate "a purge removes a space that is in use" internal/spaces/spaces.go \
   's.replace("WHERE id = $1 AND status = \x27trashed\x27)\"", "WHERE id = $1)\"")' $app -run '^TestAPurgeLeavesWhatWasRestored'
 mutate "a purge removes a space that is in the trash under a newer item" internal/trash/trash.go \
@@ -9827,7 +9827,7 @@ mutate "a page workflow takes the page as it was before the wait" internal/pages
 mutate "a sort takes the page as it was before the wait" internal/pages/move.go \
   's.replace("s.holdInTree(ctx, tx, c, id, permissions.PageEdit)", "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, id)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^sort_'
 mutate "an unarchive takes the page as it was before the wait" internal/pages/archive.go \
-  's.replace(/(\) Unarchive\([^]*?)s\.holdInTree\(ctx, tx, c, id, permissions\.PageArchive\)/, (_, a) =\x3e a + "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, id)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^unarchive_'
+  's.replace(/(\) Unarchive\([^]*?)s\.holdInTree\(ctx, tx, c, id, permissions\.PageArchive\)/, (_, a) => a + "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, id)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^unarchive_'
 mutate "a placeholder starts its page where it was before the wait" internal/pages/links.go \
   's.replace("s.holdInTree(ctx, tx, c, source, permissions.CreatePermission(KindPage))", "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, source)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^start_from_a_placeholder_'
 mutate "a placeholder that became a page meanwhile becomes another" internal/pages/links.go \
@@ -9838,6 +9838,19 @@ mutate "a copy takes the page as it was before the wait" internal/pages/tree.go 
   's.replace("s.holdInTrees(ctx, tx, c, before, plan.spaceID, permissions.ActionPageView)", "before, lockSpaces(ctx, tx, before.SpaceID, plan.spaceID)")' $app -run '^Test(AChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused|ARestrictionThatAPageGetsMeanwhileIsNotLifted)$/copy'
 mutate "a large copy takes a page as it was before the wait" internal/pages/content.go \
   's.replace("s.holdInTrees(ctx, tx, c, before, plan.spaceID, permissions.ActionPageView)", "before, lockSpaces(ctx, tx, before.SpaceID, plan.spaceID)")' $app -run '^TestALargeCopyStopsAtPagesThatMovedOutOfReach$'
+# Pages in the trash, for a write and a purge.
+mutate "a write that waited keeps the right it had" internal/pages/versions.go \
+  's.replace("\treturn p, s.perms.RequirePage(ctx, tx, c.UserID, id, action, uuid.Nil)\n", "\treturn p, nil\n")' $app -run '^TestAWrite(ThatWaitedForTheDeleteOfItsPage|ByOneWhoLosesTheRight)'
+mutate "a file is written on a page in the trash" internal/pages/around.go \
+  's.replace("p.Status == StatusTrashed", "p.Status == \"\"")' $app -run '^TestANewFileThatWaitedForTheDeleteOfItsPageIsRefused$'
+mutate "a review ends while its page is in the trash" internal/pages/deadlines.go \
+  's.replace("WHERE id = $1 AND status \x3c\x3e \x27trashed\x27 FOR", "WHERE id = $1 FOR").replace("JOIN pages p ON p.id = r.page_id AND p.status \x3c\x3e \x27trashed\x27\n", "\n")' $app -run '^TestAReviewDoesNotEndWhileItsPageIsInTheTrash$'
+mutate "a purge takes the item of a page that is in use" internal/pages/tree.go \
+  's.replace("if err == nil \x26\x26 inUse {", "if err == nil \x26\x26 inUse \x26\x26 it.ID == uuid.Nil {")' $app -run '^TestAPurgeLeavesAPageThatIsInUse$'
+mutate "a purge takes a page below that is in use" internal/pages/tree.go \
+  's.replace("\tif err := refuseInUse(ctx, tx, tree); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAPurgeLeavesAPageThatIsInUse$/^a_page_below_it'
+mutate "a restore sets the status of a page that is in use" internal/pages/tree.go \
+  's.replace("CASE WHEN status = \x27trashed\x27 THEN pre_trash_status ELSE status END", "pre_trash_status")' $app -run '^TestAPurgeLeavesAPageThatIsInUse$/^the_page_itself'
 
 # Wave FX42: the names in the search after a change of a file that waited for another.
 mutate "a change that waited writes the names from before the wait" internal/search/search.go \

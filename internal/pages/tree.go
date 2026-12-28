@@ -515,7 +515,9 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 			return apperr.Conflict("parent_in_trash", "The parent of this page is in the trash. Restore the parent first.")
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE pages SET status = pre_trash_status, pre_trash_status = '', trash_item_id = NULL, updated_at = now()
+	// A page of the item can be in use already. It keeps the status it has.
+	if _, err := tx.Exec(ctx, `UPDATE pages SET status = CASE WHEN status = 'trashed' THEN pre_trash_status ELSE status END,
+			pre_trash_status = '', trash_item_id = NULL, updated_at = now()
 		WHERE trash_item_id = $1`, it.ID); err != nil {
 		return err
 	}
@@ -556,14 +558,43 @@ func holdForPurge(ctx context.Context, tx pgx.Tx, tree []uuid.UUID) ([]uuid.UUID
 	return held, comments.HoldOfPages(ctx, tx, held)
 }
 
+// errInUse refuses a purge that would take a page that is not in the trash.
+func errInUse() error {
+	return apperr.Conflict("page_in_use", "A page of this item is in use, so it cannot be deleted for good. Restore the item instead.")
+}
+
+// isUnder says whether the page of an item is in the trash under that item, and refuses an item whose page is in
+// use while others are in the trash under it. Only a restore of the item takes its pages from under it, and the
+// purge holds the item.
+func isUnder(ctx context.Context, tx pgx.Tx, it trash.Item) (bool, error) {
+	var under, inUse bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE id = $1 AND trash_item_id = $2 AND status = 'trashed'),
+		EXISTS (SELECT 1 FROM pages WHERE id = $1 AND status <> 'trashed') AND EXISTS (SELECT 1 FROM pages WHERE trash_item_id = $2)`,
+		it.ObjectID, it.ID).Scan(&under, &inUse)
+	if err == nil && inUse {
+		err = errInUse()
+	}
+	return under, err
+}
+
+// refuseInUse refuses a purge when one of the pages, which tx holds, is not in the trash.
+func refuseInUse(ctx context.Context, tx pgx.Tx, tree []uuid.UUID) error {
+	var inUse bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE id = ANY($1) AND status <> 'trashed')", tree).Scan(&inUse); err != nil {
+		return err
+	}
+	if inUse {
+		return errInUse()
+	}
+	return nil
+}
+
 // Purge implements trash.Handler: the page and everything below it go for good.
 // Pages below that were trashed earlier go too, so nothing can lose a
-// restriction it inherited. A page that is not in the trash under this item stays as it is.
+// restriction it inherited. A page that is not in the trash under this item stays as it is, and one that is in
+// use keeps everything around it: the item then stays in the trash and can be restored.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
-	// Only a restore of this item takes the page from under it, and the purge holds the item.
-	var ours bool
-	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pages WHERE id = $1 AND trash_item_id = $2)", it.ObjectID, it.ID).Scan(&ours)
-	if err != nil || !ours {
+	if ours, err := isUnder(ctx, tx, it); err != nil || !ours {
 		return err
 	}
 	tree, err := subtree(ctx, tx, it.ObjectID)
@@ -571,6 +602,9 @@ func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it tr
 		return err
 	}
 	if tree, err = holdForPurge(ctx, tx, tree); err != nil {
+		return err
+	}
+	if err := refuseInUse(ctx, tx, tree); err != nil {
 		return err
 	}
 	if err := attachments.QueueDeletionForPages(ctx, tx, tree); err != nil {

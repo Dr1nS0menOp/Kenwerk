@@ -210,10 +210,7 @@ func (s *Service) BeginSignature(ctx context.Context, c identity.Caller, id uuid
 // authorStepToSign is an author's step that requires a signature, checked as Transition
 // checks it.
 func (s *Service) authorStepToSign(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in SignatureStep) (signTarget, error) {
-	if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-		return signTarget{}, err
-	}
-	p, ctl, def, err := readControlled(ctx, tx, id)
+	p, ctl, def, err := s.readControlledFor(ctx, tx, c, id, permissions.PageEdit)
 	if err != nil {
 		return signTarget{}, err
 	}
@@ -236,10 +233,7 @@ func (s *Service) authorStepToSign(ctx context.Context, tx pgx.Tx, c identity.Ca
 // approvalToSign is a reviewer's approval in a stage whose passing step requires a
 // signature, checked as AnswerReview checks it.
 func (s *Service) approvalToSign(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in SignatureStep) (signTarget, error) {
-	if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionApprovalRead, uuid.Nil); err != nil {
-		return signTarget{}, err
-	}
-	rc, err := s.lockReview(ctx, tx, id)
+	rc, err := s.lockReviewFor(ctx, tx, c, id, permissions.ActionApprovalRead)
 	if err != nil {
 		return signTarget{}, err
 	}
@@ -286,6 +280,15 @@ func readControlled(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Page, control
 	}
 	def, err := definitionOf(ctx, tx, ctl.workflowID, ctl.workflowVersion)
 	return p, ctl, def, err
+}
+
+// readControlledFor is readControlled for someone who may do action on the page, asked before and after the lock as
+// lockPageFor does.
+func (s *Service) readControlledFor(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, action string) (Page, control, workflow.Definition, error) {
+	if _, err := s.lockPageFor(ctx, tx, c, id, action); err != nil {
+		return Page{}, control{}, workflow.Definition{}, err
+	}
+	return readControlled(ctx, tx, id)
 }
 
 // Meanings of signatures (DOC-721): the four every space has, and those a space adds.
