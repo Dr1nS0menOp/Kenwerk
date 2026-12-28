@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: the connector of claude.ai could not connect (wave FX51)
+- An app that publishes its details without saying which permissions it may ask for, as the connector of claude.ai does, was refused with `invalid_scope`. It now gets the consent screen, where you choose what it may do. An app that lists permissions Kenwerk knows is still held to its list, and none is offered Administration unless an administrator trusted it
+- Upgrade impact: none
+
 ### Fixed: a template left without saving (wave FX40)
 - Leaving the editor of a template with changes that are not saved now asks first, with Close, a link, Back and closing the tab. Before, the text was lost without a word. "Draft saved" goes away as soon as you change something after a save
 - Upgrade impact: none

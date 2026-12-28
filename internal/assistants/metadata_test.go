@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
@@ -102,6 +103,22 @@ func TestAPublishedDocumentMustDescribeItsOwnAddress(t *testing.T) {
 	}
 }
 
+// TestAPublishedAppThatAsksForEverythingIsNotOfferedAdministration: Claude asks for every scope the
+// discovery document names. An app nobody trusted is still offered none of Administration, not even
+// to an administrator.
+func TestAPublishedAppThatAsksForEverythingIsNotOfferedAdministration(t *testing.T) {
+	srv, id := publishedApp(t, nil)
+	s := newTestService(t, srv.Client())
+	consent, redirect, err := s.Prepare(context.Background(), Person{UserID: uuid.New(), SessionID: uuid.New(), Administrator: true},
+		authorizeQuery(id)+"&scope="+url.QueryEscape(strings.Join(OfferedScopes, " ")))
+	if err != nil || redirect != "" {
+		t.Fatalf("an app that asks for everything: %v %q", err, redirect)
+	}
+	if !slices.Contains(consent.Offered, "page:read") || slices.ContainsFunc(consent.Offered, identity.IsAdminScope) {
+		t.Errorf("offered %v", consent.Offered)
+	}
+}
+
 // TestAConsentTicketHoldsOnlyForItsSessionRequestAndTime: the CSRF guard of the consent form.
 func TestAConsentTicketHoldsOnlyForItsSessionRequestAndTime(t *testing.T) {
 	s := &Service{ticket: []byte("0123456789abcdef0123456789abcdef")}
@@ -148,7 +165,8 @@ func TestThePolicyOfTheAdministrationHoldsBeforeAnythingIsFetched(t *testing.T) 
 }
 
 // TestAnAppThatPublishesItsDetailsIsHeldToTheScopesOfItsDocument (spec 129, D63): a challenge of
-// /mcp names granular scopes, which such an app can ask for only when its document lists them.
+// /mcp names granular scopes, which such an app can ask for only when its document lists them. A document
+// that lists no scope at all, as that of Claude, holds it to nothing but the scopes there are.
 func TestAnAppThatPublishesItsDetailsIsHeldToTheScopesOfItsDocument(t *testing.T) {
 	for name, c := range map[string]struct {
 		listed, asked string
@@ -157,7 +175,11 @@ func TestAnAppThatPublishesItsDetailsIsHeldToTheScopesOfItsDocument(t *testing.T
 		"a granular scope beside a classic list":  {"content:read content:write", "page:write", true},
 		"the classic scope that holds it, listed": {"content:read content:write", "content:write", false},
 		"a granular scope the document lists":     {"content:read page:write", "page:write", false},
-		"a document that lists no scope":          {"", "content:read", true},
+		"a document that lists no scope":          {"", "content:read", false},
+		"a list without a name":                   {" ", "page:write", false},
+		"a list of names nobody knows":            {"page:reed other", "page:write", false},
+		"no list, a granular scope":               {"", "page:write", false},
+		"no list, a scope that does not exist":    {"", "page:reed", true},
 	} {
 		srv, id := publishedApp(t, func(doc map[string]any, _ string) {
 			if c.listed != "" {

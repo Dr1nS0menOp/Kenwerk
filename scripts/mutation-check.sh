@@ -4024,6 +4024,10 @@ mutate "a consent ticket holds in another session" internal/assistants/consent.g
   's.replace("\tmac.Write(who.SessionID[:])\n", "")' $assistants -run '^TestAConsentTicketHoldsOnlyForItsSessionRequestAndTime$'
 mutate "an app skips consent with prompt=none" internal/assistants/consent.go \
   's.replace("\tif slices.Contains(strings.Fields(form.Get(\"prompt\")), \"none\") {\n", "\tif false {\n")' $app -run '^TestAnAppCannotSkipConsent$'
+mutate "a published app that lists no scope may ask for nothing" internal/assistants/clients.go \
+  's.replace("len(listed) > 0 {", "true {")' $assistants -run '^TestAnAppThatPublishesItsDetailsIsHeldToTheScopesOfItsDocument$'
+mutate "a published app may ask for more than its document lists" internal/assistants/clients.go \
+  's.replace("len(listed) > 0 {", "false {")' $assistants -run '^TestAnAppThatPublishesItsDetailsIsHeldToTheScopesOfItsDocument$'
 mutate "a published app connects where only added apps may" internal/assistants/clients.go \
   's.replace("\tif a.ClientsInForce() == settings.AssistantClientsRegistered {\n", "\tif false {\n")' $assistants -run '^TestThePolicyOfTheAdministrationHoldsBeforeAnythingIsFetched$'
 mutate "a published app of a blocked domain connects" internal/assistants/clients.go \
