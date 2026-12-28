@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { Notice } from '../components/notice';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { ConfirmFields, type Confirmation } from '../components/confirm-change';
 import { SecretField, type SecretChange, type SecretWords } from '../components/secret-field';
 
@@ -111,8 +111,8 @@ export function MailServerPart({ isSystem }: { isSystem: boolean }) {
   const save = useMutation({
     mutationFn: (form: ServerForm) =>
       api.put<MailServerView>('/admin/mail/server', { ...form, code: confirm.code.trim() }),
-    onSuccess: async () => {
-      setChanges({});
+    onSuccess: async (_, sent) => {
+      setChanges((now) => changesSince(now, sent));
       setConfirm({ code: '', reason: '' });
       await client.invalidateQueries({ queryKey: SERVER_KEY });
       await client.invalidateQueries({ queryKey: ['mail-queue'] });
@@ -125,7 +125,7 @@ export function MailServerPart({ isSystem }: { isSystem: boolean }) {
   const form: ServerForm = { ...stored, ...changes };
   const changed = differs(stored, form);
   const readOnly = !isSystem || view.locked !== null;
-  const set = (change: Partial<ServerForm>) => setChanges({ ...changes, ...change });
+  const set = (change: Partial<ServerForm>) => setChanges((now) => ({ ...now, ...change }));
   const reset = () => {
     setChanges({});
     setConfirm({ code: '', reason: '' });

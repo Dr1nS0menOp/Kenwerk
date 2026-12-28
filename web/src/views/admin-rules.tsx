@@ -8,7 +8,7 @@ import { api, type Category, type Me } from '../api';
 import { ConfirmFields, needsConfirmation, type Confirmation } from '../components/confirm-change';
 import { ErrorNote, Field, fieldHelpId, Loading } from '../components/ui';
 import { Notice } from '../components/notice';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { useDates } from '../dates';
 import { permissionLabel } from '../permission-words';
 import { RolesTab } from './roles';
@@ -96,8 +96,8 @@ export function SectionForm<T extends object>({
             reason: confirm.reason,
           })
         : api.put<T>(`/admin/settings/${section}`, form),
-    onSuccess: async () => {
-      setChanges({});
+    onSuccess: async (_, sent) => {
+      setChanges((now) => changesSince(now, sent));
       setConfirm(null);
       await client.invalidateQueries({ queryKey: key });
       await client.invalidateQueries({ queryKey: ['appearance'] });
@@ -127,7 +127,7 @@ export function SectionForm<T extends object>({
       >
         <ErrorNote error={save.error} />
         {save.isSuccess && <Notice kind="info">{t('admin.saved')}</Notice>}
-        {children(form, (change) => setChanges({ ...changes, ...change }))}
+        {children(form, (change) => setChanges((now) => ({ ...now, ...change })))}
         {confirm && (
           <ConfirmFields value={confirm} onChange={setConfirm} note={confirmNote} withReason={withReason} />
         )}

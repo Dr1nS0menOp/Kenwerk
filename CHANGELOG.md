@@ -17,6 +17,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - An announcement disappeared at the start of the day chosen under Ends on. It now shows through that day, in the time zone of your device. An announcement that exists keeps its moment until you choose another day
 - Files, users, pages and favourites that were ticked and then hidden by a search stayed selected, so an action also changed or deleted what you did not see. What a filter hides now leaves the selection
 - Users, Groups and Service accounts show the first part of a long list, and now say so
+- What you typed in a setting of the administration while the one before was still being saved was lost. It now stays in the form
 - Upgrade impact: none
 
 ### Fixed: one delete, one place in the trash (wave FX39)

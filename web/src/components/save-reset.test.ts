@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { differs } from './save-reset';
+import { changesSince, differs } from './save-reset';
 import { guideAddress } from './guide-link';
 
 describe('whether a form changed', () => {
@@ -18,6 +18,17 @@ describe('whether a form changed', () => {
     const changed = { on: false };
     expect(differs(stored, changed)).toBe(true);
     expect(differs(stored, { ...changed, on: true })).toBe(false);
+  });
+});
+
+describe('what is left to save after a save', () => {
+  it('is nothing when nobody typed in the meantime', () => {
+    expect(changesSince({ text: 'Soon' }, { text: 'Soon', days: 30 })).toEqual({});
+  });
+
+  it('is what was changed while the save was on its way', () => {
+    expect(changesSince({ text: 'Later', days: 31 }, { text: 'Soon', days: 31 })).toEqual({ text: 'Later' });
+    expect(changesSince({ text: 'Soon', days: 31 }, { text: 'Soon', days: 30 })).toEqual({ days: 31 });
   });
 });
 
