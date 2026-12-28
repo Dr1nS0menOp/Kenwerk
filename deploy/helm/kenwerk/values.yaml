@@ -31,6 +31,7 @@ worker:
 #   nextcloud-client-secret  optional: the client secret of the Nextcloud connection, which
 #                         the screen then only shows as set
 #   ai-key                optional: the key of the AI model, which the screen then only shows as set
+#   ai-address            required with ai-key: the address of the AI that key belongs to
 #   pdf-password          with pdfHelper.enabled: the password of the PDF helper
 #   office-password       with officeHelper.enabled: the password of the office helper,
 #                         another than the PDF helper's

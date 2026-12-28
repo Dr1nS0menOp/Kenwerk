@@ -23,8 +23,8 @@ import (
 
 const (
 	aiWritePath = "/api/v1/ai/write"
-	// aiStreamTime is how long a stream may be written: longer than the longest answer of an AI and
-	// the making of its page, and past the limit that holds for every other answer.
+	// aiStreamTime is how long a stream may last: longer than the longest answer of an AI and the
+	// making of its page, and past the limits that hold for every other request.
 	aiStreamTime = 3 * time.Minute
 	// aiKeepAlive is how often a stream says something while the AI is silent, so no proxy closes it.
 	aiKeepAlive = 15 * time.Second
@@ -191,7 +191,9 @@ func (s *Server) handleAIWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
-	stream := &aiStream{w: w, control: http.NewResponseController(w)}
+	stream := &aiStream{w: w, r: r, control: http.NewResponseController(w)}
+	// Also after a panic: the server takes the response back, and a comment must not go to it.
+	defer stream.end()
 	page, err := s.deps.AI.Write(ctx, s.caller(r), in, stream)
 	if !stream.end() {
 		s.fail(w, r, err)
@@ -223,16 +225,18 @@ func (s *Server) sendAIError(stream *aiStream, r *http.Request, err error) {
 // aiStream writes the events of one request, and a comment while the AI is silent.
 type aiStream struct {
 	w       http.ResponseWriter
+	r       *http.Request
 	control *http.ResponseController
 
 	mu    sync.Mutex
 	quiet chan struct{}
+	hush  sync.Once
 	beats sync.WaitGroup
 }
 
 // Started opens the stream, right before the request goes to the AI.
 func (a *aiStream) Started(cut []uuid.UUID) error {
-	if err := a.control.SetWriteDeadline(time.Now().Add(aiStreamTime)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	if err := giveTime(a.w, a.r, aiStreamTime); err != nil {
 		return err
 	}
 	h := a.w.Header()
@@ -287,12 +291,12 @@ func (a *aiStream) keepAlive() {
 	}
 }
 
-// end stops the comments, and says whether the stream was opened at all.
+// end stops the comments, once however often it is called, and says whether the stream was opened.
 func (a *aiStream) end() bool {
 	if a.quiet == nil {
 		return false
 	}
-	close(a.quiet)
+	a.hush.Do(func() { close(a.quiet) })
 	a.beats.Wait()
 	return true
 }

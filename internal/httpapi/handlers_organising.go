@@ -555,8 +555,9 @@ func (s *Server) handleReachable(w http.ResponseWriter, r *http.Request) {
 // to seconds at worst, as requests never do slow work (ARC-014).
 const maxPastedMarkdown = 256 << 10
 
-// markdownSlots is how many pastes are converted at once, so nobody can fill every core.
-const markdownSlots = 2
+// MarkdownSlots is how many pastes, and answers of an AI, are converted at once, so nobody can fill
+// every core.
+const MarkdownSlots = 2
 
 // handleMarkdownDocument turns pasted Markdown into a document. Nothing is stored, and
 // the result went through the same gate as everything that is saved.

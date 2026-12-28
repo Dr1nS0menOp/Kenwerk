@@ -3691,7 +3691,7 @@ httpapi=./internal/httpapi/
 mutate "an editing socket waits in the order of reading" internal/httpapi/admission.go \
   's.replace("\"/metrics\", collabSocketPath}", "\"/metrics\"}")' $httpapi -run TestOpenEditorSocketsLeaveReadingFree
 mutate "an editing socket is timed as a request" internal/httpapi/middleware.go \
-  's.replace("if r.URL.Path == collabSocketPath {", "if false {")' $httpapi -run TestEditorSocketsAreNotTimedAsRequests
+  's.replace("if r.URL.Path == collabSocketPath || r.URL.Path == aiWritePath {", "if r.URL.Path == aiWritePath {")' $httpapi -run TestEditorSocketsAreNotTimedAsRequests
 mutate "one login takes every socket of a node" internal/httpapi/collab_sockets.go \
   's.replace(" || c.perKey[key] >= c.maxPerKey", "")' $httpapi -run TestOnePersonCannotTakeEverySocketOfANode
 mutate "a node takes sockets without end" internal/httpapi/collab_sockets.go \
@@ -7956,7 +7956,7 @@ mutate "logging out leaves the round trips through Nextcloud open" internal/http
 mutate "the Nextcloud connection changes without a fresh login" internal/httpapi/handlers_nextcloud.go \
   's.replace("system := Sensitive(Permission(identity.PermSystemAdministrator))", "system := SessionOnly(Permission(identity.PermSystemAdministrator))")' $app -run '^TestChangingTheNextcloudConnectionNeedsAFreshLogin$'
 mutate "anonymising keeps the tokens of linked tools" internal/identity/lifecycle.go \
-  's.replace("\"signing_confirmations\", \"tool_accounts\"}", "\"signing_confirmations\"}")' $app -run '^TestAnonymisingDeletesTheTokensOfLinkedTools$'
+  's.replace("\"signing_confirmations\", \"tool_accounts\",", "\"signing_confirmations\",")' $app -run '^TestAnonymisingDeletesTheTokensOfLinkedTools$'
 mutate "the Nextcloud flow cookie may be set from a neighbouring site" internal/httpapi/server.go \
   's.replace("s.nextcloudCookie = \"__Host-\" + nextcloudCookie", "s.nextcloudCookie = \"__Secure-\" + nextcloudCookie")' $app -run '^TestTheNextcloudFlowCookieIsAHostCookieOnHTTPS$'
 mutate "the Nextcloud flow cookie leaves the root" internal/nextcloud/nextcloud.go \
@@ -9318,7 +9318,49 @@ mutate "the AI is asked for a place the person may not write in" internal/ai/wri
 mutate "the stored key goes to another server" internal/ai/connection.go \
   's.replace("if moved && before.sealedKey != nil && change.Action == settings.SecretKeep {", "if false {")' ./internal/ai/ -run '^TestAnotherServerNeverGetsTheStoredKey$'
 mutate "the key of the operator goes to another server" internal/ai/connection.go \
-  's.replace("\t\tif moved {\n\t\t\treturn nil, errMovedUnderLock\n\t\t}\n", "")' ./internal/ai/ -run '^TestAKeyOfTheOperatorIsLockedAndNeverMoves$'
+  's.replace("if !outward.SameServer(s.o.EnvironmentAddress, after.Address) {", "if moved {")' ./internal/ai/ -run '^TestAKeyOfTheOperatorIsLockedAndNeverMoves$'
+mutate "a connection stored before gets the key of the operator" internal/ai/connection.go \
+  's.replace("if !outward.SameServer(s.o.EnvironmentAddress, c.Address) {", "if false {")' ./internal/ai/ -run '^TestAConnectionToAnotherServerNeverGetsTheKeyOfTheOperator$'
+mutate "a stored key moves along under the key of the operator" internal/ai/connection.go \
+  's.replace("\t\tif moved {\n\t\t\t// The stored", "\t\tif false {\n\t\t\t// The stored")' ./internal/ai/ -run '^TestAStoredKeyDoesNotOutliveAMoveUnderTheKeyOfTheOperator$'
+mutate "a key of the AI starts without the server it belongs to" internal/config/config.go \
+  's.replace("\t\tif c.AIKey != \"\" {", "\t\tif false {")' ./internal/config/ -run '^TestAKeyOfTheAINeedsTheServerItBelongsTo$'
+mutate "the address of the AI may hold a password" internal/config/config.go \
+  's.replace("u.Hostname() == \"\" || u.User != nil || u.RawQuery != \"\" || u.Fragment", "u.Hostname() == \"\" || u.RawQuery != \"\" || u.Fragment")' ./internal/config/ -run '^TestAKeyOfTheAINeedsTheServerItBelongsTo$'
+mutate "a request to the AI that was never sent counts" internal/ai/write.go \
+  's.replace("\tif r.went {", "\tif true {")' ./internal/ai/ -run '^TestARequestWhosePersonLeftBeforeItWentOutDoesNotCount$'
+mutate "a stopped request to the AI does not count" internal/ai/write.go \
+  's.replace("\tr.went = true\n", "")' ./internal/ai/ -run '^TestStopEndsTheCallAndMakesNoPage$'
+mutate "an end the audit log misses is not logged" internal/ai/write.go \
+  's.replace("; recorded != nil {", "; recorded != nil && false {")' ./internal/ai/ -run '^TestAnOutcomeTheAuditLogMissesIsLoggedWithoutText$'
+mutate "a request to the AI takes a place for saving" internal/httpapi/admission.go \
+  's.replace("if isAIWrite(r) {", "if false {", 1)' $httpapi -run '^TestSavingStaysPossibleWithEveryPlaceOfTheAITaken$'
+mutate "a request to the AI through an assistant has no gate" internal/httpapi/admission.go \
+  's.replace("if isAIWrite(r) {", "if false {").replace("if false {", "if isAIWrite(r) {", 1)' $httpapi -run '^TestMessagesOfAssistantsThatHaveTheAIWriteLeaveSavingFree$'
+mutate "a message that has the AI write keeps its place for saving" internal/httpapi/admission_ai.go \
+  's.replace("outer != nil {\n\t\touter.leave()", "outer != nil && false {\n\t\touter.leave()")' $httpapi -run '^TestMessagesOfAssistantsThatHaveTheAIWriteLeaveSavingFree$'
+mutate "a place that was given up is given up again" internal/httpapi/admission_ai.go \
+  's.replace("sync.OnceFunc(func() {", "func(f func()) func() { _ = sync.OnceFunc(f); return f }(func() {")' $httpapi -run '^TestTheAILeavesEveryPlaceOnceWhenItIsDone$' -timeout 60s
+mutate "the server ends the answer while the AI writes" internal/httpapi/admission_ai.go \
+  's.replace("c.SetWriteDeadline(until)", "c.SetWriteDeadline(until.Add(-d + time.Second))")' $app -run '^TestAnAnswerThatTakesLongerThanEveryOtherRequestMayArrives$'
+mutate "a fault leaves the comments of a stream writing on" internal/httpapi/handlers_ai.go \
+  's.replace("\tdefer stream.end()\n", "")' $app -run '^TestAFaultWhileTheAIWritesLeavesNothingThatWritesOn$'
+mutate "accepting the notice of the AI leaves no trace" internal/ai/notice.go \
+  's.replace("return recordConnection(ctx, tx, c, ActionNoticeAccepted, conn.ID, map[string]any{\"notice_id\": notice, \"host\": hostOf(conn)})", "return nil")' ./internal/ai/ -run '^TestNothingIsSentBeforeThePersonAcceptedTheNotice$'
+mutate "a deeply nested answer of the AI is parsed" internal/ai/text.go \
+  's.replace("if document.NestsTooDeep(text) {", "if false {")' ./internal/ai/ -run '^TestAnAnswerNestedPastTheLimitIsRefusedWithoutParsingIt$'
+mutate "space before a marker does not count as nesting" internal/document/nesting.go \
+  's.replace("levels += opened + max(space, 0)", "_ = space\n\t\tlevels += opened")' ./internal/document/ -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
+mutate "a rule counts as nested lists" internal/document/nesting.go \
+  's.replace("length == 0 || isRule(rest)", "length == 0")' ./internal/document/ -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
+mutate "answers of the AI are converted without a place" internal/ai/write.go \
+  's.replace("case s.o.MarkdownPlaces <- struct{}{}:\n\t\tdefer func() { <-s.o.MarkdownPlaces }()", "default:")' ./internal/ai/ -run '^TestAnAnswerBecomesAPageOnlyInAPlaceForMarkdown$'
+mutate "the AI and pastes do not share their places" internal/app/ai.go \
+  's.replace("MarkdownPlaces: a.markdownPlaces, ", "")' $app -run '^TestTheAIAndPastesShareThePlacesForMarkdown$'
+mutate "the message of an assistant ends while the AI writes" internal/httpapi/admission_ai.go \
+  's.replace("outer != nil {\n\t\tcontrols", "outer != nil && false {\n\t\tcontrols")' $app -run '^TestAnAnswerThatTakesLongerThanEveryOtherRequestMayArrives$'
+mutate_web "the menu breaks on a node that says nothing of the AI" src/create-catalogue.ts \
+  's.replace(" ?? { state: \x27none\x27 };", " as AIMenu;")' src/create-catalogue.test.ts
 mutate "another port or scheme counts as the same server" internal/outward/host.go \
   's.replace("strings.EqualFold(ua.Hostname(), ub.Hostname()) && portOf(ua) == portOf(ub)", "strings.EqualFold(ua.Hostname(), ub.Hostname())")' ./internal/outward/ -run '^TestOnlyAnotherPathIsTheSameServer$'
 mutate "saving a connection turns it on" internal/ai/connection.go \

@@ -26,7 +26,11 @@ func TestNothingIsSentBeforeThePersonAcceptedTheNotice(t *testing.T) {
 	w.refused("a request without acceptance", err, "ai_notice")
 	w.nothingSent("a request without acceptance")
 
+	before := w.count("SELECT count(*) FROM audit_entries WHERE action = $1", ActionNoticeAccepted)
 	w.accept(w.ann)
+	if n := w.count("SELECT count(*) FROM audit_entries WHERE action = $1", ActionNoticeAccepted); n != before+1 {
+		t.Errorf("accepting the notice left %d audit event(s), want 1", n-before)
+	}
 	if _, err := w.ask(w.ann, "Write a plan", page); err != nil {
 		t.Fatal(err)
 	}
@@ -243,6 +247,76 @@ func TestStopEndsTheCallAndMakesNoPage(t *testing.T) {
 		t.Fatal("the call to the provider went on after Stop")
 	}
 	w.madeNothing("ai_stopped")
+}
+
+func TestARequestWhosePersonLeftBeforeItWentOutDoesNotCount(t *testing.T) {
+	w := newWorld(t)
+	w.connected(w.change(), w.ann)
+	_, err := w.svc.Write(w.ctx, w.ann, Request{SpaceID: ids.New(), Request: "Write a plan"}, &heard{gone: io.ErrClosedPipe})
+	if !isFailure(err, FailStopped) {
+		t.Fatalf("got %v", err)
+	}
+	w.nothingSent("a person who left before the start")
+	if n := w.count("SELECT count(*) FROM ai_requests"); n != 0 {
+		t.Errorf("%d request(s) were counted", n)
+	}
+}
+
+func TestAnOutcomeTheAuditLogMissesIsLoggedWithoutText(t *testing.T) {
+	w := newWorld(t)
+	w.connected(w.change(), w.ann)
+	w.fake.answers(streamOf(piece("internal words")))
+	// The audit log fails once the answer is coming, so only the end of the request is missed.
+	h := &heard{onText: func() { w.sql("ALTER TABLE audit_pending RENAME TO audit_pending_away") }}
+	_, err := w.svc.Write(w.ctx, w.ann, Request{SpaceID: ids.New(), Request: "Write a secret plan"}, h)
+	if !isFailure(err, FailBroken) {
+		t.Fatalf("the person does not hear why: %v", err)
+	}
+	logged := w.logs.String()
+	if !strings.Contains(logged, "not in the audit log") || !strings.Contains(logged, "ai_request_id") {
+		t.Errorf("the log says nothing of it: %s", logged)
+	}
+	if strings.Contains(logged, "secret plan") || strings.Contains(logged, "internal words") {
+		t.Errorf("the log holds text: %s", logged)
+	}
+}
+
+func TestAnAnswerNestedPastTheLimitIsRefusedWithoutParsingIt(t *testing.T) {
+	for name, text := range map[string]string{
+		"lists":  "# T\n\n" + strings.Repeat("- ", 5000) + "a",
+		"quotes": "# T\n\n" + strings.Repeat(">", 5000) + " a",
+	} {
+		start := time.Now()
+		_, _, err := pageOf(text, "request")
+		if !isFailure(err, FailAnswer) {
+			t.Errorf("%s: got %v", name, err)
+		}
+		// Parsing took seconds; reading the lines takes well under a millisecond.
+		if took := time.Since(start); took > 500*time.Millisecond {
+			t.Errorf("%s: refused after %s", name, took)
+		}
+	}
+}
+
+func TestAnAnswerBecomesAPageOnlyInAPlaceForMarkdown(t *testing.T) {
+	w := newWorld(t)
+	w.o.MarkdownPlaces = make(chan struct{}, 1)
+	w.svc = NewService(w.pool.Pool, w.o)
+	w.svc.convertWait = 50 * time.Millisecond
+	w.connected(w.change(), w.ann)
+	w.o.MarkdownPlaces <- struct{}{}
+	_, err := w.ask(w.ann, "Write a plan")
+	w.refused("an answer while every place is taken", err, "busy")
+	if made := w.pages.written(); len(made) != 0 {
+		t.Fatalf("a page was made: %+v", made)
+	}
+	<-w.o.MarkdownPlaces
+	if _, err := w.ask(w.ann, "Write a plan"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.o.MarkdownPlaces); n != 0 {
+		t.Errorf("%d place(s) are still held", n)
+	}
 }
 
 // madeNothing checks a request that failed: no page, its outcome in the audit log, its place free

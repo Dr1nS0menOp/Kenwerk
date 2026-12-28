@@ -49,5 +49,8 @@ CREATE INDEX IF NOT EXISTS ai_requests_started ON ai_requests (started_at);
 CREATE INDEX IF NOT EXISTS ai_requests_running ON ai_requests (running_until);
 
 -- The name of the AI that wrote a page from a request, for the note until the first publish (D93).
-ALTER TABLE pages ADD COLUMN IF NOT EXISTS written_with text NOT NULL DEFAULT ''
-    CHECK (char_length(written_with) <= 40);
+-- NOT VALID, so the pages are not read under the strongest lock: every page there already has the
+-- empty default. 0136 validates the constraint while people read and write.
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS written_with text NOT NULL DEFAULT '';
+ALTER TABLE pages DROP CONSTRAINT IF EXISTS pages_written_with_check;
+ALTER TABLE pages ADD CONSTRAINT pages_written_with_check CHECK (char_length(written_with) <= 40) NOT VALID;
