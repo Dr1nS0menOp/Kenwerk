@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { pagePath } from '../addresses';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Notification, type NotificationSettings, type Space, type WatchEntry } from '../api';
 import { Link } from '../router';
 import { NOTIFICATION_TABS, NotificationItem, type NotificationTab } from '../components/notifications';
 import { AccountSectionHead } from '../components/account-frame';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { Tabs } from '../components/tabs';
 import { useSaved } from '../components/toast';
 import { ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
@@ -155,21 +155,20 @@ export function NotificationSettingsView() {
     queryFn: () => api.get<NotificationSettings>('/me/notification-settings'),
   });
   const saved = useSaved();
-  const [form, setForm] = useState<NotificationSettings | null>(null);
-  useEffect(() => {
-    if (q.data) setForm(q.data);
-  }, [q.data]);
+  const [changes, setChanges] = useState<Partial<NotificationSettings>>({});
   const save = useMutation({
     mutationFn: (next: NotificationSettings) => api.put('/me/notification-settings', next),
-    onSuccess: async () => {
+    onSuccess: async (_, sent) => {
       saved();
       await client.invalidateQueries({ queryKey: ['notification-settings'] });
+      setChanges((now) => changesSince(now, sent));
     },
   });
   if (q.error) return <ErrorNote error={q.error} />;
-  if (!form || !q.data) return <Loading />;
+  if (!q.data) return <Loading />;
   const stored = q.data;
-  const set = (change: Partial<NotificationSettings>) => setForm({ ...form, ...change });
+  const form: NotificationSettings = { ...stored, ...changes };
+  const set = (change: Partial<NotificationSettings>) => setChanges((now) => ({ ...now, ...change }));
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <AccountSectionHead id="notifications">
@@ -269,7 +268,7 @@ export function NotificationSettingsView() {
             <option value="newest">{t('notifications.newest')}</option>
           </select>
         </Field>
-        <SaveReset changed={differs(stored, form)} busy={save.isPending} onReset={() => setForm(stored)} />
+        <SaveReset changed={differs(stored, form)} busy={save.isPending} onReset={() => setChanges({})} />
       </form>
     </AccountSectionHead>
   );

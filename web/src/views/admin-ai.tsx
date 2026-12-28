@@ -12,7 +12,7 @@ import { ConfirmFields, type Confirmation } from '../components/confirm-change';
 import { EmptyState } from '../components/empty-state';
 import { Notice } from '../components/notice';
 import { SubjectPicker } from '../components/picker';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { SecretField, type SecretChange, type SecretWords } from '../components/secret-field';
 import { ConfirmButton, ErrorNote, Field, Loading } from '../components/ui';
 
@@ -109,11 +109,11 @@ function keyWords(t: TFunction): SecretWords {
   };
 }
 
-/** After every change: the section, and the create menu, which names the AI. */
-function refresh(client: QueryClient) {
-  void client.invalidateQueries({ queryKey: OVERVIEW_KEY });
+/** After every change: the section, which it waits for, and the create menu, which names the AI. */
+function refresh(client: QueryClient): Promise<void> {
   void client.invalidateQueries({ queryKey: ['me'] });
   void client.invalidateQueries({ queryKey: ['ai'] });
+  return client.invalidateQueries({ queryKey: OVERVIEW_KEY });
 }
 
 /** What leaves the instance, in the section where it is decided (PLT-187). */
@@ -261,17 +261,18 @@ function ConnectionUnit({ view }: { view: AIOverview }) {
   const [changes, setChanges] = useState<Partial<AIForm>>({});
   const [confirm, setConfirm] = useState<Confirmation>(NO_CONFIRMATION);
   const form: AIForm = { ...stored, ...changes };
-  const set = (change: Partial<AIForm>) => setChanges({ ...changes, ...change });
+  const set = (change: Partial<AIForm>) => setChanges((now) => ({ ...now, ...change }));
   const clear = () => {
     setChanges({});
     setConfirm(NO_CONFIRMATION);
   };
   const save = useMutation({
-    mutationFn: () =>
-      api.put<AIOverview>(ROUTE, { kind: 'openai_compatible', ...form, code: confirm.code.trim() }),
-    onSuccess: () => {
-      clear();
-      refresh(client);
+    mutationFn: (sent: AIForm) =>
+      api.put<AIOverview>(ROUTE, { kind: 'openai_compatible', ...sent, code: confirm.code.trim() }),
+    onSuccess: async (_, sent) => {
+      setConfirm(NO_CONFIRMATION);
+      await refresh(client);
+      setChanges((now) => changesSince(now, sent));
     },
   });
   const changed = !conn || differs(stored, form);
@@ -281,7 +282,7 @@ function ConnectionUnit({ view }: { view: AIOverview }) {
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          save.mutate();
+          save.mutate(form);
         }}
       >
         <ErrorNote error={save.error} />
@@ -347,13 +348,16 @@ function UseUnit({ conn }: { conn: AIConnection }) {
 }
 
 /** Remove: the key and what people accepted go with the connection. */
-function RemoveUnit({ conn }: { conn: AIConnection }) {
+function RemoveUnit({ conn, onRemoved }: { conn: AIConnection; onRemoved: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<Confirmation>(NO_CONFIRMATION);
   const remove = useMutation({
     mutationFn: () => api.del(ROUTE, { code: confirm.code.trim() }),
-    onSuccess: () => refresh(client),
+    onSuccess: async () => {
+      await refresh(client);
+      onRemoved();
+    },
   });
   return (
     <section className="settings-unit">
@@ -377,6 +381,9 @@ function RemoveUnit({ conn }: { conn: AIConnection }) {
 export function AIModelTab({ isSystem }: { isSystem: boolean }) {
   const { t } = useTranslation();
   const [connecting, setConnecting] = useState(false);
+  // The form stays the same one while an AI is connected, so what is typed meanwhile stays too. It
+  // starts anew when the connection is removed.
+  const [removals, setRemovals] = useState(0);
   const q = useQuery({
     queryKey: OVERVIEW_KEY,
     queryFn: () => api.get<AIOverview>(ROUTE),
@@ -416,8 +423,8 @@ export function AIModelTab({ isSystem }: { isSystem: boolean }) {
     <>
       <LeavesNotice />
       {conn && <UseUnit conn={conn} />}
-      <ConnectionUnit key={conn?.id ?? 'new'} view={q.data} />
-      {conn && <RemoveUnit conn={conn} />}
+      <ConnectionUnit key={removals} view={q.data} />
+      {conn && <RemoveUnit conn={conn} onRemoved={() => setRemovals((n) => n + 1)} />}
     </>
   );
 }

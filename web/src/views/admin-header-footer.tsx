@@ -12,7 +12,7 @@ import { HeaderFooterField } from '../components/header-footer-field';
 import { headerFooterKey } from '../appearance';
 import { Notice } from '../components/notice';
 import { PersonMark } from '../components/person';
-import { SaveReset } from '../components/save-reset';
+import { changesSince, SaveReset } from '../components/save-reset';
 import { ErrorNote, Loading, RelativeTime } from '../components/ui';
 
 type FieldName = 'header' | 'footer';
@@ -86,15 +86,28 @@ export function HeaderFooterTab() {
     queryFn: () => api.get<StoredNote>('/admin/header-footer'),
     enabled: on,
   });
-  const [typed, setTyped] = useState<Partial<Record<FieldName, Json | null>>>({});
-  // Each round starts the fields anew from what is stored: after a save and after Reset changes.
-  const [round, setRound] = useState(0);
+  // Each round starts a field anew from what is stored: after Reset changes, and after a save unless
+  // the field changed while it was on its way.
+  const [{ typed, rounds }, setState] = useState<{
+    typed: Partial<Record<FieldName, Json | null>>;
+    rounds: Record<FieldName, number>;
+  }>({ typed: {}, rounds: { header: 0, footer: 0 } });
+  const keep = (leftOf: (now: typeof typed) => typeof typed) =>
+    setState((s) => {
+      const left = leftOf(s.typed);
+      return {
+        typed: left,
+        rounds: {
+          header: 'header' in left ? s.rounds.header : s.rounds.header + 1,
+          footer: 'footer' in left ? s.rounds.footer : s.rounds.footer + 1,
+        },
+      };
+    });
   const save = useMutation({
     mutationFn: (body: Record<FieldName, Json | null>) => api.put<StoredNote>('/admin/header-footer', body),
-    onSuccess: async (saved) => {
+    onSuccess: async (saved, sent) => {
       client.setQueryData(adminKey, saved);
-      setTyped({});
-      setRound((r) => r + 1);
+      keep((now) => changesSince(now, sent));
       await client.invalidateQueries({ queryKey: headerFooterKey });
     },
   });
@@ -118,19 +131,18 @@ export function HeaderFooterTab() {
       {save.isSuccess && <Notice kind="info">{t('admin.saved')}</Notice>}
       {FIELDS.map((field) => (
         <HeaderFooterField
-          key={`${field}-${round}`}
+          key={`${field}-${rounds[field]}`}
           label={t(`headerFooter.${field}`)}
           hint={hint}
           value={value(field)}
-          onChange={(next) => setTyped((before) => ({ ...before, [field]: next }))}
+          onChange={(next) => setState((s) => ({ ...s, typed: { ...s.typed, [field]: next } }))}
         />
       ))}
       <SaveReset
         changed={changed}
         busy={save.isPending}
         onReset={() => {
-          setTyped({});
-          setRound((r) => r + 1);
+          keep(() => ({}));
           save.reset();
         }}
       />
