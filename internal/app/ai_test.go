@@ -178,17 +178,22 @@ func aiEvents(t *testing.T, text string) []aiEvent {
 	return out
 }
 
+// written has Ann write from one page, checks the whole stream and gives the id of the new page.
+func (w *aiWorld) written(chosen string) string {
+	w.t.Helper()
+	events := aiEvents(w.t, w.ann.want(http.StatusOK, "POST", aiWriteRoute, w.request(chosen)))
+	if len(events) != 4 || events[0].name != "started" || events[1].data["text"] != "# Release plan\n\n" || events[3].name != "done" {
+		w.t.Fatalf("the stream was %v", events)
+	}
+	return events[3].data["page_id"].(string)
+}
+
 func TestWriteWithAnAIMakesAnUnpublishedPageOnlyItsPersonSees(t *testing.T) {
 	w := newAIWorld(t)
-	chosen := w.ann.page(w.space, nil, "Budget", "Numbers of the year")
-	events := aiEvents(t, w.ann.want(http.StatusOK, "POST", aiWriteRoute, w.request(chosen)))
-	if len(events) != 4 || events[0].name != "started" || events[1].data["text"] != "# Release plan\n\n" || events[3].name != "done" {
-		t.Fatalf("the stream was %v", events)
-	}
+	id := w.written(w.ann.page(w.space, nil, "Budget", "Numbers of the year"))
 	if sent := w.stub.requests()[0]; !strings.Contains(sent, "Write the plan") || !strings.Contains(sent, "Numbers of the year") {
 		t.Fatalf("sent %s", sent)
 	}
-	id := events[3].data["page_id"].(string)
 	page := w.ann.ok("GET", "/api/v1/pages/"+id, nil)
 	if page["title"] != "Release plan" || page["written_with"] != "Scribe" || page["current_version"].(float64) != 0 {
 		t.Fatalf("the page is %v", page)
@@ -210,12 +215,11 @@ func TestWriteWithAnAIMakesAnUnpublishedPageOnlyItsPersonSees(t *testing.T) {
 
 func TestTheAuditLogOfAWrittenPageHoldsNoText(t *testing.T) {
 	w := newAIWorld(t)
-	chosen := w.ann.page(w.space, nil, "Budget", "Numbers of the year")
-	w.ann.want(http.StatusOK, "POST", aiWriteRoute, w.request(chosen))
+	w.written(w.ann.page(w.space, nil, "Budget", "Numbers of the year"))
 	if n := w.e.auditActions("ai.request_started") + w.e.auditActions("ai.request"); n != 2 {
 		t.Fatalf("%d audit event(s), want 2", n)
 	}
-	log :=w.e.scalar("SELECT coalesce(string_agg(payload::text, ' '), '') FROM audit_entries WHERE action LIKE 'ai.%'")
+	log := w.e.scalar("SELECT coalesce(string_agg(payload::text, ' '), '') FROM audit_entries WHERE action LIKE 'ai.%'")
 	for _, text := range []string{"Write the plan", "Numbers", "First step", "Release plan"} {
 		if strings.Contains(log, text) {
 			t.Errorf("the audit log holds %q", text)
