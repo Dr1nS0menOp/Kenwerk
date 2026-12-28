@@ -249,6 +249,19 @@ func lockPage(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Page, error) {
 	return p, err
 }
 
+// lockPageFor is lockPage for someone who may do action on the page. The lock can wait for someone who sends
+// the page to the trash, moves it or takes the right away, so the right is asked again on what is there then.
+func (s *Service) lockPageFor(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, action string) (Page, error) {
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, id, action, uuid.Nil); err != nil {
+		return Page{}, err
+	}
+	p, err := lockPage(ctx, tx, id)
+	if err != nil {
+		return p, err
+	}
+	return p, s.perms.RequirePage(ctx, tx, c.UserID, id, action, uuid.Nil)
+}
+
 // errVersionWithProposal stops a caller that forgot to take the proposals out of a text.
 var errVersionWithProposal = errors.New("pages: a version cannot hold a proposal")
 
@@ -351,10 +364,7 @@ func (w *publishing) isBehind(head int) bool { return head != w.BaseVersion && !
 // openPublish locks the page for a publish and refuses one that would replace something the person did
 // not see. The sharing is nil for a publish that says nothing of proposals.
 func (s *Service) openPublish(ctx context.Context, tx pgx.Tx, w *publishing) (Page, *sharing, error) {
-	if err := s.perms.RequirePage(ctx, tx, w.caller.UserID, w.pageID, permissions.PageEdit, uuid.Nil); err != nil {
-		return Page{}, nil, err
-	}
-	p, err := lockPage(ctx, tx, w.pageID)
+	p, err := s.lockPageFor(ctx, tx, w.caller, w.pageID, permissions.PageEdit)
 	if err != nil {
 		return p, nil, err
 	}
@@ -501,10 +511,7 @@ func (s *Service) Rename(ctx context.Context, c identity.Caller, id uuid.UUID, t
 	}
 	var out Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockPage(ctx, tx, id)
+		p, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
 		if err != nil {
 			return err
 		}
@@ -773,10 +780,7 @@ func (s *Service) RestoreVersion(ctx context.Context, c identity.Caller, id uuid
 		return s.restoreBoard(ctx, c, id, number)
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockPage(ctx, tx, id)
+		p, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
 		if err != nil {
 			return err
 		}
@@ -814,10 +818,10 @@ func (s *Service) kindToRestore(ctx context.Context, c identity.Caller, id uuid.
 	return p.Kind, err
 }
 
-// lockTickable locks a page whose tasks can be ticked from outside its editor. A tick from
+// lockTickable locks a page for someone who may tick its tasks from outside its editor. A tick from
 // outside would not reach the shared draft of a live document, so there it is refused (D78).
-func lockTickable(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) (Page, error) {
-	p, err := lockPage(ctx, tx, pageID)
+func (s *Service) lockTickable(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID) (Page, error) {
+	p, err := s.lockPageFor(ctx, tx, c, pageID, permissions.PageEdit)
 	if err == nil && p.Live && p.Kind == KindPage {
 		err = apperr.Conflict("live_document", "Tick a task of a live document in its editor.")
 	}
@@ -833,10 +837,7 @@ func (s *Service) SetTaskDone(ctx context.Context, c identity.Caller, taskID uui
 	}
 	var out Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, pageID, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockTickable(ctx, tx, pageID)
+		p, err := s.lockTickable(ctx, tx, c, pageID)
 		if err != nil {
 			return err
 		}
