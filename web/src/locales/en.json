@@ -5190,6 +5190,7 @@
     "part_rule_cards": "Rules as a chain of cards (needs Automation rules)",
     "part_suggest_mode": "Suggest mode: proposals in the text, accepted or rejected one by one. It cannot be turned on while a node of the previous release runs",
     "part_virus_scanner": "Virus scanner: new files wait until a scanner passed them. Needs a scanner set up by the operator, and cannot be turned on while a node of the previous release runs",
+    "part_nextcloud": "Nextcloud: a connection to an existing Nextcloud, so people can link their account there",
     "part_whiteboards": "Whiteboards: drawings on an open surface. Needs the drawing service, and cannot be turned on while a node of the previous release runs. Only the API and MCP make one so far"
   },
   "virusScanner": {
