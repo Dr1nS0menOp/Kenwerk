@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { QueryClient, QueryObserver, type QueryObserverResult } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, isCancelled } from './api';
+import { api, ApiError, isCancelled } from './api';
 import { acceptPerson, endPerson } from './request-person';
 
 /** A fetch that never answers on its own; it ends with an AbortError when its signal does. */
@@ -87,6 +87,56 @@ describe('whom a request is for', () => {
     vi.stubGlobal('XMLHttpRequest', FakeRequest);
     await api.upload('/pages/1/attachments', new Blob(['x']), { onProgress: () => undefined });
     expect(headers['X-Person']).toBe('anna');
+  });
+});
+
+describe('a request that writes', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is out before the function returns, so a tab that closes still sends it', () => {
+    const sent: (RequestInit | undefined)[] = [];
+    vi.stubGlobal('fetch', (_path: string, init?: RequestInit) => {
+      sent.push(init);
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+    void api.put('/whiteboards/1/working', { number: 1 }, { keepalive: true });
+    expect(sent[0]?.keepalive).toBe(true);
+  });
+
+  it('keeps no session alive when no person asked for it', async () => {
+    const headers: Record<string, string>[] = [];
+    vi.stubGlobal('fetch', (_path: string, init?: RequestInit) => {
+      headers.push(init?.headers as Record<string, string>);
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
+    await api.put('/whiteboards/1/lock', {}, { background: true });
+    await api.put('/whiteboards/1/working', {});
+    expect(headers.map((h) => h['X-Background'])).toEqual(['1', undefined]);
+  });
+});
+
+describe('a refusal', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the facts beside its message', async () => {
+    const details = { holder: { id: 'anna', name: 'Anna' }, last_saved_at: null };
+    const answer = { error: { code: 'taken_over', message: 'Someone else is editing.', details } };
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify(answer), { status: 409 })));
+    const error: unknown = await api.put('/whiteboards/1/lock', {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).details).toEqual(details);
+  });
+});
+
+describe('api.text', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives the answer as it is, and a refusal as any other', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('<mxfile/>', { status: 200 })));
+    expect(await api.text('/whiteboards/1/diagram')).toBe('<mxfile/>');
+    const answer = { error: { code: 'not_found', message: 'Not found.' } };
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify(answer), { status: 404 })));
+    await expect(api.text('/whiteboards/1/diagram')).rejects.toMatchObject({ code: 'not_found' });
   });
 });
 
