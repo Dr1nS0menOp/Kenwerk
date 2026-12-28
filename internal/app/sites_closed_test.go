@@ -298,6 +298,10 @@ func (s *siteEnv) shownFile() (page, file string) {
 func waysAFileGoes() map[string]func(s *siteEnv, file string) {
 	return map[string]func(s *siteEnv, file string){
 		"deleted": func(s *siteEnv, file string) { s.owner.want(204, "DELETE", "/api/v1/attachments/"+file, nil) },
+		"deleted for good": func(s *siteEnv, file string) {
+			s.owner.want(204, "DELETE", "/api/v1/attachments/"+file, nil)
+			s.purge(s.owner, file)
+		},
 		"moved to another page": func(s *siteEnv, file string) {
 			s.owner.ok("POST", "/api/v1/attachments/"+file+"/move", map[string]any{"page_id": s.home})
 		},
@@ -328,6 +332,7 @@ func TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink(t *testing.T) {
 				_, file := s.shownFile()
 				if !kept {
 					s.sql(`UPDATE public_site_builds SET report = report - 'files' WHERE site_id = $1`, s.site)
+					s.sql(`UPDATE public_links SET files = NULL`)
 				}
 				// The file was there before the link, and both longer ago than a clock can be off.
 				s.sql(`UPDATE attachment_versions SET created_at = created_at - interval '2 minutes'`)
@@ -362,5 +367,20 @@ func TestAChangeOfAFileThatIsNotShownLeavesSiteAndLinkAlone(t *testing.T) {
 	}
 	if live, folders := s.openLinks(); live != 1 || folders != 1 {
 		t.Errorf("the link is not open: %d on record, %d folders", live, folders)
+	}
+}
+
+func TestTheNextCheckFindsAFileThatWasDeletedForGood(t *testing.T) {
+	s := siteSetup(t)
+	_, file := s.shownFile()
+	s.owner.want(204, "DELETE", "/api/v1/attachments/"+file, nil)
+	s.purge(s.owner, file)
+	s.sql(`DELETE FROM outbox_events`)
+	s.closeAnotherPage()
+	if s.live("files/1.txt") == "file words" {
+		t.Error("the file is still on the site")
+	}
+	if live, folders := s.openLinks(); live != 0 || folders != 0 {
+		t.Errorf("the public link that holds it is open: %d on record, %d folders", live, folders)
 	}
 }

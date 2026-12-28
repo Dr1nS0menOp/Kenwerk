@@ -129,8 +129,8 @@ func (s *Service) mayStayPublic(ctx context.Context, q db.Querier, space uuid.UU
 	return !gone, err
 }
 
-// filesGone says whether a file was deleted, moved to a page that is not shown, or rejected by
-// the virus scanner, or whether the version that was copied was removed.
+// filesGone says whether a file was deleted, also for good, moved to a page that is not shown, or
+// rejected by the virus scanner, or whether the version that was copied was removed.
 func filesGone(ctx context.Context, q db.Querier, files map[uuid.UUID]int, shownPages []uuid.UUID) (bool, error) {
 	if len(files) == 0 {
 		return false, nil
@@ -150,9 +150,10 @@ func filesGone(ctx context.Context, q db.Querier, files map[uuid.UUID]int, shown
 	return gone, err
 }
 
-// filesTaken is filesGone for what has no list of its files: a public link, and a build made
-// before that list was kept. It looks for a file that a page shows and that went since then. A
-// version went when the one before the first newer version is missing.
+// filesTaken is filesGone for a public link and a build made before the list of files was kept. It
+// looks for a file that a page shows and that went since then. A version went when the one before
+// the first newer version is missing. A file that was deleted for good has no moment any more, so
+// one that the page still names counts as gone since then.
 func filesTaken(ctx context.Context, q db.Querier, shown contents) (bool, error) {
 	pages := make([]uuid.UUID, 0, len(shown.versions))
 	numbers := make([]int, 0, len(shown.versions))
@@ -170,11 +171,14 @@ func filesTaken(ctx context.Context, q db.Querier, shown contents) (bool, error)
 			UNION SELECT a.page_id, a.id FROM attachments a
 				JOIN LATERAL (SELECT min(v.number) AS number FROM attachment_versions v WHERE v.attachment_id = a.id AND v.created_at > $3) newer ON newer.number > 1
 				WHERE a.page_id = ANY($1)
-				AND NOT EXISTS (SELECT 1 FROM attachment_versions v WHERE v.attachment_id = a.id AND v.number = newer.number - 1))
-		SELECT EXISTS (SELECT 1 FROM unnest($1::uuid[], $2::int[]) AS s (page_id, number)
-			JOIN went ON went.page_id = s.page_id
-			JOIN page_versions v ON v.page_id = s.page_id AND v.number = s.number
-			WHERE position(went.attachment_id::text IN v.document::text) > 0)`, pages, numbers, shown.began.Add(-clockSlack), shown.began).Scan(&taken)
+				AND NOT EXISTS (SELECT 1 FROM attachment_versions v WHERE v.attachment_id = a.id AND v.number = newer.number - 1)),
+		shown AS (SELECT v.page_id, v.document FROM unnest($1::uuid[], $2::int[]) AS s (page_id, number)
+			JOIN page_versions v ON v.page_id = s.page_id AND v.number = s.number)
+		SELECT EXISTS (SELECT 1 FROM shown JOIN went ON went.page_id = shown.page_id
+				WHERE position(went.attachment_id::text IN shown.document::text) > 0)
+			OR EXISTS (SELECT 1 FROM shown, jsonb_path_query(shown.document, '$.**.attachment_id') AS named (id)
+				WHERE named.id #>> '{}' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+				AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named.id #>> '{}')::uuid))`, pages, numbers, shown.began.Add(-clockSlack), shown.began).Scan(&taken)
 	return taken, err
 }
 

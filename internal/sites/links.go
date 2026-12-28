@@ -189,8 +189,8 @@ func (s *Service) storeLink(ctx context.Context, c identity.Caller, l liveLinkRo
 		// The address goes into token as well, only for the previous release, which reads it while
 		// both run and after a rollback. This release never reads it; the next one stops writing
 		// it, and a contract migration after that empties the column (migration 0089).
-		if _, err := tx.Exec(ctx, `INSERT INTO public_links (id, page_id, version, token, token_hash, created_by) VALUES ($1, $2, $3, $4, $5, $6)`,
-			ids.New(), l.page, l.version, token, hashOfToken(token), c.UserID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO public_links (id, page_id, version, token, token_hash, created_by, files) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			ids.New(), l.page, l.version, token, hashOfToken(token), c.UserID, l.files); err != nil {
 			return err
 		}
 		return recordLink(ctx, tx, c, "public_link.created", l.page, l.space, l.version)
@@ -282,7 +282,7 @@ type liveLinkRow struct {
 	version int
 	space   uuid.UUID
 	made    time.Time
-	files   map[uuid.UUID]int // known only while the link is being made
+	files   map[uuid.UUID]int // nil for a link of the previous release, which kept no list
 }
 
 // recheckLink holds a link that was just stored to the rule. It goes on when the person who
@@ -311,13 +311,13 @@ func (s *Service) enforceLink(ctx context.Context, l liveLinkRow) (withdrawn boo
 
 // enforceLinks withdraws every link whose page or version may no longer be public.
 func (s *Service) enforceLinks(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT l.page_id, l.version, p.space_id, l.created_at FROM public_links l JOIN pages p ON p.id = l.page_id WHERE l.withdrawn_at IS NULL`)
+	rows, err := s.pool.Query(ctx, `SELECT l.page_id, l.version, p.space_id, l.created_at, l.files FROM public_links l JOIN pages p ON p.id = l.page_id WHERE l.withdrawn_at IS NULL`)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (liveLinkRow, error) {
 		var l liveLinkRow
-		err := r.Scan(&l.page, &l.version, &l.space, &l.made)
+		err := r.Scan(&l.page, &l.version, &l.space, &l.made, &l.files)
 		return l, err
 	})
 	if err != nil {
