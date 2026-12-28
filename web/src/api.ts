@@ -19,21 +19,29 @@ export class ApiError extends Error {
     message: string,
     /** The refused fields of a form, when the failure is about fields. */
     readonly fields: FieldProblem[] = [],
+    /** Facts beside the message, such as who holds a whiteboard. Nobody checked them yet. */
+    readonly details: Readonly<Record<string, unknown>> = {},
   ) {
     super(message);
   }
 }
 
-interface Call {
+/** How a request goes out, apart from what it asks. */
+export interface Sending {
+  /** A request no person asked for: it does not keep a session alive (spec 013, D8). */
+  background?: boolean;
+  /** Ends the request when the answer is no longer wanted, such as a search typed past. */
+  signal?: AbortSignal;
+  /** Lets the request go on when the tab closes. The browser takes 64 KiB of these at a time. */
+  keepalive?: boolean;
+}
+
+interface Call extends Sending {
   method: string;
   path: string;
   body?: unknown;
   raw?: Blob | File;
-  /** A request no person asked for: it does not keep a session alive (spec 013, D8). */
-  background?: boolean;
   watch?: UploadWatch;
-  /** Ends the request when the answer is no longer wanted, such as a search typed past. */
-  signal?: AbortSignal;
 }
 
 /** Follows an upload while it runs. The share goes from 0 to 1. */
@@ -104,6 +112,7 @@ function sendOnce(call: Call): Promise<Response> {
     headers['Content-Type'] = 'application/json';
   }
   if (call.signal) init.signal = call.signal;
+  if (call.keepalive) init.keepalive = true;
   if (call.background) headers[BACKGROUND_HEADER] = '1';
   else lastRequestAt = Date.now();
   return fetch('/api/v1' + call.path, init);
@@ -113,15 +122,19 @@ async function errorOf(res: Response): Promise<ApiError> {
   let code = 'error';
   let message = res.statusText;
   let fields: FieldProblem[] = [];
+  let details: Record<string, unknown> = {};
   try {
-    const e = (await res.json()) as { error?: { code: string; message: string; fields?: FieldProblem[] } };
+    const e = (await res.json()) as {
+      error?: { code: string; message: string; fields?: FieldProblem[]; details?: Record<string, unknown> };
+    };
     if (e.error) ({ code, message } = e.error);
     fields = e.error?.fields ?? [];
+    details = e.error?.details ?? {};
   } catch {
     // not JSON: keep the status text
   }
   if (code === 'person_changed') notePersonChanged();
-  return new ApiError(res.status, code, message, fields);
+  return new ApiError(res.status, code, message, fields, details);
 }
 
 async function send(call: Call): Promise<Response> {
@@ -145,10 +158,14 @@ export const api = {
   get: <T>(path: string, signal?: AbortSignal) => json<T>({ method: 'GET', path, signal }),
   /** For polling: see `Call.background`. */
   poll: <T>(path: string, signal?: AbortSignal) => json<T>({ method: 'GET', path, background: true, signal }),
+  /** An answer that is not JSON, such as the drawing of a whiteboard. */
+  text: async (path: string, signal?: AbortSignal) => (await send({ method: 'GET', path, signal })).text(),
   post: <T>(path: string, body?: unknown) => json<T>({ method: 'POST', path, body: body ?? {} }),
-  put: <T>(path: string, body?: unknown) => json<T>({ method: 'PUT', path, body: body ?? {} }),
+  put: <T>(path: string, body?: unknown, sending: Sending = {}) =>
+    json<T>({ ...sending, method: 'PUT', path, body: body ?? {} }),
   patch: <T>(path: string, body: unknown) => json<T>({ method: 'PATCH', path, body }),
-  del: <T = void>(path: string, body?: unknown) => json<T>({ method: 'DELETE', path, body }),
+  del: <T = void>(path: string, body?: unknown, sending: Sending = {}) =>
+    json<T>({ ...sending, method: 'DELETE', path, body }),
   upload: <T>(path: string, file: Blob | File, watch?: UploadWatch) =>
     json<T>({ method: 'POST', path, raw: file, watch }),
   replace: <T>(path: string, file: Blob | File) => json<T>({ method: 'PUT', path, raw: file }),
