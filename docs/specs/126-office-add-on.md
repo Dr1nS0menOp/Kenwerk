@@ -211,7 +211,7 @@ The product owner named Collabora and Euro-Office, not ONLYOFFICE. Its Community
 | `OpenToken` | A WOPI access token (5.4) | The same Kenwerk token, carried in the signed config's `document.url` and `callbackUrl`, and a `document.key` from the item and version |
 | `Incoming` | The WOPI routes on the WOPI listener | The download route and the callback route on the same listener, checked by the JWT and the token |
 | `Save`, not a method (D33): both end in the module's own `Service.Save` | `PutFile` | Callback status 2 or 6: fetch `url` from the engine's origin (D16), then the same save path |
-| `RelayPaths` | Collabora's list | Euro-Office's list |
+| `Upstream` | Where the relay reaches the engine. The list of what it passes is the relay's own (`internal/officerelay`), Collabora's for now | Euro-Office's list follows with its adapter (OF8) |
 
 Both adapters end in the same `save` of the module, so versions (D8), the scanner (D14), the live right check (D9) and the audit are written once. The tests of the module run against a stand-in for each protocol.
 

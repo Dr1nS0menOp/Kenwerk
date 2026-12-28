@@ -204,7 +204,8 @@ func (s *statusRecorder) finalStatus() int {
 }
 
 // tokenPaths are paths that end in a secret. A proxy or a log server must not get it.
-var tokenPaths = []string{"/api/v1/mail/unsubscribe/", "/unsubscribe/", "/hooks/"}
+// The paths of the office relay name a document and a file to fetch once (spec 126).
+var tokenPaths = []string{"/api/v1/mail/unsubscribe/", "/unsubscribe/", "/hooks/", "/office-engine/cool/"}
 
 // loggedPath is the path for the log: it keeps the route, and leaves out a token.
 func loggedPath(path string) string {

@@ -1908,6 +1908,56 @@ mutate "an old check of the office editor counts" internal/app/office_editor.go 
   's.replace("case h.stale:", "case false:")' $app -run TestAnOfficeEditorThatStopsIsNoLongerOffered
 mutate "office documents are offered without their editor" internal/httpapi/handlers.go \
   's.replace(" \x26\x26 !down[\"office_editor\"]", "")' $app -run TestAnOfficeEditorThatStopsIsNoLongerOffered
+relay=./internal/officerelay
+mutate "a route of the engine outside the list is passed on" internal/officerelay/request.go \
+  's.replace("\treturn asked{}, false\n}\n\n// readBrowser", "\treturn asked{kind: kindStatic, path: raw}, true\n}\n\n// readBrowser")' $relay -run TestARouteThatIsNotOnTheListDoesNotExist
+mutate "the pages of the engine administrator are passed on" internal/officerelay/request.go \
+  's.replace(" || strings.Contains(name, \"/admin/\")", "")' $relay -run TestARouteThatIsNotOnTheListDoesNotExist
+mutate "a parameter given twice is passed on" internal/officerelay/request.go \
+  's.replace("if len(values) != 1 {", "if len(values) == 0 {")' $relay -run 'TestAnAddressThatHidesAnotherOneIsRefused|TestAFormThatIsNotThePagesOwnIsRefused'
+mutate "a download names two documents" internal/officerelay/request.go \
+  's.replace(" \x26\x26 same \x26\x26 again == document", " \x26\x26 same")' $relay -run TestAnAddressThatHidesAnotherOneIsRefused
+mutate "a request that comes back to the relay goes round" internal/officerelay/relay.go \
+  's.replace("if r.Header.Get(relayMark) != \"\" {", "if r.Header.Get(relayMark) == \"9\" {")' $relay -run TestARequestThatComesBackToTheRelayEnds
+mutate "another site posts the page of the office editor" internal/officerelay/relay.go \
+  's.replace("return r.Header.Get(\"Origin\") == l.o.PublicOrigin", "return true")' $relay -run TestARequestFromAnotherSiteIsRefusedAndCostsNoGuess
+mutate "another site starts a download of the office editor" internal/officerelay/relay.go \
+  's.replace("return site == \"\" || site == \"same-origin\"", "return true")' $relay -run TestARequestFromAnotherSiteIsRefusedAndCostsNoGuess
+mutate "a form of any size reaches the office engine" internal/officerelay/relay.go \
+  's.replace("http.MaxBytesReader(w, r.Body, maxPageForm)", "r.Body")' $relay -run TestAFormThatIsNotThePagesOwnIsRefused
+mutate "guessing at the office editor has no end" internal/officerelay/relay.go \
+  's.replace("if l.o.Guesses.Spent(r) {", "if false {")' $relay -run TestATokenThatDoesNotOpenTheDocumentNeverReachesTheEngine
+mutate "a wrong guess at the office editor is not counted" internal/officerelay/relay.go \
+  's.replace("\t\tl.o.Guesses.Count(r)\n", "")' $relay -run TestATokenThatDoesNotOpenTheDocumentNeverReachesTheEngine
+mutate "a question that fails lets the browser through" internal/officerelay/relay.go \
+  's.replace("\t\trefuse(w, http.StatusServiceUnavailable)\n", "\t\treturn true\n")' $relay -run TestAQuestionThatFailsLetsNothingThrough
+mutate "a redirect of the office engine is passed on" internal/officerelay/relay.go \
+  's.replace("if redirects || ", "if ")
+    .replace("redirects := resp.StatusCode/100 == 3 \x26\x26 resp.StatusCode != http.StatusNotModified\n", "")' $relay -run TestARedirectOfTheEngineIsNoAnswer
+mutate "the office engine gets a header of the browser" internal/officerelay/relay.go \
+  's.replace("\"If-None-Match\", \"If-Modified-Since\"", "\"Cookie\", \"If-None-Match\", \"If-Modified-Since\"")' $relay -run TestTheEngineGetsOnlyWhatTheRelayWrote
+mutate "a cookie of the office engine reaches the browser" internal/officerelay/headers.go \
+  's.replace("\"ETag\", \"Expires\"", "\"ETag\", \"Set-Cookie\", \"Expires\"")' $relay -run TestTheAnswerOfTheEngineIsFramedByKenwerkOnly
+mutate "any site frames the office editor" internal/officerelay/headers.go \
+  's.replace("\tto.Add(\"Content-Security-Policy\", \"frame-ancestors \"+publicOrigin)\n", "\t_ = publicOrigin\n")' $relay -run TestTheAnswerOfTheEngineIsFramedByKenwerkOnly
+mutate "the policies of the office engine are lost" internal/officerelay/headers.go \
+  's.replace("\t\tto.Add(\"Content-Security-Policy\", policy)\n", "\t\t_ = policy\n")' $relay -run TestTheAnswerOfTheEngineIsFramedByKenwerkOnly
+mutate "Kenwerk answers at the host of the office editor" internal/httpapi/server.go \
+  's.replace("\t\ts.withOfficeRelay(),\n", "")' $app -run TestOnlyTheRelayAnswersAtTheHostOfTheEditor
+mutate "the log holds what the office editor downloads" internal/httpapi/middleware.go \
+  's.replace(", \"/office-engine/cool/\"}", "}")' $app -run TestTheRelayLeavesNoTokenOrDocumentInTheLog
+mutate "a token opens another document in the office editor" internal/officedocs/relay.go \
+  's.replace(" || t.fileName() != document", "")' $app -run TestATokenOpensItsDocumentAtTheEditorOnlyWhileItStands
+mutate "a token opens the office editor after its end" internal/officedocs/relay.go \
+  's.replace("t.expired || ", "")' $app -run TestATokenOpensItsDocumentAtTheEditorOnlyWhileItStands
+mutate "a token opens the office editor after its person left" internal/officedocs/relay.go \
+  's.replace(" || t.closing", "")' $app -run TestATokenOpensItsDocumentAtTheEditorOnlyWhileItStands
+mutate "a token opens the office editor after its login ended" internal/officedocs/relay.go \
+  's.replace("\tif errors.As(err, \x26refusal) {\n\t\treturn ErrNotOpen\n\t}\n", "\tif errors.As(err, \x26refusal) {\n\t\treturn nil\n\t}\n")' $app -run TestATokenOpensItsDocumentAtTheEditorOnlyWhileItStands
+mutate "a download works after the document closed" internal/officedocs/relay.go \
+  's.replace(" AND t.expires_at > now())", ")")' $app -run TestADownloadNeedsADocumentThatIsOpen
+mutate "a download of another version than the open one works" internal/officedocs/relay.go \
+  's.replace("COALESCE(t.viewed_version, 0) = $2", "$2::int IS NOT NULL")' $app -run TestADownloadNeedsADocumentThatIsOpen
 mutate "a stored helper reaches any address" internal/app/connections.go \
   's.replace("\tif !stored {\n\t\treturn nil\n\t}", "\tif true {\n\t\treturn nil\n\t}")' $app -run 'TestAStored(Helper|Provider)ReachesOnlyAllowedAddresses'
 mutate "another node never reads the connections again" internal/app/runtime.go \
@@ -8469,7 +8519,7 @@ mutate "a small key proves calls" internal/officedocs/discovery.go \
 mutate "an exponent of one proves calls" internal/officedocs/discovery.go \
   's.replace("exp.Int64() < 3 || ", "")' $office -run '^TestADiscoveryThatCannotBeTrustedIsRefused$'
 mutate "a page of the engine off the paths of the relay is offered" internal/officedocs/discovery.go \
-  's.replace("err == nil \x26\x26 relayPaths.MatchString(u.EscapedPath())", "err == nil")' $office -run '^TestAPageOutsideThePathsOfTheRelayIsNotOffered$'
+  's.replace("err == nil \x26\x26 editorPage.MatchString(u.EscapedPath())", "err == nil")' $office -run '^TestAPageOutsideThePathsOfTheRelayIsNotOffered$'
 mutate "a discovery is followed elsewhere" internal/officedocs/wopi.go \
   's.replace("return http.ErrUseLastResponse", "return nil")' $office -run '^TestADiscoveryThatCannotBeTrustedIsRefused$'
 mutate "an engine without a key keeps the one it had" internal/officedocs/wopi.go \
