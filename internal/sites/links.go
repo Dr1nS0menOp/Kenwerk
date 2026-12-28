@@ -256,15 +256,13 @@ func (s *Service) removeLinkFolders(goes func(hash string) bool) error {
 	if err != nil {
 		return err
 	}
+	var failed []error
 	for _, f := range folders {
-		if !goes(string(hashOfToken(f.Name()))) {
-			continue
-		}
-		if err := os.RemoveAll(s.linkFolder(f.Name())); err != nil {
-			return err
+		if goes(string(hashOfToken(f.Name()))) {
+			failed = append(failed, os.RemoveAll(s.linkFolder(f.Name())))
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // WithdrawLink takes a public page down.
