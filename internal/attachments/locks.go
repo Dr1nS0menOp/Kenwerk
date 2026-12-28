@@ -144,6 +144,23 @@ func (s *Service) holdSeen(ctx context.Context, tx pgx.Tx, seen Attachment) (Att
 	return a, s.holdPageIn(ctx, tx, a.PageID, seen.SpaceID)
 }
 
+// holdToDelete locks a file with its space until tx ends, and reads it. It leaves the page alone: a delete does
+// not write it, and a move of the page or the file waits for the file. So a file that kept the space its page
+// had left can be deleted too.
+func (s *Service) holdToDelete(ctx context.Context, tx pgx.Tx, seen Attachment) (Attachment, error) {
+	if err := s.holdSpace(ctx, tx, seen.SpaceID); err != nil {
+		return Attachment{}, err
+	}
+	a, err := getHeld(ctx, tx, seen.ID)
+	if err != nil {
+		return Attachment{}, err
+	}
+	if a.SpaceID != seen.SpaceID {
+		return Attachment{}, errMoved
+	}
+	return a, nil
+}
+
 // holdMove locks what the move of a file to another page writes, and gives the file as it is then and the
 // space of the target.
 func (s *Service) holdMove(ctx context.Context, tx pgx.Tx, seen Attachment, target uuid.UUID) (Attachment, uuid.UUID, error) {

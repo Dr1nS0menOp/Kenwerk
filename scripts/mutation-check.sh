@@ -1723,11 +1723,11 @@ mutate "link facts show a hidden page" internal/pages/links.go \
 mutate "a placeholder leads to a page the reader may not see" internal/pages/links.go \
   's.replace("JOIN perm_visible_pages($1, $3) v ON v.page_id = h.target_id", "JOIN perm_visible_pages($1, $3) v ON true")' $app -run TestAPlaceholderOnlyLeadsToAPageTheReaderMaySee
 mutate "following a placeholder needs no right to create" internal/pages/links.go \
-  's.replace("if err := s.checkParent(ctx, tx, c, placement{spaceID: p.SpaceID, parent: source, kind: KindPage}); err != nil {", "if err := s.checkParent(ctx, tx, c, placement{spaceID: p.SpaceID, parent: source, kind: KindPage}); err != nil \x26\x26 title == \"\" {")' $app -run TestFollowingAPlaceholderNeedsTheRightToCreate
+  's.replace("permissions.CreatePermission(KindPage))", "permissions.ActionPageView)").replace("if err := s.checkParent(ctx, tx, c, placement{spaceID: p.SpaceID, parent: source, kind: KindPage}); err != nil {", "if err := s.checkParent(ctx, tx, c, placement{spaceID: p.SpaceID, parent: source, kind: KindPage}); err != nil \x26\x26 title == \"\" {")' $app -run '^TestFollowingAPlaceholderNeedsTheRightToCreate$'
 mutate "following gives the id of a page someone may not see" internal/pages/links.go \
   's.replace("return s.requireStarted(ctx, tx, c, *target)", "return nil")' $app -run TestSomeoneWhoCannotSeeTheStartedPageGetsAConflict
 mutate "any title on a page can be followed" internal/pages/links.go \
-  's.replace("if errors.Is(err, pgx.ErrNoRows) {\n\t\t\treturn apperr.NotFound()\n\t\t}\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif target != nil {", "if err != nil \x26\x26 !errors.Is(err, pgx.ErrNoRows) {\n\t\t\treturn err\n\t\t}\n\t\tif target != nil {")' $app -run TestOnlyAPlaceholderOnThePageCanBeFollowed
+  's.replace("if errors.Is(err, pgx.ErrNoRows) {\n\t\treturn nil, apperr.NotFound()", "if errors.Is(err, pgx.ErrNoRows) {\n\t\treturn nil, nil")' $app -run '^TestOnlyAPlaceholderOnThePageCanBeFollowed$'
 mutate "the placeholder list shows a hidden page" internal/pages/links.go \
   's.replace("JOIN pages p ON p.id = h.source_id `+refJoins(\"$4\")+`", "JOIN pages p ON p.id = h.source_id JOIN spaces s ON s.id = p.space_id CROSS JOIN (SELECT $1::uuid, $4::uuid[]) AS caller")' $app -run TestThePlaceholderListSkipsAPageTheAdministratorMayNotSee
 mutate "an export names a hidden page" internal/pages/links.go \
@@ -2361,8 +2361,8 @@ mutate "asking for guests needs only manage access again" internal/sharing/invit
   's.replace("spaceID, permissions.SpaceInviteGuests); err != nil {", "spaceID, permissions.SpaceManageAccess); err != nil {")' $app -run TestAskingForGuestsIsItsOwnPermission
 mutate "administering no longer asks for guests" internal/permissions/evaluate.go \
   's.replace("holds(in, SpaceInviteGuests) || holds(in, SpaceAdminister)", "holds(in, SpaceInviteGuests)")' $perms -run TestMatrixEvaluate
-mutate "moving out needs only edit again" internal/pages/move.go \
-  's.replace("[]string{permissions.PageMoveOut, permissions.CreatePermission(p.Kind)}", "[]string{permissions.PageEdit, permissions.CreatePermission(p.Kind)}")' $app -run TestMovingAPageToAnotherSpaceIsItsOwnPermission
+mutate "moving out needs only edit again" internal/pages/tree.go \
+  's.replace("target, action = *in.SpaceID, permissions.PageMoveOut", "target, action = *in.SpaceID, permissions.PageEdit")' $app -run '^TestMovingAPageToAnotherSpaceIsItsOwnPermission$'
 mutate "the impact of a move out needs only edit" internal/pages/move.go \
   's.replace("action = permissions.PageMoveOut", "action = permissions.PageEdit")' $app -run TestMovingAPageToAnotherSpaceIsItsOwnPermission
 mutate "an edit restriction does not stop a move out" internal/permissions/evaluate.go \
@@ -5398,8 +5398,8 @@ mutate "a restore of a file that is gone is an error" internal/attachments/attac
   's.replace("if tag.RowsAffected() == 0 {\n\t\treturn apperr.NotFound() // it went", "if tag.RowsAffected() \x3c 0 {\n\t\treturn apperr.NotFound() // it went")' $app -run '^TestARestoreOfAPartThatWentMeanwhileFindsNothing$'
 mutate "two deletes put a comment in the trash twice" internal/comments/comments.go \
   's.replace(" AND trash_item_id IS NULL AND NOT purged RETURNING space_id", " RETURNING space_id")' $app -run '^TestTwoDeletesOfOneThingPutItInTheTrashOnce$'
-mutate "two deletes put a file in the trash twice" internal/attachments/attachments.go \
-  's.replace("WHERE id = $1 AND status <> \x27trashed\x27 RETURNING space_id", "WHERE id = $1 RETURNING space_id")' $app -run '^TestTwoDeletesOfOneThingPutItInTheTrashOnce$'
+mutate "two deletes put a file in the trash twice" internal/attachments/locks.go \
+  's.replace(/(holdToDelete\([^]*?)getHeld\(/, "$1get(")' $app -run '^TestTwoDeletesOfOneThingPutItInTheTrashOnce$'
 mutate "two deletes put a space in the trash twice" internal/spaces/spaces.go \
   's.replace("WHERE id = $1 AND status <> \x27trashed\x27\", id)", "WHERE id = $1\", id)")' $app -run '^TestTwoDeletesOfOneThingPutItInTheTrashOnce$'
 mutate "a purge removes a comment that is not in the trash under its item" internal/comments/comments.go \
@@ -5422,8 +5422,8 @@ mutate "a purge of a space does not wait for its restore" internal/spaces/spaces
   's.replace("SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE", "SELECT 1 FROM spaces WHERE id = $1")' $app -run '^TestAPurgeOfASpaceWaitsForItsRestoreThroughAnotherItem$'
 mutate "a page is deleted as it was before it moved" internal/pages/tree.go \
   's.replace("\tif p.SpaceID != before.SpaceID {\n", "\tif false {\n")' $app -run '^TestADeleteOfAPageThatMovesMeanwhileIsRefused$'
-mutate "the right to delete a page is checked before the wait" internal/pages/tree.go \
-  's.replace(/(func \(s \*Service\) holdInTree[^]*?)(\tif err := lockTree[^]*?)(\tp, err := load[^]*?)(\t\/\/ The rights come first[^]*?\n\t}\n)/, "$1$4$2$3")' $app -run '^TestADeleteOfAPageThatMovesMeanwhileIsRefused$'
+mutate "the right to change the tree is checked only before the wait" internal/pages/tree.go \
+  's.replace("\tif err := s.perms.RequirePage(ctx, tx, c.UserID, p.ID, action, uuid.Nil); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^Test(ADeleteOfAPageThatMovesMeanwhileIsRefused|AChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused|ARestrictionThatAPageGetsMeanwhileIsNotLifted)$'
 mutate "a file stays in the space its page has left" internal/attachments/locks.go \
   's.replace("\tif now != spaceID {\n", "\tif false \x26\x26 now != spaceID {\n")' $app -run '^TestA(NewFileDuringAMove|nUploadDuringAMove)'
 mutate "an upload keeps a publish that shows its file waiting" internal/attachments/attachments.go \
@@ -5432,12 +5432,12 @@ mutate "a move takes the pages before the files" internal/pages/move.go \
   's.replace("\tif err := attachments.HoldOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAMoveTakesTheTrashThenTheFilesThenThePage$'
 mutate "a comment deleted during a move stays in the trash of the old space" internal/comments/comments.go \
   's.replace("\tif err := trash.PutInSpace(ctx, tx, item, v.spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestADeleteDuringAMoveEndsInTheTrashOfTheNewSpace$'
-mutate "a file deleted during a move stays in the trash of the old space" internal/attachments/attachments.go \
-  's.replace("\tif err := trash.PutInSpace(ctx, tx, item, a.SpaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestADeleteDuringAMoveEndsInTheTrashOfTheNewSpace$'
+mutate "a file deleted during a move stays in the trash of the old space" internal/attachments/locks.go \
+  's.replace("\tif a.SpaceID != seen.SpaceID {\n\t\treturn Attachment{}, errMoved\n\t}\n\treturn a, nil", "\t_ = a\n\treturn seen, nil")' $app -run '^TestA(DeleteDuringAMoveEndsInTheTrashOfTheNewSpace|DeleteOfAFileThatMovesMeanwhileIsOneOfItsNewPage)$'
 mutate "a delete of a comment that went meanwhile is an error" internal/comments/comments.go \
   's.replace("RETURNING space_id`, v.ID, item).Scan(\x26v.spaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "RETURNING space_id`, v.ID, item).Scan(\x26v.spaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
-mutate "a delete of a file that went meanwhile is an error" internal/attachments/attachments.go \
-  's.replace("item).Scan(\x26a.SpaceID)\n\tif errors.Is(err, pgx.ErrNoRows) {", "item).Scan(\x26a.SpaceID)\n\tif false {")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
+mutate "a delete of a file that went meanwhile is an error" internal/attachments/stored.go \
+  's.replace(/(func lockFile\([^]*?)errors\.Is\(err, pgx\.ErrNoRows\)/, "$1false")' $app -run '^TestADeleteOfAPartThatWentMeanwhileFindsNothing$'
 mutate "new proposals are written in the order of the text" internal/proposals/proposals.go \
   's.replace("return bytes.Compare(a.ID[:], b.ID[:]) })", "return 0 * bytes.Compare(a.ID[:], b.ID[:]) })")' $app -run '^TestOfTwo(Publishes|Stores)ThatBringTheSameNewProposalsTheSecondIsRefused$'
 mutate "a proposal that another text made meanwhile is an error" internal/proposals/proposals.go \
@@ -9812,6 +9812,32 @@ mutate_web "an editor opens before a save asked for meanwhile" src/save-queue.ts
   's.replace("while (this.isBusy) await", "if (this.isBusy) await")' src/save-queue.test.ts
 mutate_web "an older save says that a newer text is saved" src/views/edit-strip.tsx \
   's.replace("if (isChanged) return \x27changed\x27;", "")' src/views/organise.test.ts
+
+# Wave FX53: a change of the tree, or the delete of a file, that waited for a move sees the page as it is then.
+mutate "a file is deleted with the rights on the page it was on" internal/attachments/attachments.go \
+  's.replace("\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestADeleteOfAFileThatMovesOutOfReachIsRefused$'
+mutate "a delete of a file waits before it checks the rights" internal/attachments/attachments.go \
+  's.replace("\t\tif err := s.perms.RequirePage(ctx, tx, c.UserID, seen.PageID, permissions.ActionAttachmentDelete, seen.CreatedBy); err != nil {\n\t\t\treturn err\n\t\t}\n", "")' $app -run '^TestADeleteOfAFileWithoutTheRightDoesNotWait$'
+mutate "a change of the tree waits before it checks the rights" internal/pages/tree.go \
+  's.replace("\tif err := s.perms.RequirePage(ctx, tx, c.UserID, before.ID, action, uuid.Nil); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAChangeOfTheTreeWithoutTheRightDoesNotWait$'
+mutate "an archive takes the page as it was before the wait" internal/pages/archive.go \
+  's.replace("s.holdInTree(ctx, tx, c, id, permissions.PageArchive)", "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, id)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^archive_'
+mutate "a page workflow takes the page as it was before the wait" internal/pages/assign.go \
+  's.replace("s.holdInTree(ctx, tx, c, id, permissions.PageWorkflow)", "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, id)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^page_workflow_'
+mutate "a sort takes the page as it was before the wait" internal/pages/move.go \
+  's.replace("s.holdInTree(ctx, tx, c, id, permissions.PageEdit)", "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, id)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^sort_'
+mutate "an unarchive takes the page as it was before the wait" internal/pages/archive.go \
+  's.replace(/(\) Unarchive\([^]*?)s\.holdInTree\(ctx, tx, c, id, permissions\.PageArchive\)/, (_, a) =\x3e a + "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, id)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^unarchive_'
+mutate "a placeholder starts its page where it was before the wait" internal/pages/links.go \
+  's.replace("s.holdInTree(ctx, tx, c, source, permissions.CreatePermission(KindPage))", "func() (Page, error) {\n\t\t\tp, err := load(ctx, tx, source)\n\t\t\tif err != nil {\n\t\t\t\treturn p, err\n\t\t\t}\n\t\t\treturn p, lockTree(ctx, tx, p.SpaceID)\n\t\t}()")' $app -run '^TestAChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused$/^start_from_a_placeholder_'
+mutate "a placeholder that became a page meanwhile becomes another" internal/pages/links.go \
+  's.replace("\tif target != nil {\n\t\treturn *target, s.requireStarted", "\tif target != nil \x26\x26 title == \"\" {\n\t\treturn *target, s.requireStarted")' $app -run '^TestAPlaceholderBecomesOnePage$'
+mutate "a move takes the page as it was before the wait" internal/pages/tree.go \
+  's.replace("s.holdInTrees(ctx, tx, c, before, target, action)", "before, lockSpaces(ctx, tx, before.SpaceID, target)")' $app -run '^Test(AChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused|ARestrictionThatAPageGetsMeanwhileIsNotLifted)$/move'
+mutate "a copy takes the page as it was before the wait" internal/pages/tree.go \
+  's.replace("s.holdInTrees(ctx, tx, c, before, plan.spaceID, permissions.ActionPageView)", "before, lockSpaces(ctx, tx, before.SpaceID, plan.spaceID)")' $app -run '^Test(AChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused|ARestrictionThatAPageGetsMeanwhileIsNotLifted)$/copy'
+mutate "a large copy takes a page as it was before the wait" internal/pages/content.go \
+  's.replace("s.holdInTrees(ctx, tx, c, before, plan.spaceID, permissions.ActionPageView)", "before, lockSpaces(ctx, tx, before.SpaceID, plan.spaceID)")' $app -run '^TestALargeCopyStopsAtPagesThatMovedOutOfReach$'
 
 # Wave FX42: the names in the search after a change of a file that waited for another.
 mutate "a change that waited writes the names from before the wait" internal/search/search.go \

@@ -637,8 +637,16 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		a, err := get(ctx, tx, id)
+	return s.inPlace(ctx, func(tx pgx.Tx) error {
+		// The rights come first, so nobody waits without them, and again on the page the file is on after the wait.
+		seen, err := get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := s.perms.RequirePage(ctx, tx, c.UserID, seen.PageID, permissions.ActionAttachmentDelete, seen.CreatedBy); err != nil {
+			return err
+		}
+		a, err := s.holdToDelete(ctx, tx, seen)
 		if err != nil {
 			return err
 		}
@@ -655,7 +663,7 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 	})
 }
 
-// trashOne does the work of a delete. The caller has checked the rights.
+// trashOne does the work of a delete. The caller holds the file, read it after that, and has checked the rights.
 func (s *Service) trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, retention time.Duration) error {
 	if err := s.trashUnindexed(ctx, tx, c, a, retention); err != nil {
 		return err
@@ -670,17 +678,7 @@ func (s *Service) trashUnindexed(ctx context.Context, tx pgx.Tx, c identity.Call
 	if err != nil {
 		return err
 	}
-	// This can wait for a move of the page, so the space counts that the file is in after it, and for
-	// another delete, which then has it in the trash.
-	err = tx.QueryRow(ctx, `UPDATE attachments SET status = 'trashed', trash_item_id = $2, updated_at = now()
-		WHERE id = $1 AND status <> 'trashed' RETURNING space_id`, a.ID, item).Scan(&a.SpaceID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.NotFound()
-	}
-	if err != nil {
-		return err
-	}
-	if err := trash.PutInSpace(ctx, tx, item, a.SpaceID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE attachments SET status = 'trashed', trash_item_id = $2, updated_at = now() WHERE id = $1", a.ID, item); err != nil {
 		return err
 	}
 	if _, err := audit.Record(ctx, tx, c.Event("attachment.trashed", "attachment", a.ID.String(), a.SpaceID.String(),
