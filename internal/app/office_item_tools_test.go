@@ -30,10 +30,11 @@ func TestAssistantsAreOfferedTheOfficeToolsOnlyWhileThePartIsOn(t *testing.T) {
 	if got := offered(); len(got) != 0 || hasPart() {
 		t.Errorf("while the part is off %v are offered, and kenwerk mcp is told it is on: %v", got, hasPart())
 	}
-	// A tool that is not there asks no app for more scopes.
+	// It is answered as a tool that does not exist, and asks no app for more scopes.
 	reader := assistantToken(owner, []string{"content:read"}, "")
-	if got := e.toolCall(reader, "upload_office_version"); got.status != http.StatusOK || got.challenge != "" {
-		t.Errorf("a call of a tool of a part that is off: %d %q", got.status, got.challenge)
+	unknown := e.toolCall(reader, "no_such_tool")
+	if got := e.toolCall(reader, "upload_office_version"); got.status != unknown.status || got.status == http.StatusForbidden || got.challenge != "" {
+		t.Errorf("a call of a tool of a part that is off: %d %q, and of one that does not exist: %d", got.status, got.challenge, unknown.status)
 	}
 	e.turnOfficeOn()
 	if got := offered(); !slices.Equal(got, officeToolNames) || !hasPart() {
