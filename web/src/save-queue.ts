@@ -37,4 +37,21 @@ export class SaveQueue {
   settled(): Promise<void> {
     return this.last;
   }
+
+  /** Waits until no request is under way, also none that was asked for meanwhile. */
+  async idle(): Promise<void> {
+    while (this.isBusy) await this.settled();
+  }
+}
+
+// Module state, on purpose: an editor that was left still sends its last text, and the next one opened
+// on the same draft has to wait for it.
+const queues = new Map<string, SaveQueue>();
+
+/** The one queue of a person's draft in this tab, for every editor that is opened on it. */
+export function saveQueueOf(person: string, page: string): SaveQueue {
+  const draft = `${person}.${page}`;
+  const queue = queues.get(draft) ?? new SaveQueue(person);
+  queues.set(draft, queue);
+  return queue;
 }

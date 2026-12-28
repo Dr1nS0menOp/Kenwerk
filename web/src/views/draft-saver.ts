@@ -61,7 +61,7 @@ export class DraftSaver {
   /** Saves until nothing is under way, and answers whether the server has the text. */
   async saveNow(): Promise<boolean> {
     // One under way can still fail, and then the text counts as changed again.
-    while (this.requests.isBusy) await this.requests.settled();
+    await this.requests.idle();
     if (await this.save()) return true;
     return this.requests.isBusy ? this.saveNow() : false;
   }
