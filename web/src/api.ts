@@ -1024,6 +1024,7 @@ export interface PageDetail extends PageSummary {
   /** Only on a live document. */
   live_info?: LiveInfo;
   features: Features;
+  /** Not there for a whiteboard: its drawing has a route of its own. */
   document: Json;
   breadcrumbs: { id: string; title: string; emoji: string }[];
   created_by_name: string;

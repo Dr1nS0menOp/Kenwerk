@@ -114,6 +114,18 @@ func TestTheCapabilitiesSayWhetherWhiteboardsAreOn(t *testing.T) {
 	}
 }
 
+func TestAWhiteboardReadAsAPageLeavesItsDrawingOut(t *testing.T) {
+	b := newBoardSetup(t)
+	page := b.viewer.ok("GET", "/api/v1/pages/"+b.id, nil)
+	if _, has := page["document"]; has || page["kind"] != "whiteboard" {
+		t.Fatalf("kind %v, with a document: %v", page["kind"], has)
+	}
+	text := b.owner.page(b.space, nil, "Words", "x")
+	if page := b.viewer.ok("GET", "/api/v1/pages/"+text, nil); page["document"] == nil {
+		t.Fatal("a page lost its document")
+	}
+}
+
 func TestAReadingScreenOfAWhiteboardStaysWithinItsQueryBudget(t *testing.T) {
 	b := newBoardSetup(t)
 	b.save(b.editor, b.take(b.editor), "second")

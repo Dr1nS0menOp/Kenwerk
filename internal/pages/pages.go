@@ -106,7 +106,7 @@ type Crumb struct {
 // Detail is a page with everything the reading view needs.
 type Detail struct {
 	Page
-	Document      json.RawMessage `json:"document"`
+	Document      json.RawMessage `json:"document,omitempty"`
 	SchemaVersion int             `json:"schema_version"`
 	CreatedByName string          `json:"created_by_name"`
 	UpdatedByName string          `json:"updated_by_name"`

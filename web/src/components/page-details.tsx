@@ -229,7 +229,8 @@ export function DetailsPanel({ page, onClose }: { page: PageDetail; onClose: () 
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const words = countWords(page.document);
+  const hasText = page.kind !== 'whiteboard';
+  const words = hasText ? countWords(page.document) : 0;
   const minutes = readingMinutes(words);
   const facts = q.data;
   return createPortal(
@@ -276,8 +277,10 @@ export function DetailsPanel({ page, onClose }: { page: PageDetail; onClose: () 
               {facts.updated_by_name || t('common.unknown')}, {dates.moment(facts.updated_at)}
             </Fact>
             <MadeFrom pageId={page.id} />
-            <Fact name={t('details.length')}>{t('details.words', { count: words })}</Fact>
-            {minutes !== null && <Fact name={t('details.readTime')}>{t('page.readTime', { minutes })}</Fact>}
+            {hasText && <Fact name={t('details.length')}>{t('details.words', { count: words })}</Fact>}
+            {hasText && minutes !== null && (
+              <Fact name={t('details.readTime')}>{t('page.readTime', { minutes })}</Fact>
+            )}
             <Fact name={t('details.address')}>
               <span className="details-address">{`${window.location.origin}${page.address}`}</span>
             </Fact>

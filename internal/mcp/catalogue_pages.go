@@ -68,7 +68,16 @@ type pageFacts struct {
 	UpdatedAt      string          `json:"updated_at"`
 	Labels         []string        `json:"labels"`
 	Address        string          `json:"address"`
+	Kind           string          `json:"kind"`
 	Document       json.RawMessage `json:"document,omitempty"`
+}
+
+// markdown is the text of a page. A whiteboard has none: its answer names the tool that reads it.
+func (p pageFacts) markdown() (string, error) {
+	if p.Kind == kindWhiteboard {
+		return "This is a whiteboard. The tool read_whiteboard gives its words.", nil
+	}
+	return markdownOf(p.Document)
 }
 
 func pagePath(a args) (string, error) {
@@ -90,7 +99,7 @@ func runGetPage(ctx context.Context, s *session, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := markdownOf(page.Document)
+	text, err := page.markdown()
 	if err != nil {
 		return nil, err
 	}

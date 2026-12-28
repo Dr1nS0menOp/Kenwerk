@@ -9,6 +9,7 @@ import { NewSpaceDialog } from '../components/create';
 import { FirstUseCard, WelcomePage } from '../components/first-use';
 import { DocumentView } from '../components/editor/editor';
 import { IconClock, IconComment, IconEye, IconPlus } from '../components/icons';
+import { BoardReading } from '../components/whiteboard/board-reading';
 import { lastTouched } from '../components/sidebar-entries';
 import { PageMark } from '../components/topbar';
 import { pageTitle } from '../page-name';
@@ -36,7 +37,11 @@ function CompanyHome({ pageId }: { pageId: string }) {
         <Link href="/?personal=1">{t('home.yourStart')}</Link>
       </p>
       <h1>{pageTitle(t, q.data.title)}</h1>
-      <DocumentView document={q.data.document} rulesOf={pageId} />
+      {q.data.kind === 'whiteboard' ? (
+        <BoardReading page={q.data} />
+      ) : (
+        <DocumentView document={q.data.document} rulesOf={pageId} />
+      )}
     </>
   );
 }
