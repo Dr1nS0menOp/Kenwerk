@@ -1506,6 +1506,12 @@ mutate "an editor removes an old version" internal/attachments/versions.go \
   's.replace("permissions.AttachmentDeleteAny", "permissions.AttachmentAdd")' $app -run TestFileVersionsCanBeRestoredAndRemovedByThoseWhoMay
 mutate "the drawing service shares our origin" internal/config/config.go \
   's.replace("if public != nil && strings.EqualFold(u.Scheme, public.Scheme)", "if false && strings.EqualFold(u.Scheme, public.Scheme)")' ./internal/config/ -run TestTheDrawingServiceIsOptionalAndNeverOurOwnOrigin
+mutate "an address of a framed service is no host name" internal/config/origin.go \
+  's.replace("!plainHost.MatchString(host)", "host == \"\"")' ./internal/connections -run TestADrawingServiceFollowsTheRuleOfTheEnvironment
+mutate "an address of a framed service holds a path or a password" internal/config/origin.go \
+  's.replace(" || namesMoreThanOrigin(u) {", " {")' ./internal/connections -run TestADrawingServiceFollowsTheRuleOfTheEnvironment
+mutate "the usual port makes another origin" internal/config/origin.go \
+  's.replace("return strings.TrimSuffix(strings.ToLower(host), usual)", "return strings.TrimSuffix(strings.ToLower(host), usual+usual)")' ./internal/config -run TestTheUsualPortMakesNoOtherOrigin
 mutate "any address may be framed" internal/webui/webui.go \
   's.replace("frames += \" \" + drawingOrigin", "frames += \" *\"")' ./internal/webui/ -run TestOnlyOurViewersAndTheDrawingServiceMayBeFramed
 mutate "a viewer may reach our origin" internal/webui/webui.go \

@@ -86,7 +86,7 @@ func TestAPrivateAddressNeedsTheSwitchOfOutgoingCalls(t *testing.T) {
 func TestADrawingServiceFollowsTheRuleOfTheEnvironment(t *testing.T) {
 	s := checker(false)
 	for _, address := range []string{"https://wiki.example.com", "https://draw.example.com/path", "draw.example.com",
-		"https://user@draw.example.com"} {
+		"https://user@draw.example.com", "https://draw!.example.com"} {
 		if _, err := s.checkDrawing(address); err == nil {
 			t.Errorf("drawing %q was accepted", address)
 		}

@@ -66,7 +66,7 @@ The environment wins as a whole and the administration shows it locked, with the
 | Groups claim | empty, or letters, digits and `_ . : / -`, at most 100 characters |
 | PDF helper, office service | as the issuer, without the trailing slash; empty = off |
 | PDF password | one line, at most 1024 characters |
-| Drawing service | as `KENWERK_DRAWING_URL`: `http(s)://host[:port]`, no path, another origin than the public address (one check, `config.ParseDrawingURL`) |
+| Drawing service | as `KENWERK_DRAWING_URL`: `http(s)://host[:port]` with a host name or an IPv4 address, no path, another origin than the public address (one check, `config.ParseDrawingURL`) |
 | Metrics token | 32 to 256 characters of the bearer token alphabet (RFC 6750, `token68`) |
 | Name | Look's existing rule: one line, at most 200 characters, no `<` or `>` |
 
