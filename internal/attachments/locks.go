@@ -90,16 +90,30 @@ func (s *Service) holdFile(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attach
 	return s.holdSeen(ctx, tx, seen)
 }
 
-// holdFileToGrow is holdFile for a change that needs room in the space of the file.
-func (s *Service) holdFileToGrow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attachment, error) {
-	seen, err := get(ctx, tx, id)
+// holdSpaceOfFileSQL gives the space of a file, held when it has a limit.
+const holdSpaceOfFileSQL = `WITH held AS (SELECT id FROM spaces WHERE id = (SELECT space_id FROM attachments WHERE id = $1)
+		AND storage_limit_mib > 0 FOR NO KEY UPDATE)
+	SELECT a.space_id, (SELECT count(*) FROM held) FROM attachments a WHERE a.id = $1`
+
+// holdToGrow locks a file with its space and its page until tx ends, as holdFile does, and takes a turn at a
+// space with a limit, for a change that needs room there. It reads no more than the locks need: the caller
+// reads the file once it is held.
+func (s *Service) holdToGrow(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var space uuid.UUID
+	var held int
+	if err := tx.QueryRow(ctx, holdSpaceOfFileSQL, id).Scan(&space, &held); errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound()
+	} else if err != nil {
+		return err
+	}
+	if err := s.holdSpace(ctx, tx, space); err != nil {
+		return err
+	}
+	page, err := lockFile(ctx, tx, id)
 	if err != nil {
-		return Attachment{}, err
+		return err
 	}
-	if err := lockRoom(ctx, tx, seen.SpaceID); err != nil {
-		return Attachment{}, err
-	}
-	return s.holdSeen(ctx, tx, seen)
+	return s.holdPageIn(ctx, tx, page, space)
 }
 
 func (s *Service) holdSeen(ctx context.Context, tx pgx.Tx, seen Attachment) (Attachment, error) {

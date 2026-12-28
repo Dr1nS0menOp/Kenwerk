@@ -462,7 +462,7 @@ func TestAnOfficeDocumentIsNotMovedOrCopiedIntoAControlledSpace(t *testing.T) {
 	w.owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+w.page+"/save-as-template", map[string]any{"name": "Plan"})
 }
 
-// A save holds the page, the file and the session, in that order. A trash, a move and an upload take
+// A save holds the file, the page and the session, in that order. A trash, a move and an upload take
 // the same rows, so any other order would lock two of them against each other (D52).
 func TestASaveNeverLocksItselfAgainstWhatElseHappensToTheItem(t *testing.T) {
 	for name, change := range map[string]func(w *officeItemWorld, target string) (int, string){

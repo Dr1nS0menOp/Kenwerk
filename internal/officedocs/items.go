@@ -279,7 +279,6 @@ func (s *Service) requireChange(ctx context.Context, q db.Querier, c identity.Ca
 // rights and the lock are asked in the transaction that writes, so nothing comes in between.
 func (s *Service) outsideChange(c identity.Caller, item pages.OfficeItem) attachments.VersionHooks {
 	return attachments.VersionHooks{
-		Hold: func(ctx context.Context, tx pgx.Tx) error { return pages.HoldPageOfFile(ctx, tx, item.ID) },
 		Allow: func(ctx context.Context, tx pgx.Tx, _ attachments.StoredVersion) error {
 			if err := s.requireChange(ctx, tx, c, item.ID); err != nil {
 				return err

@@ -63,7 +63,6 @@ func (s *Service) Save(ctx context.Context, call *Call, in SaveRequest) (Saved, 
 // saveHooks is what goes with a save in the transaction that stores it.
 func (s *Service) saveHooks(call *Call, in SaveRequest) attachments.VersionHooks {
 	return attachments.VersionHooks{
-		Hold: func(ctx context.Context, tx pgx.Tx) error { return pages.HoldPageOfFile(ctx, tx, call.file.PageID) },
 		Allow: func(ctx context.Context, tx pgx.Tx, current attachments.StoredVersion) error {
 			return s.allowSave(ctx, tx, call, in, current)
 		},
