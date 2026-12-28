@@ -59,6 +59,10 @@ var ExperimentalParts = []string{ExperimentalAutomation, ExperimentalDatabases, 
 var partsHeldForOlderReleases = []string{ExperimentalWhiteboards,
 	ExperimentalGuidedTemplates, ExperimentalSuggestMode, ExperimentalVirusScanner}
 
+// CodeOlderReleaseRunning is the code of a refusal that ends by itself, once every node runs this
+// release.
+const CodeOlderReleaseRunning = "older_release_running"
+
 // experimentalKey holds the parts an administrator turned on. Migration 0054 writes it
 // on upgrade from what the installation already used; without it, every part is off.
 const experimentalKey = "experimental"
@@ -178,12 +182,12 @@ func (s *Service) refuseWhileOlderReleaseRuns(ctx context.Context, on []string) 
 		if !slices.Contains(partsHeldForOlderReleases, part) || slices.Contains(before.On, part) {
 			continue
 		}
-		older, err := s.olderReleaseRuns(ctx)
+		older, err := s.olderReleaseRuns(ctx, s.pool)
 		if err != nil {
 			return err
 		}
 		if older {
-			return apperr.Conflict("older_release_running", "A node of this installation still runs the previous release. "+
+			return apperr.Conflict(CodeOlderReleaseRunning, "A node of this installation still runs the previous release. "+
 				"Turn this part on once every node runs this release; a node that stopped counts after a minute.")
 		}
 	}
@@ -205,15 +209,21 @@ func (s *Service) RefuseWhileOlderReleaseRuns(ctx context.Context, part string) 
 // For each step, whose inner steps that release would drop when it saves the rule (spec 121,
 // D33). A node that stopped counts after a minute.
 func (s *Service) RefuseFormatWhileOlderReleaseRuns(ctx context.Context) error {
+	return s.RefuseFormatWhileOlderReleaseRunsIn(ctx, s.pool)
+}
+
+// RefuseFormatWhileOlderReleaseRunsIn is RefuseFormatWhileOlderReleaseRuns through q. Code that
+// holds a transaction reads through it, so it never waits for a second connection (spec 050).
+func (s *Service) RefuseFormatWhileOlderReleaseRunsIn(ctx context.Context, q db.Querier) error {
 	if s.olderReleaseRuns == nil {
 		return nil
 	}
-	older, err := s.olderReleaseRuns(ctx)
+	older, err := s.olderReleaseRuns(ctx, q)
 	if err != nil {
 		return err
 	}
 	if older {
-		return apperr.Conflict("older_release_running", "A node of this installation still runs the previous release. "+
+		return apperr.Conflict(CodeOlderReleaseRunning, "A node of this installation still runs the previous release. "+
 			"Try again once every node runs this release; a node that stopped counts after a minute.")
 	}
 	return nil
@@ -221,7 +231,7 @@ func (s *Service) RefuseFormatWhileOlderReleaseRuns(ctx context.Context) error {
 
 // HoldWhileOlderReleaseRuns gives the check that tells whether a node of an older release
 // is still alive. The wiring sets it, because the nodes are the installation's own table.
-func (s *Service) HoldWhileOlderReleaseRuns(check func(context.Context) (bool, error)) {
+func (s *Service) HoldWhileOlderReleaseRuns(check func(ctx context.Context, q db.Querier) (bool, error)) {
 	s.olderReleaseRuns = check
 }
 

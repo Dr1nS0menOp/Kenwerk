@@ -50,10 +50,11 @@ func (a *App) maxMigration() int {
 }
 
 // olderReleaseRuns says whether a live node knows fewer migrations than this one: a
-// previous release still running beside it during an upgrade (spec 074, TPL-1103).
-func (a *App) olderReleaseRuns(ctx context.Context) (bool, error) {
+// previous release still running beside it during an upgrade (spec 074, TPL-1103). It reads
+// through q, so a caller that holds a transaction needs no second connection.
+func (a *App) olderReleaseRuns(ctx context.Context, q db.Querier) (bool, error) {
 	var older bool
-	err := a.pools.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM nodes
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM nodes
 		WHERE last_seen_at > now() - make_interval(secs => $1) AND max_migration < $2)`,
 		nodeLiveWindow.Seconds(), a.maxMigration()).Scan(&older)
 	return older, err

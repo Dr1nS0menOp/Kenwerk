@@ -52,8 +52,8 @@ const statePartly = "partly"
 // holder, because the run uses the rights of the rule's account (spec 093). Someone who may not
 // manage the rule gets one answer for everything that stops a press (D201).
 func (s *Service) RunByHand(ctx context.Context, c identity.Caller, press Press) (StartedRun, error) {
-	space, err := s.spaceOfPage(ctx, c, press.PageID, permissions.ActionPageView)
-	if err != nil {
+	// Asked again under the locks (D208); here it keeps someone without the right from taking them.
+	if err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, press.PageID, permissions.ActionPageView, uuid.Nil); err != nil {
 		return StartedRun{}, err
 	}
 	r, err := s.load(ctx, s.Pool, press.RuleID)
@@ -74,7 +74,7 @@ func (s *Service) RunByHand(ctx context.Context, c identity.Caller, press Press)
 	}
 	var out StartedRun
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		out, err = s.pressIn(ctx, tx, r, press, runContext{PageID: &press.PageID, SpaceID: &space, ActorID: &c.UserID, Trigger: TriggerManual})
+		out, err = s.pressIn(ctx, tx, r, press, c.UserID)
 		return err
 	})
 	if manages && errors.Is(err, errPressRefused) {
@@ -89,9 +89,10 @@ func (s *Service) RunByHand(ctx context.Context, c identity.Caller, press Press)
 // errPressRefused says that a rule is off or paused, or that automation is off for the space.
 var errPressRefused = errors.New("automation: the rule does not run now")
 
-// pressIn starts the run of a press under the lock of its rule, so presses take turns and each is
-// judged by the rule as it is when its run starts. seen is the rule the caller was checked against.
-func (s *Service) pressIn(ctx context.Context, tx pgx.Tx, seen Rule, press Press, rc runContext) (StartedRun, error) {
+// pressIn starts the run of a press under the lock of its rule and then of its page, so presses take
+// turns and each is judged by both as they are when its run starts. seen is the rule the person was
+// checked against.
+func (s *Service) pressIn(ctx context.Context, tx pgx.Tx, seen Rule, press Press, by uuid.UUID) (StartedRun, error) {
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM automation_rules WHERE id = $1 FOR NO KEY UPDATE", press.RuleID); err != nil {
 		return StartedRun{}, err
 	}
@@ -99,7 +100,11 @@ func (s *Service) pressIn(ctx context.Context, tx pgx.Tx, seen Rule, press Press
 	if err != nil {
 		return StartedRun{}, err
 	}
-	event := press.event(*rc.ActorID)
+	rc, err := s.pressedOn(ctx, tx, press, by)
+	if err != nil {
+		return StartedRun{}, err
+	}
+	event := press.event(by)
 	made, err := startedRun(ctx, tx, r.ID, event)
 	if err != nil || made.RunID != uuid.Nil {
 		return made, err
@@ -125,6 +130,19 @@ func (s *Service) pressIn(ctx context.Context, tx pgx.Tx, seen Rule, press Press
 	return startedRun(ctx, tx, r.ID, event)
 }
 
+// pressedOn is what a press gives its run: the page, for a person who still sees it, and the space it
+// is in, which it cannot leave before the run is there.
+func (s *Service) pressedOn(ctx context.Context, tx pgx.Tx, press Press, by uuid.UUID) (runContext, error) {
+	space, err := s.Pages.HoldSpace(ctx, tx, press.PageID)
+	if err != nil {
+		return runContext{}, err
+	}
+	if err := s.Perms.RequirePage(ctx, tx, by, press.PageID, permissions.ActionPageView, uuid.Nil); err != nil {
+		return runContext{}, err
+	}
+	return runContext{PageID: &press.PageID, SpaceID: &space, ActorID: &by, Trigger: TriggerManual}, nil
+}
+
 // changedHands says whether a rule no longer is what the caller was checked against: it starts
 // another way, or runs for someone else.
 func changedHands(seen, now Rule) bool {
@@ -133,41 +151,48 @@ func changedHands(seen, now Rule) bool {
 
 // startedRun reads the run of an event; it is empty when there is none.
 func startedRun(ctx context.Context, tx pgx.Tx, rule, event uuid.UUID) (StartedRun, error) {
-	var id uuid.UUID
-	var state string
-	var steps []byte
-	err := tx.QueryRow(ctx, "SELECT id, state, steps FROM automation_runs WHERE rule_id = $1 AND event_id = $2", rule, event).
-		Scan(&id, &state, &steps)
+	var row runRow
+	err := tx.QueryRow(ctx, "SELECT id, state, report, steps FROM automation_runs WHERE rule_id = $1 AND event_id = $2", rule, event).
+		Scan(&row.id, &row.state, &row.report, &row.steps)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StartedRun{}, nil
 	}
 	if err != nil {
 		return StartedRun{}, err
 	}
-	return tellStarted(id, state, steps)
+	return row.told()
 }
 
-// tellStarted folds the state of a run and of its steps into the one that is told.
-func tellStarted(id uuid.UUID, state string, rawSteps []byte) (StartedRun, error) {
+// runRow is what a run stores that decides what is told of it.
+type runRow struct {
+	id            uuid.UUID
+	state, report string
+	steps         []byte
+}
+
+// told folds a run into the one state that is told. A run that is done with a report is a sweep that
+// stopped before the end of its scope.
+func (r runRow) told() (StartedRun, error) {
 	var steps []Step
-	if err := json.Unmarshal(rawSteps, &steps); err != nil {
+	if err := json.Unmarshal(r.steps, &steps); err != nil {
 		return StartedRun{}, err
 	}
-	if state == "done" && slices.ContainsFunc(steps, func(st Step) bool { return st.State != stepDone }) {
+	state := r.state
+	leftOut := slices.ContainsFunc(steps, func(st Step) bool { return st.State != stepDone })
+	if state == "done" && (leftOut || r.report != "") {
 		state = statePartly
 	}
-	return StartedRun{RunID: id, State: state}, nil
+	return StartedRun{RunID: r.id, State: state}, nil
 }
 
 // Outcome tells the person who started a run by hand what became of it, while they can see its
 // page. To everyone else the run does not exist.
 func (s *Service) Outcome(ctx context.Context, c identity.Caller, ruleID, runID uuid.UUID) (StartedRun, error) {
 	var page uuid.UUID
-	var state string
-	var steps []byte
-	err := s.Pool.QueryRow(ctx, `SELECT (context->>'page_id')::uuid, state, steps FROM automation_runs
+	row := runRow{id: runID}
+	err := s.Pool.QueryRow(ctx, `SELECT (context->>'page_id')::uuid, state, report, steps FROM automation_runs
 		WHERE id = $1 AND rule_id = $2 AND context->>'trigger' = $3 AND context->>'actor_id' = $4`,
-		runID, ruleID, TriggerManual, c.UserID.String()).Scan(&page, &state, &steps)
+		runID, ruleID, TriggerManual, c.UserID.String()).Scan(&page, &row.state, &row.report, &row.steps)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StartedRun{}, apperr.NotFound()
 	}
@@ -177,7 +202,7 @@ func (s *Service) Outcome(ctx context.Context, c identity.Caller, ruleID, runID 
 	if err := s.Perms.RequirePage(ctx, s.Pool, c.UserID, page, permissions.ActionPageView, uuid.Nil); err != nil {
 		return StartedRun{}, err
 	}
-	return tellStarted(runID, state, steps)
+	return row.told()
 }
 
 // manages is mayManage as an answer and not as a refusal.

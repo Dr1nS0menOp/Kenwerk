@@ -53,8 +53,8 @@ type Instance struct {
 type Service struct {
 	pool     db.Pool
 	settings *settings.Service
-	// olderReleaseRuns says whether a node of a previous release is still alive.
-	olderReleaseRuns func(context.Context) (bool, error)
+	// olderReleaseRuns says whether a node of a previous release is still alive, reading through q.
+	olderReleaseRuns func(ctx context.Context, q db.Querier) (bool, error)
 	// experimentalChanged runs after this node stored the experimental parts, so a copy of them
 	// kept elsewhere on the node is dropped at once. The wiring sets it before serving.
 	experimentalChanged func()
