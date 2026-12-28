@@ -124,6 +124,7 @@ func TestAnAnswerThatIsNotWholeIsAFailure(t *testing.T) {
 		"an error in it":        {[]string{piece("Text"), `data: {"error":{"message":"secret words"}}` + "\n\n"}, FailAnswer},
 		"not JSON":              {[]string{"data: hello\n\n"}, FailAnswer},
 		"a line without an end": {[]string{"data: " + strings.Repeat("x", maxLineBytes+1)}, FailTooLong},
+		"an endless comment":    {[]string{":" + strings.Repeat("x", maxLineBytes) + "\n", piece("Text"), doneLine}, FailTooLong},
 		"many lines":            {[]string{strings.Repeat("data: "+strings.Repeat("x", 1000)+"\n", 300)}, FailTooLong},
 	} {
 		t.Run(name, func(t *testing.T) {

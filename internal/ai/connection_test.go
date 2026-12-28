@@ -107,6 +107,14 @@ func TestAKeyOfTheOperatorIsLockedAndNeverMoves(t *testing.T) {
 	w := newWorld(t)
 	stored := w.key
 	operator := w.operatorKey(w.fake.srv.URL)
+	moved := w.change()
+	moved.Address, moved.Key.Value = "https://ai.example.org/v1", stored
+	// Without a connection before it nothing moves, and the server still has to be the operator's.
+	_, err := w.svc.Save(w.ctx, w.admin, moved)
+	w.refused("a first connection to another server", err, "ai_key_other_server")
+	if n := w.count("SELECT count(*) FROM ai_connections"); n != 0 {
+		t.Fatalf("%d connection(s) to another server were stored", n)
+	}
 	w.connected(kept(w.change()), w.ann)
 	if _, err := w.ask(w.ann, "Write a plan"); err != nil {
 		t.Fatal(err)
@@ -114,9 +122,7 @@ func TestAKeyOfTheOperatorIsLockedAndNeverMoves(t *testing.T) {
 	if got := w.fake.got()[0].authorization; got != "Bearer "+operator {
 		t.Fatal("the operator's key was not used")
 	}
-	moved := w.change()
-	moved.Address, moved.Key.Value = "https://ai.example.org/v1", stored
-	_, err := w.svc.Save(w.ctx, w.admin, moved)
+	_, err = w.svc.Save(w.ctx, w.admin, moved)
 	w.refused("a move while the operator holds the key", err, "ai_key_other_server")
 	w.showsNowhere("the operator's key", operator)
 }

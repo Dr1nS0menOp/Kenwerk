@@ -90,8 +90,16 @@ func TestTheAILeavesEveryPlaceOnceWhenItIsDone(t *testing.T) {
 		}
 	}))
 	for range 2 * a.ai.size() {
-		if rec := answer(outer, http.MethodPost, "/mcp"); rec.Code != http.StatusOK {
-			t.Fatalf("a message was refused while none was running: %d", rec.Code)
+		// Giving up a place that is not held waits for ever, so the test ends that wait itself.
+		code := make(chan int, 1)
+		go func() { code <- answer(outer, http.MethodPost, "/mcp").Code }()
+		select {
+		case got := <-code:
+			if got != http.StatusOK {
+				t.Fatalf("a message was refused while none was running: %d", got)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("a message never ended: it gave up a place it no longer held")
 		}
 	}
 	if saving, writing := len(a.gates[classSave].slots), len(a.ai.slots); saving != 0 || writing != 0 {
