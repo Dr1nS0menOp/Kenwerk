@@ -177,6 +177,7 @@ type App struct {
 	office    *officedocs.Service
 	// engineListener is the listener of the office engine once Serve started it.
 	engineListener atomic.Pointer[engineListener]
+	officeEditor   officeEditorUse
 	feed           *feed.Service
 	keyring        *keys.Keyring
 	nodeID         uuid.UUID
@@ -207,6 +208,7 @@ type App struct {
 func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
 	a := &App{cfg: cfg, log: log, witness: slog.New(alwaysEnabled{log.Handler()}),
 		security: hardening.Cache{FreshFor: healthFreshFor}}
+	a.officeEditor.changed = make(chan struct{}, 1)
 	a.runtime.running.Store(int64(cfg.LogLevel))
 	// The list is what this process read now; its problems already stopped a start, or
 	// show on the Configuration page, which reads them again.
@@ -439,7 +441,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			Proposals: a.proposals, SystemStatus: a.SystemStatus,
-			HelpersDown: a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Histograms: a.Histograms, Failures: a.failures,
+			OfficeEditorState: func(ctx context.Context) (any, error) { return a.OfficeEditorState(ctx) },
+			HelpersDown:       a.HelpersDown, CheckAudit: a.CheckAudit, Gauges: a.Gauges, Histograms: a.Histograms, Failures: a.failures,
 			HealthChecks: a.HealthChecks, ReadyNotes: a.ReadyNotes, Backups: a.backups, WorkerTasks: a.worktasks, SecurityOverview: a.SecurityOverview,
 			VirusScanner: httpapi.VirusScanner{View: func(ctx context.Context, c identity.Caller) (any, error) {
 				return a.VirusScannerView(ctx, c)
@@ -785,6 +788,10 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { defer wg.Done(); a.watchCascadeSwitch(workCtx) }()
 	go func() { defer wg.Done(); a.runRuntime(workCtx) }()
 	go func() { defer wg.Done(); a.runTLSNotes(workCtx) }()
+	if a.cfg.Role.RunsAPI() {
+		wg.Add(1)
+		go func() { defer wg.Done(); a.followOfficeEngine(workCtx) }()
+	}
 
 	srv := a.httpServer()
 	stopEngineListener := a.serveEngine()
@@ -1061,6 +1068,7 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "build-sites", Every: time.Minute, Run: a.sites.RunDue},
 		{Name: "build-sites-daily", Every: 24 * time.Hour, Run: a.sites.RunDaily},
 		{Name: "check-helpers", Every: time.Minute, Run: a.checkHelpers},
+		{Name: "check-office-editor", Every: officeCheckEvery, Run: a.checkOfficeEditor},
 		{Name: "sample-database-size", Every: time.Hour, Run: a.sampleDatabaseSize},
 		{Name: "purge-finished-work", Every: 24 * time.Hour, Run: a.purgeFinishedWork},
 		{Name: "mail-backup-failures", Every: 5 * time.Minute, Run: a.mailBackupFailures},

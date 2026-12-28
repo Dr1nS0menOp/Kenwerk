@@ -38,6 +38,30 @@ func (l *loader) officeEditor(c *Config) {
 	c.OfficeEditorURL, c.OfficeEditorPublicURL = engine.String(), public
 }
 
+// engineCallsAt reads where the office engine reaches Kenwerk, for an engine that sees another
+// address than the one Kenwerk listens on.
+func (l *loader) engineCallsAt() *url.URL {
+	address := l.str("WOPI_URL", "")
+	if address == "" {
+		return nil
+	}
+	u, err := parsePlainOrigin(address)
+	if err != nil {
+		l.fail("WOPI_URL", errors.New("must look like http://kenwerk:8081 (no path, query or credentials)"))
+		return nil
+	}
+	return u
+}
+
+// EngineCallsAt is the address the office engine calls Kenwerk at: WOPIURL, or else the address of
+// its listener.
+func (c Config) EngineCallsAt() *url.URL {
+	if c.WOPIURL != nil {
+		return c.WOPIURL
+	}
+	return &url.URL{Scheme: "http", Host: c.WOPIAddr}
+}
+
 // ParseOfficeEditorAddress checks where the browser reaches the office editor. It must be another
 // host than Kenwerk's: cookies do not keep ports apart, so another port would share the login with
 // the pages of the editor (spec 126, D22). The administration checks an address with it too.

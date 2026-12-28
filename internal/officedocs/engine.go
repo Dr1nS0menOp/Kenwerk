@@ -32,6 +32,10 @@ type Engine interface {
 	OpenToken(raw string, expires time.Time) map[string]string
 	// Incoming returns nil when a call was made by this engine.
 	Incoming(ctx context.Context, call IncomingCall) error
+	// Proved says the same from what Kenwerk already knows, without asking the engine.
+	Proved(call IncomingCall) bool
+	// CallBack makes the engine call Kenwerk once, about a file that does not exist.
+	CallBack(ctx context.Context) error
 	// RelayPaths matches the paths a browser may reach on the engine.
 	RelayPaths() *regexp.Regexp
 }
