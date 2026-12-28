@@ -412,13 +412,16 @@ func makeCurrentMany(ctx context.Context, tx pgx.Tx, c identity.Caller, set []tw
 	rows, err := tx.Query(ctx, `UPDATE pages SET current_version = v.made_number, title = v.made_title, status = 'published', updated_by = $4,
 			updated_at = now(), published_at = COALESCE(published_at, now())
 		FROM unnest($1::uuid[], $2::int[], $3::text[]) AS v(made_id, made_number, made_title)
-		WHERE id = v.made_id RETURNING `+pageColumns, twinIDs, numbers, titles, c.UserID)
+		WHERE id = v.made_id AND status <> 'trashed' RETURNING `+pageColumns, twinIDs, numbers, titles, c.UserID)
 	if err != nil {
 		return nil, err
 	}
 	found, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Page, error) { return scanPage(r) })
 	if err != nil {
 		return nil, err
+	}
+	if len(found) != len(set) {
+		return nil, errTwinGone
 	}
 	byID := map[uuid.UUID]Page{}
 	for _, p := range found {

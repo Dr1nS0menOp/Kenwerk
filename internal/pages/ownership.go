@@ -112,10 +112,7 @@ func verificationOf(ctx context.Context, q db.Querier, p Page) (*Verified, error
 func (s *Service) SetOwner(ctx context.Context, c identity.Caller, id, owner uuid.UUID) (Page, error) {
 	var out Page
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		if _, err := lockPage(ctx, tx, id); err != nil {
+		if _, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit); err != nil {
 			return err
 		}
 		d, err := s.perms.CheckPage(ctx, tx, owner, id, permissions.ActionPageView, uuid.Nil)
@@ -241,10 +238,7 @@ func (s *Service) applyStage(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 func (s *Service) SetStage(ctx context.Context, c identity.Caller, id uuid.UUID, text, color string) (Page, error) {
 	var out Page
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockPage(ctx, tx, id)
+		p, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
 		if err != nil {
 			return err
 		}

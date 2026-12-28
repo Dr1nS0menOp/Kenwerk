@@ -137,7 +137,8 @@ type deadline struct {
 // dueDeadlinesPass acts on up to maxDuePass deadlines whose moment came, each in its own
 // short transaction that locks the page first, as a publish does.
 func (s *Service) dueDeadlinesPass(ctx context.Context) (int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT round_id, stage, page_id FROM review_deadlines WHERE next_at <= now() ORDER BY next_at LIMIT $1`, maxDuePass)
+	rows, err := s.pool.Query(ctx, `SELECT d.round_id, d.stage, d.page_id FROM review_deadlines d
+		JOIN pages p ON p.id = d.page_id AND p.status <> 'trashed' WHERE d.next_at <= now() ORDER BY d.next_at LIMIT $1`, maxDuePass)
 	if err != nil {
 		return 0, err
 	}
@@ -159,11 +160,11 @@ func (s *Service) dueDeadlinesPass(ctx context.Context) (int, error) {
 	return len(list), errors.Join(failed...)
 }
 
-// claimPage locks a page for the job, or answers false when someone else holds it now; the
-// next pass takes it then.
+// claimPage locks a page for the job, or answers false when someone else holds it now or it is in the
+// trash; a pass after that takes it.
 func claimPage(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
 	var got uuid.UUID
-	err := tx.QueryRow(ctx, "SELECT id FROM pages WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED", id).Scan(&got)
+	err := tx.QueryRow(ctx, "SELECT id FROM pages WHERE id = $1 AND status <> 'trashed' FOR NO KEY UPDATE SKIP LOCKED", id).Scan(&got)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -347,6 +348,7 @@ func cannotPass(ctx context.Context, tx pgx.Tx, rc reviewContext) (bool, error) 
 func (s *Service) dropLeavers(ctx context.Context) (int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.page_id FROM workflow_reviewers wr
 		JOIN workflow_rounds r ON r.id = wr.round_id AND r.status = 'open' AND r.review_stage = wr.stage
+		JOIN pages p ON p.id = r.page_id AND p.status <> 'trashed'
 		LEFT JOIN users u ON u.id = wr.user_id
 		WHERE wr.removed_at IS NULL AND (u.id IS NULL OR u.status <> 'active' OR u.type <> 'member') LIMIT $1`, maxDuePass)
 	if err != nil {

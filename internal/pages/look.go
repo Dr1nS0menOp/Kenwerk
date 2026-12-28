@@ -88,10 +88,7 @@ func (s *Service) SetLook(ctx context.Context, c identity.Caller, id uuid.UUID, 
 	}
 	var out Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		if _, err := lockPage(ctx, tx, id); err != nil {
+		if _, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit); err != nil {
 			return err
 		}
 		if look.HeaderAttachmentID != nil {
