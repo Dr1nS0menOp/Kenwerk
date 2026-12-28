@@ -92,15 +92,28 @@ func (s *Service) OpenStored(ctx context.Context, v StoredVersion) (io.ReadSeekC
 	return f, err
 }
 
+// Place is where a write to a file goes.
+type Place string
+
+const (
+	// PlaceNew is a version of its own, announced as an upload.
+	PlaceNew Place = "new"
+	// PlaceSameWork is a version of its own that goes on with work announced before. The module that
+	// writes it records it.
+	PlaceSameWork Place = "same_work"
+	// PlaceOfNewest is the place of the newest version, which keeps its number.
+	PlaceOfNewest Place = "newest"
+)
+
 // VersionHooks are what a module does inside the transaction that adds a version.
 type VersionHooks struct {
 	// Check looks at a received file before the transaction starts; nil takes any.
 	Check FileCheck
 	// Hold takes the locks that come before the one on the file; nil takes none.
 	Hold func(ctx context.Context, tx pgx.Tx) error
-	// Replaces says whether the write takes the place of the current version instead of adding one
-	// after it; nil adds one. It is asked after Allow.
-	Replaces func(ctx context.Context, tx pgx.Tx, current StoredVersion) (bool, error)
+	// Place says where the write goes, seen from the current version; nil is always PlaceNew. It is
+	// asked after Allow.
+	Place func(ctx context.Context, tx pgx.Tx, current StoredVersion) (Place, error)
 	// Allow gets the version that is current while the file is locked, so nothing can come between
 	// its answer and the new version. An error ends the write and nothing of it stays.
 	Allow func(ctx context.Context, tx pgx.Tx, current StoredVersion) error
@@ -144,16 +157,16 @@ func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Call
 	if err != nil {
 		return StoredVersion{}, err
 	}
-	replaces := false
-	if hooks.Replaces != nil {
-		if replaces, err = hooks.Replaces(ctx, tx, before); err != nil {
+	place := PlaceNew
+	if hooks.Place != nil {
+		if place, err = hooks.Place(ctx, tx, before); err != nil {
 			return StoredVersion{}, err
 		}
 	}
-	if replaces {
+	if place == PlaceOfNewest {
 		err = s.replaceNewest(ctx, tx, c, before, in)
 	} else {
-		err = s.addReceived(ctx, tx, c, id, in)
+		err = s.addReceived(ctx, tx, c, id, in, place)
 	}
 	if err != nil {
 		return StoredVersion{}, err
@@ -165,8 +178,9 @@ func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Call
 	return added, hooks.Added(ctx, tx, added)
 }
 
-// addReceived makes a file in storage the next version of one that exists.
-func (s *Service) addReceived(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in incoming) error {
+// addReceived makes a file in storage the next version of one that exists, and announces it unless it
+// goes on with work that was.
+func (s *Service) addReceived(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in incoming, place Place) error {
 	a, err := s.changeable(ctx, tx, c, id)
 	if err != nil {
 		return err
@@ -178,7 +192,11 @@ func (s *Service) addReceived(ctx context.Context, tx pgx.Tx, c identity.Caller,
 		WHERE id = $1 RETURNING current_version`, id).Scan(&a.Version); err != nil {
 		return err
 	}
-	if err := s.addVersion(ctx, tx, c, a, in); err != nil {
+	add := s.addVersion
+	if place == PlaceSameWork {
+		add = s.addVersionUnannounced
+	}
+	if err := add(ctx, tx, c, a, in); err != nil {
 		return err
 	}
 	return s.fileChanged(ctx, tx, c, a.PageID, id)

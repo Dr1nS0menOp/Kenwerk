@@ -67,8 +67,8 @@ func (s *Service) saveHooks(call *Call, in SaveRequest) attachments.VersionHooks
 		Allow: func(ctx context.Context, tx pgx.Tx, current attachments.StoredVersion) error {
 			return s.allowSave(ctx, tx, call, in, current)
 		},
-		Replaces: func(ctx context.Context, tx pgx.Tx, current attachments.StoredVersion) (bool, error) {
-			return s.continuesVersion(ctx, tx, call, current)
+		Place: func(ctx context.Context, tx pgx.Tx, current attachments.StoredVersion) (attachments.Place, error) {
+			return s.placeOf(ctx, tx, call, current)
 		},
 		Added: func(ctx context.Context, tx pgx.Tx, added attachments.StoredVersion) error {
 			if err := noteVersion(ctx, tx, call, added, in.Cause); err != nil {

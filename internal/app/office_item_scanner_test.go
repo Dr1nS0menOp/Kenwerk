@@ -50,6 +50,44 @@ func TestASaveNeverReplacesAVersionTheScannerLetThrough(t *testing.T) {
 	wantServed(w.env, w.owner, w.item+"/file", "one")
 }
 
+// A verdict of the scanner makes the next save a version of its own. That is no new work, so rules and
+// webhooks hear of the sitting once, and it still ends after half an hour (D50, D51).
+func TestASittingIsAnnouncedOnceWhateverTheScannerSays(t *testing.T) {
+	for name, verdict := range map[string]func([]byte) string{"it passes every version": nil, "it rejects every version": rejectAll} {
+		t.Run(name, func(t *testing.T) {
+			w := newScannedItemWorld(t)
+			f := w.openItem(w.owner, map[string]any{})
+			w.clamd.Answer(verdict)
+			audited, heard := w.auditActions("attachment.uploaded"), w.outboxCount("attachment.uploaded")
+			for i, step := range []struct {
+				save      string
+				cause     string
+				minutes   int // that passed since the save before
+				announced int // versions announced so far
+			}{
+				{save: "the first save", cause: automaticSave, announced: 1},
+				{save: "a save after a verdict", cause: automaticSave, minutes: 20, announced: 1},
+				{save: "a save after the next verdict", cause: automaticSave, announced: 1},
+				{save: "a save after half an hour", cause: automaticSave, minutes: 11, announced: 2},
+				{save: "the save at the end", cause: exitSave, announced: 2},
+				{save: "a save after the end", cause: automaticSave, announced: 3},
+			} {
+				w.sql("UPDATE office_versions SET opened_at = opened_at - make_interval(mins => $1)", step.minutes)
+				w.setup.scan()
+				f.saveAs(step.cause, step.save)
+				inAudit, toRules := w.auditActions("attachment.uploaded")-audited, w.outboxCount("attachment.uploaded")-heard
+				if w.versions() != i+2 || inAudit != step.announced || toRules != step.announced {
+					t.Errorf("%s: %d versions, want %d; %d announced in the audit log and %d to rules, want %d",
+						step.save, w.versions(), i+2, inAudit, toRules, step.announced)
+				}
+			}
+			if got := w.auditActions("office.file_saved"); got != 6 {
+				t.Errorf("%d saves are in the audit log, want 6", got)
+			}
+		})
+	}
+}
+
 // The scanner passes a version at the moment a save looks at it. The save waits for that verdict, or it
 // would replace what has just passed.
 func TestASaveThatMeetsTheVerdictOfTheScannerKeepsWhatPassed(t *testing.T) {

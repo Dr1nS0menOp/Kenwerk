@@ -352,8 +352,21 @@ func (s *Service) receive(ctx context.Context, spaceID uuid.UUID, names []string
 	return incoming{key: key, contentType: contentType, size: obj.Size, sha256: obj.SHA256}, nil
 }
 
-// addVersion makes a stored file the next version, with all that goes with it.
+// addVersion makes a stored file the next version, with all that goes with it, and announces it.
 func (s *Service) addVersion(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, in incoming) error {
+	if err := s.addVersionUnannounced(ctx, tx, c, a, in); err != nil {
+		return err
+	}
+	if _, err := audit.Record(ctx, tx, c.Event("attachment.uploaded", "attachment", a.ID.String(), a.SpaceID.String(), map[string]any{
+		"page_id": a.PageID, "filename": a.Filename, "version": a.Version, "size": in.size, "content_type": in.contentType})); err != nil {
+		return err
+	}
+	_, err := outbox.Enqueue(ctx, tx, "attachment.uploaded", map[string]any{"attachment_id": a.ID, "page_id": a.PageID, "space_id": a.SpaceID, "actor_id": c.UserID})
+	return err
+}
+
+// addVersionUnannounced is addVersion without the audit event and the event for rules and webhooks.
+func (s *Service) addVersionUnannounced(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, in incoming) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO attachment_versions (id, attachment_id, number, object_key, sha256, size, content_type, uploaded_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, ids.New(), a.ID, a.Version, in.key, in.sha256, in.size, in.contentType, c.UserID); err != nil {
 		return err
@@ -362,13 +375,6 @@ func (s *Service) addVersion(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 		return err
 	}
 	if err := s.reindexNames(ctx, tx, a.PageID); err != nil {
-		return err
-	}
-	if _, err := audit.Record(ctx, tx, c.Event("attachment.uploaded", "attachment", a.ID.String(), a.SpaceID.String(), map[string]any{
-		"page_id": a.PageID, "filename": a.Filename, "version": a.Version, "size": in.size, "content_type": in.contentType})); err != nil {
-		return err
-	}
-	if _, err := outbox.Enqueue(ctx, tx, "attachment.uploaded", map[string]any{"attachment_id": a.ID, "page_id": a.PageID, "space_id": a.SpaceID, "actor_id": c.UserID}); err != nil {
 		return err
 	}
 	action := eventVersion
@@ -470,7 +476,7 @@ func (s *Service) AddVersion(ctx context.Context, c identity.Caller, id uuid.UUI
 	}
 	var out Attachment
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.addReceived(ctx, tx, c, id, in); err != nil {
+		if err := s.addReceived(ctx, tx, c, id, in, PlaceNew); err != nil {
 			return err
 		}
 		var err error
