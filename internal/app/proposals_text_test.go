@@ -119,8 +119,9 @@ func TestDecidingCostsTheSameForOneProposalAndForMany(t *testing.T) {
 		return lowest
 	}
 	few, many := statements(1), statements(500)
-	t.Logf("a decision takes %d statements", few)
-	if many > few {
-		t.Fatalf("%d statements for one proposal and %d for 500", few, many)
+	// The load budget of the plan of SG6, with the statements of the session, the rights and the transaction.
+	const budget = 34
+	if few > budget || many > few {
+		t.Fatalf("%d statements for one proposal and %d for 500, the budget is %d", few, many, budget)
 	}
 }
