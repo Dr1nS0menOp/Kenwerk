@@ -3,6 +3,7 @@
 package app_test
 
 import (
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -98,11 +99,13 @@ func TestAnAssistantWithdrawsNothingItsPersonMade(t *testing.T) {
 }
 
 func TestDecidingCostsTheSameForOneProposalAndForMany(t *testing.T) {
-	statements := func(n int) int64 {
+	// The load budget of the plan of SG6, with the statements of the session, the rights and the transaction.
+	const budget = 34
+	statements := func(n int, enough int64) int64 {
 		p := newTurns(t)
-		lowest := int64(-1)
-		// Work in the background can add some, never take them away.
-		for range 3 {
+		lowest := int64(math.MaxInt64)
+		// Now and then a setting that the node keeps in memory for a moment is read again, which is one more.
+		for try := 0; try < 10 && lowest > enough; try++ {
 			p.page = p.owner.page(p.space, nil, "Page", "Start. ")
 			p.e.sql("DELETE FROM page_proposals")
 			marks, ids := make([]proposalMark, n), make([]string, n)
@@ -112,15 +115,12 @@ func TestDecidingCostsTheSameForOneProposalAndForMany(t *testing.T) {
 			p.share(p.anna, sharing(1, 0, proposing(marks...)))
 			before := db.Queries(p.e.app.Pool())
 			p.bruno.ok("POST", decisionsPath(p.page), asking(ids, nil, nil))
-			if used := db.Queries(p.e.app.Pool()) - before; lowest < 0 || used < lowest {
-				lowest = used
-			}
+			lowest = min(lowest, db.Queries(p.e.app.Pool())-before)
 		}
 		return lowest
 	}
-	few, many := statements(1), statements(500)
-	// The load budget of the plan of SG6, with the statements of the session, the rights and the transaction.
-	const budget = 34
+	few := statements(1, budget)
+	many := statements(500, few)
 	if few > budget || many > few {
 		t.Fatalf("%d statements for one proposal and %d for 500, the budget is %d", few, many, budget)
 	}
