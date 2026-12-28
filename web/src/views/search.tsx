@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api, type Person, type SearchAnswer, type SearchResult, type Space } from '../api';
-import { useDates } from '../dates';
+import { momentOfDay, useDates } from '../dates';
 import { Link, navigate, useLocation } from '../router';
 import { GuideLink } from '../components/guide-link';
 import { KindMark, TaskMark } from '../components/kind-mark';
@@ -43,11 +43,12 @@ export function searchParamsFor(address: URLSearchParams, now = Date.now()): URL
   if (address.get('titles') === '1') params.set('titles', '1');
   if (address.get('archived') === '1') params.set('archived', '1');
   const preset = DATE_PRESETS[address.get('within') ?? ''];
-  const since = address.get('since');
-  if (preset) params.set('since', new Date(now - preset * MILLISECONDS_PER_DAY).toISOString());
-  else if (since) params.set('since', new Date(since).toISOString());
-  const until = address.get('until');
-  if (until) params.set('until', new Date(until).toISOString());
+  const since = preset
+    ? new Date(now - preset * MILLISECONDS_PER_DAY).toISOString()
+    : momentOfDay(address.get('since') ?? '', 'start');
+  if (since) params.set('since', since);
+  const until = momentOfDay(address.get('until') ?? '', 'end');
+  if (until) params.set('until', until);
   return params;
 }
 
