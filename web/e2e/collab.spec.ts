@@ -1384,6 +1384,7 @@ test.describe('editing together', () => {
             title: 'Earlier title',
             document: { type: 'doc', content },
             also_typed_together: false,
+            unpublished_words: false,
           },
         }),
       );
@@ -1429,6 +1430,7 @@ test.describe('editing together', () => {
                 content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start.' }, ...words] }],
               },
               also_typed_together: false,
+              unpublished_words: false,
             },
           }),
         );
