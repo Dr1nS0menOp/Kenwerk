@@ -169,8 +169,7 @@ run_collab() {
   # A test that fails halfway can leave a timer or a socket, which would keep the process until its limit.
   if (cd "$dir/collab" && timeout 300 node --test --test-force-exit --test-reporter=tap "${args[@]}" >"$dir/out.txt" 2>&1); then
     echo "MISSED  ${names[i]}"
-  elif grep -a -q -E '^# (fail|cancelled) [1-9]' "$dir/out.txt"; then
-    # Node counts a test that ran into its own time limit as cancelled, and not as failed.
+  elif grep -a -q -E '^# fail [1-9]' "$dir/out.txt"; then
     echo "caught  ${names[i]}"
   else
     echo "BROKEN  ${names[i]} (no test failed: $(grep -a -m1 . "$dir/out.txt"))"
