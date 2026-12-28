@@ -31,7 +31,7 @@ var proposalTools = []toolSpec{
 	{name: "get_page_with_proposals", part: features.ExperimentalSuggestMode, description: "Read the text people are working on, as Markdown, twice: without its open proposals and as it would be with all of them accepted, together with the first 100 open proposals. This is not the published page, which get_page reads. Needs the right to edit the page. A long page comes in parts of 200 kB; ask for the next part with part.",
 		routes: []string{"GET /api/v1/pages/{id}/proposals/text", "GET /api/v1/pages/{id}/proposals"}, run: runGetPageWithProposals,
 		args: []arg{pageID(), {name: "part", kind: argNumber, place: inTool, about: "Which part of a long page, from 1."}}},
-	{name: "decide_proposals", part: features.ExperimentalSuggestMode, description: "Accept or reject proposals on a page, by their ids. This always waits for the person's approval in Kenwerk. All of them are decided or none, and nothing is published. Rejecting removes what someone proposed for good. While somebody is editing the page Kenwerk refuses it.",
+	{name: "decide_proposals", part: features.ExperimentalSuggestMode, description: "Accept or reject proposals on a page, by their ids. This always waits for the person's approval in Kenwerk. All of them are decided or none. The result waits in the working text until somebody publishes it, but a live document publishes itself soon after. Rejecting removes what someone proposed for good. While somebody is editing the page Kenwerk refuses it.",
 		routes: []string{"POST /api/v1/pages/{id}/proposals/decisions"}, run: runDecideProposals, destructive: true, args: []arg{pageID(),
 			proposalIDs("accept", "The ids of the proposals to accept."),
 			proposalIDs("reject", "The ids of the proposals to reject."),
