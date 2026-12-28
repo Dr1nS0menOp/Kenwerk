@@ -8,10 +8,12 @@ import (
 	"crypto/sha256"
 	"image"
 	"image/jpeg"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kenwerk/kenwerk/internal/config"
@@ -456,6 +458,34 @@ func TestAPublicLinkShowsOneVersionUntilWithdrawn(t *testing.T) {
 	s.owner.want(204, "DELETE", "/api/v1/pages/"+s.home+"/public-link", nil)
 	if linkFile(s, path, "index.html") != "" {
 		t.Fatal("still there")
+	}
+}
+
+// Two people, or one who clicks twice, may ask for a link at the same moment. Each gets an
+// answer, and one link is left.
+func TestPublicLinksMadeAtTheSameMomentLeaveOne(t *testing.T) {
+	s := siteSetup(t)
+	const askers = 6
+	answers := make([]string, askers)
+	statuses := make([]int, askers)
+	var wg sync.WaitGroup
+	for i := range askers {
+		wg.Go(func() {
+			statuses[i], answers[i] = s.owner.do("PUT", "/api/v1/pages/"+s.home+"/public-link", map[string]any{})
+		})
+	}
+	wg.Wait()
+	for i, status := range statuses {
+		if status != http.StatusOK {
+			t.Errorf("answer %d: %d %s", i, status, answers[i])
+		}
+	}
+	folders, err := os.ReadDir(filepath.Join(s.dir, "links"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(folders) != 1 {
+		t.Fatalf("%d links are open to the world, want 1", len(folders))
 	}
 }
 

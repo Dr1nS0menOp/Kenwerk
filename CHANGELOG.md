@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: faults found by using the application as people do (wave FX46)
+- Two people who made a public link of one page at the same moment, or one who clicked twice, could get an error. Now each gets an answer, and the last link stays
+- Upgrade impact: none
+
 ### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
 - On a site with https, a browser now takes the short-lived cookie of a login or a signature through the identity provider only from Kenwerk's own address. A site without https works as before
 - Upgrade impact: someone who is on the page of the identity provider during the upgrade, to log in or to sign, has to start that login or signature again. While nodes of the previous release still run beside new ones, a login or signature that starts on one kind and comes back to the other has to be started again too. Nobody who is logged in is logged out
