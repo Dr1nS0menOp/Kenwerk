@@ -163,7 +163,8 @@ func (s *Service) goLive(ctx context.Context, c identity.Caller, id uuid.UUID, n
 }
 
 // stillCurrent says whether nothing newer than a build is live. A withdrawal removes the
-// record of every other build, so a build that began before it has none.
+// record of every other build, and going back to an earlier build ends those that are being
+// made, so a build that began before either does not count.
 func stillCurrent(ctx context.Context, tx pgx.Tx, v Site, number int) (bool, error) {
 	var building bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public_site_builds WHERE site_id = $1 AND number = $2 AND state = 'building')`,
