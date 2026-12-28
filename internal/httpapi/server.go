@@ -179,7 +179,7 @@ type Server struct {
 	handler    http.Handler
 	cookieName string
 	// flowCookie binds a login through the identity provider to the browser that started it.
-	flowCookie string
+	flowCookie, flowCookiePath string
 	// nextcloudCookie binds a round trip through Nextcloud's sign-in to the browser that started it.
 	nextcloudCookie string
 	loginByIP       *limiter
@@ -254,6 +254,7 @@ func New(d Deps) (*Server, error) {
 		deps:             d,
 		cookieName:       "kenwerk_session",
 		flowCookie:       oidcCookie,
+		flowCookiePath:   "/api/v1/auth/oidc",
 		nextcloudCookie:  nextcloudCookie,
 		loginByIP:        newLimiter(loginTriesPerAddress, loginWindow),
 		loginByAcc:       newLimiter(loginTriesPerAccountAtAddress, loginWindow),
@@ -292,12 +293,9 @@ func New(d Deps) (*Server, error) {
 		// The __Host- prefix makes browsers refuse the cookie unless it is
 		// Secure, has Path=/ and no Domain, which blocks subdomain overrides.
 		s.cookieName = "__Host-kenwerk_session"
-		// The flow cookie has a path of its own, so __Host- does not fit; __Secure- still
-		// makes a browser take it only from a secure page (SEC-153).
-		s.flowCookie = "__Secure-" + oidcCookie
-		// The Nextcloud flow cookie lives at the root so it can take __Host-: a neighbouring site
-		// could set a __Secure- cookie for this host, and so put its own round trip in a browser
-		// (spec 127, D54).
+		// The flow cookies live at the root so they can take __Host- too: a browser then takes
+		// them only from this host (SEC-153; spec 127, D54).
+		s.flowCookie, s.flowCookiePath = "__Host-"+oidcCookie, "/"
 		s.nextcloudCookie = "__Host-" + nextcloudCookie
 	}
 	s.router = newRouter(s.enforce, routeScopes)
