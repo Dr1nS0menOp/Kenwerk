@@ -536,6 +536,11 @@ func (s *Server) handlePageGet(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	if d.Kind == pages.KindWhiteboard {
+		// The drawing has a route of its own, which gives the latest save; here it would be that of the
+		// last version, and up to 5 MiB nobody asked for (spec 128, D104).
+		d.Document = nil
+	}
 	writeJSON(w, http.StatusOK, d)
 }
 

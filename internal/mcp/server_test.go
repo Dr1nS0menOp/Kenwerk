@@ -86,6 +86,16 @@ func callTool(t *testing.T, cs *sdk.ClientSession, name string, arguments map[st
 	return text.String(), res.IsError
 }
 
+func TestAWhiteboardReadAsAPageNamesTheToolThatReadsIt(t *testing.T) {
+	api := &fakeAPI{answer: func(Request) Response {
+		return jsonAnswer(200, `{"id":"`+pageID1+`","title":"Ideas","kind":"whiteboard","current_version":3}`)
+	}}
+	text, failed := callTool(t, connect(t, api, everyScope), "get_page", map[string]any{"page_id": pageID1})
+	if failed || !strings.Contains(text, "read_whiteboard") {
+		t.Fatalf("%v %s", failed, text)
+	}
+}
+
 func TestAPageComesAsMarkdownMarkedAsDataWrittenByPeople(t *testing.T) {
 	api := &fakeAPI{answer: aPage}
 	text, failed := callTool(t, connect(t, api, everyScope), "get_page", map[string]any{"page_id": pageID1})

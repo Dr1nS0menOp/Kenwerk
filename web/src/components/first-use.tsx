@@ -86,7 +86,8 @@ export function WelcomePage() {
       <h2>
         <Link href={pagePath(page.data.id)}>{pageTitle(t, page.data.title)}</Link>
       </h2>
-      <DocumentView document={page.data.document} plain />
+      {/* A whiteboard has no text to show here; the title leads to it. */}
+      {page.data.kind !== 'whiteboard' && <DocumentView document={page.data.document} plain />}
     </section>
   );
 }
