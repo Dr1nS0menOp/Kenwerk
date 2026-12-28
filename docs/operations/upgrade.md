@@ -83,10 +83,10 @@ While it waits:
 
 - every page in the browser shows "Waiting before an upgrade", with the kind of problem and the commands that fix it, but no figures or dates, since anyone can open it;
 - `/readyz` answers 503 with the kinds of problem, so a load balancer sends nobody, and `/livez` answers 200;
-- `docker compose ps` shows it running and unhealthy, and `docker inspect` shows the reason in its health log;
+- `docker compose ps` shows it running and, after its first three minutes, unhealthy, and `docker inspect` shows the reason in its health log;
 - it touches nothing in the database.
 
-Once the cause is fixed it migrates by itself within a minute. `docker compose kill -s HUP kenwerk` makes it check at once; `scripts/backup.sh` does that after a backup. Releases before spec 054 exited instead, and Compose restarted them in a loop.
+Once the cause is fixed it migrates by itself within a minute. `docker compose kill -s HUP kenwerk` makes it check at once; `scripts/backup.sh` does that after a backup, when the node shows as unhealthy. Releases before spec 054 exited instead, and Compose restarted them in a loop.
 
 | Check | Refuses when |
 |---|---|
