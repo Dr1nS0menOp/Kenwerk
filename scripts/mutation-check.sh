@@ -8680,7 +8680,7 @@ mutate "an office document moves into a controlled space" internal/pages/office.
 mutate "an office document is made without an editor" internal/officedocs/items.go \
   's.replace("if !s.HasEngine() {", "if false {")' $app -run '^TestMakingAnOfficeDocumentTakesTheRightAFreeSpaceAndAnEditor$'
 mutate "the file of an office document is changed without the right" internal/officedocs/items.go \
-  's.replace("return item, newest, s.requireChange(ctx, s.pool, c, pageID)", "return item, newest, nil").replace("if err := s.requireChange(ctx, tx, c, item.ID); err != nil {", "if err := s.requireChange(ctx, tx, c, item.ID); err != nil \x26\x26 false {")' $app -run '^TestOnlyWhoMayEditChangesTheFileOfAnOfficeDocument$'
+  's.replace("return item, newest, s.requireChange(ctx, s.pool, c, pageID)", "return item, newest, nil").replace("if err := s.requireChange(ctx, tx, c, item.ID); err != nil {", "if err := s.requireChange(ctx, tx, c, item.ID); err != nil \x26\x26 false {")' $app -run '^TestChangingTheFileOfAnOfficeDocumentTakesBothRights$'
 mutate "a restore goes over what people are typing" internal/officedocs/items.go \
   's.replace("\t\t\treturn refuseInUse(ctx, tx, item.AttachmentID)\n", "\t\t\treturn nil\n")' $app -run '^(TestAnUploadAndARestoreWaitForNobodyWhilePeopleEdit|TestAnUploadIsRefusedWhenSomeoneStartsToEditDuringIt)$'
 mutate "a file is not what its name says" internal/officedocs/items.go \
@@ -8707,8 +8707,10 @@ mutate "a sitting lasts for ever" internal/officedocs/versions.go \
   's.replace("sittingLasts = 30 * time.Minute", "sittingLasts = 30 * time.Hour")' $app -run '^TestASittingEndsByItself$'
 mutate "the next sitting goes into the version of the one before" internal/officedocs/tokens.go \
   's.replace("[]string{dropLeftLockSQL, finishLeftSQL}", "[]string{dropLeftLockSQL}")' $app -run '^TestASittingEndsByItself$'
+# Opening a file in a new session finishes the version of the one before, and a save also looks at the
+# session of that version. Either is enough here, so both go.
 mutate "a new session goes into the version of the one before" internal/officedocs/versions.go \
-  's.replace("attachment_id = $1 AND file_id = $3 AND NOT finished", "attachment_id = $1 AND $3::uuid IS NOT NULL AND NOT finished")' $app -run '^TestASittingEndsByItself$'
+  's.replace("attachment_id = $1 AND file_id = $3 AND NOT finished", "attachment_id = $1 AND $3::uuid IS NOT NULL AND NOT finished").replace("t.attachment_id = $1 AND t.file_id = $2 AND t.mode", "t.attachment_id = $1 AND $2::uuid IS NOT NULL AND t.mode")' $app -run '^TestASittingEndsByItself$'
 mutate "a verdict of the scanner announces the next save" internal/officedocs/versions.go \
   's.replace("return attachments.PlaceSameWork, err", "return attachments.PlaceNew, err")' $app -run '^TestASittingIsAnnouncedOnceWhateverTheScannerSays$'
 mutate "a sitting with the scanner on never ends" internal/officedocs/versions.go \
@@ -8782,8 +8784,9 @@ mutate "the pass over the texts loses the words of an office document" internal/
   's.replace("if officeWords != nil {", "if false \x26\x26 officeWords != nil {")' $app -run '^TestThePassOverTheTextsKeepsTheWordsOfOfficeDocuments$'
 mutate "a save takes the page after the file" internal/attachments/office.go \
   's.replace("\tif hooks.Hold != nil {", "\tif false \x26\x26 hooks.Hold != nil {")' $app -run '^TestASaveNeverLocksItselfAgainstWhatElseHappensToTheItem$'
+# The test makes its files as large as the limit, so the limit itself stays and its use goes too far.
 mutate "an archive is read without a limit" internal/officefile/words.go \
-  's.replace("maxUnpackedBytes int64 = 50 \x3c\x3c 20", "maxUnpackedBytes int64 = 1 \x3c\x3c 40")' $officefiles
+  's.replace("N: r.budget + 1}", "N: 4 * maxUnpackedBytes}")' $officefiles -run '^TestAFileThatUnpacksToTooMuchIsNotReadToItsEnd$'
 mutate "a saved block holds a board" internal/savedblocks/savedblocks.go \
   's.replace("document.NormalizeText(raw)", "document.Normalize(raw)")' $app -run '^(TestAWhiteboardChangesOnlyThroughItsOwnSavesAndOnlyItHoldsABoard)$'
 mutate "a board of any size is read" internal/document/board.go \

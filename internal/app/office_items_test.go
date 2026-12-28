@@ -141,6 +141,9 @@ func TestWhileOfficeDocumentsAreOffNothingOfThemExists(t *testing.T) {
 	w := newOfficeItemWorld(t)
 	w.turnOfficeOff()
 	w.owner.wantFile(http.StatusNotFound, "POST", officeItemsPath(w.space, "title", "New", "format", "text"), "")
+	// A wrong request and a person without the right would be told something else if the part were on.
+	w.owner.wantFile(http.StatusNotFound, "POST", officeItemsPath(w.space, "title", "New", "format", "drawing"), "")
+	w.viewer.wantFile(http.StatusNotFound, "POST", officeItemsPath(w.space, "title", "New", "format", "text"), "")
 	for _, call := range [][2]string{{"GET", ""}, {"GET", "/file"}, {"PUT", "/file?filename=a.docx"}, {"GET", "/text"}, {"GET", "/versions"},
 		{"POST", "/versions/1/restore"}, {"POST", "/session"}, {"DELETE", "/session"}} {
 		w.owner.want(http.StatusNotFound, call[0], w.item+call[1], map[string]any{})
