@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: faults found by using the application as people do (wave FX46)
+- Two people who made a public link of one page at the same moment, or one who clicked twice, could get an error. Now each gets an answer, and the last link stays
+- Upgrade impact: none
+
 ### Whiteboards can be changed through the API and MCP (spec 128, wave WB2)
 - The experimental part Whiteboards gets its lock, saves and versions. One person edits a board at a time; someone else who may edit can take over, and what was saved until then is kept as a version. The screen for drawing comes with the next wave
 - Readers see each save at once. The saves of one editing session become one version, and a long session makes one every half hour
