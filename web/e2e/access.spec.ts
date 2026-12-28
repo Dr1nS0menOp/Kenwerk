@@ -161,6 +161,24 @@ test('a comment one person typed is not posted by the next', async ({ page, brow
   expect(await comments.text()).not.toContain('Words of the first person');
 });
 
+for (const [way, comeBack] of Object.entries({
+  'is shown again': () => document.dispatchEvent(new Event('visibilitychange')),
+  'comes back after Back': () =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+})) {
+  test(`a tab that ${way} asks at once who is signed in`, async ({ page, browser }) => {
+    const { email } = await sharedPage(page, browser, '');
+    await expect(page.getByRole('heading', { name: 'Shared page' })).toBeVisible();
+    const other = await page.context().newPage();
+    await login(other, email);
+    await other.close();
+    await page.evaluate(comeBack);
+    // Well before the next pulse, which would notice it too.
+    await expect(page.getByRole('dialog', { name: CHANGED })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole('heading', { name: 'Shared page' })).toHaveCount(0);
+  });
+}
+
 test('signing in again as the same person in a second tab changes nothing in the first', async ({
   page,
   browser,
