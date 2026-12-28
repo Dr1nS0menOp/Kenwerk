@@ -35,6 +35,7 @@ The next landing puts each right, and so does starting the run of the newest com
 Moving `main` to the newest commit that has all three images, from whichever run, was left out: an
 image is pushed before it is checked, and one wrong "not found" of the registry would turn `main`
 back.
+
 ## Not proven before it is on main
 
 The push to ghcr.io and its rights, the signature and the attestation, and the time on GitHub.
