@@ -814,7 +814,7 @@ func ParseDrawingURL(address string, public *url.URL) (*url.URL, error) {
 	if err != nil {
 		return nil, errors.New("must look like https://draw.example.com (no path, query or credentials)")
 	}
-	if public != nil && strings.EqualFold(u.Scheme, public.Scheme) && u.Host == withoutUsualPort(u.Scheme, public.Host) {
+	if public != nil && strings.EqualFold(u.Scheme, public.Scheme) && u.Host == WithoutUsualPort(u.Scheme, public.Host) {
 		return nil, errors.New("must be another origin than PUBLIC_URL")
 	}
 	return u, nil

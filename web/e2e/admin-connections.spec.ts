@@ -70,7 +70,7 @@ const lockedConnections = {
     ...origin({ setting: 'KENWERK_PDF_URL', source: 'file, line 7' }),
   },
   office: { converter: 'collabora', url: '', password_set: false, ...origin(null) },
-  drawing: { url: '', ...origin(null) },
+  drawing: { url: '', problem: '', ...origin(null) },
   metrics: { token_set: false, ...origin(null) },
   updated_at: null,
 };
@@ -187,6 +187,20 @@ test('what the environment sets shows locked, and the rest stays open', async ({
   } finally {
     await keeper.close();
   }
+});
+
+test('a saved address of the drawing service that is not used says why', async ({ page }) => {
+  const problem = 'The address of the drawing service must be another origin than PUBLIC_URL.';
+  const drawing = { url: 'https://wiki.example.com', problem, source: 'database', locked: null };
+  await login(page, ADMIN.email, ADMIN.password);
+  const answer = { ...lockedConnections, drawing };
+  await page.route(`**${CONNECTIONS}`, (route) => route.fulfill({ json: answer }));
+  await page.goto('/admin/settings');
+  const service = part(page, 'Drawing service');
+  const notice = service.getByRole('status').filter({ hasText: 'The saved address is not used' });
+  await expect(notice).toContainText(problem);
+  await expect(field(service, 'Address')).toHaveValue('https://wiki.example.com');
+  await checkAccessibility(page);
 });
 
 test('a name the environment sets shows locked in Look', async ({ page }) => {
