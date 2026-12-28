@@ -2202,6 +2202,16 @@ mutate_web "a drawing that arrived is offered as not saved" src/components/white
   's.replace(".filter((copy) => copy.drawing === stored)", ".filter(() => false)")' src/components/whiteboard/board-copy.test.ts
 mutate_web "a frame that was sent nothing says that it shows a drawing" src/components/whiteboard/messages.ts \
   's.replace("state.isLoadAsked ? { kind: \x27loaded\x27 } : null", "{ kind: \x27loaded\x27 }")' src/components/whiteboard/messages.test.ts
+mutate_web "a frame counts as loaded before it shows the new drawing" src/components/whiteboard/frame-talk.ts \
+  's.replace("isLoadAsked: true, isLoaded: false }", "isLoadAsked: true }")' src/components/whiteboard/frame-talk.test.ts
+mutate_web "a frame counts as loaded from the start" src/components/whiteboard/frame-talk.ts \
+  's.replace("isLoaded: false, isExportAsked: false }", "isLoaded: true, isExportAsked: false }")' src/components/whiteboard/frame-talk.test.ts
+mutate_web "the frame gives an SVG before it was asked" src/components/whiteboard/frame-talk.ts \
+  's.replace("isLoaded: false, isExportAsked: false }", "isLoaded: false, isExportAsked: true }")' src/components/whiteboard/frame-talk.test.ts
+mutate "a whiteboard without a version of its drawing cannot be opened" internal/pages/whiteboard.go \
+  's.replace("v.created_at, c.created_at)", "v.created_at)")' $app -run '^TestAWhiteboardOpensWhenOnlyRenamesOfItAreLeftInHistory$'
+mutate "the lock tells the time of the save that readers see" internal/pages/whiteboard_save.go \
+  's.replace("COALESCE(w.save_number, 0), w.latest_saved_at,", "COALESCE(w.save_number, 0), COALESCE(w.clean_saved_at, w.latest_saved_at),")' $app -run '^TestWhoTakesTheLockAgainHearsOfASaveThatWaitsForThePictureInIt$'
 mutate_web "a picture of any size is taken from the drawing frame" src/components/whiteboard/messages.ts \
   's.replace(" || data.length > MAX_SVG_CHARACTERS", "")' src/components/whiteboard/messages.test.ts
 mutate_web "a frame that went to another site is still heard" src/components/frame-messages.ts \

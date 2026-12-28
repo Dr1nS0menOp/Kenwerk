@@ -150,14 +150,16 @@ func (s *Service) readableWhiteboard(ctx context.Context, c identity.Caller, id 
 // asks for it again and again (spec 128, D101). It holds when the drawing that readers see was
 // saved, and by whom: a rename makes a version too, but saves no drawing. A screen compares the time
 // to learn of a newer save, so it stays the same when a version is made of that save (spec 128,
-// 7.5). A lease that ran out holds nothing.
+// 7.5). When an administrator removed every version of the drawing, only renames are left, and the
+// current one stands in. A lease that ran out holds nothing.
 const boardInfoSQL = `SELECT p.id, p.title, p.space_id, p.parent_id, p.current_version,
-		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, v.created_at),
-		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END, v.author_id),
+		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, v.created_at, c.created_at),
+		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END, v.author_id, c.author_id),
 		l.user_id, COALESCE(h.display_name, ''), l.taken_at, l.last_save_at
 	FROM pages p
-	CROSS JOIN LATERAL (SELECT created_at, author_id FROM page_versions
-		WHERE page_id = p.id AND NOT title_only ORDER BY number DESC LIMIT 1) v
+	JOIN page_versions c ON c.page_id = p.id AND c.number = p.current_version
+	LEFT JOIN LATERAL (SELECT created_at, author_id FROM page_versions
+		WHERE page_id = p.id AND NOT title_only ORDER BY number DESC LIMIT 1) v ON true
 	LEFT JOIN whiteboard_working w ON w.page_id = p.id
 	LEFT JOIN whiteboard_locks l ON l.page_id = p.id AND l.expires_at > clock_timestamp()
 	LEFT JOIN users h ON h.id = l.user_id
