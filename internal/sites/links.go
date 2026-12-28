@@ -28,6 +28,8 @@ import (
 const (
 	linksFolder = "links"
 	tokenBytes  = 16 // 128 random bits (PRM-099)
+	// recheckTimeout bounds the check of a link after it is stored.
+	recheckTimeout = 10 * time.Second
 )
 
 // Link is a single public page.
@@ -120,31 +122,22 @@ func (s *Service) linkFolder(token string) string {
 	return filepath.Join(s.options.PublishDir, linksFolder, token)
 }
 
-// requireLinkable gives the space of a page that this person may make a public link of.
-func (s *Service) requireLinkable(ctx context.Context, c identity.Caller, pageID uuid.UUID) (uuid.UUID, error) {
-	spaceID, err := s.requirePublisher(ctx, s.pool, c, pageID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if err := s.requireLinks(ctx); err != nil {
-		return uuid.Nil, err
-	}
-	allowed, err := s.mayBePublic(ctx, s.pool, spaceID, []uuid.UUID{pageID})
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if !allowed[pageID] {
-		return uuid.Nil, errPageNotPublic()
-	}
-	return spaceID, nil
-}
-
 // MakeLink builds one page as a static page under an unguessable address. It shows
 // this version: a later publish does not reach it until the person says so (G16).
 func (s *Service) MakeLink(ctx context.Context, c identity.Caller, pageID uuid.UUID) (Link, error) {
-	spaceID, err := s.requireLinkable(ctx, c, pageID)
+	spaceID, err := s.requirePublisher(ctx, s.pool, c, pageID)
 	if err != nil {
 		return Link{}, err
+	}
+	if err := s.requireLinks(ctx); err != nil {
+		return Link{}, err
+	}
+	allowed, err := s.mayBePublic(ctx, s.pool, spaceID, []uuid.UUID{pageID})
+	if err != nil {
+		return Link{}, err
+	}
+	if !allowed[pageID] {
+		return Link{}, errPageNotPublic()
 	}
 	token, err := newToken()
 	if err != nil {
@@ -155,34 +148,39 @@ func (s *Service) MakeLink(ctx context.Context, c identity.Caller, pageID uuid.U
 		_ = os.RemoveAll(s.linkFolder(token))
 		return Link{}, err
 	}
-	if err := s.storeLink(ctx, c, liveLinkRow{page: pageID, version: version, space: spaceID}, token); err != nil {
-		_ = os.RemoveAll(s.linkFolder(token))
-		return Link{}, err
-	}
-	link, err := scanLink(s.pool.QueryRow(ctx, linkSelect+` AND l.page_id = $1`, pageID))
-	link.Path = linkPath(token)
-	return link, err
-}
-
-// storeLink records a link whose page was built, in place of the one the page had.
-func (s *Service) storeLink(ctx context.Context, c identity.Caller, l liveLinkRow, token string) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// One after the other: a page has one live link, and the last one asked for stays.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('public_link:' || $1::text, 0))", l.page); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('public_link:' || $1::text, 0))", pageID); err != nil {
 			return err
 		}
-		if err := s.closeLinks(ctx, tx, l.page); err != nil {
+		if err := s.closeLinks(ctx, tx, pageID); err != nil {
 			return err
 		}
 		// The address goes into token as well, only for the previous release, which reads it while
 		// both run and after a rollback. This release never reads it; the next one stops writing
 		// it, and a contract migration after that empties the column (migration 0089).
 		if _, err := tx.Exec(ctx, `INSERT INTO public_links (id, page_id, version, token, token_hash, created_by) VALUES ($1, $2, $3, $4, $5, $6)`,
-			ids.New(), l.page, l.version, token, hashOfToken(token), c.UserID); err != nil {
+			ids.New(), pageID, version, token, hashOfToken(token), c.UserID); err != nil {
 			return err
 		}
-		return recordLink(ctx, tx, c, "public_link.created", l.page, l.space, l.version)
+		return recordLink(ctx, tx, c, "public_link.created", pageID, spaceID, version)
 	})
+	if err != nil {
+		_ = os.RemoveAll(s.linkFolder(token))
+		return Link{}, err
+	}
+	// The page may have closed while the link was built, and the event of that found no link yet.
+	// Now that the link is stored, either this sees it, or the event of a later change does.
+	withdrawn, err := s.recheckLink(ctx, liveLinkRow{page: pageID, version: version, space: spaceID})
+	if err != nil {
+		return Link{}, err
+	}
+	if withdrawn {
+		return Link{}, errPageNotPublic()
+	}
+	link, err := scanLink(s.pool.QueryRow(ctx, linkSelect+` AND l.page_id = $1`, pageID))
+	link.Path = linkPath(token)
+	return link, err
 }
 
 func errPageNotPublic() error {
@@ -271,6 +269,37 @@ type liveLinkRow struct {
 	space   uuid.UUID
 }
 
+// recheckLink holds a link that was just stored to the rule. It goes on when the person who
+// asked is gone: the link is there by now.
+func (s *Service) recheckLink(ctx context.Context, l liveLinkRow) (withdrawn bool, err error) {
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), recheckTimeout)
+	defer cancel()
+	return s.enforceLink(finish, l)
+}
+
+// enforceLink withdraws a link whose page or version may no longer be public. When that
+// fails the link stays on record, so the next Enforce finds it.
+func (s *Service) enforceLink(ctx context.Context, l liveLinkRow) (withdrawn bool, err error) {
+	allowed, err := s.mayBePublic(ctx, s.pool, l.space, []uuid.UUID{l.page})
+	if err != nil {
+		return false, err
+	}
+	gone, err := s.versionsGone(ctx, map[uuid.UUID]int{l.page: l.version})
+	if err != nil {
+		return false, err
+	}
+	if allowed[l.page] && !gone {
+		return false, nil
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.closeLinks(ctx, tx, l.page); err != nil {
+			return err
+		}
+		return recordLink(ctx, tx, system(), "public_link.withdrawn", l.page, l.space, l.version)
+	})
+	return err == nil, err
+}
+
 // enforceLinks withdraws every link whose page or version may no longer be public.
 func (s *Service) enforceLinks(ctx context.Context) error {
 	rows, err := s.pool.Query(ctx, `SELECT l.page_id, l.version, p.space_id FROM public_links l JOIN pages p ON p.id = l.page_id WHERE l.withdrawn_at IS NULL`)
@@ -286,23 +315,7 @@ func (s *Service) enforceLinks(ctx context.Context) error {
 		return err
 	}
 	for _, l := range list {
-		allowed, err := s.mayBePublic(ctx, s.pool, l.space, []uuid.UUID{l.page})
-		if err != nil {
-			return err
-		}
-		gone, err := s.versionsGone(ctx, map[uuid.UUID]int{l.page: l.version})
-		if err != nil {
-			return err
-		}
-		if allowed[l.page] && !gone {
-			continue
-		}
-		if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			if err := s.closeLinks(ctx, tx, l.page); err != nil {
-				return err
-			}
-			return recordLink(ctx, tx, system(), "public_link.withdrawn", l.page, l.space, l.version)
-		}); err != nil {
+		if _, err := s.enforceLink(ctx, l); err != nil {
 			return err
 		}
 	}

@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### A public link is checked again once it is stored (wave FX47)
+- When a page closes while its public link is being made, the link is not made, and the dialog says that the page has a restriction or is not published
+- Upgrade impact: none
+
 ### New: draw on a whiteboard (spec 128, wave WB3)
 - With the experimental part Whiteboards on, **Whiteboard** is in the create menus, and **Edit** opens a board to draw on in draw.io: notes, shapes, arrows and text. What you draw is saved by itself; **Done** saves the last of it and lets the next person draw
 - One person draws at a time. Someone else sees who that is and can take over. Readers see the last save, and choose **Show latest** when there is a newer one
