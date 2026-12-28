@@ -9741,21 +9741,29 @@ mutate_web "a save asked for after the next person signed in counts as theirs" s
 mutate_web "a refused save stops every save after it" src/save-queue.ts \
   's.replace("answer.then(done, done)", "answer.then(done)")' src/save-queue.test.ts
 mutate_web "an older save takes the copy of a newer text away" src/kept-copy.ts \
-  's.replace("if (stored === kept || wordsOf(stored) === wordsOf(kept)) ", "")' src/kept-copy.test.ts
+  's.replace("(stored) => isSameText(stored, kept)", "() => true")' src/kept-copy.test.ts
 mutate_web "a copy made again of the same text is offered back" src/kept-copy.ts \
-  's.replace(" || wordsOf(stored) === wordsOf(kept)", "")' src/kept-copy.test.ts
+  's.replace("return wordsOf(one) === wordsOf(other);", "return false;")' src/kept-copy.test.ts
 mutate_web "a publish that waits keeps no copy of its text" src/views/draft-saver.ts \
   's.replace("if (this.requests.isBusy) this.ports.keep();", "")' src/views/draft-saver.test.ts
 mutate_web "what was typed while a publish waited is not kept" src/views/draft-saver.ts \
-  's.replace("copy = this.ports.keep();", "")' src/views/draft-saver.test.ts
+  's.replace("const copy = this.ports.keep();", "const copy = null;")' src/views/draft-saver.test.ts
 mutate_web "a failed save is told while a newer one waits" src/views/draft-saver.ts \
-  's.replace("if (this.requests.isBusy) return false;", "")' src/views/draft-saver.test.ts
+  's.replace("if (this.withText > 0) return false;", "")' src/views/draft-saver.test.ts
 mutate_web "Close does not wait for the saves under way" src/views/draft-saver.ts \
   's.replace("await this.requests.idle();", "")' src/views/draft-saver.test.ts
 mutate_web "Close answers for a failed save while a newer one waits" src/views/draft-saver.ts \
-  's.replace("return this.requests.isBusy ? this.saveNow() : false;", "return false;")' src/views/draft-saver.test.ts
+  's.replace("return this.withText > 0 ? this.saveNow() : false;", "return false;")' src/views/draft-saver.test.ts
 mutate_web "a refused request counts the text as saved" src/views/draft-saver.ts \
-  's.replace("this.isChanged = true;\n      throw failure;", "throw failure;")' src/views/draft-saver.test.ts
+  's.replace("          this.isChanged = true;\n", "")' src/views/draft-saver.test.ts
+mutate_web "what the queue refused to send counts as saved" src/views/draft-saver.ts \
+  's.replace("if (!hadTurn) this.isChanged = true;", "")' src/views/draft-saver.test.ts
+mutate_web "an editor opens between a refused publish and the save after it" src/views/draft-saver.ts \
+  's.replace("          onRefused?.();\n", "").replace("if (!hadTurn) this.isChanged = true;", "if (!hadTurn) this.isChanged = true;\n      else setTimeout(() => onRefused?.());")' src/views/draft-saver.test.ts
+mutate_web "a save of a shared text counts as one of a private draft" src/views/draft-saver.ts \
+  's.replace("if (!this.isChanged || !send) return true;", "if (!this.isChanged) return true;").replace("sendWithText(send)", "sendWithText(send ?? (() => Promise.resolve()))")' src/views/draft-saver.test.ts
+mutate_web "the text being typed takes the place of one still offered" src/kept-copy.ts \
+  's.replace("stored !== null \x26\x26 stored !== own", "false \x26\x26 stored !== own")' src/kept-copy.test.ts
 mutate_web "every editor of a draft has a queue of its own" src/save-queue.ts \
   's.replace("queues.set(draft, queue);", "")' src/save-queue.test.ts
 mutate_web "an editor opens before a save asked for meanwhile" src/save-queue.ts \

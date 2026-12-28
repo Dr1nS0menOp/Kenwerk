@@ -10,7 +10,8 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Close and scheduling a publish now wait until your newest words are saved, and Close asks when they could not be. A draft that could not be discarded says so and is saved again
 - Opening a page again while its editor is still saving your last words now waits for them, so an older text no longer takes the place of a newer one
 - When the browser has no room to keep a copy of your text, the draft is still saved and you are told. Before, saving stopped without a word
-- A save that fails after you left the editor now always says so
+- A save that fails after you left the editor now says so
+- A text that the editor offers to put back stays until you put it back or throw it away. Before, typing on or pressing Ctrl+S could remove it, also on a page that is now edited together
 - Upgrade impact: none
 
 ### New: a setting for the image of the service for editing together
