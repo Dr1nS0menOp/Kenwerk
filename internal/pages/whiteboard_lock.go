@@ -43,11 +43,15 @@ type WhiteboardHolder struct {
 // WhiteboardSession is what the person who takes the lock gets, told once: the token that every
 // save needs, and the board as it was last saved, also when that save still waits for a picture.
 type WhiteboardSession struct {
-	Token     string           `json:"token"`
-	ExpiresAt time.Time        `json:"expires_at"`
-	Version   int              `json:"version"`
-	Diagram   string           `json:"diagram"`
-	Pictures  []WaitingPicture `json:"pictures"`
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Version   int       `json:"version"`
+	// SavedAt is what the answer to the latest save gave as its time, whoever saved, or empty when
+	// no save is known. Someone who takes a lock again compares the two to learn whether the board
+	// changed meanwhile (spec 128, D103).
+	SavedAt  *time.Time       `json:"saved_at"`
+	Diagram  string           `json:"diagram"`
+	Pictures []WaitingPicture `json:"pictures"`
 }
 
 // WhiteboardLease is the answer to a renewal. Pictures are those the latest save waits for.
@@ -123,7 +127,7 @@ func startBoardSession(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page
 	if err != nil {
 		return out, err
 	}
-	out.Diagram = latest.drawing
+	out.Diagram, out.SavedAt = latest.drawing, latest.savedAt
 	out.Pictures, err = settlePictures(ctx, tx, p.ID)
 	return out, err
 }

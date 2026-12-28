@@ -67,6 +67,16 @@ func (s *Service) requireWhiteboardService(ctx context.Context, q db.Querier, sp
 	return s.requireWhiteboardIn(ctx, q, spaceID)
 }
 
+// WhiteboardOffered reports whether a whiteboard can be made in a space, apart from a permission.
+// Without a drawing service it asks nothing.
+func (s *Service) WhiteboardOffered(ctx context.Context, spaceID uuid.UUID) (bool, error) {
+	err := s.requireWhiteboardService(ctx, s.pool, spaceID)
+	if _, refused := apperr.As(err); refused {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // refuseControlOf keeps a whiteboard (spec 128, D65) and an office item (spec 126, D47) out of
 // document control.
 func refuseControlOf(ctx context.Context, q db.Querier, pageID uuid.UUID) error {
@@ -112,13 +122,18 @@ type Whiteboard struct {
 	Lock *WhiteboardHolder `json:"lock"`
 }
 
+// mayReadBoard asks for the part and the right to view.
+func (s *Service) mayReadBoard(ctx context.Context, c identity.Caller, id uuid.UUID) error {
+	if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {
+		return err
+	}
+	return s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil)
+}
+
 // readableWhiteboard is the page of a board the person may view. A page of another kind is
 // not found here.
 func (s *Service) readableWhiteboard(ctx context.Context, c identity.Caller, id uuid.UUID) (Page, error) {
-	if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {
-		return Page{}, err
-	}
-	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
+	if err := s.mayReadBoard(ctx, c, id); err != nil {
 		return Page{}, err
 	}
 	p, err := load(ctx, s.pool, id)
@@ -131,30 +146,42 @@ func (s *Service) readableWhiteboard(ctx context.Context, c identity.Caller, id 
 	return p, nil
 }
 
-// readersSaveSQL is when the drawing that readers see was saved, and by whom. A rename makes a
-// version too, but saves no drawing. A screen compares the time to learn of a newer save, so it
-// stays the same when a version is made of that save (spec 128, 7.5). The number of the version is
-// read with it, so the two belong together.
-const readersSaveSQL = `SELECT (SELECT current_version FROM pages WHERE id = $1), COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, v.created_at),
-		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END, v.author_id)
-	FROM (SELECT created_at, author_id FROM page_versions WHERE page_id = $1 AND NOT title_only ORDER BY number DESC LIMIT 1) v
-	LEFT JOIN whiteboard_working w ON w.page_id = $1`
+// boardInfoSQL is all that GetWhiteboard tells, in one statement, because every open reading screen
+// asks for it again and again (spec 128, D101). It holds when the drawing that readers see was
+// saved, and by whom: a rename makes a version too, but saves no drawing. A screen compares the time
+// to learn of a newer save, so it stays the same when a version is made of that save (spec 128,
+// 7.5). A lease that ran out holds nothing.
+const boardInfoSQL = `SELECT p.id, p.title, p.space_id, p.parent_id, p.current_version,
+		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, v.created_at),
+		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END, v.author_id),
+		l.user_id, COALESCE(h.display_name, ''), l.taken_at, l.last_save_at
+	FROM pages p
+	CROSS JOIN LATERAL (SELECT created_at, author_id FROM page_versions
+		WHERE page_id = p.id AND NOT title_only ORDER BY number DESC LIMIT 1) v
+	LEFT JOIN whiteboard_working w ON w.page_id = p.id
+	LEFT JOIN whiteboard_locks l ON l.page_id = p.id AND l.expires_at > clock_timestamp()
+	LEFT JOIN users h ON h.id = l.user_id
+	WHERE p.id = $1 AND p.kind = $2`
 
 // GetWhiteboard tells what a board is, when readers' drawing was saved, and who edits it.
 func (s *Service) GetWhiteboard(ctx context.Context, c identity.Caller, id uuid.UUID) (Whiteboard, error) {
-	p, err := s.readableWhiteboard(ctx, c, id)
+	if err := s.mayReadBoard(ctx, c, id); err != nil {
+		return Whiteboard{}, err
+	}
+	var out Whiteboard
+	var holder *uuid.UUID
+	var takenAt *time.Time
+	var held WhiteboardHolder
+	err := s.pool.QueryRow(ctx, boardInfoSQL, id, KindWhiteboard).Scan(&out.ID, &out.Title, &out.SpaceID, &out.ParentID, &out.Version,
+		&out.SavedAt, &out.SavedBy, &holder, &held.Holder.Name, &takenAt, &held.LastSavedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Whiteboard{}, apperr.NotFound()
+	}
 	if err != nil {
 		return Whiteboard{}, err
 	}
-	out := Whiteboard{ID: p.ID, Title: p.Title, SpaceID: p.SpaceID, ParentID: p.ParentID}
-	if err := s.pool.QueryRow(ctx, readersSaveSQL, id).Scan(&out.Version, &out.SavedAt, &out.SavedBy); err != nil {
-		return Whiteboard{}, err
-	}
-	held, isHeld, err := heldBy(ctx, s.pool, id)
-	if err != nil {
-		return Whiteboard{}, err
-	}
-	if isHeld {
+	if holder != nil && takenAt != nil {
+		held.Holder.ID, held.TakenAt = *holder, *takenAt
 		out.Lock = &held
 	}
 	return out, nil

@@ -32,6 +32,8 @@ export interface Capabilities {
   nextcloud: boolean;
   /** The AI an administrator connects, and pages written with it (spec 127). */
   ai: boolean;
+  /** Whiteboards (spec 128): the part alone; `drawing` says whether one can be opened. */
+  whiteboards: boolean;
 }
 
 /** Until the answer is there, nothing is offered: better a moment late than a broken button. */
@@ -53,6 +55,7 @@ export const NOTHING_ON: Capabilities = {
   suggest_mode: false,
   nextcloud: false,
   ai: false,
+  whiteboards: false,
 };
 
 const CAPABILITIES_STALE_MS = 60_000;
