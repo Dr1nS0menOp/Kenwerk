@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError } from './api';
 import { appearanceQuery } from './appearance';
-import { acceptSignIn, createPersonClient, forgetSession } from './person-cache';
+import { acceptSignIn, askWhenShown, createPersonClient, forgetSession } from './person-cache';
 import { endPerson, requestPerson } from './request-person';
 
 class FakeStorage {
@@ -102,4 +102,62 @@ it('leaves the answers of the login screen when nobody was signed in', async () 
   client.setQueryData(['providers'], { password: true });
   await askMe(client, () => Promise.reject(refusal));
   expect(client.getQueryData(['providers'])).toEqual({ password: true });
+});
+
+/** A tab of Anna, and the ways a browser tells that it is shown again. */
+async function tabOfAnna(answer: () => Promise<Response>) {
+  const shown = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const tab = new EventTarget();
+  const fetched = vi.fn(answer);
+  vi.stubGlobal('document', shown);
+  vi.stubGlobal('window', tab);
+  vi.stubGlobal('fetch', fetched);
+  const client = await clientOfAnna();
+  askWhenShown(client);
+  return {
+    fetched,
+    isAskedAgain: () => client.getQueryState(['me'])?.isInvalidated,
+    show: () => shown.dispatchEvent(new Event('visibilitychange')),
+    hide: () => {
+      shown.visibilityState = 'hidden';
+      shown.dispatchEvent(new Event('visibilitychange'));
+    },
+    comeBack: (persisted: boolean) => tab.dispatchEvent(Object.assign(new Event('pageshow'), { persisted })),
+  };
+}
+
+const meIs = (id: string) => () => Promise.resolve(Response.json({ user: { id } }));
+
+it('asks who is signed in when the tab is shown again, and notices someone else', async () => {
+  const tab = await tabOfAnna(meIs('bob'));
+  tab.hide();
+  expect(tab.fetched).not.toHaveBeenCalled();
+  const shownAgain = await tabOfAnna(meIs('bob'));
+  shownAgain.show();
+  await vi.waitFor(() => expect(shownAgain.isAskedAgain()).toBe(true));
+});
+
+it('asks who is signed in when the page comes back out of the cache for Back and Forward', async () => {
+  const tab = await tabOfAnna(meIs('bob'));
+  tab.comeBack(false);
+  expect(tab.fetched).not.toHaveBeenCalled();
+  tab.comeBack(true);
+  await vi.waitFor(() => expect(tab.isAskedAgain()).toBe(true));
+});
+
+it('notices a session that ended when the tab is shown again', async () => {
+  const body = { error: { code: 'unauthenticated', message: 'Please log in.' } };
+  const tab = await tabOfAnna(() => Promise.resolve(Response.json(body, { status: 401 })));
+  tab.show();
+  await vi.waitFor(() => expect(tab.isAskedAgain()).toBe(true));
+});
+
+it('leaves the screen alone when the same person comes back, or the server cannot be reached', async () => {
+  for (const answer of [meIs('anna'), () => Promise.reject(new TypeError('Failed to fetch'))]) {
+    const tab = await tabOfAnna(answer);
+    tab.show();
+    await vi.waitFor(() => expect(tab.fetched).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(tab.isAskedAgain()).toBe(false);
+  }
 });

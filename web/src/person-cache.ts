@@ -3,12 +3,14 @@
 // answer decides here: a refusal ends the session, and another person than before takes nothing
 // over. A screen therefore never has to think of it.
 import { QueryCache, QueryClient, type DefaultOptions, type Query } from '@tanstack/react-query';
-import { ApiError, type Me } from './api';
+import { api, ApiError, type Me } from './api';
 import { appearanceQuery } from './appearance';
 import { forgetEndedSession, forgetPersonalData, takeOverBrowser } from './personal';
-import { acceptPerson, endPerson } from './request-person';
+import { acceptPerson, endPerson, requestPerson } from './request-person';
 
 type AnyQuery = Query<unknown, unknown, unknown>;
+
+const ME_KEY = ['me'];
 
 const isMe = (query: AnyQuery) => query.queryKey.length === 1 && query.queryKey[0] === 'me';
 
@@ -39,7 +41,37 @@ export function forgetPerson(client: QueryClient): void {
  */
 export async function acceptSignIn(client: QueryClient): Promise<void> {
   endPerson();
-  await client.invalidateQueries({ queryKey: ['me'] });
+  await client.invalidateQueries({ queryKey: ME_KEY });
+}
+
+/** Whether the server still knows this tab's person. A failure to ask says nothing about it. */
+async function isStillHere(person: string): Promise<boolean> {
+  try {
+    // In the background, so looking at a tab does not keep a session alive.
+    return (await api.poll<Me>('/me')).user.id === person;
+  } catch (error) {
+    return !(error instanceof ApiError && error.status === 401);
+  }
+}
+
+async function askWhoIsHere(client: QueryClient): Promise<void> {
+  const person = requestPerson();
+  if (person === null || (await isStillHere(person))) return;
+  // Only now through the query: its failure would take the place of the screen, and of unsaved text.
+  await client.invalidateQueries({ queryKey: ME_KEY, exact: true });
+}
+
+/**
+ * Asks who is signed in each time the tab is shown again, also out of the cache for Back and
+ * Forward, so the screen of the person before goes at once and not with the next pulse.
+ */
+export function askWhenShown(client: QueryClient): void {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void askWhoIsHere(client);
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) void askWhoIsHere(client);
+  });
 }
 
 /** Makes the client of the app, whose answers go with the person they were given to. */

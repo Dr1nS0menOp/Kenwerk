@@ -9718,6 +9718,12 @@ mutate_web "an upload does not say whom it is for" src/api.ts \
   's.replace("    for (const [name, value] of Object.entries(personHeaders())) request.setRequestHeader(name, value);\n", "")' src/api.test.ts
 mutate_web "signing in on a tab of another person asks who the tab is for" src/person-cache.ts \
   's.replace("Promise<void> {\n  endPerson();", "Promise<void> {")' src/person-cache.test.ts
+mutate_web "a tab that is shown again does not ask who is signed in" src/person-cache.ts \
+  's.replace("if (document.visibilityState === \x27visible\x27) void", "if (document.visibilityState === \x27hidden\x27) void")' src/person-cache.test.ts
+mutate_web "a page out of the cache for Back does not ask who is signed in" src/person-cache.ts \
+  's.replace("if (event.persisted) void", "if (!event.persisted) void")' src/person-cache.test.ts
+mutate_web "a server that cannot be reached takes the screen of a tab away" src/person-cache.ts \
+  's.replace("return !(error instanceof ApiError && error.status === 401);", "return false;")' src/person-cache.test.ts
 mutate_web "a tab sends as the next person before anyone chose" src/request-person.ts \
   's.replace("    setChanged(true);\n    return false;", "    person = next;\n    return false;")' src/person-cache.test.ts
 mutate_web "a stream of the AI that broke off counts as done" src/ai-stream.ts \

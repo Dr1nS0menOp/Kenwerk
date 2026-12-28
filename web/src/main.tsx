@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from './api';
 import { App } from './app';
-import { createPersonClient } from './person-cache';
+import { askWhenShown, createPersonClient } from './person-cache';
 import { dropOldDrafts, dropOldSharedCopies, dropUnkeyedData } from './personal';
 import { applyStoredTheme } from './preferences';
 import './i18n';
@@ -19,6 +19,7 @@ const client = createPersonClient({
   },
 });
 
+askWhenShown(client);
 applyStoredTheme();
 dropUnkeyedData();
 dropOldDrafts();
